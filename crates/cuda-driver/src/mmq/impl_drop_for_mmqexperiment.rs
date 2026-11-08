@@ -75,8 +75,7 @@ impl<'ctx> MmqWeights<'ctx> {
             NativeWeights::Dual(self),
             hidden,
             out,
-            tokens as usize,
-            self.native_format(),
+            DownColumns { total: tokens as usize, format: self.native_format() },
         )
     }
 

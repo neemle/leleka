@@ -172,12 +172,21 @@ impl<'c> KarDecodeLevels<'c> {
         // finishes reading it before the next decode overwrites it.
         Ok(vec![
             self.decode_launch(a_gate_p, &a.weights, &a.status, &gate.geometry)?,
-            self.multiply_launch(&a.weights, &a.x, &a.gate_out, &a.status, &gate.shape)?,
+            self.multiply_launch(
+                MultiplyOperands { weights: &a.weights, input: &a.x, output: &a.gate_out, status: &a.status },
+                &gate.shape,
+            )?,
             self.decode_launch(a_up_p, &a.weights, &a.status, &up.geometry)?,
-            self.multiply_launch(&a.weights, &a.x, &a.up_out, &a.status, &up.shape)?,
+            self.multiply_launch(
+                MultiplyOperands { weights: &a.weights, input: &a.x, output: &a.up_out, status: &a.status },
+                &up.shape,
+            )?,
             swiglu,
             self.decode_launch(a_down_p, &a.weights, &a.status, &down.geometry)?,
-            self.multiply_launch(&a.weights, &a.act, &a.out, &a.status, &down.shape)?,
+            self.multiply_launch(
+                MultiplyOperands { weights: &a.weights, input: &a.act, output: &a.out, status: &a.status },
+                &down.shape,
+            )?,
         ])
     }
 

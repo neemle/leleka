@@ -140,8 +140,7 @@ fn host_reference(f: &Fixture<'_>, captured: &Captured, tokens: usize) -> Result
         .find(|(r, _)| *r == HV)
         .map(|(_, y)| y)
         .ok_or(Error::InvalidDriverValue("ab calls missing"))?;
-    let host = &f.host;
-    Ok(reference(tokens, qkv, z, ab, &host.history, &host.conv_w, &host.dt, &host.a, &host.gamma, &host.state))
+    Ok(reference(tokens, Projections { qkv, z, ab }, &f.host))
 }
 
 /// The device words are finite and close to the reference words of the same name.

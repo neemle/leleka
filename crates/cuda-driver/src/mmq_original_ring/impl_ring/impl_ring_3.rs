@@ -9,9 +9,9 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         index: usize,
         formats: [MmqFormat; 3],
         f: ffi::FunctionHandle,
-        gate_up: ffi::BufferHandle,
-        down_out: ffi::BufferHandle,
+        dest: GatherDest,
     ) -> Result<()> {
+        let GatherDest { gate_up, down_out } = dest;
         let source = self.sources.get(index).ok_or(Error::InvalidProjectionShape)?;
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;

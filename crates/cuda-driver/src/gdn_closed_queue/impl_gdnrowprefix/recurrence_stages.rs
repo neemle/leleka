@@ -61,17 +61,8 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     /// producers, exactly as `gdn_step_from_products_f32` admits them, then
     /// the full next-state scan and the readout scan. The queue's own finite
     /// function scans the next state; `GdnStateFiniteGuard` is not involved.
-    #[allow(clippy::too_many_arguments)] // Seven fixed source-defined owners.
-    pub fn recurrence(
-        &mut self,
-        state: &'lease DeviceBuffer<'lease>,
-        qk: &'lease DeviceBuffer<'lease>,
-        h: &'lease DeviceBuffer<'lease>,
-        gate: &'lease DeviceBuffer<'lease>,
-        beta: &'lease DeviceBuffer<'lease>,
-        next_state: &'lease DeviceBuffer<'lease>,
-        readout: &'lease DeviceBuffer<'lease>,
-    ) -> Result<()> {
+    pub fn recurrence(&mut self, buffers: GdnRecurrenceBuffers<'lease>) -> Result<()> {
+        let GdnRecurrenceBuffers { state, qk, h, gate, beta, next_state, readout } = buffers;
         let bufs = [state, qk, h, gate, beta, next_state, readout];
         let result = (|| {
             self.ready(Step::Recurrence)?;
@@ -156,14 +147,8 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
         })();
         self.latch(result)
     }
-    pub fn out_norm(
-        &mut self,
-        readout: &'lease DeviceBuffer<'lease>,
-        z: &'lease DeviceBuffer<'lease>,
-        gamma: &'lease DeviceBuffer<'lease>,
-        normalized: &'lease DeviceBuffer<'lease>,
-        epsilon: f32,
-    ) -> Result<()> {
+    pub fn out_norm(&mut self, buffers: GdnOutNormBuffers<'lease>, epsilon: f32) -> Result<()> {
+        let GdnOutNormBuffers { readout, z, gamma, normalized } = buffers;
         let result = (|| {
             self.ready(Step::OutNorm)?;
             self.same(self.readout, readout)?;

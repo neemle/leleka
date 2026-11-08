@@ -31,7 +31,12 @@ impl<'ctx> MmqChunkActivation<'_, 'ctx> {
         commands.push(QueuedCommand::Helper(
             w.kernel(2)?,
             (l.payload / 4) as u32,
-            ffi::MmqResidentArguments::gather(source, ids, out, tokens, t, l.padded_columns / 128),
+            ffi::MmqResidentArguments::gather(
+                source,
+                ids,
+                out,
+                ffi::MmqGatherShape { total: tokens, group: t, blocks: l.padded_columns / 128 },
+            ),
         ));
         w.finish_finite(commands, GROUP, l.payload / 144, true)
     }
@@ -96,8 +101,8 @@ impl<'lease, 'ctx> MmqGroupActivation<'lease, 'ctx> {
         original: bool,
     ) -> Result<()> {
         if original {
-            w.project_with_operator(gate, GROUP, GATE, t, true)?;
-            w.project_with_operator(up, GROUP, UP, t, true)?;
+            w.project_with_operator(gate, ProjectionSlots { packed: GROUP, out: GATE }, t, true)?;
+            w.project_with_operator(up, ProjectionSlots { packed: GROUP, out: UP }, t, true)?;
         } else {
             w.project(gate, GROUP, GATE, t)?;
             w.project(up, GROUP, UP, t)?;
@@ -140,7 +145,7 @@ impl<'lease, 'ctx> MmqHidden<'lease, 'ctx> {
             let l = weights.format.layout(t)?;
             if self.original {
                 w.quantize_with_operator(HIDDEN, DOWN_Q8, l, true)?;
-                w.project_with_operator(weights, DOWN_Q8, DOWN, t, true)
+                w.project_with_operator(weights, ProjectionSlots { packed: DOWN_Q8, out: DOWN }, t, true)
             } else {
                 w.quantize(HIDDEN, DOWN_Q8, l)?;
                 if w.native_integer.is_some() {
@@ -153,6 +158,12 @@ impl<'lease, 'ctx> MmqHidden<'lease, 'ctx> {
         w.fail(r)?;
         Ok(FiniteMmqOutput { workspace: w, tokens: t })
     }
+}
+/// One Down column copy: the column, the destination packet and its slot.
+struct DownCopyRequest<'a, 'b> {
+    column: u32,
+    destination: &'a DeviceBuffer<'b>,
+    slot: u32,
 }
 impl FiniteMmqOutput<'_, '_> {
     pub fn tokens(&self) -> u32 {
@@ -180,7 +191,8 @@ impl FiniteMmqOutput<'_, '_> {
         handles.try_reserve_exact(copies.len()).map_err(|_| Error::HostAllocation)?;
         // No device operation occurs until every owner/span is admitted.
         for (column, destination, slot) in copies.iter() {
-            let entry = self.admit_down_copy(source, &handles, *column, destination, *slot)?;
+            let request = DownCopyRequest { column: *column, destination, slot: *slot };
+            let entry = self.admit_down_copy(source, &handles, request)?;
             handles.push(entry);
         }
         Ok(handles)
@@ -200,10 +212,9 @@ impl FiniteMmqOutput<'_, '_> {
         &self,
         source: ffi::BufferHandle,
         handles: &[DownCopyHandles],
-        column: u32,
-        destination: &DeviceBuffer<'_>,
-        slot: u32,
+        request: DownCopyRequest<'_, '_>,
     ) -> Result<DownCopyHandles> {
+        let DownCopyRequest { column, destination, slot } = request;
         let w = &*self.workspace;
         let target = self.down_target(column, destination, slot)?;
         if source.overlaps(w.buffer(DOWN)?.bytes, target, 102400)

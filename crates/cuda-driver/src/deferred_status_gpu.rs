@@ -65,7 +65,9 @@ fn deferred_status_equals_the_immediate_evaluation_and_poisons() {
         begin(&context, handle, BYTES, blas.stream(), 4096).expect("begin");
         blas.synchronize().expect("sync");
         put(status, words); // stands in for the kernels' flag writes
-        finish(&context, handle, BYTES, blas.stream(), STRIDE, &ORDER, &LABELS).expect("finish");
+        let spec =
+            super::DeferredStatusCheck { status: handle, bytes: BYTES, stride: STRIDE, order: &ORDER, labels: &LABELS };
+        finish(&context, blas.stream(), spec).expect("finish");
         guard.finish().expect("pop");
     };
     clean_runs(&context, &mut status, &run);

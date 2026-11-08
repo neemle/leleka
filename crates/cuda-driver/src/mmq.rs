@@ -4,6 +4,13 @@ use super::*;
 mod original_weights;
 use std::ffi::CStr;
 
+/// One projection request: the numerical profile and the token count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MmqRequest {
+    pub profile: MmqProfile,
+    pub tokens: u32,
+}
+
 /// Explicit numerical profiles; none is selected by serving.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MmqProfile {

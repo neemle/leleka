@@ -98,7 +98,12 @@ fn down_first(
     io: &mut DownIo<'_, '_>,
     report: &mut Report,
 ) -> Result<usize> {
-    context.project_routed_down_columns(io.matrix, io.hidden, io.reference, io.total, io.format)?;
+    context.project_routed_down_columns(
+        io.matrix,
+        io.hidden,
+        io.reference,
+        DownColumns { total: io.total, format: io.format },
+    )?;
     let original = read(io.reference)?;
     let allocated = context.allocated_bytes();
     workspace.q8.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0xa5; Q8_BYTES])?;
@@ -138,7 +143,12 @@ fn down_fault(
 ) -> Result<()> {
     io.hidden.copy_from_range(valid.len() - 4, &bits.to_le_bytes())?;
     let before = read(io.output)?;
-    let old = context.project_routed_down_columns(io.matrix, io.hidden, io.reference, io.total, io.format);
+    let old = context.project_routed_down_columns(
+        io.matrix,
+        io.hidden,
+        io.reference,
+        DownColumns { total: io.total, format: io.format },
+    );
     let new = workspace.project_down_columns(io.matrix, io.hidden, io.output, io.total, io.format);
     report.guards += 1;
     report.refusals +=
@@ -161,7 +171,12 @@ fn down_recover(
     report: &mut Report,
 ) -> Result<()> {
     io.hidden.copy_from(valid)?;
-    context.project_routed_down_columns(io.matrix, io.hidden, io.reference, io.total, io.format)?;
+    context.project_routed_down_columns(
+        io.matrix,
+        io.hidden,
+        io.reference,
+        DownColumns { total: io.total, format: io.format },
+    )?;
     let original = read(io.reference)?;
     workspace.project_down_columns(io.matrix, io.hidden, io.output, io.total, io.format)?;
     compare(&original, &read(io.output)?, report);

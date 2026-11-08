@@ -61,7 +61,7 @@ pub(super) fn prove_gather_chain_abandon(receipt: &Receipt, w: &mut MmqWorkspace
     let gathered = gather(receipt, w);
     assert_eq!(gathered, 269568);
     let chain_words =
-        chain(receipt, w, 18, 4, &owners[0], &owners[2]) + chain(receipt, w, 22, 64, &owners[1], &owners[3]);
+        chain(receipt, w, (18, 4), (&owners[0], &owners[2])) + chain(receipt, w, (22, 64), (&owners[1], &owners[3]));
     assert_eq!(chain_words, 304640);
     // Abandon a completed group without publication, then next genuine invocation.
     {

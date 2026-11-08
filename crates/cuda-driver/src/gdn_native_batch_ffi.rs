@@ -43,10 +43,10 @@ impl Api {
         &self,
         function: FunctionHandle,
         stream: batch::GdnStream,
-        grid: [u32; 3],
-        block: [u32; 3],
+        geometry: batch::GdnGeometry,
         args: &mut GdnPrefillArguments,
     ) -> Result<()> {
+        let batch::GdnGeometry { grid, block } = geometry;
         nonzero_geometry(grid, block)?;
         // SAFETY: geometry and parameter list are derived from the closed kernel
         // table and admitted extents; the owned argument storage survives the

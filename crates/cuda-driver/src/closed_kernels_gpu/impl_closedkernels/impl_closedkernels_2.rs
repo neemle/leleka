@@ -84,12 +84,11 @@ impl<'c> ClosedKernels<'c> {
     pub(in super::super) fn build(
         &self,
         entry: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
+        geometry: Geometry,
         slots: &[Slot],
         operands: &[Operand<'_, '_>],
     ) -> Result<Launch> {
+        let Geometry { grid, block, shared } = geometry;
         let spec = &self.program.entries()[entry];
         if !conforms(spec, slots) {
             return invalid("closed launch arguments differ from the entry's fixed signature");
@@ -171,7 +170,8 @@ impl<'c> ClosedKernels<'c> {
         let guard = context.enter()?;
         let mut launch = Ok(());
         for l in &mut launches {
-            launch = context.driver.api.launch_closed(l.function, l.grid, l.block, l.shared, &mut l.args);
+            let geometry = Geometry { grid: l.grid, block: l.block, shared: l.shared };
+            launch = context.driver.api.launch_closed(l.function, geometry, &mut l.args);
             if launch.is_err() {
                 break;
             }

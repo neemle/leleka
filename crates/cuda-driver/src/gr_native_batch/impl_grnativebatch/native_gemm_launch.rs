@@ -3,6 +3,17 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The buffer slots, weight and `n` x `k` shape of one Original GEMM.
+#[derive(Clone, Copy)]
+pub(in super::super) struct GemmRoles {
+    pub(in super::super) input: usize,
+    pub(in super::super) low: usize,
+    pub(in super::super) weight: ffi::BufferHandle,
+    pub(in super::super) output: usize,
+    pub(in super::super) n: i32,
+    pub(in super::super) k: i32,
+}
+
 impl<'ctx> GrNativeBatch<'ctx> {
     pub fn prompt_device_bytes(tokens: usize) -> Result<usize> {
         if !(1..=8192).contains(&tokens) {
@@ -184,20 +195,11 @@ impl<'ctx> GrNativeBatch<'ctx> {
         let stream = blas.stream();
         module.launch(index, count.div_ceil(256) as u32, 256, stream, args)
     }
-    #[allow(clippy::too_many_arguments)] // Fixed Original GEMM roles and owned alpha/beta ABI.
-    pub(in super::super) fn gemm(
-        &self,
-        blas: &Blas,
-        input: usize,
-        low: usize,
-        weight: ffi::BufferHandle,
-        output: usize,
-        n: i32,
-        k: i32,
-        alpha: &f32,
-        beta0: &f32,
-        beta1: &f32,
-    ) -> Result<()> {
+    /// The Original GEMM over the high image (and the low image for `HighAndLow`); `scalars` is the owned
+    /// `[alpha, beta0, beta1]` ABI.
+    pub(in super::super) fn gemm(&self, blas: &Blas, roles: GemmRoles, scalars: &[f32; 3]) -> Result<()> {
+        let GemmRoles { input, low, weight, output, n, k } = roles;
+        let (alpha, beta0, beta1) = (&scalars[0], &scalars[1], &scalars[2]);
         blas.gemm_bf16(self.handle(input)?, weight, self.handle(output)?, self.tokens as i32, n, k, alpha, beta0)?;
         if self.profile == GrNativeProfile::HighAndLow {
             blas.gemm_bf16(self.handle(low)?, weight, self.handle(output)?, self.tokens as i32, n, k, alpha, beta1)?;

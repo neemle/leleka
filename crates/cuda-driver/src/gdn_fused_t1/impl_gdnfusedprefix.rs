@@ -3,7 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[path = "impl_gdnfusedprefix/impl_gdnfusedprefix_2.rs"]
-mod impl_gdnfusedprefix_2;
+#[path = "impl_gdnfusedprefix/fused_stage_binding.rs"]
+mod fused_stage_binding;
 #[path = "impl_gdnfusedprefix/impl_gdnfusedprefix_2_2.rs"]
 mod impl_gdnfusedprefix_2_2;

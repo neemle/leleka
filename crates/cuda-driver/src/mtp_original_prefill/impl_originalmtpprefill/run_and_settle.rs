@@ -5,6 +5,12 @@ use super::*;
 use crate::CurrentGuard;
 use crate::ple_batch_ffi::Blas;
 
+/// The device status words and the host image they are read back into.
+struct StatusRead<'a> {
+    status: BufferHandle,
+    readback: &'a mut [u8],
+}
+
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub(in super::super) fn run(
         &mut self,
@@ -21,7 +27,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             Err(e) => return Err(self.run_error(rows, w, e)),
         };
         let operation = self.execute(status, &mut job, blas);
-        let settled = self.settle(g, blas, operation, status, &mut job.readback);
+        let settled = self.settle(g, blas, operation, StatusRead { status, readback: &mut job.readback });
         if settled.failed() {
             self.mark_run_failed(rows, w);
         }
@@ -69,9 +75,13 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     }
     fn launch_cmd(&self, blas: &Blas, c: &mut Cmd) -> Result<()> {
         match c {
-            Cmd::Kernel { asset, index, grid, block, shared, args } => self.modules[*asset]
-                .as_ref()
-                .map_or(Err(Error::ContextPoisoned), |m| m.launch(*index, *grid, *block, *shared, blas.stream(), args)),
+            Cmd::Kernel { asset, index, grid, block, shared, args } => {
+                self.modules[*asset].as_ref().map_or(Err(Error::ContextPoisoned), |m| {
+                    let geometry =
+                        PrefillGeometry { grid: *grid, block: *block, shared: *shared, stream: blas.stream() };
+                    m.launch(*index, geometry, args)
+                })
+            }
             Cmd::Copy { dst, src, bytes } => self.modules[0]
                 .as_ref()
                 .map_or(Err(Error::ContextPoisoned), |m| m.copy(*dst, *src, *bytes, blas.stream())),
@@ -83,9 +93,9 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         g: CurrentGuard<'_, '_>,
         blas: &Blas,
         mut operation: Result<()>,
-        status: BufferHandle,
-        readback: &mut [u8],
+        words: StatusRead<'_>,
     ) -> Settled {
+        let StatusRead { status, readback } = words;
         let stream = blas.synchronize();
         if operation.is_ok() && stream.is_ok() {
             operation = self.context.driver.api.copy_to(status, readback);

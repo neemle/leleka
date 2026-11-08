@@ -96,14 +96,8 @@ impl<'a, 'ctx> OriginalMtpEmbedding<'a, 'ctx> {
         }
         Ok(Self { table, kind: EmbeddingKind::Native { kind, row_bytes, vocab } })
     }
-    pub fn compressed(
-        table: &'a DeviceBuffer<'ctx>,
-        bits: i32,
-        bias: i32,
-        group: usize,
-        vocab: usize,
-        offsets: bool,
-    ) -> Result<Self> {
+    pub fn compressed(table: &'a DeviceBuffer<'ctx>, layout: CompressedEmbedding) -> Result<Self> {
+        let CompressedEmbedding { bits, bias, group, vocab, offsets } = layout;
         if !matches!(bits, 2 | 4 | 8) || group == 0 || !2560usize.is_multiple_of(group) || vocab == 0 || vocab > 262144
         {
             return Err(Error::InvalidProjectionShape);

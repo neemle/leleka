@@ -5,6 +5,8 @@ use super::*;
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod stream_start;
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use stream_start::StreamPlan;
 
 impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     /// Byte accounting only: the real caller computes retained bank, source
@@ -75,7 +77,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         let api = StagerApi::load()?;
         let events = self.stream_make_events(&api, ring)?;
         let _ = bytes_per_second;
-        self.stream_launch(api, bank, (first, ring), (entries, targets), events)
+        self.stream_launch(api, bank, StreamPlan { first, ring, entries, targets }, events)
     }
     /// End the chunk's expert stream: stop and join the issuer, drain the copy and compute streams, release the
     /// raw events. Idempotent; a failure poisons the schedule.

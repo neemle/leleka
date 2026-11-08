@@ -15,16 +15,16 @@ pub(super) fn run_program_cases(context: &Context<'_>) -> Result<()> {
 }
 fn window_cases(context: &Context<'_>, batch: &mut MoePrefillBatch<'_>, clean: Poison) -> Result<()> {
     // Router only + shared, combine, lo passes, and the bounds of one window.
-    run_case(context, batch, 3, clean, true, false, None)?;
-    run_case(context, batch, 64, clean, false, false, None)?;
-    run_case(context, batch, 9, clean, true, true, None)?;
-    run_case(context, batch, 1, clean, true, false, None)?;
+    run_case(context, batch, Window::new(3, true, false, None), clean)?;
+    run_case(context, batch, Window::new(64, false, false, None), clean)?;
+    run_case(context, batch, Window::new(9, true, true, None), clean)?;
+    run_case(context, batch, Window::new(1, true, false, None), clean)?;
     // Earliest stage in program order wins and the owner stays usable.
     let logits_and_sg = Poison { logits: true, sg: true, ..clean };
-    run_case(context, batch, 4, logits_and_sg, false, false, Some(MoeBatchStage::Logits))?;
-    run_case(context, batch, 4, Poison { sg: true, ..clean }, false, false, Some(MoeBatchStage::Sg))?;
-    run_case(context, batch, 4, Poison { dm: true, ..clean }, true, false, Some(MoeBatchStage::Bo))?;
-    run_case(context, batch, 3, clean, true, false, None)
+    run_case(context, batch, Window::new(4, false, false, Some(MoeBatchStage::Logits)), logits_and_sg)?;
+    run_case(context, batch, Window::new(4, false, false, Some(MoeBatchStage::Sg)), Poison { sg: true, ..clean })?;
+    run_case(context, batch, Window::new(4, true, false, Some(MoeBatchStage::Bo)), Poison { dm: true, ..clean })?;
+    run_case(context, batch, Window::new(3, true, false, None), clean)
 }
 /// Admission refusals leave nothing behind.
 fn admission_refusals(batch: &mut MoePrefillBatch<'_>, clean: Poison) -> Result<()> {

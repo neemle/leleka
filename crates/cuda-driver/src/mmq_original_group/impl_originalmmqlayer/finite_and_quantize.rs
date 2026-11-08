@@ -48,14 +48,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         }
         Ok(())
     }
-    pub(in super::super) fn finite(
-        &self,
-        commands: Vec<QueuedCommand>,
-        source: ffi::BufferHandle,
-        amount: usize,
-        q8: bool,
-        label: &'static str,
-    ) -> Result<()> {
+    pub(in super::super) fn finite(&self, commands: Vec<QueuedCommand>, scan: FiniteScan) -> Result<()> {
+        let FiniteScan { source, amount, q8, label } = scan;
         let w = &*self.workspace;
         let status = w.handle(STATUS, 4, 4)?;
         let tail = if q8 { 128 * 144 } else { 0 };
@@ -81,14 +75,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             _ => Err(Error::InvalidDriverValue("Original grouped finite status")),
         }
     }
-    pub(in super::super) fn quantize(
-        &self,
-        input: usize,
-        packed: usize,
-        tokens: u32,
-        columns: u32,
-        ids: Option<usize>,
-    ) -> Result<()> {
+    pub(in super::super) fn quantize(&self, slots: QuantizeSlots, tokens: u32, columns: u32) -> Result<()> {
+        let QuantizeSlots { input, packed, ids } = slots;
         let b = self.bank()?;
         let (f, rows) = Self::quantize_format(columns);
         let l = layout(f, rows, tokens, 64)?;
@@ -103,7 +91,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let id_handle = ids.map(|i| self.handle(i, 0, tokens as usize * 4, 4)).transpose()?;
         let args = ffi::MmqQuantArguments::original_indexed(ih, id_handle, qh, l);
         cmds.push(QueuedCommand::Quantize(self.quantizer()?, l, args));
-        self.finite(cmds, qh, l.payload / 144, true, "Q8")
+        self.finite(cmds, FiniteScan { source: qh, amount: l.payload / 144, q8: true, label: "Q8" })
     }
     /// The format and row count whose Q8 layout holds activations of `columns`.
     fn quantize_format(columns: u32) -> (MmqFormat, u32) {
@@ -133,7 +121,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             l,
             ffi::MmqQuantArguments::original_indexed(input, Some(ids), qh, l),
         ));
-        self.finite(cmds, qh, l.payload / 144, true, "Q8")
+        self.finite(cmds, FiniteScan { source: qh, amount: l.payload / 144, q8: true, label: "Q8" })
     }
     pub fn stage_expert(&mut self, formats: [MmqFormat; 3], raw: [&DeviceBuffer<'_>; 3]) -> Result<()> {
         self.check_stage_request(formats)?;

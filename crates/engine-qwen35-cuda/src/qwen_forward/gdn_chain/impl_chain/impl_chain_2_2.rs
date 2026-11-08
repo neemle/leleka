@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use leleka_cuda_driver::{GdnRowCompletion, GdnRowPrefix};
+use leleka_cuda_driver::{GdnConvBuffers, GdnOutNormBuffers, GdnRecurrenceBuffers, GdnRowCompletion, GdnRowPrefix};
 
 fn check_distinct_slots(slots: &[usize; 4]) -> Result<()> {
     for (index, slot) in slots.iter().enumerate() {
@@ -123,6 +123,22 @@ impl<'ctx> Chain<'ctx> {
         let normalized = self.operand_buffer(&slots.normalized, Role::Normalized)?;
         Ok(RowOutputBuffers { raw, next, h, qk, sigmoid, gate, readout, normalized })
     }
+    /// The six convolution owners of one row over the given QKV owner.
+    fn conv_buffers<'l>(
+        ins: &RowInputBuffers<'l, 'ctx>,
+        inputs: &QueueInputs<'l, 'ctx>,
+        outs: &RowOutputBuffers<'l, 'ctx>,
+        qkv: &'l DeviceBuffer<'l>,
+    ) -> GdnConvBuffers<'l> {
+        GdnConvBuffers {
+            history: ins.history,
+            qkv,
+            weights: inputs.conv_weights,
+            next_history: outs.next,
+            raw: outs.raw,
+            h: outs.h,
+        }
+    }
     fn drain_row_inputs<'l>(
         prefix: &mut GdnRowPrefix<'l, 'ctx>,
         inputs: &QueueInputs<'l, 'ctx>,
@@ -135,12 +151,12 @@ impl<'ctx> Chain<'ctx> {
         prefix.scan_alpha(ins.alpha).map_err(driver_error)?;
         prefix.scan_beta_raw(ins.beta_raw).map_err(driver_error)?;
         match (&inputs.qkv, ins.qkv) {
-            (QkvInput::Host(_), Some(qkv)) => prefix
-                .conv_silu(ins.history, qkv, inputs.conv_weights, outs.next, outs.raw, outs.h)
-                .map_err(driver_error)?,
-            (QkvInput::Columns { buffer, row }, None) => prefix
-                .conv_silu_columns(ins.history, buffer, *row, inputs.conv_weights, outs.next, outs.raw, outs.h)
-                .map_err(driver_error)?,
+            (QkvInput::Host(_), Some(qkv)) => {
+                prefix.conv_silu(Self::conv_buffers(ins, inputs, outs, qkv)).map_err(driver_error)?
+            }
+            (QkvInput::Columns { buffer, row }, None) => {
+                prefix.conv_silu_columns(Self::conv_buffers(ins, inputs, outs, buffer), *row).map_err(driver_error)?
+            }
             _ => return Err(Error::IdentityMismatch),
         }
         Ok(())
@@ -155,10 +171,20 @@ impl<'ctx> Chain<'ctx> {
         prefix.beta_sigmoid(ins.beta_raw, outs.sigmoid).map_err(driver_error)?;
         prefix.gate_softplus(ins.alpha, inputs.dt, inputs.a, outs.gate).map_err(driver_error)?;
         prefix
-            .recurrence(inputs.state, outs.qk, outs.h, outs.gate, outs.sigmoid, inputs.next_state, outs.readout)
+            .recurrence(GdnRecurrenceBuffers {
+                state: inputs.state,
+                qk: outs.qk,
+                h: outs.h,
+                gate: outs.gate,
+                beta: outs.sigmoid,
+                next_state: inputs.next_state,
+                readout: outs.readout,
+            })
             .map_err(driver_error)?;
         prefix.scan_z(ins.z).map_err(driver_error)?;
-        prefix.out_norm(outs.readout, ins.z, inputs.gamma, outs.normalized, inputs.epsilon).map_err(driver_error)?;
+        let norm =
+            GdnOutNormBuffers { readout: outs.readout, z: ins.z, gamma: inputs.gamma, normalized: outs.normalized };
+        prefix.out_norm(norm, inputs.epsilon).map_err(driver_error)?;
         prefix.fetch_next_history(outs.next).map_err(driver_error)?;
         prefix.finish().map_err(driver_error)
     }

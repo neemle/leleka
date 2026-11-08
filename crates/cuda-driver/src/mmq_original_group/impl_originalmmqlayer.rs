@@ -3,9 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[path = "impl_originalmmqlayer/impl_originalmmqlayer_2.rs"]
-mod impl_originalmmqlayer_2;
+#[path = "impl_originalmmqlayer/finite_and_quantize.rs"]
+mod finite_and_quantize;
+#[path = "impl_originalmmqlayer/group_projection.rs"]
+mod group_projection;
 #[path = "impl_originalmmqlayer/impl_originalmmqlayer_2_2.rs"]
 mod impl_originalmmqlayer_2_2;
-#[path = "impl_originalmmqlayer/impl_originalmmqlayer_3.rs"]
-mod impl_originalmmqlayer_3;

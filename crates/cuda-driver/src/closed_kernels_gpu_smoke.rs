@@ -8,7 +8,7 @@
 //!   cargo test -p leleka-cuda-driver --features cuda-driver -- --ignored closed_gpu
 //! Until the pins are frozen every test fails with the typed `Unpinned` refusal, which is the intended state.
 use super::closed_kernels::Program;
-use super::closed_kernels_gpu::ClosedKernels;
+use super::closed_kernels_gpu::{ClosedKernels, FlashStepBuffers, SGemvBuffers, SGemvDims};
 use super::s_gemv_legacy::{self as sg, Codebook, Kernel, SForm};
 use super::{Context, DeviceBuffer, Driver, device_arena, native_flash_attn as flash};
 

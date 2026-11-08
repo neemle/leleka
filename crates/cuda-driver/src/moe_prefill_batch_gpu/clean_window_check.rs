@@ -6,12 +6,11 @@ use super::*;
 pub(super) fn check_clean(
     f: &Fixture<'_>,
     gemm: &HostGemm,
-    tokens: usize,
+    window: Window,
     route: &MoeRouteBatch,
-    with_combine: bool,
-    with_lo: bool,
     slot: &[i32],
 ) -> Result<()> {
+    let Window { tokens, with_combine, with_lo, .. } = window;
     let captured = gemm.captured.borrow();
     // router (hi [+ lo]), gate, up, down, scalar (hi [+ lo])
     let expected_calls = 1 + usize::from(with_lo) + 3 + 1 + usize::from(with_lo);

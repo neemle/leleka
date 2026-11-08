@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl GdnBatchPrefix (2).
 
+use super::native_projection::{NativeProjection, ProjectionOperands};
 #[allow(unused_imports)]
 use super::*;
 
@@ -16,7 +17,14 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Qkv)?;
             let bytes = self.tokens * C * F32;
-            self.project_native(format, (Role::QkvW, weights), scratch, Role::MixedH, (Role::Qkv, qkv), C, N, bytes)?;
+            let projection = NativeProjection { format, rows: C, depth: N, output_bytes: bytes };
+            let operands = ProjectionOperands {
+                weights: (Role::QkvW, weights),
+                scratch,
+                activation: Role::MixedH,
+                output: (Role::Qkv, qkv),
+            };
+            self.project_native(projection, operands)?;
             self.scan(GdnBatchStage::Qkv, Role::Qkv)?;
             self.step = self.step.next();
             Ok(())
@@ -34,7 +42,14 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Z)?;
             let bytes = self.tokens * ZV * F32;
-            self.project_native(format, (Role::ZW, weights), scratch, Role::MixedH, (Role::Z, z), ZV, N, bytes)?;
+            let projection = NativeProjection { format, rows: ZV, depth: N, output_bytes: bytes };
+            let operands = ProjectionOperands {
+                weights: (Role::ZW, weights),
+                scratch,
+                activation: Role::MixedH,
+                output: (Role::Z, z),
+            };
+            self.project_native(projection, operands)?;
             self.scan(GdnBatchStage::Z, Role::Z)?;
             self.step = self.step.next();
             Ok(())

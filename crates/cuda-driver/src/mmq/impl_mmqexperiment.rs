@@ -3,6 +3,17 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// One observed projection: the weights and output, the layout, the grid (with the stream-k fixup flag) and the
+/// admitted `[weights, input, output]` handles.
+struct ObservedRun<'a, 'b> {
+    weights: &'a MmqWeights<'b>,
+    output: &'a DeviceBuffer<'b>,
+    layout: Layout,
+    grid: u32,
+    fixup: bool,
+    handles: [ffi::BufferHandle; 3],
+}
+
 impl<'ctx> MmqExperiment<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
         if context.is_poisoned() {
@@ -77,24 +88,23 @@ impl<'ctx> MmqExperiment<'ctx> {
     /// Original D4 quantizer then original int8 MMA. Full finite readbacks retained.
     pub fn project(
         &self,
-        profile: MmqProfile,
+        request: MmqRequest,
         weights: &MmqWeights<'_>,
         input: &DeviceBuffer<'_>,
-        tokens: u32,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<Box<[f32]>> {
-        let (values, packed) = self.project_observed(profile, weights, input, tokens, output)?;
+        let (values, packed) = self.project_observed(request, weights, input, output)?;
         drop(packed);
         Ok(values)
     }
     pub(super) fn project_observed(
         &self,
-        profile: MmqProfile,
+        request: MmqRequest,
         weights: &MmqWeights<'_>,
         input: &DeviceBuffer<'_>,
-        tokens: u32,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<MmqObservation> {
+        let MmqRequest { profile, tokens } = request;
         self.check()?;
         let l = weights.format.adaptive_layout(tokens, profile)?;
         let hs = self.observed_admit(weights, input, output, &l)?;
@@ -103,7 +113,8 @@ impl<'ctx> MmqExperiment<'ctx> {
         let fixup = tiles % grid != 0;
         let mut temporary = None;
         let mut packed = self.context.allocate(l.packed)?;
-        let result = self.observed_run(weights, output, l, (grid, fixup), hs, (&mut packed, &mut temporary));
+        let run = ObservedRun { weights, output, layout: l, grid, fixup, handles: hs };
+        let result = self.observed_run(run, (&mut packed, &mut temporary));
         if matches!(&result, Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)) {
             self.context.poisoned.set(true)
         }
@@ -192,13 +203,10 @@ impl<'ctx> MmqExperiment<'ctx> {
 
     fn observed_run(
         &self,
-        weights: &MmqWeights<'_>,
-        output: &DeviceBuffer<'_>,
-        l: Layout,
-        (grid, fixup): (u32, bool),
-        hs: [ffi::BufferHandle; 3],
+        run: ObservedRun<'_, '_>,
         (packed, temporary): (&mut DeviceBuffer<'ctx>, &mut Option<DeviceBuffer<'ctx>>),
     ) -> Result<MmqObservation> {
+        let ObservedRun { weights, output, layout: l, grid, fixup, handles: hs } = run;
         let [wh, ih, oh] = hs;
         let ph = self.observed_prepare_packed(l, hs, packed)?;
         let q = self.observed_quantize(l, (ih, ph), packed)?;

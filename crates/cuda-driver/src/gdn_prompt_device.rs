@@ -26,6 +26,12 @@ pub struct OriginalGdnPromptWeights<'w, 'ctx> {
     pub formats: [GdnNativeFormat; 3],
     pub aux: [&'w DeviceBuffer<'ctx>; 4],
 }
+/// The prior state and history of one produced block, and the buffer that receives the next state.
+pub struct OriginalGdnPromptState<'a, 'ctx> {
+    pub state: &'a DeviceBuffer<'ctx>,
+    pub next_state: &'a DeviceBuffer<'ctx>,
+    pub history: &'a [f32],
+}
 enum DeviceCommand {
     Kernel {
         function: ffi::FunctionHandle,

@@ -185,6 +185,31 @@ pub struct GdnFusedPrefix<'lease, 'ctx> {
     fetch: Option<(ffi::BufferHandle, ffi::BufferHandle)>,
 }
 
+/// The seven operands of `fused_gdn_ab`: the activation, the two BF16 matrices, `dt`, `ssm_a`, and the gate and beta
+/// outputs.
+#[derive(Clone, Copy)]
+pub struct GdnAbBuffers<'lease> {
+    pub mixed: &'lease DeviceBuffer<'lease>,
+    pub w_alpha: &'lease DeviceBuffer<'lease>,
+    pub w_beta: &'lease DeviceBuffer<'lease>,
+    pub dt: &'lease DeviceBuffer<'lease>,
+    pub ssm_a: &'lease DeviceBuffer<'lease>,
+    pub gate: &'lease DeviceBuffer<'lease>,
+    pub beta: &'lease DeviceBuffer<'lease>,
+}
+
+/// The seven completed journal operands of the replay: state, Q/K, H, gate, beta, next state and readout.
+#[derive(Clone, Copy)]
+pub struct GdnReplayBuffers<'a> {
+    pub state: &'a DeviceBuffer<'a>,
+    pub qk: &'a DeviceBuffer<'a>,
+    pub h: &'a DeviceBuffer<'a>,
+    pub gate: &'a DeviceBuffer<'a>,
+    pub beta: &'a DeviceBuffer<'a>,
+    pub next: &'a DeviceBuffer<'a>,
+    pub readout: &'a DeviceBuffer<'a>,
+}
+
 /// Completed drain. A numerical refusal withholds the candidate state and history.
 pub struct GdnFusedCompletion {
     refusal: Option<GdnFusedStage>,

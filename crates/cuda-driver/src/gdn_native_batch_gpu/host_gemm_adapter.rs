@@ -5,14 +5,7 @@
 use super::*;
 
 impl HostGemm {
-    pub(super) fn run(
-        &self,
-        bf16: bool,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    pub(super) fn run(&self, bf16: bool, [x, w, y]: [&DeviceBuffer<'_>; 3], shape: GemmShape) -> Result<()> {
         self.calls.set(self.calls.get() + 1);
         let (xb, wb, yb) = (read(x)?, read(w)?, read(y)?);
         let (xh, wh) = (halves_of(&xb), halves_of(&wb));
@@ -20,7 +13,7 @@ impl HostGemm {
         host_gemm(bf16, shape, [&xh, &wh], &mut out)?;
         self.poison_output(shape, &mut out);
         y.context.driver.api.copy_from(y.handle.ok_or(Error::ContextPoisoned)?, &bytes_of(&out))?;
-        self.capture(bf16, shape, &wh, xb, out);
+        self.capture(shape, (!bf16).then_some(&wh[..]), xb, out);
         Ok(())
     }
     /// The configured NaN in the last output word of the Z and the alpha/beta projections.
@@ -30,11 +23,11 @@ impl HostGemm {
             out[tokens * ldy - 1] = f32::from_bits(0x7fc0_0001);
         }
     }
-    /// Records the call: the FP16 matrix (F16 calls only), the input image and the output words.
-    fn capture(&self, bf16: bool, shape: GemmShape, wh: &[u16], xb: Vec<u8>, out: Vec<f32>) {
+    /// Records the call: the FP16 matrix (`Some` for F16 calls only), the input image and the output words.
+    fn capture(&self, shape: GemmShape, wh: Option<&[u16]>, xb: Vec<u8>, out: Vec<f32>) {
         let GemmShape { rows, depth, .. } = shape;
         let mut captured = self.captured.borrow_mut();
-        if !bf16 {
+        if let Some(wh) = wh {
             captured.scratch.push((rows, wh[..rows * depth].to_vec()));
         }
         captured.x.push((depth, xb));
@@ -69,10 +62,10 @@ impl GdnGemm for HostGemm {
         GdnStream::default_stream()
     }
     fn f16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
-        self.run(false, x, w, y, shape)
+        self.run(false, [x, w, y], shape)
     }
     fn bf16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
-        self.run(true, x, w, y, shape)
+        self.run(true, [x, w, y], shape)
     }
 }
 

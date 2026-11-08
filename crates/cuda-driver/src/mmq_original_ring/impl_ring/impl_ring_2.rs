@@ -7,13 +7,11 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     pub(in super::super::super) fn new(
         context: &'ctx Context<'ctx>,
         read: &'read crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
-        layer: usize,
         schedule: &'read mut OriginalMmqCopySchedule<'ctx>,
-        bank: Rc<crate::MappedExpertBank<'ctx>>,
-        formats: [MmqFormat; 3],
-        spans: &'read [[ResidentExpertBankSpan; 3]],
+        experts: RingExperts<'read, 'ctx>,
         groups: usize,
     ) -> Result<Self> {
+        let RingExperts { layer, bank, formats, sources: spans } = experts;
         Self::validate_new(context, read, &bank, (layer, groups, spans.len()), &formats)?;
         let (gu, down, blob) = Self::blob_geometry(&formats)?;
         let admitted: &dyn RingArena = read;

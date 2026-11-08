@@ -78,6 +78,42 @@ pub struct OriginalMmqLayer<'lease, 'ctx> {
     formats: Option<[MmqFormat; 3]>,
     completed: bool,
 }
+/// Which projection to run: the format, whether it is the Down projection, and the tile width.
+#[derive(Clone, Copy)]
+struct ProjectSpec {
+    format: MmqFormat,
+    down: bool,
+    width: u32,
+}
+/// The workspace slots one projection reads and writes: the weights, the packed activation and the output.
+#[derive(Clone, Copy)]
+struct ProjectSlots {
+    weights: usize,
+    packed: usize,
+    out: usize,
+}
+/// One finite scan: the scanned buffer, its element count, whether it is a Q8 image, and the refusal label.
+#[derive(Clone, Copy)]
+struct FiniteScan {
+    source: ffi::BufferHandle,
+    amount: usize,
+    q8: bool,
+    label: &'static str,
+}
+/// The workspace slots of one quantization: the input, the packed output and the optional row ids.
+#[derive(Clone, Copy)]
+struct QuantizeSlots {
+    input: usize,
+    packed: usize,
+    ids: Option<usize>,
+}
+/// The layer of one stream-all run: its id, the ascending expert ids and the three formats.
+#[derive(Clone, Copy)]
+pub struct OriginalStreamAllLayer<'a> {
+    pub layer: u8,
+    pub experts: &'a [u32],
+    pub formats: [MmqFormat; 3],
+}
 pub struct OriginalMmqOutput<'lease, 'layer, 'ctx> {
     layer: &'lease mut OriginalMmqLayer<'layer, 'ctx>,
 }
@@ -86,8 +122,9 @@ pub struct OriginalMmqOutput<'lease, 'layer, 'ctx> {
 // remain whole-byte unchanged, including their original default finite errors.
 #[path = "mmq_original_ring.rs"]
 mod copy_ring;
-pub use copy_ring::OriginalMmqCopySchedule;
+use copy_ring::GatherDest;
 pub(crate) use copy_ring::prefetch_point;
+pub use copy_ring::{OriginalMmqCopySchedule, RingExperts};
 
 // Closed global issuer consumer. Old per-layer/synchronous producers unchanged.
 #[path = "mmq_original_stream_all.rs"]
@@ -116,11 +153,11 @@ use kind_fn::kind;
 use kind_fn::layout;
 #[allow(unused_imports)]
 use kind_fn::shared;
+#[path = "mmq_original_group/copy_ring_layer.rs"]
+mod copy_ring_layer;
 #[path = "mmq_original_group/impl_mmqworkspace.rs"]
 mod impl_mmqworkspace;
 #[path = "mmq_original_group/impl_originalmmqlayer.rs"]
 mod impl_originalmmqlayer;
-#[path = "mmq_original_group/impl_originalmmqlayer_2.rs"]
-mod impl_originalmmqlayer_2;
 #[path = "mmq_original_group/impl_originalmmqoutput.rs"]
 mod impl_originalmmqoutput;

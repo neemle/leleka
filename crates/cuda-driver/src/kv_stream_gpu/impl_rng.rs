@@ -34,15 +34,21 @@ pub(super) fn f32s(xs: &[f32]) -> Vec<u8> {
 pub(super) fn i32s(xs: &[i32]) -> Vec<u8> {
     xs.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
+/// One kernel of a module: its entry index and its grid and block shape.
+#[derive(Clone, Copy)]
+pub(super) struct KernelShape {
+    pub(super) index: usize,
+    pub(super) grid: [u32; 3],
+    pub(super) block: u32,
+}
 pub(super) fn launch(
     c: &Context<'_>,
     m: &Module,
     w: &mut NativeBatchWorkspace<'_>,
-    index: usize,
-    grid: [u32; 3],
-    block: u32,
+    shape: KernelShape,
     args: Vec<Arg>,
 ) -> Result<()> {
+    let KernelShape { index, grid, block } = shape;
     let mut a = Arguments::new(args)?;
     let g = c.enter()?;
     let op = m.launch(index, grid, block, 0, w.blas()?.stream(), &mut a);
@@ -82,18 +88,25 @@ pub(super) fn group(rng: &mut Rng, kind: usize) -> [f32; 64] {
     x
 }
 
+/// The page layout the expected images are built over: the resident `table`, the page counts of the identity and
+/// the slot image and the `sentinel` byte everything else holds.
+#[derive(Clone, Copy)]
+pub(super) struct ImageLayout<'a> {
+    pub(super) table: &'a [i32],
+    pub(super) identity_pages: usize,
+    pub(super) resident_pages: usize,
+    pub(super) sentinel: u8,
+}
+
 /// Expected images after appending rows `pos0..pos0 + t` of `k`/`v` (`[t][2 heads][256]`): identity layout
 /// (host copy and stage) and slot layout through `table` (resident pool). `sentinel` everywhere else.
 pub(super) fn expected(
     k: &[f32],
     v: &[f32],
-    pos0: usize,
-    t: usize,
-    table: &[i32],
-    identity_pages: usize,
-    resident_pages: usize,
-    sentinel: u8,
+    (pos0, t): (usize, usize),
+    layout: ImageLayout<'_>,
 ) -> ([Vec<u8>; 4], [Vec<u8>; 4]) {
+    let ImageLayout { table, identity_pages, resident_pages, sentinel } = layout;
     let mut ident = PAGE.map(|n| vec![sentinel; n * identity_pages]);
     let mut slots = PAGE.map(|n| vec![sentinel; n * resident_pages]);
     for r in 0..t {

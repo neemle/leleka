@@ -103,27 +103,30 @@ impl<'a> Products<'a> {
 pub(super) fn run_case(
     context: &Context<'_>,
     batch: &mut MoePrefillBatch<'_>,
-    tokens: usize,
+    window: Window,
     poison: Poison,
-    with_combine: bool,
-    with_lo: bool,
-    expect: Option<MoeBatchStage>,
 ) -> Result<()> {
+    let tokens = window.tokens;
     let fixture = Fixture::new(context, tokens, poison)?;
     let gemm = HostGemm { poison, captured: RefCell::new(Captured::default()), calls: Cell::new(0) };
     // A reversed permutation: the combine must follow the row map, not the identity.
     let slot: Vec<i32> = (0..(tokens * SELECTED) as i32).rev().collect();
-    let window = Window { tokens, with_combine, with_lo, expect };
     let result = run_window(batch, &fixture, &gemm, window, &slot);
     combine(result, fixture.release())
 }
 /// Shape of one program run: its rows, the optional stages and the earliest refusal it must report.
 #[derive(Clone, Copy)]
-struct Window {
-    tokens: usize,
-    with_combine: bool,
-    with_lo: bool,
-    expect: Option<MoeBatchStage>,
+pub(super) struct Window {
+    pub(super) tokens: usize,
+    pub(super) with_combine: bool,
+    pub(super) with_lo: bool,
+    pub(super) expect: Option<MoeBatchStage>,
+}
+impl Window {
+    /// A window of `tokens` rows with the optional stages and the earliest refusal the run must report.
+    pub(super) fn new(tokens: usize, with_combine: bool, with_lo: bool, expect: Option<MoeBatchStage>) -> Self {
+        Self { tokens, with_combine, with_lo, expect }
+    }
 }
 fn run_window(
     batch: &mut MoePrefillBatch<'_>,
@@ -150,7 +153,7 @@ fn run_window(
         };
     }
     let route = route.map_err(|_| Error::InvalidDriverValue("clean window lost its route"))?;
-    check_clean(fixture, gemm, tokens, &route, with_combine, with_lo, slot)
+    check_clean(fixture, gemm, window, &route, slot)
 }
 fn enqueue_program<'l>(
     prefix: &mut MoeBatchPrefix<'l, '_>,

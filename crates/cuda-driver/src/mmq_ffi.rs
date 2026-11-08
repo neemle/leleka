@@ -24,6 +24,36 @@ pub(crate) struct MmqOriginalSwigluArguments(Owned);
 
 pub(crate) struct MmqOriginalGatherArguments(Owned);
 
+/// The buffers of one grouped Original projection: weights, packed activation, output and the optional fixup scratch.
+#[derive(Clone, Copy)]
+pub(crate) struct MmqGroupBuffers {
+    pub(crate) weights: BufferHandle,
+    pub(crate) packed: BufferHandle,
+    pub(crate) output: BufferHandle,
+    pub(crate) tmp: Option<BufferHandle>,
+}
+/// The row ids and the per-expert bounds that route rows to experts.
+#[derive(Clone, Copy)]
+pub(crate) struct MmqGroupRouting {
+    pub(crate) ids: BufferHandle,
+    pub(crate) bounds: BufferHandle,
+}
+/// The grouped geometry shared by the producer and the fixup: experts, the largest per-expert row count and the tile
+/// width.
+#[derive(Clone, Copy)]
+pub(crate) struct MmqGroupShape {
+    pub(crate) experts: u32,
+    pub(crate) max_rows: u32,
+    pub(crate) width: u32,
+}
+/// The element counts of one gather: the total rows, the group size and the block count.
+#[derive(Clone, Copy)]
+pub(crate) struct MmqGatherShape {
+    pub(crate) total: u32,
+    pub(crate) group: u32,
+    pub(crate) blocks: u32,
+}
+
 #[path = "mmq_ffi/impl_owned.rs"]
 mod impl_owned;
 #[allow(unused_imports)]

@@ -3,22 +3,35 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The shape of one native projection: the GGUF `format`, the matrix `rows` x `depth` and the byte size of the f32
+/// output.
+#[derive(Clone, Copy)]
+pub(in super::super) struct NativeProjection {
+    pub(in super::super) format: GdnNativeFormat,
+    pub(in super::super) rows: usize,
+    pub(in super::super) depth: usize,
+    pub(in super::super) output_bytes: usize,
+}
+
+/// The operands of one native projection: the weights, the FP16 scratch, the activation role and the output.
+pub(in super::super) struct ProjectionOperands<'lease> {
+    pub(in super::super) weights: (Role, &'lease DeviceBuffer<'lease>),
+    pub(in super::super) scratch: &'lease DeviceBuffer<'lease>,
+    pub(in super::super) activation: Role,
+    pub(in super::super) output: (Role, &'lease DeviceBuffer<'lease>),
+}
+
 impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
     // ---------------------------------------------------------------- shared expert
     /// Dequantize the exact GGUF matrix to FP16 scratch (one thread per 32-value group) and enqueue
     /// `Y[t][rows] = X . W^T` through the adapter.
-    #[allow(clippy::too_many_arguments)] // The fixed operands of one native projection.
     pub(in super::super) fn project_native(
         &mut self,
-        format: GdnNativeFormat,
-        weights: (Role, &'lease DeviceBuffer<'lease>),
-        scratch: &'lease DeviceBuffer<'lease>,
-        activation: Role,
-        output: (Role, &'lease DeviceBuffer<'lease>),
-        rows: usize,
-        depth: usize,
-        output_bytes: usize,
+        projection: NativeProjection,
+        operands: ProjectionOperands<'lease>,
     ) -> Result<()> {
+        let NativeProjection { format, rows, depth, output_bytes } = projection;
+        let ProjectionOperands { weights, scratch, activation, output } = operands;
         let t = self.tokens;
         let matrix = format.matrix_bytes(rows, depth)?;
         let half_bytes = rows * depth * F16;
@@ -69,16 +82,14 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Gate)?;
             let bytes = self.tokens * FF * F32;
-            self.project_native(
-                format,
-                (Role::GateW, weights),
+            let projection = NativeProjection { format, rows: FF, depth: N, output_bytes: bytes };
+            let operands = ProjectionOperands {
+                weights: (Role::GateW, weights),
                 scratch,
-                Role::MixedH,
-                (Role::SGate, sgate),
-                FF,
-                N,
-                bytes,
-            )?;
+                activation: Role::MixedH,
+                output: (Role::SGate, sgate),
+            };
+            self.project_native(projection, operands)?;
             self.scan(MoeBatchStage::SGate, Role::SGate)?;
             self.step = self.step.next();
             Ok(())
@@ -96,7 +107,14 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Up)?;
             let bytes = self.tokens * FF * F32;
-            self.project_native(format, (Role::UpW, weights), scratch, Role::MixedH, (Role::SUp, sup), FF, N, bytes)?;
+            let projection = NativeProjection { format, rows: FF, depth: N, output_bytes: bytes };
+            let operands = ProjectionOperands {
+                weights: (Role::UpW, weights),
+                scratch,
+                activation: Role::MixedH,
+                output: (Role::SUp, sup),
+            };
+            self.project_native(projection, operands)?;
             self.scan(MoeBatchStage::SUp, Role::SUp)?;
             self.step = self.step.next();
             Ok(())
@@ -138,16 +156,14 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Down)?;
             let bytes = self.tokens * N * F32;
-            self.project_native(
-                format,
-                (Role::DownW, weights),
+            let projection = NativeProjection { format, rows: N, depth: FF, output_bytes: bytes };
+            let operands = ProjectionOperands {
+                weights: (Role::DownW, weights),
                 scratch,
-                Role::ShH,
-                (Role::Shared, shared),
-                N,
-                FF,
-                bytes,
-            )?;
+                activation: Role::ShH,
+                output: (Role::Shared, shared),
+            };
+            self.project_native(projection, operands)?;
             self.scan(MoeBatchStage::Shared, Role::Shared)?;
             self.step = self.step.next();
             Ok(())

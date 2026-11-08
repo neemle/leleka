@@ -56,14 +56,8 @@ impl MmqResidentArguments {
         }
         Self(owner)
     }
-    pub(crate) fn gather(
-        source: BufferHandle,
-        ids: BufferHandle,
-        out: BufferHandle,
-        total: u32,
-        group: u32,
-        blocks: u32,
-    ) -> Self {
+    pub(crate) fn gather(source: BufferHandle, ids: BufferHandle, out: BufferHandle, shape: MmqGatherShape) -> Self {
+        let MmqGatherShape { total, group, blocks } = shape;
         let owner = Owned::new();
         // SAFETY: fixed six-param ABI and closed checked row/block layout, stable Box.
         unsafe {
@@ -132,19 +126,15 @@ impl MmqQuantArguments {
     }
 }
 impl MmqArguments {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn original_group(
-        weights: BufferHandle,
-        packed: BufferHandle,
-        ids: BufferHandle,
-        bounds: BufferHandle,
-        output: BufferHandle,
-        tmp: Option<BufferHandle>,
+        buffers: MmqGroupBuffers,
+        routing: MmqGroupRouting,
         l: Layout,
-        experts: u32,
-        max_rows: u32,
-        width: u32,
+        shape: MmqGroupShape,
     ) -> Self {
+        let MmqGroupBuffers { weights, packed, output, tmp } = buffers;
+        let MmqGroupRouting { ids, bounds } = routing;
+        let MmqGroupShape { experts, max_rows, width } = shape;
         let owner = Self::new(weights, packed, output, tmp, l);
         // SAFETY: literal Original Product -> mmq_args, channel expert stride
         // includes Gate followed by Up; no per-expert padding. Stable exact ABI.
@@ -164,17 +154,15 @@ impl MmqArguments {
     }
 }
 impl MmqFixupArguments {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn original_group(
-        ids: BufferHandle,
-        bounds: BufferHandle,
+        routing: MmqGroupRouting,
         output: BufferHandle,
         tmp: BufferHandle,
         l: Layout,
-        experts: u32,
-        max_rows: u32,
-        width: u32,
+        shape: MmqGroupShape,
     ) -> Self {
+        let MmqGroupRouting { ids, bounds } = routing;
+        let MmqGroupShape { experts, max_rows, width } = shape;
         let owner = Self::new(output, tmp, l);
         // SAFETY: same ids/bounds, channel count and ntx as the exact preceding
         // Original stream-K producer. Both destination channel/sample strides0.

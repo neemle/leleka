@@ -66,7 +66,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
             formats: None,
             completed: false,
         };
-        layer.quantize(X, XQ, total, 2560, Some(ROW_IDS))?;
+        layer.quantize(QuantizeSlots { input: X, packed: XQ, ids: Some(ROW_IDS) }, total, 2560)?;
         Ok(layer)
     }
 

@@ -141,11 +141,11 @@ use native_owner_fn::direct;
 use native_owner_fn::gather;
 #[allow(unused_imports)]
 use native_owner_fn::native_owner;
-#[path = "mmq_resident_gpu/chain_fn.rs"]
-mod chain_fn;
+#[path = "mmq_resident_gpu/resident_chain.rs"]
+mod resident_chain;
 #[allow(unused_imports)]
-use chain_fn::chain;
+use resident_chain::chain;
 #[allow(unused_imports)]
-use chain_fn::witness;
+use resident_chain::witness;
 #[path = "mmq_resident_gpu/impl_drop_for_livepacketalias.rs"]
 mod impl_drop_for_livepacketalias;

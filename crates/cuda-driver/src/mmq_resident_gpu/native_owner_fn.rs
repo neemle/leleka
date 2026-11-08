@@ -51,7 +51,8 @@ fn native_down_owner(
     input: &DeviceBuffer<'_>,
     [old, new]: [&mut DeviceBuffer<'_>; 2],
 ) {
-    c.project_routed_down_columns(raw_weight, input, old, 1, raw_format(dual.format)).unwrap();
+    c.project_routed_down_columns(raw_weight, input, old, DownColumns { total: 1, format: raw_format(dual.format) })
+        .unwrap();
     dual.native_down_columns(input, 1, new).unwrap();
     same(&download(new, 10240), &download(old, 10240), "dual grouped Down");
 }

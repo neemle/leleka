@@ -63,6 +63,17 @@ pub(crate) fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_DEFER_GUARDS").map_or(true, |v| v != "0"))
 }
 
+/// One deferred check: the status words (`bytes` of them at `status`), their `stride`, the streams to order after the
+/// readback and the labels of the guards.
+#[derive(Clone, Copy)]
+pub(crate) struct DeferredStatusCheck<'a> {
+    pub(crate) status: crate::ffi::BufferHandle,
+    pub(crate) bytes: usize,
+    pub(crate) stride: usize,
+    pub(crate) order: &'a [usize],
+    pub(crate) labels: &'a [&'static str],
+}
+
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod device {
     use super::evaluate;
@@ -164,15 +175,8 @@ mod device {
 
     /// Steps 2-3: copy the words out behind the kernels, record the event, order every other stream after it,
     /// remember the check.
-    pub(crate) fn finish(
-        context: &Context<'_>,
-        status: BufferHandle,
-        bytes: usize,
-        stream: usize,
-        stride: usize,
-        order: &[usize],
-        labels: &[&'static str],
-    ) -> Result<()> {
+    pub(crate) fn finish(context: &Context<'_>, stream: usize, spec: super::DeferredStatusCheck<'_>) -> Result<()> {
+        let super::DeferredStatusCheck { status, bytes, stride, order, labels } = spec;
         STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
             let st = guard.as_mut().ok_or(Error::ContextPoisoned)?;
@@ -236,15 +240,7 @@ mod unsupported {
     pub(crate) fn begin(_: &Context<'_>, _: BufferHandle, _: usize, _: usize, _: usize) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn finish(
-        _: &Context<'_>,
-        _: BufferHandle,
-        _: usize,
-        _: usize,
-        _: usize,
-        _: &[usize],
-        _: &[&'static str],
-    ) -> Result<()> {
+    pub(crate) fn finish(_: &Context<'_>, _: usize, _: super::DeferredStatusCheck<'_>) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn resolve(_: &Context<'_>) -> Result<()> {

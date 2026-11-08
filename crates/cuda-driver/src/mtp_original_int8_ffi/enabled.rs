@@ -49,7 +49,12 @@ macro_rules! sym {
         unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
     }};
 }
-type Dims = ([u32; 3], [u32; 3]);
+/// Grid, block and dynamic shared memory of one launch.
+#[derive(Clone, Copy)]
+struct LaunchShape {
+    dims: LaunchDims,
+    shared: u32,
+}
 fn open_libcuda() -> Library {
     // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and
     // null-checked next.
@@ -173,10 +178,10 @@ impl Module {
         check_launch_geometry(grid, block, shared, stream)?;
         let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
         rebuild_pointers(args);
-        self.launch_raw(f, (grid, block), shared, stream, args)
+        self.launch_raw(f, LaunchShape { dims: LaunchDims { grid, block }, shared }, stream, args)
     }
-    fn launch_raw(&self, f: usize, dims: Dims, shared: u32, stream: usize, args: &mut Arguments) -> Result<()> {
-        let (grid, block) = dims;
+    fn launch_raw(&self, f: usize, shape: LaunchShape, stream: usize, args: &mut Arguments) -> Result<()> {
+        let LaunchShape { dims: LaunchDims { grid, block }, shared } = shape;
         // SAFETY: the function belongs to the module this owner still holds (unloaded only by close_inner/Drop);
         // `stream` is a handle of a live stream owner that is synchronized before it is destroyed; every pointer
         // in `pointers` was rebuilt just above to point into the boxed, never-resized argument storage with the

@@ -51,20 +51,20 @@ fn original_first_gu21_gu23_nc4_full_products_tails_refusals_reset_and_cleanup()
     );
 }
 
-#[path = "grouped_gu21_gu23_nc4_gpu/upload_fn.rs"]
-mod upload_fn;
+#[path = "grouped_gu21_gu23_nc4_gpu/grouped_upload_run.rs"]
+mod grouped_upload_run;
 #[allow(unused_imports)]
-use upload_fn::down_weights;
+use grouped_upload_run::down_weights;
 #[allow(unused_imports)]
-use upload_fn::gu_weights;
+use grouped_upload_run::gu_weights;
 #[allow(unused_imports)]
-use upload_fn::input;
+use grouped_upload_run::input;
 #[allow(unused_imports)]
-use upload_fn::numeric;
+use grouped_upload_run::numeric;
 #[allow(unused_imports)]
-use upload_fn::read;
+use grouped_upload_run::read;
 #[allow(unused_imports)]
-use upload_fn::upload;
+use grouped_upload_run::upload;
 #[path = "grouped_gu21_gu23_nc4_gpu/guards_fn.rs"]
 mod guards_fn;
 #[allow(unused_imports)]

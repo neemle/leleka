@@ -127,7 +127,7 @@ fn grouped_down(
     let mut column = context.allocate(10240).unwrap();
     matrix.copy_from(literal).unwrap();
     let charge = context.allocated_bytes();
-    context.project_routed_down_columns(&matrix, hidden, &mut output, total, format).unwrap();
+    context.project_routed_down_columns(&matrix, hidden, &mut output, DownColumns { total, format }).unwrap();
     assert_eq!(context.allocated_bytes(), charge);
     let mut observed = vec![0; total * 10240];
     output.copy_to(&mut observed).unwrap();
@@ -204,7 +204,7 @@ impl<'c> Refusals<'c> {
     }
 
     fn down(&mut self, context: &Context<'_>, total: usize, format: RoutedFormat) -> Result<()> {
-        context.project_routed_down_columns(&self.matrix, &self.input, &mut self.output, total, format)
+        context.project_routed_down_columns(&self.matrix, &self.input, &mut self.output, DownColumns { total, format })
     }
 
     fn refuse_shapes(&mut self, device: &Device<'_>, context: &Context<'_>) {
@@ -220,7 +220,12 @@ impl<'c> Refusals<'c> {
         );
         let short = context.allocate(2556).unwrap();
         assert_eq!(
-            context.project_routed_down_columns(&self.matrix, &short, &mut self.output, 1, RoutedFormat::IQ4_NL),
+            context.project_routed_down_columns(
+                &self.matrix,
+                &short,
+                &mut self.output,
+                DownColumns { total: 1, format: RoutedFormat::IQ4_NL }
+            ),
             Err(Error::InvalidProjectionShape)
         );
         short.release().unwrap();
@@ -235,8 +240,7 @@ impl<'c> Refusals<'c> {
                 &self.matrix,
                 &foreign_input,
                 &mut self.output,
-                1,
-                RoutedFormat::IQ4_NL
+                DownColumns { total: 1, format: RoutedFormat::IQ4_NL }
             ),
             Err(Error::ContextMismatch)
         );
@@ -304,7 +308,10 @@ fn budget_failure(device: &Device<'_>, rig: &Refusals<'_>) {
     h.copy_from(&rig.valid).unwrap();
     o.copy_from(&rig.sentinel).unwrap();
     let charge = small.allocated_bytes();
-    assert_eq!(small.project_routed_down_columns(&w, &h, &mut o, 1, RoutedFormat::IQ4_NL), Err(Error::BudgetExceeded));
+    assert_eq!(
+        small.project_routed_down_columns(&w, &h, &mut o, DownColumns { total: 1, format: RoutedFormat::IQ4_NL }),
+        Err(Error::BudgetExceeded)
+    );
     assert_eq!(small.allocated_bytes(), charge);
     let mut after = vec![0; 10240];
     o.copy_to(&mut after).unwrap();

@@ -276,7 +276,12 @@ pub(super) fn combine_on_device<'ctx>(
     let shared = products.shared.as_ref().ok_or(Error::IdentityMismatch)?;
     let sg = products.sg.as_ref().ok_or(Error::IdentityMismatch)?;
     let mut prefix = batch.begin_combine(tokens, gemm).map_err(driver_error)?;
-    let _ = prefix.combine_from(route_weights, shared, sg, combine.dm, combine.slot, bo);
+    let _ = prefix.combine_from(
+        leleka_cuda_driver::MoeCombineInputs { route_weights, shared, sg },
+        combine.dm,
+        combine.slot,
+        bo,
+    );
     let completion = prefix.finish().map_err(driver_error)?;
     if completion.numerical_refusal().is_some() {
         return Err(Error::NonFinite);

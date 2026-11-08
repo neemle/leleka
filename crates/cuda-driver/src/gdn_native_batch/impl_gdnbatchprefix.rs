@@ -3,9 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[path = "impl_gdnbatchprefix/impl_gdnbatchprefix_2.rs"]
-mod impl_gdnbatchprefix_2;
-#[path = "impl_gdnbatchprefix/impl_gdnbatchprefix_2_2.rs"]
-mod impl_gdnbatchprefix_2_2;
-#[path = "impl_gdnbatchprefix/impl_gdnbatchprefix_3.rs"]
-mod impl_gdnbatchprefix_3;
+#[path = "impl_gdnbatchprefix/native_projection.rs"]
+mod native_projection;
+#[path = "impl_gdnbatchprefix/qkv_and_z_projections.rs"]
+mod qkv_and_z_projections;
+#[path = "impl_gdnbatchprefix/recurrence_and_output.rs"]
+mod recurrence_and_output;

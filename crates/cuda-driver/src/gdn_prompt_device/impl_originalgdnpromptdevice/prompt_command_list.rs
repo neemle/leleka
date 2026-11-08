@@ -17,6 +17,13 @@ struct Cmds<'f, 'ctx> {
     list: Vec<DeviceCommand>,
 }
 
+/// A projection matrix: its GGUF format and the `(rows, depth)` shape.
+#[derive(Clone, Copy)]
+struct NativeMatrix {
+    format: GdnNativeFormat,
+    shape: (usize, usize),
+}
+
 /// Index offset of the element-parallel dequantization kernel of a format.
 fn dequant_offset(format: GdnNativeFormat) -> usize {
     match format {
@@ -89,12 +96,12 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
     /// Dequantizes `weight` into the scratch and multiplies it with `input`.
     fn native(
         &mut self,
-        format: GdnNativeFormat,
+        matrix: NativeMatrix,
         input: ffi::BufferHandle,
         weight: ffi::BufferHandle,
         output: ffi::BufferHandle,
-        shape: (usize, usize),
     ) -> Result<()> {
+        let NativeMatrix { format, shape } = matrix;
         let (n, k) = shape;
         if self.fast_dequant {
             self.dequant_stage(format, weight, shape)?;
@@ -149,11 +156,11 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
     }
     fn projections(&mut self, formats: [GdnNativeFormat; 3]) -> Result<()> {
         let (hd, fused) = (self.hd, self.fused);
-        self.native(formats[0], hd.c.mixed, hd.w[0], hd.c.p.qkv, (C, N))?;
+        self.native(NativeMatrix { format: formats[0], shape: (C, N) }, hd.c.mixed, hd.w[0], hd.c.p.qkv)?;
         if !fused {
             self.scan(GdnBatchStage::Qkv, hd.c.p.qkv)?;
         }
-        self.native(formats[1], hd.c.mixed, hd.w[1], hd.c.p.z, (ZV, N))?;
+        self.native(NativeMatrix { format: formats[1], shape: (ZV, N) }, hd.c.mixed, hd.w[1], hd.c.p.z)?;
         if !fused {
             self.scan(GdnBatchStage::Z, hd.c.p.z)?;
         }
@@ -301,7 +308,7 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
         } else {
             self.out_norm()?;
         }
-        self.native(format, hd.c.p.yh, hd.w[2], hd.c.bo, (N, ZV))?;
+        self.native(NativeMatrix { format, shape: (N, ZV) }, hd.c.p.yh, hd.w[2], hd.c.bo)?;
         self.scan(GdnBatchStage::Bo, hd.c.bo)
     }
     fn out_norm_fused(&mut self) -> Result<()> {

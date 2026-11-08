@@ -174,7 +174,12 @@ pub(super) fn launch_down_plain<'ctx>(
     format: RoutedFormat,
 ) -> Result<std::result::Result<(), DriverError>> {
     Ok(match matrix {
-        CachedMoeMatrix::Raw(raw) => context.project_routed_down_columns(raw, input, out, columns, format),
+        CachedMoeMatrix::Raw(raw) => context.project_routed_down_columns(
+            raw,
+            input,
+            out,
+            leleka_cuda_driver::DownColumns { total: columns, format },
+        ),
         CachedMoeMatrix::Dual(actual, owner) => {
             if dual_routed_format(actual) != format {
                 return Err(Error::IdentityMismatch);

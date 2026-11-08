@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::CurrentGuard;
+use crate::deferred_status::DeferredStatusCheck;
 use crate::ple_batch_ffi::Blas;
 
 /// The host buffers a run owns until the vendor stream and readback drain; leaked on an uncertain drain.
@@ -110,14 +111,14 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         &mut self,
         (lease, workspace): (&mut OriginalPromptRows<'_, '_, '_>, &mut NativeBatchWorkspace<'ctx>),
         (guard, op, buffers): (CurrentGuard<'ctx, 'ctx>, Result<()>, RunBuffers),
-        (spec, order, labels): (StatusSpec, &[usize], &[&'static str]),
+        ((status, status_bytes, stride), order, labels): (StatusSpec, &[usize], &[&'static str]),
     ) -> Result<()> {
-        let (status, status_bytes, stride) = spec;
         // a poisoned workspace is a queueing failure like any other: the guard is popped and the buffers are kept
         let stream = workspace.blas().map(|blas| blas.stream());
         let queued = match (op, stream) {
             (Ok(()), Ok(stream)) => {
-                crate::deferred_status::finish(self.context, status, status_bytes, stream, stride, order, labels)
+                let spec = DeferredStatusCheck { status, bytes: status_bytes, stride, order, labels };
+                crate::deferred_status::finish(self.context, stream, spec)
             }
             (Err(error), _) | (Ok(()), Err(error)) => Err(error),
         };

@@ -6,15 +6,8 @@ use super::*;
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     /// `Self::kernel` for this program: no dynamic shared memory and `block` threads in x.
-    fn kernel1(
-        cmds: &mut Vec<Cmd>,
-        asset: usize,
-        index: usize,
-        grid: [u32; 3],
-        block: u32,
-        args: Vec<A>,
-    ) -> Result<()> {
-        Self::kernel(cmds, asset, index, grid, [block, 1, 1], 0, args)
+    fn kernel1(cmds: &mut Vec<Cmd>, at: KernelAt, grid: [u32; 3], block: u32, args: Vec<A>) -> Result<()> {
+        Self::kernel(cmds, at, KernelShape { grid, block: [block, 1, 1], shared: 0 }, args)
     }
     fn gemm(x: BufferHandle, w: BufferHandle, y: BufferHandle, shape: [usize; 3]) -> Cmd {
         let [rows, n, k] = shape;
@@ -63,7 +56,8 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let (r, nb, wh) = (&blk.st.r, blk.nb, &blk.st.wh);
         let emb = self.embed_rows(cmds, blk, embedding)?;
         let e2 = r.address(1, nb * 10240)?;
-        self.project(cmds, r, emb, wh[1].qwen_address(), e2, nb, 2560, 0, 2)?;
+        let io = ProjectionAddresses { x: emb, w: wh[1].qwen_address(), y: e2 };
+        self.project(cmds, r, io, ProjectionDims { rows: nb, out: 2560, bound_slot: 0, stage: 2 })?;
         self.finite(cmds, e2, nb * 2560, 2)?;
         Ok(e2)
     }
@@ -75,13 +69,13 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     ) -> Result<u64> {
         let (r, nb, wh) = (&blk.st.r, blk.nb, &blk.st.wh);
         let iota = vec![A::U64(r.address(18, nb * 16)?), A::I32((nb * 4) as i32)];
-        Self::kernel1(cmds, 0, 9, [(nb * 4).div_ceil(256) as u32, 1, 1], 256, iota)?;
+        Self::kernel1(cmds, KernelAt::new(0, 9), [(nb * 4).div_ceil(256) as u32, 1, 1], 256, iota)?;
         let emb = r.address(0, nb * 10240)?;
         let tok = r.address(16, nb * 4)?;
         Self::lookup(cmds, blk, &embedding.kind, (tok, emb))?;
         self.finite(cmds, emb, nb * 2560, 0)?;
         let norm = vec![A::U64(emb), A::U64(wh[0].qwen_address()), A::I64(2560), A::I64(2560), A::F32(1e-6)];
-        Self::kernel1(cmds, 0, 0, [nb as u32, 1, 1], 256, norm)?;
+        Self::kernel1(cmds, KernelAt::new(0, 0), [nb as u32, 1, 1], 256, norm)?;
         self.finite(cmds, emb, nb * 2560, 1)?;
         Ok(emb)
     }
@@ -105,14 +99,14 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
                     A::U64((2560 / group) as u64),
                     A::U64(emb),
                 ];
-                Self::kernel1(cmds, 0, 5, [10, nb as u32, 1], 256, args)
+                Self::kernel1(cmds, KernelAt::new(0, 5), [10, nb as u32, 1], 256, args)
             }
         }
     }
     fn lookup_native(cmds: &mut Vec<Cmd>, nb: usize, format: (i32, usize), at: (u64, (u64, u64))) -> Result<()> {
         let ((kind, row_bytes), (eh, (tok, emb))) = (format, at);
         let args = vec![A::I32(kind), A::U64(eh), A::U64(row_bytes as u64), A::U64(tok), A::I64(2560), A::U64(emb)];
-        Self::kernel1(cmds, 1, 0, [10, nb as u32, 1], 32, args)
+        Self::kernel1(cmds, KernelAt::new(1, 0), [10, nb as u32, 1], 32, args)
     }
     /// The hidden state of the main model: copied from the residual, normed and projected; returns the projection.
     fn hidden_phase(&self, cmds: &mut Vec<Cmd>, blk: &Block<'_>) -> Result<u64> {
@@ -122,9 +116,10 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let src = st.rh.checked_subspan(st.rbytes, blk.b0 * 40960, nb * 40960)?.qwen_address();
         cmds.push(Cmd::Copy { dst: hn, src, bytes: nb * 40960 });
         let norm = vec![A::U64(hn), A::U64(st.wh[2].qwen_address()), A::I64(10240), A::I64(10240), A::F32(1e-6)];
-        Self::kernel1(cmds, 0, 0, [nb as u32, 1, 1], 256, norm)?;
+        Self::kernel1(cmds, KernelAt::new(0, 0), [nb as u32, 1, 1], 256, norm)?;
         self.finite(cmds, hn, nb * 10240, 3)?;
-        self.project(cmds, r, hn, st.wh[3].qwen_address(), h2, nb * 4, 2560, 1, 4)?;
+        let io = ProjectionAddresses { x: hn, w: st.wh[3].qwen_address(), y: h2 };
+        self.project(cmds, r, io, ProjectionDims { rows: nb * 4, out: 2560, bound_slot: 1, stage: 4 })?;
         self.finite(cmds, h2, nb * 10240, 4)?;
         Ok(h2)
     }
@@ -139,17 +134,17 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     fn gr_norm(&self, cmds: &mut Vec<Cmd>, blk: &Block<'_>, g: &GrBufs, hidden: (u64, u64)) -> Result<()> {
         let (nb, wh4) = (blk.nb, blk.st.wh[4].qwen_address());
         let broadcast = vec![A::U64(hidden.0), A::U64(hidden.1), A::U64(g.rm), A::I64(2560), A::I32(4)];
-        Self::kernel1(cmds, 0, 4, [40, nb as u32, 1], 256, broadcast)?;
+        Self::kernel1(cmds, KernelAt::new(0, 4), [40, nb as u32, 1], 256, broadcast)?;
         self.finite(cmds, g.rm, nb * 10240, 5)?;
         let norm = vec![A::U64(g.rm), A::U64(wh4), A::F32(1e-6), A::U64(g.grs), A::U64(g.xn), A::U64(0)];
-        Self::kernel1(cmds, 0, 1, [(nb * 4) as u32, 1, 1], 256, norm)?;
+        Self::kernel1(cmds, KernelAt::new(0, 1), [(nb * 4) as u32, 1, 1], 256, norm)?;
         self.finite(cmds, g.grs, nb * 4, 6)?;
         let grid = [(nb * 10240).div_ceil(256) as u32, 1, 1];
         let scan =
             vec![A::U64(g.rm), A::U64(g.grs), A::U64(wh4), A::U64(self.status(6)?.qwen_address()), A::I64(nb as i64)];
-        Self::kernel1(cmds, 0, 12, grid, 256, scan)?;
+        Self::kernel1(cmds, KernelAt::new(0, 12), grid, 256, scan)?;
         let args = vec![A::U64(g.xn), A::I32((nb * 10240) as i32), A::U64(self.status(6)?.qwen_address())];
-        Self::kernel1(cmds, 0, 14, grid, 256, args)
+        Self::kernel1(cmds, KernelAt::new(0, 14), grid, 256, args)
     }
     fn gr_down(&self, cmds: &mut Vec<Cmd>, blk: &Block<'_>, g: &GrBufs) -> Result<()> {
         let (r, nb) = (&blk.st.r, blk.nb);
@@ -157,11 +152,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         self.finite(cmds, g.lo, nb * 320, 7)?;
         let grid = [(nb * 320).div_ceil(256) as u32, 1, 1];
         let round = vec![A::U64(g.lo), A::U64(g.lo16), A::U64(0), A::I64((nb * 320) as i64)];
-        Self::kernel1(cmds, 0, 2, grid, 256, round)?;
+        Self::kernel1(cmds, KernelAt::new(0, 2), grid, 256, round)?;
         let scan = vec![A::U64(g.lo), A::U64(self.status(8)?.qwen_address()), A::I64(nb as i64)];
-        Self::kernel1(cmds, 0, 13, grid, 256, scan)?;
+        Self::kernel1(cmds, KernelAt::new(0, 13), grid, 256, scan)?;
         let args = vec![A::U64(g.lo16), A::I32((nb * 320) as i32), A::U64(self.status(8)?.qwen_address())];
-        Self::kernel1(cmds, 0, 14, grid, 256, args)
+        Self::kernel1(cmds, KernelAt::new(0, 14), grid, 256, args)
     }
     fn gr_up(&self, cmds: &mut Vec<Cmd>, blk: &Block<'_>, g: &GrBufs) -> Result<()> {
         let (r, nb, wh4) = (&blk.st.r, blk.nb, blk.st.wh[4].qwen_address());
@@ -178,11 +173,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             A::U64(g.mixedh),
             A::U64(0),
         ];
-        Self::kernel1(cmds, 0, 3, [(nb * 2560).div_ceil(256) as u32, 1, 1], 256, mix)?;
+        Self::kernel1(cmds, KernelAt::new(0, 3), [(nb * 2560).div_ceil(256) as u32, 1, 1], 256, mix)?;
         let grid = [(nb * 10240).div_ceil(256) as u32, 1, 1];
         let status = A::U64(self.status(10)?.qwen_address());
         let scan = vec![A::U64(g.rm), A::U64(g.grs), A::U64(wh4), A::U64(g.gated), status, A::I64(nb as i64)];
-        Self::kernel1(cmds, 0, 15, grid, 256, scan)?;
+        Self::kernel1(cmds, KernelAt::new(0, 15), grid, 256, scan)?;
         self.finite(cmds, g.mixed, nb * 2560, 10)
     }
     /// K and V projections of the mixed state, K norm and rope; returns their addresses.
@@ -190,9 +185,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let (r, nb, wh) = (&blk.st.r, blk.nb, &blk.st.wh);
         let kc = r.address(14, nb * 2048)?;
         let vc = r.address(15, nb * 2048)?;
-        self.project(cmds, r, mixed, wh[7].qwen_address(), kc, nb, 512, 0, 11)?;
+        let io = ProjectionAddresses { x: mixed, w: wh[7].qwen_address(), y: kc };
+        self.project(cmds, r, io, ProjectionDims { rows: nb, out: 512, bound_slot: 0, stage: 11 })?;
         self.finite(cmds, kc, nb * 512, 11)?;
-        self.project(cmds, r, mixed, wh[8].qwen_address(), vc, nb, 512, 0, 12)?;
+        let io = ProjectionAddresses { x: mixed, w: wh[8].qwen_address(), y: vc };
+        self.project(cmds, r, io, ProjectionDims { rows: nb, out: 512, bound_slot: 0, stage: 12 })?;
         self.finite(cmds, vc, nb * 512, 12)?;
         self.k_norm_rope(cmds, blk, kc, policy)?;
         Ok((kc, vc))
@@ -200,7 +197,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     fn k_norm_rope(&self, cmds: &mut Vec<Cmd>, blk: &Block<'_>, kc: u64, policy: &DraftKvPolicy) -> Result<()> {
         let nb = blk.nb;
         let norm = vec![A::U64(kc), A::U64(blk.st.wh[9].qwen_address()), A::I64(256), A::I64(256), A::F32(1e-6)];
-        Self::kernel1(cmds, 0, 0, [(nb * 2) as u32, 1, 1], 256, norm)?;
+        Self::kernel1(cmds, KernelAt::new(0, 0), [(nb * 2) as u32, 1, 1], 256, norm)?;
         self.finite(cmds, kc, nb * 512, 13)?;
         let rope = vec![
             A::U64(kc),
@@ -217,7 +214,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             A::U64(0),
             A::Words3([0; 3]),
         ];
-        Self::kernel1(cmds, 0, 6, [(nb * 2) as u32, 1, 1], 32, rope)?;
+        Self::kernel1(cmds, KernelAt::new(0, 6), [(nb * 2) as u32, 1, 1], 32, rope)?;
         self.finite(cmds, kc, nb * 512, 14)
     }
     /// Appends the block's K and V to the real drafter KV ring and runs the append kernels.
@@ -226,9 +223,9 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         rows: &mut OriginalPromptRows<'_, '_, '_>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
-        blk: &Block<'_>,
-        kv: (u64, u64),
+        appended: AppendBlock<'_>,
     ) -> Result<()> {
+        let AppendBlock { blk, kv } = appended;
         let mapped = ring.mapped()?;
         let mut host = [0u64; 8];
         for (i, n) in HOST_RUNS.into_iter().enumerate() {
@@ -248,7 +245,12 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     ) -> Result<()> {
         let (kv, ra, host) = operands;
         let args = Self::append_args(blk, kv, ra, host);
-        Self::kernel(append, 0, 7, [blk.nb as u32, 2, 8], [64, 1, 1], 0, args)?;
+        Self::kernel(
+            append,
+            KernelAt::new(0, 7),
+            KernelShape { grid: [blk.nb as u32, 2, 8], block: [64, 1, 1], shared: 0 },
+            args,
+        )?;
         let status = self.status(15)?.qwen_address();
         let commit = vec![
             A::U64(ra[2]),
@@ -258,7 +260,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             A::I32(blk.nb as i32),
             A::U64(status),
         ];
-        Self::kernel1(append, 0, 10, [64, 1, 1], 256, commit)
+        Self::kernel1(append, KernelAt::new(0, 10), [64, 1, 1], 256, commit)
     }
     fn ring_addresses(ring: &MtpOriginalInt8<'ctx>) -> Result<[u64; 5]> {
         Ok([ring.address(0)?, ring.address(1)?, ring.address(2)?, ring.address(3)?, ring.address(4)?])

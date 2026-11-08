@@ -69,9 +69,7 @@ impl<'ctx> NativeActivation<'ctx> {
     pub(super) fn append(
         &self,
         commands: &mut Vec<QueuedCommand>,
-        input: ffi::BufferHandle,
-        packed: ffi::BufferHandle,
-        status: ffi::BufferHandle,
+        [input, packed, status]: [ffi::BufferHandle; 3],
         l: Layout,
     ) -> Result<()> {
         self.check()?;

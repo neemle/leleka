@@ -1,6 +1,6 @@
 #![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 
-use leleka_cuda_driver::{Context, Device, DeviceBuffer, Driver, Error};
+use leleka_cuda_driver::{Context, Device, DeviceBuffer, Driver, Error, MatvecDims};
 
 // Recorded binary32 expectations, independent of wrapper code and PTX output.
 const ARITHMETIC: &[(&[u32], &[u32], u32)] = &[
@@ -128,7 +128,12 @@ fn launch_matvec(
     output: &mut DeviceBuffer<'_>,
 ) {
     context
-        .matvec_f32(inputs[0], inputs[1], output, case.matrix.len() / case.vector.len(), case.vector.len())
+        .matvec_f32(
+            inputs[0],
+            inputs[1],
+            output,
+            MatvecDims { rows: case.matrix.len() / case.vector.len(), columns: case.vector.len() },
+        )
         .expect("installed-driver matvec launch, sync and restoration");
 }
 
@@ -175,7 +180,9 @@ fn shared_input(device: &Device<'_>) {
     let input = upload(&context, &[1.0, -2.0, 3.0]);
     let mut output = upload(&context, &[f32::NAN]);
     assert_eq!(context.allocated_bytes(), 16, "shared input charged once");
-    context.matvec_f32(&input, &input, &mut output, 1, 3).expect("shared immutable input");
+    context
+        .matvec_f32(&input, &input, &mut output, MatvecDims { rows: 1, columns: 3 })
+        .expect("shared immutable input");
     assert_output(&output, &[14.0]);
     assert_eq!(read(&input), bytes(&[1.0, -2.0, 3.0]));
     input.release().expect("shared input free");
@@ -188,8 +195,14 @@ fn foreign_refusal(first: &Context<'_>, second: &Context<'_>) {
     let matrix = upload(first, &[2.0]);
     let vector = upload(second, &[3.0]);
     let mut output = upload(second, &[-0.0]);
-    assert_eq!(second.matvec_f32(&matrix, &vector, &mut output, 1, 1), Err(Error::ContextMismatch));
-    assert_eq!(second.matvec_f32(&vector, &vector, &mut output, 0, 1), Err(Error::InvalidMatvecShape));
+    assert_eq!(
+        second.matvec_f32(&matrix, &vector, &mut output, MatvecDims { rows: 1, columns: 1 }),
+        Err(Error::ContextMismatch)
+    );
+    assert_eq!(
+        second.matvec_f32(&vector, &vector, &mut output, MatvecDims { rows: 0, columns: 1 }),
+        Err(Error::InvalidMatvecShape)
+    );
     assert_eq!(read(&output), bytes(&[-0.0]), "refusals preserve output");
     assert_eq!(first.allocated_bytes(), 4);
     assert_eq!(second.allocated_bytes(), 8);

@@ -308,7 +308,15 @@ fn queue_program<'c>(prefix: &mut GdnFusedPrefix<'c, '_>, b: &'c RunBuffers<'c>,
     prefix.scan_inputs(&b.qkv, &b.z)?;
     prefix.seed_state(if from_resident { Some(&b.resident) } else { None }, &b.next_state)?;
     prefix.conv_l2(&b.hist, &b.conv, &b.h, EPS)?;
-    prefix.ab(&b.mixed, &b.wa, &b.wb, &b.dt, &b.a, &b.gate, &b.beta)?;
+    prefix.ab(GdnAbBuffers {
+        mixed: &b.mixed,
+        w_alpha: &b.wa,
+        w_beta: &b.wb,
+        dt: &b.dt,
+        ssm_a: &b.a,
+        gate: &b.gate,
+        beta: &b.beta,
+    })?;
     prefix.step_norm(&b.gamma, &b.y, EPS)?;
     prefix.fetch_candidate()
 }

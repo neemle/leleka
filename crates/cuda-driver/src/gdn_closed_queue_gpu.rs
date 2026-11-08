@@ -96,15 +96,15 @@ use bytes_fn::read;
 use bytes_fn::scalar;
 #[allow(unused_imports)]
 use bytes_fn::upload;
-#[path = "gdn_closed_queue_gpu/columns_pair_fn.rs"]
-mod columns_pair_fn;
+#[path = "gdn_closed_queue_gpu/columns_pair_cases.rs"]
+mod columns_pair_cases;
 #[allow(unused_imports)]
-use columns_pair_fn::clean_pair;
+use columns_pair_cases::clean_pair;
 #[allow(unused_imports)]
-use columns_pair_fn::columns_pair;
+use columns_pair_cases::compare;
 #[allow(unused_imports)]
-use columns_pair_fn::compare;
+use columns_pair_cases::refusal_case;
 #[allow(unused_imports)]
-use columns_pair_fn::refusal_case;
+use columns_pair_cases::refuse;
 #[allow(unused_imports)]
-use columns_pair_fn::refuse;
+use columns_pair_cases::{ColumnsCase, ColumnsPoison, columns_pair};

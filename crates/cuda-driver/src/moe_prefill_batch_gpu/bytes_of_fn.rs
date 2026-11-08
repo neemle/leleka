@@ -99,14 +99,7 @@ pub(super) fn q8_0(rows: usize, cols: usize, salt: usize) -> (Vec<u8>, Vec<u16>)
     (blocks, half)
 }
 impl HostGemm {
-    pub(super) fn run(
-        &self,
-        bf16: bool,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    pub(super) fn run(&self, bf16: bool, [x, w, y]: [&DeviceBuffer<'_>; 3], shape: GemmShape) -> Result<()> {
         self.calls.set(self.calls.get() + 1);
         let mut xb = vec![0u8; x.len()];
         x.copy_to(&mut xb)?;
@@ -167,10 +160,10 @@ impl GdnGemm for HostGemm {
         GdnStream::default_stream()
     }
     fn f16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
-        self.run(false, x, w, y, shape)
+        self.run(false, [x, w, y], shape)
     }
     fn bf16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
-        self.run(true, x, w, y, shape)
+        self.run(true, [x, w, y], shape)
     }
 }
 

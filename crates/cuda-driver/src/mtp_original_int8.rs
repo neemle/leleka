@@ -7,7 +7,7 @@ mod abi;
 #[path = "mtp_original_ring_state.rs"]
 mod ring_state;
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
-use abi::{Arg, Arguments, MappedOwner, Module};
+use abi::{Arg, Arguments, LaunchDims, MappedOwner, Module};
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
     rc::Rc,
@@ -57,7 +57,7 @@ pub struct MtpInt8OwnerId(Rc<Origin>);
 
 #[path = "mtp_original_logical_prefix.rs"]
 mod logical_prefix;
-pub use logical_prefix::OriginalMtpSkippedPrefix;
+pub use logical_prefix::{OriginalMtpSkipPrior, OriginalMtpSkippedPrefix};
 // The literal prefill producer is an MTP child because it borrows this
 // owner's private ring/state types.  Its public contracts are re-exported by
 // the crate integration point below.
@@ -65,7 +65,7 @@ pub use logical_prefix::OriginalMtpSkippedPrefix;
 mod prefill;
 pub(crate) use prefill::session_assets_sealed;
 pub use prefill::{
-    CompletedDraftKv, CompletedOriginalMtpDraft, DraftKvFallback, DraftKvOutcome, DraftKvPolicy,
+    CompletedDraftKv, CompletedOriginalMtpDraft, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy,
     OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpEmbedding, OriginalMtpForwardProgram,
     OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpPrefill, OriginalMtpPrefillWeights,
     OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights,

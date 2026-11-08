@@ -175,7 +175,10 @@ fn matvec_private_admission_refuses_without_cuda() {
     let matrix = make(Some(ffi::BufferHandle::synthetic(4)));
     let vector = make(Some(ffi::BufferHandle::synthetic(8)));
     let mut output = make(Some(ffi::BufferHandle::synthetic(12)));
-    assert_eq!(context.matvec_f32(&matrix, &vector, &mut output, 1, 1), Err(Error::ContextPoisoned));
+    assert_eq!(
+        context.matvec_f32(&matrix, &vector, &mut output, MatvecDims { rows: 1, columns: 1 }),
+        Err(Error::ContextPoisoned)
+    );
     // No native context exists in this test. Pure allocation identity and
     // extent instruments supply the remaining impossible-safe-call cases.
     assert_eq!(context.allocated_bytes(), 12);

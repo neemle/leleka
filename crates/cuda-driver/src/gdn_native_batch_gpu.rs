@@ -153,19 +153,19 @@ use bytes_of_fn::pattern;
 #[allow(unused_imports)]
 use bytes_of_fn::q8_0;
 #[allow(unused_imports)]
-use bytes_of_fn::reference;
-#[allow(unused_imports)]
 use bytes_of_fn::sigm;
 #[allow(unused_imports)]
 use bytes_of_fn::words_of;
-#[path = "gdn_native_batch_gpu/impl_hostgemm.rs"]
-mod impl_hostgemm;
 #[allow(unused_imports)]
-use impl_hostgemm::mismatch;
+use bytes_of_fn::{Projections, reference};
+#[path = "gdn_native_batch_gpu/host_gemm_adapter.rs"]
+mod host_gemm_adapter;
 #[allow(unused_imports)]
-use impl_hostgemm::read;
+use host_gemm_adapter::mismatch;
 #[allow(unused_imports)]
-use impl_hostgemm::upload;
+use host_gemm_adapter::read;
+#[allow(unused_imports)]
+use host_gemm_adapter::upload;
 #[path = "gdn_native_batch_gpu/run_case_fn.rs"]
 mod run_case_fn;
 #[allow(unused_imports)]

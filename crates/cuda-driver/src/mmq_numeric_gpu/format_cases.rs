@@ -6,14 +6,8 @@ use super::*;
 /// (kind, rows, columns, raw weight bytes, zero tail bytes) of one format.
 type Shape = (u32, usize, usize, usize, usize);
 
-pub(super) fn cases(
-    receipt: &Receipt,
-    kind: u32,
-    rows: usize,
-    columns: usize,
-    raw: usize,
-    tail: usize,
-) -> (Vec<u8>, Vec<Case>) {
+pub(super) fn cases(receipt: &Receipt, shape: Shape) -> (Vec<u8>, Vec<Case>) {
+    let (kind, rows, columns, raw, tail) = shape;
     let weights = receipt.read(&format!("type{kind}-t4/weights.bin"));
     assert_eq!(weights.len(), raw);
     let mut cases = Vec::new();

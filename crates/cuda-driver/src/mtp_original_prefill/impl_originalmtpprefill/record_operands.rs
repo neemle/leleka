@@ -21,7 +21,8 @@ pub(in super::super) const WEIGHT_EXTENTS: [usize; 10] = [
     1024,
 ];
 
-/// What the caller of `record` supplies besides the buffers.
+/// What the caller of `record` supplies besides the buffers: the prior snapshot, the tokens, the cells, the policy,
+/// and the weights and embedding table.
 #[derive(Clone, Copy)]
 pub(in super::super) struct Call<'a> {
     pub(in super::super) prior: &'a MtpInt8Snapshot,
@@ -29,6 +30,59 @@ pub(in super::super) struct Call<'a> {
     pub(in super::super) cell0: usize,
     pub(in super::super) first_needed: usize,
     pub(in super::super) policy: &'a DraftKvPolicy,
+    pub(in super::super) weights: &'a OriginalMtpPrefillWeights<'a, 'a>,
+    pub(in super::super) embedding: &'a OriginalMtpEmbedding<'a, 'a>,
+}
+
+/// The workspace and ring one `record` walk mutates, with its cancellation poll.
+pub(in super::super) struct RecordRun<'a, 'ctx, C> {
+    pub(in super::super) workspace: &'a mut NativeBatchWorkspace<'ctx>,
+    pub(in super::super) ring: &'a mut MtpOriginalInt8<'ctx>,
+    pub(in super::super) cancelled: &'a mut C,
+}
+
+/// A block and the addresses of its computed K and V.
+pub(in super::super) struct AppendBlock<'a> {
+    pub(in super::super) blk: &'a Block<'a>,
+    pub(in super::super) kv: (u64, u64),
+}
+
+/// A kernel of the program: its asset (module) and entry index.
+#[derive(Clone, Copy)]
+pub(in super::super) struct KernelAt {
+    pub(in super::super) asset: usize,
+    pub(in super::super) index: usize,
+}
+impl KernelAt {
+    /// The kernel `index` of module `asset`.
+    pub(in super::super) const fn new(asset: usize, index: usize) -> Self {
+        Self { asset, index }
+    }
+}
+
+/// The launch shape of a kernel: grid, block and dynamic shared memory.
+#[derive(Clone, Copy)]
+pub(in super::super) struct KernelShape {
+    pub(in super::super) grid: [u32; 3],
+    pub(in super::super) block: [u32; 3],
+    pub(in super::super) shared: u32,
+}
+
+/// The device addresses of one projection: the activation, the weight and the output.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ProjectionAddresses {
+    pub(in super::super) x: u64,
+    pub(in super::super) w: u64,
+    pub(in super::super) y: u64,
+}
+
+/// The shape of one projection: its rows and output width, the expert-bound slot and the finite-status stage.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ProjectionDims {
+    pub(in super::super) rows: usize,
+    pub(in super::super) out: usize,
+    pub(in super::super) bound_slot: usize,
+    pub(in super::super) stage: usize,
 }
 
 /// The outcome of the checks that precede any device work: run from row `r0`, or finish with an outcome.

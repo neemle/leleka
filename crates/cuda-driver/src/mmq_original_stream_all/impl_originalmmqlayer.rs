@@ -15,10 +15,20 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
         self.enqueue_zeroes(transport, stream, group, (gu, down))?;
-        self.enqueue_global_project(transport, stream, formats[0], WG, XQ, GU, false, self.width(formats[0])?)?;
+        self.enqueue_global_project(
+            transport,
+            stream,
+            ProjectSpec { format: formats[0], down: false, width: self.width(formats[0])? },
+            ProjectSlots { weights: WG, packed: XQ, out: GU },
+        )?;
         let h = self.enqueue_hidden_checks(transport, stream, (group, nr))?;
         self.enqueue_quantize_phase(transport, stream, (group, nr), h)?;
-        self.enqueue_global_project(transport, stream, formats[2], WD, HQ, D, true, self.width(formats[2])?)?;
+        self.enqueue_global_project(
+            transport,
+            stream,
+            ProjectSpec { format: formats[2], down: true, width: self.width(formats[2])? },
+            ProjectSlots { weights: WD, packed: HQ, out: D },
+        )?;
         self.enqueue_down_finite(transport, stream, (group, nr))
     }
     /// Zero the four group flags and the gate/up and down weight slots.
@@ -152,13 +162,11 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         &self,
         transport: &mut Transport<'ctx>,
         stream: &mut OriginalGpuStream<'ctx>,
-        format: MmqFormat,
-        weights: usize,
-        packed: usize,
-        out: usize,
-        down: bool,
-        width: u32,
+        spec: ProjectSpec,
+        slots: ProjectSlots,
     ) -> Result<()> {
+        let ProjectSpec { format, down, width } = spec;
+        let ProjectSlots { weights, packed, out } = slots;
         let b = self.bank()?;
         let plan = self.project_plan(b, format, down, width)?;
         let h = self.project_handles(&plan, (weights, packed, out), (down, width))?;
@@ -174,11 +182,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         &mut self,
         read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
         forward: &mut crate::OriginalStreamAllForward<'_, '_, '_, '_, 'ctx>,
-        layer: u8,
-        experts: &[u32],
-        formats: [MmqFormat; 3],
+        layer: OriginalStreamAllLayer<'_>,
         host_allowance: usize,
     ) -> Result<()> {
+        let OriginalStreamAllLayer { layer, experts, formats } = layer;
         self.check_stream_all_request(read, experts)?;
         let transport = Transport::new(self.workspace.context, experts.len().div_ceil(16), host_allowance)?;
         let mut producer = Producer { layer: self, transport, formats, experts, layer_id: layer };

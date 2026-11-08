@@ -42,6 +42,24 @@ struct Admitted {
     bytes: usize,
 }
 
+/// The admitted weights window, input, output and status word of one multiply launch.
+struct MultiplyOperands<'a> {
+    weights: &'a Admitted,
+    input: &'a Admitted,
+    output: &'a Admitted,
+    status: &'a Admitted,
+}
+
+/// The device buffers of one decode-then-multiply: the staged packet, the weights window it decodes into, the input,
+/// the output and the status word.
+pub struct DecodeMultiplyBuffers<'a, 'b> {
+    pub packet: &'a DeviceBuffer<'b>,
+    pub weights: &'a mut DeviceBuffer<'b>,
+    pub input: &'a DeviceBuffer<'b>,
+    pub output: &'a mut DeviceBuffer<'b>,
+    pub status: &'a mut DeviceBuffer<'b>,
+}
+
 type Launch = (ffi::FunctionHandle, [u32; 3], [u32; 3], ffi::KarLevelsArgs);
 
 /// One expert matrix: its decode window, its multiply shape and its staged

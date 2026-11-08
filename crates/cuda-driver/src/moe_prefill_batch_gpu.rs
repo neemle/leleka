@@ -111,12 +111,12 @@ use bytes_of_fn::words_of;
 #[path = "moe_prefill_batch_gpu/impl_fixture.rs"]
 mod impl_fixture;
 #[allow(unused_imports)]
-use impl_fixture::run_case;
+use impl_fixture::{Window, run_case};
 #[path = "moe_prefill_batch_gpu/program_cases_fn.rs"]
 mod program_cases_fn;
 #[allow(unused_imports)]
 use program_cases_fn::run_program_cases;
-#[path = "moe_prefill_batch_gpu/check_clean_fn.rs"]
-mod check_clean_fn;
+#[path = "moe_prefill_batch_gpu/clean_window_check.rs"]
+mod clean_window_check;
 #[allow(unused_imports)]
-use check_clean_fn::check_clean;
+use clean_window_check::check_clean;

@@ -7,10 +7,11 @@ pub use device_slab::{DeviceSlice, SlabAllocator, SlabPolicy, SlabStats};
 pub use gdn_state_finite_guard::GdnStateFiniteGuard;
 pub use head_greedy::{HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace};
 pub use mmq::resident::original_group::{
-    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, original_mmq_group_bank_bytes,
+    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, OriginalStreamAllLayer, RingExperts,
+    original_mmq_group_bank_bytes,
 };
 pub use mmq::resident::{FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace};
-pub use mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqWeights};
+pub use mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqRequest, MmqWeights};
 pub use mtp_dense_kv::MTP_ORIGINAL_WINDOW;
 pub use mtp_dense_kv::MtpDenseKvRing;
 pub use mtp_dense_kv::{
@@ -58,34 +59,40 @@ pub use serving_context::{
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::batch_gr_preview::GrBatchModule;
+pub use qwen_dispatch::batch_gr_preview::{GrInjectBuffers, GrNormBuffers};
 
 pub use qwen_dispatch::qwen_shared_tail::{
     SharedDownKind, SharedExpertWeights, SharedExpertWorkspace, SharedGuKind, SharedTailCompletion, SharedTailRefusal,
 };
 
 // Additive closed MTP input transport owners.
-pub use qwen_dispatch::gdn_closed_queue::{GdnQueueStage, GdnRowCompletion, GdnRowPrefix, GdnRowQueue};
+pub use qwen_dispatch::gdn_closed_queue::{
+    GdnConvBuffers, GdnOutNormBuffers, GdnQueueStage, GdnRecurrenceBuffers, GdnRowCompletion, GdnRowPrefix, GdnRowQueue,
+};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gdn_fused_t1::{
-    GDN_FUSED_T1_PERSISTENT_BYTES, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage,
-    GdnFusedT1,
+    GDN_FUSED_T1_PERSISTENT_BYTES, GDN_FUSED_T1_STATE_BYTES, GdnAbBuffers, GdnFusedCompletion, GdnFusedPrefix,
+    GdnFusedStage, GdnFusedT1, GdnReplayBuffers,
 };
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
+pub(crate) use qwen_dispatch::gdn_native_batch::GdnGeometry;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gdn_native_batch::{
     GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnBatchCompletion, GdnBatchPrefix, GdnBatchStage, GdnGemm,
-    GdnNativeFormat, GdnPrefillBatch, GdnStream, GemmShape, OriginalGdnPromptDevice, OriginalGdnPromptWeights,
+    GdnNativeFormat, GdnPrefillBatch, GdnStream, GemmShape, OriginalGdnPromptDevice, OriginalGdnPromptState,
+    OriginalGdnPromptWeights,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::moe_prefill_batch::{
-    MOE_BATCH_MAX_TOKENS, MOE_BATCH_SCRATCH_BYTES, MoeBatchCompletion, MoeBatchPrefix, MoeBatchStage, MoePrefillBatch,
-    MoeRouteBatch,
+    MOE_BATCH_MAX_TOKENS, MOE_BATCH_SCRATCH_BYTES, MoeBatchCompletion, MoeBatchPrefix, MoeBatchStage, MoeCombineInputs,
+    MoePrefillBatch, MoeRouteBatch,
 };
 pub use qwen_dispatch::mtp_input_workspace::{MtpInputCompletion, MtpInputPrefix, MtpInputRefusal, MtpInputWorkspace};
 
 pub use async_owned_copy::{CompletedOwnedCopy, MAX_ASYNC_COPY_PAIRS, OwnedCopyPairs, OwnedCopyPoll, PendingOwnedCopy};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gr_batch_inject_workspace::{
-    GR_BATCH_INJECT_WORKSPACE_BYTES, GrBatchInjectShape, GrBatchInjectWorkspace,
+    GR_BATCH_INJECT_WORKSPACE_BYTES, GrBatchInjectShape, GrBatchInjectWorkspace, GrInjectInputs,
 };
 pub use routed_resident_queue::{
     RoutedResidentCompletion, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights,
@@ -154,11 +161,9 @@ pub use qsa_prompt_kv::{
     OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix, OriginalQsaResidentTransport,
 };
 
-#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub use mtp_dense_kv::OriginalMtpSkippedPrefix;
 pub use mtp_dense_kv::{
-    CompletedDraftKv, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding, OriginalMtpPrefill,
-    OriginalMtpPrefillWeights,
+    CompletedDraftKv, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding,
+    OriginalMtpPrefill, OriginalMtpPrefillWeights,
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use mtp_dense_kv::{
@@ -166,6 +171,8 @@ pub use mtp_dense_kv::{
     OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix,
     OriginalMtpStepOutput,
 };
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+pub use mtp_dense_kv::{OriginalMtpSkipPrior, OriginalMtpSkippedPrefix};
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use native_parity::{
     NativeParity, NativeParityExpert, native_parity_embed_supported, native_parity_iq_supported,
@@ -209,6 +216,8 @@ pub use original_verify::{
     OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow, OriginalVerifyWindowResult,
 };
 // Live verifier release/diagnostic owner, profile report and completed-logit readout.
+#[allow(unused_imports)]
+pub use impl_context_2::MatvecDims;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[allow(unused_imports)]
 pub use impl_devicebuffer::chain_selects_mtp;
@@ -226,6 +235,7 @@ pub use impl_devicebuffer::chain_selects_mtp;
 )))]
 #[allow(unused_imports)]
 pub use impl_devicebuffer::set_chain_down_override;
+pub use moe_group_down_columns::DownColumns;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use original_serve_assets::{
     OriginalAssetKind, OriginalAssetStatus, original_serve_asset_status, original_serve_assets_sealed,

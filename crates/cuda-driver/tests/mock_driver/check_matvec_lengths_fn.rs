@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::MatvecDims;
 
 pub(super) fn check_matvec_lengths(f: &mut MatvecFixture<'_>) {
     for slot in 0..3 {
@@ -17,9 +18,9 @@ pub(super) fn check_matvec_bad_length(f: &mut MatvecFixture<'_>, slot: usize, by
     let before = trace().len();
     let charged = f.context.allocated_bytes();
     let error = match slot {
-        0 => f.context.matvec_f32(&bad, &f.b, &mut f.out, f.rows, f.columns),
-        1 => f.context.matvec_f32(&f.a, &bad, &mut f.out, f.rows, f.columns),
-        _ => f.context.matvec_f32(&f.a, &f.b, &mut bad, f.rows, f.columns),
+        0 => f.context.matvec_f32(&bad, &f.b, &mut f.out, MatvecDims { rows: f.rows, columns: f.columns }),
+        1 => f.context.matvec_f32(&f.a, &bad, &mut f.out, MatvecDims { rows: f.rows, columns: f.columns }),
+        _ => f.context.matvec_f32(&f.a, &f.b, &mut bad, MatvecDims { rows: f.rows, columns: f.columns }),
     };
     assert_eq!(error, Err(leleka_cuda_driver::Error::InvalidMatvecShape));
     assert_eq!(trace().len(), before);
@@ -104,7 +105,7 @@ pub(super) fn matvec_second_context(device: &leleka_cuda_driver::Device<'_>, f: 
     let mut z = second.allocate(f.out.len()).unwrap();
     x.copy_from(&f32_bytes(&f.matrix)).unwrap();
     y.copy_from(&f32_bytes(&f.vector)).unwrap();
-    second.matvec_f32(&x, &y, &mut z, f.rows, f.columns).unwrap();
+    second.matvec_f32(&x, &y, &mut z, MatvecDims { rows: f.rows, columns: f.columns }).unwrap();
     let mut actual = vec![0; f.rows * 4];
     z.copy_to(&mut actual).unwrap();
     check_f32_output(&actual, expected);

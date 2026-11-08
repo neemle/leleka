@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The row and column counts of a matrix-vector product.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatvecDims {
+    pub rows: usize,
+    pub columns: usize,
+}
+
 impl Context<'_> {
     /// Compute each row's dot product in ascending column order with separate
     /// binary32 multiply/add rounding. All buffers are exact whole allocations;
@@ -12,9 +19,9 @@ impl Context<'_> {
         matrix: &DeviceBuffer<'_>,
         vector: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
-        rows: usize,
-        columns: usize,
+        dims: MatvecDims,
     ) -> Result<()> {
+        let MatvecDims { rows, columns } = dims;
         let (shape, handles) = self.matvec_admission([matrix, vector, output], rows, columns)?;
         let [matrix_handle, vector_handle, output_handle] = handles;
         let mut arguments =

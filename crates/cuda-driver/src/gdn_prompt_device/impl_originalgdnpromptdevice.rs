@@ -5,15 +5,15 @@ use super::*;
 
 #[path = "impl_originalgdnpromptdevice/impl_originalgdnpromptdevice_2.rs"]
 mod impl_originalgdnpromptdevice_2;
-#[path = "impl_originalgdnpromptdevice/impl_originalgdnpromptdevice_2_2.rs"]
-mod impl_originalgdnpromptdevice_2_2;
 #[path = "impl_originalgdnpromptdevice/impl_originalgdnpromptdevice_3.rs"]
 mod impl_originalgdnpromptdevice_3;
-#[path = "impl_originalgdnpromptdevice/impl_originalgdnpromptdevice_4.rs"]
-mod impl_originalgdnpromptdevice_4;
 #[path = "impl_originalgdnpromptdevice/impl_originalgdnpromptdevice_5.rs"]
 mod impl_originalgdnpromptdevice_5;
 #[path = "impl_originalgdnpromptdevice/impl_originalgdnpromptdevice_6.rs"]
 mod impl_originalgdnpromptdevice_6;
+#[path = "impl_originalgdnpromptdevice/prompt_block_produce.rs"]
+mod prompt_block_produce;
+#[path = "impl_originalgdnpromptdevice/prompt_command_list.rs"]
+mod prompt_command_list;
 #[allow(unused_imports)]
 use impl_originalgdnpromptdevice_6::{Binder, Carve, Carved, Handles, Phase};

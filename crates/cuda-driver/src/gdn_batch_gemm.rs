@@ -67,14 +67,7 @@ impl<'loan, 'ctx> NativeGdnGemm<'loan, 'ctx> {
         Ok(Self { workspace, stream: GdnStream::from_raw(stream) })
     }
 
-    fn enqueue(
-        &self,
-        bf16: bool,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    fn enqueue(&self, bf16: bool, [x, w, y]: [&DeviceBuffer<'_>; 3], shape: GemmShape) -> Result<()> {
         let context = self.workspace.context_for_gdn();
         self.workspace.validate_context(context)?;
         admit_shape(bf16, &shape)?;
@@ -127,9 +120,9 @@ impl GdnGemm for NativeGdnGemm<'_, '_> {
         self.stream
     }
     fn f16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
-        self.enqueue(false, x, w, y, shape)
+        self.enqueue(false, [x, w, y], shape)
     }
     fn bf16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
-        self.enqueue(true, x, w, y, shape)
+        self.enqueue(true, [x, w, y], shape)
     }
 }

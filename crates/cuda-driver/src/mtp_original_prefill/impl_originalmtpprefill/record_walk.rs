@@ -1,5 +1,5 @@
 //! Moved out of the parent module by STRA-338: impl OriginalMtpPrefill (4). `record` admits the call, stages the
-//! weights and walks the blocks; the commands of one block are recorded in `impl_originalmtpprefill_6.rs`.
+//! weights and walks the blocks; the commands of one block are recorded in `block_commands.rs`.
 
 #[allow(unused_imports)]
 use super::*;
@@ -36,29 +36,26 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         policy: &DraftKvPolicy,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<DraftKvOutcome> {
-        let call = Call { prior, tokens, cell0, first_needed, policy };
-        self.record_call(residual, workspace, ring, &call, (&weights, &embedding), &mut cancelled)
+        let call = Call { prior, tokens, cell0, first_needed, policy, weights: &weights, embedding: &embedding };
+        self.record_call(residual, RecordRun { workspace, ring, cancelled: &mut cancelled }, &call)
     }
     fn record_call(
         &mut self,
         residual: &mut OriginalDeviceResidual<'_, '_, 'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
+        lane: RecordRun<'_, 'ctx, impl FnMut() -> bool>,
         call: &Call<'_>,
-        operands: (&OriginalMtpPrefillWeights<'_, '_>, &OriginalMtpEmbedding<'_, '_>),
-        cancelled: &mut impl FnMut() -> bool,
     ) -> Result<DraftKvOutcome> {
-        let (weights, embedding) = operands;
-        let r0 = match self.admit(residual, workspace, ring, call, embedding)? {
+        let RecordRun { workspace, ring, cancelled } = lane;
+        let r0 = match self.admit(residual, workspace, ring, call)? {
             Admit::Run(r0) => r0,
             Admit::Done(outcome) => return Ok(outcome),
         };
         let rows = residual.lease_mut();
-        let staged = match self.stage(rows, workspace, ring, (call, r0), (weights, embedding))? {
+        let staged = match self.stage(rows, workspace, ring, (call, r0))? {
             Stage::Ready(staged) => staged,
             Stage::Done(outcome) => return Ok(outcome),
         };
-        self.record_blocks(rows, workspace, ring, call, (&staged, embedding), cancelled)
+        self.record_blocks(rows, RecordRun { workspace, ring, cancelled }, call, &staged)
     }
     /// The fallbacks and refusals that precede any device work.
     fn admit(
@@ -67,13 +64,12 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         workspace: &NativeBatchWorkspace<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
         call: &Call<'_>,
-        embedding: &OriginalMtpEmbedding<'_, '_>,
     ) -> Result<Admit> {
         if let Some(fallback) = Self::fallback_for(call.policy, call.tokens) {
             return Ok(Admit::Done(DraftKvOutcome::Fallback(fallback)));
         }
         Self::reject_bad_rope(call.policy)?;
-        self.validate_inputs(residual, workspace, ring, call, embedding)?;
+        self.validate_inputs(residual, workspace, ring, call)?;
         let r0 = call.first_needed.saturating_sub(call.cell0);
         if r0 >= call.tokens.len() {
             return Ok(Admit::Done(DraftKvOutcome::Skipped));
@@ -115,8 +111,8 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         workspace: &NativeBatchWorkspace<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
         call: &Call<'_>,
-        embedding: &OriginalMtpEmbedding<'_, '_>,
     ) -> Result<()> {
+        let embedding = call.embedding;
         ring.validate_snapshot(call.prior)?;
         workspace.validate_context(self.context)?;
         ring.validate_context(self.context)?;
@@ -147,9 +143,9 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         workspace: &NativeBatchWorkspace<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
         first: (&Call<'_>, usize),
-        operands: (&OriginalMtpPrefillWeights<'_, '_>, &OriginalMtpEmbedding<'_, '_>),
     ) -> Result<Stage> {
-        let ((call, r0), (weights, embedding)) = (first, operands);
+        let (call, r0) = first;
+        let embedding = call.embedding;
         let (region, region_bytes) = rows.draft_kv_region()?;
         let Some(r) = Region::new(region, region_bytes, call.tokens.len(), r0)? else {
             return Ok(Stage::Done(DraftKvOutcome::Fallback(DraftKvFallback::RegionTooSmall)));
@@ -158,8 +154,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         if !self.has_q8_tile() {
             return Ok(Stage::Done(DraftKvOutcome::Fallback(DraftKvFallback::NoQ8Tile)));
         }
-        let refs = weight_refs(weights);
-        let (wh, eh) = self.stage_operands(rows, workspace, &refs, embedding, region)?;
+        let (wh, eh) = self.stage_operands(rows, workspace, call, region)?;
         let (rh, rbytes) = Self::input_span(rows, region, region_bytes)?;
         let staged = Staged { r, r0, wh, eh, rh, rbytes, table_bytes: embedding.table.bytes };
         staged.check_ring(ring, region, region_bytes)?;
@@ -170,10 +165,10 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         &self,
         rows: &OriginalPromptRows<'_, '_, '_>,
         workspace: &NativeBatchWorkspace<'ctx>,
-        refs: &[&DeviceBuffer<'_>; 10],
-        embedding: &OriginalMtpEmbedding<'_, '_>,
+        call: &Call<'_>,
         region: BufferHandle,
     ) -> Result<([BufferHandle; 10], BufferHandle)> {
+        let (refs, embedding) = (&weight_refs(call.weights), call.embedding);
         let mut wh = [region; 10];
         for i in 0..10 {
             wh[i] = self.weight(rows, workspace, refs[i], WEIGHT_EXTENTS[i]).map_err(|e| {
@@ -244,13 +239,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     fn record_blocks(
         &mut self,
         rows: &mut OriginalPromptRows<'_, '_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
+        lane: RecordRun<'_, 'ctx, impl FnMut() -> bool>,
         call: &Call<'_>,
-        operands: (&Staged, &OriginalMtpEmbedding<'_, '_>),
-        cancelled: &mut impl FnMut() -> bool,
+        staged: &Staged,
     ) -> Result<DraftKvOutcome> {
-        let (staged, embedding) = operands;
+        let RecordRun { workspace, ring, cancelled } = lane;
         let generation = ring.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let (end, first) = (call.cell0 + call.tokens.len(), call.cell0 + staged.r0);
         let first_page = first / 4;
@@ -259,7 +252,8 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             return Ok(DraftKvOutcome::Cancelled);
         }
         Self::restore_ring(workspace, ring, call.prior)?;
-        if let Some(outcome) = self.record_each(rows, workspace, ring, call, (staged, embedding), cancelled)? {
+        let each = RecordRun { workspace: &mut *workspace, ring: &mut *ring, cancelled: &mut *cancelled };
+        if let Some(outcome) = self.record_each(rows, each, call, staged)? {
             return Ok(outcome);
         }
         Self::read_back(ring, &mut changed, first_page)?;
@@ -268,13 +262,12 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     fn record_each(
         &mut self,
         rows: &mut OriginalPromptRows<'_, '_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
+        lane: RecordRun<'_, 'ctx, impl FnMut() -> bool>,
         call: &Call<'_>,
-        operands: (&Staged, &OriginalMtpEmbedding<'_, '_>),
-        cancelled: &mut impl FnMut() -> bool,
+        staged: &Staged,
     ) -> Result<Option<DraftKvOutcome>> {
-        let (staged, embedding) = operands;
+        let RecordRun { workspace, ring, cancelled } = lane;
+        let embedding = call.embedding;
         let len = call.tokens.len();
         for b0 in (staged.r0..len).step_by(staged.r.b) {
             let blk = Block { st: staged, nb: staged.r.b.min(len - b0), b0, c0: call.cell0 + b0 };
@@ -286,7 +279,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             if cancelled() {
                 return Ok(Some(DraftKvOutcome::Cancelled));
             }
-            self.append_block(rows, workspace, ring, &blk, (kc, vc))?;
+            self.append_block(rows, workspace, ring, AppendBlock { blk: &blk, kv: (kc, vc) })?;
             if cancelled() {
                 return Ok(Some(DraftKvOutcome::Cancelled));
             }

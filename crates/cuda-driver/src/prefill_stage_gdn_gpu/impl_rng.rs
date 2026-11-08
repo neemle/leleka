@@ -48,7 +48,12 @@ impl Old<'_> {
             self.context
                 .driver
                 .api
-                .launch_gdn_native(self.funcs.get(kernel), GdnStream::from_raw(self.stream), grid, block, &mut args)
+                .launch_gdn_native(
+                    self.funcs.get(kernel),
+                    GdnStream::from_raw(self.stream),
+                    crate::GdnGeometry { grid, block },
+                    &mut args,
+                )
                 .expect("launch");
         }
         self.context.driver.api.synchronize().expect("sync");

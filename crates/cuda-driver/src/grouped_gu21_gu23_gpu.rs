@@ -102,10 +102,10 @@ fn original_first_gu21_gu23_full_products_refusals_reset_and_cleanup() {
     );
 }
 
-#[path = "grouped_gu21_gu23_gpu/numeric_fn.rs"]
-mod numeric_fn;
+#[path = "grouped_gu21_gu23_gpu/grouped_numeric_run.rs"]
+mod grouped_numeric_run;
 #[allow(unused_imports)]
-use numeric_fn::numeric;
+use grouped_numeric_run::numeric;
 #[path = "grouped_gu21_gu23_gpu/guards_fn.rs"]
 mod guards_fn;
 #[allow(unused_imports)]

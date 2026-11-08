@@ -6,6 +6,9 @@ type Products = [Vec<u8>; 4];
 fn check(ok: bool) -> Result<()> {
     if ok { Ok(()) } else { Err(Error::InvalidDriverValue("GR batch workspace proof")) }
 }
+fn inputs_of(source: &[Vec<f32>; 3]) -> GrInjectInputs<'_> {
+    GrInjectInputs { streams: &source[0], blocks: &source[1], injects: &source[2] }
+}
 fn bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
@@ -68,10 +71,12 @@ fn launch_original(context: &Context<'_>, shape: GrBatchInjectShape, buffers: &m
     let (sources, output) = buffers.split_at_mut(3);
     context.gr_batch_inject_residual_f32(
         shape.tokens(),
-        sources[0].as_ref().ok_or(Error::ContextPoisoned)?,
-        sources[1].as_ref().ok_or(Error::ContextPoisoned)?,
-        sources[2].as_ref().ok_or(Error::ContextPoisoned)?,
-        output[0].as_mut().ok_or(Error::ContextPoisoned)?,
+        crate::GrInjectBuffers {
+            residual: sources[0].as_ref().ok_or(Error::ContextPoisoned)?,
+            output: sources[1].as_ref().ok_or(Error::ContextPoisoned)?,
+            inject: sources[2].as_ref().ok_or(Error::ContextPoisoned)?,
+            candidate: output[0].as_mut().ok_or(Error::ContextPoisoned)?,
+        },
     )
 }
 fn read_products(buffers: &Buffers<'_>, shape: GrBatchInjectShape) -> Result<Products> {
@@ -96,7 +101,7 @@ fn original_first(
 ) -> Result<usize> {
     let expected = original(context, shape, source)?;
     let charged = context.allocated_bytes();
-    let actual = workspace.inject(context, shape, &source[0], &source[1], &source[2])?;
+    let actual = workspace.inject(context, shape, inputs_of(source))?;
     check(context.allocated_bytes() == charged && !workspace.is_failed())?;
     let observed = products(workspace, shape)?;
     same_products(&observed, &expected, source)?;
@@ -121,7 +126,7 @@ fn refuses_without_change(
 ) -> Result<()> {
     let previous = products(workspace, shape)?;
     let charged = context.allocated_bytes();
-    let refusal = workspace.inject(context, shape, &source[0], &source[1], &source[2]);
+    let refusal = workspace.inject(context, shape, inputs_of(source));
     check(refusal.err() == Some(expected))?;
     check(products(workspace, shape)? == previous && context.allocated_bytes() == charged && !workspace.is_failed())
 }
@@ -181,7 +186,7 @@ fn foreign_and_overflow(
 ) -> Result<()> {
     let previous = products(workspace, shape)?;
     let source = inputs(shape.tokens(), 0);
-    let refusal = workspace.inject(foreign, shape, &source[0], &source[1], &source[2]);
+    let refusal = workspace.inject(foreign, shape, inputs_of(&source));
     check(refusal.err() == Some(Error::ContextMismatch))?;
     check(products(workspace, shape)? == previous && !workspace.is_failed())?;
     tally.guards += 1;

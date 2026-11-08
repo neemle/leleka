@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The six registered GR kernels and the finite-scan function of one micro-batch launch.
+#[derive(Clone, Copy)]
+struct MicroKernels<'a> {
+    kernels: &'a [FixedKernel],
+    finite: ffi::FunctionHandle,
+}
+
 impl<'ctx> GrMicrobatchRead<'ctx> {
     // Seven separate actual status words per row preserve complete ordered
     // Norm/Down/Silu/Up/products/mixed/inject refusal arbitration. The reused
@@ -149,13 +156,14 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         mut commands: Result<()>,
     ) -> (Result<()>, usize) {
         let mut completed_scans = 0usize;
+        let launch = MicroKernels { kernels, finite };
         for (row, row_args) in arguments.iter_mut().enumerate() {
             for stage in 0..6 {
                 if commands.is_err() {
                     break;
                 }
                 let args = (&mut row_args[stage], &mut *scans);
-                commands = self.micro_stage(kernels, finite, (row, stage), args, &mut completed_scans);
+                commands = self.micro_stage(launch, (row, stage), args, &mut completed_scans);
             }
             if commands.is_err() {
                 break;
@@ -167,12 +175,12 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
     /// One kernel of a row and its finite scan (the products stage carries a second scan).
     fn micro_stage(
         &self,
-        kernels: &[FixedKernel],
-        finite: ffi::FunctionHandle,
+        launch: MicroKernels<'_>,
         (row, stage): (usize, usize),
         (args, scans): (&mut Arguments, &mut [ffi::MmqResidentArguments]),
         completed_scans: &mut usize,
     ) -> Result<()> {
+        let MicroKernels { kernels, finite } = launch;
         let mut commands = self.context.driver.api.launch_qwen(kernels[stage].function, OPS[stage], args);
         if commands.is_ok() {
             let scan_stage = if stage == 5 { 6 } else { stage };

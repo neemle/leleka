@@ -133,7 +133,15 @@ impl<'ctx> Chain<'ctx> {
         prefix.seed_state(resident, next_state).map_err(driver_error)?;
         prefix.conv_l2(bufs.next, inputs.conv_weights, bufs.h, inputs.epsilon).map_err(driver_error)?;
         prefix
-            .ab(inputs.mixed, inputs.w_alpha, inputs.w_beta, inputs.dt, inputs.a, bufs.gate, bufs.beta)
+            .ab(leleka_cuda_driver::GdnAbBuffers {
+                mixed: inputs.mixed,
+                w_alpha: inputs.w_alpha,
+                w_beta: inputs.w_beta,
+                dt: inputs.dt,
+                ssm_a: inputs.a,
+                gate: bufs.gate,
+                beta: bufs.beta,
+            })
             .map_err(driver_error)?;
         prefix.step_norm(inputs.gamma, bufs.y, inputs.epsilon).map_err(driver_error)?;
         Ok(())

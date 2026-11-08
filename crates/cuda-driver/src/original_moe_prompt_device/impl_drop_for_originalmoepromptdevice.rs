@@ -41,7 +41,11 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         self.upload_slot_table()?;
         let mut program =
             workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
-        program.execute_original_copy_ring(&self.read, layer, schedule, bank, formats, sources)?;
+        program.execute_original_copy_ring(
+            &self.read,
+            schedule,
+            crate::RingExperts { layer, bank, formats, sources },
+        )?;
         program.finish()?;
         self.completed_experts = self.order.len();
         Ok(())
@@ -187,7 +191,8 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         }
         let mut program =
             workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
-        program.execute_original_stream_all(&self.read, forward, layer, &self.order, formats, host_allowance)?;
+        let layer = crate::OriginalStreamAllLayer { layer, experts: &self.order, formats };
+        program.execute_original_stream_all(&self.read, forward, layer, host_allowance)?;
         program.finish()?;
         self.completed_experts = self.order.len();
         Ok(())

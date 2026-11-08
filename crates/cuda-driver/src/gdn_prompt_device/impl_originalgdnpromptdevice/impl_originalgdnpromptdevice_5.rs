@@ -158,8 +158,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             DeviceCommand::Kernel { function, grid, block, args } => self.context.driver.api.launch_gdn_native(
                 *function,
                 GdnStream::from_raw(blas.stream()),
-                *grid,
-                *block,
+                crate::GdnGeometry { grid: *grid, block: *block },
                 args,
             ),
             DeviceCommand::Gemm { bf16, x, w, y, n, k, ldy, offset, beta } => {
