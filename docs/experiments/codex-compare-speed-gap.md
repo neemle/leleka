@@ -232,3 +232,32 @@ D (adaptive window with `spec_min_p` floor 0.5, `leleka reconfigure`) against sh
 ### Lever 3 (fewer misses), plan (2026-11-08)
 
 `docs/experiments/vram-footprint-5090.md` already holds the footprint work (dense slab default on; decode reserve 130 MiB and the prompt-embedding alias are opt-in, about +250 slots together, against vanilla's 12,575; our 12,192 now). Free VRAM at idle after load is about 1,040 MiB. The paired test queued here (`spd-l3a`, `spd-l3b`, variant `G` = `leleka up --gpu-budget-gib 31`, +0.43 GiB, about +190 slots, free VRAM after load about 600 MiB against vanilla's 389) measures the upper bound of what ~+200 slots are worth without any code change. If the gain is under 1 % the slot route is closed except for the larger prompt-buffer carve-out (+250..450 slots, needs code).
+
+### Where the real-session gap goes, per request (existing cells only, no new run; `scripts/e2e/codex/speed/session_split.py`, 2026-11-08)
+
+Source: `codex-compare/runs/main/{LEL,VANL,VAN}/{nestng-crm,ttt}-r1..3`. Proxy time per request (`proxy/rounds.jsonl`, `t_end - t_start`) joined by order with the engine's own prefill and decode milliseconds (the cell's `engine_log_start_offset` slice of the stack `engine.log`; join checked: request counts equal in all 18 cells per arm). Proxy "tok/s" = output tokens / proxy time = the `decode tok/s` of `compare.md`.
+
+| nestng-crm (3 cells per arm) | LEL | VANL | VAN | LEL - VANL |
+| --- | ---: | ---: | ---: | ---: |
+| requests | 162 | 186 | 214 | |
+| output tokens per request | 1,351 | 1,217 | 1,114 | |
+| uncached prompt tokens per request | 583 | 609 | 441 | |
+| proxy time per request, ms | 8,297 | 6,055 | 5,064 | |
+| of it engine prefill, ms | 726 | 431 | 354 | **+295** |
+| of it engine decode, ms | 7,549 | 5,592 | 4,674 | |
+| of it rest (gateway, tokenizer, HTTP, SSE, prefix-cache work), ms | 22 | 32 | 36 | **-10** |
+| pause between requests (tool run + Codex), ms | 713 | 1,405 | 1,013 | trajectory, not engine |
+| ms per output token, proxy | 6.14 | 4.97 | 4.54 | **+1.17** |
+| ... prefill / decode / rest | 0.54 / 5.59 / 0.02 | 0.35 / 4.59 / 0.03 | 0.32 / 4.19 / 0.03 | **+0.19 / +1.00 / -0.01** |
+| proxy tok/s (the 163 vs 201 of `compare.md`) | 162.8 | 201.0 | 220.1 | -19.0 % |
+| engine decode tok/s | 178.9 | 217.7 | 238.4 | -17.8 % |
+
+At LEL's own 1,351 output tokens per request the 1.17 ms/token gap is **about 1,580 ms per request: decode 1,350 ms (85 %), prefill 257 ms (16 %), gateway and the rest -13 ms (0 %)**. `ttt` is the same: 6.10 against 4.96 ms/token (+1.14 = prefill +0.13, decode +1.01, rest 0). The wall-clock of a cell also contains the pauses (LEL 38 s, VANL 86 s per CRM cell: the vanilla sessions ran heavier tool commands), which differ with the trajectory and are not the engine.
+
+So the 19 % (proxy) against the replay's 11-12 % (`dec tok/s` 183.8 against 208.3) is not a gateway, proxy, prefix-cache, tokenizer or serialization cost: the "rest" is 22 ms per request against 32 for vanilla. Two things make the gap look smaller in the replay: it counts decode only (the real-session proxy number adds the prefill gap, 0.19 of 1.17 ms/token, about 3 points), and the replay's two arms differ from the sessions by +-4 % each (LEL 186 in the replay against 178.9 in the sessions; VANL 208 against 217.7), i.e. a different text and a vanilla that ran at a different uptime. The decode gap itself is flat over the context: engine decode tok/s by prompt size (LEL / VANL): 0-20k 178.4 / 218.3 (-18.3 %), 20-40k 183.3 / 221.1 (-17.1 %), 40-70k 177.8 / 214.1 (-17.0 %), 70-100k 173.5 / 215.0 (-19.3 %), > 100k 155.8 / 206.7 (-24.6 %, 9 requests).
+
+Where the decode time goes (ms per round, phase 1): LEL 18.1-18.8, VANL 13.5-13.9: **+4.7 ms**. Our adaptive window pays +3.1 ms for +0.65 tokens per round (net +2.8 %, kept); the step-profile excess is `waitCPU` + `PCIe group` (+2.5 ms in miss-heavy windows, +0.6 in quiet ones, tied to the hit rate 90.2 % against 92.8 %), draft + commit outside the window +1.3 ms (full 248,320-row draft head against vanilla's 106,299-token subset), and +1.3 ms in quiet windows (12.0 against 10.7: kernels; the sm_120 sets of lever 1 took a part of it, +1.85 %).
+
+Prefill: +295 ms per request at equal uncached tokens (726 against 431); by size: < 64 tokens 430 against 268 ms, 64-256 530 against 292, >= 4096 4,405 against 2,184 (4 % of requests, 19 % of the prefill time). The known cause is old code work, not a switch: `docs/prefill-throughput.md` "Remaining gap" (8192-token chunks 2,830-2,930 tok/s against the Original's 5,400-5,900; tails of <= 64 tokens read through verify windows in the Original).
+
+What is available without lossy (E, none measured as an A/B yet beyond lever 1): lever 1 done (+1.85 % decode); lever 3 upper bound queued (`spd-l3a/b`: +190 slots); lever 4 (draft + commit, up to -1.3 ms of 18 = up to +7 % decode if all of it went, but the fused-commit graph measured neutral and the draft-vocabulary route is prompt-dependent and not bitwise); lever 5 (prefill: up to 16 % of the gap, code-level, placement-class numerics for the window tails). Nothing identified so far closes the 18 % without the lossy tail skip (+12.6 % decode, gate not passed).
