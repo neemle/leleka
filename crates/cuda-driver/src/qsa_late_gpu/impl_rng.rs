@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 impl Rng {
     pub(super) fn next(&mut self) -> u64 {
@@ -122,11 +123,11 @@ pub(super) fn topk_matches_original(
     let mut a_old = topk_args(rig.max_blocks, inputs, &ids_o);
     let mut a_new = topk_args(rig.max_blocks, inputs, &ids_n);
     let t0 = std::time::Instant::now();
-    rig.select.launch(0, rows as u32, 256, stream, &mut a_old).expect("old topk");
+    rig.select.launch(0, LinearLaunch::new(rows as u32, 256, stream), &mut a_old).expect("old topk");
     context.driver.api.synchronize().expect("sync");
     let old_ms = t0.elapsed().as_secs_f64() * 1e3;
     let t1 = std::time::Instant::now();
-    rig.late.launch(TOPK_FAST, rows as u32, 256, stream, &mut a_new).expect("new topk");
+    rig.late.launch(TOPK_FAST, LinearLaunch::new(rows as u32, 256, stream), &mut a_new).expect("new topk");
     context.driver.api.synchronize().expect("sync");
     let new_ms = t1.elapsed().as_secs_f64() * 1e3;
     guard.finish().expect("finish");

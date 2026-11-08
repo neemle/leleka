@@ -61,19 +61,16 @@ impl Blas {
     pub(crate) fn stream(&self) -> usize {
         self.stream.expect("private live stream")
     }
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn gemm(
         &self,
         kind: InputType,
-        x: BufferHandle,
-        w: BufferHandle,
-        y: BufferHandle,
-        t: i32,
-        n: i32,
-        k: i32,
-        alpha: &f32,
-        beta: &f32,
+        operands: GemmOperands,
+        dims: GemmDims,
+        scalars: GemmScalars<'_>,
     ) -> Result<()> {
+        let GemmOperands { x, w, y } = operands;
+        let GemmDims { tokens: t, outputs: n, depth: k } = dims;
+        let GemmScalars { alpha, beta } = scalars;
         if !gemm_shape_admitted((t, n, k), alpha, beta) {
             return Err(Error::InvalidQwenShape);
         }
@@ -88,47 +85,23 @@ impl Blas {
         let call = GemmEx { x, w, y, dtype, dims: (t, n, k), ldy: n, alpha, beta };
         self.gemm_ex(call) // OP_T/OP_N/F32/COMPUTE32F/DEFAULT
     }
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn gemm_bf16(
-        &self,
-        x: BufferHandle,
-        w: BufferHandle,
-        y: BufferHandle,
-        t: i32,
-        n: i32,
-        k: i32,
-        alpha: &f32,
-        beta: &f32,
-    ) -> Result<()> {
-        self.gemm(InputType::Bf16, x, w, y, t, n, k, alpha, beta)
+    pub(crate) fn gemm_bf16(&self, operands: GemmOperands, dims: GemmDims, scalars: GemmScalars<'_>) -> Result<()> {
+        self.gemm(InputType::Bf16, operands, dims, scalars)
     }
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn gemm_f16(
-        &self,
-        x: BufferHandle,
-        w: BufferHandle,
-        y: BufferHandle,
-        t: i32,
-        n: i32,
-        k: i32,
-        alpha: &f32,
-        beta: &f32,
-    ) -> Result<()> {
-        self.gemm(InputType::F16, x, w, y, t, n, k, alpha, beta)
+    pub(crate) fn gemm_f16(&self, operands: GemmOperands, dims: GemmDims, scalars: GemmScalars<'_>) -> Result<()> {
+        self.gemm(InputType::F16, operands, dims, scalars)
     }
     // Only the original interleaved Alpha/Beta whole bank, N48/K2560/ldy96.
     // Caller authenticates the actual whole bank and derives no public span.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn gemm_bf16_interleaved_ab(
         &self,
-        x: BufferHandle,
-        w: BufferHandle,
-        ab: BufferHandle,
+        operands: GemmOperands,
         t: i32,
         beta_role: bool,
-        alpha: &f32,
-        beta: &f32,
+        scalars: GemmScalars<'_>,
     ) -> Result<()> {
+        let GemmOperands { x, w, y: ab } = operands;
+        let GemmScalars { alpha, beta } = scalars;
         if !(1..=8192).contains(&t) || *alpha != 1.0 || (*beta != 0.0 && *beta != 1.0) {
             return Err(Error::InvalidQwenShape);
         }
@@ -147,20 +120,16 @@ impl Blas {
     /// NativeGdnGemm before these private admitted addresses reach cuBLAS.
     /// F16 admits QKV/Z/Out and Original shared expert; BF16 admits
     /// interleaved Alpha/Beta and the Original router/shared scalar.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn gemm_gdn(
         &self,
-        bf16: bool,
-        x: BufferHandle,
-        w: BufferHandle,
-        y: BufferHandle,
-        t: i32,
-        n: i32,
-        k: i32,
-        ldy: i32,
-        y_offset: usize,
+        operands: GemmOperands,
+        dims: GemmDims,
+        layout: GdnGemmLayout,
         beta: &f32,
     ) -> Result<()> {
+        let GemmOperands { x, w, y } = operands;
+        let GemmDims { tokens: t, outputs: n, depth: k } = dims;
+        let GdnGemmLayout { is_bf16: bf16, ldy, y_offset } = layout;
         gdn_shape_admitted(bf16, (t, n, k), (ldy, y_offset), beta)?;
         x.validate_projection_extent(t as usize * k as usize * 2, 2)?;
         w.validate_projection_extent(n as usize * k as usize * 2, 2)?;

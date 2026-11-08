@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 /// Timing only (row "256k prefill gap"): the three hyper-connection kernels of the prompt at the real chunk size
 /// (T = 8192 rows, a 335.5 MB residual R) against the bytes they must move, as achieved GB/s. Prints
@@ -82,7 +83,7 @@ struct Timer<'a> {
 impl Timer<'_> {
     fn launch(&mut self, (index, grid, args): (usize, usize, Vec<A>)) {
         let mut a = KernelArguments::new(args);
-        self.stage.launch(index, grid as u32, 256, self.blas.stream(), &mut a).expect("launch");
+        self.stage.launch(index, LinearLaunch::new(grid as u32, 256, self.blas.stream()), &mut a).expect("launch");
         self.keep.push(a);
     }
 

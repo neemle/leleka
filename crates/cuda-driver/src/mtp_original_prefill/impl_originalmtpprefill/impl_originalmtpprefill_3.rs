@@ -4,6 +4,7 @@
 use super::*;
 use crate::CurrentGuard;
 use crate::ple_batch_ffi::Blas;
+use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars};
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub(in super::super) fn run(
@@ -75,7 +76,10 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             Cmd::Copy { dst, src, bytes } => self.modules[0]
                 .as_ref()
                 .map_or(Err(Error::ContextPoisoned), |m| m.copy(*dst, *src, *bytes, blas.stream())),
-            Cmd::Gemm { x, w, y, rows, n, k, alpha, beta } => blas.gemm_bf16(*x, *w, *y, *rows, *n, *k, alpha, beta),
+            Cmd::Gemm { x, w, y, rows, n, k, alpha, beta } => {
+                let dims = GemmDims { tokens: *rows, outputs: *n, depth: *k };
+                blas.gemm_bf16(GemmOperands { x: *x, w: *w, y: *y }, dims, GemmScalars { alpha, beta })
+            }
         }
     }
     fn settle(

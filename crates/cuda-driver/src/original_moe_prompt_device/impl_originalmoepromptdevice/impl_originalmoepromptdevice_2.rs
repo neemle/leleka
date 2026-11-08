@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
 
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, capacity: usize) -> Result<Self> {
@@ -185,14 +186,17 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         match command {
             Command::Kernel { dequant, index, grid, args } => {
                 let module = if *dequant { &self.dequant } else { &self.moe };
-                module.as_ref().ok_or(Error::ContextPoisoned)?.launch(*index, *grid, 256, blas.stream(), args)
+                module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+                    *index,
+                    LinearLaunch::new(*grid, 256, blas.stream()),
+                    args,
+                )
             }
             Command::Gemm { bf16, input, weight, output, t, n, k, beta } => {
-                if *bf16 {
-                    blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
-                } else {
-                    blas.gemm_f16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
-                }
+                let operands = GemmOperands { x: *input, w: *weight, y: *output };
+                let dims = GemmDims { tokens: *t, outputs: *n, depth: *k };
+                let scalars = GemmScalars { alpha: &1.0, beta };
+                if *bf16 { blas.gemm_bf16(operands, dims, scalars) } else { blas.gemm_f16(operands, dims, scalars) }
             }
         }
     }

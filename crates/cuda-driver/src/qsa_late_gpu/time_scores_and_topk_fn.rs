@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 /// Times the decode scores kernel and the top-k at one `(pos, nq)` shape, 20 warm launches each.
 pub(super) fn time_scores_and_topk(
@@ -20,9 +21,11 @@ pub(super) fn time_scores_and_topk(
     let mut sa: Vec<A> = [&pooled_d, &dead_d, &qidx_d, &steps_d].into_iter().map(|b| ad(b)).collect();
     sa.extend([nq_arg, blocks_arg, ad(&scores_d)]);
     let mut sa = KernelArguments::new(sa);
-    let scores_us = time_warm(context, &mut || select.launch(0, 256, 256, stream, &mut sa).expect("scores"));
+    let scores_us =
+        time_warm(context, &mut || select.launch(0, LinearLaunch::new(256, 256, stream), &mut sa).expect("scores"));
     let mut ta = topk_args(max_blocks, (&scores_d, &steps_d), &ids_d);
-    let topk_us = time_warm(context, &mut || select.launch(1, nq as u32, 256, stream, &mut ta).expect("topk"));
+    let topk_us =
+        time_warm(context, &mut || select.launch(1, LinearLaunch::new(nq as u32, 256, stream), &mut ta).expect("topk"));
     guard.finish().expect("finish");
     eprintln!(
         "QSA-DECODE-SCORES pos={pos} nq={nq} n_bid={n_bid_max}: qsa_decode_scores {scores_us:.1} us, \

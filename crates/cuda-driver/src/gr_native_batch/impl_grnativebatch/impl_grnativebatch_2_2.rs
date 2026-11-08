@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 impl<'ctx> GrNativeBatch<'ctx> {
     #[allow(clippy::too_many_arguments)] // One complete retained command/drain ownership set.
@@ -280,9 +281,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
         // Original gr_norm_rs block topology T*HC blocks, 256 threads.
         self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
             0,
-            (self.tokens * 4) as u32,
-            256,
-            blas.stream(),
+            LinearLaunch::new((self.tokens * 4) as u32, 256, blas.stream()),
             &mut args[0],
         )?;
         self.launch(blas, 5, self.tokens * 10240, &mut args[1])?;

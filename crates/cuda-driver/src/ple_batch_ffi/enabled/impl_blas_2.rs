@@ -78,14 +78,8 @@ impl KernelModule {
         }
         Ok(())
     }
-    pub(crate) fn launch(
-        &self,
-        index: usize,
-        grid: u32,
-        block: u32,
-        stream: usize,
-        args: &mut KernelArguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, index: usize, launch: LinearLaunch, args: &mut KernelArguments) -> Result<()> {
+        let LinearLaunch { grid, block, stream } = launch;
         if grid == 0 || !matches!(block, 128 | 256 | 512 | 1024) || stream == 0 {
             return Err(Error::InvalidQwenShape);
         }
@@ -106,13 +100,11 @@ impl KernelModule {
     pub(crate) fn launch_cluster(
         &self,
         index: usize,
-        grid: [u32; 2],
-        block: u32,
-        cluster_x: u32,
-        smem: u32,
+        shape: ClusterShape,
         stream: usize,
         args: &mut KernelArguments,
     ) -> Result<()> {
+        let ClusterShape { grid, block, cluster_x, smem } = shape;
         if !cluster_launch_admitted(grid, block, cluster_x, stream) {
             return Err(Error::InvalidQwenShape);
         }
@@ -124,7 +116,6 @@ impl KernelModule {
         check("cuFuncSetAttribute", unsafe {
             set_attribute(function as *mut c_void, crate::launch_ex::FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED, smem as c_int)
         })?;
-        let shape = ClusterShape { grid, block, cluster_x, smem };
         launch_cluster_kernel(launch_ex, function, (shape, stream), args)
     }
     pub(crate) fn close(mut self) -> Result<()> {
@@ -149,14 +140,6 @@ impl Drop for KernelModule {
     fn drop(&mut self) {
         let _ = self.close_inner();
     }
-}
-
-/// The grid `[x, y]`, `block` threads, cluster width and dynamic shared memory of one cluster launch.
-struct ClusterShape {
-    grid: [u32; 2],
-    block: u32,
-    cluster_x: u32,
-    smem: u32,
 }
 
 /// A cluster launch needs a non-empty grid whose x extent the cluster width divides, 1..=1024 threads and a stream.

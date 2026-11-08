@@ -3,6 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::ple_batch_ffi::Blas;
+use crate::ple_batch_ffi::LinearLaunch;
+use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars};
 
 /// Shape, handles and mode of one native projection.
 #[derive(Clone, Copy)]
@@ -194,26 +196,27 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     fn launch_pack(&self, blas: &Blas, count: usize, args: &mut KernelArguments) -> Result<()> {
         self.pack.as_ref().ok_or(Error::ContextPoisoned)?.launch(
             2,
-            count.div_ceil(256) as u32,
-            256,
-            blas.stream(),
+            LinearLaunch::new(count.div_ceil(256) as u32, 256, blas.stream()),
             args,
         )
     }
 
     /// Quantized weights are dequantized to FP16 and multiplied in FP16; BF16 weights multiply directly.
     fn project_weight(&self, blas: &Blas, job: &Projection, args: &mut ProjectArgs) -> Result<()> {
-        let (t, n, k) = (job.t as i32, job.n as i32, job.k as i32);
+        let dims = GemmDims { tokens: job.t as i32, outputs: job.n as i32, depth: job.k as i32 };
         let Some(kind) = job.kind else {
-            blas.gemm_bf16(job.x, job.weight, job.output, t, n, k, &1., &0.)?;
+            let high = GemmOperands { x: job.x, w: job.weight, y: job.output };
+            blas.gemm_bf16(high, dims, GemmScalars { alpha: &1., beta: &0. })?;
             if let Some(lower) = args.lower {
-                blas.gemm_bf16(lower, job.weight, job.output, t, n, k, &1., &1.)?;
+                let low = GemmOperands { x: lower, w: job.weight, y: job.output };
+                blas.gemm_bf16(low, dims, GemmScalars { alpha: &1., beta: &1. })?;
             }
             return Ok(());
         };
         self.launch_dequant(blas, job, kind, &mut args.dequant)?;
         self.launch_pack(blas, job.n * job.k, &mut args.weight_scan)?;
-        blas.gemm_f16(job.x, job.scratch, job.output, t, n, k, &1., &0.)
+        let quantized = GemmOperands { x: job.x, w: job.scratch, y: job.output };
+        blas.gemm_f16(quantized, dims, GemmScalars { alpha: &1., beta: &0. })
     }
 
     fn launch_dequant(
@@ -232,9 +235,17 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
                 QsaNativeKind::Iq4Xs => 5,
             };
             let entry = crate::prefill_stage::DEQUANT_FIRST + offset;
-            return module.launch(entry, (job.n * job.k).div_ceil(256) as u32, 256, blas.stream(), args);
+            return module.launch(
+                entry,
+                LinearLaunch::new((job.n * job.k).div_ceil(256) as u32, 256, blas.stream()),
+                args,
+            );
         }
-        module.launch(native_entry(kind), (job.n * job.k / 32).div_ceil(256) as u32, 256, blas.stream(), args)
+        module.launch(
+            native_entry(kind),
+            LinearLaunch::new((job.n * job.k / 32).div_ceil(256) as u32, 256, blas.stream()),
+            args,
+        )
     }
 
     /// The gate kernel under the context guard: packs the attention rows against the strided Qf into FP16.
@@ -257,7 +268,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
             e
         })?;
         let gate = self.gate.as_ref().ok_or(Error::ContextPoisoned)?;
-        let op = gate.launch(0, (t * 6144).div_ceil(256) as u32, 256, blas.stream(), &mut args);
+        let op = gate.launch(0, LinearLaunch::new((t * 6144).div_ceil(256) as u32, 256, blas.stream()), &mut args);
         let sync = blas.synchronize();
         let pop = guard.finish();
         self.settle_gate(ws, [op, sync, pop], args)?;

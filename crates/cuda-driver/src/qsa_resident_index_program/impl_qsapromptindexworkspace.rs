@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     #[allow(clippy::too_many_arguments)]
@@ -155,7 +156,11 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         while *next < late.len() && late[*next].0 <= upto {
             let started = std::time::Instant::now();
             let (_, grid, entry, block, args) = &mut late[*next];
-            self.late.as_ref().ok_or(Error::ContextPoisoned)?.launch(*entry, *grid, *block, blas.stream(), args)?;
+            self.late.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+                *entry,
+                LinearLaunch::new(*grid, *block, blas.stream()),
+                args,
+            )?;
             if timed {
                 blas.synchronize()?;
                 let topk = *entry != crate::qsa_late::SCORE_SCAN_FAST;

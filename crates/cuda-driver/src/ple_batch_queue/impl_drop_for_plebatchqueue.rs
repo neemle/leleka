@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
 
 impl Drop for PleBatchQueue<'_> {
     fn drop(&mut self) {
@@ -14,13 +15,18 @@ impl Command {
         match self {
             Self::Kernel { index, grid, block, args } => {
                 if *index == 0 {
-                    pack.launch(0, *grid, *block, blas.stream(), args)
+                    pack.launch(0, LinearLaunch::new(*grid, *block, blas.stream()), args)
                 } else {
-                    module.launch(*index - 1, *grid, *block, blas.stream(), args)
+                    module.launch(*index - 1, LinearLaunch::new(*grid, *block, blas.stream()), args)
                 }
             }
             Self::Gemm { input, weight, output, rows, n, alpha, beta } => {
-                blas.gemm_bf16(*input, *weight, *output, *rows, *n, 2560, alpha, beta)
+                let operands = GemmOperands { x: *input, w: *weight, y: *output };
+                blas.gemm_bf16(
+                    operands,
+                    GemmDims { tokens: *rows, outputs: *n, depth: 2560 },
+                    GemmScalars { alpha, beta },
+                )
             }
         }
     }

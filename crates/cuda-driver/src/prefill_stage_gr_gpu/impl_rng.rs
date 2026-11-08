@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 impl Rng {
     pub(super) fn next(&mut self) -> u64 {
@@ -38,7 +39,7 @@ pub(super) fn run_all(context: &Context<'_>, workspace: &NativeBatchWorkspace<'_
     let mut keep = Vec::new();
     for (module, index, grid, block, args) in launches {
         let mut args = KernelArguments::new(args);
-        module.launch(index, grid as u32, block, blas.stream(), &mut args).expect("launch");
+        module.launch(index, LinearLaunch::new(grid as u32, block, blas.stream()), &mut args).expect("launch");
         keep.push(args);
     }
     blas.synchronize().expect("sync");
