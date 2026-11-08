@@ -10,20 +10,17 @@ impl<'ctx> OriginalMtpActor<'ctx> {
 
     /// `draft(T, tokens, p, a, drafts, ...)` over a completed verifier window.
     /// `max_drafts` and the coupled request come from this actor's settings.
-    #[allow(clippy::too_many_arguments)]
     pub fn draft_from_verifier(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        accepted_row: usize,
+        target: DraftTarget<'_, 'ctx>,
+        window: AcceptedWindow<'ctx>,
         min_probability: f32,
-        policy: &OriginalMtpFullPolicy,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let max_drafts = self.settings.max_drafts();
+        let DraftTarget { ring, prior, policy } = target;
+        let AcceptedWindow { window, selection, accepted_row } = window;
         self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_from_verifier(
             ring,
             prior,
@@ -39,21 +36,18 @@ impl<'ctx> OriginalMtpActor<'ctx> {
 
     /// `draft_from_verifier` split around the host's work (`OriginalMtpDrafter::launch_from_verifier`); `after` is the
     /// verifier's pending commit event.
-    #[allow(clippy::too_many_arguments)]
     pub fn launch_draft_from_verifier(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        accepted_row: usize,
+        target: DraftTarget<'_, 'ctx>,
+        window: AcceptedWindow<'ctx>,
         min_probability: f32,
-        policy: &OriginalMtpFullPolicy,
         after: Option<&mut crate::OriginalGpuEvent<'ctx>>,
     ) -> Result<()> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let max_drafts = self.settings.max_drafts();
+        let DraftTarget { ring, prior, policy } = target;
+        let AcceptedWindow { window, selection, accepted_row } = window;
         self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.launch_from_verifier(
             ring,
             prior,
@@ -78,20 +72,17 @@ impl<'ctx> OriginalMtpActor<'ctx> {
     }
 
     /// `draft_first(T, R_row, token, cell, ...)`: the Original repeat-row path.
-    #[allow(clippy::too_many_arguments)]
     pub fn draft_first_from_verifier(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        rows: usize,
+        target: DraftTarget<'_, 'ctx>,
+        window: RepeatRowWindow<'ctx>,
         min_probability: f32,
-        policy: &OriginalMtpFullPolicy,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let max_drafts = self.settings.max_drafts();
+        let DraftTarget { ring, prior, policy } = target;
+        let RepeatRowWindow { window, selection, rows } = window;
         self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_first_from_verifier(
             ring,
             prior,
@@ -106,67 +97,33 @@ impl<'ctx> OriginalMtpActor<'ctx> {
     }
 
     /// Public array form of `draft` (`drafts`/`probs` out-arguments).
-    #[allow(clippy::too_many_arguments)]
     pub fn draft(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        accepted_row: usize,
+        target: DraftTarget<'_, 'ctx>,
+        window: AcceptedWindow<'ctx>,
         min_probability: f32,
-        policy: &OriginalMtpFullPolicy,
-        drafts: &mut [i32],
-        probabilities: Option<&mut [f32]>,
+        output: DraftOutput<'_>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
-        let settings = self.settings;
-        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_public(
-            ring,
-            prior,
-            window,
-            selection,
-            accepted_row,
-            &settings,
-            min_probability,
-            policy,
-            coupled,
-            drafts,
-            probabilities,
-        )
+        let max_drafts = self.settings.max_drafts();
+        let sampling = DraftSampling { min_probability, max_drafts, coupled };
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_public(target, window, sampling, output)
     }
 
     /// Public array form of `draft_first`.
-    #[allow(clippy::too_many_arguments)]
     pub fn draft_first(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        rows: usize,
+        target: DraftTarget<'_, 'ctx>,
+        window: RepeatRowWindow<'ctx>,
         min_probability: f32,
-        policy: &OriginalMtpFullPolicy,
-        drafts: &mut [i32],
-        probabilities: Option<&mut [f32]>,
+        output: DraftOutput<'_>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
-        let settings = self.settings;
-        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_first_public(
-            ring,
-            prior,
-            window,
-            selection,
-            rows,
-            &settings,
-            min_probability,
-            policy,
-            coupled,
-            drafts,
-            probabilities,
-        )
+        let max_drafts = self.settings.max_drafts();
+        let sampling = DraftSampling { min_probability, max_drafts, coupled };
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_first_public(target, window, sampling, output)
     }
 
     /// `~MtpDrafter()`: stream drain, graphs and owners via the drafter's

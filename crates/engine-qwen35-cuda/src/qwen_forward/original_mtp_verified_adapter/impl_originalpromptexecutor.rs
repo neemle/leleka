@@ -28,8 +28,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         before.validate(session)?;
         let actor = self.checked_mtp_actor(binding)?;
         draft.with_mtp_launch_ring(binding, session, &before, &prospective, |ring, prior| {
+            let target = DraftTarget { ring, prior, policy };
             actor
-                .launch_draft_from_verifier(ring, prior, window, selection, accepted_row, min_p, policy, after)
+                .launch_draft_from_verifier(target, AcceptedWindow { window, selection, accepted_row }, min_p, after)
                 .map_err(driver_error)
         })?;
         Ok(OriginalLaunchedMtpDraft { binding: binding.identity(), before, prospective })
@@ -111,16 +112,10 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let actor = self.checked_mtp_actor(binding)?;
         let completed =
             draft.with_mtp_transition_ring(binding, session, &receipt.before, &receipt.committed, |ring, prior| {
+                let target = DraftTarget { ring, prior, policy };
+                let (window, selection, accepted_row) = (receipt.window, receipt.selection, receipt.accepted_row);
                 actor
-                    .draft_from_verifier(
-                        ring,
-                        prior,
-                        receipt.window,
-                        receipt.selection,
-                        receipt.accepted_row,
-                        min_p,
-                        policy,
-                    )
+                    .draft_from_verifier(target, AcceptedWindow { window, selection, accepted_row }, min_p)
                     .map_err(driver_error)
             })?;
         self.publish_draft_receipt(binding, session, draft, (&receipt.before, receipt.committed), completed)
@@ -147,9 +142,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let actor = self.checked_mtp_actor(binding)?;
         let completed =
             draft.with_mtp_transition_ring(binding, session, &receipt.before, &receipt.committed, |ring, prior| {
-                actor
-                    .draft_first_from_verifier(ring, prior, receipt.window, receipt.selection, rows, min_p, policy)
-                    .map_err(driver_error)
+                let target = DraftTarget { ring, prior, policy };
+                let window = RepeatRowWindow { window: receipt.window, selection: receipt.selection, rows };
+                actor.draft_first_from_verifier(target, window, min_p).map_err(driver_error)
             })?;
         self.publish_draft_receipt(binding, session, draft, (&receipt.before, receipt.committed), completed)
     }
