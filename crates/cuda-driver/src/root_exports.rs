@@ -54,7 +54,7 @@ pub use qwen_dispatch::fixed_operands::{
 };
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 pub use routed_group_workspace::RoutedColumnsLoan;
-pub use routed_group_workspace::RoutedGroupWorkspace;
+pub use routed_group_workspace::{RoutedDownShape, RoutedGroupWorkspace};
 pub use routed_stage_finite_guard::{RoutedFiniteStage, RoutedStageFiniteGuard};
 pub use serving_context::{
     KV_RESIDENT_DEFAULT_CELLS, KV_RESIDENT_MIN_CELLS, MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS,
@@ -93,7 +93,7 @@ pub use qwen_dispatch::gr_batch_inject_workspace::{
     GR_BATCH_INJECT_WORKSPACE_BYTES, GrBatchInjectShape, GrBatchInjectWorkspace,
 };
 pub use routed_resident_queue::{
-    RoutedResidentCompletion, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights,
+    RoutedResidentCompletion, RoutedResidentOutputs, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights,
 };
 
 pub use mapped_expert_bank::{

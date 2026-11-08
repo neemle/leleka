@@ -94,7 +94,8 @@ fn whole_stage_checks(
     // class; each valid reset is compared to the old path again.
     for index in [words / 2, words - 1] {
         for bits in [0x7fc0_0001u32, 0x7f80_0000, 0xff80_0000] {
-            fault_cycle(owner, input, valid, (index, bits), (stage, columns), report)?;
+            let fault = StageFault { word_index: index, bits, valid };
+            fault_cycle(owner, input, fault, StageCase { stage, columns }, report)?;
         }
     }
     // A stale status must be reset even when no source word is invalid.
@@ -103,15 +104,29 @@ fn whole_stage_checks(
     report.resets += 1;
     Ok(())
 }
+/// One word of a valid stage input replaced by an invalid bit pattern, with the valid bytes that restore it.
+#[derive(Clone, Copy)]
+struct StageFault<'a> {
+    word_index: usize,
+    bits: u32,
+    valid: &'a [u8],
+}
+/// The stage and the column count a finite-guard check runs on.
+#[derive(Clone, Copy)]
+struct StageCase {
+    stage: RoutedFiniteStage,
+    columns: usize,
+}
 /// One invalid word, then the valid rewrite; each is compared to the old path.
 fn fault_cycle(
     owner: &mut RoutedStageFiniteGuard<'_>,
     input: &mut DeviceBuffer<'_>,
-    valid: &[u8],
-    (index, bits): (usize, u32),
-    (stage, columns): (RoutedFiniteStage, usize),
+    fault: StageFault<'_>,
+    case: StageCase,
     report: &mut Report,
 ) -> Result<()> {
+    let StageFault { word_index: index, bits, valid } = fault;
+    let StageCase { stage, columns } = case;
     input.copy_from_range(index * 4, &bits.to_le_bytes())?;
     compare(owner, input, stage, columns, report)?;
     report.faults += 1;

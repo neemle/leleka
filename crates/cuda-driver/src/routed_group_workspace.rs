@@ -5,6 +5,12 @@ const TABLE_BYTES: usize = 64 * 8;
 const Q8_BYTES: usize = 64 * 720;
 const ALLOCATED_BYTES: usize = TABLE_BYTES + Q8_BYTES + 4;
 
+/// The column count and weight format of one grouped routed down projection.
+#[derive(Clone, Copy)]
+pub struct RoutedDownShape {
+    pub columns: usize,
+    pub format: RoutedFormat,
+}
 pub struct RoutedGroupWorkspace<'ctx> {
     context: &'ctx Context<'ctx>,
     table: Option<DeviceBuffer<'ctx>>,

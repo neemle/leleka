@@ -84,7 +84,6 @@ impl Context<'_> {
         self.qwen_call(Operation::MtpGrMlpUp, &operands, 0.0, false)
     }
 
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
     pub fn mtp_quantize_scaled_2560(
         &self,
         input: &DeviceBuffer<'_>,
@@ -94,7 +93,6 @@ impl Context<'_> {
         self.qwen_call(Operation::MtpQuant2560, &[input, q, scales], 0.0, false)
     }
 
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
     pub fn mtp_quantize_scaled_640(
         &self,
         input: &DeviceBuffer<'_>,
@@ -172,7 +170,6 @@ impl Context<'_> {
         execute(self, &self.qwen_kernels, asset, Arguments::with_layout(operation, layout, handles, 0.0))
     }
 
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
     pub fn mtp_swiglu_640(&self, gateup: &DeviceBuffer<'_>, out: &mut DeviceBuffer<'_>) -> Result<()> {
         self.qwen_call(Operation::MtpS2Swiglu, &[gateup, out], 0.0, false)
     }

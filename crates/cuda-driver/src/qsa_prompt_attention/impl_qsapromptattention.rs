@@ -44,8 +44,8 @@ pub(super) type Runner<'ctx> = fn(
     Arguments,
 ) -> Result<()>;
 
-mod impl_qsapromptattention_2;
-mod impl_qsapromptattention_2_2;
+mod attention_passes;
+mod prompt_attention_owner;
 mod reject_mutual_alias_fn;
 #[allow(unused_imports)]
 pub(super) use reject_mutual_alias_fn::admit_budget;

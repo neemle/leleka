@@ -49,15 +49,28 @@ pub(super) fn append_finite(
 ) {
     commands.push(Command::Guard(function, words, ffi::MmqResidentArguments::finite(source, status, 0, words, 0)));
 }
+/// The rows and columns of one shared-tail projection.
+#[derive(Clone, Copy)]
+pub(super) struct ProjectionDims {
+    pub(super) rows: usize,
+    pub(super) columns: usize,
+}
+/// The quantized-input scratch a projection works in and the status word its quantization writes.
+#[derive(Clone, Copy)]
+pub(super) struct ProjectionScratch {
+    pub(super) quantized: ffi::BufferHandle,
+    pub(super) status: ffi::BufferHandle,
+}
+/// Records the quantization and the projection of `handles` (weights, input, output) with the given scratch.
 pub(super) fn append_projection(
     commands: &mut Vec<Command>,
     kernels: Pair,
     handles: [ffi::BufferHandle; 3],
-    scratch: ffi::BufferHandle,
-    status: ffi::BufferHandle,
-    rows: usize,
-    columns: usize,
+    scratch: ProjectionScratch,
+    dims: ProjectionDims,
 ) -> Result<()> {
+    let ProjectionScratch { quantized: scratch, status } = scratch;
+    let ProjectionDims { rows, columns } = dims;
     let (quant_grid, projection_grid, scratch_bytes) = projection_numbers(kernels.style, handles, rows, columns)?;
     scratch.validate_projection_extent(scratch_bytes, 4)?;
     status.validate_projection_extent(4, 4)?;

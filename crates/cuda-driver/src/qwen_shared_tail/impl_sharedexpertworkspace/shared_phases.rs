@@ -4,6 +4,18 @@
 use super::*;
 use crate::CurrentGuard;
 
+/// The projection shape of the shared gate and up projections.
+const GATE_UP_DIMS: ProjectionDims = ProjectionDims { rows: 640, columns: 2560 };
+
+/// The device spans one shared compose launches over: the workspace handles, the input handles and the twelve status
+/// words.
+#[derive(Clone, Copy)]
+struct SharedSpans<'a> {
+    handles: &'a [ffi::BufferHandle; 11],
+    inputs: &'a [ffi::BufferHandle; 6],
+    statuses: &'a [ffi::BufferHandle; 12],
+}
+
 /// Host buffers one compose stages through; leaked on an uncertain drain.
 pub(super) struct SharedStaging {
     route: Vec<u8>,
@@ -56,7 +68,8 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
         commands.push(Command::Guard(kernels.guard[0], 12, ffi::MmqResidentArguments::zero(handles[9], 12)));
         let statuses = status_spans(handles[9])?;
         self.append_gate_up(&mut commands, weights, (handles, inputs), &statuses)?;
-        self.append_down_and_combine(&mut commands, (activation, packed), weights, (handles, inputs), &statuses)?;
+        let spans = SharedSpans { handles, inputs, statuses: &statuses };
+        self.append_down_and_combine(&mut commands, (activation, packed), weights, spans)?;
         Ok(commands)
     }
 
@@ -69,10 +82,12 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
     ) -> Result<()> {
         let kernels = self.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
         let gate = kernels.gu[weights.gu_kind[0].index()];
-        append_projection(commands, gate, [inputs[1], inputs[0], handles[0]], handles[7], statuses[0], 640, 2560)?;
+        let scratch = ProjectionScratch { quantized: handles[7], status: statuses[0] };
+        append_projection(commands, gate, [inputs[1], inputs[0], handles[0]], scratch, GATE_UP_DIMS)?;
         append_finite(commands, kernels.guard[1], handles[0], statuses[1], 640);
         let up = kernels.gu[weights.gu_kind[1].index()];
-        append_projection(commands, up, [inputs[2], inputs[0], handles[1]], handles[7], statuses[2], 640, 2560)?;
+        let scratch = ProjectionScratch { quantized: handles[7], status: statuses[2] };
+        append_projection(commands, up, [inputs[2], inputs[0], handles[1]], scratch, GATE_UP_DIMS)?;
         append_finite(commands, kernels.guard[1], handles[1], statuses[3], 640);
         let swiglu = [self.buffer(0)?, self.buffer(1)?, self.buffer(2)?];
         self.append_qwen(commands, kernels.qwen[0], Operation::MoeSwiglu, &swiglu)?;
@@ -85,12 +100,14 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
         commands: &mut Vec<Command>,
         (activation, packed): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
         weights: &SharedExpertWeights<'_, '_>,
-        (handles, inputs): (&[ffi::BufferHandle; 11], &[ffi::BufferHandle; 6]),
-        statuses: &[ffi::BufferHandle; 12],
+        spans: SharedSpans<'_>,
     ) -> Result<()> {
+        let SharedSpans { handles, inputs, statuses } = spans;
         let kernels = self.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
         let down = kernels.down[weights.down_kind.index()];
-        append_projection(commands, down, [inputs[3], handles[2], handles[3]], handles[8], statuses[5], 2560, 640)?;
+        let scratch = ProjectionScratch { quantized: handles[8], status: statuses[5] };
+        let dims = ProjectionDims { rows: 2560, columns: 640 };
+        append_projection(commands, down, [inputs[3], handles[2], handles[3]], scratch, dims)?;
         append_finite(commands, kernels.guard[1], handles[3], statuses[6], 2560);
         let scalar = [activation, weights.scalar, self.buffer(4)?];
         self.append_qwen(commands, kernels.qwen[1], Operation::MoeSharedScalar, &scalar)?;

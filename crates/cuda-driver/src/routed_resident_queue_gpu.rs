@@ -75,10 +75,10 @@ use upload_fn::upload;
 use upload_fn::view;
 #[allow(unused_imports)]
 use upload_fn::weights;
-#[path = "routed_resident_queue_gpu/case_fn.rs"]
-mod case_fn;
+#[path = "routed_resident_queue_gpu/queue_cases.rs"]
+mod queue_cases;
 #[allow(unused_imports)]
-use case_fn::case;
+use queue_cases::{CaseSpec, QueueProof, case};
 #[path = "routed_resident_queue_gpu/run_fn.rs"]
 mod run_fn;
 #[allow(unused_imports)]

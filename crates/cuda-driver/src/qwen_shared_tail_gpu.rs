@@ -144,6 +144,8 @@ mod original_fn;
 use original_fn::compare;
 #[allow(unused_imports)]
 use original_fn::original;
+#[allow(unused_imports)]
+use original_fn::{ComposeCase, ProjectionKinds};
 #[path = "qwen_shared_tail_gpu/guard_probe_fn.rs"]
 mod guard_probe_fn;
 #[allow(unused_imports)]

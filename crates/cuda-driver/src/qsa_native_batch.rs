@@ -60,4 +60,4 @@ pub struct QsaNativeBatchWorkspace<'ctx> {
 mod impl_qsanativekind;
 #[allow(unused_imports)]
 use impl_qsanativekind::encoded;
-mod impl_qsanativebatchworkspace_2;
+mod native_projections;

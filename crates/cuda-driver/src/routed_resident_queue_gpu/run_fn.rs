@@ -12,11 +12,14 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
         for t in [1usize, 64] {
             for gu in [RoutedFormat::IQ3_XXS, RoutedFormat::IQ2_S, RoutedFormat::IQ3_S, RoutedFormat::IQ4_XS] {
                 for d in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0] {
-                    case(context, foreign, owner, gu, d, t, false, &mut report)?;
+                    let spec = CaseSpec { gate_up: gu, down: d, columns: t, has_faults: false };
+                    case(context, foreign, owner, spec, &mut report)?;
                 }
             }
         }
-        case(context, foreign, owner, RoutedFormat::IQ3_XXS, RoutedFormat::IQ4_NL, 5, true, &mut report)?;
+        let faulty =
+            CaseSpec { gate_up: RoutedFormat::IQ3_XXS, down: RoutedFormat::IQ4_NL, columns: 5, has_faults: true };
+        case(context, foreign, owner, faulty, &mut report)?;
         report.errors += usize::from(context.allocated_bytes() != CHARGE || foreign.allocated_bytes() != 0);
         Ok(report)
     })();

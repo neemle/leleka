@@ -91,9 +91,9 @@ use max_blocks_fn::encode;
 use max_blocks_fn::max_blocks;
 #[allow(unused_imports)]
 use max_blocks_fn::sizes;
+mod append_select;
 mod impl_qsapromptindexworkspace;
-mod impl_qsapromptindexworkspace_2;
-mod impl_qsapromptindexworkspace_3;
 mod impl_qsapromptindexworkspace_4;
+mod index_run;
 mod run_launches;
 mod run_phases;

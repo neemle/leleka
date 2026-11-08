@@ -88,15 +88,15 @@ impl RoutedGroupWorkspace<'_> {
     ) -> Result<()> {
         self.gate_up_weight(NativeWeights::Raw(weights), columns, output, format)
     }
+    /// The grouped down projection of the `hidden` columns through the raw `weights` into `output`.
     pub fn project_down_columns(
         &mut self,
         weights: &DeviceBuffer<'_>,
         hidden: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
-        total: usize,
-        format: RoutedFormat,
+        shape: RoutedDownShape,
     ) -> Result<()> {
-        self.down_weight(NativeWeights::Raw(weights), hidden, output, total, format)
+        self.down_weight(NativeWeights::Raw(weights), hidden, output, shape)
     }
     pub fn close(mut self) -> Result<()> {
         self.release()

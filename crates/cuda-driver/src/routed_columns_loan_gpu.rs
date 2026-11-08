@@ -97,7 +97,8 @@ fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report> {
         let finite = finite.as_mut().ok_or(Error::ContextPoisoned)?;
         for format in [RoutedFormat::IQ3_XXS, RoutedFormat::IQ2_S, RoutedFormat::IQ3_S, RoutedFormat::IQ4_XS] {
             for total in [1usize, 64] {
-                case(context, foreign, workspace, finite, format, total, &mut report)?;
+                let mut proof = LoanProof { workspace: &mut *workspace, finite: &mut *finite, report: &mut report };
+                case(context, foreign, &mut proof, format, total)?;
             }
         }
         mixed_pair(context, workspace, finite, &mut report)?;
@@ -144,6 +145,12 @@ fn original_first_columns_loan_gate_up_fresh_order_guards_and_cleanup() {
     eprintln!("ROUTED-COLUMNS-LOAN {report:?}; extra_device_bytes=0; cleanup=0; component_only=true");
 }
 
-#[path = "routed_columns_loan_gpu/case_fn.rs"]
-mod case_fn;
-use case_fn::{case, mixed_pair};
+/// The workspace under test, its finite-stage guard and the report the checks of a case accumulate into.
+struct LoanProof<'a, 'x, 'y> {
+    workspace: &'a mut RoutedGroupWorkspace<'x>,
+    finite: &'a mut RoutedStageFiniteGuard<'y>,
+    report: &'a mut Report,
+}
+#[path = "routed_columns_loan_gpu/loan_cases.rs"]
+mod loan_cases;
+use loan_cases::{case, mixed_pair};

@@ -130,12 +130,8 @@ impl<'a> Proof<'a> {
         let key = upload(self.env.context, images.0)?;
         let value = upload(self.env.context, images.1)?;
         let (query_owner, output_owner) = self.buffers.split_at_mut(1);
-        let reference = self.env.context.qsa_attend(
-            &query_owner[0],
-            crate::QsaPackedKv { key: &key, value: &value },
-            &mut output_owner[0],
-            width,
-        );
+        let packed_kv = crate::QsaPackedKv { key: &key, value: &value };
+        let reference = self.env.context.qsa_attend(&query_owner[0], packed_kv, &mut output_owner[0], width);
         let cleanup = combine(key.release(), value.release());
         combine(reference, cleanup)?;
         read(&self.buffers[1], 24576)

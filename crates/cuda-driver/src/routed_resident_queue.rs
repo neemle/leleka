@@ -8,12 +8,20 @@ const STATUS: usize = 20;
 const CHARGE: usize = TABLE + Q8 + STATUS;
 const RESERVE: usize = 128 * 1024 * 1024;
 
+#[derive(Clone, Copy)]
 pub struct RoutedResidentWeights<'a, 'buffer> {
     pub gate: &'a DeviceBuffer<'buffer>,
     pub up: &'a DeviceBuffer<'buffer>,
     pub down: &'a DeviceBuffer<'buffer>,
     pub gu_formats: [RoutedFormat; 2],
     pub down_format: RoutedFormat,
+}
+/// The four real output loans of a resident compose: the gate and up products, the hidden row and the down result.
+pub struct RoutedResidentOutputs<'loan, 'buffer> {
+    pub gate: &'loan mut DeviceBuffer<'buffer>,
+    pub up: &'loan mut DeviceBuffer<'buffer>,
+    pub hidden: &'loan mut DeviceBuffer<'buffer>,
+    pub down: &'loan mut DeviceBuffer<'buffer>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoutedResidentRefusal {

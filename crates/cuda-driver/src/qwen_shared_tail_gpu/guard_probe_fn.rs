@@ -126,7 +126,8 @@ fn compare_rows(
             let output = output.as_mut().ok_or(Error::ContextPoisoned)?;
             output.copy_from(&f32_bytes(std::iter::repeat_n(f32::NAN, output.len() / 4)))?;
         }
-        compare(workspace, inputs, gu, down, &ROUTES, &originals[row], report)?;
+        let case = ComposeCase { routes: &ROUTES, oracle: &originals[row] };
+        compare(workspace, inputs, ProjectionKinds { gu, down }, case, report)?;
     }
     Ok(())
 }
@@ -199,12 +200,14 @@ fn run_fault(
     let oracle = original(context, inputs, gu, down, &fault_routes)?;
     report.witness_errors += usize::from(oracle.refusal.is_none());
     report.witness_errors += usize::from(oracle.refusal.map(|x| x.1) != Some(fault_stage(fault)));
-    compare(workspace, inputs, gu, down, &fault_routes, &oracle, report)?;
+    let case = ComposeCase { routes: &fault_routes, oracle: &oracle };
+    compare(workspace, inputs, ProjectionKinds { gu, down }, case, report)?;
     report.faults += 1;
     // Recovery is a fresh whole overwrite, not host status repair.
     inputs[0].copy_from(&input(0))?;
     load_weights(inputs, gu, down)?;
-    compare(workspace, inputs, gu, down, &ROUTES, &originals[0], report)?;
+    let case = ComposeCase { routes: &ROUTES, oracle: &originals[0] };
+    compare(workspace, inputs, ProjectionKinds { gu, down }, case, report)?;
     report.resets += 1;
     Ok(())
 }

@@ -33,19 +33,31 @@ fn block_width(format: RoutedFormat) -> usize {
         RoutedFormat::IQ4_NL | RoutedFormat::Q2_0 => 18,
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(super) fn case(
-    context: &Context<'_>,
+/// The gate/up and down formats, the column count and whether the fault passes run, for one proof case.
+#[derive(Clone, Copy)]
+pub(super) struct CaseSpec {
+    pub(super) gate_up: RoutedFormat,
+    pub(super) down: RoutedFormat,
+    pub(super) columns: usize,
+    pub(super) has_faults: bool,
+}
+/// The owning context, the queue under test and the report the checks accumulate into.
+pub(super) struct QueueProof<'a, 'c, 'q, 'x, 'r> {
+    pub(super) context: &'a Context<'c>,
+    pub(super) queue: &'q mut RoutedResidentQueue<'x>,
+    pub(super) report: &'r mut Report,
+}
+/// Runs one case: the original path first, then the queue, the refusals and (when asked) the fault passes.
+pub(super) fn case<'a>(
+    context: &'a Context<'_>,
     foreign: &Context<'_>,
     queue: &mut RoutedResidentQueue<'_>,
-    gu: RoutedFormat,
-    d: RoutedFormat,
-    t: usize,
-    faults: bool,
+    spec: CaseSpec,
     report: &mut Report,
 ) -> Result<()> {
+    let CaseSpec { gate_up: gu, down: d, columns: t, .. } = spec;
     let mut rig = CaseRig::allocate(context, (gu, d), t)?;
-    let operation = rig.run(context, foreign, queue, (gu, d, t, faults), report);
+    let operation = rig.run(foreign, &mut QueueProof { context, queue, report }, spec);
     let mut cleanup = Ok(());
     for input in rig.inputs {
         cleanup = combine(cleanup, input.release());
@@ -66,24 +78,19 @@ impl<'a> CaseRig<'a> {
         ];
         Ok(Self { matrices, buffers, inputs: Vec::new() })
     }
-    fn run(
-        &mut self,
-        context: &'a Context<'_>,
-        foreign: &Context<'_>,
-        queue: &mut RoutedResidentQueue<'_>,
-        (gu, d, t, faults): (RoutedFormat, RoutedFormat, usize, bool),
-        report: &mut Report,
-    ) -> Result<()> {
+    /// Uploads the columns, runs the refusal passes with the original and the changed activations and the fault passes.
+    fn run(&mut self, foreign: &Context<'_>, proof: &mut QueueProof<'a, '_, '_, '_, '_>, spec: CaseSpec) -> Result<()> {
+        let CaseSpec { gate_up: gu, down: d, columns: t, has_faults } = spec;
         for c in 0..t {
-            self.inputs.push(upload(context, &activation(c + 1, false))?);
+            self.inputs.push(upload(proof.context, &activation(c + 1, false))?);
         }
         for changed in [false, true] {
-            self.refusal_pass(context, foreign, queue, (gu, d, changed), report)?;
+            self.refusal_pass(foreign, proof, spec, changed)?;
         }
-        if faults {
-            self.fault_passes(context, queue, (gu, d), report)?;
+        if has_faults {
+            self.fault_passes(proof.context, proof.queue, (gu, d), proof.report)?;
         }
-        report.errors += usize::from(queue.is_failed());
+        proof.report.errors += usize::from(proof.queue.is_failed());
         Ok(())
     }
     /// The pair over every input as prepared columns.
@@ -97,27 +104,27 @@ impl<'a> CaseRig<'a> {
         let (matrices, buffers) = (&self.matrices, &mut self.buffers);
         with_columns(context, &self.inputs, |prepared| {
             let columns: Vec<_> = prepared.iter().collect();
-            pair(context, queue, matrices, gu, d, &columns, buffers, report)
+            pair(&mut QueueProof { context, queue, report }, view(matrices, gu, d), &columns, buffers)
         })
     }
+    /// One refusal pass over the columns, in original or (when `changed`) reversed order with the changed activations.
     fn refusal_pass(
         &mut self,
-        context: &Context<'_>,
         foreign: &Context<'_>,
-        queue: &mut RoutedResidentQueue<'_>,
-        (gu, d, changed): (RoutedFormat, RoutedFormat, bool),
-        report: &mut Report,
+        proof: &mut QueueProof<'a, '_, '_, '_, '_>,
+        spec: CaseSpec,
+        changed: bool,
     ) -> Result<()> {
         for (c, input) in self.inputs.iter_mut().enumerate() {
             input.copy_from(&activation(c + 1, changed))?;
         }
         let (matrices, buffers) = (&self.matrices, &mut self.buffers);
-        with_columns(context, &self.inputs, |prepared| {
+        with_columns(proof.context, &self.inputs, |prepared| {
             let mut columns: Vec<_> = prepared.iter().collect();
             if changed {
                 columns.reverse();
             }
-            refusal_step(context, foreign, queue, (matrices, buffers), ((gu, d), &columns), report)
+            refusal_step(foreign, proof, (matrices, buffers), ((spec.gate_up, spec.down), &columns))
         })
     }
     fn fault_passes(
@@ -189,21 +196,19 @@ impl<'a> CaseRig<'a> {
 /// One pass over the columns: the pair agrees with the original, a bad column count and a foreign weight are
 /// refused, and every product is left as it was.
 fn refusal_step(
-    context: &Context<'_>,
     foreign: &Context<'_>,
-    queue: &mut RoutedResidentQueue<'_>,
+    proof: &mut QueueProof<'_, '_, '_, '_, '_>,
     (matrices, buffers): (&[DeviceBuffer<'_>; 3], &mut [DeviceBuffer<'_>; 4]),
     (formats, columns): ((RoutedFormat, RoutedFormat), &[&RoutedGateUpQ8<'_>]),
-    report: &mut Report,
 ) -> Result<()> {
     let (gu, d) = formats;
-    let refusal = pair(context, queue, matrices, gu, d, columns, buffers, report)?;
-    report.errors += usize::from(refusal.is_some());
+    let refusal = pair(proof, view(matrices, gu, d), columns, buffers)?;
+    proof.report.errors += usize::from(refusal.is_some());
     let saved = buffers.iter().map(read).collect::<Result<Vec<_>>>()?;
-    bad_counts(queue, (matrices, buffers), formats, columns, report);
-    foreign_guard(foreign, queue, (matrices, buffers), formats, columns, report)?;
+    bad_counts(proof.queue, (matrices, buffers), formats, columns, proof.report);
+    foreign_guard(foreign, proof, (matrices, buffers), formats, columns)?;
     for (expected, actual) in saved.iter().zip(buffers.iter()) {
-        report.errors += usize::from(*expected != read(actual)?);
+        proof.report.errors += usize::from(*expected != read(actual)?);
     }
     Ok(())
 }
@@ -218,7 +223,8 @@ fn bad_counts(
     for count in [0usize, 65] {
         let bad = vec![columns[0]; count];
         let [g, u, h, o] = &mut *buffers;
-        let result = queue.compose(view(matrices, gu, d), &bad, g, u, h, o);
+        let result =
+            queue.compose(view(matrices, gu, d), &bad, RoutedResidentOutputs { gate: g, up: u, hidden: h, down: o });
         report.guards += 1;
         report.errors += usize::from(!matches!(&result, Err(Error::InvalidProjectionShape)));
         drop(result);
@@ -227,12 +233,12 @@ fn bad_counts(
 /// A weight of another context is refused.
 fn foreign_guard(
     foreign: &Context<'_>,
-    queue: &mut RoutedResidentQueue<'_>,
+    proof: &mut QueueProof<'_, '_, '_, '_, '_>,
     (matrices, buffers): (&[DeviceBuffer<'_>; 3], &mut [DeviceBuffer<'_>; 4]),
     (gu, d): (RoutedFormat, RoutedFormat),
     columns: &[&RoutedGateUpQ8<'_>],
-    report: &mut Report,
 ) -> Result<()> {
+    let QueueProof { queue, report, .. } = proof;
     let foreign_weight = upload(foreign, &weights(gu))?;
     let guard: Result<()> = (|| {
         let [g, u, h, o] = &mut *buffers;
@@ -243,7 +249,7 @@ fn foreign_guard(
             gu_formats: [gu; 2],
             down_format: d,
         };
-        let result = queue.compose(weights, columns, g, u, h, o);
+        let result = queue.compose(weights, columns, RoutedResidentOutputs { gate: g, up: u, hidden: h, down: o });
         report.guards += 1;
         report.errors += usize::from(!matches!(&result, Err(Error::ContextMismatch)));
         drop(result);

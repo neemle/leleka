@@ -122,15 +122,28 @@ pub(super) fn original(
     }
     Ok(Oracle { products: path.products, refusal })
 }
+/// The Gate/Up and down projection kinds one shared-tail case runs with.
+#[derive(Clone, Copy)]
+pub(super) struct ProjectionKinds {
+    pub(super) gu: SharedGuKind,
+    pub(super) down: SharedDownKind,
+}
+/// A compose request (its route weights) and the old-path result the workspace must reproduce.
+#[derive(Clone, Copy)]
+pub(super) struct ComposeCase<'a> {
+    pub(super) routes: &'a [f32; 10],
+    pub(super) oracle: &'a Oracle,
+}
+/// Composes the case on the workspace and compares every product, status and refusal with the old path.
 pub(super) fn compare(
     workspace: &mut SharedExpertWorkspace<'_>,
     inputs: &[DeviceBuffer<'_>; 6],
-    gu: SharedGuKind,
-    down: SharedDownKind,
-    routes: &[f32; 10],
-    oracle: &Oracle,
+    kinds: ProjectionKinds,
+    case: ComposeCase<'_>,
     report: &mut Report,
 ) -> Result<()> {
+    let ProjectionKinds { gu, down } = kinds;
+    let ComposeCase { routes, oracle } = case;
     let previous = workspace.generation;
     let completion = workspace.compose(&inputs[0], weights(inputs, gu, down), &inputs[5], routes)?;
     let refusal = completion.numerical_refusal().zip(completion.refusal_stage());

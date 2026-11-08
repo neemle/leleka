@@ -2,14 +2,14 @@
 //! host final image, raw FP16 round, or selected-ID payload readback.
 use super::*;
 
+#[path = "qsa_resident_index_program/arena_plan.rs"]
+mod arena_plan;
 #[path = "qsa_resident_index_program/impl_qsapromptindexworkspace.rs"]
 mod impl_qsapromptindexworkspace;
-#[path = "qsa_resident_index_program/impl_qsapromptindexworkspace_2.rs"]
-mod impl_qsapromptindexworkspace_2;
-#[path = "qsa_resident_index_program/impl_qsapromptindexworkspace_3.rs"]
-mod impl_qsapromptindexworkspace_3;
-pub(super) use impl_qsapromptindexworkspace_2::ReplayKeySpans;
+#[path = "qsa_resident_index_program/prefix_replay.rs"]
+mod prefix_replay;
 #[allow(unused_imports)]
-use impl_qsapromptindexworkspace_2::launch_label;
+use arena_plan::{ArenaCall, ArenaIo, ArenaPlan, LateLaunch, LateQueue};
+pub(super) use prefix_replay::ReplayKeySpans;
 #[allow(unused_imports)]
-use impl_qsapromptindexworkspace_3::{ArenaCall, ArenaIo, ArenaPlan, LateLaunch, LateQueue};
+use prefix_replay::launch_label;
