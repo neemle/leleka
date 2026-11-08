@@ -14,9 +14,10 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         self.check_ple(binding, cache, history)?;
         let context = self.sources.context;
         let weights = Self::ple_weights(binding, cache, context)?;
-        self.device = run_transfer(binding, cache, context, producer, (), |producer, workspace| {
-            producer.apply_ple(self.device, workspace, weights, &mut history.device).map_err(micro_driver_error)
-        })?;
+        self.device =
+            run_transfer(PromptWeights::new(binding, cache), context, producer, (), |producer, workspace| {
+                producer.apply_ple(self.device, workspace, weights, &mut history.device).map_err(micro_driver_error)
+            })?;
         self.sources.validate(binding, cache)?;
         history.completed_rows = Some(self.sources.rows.len());
         if let Some(phase) = self.sources.original_phase()? {
@@ -66,7 +67,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     ) -> Result<PromptDeviceRead<'source, 'arena, 'loan, 'ctx>> {
         self.sources.begin_read(binding, cache, role)?;
         let context = self.sources.context;
-        let device = Self::read_device(self.device, binding, cache, context, producer, role)?;
+        let device = Self::read_device(self.device, PromptWeights::new(binding, cache), context, producer, role)?;
         self.sources.validate(binding, cache)?;
         if let Some(phase) = self.sources.original_phase()? {
             phase.read(role)?;
@@ -77,18 +78,18 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     }
     fn read_device(
         device: OriginalDeviceResidual<'arena, 'loan, 'ctx>,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         context: &Context<'_>,
         producer: &mut OriginalPromptDevice<'ctx>,
         role: GrRole,
     ) -> Result<OriginalDeviceGrRead<'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense: cache } = weights;
         let resident = cache.gr(binding, role)?;
         if !resident.weights.matches(&binding.identity(), role) {
             return Err(Error::IdentityMismatch);
         }
         let [gamma, down, up, inject] = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
-        run_transfer(binding, cache, context, producer, (), |producer, workspace| {
+        run_transfer(weights, context, producer, (), |producer, workspace| {
             producer
                 .read_gr(device, workspace, [gamma?, down?, up?, inject?], resident.weights.epsilon())
                 .map_err(micro_driver_error)

@@ -1,6 +1,6 @@
 //! Explicit experimental adaptive MMQ chunk producer. Native T1 stays native.
 //! Real sealed rows, one source/Q8 layer batch, real group leases, one slotpack.
-use super::resident_slotpack::SlotPacks;
+use super::resident_slotpack::{SealedLayer, SlotPacks};
 use super::*;
 use leleka_cuda_driver::MmqWorkspace;
 #[path = "moe_mmq_chunk/admission_fns.rs"]
@@ -8,10 +8,10 @@ mod admission_fns;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_mmq_adaptive.rs"]
 mod original_adaptive;
-#[path = "moe_mmq_chunk/resident_fns.rs"]
-mod resident_fns;
+#[path = "moe_mmq_chunk/resident_layer.rs"]
+mod resident_layer;
 use admission_fns::{mmq_triplets, rows_supported};
-use resident_fns::execute_resident;
+use resident_layer::{Resident, execute_resident};
 
 impl MoeExpertStage {
     pub(in crate::qwen_forward) fn execute_chunk_mmq<'ctx>(
@@ -138,12 +138,10 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
         let (binding, layer, rows) = (self.binding, self.layer, self.rows);
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(finish) = self.native {
-            let (products, dense) = (finish.products, finish.dense);
-            return MoeExpertStage::execute_chunk_native_prompt(
-                binding, layer, rows, chunk, cache, cancelled, products, dense,
-            );
+            let ffn = ChunkFfnLayer { binding, layer, rows };
+            return MoeExpertStage::execute_chunk_native_prompt(ffn, chunk, cache, cancelled, finish);
         }
-        let result = MoeExpertStage::execute_chunk(binding, layer, rows, chunk, cache, cancelled);
+        let result = MoeExpertStage::execute_chunk(ChunkFfnLayer { binding, layer, rows }, chunk, cache, cancelled);
         #[cfg(test)]
         if result.is_ok() {
             cache.note_test_mmq_dispatch(false, rows.len());
@@ -184,12 +182,15 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
         workspace: &mut MmqWorkspace<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
+        let resident = Resident {
+            txn: actual.txn,
+            context: actual.context,
+            binding: self.binding,
+            layer: self.layer,
+            rows: self.rows,
+        };
         execute_resident(
-            actual.txn,
-            actual.context,
-            self.binding,
-            self.layer,
-            self.rows,
+            resident,
             cache,
             workspace,
             cancelled,

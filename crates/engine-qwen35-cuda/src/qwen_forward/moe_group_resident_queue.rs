@@ -1,5 +1,5 @@
 //! Closed original-kernel resident expert pipeline and genuine packet handoff.
-use super::project_group_direct_fn::DirectGroup;
+use super::project_group_direct_fn::{DirectGroup, DownProjection, RefusalReplay};
 use super::project_group_shared_fns::{down_format, gate_up_format, packet_targets};
 use super::project_group_source_consumers_fn::check_source_members;
 use super::*;
@@ -21,7 +21,7 @@ pub(super) fn project_group_packets<'ctx>(
     actual: &QwenChunkTxn<'_, '_>,
     ephemeral_slot: Option<usize>,
 ) -> Result<()> {
-    validate_packet_pairs(actual, binding, rows, pairs, origins, packets)?;
+    validate_packet_pairs(actual, binding, PacketGroupMembers { rows, pairs, origins }, packets)?;
     cache.validate(binding, context)?;
     if !uses_adaptive(cache) || !use_direct_packets(cache) {
         return Err(Error::IdentityMismatch);
@@ -186,7 +186,9 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
         let values = download_f32(hidden.ok_or(Error::IdentityMismatch)?, self.group.pairs.len() * FF)?;
         let matrix = CachedMoeMatrix::Raw(down);
         let (context, scope) = (self.group.context, self.group.scope);
-        ordered_down_refusal(context, self.down_kind, matrix, &values, &self.selections, scope, observed_cancel)
+        let projection = DownProjection { kind: self.down_kind, format: self.down_format, matrix };
+        let replay = RefusalReplay { hidden_values: &values, selections: &self.selections };
+        ordered_down_refusal(context, projection, replay, scope, observed_cancel)
     }
 
     fn copy_down(
@@ -200,7 +202,8 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
     ) -> Result<()> {
         let group = &self.group;
         let (context, binding, pairs) = (group.context, group.binding, group.pairs);
-        validate_packet_pairs(actual, binding, group.rows, pairs, group.origins, packets)?;
+        let members = PacketGroupMembers { rows: group.rows, pairs, origins: group.origins };
+        validate_packet_pairs(actual, binding, members, packets)?;
         let mut targets = packet_targets(pairs, packets)?;
         super::super::moe_down::ResidentPackedDown::copy_group_with(group.scope, &mut targets, |copies| {
             context.copy_routed_down_columns_to_slots(down_source, pairs.len(), copies).map_err(driver_error)?;

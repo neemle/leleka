@@ -5,8 +5,9 @@ use super::{
     contract::{Error, LayerId, Result},
     dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
+    prompt_device_rows::PromptWeights,
     qsa_index::{QsaPrior, validate_values},
-    qsa_prefill_batch::NativeProjectionRow,
+    qsa_prefill_batch::{ChunkAttentionSlot, NativeProjectionRow},
     session::{
         TargetStepOrigin,
         chunk::{PreparedLayerRow, QwenChunkTxn},
@@ -24,6 +25,18 @@ fn driver(e: leleka_cuda_driver::Error) -> Error {
         other => super::qsa_index::driver_error(other),
     }
 }
+/// The model binding, dense weight cache and chunk transaction a prompt chunk's QSA batch is built and checked against.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct PromptChunkOwners<'a, 'ctx, 'session, 'driver> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) cache: &'a DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) chunk: &'a QwenChunkTxn<'session, 'driver>,
+}
+/// The index workspace a batch leases and the native batch workspace its append and select run on.
+pub(in crate::qwen_forward) struct PromptIndexDevices<'lease, 'a, 'ctx> {
+    pub(in crate::qwen_forward) owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
+    pub(in crate::qwen_forward) workspace: &'a mut NativeBatchWorkspace<'ctx>,
+}
 pub(super) struct PromptIndexBatch<'source, 'lease, 'ctx> {
     binding: BindingIdentity,
     origin: TargetStepOrigin,
@@ -37,6 +50,7 @@ pub(super) struct PromptIndexBatch<'source, 'lease, 'ctx> {
 }
 /// Host images of one prompt chunk, filled row by row from the native projections.
 struct PromptHost {
+    rows: usize,
     raw: Vec<f32>,
     k: Vec<f32>,
     v: Vec<f32>,
@@ -46,8 +60,15 @@ struct PromptHost {
 }
 impl PromptHost {
     fn reserve(t: usize) -> Result<Self> {
-        let mut host =
-            Self { raw: Vec::new(), k: Vec::new(), v: Vec::new(), qfull: Vec::new(), iq: Vec::new(), gate: Vec::new() };
+        let mut host = Self {
+            rows: t,
+            raw: Vec::new(),
+            k: Vec::new(),
+            v: Vec::new(),
+            qfull: Vec::new(),
+            iq: Vec::new(),
+            gate: Vec::new(),
+        };
         for (x, n) in [
             (&mut host.raw, t * 128),
             (&mut host.k, t * 512),
@@ -68,16 +89,18 @@ impl PromptHost {
         chunk: &QwenChunkTxn<'_, '_>,
         layer: LayerId,
     ) -> Result<()> {
+        let weights = PromptWeights::new(binding, cache);
         for (local, row) in rows.iter_mut().enumerate() {
-            self.k.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::K)?);
-            self.v.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::V)?);
-            let q = row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::Q)?;
+            let slot = ChunkAttentionSlot { layer, local };
+            self.k.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::K)?);
+            self.v.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::V)?);
+            let q = row.take_prompt(weights, chunk, slot, QsaMatrixRole::Q)?;
             for h in 0..24 {
                 self.gate.extend_from_slice(&q[h * 512 + 256..h * 512 + 512]);
             }
             self.qfull.extend_from_slice(&q);
-            self.raw.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::IndexK)?);
-            self.iq.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::IndexQ)?);
+            self.raw.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::IndexK)?);
+            self.iq.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::IndexQ)?);
         }
         Ok(())
     }
@@ -94,15 +117,16 @@ impl PromptHost {
         }
         Ok(())
     }
+    /// Appends and selects the chunk that starts at the prior's next position.
     fn append_select<'lease, 'ctx>(
         &self,
-        owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
+        devices: PromptIndexDevices<'lease, '_, 'ctx>,
         cache: &DenseWeightCache<'ctx>,
         entry: &QsaResident,
         prior: &QsaPrior,
-        (first, t): (u64, usize),
     ) -> Result<QsaPromptSelection<'lease, 'ctx>> {
+        let PromptIndexDevices { owner, workspace } = devices;
+        let (first, t) = (prior.next_position(), self.rows);
         let (pooled, tail, dead) = prior.native_index_image()?;
         let gamma = cache.qsa_norms(entry)?;
         let prior = QsaIndexPrior { pooled: &pooled, tail: &tail, dead: &dead };
@@ -202,21 +226,18 @@ fn gather_prompt<'source, 'ctx>(
     host.validate(t)?;
     Ok((sources, host))
 }
-#[allow(clippy::too_many_arguments)] // Actual whole chunk/current prior and admitted fixed owners.
 pub(super) fn prepare<'source, 'lease, 'ctx>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
-    chunk: &QwenChunkTxn<'_, '_>,
+    owners: PromptChunkOwners<'_, 'ctx, '_, '_>,
     layer: LayerId,
     prior: &QsaPrior,
     rows: &mut [NativeProjectionRow<'source, 'ctx>],
-    owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
-    workspace: &mut NativeBatchWorkspace<'ctx>,
+    devices: PromptIndexDevices<'lease, '_, 'ctx>,
 ) -> Result<PromptIndexBatch<'source, 'lease, 'ctx>> {
+    let PromptChunkOwners { binding, cache, chunk } = owners;
     let (context, entry, origin, first) =
-        index_guards(binding, cache, chunk, (layer, prior), (rows, owner.capacity()))?;
+        index_guards(binding, cache, chunk, (layer, prior), (rows, devices.owner.capacity()))?;
     let (sources, host) = gather_prompt(rows, binding, cache, chunk, (layer, first))?;
-    let selected = host.append_select(owner, workspace, cache, entry, prior, (first, rows.len()))?;
+    let selected = host.append_select(devices, cache, entry, prior)?;
     chunk.validate_prompt_qsa_prior(layer, prior)?;
     cache.retained_context(binding, context)?;
     origin.validate(chunk.original_session()?)?;

@@ -3,13 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::gr::ResidualReady;
+use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use crate::qwen_forward::qsa_attention::QsaReady;
 use crate::qwen_forward::qsa_attention::{
-    NativeAttended, NativePromptAttentionBatch, NativePromptAttentionBatch as Batch,
+    NativeAttended, NativePromptAttentionBatch, NativePromptAttentionBatch as Batch, PromptDevices,
 };
 use crate::qwen_forward::qsa_native_resources::NativeQsaResources;
-use crate::qwen_forward::qsa_prefill_batch::NativeProjectionRow;
-use crate::qwen_forward::qsa_prompt_index;
+use crate::qwen_forward::qsa_prefill_batch::{AttendedRows, NativeProjectionRow, NativeQsaDevices};
+use crate::qwen_forward::qsa_prompt_index::{self, PromptChunkOwners, PromptIndexDevices};
 use leleka_cuda_driver::{QsaPromptAttention, QsaPromptIndexWorkspace, QsaPromptKv, QsaPromptStage};
 
 /// The index workspace, stage, attention and KV owners of the native QSA prompt.
@@ -51,14 +52,13 @@ fn qsa_native_project<'source, 'ctx>(
     let (binding, cache) = (env.binding, env.cache);
     let mut owner = cache.qsa_native_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
     let mut workspace = cache.native_batch_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
+    let devices = NativeQsaDevices { owner: &mut owner, workspace: &mut workspace };
     crate::qwen_forward::qsa_prefill_batch::project(
-        binding,
-        cache,
+        PromptWeights::new(binding, cache),
         chunk,
         env.layer,
         inputs,
-        &mut owner,
-        &mut workspace,
+        devices,
     )
 }
 
@@ -96,10 +96,13 @@ fn qsa_native_complete<'source, 'lease, 'own, 'ctx>(
     let prior = chunk.prompt_native_qsa_prior(layer, kv)?;
     let mut workspace = cache.native_batch_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
     let owner = index.as_mut().ok_or(Error::IdentityMismatch)?;
-    let index = qsa_prompt_index::prepare(binding, cache, chunk, layer, &prior, native, owner, &mut workspace)?;
+    let owners = PromptChunkOwners { binding, cache, chunk };
+    let index_devices = PromptIndexDevices { owner, workspace: &mut workspace };
+    let index = qsa_prompt_index::prepare(owners, layer, &prior, native, index_devices)?;
     let stage = stage.as_mut().ok_or(Error::IdentityMismatch)?;
     let attention = prompt_attention.as_mut().ok_or(Error::IdentityMismatch)?;
-    let completed = Batch::complete(binding, cache, chunk, layer, index, &prior, kv, stage, attention, &mut workspace)?;
+    let devices = PromptDevices { kv, stage, attention, workspace: &mut workspace };
+    let completed = Batch::complete(owners, layer, index, &prior, devices)?;
     drop(workspace);
     Ok(completed)
 }
@@ -140,16 +143,9 @@ fn qsa_native_project_out<'ctx>(
     let mut owner = cache.qsa_native_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
     let mut workspace = cache.native_batch_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
     let layer = env.layer;
-    crate::qwen_forward::qsa_prefill_batch::project_out(
-        binding,
-        cache,
-        chunk,
-        layer,
-        attended,
-        proofs,
-        &mut owner,
-        &mut workspace,
-    )
+    let devices = NativeQsaDevices { owner: &mut owner, workspace: &mut workspace };
+    let rows = AttendedRows { rows: attended, proofs };
+    crate::qwen_forward::qsa_prefill_batch::project_out(PromptWeights::new(binding, cache), chunk, layer, rows, devices)
 }
 
 /// One attention block per row from the projected-out QSA results.
@@ -169,7 +165,8 @@ fn qsa_native_output_blocks<'ctx>(
             result.validate_origin(&env.binding.identity(), env.layer)?;
             result.identity().validate(txn.token(), txn.position(), env.layer)?;
             let (output, identity) = (result.output(), result.identity());
-            GrStage::prepare_micro_attention_block(env.binding, bank, local, read, output, identity, txn)
+            let request = MicroBlockRequest { index: local, read, block: output, identity };
+            GrStage::prepare_micro_attention_block(env.binding, bank, request, txn)
         })?;
         micro.blocks.push(block);
     }

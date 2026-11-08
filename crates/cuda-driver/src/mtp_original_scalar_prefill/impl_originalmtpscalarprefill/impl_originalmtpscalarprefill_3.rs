@@ -17,13 +17,11 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             cmds,
             4,
             if plain { 0 } else { 1 },
-            [t as u32, if plain { 1 } else { 4 }, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([t as u32, if plain { 1 } else { 4 }, 1], [256, 1, 1], 0),
             vec![self.gr_args(0, t, wh, xn)?],
         )?;
         self.gr_chunks(cmds, GrRows { row_count: t, weights: wh, normalised: xn }, policy)?;
-        Self::kernel(cmds, 4, 3, [160, 1, 1], [256, 1, 1], 0, vec![self.gr_args(0, t, wh, xn)?])
+        Self::kernel(cmds, 4, 3, LaunchShape::new([160, 1, 1], [256, 1, 1], 0), vec![self.gr_args(0, t, wh, xn)?])
     }
     fn gr_chunks(
         &self,
@@ -40,9 +38,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 cmds,
                 4,
                 self.gr_chunk_kernel(policy),
-                [41, 1, 1],
-                [256, 1, 1],
-                (ct * per_token) as u32,
+                LaunchShape::new([41, 1, 1], [256, 1, 1], (ct * per_token) as u32),
                 vec![self.gr_args(c, ct, wh, xn + (c * 40960) as u64)?],
             )?;
         }
@@ -57,33 +53,16 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             5
         }
     }
-    #[allow(clippy::too_many_arguments)]
+    /// Records the scalar draft K/V of the prompt `rows` and drains the stream when anything is still pending.
     pub fn record<'arena, 'loan>(
         &mut self,
         residual: &mut OriginalDeviceResidual<'arena, 'loan, 'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        tokens: &[i32],
-        cell0: usize,
-        first_needed: usize,
-        retained: Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
-        policy: &OriginalMtpScalarPolicy,
-        cancelled: impl FnMut() -> bool,
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        rows: PrefillRows<'_>,
+        sources: ScalarDraftKvSources<'_, 'ctx>,
     ) -> Result<DraftKvOutcome> {
-        let result = self.record_impl(
-            residual,
-            workspace,
-            ring,
-            prior,
-            tokens,
-            cell0,
-            first_needed,
-            retained,
-            policy,
-            cancelled,
-        );
-        self.drain_pending(result, residual, workspace)
+        let result = self.record_impl(residual, run, rows, sources);
+        self.drain_pending(result, residual, run.workspace)
     }
     fn drain_pending<T>(
         &mut self,

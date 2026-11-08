@@ -20,8 +20,7 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
             OriginalVerifyGdnStage::AlphaBeta,
             self.capture,
             g,
-            rows.begin,
-            rows.end,
+            rows.begin..rows.end,
         )?;
         self.capture.side_end(0)?;
         self.capture.side_fork(1)?;

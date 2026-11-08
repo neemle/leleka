@@ -5,7 +5,7 @@ use super::*;
 mod adaptive_wave_fn;
 use crate::model_binding::qwen4exp_input::{MoeRoutedSourceScope, MoeWeightDescriptor};
 use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace, PreparedCpuMiss, runtime_error};
-use adaptive_wave_fn::AdaptiveWave;
+use adaptive_wave_fn::{AdaptiveWave, WaveState};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project_adaptive_groups<'ctx>(
@@ -27,8 +27,8 @@ pub(super) fn project_adaptive_groups<'ctx>(
     }
     let (residents, misses) = split_resident_misses(binding, rows, groups, cache)?;
     let job_allowance = wave_job_allowance(residents.capacity(), misses.capacity())?;
-    let wave = AdaptiveWave { context, binding, rows, scope, origins, prepared };
-    wave.run(cache, down, cancelled, actual, &residents, &misses, job_allowance)
+    let wave = AdaptiveWave { context, binding, rows, scope, origins, prepared, actual };
+    wave.run(&mut WaveState { cache, down, cancelled }, &residents, &misses, job_allowance)
 }
 
 /// Actual outer wave directories coexist with owned jobs until join.
@@ -110,7 +110,8 @@ fn project_residents<'ctx>(
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        project_group(context, binding, rows, pairs, cache, prepared, scope, origins, down, cancelled)?;
+        let group = ExpertGroup { context, binding, rows, pairs, scope, origins };
+        project_group(group, cache, prepared, down, cancelled)?;
     }
     Ok(())
 }

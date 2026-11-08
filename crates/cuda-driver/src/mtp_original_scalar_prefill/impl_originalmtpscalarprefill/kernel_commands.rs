@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpScalarPrefill (2).
+//! The scratch layout accessors and the kernel command emitters (`kernel`, `finite`, `q8_guard`, `quant`, `project`,
+//! `gr_args`) of `OriginalMtpScalarPrefill` (STRA-338).
 
 #[allow(unused_imports)]
 use super::*;
@@ -61,35 +62,24 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             .checked_subspan(b.bytes, (group * SCALAR_FLAGS + stage) * 4, 4)?
             .qwen_address())
     }
-    #[allow(clippy::too_many_arguments)]
+    /// Appends the launch of kernel `index` of module `asset` with `args` to the command list.
     pub(in super::super) fn kernel(
         cmds: &mut Vec<ScalarCommand>,
         asset: usize,
         index: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
+        shape: LaunchShape,
         args: Vec<Arg>,
     ) -> Result<()> {
         cmds.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-        cmds.push(ScalarCommand::Kernel { asset, index, grid, block, shared, args: Arguments::new(args)? });
+        cmds.push(ScalarCommand::Kernel { asset, index, shape, args: Arguments::new(args)? });
         Ok(())
     }
-    pub(in super::super) fn finite(
-        &self,
-        cmds: &mut Vec<ScalarCommand>,
-        data: u64,
-        n: usize,
-        _g: usize,
-        s: usize,
-    ) -> Result<()> {
+    pub(in super::super) fn finite(&self, cmds: &mut Vec<ScalarCommand>, data: u64, n: usize, s: usize) -> Result<()> {
         Self::kernel(
             cmds,
             2,
             11,
-            [n.div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([n.div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
             vec![Arg::U64(data), Arg::I32(n as i32), Arg::U64(self.flag(0, s)?)],
         )
     }
@@ -98,16 +88,13 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         cmds: &mut Vec<ScalarCommand>,
         q: u64,
         rows: usize,
-        _g: usize,
         s: usize,
     ) -> Result<()> {
         Self::kernel(
             cmds,
             2,
             12,
-            [(rows * 80).div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([(rows * 80).div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
             vec![Arg::U64(q), Arg::I32((rows * 80) as i32), Arg::U64(self.flag(0, s)?)],
         )
     }
@@ -116,31 +103,26 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             cmds,
             2,
             0,
-            [(rows * 2560).div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([(rows * 2560).div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
             vec![Arg::U64(x), Arg::U64(q), Arg::I32((rows * 2560) as i32)],
         )
     }
     pub(in super::super) fn project(
         cmds: &mut Vec<ScalarCommand>,
-        w: u64,
-        q: u64,
-        y: u64,
+        buffers: ProjectionBuffers,
         rows: usize,
         out: usize,
     ) -> Result<()> {
         if !(1..=8).contains(&rows) || !matches!(out, 512 | 2560) {
             return Err(Error::InvalidProjectionShape);
         }
+        let ProjectionBuffers { weight, quantised, output } = buffers;
         Self::kernel(
             cmds,
             2,
             rows,
-            [out as u32, 1, 1],
-            [32, 4, 1],
-            0,
-            vec![Arg::U64(w), Arg::U64(q), Arg::U64(y), Arg::I32(2560), Arg::I32(out as i32)],
+            LaunchShape::new([out as u32, 1, 1], [32, 4, 1], 0),
+            vec![Arg::U64(weight), Arg::U64(quantised), Arg::U64(output), Arg::I32(2560), Arg::I32(out as i32)],
         )
     }
     pub(in super::super) fn external(

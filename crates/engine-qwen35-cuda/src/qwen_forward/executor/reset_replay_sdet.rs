@@ -1,6 +1,7 @@
 //! Cache-reset-replay numerical proof, moved out of `executor.rs` by STRA-338 (size); same module path as before.
 
 use super::*;
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::{
     dense_weight_cache::DenseCacheCounters, moe_weight_cache::WeightCacheCounters, session::ResetReplaySnapshot,
 };
@@ -108,17 +109,14 @@ impl Run<'_, '_, '_> {
         baseline.try_reserve_exact(TOKENS.len()).expect("baseline retention allocation failed");
         self.output.test_reset_replay_record(true).expect("logit observer refused");
         for (index, token) in TOKENS.into_iter().enumerate() {
-            let greedy = QwenForward::step_cached(
-                self.binding,
-                TokenId::new(token, self.fixed.vocabulary).expect("fixed token refused"),
-                Position::new(index as u64, self.fixed.context_length).expect("fixed position refused"),
-                session,
-                self.output,
-                Some(&mut *cache),
-                moe_cache,
-                dense_cache,
-            )
-            .expect("cached baseline full forward refused");
+            let request = StepRequest {
+                binding: self.binding,
+                token: TokenId::new(token, self.fixed.vocabulary).expect("fixed token refused"),
+                position: Position::new(index as u64, self.fixed.context_length).expect("fixed position refused"),
+            };
+            let caches = StepCaches { kar: Some(&mut *cache), moe: Some(&mut *moe_cache), dense: Some(dense_cache) };
+            let greedy = QwenForward::step_cached(request, session, self.output, caches)
+                .expect("cached baseline full forward refused");
             baseline.push(capture_committed(self.binding, session, self.output, greedy, index));
         }
         baseline
@@ -131,15 +129,13 @@ impl Run<'_, '_, '_> {
         cache: &mut KarPleCache<'_>,
         expected: &CapturedStep,
     ) {
-        let greedy = QwenForward::step_with_kar_ple_output(
-            self.binding,
-            TokenId::new(TOKENS[index], self.fixed.vocabulary).expect("fixed replay token refused"),
-            Position::new(index as u64, self.fixed.context_length).expect("fixed replay position refused"),
-            session,
-            self.output,
-            cache,
-        )
-        .expect("legacy uncached full forward refused");
+        let request = StepRequest {
+            binding: self.binding,
+            token: TokenId::new(TOKENS[index], self.fixed.vocabulary).expect("fixed replay token refused"),
+            position: Position::new(index as u64, self.fixed.context_length).expect("fixed replay position refused"),
+        };
+        let greedy = QwenForward::step_with_kar_ple_output(request, session, self.output, cache)
+            .expect("legacy uncached full forward refused");
         let actual = capture_committed(self.binding, session, self.output, greedy, index);
         assert!(actual.greedy == expected.greedy, "replay greedy mismatch at step {index}");
         assert!(actual.logits.as_ref() == expected.logits.as_ref(), "full logit word mismatch at step {index}");
@@ -200,14 +196,8 @@ fn report_numerical_pass(charged: usize, moe: &WeightCacheCounters, dense: &Dens
 
 /// Narrow test entry can borrow an already verified/loaded operator owner.
 /// It never opens model paths, swaps providers or reloads weights/cache.
-pub(in crate::qwen_forward) fn check_on_loaded(
-    binding: &ModelBinding,
-    session: &mut QwenSession<'_>,
-    output: &OutputStage<'_, '_>,
-    cache: &mut KarPleCache<'_>,
-    moe_cache: &mut MoeWeightCache<'_>,
-    dense_cache: &DenseWeightCache<'_>,
-) {
+pub(in crate::qwen_forward) fn check_on_loaded(owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>) {
+    let LoadedTargetOwners { binding, session, output, kar: cache, moe: moe_cache, dense: dense_cache } = owners;
     let charged = assert_topology(binding);
     let run = Run { binding, output, fixed: fixed_dimensions(binding) };
     let fresh = session.test_reset_replay_snapshot(binding).expect("fresh session snapshot refused");
@@ -305,7 +295,14 @@ fn pinned_kar_cached_vs_legacy_same_session_reset_replays_all_logits_and_numeric
     let dense_cache =
         DenseWeightCache::new(&binding, context.as_ref()).expect("actor-owned dense weight cache load failed");
     let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
-    check_on_loaded(&binding, &mut session, &output, &mut cache, &mut moe_cache, &dense_cache);
+    check_on_loaded(LoadedTargetOwners {
+        binding: &binding,
+        session: &mut session,
+        output: &output,
+        kar: &mut cache,
+        moe: &mut moe_cache,
+        dense: &dense_cache,
+    });
     drop(session);
     let (moe_closed, dense_closed) = close_owners(moe_cache, dense_cache, cache, output);
     assert_teardown_clean(&close_context(moe_closed.is_ok(), dense_closed.is_ok(), context));

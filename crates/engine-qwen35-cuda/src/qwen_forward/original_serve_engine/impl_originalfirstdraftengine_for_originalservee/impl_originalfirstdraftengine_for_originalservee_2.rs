@@ -25,7 +25,9 @@ impl<P: OriginalServePort> OriginalFirstDraftEngine<P::Seed> for OriginalServeEn
         if !matches!(self.first, FirstStage::Idle) {
             return Err(Error::IdentityMismatch);
         }
-        let completion = self.port.draft_first(seed, self.max_t, cell, token, self.max_drafts, self.min_p, coupled)?;
+        let first = FirstDraftSeed { seed, t: self.max_t, cell, token };
+        let limits = DraftLimits { max_drafts: self.max_drafts, min_p: self.min_p };
+        let completion = self.port.draft_first(first, limits, coupled)?;
         completion.validate(self.vocabulary, self.max_drafts.max(1), cell, 0)?;
         let pick = self.cached_pick(&completion, 0);
         self.first = FirstStage::Seeded { completion, next: 1, cell };

@@ -1,6 +1,7 @@
 //! ONE binding-loaded layer0 transport proof; no synthetic ModelBinding,
 //! fabricated session advancement or all48/full-model qualification.
 use super::*;
+use crate::qwen_forward::gdn::GdnLayerInput;
 use crate::qwen_forward::{
     contract::{Position, TokenId},
     executor::QwenForward,
@@ -273,14 +274,14 @@ fn gdn_row(
     let prior = txn.gdn_prior(layer)?;
     if index == 0 {
         *foreign_refused = matches!(
-            GdnStage::step(binding, layer, ready, foreign_prior, txn, Some(dense)),
+            GdnStage::step(GdnLayerInput { binding, layer, input: ready }, foreign_prior, txn, Some(dense)),
             Err(Error::IdentityMismatch)
         );
         if !*foreign_refused {
             return Err(Error::IdentityMismatch);
         }
     }
-    let mut actual = GdnStage::step(binding, layer, ready, &prior, txn, Some(dense))?;
+    let mut actual = GdnStage::step(GdnLayerInput { binding, layer, input: ready }, &prior, txn, Some(dense))?;
     actual.validate_origin(&binding.identity())?;
     let pending = actual.take_pending()?;
     let state = pending.mirror_next(&prior)?.clone();

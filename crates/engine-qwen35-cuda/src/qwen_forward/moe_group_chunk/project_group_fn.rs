@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: fn project_group.
 
+use super::project_group_direct_fn::{DownProjection, GroupBuffers, RefusalReplay};
 #[allow(unused_imports)]
 use super::project_group_shared_fns::{
     check_group_descriptors, close_group_buffers, down_kind_format, down_outcome, gate_up_format, gate_up_plain,
@@ -7,29 +8,34 @@ use super::project_group_shared_fns::{
 };
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
+/// One expert's row/slot pairs against the chunk rows, the Down scope and the Down origin of every row.
+#[derive(Clone, Copy)]
+pub(super) struct ExpertGroup<'a, 'ctx> {
+    pub(super) context: &'ctx Context<'ctx>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) rows: &'a [ChunkFfnRow],
+    pub(super) pairs: &'a [Pair],
+    pub(super) scope: &'a DownScope<'ctx>,
+    pub(super) origins: &'a [Rc<DownOrigin>],
+}
+
 pub(super) fn project_group<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    pairs: &[Pair],
+    group: ExpertGroup<'_, 'ctx>,
     cache: &mut MoeWeightCache<'_>,
     prepared: &[RoutedGateUpQ8<'_>],
-    scope: &DownScope<'ctx>,
-    origins: &[Rc<DownOrigin>],
     down: &mut [[Option<ActualDown<'ctx>>; K]],
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<()> {
+    let ExpertGroup { context, binding, rows, pairs, scope, origins } = group;
     let first = pairs[0];
     let weights = &rows[first.row].row().weights;
     let selection = MoeExpertSelection::Routed { slot: first.slot };
     check_group_descriptors(binding, rows, pairs, weights, selection)?;
-    let group = ResidentGroup { context, binding, pairs, scope, origins, weights, selection };
-    let mut gate = None;
-    let mut up = None;
-    let mut hidden = None;
-    let operation = group.run(cache, prepared, down, cancelled, &mut gate, &mut up, &mut hidden);
+    let resident = ResidentGroup { context, binding, pairs, scope, origins, weights, selection };
+    let mut buffers = GroupBuffers::default();
+    let operation = resident.run(cache, prepared, ResidentRun { down, cancelled }, &mut buffers);
     scope.record(&operation);
+    let GroupBuffers { gate, up, hidden } = buffers;
     operation.and(close_group_buffers(hidden, up, gate))
 }
 
@@ -45,24 +51,35 @@ struct ResidentGroup<'a, 'ctx> {
     selection: MoeExpertSelection,
 }
 
+/// The Down output cells a resident group fills and the cancellation poll of its run.
+struct ResidentRun<'a, 'ctx, C> {
+    down: &'a mut [[Option<ActualDown<'ctx>>; K]],
+    cancelled: &'a mut C,
+}
+
+/// The activated hidden rows of a resident group: the device buffer and, unless the adaptive path only checks
+/// finiteness on the device, the finite host copy.
+struct ResidentHidden<'a, 'ctx> {
+    buffer: &'a Option<TransportBuffer<'ctx>>,
+    values: &'a Option<Box<[f32]>>,
+}
+
 impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
-    #[allow(clippy::too_many_arguments)]
     fn run(
         &self,
         cache: &mut MoeWeightCache<'_>,
         prepared: &[RoutedGateUpQ8<'_>],
-        down: &mut [[Option<ActualDown<'ctx>>; K]],
-        cancelled: &mut impl FnMut() -> bool,
-        gate: &mut Option<TransportBuffer<'ctx>>,
-        up: &mut Option<TransportBuffer<'ctx>>,
-        hidden: &mut Option<TransportBuffer<'ctx>>,
+        run: ResidentRun<'_, 'ctx, impl FnMut() -> bool>,
+        buffers: &mut GroupBuffers<'ctx>,
     ) -> Result<()> {
-        self.project_gate_up(cache, prepared, cancelled, gate, up)?;
+        let ResidentRun { down, cancelled } = run;
+        self.project_gate_up(cache, prepared, cancelled, buffers)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        let hidden_values = self.swiglu_hidden(cache, gate, up, hidden)?;
-        self.project_down(cache, down, cancelled, hidden, &hidden_values)
+        let hidden_values = self.swiglu_hidden(cache, &buffers.gate, &buffers.up, &mut buffers.hidden)?;
+        let hidden = ResidentHidden { buffer: &buffers.hidden, values: &hidden_values };
+        self.project_down(cache, down, cancelled, hidden)
     }
 
     fn project_gate_up(
@@ -70,9 +87,9 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         cache: &mut MoeWeightCache<'_>,
         prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        gate: &mut Option<TransportBuffer<'ctx>>,
-        up: &mut Option<TransportBuffer<'ctx>>,
+        buffers: &mut GroupBuffers<'ctx>,
     ) -> Result<()> {
+        let (gate, up) = (&mut buffers.gate, &mut buffers.up);
         let refs = prepared_refs(self.pairs, prepared)?;
         for (role, output) in [(MoeMatrixRole::Gate, gate), (MoeMatrixRole::Up, up)] {
             if cancelled() {
@@ -174,9 +191,9 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         cache: &mut MoeWeightCache<'_>,
         down: &mut [[Option<ActualDown<'ctx>>; K]],
         cancelled: &mut impl FnMut() -> bool,
-        hidden: &Option<TransportBuffer<'ctx>>,
-        hidden_values: &Option<Box<[f32]>>,
+        hidden: ResidentHidden<'_, 'ctx>,
     ) -> Result<()> {
+        let ResidentHidden { buffer: hidden, values: hidden_values } = hidden;
         let (binding, pairs, scope, selection) = (self.binding, self.pairs, self.scope, self.selection);
         let (kind, format) = down_kind_format(self.weights, selection)?;
         let selections = self.free_selections(down)?;
@@ -244,8 +261,10 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         scope.with_workspace(|workspace| {
             let result = launch_down_in_workspace(workspace, matrix, args.input, out, pairs.len(), args.format)?;
             down_outcome(result, || {
-                let actual_values = args.refusal_values(pairs.len())?;
-                ordered_down_refusal(context, args.kind, matrix, &actual_values, args.selections, scope, cancel)
+                let hidden_values = args.refusal_values(pairs.len())?;
+                let projection = DownProjection { kind: args.kind, format: args.format, matrix };
+                let replay = RefusalReplay { hidden_values: &hidden_values, selections: args.selections };
+                ordered_down_refusal(context, projection, replay, scope, cancel)
             })
         })
     }
@@ -264,8 +283,10 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         let columns = DownColumns { total: pairs.len(), format: args.format };
         let result = launch_down_plain(context, matrix, args.input, out, columns)?;
         down_outcome(result, || {
-            let actual_values = args.refusal_values(pairs.len())?;
-            ordered_down_refusal(context, args.kind, matrix, &actual_values, args.selections, scope, cancel)
+            let hidden_values = args.refusal_values(pairs.len())?;
+            let projection = DownProjection { kind: args.kind, format: args.format, matrix };
+            let replay = RefusalReplay { hidden_values: &hidden_values, selections: args.selections };
+            ordered_down_refusal(context, projection, replay, scope, cancel)
         })
     }
 }

@@ -153,6 +153,12 @@ fn install_misses(
     Ok(Plan { next, misses, k, v, selected })
 }
 
+/// The uploaded query a selected-cache attend pass reads and the output buffer it writes.
+pub(in crate::qwen_forward) struct QsaAttendBuffers<'a, 'ctx> {
+    pub(in crate::qwen_forward) query: &'a DeviceBuffer<'ctx>,
+    pub(in crate::qwen_forward) output: &'a mut DeviceBuffer<'ctx>,
+}
+
 pub(in crate::qwen_forward) struct QsaSelectedCache<'ctx> {
     binding: BindingIdentity,
     context: &'ctx Context<'ctx>,
@@ -252,9 +258,9 @@ impl<'ctx> QsaSelectedCache<'ctx> {
         binding: &BindingIdentity,
         context: &Context<'_>,
         prepared: &QsaPrepared,
-        query: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
+        buffers: QsaAttendBuffers<'_, '_>,
     ) -> Result<()> {
+        let QsaAttendBuffers { query, output } = buffers;
         let (layer, slot) = self.admit_attend(binding, context, prepared)?;
         let plan = plan(&self.layers[slot], &prepared.candidate, &prepared.ids)?;
         let workspace = self.workspace.as_mut().ok_or(Error::CudaExecution)?;

@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::gdn::GdnLayerInput;
 use crate::qwen_forward::moe_expert::ExpertRowRequest;
 use crate::qwen_forward::qsa_attention::QsaReady;
 
@@ -15,6 +16,13 @@ pub(super) struct LayerCtx<'a, 'ctx> {
     pub(super) token: TokenId,
     pub(super) pos: Position,
     pub(super) dense: Option<&'a DenseWeightCache<'ctx>>,
+}
+
+/// The layer one phase runs: its checked id and its kind (GDN or QSA).
+#[derive(Clone, Copy)]
+struct LayerSite {
+    layer: LayerId,
+    kind: BoundLayerKind,
 }
 
 /// Validate the complete producer-bound descriptor sequence before touching any model rows or invoking a stage.
@@ -101,7 +109,8 @@ pub(super) fn run_layers(
         eprintln!("integration: starting layer {}", descriptor.index());
         let kind = descriptor.kind();
         let index = descriptor.index();
-        let completed = run_layer(ctx, txn, index, kind, layer_bound, previous.as_ref(), moe_cache.as_deref_mut())?;
+        let site = LayerSite { layer: LayerId::new(u64::from(index), layer_bound)?, kind };
+        let completed = run_layer(ctx, txn, site, previous.as_ref(), moe_cache.as_deref_mut())?;
         txn.mark_layer_complete(&completed)?;
         previous = Some(completed);
     }
@@ -112,13 +121,11 @@ pub(super) fn run_layers(
 fn run_layer(
     ctx: &LayerCtx<'_, '_>,
     txn: &mut QwenStepTxn,
-    descriptor_index: u32,
-    kind: BoundLayerKind,
-    layer_bound: Dimension,
+    site: LayerSite,
     previous: Option<&InjectedResidual>,
     moe_cache: Option<&mut MoeWeightCache<'_>>,
 ) -> Result<InjectedResidual> {
-    let layer = LayerId::new(u64::from(descriptor_index), layer_bound)?;
+    let LayerSite { layer, kind } = site;
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if oracle_capture::enabled() {
         oracle_capture::begin(ctx.pos.get(), layer.get() as i32)?;
@@ -169,7 +176,7 @@ fn gdn_attention_inject(
         ForwardPhase::Gdn,
         layer.get(),
         pos,
-        GdnStage::step(binding, layer, residual.ready(), &prior, txn, ctx.dense),
+        GdnStage::step(GdnLayerInput { binding, layer, input: residual.ready() }, &prior, txn, ctx.dense),
     )?;
     attention.validate_origin(&binding.identity())?;
     attention.identity().validate(token, pos, layer)?;

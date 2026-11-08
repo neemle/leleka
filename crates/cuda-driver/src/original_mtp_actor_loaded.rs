@@ -20,9 +20,9 @@ use crate::original_mtp_coupled::{
 use crate::original_mtp_draft_head::OriginalMtpDraftHead;
 use crate::original_mtp_loader::{CoupledPlan, KvPlan, OriginalMtpLoadPlan};
 use crate::{
-    CompletedOriginalMtpDraft, Context, Error, MtpInt8Snapshot, MtpOriginalInt8, NativeHeadSelection,
-    OriginalMtpDrafter, OriginalMtpFullPolicy, OriginalMtpRetainedFullWeights, OriginalVerifyWindow, Result,
-    SamplerParams,
+    AcceptedWindow, CompletedOriginalMtpDraft, Context, DraftOutput, DraftSampling, DraftTarget, Error,
+    MtpInt8Snapshot, MtpOriginalInt8, OriginalMtpDrafter, OriginalMtpFullPolicy, OriginalMtpRetainedFullWeights,
+    RepeatRowWindow, Result, SamplerParams,
 };
 use std::rc::Rc;
 

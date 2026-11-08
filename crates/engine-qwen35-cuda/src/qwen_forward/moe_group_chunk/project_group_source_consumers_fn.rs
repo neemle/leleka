@@ -1,7 +1,9 @@
 //! Moved out of the parent module by STRA-338: fn project_group_source_consumers.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::project_group_direct_fn::DirectGroup;
+use super::project_group_direct_fn::{
+    DirectGroup, DirectRun, DownBuffers, DownProjection, GroupBuffers, RefusalReplay,
+};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::project_group_shared_fns::{
     close_group_buffers, down_kind_format, down_outcome, gate_up_format, hidden_buffer, launch_down_in_workspace,
@@ -18,35 +20,54 @@ use crate::qwen_forward::moe_weight_cache::RoutedSourceHealth;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 const ONLY_MEMBER_DOWN: SourceMatrix = SourceMatrix { member: 0, role: MoeMatrixRole::Down };
 
+/// The weight cache and the opened routed-source scope the matrices of one source-backed group are read through.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(clippy::too_many_arguments)]
+struct SourceMatrices<'a, 'cache, 'src, 'file> {
+    cache: &'a mut MoeWeightCache<'cache>,
+    source: &'a mut MoeRoutedSourceScope<'src, 'file>,
+}
+
+/// The grouped output of one Gate or Up role, its stored format and the finite stage that completes it.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+struct GateUpTarget<'a, 'ctx> {
+    grouped: &'a mut TransportBuffer<'ctx>,
+    format: RoutedFormat,
+    stage: leleka_cuda_driver::RoutedFiniteStage,
+}
+
+/// One source-backed Down launch: the actor workspace it runs in, the Down matrix and the per-pair selections.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+struct SourceDownLaunch<'a, 'ctx> {
+    workspace: &'a mut leleka_cuda_driver::RoutedGroupWorkspace<'ctx>,
+    projection: DownProjection<'a>,
+    selections: &'a [DownSelection],
+}
+
+/// What ends the source scope after the last private consumer: the cache health and the opened source itself.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+struct SourceTail<'a, 'ctx, 'src, 'file> {
+    health: &'a RoutedSourceHealth<'a, 'ctx>,
+    source: &'a mut MoeRoutedSourceScope<'src, 'file>,
+}
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn project_group_source_consumers<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    pairs: &[Pair],
+    group: DirectGroup<'_, 'ctx>,
     cache: &mut MoeWeightCache<'_>,
     prepared: &[RoutedGateUpQ8<'_>],
-    scope: &DownScope<'ctx>,
-    origins: &[Rc<DownOrigin>],
-    packets: &mut [ActualSlotPacket<'ctx>],
-    cancelled: &mut impl FnMut() -> bool,
-    actual: &QwenChunkTxn<'_, '_>,
+    run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     source: &mut MoeRoutedSourceScope<'_, '_>,
 ) -> Result<()> {
-    validate_packet_pairs(actual, binding, rows, pairs, origins, packets)?;
-    let first = pairs[0];
-    let weights = &rows[first.row].row().weights;
-    let selection = MoeExpertSelection::Routed { slot: first.slot };
+    let DirectGroup { binding, rows, pairs, scope, origins, .. } = group;
+    let DirectRun { actual, packets, cancelled } = run;
+    validate_packet_pairs(actual, binding, PacketGroupMembers { rows, pairs, origins }, packets)?;
     source.validate_binding(binding).map_err(binding_error)?;
     check_source_members(source, pairs.len())?;
-    let group = DirectGroup { context, binding, rows, pairs, scope, origins, weights, selection };
-    let mut gate = None;
-    let mut up = None;
-    let mut hidden = None;
-    let operation =
-        group.run_source(cache, prepared, actual, packets, cancelled, source, &mut gate, &mut up, &mut hidden);
+    let mut buffers = GroupBuffers::default();
+    let matrices = SourceMatrices { cache, source };
+    let operation = group.run_source(matrices, prepared, DirectRun { actual, packets, cancelled }, &mut buffers);
     scope.record(&operation);
+    let GroupBuffers { gate, up, hidden } = buffers;
     operation.and(close_group_buffers(hidden, up, gate))
 }
 
@@ -67,37 +88,31 @@ pub(super) fn check_source_members(source: &mut MoeRoutedSourceScope<'_, '_>, me
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> DirectGroup<'_, 'ctx> {
-    #[allow(clippy::too_many_arguments)]
     fn run_source(
         &self,
-        cache: &mut MoeWeightCache<'_>,
+        mut matrices: SourceMatrices<'_, '_, '_, '_>,
         prepared: &[RoutedGateUpQ8<'_>],
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        source: &mut MoeRoutedSourceScope<'_, '_>,
-        gate: &mut Option<TransportBuffer<'ctx>>,
-        up: &mut Option<TransportBuffer<'ctx>>,
-        hidden: &mut Option<TransportBuffer<'ctx>>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        buffers: &mut GroupBuffers<'ctx>,
     ) -> Result<()> {
-        self.source_gate_up(cache, prepared, cancelled, source, gate, up)?;
+        let DirectRun { actual, packets, cancelled } = run;
+        self.source_gate_up(&mut matrices, prepared, cancelled, buffers)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        self.source_swiglu(gate, up, hidden)?;
-        self.source_down(cache, actual, packets, cancelled, source, hidden)
+        self.source_swiglu(buffers)?;
+        self.source_down(&mut matrices, DirectRun { actual, packets, cancelled }, &buffers.hidden)
     }
 
     fn source_gate_up(
         &self,
-        cache: &mut MoeWeightCache<'_>,
+        matrices: &mut SourceMatrices<'_, '_, '_, '_>,
         prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        source: &mut MoeRoutedSourceScope<'_, '_>,
-        gate: &mut Option<TransportBuffer<'ctx>>,
-        up: &mut Option<TransportBuffer<'ctx>>,
+        buffers: &mut GroupBuffers<'ctx>,
     ) -> Result<()> {
         let (pairs, scope) = (self.pairs, self.scope);
+        let (gate, up) = (&mut buffers.gate, &mut buffers.up);
         let refs = prepared_refs(pairs, prepared)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
@@ -111,18 +126,18 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
             let mut columns = workspace.begin_columns(&refs);
             // Same full Gate completion precedes every Up operation.
             let stage = leleka_cuda_driver::RoutedFiniteStage::Gate;
-            self.source_gate_up_role(cache, source, &mut columns, MoeMatrixRole::Gate, grouped, format, stage)?;
+            let target = GateUpTarget { grouped, format, stage };
+            self.source_gate_up_role(matrices, &mut columns, MoeMatrixRole::Gate, target)?;
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            self.source_up(cache, source, &mut columns, up)
+            self.source_up(matrices, &mut columns, up)
         })
     }
 
     fn source_up(
         &self,
-        cache: &mut MoeWeightCache<'_>,
-        source: &mut MoeRoutedSourceScope<'_, '_>,
+        matrices: &mut SourceMatrices<'_, '_, '_, '_>,
         columns: &mut leleka_cuda_driver::RoutedColumnsLoan<'_, '_, '_, 'ctx>,
         up: &mut Option<TransportBuffer<'ctx>>,
     ) -> Result<()> {
@@ -131,42 +146,40 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         let grouped = up.as_mut().ok_or(Error::IdentityMismatch)?;
         // Same full Up completion precedes SwiGLU and Down reuse.
         let stage = leleka_cuda_driver::RoutedFiniteStage::Up;
-        self.source_gate_up_role(cache, source, columns, MoeMatrixRole::Up, grouped, format, stage)
+        self.source_gate_up_role(matrices, columns, MoeMatrixRole::Up, GateUpTarget { grouped, format, stage })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn source_gate_up_role(
         &self,
-        cache: &mut MoeWeightCache<'_>,
-        source: &mut MoeRoutedSourceScope<'_, '_>,
+        matrices: &mut SourceMatrices<'_, '_, '_, '_>,
         columns: &mut leleka_cuda_driver::RoutedColumnsLoan<'_, '_, '_, 'ctx>,
         role: MoeMatrixRole,
-        grouped: &mut TransportBuffer<'ctx>,
-        format: RoutedFormat,
-        stage: leleka_cuda_driver::RoutedFiniteStage,
+        target: GateUpTarget<'_, 'ctx>,
     ) -> Result<()> {
-        cache.with_matrix_routed_source(self.binding, source, SourceMatrix { member: 0, role }, |matrix, _, _| {
-            match matrix {
-                CachedMoeMatrix::Raw(raw) => columns.project_gate_up(raw, grouped.buffer_mut()?, format),
-                CachedMoeMatrix::Dual(actual, owner) => {
-                    if dual_routed_format(actual) != format {
-                        return Err(Error::IdentityMismatch);
+        let GateUpTarget { grouped, format, stage } = target;
+        matrices.cache.with_matrix_routed_source(
+            self.binding,
+            matrices.source,
+            SourceMatrix { member: 0, role },
+            |matrix, _, _| {
+                match matrix {
+                    CachedMoeMatrix::Raw(raw) => columns.project_gate_up(raw, grouped.buffer_mut()?, format),
+                    CachedMoeMatrix::Dual(actual, owner) => {
+                        if dual_routed_format(actual) != format {
+                            return Err(Error::IdentityMismatch);
+                        }
+                        owner.native_gate_up_columns_loan(columns, grouped.buffer_mut()?)
                     }
-                    owner.native_gate_up_columns_loan(columns, grouped.buffer_mut()?)
                 }
-            }
-            .map_err(driver_error)?;
-            self.scope.finite_stage(grouped.buffer()?, stage, self.pairs.len())?;
-            Ok(())
-        })
+                .map_err(driver_error)?;
+                self.scope.finite_stage(grouped.buffer()?, stage, self.pairs.len())?;
+                Ok(())
+            },
+        )
     }
 
-    fn source_swiglu(
-        &self,
-        gate: &Option<TransportBuffer<'ctx>>,
-        up: &Option<TransportBuffer<'ctx>>,
-        hidden: &mut Option<TransportBuffer<'ctx>>,
-    ) -> Result<()> {
+    fn source_swiglu(&self, buffers: &mut GroupBuffers<'ctx>) -> Result<()> {
+        let (gate, up, hidden) = (&buffers.gate, &buffers.up, &mut buffers.hidden);
         swiglu_into_hidden(self.context, self.scope, gate, up, hidden, self.pairs.len())?;
         let stage = leleka_cuda_driver::RoutedFiniteStage::Hidden;
         self.scope.finite_stage(hidden_buffer(hidden)?, stage, self.pairs.len())
@@ -174,54 +187,75 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
 
     fn source_down(
         &self,
-        cache: &mut MoeWeightCache<'_>,
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        source: &mut MoeRoutedSourceScope<'_, '_>,
+        matrices: &mut SourceMatrices<'_, '_, '_, '_>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
         hidden: &Option<TransportBuffer<'ctx>>,
     ) -> Result<()> {
-        let (binding, pairs, scope) = (self.binding, self.pairs, self.scope);
+        let DirectRun { actual, packets, cancelled } = run;
+        let (binding, scope) = (self.binding, self.scope);
         let (kind, format) = down_kind_format(self.weights, self.selection)?;
         let selections = self.packet_selections(packets)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
         scope.with_workspace(|workspace| {
-            cache.with_matrix_routed_source(binding, source, ONLY_MEMBER_DOWN, |matrix, health, source| {
-                scope.project_columns_direct(
-                    &selections,
-                    |out, cancel| {
-                        let input = hidden_buffer(hidden)?;
-                        self.source_down_columns(workspace, matrix, kind, format, input, out, &selections, cancel)
-                    },
-                    |down_source, cancel| self.source_copy_down(actual, packets, health, source, down_source, cancel),
-                    cancelled,
-                )
-            })
+            matrices.cache.with_matrix_routed_source(
+                binding,
+                matrices.source,
+                ONLY_MEMBER_DOWN,
+                |matrix, health, source| {
+                    let projection = DownProjection { kind, format, matrix };
+                    let launch = SourceDownLaunch { workspace, projection, selections: &selections };
+                    let run = DirectRun { actual, packets: &mut *packets, cancelled: &mut *cancelled };
+                    self.project_source_down(launch, SourceTail { health, source }, hidden, run)
+                },
+            )
         })?;
         Ok(())
     }
 
+    /// The grouped Down projection of a source-backed group, then the copy of its columns into the row packets.
+    fn project_source_down(
+        &self,
+        launch: SourceDownLaunch<'_, 'ctx>,
+        tail: SourceTail<'_, '_, '_, '_>,
+        hidden: &Option<TransportBuffer<'ctx>>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+    ) -> Result<()> {
+        let SourceDownLaunch { workspace, projection, selections } = launch;
+        let DirectRun { actual, packets, cancelled } = run;
+        self.scope.project_columns_direct(
+            selections,
+            |out, cancel| {
+                let input = hidden_buffer(hidden)?;
+                let launch = SourceDownLaunch { workspace: &mut *workspace, projection, selections };
+                self.source_down_columns(launch, DownBuffers { input, out }, cancel)
+            },
+            |down_source, cancel| {
+                let copy_run = DirectRun { actual, packets: &mut *packets, cancelled: cancel };
+                self.source_copy_down(copy_run, tail, down_source)
+            },
+            cancelled,
+        )
+    }
+
     /// Only the numerical refusal needs host values. The unchanged full Hidden download observes the same alive
     /// allocation, then original ascending-row arbitration runs.
-    #[allow(clippy::too_many_arguments)]
     fn source_down_columns(
         &self,
-        workspace: &mut leleka_cuda_driver::RoutedGroupWorkspace<'ctx>,
-        matrix: CachedMoeMatrix<'_, '_>,
-        kind: MoeMatrixKind,
-        format: RoutedFormat,
-        input: &DeviceBuffer<'ctx>,
-        out: &mut DeviceBuffer<'ctx>,
-        selections: &[DownSelection],
+        launch: SourceDownLaunch<'_, 'ctx>,
+        buffers: DownBuffers<'_, 'ctx>,
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
+        let SourceDownLaunch { workspace, projection, selections } = launch;
+        let DownProjection { format, matrix, .. } = projection;
+        let DownBuffers { input, out } = buffers;
         let pairs = self.pairs;
         let result = launch_down_in_workspace(workspace, matrix, input, out, pairs.len(), format)?;
         down_outcome(result, || {
             let hidden_values = download_f32(input, pairs.len() * FF)?;
-            ordered_down_refusal(self.context, kind, matrix, &hidden_values, selections, self.scope, cancel)
+            let replay = RefusalReplay { hidden_values: &hidden_values, selections };
+            ordered_down_refusal(self.context, projection, replay, self.scope, cancel)
         })
     }
 
@@ -230,15 +264,15 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
     /// coverage or group acceptance; failure discards all copied private packets.
     fn source_copy_down(
         &self,
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        health: &RoutedSourceHealth<'_, '_>,
-        source: &mut MoeRoutedSourceScope<'_, '_>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        tail: SourceTail<'_, '_, '_, '_>,
         down_source: &DeviceBuffer<'ctx>,
-        cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
+        let DirectRun { actual, packets, cancelled: cancel } = run;
+        let SourceTail { health, source } = tail;
         let (context, binding, pairs) = (self.context, self.binding, self.pairs);
-        validate_packet_pairs(actual, binding, self.rows, pairs, self.origins, packets)?;
+        let members = PacketGroupMembers { rows: self.rows, pairs, origins: self.origins };
+        validate_packet_pairs(actual, binding, members, packets)?;
         let mut targets = packet_targets(pairs, packets)?;
         super::super::moe_down::ResidentPackedDown::copy_group_with(self.scope, &mut targets, |copies| {
             context.copy_routed_down_columns_to_slots(down_source, pairs.len(), copies).map_err(driver_error)?;

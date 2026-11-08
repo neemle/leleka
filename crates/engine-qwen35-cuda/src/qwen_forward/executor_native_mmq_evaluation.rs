@@ -1,6 +1,7 @@
 //! Separate native-certified activation model observer. Original failed observer unchanged.
 use super::mmq_evaluation::{ChunkExact, ChunkRun, MmqRun, Observation, pos};
 use super::*;
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 
 #[derive(Debug)]
@@ -45,26 +46,15 @@ pub(crate) struct NativeMmqReport {
     pub(crate) native_fallback_layers: u64,
 }
 impl QwenForward {
-    pub(crate) fn test_native_mmq_on_loaded<'driver>(
-        binding: &ModelBinding,
-        session: &mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
-        kar: &mut KarPleCache<'_>,
-        moe: &mut MoeWeightCache<'driver>,
-        dense: &DenseWeightCache<'_>,
-    ) -> NativeMmqReport {
-        check_native_mmq_on_loaded(binding, session, output, kar, moe, dense)
+    pub(crate) fn test_native_mmq_on_loaded(owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>) -> NativeMmqReport {
+        check_native_mmq_on_loaded(owners)
     }
 }
-pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
-    binding: &ModelBinding,
-    session: &mut QwenSession<'driver>,
-    output: &OutputStage<'_, '_>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'driver>,
-    dense: &DenseWeightCache<'_>,
+pub(in crate::qwen_forward) fn check_native_mmq_on_loaded(
+    owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>,
 ) -> NativeMmqReport {
-    let mut run = MmqRun::new(binding, session, output, kar, moe, dense);
+    let LoadedTargetOwners { binding, session, output, kar, moe, dense } = owners;
+    let mut run = MmqRun::new(LoadedTargetOwners { binding, session, output, kar, moe, dense });
     let fresh = run.session.test_reset_replay_snapshot(binding).expect("fresh snapshot refused");
     assert!(fresh.has_prefix(0, [-1, -1]), "fresh target required");
     let mut scalar_draft = MtpDecoder::new(binding).expect("baseline draft refused");
@@ -77,27 +67,26 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
     run.late_row_cancel(&mut candidate_draft, &fresh, &fresh_draft);
     run.mtp_row_cancel(&mut candidate_draft, &fresh, &fresh_draft);
     let chunk = run.candidate_chunk(&mut candidate_draft);
-    let (exact, actual_greedy) = run.native_exactness(&baseline, &baseline_streams, &chunk, &candidate_draft);
+    let verdict = run.native_exactness(&baseline, &baseline_streams, &chunk, &candidate_draft);
     let after = run.native_continuation(&mut candidate_draft, &chunk, &continued);
     run.output.test_reset_replay_record(false).expect("head observer did not drain");
-    native_report(&baseline, &continued, &chunk, &exact, actual_greedy, &after)
+    native_report(&baseline, &continued, &chunk, &verdict, &after)
 }
 
 fn native_report(
     baseline: &Observation,
     continued: &Observation,
     chunk: &ChunkRun,
-    exact: &ChunkExact,
-    actual_greedy: TokenId,
+    verdict: &NativeChunkVerdict,
     after: &NativeContinued,
 ) -> NativeMmqReport {
     NativeMmqReport {
-        final_head: HeadObservation::new(&baseline.logits, &chunk.logits, baseline.greedy, actual_greedy),
+        final_head: HeadObservation::new(&baseline.logits, &chunk.logits, baseline.greedy, verdict.greedy),
         continuation_head: HeadObservation::new(&continued.logits, &after.logits, continued.greedy, after.greedy),
-        head_exact: exact.head,
-        residual_exact: exact.residual,
-        target_exact: exact.target,
-        draft_exact: exact.draft,
+        head_exact: verdict.exact.head,
+        residual_exact: verdict.exact.residual,
+        target_exact: verdict.exact.target,
+        draft_exact: verdict.exact.draft,
         continued_head_exact: after.head,
         continued_target_exact: after.target,
         continued_draft_exact: after.draft,
@@ -105,6 +94,12 @@ fn native_report(
         resident_columns: chunk.resident_columns,
         native_fallback_layers: chunk.native_fallback_layers,
     }
+}
+
+/// How the candidate chunk compares with the scalar baseline: tensor exactness and the candidate's greedy token.
+struct NativeChunkVerdict {
+    exact: ChunkExact,
+    greedy: TokenId,
 }
 
 /// What the continuation step after the candidate chunk observed.
@@ -124,7 +119,7 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
         baseline_streams: &[u32],
         chunk: &ChunkRun,
         candidate_draft: &MtpDecoder,
-    ) -> (ChunkExact, TokenId) {
+    ) -> NativeChunkVerdict {
         let actual_greedy = chunk.product.predicted(self.session).expect("MMQ current origin invalid");
         let head = baseline.logits.as_ref() == chunk.logits.as_ref();
         let actual_streams =
@@ -134,7 +129,7 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
             .state
             .numeric_eq(&self.session.test_reset_replay_snapshot(self.binding).expect("chunk state invalid"));
         let draft = candidate_draft.test_chunk_eq(&baseline.draft);
-        (ChunkExact { head, residual, target, draft }, actual_greedy)
+        NativeChunkVerdict { exact: ChunkExact { head, residual, target, draft }, greedy: actual_greedy }
     }
     fn native_continuation(
         &mut self,

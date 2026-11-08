@@ -6,12 +6,15 @@
 use super::{
     contract::{Error, Result},
     executor::{TargetStepProduct, original_prompt::OriginalPromptExecutor},
-    session::{QwenSession, TargetStepOrigin, original_prompt::draft::OriginalDraftSession},
+    session::{
+        QwenSession, TargetStepOrigin,
+        original_prompt::draft::{OriginalDraftSession, WindowOrigins},
+    },
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
 use leleka_cuda_driver::{
-    CompletedOriginalMtpDraft, Context, NativeHeadSelection, OriginalGpuEvent, OriginalMtpFullPolicy,
-    OriginalVerifyWindow, SamplerParams,
+    AcceptedWindow, CompletedOriginalMtpDraft, Context, DraftTarget, NativeHeadSelection, OriginalGpuEvent,
+    OriginalMtpFullPolicy, OriginalVerifyWindow, RepeatRowWindow, SamplerParams,
 };
 
 /// One completed `Verifier::run` receipt, before the target commit. It owns

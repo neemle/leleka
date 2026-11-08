@@ -134,20 +134,32 @@ impl Packed {
         })
     }
 }
+/// The routed expert bank and the four shared-expert weight buffers one MTP expert block reads.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ExpertWeights<'a, 'ctx> {
+    pub(in super::super) bank: &'a DeviceBuffer<'ctx>,
+    pub(in super::super) shared: [&'a DeviceBuffer<'ctx>; 4],
+}
+
+/// The routed experts a token selected and the routing weights that scale their outputs.
+#[derive(Clone, Copy)]
+pub(in super::super) struct SelectedRoute {
+    pub(in super::super) ids: [u32; K],
+    pub(in super::super) weights: [f32; K],
+}
+
 pub(in super::super) fn compose(
     context: &Context<'_>,
-    bank: &DeviceBuffer<'_>,
-    shared_weights: [&DeviceBuffer<'_>; 4],
+    expert_weights: ExpertWeights<'_, '_>,
     mixed: &[f32],
-    ids: [u32; K],
-    weights: [f32; K],
+    route: SelectedRoute,
     failed: Rc<Cell<bool>>,
 ) -> Result<Box<[f32]>> {
     validate_values(mixed, N)?;
-    let signed = ids.map(|id| i32::try_from(id).unwrap_or(-1));
-    validate_route(signed, &weights)?;
+    let signed = route.ids.map(|id| i32::try_from(id).unwrap_or(-1));
+    validate_route(signed, &route.weights)?;
     let mut transport = Transport::new(context, failed)?;
-    let result = compose_inner(&mut transport, bank, shared_weights, mixed, ids, weights);
+    let result = compose_inner(&mut transport, expert_weights, mixed, route);
     transport.finish(result)
 }
 /// Every routed expert's Down, packed in slot order; the first failure stops before any later expert runs.
@@ -159,19 +171,19 @@ fn pack_routed(
     (q, scales): (usize, usize),
 ) -> Result<()> {
     for (slot, expert) in ids.into_iter().enumerate() {
-        let down = routed(transport, bank, slot, expert, q, scales)?;
+        let down = routed(transport, bank, RoutedExpert { slot, expert }, q, scales)?;
         packed.pack(transport, down)?;
     }
     Ok(())
 }
 pub(super) fn compose_inner(
     transport: &mut Transport<'_>,
-    bank: &DeviceBuffer<'_>,
-    shared_weights: [&DeviceBuffer<'_>; 4],
+    expert_weights: ExpertWeights<'_, '_>,
     mixed: &[f32],
-    ids: [u32; K],
-    weights: [f32; K],
+    route: SelectedRoute,
 ) -> Result<Box<[f32]>> {
+    let ExpertWeights { bank, shared: shared_weights } = expert_weights;
+    let SelectedRoute { ids, weights } = route;
     let input = transport.upload(mixed)?;
     let mut packed = Packed::new(transport, ids)?;
     let (q, scales) = transport.quantize(input, false)?;
@@ -186,18 +198,16 @@ pub(super) fn compose_inner(
 #[cfg(test)]
 pub(super) fn compose_observed(
     context: &Context<'_>,
-    bank: &DeviceBuffer<'_>,
-    shared_weights: [&DeviceBuffer<'_>; 4],
+    expert_weights: ExpertWeights<'_, '_>,
     mixed: &[f32],
-    ids: [u32; K],
-    weights: [f32; K],
+    route: SelectedRoute,
     failed: Rc<Cell<bool>>,
 ) -> Result<ObservedOutput> {
     validate_values(mixed, N)?;
-    validate_route(ids.map(|id| i32::try_from(id).unwrap_or(-1)), &weights)?;
+    validate_route(route.ids.map(|id| i32::try_from(id).unwrap_or(-1)), &route.weights)?;
     let mut transport = Transport::new(context, failed)?;
     transport.observations = Some(Vec::new());
-    let result = compose_inner(&mut transport, bank, shared_weights, mixed, ids, weights);
+    let result = compose_inner(&mut transport, expert_weights, mixed, route);
     let observations = transport.observations.take().ok_or(Error::IdentityMismatch)?;
     let values = transport.finish(result)?;
     Ok((values, observations))
@@ -205,12 +215,11 @@ pub(super) fn compose_observed(
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in super::super) fn fixed_reference(
     context: &Context<'_>,
-    bank: &DeviceBuffer<'_>,
-    shared: [&DeviceBuffer<'_>; 4],
+    expert_weights: ExpertWeights<'_, '_>,
     mixed: &[f32],
-    ids: [u32; K],
-    weights: [f32; K],
+    route: SelectedRoute,
 ) -> Result<FixedReference> {
-    let (output, observed) = compose_observed(context, bank, shared, mixed, ids, weights, Rc::new(Cell::new(false)))?;
+    let failed = Rc::new(Cell::new(false));
+    let (output, observed) = compose_observed(context, expert_weights, mixed, route, failed)?;
     Ok((output, observed.into_iter().map(|(role, values)| (format!("{role:?}"), values)).collect()))
 }

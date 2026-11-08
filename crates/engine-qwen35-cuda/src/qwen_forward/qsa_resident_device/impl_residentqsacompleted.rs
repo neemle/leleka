@@ -4,6 +4,16 @@
 use super::impl_residentqsalayer::mint;
 use super::*;
 
+/// The owners a resident QSA prefix seal validates against and commits through: model binding, dense weight cache,
+/// original session, prompt producer and native batch workspace.
+pub(in crate::qwen_forward) struct ResidentSealOwners<'a, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) cache: &'a DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) session: &'a QwenSession<'ctx>,
+    pub(in crate::qwen_forward) producer: &'a mut OriginalQsaResidentPromptDevice<'ctx>,
+    pub(in crate::qwen_forward) workspace: &'a mut NativeBatchWorkspace<'ctx>,
+}
+
 impl<'index, 'weights, 'ctx> ResidentQsaCompleted<'index, 'weights, 'ctx> {
     pub(in crate::qwen_forward) fn first(&self) -> u64 {
         self.prior.next_position()
@@ -95,17 +105,13 @@ impl<'index, 'weights, 'ctx> ResidentQsaCompleted<'index, 'weights, 'ctx> {
         txn.validate_input(id.token(), id.position())?;
         Ok((local, id))
     }
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn seal_prefix(
         mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
+        owners: ResidentSealOwners<'_, 'ctx>,
         inputs: &[&InputReady],
-        producer: &mut OriginalQsaResidentPromptDevice<'ctx>,
-        ws: &mut NativeBatchWorkspace<'ctx>,
         accepted: usize,
     ) -> Result<ResidentQsaSeal<'ctx>> {
+        let ResidentSealOwners { binding, cache, session, producer, workspace: ws } = owners;
         self.validate_rows(binding, cache, session, inputs)?;
         if accepted > self.rows() {
             return Err(Error::InvalidPosition);

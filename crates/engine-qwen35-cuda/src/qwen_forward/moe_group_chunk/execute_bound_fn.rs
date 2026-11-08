@@ -1,35 +1,26 @@
 //! Moved out of the parent module by STRA-338: fn execute_bound.
 
-use super::bound_rows_fn::BoundRows;
+use super::bound_rows_fn::{BoundRows, DirectPacketInputs};
 #[allow(unused_imports)]
 use super::*;
 
 pub(super) fn execute_bound<'ctx>(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
+    layer: ChunkFfnLayer<'_>,
     cache: &mut MoeWeightCache<'ctx>,
     cancelled: &mut impl FnMut() -> bool,
-    actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
-        prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
-    >,
+    direct: DirectPacketInputs<'_, '_, 'ctx, '_>,
 ) -> Result<Vec<ExpertReady>> {
+    let (binding, rows) = (layer.binding, layer.rows);
     let context = cache.mmq_context(binding, context)?;
     let (grouped, scope, failed) = open_bound(binding, rows, cache, context)?;
     let (mut activations, mut prepared) = (reserved(rows.len())?, reserved(rows.len())?);
     let admission = upload_activations(rows, &scope, cancelled, &mut activations)
         .and_then(|()| prepare_owners(context, cancelled, &activations, &mut prepared));
     let result = admission.and_then(|()| {
-        let bound = BoundRows { context, binding, rows, scope: &scope, activations: &activations, prepared: &prepared };
-        bound.execute(
-            grouped,
-            cache,
-            cancelled,
-            actual,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            native,
-        )
+        let (scope, activations, prepared) = (&scope, &activations, &prepared);
+        let bound = BoundRows { context, binding, rows, scope, activations, prepared, grouped };
+        bound.execute(cache, cancelled, direct)
     });
     scope.record(&result);
     finish_bound(&failed, cache, result, close_prepared(prepared), activations)

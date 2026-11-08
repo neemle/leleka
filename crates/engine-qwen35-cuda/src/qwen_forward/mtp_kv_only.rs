@@ -77,7 +77,7 @@ pub(in crate::qwen_forward) fn compare_kv_cell_on_loaded_input(
     cache: &MoeWeightCache<'_>,
 ) -> Result<usize> {
     let failed = Rc::new(Cell::new(false));
-    let result = compare_kv_cell_inner(binding, target, draft, input, cache, &failed);
+    let result = compare_kv_cell_inner(binding, target, ComparedKvCell { draft, input }, cache, &failed);
     if failed.get() {
         target.note_mtp_failure(&Error::CudaExecution);
     }
@@ -86,15 +86,21 @@ pub(in crate::qwen_forward) fn compare_kv_cell_on_loaded_input(
     }
     result
 }
+/// The draft session and the draft input whose attention K/V cell is compared with the canonical producer.
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+struct ComparedKvCell<'a> {
+    draft: &'a MtpSession,
+    input: &'a MtpInput,
+}
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn compare_kv_cell_inner(
     binding: &ModelBinding,
     target: &mut QwenSession<'_>,
-    draft: &MtpSession,
-    input: &MtpInput,
+    compared: ComparedKvCell<'_>,
     cache: &MoeWeightCache<'_>,
     failed: &Rc<Cell<bool>>,
 ) -> Result<usize> {
+    let ComparedKvCell { draft, input } = compared;
     use super::super::{mtp_attention, mtp_gr};
     let read = mtp_gr::attention_read(binding, input, target, cache)?;
     let reference = mtp_attention::MtpAttentionStage::run(binding, &read, draft, target, cache, Rc::clone(failed))?;

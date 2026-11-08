@@ -189,19 +189,18 @@ pub(super) fn open_executor<'a, 'ctx>(
     let Weights { output, embedding, dense, .. } = weights;
     let (config, request) = (opening.config, &opening.request);
     Ok(match &config.rt_directory {
-        Some(directory) => OriginalPromptExecutor::select_rt_mtp(
-            binding,
-            dense,
-            session,
-            context,
-            embedding,
-            output,
-            directory,
-            config.capacity,
-            true,
-            request,
-        )
-        .map_err(|e| ServeFailure { error: e.error, detail: e.message })?,
+        Some(directory) => {
+            let target = ExecutorTarget { weights: PromptWeights::new(binding, dense), session, context };
+            let load = RtMtpLoad { request, directory };
+            OriginalPromptExecutor::select_rt_mtp(
+                target,
+                DraftAttachmentTables { embedding, output },
+                load,
+                config.capacity,
+                true,
+            )
+            .map_err(|e| ServeFailure { error: e.error, detail: e.message })?
+        }
         None => open_full_mtp_executor(binding, context, session, weights, opening)?,
     })
 }
@@ -216,11 +215,14 @@ fn open_full_mtp_executor<'a, 'ctx>(
 ) -> std::result::Result<(OriginalPromptExecutor<'ctx>, OriginalDraftSession<'ctx>), ServeFailure> {
     let Weights { output, embedding, dense, moe, .. } = weights;
     let (capacity, verifier_max_t, request) = (opening.config.capacity, opening.verifier_max_t, &opening.request);
+    let target = ExecutorTarget { weights: PromptWeights::new(binding, dense), session: &mut *session, context };
+    let sizing = ExecutorSizing { capacity, max_t: verifier_max_t, fused: true };
     let mut executor =
-        OriginalPromptExecutor::new(binding, dense, session, context, moe, embedding, capacity, verifier_max_t, true)
-            .map_err(at("OriginalPromptExecutor::new"))?;
-    let assembly = OriginalMtpFullOwner::assemble(binding, session, context, moe, embedding, output, request)
-        .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
+        OriginalPromptExecutor::new(target, moe, embedding, sizing).map_err(at("OriginalPromptExecutor::new"))?;
+    let draft_target = DraftAttachmentTarget { binding, session: &*session, context };
+    let assembly =
+        OriginalMtpFullOwner::assemble(draft_target, moe, DraftAttachmentTables { embedding, output }, request)
+            .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
     let draft = executor.install_full_mtp(binding, session, assembly).map_err(at("install_full_mtp"))?;
     Ok((executor, draft))
 }

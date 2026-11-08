@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::gdn::GdnReady;
+use crate::qwen_forward::gdn::{GdnLayerInput, GdnReady};
 use crate::qwen_forward::gr::DetachedGrRead;
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;
 use crate::qwen_forward::qsa_attention::QsaReady;
@@ -21,14 +21,15 @@ impl QwenForward {
         projection: Option<&mut ProjectionRow<'_, 'ctx>>,
     ) -> Result<GdnReady> {
         let prior = txn.gdn_prior(layer)?;
+        let layer_input = GdnLayerInput { binding, layer, input: residual.ready() };
         let mut attention = diagnose(
             ForwardPhase::Gdn,
             layer.get(),
             pos,
             if let Some(projection) = projection {
-                GdnStage::step_projected(binding, layer, residual.ready(), &prior, txn, dense, projection)
+                GdnStage::step_projected(layer_input, &prior, txn, dense, projection)
             } else {
-                GdnStage::step(binding, layer, residual.ready(), &prior, txn, Some(dense))
+                GdnStage::step(layer_input, &prior, txn, Some(dense))
             },
         )?;
         attention.validate_origin(&binding.identity())?;

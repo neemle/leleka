@@ -139,10 +139,9 @@ impl<'ctx> Replay<'ctx> {
         &mut self,
         mtp: &mut Option<Mtp<'ctx>>,
         reset_snapshot: &mut Option<MtpInt8Snapshot>,
-        window: (NativeHeadSelection, Option<OriginalVerifyWindow<'ctx>>),
+        (selection, completed): (NativeHeadSelection, Option<OriginalVerifyWindow<'ctx>>),
         (t, keep): (usize, usize),
     ) {
-        let (selection, completed) = window;
         let (Some((ring, actor)), Some(done)) = (mtp.as_mut(), completed) else { return };
         actor.set_prompt_len(1);
         actor.set_max_drafts(3);
@@ -154,7 +153,9 @@ impl<'ctx> Replay<'ctx> {
             keep - 1,
             prior.next_position()
         );
-        let drafted = actor.draft_from_verifier(ring, &prior, done, selection, keep - 1, 0.0, &full_policy());
+        let window = leleka_cuda_driver::AcceptedWindow { window: done, selection, accepted_row: keep - 1 };
+        let target = leleka_cuda_driver::DraftTarget { ring, prior: &prior, policy: &full_policy() };
+        let drafted = actor.draft_from_verifier(target, window, 0.0);
         if let Some(d) =
             step!(format!("actor.draft_from_verifier(t={t}, a={}) in {:?}", keep - 1, started.elapsed()), drafted)
         {

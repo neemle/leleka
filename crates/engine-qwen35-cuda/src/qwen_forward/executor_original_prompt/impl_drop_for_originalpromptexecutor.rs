@@ -4,6 +4,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::session::original_prompt::{DraftRollback, PromptPublication};
 
 impl Drop for OriginalPromptExecutor<'_> {
     fn drop(&mut self) {
@@ -14,15 +15,11 @@ impl OriginalPromptPending<'_, '_, '_> {
     /// Any fallible publication leaves the owning transaction present so Drop
     /// restores both real physical accepted prefixes. Success consumes it.
     pub(in crate::qwen_forward) fn publish(mut self) -> Result<(TargetStepOrigin, Option<TokenId>)> {
-        let result = self.txn.as_mut().ok_or(Error::IdentityMismatch)?.publish(
-            self.binding,
-            self.dense,
-            self.layers,
-            &self.completed,
-            self.draft,
-            &self.draft_kv,
-            &self.sample,
-        );
+        let weights = PromptWeights { binding: self.binding, dense: self.dense };
+        let publication =
+            PromptPublication { completed: &self.completed, draft_kv: &self.draft_kv, sample: &self.sample };
+        let txn = self.txn.as_mut().ok_or(Error::IdentityMismatch)?;
+        let result = txn.publish(weights, self.layers, publication, self.draft);
         if result.is_ok() {
             self.txn.take();
         }
@@ -32,17 +29,9 @@ impl OriginalPromptPending<'_, '_, '_> {
 impl Drop for OriginalPromptPending<'_, '_, '_> {
     fn drop(&mut self) {
         if let Some(txn) = self.txn.take() {
-            if txn
-                .abort_with_draft(
-                    self.binding,
-                    self.dense,
-                    self.layers,
-                    &self.checkpoint,
-                    self.draft,
-                    &self.draft_checkpoint,
-                )
-                .is_err()
-            {
+            let weights = PromptWeights { binding: self.binding, dense: self.dense };
+            let rollback = DraftRollback { draft: self.draft, prior: &self.draft_checkpoint };
+            if txn.abort_with_draft(weights, self.layers, &self.checkpoint, rollback).is_err() {
                 *self.failed = true;
             }
         }
@@ -60,20 +49,14 @@ impl crate::backend::original_prompt::PromptRunner for OriginalPromptComposer<'_
         if self.session.target_origin()?.next_position() != action.first as u64 {
             return Err(Error::IdentityMismatch);
         }
-        let pending = self.executor.forward(
-            self.binding,
-            self.dense,
-            &mut *self.session,
-            self.source,
-            action.count,
-            self.kar.as_deref_mut(),
-            &mut *self.moe,
-            &mut *self.arena,
-            &mut *self.draft,
-            self.embedding,
-            self.policy,
-            &mut *self.cancel,
-        )?;
+        let target = PromptChunkTarget {
+            weights: PromptWeights::new(self.binding, self.dense),
+            session: &mut *self.session,
+            tokens: PromptChunkSource { source: self.source, count: action.count },
+        };
+        let caches = ChunkCaches { kar: self.kar.as_deref_mut(), moe: &mut *self.moe, arena: &mut *self.arena };
+        let draft = ChunkDraft { session: &mut *self.draft, embedding: self.embedding, policy: self.policy };
+        let pending = self.executor.forward(target, caches, draft, &mut *self.cancel)?;
         self.last_published = Some(pending.publish()?);
         Ok(())
     }

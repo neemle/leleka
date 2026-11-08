@@ -70,6 +70,7 @@ pub use prefill::{
     OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpPrefill, OriginalMtpPrefillWeights,
     OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights,
     OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpStepOutput, PrefillRows, RecordRun,
+    ScalarDraftKvSources,
 };
 struct Page {
     runs: [Box<[u8]>; 4],

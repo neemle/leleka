@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::PleClosedWeights;
 
 impl Role {
     pub(super) fn count(self) -> usize {
@@ -146,30 +147,20 @@ pub(super) fn at<'a, 'ctx>(buffers: &'a [Option<DeviceBuffer<'ctx>>], index: usi
     buffers.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(in super::super) fn compose(
     context: &Context<'_>,
-    key_matrix: &DeviceBuffer<'_>,
-    value_matrix: &DeviceBuffer<'_>,
-    aux: [&DeviceBuffer<'_>; 4],
-    embedding: &[f32],
-    streams: &[f32],
-    history: &[f32],
+    weights: PleClosedWeights<'_, '_>,
+    rows: PleRows<'_>,
     failed: Rc<Cell<bool>>,
 ) -> Result<PleCandidate> {
-    admit(key_matrix, value_matrix, &aux, embedding, streams, history)?;
+    admit(&weights, rows)?;
     let mut transport = Transport::new(context, failed)?;
-    let result = compose_inner(&mut transport, key_matrix, value_matrix, aux, embedding, streams, history);
+    let result = compose_inner(&mut transport, weights, rows);
     transport.finish(result)
 }
-pub(super) fn admit(
-    key: &DeviceBuffer<'_>,
-    value: &DeviceBuffer<'_>,
-    aux: &[&DeviceBuffer<'_>; 4],
-    embedding: &[f32],
-    streams: &[f32],
-    history: &[f32],
-) -> Result<()> {
+pub(super) fn admit(weights: &PleClosedWeights<'_, '_>, rows: PleRows<'_>) -> Result<()> {
+    let PleRows { embedding, streams, history } = rows;
+    let (key, value, aux) = (weights.key, weights.value, &weights.aux);
     ple_values(embedding, 2560)?;
     ple_values(streams, PLE_HC)?;
     ple_values(history, PLE_HISTORY)?;

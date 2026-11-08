@@ -25,7 +25,7 @@ fn restore_attempts_do_not_depend_on_engine_health_and_reset_draft_state() {
     let ev = events(&w);
     assert!(idx(&ev, "wait-commit") < idx(&ev, "restore-target"), "{ev:?}");
     // the stale draft stage is gone: the receipt cannot seed anymore
-    assert_eq!(e.full_target_seed(&v, 0, 2, outs[0], false).err(), Some(Error::IdentityMismatch));
+    assert_eq!(e.full_target_seed(&v, seed_row(0, 2, outs[0]), false).err(), Some(Error::IdentityMismatch));
     let _ = e.drain_verified(v);
     // a failing target restore still lets the draft restore run and poisons
     w.borrow_mut().fail_restore = Some("target");
@@ -218,7 +218,12 @@ fn serve_request_to_the_context_end_stays_inside_the_cells_and_ends_as_context()
     let p = prompt_long();
     for k in 1..=9i64 {
         let max_context = p.len() as i64 - 1 + k;
-        let (r, out, c, e, w) = serve_in(&p, 1000, &[], || false, None, max_context);
+        let (r, out, c, e, w) = serve_in(
+            SpeculativeRequest { prompt: &p, max_new: 1000, min_p: 0.0, eos: &[] },
+            || false,
+            None,
+            max_context,
+        );
         let r = r.unwrap_or_else(|err| panic!("k {k}: {err:?}"));
         assert_eq!(r.stop, ServeStop::Context, "k {k}");
         assert_eq!(out.len() as i64, k, "k {k}: one token per row that fits");

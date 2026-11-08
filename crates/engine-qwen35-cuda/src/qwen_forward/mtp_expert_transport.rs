@@ -60,11 +60,9 @@ mod impl_role;
 #[allow(unused_imports)]
 use impl_role::at;
 #[allow(unused_imports)]
-use impl_role::routed;
+use impl_role::{RoutedExpert, routed};
 #[path = "mtp_expert_transport/shared_project_fn.rs"]
 mod shared_project_fn;
-#[allow(unused_imports)]
-pub(super) use shared_project_fn::compose;
 #[allow(unused_imports)]
 use shared_project_fn::compose_inner;
 #[cfg(test)]
@@ -77,3 +75,5 @@ pub(super) use shared_project_fn::fixed_reference;
 use shared_project_fn::shared;
 #[allow(unused_imports)]
 use shared_project_fn::shared_project;
+#[allow(unused_imports)]
+pub(super) use shared_project_fn::{ExpertWeights, SelectedRoute, compose};

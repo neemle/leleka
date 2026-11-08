@@ -4,7 +4,9 @@
 use super::*;
 use crate::qwen_forward::gr::ResidualReady;
 use crate::qwen_forward::moe_expert::PreparedMoeRow;
-use crate::qwen_forward::moe_prefill_batch::{MoeBf16Profile, MoePrefillStage};
+use crate::qwen_forward::moe_prefill_batch::{
+    MoeBf16Profile, MoePrefillStage, PrefillLoans, WindowOperands, WindowReads,
+};
 
 /// For the native prompt: the shared experts and the router of the whole window in one batched launch.
 pub(super) fn route_native_products<'driver>(
@@ -42,9 +44,10 @@ fn route_shared_micro<'driver>(
             cache.retained_context(binding, context)?;
             let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
             let gemm = workspace.gdn_gemm().map_err(crate::qwen_forward::qsa_index::driver_error)?;
-            MoePrefillStage::route_shared_micro(
-                binding, layer, inputs, context, router, weights, None, resources, &gemm,
-            )
+            let window = WindowReads { binding, layer, reads: inputs };
+            let operands = WindowOperands { router, weights: &weights, combine: None };
+            let loans = PrefillLoans { current: context, resources, gemm: &gemm };
+            MoePrefillStage::route_shared_micro(window, operands, loans)
         },
     )
 }

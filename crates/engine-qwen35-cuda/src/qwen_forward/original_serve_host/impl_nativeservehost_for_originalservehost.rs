@@ -2,6 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::original_serve_engine::{DraftLimits, FirstDraftSeed};
+use crate::qwen_forward::original_serve_native::NativeCommittedWindow;
 
 impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     type TargetCheckpoint = LedgerCheckpoint;
@@ -112,14 +114,12 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
 
     fn draft_committed(
         &mut self,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        position: i64,
-        accepted_row: usize,
-        max_drafts: usize,
-        min_p: f32,
+        committed: NativeCommittedWindow<'ctx>,
+        limits: DraftLimits,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
+        let NativeCommittedWindow { window, selection, position, accepted_row } = committed;
+        let DraftLimits { max_drafts, min_p } = limits;
         let before = self.admit_draft_origin(position, max_drafts)?;
         let p = profile::span("draft.receipt");
         let receipt = OriginalCommittedMtpReceipt::for_published_window(
@@ -139,14 +139,12 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     }
     fn launch_draft(
         &mut self,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        position: i64,
-        accepted_row: usize,
-        max_drafts: usize,
-        min_p: f32,
+        committed: NativeCommittedWindow<'ctx>,
+        limits: DraftLimits,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<()> {
+        let NativeCommittedWindow { window, selection, position, accepted_row } = committed;
+        let DraftLimits { max_drafts, min_p } = limits;
         if self.launched.is_some() {
             return Err(Error::IdentityMismatch);
         }
@@ -184,12 +182,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     }
     fn draft_first(
         &mut self,
-        _seed: &(),
-        _t: usize,
-        _cell: i64,
-        _token: i32,
-        _max_drafts: usize,
-        _min_p: f32,
+        _first: FirstDraftSeed<'_, ()>,
+        _limits: DraftLimits,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
         // generate.cpp calls `draft_first` only on the CLI's first window; the serve loop drafts from the

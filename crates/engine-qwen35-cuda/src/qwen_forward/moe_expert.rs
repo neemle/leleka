@@ -26,6 +26,8 @@ mod moe_down;
 use moe_down::{DownScope, DownSelection, PackedDown, RetainedDown, TransportBuffer};
 #[path = "moe_group_chunk.rs"]
 mod grouped;
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(crate) use grouped::LoadedArms;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use grouped::NativePromptFinish;
 pub(in crate::qwen_forward) use grouped::{ChunkFfnLayer, PreparedMoeRow};

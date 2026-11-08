@@ -3,9 +3,10 @@
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{
     qsa_decode_attention::{NativeDecodeAttentionRow, NativeDecodeDevices, complete},
-    qsa_decode_index::QsaDecodeIndex,
+    qsa_decode_index::{DecodeStepOwners, QsaDecodeIndex},
     qsa_index::QsaPrior,
     qsa_native_resources::NativeQsaResources,
+    qsa_prompt_index::PromptIndexDevices,
 };
 #[allow(unused_imports)]
 use super::*;
@@ -60,7 +61,9 @@ impl QsaAttentionStage {
         let kv = kv.get_mut(slot).ok_or(Error::InvalidLayer)?;
         let prior = txn.native_qsa_prior(layer, kv)?;
         let index = index.as_mut().ok_or(Error::IdentityMismatch)?;
-        let selected = QsaDecodeIndex::prepare(binding, cache, txn, layer, input, &prior, index, workspace)?;
+        let owners = DecodeStepOwners { binding, cache, txn };
+        let devices = PromptIndexDevices { owner: index, workspace: &mut *workspace };
+        let selected = QsaDecodeIndex::prepare(owners, layer, input, &prior, devices)?;
         let devices = NativeDecodeDevices::bind(decode, kv, stage, gate, workspace)?;
         let completed = complete(binding, cache, txn, layer, input, &prior, selected, devices)?;
         Ok((prior, completed))
@@ -88,7 +91,7 @@ impl QsaAttentionStage {
         let context = txn.cuda_context()?;
         admit_budget(context)?;
         if let Some(cache) = cache {
-            return decode_cached(binding, &prepared, context, cache, &k, &v, width);
+            return decode_cached(binding, &prepared, context, cache, SelectedKvBytes { keys: &k, values: &v, width });
         }
         Self::decode_host(binding, &prepared, context, (&k, &v), width)
     }
@@ -197,13 +200,11 @@ pub(super) fn decode_cached(
     prepared: &QsaPrepared,
     context: &Context<'_>,
     cache: &DenseWeightCache<'_>,
-    keys: &[u8],
-    values: &[u8],
-    width: u32,
+    kv: SelectedKvBytes<'_>,
 ) -> Result<QsaReady> {
     let context = cache.retained_context(binding, context)?;
     let failed = cache.transport_failure_flag(binding, context)?;
-    let attended = attend_retained(context, prepared.q(), keys, values, width, failed)?;
+    let attended = attend_retained(context, prepared.q(), kv, failed)?;
     let gated = gate_retained(context, attended, prepared.gate())?;
     let result = project_cached_out(context, binding, prepared.weights(), &gated, cache);
     let cleanup = gated.close();

@@ -80,10 +80,17 @@ pub(in crate::qwen_forward) use mtp_prefill::{
 
 mod impl_promptdeviceread;
 mod impl_std_ops_deref;
+pub(in crate::qwen_forward) use impl_promptdeviceread::QsaLayerDevices;
 #[allow(unused_imports)]
 use impl_promptdeviceread::produce_original_gdn;
 #[allow(unused_imports)]
 use impl_promptdeviceread::produce_original_qsa;
 mod impl_promptplehistory;
+mod prompt_weights;
+pub(in crate::qwen_forward) use prompt_weights::PromptWeights;
+mod rows_upload;
+mod scalar_draft_kv_operands;
 #[allow(unused_imports)]
 use impl_promptplehistory::{micro_driver_error, run_transfer};
+pub(in crate::qwen_forward) use rows_upload::RowsUpload;
+pub(in crate::qwen_forward) use scalar_draft_kv_operands::{ScalarDraftKvRequest, ScalarPromptSources};

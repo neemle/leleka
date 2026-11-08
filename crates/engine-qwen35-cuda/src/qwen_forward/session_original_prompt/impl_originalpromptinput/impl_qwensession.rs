@@ -259,8 +259,9 @@ impl<'driver> QwenSession<'driver> {
         &self,
         binding: &ModelBinding,
         layers: &[Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
-        (parked, blocks): (&ParkedSession, &[&ParkedBlock]),
+        point: ParkedPoint<'_>,
     ) -> Result<()> {
+        let ParkedPoint { session: parked, blocks } = point;
         self.target_origin()?;
         if !self.binding.matches(&binding.identity())
             || self.layer_count != 48
@@ -282,12 +283,13 @@ impl<'driver> QwenSession<'driver> {
     /// Write every layer's parked cells and re-mint its witness, attempting all of them; the first failure is returned.
     fn import_layers(
         &self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'driver>,
+        weights: PromptWeights<'_, 'driver>,
         layers: &mut [Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
-        (parked, blocks): (&ParkedSession, &[&ParkedBlock]),
+        point: ParkedPoint<'_>,
         workspace: &mut leleka_cuda_driver::NativeBatchWorkspace<'driver>,
     ) -> Result<(RestoredLayers<'driver>, Option<Error>)> {
+        let PromptWeights { binding, dense } = weights;
+        let ParkedPoint { session: parked, blocks } = point;
         let mut restored = std::array::from_fn(|_| None);
         let mut first_error = None;
         let end = usize::try_from(parked.position).map_err(|_| Error::Overflow)?;
@@ -332,16 +334,16 @@ impl<'driver> QwenSession<'driver> {
     /// is bumped first, fencing every older checkpoint.
     pub(in crate::qwen_forward) fn import_parked(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'driver>,
+        weights: PromptWeights<'_, 'driver>,
         layers: &mut [Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
-        parked: &ParkedSession,
-        blocks: &[&ParkedBlock],
+        point: ParkedPoint<'_>,
     ) -> Result<()> {
-        self.check_import(binding, layers, (parked, blocks))?;
+        let PromptWeights { binding, dense } = weights;
+        let parked = point.session;
+        self.check_import(binding, layers, point)?;
         self.fence_import_branch()?;
         let mut workspace = self.import_workspace(binding, dense)?;
-        let (restored, first_error) = self.import_layers(binding, dense, layers, (parked, blocks), &mut workspace)?;
+        let (restored, first_error) = self.import_layers(weights, layers, point, &mut workspace)?;
         drop(workspace);
         self.fail_first(first_error)?;
         self.complete_cuda()?;

@@ -237,14 +237,16 @@ fn compose_cached_ple(
     let key = cache.ple_key(entry)?;
     let value = cache.ple_value(entry)?;
     let aux = cache.ple_aux(entry)?;
+    let weights = leleka_cuda_driver::PleClosedWeights { key, value, aux };
+    let rows = ple_transport::PleRows { embedding, streams, history };
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let result = if let Some(mut queue) = cache.ple_queue(binding, context)? {
-        ple_transport::compose_queued(&mut queue, context, key, value, aux, embedding, streams, history, failed)
+        ple_transport::compose_queued(&mut queue, context, weights, rows, failed)
     } else {
-        ple_transport::compose(context, key, value, aux, embedding, streams, history, failed)
+        ple_transport::compose(context, weights, rows, failed)
     };
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-    let result = ple_transport::compose(context, key, value, aux, embedding, streams, history, failed);
+    let result = ple_transport::compose(context, weights, rows, failed);
     result
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

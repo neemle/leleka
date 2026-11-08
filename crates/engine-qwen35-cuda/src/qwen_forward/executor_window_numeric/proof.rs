@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::mtp::KnownNext;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
 use crate::qwen_forward::session::ResetReplaySnapshot;
 
@@ -56,31 +57,41 @@ fn count_differences<A, B>(a: &[A], b: &[B], same: impl Fn(&A, &B) -> bool) -> u
     if a.len() == b.len() { a.iter().zip(b).filter(|(x, y)| !same(x, y)).count() } else { usize::MAX }
 }
 
+/// The output head and the weight caches the proof drives, borrowed from the loaded target owners.
+pub(super) struct ProofDevices<'a, 'o, 'p, 'k, 'driver, 'd> {
+    pub(super) output: &'a OutputStage<'o, 'p>,
+    pub(super) kar: &'a mut KarPleCache<'k>,
+    pub(super) moe: &'a mut MoeWeightCache<'driver>,
+    pub(super) dense: &'a DenseWeightCache<'d>,
+}
+
+/// The rows of one windowed prefill chunk: the model they run on, their tokens and the known next token.
+#[derive(Clone, Copy)]
+struct ChunkRequest<'a> {
+    binding: &'a ModelBinding,
+    ids: &'a [TokenId],
+    known_next: Option<TokenId>,
+}
+
 /// The windowed prefill transaction under the experimental retained-GR policy. The transaction borrows only the
 /// session; every other owner is reborrowed for this call alone.
-#[allow(clippy::too_many_arguments)]
 fn prepare_txn<'s, 'driver>(
-    binding: &ModelBinding,
+    request: ChunkRequest<'_>,
     session: &'s mut QwenSession<'driver>,
-    output: &OutputStage<'_, '_>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'driver>,
-    dense: &DenseWeightCache<'_>,
-    ids: &[TokenId],
-    known_next: Option<TokenId>,
+    devices: &mut ProofDevices<'_, '_, '_, '_, 'driver, '_>,
     boundary: BoundaryPlan,
     cancelled: impl FnMut() -> bool,
 ) -> Result<QwenChunkTxn<'s, 'driver>> {
     let policy = ChunkMoePolicy::ExperimentalRetainedGr;
     QwenForward::prepare_prefill_chunk_with_policy_windowed(
-        binding,
-        ids,
-        known_next,
+        request.binding,
+        request.ids,
+        request.known_next,
         session,
-        output,
-        Some(kar),
-        moe,
-        dense,
+        devices.output,
+        Some(&mut *devices.kar),
+        &mut *devices.moe,
+        devices.dense,
         HOST_BUDGET,
         cancelled,
         policy,
@@ -93,10 +104,7 @@ fn prepare_txn<'s, 'driver>(
 pub(super) struct Proof<'a, 'driver, 'k, 'o, 'p, 'd> {
     pub(super) binding: &'a ModelBinding,
     pub(super) session: &'a mut QwenSession<'driver>,
-    pub(super) output: &'a OutputStage<'o, 'p>,
-    pub(super) kar: &'a mut KarPleCache<'k>,
-    pub(super) moe: &'a mut MoeWeightCache<'driver>,
-    pub(super) dense: &'a DenseWeightCache<'d>,
+    pub(super) devices: ProofDevices<'a, 'o, 'p, 'k, 'driver, 'd>,
     pub(super) vocab: Dimension,
     pub(super) bounds: Dimension,
     pub(super) ids: Vec<TokenId>,
@@ -109,10 +117,7 @@ impl<'a, 'driver, 'k, 'o, 'p, 'd> Proof<'a, 'driver, 'k, 'o, 'p, 'd> {
     pub(super) fn open(
         binding: &'a ModelBinding,
         session: &'a mut QwenSession<'driver>,
-        output: &'a OutputStage<'o, 'p>,
-        kar: &'a mut KarPleCache<'k>,
-        moe: &'a mut MoeWeightCache<'driver>,
-        dense: &'a DenseWeightCache<'d>,
+        devices: ProofDevices<'a, 'o, 'p, 'k, 'driver, 'd>,
     ) -> Result<Self> {
         let vocab = Dimension::new(248320)?;
         let bounds = crate::qwen_forward::contract::position_dimension();
@@ -121,8 +126,8 @@ impl<'a, 'driver, 'k, 'o, 'p, 'd> Proof<'a, 'driver, 'k, 'o, 'p, 'd> {
         if !session.test_reset_replay_snapshot(binding)?.has_prefix(0, [-1, -1]) {
             return Err(Error::IdentityMismatch);
         }
-        output.test_reset_replay_record(true)?;
-        Ok(Self { binding, session, output, kar, moe, dense, vocab, bounds, ids, next, follow })
+        devices.output.test_reset_replay_record(true)?;
+        Ok(Self { binding, session, devices, vocab, bounds, ids, next, follow })
     }
 }
 
@@ -142,7 +147,12 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
         let product = self.baseline_prefill(&mut draft)?;
         let (logits, greedy, bits) = self.baseline_outputs(&product)?;
         let (target, mtp) = self.snapshots(&draft)?;
-        draft.warm_retained(self.binding, self.session, &product, self.next, self.moe)?;
+        draft.warm_retained(
+            self.binding,
+            self.session,
+            KnownNext { source: &product, next_token: self.next },
+            self.devices.moe,
+        )?;
         self.continuation(&mut draft)?;
         let (continued_target, continued_mtp) = self.snapshots(&draft)?;
         drop(product);
@@ -158,10 +168,10 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
             None,
             self.session,
             draft,
-            self.output,
-            Some(&mut *self.kar),
-            self.moe,
-            self.dense,
+            self.devices.output,
+            Some(&mut *self.devices.kar),
+            self.devices.moe,
+            self.devices.dense,
             HOST_BUDGET,
             || false,
         )?
@@ -169,7 +179,7 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
     }
 
     fn baseline_outputs(&self, product: &TargetStepProduct) -> Result<(Box<[u32]>, TokenId, Vec<u32>)> {
-        let logits = self.output.test_reset_replay_take_logits()?;
+        let logits = self.devices.output.test_reset_replay_take_logits()?;
         let greedy = product.predicted(self.session)?;
         let stream = product.streams(self.binding, self.ids[3], Position::new(3, self.bounds)?, self.session)?;
         let mut bits = Vec::new();
@@ -181,24 +191,26 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
     /// The continuation row after the window: one more actual prefill step, then the draft warm.
     fn continuation(&mut self, draft: &mut MtpDecoder) -> Result<()> {
         let position = Position::new(4, self.bounds)?;
-        let step = QwenForward::prefill_for_mtp_cached(
+        let request = StepRequest { binding: self.binding, token: self.next, position };
+        let caches = StepCaches {
+            kar: Some(&mut *self.devices.kar),
+            moe: Some(&mut *self.devices.moe),
+            dense: Some(self.devices.dense),
+        };
+        let step = QwenForward::prefill_for_mtp_cached(request, self.session, self.devices.output, caches)?;
+        draft.warm_prefill(
             self.binding,
-            self.next,
-            position,
             self.session,
-            self.output,
-            Some(&mut *self.kar),
-            self.moe,
-            self.dense,
+            KnownNext { source: &step, next_token: self.follow },
+            self.devices.moe,
         )?;
-        draft.warm_prefill(self.binding, self.session, &step, self.follow, self.moe)?;
         Ok(())
     }
 
     pub(super) fn candidate(&mut self, base: &Baseline) -> Result<CandidateReport> {
         let mut draft = MtpDecoder::new(self.binding)?;
         let (product, full_journal) = self.stage_full_micro(&mut draft)?;
-        let logits = self.output.test_reset_replay_take_logits()?;
+        let logits = self.devices.output.test_reset_replay_take_logits()?;
         let position = Position::new(3, self.bounds)?;
         let stream = product.streams(self.binding, self.ids[3], position, self.session)?;
         let logit_differences = count_differences(&base.logits, &logits, |a, b| a == b);
@@ -229,19 +241,24 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
         product: &TargetStepProduct,
     ) -> Result<(bool, bool)> {
         draft.validate_resume(self.binding, self.session, product, &[0, 1, 0, 1])?;
-        draft.warm_retained(self.binding, self.session, product, self.next, self.moe)?;
+        draft.warm_retained(
+            self.binding,
+            self.session,
+            KnownNext { source: product, next_token: self.next },
+            self.devices.moe,
+        )?;
         self.continuation(draft)?;
         let target_equal = base.continued_target.numeric_eq(&self.snapshot()?);
         Ok((target_equal, draft.test_chunk_eq(&base.continued_mtp)))
     }
 
     fn stage_full_micro(&mut self, draft: &mut MtpDecoder) -> Result<(TargetStepProduct, Journal)> {
-        let (binding, output, dense) = (self.binding, self.output, self.dense);
+        let binding = self.binding;
         let plan = BoundaryPlan::FullMicro2;
-        let mut txn =
-            prepare_txn(binding, self.session, output, self.kar, self.moe, dense, &self.ids, None, plan, || false)?;
+        let request = ChunkRequest { binding, ids: &self.ids, known_next: None };
+        let mut txn = prepare_txn(request, self.session, &mut self.devices, plan, || false)?;
         let journal = owned_journal(&txn)?;
-        let ready = draft.stage_prefill_chunk(binding, &mut txn, self.moe, || false)?;
+        let ready = draft.stage_prefill_chunk(binding, &mut txn, self.devices.moe, || false)?;
         let source = txn.publish_joint(ready)?.into_target_product().ok_or(Error::IdentityMismatch)?;
         Ok((source, journal))
     }
@@ -277,13 +294,14 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
     }
 
     fn stage_first_layer(&mut self, ids: &[TokenId], draft: &mut MtpDecoder) -> Result<FirstLayer> {
-        let (binding, output, dense, next) = (self.binding, self.output, self.dense, Some(self.next));
+        let binding = self.binding;
         let plan = BoundaryPlan::FirstLayer;
-        let mut txn = prepare_txn(binding, self.session, output, self.kar, self.moe, dense, ids, next, plan, || false)?;
+        let request = ChunkRequest { binding, ids, known_next: Some(self.next) };
+        let mut txn = prepare_txn(request, self.session, &mut self.devices, plan, || false)?;
         let finite_words = txn.test_partial_words();
         let journal = owned_journal(&txn)?;
         let publication_refused = txn.test_publication_preflight_refused();
-        let staged = draft.stage_prefill_chunk(binding, &mut txn, self.moe, || false);
+        let staged = draft.stage_prefill_chunk(binding, &mut txn, self.devices.moe, || false);
         let mtp_refused = matches!(staged, Err(Error::IdentityMismatch));
         Ok(FirstLayer { finite_words, journal, publication_refused, mtp_refused })
     }
@@ -311,8 +329,8 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
     /// The caches still validate against the MTP context, which must not be poisoned.
     fn healthy(&mut self) -> Result<bool> {
         let context = self.session.mtp_context()?;
-        self.moe.validate(self.binding, context)?;
-        self.dense.validate(self.binding)?;
+        self.devices.moe.validate(self.binding, context)?;
+        self.devices.dense.validate(self.binding)?;
         Ok(!context.is_poisoned())
     }
 
@@ -323,10 +341,8 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
             observed: Rc::clone(observation),
             cancelled: Rc::clone(&cancellation),
         };
-        let (binding, output, dense, next) = (self.binding, self.output, self.dense, Some(self.next));
-        let (session, kar, moe) = (&mut *self.session, &mut *self.kar, &mut *self.moe);
-        let prepared =
-            prepare_txn(binding, session, output, kar, moe, dense, &actual_ids, next, plan, || cancellation.get());
+        let request = ChunkRequest { binding: self.binding, ids: &actual_ids, known_next: Some(self.next) };
+        let prepared = prepare_txn(request, self.session, &mut self.devices, plan, || cancellation.get());
         Ok(matches!(prepared, Err(Error::Unsupported(Stage::Executor))))
     }
 }

@@ -2,17 +2,15 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::PleClosedWeights;
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn compose_inner(
     transport: &mut Transport<'_>,
-    key_matrix: &DeviceBuffer<'_>,
-    value_matrix: &DeviceBuffer<'_>,
-    aux: [&DeviceBuffer<'_>; 4],
-    embedding: &[f32],
-    streams: &[f32],
-    history: &[f32],
+    weights: PleClosedWeights<'_, '_>,
+    rows: PleRows<'_>,
 ) -> Result<PleCandidate> {
+    let PleClosedWeights { key: key_matrix, value: value_matrix, aux } = weights;
+    let PleRows { embedding, streams, history } = rows;
     let (raw_key, value_index) = project_key_value(transport, key_matrix, value_matrix, embedding)?;
     let residual = transport.upload(streams)?;
     let prior = transport.upload(history)?;
@@ -174,21 +172,16 @@ fn conv_operands<'a, 'ctx>(
 }
 
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
 pub(super) fn compose_observed(
     context: &Context<'_>,
-    key_matrix: &DeviceBuffer<'_>,
-    value_matrix: &DeviceBuffer<'_>,
-    aux: [&DeviceBuffer<'_>; 4],
-    embedding: &[f32],
-    streams: &[f32],
-    history: &[f32],
+    weights: PleClosedWeights<'_, '_>,
+    rows: PleRows<'_>,
     failed: Rc<Cell<bool>>,
 ) -> Result<ObservedOutput> {
-    admit(key_matrix, value_matrix, &aux, embedding, streams, history)?;
+    admit(&weights, rows)?;
     let mut transport = Transport::new(context, failed)?;
     transport.observations = Some(Vec::new());
-    let result = compose_inner(&mut transport, key_matrix, value_matrix, aux, embedding, streams, history);
+    let result = compose_inner(&mut transport, weights, rows);
     let observations = transport.observations.take().ok_or(Error::IdentityMismatch)?;
     let output = transport.finish(result)?;
     Ok((output, observations))
@@ -196,24 +189,18 @@ pub(super) fn compose_observed(
 
 /// Explicit selected producer only. The caller retains the real PleOwner,
 /// current TokenLayer, prior and exact cache weight lineage before/after this call.
-#[allow(clippy::too_many_arguments)]
 pub(in super::super) fn compose_queued(
     queue: &mut leleka_cuda_driver::PleClosedQueue<'_>,
     context: &Context<'_>,
-    key_matrix: &DeviceBuffer<'_>,
-    value_matrix: &DeviceBuffer<'_>,
-    aux: [&DeviceBuffer<'_>; 4],
-    embedding: &[f32],
-    streams: &[f32],
-    history: &[f32],
+    weights: PleClosedWeights<'_, '_>,
+    rows: PleRows<'_>,
     failed: Rc<Cell<bool>>,
 ) -> Result<PleCandidate> {
-    admit(key_matrix, value_matrix, &aux, embedding, streams, history)?;
+    admit(&weights, rows)?;
     if failed.get() {
         return Err(Error::CudaExecution);
     }
-    let weights = leleka_cuda_driver::PleClosedWeights { key: key_matrix, value: value_matrix, aux };
-    let result = compose_on_queue(queue, context, weights, embedding, streams, history);
+    let result = compose_on_queue(queue, context, weights, rows);
     if matches!(result, Err(Error::CudaExecution)) || queue.is_failed() {
         failed.set(true);
     }
@@ -223,13 +210,11 @@ pub(in super::super) fn compose_queued(
 fn compose_on_queue(
     queue: &mut leleka_cuda_driver::PleClosedQueue<'_>,
     context: &Context<'_>,
-    weights: leleka_cuda_driver::PleClosedWeights<'_, '_>,
-    embedding: &[f32],
-    streams: &[f32],
-    history: &[f32],
+    weights: PleClosedWeights<'_, '_>,
+    rows: PleRows<'_>,
 ) -> Result<PleCandidate> {
     queue.validate_context(context).map_err(ple_driver_error)?;
-    let completion = queue.compose(weights, embedding, streams, history).map_err(ple_driver_error)?;
+    let completion = queue.compose(weights, rows.embedding, rows.streams, rows.history).map_err(ple_driver_error)?;
     let (streams, history) = completion.into_parts().map_err(|_| Error::NonFinite)?;
     ple_values(&streams, PLE_HC)?;
     ple_values(&history, PLE_HISTORY)?;

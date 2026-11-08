@@ -24,15 +24,21 @@ fn route_on_device(
     let weights: [f32; K] = download(weights, K)?.as_ref().try_into().map_err(|_| Error::InvalidDimension)?;
     Ok((validate_route(ids, &weights)?, weights))
 }
+/// The device context, model binding and expert cache the MTP routed and shared expert math runs against.
+#[derive(Clone, Copy)]
+pub(super) struct MtpRoutingScope<'a, 'c, 'k> {
+    pub(super) context: &'a Context<'c>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) cache: &'a MoeWeightCache<'k>,
+}
 pub(super) fn compose(
-    context: &Context<'_>,
-    binding: &ModelBinding,
+    scope: MtpRoutingScope<'_, '_, '_>,
     mixed: &[f32],
     x: &DeviceBuffer<'_>,
     ids: [u32; K],
     weights: [f32; K],
-    cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
+    let MtpRoutingScope { context, binding, cache } = scope;
     let parts = routed_parts(context, binding, x, ids, cache)?;
     let shared = shared(context, binding, mixed, x, cache)?;
     combine_uploaded(context, &parts, &weights, &shared)
@@ -49,8 +55,9 @@ pub(super) fn routed_parts(
     context.mtp_quantize_scaled_2560(x, &mut q, &mut scales).map_err(moe_driver_error)?;
     download(&scales, 80)?; // Must inspect FP32 scales before any dot.
     let mut parts = reserve(K * N)?;
+    let scope = MtpRoutingScope { context, binding, cache };
     for expert in ids {
-        let values = routed(context, binding, expert, &q, &scales, cache)?;
+        let values = routed(scope, expert, &q, &scales)?;
         validate_values(&values, N)?;
         parts.extend_from_slice(&values);
     }
@@ -78,13 +85,12 @@ pub(super) fn combine_uploaded(
     Ok(result)
 }
 pub(super) fn routed(
-    context: &Context<'_>,
-    binding: &ModelBinding,
+    scope: MtpRoutingScope<'_, '_, '_>,
     expert: u32,
     q: &DeviceBuffer<'_>,
     scales: &DeviceBuffer<'_>,
-    cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
+    let MtpRoutingScope { context, binding, cache } = scope;
     let bank = cache.mtp_bank(binding, context)?;
     let hidden = routed_hidden(context, bank, expert, q, scales)?;
     routed_down(context, bank, expert, hidden)

@@ -79,7 +79,8 @@ impl QwenForward {
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             ChunkMoePolicy::Layer0Diagnostic => Err(Error::IdentityMismatch),
             ChunkMoePolicy::Native | ChunkMoePolicy::ExperimentalRetainedGr => {
-                MoeExpertStage::execute_chunk(binding, layer, ffn_rows, chunk, moe_cache, cancelled)
+                let ffn = ChunkFfnLayer { binding, layer, rows: ffn_rows };
+                MoeExpertStage::execute_chunk(ffn, chunk, moe_cache, cancelled)
             }
             ChunkMoePolicy::ExperimentalResidentMmq
             | ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr

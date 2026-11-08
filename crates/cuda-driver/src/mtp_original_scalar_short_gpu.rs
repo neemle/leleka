@@ -156,18 +156,12 @@ impl<'c> Rig<'c> {
         self.ring.restore(&mut self.workspace, &prior).expect("ring reset");
         let rows = self.arena.begin_rows(n).expect("rows");
         let mut residual = OriginalDeviceResidual::for_probe(rows);
-        let old = self.standalone.record(
-            &mut residual,
-            &mut self.workspace,
-            &mut self.ring,
-            &prior,
-            tokens,
-            0,
-            0,
-            Rc::clone(&self.scalar_bank),
-            &self.policy,
-            || false,
-        );
+        let mut cancelled = || false;
+        let mut run = RecordRun { workspace: &mut self.workspace, ring: &mut self.ring, cancelled: &mut cancelled };
+        let rows = PrefillRows { tokens, cell0: 0, first_needed: 0 };
+        let sources =
+            ScalarDraftKvSources { prior: &prior, retained: Rc::clone(&self.scalar_bank), policy: &self.policy };
+        let old = self.standalone.record(&mut residual, &mut run, rows, sources);
         eprintln!("PREFLIGHT short n={n} standalone scalar owner: {:?}", old.as_ref().map(|_| "ok"));
         matches!(old, Err(Error::InvalidQwenShape))
     }
@@ -178,20 +172,14 @@ impl<'c> Rig<'c> {
         let mut residual = OriginalDeviceResidual::for_probe(rows);
         let prior = self.ring.empty_snapshot().expect("empty snapshot");
         self.ring.restore(&mut self.workspace, &prior).expect("ring reset");
+        let mut cancelled = || false;
+        let mut run = RecordRun { workspace: &mut self.workspace, ring: &mut self.ring, cancelled: &mut cancelled };
+        let rows = PrefillRows { tokens, cell0: 0, first_needed: 0 };
+        let sources =
+            ScalarDraftKvSources { prior: &prior, retained: Rc::clone(&self.scalar_bank), policy: &self.policy };
         let outcome = self
             .drafter
-            .record_scalar_prefill(
-                &mut residual,
-                &mut self.workspace,
-                &mut self.ring,
-                &prior,
-                tokens,
-                0,
-                0,
-                Rc::clone(&self.scalar_bank),
-                &self.policy,
-                || false,
-            )
+            .record_scalar_prefill(&mut residual, &mut run, rows, sources)
             .unwrap_or_else(|e| panic!("n={n}: the drafter's own scalar owner refused: {e:?}"));
         eprintln!("PREFLIGHT short n={n} drafter scalar owner: {}", outcome_label(&outcome));
         assert!(matches!(outcome, DraftKvOutcome::Completed(_)), "n={n}");

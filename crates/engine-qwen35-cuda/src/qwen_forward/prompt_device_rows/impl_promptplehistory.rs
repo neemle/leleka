@@ -59,13 +59,13 @@ pub(super) fn micro_driver_error(error: leleka_cuda_driver::Error) -> Error {
 /// the transfer has returned; a producer that failed then marks the transport failed, before the transfer's own result
 /// is handed back.
 pub(super) fn run_transfer<'ctx, T>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
+    weights: PromptWeights<'_, 'ctx>,
     context: &Context<'_>,
     producer: &mut OriginalPromptDevice<'ctx>,
     span: impl Sized,
     transfer: impl FnOnce(&mut OriginalPromptDevice<'ctx>, &mut NativeBatchWorkspace<'ctx>) -> Result<T>,
 ) -> Result<T> {
+    let PromptWeights { binding, dense: cache } = weights;
     let result = (|| {
         let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
         transfer(&mut *producer, &mut workspace)

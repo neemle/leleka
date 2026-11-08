@@ -11,20 +11,14 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
         arena: &mut OriginalPrefillArena<'_, 'ctx>,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
-        let pending = self.executor.forward(
-            self.binding,
-            self.dense,
-            &mut *self.session,
-            self.source,
-            count,
-            self.kar.as_deref_mut(),
-            &mut *self.moe,
-            &mut *arena,
-            &mut *self.draft,
-            self.embedding,
-            self.scalar_policy,
-            || cancel(),
-        );
+        let target = PromptChunkTarget {
+            weights: PromptWeights::new(self.binding, self.dense),
+            session: &mut *self.session,
+            tokens: PromptChunkSource { source: self.source, count },
+        };
+        let caches = ChunkCaches { kar: self.kar.as_deref_mut(), moe: &mut *self.moe, arena: &mut *arena };
+        let draft = ChunkDraft { session: &mut *self.draft, embedding: self.embedding, policy: self.scalar_policy };
+        let pending = self.executor.forward(target, caches, draft, || cancel());
         let pending = forward_outcome(pending, cancel)?;
         crate::bringup_trace!("DBG[{:.0}s] forward ok, publishing", dbg_el());
         let _span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::Publish, None);

@@ -1,50 +1,46 @@
-//! Moved out of the parent module by STRA-338: impl MtpDecoder (2).
+//! The batched MTP window: draft chain, rewind, then the joint target window (IQ3 integer/native Down policy).
 
 #[allow(unused_imports)]
 use super::*;
 
 use super::batched_support::*;
-use crate::qwen_forward::mtp::MtpCheckpoint;
+use crate::qwen_forward::mtp::RetainedFirstSeed;
 
 impl MtpDecoder {
     /// Selected only by the existing explicit IQ3 integer/native Down policy.
     /// Draft depth remains configured; target batch capacity is separately
     /// admitted. Only predictions consumed by that capacity are generated/countable.
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn window_batched<'driver>(
         &mut self,
-        binding: &ModelBinding,
-        source: TargetStepProduct,
-        target: &mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
-        mut kar_cache: Option<&mut KarPleCache<'_>>,
-        cache: &mut MoeWeightCache<'driver>,
-        dense_cache: &DenseWeightCache<'_>,
-        spec: MtpWindowSpec,
+        request: MtpWindowRequest<'_>,
+        mut owners: WindowOwners<'_, 'driver, '_, '_, '_, '_>,
         mut cancelled: impl FnMut() -> bool,
     ) -> WindowResult<MtpVerifiedWindow> {
-        let plan = match self.batched_plan(binding, &source, target, cache, &spec, &mut cancelled)? {
+        let plan = match self.batched_plan(&request, owners.target, owners.cache, &mut cancelled)? {
             Ok(plan) => plan,
-            Err(eos) => return Ok(MtpVerifiedWindow { tokens: Vec::new(), latest: source, eos, draft_steps: 0 }),
+            Err(eos) => {
+                return Ok(MtpVerifiedWindow { tokens: Vec::new(), latest: request.source, eos, draft_steps: 0 });
+            }
         };
-        let (target_prior, mut st) = (target.checkpoint()?, self.batched_state(&plan)?);
-        let cx = BatchedCtx::new(binding, &source, output, dense_cache, &spec, plan);
-        match self.batched_body(&cx, target, &mut kar_cache, cache, &mut cancelled, &mut st) {
+        let (target_prior, mut st) = (owners.target.checkpoint()?, self.batched_state(&plan)?);
+        let cx = BatchedCtx::new(&request, owners.output, owners.dense_cache, plan);
+        match self.batched_body(&cx, &mut owners, &mut cancelled, &mut st) {
             Ok((latest, eos, draft_steps)) => Ok(MtpVerifiedWindow { tokens: st.tokens, latest, eos, draft_steps }),
-            Err(error) => Err(self.batched_rollback(target, &st, error, |t| t.restore_checkpoint(&target_prior))),
+            Err(error) => {
+                Err(self.batched_rollback(owners.target, &st, error, |t| t.restore_checkpoint(&target_prior)))
+            }
         }
     }
 
     /// Validate the source and size the window. `Err(eos)` is a trivially empty window.
     fn batched_plan(
         &self,
-        binding: &ModelBinding,
-        source: &TargetStepProduct,
+        request: &MtpWindowRequest<'_>,
         target: &QwenSession<'_>,
         cache: &MoeWeightCache<'_>,
-        spec: &MtpWindowSpec,
         cancelled: &mut impl FnMut() -> bool,
     ) -> WindowResult<std::result::Result<BatchedPlan, bool>> {
+        let MtpWindowRequest { binding, source, spec } = request;
         source.mtp_source(binding, target)?;
         let first = source.predicted(target)?;
         let source_position = source.position(target)?.get();
@@ -56,7 +52,7 @@ impl MtpDecoder {
         }
         self.require_batched_admission(cache)?;
         let limit = window_limit(source_position, spec.depth, spec.remaining)?;
-        Ok(Ok(self.batched_sizing(binding, source, target, cache, spec.eos, first, limit)?))
+        Ok(Ok(self.batched_sizing(request, target, cache, WindowHead { first, limit })?))
     }
 
     fn require_batched_admission(&self, cache: &MoeWeightCache<'_>) -> Result<()> {
@@ -66,17 +62,15 @@ impl MtpDecoder {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn batched_sizing(
         &self,
-        binding: &ModelBinding,
-        source: &TargetStepProduct,
+        request: &MtpWindowRequest<'_>,
         target: &QwenSession<'_>,
         cache: &MoeWeightCache<'_>,
-        eos: Option<TokenId>,
-        first: TokenId,
-        limit: usize,
+        head: WindowHead,
     ) -> Result<BatchedPlan> {
+        let (binding, source, eos) = (request.binding, &request.source, request.spec.eos);
+        let WindowHead { first, limit } = head;
         let reuse_first_seed = limit > 1 && first_seed_reuse_enabled(cache);
         let seed_host_charge = if reuse_first_seed { self.draft.first_seed_host_charge()? } else { 0 };
         let host_remaining = self.prefill_host_remaining(512 * 1024 * 1024)?;
@@ -87,7 +81,8 @@ impl MtpDecoder {
         };
         // Pure complete-state admission before any draft/canonical mutation.
         let budget = capacity_budget(cache, host_remaining)?;
-        let capacity = QwenForward::mtp_target_window_capacity(binding, source, eos, target, limit, budget)?;
+        let source = VerificationSource { product: source, eos };
+        let capacity = QwenForward::mtp_target_window_capacity(binding, source, target, limit, budget)?;
         Ok(BatchedPlan { first, limit, reuse_first_seed, seed_host_charge, host_remaining, capacity })
     }
 
@@ -104,28 +99,28 @@ impl MtpDecoder {
     fn batched_body<'driver>(
         &mut self,
         cx: &BatchedCtx<'_, '_, '_, '_>,
-        target: &mut QwenSession<'driver>,
-        kar_cache: &mut Option<&mut KarPleCache<'_>>,
-        cache: &mut MoeWeightCache<'driver>,
+        owners: &mut WindowOwners<'_, 'driver, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &mut BatchedState,
     ) -> WindowResult<(TargetStepProduct, bool, usize)> {
-        let (first_seed, draft_steps) = self.batched_draft_chain(cx, target, cache, cancelled, st)?;
-        self.batched_rewind(cx, target, cache, cancelled, st, first_seed)?;
+        let (first_seed, draft_steps) = self.batched_draft_chain(cx, owners, cancelled, st)?;
+        match first_seed {
+            Some(seed) => self.batched_restore_seed(cx, owners.target, st, &seed)?,
+            None => self.batched_rewarm(cx, owners, cancelled, st)?,
+        }
         if cancelled() {
             return Err(MtpWindowError::Cancelled);
         }
-        let product = self.batched_window(cx, target, kar_cache, cache, cancelled, st)?;
-        batched_after_publish(cx.binding, cache, cancelled)?;
-        let eos = Some(product.predicted(target)?) == cx.eos;
+        let product = self.batched_window(cx, owners, cancelled, st)?;
+        batched_after_publish(cx.binding, owners.cache, cancelled)?;
+        let eos = Some(product.predicted(owners.target)?) == cx.eos;
         Ok((product, eos, draft_steps))
     }
 
     fn batched_draft_chain(
         &mut self,
         cx: &BatchedCtx<'_, '_, '_, '_>,
-        target: &mut QwenSession<'_>,
-        cache: &mut MoeWeightCache<'_>,
+        owners: &mut WindowOwners<'_, '_, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &mut BatchedState,
     ) -> WindowResult<(FirstSeed, usize)> {
@@ -136,11 +131,12 @@ impl MtpDecoder {
             let Some(candidate) = next_candidate(st, cx.eos, cancelled)? else {
                 break;
             };
-            let input = self.batched_chain_input(cx, target, cache, previous.as_ref(), candidate)?;
+            let input = self.batched_chain_input(cx, owners, previous.as_ref(), candidate)?;
             let seed_frame = plan.seed_frame(previous.is_none(), &input);
-            let product = mtp::step(binding, target, &mut self.draft, input, cx.output, cache)?;
+            let sessions = StepSessions { target: &mut *owners.target, draft: &mut self.draft };
+            let product = mtp::step(binding, sessions, input, cx.output, owners.cache)?;
             first_seed = self.capture_seed(plan, seed_frame)?.or(first_seed);
-            st.candidates.push(product.predicted(binding, target)?);
+            st.candidates.push(product.predicted(binding, owners.target)?);
             previous = Some(product);
         }
         Ok((first_seed, st.candidates.len().checked_sub(1).ok_or(Error::Overflow)?))
@@ -148,20 +144,26 @@ impl MtpDecoder {
 
     /// Retain the first-seed checkpoint beside its frame when the first draft step asked for reuse.
     fn capture_seed(&self, plan: &BatchedPlan, frame: Option<mtp::MtpFrame>) -> Result<FirstSeed> {
-        frame.map(|frame| Ok((self.draft.checkpoint_first_seed(plan.seed_host_charge)?, frame))).transpose()
+        let checkpoint = |frame| {
+            Ok(RetainedFirstSeed { checkpoint: self.draft.checkpoint_first_seed(plan.seed_host_charge)?, frame })
+        };
+        frame.map(checkpoint).transpose()
     }
 
     fn batched_chain_input(
         &self,
         cx: &BatchedCtx<'_, '_, '_, '_>,
-        target: &QwenSession<'_>,
-        cache: &MoeWeightCache<'_>,
+        owners: &WindowOwners<'_, '_, '_, '_, '_, '_>,
         previous: Option<&mtp::MtpStepProduct>,
         candidate: TokenId,
     ) -> Result<MtpInput> {
+        let (target, cache) = (&*owners.target, &*owners.cache);
         match previous {
             Some(product) => MtpInput::from_previous(cx.binding, target, &self.draft, product, cache),
-            None => MtpInput::from_target(cx.binding, target, &self.draft, cx.source, candidate, cache),
+            None => {
+                let next = KnownNext { source: cx.source, next_token: candidate };
+                MtpInput::from_target(cx.binding, target, &self.draft, next, cache)
+            }
         }
     }
 
@@ -172,32 +174,26 @@ impl MtpDecoder {
         cx: &BatchedCtx<'_, '_, '_, '_>,
         target: &QwenSession<'_>,
         st: &mut BatchedState,
-        seed: &MtpCheckpoint,
-        frame: &mtp::MtpFrame,
+        seed: &RetainedFirstSeed,
     ) -> WindowResult<()> {
-        let (binding, source) = (cx.binding, cx.source);
+        let (binding, source, frame) = (cx.binding, cx.source, &seed.frame);
         source.mtp_source(binding, target)?;
         if source.predicted(target)? != frame.token() || source.position(target)? != frame.position() {
             return Err(Error::IdentityMismatch.into());
         }
-        self.draft.restore_first_seed(binding, target, frame, seed, &mut st.draft_priors[0])?;
+        self.draft.restore_first_seed(binding, target, seed, &mut st.draft_priors[0])?;
         Ok(())
     }
 
-    /// Rewind the transient draft chain: restore the retained first seed, or restore, remint and re-warm.
-    fn batched_rewind(
+    /// Rewind the transient draft chain without a retained first seed: restore, remint and re-warm.
+    fn batched_rewarm(
         &mut self,
         cx: &BatchedCtx<'_, '_, '_, '_>,
-        target: &mut QwenSession<'_>,
-        cache: &mut MoeWeightCache<'_>,
+        owners: &mut WindowOwners<'_, '_, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &mut BatchedState,
-        first_seed: FirstSeed,
     ) -> WindowResult<()> {
         let (binding, source) = (cx.binding, cx.source);
-        if let Some((seed, frame)) = first_seed {
-            return self.batched_restore_seed(cx, target, st, &seed, &frame);
-        }
         self.draft.restore(&st.draft_priors[0])?;
         st.draft_priors.clear();
         // The old speculative epoch is unusable after rewind. Failure
@@ -206,8 +202,9 @@ impl MtpDecoder {
         if cancelled() {
             return Err(MtpWindowError::Cancelled);
         }
-        let input = MtpInput::from_target(binding, target, &self.draft, source, cx.plan.first, cache)?;
-        mtp::warm_step(binding, target, &mut self.draft, input, cache)?;
+        let next = KnownNext { source, next_token: cx.plan.first };
+        let input = MtpInput::from_target(binding, owners.target, &self.draft, next, owners.cache)?;
+        mtp::warm_step(binding, owners.target, &mut self.draft, input, owners.cache)?;
         Ok(())
     }
 
@@ -218,28 +215,28 @@ impl MtpDecoder {
     fn batched_window<'driver>(
         &mut self,
         cx: &BatchedCtx<'_, '_, '_, '_>,
-        target: &mut QwenSession<'driver>,
-        kar_cache: &mut Option<&mut KarPleCache<'_>>,
-        cache: &mut MoeWeightCache<'driver>,
+        owners: &mut WindowOwners<'_, 'driver, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &mut BatchedState,
     ) -> WindowResult<TargetStepProduct> {
         let (binding, plan) = (cx.binding, &cx.plan);
+        let WindowOwners { target, kar_cache, cache, .. } = owners;
         let rows = plan.capacity.min(plan.limit).min(st.candidates.len());
         poll_before_window(binding, cache)?;
         let mut fired = false;
         let (source, eos, output, dense) = (cx.source, cx.eos, cx.output, cx.dense_cache);
         let (kar, proposals, host) = (kar_cache.as_deref_mut(), &st.candidates[..rows], plan.host_remaining);
         let observer = observe_cancel(cancelled, &mut fired);
-        let prepared = QwenForward::prepare_mtp_target_window(
-            binding, source, proposals, eos, target, output, kar, cache, dense, host, observer,
-        );
+        let source = VerificationSource { product: source, eos };
+        let chunk = VerificationChunk { binding, source, proposals, output, dense_cache: dense, host_remaining: host };
+        let prepared = QwenForward::prepare_mtp_target_window(chunk, target, kar, cache, observer);
         let pending = prepared.map_err(|error| window_stage_error(error, fired))?;
         cx.check_accepted(pending.accepted_rows(), rows)?;
         st.tokens.extend_from_slice(&st.candidates[..pending.accepted_rows()]);
         let mut fired = false;
         let observer = observe_cancel(cancelled, &mut fired);
-        let published = pending.publish_joint_with_gdn_replay(binding, &mut self.draft, cache, Some(dense), observer);
+        let caches = WindowCaches { moe: cache, dense: Some(dense) };
+        let published = pending.publish_joint_with_gdn_replay(binding, &mut self.draft, caches, observer);
         published.map_err(|error| window_stage_error(error, fired))
     }
 

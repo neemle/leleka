@@ -2,6 +2,8 @@
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::qsa_index::QsaPending;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use super::super::qsa_prompt_index::PromptChunkOwners;
 #[allow(unused_imports)]
 use super::*;
 
@@ -95,26 +97,20 @@ impl NativeAttended<'_, '_> {
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn complete(
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+        owners: PromptChunkOwners<'_, 'ctx, '_, '_>,
         layer: LayerId,
         index: super::super::qsa_prompt_index::PromptIndexBatch<'source, 'lease, 'ctx>,
         prior: &super::super::qsa_index::QsaPrior,
-        kv: &mut leleka_cuda_driver::QsaPromptKv<'ctx>,
-        stage: &mut leleka_cuda_driver::QsaPromptStage<'ctx>,
-        attention: &mut leleka_cuda_driver::QsaPromptAttention<'ctx>,
-        workspace: &mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>,
+        mut devices: PromptDevices<'_, 'ctx>,
     ) -> Result<Self> {
+        let PromptChunkOwners { binding, cache, chunk } = owners;
         let (context, origin) = Self::owner(binding, cache, chunk)?;
         chunk.validate_prompt_qsa_prior(layer, prior)?;
-        let snapshot = prior.native_snapshot(kv)?.clone();
+        let snapshot = prior.native_snapshot(devices.kv)?.clone();
         let t = index.rows();
-        let mut devices = PromptDevices { kv, stage, attention, workspace };
-        let append = devices.append(&index, binding, cache, chunk, &snapshot)?;
-        let values = devices.attend(&index, binding, cache, chunk, &append)?;
+        let append = devices.append(&index, owners, &snapshot)?;
+        let values = devices.attend(&index, owners, &append)?;
         validate_values(&values, t * Q)?;
         chunk.validate_prompt_qsa_prior(layer, prior)?;
         let provider = cache.qsa(binding, layer.get())?.weights.clone();
@@ -228,11 +224,11 @@ type RowWords = (Box<[f32]>, Box<[f32]>);
 
 /// The prompt KV, its stage, the attention and the workspace of one native QSA layer.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-struct PromptDevices<'a, 'ctx> {
-    kv: &'a mut leleka_cuda_driver::QsaPromptKv<'ctx>,
-    stage: &'a mut leleka_cuda_driver::QsaPromptStage<'ctx>,
-    attention: &'a mut leleka_cuda_driver::QsaPromptAttention<'ctx>,
-    workspace: &'a mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>,
+pub(in crate::qwen_forward) struct PromptDevices<'a, 'ctx> {
+    pub(in crate::qwen_forward) kv: &'a mut leleka_cuda_driver::QsaPromptKv<'ctx>,
+    pub(in crate::qwen_forward) stage: &'a mut leleka_cuda_driver::QsaPromptStage<'ctx>,
+    pub(in crate::qwen_forward) attention: &'a mut leleka_cuda_driver::QsaPromptAttention<'ctx>,
+    pub(in crate::qwen_forward) workspace: &'a mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>,
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> PromptDevices<'_, 'ctx> {
@@ -240,11 +236,10 @@ impl<'ctx> PromptDevices<'_, 'ctx> {
     fn append(
         &mut self,
         index: &super::super::qsa_prompt_index::PromptIndexBatch<'_, '_, 'ctx>,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+        owners: PromptChunkOwners<'_, 'ctx, '_, '_>,
         snapshot: &leleka_cuda_driver::QsaKvSnapshot,
     ) -> Result<leleka_cuda_driver::CompletedQsaKvAppend> {
+        let PromptChunkOwners { binding, cache, chunk } = owners;
         let t = index.rows();
         let append = index.with_completed_before_causal(binding, cache, chunk, |k, v, _, _, _| {
             let inputs = leleka_cuda_driver::QsaKvInputs::new(k, v, t).map_err(attention_driver_error)?;
@@ -264,11 +259,10 @@ impl<'ctx> PromptDevices<'_, 'ctx> {
     fn attend(
         &mut self,
         index: &super::super::qsa_prompt_index::PromptIndexBatch<'_, '_, 'ctx>,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+        owners: PromptChunkOwners<'_, 'ctx, '_, '_>,
         append: &leleka_cuda_driver::CompletedQsaKvAppend,
     ) -> Result<Box<[f32]>> {
+        let PromptChunkOwners { binding, cache, chunk } = owners;
         let t = index.rows();
         index.with_completed_before_causal(binding, cache, chunk, |_, _, q, ids, steps| {
             let inputs =
