@@ -85,7 +85,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         for (slot, owner) in owners.into_iter().enumerate() {
             let Some((index, kv)) = owner else { continue };
             let rebuilt = witnesses[slot].clone().ok_or(Error::IdentityMismatch).and_then(|prior| {
-                ResidentQsaLayer::from_verifier_owners(binding, dense, session, index, kv, prior, &mut workspace)
+                let owners = ResidentQsaOwners { binding, cache: dense, session };
+                ResidentQsaLayer::from_verifier_owners(owners, index, kv, prior, &mut workspace)
             });
             match rebuilt {
                 Ok(layer) => self.layers[slot] = Some(layer),

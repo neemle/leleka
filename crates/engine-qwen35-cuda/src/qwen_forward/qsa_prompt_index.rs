@@ -32,6 +32,12 @@ pub(in crate::qwen_forward) struct PromptChunkOwners<'a, 'ctx, 'session, 'driver
     pub(in crate::qwen_forward) cache: &'a DenseWeightCache<'ctx>,
     pub(in crate::qwen_forward) chunk: &'a QwenChunkTxn<'session, 'driver>,
 }
+/// The layer of an attention row and the residual input it reads: what a step publishes its prompt row from.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct LayerResidual<'a> {
+    pub(in crate::qwen_forward) layer: LayerId,
+    pub(in crate::qwen_forward) input: &'a ResidualReady,
+}
 /// The index workspace a batch leases and the native batch workspace its append and select run on.
 pub(in crate::qwen_forward) struct PromptIndexDevices<'lease, 'a, 'ctx> {
     pub(in crate::qwen_forward) owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
@@ -144,11 +150,11 @@ impl PromptHost {
 fn collect_sources<'source, 'ctx>(
     sources: &mut Vec<&'source ResidualReady>,
     rows: &[NativeProjectionRow<'source, 'ctx>],
-    binding: &ModelBinding,
-    chunk: &QwenChunkTxn<'_, '_>,
+    owners: PromptChunkOwners<'_, 'ctx, '_, '_>,
     layer: LayerId,
     first: u64,
 ) -> Result<()> {
+    let PromptChunkOwners { binding, chunk, .. } = owners;
     for (local, row) in rows.iter().enumerate() {
         let source = row.source();
         let index = chunk.micro_row_index(local)?;
@@ -219,7 +225,7 @@ fn gather_prompt<'source, 'ctx>(
     let mut sources: Vec<&'source ResidualReady> = Vec::new();
     sources.try_reserve_exact(t).map_err(|_| Error::InputAllocation)?;
     let mut host = PromptHost::reserve(t)?;
-    collect_sources(&mut sources, rows, binding, chunk, layer, first)?;
+    collect_sources(&mut sources, rows, PromptChunkOwners { binding, cache, chunk }, layer, first)?;
     host.take_rows(rows, PromptWeights::new(binding, cache), chunk, layer)?;
     host.validate(t)?;
     Ok((sources, host))
@@ -315,12 +321,11 @@ impl<'source, 'lease, 'ctx> PromptIndexBatch<'source, 'lease, 'ctx> {
     }
     pub(super) fn with_completed_after_causal<T>(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        chunk: &QwenChunkTxn<'_, '_>,
+        owners: PromptChunkOwners<'_, '_, '_, '_>,
         proofs: &[PreparedLayerRow],
         f: impl FnOnce(&DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>) -> Result<T>,
     ) -> Result<T> {
+        let PromptChunkOwners { binding, cache, chunk } = owners;
         self.validate(binding, cache, chunk)?;
         if proofs.len() != self.rows() {
             return Err(Error::InvalidDimension);
@@ -338,13 +343,13 @@ impl<'source, 'lease, 'ctx> PromptIndexBatch<'source, 'lease, 'ctx> {
     }
     pub(super) fn prefix_for_txn<'a>(
         &'a self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &super::session::QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &ResidualReady,
+        row: LayerResidual<'_>,
         prior: &QsaPrior,
     ) -> Result<QsaPromptIndexPrefix<'a>> {
+        let PromptWeights { binding, dense: cache } = weights;
+        let LayerResidual { layer, input } = row;
         txn.validate_binding(&binding.identity())?;
         txn.validate_projection_branch(&self.origin)?;
         txn.validate_input(input.identity().token(), input.identity().position())?;

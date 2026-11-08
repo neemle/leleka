@@ -188,9 +188,9 @@ fn check_row_inputs(
     step: DecodeStep<'_, '_>,
     index: &QsaDecodeIndex<'_, '_, '_>,
 ) -> Result<()> {
-    let DecodeStepOwners { binding, cache, txn } = owners;
+    let DecodeStepOwners { binding, txn, .. } = owners;
     let DecodeStep { layer, input, prior } = step;
-    index.validate(binding, cache, txn, layer, input)?;
+    index.validate(owners, layer, input)?;
     txn.validate_qsa_prior(prior, layer)?;
     input.identity().validate(txn.token(), txn.position(), layer)?;
     input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
@@ -276,9 +276,9 @@ fn recheck(
     index: &QsaDecodeIndex<'_, '_, '_>,
     transaction: &Rc<()>,
 ) -> Result<()> {
-    let DecodeStepOwners { binding, cache, txn } = owners;
+    let DecodeStepOwners { txn, .. } = owners;
     let DecodeStep { layer, input, prior } = step;
-    index.validate(binding, cache, txn, layer, input)?;
+    index.validate(owners, layer, input)?;
     txn.validate_qsa_prior(prior, layer)?;
     if !Rc::ptr_eq(transaction, &txn.residual_handoff_owner()?) {
         return Err(Error::IdentityMismatch);

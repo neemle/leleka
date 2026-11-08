@@ -3,6 +3,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::prompt_device_rows::PromptWeights;
+use crate::qwen_forward::qsa_attention::{ChunkLayer, ProvenRow};
 
 /// The mixed rows of all inputs, one after the other.
 pub(super) fn concat_mixed(inputs: &[&ResidualReady]) -> Result<Vec<f32>> {
@@ -149,7 +151,12 @@ pub(super) fn gather_rows<'ctx>(
     attended.try_reserve_exact(t * 6144).map_err(|_| Error::InputAllocation)?;
     gates.try_reserve_exact(t * 6144).map_err(|_| Error::InputAllocation)?;
     for (local, row) in rows.iter().enumerate() {
-        row.validate(binding, cache, chunk, layer, local, context, &proofs[local])?;
+        row.validate(
+            PromptWeights::new(binding, cache),
+            ChunkLayer { chunk, layer },
+            ProvenRow { local, proof: &proofs[local] },
+            context,
+        )?;
         attended.extend_from_slice(row.values());
         gates.extend_from_slice(row.gate());
     }
@@ -170,7 +177,12 @@ pub(super) fn ready_rows<'ctx>(
     let mut ready = Vec::new();
     ready.try_reserve_exact(t).map_err(|_| Error::InputAllocation)?;
     for (local, row) in rows.iter().enumerate() {
-        row.validate(binding, cache, chunk, layer, local, context, &proofs[local])?;
+        row.validate(
+            PromptWeights::new(binding, cache),
+            ChunkLayer { chunk, layer },
+            ProvenRow { local, proof: &proofs[local] },
+            context,
+        )?;
         let mut values = Vec::new();
         values.try_reserve_exact(2560).map_err(|_| Error::InputAllocation)?;
         values.extend_from_slice(&output[local * 2560..(local + 1) * 2560]);

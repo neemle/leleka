@@ -177,7 +177,8 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     ) -> Result<()> {
         let layer = seal.layer();
         let prior = self.qsa_prior(binding, layer)?;
-        seal.validate_for(binding, dense, self.session, layer, self.phase.first, self.len())?;
+        let owners = ResidentQsaOwners { binding, cache: dense, session: self.session };
+        seal.validate_for(owners, layer, self.phase.first, self.len())?;
         if !seal.previous_matches(&prior) {
             return Err(Error::IdentityMismatch);
         }

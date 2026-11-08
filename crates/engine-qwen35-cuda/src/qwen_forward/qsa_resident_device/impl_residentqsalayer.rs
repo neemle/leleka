@@ -4,16 +4,14 @@
 use super::*;
 
 impl<'ctx> ResidentQsaLayer<'ctx> {
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn new(
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
+        owners: ResidentQsaOwners<'_, '_, 'ctx>,
         empty: &QsaPrior,
         mut index: OriginalQsaResidentIndex<'ctx>,
         kv: OriginalQsaMappedJournal<'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<Self> {
+        let ResidentQsaOwners { binding, cache, session } = owners;
         let (origin, context) = Self::empty_guards(binding, cache, session, empty)?;
         check_empty(binding, empty, &index, &kv)?;
         index.validate_context(context).map_err(device_error)?;
@@ -78,7 +76,6 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         self.kv.validate_prefix(&prior.0.kv).map_err(device_error)?;
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)]
     /// Start the layer's KV prefix copy on a side stream before `prepare` runs (LELEKA_PREFILL_QSA_PREFETCH; a no-op
     /// with the switch off).
     pub(in crate::qwen_forward) fn begin_prefix(
@@ -93,13 +90,12 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
     /// The pre-device guards of `prepare`: the layer, the step origin, and one identity per input row.
     fn begin_prepare(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
+        owners: ResidentQsaOwners<'_, '_, 'ctx>,
         inputs: &[&InputReady],
         prior: &ResidentQsaPrior<'ctx>,
         read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
     ) -> Result<(TargetStepOrigin, LayerId, Vec<TokenLayer>)> {
+        let ResidentQsaOwners { binding, cache, session } = owners;
         self.validate(binding, cache, session, prior)?;
         let origin = session.target_origin()?;
         let layer = prior.layer();
@@ -122,7 +118,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
     ) -> Result<ResidentQsaSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>> {
         let ResidentQsaOwners { binding, cache, session } = owners;
         let ResidentPrepareDevices { producer, read, workspace: ws } = devices;
-        let (origin, layer, identities) = self.begin_prepare(binding, cache, session, inputs, prior, &read)?;
+        let (origin, layer, identities) = self.begin_prepare(owners, inputs, prior, &read)?;
         let entry = cache.qsa(binding, layer.get())?;
         let weights = resident_weights(cache, entry)?;
         let from = ResidentContinuation { resident: &mut self.index, prior: &prior.0.index };
@@ -212,12 +208,11 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
     /// capability can address overwritten future bytes after this completion.
     pub(in crate::qwen_forward) fn restore(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
+        owners: ResidentQsaOwners<'_, '_, 'ctx>,
         prior: &ResidentQsaPrior<'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<ResidentQsaPrior<'ctx>> {
+        let ResidentQsaOwners { binding, cache, session } = owners;
         cache.validate(binding)?;
         let origin = session.target_origin()?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;

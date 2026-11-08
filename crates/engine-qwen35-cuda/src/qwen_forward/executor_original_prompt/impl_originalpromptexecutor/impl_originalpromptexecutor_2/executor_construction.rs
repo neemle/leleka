@@ -155,7 +155,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let resident_index = context.original_qsa_resident_index().map_err(driver_error)?;
         let kv = context.qsa_prompt_kv().map_err(driver_error)?.into_original_mapped_journal();
         let kv = kv.map_err(driver_error)?;
-        ResidentQsaLayer::new(binding, dense, session, &empty, resident_index, kv, workspace)
+        let owners = ResidentQsaOwners { binding, cache: dense, session };
+        ResidentQsaLayer::new(owners, &empty, resident_index, kv, workspace)
     }
     /// The immutable MTP roles this executor retains (the RT bank's on the product path).
     pub(in crate::qwen_forward) fn retained_mtp_weights(&self) -> Option<&RetainedOriginalMtpWeights<'ctx>> {

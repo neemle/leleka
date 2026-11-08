@@ -3,9 +3,13 @@
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::qsa_index::QsaPending;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use super::super::qsa_prompt_index::LayerResidual;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::qsa_prompt_index::PromptChunkOwners;
 #[allow(unused_imports)]
 use super::*;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use crate::qwen_forward::prompt_device_rows::PromptWeights;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl NativeAttended<'_, '_> {
@@ -18,17 +22,16 @@ impl NativeAttended<'_, '_> {
     pub(in super::super) fn gate(&self) -> &[f32] {
         &self.gate
     }
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn validate(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
-        layer: LayerId,
-        local: usize,
+        weights: PromptWeights<'_, '_>,
+        position: ChunkLayer<'_, '_, '_>,
+        row: ProvenRow<'_>,
         context: &Context<'_>,
-        proof: &super::super::session::chunk::PreparedLayerRow,
     ) -> Result<()> {
+        let PromptWeights { binding, dense: cache } = weights;
+        let ChunkLayer { chunk, layer } = position;
+        let ProvenRow { local, proof } = row;
         self.origin.validate_projection_branch(chunk.original_session()?)?;
         chunk.validate_prepared_attention_input(proof, self.source)?;
         cache.retained_context(binding, context)?;
@@ -129,16 +132,15 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     /// This is the genuine causal row callback, never a batch-final relabel.
     pub(in super::super) fn publish_row(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &mut QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &super::super::gr::ResidualReady,
+        row: LayerResidual<'_>,
         kv: &leleka_cuda_driver::QsaPromptKv<'ctx>,
     ) -> Result<NativeAttended<'source, 'ctx>> {
-        let local = self.locate(binding, cache, txn, layer, input)?;
+        let LayerResidual { layer, input } = row;
+        let local = self.locate(weights, txn, row)?;
         let prior = txn.qsa_prior(layer)?;
-        let prefix = self.index.prefix_for_txn(binding, cache, txn, layer, input, &prior)?;
+        let prefix = self.index.prefix_for_txn(weights, txn, row, &prior)?;
         let snapshot = self.append.snapshot_after(local).map_err(attention_driver_error)?;
         let pending = QsaPending::from_prompt_completion(&prior, input.identity(), snapshot, prefix, kv)?;
         let (values, gate) = self.row_values(local)?;
@@ -148,12 +150,12 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     /// The row of the batch this step is at: its local index, once the step, layer and input are the batch's own.
     fn locate(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &mut QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &super::super::gr::ResidualReady,
+        row: LayerResidual<'_>,
     ) -> Result<usize> {
+        let PromptWeights { binding, dense: cache } = weights;
+        let LayerResidual { layer, input } = row;
         txn.validate_binding(&binding.identity())?;
         txn.validate_projection_branch(&self.origin)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
@@ -216,6 +218,21 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     pub(in super::super) fn close(self) -> Result<()> {
         self.index.close()
     }
+}
+
+/// The prompt chunk transaction and the attention layer it is processing.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ChunkLayer<'a, 'session, 'driver> {
+    pub(in crate::qwen_forward) chunk: &'a super::super::session::chunk::QwenChunkTxn<'session, 'driver>,
+    pub(in crate::qwen_forward) layer: LayerId,
+}
+/// The index of an attended row inside its chunk and the proof the chunk issued for that row.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ProvenRow<'a> {
+    pub(in crate::qwen_forward) local: usize,
+    pub(in crate::qwen_forward) proof: &'a super::super::session::chunk::PreparedLayerRow,
 }
 
 /// The attended values and the gate of one row.

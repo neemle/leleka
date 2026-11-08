@@ -6,6 +6,7 @@ use super::super::qsa_attention::PromptDevices;
 use super::super::qsa_prompt_index::PromptChunkOwners;
 use super::super::session::{TargetStepOrigin, chunk::QwenChunkTxn};
 use super::*;
+use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use leleka_cuda_driver::{
     CompletedQsaKvAppend, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaDeviceSelection,
     OriginalQsaPromptDevice, OriginalQsaPromptWeights, QsaChunkPrior, QsaIndexPrior, QsaKvAppendTarget, QsaNativeKind,
@@ -163,17 +164,20 @@ fn prompt_select<'lease, 'arena, 'loan, 'ctx>(
         )
         .map_err(device_error)
 }
-#[allow(clippy::too_many_arguments)]
+/// The prompt device producer and the native batch workspace a prompt selection runs on.
+pub(in crate::qwen_forward) struct PromptSelectionDevices<'lease, 'a, 'ctx> {
+    pub(in crate::qwen_forward) producer: &'lease mut OriginalQsaPromptDevice<'ctx>,
+    pub(in crate::qwen_forward) workspace: &'a mut NativeBatchWorkspace<'ctx>,
+}
+/// The prompt QSA selection of the micro rows `read` on the device, after the guards of the chunk `owners` hold.
 pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
-    chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
-    prior: &QsaPrior,
-    producer: &'lease mut OriginalQsaPromptDevice<'ctx>,
+    owners: PromptChunkOwners<'_, 'ctx, '_, '_>,
+    (layer, prior): (LayerId, &QsaPrior),
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
-    workspace: &mut NativeBatchWorkspace<'ctx>,
+    devices: PromptSelectionDevices<'lease, '_, 'ctx>,
 ) -> Result<PromptDeviceQsaSelection<'lease, 'arena, 'loan, 'ctx>> {
+    let PromptChunkOwners { binding, cache, chunk } = owners;
+    let PromptSelectionDevices { producer, workspace } = devices;
     let (context, entry, origin, identities) = prompt_guards(binding, cache, chunk, (layer, prior), &read)?;
     let selected = prompt_select(cache, entry, prior, producer, (read, workspace))?;
     chunk.validate_prompt_qsa_prior(layer, prior)?;
@@ -296,12 +300,12 @@ impl PromptDeviceQsaState<'_> {
     /// whole final state is never relabelled as an earlier row's state.
     pub(in crate::qwen_forward) fn pending_for_txn(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &super::super::session::QwenStepTxn<'_, '_>,
         prior: &QsaPrior,
         kv: &QsaPromptKv<'_>,
     ) -> Result<QsaPending> {
+        let PromptWeights { binding, dense: cache } = weights;
         txn.validate_binding(&binding.identity())?;
         txn.validate_projection_branch(&self.origin)?;
         txn.validate_qsa_prior(prior, self.layer)?;
