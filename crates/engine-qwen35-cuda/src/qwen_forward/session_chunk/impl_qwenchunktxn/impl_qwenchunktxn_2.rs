@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// How a prompt chunk is admitted: the host bytes left for it and whether it takes the private windowed path.
+#[derive(Clone, Copy)]
+pub(in super::super) struct PromptAdmission {
+    pub(in super::super) host_remaining: usize,
+    pub(in super::super) is_windowed: bool,
+}
+
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Actual extra simultaneous owners of the selected native prompt PLE
     /// batch. Caller reserves this before begin; default and verification
@@ -33,7 +40,13 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         known_next: Option<TokenId>,
         host_remaining: usize,
     ) -> Result<Self> {
-        Self::begin_bounded(session, binding, tokens, known_next, host_remaining, false)
+        Self::begin_bounded(
+            session,
+            binding,
+            tokens,
+            known_next,
+            PromptAdmission { host_remaining, is_windowed: false },
+        )
     }
     /// Private experimental admission. Normal serving's begin still caps64.
     pub(in crate::qwen_forward) fn begin_windowed256(
@@ -43,16 +56,17 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         known_next: Option<TokenId>,
         host_remaining: usize,
     ) -> Result<Self> {
-        Self::begin_bounded(session, binding, tokens, known_next, host_remaining.min(512 * 1024 * 1024), true)
+        let admission = PromptAdmission { host_remaining: host_remaining.min(512 * 1024 * 1024), is_windowed: true };
+        Self::begin_bounded(session, binding, tokens, known_next, admission)
     }
     pub(in super::super) fn begin_bounded(
         session: &'session mut QwenSession<'driver>,
         binding: &ModelBinding,
         tokens: &[TokenId],
         known_next: Option<TokenId>,
-        host_remaining: usize,
-        windowed: bool,
+        admission: PromptAdmission,
     ) -> Result<Self> {
+        let PromptAdmission { host_remaining, is_windowed: windowed } = admission;
         let origin = prompt_origin(session, binding, tokens.len(), windowed)?;
         let (end, context_bound) = prompt_end(session, binding, tokens.len())?;
         admit_prompt_host(session, tokens, known_next, (end, host_remaining, windowed))?;

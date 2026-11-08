@@ -4,7 +4,7 @@
 use super::*;
 use crate::qwen_forward::gr::GrBatchRow;
 use crate::qwen_forward::moe_expert::ExpertReady;
-use crate::qwen_forward::session::chunk::{ChunkFfnRow, PreparedLayerRow};
+use crate::qwen_forward::session::chunk::{ChunkFfnRow, FfnInjectionRow, PreparedLayerRow};
 
 /// Releases the native MoE products of the window, if it had any.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -177,7 +177,8 @@ impl QwenForward {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            let (prepared, proof) = chunk.prepare_ffn_injection(index, layer, row, env.binding, expert)?;
+            let injection = FfnInjectionRow { row, expert };
+            let (prepared, proof) = chunk.prepare_ffn_injection(index, layer, env.binding, injection)?;
             batch_rows.push(prepared);
             proofs.push(proof);
         }

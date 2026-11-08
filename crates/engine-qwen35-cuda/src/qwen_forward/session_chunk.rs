@@ -76,6 +76,12 @@ pub(in crate::qwen_forward) struct ChunkFfnRow {
     row: super::super::moe_expert::PreparedMoeRow,
 }
 
+/// A sealed FFN row with the expert product whose output is injected into its attention residual.
+pub(in crate::qwen_forward) struct FfnInjectionRow {
+    pub(in crate::qwen_forward) row: ChunkFfnRow,
+    pub(in crate::qwen_forward) expert: super::super::moe_expert::ExpertReady,
+}
+
 pub(in crate::qwen_forward) struct ChunkAttentionRow {
     chunk: Rc<()>,
     proof: Rc<()>,

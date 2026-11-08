@@ -132,10 +132,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         &mut self,
         index: usize,
         layer: LayerId,
-        row: ChunkFfnRow,
         binding: &ModelBinding,
-        expert: super::super::super::super::moe_expert::ExpertReady,
+        injection: FfnInjectionRow,
     ) -> Result<(super::super::super::super::gr::GrBatchRow, PreparedLayerRow)> {
+        let FfnInjectionRow { row, expert } = injection;
         self.validate_ffn_row(index, layer, &row)?;
         expert.validate_origin(&self.session.binding)?;
         let (token, position) = self.row_ids(index)?;
