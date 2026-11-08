@@ -20,6 +20,7 @@
 #   L  shipped (lossless, tail skip OFF) + sm_120 ATTN_DAILY + GU_SWIGLU (lever 1: byte-identical expected, gate = every out_sha equal to A)
 #   FA frozen placement: tier swaps off (LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0) and the fixed Original window (LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4, floor 0), nothing else; the identity-gate base
 #   FL as FA + sm_120 ATTN_DAILY + GU_SWIGLU. The gate is FA.1 vs FA.2 (A/A floor, must be identical) and FA.n vs FL.n (every out_sha equal)
+#   G  shipped with a larger GPU budget: `leleka up --gpu-budget-gib 31` (the profile has 30.57 GiB; +0.43 GiB = about +190 expert slots, free VRAM after load about 600 MiB): the upper bound of what ~+200 slots (lever 3) are worth; placement class
 #   E  shipped + our EXPERIMENTAL route tail skip (LELEKA_ROUTE_TAIL_SKIP=7 and no cached-share cut-off: LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100), lossy
 set -uo pipefail
 CMP=/data/leleka-e2e/codex-compare
@@ -54,7 +55,7 @@ for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
   unset LELEKA_ORIGINAL_SERVE_ADAPT_EVERY LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_ROUTE_TAIL_SKIP LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_FLOOR_CEILING LELEKA_SPEC_STATS
-  FLOOR=""
+  FLOOR=""; UPX=""
   case $vb in
     A) ;;
     L) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1;;
@@ -63,6 +64,7 @@ for v in $VARS; do
     B) export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4; FLOOR=0.5;;
     C) export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4;;
     D) FLOOR=0.5;;
+    G) UPX="--gpu-budget-gib 31";;
     P) export LELEKA_SERVE_PROFILE=1 STRATA_VERIFY_PROFILE=1;;
     S) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100;;
     T*) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100; p=${vb#T}; p=${p%[a-z]}; [ "$p" != 45 ] && export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.$p;;
@@ -77,7 +79,7 @@ for v in $VARS; do
   nvidia-smi --query-gpu=timestamp,temperature.gpu,clocks.sm,clocks.mem,power.draw,utilization.gpu --format=csv -l 10 >"$D/mon.csv" 2>/dev/null & MON_PID=$!
   log "variant $v: leleka up --foreground (floor ${FLOOR:-profile})"
   t0=$(date +%s)
-  setsid "$BIN/leleka" up --foreground $COMMON --timeout-s 1800 >"$D/up-foreground.txt" 2>&1 &
+  setsid "$BIN/leleka" up --foreground $COMMON $UPX --timeout-s 1800 >"$D/up-foreground.txt" 2>&1 &
   SUP_PID=$!
   ready=0
   for _ in $(seq 1 700); do "$PFX/bin/leleka" status --state-dir "$ST" >/dev/null 2>&1 && { ready=1; break; }; kill -0 "$SUP_PID" 2>/dev/null || break; sleep 3; done
