@@ -73,6 +73,9 @@ mod first_materialized_tests {
     }
 }
 
+#[path = "session_original_draft/window_origins.rs"]
+mod window_origins;
+pub(in crate::qwen_forward) use window_origins::WindowOrigins;
 #[path = "session_original_draft/impl_originaldraftcheckpoint.rs"]
 mod impl_originaldraftcheckpoint;
 #[path = "session_original_draft/impl_originaldraftsession_2.rs"]
