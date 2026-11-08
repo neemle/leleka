@@ -66,67 +66,57 @@ impl<'source, 'lease, 'index, 'weights, 'ctx> ResidentQsaScalar<'source, 'lease,
     }
     pub(super) fn gate_out(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        step: ScalarStep<'_, '_, '_, 'ctx>,
         attended: &[f32],
-        gate_owner: &mut QsaNativeGate<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
+        devices: GateDevices<'_, 'ctx>,
     ) -> Result<Box<[f32]>> {
-        let failed = cache.transport_failure_flag(binding, self.context)?;
+        let dense = BoundDense { binding: step.binding, cache: step.cache };
         let provider = self.provider.as_ref();
-        gate_and_out(binding, cache, self.context, provider, attended, &self.gate, gate_owner, workspace, &failed)
+        gate_and_out(dense, self.context, provider, GateRows { attended, gate: &self.gate }, devices)
     }
     /// The device work of one scalar row: append, attend, gate and Out; the seal or the abort follows.
     pub(super) fn run(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        txn: &QwenStepTxn<'_, '_>,
-        input: &ResidualReady,
-        (attention, stage, gate_owner): ScalarOwners<'_, 'ctx>,
+        step: ScalarStep<'_, '_, '_, 'ctx>,
+        owners: ScalarOwners<'_, 'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<(Box<[f32]>, OriginalQsaMappedAppend)> {
+        let ScalarStep { binding, cache, txn, input } = step;
+        let ScalarOwners { attention, stage, gate_owner } = owners;
         self.validate(binding, cache, txn, input)?;
         super::super::super::admit_budget(self.context)?;
         let append =
             self.kv.append_resident_decode(workspace, stage, &self.prior.0.kv, &self.selected).map_err(driver)?;
         let attended = self.attend(workspace, attention, &append)?;
         validate_values(&attended, 6144)?;
-        let values = self.gate_out(binding, cache, &attended, gate_owner, workspace)?;
+        let values = self.gate_out(step, &attended, GateDevices { owner: gate_owner, workspace: &mut *workspace })?;
         self.validate(binding, cache, txn, input)?;
         validate_values(&values, 2560)?;
         Ok((values, append))
     }
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn complete(
         mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        txn: &QwenStepTxn<'_, '_>,
-        input: &ResidualReady,
-        attention: &mut QsaNativeDecode<'ctx>,
-        stage: &mut OriginalQsaResidentTransport<'ctx>,
-        gate_owner: &mut QsaNativeGate<'ctx>,
+        step: ScalarStep<'_, '_, '_, 'ctx>,
+        owners: ScalarOwners<'_, 'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<ResidentQsaScalarReady<'source, 'ctx>> {
-        match self.run(binding, cache, txn, input, (attention, stage, gate_owner), workspace) {
+        match self.run(step, owners, &mut *workspace) {
             Err(primary) => {
                 let index = self.selected.abort(workspace).map_err(driver);
                 let kv = self.kv.rollback(workspace, &self.prior.0.kv).map_err(driver);
                 let _ = (index, kv);
                 Err(primary)
             }
-            Ok((values, append)) => self.seal_ready(binding, cache, txn, workspace, (values, append)),
+            Ok((values, append)) => self.seal_ready(step, workspace, (values, append)),
         }
     }
     pub(super) fn seal_ready(
         self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        txn: &QwenStepTxn<'_, '_>,
+        step: ScalarStep<'_, '_, '_, 'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
         (values, append): (Box<[f32]>, OriginalQsaMappedAppend),
     ) -> Result<ResidentQsaScalarReady<'source, 'ctx>> {
+        let ScalarStep { binding, cache, txn, .. } = step;
         let Self { binding: id, context, layer, source, prior, provider, transaction, selected, kv: journal, .. } =
             self;
         let index = selected.seal(workspace, 1).map_err(driver);

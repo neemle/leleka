@@ -271,8 +271,10 @@ fn qsa_attention_indexed(
             layer,
             prepared,
             txn,
-            dense_cache,
-            dense_cache.and_then(DenseWeightCache::qsa_attention_workspace),
+            crate::qwen_forward::qsa_attention::attention_scratch::QsaScratchLoan {
+                cache: dense_cache,
+                scratch: dense_cache.and_then(DenseWeightCache::qsa_attention_workspace),
+            },
         ),
     )?;
     Ok(attention)

@@ -266,6 +266,14 @@ impl Drop for QsaAttentionLease<'_, '_, '_> {
     }
 }
 
+/// The dense weight cache and the attention scratch that enable the selected QSA decode; when either is missing the
+/// plain decode runs instead.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct QsaScratchLoan<'a, 'c, 's> {
+    pub(in crate::qwen_forward) cache: Option<&'a DenseWeightCache<'c>>,
+    pub(in crate::qwen_forward) scratch: Option<&'a RefCell<QsaAttentionScratch<'s>>>,
+}
+
 // New explicit seam only. None/non-selected delegates the entire original body.
 impl QsaAttentionStage {
     pub(in crate::qwen_forward) fn decode_with_scratch(
@@ -273,9 +281,9 @@ impl QsaAttentionStage {
         layer: LayerId,
         prepared: QsaPrepared,
         txn: &mut QwenStepTxn,
-        cache: Option<&DenseWeightCache<'_>>,
-        scratch: Option<&RefCell<QsaAttentionScratch<'_>>>,
+        loan: QsaScratchLoan<'_, '_, '_>,
     ) -> Result<QsaReady> {
+        let QsaScratchLoan { cache, scratch } = loan;
         let (Some(scratch), Some(cache)) = (scratch, cache) else {
             return Self::decode(binding, layer, prepared, txn, cache);
         };

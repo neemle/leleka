@@ -54,21 +54,21 @@ pub(super) fn release_gate_buffers(buffers: GateBuffers<'_>) -> Result<()> {
     }
     cleanup
 }
-#[allow(clippy::too_many_arguments)] // Actual role-specific weights and closed current finite inputs.
+// Actual role-specific weights and closed current finite inputs.
 pub(super) fn gate_and_out<'ctx>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
+    dense: BoundDense<'_, 'ctx>,
     context: &'ctx Context<'ctx>,
     weights: &QsaWeights,
-    attended: &[f32],
-    gate: &[f32],
-    owner: &mut QsaNativeGate<'ctx>,
-    workspace: &mut NativeBatchWorkspace<'ctx>,
-    failed: &Cell<bool>,
+    rows: GateRows<'_>,
+    devices: GateDevices<'_, 'ctx>,
 ) -> Result<Box<[f32]>> {
+    let BoundDense { binding, cache } = dense;
+    let GateRows { attended, gate } = rows;
+    let GateDevices { owner, workspace } = devices;
+    let failed = cache.transport_failure_flag(binding, context)?;
     let mut buffers: GateBuffers<'ctx> = std::array::from_fn(|_| None);
     let operation = (|| {
-        upload_gate_inputs(&mut buffers, context, (attended, gate), failed)?;
+        upload_gate_inputs(&mut buffers, context, (attended, gate), &failed)?;
         apply_gate(&mut buffers, owner, workspace)?;
         project_gated_out(&mut buffers, (binding, cache), context, weights)
     })();

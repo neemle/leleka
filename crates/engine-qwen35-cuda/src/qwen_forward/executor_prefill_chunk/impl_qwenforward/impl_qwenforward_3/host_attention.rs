@@ -104,8 +104,10 @@ impl QwenForward {
                 layer,
                 prepared,
                 txn,
-                Some(dense),
-                dense.qsa_attention_workspace(),
+                crate::qwen_forward::qsa_attention::attention_scratch::QsaScratchLoan {
+                    cache: Some(dense),
+                    scratch: dense.qsa_attention_workspace(),
+                },
             ),
         )
     }

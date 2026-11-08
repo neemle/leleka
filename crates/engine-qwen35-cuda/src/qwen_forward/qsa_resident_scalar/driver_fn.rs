@@ -86,30 +86,28 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
     /// The guards of `prepare_scalar` before any projection: the step, the lineage, the weights and the input.
     pub(super) fn scalar_guards<'w>(
         &self,
-        binding: &ModelBinding,
-        cache: &'w DenseWeightCache<'ctx>,
-        txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &ResidualReady,
-        prior: &ResidentQsaPrior<'ctx>,
+        step: ScalarStep<'_, 'w, '_, 'ctx>,
+        continuation: ScalarContinuation<'_, 'ctx>,
     ) -> Result<(&'ctx Context<'ctx>, &'w QsaResident, Rc<()>)> {
+        let ScalarStep { binding, cache, txn, input } = step;
+        let ScalarContinuation { layer, prior } = continuation;
         check_scalar_txn(txn, binding, input, layer, prior)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         cache.validate(binding)?;
         let entry = cache.qsa(binding, layer.get())?;
-        self.check_scalar_prior(binding, txn, layer, prior, (context, entry))?;
+        self.check_scalar_prior(step, continuation, (context, entry))?;
         validate_values(input.mixed(), 2560)?;
         check_scalar_shapes(entry)?;
         Ok((context, entry, txn.residual_handoff_owner()?))
     }
     pub(super) fn check_scalar_prior(
         &self,
-        binding: &ModelBinding,
-        txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        prior: &ResidentQsaPrior<'ctx>,
+        step: ScalarStep<'_, '_, '_, 'ctx>,
+        continuation: ScalarContinuation<'_, 'ctx>,
         (context, entry): (&Context<'ctx>, &QsaResident),
     ) -> Result<()> {
+        let ScalarStep { binding, txn, .. } = step;
+        let ScalarContinuation { layer, prior } = continuation;
         if !self.current.same_prior(prior)
             || layer != prior.layer()
             || prior.next_position() != txn.position().get()
@@ -123,19 +121,16 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         self.index.validate_checkpoint(&prior.0.index).map_err(driver)?;
         self.kv.validate_prefix(&prior.0.kv).map_err(driver)
     }
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn prepare_scalar<'source, 'lease, 'index, 'weights>(
         &'index mut self,
-        binding: &ModelBinding,
-        cache: &'weights DenseWeightCache<'ctx>,
-        txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &'source ResidualReady,
-        prior: &ResidentQsaPrior<'ctx>,
+        step: ScalarStep<'_, 'weights, 'source, 'ctx>,
+        continuation: ScalarContinuation<'_, 'ctx>,
         owner: &'lease mut OriginalQsaResidentScalarIndex<'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<ResidentQsaScalar<'source, 'lease, 'index, 'weights, 'ctx>> {
-        let (context, entry, transaction) = self.scalar_guards(binding, cache, txn, layer, input, prior)?;
+        let ScalarStep { binding, cache, txn, input } = step;
+        let ScalarContinuation { layer, prior } = continuation;
+        let (context, entry, transaction) = self.scalar_guards(step, continuation)?;
         let host = ScalarHost::gather(context, binding, cache, entry, input)?;
         let norms = cache.qsa_norms(entry)?;
         let selected = host.select(owner, (&mut self.index, &prior.0.index), norms, workspace)?;

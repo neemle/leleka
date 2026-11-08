@@ -30,8 +30,43 @@ pub(in crate::qwen_forward) struct ResidentQsaScalarReady<'source, 'ctx> {
     seal: ResidentQsaSeal<'ctx>,
 }
 /// The attention, transport and gate owners of one scalar row.
-type ScalarOwners<'a, 'ctx> =
-    (&'a mut QsaNativeDecode<'ctx>, &'a mut OriginalQsaResidentTransport<'ctx>, &'a mut QsaNativeGate<'ctx>);
+pub(in crate::qwen_forward) struct ScalarOwners<'a, 'ctx> {
+    attention: &'a mut QsaNativeDecode<'ctx>,
+    stage: &'a mut OriginalQsaResidentTransport<'ctx>,
+    gate_owner: &'a mut QsaNativeGate<'ctx>,
+}
+/// The checked step one scalar row is processed for: the model binding, the dense weight cache, the step transaction
+/// and the input residual.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ScalarStep<'a, 'weights, 'source, 'ctx> {
+    binding: &'a ModelBinding,
+    cache: &'weights DenseWeightCache<'ctx>,
+    txn: &'a QwenStepTxn<'a, 'a>,
+    input: &'source ResidualReady,
+}
+/// The layer a scalar row continues and the prior lineage (index and KV prefix) it continues from.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ScalarContinuation<'a, 'ctx> {
+    layer: LayerId,
+    prior: &'a ResidentQsaPrior<'ctx>,
+}
+/// The model binding and its dense weight cache, which a gate-and-Out launch reads weights through.
+#[derive(Clone, Copy)]
+struct BoundDense<'a, 'ctx> {
+    binding: &'a ModelBinding,
+    cache: &'a DenseWeightCache<'ctx>,
+}
+/// The attended values of a row and the head-gate slice they are gated with.
+#[derive(Clone, Copy)]
+struct GateRows<'a> {
+    attended: &'a [f32],
+    gate: &'a [f32],
+}
+/// The gate owner and the native batch workspace a gate-and-Out launch runs on.
+struct GateDevices<'a, 'ctx> {
+    owner: &'a mut QsaNativeGate<'ctx>,
+    workspace: &'a mut NativeBatchWorkspace<'ctx>,
+}
 /// The five host projections of one input row and the head-gate slice of the full Q.
 struct ScalarHost {
     raw: Box<[f32]>,

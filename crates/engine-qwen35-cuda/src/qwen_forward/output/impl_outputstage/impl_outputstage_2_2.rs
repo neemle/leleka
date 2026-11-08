@@ -120,9 +120,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
 
     pub(in super::super) fn project_mixed(
         &self,
-        identity: BindingIdentity,
-        token: TokenId,
-        position: Position,
+        row: LogitsRow,
         mixed: &[f32],
         context: &Context<'_>,
         force_full: bool,
@@ -131,8 +129,9 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Head);
         if self.wants_compact(force_full)? {
-            return self.project_mixed_compact(identity, token, position, mixed, context);
+            return self.project_mixed_compact(row, mixed, context);
         }
+        let LogitsRow { binding: identity, token, position } = row;
         self.check_projection(&identity, mixed, context)?;
         let mut decoded_logits = None;
         self.with_projected(context, mixed, |candidate| {
@@ -172,12 +171,11 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
 
     pub(in super::super) fn project_mixed_compact(
         &self,
-        identity: BindingIdentity,
-        token: TokenId,
-        position: Position,
+        row: LogitsRow,
         mixed: &[f32],
         context: &Context<'_>,
     ) -> Result<FiniteLogits> {
+        let LogitsRow { binding: identity, token, position } = row;
         self.check_projection(&identity, mixed, context)?;
         let mut selection = None;
         self.with_projected(context, mixed, |candidate| {
