@@ -222,10 +222,9 @@ fn laptop_plan(eos: u32) -> Plan {
 }
 
 fn laptop_request(ids: Vec<i32>, plan: &Plan) -> ServeRequest {
-    ServeRequest::new(
+    ServeRequest::greedy(
         ids,
         plan.max_new,
-        None,
         7,
         plan.spec_min_p,
         crate::qwen_forward::original_serve_request::original_stop_tokens(plan.eos),

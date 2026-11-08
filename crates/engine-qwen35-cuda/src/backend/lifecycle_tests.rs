@@ -131,7 +131,7 @@ impl Rig {
 
     /// One request straight through `run_request`, for the outcome `generate` does not return.
     fn serve(&mut self, prompt: &[i32], max_new: usize) -> Result<ServeOutcome, ServeError> {
-        let request = ServeRequest::new(prompt.to_vec(), max_new, None, 1, 0.0, vec![NO_EOS]);
+        let request = ServeRequest::greedy(prompt.to_vec(), max_new, 1, 0.0, vec![NO_EOS]);
         self.stack.serve(&request, &mut |_| Ok(()), &mut || false)
     }
 

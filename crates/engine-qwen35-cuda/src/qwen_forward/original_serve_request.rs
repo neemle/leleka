@@ -28,21 +28,26 @@ pub(crate) struct ServeRequest {
     pub(in crate::qwen_forward) eos: Vec<i32>,
 }
 
+/// How a request samples: the CPU-reference sampler plan (`None` = greedy, no penalties) and the entropy that seeds a
+/// request that carries no seed (greedy takes it as its seed too, as the Original's `seed = 0` takes the clock).
+#[derive(Clone, Copy)]
+pub(crate) struct RequestSampling<'a> {
+    pub(crate) plan: Option<&'a leleka_sampler_ref::SamplerParams>,
+    pub(crate) entropy: u64,
+}
+
 impl ServeRequest {
-    /// From a validated request: the CPU-reference sampler plan (`None` = greedy, no penalties) is mapped
-    /// field for field; `entropy` seeds a request that carries no seed (greedy takes it as its seed too, as
-    /// the Original's `seed = 0` takes the clock).
+    /// From a validated request: the sampler plan is mapped field for field (`RequestSampling`).
     pub(crate) fn new(
         prompt: Vec<i32>,
         max_new: usize,
-        sampler: Option<&leleka_sampler_ref::SamplerParams>,
-        entropy: u64,
+        sampling: RequestSampling<'_>,
         spec_min_p: f32,
         eos: Vec<i32>,
     ) -> Self {
-        let params = match sampler {
+        let params = match sampling.plan {
             Some(params) => super::original_serve_config::driver_sampler_params(params),
-            None => super::original_serve_config::greedy_params(entropy),
+            None => super::original_serve_config::greedy_params(sampling.entropy),
         };
         Self {
             prompt,
@@ -52,6 +57,14 @@ impl ServeRequest {
             spec_min_p,
             eos,
         }
+    }
+}
+
+impl ServeRequest {
+    /// A greedy request (no sampler plan, no penalties) seeded by `entropy`.
+    #[cfg(test)]
+    pub(crate) fn greedy(prompt: Vec<i32>, max_new: usize, entropy: u64, spec_min_p: f32, eos: Vec<i32>) -> Self {
+        Self::new(prompt, max_new, RequestSampling { plan: None, entropy }, spec_min_p, eos)
     }
 }
 

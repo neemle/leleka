@@ -4,6 +4,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::original_serve_engine::ServeOutcome;
+use crate::qwen_forward::original_serve_request::RequestSampling;
 use crate::qwen_forward::original_serve_residency::ResidencyStats;
 
 /// The tokens of a request on their way to the client: decoded, buffered to whole UTF-8 characters and emitted.
@@ -72,8 +73,7 @@ fn serve_request_for(to_serve: RequestToServe<'_>, eos: u32) -> Result<ServeRequ
     Ok(ServeRequest::new(
         prompt.iter().map(|&t| t as i32).collect(),
         request.max_output_tokens as usize,
-        sampler.as_ref(),
-        clock_seed(),
+        RequestSampling { plan: sampler.as_ref(), entropy: clock_seed() },
         spec_min_p,
         crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
     ))

@@ -117,7 +117,7 @@ fn sweep_serve(
     let started = std::time::Instant::now();
     let mut first: Option<f64> = None;
     let served = stack.serve(
-        &ServeRequest::new(prompt, max_new, None, 7, 0.0, vec![eos as i32]),
+        &ServeRequest::greedy(prompt, max_new, 7, 0.0, vec![eos as i32]),
         &mut |_round| {
             if first.is_none() {
                 first = Some(started.elapsed().as_secs_f64() * 1e3);

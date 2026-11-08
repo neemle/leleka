@@ -181,8 +181,7 @@ fn serve_one(
     cancel: CancelAt,
 ) -> Result<Served, ServeError> {
     let CancelAt { probes: cancel_probes, rounds: cancel_rounds } = cancel;
-    let request =
-        ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, 0.0, vec![eos as i32]);
+    let request = ServeRequest::greedy(prompt.iter().map(|&t| t as i32).collect(), max_new, 7, 0.0, vec![eos as i32]);
     let watch = Watch::new();
     let mut tokens = Vec::new();
     let outcome = stack.serve(

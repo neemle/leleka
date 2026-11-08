@@ -2,7 +2,10 @@
 //! tokenizer, served greedily for `LELEKA_SMOKE_MAX_NEW` tokens (default 64) and printed as ids so the Original
 //! can be run on the same ids.
 use super::*;
-use crate::qwen_forward::{original_serve_engine::ServeOutcome, original_serve_request::original_stop_tokens};
+use crate::qwen_forward::{
+    original_serve_engine::ServeOutcome,
+    original_serve_request::{RequestSampling, original_stop_tokens},
+};
 
 /// One corpus line: its ids and the forced text (teacher forcing) of the quality gate, if any.
 struct Line {
@@ -105,7 +108,7 @@ impl Smoke<'_, '_> {
     ) {
         for arm in original_serve_arms::arms_for(arms, turn) {
             let stop = original_stop_tokens(self.eos);
-            let request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, stop);
+            let request = ServeRequest::greedy(ids.iter().map(|&t| t as i32).collect(), max_new, 7, min_p, stop);
             let tag = format!("p{index} rep{rep}");
             let note = format!("prompt={}", ids.len());
             original_serve_arms::serve_arm(&mut self.stack, &arm, &request, &tag, &note);
@@ -155,8 +158,7 @@ impl Smoke<'_, '_> {
         ServeRequest::new(
             ids.iter().map(|&t| t as i32).collect(),
             max_new,
-            sampled.then_some(&sampler),
-            7,
+            RequestSampling { plan: sampled.then_some(&sampler), entropy: 7 },
             min_p,
             original_stop_tokens(self.eos),
         )

@@ -27,7 +27,7 @@
 use super::super::qwen_forward::original_serve_stack::dbg_el;
 use super::*;
 use crate::qwen_forward::{
-    original_serve_request::{ServeError, ServeRequest},
+    original_serve_request::{RequestSampling, ServeError, ServeRequest},
     original_serve_stack::{OriginalServeStack, StackConfig},
 };
 use std::env;
@@ -47,8 +47,7 @@ fn request(
     ServeRequest::new(
         prompt.iter().map(|&t| t as i32).collect(),
         max_new,
-        sampler,
-        7,
+        RequestSampling { plan: sampler, entropy: 7 },
         0.0,
         crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
     )

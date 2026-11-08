@@ -117,7 +117,7 @@ fn serve_one(
 ) -> Result<(Vec<i32>, f64, f64, usize), ServeError> {
     let CancelAt { probes: cancel_probes, rounds: cancel_rounds } = cancel;
     let stops = if NO_STOP.load(std::sync::atomic::Ordering::Relaxed) { Vec::new() } else { vec![eos as i32] };
-    let request = ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, 0.0, stops);
+    let request = ServeRequest::greedy(prompt.iter().map(|&t| t as i32).collect(), max_new, 7, 0.0, stops);
     let rounds = std::cell::Cell::new(0usize);
     let probes = std::cell::Cell::new(0usize);
     let mut tokens = Vec::new();

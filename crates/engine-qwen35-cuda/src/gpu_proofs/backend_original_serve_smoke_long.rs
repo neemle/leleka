@@ -264,10 +264,9 @@ impl Long<'_, '_> {
             assert!(self.stack.select_spec_arm(&passes.spec_arms[pass % passes.spec_arms.len()]));
         }
         let started = Instant::now();
-        let long_request = ServeRequest::new(
+        let long_request = ServeRequest::greedy(
             prompt.iter().map(|&t| t as i32).collect(),
             passes.max_new,
-            None,
             7,
             passes.spec_min_p,
             vec![self.eos as i32],

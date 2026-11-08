@@ -47,10 +47,9 @@ fn serve_timed(stack: &mut OriginalServeStack<'_, '_>, capture: &Capture, min_p:
     let started = std::time::Instant::now();
     let mut first: Option<Duration> = None;
     let mut out: Vec<i32> = Vec::new();
-    let request = ServeRequest::new(
+    let request = ServeRequest::greedy(
         capture.prompt.clone(),
         capture.max_new,
-        None,
         7,
         stack.spec_arm_min_p().unwrap_or(min_p),
         vec![eos as i32],
