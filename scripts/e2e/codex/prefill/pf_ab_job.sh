@@ -16,6 +16,7 @@
 #   LR  as L with LELEKA_TRACE_PREFILL_R=1
 #   P   as A with the step profile (LELEKA_SERVE_PROFILE=1: one `DBG profile request` line of host spans per request)
 #   LP  as L with the step profile
+#   LT  as L with the bring-up trace (LELEKA_BRINGUP_TRACE=1: the driver error behind a failed chunk)
 set -uo pipefail
 PL=${PF_ROOT:-/data/leleka-e2e/prefill-latency}
 CMP=/data/leleka-e2e/codex-compare
@@ -57,6 +58,7 @@ for v in $VARS; do
     LR) export LELEKA_PREFILL_LOAN_TIERS=1 LELEKA_TRACE_PREFILL_R=1;;
     P) export LELEKA_SERVE_PROFILE=1;;
     LP) export LELEKA_PREFILL_LOAN_TIERS=1 LELEKA_SERVE_PROFILE=1;;
+    LT) export LELEKA_PREFILL_LOAN_TIERS=1 LELEKA_BRINGUP_TRACE=1;;
     *) echo "unknown variant $v"; continue;;
   esac
   export LELEKA_SPEC_STATS=1
