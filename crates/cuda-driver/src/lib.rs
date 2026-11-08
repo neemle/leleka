@@ -71,6 +71,8 @@ mod original_mtp_bank;
 mod original_mtp_coupled;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod original_mtp_draft_head;
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+mod original_mtp_draft_round;
 mod original_mtp_draft_vocab;
 mod original_mtp_rt;
 mod original_session_state;

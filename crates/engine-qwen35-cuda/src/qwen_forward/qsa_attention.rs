@@ -3,8 +3,8 @@
 use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
 use super::dense_weight_cache::DenseWeightCache;
 use super::qsa_index::{
-    QsaPrepared, QsaSelectedCache, admit_budget, allocate, download, driver_error, project, project_cached_out,
-    release, upload, upload_bytes, validate_values,
+    QsaAttendBuffers, QsaPrepared, QsaSelectedCache, admit_budget, allocate, download, driver_error, project,
+    project_cached_out, release, upload, upload_bytes, validate_values,
 };
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, QsaMatrixRole};
@@ -107,6 +107,8 @@ mod impl_qsaready;
 use impl_qsaready::decode_cached;
 mod decode_selected_cached_fn;
 #[allow(unused_imports)]
+use decode_selected_cached_fn::SelectedKvBytes;
+#[allow(unused_imports)]
 use decode_selected_cached_fn::attend_retained;
 #[allow(unused_imports)]
 use decode_selected_cached_fn::attention_driver_error;
@@ -121,3 +123,5 @@ use decode_selected_cached_fn::upload_retained_bytes;
 #[allow(unused_imports)]
 use decode_selected_cached_fn::upload_retained_f32;
 mod impl_nativeattended;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(super) use impl_nativeattended::PromptDevices;

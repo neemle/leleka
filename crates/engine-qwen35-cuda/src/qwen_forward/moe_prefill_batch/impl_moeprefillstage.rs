@@ -12,37 +12,27 @@ impl MoePrefillStage {
         }
         device_bytes(tokens, profile, false)
     }
-    /// The batched Strata-prefill router + shared expert over `reads`, the genuine FFN reads of the consecutive
-    /// rows of one window of `layer`. `current` is the actual device context the window's callback lends,
-    /// `router` the exact BF16 `[512][2560]` router matrix of the layer, `weights` the layer's shared-expert
-    /// owners, `gemm` the exclusively loaned shared workspace adapter (retained through the final drain of this
-    /// call). With `combine`, the Original `moe_combine` runs too and its output is part of the products.
-    #[allow(clippy::too_many_arguments)] // Genuine reads, context, weights and loans.
+    /// The batched Strata-prefill router + shared expert over `window.reads`, the genuine FFN reads of the
+    /// consecutive rows of one window of `window.layer`. `loans.current` is the actual device context the window's
+    /// callback lends, `operands.router` the exact BF16 `[512][2560]` router matrix of the layer,
+    /// `operands.weights` the layer's shared-expert owners, `loans.gemm` the exclusively loaned shared workspace
+    /// adapter (retained through the final drain of this call). With `operands.combine`, the Original
+    /// `moe_combine` runs too and its output is part of the products.
     pub(in crate::qwen_forward) fn route_shared_micro<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        reads: &[&ResidualReady],
-        current: &'ctx Context<'ctx>,
-        router: &DeviceBuffer<'_>,
-        weights: SharedWeights<'_, 'ctx>,
-        combine: Option<CombineInput<'_, 'ctx>>,
-        resources: &mut MoePrefillResources<'ctx>,
-        gemm: GemmRef<'_>,
+        window: WindowReads<'_>,
+        operands: WindowOperands<'_, 'ctx>,
+        loans: PrefillLoans<'_, 'ctx>,
     ) -> Result<MoeMicroProducts<'ctx>> {
+        let WindowReads { binding, layer, reads } = window;
+        let PrefillLoans { current, resources, gemm } = loans;
         resources.validate_context(current)?;
-        let operands = WindowOperands { router, weights: &weights, combine: combine.as_ref() };
         let plan = validate_micro(binding, layer, reads, operands)?;
         let profile = resources.profile;
         admit(current, device_bytes(plan.tokens, profile, plan.with_combine)?)?;
         let mixed_bytes = f32_bytes(&plan.host)?;
         let buffers = Buffers::new(current, plan.tokens, profile, plan.with_combine)?;
-        let inputs = MicroInputs {
-            router,
-            weights: &weights,
-            combine: combine.as_ref(),
-            formats: plan.formats,
-            tokens: plan.tokens,
-        };
+        let WindowOperands { router, weights, combine } = operands;
+        let inputs = MicroInputs { router, weights, combine, formats: plan.formats, tokens: plan.tokens };
         let (buffers, route) = route_on_device(buffers, resources, gemm, &inputs, &mixed_bytes)?;
         assemble_products(binding, layer, buffers, &route, plan)
     }

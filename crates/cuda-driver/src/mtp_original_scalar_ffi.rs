@@ -1,5 +1,6 @@
 //! Private fixed-symbol ABI for literal Original MTP ring/tail assets.
 //! No arbitrary entry, public pointer, or stream ownership escapes this module.
+use crate::mtp_dense_kv::original_int8::abi::LaunchShape;
 use crate::{Error, Result, combine};
 use std::ffi::{CStr, c_void};
 pub(crate) enum Arg {
@@ -48,6 +49,7 @@ impl Arguments {
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled {
     use super::*;
+    use crate::mtp_dense_kv::original_int8::abi::LaunchDims;
     type Load = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> i32;
     type Function = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> i32;
     type FunctionAttr = unsafe extern "C" fn(*mut c_void, i32, i32) -> i32;
@@ -263,12 +265,11 @@ mod enabled {
         pub(crate) fn launch(
             &self,
             index: usize,
-            grid: [u32; 3],
-            block: [u32; 3],
-            shared: u32,
+            shape: LaunchShape,
             stream: usize,
             args: &mut Arguments,
         ) -> Result<()> {
+            let LaunchShape { dims: LaunchDims { grid, block }, shared } = shape;
             let geometry = Geometry { grid, block, shared, stream };
             geometry.validate()?;
             let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
@@ -368,7 +369,7 @@ impl Module {
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn launch(&self, _: usize, _: [u32; 3], _: [u32; 3], _: u32, _: usize, _: &mut Arguments) -> Result<()> {
+    pub(crate) fn launch(&self, _: usize, _: LaunchShape, _: usize, _: &mut Arguments) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn copy(&self, _: u64, _: u64, _: usize, _: usize) -> Result<()> {

@@ -42,11 +42,11 @@ impl<'c> Env<'c> {
     fn pair_case(&self, matrix: &DeviceBuffer<'_>, position: u32, zero: bool) {
         let context = self.context;
         let shape = geometry(u64::from(position)).unwrap();
-        let width = shape.width;
         let (query, gate) = pair_inputs(zero);
         let (query_bits, gate_bits) = (bits(&query), bits(&gate));
-        let (keys, values) = half_kv(width, zero);
-        let legacy = original_transfer_chain(context, &query, &keys, &values, &gate, position, matrix);
+        let (keys, values) = half_kv(shape.width, zero);
+        let attend = AttendInput { query: &query, keys: &keys, values: &values, position };
+        let legacy = original_transfer_chain(context, attend, &gate, matrix);
         let charged = context.allocated_bytes();
         let attended = attend_retained(context, &query, &keys, &values, &shape, self.failed.clone()).unwrap();
         exact(attended.values(), &legacy.0);
@@ -63,7 +63,7 @@ impl<'c> Env<'c> {
         assert_eq!(context.allocated_bytes(), charged);
         assert_eq!(bits(&query), query_bits);
         assert_eq!(bits(&gate), gate_bits);
-        println!("MTP_RETAINED PAIR width={width} zero={zero} exact_words=14848");
+        println!("MTP_RETAINED PAIR width={} zero={zero} exact_words=14848", shape.width);
     }
     pub(super) fn pair_cases(&self) {
         let weights = out_weights();

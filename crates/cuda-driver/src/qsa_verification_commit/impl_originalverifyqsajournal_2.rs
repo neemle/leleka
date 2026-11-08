@@ -118,10 +118,9 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
         capture: &mut OriginalCapture<'_, 'ctx>,
         layer: usize,
-        begin: usize,
-        end: usize,
+        rows: std::ops::Range<usize>,
     ) -> Result<()> {
-        self.capture_append(journal, capture, LayerRows { layer, rows: begin..end }, false)
+        self.capture_append(journal, capture, LayerRows { layer, rows }, false)
     }
     /// Records the row appends of `target` (`commit`: the steps come from the accepted-position words).
     pub(super) fn capture_append(

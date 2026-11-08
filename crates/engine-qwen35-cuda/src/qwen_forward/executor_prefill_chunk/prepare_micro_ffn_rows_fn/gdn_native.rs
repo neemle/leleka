@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::gdn::PromptLayer;
 use crate::qwen_forward::gdn::chunk_device::ChunkEdge;
 use crate::qwen_forward::gdn::chunk_producer::ChunkReady;
 use crate::qwen_forward::session::chunk::GdnChunkMicro;
@@ -47,7 +48,8 @@ fn gdn_window_step<'ctx>(
     let gemm = workspace.gdn_gemm().map_err(crate::qwen_forward::gdn::driver_error)?;
     // Keep both real owners and the exclusive shared stream loan
     // alive until the whole producer's complete finite drain.
-    GdnStage::step_chunk_batch(binding, env.layer, window, current, cache, owner, &mut resources, &gemm)
+    let prompt = PromptLayer { binding, layer: env.layer, cache, current };
+    GdnStage::step_chunk_batch(prompt, window, owner, &mut resources, &gemm)
 }
 
 /// The attention block of one row of the completed GDN window, with the row's chunk edge.

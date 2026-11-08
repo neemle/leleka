@@ -11,24 +11,21 @@ impl GdnStage {
     /// The batched Strata-prefill GDN step over one genuine current causal
     /// micro-window (`prepare_attention_micro_gdn`'s `execute` callback). Rows,
     /// residual-ready inputs and the cursor come only from `micro`, which is
-    /// validated against this chunk device; `current` is the actual device
+    /// validated against this chunk device; `prompt.current` is the actual device
     /// context the callback lends; `gemm` is the exclusively loaned shared
     /// workspace adapter, retained through the final drain of this call.
     /// Returns one `ChunkReady` per row, in order, each carrying its host copy
     /// of the Out projection and its genuine journal edge. All edges are minted
     /// only after the whole batch drained finite and the chunk device adopted
     /// the final state.
-    #[allow(clippy::too_many_arguments)] // Genuine micro, context, caches and loans.
     pub(in crate::qwen_forward) fn step_chunk_batch<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
+        prompt: PromptLayer<'_, '_, 'ctx>,
         micro: &GdnChunkMicro,
-        current: &Context<'_>,
-        cache: &DenseWeightCache<'ctx>,
         owner: &mut GdnChunkDevice<'ctx>,
         resources: &mut GdnBatchResources<'ctx>,
         gemm: GemmRef<'_>,
     ) -> Result<Vec<ChunkReady>> {
+        let PromptLayer { binding, layer, cache, current } = prompt;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);

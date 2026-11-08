@@ -32,7 +32,7 @@ impl OriginalMtpForwardProgram<'_> {
         if let Some(stage) = &mut self.coupled_stage {
             self.tail.modules[20].launch(1, [1, 1, 1], [256, 1, 1], 0, stream, stage)?;
         }
-        self.owners.modules[0].launch(11, [1, 1, 1], [256, 1, 1], 0, stream, &mut self.args.reset)?;
+        self.owners.modules[0].launch(11, LaunchShape::new([1, 1, 1], [256, 1, 1], 0), stream, &mut self.args.reset)?;
         for (i, command) in self.prefix.iter_mut().enumerate() {
             if i == 1
                 && let Some(e) = &mut self.native_embedding
@@ -46,9 +46,7 @@ impl OriginalMtpForwardProgram<'_> {
 
     fn launch_scalar(modules: &[Rc<Module>; 6], stream: usize, command: &mut ScalarCommand) -> Result<()> {
         match command {
-            ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
-                modules[*asset].launch(*index, *grid, *block, *shared, stream, args)
-            }
+            ScalarCommand::Kernel { asset, index, shape, args } => modules[*asset].launch(*index, *shape, stream, args),
             ScalarCommand::Copy { .. } => Err(Error::InvalidQwenShape),
         }
     }

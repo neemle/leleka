@@ -2,7 +2,6 @@
 
 use super::finish_shared_with_fn::RowTail;
 use super::ordered_down_refusal_fn::close_packets;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::project_group_direct_fn::DirectRun;
 use super::*;
 
@@ -129,17 +128,11 @@ impl<'ctx> PacketRun<'_, '_, 'ctx, '_, '_, '_> {
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<()> {
+        let run = DirectRun { actual: self.actual, packets, cancelled };
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        return self.project_group_fenced(pairs, cache, DirectRun { actual: self.actual, packets, cancelled });
+        return self.project_group_fenced(pairs, cache, run);
         #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-        {
-            let (context, binding, rows, scope, origins) =
-                (self.context, self.binding, self.rows, self.scope, self.origins);
-            let (prepared, actual) = (self.prepared, self.actual);
-            return project_group_direct(
-                context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual,
-            );
-        }
+        return self.project_group_direct(pairs, cache, run);
     }
 
     /// The native prompt finish consumes the completed packets of every row.

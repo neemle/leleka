@@ -72,15 +72,21 @@ fn transfer_out(context: &Context<'_>, gated: &[f32], matrix: &DeviceBuffer<'_>)
     release([a, y]).unwrap();
     out
 }
+/// The query, half-precision KV bytes and position of one MTP dense attention pass.
+#[derive(Clone, Copy)]
+struct AttendInput<'a> {
+    query: &'a [f32],
+    keys: &'a [u8],
+    values: &'a [u8],
+    position: u32,
+}
 fn original_transfer_chain(
     context: &Context<'_>,
-    query: &[f32],
-    keys: &[u8],
-    values: &[u8],
+    attend: AttendInput<'_>,
     gate: &[f32],
-    position: u32,
     matrix: &DeviceBuffer<'_>,
 ) -> Legacy {
+    let AttendInput { query, keys, values, position } = attend;
     let attended = transfer_attend(context, query, (keys, values), position);
     let gated = transfer_gate(context, &attended, gate);
     let out = transfer_out(context, &gated, matrix);
