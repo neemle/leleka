@@ -12,9 +12,9 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
         weights: [&DeviceBuffer<'_>; 5],
-        formats: [GdnNativeFormat; 3],
-        low: bool,
+        layout: SharedExpertLayout,
     ) -> Result<OriginalMoePromptLayer<'program, 'arena, 'loan, 'ctx>> {
+        let SharedExpertLayout { formats, has_low_half: low } = layout;
         if !read.context_matches(self.context) || read.rows() == 0 || read.rows() > self.capacity {
             return Err(Error::ContextMismatch);
         }

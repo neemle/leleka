@@ -5,6 +5,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::CurrentGuard;
+use crate::ple_batch_ffi::{GdnGemmLayout, GemmDims, GemmOperands, LinearLaunch};
 
 /// Host buffers of one run: the history upload, the status words and final history read back, and the decoded history.
 struct Host {
@@ -161,11 +162,14 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                 crate::GdnGeometry { grid: *grid, block: *block },
                 args,
             ),
-            DeviceCommand::Gemm { bf16, x, w, y, n, k, ldy, offset, beta } => {
-                blas.gemm_gdn(*bf16, *x, *w, *y, t as i32, *n, *k, *ldy, *offset, beta)
-            }
+            DeviceCommand::Gemm { bf16, x, w, y, n, k, ldy, offset, beta } => blas.gemm_gdn(
+                GemmOperands { x: *x, w: *w, y: *y },
+                GemmDims { tokens: t as i32, outputs: *n, depth: *k },
+                GdnGemmLayout { is_bf16: *bf16, ldy: *ldy, y_offset: *offset },
+                beta,
+            ),
             DeviceCommand::Stage { index, grid, block, args } => match self.stage.as_ref() {
-                Some(module) => module.launch(*index, *grid, *block, blas.stream(), args),
+                Some(module) => module.launch(*index, LinearLaunch::new(*grid, *block, blas.stream()), args),
                 None => Err(Error::ContextPoisoned),
             },
         }

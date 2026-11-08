@@ -86,6 +86,8 @@ pub use native_asset_pin_types::NativeHeadDispatch;
 #[allow(unused_imports)]
 pub use native_asset_pin_types::NativeHeadFlight;
 #[allow(unused_imports)]
+pub use native_asset_pin_types::NativeHeadPayload;
+#[allow(unused_imports)]
 pub use native_asset_pin_types::NativeHeadSampling;
 #[allow(unused_imports)]
 pub use native_asset_pin_types::NativeHeadSelection;

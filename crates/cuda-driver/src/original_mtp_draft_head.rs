@@ -65,18 +65,32 @@ impl<'ctx> OriginalMtpDraftHead<'ctx> {
     }
 }
 
+/// The main native head the draft head is gathered from: its `NativeHead::weights()` allocation, the quantisation
+/// kind, the column count and the vocabulary rows.
+#[derive(Clone, Copy)]
+pub struct OriginalMainHead<'a, 'ctx> {
+    pub weights: &'a DeviceBuffer<'ctx>,
+    pub kind: u32,
+    pub columns: usize,
+    pub vocabulary: usize,
+}
+
+/// The three device buffers of one row gather: the source rows, the row ids and the destination rows.
+struct GatherBuffers<'a> {
+    source: &'a DeviceBuffer<'a>,
+    ids: &'a DeviceBuffer<'a>,
+    destination: &'a DeviceBuffer<'a>,
+}
+
 impl<'ctx> Context<'ctx> {
-    /// Returns `Ok(None)` exactly where Original ignores the file. `head` is the
-    /// main `NativeHead::weights()` allocation (`vocabulary` rows of
-    /// `columns` elements in `head_kind`).
+    /// Returns `Ok(None)` exactly where Original ignores the file. `main.weights` is the main
+    /// `NativeHead::weights()` allocation (`vocabulary` rows of `columns` elements in `kind`).
     pub fn original_mtp_draft_head(
         &'ctx self,
         directory: &Path,
-        head: &DeviceBuffer<'ctx>,
-        head_kind: u32,
-        columns: usize,
-        vocabulary: usize,
+        main: OriginalMainHead<'_, 'ctx>,
     ) -> std::result::Result<Option<OriginalMtpDraftHead<'ctx>>, OriginalMtpLoadFailure> {
+        let OriginalMainHead { weights: head, kind: head_kind, columns, vocabulary } = main;
         let ids = match rt::read_draft_vocab(directory)? {
             DraftVocab::Absent => return Ok(None),
             DraftVocab::Subset(ids) => ids,
@@ -130,7 +144,7 @@ impl<'ctx> Context<'ctx> {
             .allocate(count.checked_mul(row_bytes).ok_or_else(|| head_refusal(Error::InvalidSize))?)
             .map_err(head_refusal)?;
         forward.copy_from(&id_bytes).map_err(head_refusal)?;
-        self.gather_rows(head, &forward, &rows, row_bytes, count)
+        self.gather_rows(GatherBuffers { source: head, ids: &forward, destination: &rows }, row_bytes, count)
             .map_err(|cause| OriginalMtpLoadFailure::new("mtp: the draft head gather failed", Some(cause)))?;
         Ok((forward, rows))
     }
@@ -153,14 +167,8 @@ impl<'ctx> Context<'ctx> {
     /// `strata::kernels::gather_rows(src, row_bytes, ids, n, dst, nullptr)` then
     /// `cudaDeviceSynchronize`: one launch on the legacy stream, completed
     /// before return. A launch or drain failure poisons the context.
-    fn gather_rows(
-        &self,
-        source: &DeviceBuffer<'_>,
-        ids: &DeviceBuffer<'_>,
-        destination: &DeviceBuffer<'_>,
-        row_bytes: usize,
-        rows: usize,
-    ) -> Result<()> {
+    fn gather_rows(&self, buffers: GatherBuffers<'_>, row_bytes: usize, rows: usize) -> Result<()> {
+        let GatherBuffers { source, ids, destination } = buffers;
         let (name, unit) = gather_kernel(row_bytes);
         let mut command = Command::new(
             name,

@@ -5,6 +5,7 @@ use super::*;
 use crate::CurrentGuard;
 use crate::deferred_status::DeferredStatusCheck;
 use crate::ple_batch_ffi::Blas;
+use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
 
 /// The host buffers a run owns until the vendor stream and readback drain; leaked on an uncertain drain.
 pub(super) struct RunBuffers {
@@ -80,10 +81,12 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             C::Kernel { family, index, grid, block, args } => {
                 let module = self.family_module(*family)?;
                 let label = if timed { kernel_label(*family, *index) } else { "gemm" };
-                Ok((module.launch(*index, *grid, *block, blas.stream(), args), label))
+                Ok((module.launch(*index, LinearLaunch::new(*grid, *block, blas.stream()), args), label))
             }
             C::Gemm { input, weight, output, t, n, k, alpha, beta } => {
-                Ok((blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, alpha, beta), "gemm"))
+                let operands = GemmOperands { x: *input, w: *weight, y: *output };
+                let dims = GemmDims { tokens: *t, outputs: *n, depth: *k };
+                Ok((blas.gemm_bf16(operands, dims, GemmScalars { alpha, beta }), "gemm"))
             }
         }
     }

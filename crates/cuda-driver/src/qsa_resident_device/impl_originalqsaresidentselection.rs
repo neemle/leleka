@@ -4,6 +4,7 @@
 use super::impl_originalqsapromptdevice::lap;
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 use crate::qsa_prompt_attention::OriginalQsaAttendedKv;
 
 impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
@@ -124,8 +125,11 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
             e
         })?;
         let blocks = (self.rows() * 6144).div_ceil(256) as u32;
-        let op =
-            self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(0, blocks, 256, blas.stream(), &mut args);
+        let op = self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+            0,
+            LinearLaunch::new(blocks, 256, blas.stream()),
+            &mut args,
+        );
         let sync = blas.synchronize();
         let pop = guard.finish();
         self.settle_gate(ws, (op, sync, pop), args)

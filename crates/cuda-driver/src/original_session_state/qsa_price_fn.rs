@@ -244,14 +244,13 @@ impl Carver {
 }
 
 pub(super) fn qsa_carve(
-    g: OriginalSessionGeometry,
-    cells: usize,
-    p: OriginalSessionKvPolicy,
+    shape: OriginalSessionShape,
     ordinal: usize,
     arena: OriginalSessionSpan,
     price: &QsaPrice,
     share: Option<(OriginalSessionSpan, OriginalSessionSpan)>,
 ) -> Result<OriginalSessionQsaLayout> {
+    let OriginalSessionShape { geometry: g, cells, policy: p } = shape;
     let mut carver = Carver::new(arena.offset)?;
     let flags = carver.take_kv(g, price, p)?;
     carver.take_tables(g, price)?;

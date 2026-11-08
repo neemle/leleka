@@ -36,13 +36,9 @@ impl<'ctx> OriginalSampler<'ctx> {
         let mut operation = Ok(());
         for command in commands {
             if operation.is_ok() {
-                operation = self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                    command.entry,
-                    command.grid,
-                    command.block,
-                    command.shared,
-                    &mut command.args,
-                );
+                let shape = SamplerLaunchShape { grid: command.grid, block: command.block, shared: command.shared };
+                operation =
+                    self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(command.entry, shape, &mut command.args);
             }
         }
         Ok(operation)
@@ -82,21 +78,15 @@ impl<'ctx> OriginalSampler<'ctx> {
     }
     /// One actual verify window. Histories are actual row-specific IDs from the
     /// caller's consumed tail/window, not a capability or inferred accepted prefix.
-    pub fn sample(
-        &mut self,
-        logits: &DeviceBuffer<'_>,
-        rows: usize,
-        histories: &[i32],
-        params: SamplerParams,
-        path: SamplerPath,
-        captured: bool,
-    ) -> Result<Box<[i32]>> {
+    pub fn sample(&mut self, window: SampleWindow<'_, '_>, request: SampleRequest) -> Result<Box<[i32]>> {
+        let SampleWindow { logits, rows, histories } = window;
+        let SampleRequest { params, path, is_captured: captured } = request;
         params.validate()?;
         self.check_sample_request(rows, histories, &params)?;
         self.admit(logits, rows * self.vocab * 4)?;
         let split = self.wants_split(rows, &params, path, captured)?;
         self.upload_histories(histories)?;
-        let mut commands = self.sample_commands(logits, rows, params, path, split)?;
+        let mut commands = self.sample_commands(window, request, split)?;
         let result = self.run(&mut commands, true, false);
         if self.context.is_poisoned() {
             std::mem::forget(commands);
@@ -136,12 +126,12 @@ impl<'ctx> OriginalSampler<'ctx> {
     }
     fn sample_commands(
         &self,
-        logits: &DeviceBuffer<'_>,
-        rows: usize,
-        params: SamplerParams,
-        path: SamplerPath,
+        window: SampleWindow<'_, '_>,
+        request: SampleRequest,
         split: bool,
     ) -> Result<Vec<Launch>> {
+        let SampleWindow { logits, rows, .. } = window;
+        let SampleRequest { params, path, .. } = request;
         let source = logits.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
         let history = if self.history > 0 { Arg::Address(self.address(1)?) } else { Arg::NullAddress };
         let output = self.address(2)?;

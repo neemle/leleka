@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 impl Rng {
     pub(super) fn next(&mut self) -> u64 {
@@ -70,7 +71,7 @@ pub(super) fn run_stage(
     let mut keep = Vec::new();
     for (index, grid, args) in launches {
         let mut args = KernelArguments::new(args);
-        module.launch(index, grid, 256, stream, &mut args).expect("launch");
+        module.launch(index, LinearLaunch::new(grid, 256, stream), &mut args).expect("launch");
         keep.push(args);
     }
     context.driver.api.synchronize().expect("sync");

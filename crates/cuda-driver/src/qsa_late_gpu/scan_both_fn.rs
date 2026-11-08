@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::{ClusterShape, LinearLaunch};
 
 /// The Original's score scan and the late fast scan over the same scores; returns both status buffers.
 pub(super) fn scan_both<'c>(
@@ -17,12 +18,14 @@ pub(super) fn scan_both<'c>(
     let guard = context.enter().expect("enter");
     let old = vec![ad(&bad_d), ad(steps_d), A::I32(rows as i32), A::I64(max_blocks as i64), ad(&st_o), A::U32(1)];
     let mut so = KernelArguments::new(old);
-    rig.index.launch(0, (rows * max_blocks).div_ceil(256) as u32, 256, stream, &mut so).expect("old scan");
+    rig.index
+        .launch(0, LinearLaunch::new((rows * max_blocks).div_ceil(256) as u32, 256, stream), &mut so)
+        .expect("old scan");
     let mut new = vec![ad(&bad_d), ad(steps_d), A::I32(rows as i32), A::I64(max_blocks as i64)];
     new.extend([A::I64(reach as i64), ad(&st_n), A::U32(1)]);
     let mut sn = KernelArguments::new(new);
     let grid = (rows * reach).div_ceil(256) as u32;
-    rig.late.launch(SCORE_SCAN_FAST, grid, 256, stream, &mut sn).expect("new scan");
+    rig.late.launch(SCORE_SCAN_FAST, LinearLaunch::new(grid, 256, stream), &mut sn).expect("new scan");
     context.driver.api.synchronize().expect("sync");
     guard.finish().expect("finish");
     (st_o, st_n)
@@ -86,21 +89,26 @@ pub(super) fn topk_variants<'a>(rig: &'a BenchRig<'a>, n: u32) -> Vec<(&'static 
     let (select, late, cluster, stream) = (&rig.select, &rig.late, &rig.cluster, rig.stream);
     let smem = crate::qsa_cluster::dynamic_smem(rig.max_blocks);
     vec![
-        ("ref", Box::new(move |a| select.launch(0, n, 256, stream, a).expect("ref"))),
-        ("fast", Box::new(move |a| late.launch(TOPK_FAST, n, 256, stream, a).expect("fast"))),
-        ("wide", Box::new(move |a| late.launch(TOPK_WIDE, n, 1024, stream, a).expect("wide"))),
+        ("ref", Box::new(move |a| select.launch(0, LinearLaunch::new(n, 256, stream), a).expect("ref"))),
+        ("fast", Box::new(move |a| late.launch(TOPK_FAST, LinearLaunch::new(n, 256, stream), a).expect("fast"))),
+        ("wide", Box::new(move |a| late.launch(TOPK_WIDE, LinearLaunch::new(n, 1024, stream), a).expect("wide"))),
         (
             "sample+failed",
             Box::new(move |a| {
-                late.launch(TOPK_SAMPLE, n, 1024, stream, a).expect("sample");
-                late.launch(TOPK_WIDE_FAILED, n, 1024, stream, a).expect("failed");
+                late.launch(TOPK_SAMPLE, LinearLaunch::new(n, 1024, stream), a).expect("sample");
+                late.launch(TOPK_WIDE_FAILED, LinearLaunch::new(n, 1024, stream), a).expect("failed");
             }),
         ),
         (
             "cluster",
             Box::new(move |a| {
                 cluster
-                    .launch_cluster(crate::qsa_cluster::TOPK_CLUSTER, [8, n], 1024, 8, smem, stream, a)
+                    .launch_cluster(
+                        crate::qsa_cluster::TOPK_CLUSTER,
+                        ClusterShape::new([8, n], 1024, 8, smem),
+                        stream,
+                        a,
+                    )
                     .expect("cluster")
             }),
         ),

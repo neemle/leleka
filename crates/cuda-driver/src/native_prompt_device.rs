@@ -103,6 +103,16 @@ use crate::prefill_stage::fused_scans;
 mod impl_originaldeviceblock;
 mod impl_originalplehistory;
 #[allow(unused_imports)]
+use impl_originalplehistory::GrNormRequest;
+#[allow(unused_imports)]
+use impl_originalplehistory::LaunchGeometry;
+#[allow(unused_imports)]
+use impl_originalplehistory::PhaseGuards;
+#[allow(unused_imports)]
+use impl_originalplehistory::ScanExtent;
+#[allow(unused_imports)]
+use impl_originalplehistory::WeightExtent;
+#[allow(unused_imports)]
 use impl_originalplehistory::bytes;
 #[allow(unused_imports)]
 use impl_originalplehistory::encode;

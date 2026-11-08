@@ -83,10 +83,10 @@ impl<'ctx> Parts<'ctx> {
         // ---- head rows and embedding rows
         let head_bytes = step!("head bytes", size(sizes.head_kind, 2560, sizes.vocab))?;
         let payload = vec![0u8; head_bytes];
-        let head = step!(
-            "original_native_head",
-            context.original_native_head(sizes.head_kind, 2560, sizes.vocab, &payload, NativeHeadDispatch::default())
-        )?;
+        let head_payload =
+            NativeHeadPayload { kind: sizes.head_kind, columns: 2560, vocabulary: sizes.vocab, bytes: &payload };
+        let head =
+            step!("original_native_head", context.original_native_head(head_payload, NativeHeadDispatch::default()))?;
         let embed_bytes = step!("embed bytes", size(sizes.embed_kind, 2560, sizes.vocab))?;
         let payload = vec![0u8; embed_bytes];
         let embed = step!(

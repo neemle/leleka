@@ -71,7 +71,6 @@ fn run(batch: bool, memory: Memory) {
     let driver = Driver::load().unwrap();
     let ctx = driver.device(0).unwrap().create_context(64 << 20).unwrap();
     let mut dest = ctx.allocate(DEST).unwrap();
-    let destination = dest.handle.expect("live buffer").qwen_address();
     let mut stream = ctx.original_gpu_stream(OriginalStreamKind::NonBlocking).unwrap();
 
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
@@ -83,7 +82,7 @@ fn run(batch: bool, memory: Memory) {
     let locked_end = memory.locked_end(base);
     let api = register_locked(&ctx, base, locked_end);
 
-    let checked = run_rounds(&mut rng, source, (base, locked_end), destination, (&mut stream, &mut dest), batch);
+    let checked = run_rounds(&mut rng, source, (base, locked_end), (&mut stream, &mut dest), batch);
     println!(
         "pcie copy smoke: batch={batch} memory={} rounds={} pieces={checked}: all bytes exact",
         memory.name(),
@@ -102,16 +101,16 @@ fn run_rounds(
     rng: &mut Rng,
     source: &[u8],
     bounds: (usize, usize),
-    destination: u64,
     (stream, dest): (&mut OriginalGpuStream<'_>, &mut DeviceBuffer<'_>),
     batch: bool,
 ) -> usize {
+    let destination = dest.handle.expect("live buffer").qwen_address();
     let mut expected = vec![0xA5u8; DEST];
     dest.copy_from(&expected).unwrap();
     let mut checked = 0usize;
     for round in 0..rounds() {
         let pieces = build_group(rng, source, bounds, destination, &mut expected);
-        check_round(round, stream, dest, &pieces, batch, &expected);
+        check_round(stream, dest, CopyRound { index: round, pieces: &pieces, uses_batch: batch }, &expected);
         checked += pieces.len();
     }
     checked
@@ -179,14 +178,20 @@ fn build_group<'s>(
     pieces
 }
 
+/// One round of the smoke: its index for failure messages, the pieces copied and whether they go as one batch.
+struct CopyRound<'a> {
+    index: usize,
+    pieces: &'a [(u64, &'a [u8])],
+    uses_batch: bool,
+}
+
 fn check_round(
-    round: usize,
     stream: &mut OriginalGpuStream<'_>,
     dest: &DeviceBuffer<'_>,
-    pieces: &[(u64, &[u8])],
-    batch: bool,
+    copy_round: CopyRound<'_>,
     expected: &[u8],
 ) {
+    let CopyRound { index: round, pieces, uses_batch: batch } = copy_round;
     stream.enqueue_copy_h2d_many(pieces, batch).unwrap_or_else(|e| panic!("round {round}: enqueue failed: {e:?}"));
     stream
         .synchronize()

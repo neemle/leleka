@@ -3,8 +3,8 @@
 use super::contract::{Error, Result, Stage};
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, NativeOutputRole};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadDispatch, NativeHeadSampling, NativeHeadSelection, OriginalGpuGraph,
-    OriginalGpuStream, OriginalNativeEmbed, OriginalNativeHead, OriginalNativeHeadGraphResources,
+    Context, DeviceBuffer, NativeHeadDispatch, NativeHeadPayload, NativeHeadSampling, NativeHeadSelection,
+    OriginalGpuGraph, OriginalGpuStream, OriginalNativeEmbed, OriginalNativeHead, OriginalNativeHeadGraphResources,
     OriginalNativeHeadRows,
 };
 use std::rc::Rc;
@@ -36,6 +36,14 @@ impl<'ctx> OriginalMtpNativeHead<'ctx> {
     }
     pub(in crate::qwen_forward) fn dispatch(&self) -> NativeHeadDispatch {
         self.dispatch
+    }
+    /// This head as the main head the draft head is gathered from, over its own `weights` allocation.
+    pub(in crate::qwen_forward) fn main_head<'a>(
+        &self,
+        weights: &'a DeviceBuffer<'ctx>,
+    ) -> leleka_cuda_driver::OriginalMainHead<'a, 'ctx> {
+        let (kind, columns, vocabulary) = (self.kind, self.columns, self.vocabulary);
+        leleka_cuda_driver::OriginalMainHead { weights, kind, columns, vocabulary }
     }
 }
 pub(in crate::qwen_forward) struct OriginalNativeOutput<'ctx> {
@@ -92,8 +100,14 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
         if !weights.matches(&binding.identity()) {
             return Err(Error::IdentityMismatch);
         }
+        let head = NativeHeadPayload {
+            kind: weights.kind(),
+            columns: weights.columns(),
+            vocabulary: weights.vocabulary(),
+            bytes: weights.bytes(),
+        };
         context
-            .original_native_head(weights.kind(), weights.columns(), weights.vocabulary(), weights.bytes(), dispatch)
+            .original_native_head(head, dispatch)
             .map_err(|e| {
                 eprintln!("OriginalNativeOutput::load: native head refused: {e:?}");
                 driver(e)

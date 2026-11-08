@@ -12,17 +12,14 @@ impl<'ctx> OriginalExpertStager<'ctx> {
     pub fn run_stream_all_forward<'arena, 'loan, T>(
         &mut self,
         rows: OriginalPromptRows<'arena, 'loan, 'ctx>,
-        copy: OriginalGpuStream<'ctx>,
-        compute: OriginalGpuStream<'ctx>,
-        first: u8,
-        end: u8,
-        options: OriginalStreamAllOptions,
-        host_allowance: usize,
+        streams: OriginalStreamPair<'ctx>,
+        pass: OriginalStreamAllPass,
         consumer: impl FnOnce(
             &mut OriginalStreamAllForward<'_, '_, 'arena, 'loan, 'ctx>,
             OriginalPromptRows<'arena, 'loan, 'ctx>,
         ) -> (Result<T>, Option<OriginalPromptRows<'arena, 'loan, 'ctx>>),
     ) -> Result<(T, OriginalStreamAllCompleted<'arena, 'loan, 'ctx>)> {
+        let OriginalStreamAllPass { first, end, options, host_allowance } = pass;
         if first >= end || end > 48 {
             return Err(Error::InvalidQwenShape);
         }
@@ -35,7 +32,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         let resident = resident_spans(&rows, (first, end), count)?;
         let lease = rows.lease_identity();
         let row_count = rows.rows();
-        self.run_stream_all(rows, copy, compute, first, end, options, remaining, move |scope| {
+        self.run_stream_all(rows, streams, OriginalStreamAllPass { host_allowance: remaining, ..pass }, move |scope| {
             run_forward_consumer(scope, (lease, row_count, resident), consumer)
         })
     }

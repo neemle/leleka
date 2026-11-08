@@ -1,5 +1,6 @@
 //! Stage-local Option-B GEMM loan of the ONE model-lifetime native workspace.
 //! No vendor owner, allocation, synchronization or row authority is minted here.
+use crate::ple_batch_ffi::{GdnGemmLayout, GemmDims, GemmOperands};
 use crate::{DeviceBuffer, Error, GdnGemm, GdnStream, GemmShape, NativeBatchWorkspace, Result};
 
 const DEQUANT_BYTES: usize = 10240 * 2560 * 2;
@@ -73,18 +74,9 @@ impl<'loan, 'ctx> NativeGdnGemm<'loan, 'ctx> {
         admit_shape(bf16, &shape)?;
         admit_bytes(bf16, &shape, [x, w, y])?;
         let [xh, wh, yh] = self.admit_owners(context, [x, w, y])?;
-        self.workspace.blas()?.gemm_gdn(
-            bf16,
-            xh,
-            wh,
-            yh,
-            shape.tokens as i32,
-            shape.rows as i32,
-            shape.depth as i32,
-            shape.ldy as i32,
-            shape.y_offset,
-            &shape.beta,
-        )
+        let dims = GemmDims { tokens: shape.tokens as i32, outputs: shape.rows as i32, depth: shape.depth as i32 };
+        let layout = GdnGemmLayout { is_bf16: bf16, ldy: shape.ldy as i32, y_offset: shape.y_offset };
+        self.workspace.blas()?.gemm_gdn(GemmOperands { x: xh, w: wh, y: yh }, dims, layout, &shape.beta)
     }
 
     /// Validates WHOLE actual owners, including the unused dequantized tail; only the fixed matrix prefix is

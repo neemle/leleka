@@ -12,11 +12,10 @@ impl OriginalSessionLayout {
         g: OriginalSessionGeometry,
         cells: usize,
         k: usize,
-        lo: i64,
-        hi: i64,
+        layers: OriginalLayerBounds,
         p: OriginalSessionKvPolicy,
     ) -> Result<Self> {
-        let r = Request { g, cells, k, bounds: (lo, hi), p };
+        let r = Request { g, cells, k, bounds: (layers.lo, layers.hi), p };
         r.check()?;
         let layers = r.layer_range()?;
         let split = r.split(layers)?;

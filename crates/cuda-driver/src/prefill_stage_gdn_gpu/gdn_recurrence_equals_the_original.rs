@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 /// The device, the original kernels' launcher and the staged-kernel module shared by the GDN proofs.
 pub(super) struct Rig<'a> {
@@ -143,7 +144,7 @@ fn rec_case(rig: &Rig<'_>, rng: &mut Rng, (case, t): (usize, usize)) {
     let guard = context.enter().expect("enter");
     let mut args = b.new_args(t, (&b.sout_n, &b.oc_n, &b.wn));
     let started = std::time::Instant::now();
-    rig.stage.launch(crate::prefill_stage::GDN_REC, 192, 128, stream, &mut args).expect("launch");
+    rig.stage.launch(crate::prefill_stage::GDN_REC, LinearLaunch::new(192, 128, stream), &mut args).expect("launch");
     context.driver.api.synchronize().expect("sync");
     let new_ms = started.elapsed().as_secs_f64() * 1e3;
     guard.finish().expect("finish");
@@ -187,7 +188,9 @@ fn kh_case(rig: &Rig<'_>, rng: &mut Rng, case: usize, (t, variant): (usize, u8))
     rig.old.run(vec![b.old_launch(t, (&b.sout_o, &b.oc_o, &b.wo))]);
     let guard = context.enter().expect("enter");
     let mut args = b.new_args(t, (&b.sout_n, &b.oc_n, &b.wn));
-    rig.stage.launch(crate::prefill_stage::GDN_REC_KH, 64, 128, stream, &mut args).expect("launch kh");
+    rig.stage
+        .launch(crate::prefill_stage::GDN_REC_KH, LinearLaunch::new(64, 128, stream), &mut args)
+        .expect("launch kh");
     context.driver.api.synchronize().expect("sync");
     guard.finish().expect("finish");
     // compare the bytes as words: a NaN payload is a value too
@@ -209,28 +212,28 @@ fn kh_case(rig: &Rig<'_>, rng: &mut Rng, case: usize, (t, variant): (usize, u8))
 
 /// Timing on warm data: 20 launches of each recurrence, drained once.
 fn kh_timing(rig: &Rig<'_>, b: &RecBuffers<'_>, t: usize) {
-    let (context, stream) = (rig.context, rig.stream);
     let reps = 20;
+    let (kh, rec) = (LinearLaunch::new(64, 128, rig.stream), LinearLaunch::new(192, 128, rig.stream));
     let t0 = std::time::Instant::now();
     rig.old.run((0..reps).map(|_| b.old_launch(t, (&b.sout_o, &b.oc_o, &b.wo))).collect());
     let old_ms = t0.elapsed().as_secs_f64() * 1e3 / reps as f64;
-    let guard = context.enter().expect("enter");
+    let guard = rig.context.enter().expect("enter");
     let mut keep = Vec::new();
     let t1b = std::time::Instant::now();
     for _ in 0..reps {
         let mut a = b.new_args(t, (&b.sout_n, &b.oc_n, &b.wn));
-        rig.stage.launch(crate::prefill_stage::GDN_REC_KH, 64, 128, stream, &mut a).expect("launch kh");
+        rig.stage.launch(crate::prefill_stage::GDN_REC_KH, kh, &mut a).expect("launch kh");
         keep.push(a);
     }
-    context.driver.api.synchronize().expect("sync");
+    rig.context.driver.api.synchronize().expect("sync");
     let kh_ms = t1b.elapsed().as_secs_f64() * 1e3 / reps as f64;
     let t2 = std::time::Instant::now();
     for _ in 0..reps {
         let mut a = b.new_args(t, (&b.sout_n, &b.oc_n, &b.wn));
-        rig.stage.launch(crate::prefill_stage::GDN_REC, 192, 128, stream, &mut a).expect("launch rec");
+        rig.stage.launch(crate::prefill_stage::GDN_REC, rec, &mut a).expect("launch rec");
         keep.push(a);
     }
-    context.driver.api.synchronize().expect("sync");
+    rig.context.driver.api.synchronize().expect("sync");
     let rec_ms = t2.elapsed().as_secs_f64() * 1e3 / reps as f64;
     guard.finish().expect("finish");
     eprintln!(

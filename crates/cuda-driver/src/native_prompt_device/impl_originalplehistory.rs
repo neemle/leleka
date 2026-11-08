@@ -59,26 +59,78 @@ impl Drop for OriginalPleHistory<'_> {
         let _ = self.close_inner();
     }
 }
-pub(super) fn kernel(v: &mut Vec<C>, family: u8, index: usize, grid: usize, block: u32, args: Vec<A>) {
+/// Grid and block size of one prompt-device kernel launch.
+#[derive(Clone, Copy)]
+pub(super) struct LaunchGeometry {
+    grid: usize,
+    block: u32,
+}
+impl LaunchGeometry {
+    /// A launch of `grid` blocks of `block` threads.
+    pub(super) const fn new(grid: usize, block: u32) -> Self {
+        Self { grid, block }
+    }
+}
+/// The tensor shape a finite scan covers: `width` values per row over `rows` rows.
+#[derive(Clone, Copy)]
+pub(super) struct ScanExtent {
+    width: usize,
+    rows: usize,
+}
+impl ScanExtent {
+    /// A scan over `rows` rows of `width` values.
+    pub(super) const fn new(width: usize, rows: usize) -> Self {
+        Self { width, rows }
+    }
+}
+/// The finite guards a command run is checked against: the rows scanned, the status words per row, the order the guard
+/// slots are arbitrated in and the label of each slot for error messages.
+#[derive(Clone, Copy)]
+pub(super) struct PhaseGuards<'a> {
+    pub(super) rows: usize,
+    pub(super) stride: usize,
+    pub(super) order: &'a [usize],
+    pub(super) labels: &'a [&'static str],
+}
+/// The byte size and required alignment of a weight matrix.
+#[derive(Clone, Copy)]
+pub(super) struct WeightExtent {
+    pub(super) size: usize,
+    pub(super) alignment: u64,
+}
+impl WeightExtent {
+    /// A weight of `size` bytes that must be `alignment`-aligned.
+    pub(super) const fn new(size: usize, alignment: u64) -> Self {
+        Self { size, alignment }
+    }
+}
+/// How a GR read normalises: the RMS-norm epsilon and whether the preceding injection already normed the residual.
+#[derive(Clone, Copy)]
+pub(super) struct GrNormRequest {
+    pub(super) epsilon: f32,
+    pub(super) is_normed: bool,
+}
+pub(super) fn kernel(v: &mut Vec<C>, family: u8, index: usize, geometry: LaunchGeometry, args: Vec<A>) {
+    let LaunchGeometry { grid, block } = geometry;
     v.push(C::Kernel { family, index, grid: grid as u32, block, args: KernelArguments::new(args) })
 }
-pub(super) fn scan_ple(v: &mut Vec<C>, data: BufferHandle, status: BufferHandle, width: usize, t: usize, role: i32) {
+pub(super) fn scan_ple(v: &mut Vec<C>, data: BufferHandle, status: BufferHandle, extent: ScanExtent, role: i32) {
+    let ScanExtent { width, rows: t } = extent;
     kernel(
         v,
         1,
         5,
-        (width * t).div_ceil(256),
-        256,
+        LaunchGeometry::new((width * t).div_ceil(256), 256),
         vec![A::Address(data), A::Address(status), A::I32(width as i32), A::I32(t as i32), A::I32(role)],
     )
 }
-pub(super) fn scan_gr(v: &mut Vec<C>, data: BufferHandle, status: BufferHandle, width: usize, t: usize, role: u32) {
+pub(super) fn scan_gr(v: &mut Vec<C>, data: BufferHandle, status: BufferHandle, extent: ScanExtent, role: u32) {
+    let ScanExtent { width, rows: t } = extent;
     kernel(
         v,
         2,
         4,
-        (width * t).div_ceil(256),
-        256,
+        LaunchGeometry::new((width * t).div_ceil(256), 256),
         vec![A::Address(data), A::Address(status), A::I64(width as i64), A::I64(t as i64), A::U32(role)],
     )
 }

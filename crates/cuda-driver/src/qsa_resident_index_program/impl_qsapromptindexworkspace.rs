@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     /// Runs the index program over device rows already in the arena (`is_decode`: the T1 decode step).
@@ -158,7 +159,11 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         while late.next < late.launches.len() && late.launches[late.next].0 <= upto {
             let started = std::time::Instant::now();
             let (_, grid, entry, block, args) = &mut late.launches[late.next];
-            self.late.as_ref().ok_or(Error::ContextPoisoned)?.launch(*entry, *grid, *block, blas.stream(), args)?;
+            self.late.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+                *entry,
+                LinearLaunch::new(*grid, *block, blas.stream()),
+                args,
+            )?;
             if timed {
                 blas.synchronize()?;
                 let topk = *entry != crate::qsa_late::SCORE_SCAN_FAST;

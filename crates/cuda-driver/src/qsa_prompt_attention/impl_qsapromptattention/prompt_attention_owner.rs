@@ -136,7 +136,6 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         inputs: &QsaAttentionInputs<'_, '_>,
         switches: SelectSwitches,
     ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
-        let QsaPromptSources { stage, kv, snapshot } = sources;
         let caps = self.module.as_ref().ok_or(Error::ContextPoisoned)?.caps();
         let device = DeviceCaps { cc_major: caps[0], cc_minor: caps[1], max_shared_optin: caps[2] };
         let kernel = select(PoolPresence::int8(), Shapes::QWEN, QWEN_SELECTION, device, switches)

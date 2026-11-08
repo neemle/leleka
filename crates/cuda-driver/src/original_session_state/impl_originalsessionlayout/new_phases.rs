@@ -147,7 +147,8 @@ impl Request {
             let price = if j == 0 { &s.first } else { &s.rest };
             let share = rope_share(&qsa, split.qsa_ord0, j)?;
             let at = split.qsa_ord0 + j;
-            qsa[at] = Some(qsa_carve(self.g, self.cells, self.p, at, arena.at(offset, price.charge)?, price, share)?);
+            let shape = OriginalSessionShape { geometry: self.g, cells: self.cells, policy: self.p };
+            qsa[at] = Some(qsa_carve(shape, at, arena.at(offset, price.charge)?, price, share)?);
         }
         Ok(qsa)
     }

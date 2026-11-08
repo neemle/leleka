@@ -2,6 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
+use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars};
 
 impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
     // Closed role shapes, not arbitrary GEMM.
@@ -49,13 +51,17 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         self.reset_status(args, io)?;
         let module = self.launch_pack_and_scans(blas, args, ((t, k), kind, out_gate))?;
         let [alpha, beta0, beta1] = self.scalars.as_ref();
+        let dims = GemmDims { tokens: t as i32, outputs: n as i32, depth: k as i32 };
         if let Some(kind) = kind {
             self.launch_quantized(module, blas, args, ((n, k), kind))?;
-            return blas.gemm_f16(io.packed, io.scratch, io.y, t as i32, n as i32, k as i32, alpha, beta0);
+            let operands = GemmOperands { x: io.packed, w: io.scratch, y: io.y };
+            return blas.gemm_f16(operands, dims, GemmScalars { alpha, beta: beta0 });
         }
-        blas.gemm_bf16(io.high, weight, io.y, t as i32, n as i32, k as i32, alpha, beta0)?;
+        let high = GemmOperands { x: io.high, w: weight, y: io.y };
+        blas.gemm_bf16(high, dims, GemmScalars { alpha, beta: beta0 })?;
         if self.packing == QsaNativePacking::HighAndLow {
-            blas.gemm_bf16(io.low, weight, io.y, t as i32, n as i32, k as i32, alpha, beta1)?;
+            let low = GemmOperands { x: io.low, w: weight, y: io.y };
+            blas.gemm_bf16(low, dims, GemmScalars { alpha, beta: beta1 })?;
         }
         Ok(())
     }
@@ -76,10 +82,18 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
     ) -> Result<&KernelModule> {
         let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
         let pack = if out_gate { &mut args.gate } else { &mut args.pack };
-        module.launch(if out_gate { 1 } else { 0 }, (t * k).div_ceil(256) as u32, 256, blas.stream(), pack)?;
-        module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.input_scan)?;
+        module.launch(
+            if out_gate { 1 } else { 0 },
+            LinearLaunch::new((t * k).div_ceil(256) as u32, 256, blas.stream()),
+            pack,
+        )?;
+        module.launch(2, LinearLaunch::new((t * k).div_ceil(256) as u32, 256, blas.stream()), &mut args.input_scan)?;
         if kind.is_none() && self.packing == QsaNativePacking::HighAndLow {
-            module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.low_scan)?;
+            module.launch(
+                2,
+                LinearLaunch::new((t * k).div_ceil(256) as u32, 256, blas.stream()),
+                &mut args.low_scan,
+            )?;
         }
         Ok(module)
     }
@@ -93,12 +107,10 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
     ) -> Result<()> {
         self.dequant.as_ref().ok_or(Error::ContextPoisoned)?.launch(
             kind.entry(),
-            (n * k / 32).div_ceil(256) as u32,
-            256,
-            blas.stream(),
+            LinearLaunch::new((n * k / 32).div_ceil(256) as u32, 256, blas.stream()),
             &mut args.dequant,
         )?;
-        module.launch(2, (n * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.weight_scan)
+        module.launch(2, LinearLaunch::new((n * k).div_ceil(256) as u32, 256, blas.stream()), &mut args.weight_scan)
     }
     /// Marks both owners failed on any error, keeps the operands alive when the stream or the legacy upload may still
     /// use them, and refuses unknown, unused or non-finite status words.

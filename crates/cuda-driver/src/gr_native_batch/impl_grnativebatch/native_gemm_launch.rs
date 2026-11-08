@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
 
 /// The buffer slots, weight and `n` x `k` shape of one Original GEMM.
 #[derive(Clone, Copy)]
@@ -193,16 +194,19 @@ impl<'ctx> GrNativeBatch<'ctx> {
     ) -> Result<()> {
         let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
         let stream = blas.stream();
-        module.launch(index, count.div_ceil(256) as u32, 256, stream, args)
+        module.launch(index, LinearLaunch::new(count.div_ceil(256) as u32, 256, stream), args)
     }
     /// The Original GEMM over the high image (and the low image for `HighAndLow`); `scalars` is the owned
     /// `[alpha, beta0, beta1]` ABI.
     pub(in super::super) fn gemm(&self, blas: &Blas, roles: GemmRoles, scalars: &[f32; 3]) -> Result<()> {
         let GemmRoles { input, low, weight, output, n, k } = roles;
         let (alpha, beta0, beta1) = (&scalars[0], &scalars[1], &scalars[2]);
-        blas.gemm_bf16(self.handle(input)?, weight, self.handle(output)?, self.tokens as i32, n, k, alpha, beta0)?;
+        let dims = GemmDims { tokens: self.tokens as i32, outputs: n, depth: k };
+        let first = GemmOperands { x: self.handle(input)?, w: weight, y: self.handle(output)? };
+        blas.gemm_bf16(first, dims, GemmScalars { alpha, beta: beta0 })?;
         if self.profile == GrNativeProfile::HighAndLow {
-            blas.gemm_bf16(self.handle(low)?, weight, self.handle(output)?, self.tokens as i32, n, k, alpha, beta1)?;
+            let second = GemmOperands { x: self.handle(low)?, w: weight, y: self.handle(output)? };
+            blas.gemm_bf16(second, dims, GemmScalars { alpha, beta: beta1 })?;
         }
         Ok(())
     }

@@ -11,13 +11,13 @@ impl<'ctx> OriginalMtpActor<'ctx> {
     pub fn adopt(
         context: &'ctx Context<'ctx>,
         plan: OriginalMtpLoadPlan,
-        drafter: OriginalMtpDrafter<'ctx>,
-        ring: &MtpOriginalInt8<'ctx>,
-        weights: Rc<OriginalMtpRetainedFullWeights<'ctx>>,
+        parts: OriginalMtpLoadedParts<'_, 'ctx>,
         evidence: OriginalMtpLoadEvidence,
     ) -> std::result::Result<Self, OriginalMtpLoadFailure> {
+        let OriginalMtpLoadedParts { drafter, ring, weights } = parts;
         let mut drafter = drafter;
-        match Self::admit(context, &plan, &mut drafter, ring, &weights, evidence) {
+        let mut owners = LoadedOwners { drafter: &mut drafter, ring, weights: &weights };
+        match Self::admit(context, &plan, &mut owners, evidence) {
             Ok((kv, disposition, coupled)) => Ok(Self {
                 drafter: Some(drafter),
                 weights,
@@ -41,13 +41,12 @@ impl<'ctx> OriginalMtpActor<'ctx> {
     pub(in super::super) fn admit(
         context: &'ctx Context<'ctx>,
         plan: &OriginalMtpLoadPlan,
-        drafter: &mut OriginalMtpDrafter<'ctx>,
-        ring: &MtpOriginalInt8<'ctx>,
-        weights: &OriginalMtpRetainedFullWeights<'ctx>,
+        owners: &mut LoadedOwners<'_, 'ctx>,
         evidence: OriginalMtpLoadEvidence,
     ) -> std::result::Result<(KvPlan, SetupDisposition, CoupledDraftHost), OriginalMtpLoadFailure> {
         let capture = *plan.capture();
-        Self::check_loaded(context, &capture, drafter, ring, weights, evidence)?;
+        Self::check_loaded(context, &capture, owners, evidence)?;
+        let LoadedOwners { drafter, ring, weights } = owners;
         // The retained state's ACTUAL mode, not a configured one: window ring
         // as planned, or the Original fully-resident retry.
         let kv = plan
@@ -61,11 +60,10 @@ impl<'ctx> OriginalMtpActor<'ctx> {
     fn check_loaded(
         context: &'ctx Context<'ctx>,
         capture: &crate::original_mtp_loader::OriginalMtpCapture,
-        drafter: &mut OriginalMtpDrafter<'ctx>,
-        ring: &MtpOriginalInt8<'ctx>,
-        weights: &OriginalMtpRetainedFullWeights<'ctx>,
+        owners: &mut LoadedOwners<'_, 'ctx>,
         evidence: OriginalMtpLoadEvidence,
     ) -> std::result::Result<(), OriginalMtpLoadFailure> {
+        let LoadedOwners { drafter, ring, weights } = owners;
         drafter.validate_context(context).map_err(inconsistent)?;
         ring.validate_context(context).map_err(inconsistent)?;
         weights.validate_context(context).map_err(inconsistent)?;

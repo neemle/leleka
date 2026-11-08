@@ -263,8 +263,8 @@ fn compose_micro_rows(
     let mut queue = cache.ple_batch_queue(binding, context)?.ok_or(Error::IdentityMismatch)?;
     let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
     let weights = closed_ple_weights(cache, entry)?;
-    let completed =
-        queue.compose(&mut workspace, weights, embedding, streams, &prior.0.history).map_err(ple_driver_error)?;
+    let batch = leleka_cuda_driver::PleBatchSources { embedding, streams, history: &prior.0.history };
+    let completed = queue.compose(&mut workspace, weights, batch).map_err(ple_driver_error)?;
     take_micro_rows(completed, sources.len())
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

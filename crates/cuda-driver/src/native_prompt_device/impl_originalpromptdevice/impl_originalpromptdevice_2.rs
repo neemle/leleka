@@ -186,9 +186,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         rows: &OriginalPromptRows<'_, '_, '_>,
         workspace: &NativeBatchWorkspace<'_>,
         b: &DeviceBuffer<'_>,
-        size: usize,
-        alignment: u64,
+        extent: WeightExtent,
     ) -> Result<BufferHandle> {
+        let WeightExtent { size, alignment } = extent;
         let h = self.weight_handle(b, size, alignment)?;
         workspace.reject_alias(h, size)?;
         if h.overlaps(size, self.status()?, self.capacity * 40) {

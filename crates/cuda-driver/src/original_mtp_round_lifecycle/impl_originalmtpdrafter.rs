@@ -30,18 +30,15 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
 
     /// Concrete genuine-source preparation for the literal public prefill host
     /// loop. This returns NO successful-KV product and enqueues no CUDA work.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan_public_prefill<'source, 'arena, 'loan>(
         &self,
-        residual: Option<&'source OriginalDeviceResidual<'arena, 'loan, 'ctx>>,
+        request: OriginalMtpPrefillRequest<'source, 'arena, 'loan, 'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
         prior: &MtpInt8Snapshot,
-        tokens: &'source [i32],
-        cell0: usize,
         settings: &DraftSettings,
-        sync: OriginalMtpPrefillSync,
     ) -> Result<OriginalMtpPrefillPlan<'source, 'arena, 'loan, 'ctx>> {
-        self.check_prefill_inputs(residual, ring, prior, tokens, cell0)?;
+        let OriginalMtpPrefillRequest { residual, tokens, cell0, sync } = request;
+        self.check_prefill_inputs(request, ring, prior)?;
         // Loaded existing owner is the literal fixed-window branch. A future
         // custom-window SessionState must expose its own authenticated geometry,
         // not pass a guessed cutoff to this method.
@@ -62,12 +59,11 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     }
     fn check_prefill_inputs(
         &self,
-        residual: Option<&OriginalDeviceResidual<'_, '_, 'ctx>>,
+        request: OriginalMtpPrefillRequest<'_, '_, '_, 'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
         prior: &MtpInt8Snapshot,
-        tokens: &[i32],
-        cell0: usize,
     ) -> Result<()> {
+        let OriginalMtpPrefillRequest { residual, tokens, cell0, .. } = request;
         self.check_prefill_ring(ring, prior)?;
         if cell0.checked_add(tokens.len()).is_none_or(|e| e > MTP_ORIGINAL_MAX_CELLS) {
             return Err(Error::InvalidProjectionShape);

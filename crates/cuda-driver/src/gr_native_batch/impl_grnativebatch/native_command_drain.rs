@@ -3,6 +3,7 @@
 use super::native_gemm_launch::GemmRoles;
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::LinearLaunch;
 
 /// The retained host ABI and staging of one drain: the eligible stages, the zeroed status words, the kernel
 /// arguments and the status readback.
@@ -286,9 +287,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
         // Original gr_norm_rs block topology T*HC blocks, 256 threads.
         self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
             0,
-            (self.tokens * 4) as u32,
-            256,
-            blas.stream(),
+            LinearLaunch::new((self.tokens * 4) as u32, 256, blas.stream()),
             &mut args[0],
         )?;
         self.launch(blas, 5, self.tokens * 10240, &mut args[1])?;

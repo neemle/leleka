@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
 
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, capacity: usize) -> Result<Self> {
@@ -91,14 +92,8 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         Ok(())
     }
-    pub(in super::super) fn scan(
-        &self,
-        commands: &mut Vec<Command>,
-        source: BufferHandle,
-        elements: usize,
-        half: bool,
-        slot: usize,
-    ) -> Result<()> {
+    pub(in super::super) fn scan(&self, commands: &mut Vec<Command>, target: ScanTarget, slot: usize) -> Result<()> {
+        let ScanTarget { source, elements, is_half: half } = target;
         let status = self.handle(&self.status, STATUS)?.checked_subspan(STATUS, slot * 4, 4)?;
         kernel(
             commands,
@@ -122,7 +117,8 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         let status = self.handle(&self.status, STATUS)?;
         let zero = blank(STATUS)?;
         let mut got = blank(STATUS)?;
-        let (outcome, retain) = self.run_device(workspace, status, &mut commands, &zero, &mut got)?;
+        let staging = StatusStaging { zero: &zero, readback: &mut got };
+        let (outcome, retain) = self.run_device(workspace, status, &mut commands, staging)?;
         if retain {
             std::mem::forget((commands, zero, got));
             self.context.retain_driver();
@@ -139,9 +135,9 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         workspace: &mut NativeBatchWorkspace<'ctx>,
         status: BufferHandle,
         commands: &mut [Command],
-        zero: &[u8],
-        got: &mut [u8],
+        staging: StatusStaging<'_>,
     ) -> Result<(Result<()>, bool)> {
+        let StatusStaging { zero, readback: got } = staging;
         let blas = workspace.blas()?;
         let guard = self.context.enter()?;
         let mut operation = self.issue(blas, status, zero, commands);
@@ -185,14 +181,17 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         match command {
             Command::Kernel { dequant, index, grid, args } => {
                 let module = if *dequant { &self.dequant } else { &self.moe };
-                module.as_ref().ok_or(Error::ContextPoisoned)?.launch(*index, *grid, 256, blas.stream(), args)
+                module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+                    *index,
+                    LinearLaunch::new(*grid, 256, blas.stream()),
+                    args,
+                )
             }
             Command::Gemm { bf16, input, weight, output, t, n, k, beta } => {
-                if *bf16 {
-                    blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
-                } else {
-                    blas.gemm_f16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
-                }
+                let operands = GemmOperands { x: *input, w: *weight, y: *output };
+                let dims = GemmDims { tokens: *t, outputs: *n, depth: *k };
+                let scalars = GemmScalars { alpha: &1.0, beta };
+                if *bf16 { blas.gemm_bf16(operands, dims, scalars) } else { blas.gemm_f16(operands, dims, scalars) }
             }
         }
     }

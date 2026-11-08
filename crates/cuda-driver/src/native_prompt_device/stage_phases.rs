@@ -214,11 +214,11 @@ pub(super) fn stage_commands(sp: &StageSpans) -> Result<Vec<C>> {
     v.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
     if let Some(h) = sp.updates_h {
         let update = vec![A::Address(sp.cache_h), A::Address(h), A::U32(sp.misses as u32)];
-        kernel(&mut v, 3, 0, (sp.misses * 64).div_ceil(256), 256, update);
+        kernel(&mut v, 3, 0, LaunchGeometry::new((sp.misses * 64).div_ceil(256), 256), update);
     }
-    kernel(&mut v, 3, 1, (t * 16 * 160).div_ceil(256), 256, decode_arguments(sp));
-    kernel(&mut v, 3, 2, (t * 2560).div_ceil(256), 256, broadcast_arguments(sp));
-    scan_gr(&mut v, sp.rh, flags, 10240, t, 7);
+    kernel(&mut v, 3, 1, LaunchGeometry::new((t * 16 * 160).div_ceil(256), 256), decode_arguments(sp));
+    kernel(&mut v, 3, 2, LaunchGeometry::new((t * 2560).div_ceil(256), 256), broadcast_arguments(sp));
+    scan_gr(&mut v, sp.rh, flags, ScanExtent::new(10240, t), 7);
     Ok(v)
 }
 
@@ -257,6 +257,6 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         v: Vec<C>,
         t: usize,
     ) -> Result<()> {
-        self.run(lease, workspace, v, t, 8, &STAGE_ORDER, &STAGE_NAMES)
+        self.run(lease, workspace, v, PhaseGuards { rows: t, stride: 8, order: &STAGE_ORDER, labels: &STAGE_NAMES })
     }
 }

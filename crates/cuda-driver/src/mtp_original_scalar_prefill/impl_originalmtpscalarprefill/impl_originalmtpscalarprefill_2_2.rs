@@ -145,12 +145,11 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     }
     pub(in super::super) fn external(
         &self,
-        rows: &OriginalPromptRows<'_, '_, '_>,
-        w: &NativeBatchWorkspace<'_>,
-        ring: &MtpOriginalInt8<'_>,
+        owners: &ExternalOwners<'_, '_, '_, '_>,
         b: &DeviceBuffer<'_>,
         n: usize,
     ) -> Result<BufferHandle> {
+        let ExternalOwners { rows, workspace: w, ring } = *owners;
         checked(self.context, b, n)?;
         let h = b.handle.ok_or(Error::ContextPoisoned)?;
         w.reject_alias(h, n)?;

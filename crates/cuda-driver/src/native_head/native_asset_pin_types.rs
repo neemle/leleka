@@ -37,6 +37,15 @@ pub struct NativeHeadSampling<'a, 'ctx> {
     pub path: SamplerPath,
     pub enabled: bool,
 }
+/// The bytes of a native output head as the model file stores them: its quantisation kind, the column count, the
+/// vocabulary rows and the raw row payload.
+#[derive(Clone, Copy)]
+pub struct NativeHeadPayload<'a> {
+    pub kind: u32,
+    pub columns: usize,
+    pub vocabulary: usize,
+    pub bytes: &'a [u8],
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeHeadDispatch {
     pub multi_exact: bool,
