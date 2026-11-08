@@ -375,6 +375,8 @@ pub(crate) use pcie_fast_kernel_fn::shared_attributes;
 #[path = "original_verify_window_moe/plan_f32_to_bf16_fn.rs"]
 mod plan_f32_to_bf16_fn;
 #[allow(unused_imports)]
+pub(crate) use plan_f32_to_bf16_fn::BatchedRows;
+#[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16_fn::expert_scratch;
 #[allow(unused_imports)]
 use plan_f32_to_bf16_fn::plan_f32_to_bf16;
@@ -388,6 +390,8 @@ pub(crate) use plan_f32_to_bf16_fn::plan_router;
 pub(crate) use plan_f32_to_bf16_fn::plan_shared_expert;
 #[path = "original_verify_window_moe/plan_expert_groups_fn.rs"]
 mod plan_expert_groups_fn;
+#[allow(unused_imports)]
+pub(crate) use plan_expert_groups_fn::ExpertGroupSite;
 #[allow(unused_imports)]
 pub(crate) use plan_expert_groups_fn::plan_combine;
 #[allow(unused_imports)]

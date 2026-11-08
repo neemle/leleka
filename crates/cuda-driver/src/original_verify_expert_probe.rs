@@ -198,8 +198,20 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
         let arena = ProbeArena(&self.bank()?.physical);
         Ok(GroupPlans {
             quantize: moe::plan_quantize_expert_input(&arena, g, &knobs, group)?,
-            vram: moe::plan_expert_groups(&arena, g, &knobs, &self.formats, layer, group, ExpertTier::Vram)?,
-            pcie: moe::plan_expert_groups(&arena, g, &knobs, &self.formats, layer, group, ExpertTier::Pcie)?,
+            vram: moe::plan_expert_groups(
+                &arena,
+                g,
+                &knobs,
+                &self.formats,
+                moe::ExpertGroupSite { layer, rows: group, tier: ExpertTier::Vram },
+            )?,
+            pcie: moe::plan_expert_groups(
+                &arena,
+                g,
+                &knobs,
+                &self.formats,
+                moe::ExpertGroupSite { layer, rows: group, tier: ExpertTier::Pcie },
+            )?,
             hit_add: moe::plan_hit_add(&arena, g, group)?,
         })
     }

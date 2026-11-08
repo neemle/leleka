@@ -28,6 +28,21 @@ pub(super) fn plan_route(logits: u64, ids: u64, weights: u64, tokens: usize) -> 
     )
 }
 
+/// The rows of a group and whether the recorder plans them in the batched decode form (`dec_batch`; for the router
+/// also `n > 1` and the native router).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BatchedRows {
+    pub rows: Rows,
+    pub batched: bool,
+}
+impl BatchedRows {
+    /// The `rows` of a group planned batched or per row.
+    #[inline]
+    pub(crate) const fn new(rows: Rows, batched: bool) -> Self {
+        Self { rows, batched }
+    }
+}
+
 /// The router of a group: Router logits and top-10 for rows `[tb, te)`.
 ///
 /// `batched` is the recorder's `dec_batch && n > 1 && native_router` (NE == 512, K == 10): ONE logits GEMV
@@ -40,9 +55,9 @@ pub(crate) fn plan_router(
     g: &OriginalVerifyGeometry,
     knobs: &MoeKnobs,
     router: u64,
-    rows: Rows,
-    batched: bool,
+    group: BatchedRows,
 ) -> Result<Vec<Launch>> {
+    let BatchedRows { rows, batched } = group;
     let n = check_rows(g, rows)?;
     let (n_embd, ne, k, tb) = (g.n, g.experts, g.k, rows.begin);
     if ne != 512 || k != 10 {
@@ -153,9 +168,9 @@ pub(crate) fn plan_shared_expert(
     g: &OriginalVerifyGeometry,
     knobs: &MoeKnobs,
     w: &MoeLayerAddrs,
-    rows: Rows,
-    dec_batch: bool,
+    group: BatchedRows,
 ) -> Result<Vec<Launch>> {
+    let BatchedRows { rows, batched: dec_batch } = group;
     let n = check_rows(g, rows)?;
     let (n_embd, n_ff, tb) = (g.n, g.ff, rows.begin);
     let xm = f32s(arena, "mixed", tb * n_embd, n * n_embd)?;

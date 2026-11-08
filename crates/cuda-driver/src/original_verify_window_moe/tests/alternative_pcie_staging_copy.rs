@@ -99,7 +99,7 @@ fn asset_list_names_every_module_once() {
 fn batched_router_is_one_gemv_and_one_top10_over_the_groups_rows() {
     let m = map();
     let g = test_geometry();
-    let l = plan_router(&m, &g, &MoeKnobs::mode17(), 0x9000_0000, rows(3, 8, 1), true).unwrap();
+    let l = plan_router(&m, &g, &MoeKnobs::mode17(), 0x9000_0000, BatchedRows::new(rows(3, 8, 1), true)).unwrap();
     assert_eq!(l.len(), 2);
     // bf16_gemv_fp32_mmvf_multi(mixed + 3*N, N, w, logits + 3*NE, NE, N, NE, 5): block 256, 5 rows -> 8-col kernel
     assert!(l[0].entry.contains("ILi256ELi8EE"));
@@ -130,7 +130,7 @@ fn batched_router_uses_the_four_column_kernel_up_to_four_rows() {
     let m = map();
     let g = test_geometry();
     for n in 2..=4usize {
-        let l = plan_router(&m, &g, &MoeKnobs::mode17(), 0x9000_0000, rows(0, n, 0), true).unwrap();
+        let l = plan_router(&m, &g, &MoeKnobs::mode17(), 0x9000_0000, BatchedRows::new(rows(0, n, 0), true)).unwrap();
         assert!(l[0].entry.contains("ILi256ELi4EE"), "{n}");
         assert_eq!(l[1].grid, [n as u32, 1, 1]);
     }
@@ -140,7 +140,7 @@ fn batched_router_uses_the_four_column_kernel_up_to_four_rows() {
 fn per_row_router_follows_moe_route_for_every_row() {
     let m = map();
     let g = test_geometry();
-    let l = plan_router(&m, &g, &MoeKnobs::mode17(), 0x9000_0000, rows(1, 3, 0), false).unwrap();
+    let l = plan_router(&m, &g, &MoeKnobs::mode17(), 0x9000_0000, BatchedRows::new(rows(1, 3, 0), false)).unwrap();
     // row 1: bf16_gemv_fp32_mmvf(mixed + N, w, logits + NE, N, NE) + native_router_top10; then row 2
     assert_eq!(entries(&l), ["mtp_full_mmvf256", "mtp_full_route", "mtp_full_mmvf256", "mtp_full_route"]);
     assert_eq!(l[0].grid, [512, 1, 1]);
@@ -162,7 +162,7 @@ fn generic_router_is_the_original_router_top10_launch() {
     let g = test_geometry();
     let mut knobs = MoeKnobs::mode17();
     knobs.native_router = false;
-    let l = plan_router(&m, &g, &knobs, 0x9000_0000, rows(0, 1, 0), false).unwrap();
+    let l = plan_router(&m, &g, &knobs, 0x9000_0000, BatchedRows::new(rows(0, 1, 0), false)).unwrap();
     assert_eq!(l.len(), 2);
     // threads = 512, smem = 512 (taken) + 512*8 (doubles) + 512*4 (floats) = 6656
     assert_eq!((l[1].grid, l[1].block, l[1].shared), ([1, 1, 1], [512, 1, 1], 6656));
@@ -179,7 +179,10 @@ fn generic_router_is_the_original_router_top10_launch() {
     );
     assert_abi(&l);
     // the batched launch needs the native router
-    assert_eq!(plan_router(&m, &g, &knobs, 0x9000_0000, rows(0, 2, 0), true).unwrap_err(), Error::InvalidQwenShape);
+    assert_eq!(
+        plan_router(&m, &g, &knobs, 0x9000_0000, BatchedRows::new(rows(0, 2, 0), true)).unwrap_err(),
+        Error::InvalidQwenShape
+    );
 }
 
 #[test]
@@ -188,7 +191,7 @@ fn router_fails_closed_precisely_without_native_bf16_and_on_bad_shapes() {
     let g = test_geometry();
     let mut knobs = MoeKnobs::mode17();
     knobs.native_bf16 = false;
-    let e = plan_router(&m, &g, &knobs, 1, rows(0, 1, 0), false).unwrap_err();
+    let e = plan_router(&m, &g, &knobs, 1, BatchedRows::new(rows(0, 1, 0), false)).unwrap_err();
     match e {
         Error::InvalidDriverValue(s) => {
             assert!(s.starts_with("Original verifier producer unavailable: router: "), "{s}")
@@ -196,13 +199,13 @@ fn router_fails_closed_precisely_without_native_bf16_and_on_bad_shapes() {
         other => panic!("{other:?}"),
     }
     // the batched path never needs the bf16 conversion
-    assert!(plan_router(&m, &g, &knobs, 0x9000_0000, rows(0, 2, 0), true).is_ok());
+    assert!(plan_router(&m, &g, &knobs, 0x9000_0000, BatchedRows::new(rows(0, 2, 0), true)).is_ok());
     // batched with one row, empty rows, rows past the window, group C
     let mode = MoeKnobs::mode17();
-    assert!(plan_router(&m, &g, &mode, 1, rows(0, 1, 0), true).is_err());
-    assert!(plan_router(&m, &g, &mode, 1, rows(2, 2, 0), false).is_err());
-    assert!(plan_router(&m, &g, &mode, 1, rows(0, 9, 0), false).is_err());
-    assert!(plan_router(&m, &g, &mode, 1, rows(0, 1, 2), false).is_err());
+    assert!(plan_router(&m, &g, &mode, 1, BatchedRows::new(rows(0, 1, 0), true)).is_err());
+    assert!(plan_router(&m, &g, &mode, 1, BatchedRows::new(rows(2, 2, 0), false)).is_err());
+    assert!(plan_router(&m, &g, &mode, 1, BatchedRows::new(rows(0, 9, 0), false)).is_err());
+    assert!(plan_router(&m, &g, &mode, 1, BatchedRows::new(rows(0, 1, 2), false)).is_err());
 }
 
 // ---- shared expert -----------------------------------------------------------------------
@@ -262,7 +265,7 @@ fn assert_shared_expert_down_and_gate(m: &LayoutMap, l: &[Launch]) {
 fn batched_shared_expert_runs_the_shared_expert_multi_sequence_in_order() {
     let m = map();
     let g = test_geometry();
-    let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), rows(2, 6, 1), true).unwrap();
+    let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), BatchedRows::new(rows(2, 6, 1), true)).unwrap();
     // f32_to_bf16_bulk(4 rows), quantize x, MMVQ gate, MMVQ up, swiglu, quantize h, MMVQ down,
     // gate GEMV (multi), sigmoid (multi), scale rows
     assert_eq!(l.len(), 10);
@@ -275,7 +278,7 @@ fn batched_shared_expert_runs_the_shared_expert_multi_sequence_in_order() {
 fn single_row_shared_expert_uses_the_per_token_gate_and_single_row_projections() {
     let m = map();
     let g = test_geometry();
-    let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), rows(0, 1, 0), true).unwrap();
+    let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), BatchedRows::new(rows(0, 1, 0), true)).unwrap();
     // bulk, quantize, gate, up, swiglu, quantize, down, [mmvf + sigmoid], scale
     assert_eq!(l.len(), 10);
     assert_eq!((l[2].entry, l[6].entry), ("head_n8_s0", "head_n8_s1"));
@@ -291,7 +294,8 @@ fn single_row_shared_expert_uses_the_per_token_gate_and_single_row_projections()
 fn shared_expert_without_dec_batch_converts_and_gates_one_row_at_a_time() {
     let m = map();
     let g = test_geometry();
-    let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), rows(1, 3, 0), false).unwrap();
+    let l =
+        plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), BatchedRows::new(rows(1, 3, 0), false)).unwrap();
     // 2 conversions, the six projection / activation launches, 2 x (mmvf + sigmoid), scale
     assert_eq!(l.len(), 2 + 6 + 4 + 1);
     assert_eq!(

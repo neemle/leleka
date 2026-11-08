@@ -5,13 +5,22 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The VRAM tier's group of `rows` in `layer`.
+fn vram_site(layer: usize, rows: Rows) -> ExpertGroupSite {
+    ExpertGroupSite { layer, rows, tier: ExpertTier::Vram }
+}
+/// The PCIe tier's group of `rows` in `layer`.
+fn pcie_site(layer: usize, rows: Rows) -> ExpertGroupSite {
+    ExpertGroupSite { layer, rows, tier: ExpertTier::Pcie }
+}
+
 #[test]
 fn shared_gate_without_native_bf16_extra_reads_the_bf16_activation() {
     let m = map();
     let g = test_geometry();
     let mut knobs = MoeKnobs::mode17();
     knobs.native_bf16_extra = false;
-    let l = plan_shared_expert(&m, &g, &knobs, &weights(), rows(0, 2, 0), true).unwrap();
+    let l = plan_shared_expert(&m, &g, &knobs, &weights(), BatchedRows::new(rows(0, 2, 0), true)).unwrap();
     // one scalar_gate_kernel<<<1, 256>>>(x_bf16 + t*N, w, g + t, N) per token, no GEMV / sigmoid
     let gates: Vec<&Launch> = l.iter().filter(|x| x.entry.ends_with("scalar_gate_kernelEPKtS3_Pfi")).collect();
     assert_eq!(gates.len(), 2);
@@ -29,7 +38,8 @@ fn shared_expert_covers_every_window_size() {
     let m = map();
     let g = test_geometry();
     for n in 1..=8usize {
-        let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), rows(0, n, 0), true).unwrap();
+        let l =
+            plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), BatchedRows::new(rows(0, n, 0), true)).unwrap();
         assert_eq!(l.last().unwrap().grid, [20, n as u32, 1]);
         assert_eq!(l[4].grid, [(640 * n).div_ceil(128) as u32, 1, 1]);
         assert_abi(&l);
@@ -167,7 +177,7 @@ fn assert_vram_swiglu_quantize_down(m: &LayoutMap, l: &[Launch]) {
 fn vram_tier_reads_the_first_plan_arrays() {
     let m = map();
     let g = test_geometry();
-    let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), 5, rows(0, 3, 0), ExpertTier::Vram);
+    let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), vram_site(5, rows(0, 3, 0)));
     // the plan itself is pure data
     let l = l.unwrap();
     assert_eq!(entries(&l).len(), 4);
@@ -181,7 +191,7 @@ fn pcie_tier_uses_the_second_pointer_start_and_count_of_the_group() {
     let m = map();
     let g = test_geometry();
     // group B of a 5-row window: rows 3..5, plan block of group 1 (664 words further)
-    let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), 0, rows(3, 5, 1), ExpertTier::Pcie).unwrap();
+    let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), pcie_site(0, rows(3, 5, 1))).unwrap();
     let plan = |word: usize| at(&m, "plan", (664 + word) * 4);
     assert_eq!(
         l[0].args[..5],
@@ -204,7 +214,7 @@ fn expert_groups_pick_the_kernels_of_the_layers_formats() {
     fmts[9] = (13, 7);
     let f = OriginalVerifyExpertFormats::new(fmts, 2560, 640).unwrap();
     let pick = |layer: usize| {
-        let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, layer, rows(0, 1, 0), ExpertTier::Vram).unwrap();
+        let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, vram_site(layer, rows(0, 1, 0))).unwrap();
         (l[0].entry, l[3].entry)
     };
     assert_eq!(pick(0), ("window_moe_gu_16", "window_moe_down_20"));
@@ -213,7 +223,7 @@ fn expert_groups_pick_the_kernels_of_the_layers_formats() {
     assert_eq!(pick(9), ("window_moe_gu_13", "window_moe_down_7"));
     // every launch names an entry of its asset
     for t in 0..8usize {
-        let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, 7, rows(0, t + 1, 0), ExpertTier::Pcie).unwrap();
+        let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, pcie_site(7, rows(0, t + 1, 0))).unwrap();
         assert_eq!(l[0].grid[1], ((t + 1) * 10) as u32);
         assert_eq!(l[3].grid[1], ((t + 1) * 10) as u32);
     }
@@ -250,12 +260,9 @@ fn assert_gu_swiglu_layer_fallbacks(
     on: &MoeKnobs,
     f: &OriginalVerifyExpertFormats,
 ) {
+    assert_eq!(entries(&plan_expert_groups(m, g, on, f, vram_site(7, rows(0, 3, 0))).unwrap())[0], "window_moe_gu_12");
     assert_eq!(
-        entries(&plan_expert_groups(m, g, on, f, 7, rows(0, 3, 0), ExpertTier::Vram).unwrap())[0],
-        "window_moe_gu_12"
-    );
-    assert_eq!(
-        entries(&plan_expert_groups(m, g, on, f, 8, rows(0, 3, 0), ExpertTier::Pcie).unwrap())[0],
+        entries(&plan_expert_groups(m, g, on, f, pcie_site(8, rows(0, 3, 0))).unwrap())[0],
         "sm120_moe_gu_swiglu_22"
     );
 }
@@ -270,8 +277,8 @@ fn gu_swiglu_replaces_gate_up_swiglu_and_quantize_by_one_launch_and_keeps_the_do
     let f = OriginalVerifyExpertFormats::new(fmts, 2560, 640).unwrap();
     let mut on = MoeKnobs::mode17();
     on.gu_swiglu = true;
-    let off = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, 0, rows(0, 3, 0), ExpertTier::Vram).unwrap();
-    let fused = plan_expert_groups(&m, &g, &on, &f, 0, rows(0, 3, 0), ExpertTier::Vram).unwrap();
+    let off = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, vram_site(0, rows(0, 3, 0))).unwrap();
+    let fused = plan_expert_groups(&m, &g, &on, &f, vram_site(0, rows(0, 3, 0))).unwrap();
     assert_eq!(entries(&fused), ["sm120_moe_gu_swiglu_16", "window_moe_down_20"]);
     assert_eq!((fused[0].grid, fused[0].block, fused[0].shared), ([20, 30, 1], [512, 1, 1], 0));
     assert_gu_swiglu_arguments(&fused, &off);
@@ -286,22 +293,22 @@ fn expert_groups_refuse_s2_and_a_mismatched_geometry() {
     let mut s2 = MoeKnobs::mode17();
     s2.native_experts = false;
     assert!(matches!(
-        plan_expert_groups(&m, &g, &s2, &formats(), 0, rows(0, 1, 0), ExpertTier::Vram),
+        plan_expert_groups(&m, &g, &s2, &formats(), vram_site(0, rows(0, 1, 0))),
         Err(Error::InvalidDriverValue(s)) if s.contains("expert_groups")
     ));
     let other = OriginalVerifyExpertFormats::new([(16, 20); WINDOW_LAYERS], 2560, 1280).unwrap();
     assert_eq!(
-        plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &other, 0, rows(0, 1, 0), ExpertTier::Vram).unwrap_err(),
+        plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &other, vram_site(0, rows(0, 1, 0))).unwrap_err(),
         Error::InvalidQwenShape
     );
-    assert!(plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), 48, rows(0, 1, 0), ExpertTier::Vram).is_err());
+    assert!(plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), vram_site(48, rows(0, 1, 0))).is_err());
 }
 
 #[test]
 fn expert_launches_load_when_sealed_and_are_refused_on_a_corrupted_pin() {
     let m = map();
     let g = test_geometry();
-    let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), 0, rows(0, 1, 0), ExpertTier::Vram).unwrap();
+    let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), vram_site(0, rows(0, 1, 0))).unwrap();
     assert!(std::ptr::eq(l[0].asset, &EXPERTS));
     assert!(l[0].asset.sealed().is_ok());
     assert!(l[1].asset.sealed().is_ok());

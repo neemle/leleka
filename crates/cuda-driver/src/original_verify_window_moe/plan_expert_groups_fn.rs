@@ -6,6 +6,14 @@ use super::*;
 /// The row arena the planners read, as a trait object (one place names the dyn).
 type Arena<'a> = &'a dyn ArenaMap;
 
+/// The routed experts one tier computes for a group: the layer, the group's rows and the tier.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ExpertGroupSite {
+    pub layer: usize,
+    pub rows: Rows,
+    pub tier: ExpertTier,
+}
+
 /// `grouped(gp, gs, gn)` of `post`: `native_expert_grouped(L, ...)` for one tier, `L` the layer's native
 /// layout and `cap = n * K` groups / entries.
 pub(crate) fn plan_expert_groups(
@@ -13,10 +21,9 @@ pub(crate) fn plan_expert_groups(
     g: &OriginalVerifyGeometry,
     knobs: &MoeKnobs,
     formats: &OriginalVerifyExpertFormats,
-    layer: usize,
-    rows: Rows,
-    tier: ExpertTier,
+    site: ExpertGroupSite,
 ) -> Result<Vec<Launch>> {
+    let ExpertGroupSite { layer, rows, tier } = site;
     let n = check_rows(g, rows)?;
     if !knobs.native_experts {
         return unavailable!(
