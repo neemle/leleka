@@ -13,7 +13,7 @@ use super::{
     moe_route::MoeRouteStage,
     output::OutputStage,
     qsa_attention::QsaAttentionStage,
-    qsa_index::QsaIndexStage,
+    qsa_index::{QsaIndexStage, QsaPrepareRequest},
     session::{QwenSession, QwenStepTxn, TargetStepOrigin},
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, ModelBinding};

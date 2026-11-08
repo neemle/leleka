@@ -4,7 +4,7 @@ use super::{
     contract::{Error, LayerId, Result, TokenLayer},
     dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
-    qsa_index::{QsaPrior, driver_error, project, validate_values},
+    qsa_index::{QsaLayerProjection, QsaPrior, driver_error, project, validate_values},
     qsa_prompt_index::PromptIndexDevices,
     session::QwenStepTxn,
 };
@@ -281,7 +281,8 @@ impl DecodeRows {
     ) -> Result<Self> {
         // Each result is from the actual closed scalar CUDA projection producer.
         // No caller supplies bytes/floats as a completed role certificate.
-        let one = |role| project(context, binding, &entry.weights, role, input.mixed(), Some(cache));
+        let layer = QsaLayerProjection { context, binding, weights: &entry.weights };
+        let one = |role| project(layer, role, input.mixed(), Some(cache));
         let raw = one(QsaMatrixRole::IndexK)?;
         let k = one(QsaMatrixRole::K)?;
         let v = one(QsaMatrixRole::V)?;

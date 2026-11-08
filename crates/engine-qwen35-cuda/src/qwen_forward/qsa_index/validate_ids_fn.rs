@@ -151,6 +151,7 @@ pub(in super::super) fn project_scratch_out_numeric(
     if activation.len() != 6144 * 4 || output.len() != 2560 * 4 {
         return Err(Error::InvalidDimension);
     }
-    dispatch_projection(context, matrix, activation, output, kind, 6144, 2560).map_err(driver_error)?;
+    dispatch_projection(context, matrix, activation, output, QsaMatrixLayout { kind, columns: 6144, rows: 2560 })
+        .map_err(driver_error)?;
     download(output, 2560)
 }

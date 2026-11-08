@@ -201,7 +201,8 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
             }
         }
         let entry = self.entries[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-        let ids = select_with_keys(self.context, &entry.buffer, &next.0.dead, iq, p, true)?;
+        let query = BlockQuery { dead: &next.0.dead, index_query: iq, position: p, is_retained: true };
+        let ids = select_with_keys(self.context, &entry.buffer, query)?;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         combined_qsa_observer::action(match action {
             Update::Reload => 0,

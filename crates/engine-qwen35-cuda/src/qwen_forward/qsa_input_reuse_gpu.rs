@@ -105,6 +105,11 @@ fn prove_parity(context: &Context<'_>, binding: &BindingIdentity, scratch: &RefC
     assert_eq!(context.allocated_bytes(), INPUT_BYTES);
 }
 
+/// A BF16 projection through 2560 columns and `rows` rows.
+fn bf16_layout(rows: usize) -> QsaMatrixLayout {
+    QsaMatrixLayout { kind: QsaMatrixKind::Bf16, columns: 2560, rows }
+}
+
 fn prove_role(
     context: &Context<'_>,
     binding: &BindingIdentity,
@@ -117,7 +122,7 @@ fn prove_role(
     let matrix = bytes_upload(context, &bytes);
     let fresh = upload(context, input).unwrap();
     let mut output = allocate(context, rows).unwrap();
-    dispatch_projection(context, &matrix, &fresh, &mut output, QsaMatrixKind::Bf16, 2560, rows).unwrap();
+    dispatch_projection(context, &matrix, &fresh, &mut output, bf16_layout(rows)).unwrap();
     let expected = download(&output, rows).unwrap();
     output.release().unwrap();
     fresh.release().unwrap();
@@ -126,7 +131,7 @@ fn prove_role(
     let mut retained_input = vec![0; INPUT_BYTES];
     admitted.copy_to(&mut retained_input).unwrap();
     assert_eq!(retained_input, input.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
-    let actual = project_input_numeric(context, &matrix, QsaMatrixKind::Bf16, 2560, rows, lease).unwrap();
+    let actual = project_input_numeric(context, &matrix, bf16_layout(rows), lease).unwrap();
     exact(&actual, &expected);
     assert_eq!(context.allocated_bytes(), charged);
     let mut unchanged = vec![0; bytes.len()];
@@ -197,19 +202,13 @@ fn prove_late_nan(context: &Context<'_>, failed: &Rc<Cell<bool>>, lease: &QsaInp
     bytes[end - 2..].copy_from_slice(&0x7fc1u16.to_le_bytes());
     let matrix = bytes_upload(context, &bytes);
     let charged = context.allocated_bytes();
-    assert_eq!(
-        project_input_numeric(context, &matrix, QsaMatrixKind::Bf16, 2560, 128, lease).err(),
-        Some(Error::NonFinite)
-    );
+    assert_eq!(project_input_numeric(context, &matrix, bf16_layout(128), lease).err(), Some(Error::NonFinite));
     assert_eq!(context.allocated_bytes(), charged);
     assert!(!failed.get());
     matrix.release().unwrap();
     let matrix = bytes_upload(context, &[0; 2]);
     let charged = context.allocated_bytes();
-    assert_eq!(
-        project_input_numeric(context, &matrix, QsaMatrixKind::Bf16, 2560, 128, lease).err(),
-        Some(Error::InvalidDimension)
-    );
+    assert_eq!(project_input_numeric(context, &matrix, bf16_layout(128), lease).err(), Some(Error::InvalidDimension));
     assert_eq!(context.allocated_bytes(), charged);
     matrix.release().unwrap();
 }

@@ -118,21 +118,30 @@ pub(super) fn select(context: &Context<'_>, pooled: &[f32], dead: &[f32], iq: &[
     validate_values(dead, 128)?;
     validate_values(iq, 512)?;
     let keys = upload(context, pooled)?;
-    let result = select_with_keys(context, &keys, dead, iq, p, false);
+    let result =
+        select_with_keys(context, &keys, BlockQuery { dead, index_query: iq, position: p, is_retained: false });
     let cleanup = keys.release().map_err(driver_error);
     match (result, cleanup) {
         (Ok(ids), Ok(())) => Ok(ids),
         (Err(e), _) | (_, Err(e)) => Err(e),
     }
 }
+/// The block-selection query of one decode position: the dead keys, the index query, the position, and whether the
+/// keys are the retained resident ones (prefix scores) rather than uploaded for this call.
+#[derive(Clone, Copy)]
+pub(super) struct BlockQuery<'a> {
+    pub(super) dead: &'a [f32],
+    pub(super) index_query: &'a [f32],
+    pub(super) position: u32,
+    pub(super) is_retained: bool,
+}
+
 pub(super) fn select_with_keys(
     context: &Context<'_>,
     keys: &DeviceBuffer<'_>,
-    dead: &[f32],
-    iq: &[f32],
-    p: u32,
-    retained: bool,
+    query: BlockQuery<'_>,
 ) -> Result<Box<[i32]>> {
+    let BlockQuery { dead, index_query: iq, position: p, is_retained: retained } = query;
     let blocks = (p as usize + 1) / 4 + 1;
     validate_each(&[(dead, 128), (iq, 512)])?;
     let (dead, q, scores) = score_blocks(context, keys, (dead, iq), (blocks, p, retained))?;
@@ -175,13 +184,12 @@ fn read_ids(ids: &DeviceBuffer<'_>, p: u32) -> Result<Box<[i32]>> {
     Ok(out.into_boxed_slice())
 }
 pub(in super::super) fn project(
-    context: &Context<'_>,
-    binding: &ModelBinding,
-    w: &QsaWeights,
+    layer: QsaLayerProjection<'_, '_>,
     role: QsaMatrixRole,
     x: &[f32],
     cache: Option<&DenseWeightCache<'_>>,
 ) -> Result<Box<[f32]>> {
+    let QsaLayerProjection { context, binding, weights: w } = layer;
     let (c, r) = w.shape(role);
     validate_values(x, c)?;
     let a = upload(context, x)?;
@@ -194,7 +202,8 @@ pub(in super::super) fn project(
         (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
     };
     let mut y = allocate(context, r)?;
-    dispatch_projection(context, matrix, &a, &mut y, kind, c, r).map_err(driver_error)?;
+    dispatch_projection(context, matrix, &a, &mut y, QsaMatrixLayout { kind, columns: c, rows: r })
+        .map_err(driver_error)?;
     finish_projection(y, owned, a, r)
 }
 /// The role's matrix the cache keeps resident for the layer of `w`.

@@ -14,7 +14,8 @@ impl ScalarHost {
         entry: &QsaResident,
         input: &ResidualReady,
     ) -> Result<Self> {
-        let at = |role| project(context, binding, &entry.weights, role, input.mixed(), Some(cache));
+        let layer = crate::qwen_forward::qsa_index::QsaLayerProjection { context, binding, weights: &entry.weights };
+        let at = |role| project(layer, role, input.mixed(), Some(cache));
         let raw = at(QsaMatrixRole::IndexK)?;
         let k = at(QsaMatrixRole::K)?;
         let v = at(QsaMatrixRole::V)?;

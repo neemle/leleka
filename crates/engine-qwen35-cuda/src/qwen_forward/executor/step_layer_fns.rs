@@ -246,7 +246,11 @@ fn qsa_prepare_and_stage(
         ForwardPhase::QsaIndex,
         layer.get(),
         pos,
-        QsaIndexStage::prepare(binding, layer, residual.ready(), pos, &prior, txn, ctx.dense),
+        QsaIndexStage::prepare(
+            QsaPrepareRequest { binding, layer, input: residual.ready(), pos, prior: &prior },
+            txn,
+            ctx.dense,
+        ),
     )?;
     prepared.validate_origin(&binding.identity(), layer)?;
     prepared.identity().validate(token, pos, layer)?;

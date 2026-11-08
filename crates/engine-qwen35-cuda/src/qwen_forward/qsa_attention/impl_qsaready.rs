@@ -137,7 +137,9 @@ impl QsaAttentionStage {
     ) -> Result<QsaReady> {
         let attended = Self::attend_uncached(context, prepared, (k, v), width)?;
         let activation = Self::gate_uncached(context, prepared, &attended)?;
-        let output = project(context, binding, prepared.weights(), QsaMatrixRole::Out, &activation, None)?;
+        let layer =
+            crate::qwen_forward::qsa_index::QsaLayerProjection { context, binding, weights: prepared.weights() };
+        let output = project(layer, QsaMatrixRole::Out, &activation, None)?;
         validate_values(&output, 2560)?;
         Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
     }

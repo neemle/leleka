@@ -6,7 +6,7 @@ use crate::qwen_forward::gdn::{GdnLayerInput, GdnReady};
 use crate::qwen_forward::gr::DetachedGrRead;
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;
 use crate::qwen_forward::qsa_attention::QsaReady;
-use crate::qwen_forward::qsa_index::QsaPrepared;
+use crate::qwen_forward::qsa_index::{QsaPrepareRequest, QsaPrepared};
 
 /// The binding and the dense cache the host attention stages read.
 type HostCtx<'a, 'ctx> = (&'a ModelBinding, &'a DenseWeightCache<'ctx>);
@@ -120,16 +120,16 @@ impl QwenForward {
         projected: &mut Vec<ProjectionRow<'_, 'ctx>>,
     ) -> Result<QsaPrepared> {
         let prior = txn.qsa_prior(layer)?;
+        let request = QsaPrepareRequest { binding, layer, input: residual.ready(), pos, prior: &prior };
         let mut prepared = diagnose(
             ForwardPhase::QsaIndex,
             layer.get(),
             pos,
-            QsaIndexStage::prepare_projected(binding, layer, residual.ready(), pos, &prior, txn, dense, projected),
+            QsaIndexStage::prepare_projected(request, txn, dense, projected),
         )?;
         prepared.validate_origin(&binding.identity(), layer)?;
         prepared.identity().validate(token, pos, layer)?;
-        let pending = prepared.take_pending()?;
-        txn.stage_qsa(&prior, pending)?;
+        txn.stage_qsa(&prior, prepared.take_pending()?)?;
         Ok(prepared)
     }
 }

@@ -69,6 +69,16 @@ pub(super) struct QsaPrepared {
     pending: Option<QsaPending>,
 }
 pub(crate) struct QsaIndexStage;
+/// The attention step the QSA index is prepared for: the binding, the layer, the certified residual input, its
+/// position and the prior state it extends.
+#[derive(Clone, Copy)]
+pub(super) struct QsaPrepareRequest<'a> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) layer: LayerId,
+    pub(super) input: &'a ResidualReady,
+    pub(super) pos: Position,
+    pub(super) prior: &'a QsaPrior,
+}
 #[derive(Clone, Copy)]
 enum Norm {
     Q,
@@ -249,42 +259,46 @@ mod context_fn;
 use context_fn::context;
 #[allow(unused_imports)]
 use context_fn::device_peak;
-mod impl_qsaindexstage;
 mod impl_qsapending;
-mod norm_fn;
+mod index_kernels;
+mod qsa_index_stage;
 #[allow(unused_imports)]
-use norm_fn::append;
+use index_kernels::BlockQuery;
 #[allow(unused_imports)]
-use norm_fn::norm;
+use index_kernels::append;
 #[allow(unused_imports)]
-use norm_fn::pack;
+use index_kernels::norm;
 #[allow(unused_imports)]
-pub(super) use norm_fn::project;
+use index_kernels::pack;
 #[allow(unused_imports)]
-use norm_fn::rope;
+pub(super) use index_kernels::project;
 #[allow(unused_imports)]
-use norm_fn::select;
+use index_kernels::rope;
 #[allow(unused_imports)]
-use norm_fn::select_with_keys;
+use index_kernels::select;
 #[allow(unused_imports)]
-use norm_fn::split;
-mod dispatch_projection_fn;
+use index_kernels::select_with_keys;
 #[allow(unused_imports)]
-pub(super) use dispatch_projection_fn::admit_budget;
+use index_kernels::split;
+mod qsa_projection;
 #[allow(unused_imports)]
-use dispatch_projection_fn::dispatch_projection;
+pub(super) use qsa_projection::QsaLayerProjection;
 #[allow(unused_imports)]
-pub(super) use dispatch_projection_fn::project_cached_out;
+pub(super) use qsa_projection::admit_budget;
 #[allow(unused_imports)]
-use dispatch_projection_fn::project_device;
+use qsa_projection::dispatch_projection;
 #[allow(unused_imports)]
-use dispatch_projection_fn::project_input;
+pub(super) use qsa_projection::project_cached_out;
 #[allow(unused_imports)]
-use dispatch_projection_fn::project_input_columns;
+use qsa_projection::project_device;
 #[allow(unused_imports)]
-use dispatch_projection_fn::project_input_numeric;
+use qsa_projection::project_input;
 #[allow(unused_imports)]
-pub(super) use dispatch_projection_fn::project_out_numeric;
+use qsa_projection::project_input_numeric;
+#[allow(unused_imports)]
+pub(super) use qsa_projection::project_out_numeric;
+#[allow(unused_imports)]
+use qsa_projection::{ProjectionSources, QsaMatrixLayout};
 mod validate_ids_fn;
 #[allow(unused_imports)]
 pub(super) use validate_ids_fn::allocate;
