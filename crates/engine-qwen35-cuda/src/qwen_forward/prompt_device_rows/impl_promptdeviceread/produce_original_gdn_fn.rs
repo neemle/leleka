@@ -7,7 +7,7 @@ use super::*;
 use super::super::super::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
 use super::super::super::gdn::{GdnPrior, PromptLayer, PromptProgram, PromptSource};
 use super::super::super::qsa_index::prompt_device::resident_device::{
-    ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSelection,
+    ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSelection, ResidentSealOwners,
 };
 use super::super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
 use std::cell::RefMut;
@@ -206,8 +206,9 @@ impl<'a, 's, 'ctx> QsaLayerRun<'a, 's, 'ctx> {
         completed.validate_rows(self.binding, self.dense, session, &self.inputs)?;
         self.lap.at(4, "validate_rows");
         let accepted = self.txn.len();
-        let ws = &mut self.workspace;
-        let seal = completed.seal_prefix(self.binding, self.dense, session, &self.inputs, qsa, ws, accepted)?;
+        let (binding, cache, workspace) = (self.binding, self.dense, &mut self.workspace);
+        let owners = ResidentSealOwners { binding, cache, session, producer: qsa, workspace };
+        let seal = completed.seal_prefix(owners, &self.inputs, accepted)?;
         self.lap.at(5, "seal_prefix");
         drop(self.workspace);
         self.txn.stage_qsa(self.binding, self.dense, seal)?;

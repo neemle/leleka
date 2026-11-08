@@ -88,7 +88,7 @@ impl QsaAttentionStage {
         let context = txn.cuda_context()?;
         admit_budget(context)?;
         if let Some(cache) = cache {
-            return decode_cached(binding, &prepared, context, cache, &k, &v, width);
+            return decode_cached(binding, &prepared, context, cache, SelectedKv { keys: &k, values: &v, width });
         }
         Self::decode_host(binding, &prepared, context, (&k, &v), width)
     }
@@ -192,15 +192,22 @@ impl<'ctx> QsaGated<'ctx> {
         primary.map_or(cleanup, Err)
     }
 }
+/// The canonical halfword pages of the selected keys and values and the width of the selection they were copied for.
+#[derive(Clone, Copy)]
+pub(super) struct SelectedKv<'a> {
+    pub(super) keys: &'a [u8],
+    pub(super) values: &'a [u8],
+    pub(super) width: u32,
+}
+
 pub(super) fn decode_cached(
     binding: &ModelBinding,
     prepared: &QsaPrepared,
     context: &Context<'_>,
     cache: &DenseWeightCache<'_>,
-    keys: &[u8],
-    values: &[u8],
-    width: u32,
+    selected: SelectedKv<'_>,
 ) -> Result<QsaReady> {
+    let SelectedKv { keys, values, width } = selected;
     let context = cache.retained_context(binding, context)?;
     let failed = cache.transport_failure_flag(binding, context)?;
     let attended = attend_retained(context, prepared.q(), keys, values, width, failed)?;

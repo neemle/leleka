@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::session::original_prompt::{DraftRollback, PromptWeights};
 
 #[path = "impl_originalpromptexecutor/forward_draft.rs"]
 mod forward_draft;
@@ -204,7 +205,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if moe.end_prompt_stream().is_err() {
             self.failed = true;
         }
-        let cleanup = txn.abort_with_draft(binding, dense, &mut self.layers, checkpoint, draft, draft_checkpoint);
+        let weights = PromptWeights { binding, dense };
+        let rollback = DraftRollback { draft, prior: draft_checkpoint };
+        let cleanup = txn.abort_with_draft(weights, &mut self.layers, checkpoint, rollback);
         if cleanup.is_err() || self.context.is_poisoned() {
             self.failed = true;
         }

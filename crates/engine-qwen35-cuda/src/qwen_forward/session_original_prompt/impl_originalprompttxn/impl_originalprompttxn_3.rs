@@ -142,14 +142,13 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     /// No host QsaIndexPrior is fabricated from an end-only resident checkpoint.
     pub(in crate::qwen_forward) fn publish(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'driver>,
+        weights: PromptWeights<'_, 'driver>,
         layers: &mut [Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
-        completed: &super::super::super::super::prompt_device_rows::PromptDeviceFinal,
+        publication: PromptPublication<'_>,
         draft: &mut draft::OriginalDraftSession<'driver>,
-        draft_kv: &super::super::super::super::prompt_device_rows::OriginalDraftKvPending,
-        sample: &super::super::super::super::output::OriginalPromptSample,
     ) -> Result<(TargetStepOrigin, Option<TokenId>)> {
+        let PromptWeights { binding, dense } = weights;
+        let PromptPublication { completed, draft_kv, sample } = publication;
         self.validate_publish_inputs(binding, completed, draft_kv, sample)?;
         let draft_permit = draft.prepare_publication(binding, self, draft_kv.completed())?;
         let end = Position::new(self.phase.end, crate::qwen_forward::contract::position_dimension())?;
