@@ -1,6 +1,7 @@
 //! Separate native-certified activation model observer. Original failed observer unchanged.
 use super::mmq_evaluation::{ChunkExact, ChunkRun, MmqRun, Observation, pos};
 use super::*;
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 
 #[derive(Debug)]
@@ -64,7 +65,7 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
     moe: &mut MoeWeightCache<'driver>,
     dense: &DenseWeightCache<'_>,
 ) -> NativeMmqReport {
-    let mut run = MmqRun::new(binding, session, output, kar, moe, dense);
+    let mut run = MmqRun::new(LoadedTargetOwners { binding, session, output, kar, moe, dense });
     let fresh = run.session.test_reset_replay_snapshot(binding).expect("fresh snapshot refused");
     assert!(fresh.has_prefix(0, [-1, -1]), "fresh target required");
     let mut scalar_draft = MtpDecoder::new(binding).expect("baseline draft refused");
