@@ -13,10 +13,19 @@ use super::contract::{Error, Result};
 use super::original_serve_engine::{DraftCompletion, OriginalServePort};
 use super::original_serve_profile as profile;
 use leleka_cuda_driver::{
-    NativeHeadSelection, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalVerifier,
+    AcceptedWindow, NativeHeadSelection, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalVerifier,
     OriginalVerifyGraphResources, OriginalVerifyWindow, OriginalVerifyWindowResult,
 };
 use std::cell::RefCell;
+
+/// Where a draft round stands and how it chooses its tokens: the position of its window, the draft cap and the
+/// probability floor.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct DraftRound {
+    pub(in crate::qwen_forward) position: i64,
+    pub(in crate::qwen_forward) max_drafts: usize,
+    pub(in crate::qwen_forward) min_p: f32,
+}
 
 /// What the serving owner must supply for the verified-window serve path.
 pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
@@ -61,28 +70,18 @@ pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
     fn join_adaptation(&mut self, work: Self::Adaptive) -> Result<()>;
     fn stage_draft_history(&mut self, consumed: &[i32], next: i32) -> Result<()>;
     /// Literal `OriginalMtpDrafter::draft_from_verifier` over the same ring/snapshot lineage.
-    #[allow(clippy::too_many_arguments)]
     fn draft_committed(
         &mut self,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        position: i64,
-        accepted_row: usize,
-        max_drafts: usize,
-        min_p: f32,
+        accepted: AcceptedWindow<'ctx>,
+        round: DraftRound,
         coupled: bool,
     ) -> Result<DraftCompletion>;
     /// `draft_committed` in generate.cpp's order: launched while the commit is enqueued and NOT yet published (the
     /// draft stream waits `after`, the commit event, on the device), BEFORE `publish_committed`...
-    #[allow(clippy::too_many_arguments)]
     fn launch_draft(
         &mut self,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        position: i64,
-        accepted_row: usize,
-        max_drafts: usize,
-        min_p: f32,
+        accepted: AcceptedWindow<'ctx>,
+        round: DraftRound,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<()>;
     /// ...and completed AFTER it, over the published branch.

@@ -9,29 +9,22 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// of the same completed window is enqueued behind it, while the session still stands at `before`. The same
     /// acceptance rules as `OriginalCommittedMtpReceipt::for_published_window`, with the published origin replaced by
     /// the one the commit will publish.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn launch_committing_mtp(
         &mut self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        draft: &mut OriginalDraftSession<'ctx>,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        before: TargetStepOrigin,
-        accepted_row: usize,
+        owners: MtpDraftOwners<'_, 'ctx>,
+        accepted: AcceptedWindow<'ctx>,
+        launch: DraftLaunch<'_, 'ctx>,
         min_p: f32,
-        policy: &OriginalMtpFullPolicy,
-        after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<OriginalLaunchedMtpDraft> {
-        self.admit_launch(&window, &selection, min_p)?;
-        let prospective = self.launch_origin(session, &window, &before, accepted_row)?;
+        let MtpDraftOwners { binding, session, draft, policy } = owners;
+        let DraftLaunch { before, after } = launch;
+        self.admit_launch(&accepted.window, &accepted.selection, min_p)?;
+        let prospective = self.launch_origin(session, &accepted.window, &before, accepted.accepted_row)?;
         before.validate(session)?;
         let actor = self.checked_mtp_actor(binding)?;
         draft.with_mtp_launch_ring(binding, session, &before, &prospective, |ring, prior| {
             let target = DraftTarget { ring, prior, policy };
-            actor
-                .launch_draft_from_verifier(target, AcceptedWindow { window, selection, accepted_row }, min_p, after)
-                .map_err(driver_error)
+            actor.launch_draft_from_verifier(target, accepted, min_p, after).map_err(driver_error)
         })?;
         Ok(OriginalLaunchedMtpDraft { binding: binding.identity(), before, prospective })
     }
@@ -72,12 +65,10 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// launched draft's prospective origin. Then the completion is published to the ring as `draft_committed_mtp` does.
     pub(in crate::qwen_forward) fn finish_committing_mtp(
         &mut self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        draft: &mut OriginalDraftSession<'ctx>,
+        owners: MtpDraftOwners<'_, 'ctx>,
         launched: OriginalLaunchedMtpDraft,
-        policy: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftReceipt<'ctx>> {
+        let MtpDraftOwners { binding, session, draft, policy } = owners;
         let committed = session.target_origin()?;
         if !launched.binding.matches(&binding.identity()) || !launched.prospective.same_prefix(&committed) {
             return Err(Error::IdentityMismatch);
@@ -95,16 +86,13 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// already evidenced by `OriginalCommittedMtpReceipt`.  `max_drafts` and
     /// the coupled request/history come from the loaded actor (`set_max_drafts`,
     /// `set_draft_sampling`, `set_draft_history`), as in `MtpDrafter::draft`.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn draft_committed_mtp(
         &mut self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        draft: &mut OriginalDraftSession<'ctx>,
+        owners: MtpDraftOwners<'_, 'ctx>,
         receipt: OriginalCommittedMtpReceipt<'ctx>,
         min_p: f32,
-        policy: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftReceipt<'ctx>> {
+        let MtpDraftOwners { binding, session, draft, policy } = owners;
         receipt.validate(binding, session, self.context)?;
         if !min_p.is_finite() {
             return Err(Error::InvalidDimension);
@@ -124,17 +112,14 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// first round after the prompt, from the single-row verifier window of the
     /// final prompt seed (the Original repeat-row path), not `draft`'s catch-up.
     /// Same order and receipts as `draft_committed_mtp`; `rows` is `T`.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn draft_first_committed_mtp(
         &mut self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        draft: &mut OriginalDraftSession<'ctx>,
+        owners: MtpDraftOwners<'_, 'ctx>,
         receipt: OriginalCommittedMtpReceipt<'ctx>,
         rows: usize,
         min_p: f32,
-        policy: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftReceipt<'ctx>> {
+        let MtpDraftOwners { binding, session, draft, policy } = owners;
         receipt.validate(binding, session, self.context)?;
         if !min_p.is_finite() || receipt.accepted_row != 0 || receipt.window.rows() != 1 {
             return Err(Error::InvalidDimension);

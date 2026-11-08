@@ -7,7 +7,7 @@ use crate::qwen_forward::gdn::{DeviceChunkRow, GdnLayerInput};
 use crate::qwen_forward::gr::DetachedGrRead;
 use crate::qwen_forward::moe_expert::PreparedMoeRow;
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;
-use crate::qwen_forward::session::chunk::{ChunkAttentionRow, ChunkFfnRow, GdnChunkRow};
+use crate::qwen_forward::session::chunk::{ChunkAttentionRow, ChunkFfnRow};
 
 /// The attention rows of a window and the projections computed for them.
 type WindowRows<'s, 'm, 'ctx> = (&'s [ChunkAttentionRow], &'m mut [Vec<ProjectionRow<'s, 'ctx>>]);

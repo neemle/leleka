@@ -2,8 +2,10 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::prompt_device_rows::{DraftKvRequest, FinalPromptSources};
-use leleka_cuda_driver::{MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpActor, RecordRun};
+use crate::qwen_forward::prompt_device_rows::{DraftKvRequest, FinalPromptSources, ScalarDraftKvRequest};
+use leleka_cuda_driver::{
+    MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpActor, RecordRun, ScalarDraftKvSources,
+};
 
 /// The read-only inputs both draft-KV producers (batched and scalar fallback) take from the chunk.
 struct DraftKvInputs<'a, 'ctx> {
@@ -31,6 +33,12 @@ type DraftScalarOwners<'a, 'ctx> = (
     std::rc::Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
     &'a RetainedOriginalMtpWeights<'ctx>,
 );
+
+/// The scalar fallback's actor and the retained MTP weights its matrices are checked against.
+struct ScalarProducer<'a, 'ctx> {
+    actor: &'a mut OriginalMtpActor<'ctx>,
+    retained_mtp: &'a RetainedOriginalMtpWeights<'ctx>,
+}
 
 /// The owners of the two producers: the batched one and the scalar fallback's.
 type DraftProducers<'a, 'ctx> = (&'a mut OriginalMtpPrefill<'ctx>, DraftScalarOwners<'a, 'ctx>);
@@ -181,7 +189,12 @@ impl<'ctx> DraftKvInputs<'_, 'ctx> {
     ) -> Result<OriginalPromptDraftOutcome> {
         match outcome {
             OriginalPromptDraftOutcome::Fallback(_) => {
-                self.record_scalar(rows, owners, workspace, ring, (policy, cancelled))
+                let (actor, retained, retained_mtp) = owners;
+                let (ring, prior, first_needed) = ring;
+                let sources = ScalarDraftKvSources { prior, retained, policy };
+                let request = ScalarDraftKvRequest { sources, first_needed };
+                let run = RecordRun { workspace, ring, cancelled };
+                self.record_scalar(rows, ScalarProducer { actor, retained_mtp }, run, request)
             }
             other => Ok(other),
         }
@@ -190,26 +203,18 @@ impl<'ctx> DraftKvInputs<'_, 'ctx> {
     fn record_scalar(
         &self,
         rows: &mut PromptDeviceRows<'_, '_, '_, 'ctx>,
-        (scalar, scalar_weights, retained_mtp): DraftScalarOwners<'_, 'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        (ring, prior, first_needed): DraftRing<'_, 'ctx>,
-        (policy, cancelled): (&OriginalMtpScalarPolicy, &mut impl FnMut() -> bool),
+        producer: ScalarProducer<'_, 'ctx>,
+        run: RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        request: ScalarDraftKvRequest<'_, 'ctx>,
     ) -> Result<OriginalPromptDraftOutcome> {
-        rows.record_original_scalar_draft_kv(
-            self.binding,
-            self.dense,
-            retained_mtp,
-            self.txn,
-            self.final_row,
-            self.sample.next(),
-            scalar,
-            workspace,
-            ring,
-            prior,
-            scalar_weights,
-            first_needed,
-            policy,
-            cancelled,
-        )
+        let sources = FinalPromptSources {
+            binding: self.binding,
+            dense: self.dense,
+            mtp: producer.retained_mtp,
+            txn: self.txn,
+            preview: self.final_row,
+            last_next: self.sample.next(),
+        };
+        rows.record_original_scalar_draft_kv(sources, producer.actor, run, request)
     }
 }

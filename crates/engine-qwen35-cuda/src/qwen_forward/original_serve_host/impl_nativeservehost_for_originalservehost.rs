@@ -112,15 +112,12 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
 
     fn draft_committed(
         &mut self,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        position: i64,
-        accepted_row: usize,
-        max_drafts: usize,
-        min_p: f32,
+        accepted: AcceptedWindow<'ctx>,
+        round: DraftRound,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
-        let before = self.admit_draft_origin(position, max_drafts)?;
+        let before = self.admit_draft_origin(round.position, round.max_drafts)?;
+        let AcceptedWindow { window, selection, accepted_row } = accepted;
         let p = profile::span("draft.receipt");
         let receipt = OriginalCommittedMtpReceipt::for_published_window(
             self.binding,
@@ -133,43 +130,33 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         )?;
         drop(p);
         let _p = profile::span("draft.drafter");
-        let drafted =
-            self.executor.draft_committed_mtp(self.binding, self.session, self.draft, receipt, min_p, self.policy)?;
+        let owners =
+            MtpDraftOwners { binding: self.binding, session: self.session, draft: self.draft, policy: self.policy };
+        let drafted = self.executor.draft_committed_mtp(owners, receipt, round.min_p)?;
         Self::completion_of(&drafted)
     }
     fn launch_draft(
         &mut self,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        position: i64,
-        accepted_row: usize,
-        max_drafts: usize,
-        min_p: f32,
+        accepted: AcceptedWindow<'ctx>,
+        round: DraftRound,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<()> {
         if self.launched.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        let before = self.admit_draft_origin(position, max_drafts)?;
-        let launched = self.executor.launch_committing_mtp(
-            self.binding,
-            self.session,
-            self.draft,
-            window,
-            selection,
-            before,
-            accepted_row,
-            min_p,
-            self.policy,
-            after,
-        )?;
+        let before = self.admit_draft_origin(round.position, round.max_drafts)?;
+        let owners =
+            MtpDraftOwners { binding: self.binding, session: self.session, draft: self.draft, policy: self.policy };
+        let launched =
+            self.executor.launch_committing_mtp(owners, accepted, DraftLaunch { before, after }, round.min_p)?;
         self.launched = Some(launched);
         Ok(())
     }
     fn finish_draft(&mut self) -> Result<DraftCompletion> {
         let launched = self.launched.take().ok_or(Error::IdentityMismatch)?;
-        let drafted =
-            self.executor.finish_committing_mtp(self.binding, self.session, self.draft, launched, self.policy)?;
+        let owners =
+            MtpDraftOwners { binding: self.binding, session: self.session, draft: self.draft, policy: self.policy };
+        let drafted = self.executor.finish_committing_mtp(owners, launched)?;
         let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
             + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
         Ok(DraftCompletion {
