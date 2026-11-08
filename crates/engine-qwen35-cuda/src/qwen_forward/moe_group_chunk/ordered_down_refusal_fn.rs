@@ -101,36 +101,13 @@ fn validate_pair(
     row.validate(&binding.identity(), identity.token(), identity.position(), identity.layer())?;
     packets[pair.row].validate(&origins[pair.row], binding, identity)
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn execute_direct_packets<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    groups: &[Vec<Pair>],
+    run: PacketRun<'_, 'ctx, '_, '_>,
     cache: &mut MoeWeightCache<'ctx>,
-    prepared: &[RoutedGateUpQ8<'_>],
-    activations: &[TransportBuffer<'ctx>],
-    scope: &DownScope<'ctx>,
-    origins: &[Rc<DownOrigin>],
     cancelled: &mut impl FnMut() -> bool,
     actual: &QwenChunkTxn<'_, 'ctx>,
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
-        prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
-    >,
 ) -> Result<Vec<ExpertReady>> {
-    let run = PacketRun {
-        context,
-        binding,
-        rows,
-        scope,
-        origins,
-        activations,
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        native,
-        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-        marker: std::marker::PhantomData,
-    };
-    run.execute(groups, cache, prepared, cancelled, actual)
+    run.execute(cache, cancelled, actual)
 }
 
 /// Close every packet; the first failure is kept and every packet is closed.

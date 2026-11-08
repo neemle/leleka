@@ -85,8 +85,6 @@ use project_group_fn::project_group;
 mod project_group_direct_fn;
 #[path = "moe_group_chunk/project_group_shared_fns.rs"]
 mod project_group_shared_fns;
-#[allow(unused_imports)]
-use project_group_direct_fn::project_group_direct;
 #[path = "moe_group_chunk/project_group_source_fenced_fn.rs"]
 mod project_group_source_fenced_fn;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

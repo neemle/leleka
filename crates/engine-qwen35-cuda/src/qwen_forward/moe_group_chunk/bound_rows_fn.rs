@@ -1,5 +1,6 @@
 //! The uploaded rows of one chunk and their ungrouped/grouped execution (STRA-338 size: extract-method only).
 
+use super::direct_packets_fns::PacketRun;
 #[allow(unused_imports)]
 use super::*;
 
@@ -91,23 +92,43 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         let groups = route_groups(self.rows)?;
         let origins = down_origins(self.binding, self.rows)?;
         if use_direct_packets(cache) {
-            return execute_direct_packets(
-                self.context,
-                self.binding,
-                self.rows,
+            let run = self.packet_run(
                 &groups,
-                cache,
-                self.prepared,
-                self.activations,
-                self.scope,
                 &origins,
-                cancelled,
-                actual.ok_or(Error::IdentityMismatch)?,
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 native,
             );
+            return execute_direct_packets(run, cache, cancelled, actual.ok_or(Error::IdentityMismatch)?);
         }
         self.execute_scalar_down(cache, cancelled, actual, &groups, &origins)
+    }
+
+    /// The rows of this chunk as one direct-packet batch over their expert `groups` and row `origins`.
+    fn packet_run<'g, 'l, 'd>(
+        &self,
+        groups: &'g [Vec<Pair>],
+        origins: &'g [Rc<DownOrigin>],
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
+            prompt_finish::NativePromptFinish<'l, 'ctx, 'd>,
+        >,
+    ) -> PacketRun<'g, 'ctx, 'l, 'd>
+    where
+        'a: 'g,
+    {
+        PacketRun {
+            context: self.context,
+            binding: self.binding,
+            rows: self.rows,
+            groups,
+            scope: self.scope,
+            origins,
+            activations: self.activations,
+            prepared: self.prepared,
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            native,
+            #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+            marker: std::marker::PhantomData,
+        }
     }
 
     fn execute_scalar_down(
