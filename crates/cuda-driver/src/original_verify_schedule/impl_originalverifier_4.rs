@@ -80,8 +80,14 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
                 return Err(Error::InvalidQwenShape);
             }
             let values = self.read_logit_rows(logits, 0, targets.len(), vocabulary)?;
-            write_window_logprobs(out, &values, vocabulary, targets, first as i64, extra_id, topk)
-                .map_err(|_| Error::InvalidDriverValue("window_logprobs output"))
+            write_window_logprobs(
+                out,
+                LogitRows { values: &values, vocabulary },
+                targets,
+                first as i64,
+                LogprobReadout { extra_id, topk },
+            )
+            .map_err(|_| Error::InvalidDriverValue("window_logprobs output"))
         })
     }
     /// Bring-up diagnostic: the final residual R (`hc*n` f32 per row, all rows) of the last completed window and its

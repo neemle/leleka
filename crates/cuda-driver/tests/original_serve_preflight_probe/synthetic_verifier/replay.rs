@@ -84,13 +84,13 @@ impl<'ctx> Replay<'ctx> {
         t: usize,
         sampled: Option<SamplerPath>,
     ) -> Option<(NativeHeadSelection, Option<OriginalVerifyWindow<'ctx>>)> {
-        let position = self.position;
         let tokens: Vec<i32> = (0..t).map(|i| 100 + i as i32).collect();
         let ple = vec![0.0f32; t * 2560];
-        let sampling = self.sampling(sampled);
+        let (position, sampling) = (self.position, self.sampling(sampled));
         let started = std::time::Instant::now();
         let mut groups_seen = 0usize;
-        let result = verifier.run(&tokens, position, Some(&ple), sampling, |_rows, sink, _copy| {
+        let window_tokens = OriginalVerifyWindowTokens { tokens: &tokens, position, ple: Some(&ple) };
+        let result = verifier.run(window_tokens, sampling, |_rows, sink, _copy| {
             groups_seen += 1;
             sink.with_output(|out| {
                 out.fill(0.0);
