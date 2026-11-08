@@ -217,9 +217,8 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         if cache.uses_strata_adaptive_experts() {
             let (context, binding, rows, scope) = (self.context, self.binding, self.rows, self.scope);
             let prepared = self.prepared;
-            adaptive::project_adaptive_groups(
-                context, binding, rows, groups, cache, prepared, scope, origins, down, cancelled, actual,
-            )?;
+            let wave = adaptive::AdaptiveWave { context, binding, rows, scope, origins, prepared };
+            adaptive::project_adaptive_groups(wave, groups, cache, adaptive::AdaptiveRun { down, cancelled, actual })?;
         }
         Ok(())
     }

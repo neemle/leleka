@@ -106,19 +106,10 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if adaptive {
             let (context, binding, rows, scope) = (self.context, self.binding, self.rows, self.scope);
-            adaptive_packets::project_adaptive_packets(
-                context,
-                binding,
-                rows,
-                groups,
-                cache,
-                prepared,
-                scope,
-                self.origins,
-                packets,
-                cancelled,
-                actual,
-            )?;
+            let origins = self.origins;
+            let wave = adaptive_packets::PacketWave { context, binding, rows, prepared, scope, origins };
+            let run = adaptive_packets::PacketWaveRun { packets, cancelled, actual };
+            adaptive_packets::project_adaptive_packets(wave, groups, cache, run)?;
         }
         Ok(())
     }

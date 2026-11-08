@@ -1,34 +1,27 @@
 //! Separate whole-expert resident GPU / owned native CPU miss producer.
 //! Only genuine completed rows reach the original ascending-slot combine.
 use super::*;
-#[path = "moe_group_adaptive/adaptive_wave_fn.rs"]
-mod adaptive_wave_fn;
+#[path = "moe_group_adaptive/adaptive_wave.rs"]
+mod adaptive_wave;
 use crate::model_binding::qwen4exp_input::{MoeRoutedSourceScope, MoeWeightDescriptor};
 use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace, PreparedCpuMiss, runtime_error};
-use adaptive_wave_fn::AdaptiveWave;
+use adaptive_wave::AdaptiveWavePlan;
+pub(super) use adaptive_wave::{AdaptiveRun, AdaptiveWave};
 
-#[allow(clippy::too_many_arguments)]
+/// Run the adaptive producer over the expert groups of one chunk: resident groups on the GPU, misses on the CPU pool.
 pub(super) fn project_adaptive_groups<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
+    wave: AdaptiveWave<'_, 'ctx>,
     groups: &[Vec<Pair>],
     cache: &mut MoeWeightCache<'_>,
-    prepared: &[RoutedGateUpQ8<'_>],
-    scope: &DownScope<'ctx>,
-    origins: &[Rc<DownOrigin>],
-    down: &mut [[Option<ActualDown<'ctx>>; K]],
-    cancelled: &mut impl FnMut() -> bool,
-    actual: Option<&QwenChunkTxn<'_, '_>>,
+    mut run: AdaptiveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
 ) -> Result<()> {
+    let (binding, rows) = (wave.binding, wave.rows);
     cache.poll_strata_adaptive(binding, false)?;
     for row in rows {
         cache.observe_strata_adaptive_row(binding, &row.row().weights)?;
     }
-    let (residents, misses) = split_resident_misses(binding, rows, groups, cache)?;
-    let job_allowance = wave_job_allowance(residents.capacity(), misses.capacity())?;
-    let wave = AdaptiveWave { context, binding, rows, scope, origins, prepared };
-    wave.run(cache, down, cancelled, actual, &residents, &misses, job_allowance)
+    let plan = split_resident_misses(binding, rows, groups, cache)?;
+    wave.run(cache, &mut run, &plan)
 }
 
 /// Actual outer wave directories coexist with owned jobs until join.
@@ -47,7 +40,7 @@ fn split_resident_misses<'g>(
     rows: &[ChunkFfnRow],
     groups: &'g [Vec<Pair>],
     cache: &mut MoeWeightCache<'_>,
-) -> Result<(Vec<&'g [Pair]>, Vec<&'g [Pair]>)> {
+) -> Result<AdaptiveWavePlan<'g>> {
     let mut residents = Vec::new();
     let mut misses = Vec::new();
     residents.try_reserve_exact(groups.len()).map_err(|_| Error::InputAllocation)?;
@@ -68,7 +61,8 @@ fn split_resident_misses<'g>(
             }
         }
     }
-    Ok((residents, misses))
+    let job_allowance = wave_job_allowance(residents.capacity(), misses.capacity())?;
+    Ok(AdaptiveWavePlan { residents, misses, job_allowance })
 }
 
 /// End of the next CPU batch: at most 16 miss groups with distinct experts.
@@ -93,28 +87,6 @@ pub(super) fn miss_batch_end(rows: &[ChunkFfnRow], misses: &[&[Pair]], offset: u
     Ok(end)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn project_residents<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    residents: &[&[Pair]],
-    cache: &mut MoeWeightCache<'_>,
-    prepared: &[RoutedGateUpQ8<'_>],
-    scope: &DownScope<'ctx>,
-    origins: &[Rc<DownOrigin>],
-    down: &mut [[Option<ActualDown<'ctx>>; K]],
-    cancelled: &mut impl FnMut() -> bool,
-) -> Result<()> {
-    for pairs in residents {
-        if cancelled() {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
-        project_group(context, binding, rows, pairs, cache, prepared, scope, origins, down, cancelled)?;
-    }
-    Ok(())
-}
-
 /// Prepare the owned CPU jobs of one batch under the 48MiB wave allowance.
 pub(super) fn prepare_cpu_jobs(
     binding: &ModelBinding,
@@ -125,14 +97,15 @@ pub(super) fn prepare_cpu_jobs(
 ) -> Result<Vec<PreparedCpuMiss>> {
     let mut jobs = Vec::new();
     jobs.try_reserve_exact(batch.len()).map_err(|_| Error::InputAllocation)?;
-    let mut prepared_bytes = 0usize;
-    let preparation_metadata =
-        jobs.capacity().checked_mul(std::mem::size_of::<PreparedCpuMiss>()).ok_or(Error::Overflow)?;
+    let metadata_bytes = jobs.capacity().checked_mul(std::mem::size_of::<PreparedCpuMiss>()).ok_or(Error::Overflow)?;
+    let mut budget = PreparationBudget { allowance_bytes: job_allowance, prepared_bytes: 0, metadata_bytes };
     for pairs in batch {
-        let job = prepare_cpu_job(binding, rows, pairs, cpu, prepared_bytes, preparation_metadata, job_allowance)?;
-        prepared_bytes =
-            prepared_bytes.checked_add(job.owned_bytes().map_err(runtime_error)?).ok_or(Error::InputAllocation)?;
-        if prepared_bytes.checked_add(preparation_metadata).is_none_or(|n| n > job_allowance) {
+        let job = prepare_cpu_job(binding, rows, pairs, cpu, &budget)?;
+        budget.prepared_bytes = budget
+            .prepared_bytes
+            .checked_add(job.owned_bytes().map_err(runtime_error)?)
+            .ok_or(Error::InputAllocation)?;
+        if budget.prepared_bytes.checked_add(budget.metadata_bytes).is_none_or(|n| n > budget.allowance_bytes) {
             return Err(Error::InputAllocation);
         }
         jobs.push(job);
@@ -140,14 +113,38 @@ pub(super) fn prepare_cpu_jobs(
     Ok(jobs)
 }
 
+/// The byte accounting of the CPU job preparation of one batch: the wave allowance, what the earlier jobs of the
+/// batch already own and the capacity of the job list.
+#[derive(Clone, Copy)]
+struct PreparationBudget {
+    allowance_bytes: usize,
+    prepared_bytes: usize,
+    metadata_bytes: usize,
+}
+
+impl PreparationBudget {
+    /// The peak bytes while one job is prepared: the final native blob beside the three source role Boxes, the owned
+    /// row inputs and everything the batch already holds.
+    fn preparation_peak(&self, raw_bytes: usize, inputs: &Vec<&[f32]>) -> Result<usize> {
+        raw_bytes
+            .checked_mul(2)
+            .and_then(|n| inputs.len().checked_mul(N * 8).and_then(|rows| n.checked_add(rows)))
+            .and_then(|n| n.checked_add(self.prepared_bytes))
+            .and_then(|n| n.checked_add(self.metadata_bytes))
+            .and_then(|n| {
+                inputs.capacity().checked_mul(std::mem::size_of::<&[f32]>()).and_then(|refs| n.checked_add(refs))
+            })
+            .and_then(|n| n.checked_add(std::mem::size_of::<PreparedCpuMiss>()))
+            .ok_or(Error::Overflow)
+    }
+}
+
 fn prepare_cpu_job(
     binding: &ModelBinding,
     rows: &[ChunkFfnRow],
     pairs: &[Pair],
     cpu: &CpuMissWorkspace,
-    prepared_bytes: usize,
-    preparation_metadata: usize,
-    job_allowance: usize,
+    budget: &PreparationBudget,
 ) -> Result<PreparedCpuMiss> {
     let first = pairs[0];
     let members = [(&rows[first.row].row().weights, first.slot)];
@@ -156,8 +153,8 @@ fn prepare_cpu_job(
         // Final immutable native blob temporarily coexists with all
         // three actual source role Boxes and the owned row inputs.
         let raw_bytes = source_raw_bytes(source)?;
-        let preparation_peak = preparation_peak(raw_bytes, &inputs, prepared_bytes, preparation_metadata)?;
-        if preparation_peak > job_allowance {
+        let preparation_peak = budget.preparation_peak(raw_bytes, &inputs)?;
+        if preparation_peak > budget.allowance_bytes {
             return Err(Error::InputAllocation);
         }
         let job = cpu.prepare_scoped(binding, source, 0, &inputs).map_err(runtime_error)?;
@@ -191,97 +188,80 @@ fn source_raw_bytes(source: &MoeRoutedSourceScope<'_, '_>) -> Result<usize> {
     })
 }
 
-fn preparation_peak(
-    raw_bytes: usize,
-    inputs: &Vec<&[f32]>,
-    prepared_bytes: usize,
-    preparation_metadata: usize,
-) -> Result<usize> {
-    raw_bytes
-        .checked_mul(2)
-        .and_then(|n| inputs.len().checked_mul(N * 8).and_then(|rows| n.checked_add(rows)))
-        .and_then(|n| n.checked_add(prepared_bytes))
-        .and_then(|n| n.checked_add(preparation_metadata))
-        .and_then(|n| inputs.capacity().checked_mul(std::mem::size_of::<&[f32]>()).and_then(|refs| n.checked_add(refs)))
-        .and_then(|n| n.checked_add(std::mem::size_of::<PreparedCpuMiss>()))
-        .ok_or(Error::Overflow)
-}
+impl<'ctx> AdaptiveWave<'_, 'ctx> {
+    /// Validate one completed CPU batch member against its source descriptors and row origins.
+    fn completed_keys(
+        &self,
+        cache: &mut MoeWeightCache<'_>,
+        run: &AdaptiveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        pairs: &[Pair],
+        values: &CpuMissRows,
+    ) -> Result<[MoeWeightDescriptor; 3]> {
+        let (context, binding, rows) = (self.context, self.binding, self.rows);
+        let first = pairs[0];
+        let members = [(&rows[first.row].row().weights, first.slot)];
+        binding.with_moe_routed_source(&members, binding_error, |source| {
+            let keys = source_keys(source)?;
+            if !values.matches(binding, &keys) || values.values().len() != pairs.len() * N {
+                return Err(Error::IdentityMismatch);
+            }
+            source.finish().map_err(binding_error)?;
+            cache.validate(binding, context)?;
+            for pair in pairs {
+                self.validate_completed_pair(run, pair)?;
+            }
+            Ok(keys)
+        })
+    }
 
-/// Validate one completed CPU batch member against its source descriptors and row origins.
-#[allow(clippy::too_many_arguments)]
-fn completed_keys<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    pairs: &[Pair],
-    values: &CpuMissRows,
-    cache: &mut MoeWeightCache<'_>,
-    origins: &[Rc<DownOrigin>],
-    down: &[[Option<ActualDown<'ctx>>; K]],
-    actual: Option<&QwenChunkTxn<'_, '_>>,
-) -> Result<[MoeWeightDescriptor; 3]> {
-    let first = pairs[0];
-    let members = [(&rows[first.row].row().weights, first.slot)];
-    binding.with_moe_routed_source(&members, binding_error, |source| {
-        let keys = source_keys(source)?;
-        if !values.matches(binding, &keys) || values.values().len() != pairs.len() * N {
+    fn validate_completed_pair(
+        &self,
+        run: &AdaptiveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        pair: &Pair,
+    ) -> Result<()> {
+        let (binding, rows, origins) = (self.binding, self.rows, self.origins);
+        if let Some(actual) = run.actual {
+            actual.validate_ffn_row(
+                actual.micro_row_index(pair.row)?,
+                rows[pair.row].row().route.identity().layer(),
+                &rows[pair.row],
+            )?;
+        }
+        let row = rows[pair.row].row();
+        let id = row.route.identity();
+        row.validate(&binding.identity(), id.token(), id.position(), id.layer())?;
+        if !origins[pair.row].binding.matches(&binding.identity())
+            || origins[pair.row].identity != id
+            || run.down[pair.row][pair.slot].is_some()
+        {
             return Err(Error::IdentityMismatch);
         }
-        source.finish().map_err(binding_error)?;
-        cache.validate(binding, context)?;
-        for pair in pairs {
-            validate_completed_pair(binding, rows, pair, origins, down, actual)?;
+        Ok(())
+    }
+
+    /// Retain the genuine completed CPU owner until every actual upload
+    /// and device Down finite check has completed. No host-only proof.
+    fn upload_completed_rows(
+        &self,
+        keys: &[MoeWeightDescriptor; 3],
+        pairs: &[Pair],
+        values: &CpuMissRows,
+        down: &mut [[Option<ActualDown<'ctx>>; K]],
+    ) -> Result<()> {
+        for (row_index, pair) in pairs.iter().enumerate() {
+            let output = self.scope.upload_cpu_completed_row(
+                self.binding,
+                keys,
+                DownSelection::Routed(pair.slot),
+                values,
+                row_index,
+            )?;
+            down[pair.row][pair.slot] = Some(ActualDown {
+                origin: Rc::clone(&self.origins[pair.row]),
+                selection: MoeExpertSelection::Routed { slot: pair.slot },
+                output,
+            });
         }
-        Ok(keys)
-    })
-}
-
-fn validate_completed_pair(
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    pair: &Pair,
-    origins: &[Rc<DownOrigin>],
-    down: &[[Option<ActualDown<'_>>; K]],
-    actual: Option<&QwenChunkTxn<'_, '_>>,
-) -> Result<()> {
-    if let Some(actual) = actual {
-        actual.validate_ffn_row(
-            actual.micro_row_index(pair.row)?,
-            rows[pair.row].row().route.identity().layer(),
-            &rows[pair.row],
-        )?;
+        Ok(())
     }
-    let row = rows[pair.row].row();
-    let id = row.route.identity();
-    row.validate(&binding.identity(), id.token(), id.position(), id.layer())?;
-    if !origins[pair.row].binding.matches(&binding.identity())
-        || origins[pair.row].identity != id
-        || down[pair.row][pair.slot].is_some()
-    {
-        return Err(Error::IdentityMismatch);
-    }
-    Ok(())
-}
-
-/// Retain the genuine completed CPU owner until every actual upload
-/// and device Down finite check has completed. No host-only proof.
-fn upload_completed_rows<'ctx>(
-    scope: &DownScope<'ctx>,
-    binding: &ModelBinding,
-    keys: &[MoeWeightDescriptor; 3],
-    pairs: &[Pair],
-    values: &CpuMissRows,
-    origins: &[Rc<DownOrigin>],
-    down: &mut [[Option<ActualDown<'ctx>>; K]],
-) -> Result<()> {
-    for (row_index, pair) in pairs.iter().enumerate() {
-        let output =
-            scope.upload_cpu_completed_row(binding, keys, DownSelection::Routed(pair.slot), values, row_index)?;
-        down[pair.row][pair.slot] = Some(ActualDown {
-            origin: Rc::clone(&origins[pair.row]),
-            selection: MoeExpertSelection::Routed { slot: pair.slot },
-            output,
-        });
-    }
-    Ok(())
 }

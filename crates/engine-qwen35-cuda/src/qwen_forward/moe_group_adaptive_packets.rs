@@ -3,19 +3,19 @@
 use super::*;
 use crate::qwen_forward::cpu_expert_miss::runtime_error;
 
-#[path = "moe_group_adaptive_packets/project_adaptive_packets_fn.rs"]
-mod project_adaptive_packets_fn;
+#[path = "moe_group_adaptive_packets/adaptive_packet_projection.rs"]
+mod adaptive_packet_projection;
 #[allow(unused_imports)]
-pub(super) use project_adaptive_packets_fn::project_adaptive_packets;
-#[path = "moe_group_adaptive_packets/packet_plan_fn.rs"]
-mod packet_plan_fn;
-#[path = "moe_group_adaptive_packets/packet_wave_fn.rs"]
-mod packet_wave_fn;
-#[path = "moe_group_adaptive_packets/project_inner_fn.rs"]
-mod project_inner_fn;
+pub(super) use adaptive_packet_projection::project_adaptive_packets;
+#[path = "moe_group_adaptive_packets/packet_plan.rs"]
+mod packet_plan;
+#[path = "moe_group_adaptive_packets/packet_wave.rs"]
+mod packet_wave;
 #[allow(unused_imports)]
-use project_inner_fn::project_inner;
-#[path = "moe_group_adaptive_packets/stage_gpu_wave_fn.rs"]
-mod stage_gpu_wave_fn;
+pub(super) use packet_wave::{PacketWave, PacketWaveRun};
+#[path = "moe_group_adaptive_packets/packet_wave_projection.rs"]
+mod packet_wave_projection;
 #[allow(unused_imports)]
-use stage_gpu_wave_fn::stage_gpu_wave;
+use packet_wave_projection::project_inner;
+#[path = "moe_group_adaptive_packets/gpu_wave_staging.rs"]
+mod gpu_wave_staging;

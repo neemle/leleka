@@ -1,5 +1,6 @@
 //! Expert-group plan of one adaptive packet wave (STRA-338 size: extract-method only).
 
+use super::packet_wave::{PacketWave, PacketWaveRun};
 #[allow(unused_imports)]
 use super::*;
 /// The expert groups of one wave split into resident GPU groups, CPU miss batches and the GPU miss queue.
@@ -25,17 +26,14 @@ impl<'g> PacketPlan<'g> {
 
     /// Literal Strata row-major first occurrence. Group storage remains indexed
     /// by expert; packet combine keeps its original ten-slot f64 ordering.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn classify(
         &mut self,
-        binding: &ModelBinding,
-        rows: &[ChunkFfnRow],
+        wave: &PacketWave<'_, '_>,
         groups: &'g [Vec<Pair>],
         cache: &mut MoeWeightCache<'_>,
-        origins: &[Rc<DownOrigin>],
-        packets: &[ActualSlotPacket<'_>],
-        actual: &QwenChunkTxn<'_, '_>,
+        run: &PacketWaveRun<'_, '_, '_, '_, impl FnMut() -> bool>,
     ) -> Result<()> {
+        let (binding, rows, origins) = (wave.binding, wave.rows, wave.origins);
         let mut seen = [false; 512];
         for row in rows {
             for selected in row.row().route.experts() {
@@ -47,7 +45,7 @@ impl<'g> PacketPlan<'g> {
                     continue;
                 }
                 let pairs = groups[expert].as_slice();
-                validate_packet_pairs(actual, binding, rows, pairs, origins, packets)?;
+                validate_packet_pairs(run.actual, binding, rows, pairs, origins, &*run.packets)?;
                 self.classify_pairs(binding, rows, pairs, cache)?;
             }
         }
@@ -73,15 +71,14 @@ impl<'g> PacketPlan<'g> {
 
     pub(super) fn assign_misses(
         &mut self,
-        context: &Context<'_>,
-        binding: &ModelBinding,
-        rows: &[ChunkFfnRow],
+        wave: &PacketWave<'_, '_>,
         cache: &MoeWeightCache<'_>,
         actual: &QwenChunkTxn<'_, '_>,
     ) -> Result<()> {
         if actual.is_mtp_verification()? {
-            return self.assign_mtp(context, binding, rows, cache);
+            return self.assign_mtp(wave, cache);
         }
+        let rows = wave.rows;
         // Prompt phase stages every used nonresident expert by actual expert ID.
         // Legacy factory remains two-slot detached copies. The separately
         // selected mapped factory owns real registered banks and16 fixed slots;
@@ -99,18 +96,12 @@ impl<'g> PacketPlan<'g> {
 
     /// Private mode binds 141/256 explicitly. It is not an assertion that the
     /// bandwidth-adjusted live Original17 selected exactly 0.55.
-    pub(super) fn assign_mtp(
-        &mut self,
-        context: &Context<'_>,
-        binding: &ModelBinding,
-        rows: &[ChunkFfnRow],
-        cache: &MoeWeightCache<'_>,
-    ) -> Result<()> {
+    pub(super) fn assign_mtp(&mut self, wave: &PacketWave<'_, '_>, cache: &MoeWeightCache<'_>) -> Result<()> {
         let gpu_count = self.distinct_misses.len().checked_mul(141).ok_or(Error::Overflow)? / 256;
         let cpu_count = self.distinct_misses.len().checked_sub(gpu_count).ok_or(Error::Overflow)?;
         for (index, pairs) in self.distinct_misses.iter().enumerate() {
             let tail = index >= cpu_count;
-            if tail && tail_eligible(context, binding, rows, cache, pairs, self.gpu_misses.len())? {
+            if tail && tail_eligible(wave, cache, pairs, self.gpu_misses.len())? {
                 self.gpu_misses.push(*pairs);
             } else {
                 for batch in pairs.chunks(8) {
@@ -142,9 +133,7 @@ impl<'g> PacketPlan<'g> {
 /// Whether a native tail miss may take a GPU slot. Native tail only: no replacement quota from the CPU prefix.
 /// Capacity is actual allocated single16/split8 owner, not T.
 pub(super) fn tail_eligible(
-    context: &Context<'_>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
+    wave: &PacketWave<'_, '_>,
     cache: &MoeWeightCache<'_>,
     pairs: &[Pair],
     gpu_len: usize,
@@ -152,6 +141,7 @@ pub(super) fn tail_eligible(
     if !cache.uses_mapped_expert_source()? {
         return Ok(true);
     }
+    let (context, binding, rows) = (wave.context, wave.binding, wave.rows);
     let owner = cache.ephemeral_routed_owner(binding, context)?;
     let capacity = owner.try_borrow().map_err(|_| Error::IdentityMismatch)?.slot_count();
     if gpu_len >= capacity || pairs.len() > 64 {
