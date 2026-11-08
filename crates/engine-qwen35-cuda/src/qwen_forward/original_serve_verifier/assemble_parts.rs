@@ -16,28 +16,24 @@ pub(super) type QsaParts<'ctx> =
 pub(super) type Prepared<'a, 'ctx> =
     (OriginalVerifyGeometry, OriginalVerifyCanonicalGdn<'ctx>, [&'a DeviceBuffer<'ctx>; 12]);
 
-/// Everything that can be refused WITHOUT consuming the owners.
-pub(super) fn prepare_assembly<'a, 'ctx>(
-    binding: &ModelBinding,
-    dense: &'a DenseWeightCache<'ctx>,
-    context: &'ctx Context<'ctx>,
-    base: &OriginalVerifiedBase<'ctx>,
-    ple_history: &DeviceBuffer<'ctx>,
-    shape: (usize, usize, &ExpertBlobSizes),
-) -> std::result::Result<Prepared<'a, 'ctx>, ServeFailure> {
-    let (max_t, max_cells, blobs) = shape;
-    let geometry = verify_geometry(max_t, max_cells, blobs)?;
-    blobs.layout()?;
-    let priors = gdn_layer_priors(binding, base)?;
-    let states: [&[f32]; 36] = std::array::from_fn(|i| priors[i].values());
-    let histories: [&[f32]; 36] = std::array::from_fn(|i| priors[i].history());
-    let canonical = context.original_verify_canonical_gdn(states, histories)?;
-    // PLE history: the seeded device image the commit graph keeps current.
-    if base.ple.is_none() || ple_history.len() != PLE_HISTORY_BYTES {
-        return Err(Error::InvalidDimension.into());
+impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
+    /// Everything that can be refused WITHOUT consuming the owners.
+    pub(super) fn prepare_assembly(&self, max_t: usize) -> std::result::Result<Prepared<'a, 'ctx>, ServeFailure> {
+        let (binding, dense, context) = (self.binding, self.weights.dense, self.context);
+        let (base, ple_history, blobs) = (self.base, self.ple_history, self.blobs);
+        let geometry = verify_geometry(max_t, self.max_cells, blobs)?;
+        blobs.layout()?;
+        let priors = gdn_layer_priors(binding, base)?;
+        let states: [&[f32]; 36] = std::array::from_fn(|i| priors[i].values());
+        let histories: [&[f32]; 36] = std::array::from_fn(|i| priors[i].history());
+        let canonical = context.original_verify_canonical_gdn(states, histories)?;
+        // PLE history: the seeded device image the commit graph keeps current.
+        if base.ple.is_none() || ple_history.len() != PLE_HISTORY_BYTES {
+            return Err(Error::InvalidDimension.into());
+        }
+        let gamma = dense.original_verify_qsa_gamma(binding)?;
+        Ok((geometry, canonical, gamma))
     }
-    let gamma = dense.original_verify_qsa_gamma(binding)?;
-    Ok((geometry, canonical, gamma))
 }
 
 /// From here the owners move into the journal: the twelve resident layers in ascending slot order.
