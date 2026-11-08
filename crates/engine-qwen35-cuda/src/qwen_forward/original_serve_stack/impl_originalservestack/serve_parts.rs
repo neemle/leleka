@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::original_serve_engine::OriginalServePort;
+use crate::qwen_forward::original_serve_engine::{OriginalServePort, ServeCallbacks, SpeculativeRequest};
 use crate::qwen_forward::original_serve_host::HostOutcome;
 use leleka_cuda_driver::{OriginalVerifier, OriginalVerifyWindowResources};
 
@@ -68,20 +68,16 @@ fn run_engine<P: OriginalServePort>(
     let started = config.clock.now();
     let serve_span = profile::span("decode.serve");
     let result = engine.set_min_p(request.spec_min_p).map_err(SpecError::Forward).and_then(|()| {
-        serve_request(
-            controller,
-            engine,
-            &request.prompt,
-            request.max_new,
-            request.spec_min_p,
-            &request.eos,
-            |tokens| {
+        let speculative = SpeculativeRequest::from_request(request);
+        let callbacks = ServeCallbacks {
+            emit: |tokens: &[i32]| {
                 marks.note_first_round(&config.clock);
                 emit(tokens)
             },
-            &mut *cancel,
-            || config.clock.since(started).as_secs_f64() * 1e3,
-        )
+            cancel: &mut *cancel,
+            clock_ms: || config.clock.since(started).as_secs_f64() * 1e3,
+        };
+        serve_request(controller, engine, speculative, callbacks)
     });
     drop(serve_span);
     note_request_end(controller, env.arm_label, &result);

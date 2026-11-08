@@ -7,7 +7,7 @@ use super::{FakeBlock, FakeDevice, FakeState, GRID, VOCAB};
 use crate::backend::original_prompt::PromptAction;
 use crate::qwen_forward::contract::Error;
 use crate::qwen_forward::original_serve_engine::{
-    OriginalServeEngine, OriginalServeSettings, ServeOutcome, serve_request,
+    OriginalServeEngine, OriginalServeSettings, ServeCallbacks, ServeOutcome, SpeculativeRequest, serve_request,
 };
 use crate::qwen_forward::original_spec_controller::{OriginalSpecController, SpecError};
 use leleka_obs::time::{Clock, ManualClock};
@@ -167,17 +167,13 @@ impl FakeStack {
             OriginalServeEngine::new(self.dev.clone(), VOCAB, self.settings.max_t, self.settings.max_drafts())?;
         engine.set_min_p(request.spec_min_p)?;
         let (clock, started) = (self.clock.clone(), self.clock.now());
-        serve_request(
-            &mut self.controller,
-            &mut engine,
-            &request.prompt,
-            request.max_new,
-            request.spec_min_p,
-            &request.eos,
-            |tokens| emit(tokens),
-            &mut *cancel,
-            || clock.since(started).as_secs_f64() * 1e3,
-        )
+        let speculative = SpeculativeRequest::from_request(request);
+        let callbacks = ServeCallbacks {
+            emit: |tokens: &[i32]| emit(tokens),
+            cancel: &mut *cancel,
+            clock_ms: || clock.since(started).as_secs_f64() * 1e3,
+        };
+        serve_request(&mut self.controller, &mut engine, speculative, callbacks)
     }
 
     fn prefix_resume(&mut self, request: &ServeRequest) -> Option<usize> {

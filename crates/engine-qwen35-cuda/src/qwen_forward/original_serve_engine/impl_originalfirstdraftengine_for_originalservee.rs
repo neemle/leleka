@@ -13,7 +13,7 @@ struct RoundTally {
 mod impl_originalfirstdraftengine_for_originalservee_2;
 mod impl_originalservesettings;
 #[allow(unused_imports)]
-pub(crate) use impl_originalservesettings::serve_request;
+pub(crate) use impl_originalservesettings::{ServeCallbacks, SpeculativeRequest, serve_request};
 mod serve_rounds_fn;
 #[allow(unused_imports)]
 use serve_rounds_fn::serve_round;

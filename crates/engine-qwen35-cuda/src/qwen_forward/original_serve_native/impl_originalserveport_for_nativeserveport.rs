@@ -144,14 +144,12 @@ where
     }
     fn draft_committed(
         &mut self,
-        window: &NativeWindow,
-        position: i64,
-        accepted_row: usize,
-        outputs: &[i32],
-        max_drafts: usize,
-        min_p: f32,
+        committed: CommittedWindow<'_, NativeWindow>,
+        limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion> {
+        let CommittedWindow { window, position, accepted_row, outputs } = committed;
+        let DraftLimits { max_drafts, min_p } = limits;
         self.live()?;
         let _p = profile::span("round.draft_committed");
         // Literal order: commit enqueued first, draft depends on its event on the same stream.
@@ -172,16 +170,13 @@ where
     }
     fn draft_first(
         &mut self,
-        seed: &H::Seed,
-        t: usize,
-        cell: i64,
-        token: i32,
-        max_drafts: usize,
-        min_p: f32,
+        first: FirstDraftSeed<'_, H::Seed>,
+        limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion> {
         self.live()?;
-        let c = self.host.draft_first(seed, t, cell, token, max_drafts, min_p, coupled)?;
+        let cell = first.cell;
+        let c = self.host.draft_first(first, limits, coupled)?;
         trace_draft_line(cell, 0, &c);
         Ok(c)
     }

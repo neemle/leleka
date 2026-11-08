@@ -1,6 +1,6 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
-use super::super::original_spec_draft::{DraftPick, OriginalFirstDraftEngine};
+use super::super::original_spec_draft::{DraftPick, OriginalFirstDraftEngine, TargetSeedRow};
 use super::*;
 
 mod golden;
@@ -75,7 +75,8 @@ impl OriginalDraftEngine<Verif> for Fake {
         self.plans.push((max_drafts, min_p));
         Ok(())
     }
-    fn full_target_seed(&mut self, v: &Verif, row: usize, cell: i64, token: i32, _coupled: bool) -> Result<DraftPick> {
+    fn full_target_seed(&mut self, v: &Verif, seed: TargetSeedRow, _coupled: bool) -> Result<DraftPick> {
+        let TargetSeedRow { row, cell, token } = seed;
         self.trip("seed")?;
         assert_eq!(cell, v.position + row as i64);
         assert_eq!(token, v.outputs[row]);

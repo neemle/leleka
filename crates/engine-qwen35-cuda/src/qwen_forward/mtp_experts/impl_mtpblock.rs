@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338.
 
+use super::mtp_expert_transport::{ExpertWeights, SelectedRoute};
 #[allow(unused_imports)]
 use super::*;
 
@@ -119,7 +120,6 @@ impl<'a, 'k> Bound<'a, '_, '_, 'k> {
         let BoundWeights { bank, shared } = weights;
         if self.cache.requires_iq3_mmq_admission() {
             let (binding, context, session) = (self.binding, self.context, self.session);
-            let mixed = input.mixed();
             let cache = self.cache;
             cache.compose_fixed_mtp_experts(
                 binding,
@@ -128,15 +128,14 @@ impl<'a, 'k> Bound<'a, '_, '_, 'k> {
                 session,
                 bank,
                 shared,
-                mixed,
+                input.mixed(),
                 ids,
                 route_weights,
                 failed,
             )
         } else {
-            let expert_weights = mtp_expert_transport::ExpertWeights { bank, shared };
-            let route = mtp_expert_transport::SelectedRoute { ids, weights: route_weights };
-            mtp_expert_transport::compose(self.context, expert_weights, input.mixed(), route, failed)
+            let route = SelectedRoute { ids, weights: route_weights };
+            mtp_expert_transport::compose(self.context, ExpertWeights { bank, shared }, input.mixed(), route, failed)
         }
     }
 }
