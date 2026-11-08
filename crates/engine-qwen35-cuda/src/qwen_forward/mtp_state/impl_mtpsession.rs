@@ -124,15 +124,14 @@ impl MtpSession {
         &mut self,
         binding: &ModelBinding,
         target: &crate::qwen_forward::session::QwenSession<'_>,
-        expected: &MtpFrame,
-        seed: &MtpCheckpoint,
+        seed: &RetainedFirstSeed,
         original: &mut MtpCheckpoint,
     ) -> Result<()> {
-        expected.validate(binding, target)?;
+        seed.frame.validate(binding, target)?;
         if !self.binding.matches(&binding.identity()) {
             return Err(Error::IdentityMismatch);
         }
-        self.restore_first_seed_checked(expected, seed, original)
+        self.restore_first_seed_checked(&seed.frame, &seed.checkpoint, original)
     }
 
     pub(super) fn restore_first_seed_checked(

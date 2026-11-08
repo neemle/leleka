@@ -227,7 +227,8 @@ pub(super) fn compare_observed(
     expected: &Original,
     failed: Rc<Cell<bool>>,
 ) {
-    let (output, observed) = compose_observed(ctx, bank, w, mixed, IDS, ROUTE, failed).unwrap();
+    let (weights, route) = (ExpertWeights { bank, shared: w }, SelectedRoute { ids: IDS, weights: ROUTE });
+    let (output, observed) = compose_observed(ctx, weights, mixed, route, failed).unwrap();
     assert_eq!(observed.len(), 38);
     let parts: Vec<f32> = expected.routed.iter().flat_map(|v| v.iter().copied()).collect();
     let mut words = 0;

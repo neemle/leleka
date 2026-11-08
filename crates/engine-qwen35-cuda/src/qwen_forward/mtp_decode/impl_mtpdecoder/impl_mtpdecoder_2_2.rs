@@ -4,6 +4,7 @@
 use super::*;
 
 use super::batched_support::*;
+use crate::qwen_forward::mtp::RetainedFirstSeed;
 
 impl MtpDecoder {
     /// Selected only by the existing explicit IQ3 integer/native Down policy.
@@ -175,7 +176,7 @@ impl MtpDecoder {
         if source.predicted(target)? != frame.token() || source.position(target)? != frame.position() {
             return Err(Error::IdentityMismatch.into());
         }
-        self.draft.restore_first_seed(binding, target, frame, &seed.checkpoint, &mut st.draft_priors[0])?;
+        self.draft.restore_first_seed(binding, target, seed, &mut st.draft_priors[0])?;
         Ok(())
     }
 

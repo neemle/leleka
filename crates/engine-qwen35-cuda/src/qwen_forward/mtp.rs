@@ -15,12 +15,12 @@ mod kv_only;
 #[path = "mtp_state.rs"]
 mod state;
 pub(super) use kv_only::produce_chunk_kv_only;
-pub(in crate::qwen_forward) use state::MtpCheckpoint;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use state::MtpChunkNumericSnapshot;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use state::PrefixDraftSnapshot;
 pub(super) use state::{DenseKv, MtpChunkStage, MtpKvPrefill, MtpSession, ReadyMtpKvPrefill};
+pub(in crate::qwen_forward) use state::{MtpCheckpoint, RetainedFirstSeed};
 
 /// Created only from a successful current target product or a checked draft
 /// successor. Reset/rewind invalidates every prior branch capability.

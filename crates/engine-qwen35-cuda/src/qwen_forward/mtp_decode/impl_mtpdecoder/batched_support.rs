@@ -3,16 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-use crate::qwen_forward::mtp::MtpCheckpoint;
+use crate::qwen_forward::mtp::{MtpCheckpoint, RetainedFirstSeed};
 
 pub(super) type WindowResult<T> = std::result::Result<T, MtpWindowError>;
-
-/// The draft checkpoint taken after the first draft step, kept with the frame it was taken at so a window can
-/// restore it instead of warming the draft again.
-pub(super) struct RetainedFirstSeed {
-    pub(super) checkpoint: MtpCheckpoint,
-    pub(super) frame: mtp::MtpFrame,
-}
 pub(super) type FirstSeed = Option<RetainedFirstSeed>;
 
 /// The authoritative first prediction of a window and the number of draft steps its depth and the context allow.

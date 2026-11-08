@@ -63,6 +63,13 @@ pub(in crate::qwen_forward) struct MtpCheckpoint {
     retained: Rc<Cell<usize>>,
 }
 
+/// The draft checkpoint taken after the first draft step, kept with the frame it was taken at so a window can
+/// restore it instead of warming the draft again.
+pub(in crate::qwen_forward) struct RetainedFirstSeed {
+    pub(in crate::qwen_forward) checkpoint: MtpCheckpoint,
+    pub(in crate::qwen_forward) frame: MtpFrame,
+}
+
 #[cfg(test)]
 #[path = "mtp_state/tests.rs"]
 mod tests;

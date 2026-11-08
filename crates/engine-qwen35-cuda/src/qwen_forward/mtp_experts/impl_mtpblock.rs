@@ -134,7 +134,9 @@ impl<'a, 'k> Bound<'a, '_, '_, 'k> {
                 failed,
             )
         } else {
-            mtp_expert_transport::compose(self.context, bank, shared, input.mixed(), ids, route_weights, failed)
+            let expert_weights = mtp_expert_transport::ExpertWeights { bank, shared };
+            let route = mtp_expert_transport::SelectedRoute { ids, weights: route_weights };
+            mtp_expert_transport::compose(self.context, expert_weights, input.mixed(), route, failed)
         }
     }
 }

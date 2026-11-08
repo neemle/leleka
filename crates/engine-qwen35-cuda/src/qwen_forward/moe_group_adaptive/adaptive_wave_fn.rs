@@ -6,57 +6,45 @@ use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace, runtim
 
 /// The shared inputs of one adaptive wave: resident groups on the GPU, misses on the owned CPU pool.
 #[derive(Clone, Copy)]
-pub(super) struct AdaptiveWave<'a, 'ctx, 'txn, 'driver> {
+pub(super) struct AdaptiveWave<'a, 'ctx> {
     pub(super) context: &'ctx Context<'ctx>,
     pub(super) binding: &'a ModelBinding,
     pub(super) rows: &'a [ChunkFfnRow],
     pub(super) scope: &'a DownScope<'ctx>,
     pub(super) origins: &'a [Rc<DownOrigin>],
     pub(super) prepared: &'a [RoutedGateUpQ8<'a>],
-    pub(super) actual: Option<&'a QwenChunkTxn<'txn, 'driver>>,
 }
 
-/// What an adaptive wave mutates while it runs: the weight cache, the down-projection slots and the cancellation
-/// poll, which is checked before every batch and every completed member.
-pub(super) struct WaveState<'w, 'cache, 'ctx, F: FnMut() -> bool> {
-    pub(super) cache: &'w mut MoeWeightCache<'cache>,
-    pub(super) down: &'w mut [[Option<ActualDown<'ctx>>; K]],
-    pub(super) cancelled: &'w mut F,
-}
-
-/// One batch of CPU miss groups, with the resident GPU groups that run overlapped with it (first batch only).
-#[derive(Clone, Copy)]
-struct MissBatch<'a> {
-    groups: &'a [&'a [Pair]],
-    residents: Option<&'a [&'a [Pair]]>,
-}
-
-impl<'ctx> AdaptiveWave<'_, 'ctx, '_, '_> {
+impl<'a, 'ctx> AdaptiveWave<'a, 'ctx> {
     /// Run the miss batches in order; the resident GPU groups run once, overlapped with the first batch.
-    pub(super) fn run<F: FnMut() -> bool>(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn run(
         &self,
-        state: &mut WaveState<'_, '_, 'ctx, F>,
+        cache: &mut MoeWeightCache<'_>,
+        down: &mut [[Option<ActualDown<'ctx>>; K]],
+        cancelled: &mut impl FnMut() -> bool,
+        actual: Option<&QwenChunkTxn<'_, '_>>,
         residents: &[&[Pair]],
         misses: &[&[Pair]],
         job_allowance: usize,
     ) -> Result<()> {
         let mut gpu_done = false;
-        let cpu_owner = state.cache.cpu_miss_owner(self.binding)?;
+        let cpu_owner = cache.cpu_miss_owner(self.binding)?;
         let mut cpu = cpu_owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let mut offset = 0usize;
         while offset < misses.len() {
             let end = miss_batch_end(self.rows, misses, offset)?;
-            let groups = &misses[offset..end];
+            let batch = &misses[offset..end];
             offset = end;
-            if (state.cancelled)() {
+            if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
             let resident = if gpu_done { None } else { Some(residents) };
-            self.run_batch(state, &mut cpu, MissBatch { groups, residents: resident }, job_allowance)?;
+            self.run_batch(cache, down, cancelled, actual, &mut cpu, batch, resident, job_allowance)?;
             gpu_done = true;
         }
         if !gpu_done {
-            self.project_residents(residents, state)?;
+            self.project_residents(residents, cache, down, cancelled)?;
         }
         Ok(())
     }
@@ -65,19 +53,23 @@ impl<'ctx> AdaptiveWave<'_, 'ctx, '_, '_> {
     /// the CPU side, then upload the completed rows. Model-lifetime stacks/native scratch were admitted before the
     /// pool. This request admits <=16 jobs and <=48MiB INCLUDING actual directory, preparation and start/join
     /// metadata/capacities. Callees measure their own retained capacities against this remaining allowance before send.
-    fn run_batch<F: FnMut() -> bool>(
+    #[allow(clippy::too_many_arguments)]
+    fn run_batch(
         &self,
-        state: &mut WaveState<'_, '_, 'ctx, F>,
+        cache: &mut MoeWeightCache<'_>,
+        down: &mut [[Option<ActualDown<'ctx>>; K]],
+        cancelled: &mut impl FnMut() -> bool,
+        actual: Option<&QwenChunkTxn<'_, '_>>,
         cpu: &mut CpuMissWorkspace,
-        batch: MissBatch<'_>,
+        batch: &[&[Pair]],
+        residents: Option<&[&[Pair]]>,
         job_allowance: usize,
     ) -> Result<()> {
-        let MissBatch { groups: batch, residents } = batch;
         let jobs = prepare_cpu_jobs(self.binding, self.rows, batch, cpu, job_allowance)?;
         let pending = cpu.start(jobs, job_allowance).map_err(runtime_error)?;
         let gpu_result = match residents {
             None => Ok(()),
-            Some(residents) => self.project_residents(residents, state),
+            Some(residents) => self.project_residents(residents, cache, down, cancelled),
         };
         // Always drain actual CPU consumers, including GPU failure/cancellation.
         // Preserve the primary GPU failure; no source allocation outlives join.
@@ -87,28 +79,33 @@ impl<'ctx> AdaptiveWave<'_, 'ctx, '_, '_> {
         if completed.len() != batch.len() {
             return Err(Error::IdentityMismatch);
         }
-        self.finish_members(state, completed, batch)
+        self.finish_members(cache, down, cancelled, actual, completed, batch)
     }
 
-    fn finish_members<F: FnMut() -> bool>(
+    fn finish_members(
         &self,
-        state: &mut WaveState<'_, '_, 'ctx, F>,
+        cache: &mut MoeWeightCache<'_>,
+        down: &mut [[Option<ActualDown<'ctx>>; K]],
+        cancelled: &mut impl FnMut() -> bool,
+        actual: Option<&QwenChunkTxn<'_, '_>>,
         completed: Vec<CpuMissRows>,
         batch: &[&[Pair]],
     ) -> Result<()> {
         for (values, pairs) in completed.into_iter().zip(batch) {
-            if (state.cancelled)() {
+            if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            self.finish_member(state, pairs, values)?;
+            self.finish_member(cache, down, actual, pairs, values)?;
         }
         Ok(())
     }
 
-    fn project_residents<F: FnMut() -> bool>(
+    fn project_residents(
         &self,
         residents: &[&[Pair]],
-        state: &mut WaveState<'_, '_, 'ctx, F>,
+        cache: &mut MoeWeightCache<'_>,
+        down: &mut [[Option<ActualDown<'ctx>>; K]],
+        cancelled: &mut impl FnMut() -> bool,
     ) -> Result<()> {
         let (context, binding, rows) = (self.context, self.binding, self.rows);
         project_residents(
@@ -116,24 +113,25 @@ impl<'ctx> AdaptiveWave<'_, 'ctx, '_, '_> {
             binding,
             rows,
             residents,
-            state.cache,
+            cache,
             self.prepared,
             self.scope,
             self.origins,
-            state.down,
-            state.cancelled,
+            down,
+            cancelled,
         )
     }
 
-    fn finish_member<F: FnMut() -> bool>(
+    fn finish_member(
         &self,
-        state: &mut WaveState<'_, '_, 'ctx, F>,
+        cache: &mut MoeWeightCache<'_>,
+        down: &mut [[Option<ActualDown<'ctx>>; K]],
+        actual: Option<&QwenChunkTxn<'_, '_>>,
         pairs: &[Pair],
         values: CpuMissRows,
     ) -> Result<()> {
         let (context, binding, rows, origins) = (self.context, self.binding, self.rows, self.origins);
-        let (cache, down) = (&mut *state.cache, &mut *state.down);
-        let keys = completed_keys(context, binding, rows, pairs, &values, cache, origins, down, self.actual)?;
+        let keys = completed_keys(context, binding, rows, pairs, &values, cache, origins, down, actual)?;
         upload_completed_rows(self.scope, binding, &keys, pairs, &values, origins, down)?;
         drop(values.into_values());
         Ok(())
