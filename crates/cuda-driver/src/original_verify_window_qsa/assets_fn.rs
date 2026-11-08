@@ -83,11 +83,11 @@ impl QsaRope {
     pub fn new(
         theta_scale: f32,
         freq_scale: f32,
-        corr_low: f32,
-        corr_high: f32,
+        correction: RopeCorrectionRange,
         ext_factor: f32,
         mscale: f32,
     ) -> Result<Self> {
+        let RopeCorrectionRange { low: corr_low, high: corr_high } = correction;
         for v in [theta_scale, freq_scale, corr_low, corr_high, ext_factor, mscale] {
             if !v.is_finite() {
                 return Err(Error::InvalidQwenShape);
@@ -106,7 +106,8 @@ impl QsaRope {
         if rope.angles.is_some() {
             return Err(refuse!("STRATA_ROPE_TABLE angles need native_rope apply<true> (no sealed kernel)"));
         }
-        Self::new(rope.theta_scale, rope.freq_scale, rope.corr_low, rope.corr_high, rope.ext_factor, rope.magnitude)
+        let correction = RopeCorrectionRange { low: rope.corr_low, high: rope.corr_high };
+        Self::new(rope.theta_scale, rope.freq_scale, correction, rope.ext_factor, rope.magnitude)
     }
     /// The identity constants `(1, 0, 0, 0, 1)` the frozen RoPE PTX bakes.
     pub fn is_identity(&self) -> bool {

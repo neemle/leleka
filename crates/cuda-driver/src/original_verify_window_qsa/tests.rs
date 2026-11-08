@@ -26,7 +26,7 @@ fn layer() -> QsaLayerAddrs {
     QsaLayerAddrs { weights: W, kv: KV }
 }
 fn identity() -> QsaRope {
-    QsaRope::new(0.7498942, 1.0, 0.0, 0.0, 0.0, 1.0).unwrap()
+    QsaRope::new(0.7498942, 1.0, RopeCorrectionRange { low: 0.0, high: 0.0 }, 0.0, 1.0).unwrap()
 }
 fn rows(begin: usize, end: usize) -> Rows {
     Rows { begin, end, group: if begin == 0 { 0 } else { 1 } }

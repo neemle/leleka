@@ -194,6 +194,21 @@ pub struct QsaRope {
     pub mscale: f32,
 }
 
+/// The RoPE correction dimension range `[low, high]` of the scaling (`corr_low`, `corr_high` of `rope_scaling()`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RopeCorrectionRange {
+    pub low: f32,
+    pub high: f32,
+}
+
+/// The rows of `width` floats at device address `data` that one in-place RoPE rotates (and the RMS norm before it).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RopeRows {
+    pub data: u64,
+    pub rows: usize,
+    pub width: usize,
+}
+
 /// Fixed device addresses of one layer's streamed INT8 KV and index keys (what Original reads from `QsaState`):
 /// `st.k_q/v_q/k_scale/v_scale`, `st.page_table`, `st.host`, `st.map` and `st.idx_pooled/idx_dead`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
