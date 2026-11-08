@@ -3,6 +3,31 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Whether a schedule that owns `schedule_slots` slot events serves an arena ring of `arena_slots` slots. The
+/// schedule is opened once with the full prompt layout's ring (384 slots). A smaller arena of the prompt loan ladder
+/// (the 512-row rung carves the literal 8-slot ring below `stream_all_min`) uses the first `arena_slots` events: slot
+/// `i` is `i % arena_slots`, so the surplus events stay idle. A schedule with fewer events than the ring needs is
+/// refused.
+fn schedule_serves_ring(schedule_slots: usize, arena_slots: usize) -> bool {
+    arena_slots <= schedule_slots
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::schedule_serves_ring;
+
+    #[test]
+    fn a_smaller_ring_uses_the_first_events_of_a_larger_schedule() {
+        assert!(schedule_serves_ring(384, 384));
+        assert!(schedule_serves_ring(384, 8));
+    }
+
+    #[test]
+    fn a_schedule_with_fewer_events_than_the_ring_is_refused() {
+        assert!(!schedule_serves_ring(8, 384));
+    }
+}
+
 impl<'read, 'ctx> Ring<'read, 'ctx> {
     pub(in super::super::super) fn new(
         context: &'ctx Context<'ctx>,
@@ -17,7 +42,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let admitted: &dyn RingArena = read;
         let count = admitted.stage_slots()?;
         schedule.validate_context(context)?;
-        if schedule.ring_slots() != count {
+        if !schedule_serves_ring(schedule.ring_slots(), count) {
             return Err(Error::InvalidProjectionShape);
         }
         let mut owner = Self::empty(context, read, bank, schedule, layer);
