@@ -10,3 +10,14 @@ pub(in crate::qwen_forward) struct BoundExpert<'a> {
     pub(in crate::qwen_forward) weights: &'a MoeExpertWeights,
     pub(in crate::qwen_forward) selection: MoeExpertSelection,
 }
+
+impl<'a> BoundExpert<'a> {
+    /// The routed expert in `slot` of the weights admitted under `binding`.
+    pub(in crate::qwen_forward) fn routed(
+        binding: &'a ModelBinding,
+        weights: &'a MoeExpertWeights,
+        slot: usize,
+    ) -> Self {
+        Self { binding, weights, selection: MoeExpertSelection::Routed { slot } }
+    }
+}

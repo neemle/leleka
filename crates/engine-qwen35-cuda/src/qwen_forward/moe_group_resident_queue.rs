@@ -3,6 +3,7 @@ use super::project_group_direct_fn::DirectGroup;
 use super::project_group_shared_fns::{down_format, gate_up_format, packet_targets};
 use super::project_group_source_consumers_fn::check_source_members;
 use super::*;
+use crate::qwen_forward::moe_weight_cache::TripletLoanRequest;
 use leleka_cuda_driver::{RoutedResidentOutputs, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights};
 
 #[allow(clippy::too_many_arguments)]
@@ -129,15 +130,12 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
                     self.compose_copy(queue, raw, outputs, &mut observed_cancel, actual, packets, health, source)
                 })
             };
-        let binding = self.group.binding;
         match ephemeral_slot {
-            Some(slot) => cache.with_ephemeral_triplet_routed_source(
-                crate::qwen_forward::moe_weight_cache::TripletLoanRequest { binding, member: 0, slot },
-                source,
-                &cancel_observed,
-                consume,
-            ),
-            None => cache.with_adaptive_triplet_routed_source(binding, source, 0, consume),
+            Some(slot) => {
+                let loan = TripletLoanRequest { binding: self.group.binding, member: 0, slot };
+                cache.with_ephemeral_triplet_routed_source(loan, source, &cancel_observed, consume)
+            }
+            None => cache.with_adaptive_triplet_routed_source(self.group.binding, source, 0, consume),
         }
     }
 

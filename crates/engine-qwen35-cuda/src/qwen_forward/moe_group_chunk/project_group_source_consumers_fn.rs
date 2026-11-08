@@ -14,6 +14,10 @@ use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::moe_weight_cache::RoutedSourceHealth;
 
+/// The Down matrix of the only member of the routed source scope a direct group reads.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+const ONLY_MEMBER_DOWN: SourceMatrix = SourceMatrix { member: 0, role: MoeMatrixRole::Down };
+
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project_group_source_consumers<'ctx>(
@@ -184,24 +188,17 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
             return Err(Error::Unsupported(Stage::Executor));
         }
         scope.with_workspace(|workspace| {
-            cache.with_matrix_routed_source(
-                binding,
-                source,
-                SourceMatrix { member: 0, role: MoeMatrixRole::Down },
-                |matrix, health, source| {
-                    scope.project_columns_direct(
-                        &selections,
-                        |out, cancel| {
-                            let input = hidden_buffer(hidden)?;
-                            self.source_down_columns(workspace, matrix, kind, format, input, out, &selections, cancel)
-                        },
-                        |down_source, cancel| {
-                            self.source_copy_down(actual, packets, health, source, down_source, cancel)
-                        },
-                        cancelled,
-                    )
-                },
-            )
+            cache.with_matrix_routed_source(binding, source, ONLY_MEMBER_DOWN, |matrix, health, source| {
+                scope.project_columns_direct(
+                    &selections,
+                    |out, cancel| {
+                        let input = hidden_buffer(hidden)?;
+                        self.source_down_columns(workspace, matrix, kind, format, input, out, &selections, cancel)
+                    },
+                    |down_source, cancel| self.source_copy_down(actual, packets, health, source, down_source, cancel),
+                    cancelled,
+                )
+            })
         })?;
         Ok(())
     }

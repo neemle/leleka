@@ -177,12 +177,8 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         let channels = (&mut emit, &mut cancel);
         let (served, verifier, outcome) = serve_over_host(verifier, host, request, channels, env)?;
         let resources = DecodeResources { verifier, qsa, slots };
-        let home = QsaOwnerHome {
-            executor: &mut *self.owners.executor,
-            binding: self.ids.binding,
-            dense: self.reads.dense,
-            session: &mut *self.owners.session,
-        };
+        let (executor, session) = (&mut *self.owners.executor, &mut *self.owners.session);
+        let home = QsaOwnerHome { executor, binding: self.ids.binding, dense: self.reads.dense, session };
         teardown_decode(resources, outcome, home, self.ids.context, &mut *self.book.broken);
         served
     }
