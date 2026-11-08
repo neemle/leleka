@@ -65,6 +65,7 @@ for v in $VARS; do
     C) export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4;;
     D) FLOOR=0.5;;
     G) UPX="--gpu-budget-gib 31";;
+    H) export LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130 LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB=500;;   # lever 3 upper bound: -370 MiB of reserve = about +190 expert slots (G, a larger --gpu-budget-gib, gained none: the card binds, not the budget)
     P) export LELEKA_SERVE_PROFILE=1 STRATA_VERIFY_PROFILE=1;;
     Q) export LELEKA_SERVE_PROFILE=1 LELEKA_BRINGUP_TRACE=1 LELEKA_PREFILL_PROFILE_SYNC=1;;   # per-stage prefill timing (not for A/B pairs: the sync drains change timings)
     R) export LELEKA_REFILL_DEFER=on;;   # lever 5: the lent-slot refill queued inside the decode phase's assembly (same copies, other time)

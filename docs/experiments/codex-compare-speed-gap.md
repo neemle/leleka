@@ -287,3 +287,9 @@ A least-squares line through the 29 post-warm-up requests gives 581 ms plus 0.13
 
 * `prefill.refill` (139 ms): `LELEKA_REFILL_DEFER=on` (opt-in, never measured: "no GPU result yet (job 904)") queues the same copies inside the decode assembly, after its uploads and before the graph capture. Same bytes, other time; `spd-l5a/b` run it as variant R against A, 10 pairs.
 * the read's ~490 ms fixed part: no per-stage split of a small tail exists for the 5090 (`docs/prefill-throughput.md` only has 8192-token chunks and an 80-token laptop run: GDN 1.3 s). `spd-l5q` is a single profiled replay (variant Q: `LELEKA_BRINGUP_TRACE=1`, `LELEKA_PREFILL_PROFILE_SYNC=1`) to get `PREFILL-PROFILE` lines per chunk; its sync drains make it a diagnosis run, never an A/B arm.
+
+### Lever 3, first attempt (variant G, `--gpu-budget-gib 31`): invalid, the arm opened the same cache
+
+`ab-l3`, 10 pairs, G against A: decode +0.58 % (CI -0.15..+1.31 %), end-to-end +0.07 %, tokens/round +1.71 %, ms/round +1.10 %, VRAM share 90.33 -> 90.28 %. **Both arms logged `expert cache 12192 slots`**: the cache is sized against `min(card free, context budget - allocated)` (`usable_room`, `original_cache_startup.rs`); on the 32 GiB card the card binds, so a larger declared budget adds no slot (the engine saw +177 MiB available for the prefix cache only). The result is a null experiment, not evidence about slots.
+
+Second attempt (`ab-l3h`, jobs `spd-l3c/d`): variant H = `LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130` (opt-in of `vram-footprint-5090.md`, bitwise: it moves only the cache size) and `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB=500` (from 700): 370 MiB less reserve = about +190 slots, placement class, an upper bound of what ~+200 slots are worth. The slot count has to be read from the H log before the pairs are used.
