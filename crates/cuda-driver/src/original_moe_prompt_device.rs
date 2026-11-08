@@ -80,6 +80,13 @@ pub struct OriginalLayerExpertSources<'a> {
     pub sources: &'a [[ResidentExpertBankSpan; 3]],
 }
 
+/// The shared expert's matrix formats (gate, up, down) and whether the prompt keeps a low half next to the high one.
+#[derive(Clone, Copy)]
+pub struct SharedExpertLayout {
+    pub formats: [GdnNativeFormat; 3],
+    pub has_low_half: bool,
+}
+
 /// The layer a stream-all pass covers, the formats of its three matrices and the host bytes it may stage.
 #[derive(Clone, Copy)]
 pub struct ExpertStreamLayer {

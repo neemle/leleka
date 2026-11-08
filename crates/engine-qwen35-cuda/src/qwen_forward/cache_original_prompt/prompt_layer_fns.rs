@@ -62,7 +62,8 @@ pub(super) fn run_prompt_layer<'arena, 'loan, 'ctx>(
     begin_stream(io.schedule, scan.bank, io.layer, &read)?;
     // High-only is the selected literal Original mixed BF16 policy.
     let prepare_span = prof::span(PStage::MoePrepare, drain);
-    let mut layer_program = io.program.prepare(read, shared, weights, formats, false).map_err(driver_error)?;
+    let layout = leleka_cuda_driver::SharedExpertLayout { formats, has_low_half: false };
+    let mut layer_program = io.program.prepare(read, shared, weights, layout).map_err(driver_error)?;
     drop(prepare_span);
     record_routing(io.routing.as_deref_mut(), io.layer, layer_program.experts(), layer_program.counts());
     let spans_span = prof::span(PStage::MoeSpans, None);
