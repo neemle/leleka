@@ -87,7 +87,8 @@ impl MtpDecoder {
         };
         // Pure complete-state admission before any draft/canonical mutation.
         let budget = capacity_budget(cache, host_remaining)?;
-        let capacity = QwenForward::mtp_target_window_capacity(binding, source, eos, target, limit, budget)?;
+        let source = VerificationSource { product: source, eos };
+        let capacity = QwenForward::mtp_target_window_capacity(binding, source, target, limit, budget)?;
         Ok(BatchedPlan { first, limit, reuse_first_seed, seed_host_charge, host_remaining, capacity })
     }
 
@@ -231,15 +232,16 @@ impl MtpDecoder {
         let (source, eos, output, dense) = (cx.source, cx.eos, cx.output, cx.dense_cache);
         let (kar, proposals, host) = (kar_cache.as_deref_mut(), &st.candidates[..rows], plan.host_remaining);
         let observer = observe_cancel(cancelled, &mut fired);
-        let prepared = QwenForward::prepare_mtp_target_window(
-            binding, source, proposals, eos, target, output, kar, cache, dense, host, observer,
-        );
+        let source = VerificationSource { product: source, eos };
+        let chunk = VerificationChunk { binding, source, proposals, output, dense_cache: dense, host_remaining: host };
+        let prepared = QwenForward::prepare_mtp_target_window(chunk, target, kar, cache, observer);
         let pending = prepared.map_err(|error| window_stage_error(error, fired))?;
         cx.check_accepted(pending.accepted_rows(), rows)?;
         st.tokens.extend_from_slice(&st.candidates[..pending.accepted_rows()]);
         let mut fired = false;
         let observer = observe_cancel(cancelled, &mut fired);
-        let published = pending.publish_joint_with_gdn_replay(binding, &mut self.draft, cache, Some(dense), observer);
+        let caches = WindowCaches { moe: cache, dense: Some(dense) };
+        let published = pending.publish_joint_with_gdn_replay(binding, &mut self.draft, caches, observer);
         published.map_err(|error| window_stage_error(error, fired))
     }
 

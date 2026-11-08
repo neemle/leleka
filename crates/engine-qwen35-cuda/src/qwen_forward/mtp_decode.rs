@@ -3,7 +3,9 @@
 
 use super::{
     contract::{Dimension, Error, Position, Result, TokenId},
-    executor::{PrefillStepProduct, QwenForward, TargetStepProduct},
+    executor::{
+        PrefillStepProduct, QwenForward, TargetStepProduct, VerificationChunk, VerificationSource, WindowCaches,
+    },
     kar_ple_cache::KarPleCache,
     mtp::{self, MtpInput, MtpSession, reserve},
     output::OutputStage,
