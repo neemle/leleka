@@ -36,13 +36,21 @@ impl OriginalMtpFullForward<'_> {
             LaunchShape::new([4, 1, 1], [1024, 1, 1], 0),
             vec![F::U64(p.r), F::U64(wa(12)?), F::U64(xn), F::I32(2560), F::F32(1e-6)],
         )?;
-        self.mmvf(v, xn, wa(13)?, lo, 10240, 320)?;
+        self.mmvf(
+            v,
+            MatVecBuffers { input: xn, weights: wa(13)?, output: lo },
+            MatVecShape { columns: 10240, rows: 320 },
+        )?;
         push(v, 8, 0, LaunchShape::new([2, 1, 1], [256, 1, 1], 0), vec![F::U64(lo), F::I32(320), F::F32(0.25)])?;
         self.final_gr_native_tail(v, xn, lo)
     }
     fn final_gr_native_tail(&self, v: &mut Vec<FullCommand>, xn: u64, lo: u64) -> Result<()> {
         let a = |i| self.inner.address(i);
-        self.mmvf(v, lo, self.gr_weight(14)?, a(25)?, 320, 10240)?;
+        self.mmvf(
+            v,
+            MatVecBuffers { input: lo, weights: self.gr_weight(14)?, output: a(25)? },
+            MatVecShape { columns: 320, rows: 10240 },
+        )?;
         push(
             v,
             8,

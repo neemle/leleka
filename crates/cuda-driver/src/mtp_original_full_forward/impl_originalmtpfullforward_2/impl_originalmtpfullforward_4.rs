@@ -42,7 +42,11 @@ impl OriginalMtpFullForward<'_> {
         policy: &OriginalMtpFullPolicy,
     ) -> Result<()> {
         let router = self.slot(5)?;
-        self.mmvf(v, p.mixed, self.role_address(7)?, router, 2560, 512)?;
+        self.mmvf(
+            v,
+            MatVecBuffers { input: p.mixed, weights: self.role_address(7)?, output: router },
+            MatVecShape { columns: 2560, rows: 512 },
+        )?;
         self.finite_tail(v, router, 512, 12)?;
         let [ids, probs] = self.slots([7, 6])?;
         Self::push_router(v, router, [ids, probs], policy)?;
@@ -146,8 +150,16 @@ impl OriginalMtpFullForward<'_> {
     }
     fn plan_shared_gate_up(&self, v: &mut Vec<FullCommand>, p: &ForwardPrefix<'_, '_>) -> Result<()> {
         let [a18, a19] = self.slots([18, 19])?;
-        self.mmvq(v, self.role_address(8)?, p.q, a18, 2560, 640)?;
-        self.mmvq(v, self.role_address(9)?, p.q, a19, 2560, 640)?;
+        self.mmvq(
+            v,
+            MatVecBuffers { weights: self.role_address(8)?, input: p.q, output: a18 },
+            MatVecShape { columns: 2560, rows: 640 },
+        )?;
+        self.mmvq(
+            v,
+            MatVecBuffers { weights: self.role_address(9)?, input: p.q, output: a19 },
+            MatVecShape { columns: 2560, rows: 640 },
+        )?;
         self.finite_tail(v, a18, 640, 18)?;
         self.finite_tail(v, a19, 640, 19)?;
         push(
@@ -163,13 +175,21 @@ impl OriginalMtpFullForward<'_> {
         let [a18, a11] = self.slots([18, 11])?;
         self.quant(v, a18, p.q, 640)?;
         self.q8_tail(v, p.q, 640, 21)?;
-        self.mmvq(v, self.role_address(10)?, p.q, a11, 640, 2560)?;
+        self.mmvq(
+            v,
+            MatVecBuffers { weights: self.role_address(10)?, input: p.q, output: a11 },
+            MatVecShape { columns: 640, rows: 2560 },
+        )?;
         self.finite_tail(v, a11, 2560, 22)
     }
     fn plan_shared_scalar(&self, v: &mut Vec<FullCommand>, mixed: u64, policy: &OriginalMtpFullPolicy) -> Result<()> {
         let [a11, a22, a23] = self.slots([11, 22, 23])?;
         if policy.native_shared_scalar {
-            self.mmvf(v, mixed, self.role_address(11)?, a22, 2560, 1)?;
+            self.mmvf(
+                v,
+                MatVecBuffers { input: mixed, weights: self.role_address(11)?, output: a22 },
+                MatVecShape { columns: 2560, rows: 1 },
+            )?;
             push(v, 2, 2, LaunchShape::new([1, 1, 1], [1, 1, 1], 0), vec![F::U64(a22)])?;
         } else {
             let args = vec![F::U64(a23), F::U64(self.role_address(11)?), F::U64(a22), F::I32(2560)];

@@ -189,7 +189,11 @@ impl OriginalMtpFullForward<'_> {
         self.finite_tail(v, b.gated, 6144, 4)?;
         self.quant(v, b.gated, p.q, 6144)?;
         self.q8_tail(v, p.q, 6144, 5)?;
-        self.mmvq(v, self.role_address(2)?, p.q, b.bo, 6144, 2560)?;
+        self.mmvq(
+            v,
+            MatVecBuffers { weights: self.role_address(2)?, input: p.q, output: b.bo },
+            MatVecShape { columns: 6144, rows: 2560 },
+        )?;
         self.finite_tail(v, b.bo, 2560, 6)
     }
     fn plan_residual(

@@ -227,7 +227,8 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         pol: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
         if direct_window {
-            full.prepare_round_from_verifier_rows(scalar, ring, Rc::clone(window), rows, first_rows, pol)
+            let source = DirectVerifierRows { window: Rc::clone(window), rows, first_repeat: first_rows };
+            full.prepare_round_from_verifier_rows(scalar, ring, source, pol)
         } else {
             full.prepare_round(scalar, ring, rows, pol)
         }

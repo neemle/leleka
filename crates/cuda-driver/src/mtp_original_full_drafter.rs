@@ -1,6 +1,6 @@
 //! Literal host draft loop from core/mtp.cpp778–847. One actual completion per
 //! predicted step; min_p stops future graph launches, never fabricates drafts.
-use super::full_round::OriginalMtpDraftProgram;
+use super::full_round::{DirectVerifierRows, OriginalMtpDraftProgram};
 use super::*;
 use crate::{
     AcceptedWindow, DraftSampling, DraftTarget, NativeHeadSelection, OriginalGpuEvent, OriginalGraphKey,

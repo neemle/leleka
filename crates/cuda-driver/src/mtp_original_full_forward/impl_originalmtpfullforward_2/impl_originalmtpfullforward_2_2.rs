@@ -40,12 +40,11 @@ impl OriginalMtpFullForward<'_> {
     pub(in super::super) fn mmvq(
         &self,
         v: &mut Vec<FullCommand>,
-        w: u64,
-        q: u64,
-        y: u64,
-        n: usize,
-        out: usize,
+        buffers: MatVecBuffers,
+        shape: MatVecShape,
     ) -> Result<()> {
+        let MatVecBuffers { weights: w, input: q, output: y } = buffers;
+        let MatVecShape { columns: n, rows: out } = shape;
         let (name, grid, block, _) = head_dispatch::head_dispatch(8, n, out, 1, NativeHeadDispatch::default())?;
         push(
             v,
@@ -58,12 +57,11 @@ impl OriginalMtpFullForward<'_> {
     pub(in super::super) fn mmvf(
         &self,
         v: &mut Vec<FullCommand>,
-        x: u64,
-        w: u64,
-        y: u64,
-        n: usize,
-        out: usize,
+        buffers: MatVecBuffers,
+        shape: MatVecShape,
     ) -> Result<()> {
+        let MatVecBuffers { input: x, weights: w, output: y } = buffers;
+        let MatVecShape { columns: n, rows: out } = shape;
         let b = mmvf_block(n);
         push(
             v,
@@ -111,13 +109,9 @@ impl OriginalMtpFullForward<'_> {
         // carries this separate scalar-module command (no reloaded module/math).
 
         let make = || F::GrMulti(args.clone());
-        push(
-            v,
-            17,
-            if policy.gr == OriginalMtpGrVariant::Plain { 0 } else { 1 },
-            LaunchShape::new([1, if policy.gr == OriginalMtpGrVariant::Plain { 1 } else { 4 }, 1], [256, 1, 1], 0),
-            vec![make()],
-        )?;
+        let is_plain = policy.gr == OriginalMtpGrVariant::Plain;
+        let first_shape = LaunchShape::new([1, if is_plain { 1 } else { 4 }, 1], [256, 1, 1], 0);
+        push(v, 17, if is_plain { 0 } else { 1 }, first_shape, vec![make()])?;
         let bytes = if policy.gr == OriginalMtpGrVariant::Staged { 10240 } else { s.plain_tile * 4 };
         if s.shared_limit < bytes {
             return Err(Error::InvalidProjectionShape);

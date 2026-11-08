@@ -214,12 +214,14 @@ fn retain_full_weights<'ctx>(
             prefix,
             bank.roles,
             bank.experts,
-            bank.head,
-            head_kind,
-            vocab,
-            vocab,
-            None,
-            NativeHeadDispatch::default()
+            FullForwardHead {
+                weights: bank.head,
+                kind: head_kind,
+                rows: vocab,
+                id_vocabulary: vocab,
+                subset: None,
+                dispatch: NativeHeadDispatch::default(),
+            },
         )
         .map(std::rc::Rc::new)
     )

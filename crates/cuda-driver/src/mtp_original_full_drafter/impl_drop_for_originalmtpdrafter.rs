@@ -112,7 +112,7 @@ fn gr_variant_code(gr: OriginalMtpGrVariant) -> u32 {
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     pub(super) fn draft_inner(
         &mut self,
-        mut target: DraftTarget<'_, 'ctx>,
+        target: DraftTarget<'_, 'ctx>,
         request: DraftRoundRequest<'_, 'ctx>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         self.launch_inner(

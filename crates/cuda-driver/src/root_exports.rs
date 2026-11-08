@@ -35,7 +35,7 @@ pub use original_mtp_bank::{
     original_mtp_draft_vocab_bytes,
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub use original_mtp_draft_head::{OriginalMainHead, OriginalMtpDraftHead};
+pub use original_mtp_draft_head::{FullForwardHead, OriginalMainHead, OriginalMtpDraftHead};
 pub use original_mtp_loader::{
     CoupledPlan as OriginalMtpCoupledPlan, KvFormat as OriginalMtpKvFormat, KvMode as OriginalMtpKvMode,
     KvPlan as OriginalMtpKvPlan, LoaderError as OriginalMtpPlanError, OriginalMtpCapture, OriginalMtpKvStartup,

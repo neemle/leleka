@@ -131,17 +131,17 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
         window.validate_context(self.inner.context)?;
         window.validate_mtp_geometry()?;
-        self.prepare_round_from_verifier_rows(scalar, ring, window.clone(), window.rows(), false, policy)
+        let rows = DirectVerifierRows { window: window.clone(), rows: window.rows(), first_repeat: false };
+        self.prepare_round_from_verifier_rows(scalar, ring, rows, policy)
     }
     pub(in super::super) fn prepare_round_from_verifier_rows(
         &self,
         scalar: &OriginalMtpScalarPrefill<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
-        window: Rc<OriginalVerifyWindow<'ctx>>,
-        rows: usize,
-        first_repeat: bool,
+        source_rows: DirectVerifierRows<'ctx>,
         policy: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
+        let DirectVerifierRows { window, rows, first_repeat } = source_rows;
         window.validate_context(self.inner.context)?;
         window.validate_mtp_geometry()?;
         self.check_verifier_rows(&window, rows, first_repeat)?;

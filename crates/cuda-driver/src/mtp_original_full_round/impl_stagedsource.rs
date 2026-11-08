@@ -80,10 +80,10 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         policy: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
         self.check_round_rows(scalar, rows, policy)?;
-        let (catchup, catchup_embed) = self.prefix_commands(scalar, ring, policy, rows, 0)?;
+        let catchup = self.prefix_commands(scalar, ring, policy, PrefixRows { rows, step_row: 0 })?;
         let ra = 2 * self.inner.max_t - 1;
-        let (prefix, embedding) = self.round_prefix(scalar, ring, policy, ra)?;
-        let mut program = self.program(scalar, ring, prefix, policy, embedding, ra)?;
+        let prefix = self.round_prefix(scalar, ring, policy, ra)?;
+        let mut program = self.program(scalar, ring, prefix, policy)?;
         let coupled_stage = program.coupled_stage.take();
         let before = self.round_before(scalar, rows)?;
         let after = self.round_after(scalar, rows, ra)?;
@@ -95,8 +95,8 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             before,
             after,
             post,
-            catchup,
-            catchup_embed,
+            catchup: catchup.commands,
+            catchup_embed: catchup.native_embedding,
             coupled_stage,
             direct_window: None,
         })
@@ -123,15 +123,15 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         ring: &MtpOriginalInt8<'ctx>,
         policy: &OriginalMtpFullPolicy,
         ra: usize,
-    ) -> Result<(Vec<ScalarCommand>, Option<OriginalMtpNativeGather<'ctx>>)> {
-        let (mut prefix, embedding) = self.prefix_commands(scalar, ring, policy, 1, ra)?;
+    ) -> Result<ScalarPrefixPlan<'ctx>> {
+        let mut plan = self.prefix_commands(scalar, ring, policy, PrefixRows { rows: 1, step_row: ra })?;
         // One reset before catch-up; later flags OR into the same full-stage safety
         // owner until the final actual drain. Never erase an earlier numerical fault.
-        if !matches!(prefix.first(), Some(ScalarCommand::Kernel { asset: 0, index: 11, .. })) {
+        if !matches!(plan.commands.first(), Some(ScalarCommand::Kernel { asset: 0, index: 11, .. })) {
             return Err(Error::InvalidQwenShape);
         }
-        prefix.remove(0);
-        Ok((prefix, embedding))
+        plan.commands.remove(0);
+        Ok(plan)
     }
     /// Mapped-input copies that run before the capture: ids, records, indices and the residual window.
     fn round_before(&self, scalar: &OriginalMtpScalarPrefill<'ctx>, rows: usize) -> Result<Vec<FullCommand>> {
@@ -163,17 +163,17 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     fn round_after(&self, scalar: &OriginalMtpScalarPrefill<'ctx>, rows: usize, ra: usize) -> Result<Vec<FullCommand>> {
         let mut after = Vec::new();
         let o = &self.inner;
+        let source = SelectionSource {
+            residual_rows: scalar.address(0, rows * 40960)?,
+            token_ids: scalar.address(12, rows * 4)?,
+            row_index: o.address(33)?,
+        };
+        let target = SelectionTarget { residual: scalar.address(0, 40960)?, token: scalar.address(12, 4)? };
         mtp_select(
             &mut after,
-            scalar.address(0, rows * 40960)?,
-            scalar.address(12, rows * 4)?,
-            o.address(33)?,
-            scalar.address(0, 40960)?,
-            scalar.address(12, 4)?,
-            0,
-            0,
-            0,
-            0,
+            source,
+            target,
+            SelectionReadback { mapped_token: 0, step: 0, probability: 0, mapped_probability: 0 },
         )?;
         self.push_row_records(&mut after, ra)?;
         Ok(after)
@@ -218,8 +218,8 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
         self.check_step_index(scalar, j, policy)?;
         let row = self.inner.max_t + j - 1;
-        let (prefix, embedding) = self.prefix_commands(scalar, ring, policy, 1, row)?;
-        let program = self.program(scalar, ring, prefix, policy, embedding, row)?;
+        let prefix = self.prefix_commands(scalar, ring, policy, PrefixRows { rows: 1, step_row: row })?;
+        let program = self.program(scalar, ring, prefix, policy)?;
         let mut before = Vec::new();
         self.push_row_records(&mut before, row)?;
         let post = post_select(&program, j)?;
@@ -240,19 +240,17 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
 pub(super) fn mapped_i32(v: &mut Vec<FullCommand>, dst: u64, src: u64, n: usize) -> Result<()> {
     push(v, 10, 2, LaunchShape::new([1, 1, 1], [128, 1, 1], 0), vec![F::U64(dst), F::U64(src), F::I32(n as i32)])
 }
-#[allow(clippy::too_many_arguments)]
+/// Appends the selection kernel launch: it picks the row of `source` named by `row_index`, copies it to `target` and
+/// records the draft token and probability of `readback`.
 pub(super) fn mtp_select(
     v: &mut Vec<FullCommand>,
-    r: u64,
-    ids: u64,
-    row: u64,
-    rin: u64,
-    tok: u64,
-    out: u64,
-    j: usize,
-    prob: u64,
-    outp: u64,
+    source: SelectionSource,
+    target: SelectionTarget,
+    readback: SelectionReadback,
 ) -> Result<()> {
+    let SelectionSource { residual_rows: r, token_ids: ids, row_index: row } = source;
+    let SelectionTarget { residual: rin, token: tok } = target;
+    let SelectionReadback { mapped_token: out, step: j, probability: prob, mapped_probability: outp } = readback;
     let head = [F::U64(r), F::I64(10240), F::U64(ids), F::U64(row), F::U64(rin)];
     let tail = [F::U64(tok), F::U64(out), F::I32(j as i32), F::U64(prob), F::U64(outp)];
     push(v, 12, 2, LaunchShape::new([16, 1, 1], [256, 1, 1], 0), head.into_iter().chain(tail).collect())
