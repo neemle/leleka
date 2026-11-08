@@ -105,8 +105,14 @@ impl MtpDecoder {
     ) -> Result<()> {
         let prior = self.draft.checkpoint()?;
         let result = (|| {
-            let input = MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
-            mtp::step(binding, target, &mut self.draft, input, output, cache)?;
+            let input = MtpInput::from_target(
+                binding,
+                target,
+                &self.draft,
+                KnownNext { source, next_token: known_next },
+                cache,
+            )?;
+            mtp::step(binding, StepSessions { target, draft: &mut self.draft }, input, output, cache)?;
             Ok(())
         })();
         if let Err(error) = result {
@@ -129,7 +135,13 @@ impl MtpDecoder {
     ) -> Result<()> {
         let prior = self.draft.checkpoint()?;
         let result = (|| {
-            let input = MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
+            let input = MtpInput::from_target(
+                binding,
+                target,
+                &self.draft,
+                KnownNext { source, next_token: known_next },
+                cache,
+            )?;
             mtp::warm_step(binding, target, &mut self.draft, input, cache)
         })();
         if let Err(error) = result {
@@ -150,7 +162,13 @@ impl MtpDecoder {
     ) -> Result<()> {
         let prior = self.draft.checkpoint()?;
         let result = (|| {
-            let input = MtpInput::from_prefill(binding, target, &self.draft, source, known_next, cache)?;
+            let input = MtpInput::from_prefill(
+                binding,
+                target,
+                &self.draft,
+                KnownNext { source, next_token: known_next },
+                cache,
+            )?;
             mtp::warm_step(binding, target, &mut self.draft, input, cache)
         })();
         if let Err(error) = result {

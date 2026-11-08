@@ -7,7 +7,7 @@ use super::{
         PrefillStepProduct, QwenForward, TargetStepProduct, VerificationChunk, VerificationSource, WindowCaches,
     },
     kar_ple_cache::KarPleCache,
-    mtp::{self, MtpInput, MtpSession, reserve},
+    mtp::{self, KnownNext, MtpInput, MtpSession, StepSessions, reserve},
     output::OutputStage,
     session::QwenSession,
 };

@@ -139,7 +139,7 @@ impl MtpDecoder {
             };
             let input = self.batched_chain_input(cx, target, cache, previous.as_ref(), candidate)?;
             let seed_frame = plan.seed_frame(previous.is_none(), &input);
-            let product = mtp::step(binding, target, &mut self.draft, input, cx.output, cache)?;
+            let product = mtp::step(binding, StepSessions { target, draft: &mut self.draft }, input, cx.output, cache)?;
             first_seed = self.capture_seed(plan, seed_frame)?.or(first_seed);
             st.candidates.push(product.predicted(binding, target)?);
             previous = Some(product);
@@ -162,7 +162,10 @@ impl MtpDecoder {
     ) -> Result<MtpInput> {
         match previous {
             Some(product) => MtpInput::from_previous(cx.binding, target, &self.draft, product, cache),
-            None => MtpInput::from_target(cx.binding, target, &self.draft, cx.source, candidate, cache),
+            None => {
+                let next = KnownNext { source: cx.source, next_token: candidate };
+                MtpInput::from_target(cx.binding, target, &self.draft, next, cache)
+            }
         }
     }
 
@@ -207,7 +210,8 @@ impl MtpDecoder {
         if cancelled() {
             return Err(MtpWindowError::Cancelled);
         }
-        let input = MtpInput::from_target(binding, target, &self.draft, source, cx.plan.first, cache)?;
+        let next = KnownNext { source, next_token: cx.plan.first };
+        let input = MtpInput::from_target(binding, target, &self.draft, next, cache)?;
         mtp::warm_step(binding, target, &mut self.draft, input, cache)?;
         Ok(())
     }
