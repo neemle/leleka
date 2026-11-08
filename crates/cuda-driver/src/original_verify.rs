@@ -50,7 +50,7 @@ pub use diag::{
 };
 pub use layout::{OriginalVerifyGeometry, OriginalVerifyLayout, OriginalVerifySpan};
 pub use logits::{RowLogprob, analyse_row, logpos_topk_from_environment, top_k, write_row_line, write_window_logprobs};
-use mapped::MappedAllocation;
+use mapped::{MappedAllocation, MappedRouteOperands, RouteRowSpan};
 pub use profile::{OriginalVerifyProfile, PROFILE_STAMPS_PER_LAYER, profile_stamp_slot, profile_stamp_words};
 use std::{
     cell::{Cell, RefCell},
