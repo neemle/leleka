@@ -133,7 +133,7 @@ pub use native_prompt_device::{
     OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceNormedResidual, OriginalDeviceResidual,
     OriginalPleHistory, OriginalPromptDevice, PromptInputStage,
 };
-pub use original_sampler::{OriginalSampler, SamplerParams, SamplerPath};
+pub use original_sampler::{OriginalSampler, SampleRequest, SampleWindow, SamplerParams, SamplerPath};
 pub use prefill_stage::{
     set_gdn_nostore_override as set_prefill_gdn_nostore_override, set_gdn_override as set_prefill_gdn_override,
 };

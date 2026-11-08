@@ -1,6 +1,6 @@
 //! Original sampler host dispatch and model-owned resources. This producer samples
 //! actual logits; it does not mint model/session/accepted-prefix authority.
-use crate::original_sampler_ffi::{Arg, Command, KernelModule};
+use crate::original_sampler_ffi::{Arg, Command, KernelModule, SamplerLaunchShape};
 use crate::original_sampler_mapped::MappedAllocation;
 use crate::{Context, DeviceBuffer, Error, Result, combine};
 use std::ffi::CStr;
@@ -40,6 +40,22 @@ struct Launch {
     shared: u32,
     args: Command,
 }
+/// One verify window to sample: the logits of all its rows, the row count and the per-row token histories.
+#[derive(Clone, Copy)]
+pub struct SampleWindow<'a, 'ctx> {
+    pub logits: &'a DeviceBuffer<'ctx>,
+    pub rows: usize,
+    pub histories: &'a [i32],
+}
+
+/// How the window is sampled: the sampler parameters, the kernel path and whether the launch is graph-captured.
+#[derive(Clone, Copy)]
+pub struct SampleRequest {
+    pub params: SamplerParams,
+    pub path: SamplerPath,
+    pub is_captured: bool,
+}
+
 pub struct OriginalSampler<'ctx> {
     context: &'ctx Context<'ctx>,
     module: Option<KernelModule>,

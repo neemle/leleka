@@ -8,6 +8,13 @@ pub(crate) enum Arg {
     I32(i32),
     Params(SamplerParams),
 }
+/// Grid `[x, y]`, `block` threads and dynamic shared bytes of one sampler kernel launch.
+#[derive(Clone, Copy)]
+pub(crate) struct SamplerLaunchShape {
+    pub(crate) grid: [u32; 2],
+    pub(crate) block: u32,
+    pub(crate) shared: u32,
+}
 pub(crate) struct Command {
     values: Vec<Arg>,
     null: u64,
@@ -147,14 +154,8 @@ mod enabled {
             }
             Ok(())
         }
-        pub(crate) fn launch(
-            &self,
-            index: usize,
-            grid: [u32; 2],
-            block: u32,
-            shared: u32,
-            args: &mut Command,
-        ) -> Result<()> {
+        pub(crate) fn launch(&self, index: usize, shape: SamplerLaunchShape, args: &mut Command) -> Result<()> {
+            let SamplerLaunchShape { grid, block, shared } = shape;
             check_launch_shape(grid, block, shared)?;
             let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
             bind_arguments(args)?;
@@ -218,7 +219,7 @@ impl KernelModule {
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn launch(&self, _: usize, _: [u32; 2], _: u32, _: u32, args: &mut Command) -> Result<()> {
+    pub(crate) fn launch(&self, _: usize, _: SamplerLaunchShape, args: &mut Command) -> Result<()> {
         let _ = (&args.values, &args.null, &args.pointers, &args.addresses);
         Err(Error::UnsupportedPlatform)
     }
