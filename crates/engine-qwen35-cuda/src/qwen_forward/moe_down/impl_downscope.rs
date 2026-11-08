@@ -133,13 +133,12 @@ impl<'ctx> DownScope<'ctx> {
     pub(in super::super) fn upload_cpu_completed_row(
         &self,
         binding: &crate::model_binding::qwen4exp_input::ModelBinding,
-        keys: &[crate::model_binding::qwen4exp_input::MoeWeightDescriptor; 3],
         selection: DownSelection,
-        completed: &super::super::super::cpu_expert_miss::CpuMissRows,
-        row: usize,
+        completed: CompletedCpuRow<'_>,
     ) -> Result<RetainedDown<'ctx>> {
         self.check()?;
-        let source = completed_row_source(binding, keys, selection, completed, row)?;
+        let CompletedCpuRow { keys, values, row_index } = completed;
+        let source = completed_row_source(binding, keys, selection, values, row_index)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(N * 4).map_err(|_| Error::InputAllocation)?;
         for value in source {
@@ -198,7 +197,8 @@ impl<'ctx> DownScope<'ctx> {
             if cancelled() {
                 return Err(Error::Unsupported(super::super::Stage::Executor));
             }
-            outputs.push(self.split_column(grouped, &values, selections.len(), index, selection)?);
+            let position = GroupedColumn { index, columns: selections.len() };
+            outputs.push(self.split_column(grouped, &values, position, selection)?);
         }
         Ok(outputs)
     }
@@ -206,10 +206,10 @@ impl<'ctx> DownScope<'ctx> {
         &self,
         grouped: &TransportBuffer<'ctx>,
         values: &[f32],
-        columns: usize,
-        index: usize,
+        position: GroupedColumn,
         selection: DownSelection,
     ) -> Result<RetainedDown<'ctx>> {
+        let GroupedColumn { index, columns } = position;
         let mut output = self.allocate(N * 4)?;
         let copy = self
             .context
@@ -243,7 +243,8 @@ impl<'ctx> DownScope<'ctx> {
         self.check()?;
         check_grouped_selections(selections)?;
         let mut grouped = self.allocate(selections.len() * N * 4)?;
-        let result = self.copy_grouped_direct(&mut grouped, selections.len(), project, copy, cancelled);
+        let result =
+            self.copy_grouped_direct(&mut grouped, selections.len(), GroupedHandoff { project, copy }, cancelled);
         self.record(&result);
         let cleanup = grouped.close();
         result.and(cleanup)
@@ -252,10 +253,13 @@ impl<'ctx> DownScope<'ctx> {
         &self,
         grouped: &mut TransportBuffer<'ctx>,
         columns: usize,
-        project: impl FnOnce(&mut DeviceBuffer<'ctx>, &mut F) -> Result<()>,
-        copy: impl FnOnce(&DeviceBuffer<'ctx>, &mut F) -> Result<()>,
+        handoff: GroupedHandoff<
+            impl FnOnce(&mut DeviceBuffer<'ctx>, &mut F) -> Result<()>,
+            impl FnOnce(&DeviceBuffer<'ctx>, &mut F) -> Result<()>,
+        >,
         cancelled: &mut F,
     ) -> Result<()> {
+        let GroupedHandoff { project, copy } = handoff;
         project(grouped.buffer_mut()?, cancelled)?;
         // Complete original Down finite boundary precedes packet mutation.
         self.finite_stage(grouped.buffer()?, RoutedFiniteStage::Down, columns)?;
@@ -289,6 +293,19 @@ impl<'ctx> DownScope<'ctx> {
         }
         Ok(RetainedScalar { output, epoch: Rc::clone(&self.epoch), context: self.context })
     }
+}
+
+/// The position of one column in a grouped Down allocation of `columns` columns.
+#[derive(Clone, Copy)]
+struct GroupedColumn {
+    index: usize,
+    columns: usize,
+}
+
+/// The producer that fills a grouped Down allocation and the packet copy that consumes it once it is finite.
+struct GroupedHandoff<Project, Copy> {
+    project: Project,
+    copy: Copy,
 }
 
 fn check_grouped_selections(selections: &[DownSelection]) -> Result<()> {

@@ -17,7 +17,7 @@ use leleka_cuda_driver::{
 use std::{cell::Cell, rc::Rc};
 #[path = "moe_down.rs"]
 mod moe_down;
-use moe_down::{DownScope, DownSelection, PackedDown, RetainedDown, TransportBuffer};
+use moe_down::{CompletedCpuRow, DownScope, DownSelection, PackedDown, RetainedDown, TransportBuffer};
 #[path = "moe_group_chunk.rs"]
 mod grouped;
 pub(in crate::qwen_forward) use grouped::PreparedMoeRow;

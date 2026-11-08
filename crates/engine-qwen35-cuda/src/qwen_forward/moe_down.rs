@@ -9,6 +9,14 @@ pub(super) enum DownSelection {
     Routed(usize),
     Shared,
 }
+/// A completed CPU miss row: the source descriptors it was computed from, the completed values of its batch and the
+/// row's index among them.
+#[derive(Clone, Copy)]
+pub(super) struct CompletedCpuRow<'a> {
+    pub(super) keys: &'a [crate::model_binding::qwen4exp_input::MoeWeightDescriptor; 3],
+    pub(super) values: &'a super::super::cpu_expert_miss::CpuMissRows,
+    pub(super) row_index: usize,
+}
 pub(super) struct DownScope<'ctx> {
     context: &'ctx Context<'ctx>,
     epoch: Rc<()>,

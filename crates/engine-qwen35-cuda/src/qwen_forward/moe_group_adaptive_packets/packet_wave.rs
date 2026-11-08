@@ -1,7 +1,6 @@
 //! GPU queue and CPU miss batches of one adaptive packet wave (STRA-338 size: extract-method only).
 
 use super::super::adaptive::{miss_batch_end, prepare_cpu_jobs, source_keys};
-use super::packet_plan::PacketPlan;
 #[allow(unused_imports)]
 use super::*;
 use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
@@ -42,14 +41,6 @@ pub(in super::super) struct PacketWaveRun<'a, 'ctx, 'session, 'driver, C> {
 struct CpuMissBatch<'a> {
     workspace: &'a mut CpuMissWorkspace,
     groups: &'a [&'a [Pair]],
-}
-
-/// A completed CPU miss row: the source descriptors it was computed from, the completed values and the row's index
-/// among them.
-struct CompletedMissRow<'a> {
-    keys: &'a [MoeWeightDescriptor; 3],
-    values: &'a CpuMissRows,
-    row_index: usize,
 }
 
 impl<'a, 'ctx> PacketWave<'a, 'ctx> {
@@ -200,7 +191,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
     ) -> Result<()> {
         let keys = self.completed_keys(cache, run, pairs, &values)?;
         for (row_index, pair) in pairs.iter().enumerate() {
-            let completed = CompletedMissRow { keys: &keys, values: &values, row_index };
+            let completed = CompletedCpuRow { keys: &keys, values: &values, row_index };
             self.upload_pair(cache, run, completed, pair)?;
         }
         drop(values.into_values());
@@ -256,12 +247,11 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         cache: &MoeWeightCache<'_>,
         run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
-        completed: CompletedMissRow<'_>,
+        completed: CompletedCpuRow<'_>,
         pair: &Pair,
     ) -> Result<()> {
         let selection = DownSelection::Routed(pair.slot);
-        let CompletedMissRow { keys, values, row_index } = completed;
-        let output = self.scope.upload_cpu_completed_row(self.binding, keys, selection, values, row_index)?;
+        let output = self.scope.upload_cpu_completed_row(self.binding, selection, completed)?;
         // The actual CPU row owns a completed H2D and whole Down finite
         // scan. Its device owner and the completed CPU owner stay alive
         // through the direct copy and post-copy causal checks.

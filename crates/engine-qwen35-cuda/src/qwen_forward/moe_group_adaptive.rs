@@ -249,13 +249,9 @@ impl<'ctx> AdaptiveWave<'_, 'ctx> {
         down: &mut [[Option<ActualDown<'ctx>>; K]],
     ) -> Result<()> {
         for (row_index, pair) in pairs.iter().enumerate() {
-            let output = self.scope.upload_cpu_completed_row(
-                self.binding,
-                keys,
-                DownSelection::Routed(pair.slot),
-                values,
-                row_index,
-            )?;
+            let completed = CompletedCpuRow { keys, values, row_index };
+            let output =
+                self.scope.upload_cpu_completed_row(self.binding, DownSelection::Routed(pair.slot), completed)?;
             down[pair.row][pair.slot] = Some(ActualDown {
                 origin: Rc::clone(&self.origins[pair.row]),
                 selection: MoeExpertSelection::Routed { slot: pair.slot },
