@@ -25,6 +25,7 @@ fn refill_defer_and_locked_only_are_on_or_one() {
     let spellings = [("on", true), ("1", true), ("off", false), ("0", false), ("yes", false), ("", false)];
     rows("LELEKA_REFILL_DEFER", |m| m.refill_defer, false, &spellings);
     rows("LELEKA_PCIE_LOCKED_ONLY", |m| m.pcie_locked_only, false, &spellings);
+    rows("LELEKA_ADAPT_TIE_SPREAD", |m| m.adapt_tie_spread, false, &spellings);
 }
 
 #[test]

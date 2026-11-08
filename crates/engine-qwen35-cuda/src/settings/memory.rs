@@ -27,6 +27,9 @@ pub(crate) struct MemorySettings {
     pub(crate) adapt_min_count: f32,
     /// `LELEKA_ADAPT_MARGIN`: finite `f32`, 1.5 otherwise.
     pub(crate) adapt_margin: f32,
+    /// `LELEKA_ADAPT_TIE_SPREAD` is `on` or `1` (EXPERIMENTAL, off by default): equal-gain adaptive swaps share the
+    /// per-round cap across the layers instead of going to the lowest layer first.
+    pub(crate) adapt_tie_spread: bool,
     /// `LELEKA_ADAPT_DECAY`, as set: the range check and its log line stay with the tier that logs them.
     pub(crate) adapt_decay: Option<String>,
     /// `LELEKA_ORIGINAL_SERVE_DUMP_ROUTING`: the file the routing is dumped to.
@@ -72,6 +75,7 @@ impl MemorySettings {
             pcie_auto_on: equals(env, "LELEKA_PCIE_AUTO", "on"),
             adapt_min_count: tuning("LELEKA_ADAPT_MIN_COUNT", 2.0),
             adapt_margin: tuning("LELEKA_ADAPT_MARGIN", 1.5),
+            adapt_tie_spread: one_of(env, "LELEKA_ADAPT_TIE_SPREAD", &["on", "1"]),
             adapt_decay: env.get("LELEKA_ADAPT_DECAY"),
             dump_routing: env.get_os("LELEKA_ORIGINAL_SERVE_DUMP_ROUTING"),
             per_layer_sized: on_unless_zero(env, "LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED"),
