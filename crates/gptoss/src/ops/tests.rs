@@ -105,23 +105,16 @@ fn to_bits(values: &[f32]) -> Vec<u16> {
 }
 
 /// One `attend_with_sink` run at one kernel level.
-fn attend_at(dispatch: &Dispatch, head: Head, kv: KvRows, n: usize) -> Vec<f32> {
-    let mut scores = vec![0.0f32; n.max(1)];
+fn attend_at(dispatch: &Dispatch, head: Head, kv: KvRows) -> Vec<f32> {
+    let mut scores = vec![0.0f32; kv.n.max(1)];
     let mut out = vec![9.0f32; head.query.len()];
-    attend_with_sink(head, kv, n, dispatch, &mut scores, &mut out).unwrap();
+    attend_with_sink(head, kv, dispatch, &mut scores, &mut out).unwrap();
     out
 }
 
 /// Runs `attend_with_sink` at every kernel level this machine supports.
-fn attend_everywhere(
-    query: &[f32],
-    scale: f32,
-    sink: f32,
-    keys: &[f32],
-    values: &[f32],
-    stride: usize,
-    n: usize,
-) -> Vec<Vec<f32>> {
+fn attend_everywhere(head: Head, keys: &[f32], values: &[f32], stride: usize, n: usize) -> Vec<Vec<f32>> {
+    let Head { query, scale, sink } = head;
     let (keys, values) = (to_bits(keys), to_bits(values));
     let mut results = Vec::new();
     for isa in leleka_cpu_kernels::Isa::ALL {
@@ -132,8 +125,9 @@ fn attend_everywhere(
             keys: &keys,
             values: &values,
             stride,
+            n,
         };
-        results.push(attend_at(&dispatch, Head { query, scale, sink }, kv, n));
+        results.push(attend_at(&dispatch, Head { query, scale, sink }, kv));
     }
     results
 }
@@ -143,7 +137,7 @@ fn attention_with_a_huge_sink_attends_to_nothing_and_a_very_negative_sink_is_pla
     let q = [1.0f32, 0.0];
     let ks = flat(&[[1.0f32, 0.0], [0.0, 1.0], [2.0, 0.0]]);
     let vs = flat(&[[1.0f32, 10.0], [2.0, 20.0], [3.0, 30.0]]);
-    for out in attend_everywhere(&q, 1.0, 1000.0, &ks, &vs, 2, 3) {
+    for out in attend_everywhere(Head { query: &q, scale: 1.0, sink: 1000.0 }, &ks, &vs, 2, 3) {
         assert!(
             out.iter().all(|v| v.abs() < 1e-6),
             "sink absorbs all weight: {out:?}"
@@ -152,7 +146,7 @@ fn attention_with_a_huge_sink_attends_to_nothing_and_a_very_negative_sink_is_pla
     let e: Vec<f64> = [1.0f64, 0.0, 2.0].iter().map(|s| s.exp()).collect();
     let z: f64 = e.iter().sum();
     let expected0 = (e[0] * 1.0 + e[1] * 2.0 + e[2] * 3.0) / z;
-    for out in attend_everywhere(&q, 1.0, -1000.0, &ks, &vs, 2, 3) {
+    for out in attend_everywhere(Head { query: &q, scale: 1.0, sink: -1000.0 }, &ks, &vs, 2, 3) {
         assert!((f64::from(out[0]) - expected0).abs() < 1e-5);
     }
 }
@@ -178,7 +172,7 @@ fn attention_with_a_finite_sink_matches_an_f64_reference() {
         .collect();
     let m = logits.iter().cloned().fold(f64::from(sink), f64::max);
     let z: f64 = logits.iter().map(|l| (l - m).exp()).sum::<f64>() + (f64::from(sink) - m).exp();
-    for out in attend_everywhere(&q, scale, sink, &kf[3..], &vf[3..], 3, 5) {
+    for out in attend_everywhere(Head { query: &q, scale, sink }, &kf[3..], &vf[3..], 3, 5) {
         for d in 0..3 {
             let expected: f64 = (1..6)
                 .map(|p| (logits[p - 1] - m).exp() / z * f64::from(vf[p * 3 + d]))
@@ -231,6 +225,7 @@ impl GroupCase {
             keys: &self.keys,
             values: &self.values,
             stride: self.dims.1,
+            n: self.dims.2,
         }
     }
 
@@ -244,13 +239,13 @@ impl GroupCase {
             scale: 0.125,
         };
         let mut scores = vec![0.0; heads * n];
-        attend_group_with_sink(group, self.kv(), n, dispatch, &mut scores, &mut grouped).unwrap();
+        attend_group_with_sink(group, self.kv(), dispatch, &mut scores, &mut grouped).unwrap();
         grouped
     }
 
     /// The grouped kernel equals the single-head kernel head by head.
     fn check(&self, isa: leleka_cpu_kernels::Isa, dispatch: &Dispatch) {
-        let (hd, _stride, n, heads) = self.dims;
+        let (hd, heads) = (self.dims.0, self.dims.3);
         let grouped = self.grouped(dispatch);
         for g in 0..heads {
             let head = Head {
@@ -258,7 +253,7 @@ impl GroupCase {
                 scale: 0.125,
                 sink: self.sinks[g],
             };
-            let single = attend_at(dispatch, head, self.kv(), n);
+            let single = attend_at(dispatch, head, self.kv());
             assert_eq!(
                 &grouped[g * hd..(g + 1) * hd],
                 &single[..],
@@ -295,7 +290,7 @@ fn attention_over_a_realistic_cache_agrees_across_kernel_levels() {
             .map(|_| rnd())
             .collect::<Vec<_>>(),
     );
-    let results = attend_everywhere(&q, 0.125, 0.5, &ks, &vs, stride, n);
+    let results = attend_everywhere(Head { query: &q, scale: 0.125, sink: 0.5 }, &ks, &vs, stride, n);
     assert!(!results.is_empty());
     for out in &results[1..] {
         for (a, b) in results[0].iter().zip(out) {

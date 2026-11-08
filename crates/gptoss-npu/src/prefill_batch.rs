@@ -32,7 +32,7 @@ impl NpuPrefill {
         xs: &mut [f32],
         span: (usize, usize),
     ) -> Result<(), ModelError> {
-        let (e, ff) = (ctx.c.n_embd, ctx.c.n_ff);
+        let e = ctx.c.n_embd;
         self.qkv_products(ctx, xs, span)?;
         let q = self.qkv_to_caches(ctx, kv, span)?;
         let attn = self.attend_batch(ctx, kv, &q, span);
@@ -42,7 +42,7 @@ impl NpuPrefill {
         self.timings.part(3, t4.elapsed());
 
         // --- experts ---
-        let moe = self.experts(&ctx.dispatch, &ctx.view, ctx.l, &per_expert, &h2f, span.1, (e, ff))?;
+        let moe = self.experts(ctx, &per_expert, &h2f, span.1)?;
         let t5 = Instant::now();
         par::for_chunks(&mut xs[span.0 * e..(span.0 + span.1) * e], e, |t, row| {
             for (x, d) in row.iter_mut().zip(&moe[t * e..(t + 1) * e]) {
@@ -70,9 +70,10 @@ impl NpuPrefill {
         self.put_floats(&ctx.dispatch, ctx.layout.input_a, &h)?;
         self.timings.part(0, t0.elapsed());
         let layout = ctx.layout;
-        self.product(&ctx.name("attn_q"), None, m, (e, qw), layout.input_a, layout.out[0])?;
-        self.product(&ctx.name("attn_k"), None, m, (e, kw), layout.input_a, layout.out[1])?;
-        self.product(&ctx.name("attn_v"), None, m, (e, kw), layout.input_a, layout.out[2])
+        let io = |i: usize| ProductRegions { input: layout.input_a, out: layout.out[i] };
+        self.product(ServiceTensor { name: &ctx.name("attn_q"), expert: None }, m, (e, qw), io(0))?;
+        self.product(ServiceTensor { name: &ctx.name("attn_k"), expert: None }, m, (e, kw), io(1))?;
+        self.product(ServiceTensor { name: &ctx.name("attn_v"), expert: None }, m, (e, kw), io(2))
     }
 
     /// Fetch Q, K and V, add the biases, rotate Q and K and store K and V into the layer's half precision caches.
@@ -111,10 +112,11 @@ impl NpuPrefill {
         let group = ctx.c.n_head / ctx.c.n_head_kv;
         // --- attention over the cache ---
         let t2 = Instant::now();
+        let batch = AttendedBatch { caches: kv, queries: q, first_row: b0 };
         let parts = par::dynamic(
             m * ctx.c.n_head_kv,
             || (Vec::<f32>::new(), Vec::<(usize, usize, Vec<f32>)>::new()),
-            |item, (scores, done)| done.push(attend_item(ctx, kv, q, b0, item, scores)),
+            |item, (scores, done)| done.push(attend_item(ctx, &batch, item, scores)),
         );
         let mut attn = vec![0.0f32; m * qw];
         for (_, done) in parts {
@@ -133,14 +135,9 @@ impl NpuPrefill {
         self.put_floats(&ctx.dispatch, ctx.layout.input_a, attn)?;
         self.timings.part(2, t3.elapsed());
         let (qw, e) = (ctx.c.q_width(), ctx.c.n_embd);
-        self.product(
-            &ctx.name("attn_output"),
-            None,
-            m,
-            (qw, e),
-            ctx.layout.input_a,
-            ctx.layout.out[3],
-        )?;
+        let tensor = ServiceTensor { name: &ctx.name("attn_output"), expert: None };
+        let io = ProductRegions { input: ctx.layout.input_a, out: ctx.layout.out[3] };
+        self.product(tensor, m, (qw, e), io)?;
         Ok(Instant::now())
     }
 
@@ -209,15 +206,22 @@ fn route_row(ctx: &LayerCtx, h: &[f32]) -> Vec<(usize, f32)> {
     ops::route_top_k(&logits, c.n_expert_used)
 }
 
+/// What the attention of a batch reads: the layer's caches, the batch's queries and its first row.
+#[derive(Clone, Copy)]
+struct AttendedBatch<'a> {
+    caches: &'a KvBuffers,
+    queries: &'a [f32],
+    first_row: usize,
+}
+
 /// The query heads of one KV head for one row of the batch, attended together: (row, KV head, output).
 fn attend_item(
     ctx: &LayerCtx,
-    kv: &KvBuffers,
-    q: &[f32],
-    b0: usize,
+    batch: &AttendedBatch,
     item: usize,
     scores: &mut Vec<f32>,
 ) -> (usize, usize, Vec<f32>) {
+    let AttendedBatch { caches: kv, queries: q, first_row: b0 } = *batch;
     let c = ctx.c;
     let (hd, kw) = (c.head_dim, c.kv_width());
     let group = c.n_head / c.n_head_kv;
@@ -228,8 +232,7 @@ fn attend_item(
     let start = first * kw + kvh * hd;
     ops::attend_group_with_sink(
         query_group(ctx, q, t, kvh),
-        kv_rows(kv, start, kw),
-        attended,
+        kv_rows(kv, start, kw, attended),
         &ctx.dispatch,
         scores,
         &mut out,
@@ -251,10 +254,11 @@ fn query_group<'a>(ctx: &'a LayerCtx<'_>, q: &'a [f32], t: usize, kvh: usize) ->
 }
 
 /// The cached keys and values from position offset `start`.
-fn kv_rows(kv: &KvBuffers, start: usize, stride: usize) -> ops::KvRows<'_> {
+fn kv_rows(kv: &KvBuffers, start: usize, stride: usize, n: usize) -> ops::KvRows<'_> {
     ops::KvRows {
         keys: &kv.kc[start..],
         values: &kv.vc[start..],
         stride,
+        n,
     }
 }

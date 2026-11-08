@@ -64,6 +64,20 @@ impl Layout {
     }
 }
 
+/// The tensor a product multiplies by: its `name` and, for a stacked tensor, the `expert`.
+#[derive(Clone, Copy, Debug)]
+pub struct ServiceTensor<'a> {
+    pub name: &'a str,
+    pub expert: Option<usize>,
+}
+
+/// Where a product reads its rows and writes its result.
+#[derive(Clone, Copy, Debug)]
+pub struct ProductRegions {
+    pub input: Region,
+    pub out: Region,
+}
+
 /// One product of a batch: `rows` rows from the byte offset `input` times the tensor, `cols` result columns
 /// written at the byte offset `out`.
 #[derive(Clone, Debug)]
@@ -290,13 +304,13 @@ impl Client {
     /// (divide column `c` of the result by `2^shifts[c]`), `None` otherwise.
     pub fn product(
         &mut self,
-        name: &str,
-        expert: Option<usize>,
+        tensor: ServiceTensor,
         rows: usize,
         cols: usize,
-        input: Region,
-        out: Region,
+        io: ProductRegions,
     ) -> Result<Option<Vec<u8>>, String> {
+        let ServiceTensor { name, expert } = tensor;
+        let ProductRegions { input, out } = io;
         let e = expert.map_or("-".to_owned(), |e| e.to_string());
         let answer = self.ask(&format!("MM {name} {e} {rows} {} {}", input.offset, out.offset))?;
         let mut fields = answer.split_whitespace();

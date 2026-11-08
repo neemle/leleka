@@ -36,7 +36,9 @@ impl AttnCase {
         let mut pools = PoolSet::new(format, &S, 18 * S.rows_per_page()).unwrap();
         for c in 0..CELLS {
             let (k, v) = keys_values(c);
-            cache::append_cell(format, &mut pools, None, &self.table, c as i64, &k, &v, &S, C).unwrap();
+            let target = PoolTarget { pools: &mut pools, host: None };
+            let at = CellAt { page_table: &self.table, position: c as i64, shapes: &S };
+            cache::append_cell(format, target, at, CellKv { k: &k, v: &v }, C).unwrap();
         }
         pools
     }
@@ -58,8 +60,10 @@ fn mode2(f: &serde_json::Value, case: &AttnCase) {
         &got,
         &qr,
         &case.selections,
-        &|ids| cache::dequant_q4(&pools.k_q4, table, ids, &S).unwrap(),
-        &|ids| cache::dequant_q4(&pools.v_q4, table, ids, &S).unwrap(),
+        KvDequantizers {
+            k: &|ids| cache::dequant_q4(&pools.k_q4, table, ids, &S).unwrap(),
+            v: &|ids| cache::dequant_q4(&pools.v_q4, table, ids, &S).unwrap(),
+        },
     );
 }
 
@@ -73,8 +77,10 @@ fn mode3(f: &serde_json::Value, case: &AttnCase) {
         &got,
         &per_q(&case.q),
         &case.selections,
-        &|ids| cache::dequant_q8(&pools.k_q, &pools.k_scale, table, ids, &S).unwrap(),
-        &|ids| cache::dequant_q4(&pools.v_q4, table, ids, &S).unwrap(),
+        KvDequantizers {
+            k: &|ids| cache::dequant_q8(&pools.k_q, &pools.k_scale, table, ids, &S).unwrap(),
+            v: &|ids| cache::dequant_q4(&pools.v_q4, table, ids, &S).unwrap(),
+        },
     );
 }
 
@@ -122,7 +128,7 @@ fn mode4(f: &serde_json::Value, case: &AttnCase) {
             }
             out
         };
-        check_attention(key, &got, &per_q(&routed), &kids, &keys, &value);
+        check_attention(key, &got, &per_q(&routed), &kids, KvDequantizers { k: &keys, v: &value });
     }
 }
 

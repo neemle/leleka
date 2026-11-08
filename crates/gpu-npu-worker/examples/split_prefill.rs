@@ -10,7 +10,7 @@
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::mapping::Mapping;
 use leleka_gguf::Gguf;
-use leleka_gptoss::{Model, PrefillAccelerator, State};
+use leleka_gptoss::{Model, PrefillAccelerator, PrefillSpan, State};
 use leleka_gptoss_igpu::GpuPrefill;
 use leleka_gptoss_npu::NpuPrefill;
 use leleka_gptoss_npu::client::ServiceConfig;
@@ -103,14 +103,14 @@ fn run_once(
     if prefix > 0 {
         split.set_npu_share(0.0);
         split
-            .prefill(model, &mut state, &ids[..prefix], 0, &mut |_| true)
+            .prefill(model, &mut state, PrefillSpan { tokens: &ids[..prefix], pos0: 0 }, &mut |_| true)
             .expect("prefix")
             .expect("not cancelled");
     }
     split.set_npu_share(npu_share);
     let t = Instant::now();
     let hidden = split
-        .prefill(model, &mut state, &ids[prefix..], prefix, &mut |_| true)
+        .prefill(model, &mut state, PrefillSpan { tokens: &ids[prefix..], pos0: prefix }, &mut |_| true)
         .expect("prefill")
         .expect("not cancelled");
     let seconds = t.elapsed().as_secs_f64();

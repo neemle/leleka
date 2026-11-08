@@ -27,6 +27,8 @@ mod handles;
 pub use handles::{Buf, GpuActivations, GpuMatrix};
 mod params;
 pub use params::AttentionShape;
+pub use params::{AttentionBufs, CombineBufs, KvStoreShape, NormBufs, NormShape, Operands, ProductOutput};
+pub use params::{RopeShape, RouterBufs, SwigluBufs};
 pub use params::MoePlan;
 use params::SwigluUniform;
 use params::{AttentionParams, Quad};

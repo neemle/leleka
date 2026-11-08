@@ -8,11 +8,11 @@ impl PrefillAccelerator for NpuPrefill {
         &mut self,
         model: &Model,
         state: &mut State,
-        tokens: &[u32],
-        pos0: usize,
+        span: PrefillSpan,
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
-        self.prefill_part(model, state, tokens, pos0, progress, false)
+        let job = PrefillJob { model, cache: state, span, all_hidden: false };
+        self.prefill_part(job, progress)
     }
 
     fn admit(&mut self, model: &Model, tokens: usize) -> bool {

@@ -6,7 +6,9 @@
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::simd::{e8m0_half, f16_to_f32};
 use leleka_gptoss::ops;
-use leleka_igpu::{Gpu, MoePlan, SwigluParams, WeightKind};
+use leleka_igpu::{
+    CombineBufs, Gpu, MoePlan, Operands, ProductOutput, RouterBufs, SwigluBufs, SwigluParams, WeightKind,
+};
 
 struct Rng(u64);
 
@@ -101,7 +103,8 @@ fn swiglu_quant_matches_the_cpu_activation() {
     let (gb, ub) = (gpu.buf_f32(&gate), gpu.buf_f32(&up));
     let out = gpu.new_activations(rows, n).unwrap();
     let mut rec = gpu.recorder();
-    rec.swiglu_quant(&gb, &ub, rows, n, SwigluParams { alpha, limit }, &out)
+    let bufs = SwigluBufs { gate: &gb, up: &ub, act: &out };
+    rec.swiglu_quant(bufs, rows, n, SwigluParams { alpha, limit })
         .unwrap();
     rec.submit().unwrap();
     compare_quantized(&gpu, &out, &cpu, "swiglu");
@@ -119,7 +122,8 @@ fn router_picks_the_cpu_experts_and_weights() {
     let (hb, wb, bb) = (gpu.buf_f32(&h), gpu.buf_f32(&w), gpu.buf_f32(&bias));
     let (ids, weights) = (gpu.zeros(m * 4), gpu.zeros(m * 4));
     let mut rec = gpu.recorder();
-    rec.router(&hb, &wb, &bb, m, e, &ids, &weights).unwrap();
+    let bufs = RouterBufs { h: &hb, weights: &wb, bias: &bb, ids: &ids, expert_weights: &weights };
+    rec.router(bufs, m, e).unwrap();
     rec.submit().unwrap();
     let (got_ids, got_w) = (gpu.read_u32(&ids).unwrap(), gpu.read_f32(&weights).unwrap());
     for t in 0..m {
@@ -238,7 +242,8 @@ fn check_expert_products(gpu: &Gpu, d: &Dispatch, inp: &MoeInputs, plan: &MoePla
     let am = gpu.upload_activations(M, BLOCKS * 32, &inp.a).unwrap();
     let out = gpu.zeros(plan.entries() * N);
     let mut rec = gpu.recorder();
-    rec.moe_matmul(&wm, &am, plan, true, Some(&bb), &out)
+    let io = ProductOutput { out: &out, bias: Some(&bb) };
+    rec.moe_matmul(Operands { w: &wm, a: &am }, plan, true, io)
         .unwrap();
     rec.submit().unwrap();
     let got = gpu.read_f32(&out).unwrap();
@@ -286,7 +291,8 @@ fn check_combine(gpu: &Gpu, rng: &mut Rng, inp: &MoeInputs, plan: &MoePlan) {
         gpu.buf_f32(&resid),
     );
     let mut rec = gpu.recorder();
-    rec.moe_combine(&db, plan, &wb, &xb, E).unwrap();
+    let bufs = CombineBufs { down: &db, expert_weights: &wb, x: &xb };
+    rec.moe_combine(plan, bufs, E).unwrap();
     rec.submit().unwrap();
     let got = gpu.read_f32(&xb).unwrap();
     let entry_of = entry_indices(&inp.chosen);

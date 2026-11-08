@@ -61,10 +61,10 @@ fn attention_matrices(
     Ok((
         f32_tensor(file.as_ref(), g, &n("attn_norm.weight"), &[e as u64])?,
         [
-            q_tensor(file, g, &n("attn_q.weight"), Kind::Q8_0, e, qw)?,
-            q_tensor(file, g, &n("attn_k.weight"), Kind::Q8_0, e, kw)?,
-            q_tensor(file, g, &n("attn_v.weight"), Kind::Q8_0, e, kw)?,
-            q_tensor(file, g, &n("attn_output.weight"), Kind::Q8_0, qw, e)?,
+            q_tensor(file, g, &n("attn_q.weight"), MatrixSpec::q8(e, qw))?,
+            q_tensor(file, g, &n("attn_k.weight"), MatrixSpec::q8(e, kw))?,
+            q_tensor(file, g, &n("attn_v.weight"), MatrixSpec::q8(e, kw))?,
+            q_tensor(file, g, &n("attn_output.weight"), MatrixSpec::q8(qw, e))?,
         ],
     ))
 }
@@ -104,9 +104,9 @@ fn expert_matrices(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result
     let (e, ff, ne) = (c.n_embd, c.n_ff, c.n_expert);
     let n = |s: &str| format!("blk.{l}.{s}");
     Ok([
-        q_tensor(file, g, &n("ffn_gate_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
-        q_tensor(file, g, &n("ffn_up_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
-        q_tensor(file, g, &n("ffn_down_exps.weight"), Kind::Mxfp4, ff, ne * e)?,
+        q_tensor(file, g, &n("ffn_gate_exps.weight"), MatrixSpec::mxfp4(e, ne * ff))?,
+        q_tensor(file, g, &n("ffn_up_exps.weight"), MatrixSpec::mxfp4(e, ne * ff))?,
+        q_tensor(file, g, &n("ffn_down_exps.weight"), MatrixSpec::mxfp4(ff, ne * e))?,
     ])
 }
 
@@ -133,8 +133,8 @@ impl Model {
             layers.push(load_layer(&file, g, &c, l)?);
         }
         Ok(Self {
-            embd: q_tensor(&file, g, "token_embd.weight", Kind::Q8_0, e, vocab)?,
-            output: q_tensor(&file, g, "output.weight", Kind::Q8_0, e, vocab)?,
+            embd: q_tensor(&file, g, "token_embd.weight", MatrixSpec::q8(e, vocab))?,
+            output: q_tensor(&file, g, "output.weight", MatrixSpec::q8(e, vocab))?,
             output_norm: f32_tensor(f, g, "output_norm.weight", &[e as u64])?,
             layers,
             config: c,

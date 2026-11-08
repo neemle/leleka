@@ -31,7 +31,15 @@ fn q4_round_trip_stays_within_half_a_step_in_the_rotated_domain() {
     let mut v = cell(2, 4.0);
     fwht::fwht256_rows_in_place(&mut k);
     fwht::fwht256_rows_in_place(&mut v);
-    append_cell(KvFormat::Q4_0, &mut pools, None, &table, 5, &k, &v, &S, Contraction::Separate).unwrap();
+    let target = PoolTarget { pools: &mut pools, host: None };
+    append_cell(
+        KvFormat::Q4_0,
+        target,
+        CellAt { page_table: &table, position: 5, shapes: &S },
+        CellKv { k: &k, v: &v },
+        Contraction::Separate,
+    )
+    .unwrap();
     let back = dequant_q4(&pools.k_q4, &table, &[5], &S).unwrap();
     for (i, (a, b)) in back.iter().zip(&k).enumerate() {
         let blk = i / 32;
@@ -55,7 +63,9 @@ fn streaming_write_rule_host_always_vram_only_when_resident() {
     let k = cell(3, 2.0);
     let v = cell(4, 2.0);
     for pos in 0..16 {
-        append_cell(KvFormat::Int8, &mut pools, Some(&mut host), &table, pos, &k, &v, &S, Contraction::Fused).unwrap();
+        let target = PoolTarget { pools: &mut pools, host: Some(&mut host) };
+        let at = CellAt { page_table: &table, position: pos, shapes: &S };
+        append_cell(KvFormat::Int8, target, at, CellKv { k: &k, v: &v }, Contraction::Fused).unwrap();
     }
     assert!(host.k_q.iter().any(|b| *b != 0));
     // resident slots (pages 0 and 1 of the VRAM pool) hold blocks 1 and 3, the rest is untouched
@@ -75,7 +85,15 @@ fn k8v4_composition_writes_int8_k_and_q4_v_only() {
     let k = cell(5, 3.0);
     let mut v = cell(6, 3.0);
     fwht::fwht256_rows_in_place(&mut v);
-    append_cell(KvFormat::K8V4, &mut pools, None, &table, 0, &k, &v, &S, Contraction::Fused).unwrap();
+    let target = PoolTarget { pools: &mut pools, host: None };
+    append_cell(
+        KvFormat::K8V4,
+        target,
+        CellAt { page_table: &table, position: 0, shapes: &S },
+        CellKv { k: &k, v: &v },
+        Contraction::Fused,
+    )
+    .unwrap();
     assert!(pools.k_q.iter().any(|b| *b != 0) && pools.v_q4.iter().any(|b| *b != 0));
     assert!(pools.v_q.is_empty() && pools.k_q4.is_empty());
     let kd = dequant_q8(&pools.k_q, &pools.k_scale, &table, &[0], &S).unwrap();
@@ -90,8 +108,8 @@ fn fp16_is_refused_and_geometry_is_checked() {
     let mut bad = S;
     bad.head_dim = 128;
     let mut p = PoolSet::new(KvFormat::Q4_0, &S, 8).unwrap();
-    assert_eq!(
-        append_cell(KvFormat::Q4_0, &mut p, None, &[0, 1], 0, &[0.0; 256], &[0.0; 256], &bad, Contraction::Fused),
-        Err(CacheError::Geometry)
-    );
+    let target = PoolTarget { pools: &mut p, host: None };
+    let at = CellAt { page_table: &[0, 1], position: 0, shapes: &bad };
+    let kv = CellKv { k: &[0.0; 256], v: &[0.0; 256] };
+    assert_eq!(append_cell(KvFormat::Q4_0, target, at, kv, Contraction::Fused), Err(CacheError::Geometry));
 }

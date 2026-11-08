@@ -14,11 +14,11 @@ pub mod client;
 mod half;
 mod par;
 
-use client::{Client, Layout, Region, ServiceConfig, Spec};
+use client::{Client, ProductRegions, Layout, Region, ServiceConfig, Spec, ServiceTensor};
 use leleka_cpu_kernels::Dispatch;
 use leleka_gptoss::{
-    LayerCache, LayerView, Model, ModelError, PrefillAccelerator, SWIGLU_ALPHA, SWIGLU_LIMIT,
-    State, ops,
+    LayerCache, LayerView, Model, ModelError, PrefillAccelerator, PrefillJob, PrefillSpan, SWIGLU_ALPHA,
+    SWIGLU_LIMIT, State, ops,
 };
 use std::time::{Duration, Instant};
 

@@ -260,19 +260,25 @@ fn block_dot(dots: &[f32; THREADS]) -> f32 {
     warp_xor_sum(lanes)
 }
 
+/// The residual rows of one `cvec_apply` batch: `t_count` rows of `r_ld` floats.
+pub struct CvecRows<'a> {
+    pub residual: &'a mut [f32],
+    pub row_count: usize,
+    pub row_stride: usize,
+}
+
 /// One `cvec_apply` over a batch: `R` is `T` rows of `r_ld` floats, each holding `hc` streams of `n`. With
 /// `write`, the pending FFN write `R += bo * 2 sigmoid(inj / hc)` is applied first (`bo` rows of `bo_ld`,
 /// `inj` rows of `inj_ld`). Literal twin of `cvec_kernel`'s per-thread dataflow, including the reduction tree.
-#[allow(clippy::too_many_arguments, clippy::needless_range_loop)] // thread/k indices mirror the CUDA text
+#[allow(clippy::needless_range_loop)] // thread/k indices mirror the CUDA text
 pub fn apply(
-    r: &mut [f32],
+    rows: CvecRows,
     tables: &CvecTables,
     on: bool,
     layer: usize,
-    t_count: usize,
-    r_ld: usize,
     pending: Option<(&[f32], usize, &[f32], usize)>,
 ) {
+    let CvecRows { residual: r, row_count: t_count, row_stride: r_ld } = rows;
     let (n, hc) = (tables.n_embd as usize, tables.hc as usize);
     let write = pending.is_some();
     let s = tables.s[layer];

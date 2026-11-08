@@ -68,7 +68,8 @@ impl Recorder<'_> {
 
     /// Rotate `m` tokens' `heads` heads of `hd` floats each in place with the per-token `(cos, sin)` table
     /// `rot` (`[m][hd / 2][2]`).
-    pub fn rope(&mut self, x: &Buf, rot: &Buf, m: usize, heads: usize, hd: usize) -> Result<(), GpuError> {
+    pub fn rope(&mut self, x: &Buf, rot: &Buf, shape: RopeShape) -> Result<(), GpuError> {
+        let RopeShape { token_count: m, head_count: heads, head_dim: hd } = shape;
         if hd == 0 || !hd.is_multiple_of(2) || x.len < m * heads * hd || rot.len < m * hd {
             return Err(GpuError::Shape(format!("rope of {m} x {heads} x {hd}")));
         }
@@ -88,7 +89,8 @@ impl Recorder<'_> {
     }
 
     /// Store `m` rows of `kw` floats as half precision into `cache` at positions `pos0..`.
-    pub fn kv_store(&mut self, src: &Buf, cache: &Buf, m: usize, kw: usize, pos0: usize) -> Result<(), GpuError> {
+    pub fn kv_store(&mut self, src: &Buf, cache: &Buf, shape: KvStoreShape) -> Result<(), GpuError> {
+        let KvStoreShape { row_count: m, kv_width: kw, first_position: pos0 } = shape;
         if kw == 0 || !kw.is_multiple_of(2) || src.len < m * kw || cache.len < (pos0 + m) * kw / 2 {
             return Err(GpuError::Shape(format!("kv store of {m} x {kw} at position {pos0}")));
         }
@@ -111,15 +113,8 @@ impl Recorder<'_> {
     /// per KV head. `queries` and `out` are `[m][q_width]`; the caches hold `[position][kv_width]` halves
     /// (two per word) and must already contain the keys and values of positions up to `pos0 + m - 1`;
     /// `sinks` has one logit per query head.
-    pub fn attention(
-        &mut self,
-        shape: AttentionShape,
-        queries: &Buf,
-        keys: &Buf,
-        values: &Buf,
-        sinks: &Buf,
-        out: &Buf,
-    ) -> Result<(), GpuError> {
+    pub fn attention(&mut self, shape: AttentionShape, bufs: AttentionBufs) -> Result<(), GpuError> {
+        let AttentionBufs { queries, keys, values, sinks, out } = bufs;
         check_attention(shape, (queries, keys, values), (sinks, out))?;
         let gpu = self.gpu;
         self.run_simple(

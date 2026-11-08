@@ -68,11 +68,12 @@ impl CvecCase {
 
     /// The residual after one `apply` of the case's table `spec` on layer `layer_used`.
     fn run(&self, spec: &CaseSpec, layer_used: usize) -> Vec<f32> {
-        let dirv = if spec.unit { &self.unit } else { &self.add_dir };
-        let t = self.table(spec.mode, dirv, spec.scale);
+        let dirv = if spec.table.unit { &self.unit } else { &self.add_dir };
+        let t = self.table(spec.table.mode, dirv, spec.table.scale);
         let mut r = self.r0.clone();
         let pending = if spec.write { Some((&self.bo[..], self.n, &self.inj[..], self.hc)) } else { None };
-        cvec::apply(&mut r, &t, spec.on, layer_used, self.t_count, self.hc * self.n, pending);
+        let rows = cvec::CvecRows { residual: &mut r, row_count: self.t_count, row_stride: self.hc * self.n };
+        cvec::apply(rows, &t, spec.on, layer_used, pending);
         r
     }
 }
@@ -80,28 +81,39 @@ impl CvecCase {
 /// One case: the table (mode, which direction, scale), whether steering is on, and whether a write is pending.
 struct CaseSpec {
     name: &'static str,
-    mode: CvecMode,
-    unit: bool,
-    scale: f32,
+    table: TableSpec,
     on: bool,
     write: bool,
 }
 
-const fn spec(name: &'static str, mode: CvecMode, unit: bool, scale: f32, on: bool, write: bool) -> CaseSpec {
-    CaseSpec { name, mode, unit, scale, on, write }
+/// The table of a case: its mode, whether it steers with the unit direction, and the scale.
+struct TableSpec {
+    mode: CvecMode,
+    unit: bool,
+    scale: f32,
+}
+
+/// The table of a test case from its mode, direction and scale.
+const fn table_spec(mode: CvecMode, unit: bool, scale: f32) -> TableSpec {
+    TableSpec { mode, unit, scale }
+}
+
+/// One case of the fixture from its name, table, steering flag and pending-write flag.
+const fn spec(name: &'static str, table: TableSpec, on: bool, write: bool) -> CaseSpec {
+    CaseSpec { name, table, on, write }
 }
 
 /// The eight cases of the fixture; the last one runs on layer 1, which has no direction.
 fn case_specs() -> [CaseSpec; 8] {
     [
-        spec("project_s1", CvecMode::Project, true, 1.0, true, false),
-        spec("project_s2", CvecMode::Project, true, 2.0, true, false),
-        spec("add", CvecMode::Add, false, 1.0, true, false),
-        spec("off", CvecMode::Project, true, 1.0, false, false),
-        spec("off_write", CvecMode::Project, true, 1.0, false, true),
-        spec("project_write", CvecMode::Project, true, 1.0, true, true),
-        spec("add_write", CvecMode::Add, false, 1.0, true, true),
-        spec("no_direction_layer", CvecMode::Project, true, 1.0, true, false),
+        spec("project_s1", table_spec(CvecMode::Project, true, 1.0), true, false),
+        spec("project_s2", table_spec(CvecMode::Project, true, 2.0), true, false),
+        spec("add", table_spec(CvecMode::Add, false, 1.0), true, false),
+        spec("off", table_spec(CvecMode::Project, true, 1.0), false, false),
+        spec("off_write", table_spec(CvecMode::Project, true, 1.0), false, true),
+        spec("project_write", table_spec(CvecMode::Project, true, 1.0), true, true),
+        spec("add_write", table_spec(CvecMode::Add, false, 1.0), true, true),
+        spec("no_direction_layer", table_spec(CvecMode::Project, true, 1.0), true, false),
     ]
 }
 

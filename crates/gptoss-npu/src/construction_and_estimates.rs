@@ -81,8 +81,12 @@ impl NpuPrefill {
         tokens: &[u32],
         pos0: usize,
     ) -> Result<Vec<f32>, ModelError> {
-        Ok(self
-            .prefill_part(model, state, tokens, pos0, &mut |_| true, true)?
-            .expect("not cancelled"))
+        let job = PrefillJob {
+            model,
+            cache: state,
+            span: PrefillSpan { tokens, pos0 },
+            all_hidden: true,
+        };
+        Ok(self.prefill_part(job, &mut |_| true)?.expect("not cancelled"))
     }
 }

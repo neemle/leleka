@@ -60,7 +60,15 @@ fn random_activations(d: &Dispatch, m: usize, blocks: usize) -> Vec<u8> {
     a
 }
 
-fn compare(gpu: &Gpu, kind: WeightKind, weights: &[u8], rows: usize, m: usize, label: &str) {
+/// The raw bytes of a weight matrix of `rows` rows, with the block kind they are in.
+struct WeightBytes<'a> {
+    kind: WeightKind,
+    bytes: &'a [u8],
+    rows: usize,
+}
+
+fn compare(gpu: &Gpu, matrix: WeightBytes, m: usize, label: &str) {
+    let WeightBytes { kind, bytes: weights, rows } = matrix;
     let blocks = 90;
     let block_bytes = if kind == WeightKind::Q8_0 { 34 } else { 17 };
     assert_eq!(weights.len(), rows * blocks * block_bytes, "{label}");
@@ -100,7 +108,8 @@ fn open_model(path: &Path) -> (Gguf, Mapping) {
 fn compare_expert(gpu: &Gpu, all: &[u8], index: usize, m: usize, label: &str) {
     let expert = 2880 * 90 * 17;
     let weights = &all[index * expert..(index + 1) * expert];
-    compare(gpu, WeightKind::Mxfp4, weights, 2880, m, label);
+    let matrix = WeightBytes { kind: WeightKind::Mxfp4, bytes: weights, rows: 2880 };
+    compare(gpu, matrix, m, label);
 }
 
 #[test]
@@ -123,7 +132,8 @@ fn real_attention_and_expert_weights_match_the_cpu_kernels() {
     // attention query projection of layer 3 (Q8_0): 4096 rows of 2880
     let (q, dims) = tensor("blk.3.attn_q.weight");
     assert_eq!(dims, vec![2880, 4096]);
-    compare(&gpu, WeightKind::Q8_0, q, 4096, 37, "blk.3.attn_q (Q8_0)");
+    let matrix = WeightBytes { kind: WeightKind::Q8_0, bytes: q, rows: 4096 };
+    compare(&gpu, matrix, 37, "blk.3.attn_q (Q8_0)");
     // one expert's gate and up projections of layer 5 (MXFP4): 2880 rows of 2880 each
     let (gate, dims) = tensor("blk.5.ffn_gate_exps.weight");
     assert_eq!(dims, vec![2880, 2880, 32]);

@@ -81,14 +81,28 @@ fn check_matrix_layout(name: &str, t: &TensorInfo, kind: Kind, cols: usize, rows
     Ok(())
 }
 
-pub(super) fn q_tensor(
-    file: &SharedBytes,
-    g: &Gguf,
-    name: &str,
-    kind: Kind,
-    cols: usize,
-    rows: usize,
-) -> Result<QMatrix, ModelError> {
+/// The layout a quantized tensor must have: its block `kind`, `cols` columns and `rows` rows.
+#[derive(Clone, Copy)]
+pub(super) struct MatrixSpec {
+    pub(super) kind: Kind,
+    pub(super) cols: usize,
+    pub(super) rows: usize,
+}
+
+impl MatrixSpec {
+    /// A Q8_0 matrix of `cols` columns and `rows` rows.
+    pub(super) fn q8(cols: usize, rows: usize) -> Self {
+        Self { kind: Kind::Q8_0, cols, rows }
+    }
+
+    /// An MXFP4 matrix of `cols` columns and `rows` rows.
+    pub(super) fn mxfp4(cols: usize, rows: usize) -> Self {
+        Self { kind: Kind::Mxfp4, cols, rows }
+    }
+}
+
+pub(super) fn q_tensor(file: &SharedBytes, g: &Gguf, name: &str, spec: MatrixSpec) -> Result<QMatrix, ModelError> {
+    let MatrixSpec { kind, cols, rows } = spec;
     let t = g.tensor(name).ok_or_else(|| ModelError::Missing(name.into()))?;
     check_matrix_layout(name, t, kind, cols, rows)?;
     let (offset, len) = bytes_of(file.as_ref(), g, t, name)?;

@@ -3,7 +3,7 @@
 //!
 //! Reports milliseconds for one layer's attention over a batch of `m` tokens ending at position `end`.
 
-use leleka_igpu::{AttentionShape, Buf, Gpu};
+use leleka_igpu::{AttentionBufs, AttentionShape, Buf, Gpu};
 
 /// Time five runs of one layer's attention over a batch of `m` tokens ending at `end`.
 fn time_case(gpu: &Gpu, caches: &Caches, (end, m, window): (usize, usize, usize)) {
@@ -18,11 +18,11 @@ fn time_case(gpu: &Gpu, caches: &Caches, (end, m, window): (usize, usize, usize)
         q_width: qw,
         scale: 0.125,
     };
+    let bufs = AttentionBufs { queries: &q, keys: &caches.k, values: &caches.v, sinks: &caches.sinks, out: &out };
     let run = |count: usize| {
         let mut rec = gpu.recorder();
         for _ in 0..count {
-            rec.attention(shape, &q, &caches.k, &caches.v, &caches.sinks, &out)
-                .unwrap();
+            rec.attention(shape, bufs).unwrap();
         }
         rec.submit().unwrap();
     };

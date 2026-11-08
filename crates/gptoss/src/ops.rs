@@ -97,18 +97,19 @@ pub struct Head<'q> {
 }
 
 /// The attended part of a key/value cache for one KV head, stored as IEEE half floats: both slices begin
-/// at the first attended position's slice of this head, and consecutive positions are `stride` elements apart.
+/// at the first attended position's slice of this head, consecutive positions are `stride` elements apart
+/// and `n` positions are attended.
 pub struct KvRows<'a> {
     pub keys: &'a [u16],
     pub values: &'a [u16],
     pub stride: usize,
+    pub n: usize,
 }
 
-/// Attention of `head` over `n` cached positions (see [`attend_group_with_sink`]).
+/// Attention of `head` over the `kv.n` cached positions (see [`attend_group_with_sink`]).
 pub fn attend_with_sink(
     head: Head<'_>,
     kv: KvRows<'_>,
-    n: usize,
     dispatch: &Dispatch,
     scores: &mut [f32],
     out: &mut [f32],
@@ -121,7 +122,6 @@ pub fn attend_with_sink(
             scale,
         },
         kv,
-        n,
         dispatch,
         scores,
         out,
@@ -136,19 +136,18 @@ pub struct Group<'a> {
     pub scale: f32,
 }
 
-/// Attention of a group of heads over `n` cached positions. `scores` is scratch of at least
+/// Attention of a group of heads over the `kv.n` cached positions. `scores` is scratch of at least
 /// `heads * n` entries and `out` receives `heads * head_dim` values. The keys and values are read once
 /// for the whole group (the kernels block over positions); the softmax normalisation is applied once to
 /// each head's weighted sum.
 pub fn attend_group_with_sink(
     group: Group<'_>,
     kv: KvRows<'_>,
-    n: usize,
     dispatch: &Dispatch,
     scores: &mut [f32],
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    let heads = group.sinks.len();
+    let (heads, n) = (group.sinks.len(), kv.n);
     if n == 0 {
         out.fill(0.0);
         return Ok(());

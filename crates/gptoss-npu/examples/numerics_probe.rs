@@ -9,7 +9,7 @@ use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::mapping::Mapping;
 use leleka_gguf::Gguf;
 use leleka_gptoss::{Model, ops};
-use leleka_gptoss_npu::client::{Client, ServiceConfig};
+use leleka_gptoss_npu::client::{Client, ProductRegions, ServiceConfig, ServiceTensor};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -85,8 +85,9 @@ fn probe_device(config: &ServiceConfig, halves: &[u16], reference: &[f64], n_tok
     let mut client = Client::start(config, 64).unwrap();
     client.put(client.layout.input_a, halves).unwrap();
     let (input, out) = (client.layout.input_a, client.layout.out[0]);
+    let tensor = ServiceTensor { name: "blk.0.attn_v.weight", expert: None };
     let shifts = client
-        .product("blk.0.attn_v.weight", None, n_tokens, n, input, out)
+        .product(tensor, n_tokens, n, ProductRegions { input, out })
         .unwrap();
     let y = client.get(out, n_tokens * n).unwrap();
     let (num, per_token) = device_errors(&y, shifts.as_deref(), reference, n_tokens);

@@ -8,7 +8,7 @@
 //! layer `l` while the NPU part runs layer `l + 1`: a two-stage pipeline with one layer of lag. Each part keeps its
 //! own numerics, so the result is that of the NPU path for the first tokens and of the GPU path for the rest.
 
-use leleka_gptoss::{LayerCache, Model, ModelError, PrefillAccelerator, State};
+use leleka_gptoss::{LayerCache, Model, ModelError, PrefillAccelerator, PrefillJob, PrefillSpan, State};
 use leleka_gptoss_igpu::GpuPrefill;
 use leleka_gptoss_npu::NpuPrefill;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -209,20 +209,22 @@ impl GpuNpuPrefill {
         tokens: &[u32],
         pos0: usize,
     ) -> Result<Vec<f32>, ModelError> {
-        Ok(self
-            .run(model, state, tokens, pos0, &mut |_| true, true)?
-            .expect("not cancelled"))
+        let job = PrefillJob {
+            model,
+            cache: state,
+            span: PrefillSpan { tokens, pos0 },
+            all_hidden: true,
+        };
+        Ok(self.run(job, &mut |_| true)?.expect("not cancelled"))
     }
 
     fn run(
         &mut self,
-        model: &Model,
-        cache: &dyn LayerCache,
-        tokens: &[u32],
-        pos0: usize,
+        job: PrefillJob,
         mut progress: &mut dyn FnMut(f64) -> bool,
-        all_hidden: bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
+        let PrefillJob { model, cache, span, all_hidden } = job;
+        let PrefillSpan { tokens, pos0 } = span;
         let started = Instant::now();
         let n = tokens.len();
         let s = self.npu_tokens(n);
@@ -252,9 +254,13 @@ impl GpuNpuPrefill {
         progress: &mut impl FnMut(f64) -> bool,
         started: Instant,
     ) -> Result<Option<Vec<f32>>, ModelError> {
-        let out = self
-            .gpu
-            .prefill_part(job.model, second.cache, job.tokens, job.pos0, progress, job.all_hidden);
+        let part = PrefillJob {
+            model: job.model,
+            cache: second.cache,
+            span: PrefillSpan { tokens: job.tokens, pos0: job.pos0 },
+            all_hidden: job.all_hidden,
+        };
+        let out = self.gpu.prefill_part(part, progress);
         self.timings.gpu = started.elapsed();
         self.timings.total = self.timings.gpu;
         out
@@ -287,11 +293,11 @@ impl PrefillAccelerator for GpuNpuPrefill {
         &mut self,
         model: &Model,
         state: &mut State,
-        tokens: &[u32],
-        pos0: usize,
+        span: PrefillSpan,
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
-        let out = self.run(model, state, tokens, pos0, progress, false);
+        let job = PrefillJob { model, cache: state, span, all_hidden: false };
+        let out = self.run(job, progress);
         if std::env::var_os("LELEKA_SPLIT_LOG").is_some() {
             eprintln!("leleka-gpu-npu: {}", self.timings.report());
         }
