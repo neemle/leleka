@@ -5,6 +5,7 @@ use super::{
     contract::{Error, LayerId, Result, Stage},
     dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
+    prompt_device_rows::PromptWeights,
     qsa_index::validate_values,
     session::{QwenStepTxn, TargetStepOrigin, chunk::QwenChunkTxn},
 };
@@ -35,6 +36,9 @@ pub(super) struct NativeOutRow<'ctx> {
     values: Box<[f32]>,
 }
 
+#[path = "qsa_prefill_batch/projection_operands.rs"]
+mod projection_operands;
+pub(super) use projection_operands::{AttendedRows, AttentionRow, ChunkAttentionSlot, NativeQsaDevices};
 mod native_error_fn;
 #[allow(unused_imports)]
 use native_error_fn::check_batch;
