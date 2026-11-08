@@ -63,6 +63,22 @@ pub(in crate::qwen_forward) struct OriginalLaunchedMtpDraft {
     prospective: TargetStepOrigin,
 }
 
+/// The owners an MTP draft round continues: the model binding, the target session, the draft session and the
+/// full-forward policy of the round.
+pub(in crate::qwen_forward) struct MtpDraftOwners<'a, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) session: &'a QwenSession<'ctx>,
+    pub(in crate::qwen_forward) draft: &'a mut OriginalDraftSession<'ctx>,
+    pub(in crate::qwen_forward) policy: &'a OriginalMtpFullPolicy,
+}
+
+/// How a draft is launched behind an enqueued commit: the origin the session still stands at and the commit event the
+/// draft stream waits on (none when the draft does not wait for the commit).
+pub(in crate::qwen_forward) struct DraftLaunch<'a, 'ctx> {
+    pub(in crate::qwen_forward) before: TargetStepOrigin,
+    pub(in crate::qwen_forward) after: Option<&'a mut OriginalGpuEvent<'ctx>>,
+}
+
 mod driver_error_fn;
 mod impl_originalmtpdraftreceipt;
 mod impl_originalpromptexecutor;

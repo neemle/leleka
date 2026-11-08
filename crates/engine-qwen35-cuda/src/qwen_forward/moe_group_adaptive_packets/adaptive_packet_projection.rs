@@ -1,18 +1,19 @@
 //! Moved out of the parent module by STRA-338: fn project_adaptive_packets.
 
+use super::super::direct_packets_fns::PacketRun;
+use super::super::project_group_direct_fn::DirectRun;
 #[allow(unused_imports)]
 use super::*;
 
-/// Project every expert group of one wave into the slot packets, then drain the ephemeral routed owner whatever the
+/// Project every expert group of one batch into its slot packets, then drain the ephemeral routed owner whatever the
 /// outcome.
 pub(in super::super) fn project_adaptive_packets<'ctx>(
-    wave: PacketWave<'_, 'ctx>,
-    groups: &[Vec<Pair>],
+    batch: &PacketRun<'_, '_, 'ctx, '_, '_, '_>,
     cache: &mut MoeWeightCache<'_>,
-    mut run: PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+    run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
 ) -> Result<()> {
-    let ephemeral = cache.ephemeral_routed_owner(wave.binding, wave.context)?;
-    let operation = project_inner(wave, groups, cache, &mut run);
+    let ephemeral = cache.ephemeral_routed_owner(batch.binding, batch.context)?;
+    let operation = project_inner(batch, cache, run);
     // Every genuine pending owner is drained, including prepare/copy/cancel errors.
     let cleanup = ephemeral.try_borrow_mut().map_err(|_| Error::IdentityMismatch).and_then(|mut owner| owner.drain());
     operation.and(cleanup)

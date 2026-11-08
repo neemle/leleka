@@ -1,6 +1,9 @@
 //! Moved out of the parent module by STRA-338: impl PromptDeviceRead.
 
-use super::produce_original_gdn_fn::{DeviceBlockResult, GdnLayer, Lap, QsaLayerDevices, inject_span, produce_block};
+use super::super::super::gdn::PromptSource;
+use super::produce_original_gdn_fn::{
+    DeviceBlockResult, GdnLayer, Lap, PromptLayerSite, QsaLayerDevices, inject_span, produce_block,
+};
 #[allow(unused_imports)]
 use super::*;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -62,7 +65,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         self.complete_with(weights, producer, GrRole::Ffn(layer.get()), |read| {
             let mut lap = Lap::off();
             let (mut state, rows) = GdnLayer::enter(binding, dense, txn, context, layer, &mut lap)?;
-            let (block, edges) = state.compute(binding, dense, rows, read, gdn)?;
+            let (block, edges) = state.compute(binding, dense, PromptSource { rows, read }, gdn)?;
             state.leave(binding, dense, txn, edges, &mut lap)?;
             Ok(block)
         })
@@ -77,7 +80,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
         self.complete_with_normed(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
-            produce_original_gdn(binding, dense, txn, context, layer, read, gdn)
+            produce_original_gdn(weights, txn, PromptLayerSite { layer, context }, read, gdn)
         })
     }
     pub(in crate::qwen_forward) fn complete_original_qsa(

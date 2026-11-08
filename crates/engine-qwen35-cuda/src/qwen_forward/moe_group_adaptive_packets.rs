@@ -11,8 +11,7 @@ pub(super) use adaptive_packet_projection::project_adaptive_packets;
 mod packet_plan;
 #[path = "moe_group_adaptive_packets/packet_wave.rs"]
 mod packet_wave;
-#[allow(unused_imports)]
-pub(super) use packet_wave::{PacketWave, PacketWaveRun};
+pub(super) use packet_wave::PacketWave;
 #[path = "moe_group_adaptive_packets/packet_wave_projection.rs"]
 mod packet_wave_projection;
 #[allow(unused_imports)]

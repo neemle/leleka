@@ -45,9 +45,9 @@ struct SourceDownLaunch<'a, 'ctx> {
 
 /// What ends the source scope after the last private consumer: the cache health and the opened source itself.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-struct SourceTail<'a, 'ctx, 'src, 'file> {
-    health: &'a RoutedSourceHealth<'a, 'ctx>,
-    source: &'a mut MoeRoutedSourceScope<'src, 'file>,
+pub(super) struct SourceTail<'a, 'ctx, 'src, 'file> {
+    pub(super) health: &'a RoutedSourceHealth<'a, 'ctx>,
+    pub(super) source: &'a mut MoeRoutedSourceScope<'src, 'file>,
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -251,7 +251,8 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         let DownProjection { format, matrix, .. } = projection;
         let DownBuffers { input, out } = buffers;
         let pairs = self.pairs;
-        let result = launch_down_in_workspace(workspace, matrix, input, out, pairs.len(), format)?;
+        let columns = DownColumns { total: pairs.len(), format };
+        let result = launch_down_in_workspace(workspace, matrix, input, out, columns)?;
         down_outcome(result, || {
             let hidden_values = download_f32(input, pairs.len() * FF)?;
             let replay = RefusalReplay { hidden_values: &hidden_values, selections };

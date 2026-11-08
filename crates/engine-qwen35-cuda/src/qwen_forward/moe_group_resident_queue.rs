@@ -1,26 +1,23 @@
 //! Closed original-kernel resident expert pipeline and genuine packet handoff.
-use super::project_group_direct_fn::{DirectGroup, DownProjection, RefusalReplay};
+use super::adaptive_packets::PacketWave;
+use super::project_group_direct_fn::{DirectGroup, DirectRun, DownProjection, RefusalReplay};
 use super::project_group_shared_fns::{down_format, gate_up_format, packet_targets};
-use super::project_group_source_consumers_fn::check_source_members;
+use super::project_group_source_consumers_fn::{SourceTail, check_source_members};
 use super::*;
-use crate::qwen_forward::moe_weight_cache::TripletLoanRequest;
+use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
+use crate::qwen_forward::moe_weight_cache::{RoutedResidentOwner, RoutedSourceHealth, TripletLoanRequest};
 use leleka_cuda_driver::{RoutedResidentOutputs, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights};
 
-#[allow(clippy::too_many_arguments)]
+/// Projects one expert group of a packet wave through the resident queue into the row packets.
 pub(super) fn project_group_packets<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
+    wave: PacketWave<'_, 'ctx>,
     pairs: &[Pair],
     cache: &mut MoeWeightCache<'_>,
-    prepared: &[RoutedGateUpQ8<'_>],
-    scope: &DownScope<'ctx>,
-    origins: &[Rc<DownOrigin>],
-    packets: &mut [ActualSlotPacket<'ctx>],
-    cancelled: &mut impl FnMut() -> bool,
-    actual: &QwenChunkTxn<'_, '_>,
+    run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ephemeral_slot: Option<usize>,
 ) -> Result<()> {
+    let PacketWave { context, binding, rows, scope, origins, .. } = wave;
+    let DirectRun { actual, packets, cancelled } = run;
     validate_packet_pairs(actual, binding, PacketGroupMembers { rows, pairs, origins }, packets)?;
     cache.validate(binding, context)?;
     if !uses_adaptive(cache) || !use_direct_packets(cache) {
@@ -28,13 +25,29 @@ pub(super) fn project_group_packets<'ctx>(
     }
     let queue_owner = cache.routed_resident_owner(binding, context)?;
     let output_owner = cache.routed_output_owner(binding, context)?;
-    let run = QueueRun::for_pairs(context, binding, rows, pairs, scope, origins, prepared)?;
+    let queue_run = QueueRun::for_pairs(wave, pairs)?;
     let operation = output_owner.with_outputs(context, pairs.len(), |outputs| {
-        run.in_source(cache, &queue_owner, ephemeral_slot, outputs, cancelled, actual, packets)
+        let experts = ResidentExperts { cache: &*cache, queue_owner: &queue_owner, ephemeral_slot };
+        queue_run.in_source(experts, outputs, DirectRun { actual, packets, cancelled })
     });
     scope.record(&operation);
     let health = cache.validate(binding, context);
     operation.and(health)
+}
+
+/// Where the experts of one resident group come from: the weight cache, its resident queue owner and, for a staged
+/// miss, the ephemeral slot that holds it.
+struct ResidentExperts<'a, 'c> {
+    cache: &'a MoeWeightCache<'c>,
+    queue_owner: &'a Rc<RoutedResidentOwner<'c>>,
+    ephemeral_slot: Option<usize>,
+}
+
+/// The resident queue, the three raw weight buffers and the four output buffers one group is composed on.
+struct ResidentCompose<'q, 'w, 'b, 'c> {
+    queue: &'q mut RoutedResidentQueue<'c>,
+    raw: [&'w DeviceBuffer<'b>; 3],
+    outputs: [&'q mut DeviceBuffer<'c>; 4],
 }
 
 /// One resident-queue group: the shared group identity, its prepared columns and the three kernel formats.
@@ -49,15 +62,8 @@ struct QueueRun<'a, 'ctx> {
 }
 
 impl<'a, 'ctx> QueueRun<'a, 'ctx> {
-    fn for_pairs(
-        context: &'ctx Context<'ctx>,
-        binding: &'a ModelBinding,
-        rows: &'a [ChunkFfnRow],
-        pairs: &'a [Pair],
-        scope: &'a DownScope<'ctx>,
-        origins: &'a [Rc<DownOrigin>],
-        prepared: &'a [RoutedGateUpQ8<'a>],
-    ) -> Result<Self> {
+    fn for_pairs(wave: PacketWave<'a, 'ctx>, pairs: &'a [Pair]) -> Result<Self> {
+        let PacketWave { context, binding, rows, prepared, scope, origins } = wave;
         let first = pairs[0];
         let weights = &rows[first.row].row().weights;
         let selection = MoeExpertSelection::Routed { slot: first.slot };
@@ -86,50 +92,43 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
 
     /// Every grouped member must name the same actual whole expert triplet; the source stays open for the
     /// resident compose and the packet copy.
-    #[allow(clippy::too_many_arguments)]
     fn in_source<'c>(
         &self,
-        cache: &MoeWeightCache<'c>,
-        queue_owner: &Rc<crate::qwen_forward::moe_weight_cache::RoutedResidentOwner<'c>>,
-        ephemeral_slot: Option<usize>,
+        experts: ResidentExperts<'_, 'c>,
         outputs: [&mut DeviceBuffer<'c>; 4],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
+        mut run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         let binding = self.group.binding;
         binding.with_moe_routed_source(&self.members, binding_error, |source| {
             check_source_members(source, self.group.pairs.len())?;
-            if cancelled() {
+            if (run.cancelled)() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            self.dispatch(cache, queue_owner, ephemeral_slot, outputs, cancelled, actual, packets, source)
+            self.dispatch(experts, outputs, run, source)
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn dispatch<'c>(
         &self,
-        cache: &MoeWeightCache<'c>,
-        queue_owner: &Rc<crate::qwen_forward::moe_weight_cache::RoutedResidentOwner<'c>>,
-        ephemeral_slot: Option<usize>,
+        experts: ResidentExperts<'_, 'c>,
         outputs: [&mut DeviceBuffer<'c>; 4],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        source: &mut MoeRoutedSourceScope<'_, '_>,
     ) -> Result<()> {
+        let ResidentExperts { cache, queue_owner, ephemeral_slot } = experts;
+        let DirectRun { actual, packets, cancelled } = run;
         // Fresh per loan; set only when the real cancelled closure answers true inside the callback.
         let cancel_observed = std::cell::Cell::new(false);
         let mut observed_cancel = crate::qwen_forward::moe_weight_cache::observe_cancel(&cancel_observed, cancelled);
-        let consume =
-            |raw: [&DeviceBuffer<'_>; 3],
-             health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
-             source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>| {
-                queue_owner.with_queue(|queue| {
-                    self.compose_copy(queue, raw, outputs, &mut observed_cancel, actual, packets, health, source)
-                })
-            };
+        let consume = |raw: [&DeviceBuffer<'_>; 3],
+                       health: &RoutedSourceHealth<'_, '_>,
+                       source: &mut MoeRoutedSourceScope<'_, '_>| {
+            queue_owner.with_queue(|queue| {
+                let compose = ResidentCompose { queue, raw, outputs };
+                let observed = DirectRun { actual, packets, cancelled: &mut observed_cancel };
+                self.compose_copy(compose, observed, SourceTail { health, source })
+            })
+        };
         match ephemeral_slot {
             Some(slot) => {
                 let loan = TripletLoanRequest { binding: self.group.binding, member: 0, slot };
@@ -141,18 +140,13 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
 
     /// Compose the resident kernels; a numerical refusal replays in row order, otherwise the Down columns are
     /// copied into the packets.
-    #[allow(clippy::too_many_arguments)]
     fn compose_copy<'c>(
         &self,
-        queue: &mut RoutedResidentQueue<'c>,
-        raw: [&DeviceBuffer<'_>; 3],
-        outputs: [&mut DeviceBuffer<'c>; 4],
-        observed_cancel: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        compose: ResidentCompose<'_, '_, '_, 'c>,
+        mut run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        tail: SourceTail<'_, '_, '_, '_>,
     ) -> Result<()> {
+        let ResidentCompose { queue, raw, outputs } = compose;
         let weights = self.resident_weights(raw);
         let [gate, up, hidden, down] = outputs;
         let complete = queue
@@ -160,16 +154,16 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
             .map_err(driver_error)?;
         match complete.numerical_refusal() {
             Some(RoutedResidentRefusal::DownQuant) => {
-                return self.down_refusal(complete.completed_hidden(), raw[2], observed_cancel);
+                return self.down_refusal(complete.completed_hidden(), raw[2], &mut *run.cancelled);
             }
             Some(_) => return Err(Error::NonFinite),
             None => {}
         }
         let down_source = complete.completed_down().ok_or(Error::IdentityMismatch)?;
-        if observed_cancel() {
+        if (run.cancelled)() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        self.copy_down(down_source, observed_cancel, actual, packets, health, source)
+        self.copy_down(down_source, run, tail)
     }
 
     fn resident_weights<'w, 'b>(&self, raw: [&'w DeviceBuffer<'b>; 3]) -> RoutedResidentWeights<'w, 'b> {
@@ -194,12 +188,11 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
     fn copy_down(
         &self,
         down_source: &DeviceBuffer<'_>,
-        observed_cancel: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        tail: SourceTail<'_, '_, '_, '_>,
     ) -> Result<()> {
+        let DirectRun { actual, packets, cancelled: observed_cancel } = run;
+        let SourceTail { health, source } = tail;
         let group = &self.group;
         let (context, binding, pairs) = (group.context, group.binding, group.pairs);
         let members = PacketGroupMembers { rows: group.rows, pairs, origins: group.origins };

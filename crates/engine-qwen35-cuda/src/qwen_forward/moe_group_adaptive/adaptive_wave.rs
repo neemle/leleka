@@ -110,14 +110,13 @@ impl<'ctx> AdaptiveWave<'_, 'ctx, '_, '_> {
         residents: &[&[Pair]],
         state: &mut WaveState<'_, '_, 'ctx, F>,
     ) -> Result<()> {
-        let (context, binding, rows, scope, origins) =
-            (self.context, self.binding, self.rows, self.scope, self.origins);
+        let (context, binding, rows) = (self.context, self.binding, self.rows);
         for pairs in residents {
             if (state.cancelled)() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            let group = ExpertGroup { context, binding, rows, pairs, scope, origins };
-            project_group(group, state.cache, self.prepared, &mut *state.down, state.cancelled)?;
+            let group = ExpertGroup { context, binding, rows, pairs, scope: self.scope, origins: self.origins };
+            project_group(group, &mut *state.cache, self.prepared, &mut *state.down, &mut *state.cancelled)?;
         }
         Ok(())
     }

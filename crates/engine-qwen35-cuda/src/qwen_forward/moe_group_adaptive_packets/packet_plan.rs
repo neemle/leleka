@@ -1,8 +1,9 @@
 //! Expert-group plan of one adaptive packet wave (STRA-338 size: extract-method only).
 
-use super::packet_wave::{PacketWave, PacketWaveRun};
+use super::super::direct_packets_fns::PacketRun;
 #[allow(unused_imports)]
 use super::*;
+use super::packet_wave::PacketWave;
 /// The expert groups of one wave split into resident GPU groups, CPU miss batches and the GPU miss queue.
 pub(super) struct PacketPlan<'g> {
     pub(super) residents: Vec<&'g [Pair]>,
@@ -28,12 +29,12 @@ impl<'g> PacketPlan<'g> {
     /// by expert; packet combine keeps its original ten-slot f64 ordering.
     pub(super) fn classify(
         &mut self,
-        wave: &PacketWave<'_, '_>,
-        groups: &'g [Vec<Pair>],
+        batch: &PacketRun<'g, '_, '_, '_, '_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        run: &PacketWaveRun<'_, '_, '_, '_, impl FnMut() -> bool>,
+        packets: &[ActualSlotPacket<'_>],
     ) -> Result<()> {
-        let (binding, rows, origins) = (wave.binding, wave.rows, wave.origins);
+        let (binding, rows, groups, origins, actual) =
+            (batch.binding, batch.rows, batch.groups, batch.origins, batch.actual);
         let mut seen = [false; 512];
         for row in rows {
             for selected in row.row().route.experts() {
@@ -46,7 +47,7 @@ impl<'g> PacketPlan<'g> {
                 }
                 let pairs = groups[expert].as_slice();
                 let members = PacketGroupMembers { rows, pairs, origins };
-                validate_packet_pairs(run.actual, binding, members, &*run.packets)?;
+                validate_packet_pairs(actual, binding, members, packets)?;
                 self.classify_pairs(binding, rows, pairs, cache)?;
             }
         }

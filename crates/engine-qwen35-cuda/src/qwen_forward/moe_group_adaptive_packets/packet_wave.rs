@@ -1,6 +1,7 @@
 //! GPU queue and CPU miss batches of one adaptive packet wave (STRA-338 size: extract-method only).
 
 use super::super::adaptive::{miss_batch_end, prepare_cpu_jobs, source_keys};
+use super::super::project_group_direct_fn::DirectRun;
 #[allow(unused_imports)]
 use super::*;
 use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
@@ -18,6 +19,12 @@ pub(super) struct GpuWave<'a, 'g> {
     pub(super) done: bool,
 }
 
+/// One CPU miss batch and the workspace its jobs run in.
+pub(super) struct CpuMissBatch<'a, 'g> {
+    pub(super) cpu: &'a mut CpuMissWorkspace,
+    pub(super) batch: &'a [&'g [Pair]],
+}
+
 /// The shared inputs of one packet wave.
 #[derive(Clone, Copy)]
 pub(in super::super) struct PacketWave<'a, 'ctx> {
@@ -29,27 +36,13 @@ pub(in super::super) struct PacketWave<'a, 'ctx> {
     pub(in super::super) origins: &'a [Rc<DownOrigin>],
 }
 
-/// What a packet wave fills and polls while it runs: the slot packets of the rows, the cancellation probe and the
-/// chunk transaction that authenticates the rows.
-pub(in super::super) struct PacketWaveRun<'a, 'ctx, 'session, 'driver, C> {
-    pub(in super::super) packets: &'a mut [ActualSlotPacket<'ctx>],
-    pub(in super::super) cancelled: &'a mut C,
-    pub(in super::super) actual: &'a QwenChunkTxn<'session, 'driver>,
-}
-
-/// One batch of CPU miss groups with the workspace that runs it.
-struct CpuMissBatch<'a> {
-    workspace: &'a mut CpuMissWorkspace,
-    groups: &'a [&'a [Pair]],
-}
-
 impl<'a, 'ctx> PacketWave<'a, 'ctx> {
     /// Wait for and project every occupied ephemeral slot of the GPU queue.
     pub(super) fn consume(
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         for (slot, directory) in gpu.slots.iter_mut().enumerate() {
             let Some(index) = *directory else {
@@ -71,7 +64,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         for pairs in gpu.residents {
             if (run.cancelled)() {
@@ -87,14 +80,10 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         pairs: &[Pair],
         slot: Option<usize>,
         cache: &mut MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
-        let (context, binding, rows) = (self.context, self.binding, self.rows);
-        let (prepared, scope, origins) = (self.prepared, self.scope, self.origins);
-        let (packets, cancelled, actual) = (&mut *run.packets, &mut *run.cancelled, run.actual);
-        resident_queue::project_group_packets(
-            context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual, slot,
-        )
+        let direct = DirectRun { actual: run.actual, packets: &mut *run.packets, cancelled: &mut *run.cancelled };
+        resident_queue::project_group_packets(*self, pairs, cache, direct, slot)
     }
 
     /// Residents (once), then the staged GPU misses, then the next stage of the queue.
@@ -102,7 +91,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         if !gpu.done {
             self.project_residents(gpu, cache, run)?;
@@ -117,7 +106,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         if !gpu.done {
             self.project_residents(gpu, cache, run)?;
@@ -133,7 +122,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         let cpu_owner = cache.cpu_miss_owner(self.binding)?;
         let mut cpu = cpu_owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
@@ -141,9 +130,9 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         let mut offset = 0usize;
         while offset < misses.len() {
             let end = miss_batch_end(self.rows, misses, offset)?;
-            let batch = CpuMissBatch { workspace: &mut cpu, groups: &misses[offset..end] };
+            let batch = &misses[offset..end];
             offset = end;
-            self.run_batch(gpu, cache, run, batch)?;
+            self.run_batch(gpu, cache, run, CpuMissBatch { cpu: &mut cpu, batch })?;
         }
         Ok(())
     }
@@ -153,17 +142,17 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
     /// <=48MiB INCLUDING actual directory, preparation and start/join metadata/capacities. Callees measure their own
     /// retained capacities against this remaining allowance before send. Always drain actual CPU consumers,
     /// including GPU failure/cancellation; preserve the primary GPU failure; no source allocation outlives join.
-    fn run_batch(
+    pub(super) fn run_batch(
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
-        batch: CpuMissBatch<'_>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        misses: CpuMissBatch<'_, '_>,
     ) -> Result<()> {
+        let CpuMissBatch { cpu, batch } = misses;
         if (run.cancelled)() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        let CpuMissBatch { workspace: cpu, groups: batch } = batch;
         let jobs = prepare_cpu_jobs(self.binding, self.rows, batch, cpu, gpu.job_allowance)?;
         let pending = cpu.start(jobs, gpu.job_allowance).map_err(runtime_error)?;
         let gpu_result = self.gpu_phase(gpu, cache, run);
@@ -185,7 +174,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
     pub(super) fn finish_member(
         &self,
         cache: &mut MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
         pairs: &[Pair],
         values: CpuMissRows,
     ) -> Result<()> {
@@ -202,7 +191,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
     pub(super) fn completed_keys(
         &self,
         cache: &MoeWeightCache<'_>,
-        run: &PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
         pairs: &[Pair],
         values: &CpuMissRows,
     ) -> Result<[MoeWeightDescriptor; 3]> {
@@ -246,7 +235,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
     fn upload_pair(
         &self,
         cache: &MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
         completed: CompletedCpuRow<'_>,
         pair: &Pair,
     ) -> Result<()> {
@@ -268,7 +257,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
     fn copy_completed_row(
         &self,
         cache: &MoeWeightCache<'_>,
-        run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
         pair: &Pair,
         buffer: &DeviceBuffer<'ctx>,
     ) -> Result<()> {

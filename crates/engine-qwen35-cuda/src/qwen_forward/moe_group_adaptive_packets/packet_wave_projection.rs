@@ -1,32 +1,37 @@
 //! Moved out of the parent module by STRA-338: fn project_inner.
 
+use super::super::direct_packets_fns::PacketRun;
+use super::super::project_group_direct_fn::DirectRun;
 use super::packet_plan::PacketPlan;
-use super::packet_wave::{GpuWave, PacketWave, PacketWaveRun};
+use super::packet_wave::{GpuWave, PacketWave};
 #[allow(unused_imports)]
 use super::*;
 
 /// Classify the groups, stage the GPU misses, run the CPU miss batches and finish the GPU queue.
 pub(super) fn project_inner<'ctx>(
-    wave: PacketWave<'_, 'ctx>,
-    groups: &[Vec<Pair>],
+    batch: &PacketRun<'_, '_, 'ctx, '_, '_, '_>,
     cache: &mut MoeWeightCache<'_>,
-    run: &mut PacketWaveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+    run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
 ) -> Result<()> {
-    let (context, binding, rows) = (wave.context, wave.binding, wave.rows);
+    let (context, binding, rows, groups) = (batch.context, batch.binding, batch.rows, batch.groups);
+    let (prepared, scope, origins) = (batch.prepared, batch.scope, batch.origins);
+    let DirectRun { actual, packets, cancelled } = run;
     observe_adaptive(binding, rows, cache)?;
     let mut plan = PacketPlan::new(groups.len())?;
-    plan.classify(&wave, groups, cache, run)?;
-    plan.assign_misses(&wave, cache, run.actual)?;
+    let wave = PacketWave { context, binding, rows, prepared, scope, origins };
+    plan.classify(batch, cache, packets)?;
+    plan.assign_misses(&wave, cache, actual)?;
     let slot_count = ephemeral_slot_count(context, binding, cache)?;
     let mut legacy_slots = [None; 2];
     let mut mapped_slots = [None; 16];
     let slots: &mut [Option<usize>] = if slot_count == 2 { &mut legacy_slots } else { &mut mapped_slots[..slot_count] };
     let (misses, residents, cpu_misses) = (&plan.gpu_misses[..], &plan.residents[..], &plan.misses[..]);
     let mut gpu = GpuWave { misses, residents, cpu_misses, job_allowance: 0, next: 0, slots, done: false };
-    wave.stage(&mut gpu, cache, &mut *run.cancelled)?;
+    wave.stage(&mut gpu, cache, cancelled)?;
     gpu.job_allowance = plan.job_allowance()?;
-    wave.run_misses(&mut gpu, cache, run)?;
-    wave.finish_gpu(&mut gpu, cache, run)
+    let mut run = DirectRun { actual, packets, cancelled };
+    wave.run_misses(&mut gpu, cache, &mut run)?;
+    wave.finish_gpu(&mut gpu, cache, &mut run)
 }
 
 fn observe_adaptive(binding: &ModelBinding, rows: &[ChunkFfnRow], cache: &mut MoeWeightCache<'_>) -> Result<()> {

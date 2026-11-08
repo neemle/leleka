@@ -22,7 +22,9 @@ use super::{
     gdn::GdnPrior,
     input::{InputStage, PlePrior},
     kar_ple_cache::KarPleCache,
-    original_mtp_verified_adapter::{OriginalCommittedMtpReceipt, OriginalLaunchedMtpDraft},
+    original_mtp_verified_adapter::{
+        DraftLaunch, MtpDraftOwners, OriginalCommittedMtpReceipt, OriginalLaunchedMtpDraft,
+    },
     original_serve_engine::DraftCompletion,
     original_serve_ledger::{LedgerCheckpoint, ServeLedger},
     original_serve_native::NativeServeHost,
@@ -37,7 +39,7 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadSelection, OriginalGpuEvent, OriginalMtpFullPolicy,
+    AcceptedWindow, Context, DeviceBuffer, NativeHeadSelection, OriginalGpuEvent, OriginalMtpFullPolicy,
     OriginalNativeHeadGraphResources, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal,
     OriginalVerifyWindow, OriginalVerifyWindowResult, SamplerParams, SamplerPath,
 };

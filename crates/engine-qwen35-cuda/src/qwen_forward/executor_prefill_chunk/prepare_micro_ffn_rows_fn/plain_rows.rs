@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::gdn::chunk_device::ChunkEdge;
+use crate::qwen_forward::gdn::{DeviceChunkRow, GdnLayerInput};
 use crate::qwen_forward::session::chunk::GdnChunkRow;
 
 /// One attention block per row, each through the device GDN owner when the layer has one.
@@ -56,7 +57,8 @@ fn device_gdn_block<'ctx>(
     (row, owner, projection): (GdnChunkRow, &mut GdnChunkDevice<'ctx>, Option<&mut ProjectionRow<'_, 'ctx>>),
 ) -> Result<(GrMicroAttentionBlock, ChunkEdge)> {
     let (binding, layer) = (env.binding, env.layer);
-    let step = GdnStage::step_chunk_selected(binding, layer, read.ready(), txn, env.cache, owner, row, projection);
+    let layer_input = GdnLayerInput { binding, layer, input: read.ready() };
+    let step = GdnStage::step_chunk_selected(layer_input, DeviceChunkRow { owner, row }, txn, env.cache, projection);
     let result = diagnose(ForwardPhase::Gdn, layer.get(), position, step)?;
     result.validate_origin(&binding.identity())?;
     result.identity().validate(token, position, layer)?;

@@ -7,22 +7,16 @@ impl GdnStage {
     /// Select the native program only from this model's actual eager owner.
     /// Every verification row uses the same program/generation; ordinary
     /// chunk rows retain their real state and separate candidate.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn step_chunk_selected<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        input: &ResidualReady,
+        layer_input: GdnLayerInput<'_>,
+        device_row: DeviceChunkRow<'_, 'ctx>,
         txn: &mut QwenStepTxn,
         cache: &DenseWeightCache<'ctx>,
-        owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-        row: super::super::session::chunk::GdnChunkRow,
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, 'ctx>>,
     ) -> Result<chunk_producer::ChunkReady> {
-        let layer_input = GdnLayerInput { binding, layer, input };
-        let device_row = DeviceChunkRow { owner, row };
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if cache.has_native_qsa() {
-            let program = cache.native_gdn_fused(binding, txn.cuda_context()?)?;
+            let program = cache.native_gdn_fused(layer_input.binding, txn.cuda_context()?)?;
             let source = ProjectedQkvSource { txn: &*txn, projection };
             return Self::step_chunk_fused(layer_input, device_row, cache, program, source);
         }
