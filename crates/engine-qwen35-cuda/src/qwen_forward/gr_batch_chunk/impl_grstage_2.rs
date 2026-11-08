@@ -1,9 +1,9 @@
 //! Moved out of the parent module by STRA-338: impl GrStage.
 
 #[allow(unused_imports)]
-use super::inject_batch_fns::{device_inject, gather_batch};
+use super::batch_inject::{device_inject, gather_batch};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::inject_batch_fns::{finish_queued, queued_inject};
+use super::batch_inject::{finish_queued, queued_inject};
 use super::*;
 
 impl GrStage {

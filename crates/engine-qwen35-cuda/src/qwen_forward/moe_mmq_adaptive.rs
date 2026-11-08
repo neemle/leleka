@@ -9,7 +9,7 @@ use leleka_cuda_driver::{MmqWorkspace, OriginalMmqLayer};
 mod gather_fns;
 #[path = "moe_mmq_adaptive/walk_fns.rs"]
 mod walk_fns;
-use super::resident_fns::{LayerResources, Resident, RoutedGroups};
+use super::resident_layer::{LayerResources, Resident, RoutedGroups};
 use walk_fns::{SlotState, Walk};
 
 pub(super) fn execute_adaptive_groups<'ctx>(

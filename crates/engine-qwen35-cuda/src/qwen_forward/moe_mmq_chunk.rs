@@ -8,10 +8,10 @@ mod admission_fns;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_mmq_adaptive.rs"]
 mod original_adaptive;
-#[path = "moe_mmq_chunk/resident_fns.rs"]
-mod resident_fns;
+#[path = "moe_mmq_chunk/resident_layer.rs"]
+mod resident_layer;
 use admission_fns::{mmq_triplets, rows_supported};
-use resident_fns::{Resident, execute_resident};
+use resident_layer::{Resident, execute_resident};
 
 impl MoeExpertStage {
     pub(in crate::qwen_forward) fn execute_chunk_mmq<'ctx>(
