@@ -30,25 +30,21 @@ impl GdnStage {
         Self::step_chunk(layer_input, device_row, cache, source)
     }
     pub(in super::super) fn step(
-        binding: &ModelBinding,
-        layer: LayerId,
-        input: &ResidualReady,
+        layer_input: GdnLayerInput<'_>,
         prior: &GdnPrior,
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<GdnReady> {
-        Self::step_impl(GdnLayerInput { binding, layer, input }, prior, txn, cache, None)
+        Self::step_impl(layer_input, prior, txn, cache, None)
     }
     pub(in super::super) fn step_projected(
-        binding: &ModelBinding,
-        layer: LayerId,
-        input: &ResidualReady,
+        layer_input: GdnLayerInput<'_>,
         prior: &GdnPrior,
         txn: &mut QwenStepTxn,
         cache: &DenseWeightCache<'_>,
         projection: &mut super::super::q6_attention_columns::ProjectionRow<'_, '_>,
     ) -> Result<GdnReady> {
-        Self::step_impl(GdnLayerInput { binding, layer, input }, prior, txn, Some(cache), Some(projection))
+        Self::step_impl(layer_input, prior, txn, Some(cache), Some(projection))
     }
     pub(super) fn step_impl(
         layer_input: GdnLayerInput<'_>,

@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl MoeWeightCache (2).
 
 #[allow(unused_imports)]
-use super::prompt_layer_fns::{PromptIo, PromptParts, SpanScan, run_prompt_layer};
+use super::prompt_layer_fns::{PromptIo, PromptParts, PromptWeightOwners, SpanScan, run_prompt_layer};
 use super::*;
 
 impl<'ctx> MoeWeightCache<'ctx> {
@@ -11,23 +11,22 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// before this call and performs the following GR injection itself.
     pub(in crate::qwen_forward) fn original_prompt_moe<'arena, 'loan>(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        owners: PromptWeightOwners<'_, 'ctx>,
         layer: LayerId,
         read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
         shared: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
+        let PromptWeightOwners { binding, dense } = owners;
         self.original_prompt_precheck(binding, dense)?;
         let keys = self.original_shared_layer(binding, layer)?;
         let formats = shared_formats(&keys)?;
         let bank = Rc::clone(self.original_expert_bank.as_ref().ok_or(Error::IdentityMismatch)?);
         let context = self.context;
-        let PromptParts { mut io, mut scan, weights } =
-            self.original_prompt_parts(binding, dense, layer, &bank, &keys)?;
-        let result = run_prompt_layer(&mut io, &mut scan, read, shared, weights, formats);
+        let mut parts = self.original_prompt_parts(owners, layer, &bank, &keys)?;
+        let result = run_prompt_layer(&mut parts, read, shared, formats);
         if result.is_err() {
             // the stream never outlives a failed layer
-            let _ = io.schedule.end_prompt_stream();
+            let _ = parts.io.schedule.end_prompt_stream();
         }
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
@@ -38,12 +37,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// Borrow the disjoint cache owners one layer drives: the shared weights, the copy ring and the span state.
     fn original_prompt_parts<'s>(
         &'s mut self,
-        binding: &'s ModelBinding,
-        dense: &'s DenseWeightCache<'ctx>,
+        owners: PromptWeightOwners<'s, 'ctx>,
         layer: LayerId,
         bank: &'s Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>,
         keys: &[MoeWeightDescriptor; 4],
     ) -> Result<PromptParts<'s, 'ctx>> {
+        let PromptWeightOwners { binding, dense } = owners;
         let router = dense.router(binding, layer.get())?;
         let main = &self.main;
         let weights = shared_weights(router, main, keys)?;

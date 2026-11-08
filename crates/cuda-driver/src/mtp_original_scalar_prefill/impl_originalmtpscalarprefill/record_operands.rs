@@ -43,10 +43,43 @@ pub(in super::super) struct Cap<'a, 'ctx> {
     pub(in super::super) wh: &'a [BufferHandle; 11],
     pub(in super::super) eh: BufferHandle,
     pub(in super::super) t: usize,
-    pub(in super::super) group: usize,
     pub(in super::super) policy: &'a OriginalMtpScalarPolicy,
     pub(in super::super) ring: &'a MtpOriginalInt8<'ctx>,
     pub(in super::super) embedding: &'a OriginalMtpEmbedding<'a, 'ctx>,
+}
+
+/// The staged weights, the retained weights and the embedding table every group of a prompt is recorded from.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ScalarOperands<'a, 'ctx> {
+    pub(in super::super) staged: &'a ScalarStaged,
+    pub(in super::super) retained: &'a Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
+    pub(in super::super) embedding: &'a OriginalMtpEmbedding<'a, 'ctx>,
+}
+
+/// Everything the groups of one prompt read: the call, the operands and the handle of the staged prompt records.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ScalarGroupSources<'a, 'ctx> {
+    pub(in super::super) call: &'a ScalarCall<'a>,
+    pub(in super::super) operands: ScalarOperands<'a, 'ctx>,
+    pub(in super::super) records: BufferHandle,
+}
+
+/// Where one group of up to `max_t` prompt rows lies: its index, its first row and its row count.
+#[derive(Clone, Copy)]
+pub(in super::super) struct GroupSpan {
+    pub(in super::super) index: usize,
+    pub(in super::super) first_row: usize,
+    pub(in super::super) row_count: usize,
+}
+
+/// The prompt pages prepared before the groups ran and the cell range they publish once the stream is drained.
+pub(in super::super) struct PagePublication {
+    pub(in super::super) pages: Vec<Rc<Page>>,
+    pub(in super::super) changed: Vec<[Vec<u8>; 4]>,
+    pub(in super::super) first_page: usize,
+    pub(in super::super) first: usize,
+    pub(in super::super) end: usize,
+    pub(in super::super) generation: u64,
 }
 
 /// The owners a buffer supplied from outside must not alias: the prompt rows, the batch workspace and the draft ring.

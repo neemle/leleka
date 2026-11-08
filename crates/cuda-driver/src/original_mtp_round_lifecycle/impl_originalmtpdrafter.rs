@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::{AcceptedWindow, DraftOutput, DraftSampling, DraftTarget, RepeatRowWindow};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     pub(crate) fn loaded_max_t(&self) -> Result<usize> {
@@ -179,29 +180,25 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// Public-array adapter over the genuine existing graph executor. It NEVER
     /// reads token/probability output before actual graph drain, and retains the
     /// completed ring/window product in its return value for subsequent replay.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draft_public(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        accepted_row: usize,
-        settings: &DraftSettings,
-        min_probability: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
-        drafts: &mut [i32],
-        probabilities: Option<&mut [f32]>,
+        target: DraftTarget<'_, 'ctx>,
+        window: AcceptedWindow<'ctx>,
+        sampling: DraftSampling<'_>,
+        output: DraftOutput<'_>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        let DraftOutput { drafts, probabilities } = output;
         self.validate_public_output_extent(drafts, probabilities.as_deref())?;
+        let DraftTarget { ring, prior, policy } = target;
+        let AcceptedWindow { window, selection, accepted_row } = window;
+        let DraftSampling { min_probability, max_drafts, coupled } = sampling;
         let completion = self.draft_from_verifier(
             ring,
             prior,
             window,
             selection,
             accepted_row,
-            settings.max_drafts(),
+            max_drafts,
             min_probability,
             policy,
             coupled,
@@ -212,29 +209,25 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// Existing direct first-round executor makes T real synchronous D2D copies
     /// of the authentic single-row verifier R, then stages T copies of its real
     /// matching head token. Caller shape errors are refused BEFORE those copies.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draft_first_public(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        rows: usize,
-        settings: &DraftSettings,
-        min_probability: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
-        drafts: &mut [i32],
-        probabilities: Option<&mut [f32]>,
+        target: DraftTarget<'_, 'ctx>,
+        window: RepeatRowWindow<'ctx>,
+        sampling: DraftSampling<'_>,
+        output: DraftOutput<'_>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.validate_first_public(drafts, probabilities.as_deref(), rows)?;
+        let DraftOutput { drafts, probabilities } = output;
+        self.validate_first_public(drafts, probabilities.as_deref(), window.rows)?;
+        let DraftTarget { ring, prior, policy } = target;
+        let RepeatRowWindow { window, selection, rows } = window;
+        let DraftSampling { min_probability, max_drafts, coupled } = sampling;
         let completion = self.draft_first_from_verifier(
             ring,
             prior,
             window,
             selection,
             rows,
-            settings.max_drafts(),
+            max_drafts,
             min_probability,
             policy,
             coupled,

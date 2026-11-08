@@ -197,7 +197,7 @@ pub(super) fn open_executor<'a, 'ctx>(
             let load = RtMtpLoad { request: &request, directory };
             OriginalPromptExecutor::select_rt_mtp(
                 target,
-                DraftTargetTables { embedding, output },
+                DraftAttachmentTables { embedding, output },
                 load,
                 config.capacity,
                 true,
@@ -225,9 +225,10 @@ fn open_full_mtp_executor<'a, 'ctx>(
     let sizing = ExecutorSizing { capacity, max_t: verifier_max_t, fused: true };
     let mut executor =
         OriginalPromptExecutor::new(target, moe, embedding, sizing).map_err(at("OriginalPromptExecutor::new"))?;
-    let draft_target = DraftTarget { binding, session: &*session, context };
-    let assembly = OriginalMtpFullOwner::assemble(draft_target, moe, DraftTargetTables { embedding, output }, request)
-        .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
+    let draft_target = DraftAttachmentTarget { binding, session: &*session, context };
+    let assembly =
+        OriginalMtpFullOwner::assemble(draft_target, moe, DraftAttachmentTables { embedding, output }, request)
+            .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
     let draft = executor.install_full_mtp(binding, session, assembly).map_err(at("install_full_mtp"))?;
     Ok((executor, draft))
 }

@@ -2,7 +2,7 @@
 //! phase, shifted actual IDs and current ring receipt, literal scalar producer.
 use super::*;
 use crate::qwen_forward::moe_weight_cache::RetainedOriginalMtpWeights;
-use leleka_cuda_driver::{OriginalMtpActor, OriginalMtpRetainedScalarWeights};
+use leleka_cuda_driver::{OriginalMtpActor, OriginalMtpRetainedScalarWeights, PrefillRows, RecordRun};
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// Original Prefill uses only known-next conditioning with no head/D2H.
     /// The genuine all-row R and immutable input owners survive through drain.
@@ -14,18 +14,18 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         request: ScalarDraftKvRequest<'_, 'ctx>,
     ) -> Result<OriginalPromptDraftOutcome> {
         let ScalarPromptSources { binding, dense, mtp, txn, preview, last_next } = sources;
-        let RecordRun { workspace, ring, cancelled } = run;
-        let ScalarDraftKvRequest { prior, retained, first_needed, policy } = request;
+        let mut run = run;
+        let ScalarDraftKvRequest { sources: kv, first_needed } = request;
         let phase = self.check_scalar_sources(sources)?;
         let next = self.shifted_next_ids(txn, last_next)?;
-        check_retained_matrices(binding, mtp, self.sources.context, &retained)?;
+        check_retained_matrices(binding, mtp, self.sources.context, &kv.retained)?;
         let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
         // Input/draft host policy and all eleven immutable device owners are live
         // throughout drain; never mint scalar committed products for prior rows.
-        #[rustfmt::skip]
-        let result = producer.record_scalar_prefill(&mut self.device, workspace, ring, prior, &next, start,
-            first_needed, retained, policy, cancelled).map_err(micro_driver_error)?;
-        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, ring)
+        let rows = PrefillRows { tokens: &next, cell0: start, first_needed };
+        let result =
+            producer.record_scalar_prefill(&mut self.device, &mut run, rows, kv).map_err(micro_driver_error)?;
+        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, run.ring)
     }
 }
 

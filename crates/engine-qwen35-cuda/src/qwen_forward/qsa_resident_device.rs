@@ -38,6 +38,27 @@ pub(in crate::qwen_forward) struct ResidentQsaLayer<'ctx> {
     kv: OriginalQsaMappedJournal<'ctx>,
     current: ResidentQsaPrior<'ctx>,
 }
+/// The model binding, dense weight cache and original session a resident QSA layer prepares and completes against.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ResidentQsaOwners<'a, 'weights, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) cache: &'weights DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) session: &'a QwenSession<'ctx>,
+}
+/// What the device-side prepare of a resident QSA layer consumes: the prompt producer, the physical read and the
+/// native batch workspace.
+pub(in crate::qwen_forward) struct ResidentPrepareDevices<'lease, 'a, 'arena, 'loan, 'ctx> {
+    pub(in crate::qwen_forward) producer: &'lease mut OriginalQsaResidentPromptDevice<'ctx>,
+    pub(in crate::qwen_forward) read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+    pub(in crate::qwen_forward) workspace: &'a mut NativeBatchWorkspace<'ctx>,
+}
+/// What the device-side completion of a resident QSA layer drives: the native batch workspace, the KV transport
+/// stage and the attention.
+pub(in crate::qwen_forward) struct ResidentCompleteDevices<'a, 'ctx> {
+    pub(in crate::qwen_forward) workspace: &'a mut NativeBatchWorkspace<'ctx>,
+    pub(in crate::qwen_forward) stage: &'a mut OriginalQsaResidentTransport<'ctx>,
+    pub(in crate::qwen_forward) attention: &'a mut OriginalQsaResidentAttention<'ctx>,
+}
 pub(in crate::qwen_forward) struct ResidentQsaSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx> {
     binding: BindingIdentity,
     origin: TargetStepOrigin,

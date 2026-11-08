@@ -1,34 +1,40 @@
 //! Moved out of the parent module by STRA-338: fn project_group_direct.
 
+use super::direct_packets_fns::PacketRun;
 #[allow(unused_imports)]
 use super::project_group_shared_fns::*;
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn project_group_direct<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    pairs: &[Pair],
-    cache: &mut MoeWeightCache<'_>,
-    prepared: &[RoutedGateUpQ8<'_>],
-    scope: &DownScope<'ctx>,
-    origins: &[Rc<DownOrigin>],
-    packets: &mut [ActualSlotPacket<'ctx>],
-    cancelled: &mut impl FnMut() -> bool,
-    actual: &QwenChunkTxn<'_, '_>,
-) -> Result<()> {
-    validate_packet_pairs(actual, binding, rows, pairs, origins, packets)?;
-    let first = pairs[0];
-    let weights = &rows[first.row].row().weights;
-    let selection = MoeExpertSelection::Routed { slot: first.slot };
-    let group = DirectGroup { context, binding, rows, pairs, scope, origins, weights, selection };
-    group.check_descriptors()?;
-    let mut buffers = GroupBuffers::default();
-    let operation = group.run(cache, prepared, DirectRun { actual, packets, cancelled }, &mut buffers);
-    scope.record(&operation);
-    let GroupBuffers { gate, up, hidden } = buffers;
-    operation.and(close_group_buffers(hidden, up, gate))
+impl<'a, 'ctx> PacketRun<'a, 'ctx, '_, '_> {
+    /// Project one expert group of the batch through the plain device path (no source fence), filling the slot
+    /// packets of its rows; the group buffers are closed whatever the outcome.
+    pub(super) fn project_group_direct(
+        &self,
+        pairs: &[Pair],
+        cache: &mut MoeWeightCache<'_>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+    ) -> Result<()> {
+        validate_packet_pairs(run.actual, self.binding, self.rows, pairs, self.origins, run.packets)?;
+        let first = pairs[0];
+        let weights = &self.rows[first.row].row().weights;
+        let selection = MoeExpertSelection::Routed { slot: first.slot };
+        let group = DirectGroup {
+            context: self.context,
+            binding: self.binding,
+            rows: self.rows,
+            pairs,
+            scope: self.scope,
+            origins: self.origins,
+            weights,
+            selection,
+        };
+        group.check_descriptors()?;
+        let mut buffers = GroupBuffers::default();
+        let operation = group.run(cache, self.prepared, run, &mut buffers);
+        self.scope.record(&operation);
+        let GroupBuffers { gate, up, hidden } = buffers;
+        operation.and(close_group_buffers(hidden, up, gate))
+    }
 }
 
 /// The Down matrix of a group: its kind, the routed format it is stored in and the cached matrix itself.
@@ -39,10 +45,10 @@ struct DownProjection<'a> {
     matrix: CachedMoeMatrix<'a, 'a>,
 }
 /// The chunk transaction, the slot packets a group fills and the cancellation poll of one direct run.
-struct DirectRun<'a, 'session, 'driver, 'ctx, C> {
-    actual: &'a QwenChunkTxn<'session, 'driver>,
-    packets: &'a mut [ActualSlotPacket<'ctx>],
-    cancelled: &'a mut C,
+pub(super) struct DirectRun<'a, 'session, 'driver, 'ctx, C> {
+    pub(super) actual: &'a QwenChunkTxn<'session, 'driver>,
+    pub(super) packets: &'a mut [ActualSlotPacket<'ctx>],
+    pub(super) cancelled: &'a mut C,
 }
 /// The transport buffers a direct group allocates in turn: Gate, Up and the activated hidden rows.
 #[derive(Default)]

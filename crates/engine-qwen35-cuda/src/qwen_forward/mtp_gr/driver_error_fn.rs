@@ -220,7 +220,9 @@ fn fused_mlp(
     let bo = upload(context, block)?;
     let previous = upload(context, inject)?;
     let mut out = allocate(context, STREAMS)?;
-    let result = fused_mlp_run(context, w, scratch, r, [&bo, &previous], &mut out);
+    let residual =
+        leleka_cuda_driver::MtpGrMlpResidual { streams: r, previous_block_output: &bo, previous_injection: &previous };
+    let result = fused_mlp_run(context, w, scratch, residual, &mut out);
     let cleanup = release([bo, previous, out]);
     result.and_then(|value| cleanup.map(|()| value))
 }
@@ -228,13 +230,10 @@ fn fused_mlp_run(
     context: &Context<'_>,
     w: &FusedWeights<'_, '_>,
     scratch: &mut FusedScratch<'_>,
-    r: &leleka_cuda_driver::DeviceBuffer<'_>,
-    [bo, previous]: [&leleka_cuda_driver::DeviceBuffer<'_>; 2],
+    residual: leleka_cuda_driver::MtpGrMlpResidual<'_, '_>,
     out: &mut leleka_cuda_driver::DeviceBuffer<'_>,
 ) -> Result<Candidate> {
     let FusedScratch { lo, rs, injection, mixed } = scratch;
-    let residual =
-        leleka_cuda_driver::MtpGrMlpResidual { streams: r, previous_block_output: bo, previous_injection: previous };
     let weights = w.driver_weights();
     let mut products = leleka_cuda_driver::MtpGrProducts { low_rank: lo, rms_scales: rs, injection_scores: injection };
     context.mtp_gr_mlp_down(residual, weights, &mut products).map_err(driver_error)?;

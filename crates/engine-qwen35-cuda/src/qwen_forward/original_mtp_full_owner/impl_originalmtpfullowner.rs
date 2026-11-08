@@ -32,9 +32,9 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
     /// again here only for the optional `draft_vocab.bin`, exactly where
     /// `bind` reads it.
     pub(in crate::qwen_forward) fn assemble_rt(
-        target: DraftTarget<'_, 'ctx>,
+        target: DraftAttachmentTarget<'_, 'ctx>,
         retained: &RetainedOriginalMtpWeights<'ctx>,
-        tables: DraftTargetTables<'_, 'ctx>,
+        tables: DraftAttachmentTables<'_, 'ctx>,
         load: RtMtpLoad<'_>,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
         Self::assemble_core(target, retained, tables, load.request, Some(load.directory))
@@ -43,9 +43,9 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
     /// Same assembly over the digest-pinned pack held by the MoE cache (no RT
     /// directory, hence no draft-vocab subset).
     pub(in crate::qwen_forward) fn assemble(
-        target: DraftTarget<'_, 'ctx>,
+        target: DraftAttachmentTarget<'_, 'ctx>,
         moe: &MoeWeightCache<'ctx>,
-        tables: DraftTargetTables<'_, 'ctx>,
+        tables: DraftAttachmentTables<'_, 'ctx>,
         request: &OriginalMtpRequest,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
         // Source keeps all MTP roles immutable for the life of cached graphs.
@@ -54,14 +54,14 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
     }
 
     pub(super) fn assemble_core(
-        target: DraftTarget<'_, 'ctx>,
+        target: DraftAttachmentTarget<'_, 'ctx>,
         retained: &RetainedOriginalMtpWeights<'ctx>,
-        tables: DraftTargetTables<'_, 'ctx>,
+        tables: DraftAttachmentTables<'_, 'ctx>,
         request: &OriginalMtpRequest,
         rt_directory: Option<&Path>,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
-        let DraftTarget { binding, session, context } = target;
-        let DraftTargetTables { embedding, output } = tables;
+        let DraftAttachmentTarget { binding, session, context } = target;
+        let DraftAttachmentTables { embedding, output } = tables;
         Self::admit_core(binding, session, context, request)?;
         let prepared = Self::prepare_load(binding, context, (retained, output), (request, rt_directory))?;
         let weights = Self::retained_weights(binding, context, (retained, embedding), &prepared)?;

@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::gdn::GdnLayerInput;
 
 pub(in super::super) fn policy(actual: bool) -> bool {
     actual && !OLD.get()
@@ -133,7 +134,8 @@ pub(super) fn arm_prepare_row<'ctx>(
     residual: &DetachedGrRead,
 ) -> Result<PreparedMoeRow> {
     let prior = txn.gdn_prior(layer)?;
-    let mut attention = GdnStage::step(binding, layer, residual.ready(), &prior, txn, Some(dense))?;
+    let mut attention =
+        GdnStage::step(GdnLayerInput { binding, layer, input: residual.ready() }, &prior, txn, Some(dense))?;
     attention.validate_origin(&binding.identity())?;
     let pending = attention.take_pending()?;
     txn.stage_gdn(&prior, pending)?;

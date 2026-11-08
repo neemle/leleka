@@ -23,10 +23,11 @@ pub(super) struct MicroInputs<'a, 'ctx> {
 }
 
 /// The router matrix, shared-expert weights and optional combine inputs a window is validated against.
-pub(super) struct WindowOperands<'a, 'ctx> {
-    pub(super) router: &'a DeviceBuffer<'a>,
-    pub(super) weights: &'a SharedWeights<'a, 'ctx>,
-    pub(super) combine: Option<&'a CombineInput<'a, 'ctx>>,
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct WindowOperands<'a, 'ctx> {
+    pub(in crate::qwen_forward) router: &'a DeviceBuffer<'a>,
+    pub(in crate::qwen_forward) weights: &'a SharedWeights<'a, 'ctx>,
+    pub(in crate::qwen_forward) combine: Option<&'a CombineInput<'a, 'ctx>>,
 }
 
 /// The routed-down inputs of the deferred combine and the output buffer it writes.

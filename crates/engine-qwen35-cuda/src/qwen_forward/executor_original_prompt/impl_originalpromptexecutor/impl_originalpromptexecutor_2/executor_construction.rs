@@ -196,7 +196,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// built so far through the owners' own closure order.
     pub(in crate::qwen_forward) fn select_rt_mtp(
         target: ExecutorTarget<'_, 'ctx>,
-        tables: DraftTargetTables<'_, 'ctx>,
+        tables: DraftAttachmentTables<'_, 'ctx>,
         load: RtMtpLoad<'_>,
         capacity: usize,
         fused: bool,
@@ -211,7 +211,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let target = ExecutorTarget { weights, session: &mut *session, context };
         let mut executor =
             Self::new_with_mtp_weights(target, shared, tables.embedding, ExecutorSizing { capacity, max_t, fused })?;
-        let assembly_target = DraftTarget { binding, session: &*session, context };
+        let assembly_target = DraftAttachmentTarget { binding, session: &*session, context };
         let assembly = OriginalMtpFullOwner::assemble_rt(assembly_target, &retained, tables, load)?;
         let draft = executor.install_full_mtp(binding, session, assembly)?;
         Ok((executor, draft))

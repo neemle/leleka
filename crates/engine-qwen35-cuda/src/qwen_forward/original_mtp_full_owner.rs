@@ -23,7 +23,7 @@ use leleka_cuda_driver::{
 use std::{path::Path, rc::Rc};
 
 mod draft_operands;
-pub(in crate::qwen_forward) use draft_operands::{DraftTarget, DraftTargetTables, RtMtpLoad};
+pub(in crate::qwen_forward) use draft_operands::{DraftAttachmentTables, DraftAttachmentTarget, RtMtpLoad};
 
 /// Everything `MtpDrafter::load(rt_dir, g, ss, max_t, err, window)` receives
 /// besides geometry (which comes from the binding) and the RT directory.

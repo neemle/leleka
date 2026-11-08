@@ -2,16 +2,20 @@
 
 #[allow(unused_imports)]
 use super::ordered_down_refusal_fn::close_packets;
+use super::project_group_direct_fn::DirectRun;
 use super::*;
 
-/// The sealed rows, their origins and shared activations of one direct-packet layer batch.
+/// The sealed rows, their expert groups, origins and shared activations of one direct-packet layer batch, with the
+/// Gate/Up Q8 products prepared for those rows.
 pub(super) struct PacketRun<'a, 'ctx, 'l, 'd> {
     pub(super) context: &'ctx Context<'ctx>,
     pub(super) binding: &'a ModelBinding,
     pub(super) rows: &'a [ChunkFfnRow],
+    pub(super) groups: &'a [Vec<Pair>],
     pub(super) scope: &'a DownScope<'ctx>,
     pub(super) origins: &'a [Rc<DownOrigin>],
     pub(super) activations: &'a [TransportBuffer<'ctx>],
+    pub(super) prepared: &'a [RoutedGateUpQ8<'a>],
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) native: Option<prompt_finish::NativePromptFinish<'l, 'ctx, 'd>>,
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
@@ -22,16 +26,14 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
     /// Reserve the packets, run the batch and close every packet whatever the outcome.
     pub(super) fn execute(
         self,
-        groups: &[Vec<Pair>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
         actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<Vec<ExpertReady>> {
         let mut packets = Vec::new();
         packets.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
         let scope = self.scope;
-        let operation = self.operate(&mut packets, groups, cache, prepared, cancelled, actual);
+        let operation = self.operate(&mut packets, cache, cancelled, actual);
         scope.record(&operation);
         let cleanup = close_packets(packets);
         operation.and_then(|values| cleanup.map(|()| values))
@@ -41,14 +43,12 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
     fn operate(
         mut self,
         packets: &mut Vec<ActualSlotPacket<'ctx>>,
-        groups: &[Vec<Pair>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
         actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<Vec<ExpertReady>> {
         self.init_packets(packets)?;
-        self.project_groups(packets, groups, cache, prepared, cancelled, actual)?;
+        self.project_groups(packets, cache, cancelled, actual)?;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(mut finish) = self.native.take() {
             return self.finish_native(packets, cache, &mut finish, cancelled, actual);
@@ -70,23 +70,20 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
     }
 
     /// The adaptive producer (when selected) or every non-empty expert group, one at a time.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn project_groups(
         &self,
         packets: &mut [ActualSlotPacket<'ctx>],
-        groups: &[Vec<Pair>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
         actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<()> {
         let adaptive = uses_adaptive(cache);
-        self.project_adaptive(adaptive, packets, groups, cache, prepared, cancelled, actual)?;
-        for pairs in groups.iter().filter(|group| !group.is_empty() && !adaptive) {
+        self.project_adaptive(adaptive, packets, self.groups, cache, self.prepared, cancelled, actual)?;
+        for pairs in self.groups.iter().filter(|group| !group.is_empty() && !adaptive) {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            self.project_one(pairs, packets, cache, prepared, cancelled, actual)?;
+            self.project_one(pairs, cache, DirectRun { actual, packets, cancelled })?;
         }
         Ok(())
     }
@@ -126,26 +123,33 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn project_one(
         &self,
         pairs: &[Pair],
-        packets: &mut [ActualSlotPacket<'ctx>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, 'ctx>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        let DirectRun { actual, packets, cancelled } = run;
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let (context, binding, rows, scope, origins) =
             (self.context, self.binding, self.rows, self.scope, self.origins);
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         return project_group_source_fenced(
-            context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual,
+            context,
+            binding,
+            rows,
+            pairs,
+            cache,
+            self.prepared,
+            scope,
+            origins,
+            packets,
+            cancelled,
+            actual,
         );
         #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-        return project_group_direct(
-            context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual,
-        );
+        return self.project_group_direct(pairs, cache, run);
     }
 
     /// The native prompt finish consumes the completed packets of every row.

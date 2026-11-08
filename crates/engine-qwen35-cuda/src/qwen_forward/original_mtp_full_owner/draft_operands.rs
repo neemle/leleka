@@ -4,7 +4,7 @@ use std::path::Path;
 
 /// The target model and session an MTP draft is attached to, with the device context both live on.
 #[derive(Clone, Copy)]
-pub(in crate::qwen_forward) struct DraftTarget<'a, 'ctx> {
+pub(in crate::qwen_forward) struct DraftAttachmentTarget<'a, 'ctx> {
     pub(in crate::qwen_forward) binding: &'a ModelBinding,
     pub(in crate::qwen_forward) session: &'a QwenSession<'ctx>,
     pub(in crate::qwen_forward) context: &'ctx Context<'ctx>,
@@ -12,7 +12,7 @@ pub(in crate::qwen_forward) struct DraftTarget<'a, 'ctx> {
 
 /// The target-side tables the draft layer reads: the prompt embedding and the native output head.
 #[derive(Clone, Copy)]
-pub(in crate::qwen_forward) struct DraftTargetTables<'a, 'ctx> {
+pub(in crate::qwen_forward) struct DraftAttachmentTables<'a, 'ctx> {
     pub(in crate::qwen_forward) embedding: &'a OriginalPromptEmbedding<'ctx>,
     pub(in crate::qwen_forward) output: &'a OriginalNativeOutput<'ctx>,
 }

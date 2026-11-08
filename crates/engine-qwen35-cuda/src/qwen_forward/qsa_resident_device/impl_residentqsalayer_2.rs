@@ -183,13 +183,11 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     }
     pub(in crate::qwen_forward) fn complete(
         self,
-        model: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
-        ws: &mut NativeBatchWorkspace<'ctx>,
-        stage: &mut OriginalQsaResidentTransport<'ctx>,
-        attention: &mut OriginalQsaResidentAttention<'ctx>,
+        owners: ResidentQsaOwners<'_, '_, 'ctx>,
+        devices: ResidentCompleteDevices<'_, 'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, ResidentQsaCompleted<'index, 'weights, 'ctx>)> {
+        let ResidentQsaOwners { binding: model, cache, session } = owners;
+        let ResidentCompleteDevices { workspace: ws, stage, attention } = devices;
         let (ctx, out, kind) = self.check_inputs(model, cache, session)?;
         let Self { binding, origin, context, layer, prior, provider, identities, selected, kv } = self;
         let target = OriginalQsaResidentAppendTarget { kv, stage, prior: &prior.0.kv };

@@ -27,7 +27,9 @@ use super::{
     },
     kar_ple_cache::KarPleCache,
     moe_weight_cache::MoeWeightCache,
-    original_mtp_full_owner::{DraftTarget, DraftTargetTables, OriginalMtpFullOwner, OriginalMtpRequest, RtMtpLoad},
+    original_mtp_full_owner::{
+        DraftAttachmentTables, DraftAttachmentTarget, OriginalMtpFullOwner, OriginalMtpRequest, RtMtpLoad,
+    },
     original_serve_config::{
         ExpertBlobSizes, RopeConstants, expert_formats, mtp_full_policy, mtp_scalar_policy, prefill_layout_options,
     },

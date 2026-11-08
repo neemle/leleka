@@ -5,7 +5,9 @@ use super::*;
 use crate::qwen_forward::prompt_device_rows::{
     DraftKvRequest, FinalPromptSources, ScalarDraftKvRequest, ScalarPromptSources,
 };
-use leleka_cuda_driver::{MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpActor, RecordRun};
+use leleka_cuda_driver::{
+    MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpActor, RecordRun, ScalarDraftKvSources,
+};
 
 /// The read-only inputs both draft-KV producers (batched and scalar fallback) take from the chunk.
 pub(super) struct DraftKvInputs<'a, 'ctx> {
@@ -223,7 +225,7 @@ impl<'ctx> DraftKvInputs<'_, 'ctx> {
             last_next: self.sample.next(),
         };
         let run = RecordRun { workspace, ring, cancelled };
-        let request = ScalarDraftKvRequest { prior, retained: scalar_weights, first_needed, policy };
-        rows.record_original_scalar_draft_kv(sources, actor, run, request)
+        let kv = ScalarDraftKvSources { prior, retained: scalar_weights, policy };
+        rows.record_original_scalar_draft_kv(sources, actor, run, ScalarDraftKvRequest { sources: kv, first_needed })
     }
 }

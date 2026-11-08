@@ -2,7 +2,8 @@
 //! result stays pending until the real MTP forward owner joins publication.
 //! This is an unselected source port, not a serving qualification.
 use super::super::original_mtp_full_owner::{
-    DraftTarget, DraftTargetTables, OriginalMtpFullAssembly, OriginalMtpFullOwner, OriginalMtpLoadError, RtMtpLoad,
+    DraftAttachmentTables, DraftAttachmentTarget, OriginalMtpFullAssembly, OriginalMtpFullOwner, OriginalMtpLoadError,
+    RtMtpLoad,
 };
 use super::super::output::OriginalPromptSample;
 use super::super::prompt_device_rows::{

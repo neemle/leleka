@@ -200,32 +200,14 @@ impl<'ctx> OriginalMtpActor<'ctx> {
 
     /// Scalar draft K/V prefill on the actor's own scalar owner (short prompts; see
     /// `OriginalMtpDrafter::record_scalar_prefill`).
-    #[allow(clippy::too_many_arguments)]
     pub fn record_scalar_prefill<'arena, 'loan>(
         &mut self,
         residual: &mut crate::OriginalDeviceResidual<'arena, 'loan, 'ctx>,
-        workspace: &mut crate::NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        tokens: &[i32],
-        cell0: usize,
-        first_needed: usize,
-        retained: Rc<crate::OriginalMtpRetainedScalarWeights<'ctx>>,
-        policy: &crate::OriginalMtpScalarPolicy,
-        cancelled: impl FnMut() -> bool,
+        run: &mut crate::RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        rows: crate::PrefillRows<'_>,
+        sources: crate::ScalarDraftKvSources<'_, 'ctx>,
     ) -> Result<crate::DraftKvOutcome> {
-        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.record_scalar_prefill(
-            residual,
-            workspace,
-            ring,
-            prior,
-            tokens,
-            cell0,
-            first_needed,
-            retained,
-            policy,
-            cancelled,
-        )
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.record_scalar_prefill(residual, run, rows, sources)
     }
 
     /// Release everything the drafter bound to the verifier bank of the request that just ended (see
