@@ -44,6 +44,14 @@ pub(crate) enum OriginalMtpPrefillAction {
 
 /// Affine input borrow retained through the complete host schedule. No arbitrary
 /// DeviceBuffer or host F32 slice can be substituted for the actual prompt R.
+/// What a public prefill is planned from: the prompt residual, its tokens, the first cell and the sync mode.
+#[derive(Clone, Copy)]
+pub(crate) struct OriginalMtpPrefillRequest<'source, 'arena, 'loan, 'ctx> {
+    pub(crate) residual: Option<&'source OriginalDeviceResidual<'arena, 'loan, 'ctx>>,
+    pub(crate) tokens: &'source [i32],
+    pub(crate) cell0: usize,
+    pub(crate) sync: OriginalMtpPrefillSync,
+}
 pub(crate) struct OriginalMtpPrefillPlan<'source, 'arena, 'loan, 'ctx> {
     residual: Option<&'source OriginalDeviceResidual<'arena, 'loan, 'ctx>>,
     tokens: &'source [i32],
