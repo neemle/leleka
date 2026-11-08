@@ -13,6 +13,7 @@ mod full_mapped;
 mod head_dispatch;
 #[path = "mtp_original_full_symbols.rs"]
 mod symbols;
+use crate::mtp_dense_kv::original_int8::abi::LaunchShape;
 use crate::native_head::OriginalMtpNativeEmbedding;
 use crate::native_head::mtp_embedding::OriginalMtpNativeGather;
 use crate::{NativeHeadDispatch, OriginalCapture, SamplerParams};
@@ -101,9 +102,7 @@ pub struct OriginalMtpFullForward<'ctx> {
 struct FullCommand {
     asset: usize,
     index: usize,
-    grid: [u32; 3],
-    block: [u32; 3],
-    shared: u32,
+    shape: LaunchShape,
     args: FA,
 }
 /// Private exact prefix loan. Only capture_prefix (below) creates it after all

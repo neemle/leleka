@@ -191,9 +191,7 @@ fn replace_residual_copy(result: &mut OriginalMtpDraftProgram<'_>, rows: usize, 
         &mut replacement,
         10,
         1,
-        [n4.div_ceil(256).min(64) as u32, 1, 1],
-        [256, 1, 1],
-        0,
+        LaunchShape::new([n4.div_ceil(256).min(64) as u32, 1, 1], [256, 1, 1], 0),
         vec![F::U64(dest), F::U64(src), F::I64(n4 as i64)],
     )?;
     result.before[4] = replacement.pop().ok_or(Error::InvalidQwenShape)?;

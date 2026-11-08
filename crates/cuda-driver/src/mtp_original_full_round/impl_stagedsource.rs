@@ -144,9 +144,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             &mut before,
             10,
             1,
-            [n4.div_ceil(256).min(64) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([n4.div_ceil(256).min(64) as u32, 1, 1], [256, 1, 1], 0),
             vec![
                 F::U64(scalar.address(0, rows * 40960)?),
                 F::U64(o.mapped_address(o.mapped_window_offset(), rows * 40960)?),
@@ -240,7 +238,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     }
 }
 pub(super) fn mapped_i32(v: &mut Vec<FullCommand>, dst: u64, src: u64, n: usize) -> Result<()> {
-    push(v, 10, 2, [1, 1, 1], [128, 1, 1], 0, vec![F::U64(dst), F::U64(src), F::I32(n as i32)])
+    push(v, 10, 2, LaunchShape::new([1, 1, 1], [128, 1, 1], 0), vec![F::U64(dst), F::U64(src), F::I32(n as i32)])
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn mtp_select(
@@ -257,5 +255,5 @@ pub(super) fn mtp_select(
 ) -> Result<()> {
     let head = [F::U64(r), F::I64(10240), F::U64(ids), F::U64(row), F::U64(rin)];
     let tail = [F::U64(tok), F::U64(out), F::I32(j as i32), F::U64(prob), F::U64(outp)];
-    push(v, 12, 2, [16, 1, 1], [256, 1, 1], 0, head.into_iter().chain(tail).collect())
+    push(v, 12, 2, LaunchShape::new([16, 1, 1], [256, 1, 1], 0), head.into_iter().chain(tail).collect())
 }

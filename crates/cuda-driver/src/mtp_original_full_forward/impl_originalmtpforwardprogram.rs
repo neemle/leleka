@@ -30,7 +30,7 @@ impl OriginalMtpForwardProgram<'_> {
     /// captured before the second one).
     fn capture_prefix(&mut self, capture: &mut OriginalCapture<'_, '_>, stream: usize) -> Result<()> {
         if let Some(stage) = &mut self.coupled_stage {
-            self.tail.modules[20].launch(1, [1, 1, 1], [256, 1, 1], 0, stream, stage)?;
+            self.tail.modules[20].launch(1, LaunchShape::new([1, 1, 1], [256, 1, 1], 0), stream, stage)?;
         }
         self.owners.modules[0].launch(11, LaunchShape::new([1, 1, 1], [256, 1, 1], 0), stream, &mut self.args.reset)?;
         for (i, command) in self.prefix.iter_mut().enumerate() {
@@ -65,14 +65,7 @@ impl OriginalMtpForwardProgram<'_> {
             let shape = LaunchShape::new([8, 1, 1], [256, 1, 1], 0);
             ring.physical.modules[1].as_ref().ok_or(Error::ContextPoisoned)?.launch(2, shape, stream, window)?;
         }
-        tail.modules[command.asset].launch(
-            command.index,
-            command.grid,
-            command.block,
-            command.shared,
-            stream,
-            &mut command.args,
-        )
+        tail.modules[command.asset].launch(command.index, command.shape, stream, &mut command.args)
     }
     pub fn metadata_bytes(&self) -> Result<usize> {
         let mut n = self.args.window.metadata_bytes()

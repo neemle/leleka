@@ -12,9 +12,7 @@ impl OriginalMtpFullForward<'_> {
             v,
             18,
             0,
-            [n.div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([n.div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
             vec![F::U64(x), F::I32(n as i32), F::U64(self.inner.address(27)? + (slot * 4) as u64)],
         )
     }
@@ -26,9 +24,7 @@ impl OriginalMtpFullForward<'_> {
             v,
             18,
             1,
-            [(n / 32).div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([(n / 32).div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
             vec![F::U64(x), F::I32((n / 32) as i32), F::U64(self.inner.address(27)? + (slot * 4) as u64)],
         )
     }
@@ -37,9 +33,7 @@ impl OriginalMtpFullForward<'_> {
             v,
             13,
             fixed_entry(13, "head_quant")?,
-            [n.div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([n.div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
             vec![F::U64(x), F::U64(q), F::I32(n as i32)],
         )
     }
@@ -57,9 +51,7 @@ impl OriginalMtpFullForward<'_> {
             v,
             13,
             fixed_entry(13, name)?,
-            grid,
-            block,
-            0,
+            LaunchShape::new(grid, block, 0),
             vec![F::U64(w), F::U64(q), F::U64(y), F::I32(n as i32), F::I32(out as i32)],
         )
     }
@@ -77,9 +69,7 @@ impl OriginalMtpFullForward<'_> {
             v,
             6,
             (b / 32 - 1) as usize,
-            [out as u32, 1, 1],
-            [b, 1, 1],
-            0,
+            LaunchShape::new([out as u32, 1, 1], [b, 1, 1], 0),
             vec![F::U64(x), F::U64(w), F::U64(y), F::I32(n as i32)],
         )
     }
@@ -125,17 +115,21 @@ impl OriginalMtpFullForward<'_> {
             v,
             17,
             if policy.gr == OriginalMtpGrVariant::Plain { 0 } else { 1 },
-            [1, if policy.gr == OriginalMtpGrVariant::Plain { 1 } else { 4 }, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([1, if policy.gr == OriginalMtpGrVariant::Plain { 1 } else { 4 }, 1], [256, 1, 1], 0),
             vec![make()],
         )?;
         let bytes = if policy.gr == OriginalMtpGrVariant::Staged { 10240 } else { s.plain_tile * 4 };
         if s.shared_limit < bytes {
             return Err(Error::InvalidProjectionShape);
         }
-        push(v, 17, second_mlp_entry(policy.gr, s.plain_tile), [41, 1, 1], [256, 1, 1], bytes as u32, vec![make()])?;
-        push(v, 17, 3, [160, 1, 1], [256, 1, 1], 0, vec![make()])
+        push(
+            v,
+            17,
+            second_mlp_entry(policy.gr, s.plain_tile),
+            LaunchShape::new([41, 1, 1], [256, 1, 1], bytes as u32),
+            vec![make()],
+        )?;
+        push(v, 17, 3, LaunchShape::new([160, 1, 1], [256, 1, 1], 0), vec![make()])
     }
 }
 /// The second fused MLP GR entry: the staged tile, else the 1280- or 2560-wide plain tile.
