@@ -138,7 +138,8 @@ impl MoeRouteStage {
         {
             return Self::route_leased(binding, layer, identity, txn, lease);
         }
-        let values = project_logits(context, binding, &weights, residual.mixed(), layer.get(), cache)?;
+        let input = RouterInput { layer: layer.get(), activation: residual.mixed() };
+        let values = project_logits(context, binding, &weights, input, cache)?;
         let logits = logits_from_values(binding, layer, identity, values)?;
         Self::route(binding, layer, &logits, identity.token(), txn)
     }

@@ -234,18 +234,15 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
             packet.complete(self.scope)?;
             packets.push(packet);
         }
-        super::prompt_finish::finish(
-            self.context,
-            self.binding,
-            self.layer,
-            self.rows,
-            self.txn,
-            self.scope,
-            &packets,
-            cache,
-            finish,
-            cancelled,
-        )
+        let window = super::prompt_finish::PromptRows {
+            context: self.context,
+            binding: self.binding,
+            layer: self.layer,
+            rows: self.rows,
+            txn: self.txn,
+            scope: self.scope,
+        };
+        super::prompt_finish::finish(window, &packets, cache, finish, cancelled)
     }
     fn finish_values(
         &self,

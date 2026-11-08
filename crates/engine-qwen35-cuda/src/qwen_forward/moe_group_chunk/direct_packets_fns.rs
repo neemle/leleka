@@ -167,7 +167,9 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
             packet.validate(&self.origins[index], binding, rows[index].row().route.identity())?;
             refs.push(&packet.packet);
         }
-        prompt_finish::finish(self.context, binding, layer, rows, actual, self.scope, &refs, cache, finish, cancelled)
+        let window =
+            prompt_finish::PromptRows { context: self.context, binding, layer, rows, txn: actual, scope: self.scope };
+        prompt_finish::finish(window, &refs, cache, finish, cancelled)
     }
 
     /// Complete each row's packet and run the shared tail, row by row.

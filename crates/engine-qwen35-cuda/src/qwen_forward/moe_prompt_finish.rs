@@ -12,13 +12,21 @@ pub(super) struct NativePromptFinish<'loan, 'ctx, 'dense> {
 }
 
 /// The sealed window rows one native prompt finish is checked against.
-struct PromptRows<'a, 'session, 'ctx> {
-    context: &'ctx Context<'ctx>,
-    binding: &'a ModelBinding,
-    layer: LayerId,
-    rows: &'a [ChunkFfnRow],
-    txn: &'a QwenChunkTxn<'session, 'ctx>,
-    scope: &'a DownScope<'ctx>,
+pub(super) struct PromptRows<'a, 'session, 'ctx> {
+    pub(super) context: &'ctx Context<'ctx>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) layer: LayerId,
+    pub(super) rows: &'a [ChunkFfnRow],
+    pub(super) txn: &'a QwenChunkTxn<'session, 'ctx>,
+    pub(super) scope: &'a DownScope<'ctx>,
+}
+
+/// The complete Down packets of a window, the token-layer identities they were validated against and the transport
+/// buffer they are gathered into for the combine.
+struct PacketBank<'a, 'ctx> {
+    packets: &'a [&'a ResidentPackedDown<'ctx>],
+    expected: &'a [TokenLayer],
+    dm: &'a mut TransportBuffer<'ctx>,
 }
 impl<'ctx> PromptRows<'_, '_, 'ctx> {
     fn validate_shape(&self, packets: &[&ResidentPackedDown<'ctx>]) -> Result<()> {
@@ -150,12 +158,12 @@ impl<'ctx> PromptRows<'_, '_, 'ctx> {
     }
     fn run(
         &self,
-        packets: &[&ResidentPackedDown<'ctx>],
+        bank: PacketBank<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         finish: &mut NativePromptFinish<'_, 'ctx, '_>,
-        (expected, dm): (&[TokenLayer], &mut TransportBuffer<'ctx>),
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
+        let PacketBank { packets, expected, dm } = bank;
         self.copy_packets_into(packets, dm, cancelled)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
@@ -182,25 +190,20 @@ impl<'ctx> PromptRows<'_, '_, 'ctx> {
         }
         let dm_bytes = self.reserve_dm(cache)?;
         let mut dm = self.scope.allocate(dm_bytes)?;
-        let operation = self.run(packets, cache, finish, (&expected, &mut dm), cancelled);
+        let operation = self.run(PacketBank { packets, expected: &expected, dm: &mut dm }, cache, finish, cancelled);
         self.scope.record(&operation);
         let cleanup = dm.close();
         operation.and_then(|values| cleanup.map(|()| values))
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Finish the native prompt window of `rows` over its complete Down packets.
 pub(super) fn finish<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    layer: LayerId,
-    rows: &[ChunkFfnRow],
-    txn: &QwenChunkTxn<'_, 'ctx>,
-    scope: &DownScope<'ctx>,
+    rows: PromptRows<'_, '_, 'ctx>,
     packets: &[&ResidentPackedDown<'ctx>],
     cache: &mut MoeWeightCache<'ctx>,
     finish: &mut NativePromptFinish<'_, 'ctx, '_>,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Vec<ExpertReady>> {
-    PromptRows { context, binding, layer, rows, txn, scope }.finish(packets, cache, finish, cancelled)
+    rows.finish(packets, cache, finish, cancelled)
 }

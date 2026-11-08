@@ -25,6 +25,28 @@ pub(super) struct Batch {
     pub(super) consumed: usize,
 }
 
+/// The classification of the layer's experts and the staging slots being filled from its misses.
+pub(super) struct StagingPlan<'a> {
+    pub(super) classified: &'a Classified,
+    pub(super) state: &'a mut SlotState,
+}
+
+/// One used expert: its index and the row/slot pairs routed to it.
+#[derive(Clone, Copy)]
+pub(super) struct ExpertGroup<'a> {
+    pub(super) expert: usize,
+    pub(super) pairs: &'a [Pair],
+}
+
+/// The mutable owners one adaptive prompt layer walk drives: the MMQ layer run, the weight cache, the packet slots
+/// and the cancellation poll.
+pub(super) struct WalkOwners<'w, 'layer, 'ctx, 'pa, 'pb, F: FnMut() -> bool> {
+    pub(super) mmq_layer: &'w mut OriginalMmqLayer<'layer, 'ctx>,
+    pub(super) cache: &'w mut MoeWeightCache<'ctx>,
+    pub(super) packets: &'w mut SlotPacks<'pa, 'pb, 'ctx>,
+    pub(super) cancelled: &'w mut F,
+}
+
 /// The sealed layer rows and expert groups one adaptive prompt layer walks.
 pub(super) struct Walk<'a, 't, 'ctx> {
     pub(super) txn: &'a QwenChunkTxn<'t, 'ctx>,
@@ -134,6 +156,7 @@ impl<'a, 'ctx> Walk<'a, '_, 'ctx> {
         Ok(charge)
     }
 
+    /// Stage the first group of one missed expert into its ephemeral slot.
     pub(super) fn stage_miss(
         &self,
         cache: &MoeWeightCache<'ctx>,
@@ -141,7 +164,17 @@ impl<'a, 'ctx> Walk<'a, '_, 'ctx> {
         expert: usize,
         slot: usize,
     ) -> Result<()> {
-        stage(cache, self.context, self.binding, self.rows, &self.groups[expert], slot, cancelled)
+        let (binding, pairs) = (self.binding, &self.groups[expert]);
+        if cancelled() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        let first = pairs.first().ok_or(Error::IdentityMismatch)?;
+        let row = self.rows.get(first.row).ok_or(Error::IdentityMismatch)?;
+        let members = [(&row.row().weights, first.slot)];
+        let owner = cache.ephemeral_routed_owner(binding, self.context)?;
+        binding.with_moe_routed_source(&members, binding_error, |source| {
+            owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.stage(slot, binding, source, 0)
+        })
     }
 
     /// The first staging wave: one miss per slot.
@@ -166,32 +199,27 @@ impl<'a, 'ctx> Walk<'a, '_, 'ctx> {
 
     /// Literal prompt order: residents and staged misses share one ID walk. The real bank retains gathered bytes
     /// until the <=16-expert numerical run.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn walk(
+    pub(super) fn walk<F: FnMut() -> bool>(
         &self,
-        source: &mut OriginalMmqLayer<'_, 'ctx>,
-        cache: &mut MoeWeightCache<'ctx>,
-        packets: &mut SlotPacks<'_, '_, 'ctx>,
-        cancelled: &mut impl FnMut() -> bool,
+        owners: &mut WalkOwners<'_, '_, 'ctx, '_, '_, F>,
         wait: &mut impl FnMut(usize) -> Result<()>,
-        classified: &Classified,
-        state: &mut SlotState,
+        plan: &mut StagingPlan<'_>,
         used_count: usize,
     ) -> Result<()> {
         let mut batch = Batch { experts: [0; 16], count: 0, consumed: 0 };
         for (expert, pairs) in self.used() {
-            if cancelled() {
+            if (owners.cancelled)() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            let slot = self.wait_slot(wait, classified, state, expert)?;
-            self.gather_expert(expert, pairs, cache, source, packets, slot, cancelled)?;
+            let slot = self.wait_slot(wait, plan.classified, plan.state, expert)?;
+            self.gather_expert(ExpertGroup { expert, pairs: pairs.as_slice() }, owners, slot)?;
             batch.experts[batch.count] = expert;
             batch.count += 1;
             batch.consumed += 1;
             if batch.count == 16 || batch.consumed == used_count {
-                self.run_batch(source, cache, packets, cancelled, &mut batch)?;
+                self.run_batch(owners, &mut batch)?;
             }
-            self.refill(cache, cancelled, classified, state, slot)?;
+            self.refill(owners.cache, owners.cancelled, plan, slot)?;
         }
         Ok(())
     }
@@ -213,14 +241,12 @@ impl<'a, 'ctx> Walk<'a, '_, 'ctx> {
         Ok(Some(slot))
     }
 
-    pub(super) fn run_batch(
+    pub(super) fn run_batch<F: FnMut() -> bool>(
         &self,
-        source: &mut OriginalMmqLayer<'_, 'ctx>,
-        cache: &mut MoeWeightCache<'ctx>,
-        packets: &mut SlotPacks<'_, '_, 'ctx>,
-        cancelled: &mut impl FnMut() -> bool,
+        owners: &mut WalkOwners<'_, '_, 'ctx, '_, '_, F>,
         batch: &mut Batch,
     ) -> Result<()> {
+        let WalkOwners { mmq_layer: source, cache, packets, cancelled } = owners;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
@@ -248,13 +274,13 @@ impl<'a, 'ctx> Walk<'a, '_, 'ctx> {
         &self,
         cache: &MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        classified: &Classified,
-        state: &mut SlotState,
+        plan: &mut StagingPlan<'_>,
         slot: Option<usize>,
     ) -> Result<()> {
         let Some(slot) = slot else {
             return Ok(());
         };
+        let StagingPlan { classified, state } = plan;
         state.slots[slot] = None;
         if state.next < classified.miss_count {
             let expert = classified.misses[state.next];
@@ -264,25 +290,4 @@ impl<'a, 'ctx> Walk<'a, '_, 'ctx> {
         }
         Ok(())
     }
-}
-
-fn stage(
-    cache: &MoeWeightCache<'_>,
-    context: &Context<'_>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    pairs: &[Pair],
-    slot: usize,
-    cancelled: &mut impl FnMut() -> bool,
-) -> Result<()> {
-    if cancelled() {
-        return Err(Error::Unsupported(Stage::Executor));
-    }
-    let first = pairs.first().ok_or(Error::IdentityMismatch)?;
-    let row = rows.get(first.row).ok_or(Error::IdentityMismatch)?;
-    let members = [(&row.row().weights, first.slot)];
-    let owner = cache.ephemeral_routed_owner(binding, context)?;
-    binding.with_moe_routed_source(&members, binding_error, |source| {
-        owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.stage(slot, binding, source, 0)
-    })
 }

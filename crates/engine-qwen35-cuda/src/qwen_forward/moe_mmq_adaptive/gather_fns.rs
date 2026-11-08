@@ -1,33 +1,29 @@
 //! Gather of one expert's matrices into the admitted bank (STRA-338 size: extract-method only).
 
-use super::walk_fns::Walk;
+use super::walk_fns::{ExpertGroup, Walk, WalkOwners};
 #[allow(unused_imports)]
 use super::*;
 
 impl<'ctx> Walk<'_, '_, 'ctx> {
     /// Gather one expert's three matrices into the admitted bank, from the adaptive owner or its staged slot.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn gather_expert(
+    pub(super) fn gather_expert<F: FnMut() -> bool>(
         &self,
-        expert: usize,
-        pairs: &[Pair],
-        cache: &mut MoeWeightCache<'ctx>,
-        activation: &mut OriginalMmqLayer<'_, 'ctx>,
-        packets: &mut SlotPacks<'_, '_, 'ctx>,
+        group: ExpertGroup<'_>,
+        owners: &mut WalkOwners<'_, '_, 'ctx, '_, '_, F>,
         ephemeral_slot: Option<usize>,
-        cancelled: &mut impl FnMut() -> bool,
     ) -> Result<()> {
-        let _origin = packets.group(u32::try_from(expert).map_err(|_| Error::Overflow)?, pairs)?;
+        let ExpertGroup { expert, pairs } = group;
+        let _origin = owners.packets.group(u32::try_from(expert).map_err(|_| Error::Overflow)?, pairs)?;
         let mut members = Vec::new();
         members.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
         let first = pairs.first().ok_or(Error::IdentityMismatch)?;
         let row = self.rows.get(first.row).ok_or(Error::IdentityMismatch)?;
         let (keys, formats, charge) = gather_layouts(self.binding, row, first)?;
         self.fill_members(pairs, &mut members)?;
-        cache.reserve_mmq_transient(self.binding, self.context, charge)?;
+        owners.cache.reserve_mmq_transient(self.binding, self.context, charge)?;
         self.binding.with_moe_routed_source(&members, binding_error, |source| {
             check_expert_keys(source, &keys, pairs.len())?;
-            self.gather_source(source, formats, pairs, cache, activation, ephemeral_slot, cancelled)
+            self.gather_source(source, GatheredExpert { formats, pairs, ephemeral_slot }, owners)
         })
     }
 
@@ -40,17 +36,14 @@ impl<'ctx> Walk<'_, '_, 'ctx> {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn gather_source(
+    fn gather_source<F: FnMut() -> bool>(
         &self,
         source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
-        formats: [leleka_cuda_driver::MmqFormat; 3],
-        pairs: &[Pair],
-        cache: &MoeWeightCache<'ctx>,
-        activation: &mut OriginalMmqLayer<'_, 'ctx>,
-        ephemeral_slot: Option<usize>,
-        cancelled: &mut impl FnMut() -> bool,
+        gathered: GatheredExpert<'_>,
+        owners: &mut WalkOwners<'_, '_, 'ctx, '_, '_, F>,
     ) -> Result<()> {
+        let GatheredExpert { formats, pairs, ephemeral_slot } = gathered;
+        let WalkOwners { mmq_layer: activation, cache, cancelled, .. } = owners;
         let binding = self.binding;
         let cancel_observed = Cell::new(false);
         let mut observed_cancel = crate::qwen_forward::moe_weight_cache::observe_cancel(&cancel_observed, cancelled);
@@ -58,7 +51,8 @@ impl<'ctx> Walk<'_, '_, 'ctx> {
             |raw: [&DeviceBuffer<'ctx>; 3],
              health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
              source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>| {
-                self.after_gather(activation, formats, raw, health, source, &mut observed_cancel, pairs)
+                self.stage_gathered(activation, formats, raw, &mut observed_cancel)?;
+                self.confirm_gather(health, source, &mut observed_cancel, pairs)
             };
         match ephemeral_slot {
             Some(slot) => {
@@ -68,23 +62,28 @@ impl<'ctx> Walk<'_, '_, 'ctx> {
         }
     }
 
-    /// The genuine bytes are retained in the admitted bank, not a synthetic MmqWeights view. The actual staging
-    /// owner can be reused only after this confirmed gather + source/current-row health boundary.
-    #[allow(clippy::too_many_arguments)]
-    fn after_gather(
+    /// The genuine bytes are retained in the admitted bank, not a synthetic MmqWeights view.
+    fn stage_gathered(
         &self,
         activation: &mut OriginalMmqLayer<'_, 'ctx>,
         formats: [leleka_cuda_driver::MmqFormat; 3],
         raw: [&DeviceBuffer<'ctx>; 3],
+        observed_cancel: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        if observed_cancel() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        activation.stage_expert(formats, raw).map_err(mmq_error)
+    }
+
+    /// The actual staging owner can be reused only after this confirmed gather + source/current-row health boundary.
+    fn confirm_gather(
+        &self,
         health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
         source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
         observed_cancel: &mut impl FnMut() -> bool,
         pairs: &[Pair],
     ) -> Result<()> {
-        if observed_cancel() {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
-        activation.stage_expert(formats, raw).map_err(mmq_error)?;
         source.finish().map_err(binding_error)?;
         health.validate(self.binding, self.context)?;
         if observed_cancel() {
@@ -92,6 +91,15 @@ impl<'ctx> Walk<'_, '_, 'ctx> {
         }
         revalidate_rows(self.txn, self.layer, self.rows, pairs)
     }
+}
+
+/// One gathered expert: its routed pairs, the formats of its three matrices and the ephemeral slot it was staged
+/// in (none for a resident expert).
+#[derive(Clone, Copy)]
+struct GatheredExpert<'a> {
+    formats: [leleka_cuda_driver::MmqFormat; 3],
+    pairs: &'a [Pair],
+    ephemeral_slot: Option<usize>,
 }
 
 type ExpertLayouts = ([MoeWeightDescriptor; 3], [leleka_cuda_driver::MmqFormat; 3], usize);

@@ -9,7 +9,7 @@ use leleka_cuda_driver::{MmqWorkspace, OriginalMmqLayer};
 mod gather_fns;
 #[path = "moe_mmq_adaptive/walk_fns.rs"]
 mod walk_fns;
-use walk_fns::{SlotState, Walk};
+use walk_fns::{SlotState, StagingPlan, Walk, WalkOwners};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_adaptive_groups<'ctx>(
@@ -94,7 +94,9 @@ fn execute_inner<'ctx>(
     let classified = walk.classify(cache, packets)?;
     let (mut wait, mut state) = walk.open_staging(cache, classified.maximum_charge)?;
     walk.fill_slots(cache, cancelled, &classified, &mut state)?;
-    walk.walk(&mut source, cache, packets, cancelled, &mut wait, &classified, &mut state, counts.len())?;
+    let mut owners = WalkOwners { mmq_layer: &mut source, cache: &mut *cache, packets: &mut *packets, cancelled };
+    let mut plan = StagingPlan { classified: &classified, state: &mut state };
+    walk.walk(&mut owners, &mut wait, &mut plan, counts.len())?;
     walk.finish(source, cache, &classified, &state)
 }
 
