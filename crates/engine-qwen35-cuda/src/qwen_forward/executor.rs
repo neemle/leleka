@@ -25,6 +25,7 @@ type StepCoreResult = (Option<TokenId>, Option<Box<[f32]>>);
 pub(in crate::qwen_forward) mod original_prompt;
 #[path = "executor_prefill_chunk.rs"]
 mod prefill_chunk;
+pub(crate) use prefill_chunk::PrefillChunkInputs;
 pub(in crate::qwen_forward) use prefill_chunk::mtp_window::{VerificationChunk, VerificationSource, WindowCaches};
 
 /// MTP input from one fully committed target step. No public constructor.
@@ -83,8 +84,8 @@ use impl_prefillstepproduct::diagnose;
 mod impl_qwenforward;
 mod read_layer_attention;
 mod step_layers;
-mod step_residual_capture;
 mod step_request;
+mod step_residual_capture;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
 use read_layer_attention::LayerEntry;

@@ -169,19 +169,16 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
         candidate_draft: &mut MtpDecoder,
         cancelled: impl FnMut() -> bool,
     ) -> Result<Option<TargetStepProduct>> {
-        QwenForward::prefill_chunk_mmq_joint(
-            self.binding,
-            &self.ids,
-            None,
-            self.session,
-            candidate_draft,
-            self.output,
-            Some(&mut *self.kar),
-            self.moe,
-            self.dense,
-            512 * 1024 * 1024,
-            cancelled,
-        )
+        let inputs = PrefillChunkInputs {
+            binding: self.binding,
+            tokens: &self.ids,
+            known_next: None,
+            output: self.output,
+            kar_cache: Some(&mut *self.kar),
+            dense_cache: self.dense,
+            host_remaining: 512 * 1024 * 1024,
+        };
+        QwenForward::prefill_chunk_mmq_joint(inputs, self.session, candidate_draft, self.moe, cancelled)
     }
     pub(super) fn late_row_cancel(
         &mut self,
@@ -217,16 +214,19 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
     }
     fn staged_mtp_abort(&mut self, candidate_draft: &mut MtpDecoder) -> Result<()> {
         let mut mtp_callbacks = 0;
+        let inputs = PrefillChunkInputs {
+            binding: self.binding,
+            tokens: &self.ids,
+            known_next: None,
+            output: self.output,
+            kar_cache: Some(&mut *self.kar),
+            dense_cache: self.dense,
+            host_remaining: 512 * 1024 * 1024,
+        };
         let mut pending = QwenForward::prepare_prefill_chunk_with_policy(
-            self.binding,
-            &self.ids,
-            None,
+            inputs,
             self.session,
-            self.output,
-            Some(&mut *self.kar),
             self.moe,
-            self.dense,
-            512 * 1024 * 1024,
             || false,
             ChunkMoePolicy::ExperimentalResidentMmq,
         )?;

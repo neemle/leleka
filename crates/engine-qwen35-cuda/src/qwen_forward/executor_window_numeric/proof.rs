@@ -82,22 +82,17 @@ fn prepare_txn<'s, 'driver>(
     boundary: BoundaryPlan,
     cancelled: impl FnMut() -> bool,
 ) -> Result<QwenChunkTxn<'s, 'driver>> {
-    let policy = ChunkMoePolicy::ExperimentalRetainedGr;
-    QwenForward::prepare_prefill_chunk_with_policy_windowed(
-        request.binding,
-        request.ids,
-        request.known_next,
-        session,
-        devices.output,
-        Some(&mut *devices.kar),
-        &mut *devices.moe,
-        devices.dense,
-        HOST_BUDGET,
-        cancelled,
-        policy,
-        true,
-        Some(boundary),
-    )
+    let inputs = PrefillChunkInputs {
+        binding: request.binding,
+        tokens: request.ids,
+        known_next: request.known_next,
+        output: devices.output,
+        kar_cache: Some(&mut *devices.kar),
+        dense_cache: devices.dense,
+        host_remaining: HOST_BUDGET,
+    };
+    let plan = PrefillChunkPlan::new(ChunkMoePolicy::ExperimentalRetainedGr, true).with_boundary(Some(boundary));
+    QwenForward::prefill_chunk_planned(inputs, session, &mut *devices.moe, cancelled, plan)
 }
 
 /// The loaded owners and fixed tokens every proof phase works on.
@@ -162,20 +157,17 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
     }
 
     fn baseline_prefill(&mut self, draft: &mut MtpDecoder) -> Result<TargetStepProduct> {
-        QwenForward::prefill_chunk_cached_joint(
-            self.binding,
-            &self.ids,
-            None,
-            self.session,
-            draft,
-            self.devices.output,
-            Some(&mut *self.devices.kar),
-            self.devices.moe,
-            self.devices.dense,
-            HOST_BUDGET,
-            || false,
-        )?
-        .ok_or(Error::IdentityMismatch)
+        let inputs = PrefillChunkInputs {
+            binding: self.binding,
+            tokens: &self.ids,
+            known_next: None,
+            output: self.devices.output,
+            kar_cache: Some(&mut *self.devices.kar),
+            dense_cache: self.devices.dense,
+            host_remaining: HOST_BUDGET,
+        };
+        QwenForward::prefill_chunk_cached_joint(inputs, self.session, draft, self.devices.moe, || false)?
+            .ok_or(Error::IdentityMismatch)
     }
 
     fn baseline_outputs(&self, product: &TargetStepProduct) -> Result<(Box<[u32]>, TokenId, Vec<u32>)> {
