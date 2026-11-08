@@ -39,12 +39,11 @@ impl<'ctx> GrMicroDevice<'ctx> {
     }
     pub(in super::super) fn read_native(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        context: &Context<'_>,
+        scope: GrBatchScope<'_, 'ctx>,
         weights: [&DeviceBuffer<'_>; 4],
         epsilon: f32,
     ) -> Result<leleka_cuda_driver::GrMicroValues> {
+        let GrBatchScope { binding, cache, context } = scope;
         let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
         match self {
             Self::Native(owner) => owner.read(weights, epsilon, &mut workspace).map_err(micro_driver_error),
@@ -53,11 +52,10 @@ impl<'ctx> GrMicroDevice<'ctx> {
     }
     pub(in super::super) fn inject_native(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        context: &Context<'_>,
+        scope: GrBatchScope<'_, 'ctx>,
         blocks: &[f32],
     ) -> Result<Box<[f32]>> {
+        let GrBatchScope { binding, cache, context } = scope;
         let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
         match self {
             Self::Native(owner) => owner.inject(blocks, &mut workspace).map_err(micro_driver_error),

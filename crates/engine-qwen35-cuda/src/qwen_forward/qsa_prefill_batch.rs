@@ -5,6 +5,7 @@ use super::{
     contract::{Error, LayerId, Result, Stage},
     dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
+    prompt_device_rows::PromptWeights,
     qsa_index::validate_values,
     session::{QwenStepTxn, TargetStepOrigin, chunk::QwenChunkTxn},
 };
@@ -35,41 +36,44 @@ pub(super) struct NativeOutRow<'ctx> {
     values: Box<[f32]>,
 }
 
-mod native_error_fn;
+#[path = "qsa_prefill_batch/projection_operands.rs"]
+mod projection_operands;
+pub(super) use projection_operands::{AttendedRows, AttentionRow, ChunkAttentionSlot, NativeQsaDevices};
+mod native_projection_row;
 #[allow(unused_imports)]
-use native_error_fn::check_batch;
+use native_projection_row::check_batch;
 #[allow(unused_imports)]
-use native_error_fn::check_input;
+use native_projection_row::check_input;
 #[allow(unused_imports)]
-use native_error_fn::check_inputs;
+use native_projection_row::check_inputs;
 #[allow(unused_imports)]
-use native_error_fn::chunk_owners;
+use native_projection_row::chunk_owners;
 #[allow(unused_imports)]
-use native_error_fn::native;
+use native_projection_row::native;
 #[allow(unused_imports)]
-use native_error_fn::native_error;
+use native_projection_row::native_error;
 #[allow(unused_imports)]
-pub(super) use native_error_fn::project;
+pub(super) use native_projection_row::project;
 #[allow(unused_imports)]
-use native_error_fn::project_batches;
-mod concat_mixed_fn;
+use native_projection_row::project_batches;
+mod projection_rows;
 #[allow(unused_imports)]
-use concat_mixed_fn::check_batches;
+use projection_rows::check_batches;
 #[allow(unused_imports)]
-use concat_mixed_fn::check_shapes;
+use projection_rows::check_shapes;
 #[allow(unused_imports)]
-use concat_mixed_fn::concat_mixed;
+use projection_rows::concat_mixed;
 #[allow(unused_imports)]
-use concat_mixed_fn::gather_rows;
+use projection_rows::gather_rows;
 #[allow(unused_imports)]
-pub(super) use concat_mixed_fn::project_out;
+pub(super) use projection_rows::project_out;
 #[allow(unused_imports)]
-use concat_mixed_fn::project_rows;
+use projection_rows::project_rows;
 #[allow(unused_imports)]
-use concat_mixed_fn::ready_rows;
+use projection_rows::ready_rows;
 #[allow(unused_imports)]
-use concat_mixed_fn::retained_matrices;
+use projection_rows::retained_matrices;
 #[allow(unused_imports)]
-use concat_mixed_fn::row_values;
+use projection_rows::row_values;
 #[allow(unused_imports)]
-use concat_mixed_fn::split_rows;
+use projection_rows::split_rows;

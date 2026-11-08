@@ -2,43 +2,30 @@
 //! phase, shifted actual IDs and current ring receipt, literal scalar producer.
 use super::*;
 use crate::qwen_forward::moe_weight_cache::RetainedOriginalMtpWeights;
-use leleka_cuda_driver::{
-    OriginalMtpActor, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, PrefillRows, RecordRun,
-    ScalarDraftKvSources,
-};
+use leleka_cuda_driver::{OriginalMtpActor, OriginalMtpRetainedScalarWeights, PrefillRows, RecordRun};
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// Original Prefill uses only known-next conditioning with no head/D2H.
     /// The genuine all-row R and immutable input owners survive through drain.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn record_original_scalar_draft_kv(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        mtp: &RetainedOriginalMtpWeights<'ctx>,
-        txn: &OriginalPromptTxn<'_, '_>,
-        preview: &PromptDeviceFinal,
-        last_next: TokenId,
+        sources: ScalarPromptSources<'_, 'ctx>,
         producer: &mut OriginalMtpActor<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        retained: Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
-        first_needed: usize,
-        policy: &OriginalMtpScalarPolicy,
-        mut cancelled: impl FnMut() -> bool,
+        run: RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        request: ScalarDraftKvRequest<'_, 'ctx>,
     ) -> Result<OriginalPromptDraftOutcome> {
-        let phase = self.check_scalar_sources(binding, dense, txn, preview, last_next)?;
+        let ScalarPromptSources { binding, dense, mtp, txn, preview, last_next } = sources;
+        let mut run = run;
+        let ScalarDraftKvRequest { sources: kv, first_needed } = request;
+        let phase = self.check_scalar_sources(sources)?;
         let next = self.shifted_next_ids(txn, last_next)?;
-        check_retained_matrices(binding, mtp, self.sources.context, &retained)?;
+        check_retained_matrices(binding, mtp, self.sources.context, &kv.retained)?;
         let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
         // Input/draft host policy and all eleven immutable device owners are live
         // throughout drain; never mint scalar committed products for prior rows.
-        let mut run = RecordRun { workspace, ring, cancelled: &mut cancelled };
         let rows = PrefillRows { tokens: &next, cell0: start, first_needed };
-        let sources = ScalarDraftKvSources { prior, retained, policy };
         let result =
-            producer.record_scalar_prefill(&mut self.device, &mut run, rows, sources).map_err(micro_driver_error)?;
-        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, ring)
+            producer.record_scalar_prefill(&mut self.device, &mut run, rows, kv).map_err(micro_driver_error)?;
+        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, run.ring)
     }
 }
 
@@ -131,14 +118,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     }
 
     /// The scalar producer also pins the lease and the prompt's known next token.
-    fn check_scalar_sources(
-        &self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, '_>,
-        preview: &PromptDeviceFinal,
-        last_next: TokenId,
-    ) -> Result<Rc<OriginalPromptPhase>> {
+    fn check_scalar_sources(&self, sources: ScalarPromptSources<'_, 'ctx>) -> Result<Rc<OriginalPromptPhase>> {
+        let ScalarPromptSources { binding, dense, txn, preview, last_next, .. } = sources;
         let phase = self.sources_phase(binding, dense, txn, preview, last_next)?;
         if !self.sources_agree(txn, preview, &phase)? {
             return Err(Error::IdentityMismatch);

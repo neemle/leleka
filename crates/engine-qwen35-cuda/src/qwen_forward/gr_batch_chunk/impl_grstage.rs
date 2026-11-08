@@ -94,7 +94,7 @@ impl GrStage {
         let mut device = GrMicroDevice::Legacy(
             context.gr_microbatch_read(inputs.len(), &batch.streams).map_err(micro_driver_error)?,
         );
-        let env = MicroEnv { binding, cache, context };
+        let env = GrBatchScope { binding, cache, context };
         let result = (|| {
             let weights = ready_micro_weights(weights)?;
             let values = device.read(weights, resident.weights.epsilon()).map_err(micro_driver_error)?;
@@ -114,10 +114,10 @@ impl GrStage {
         let batch = collect_micro_batch(binding, &inputs)?;
         let (resident, weights) = micro_weights(cache, binding, batch.role)?;
         let mut device = open_native_micro_device(binding, cache, context, inputs.len(), &batch.streams)?;
-        let env = MicroEnv { binding, cache, context };
+        let env = GrBatchScope { binding, cache, context };
         let result = (|| {
             let weights = ready_micro_weights(weights)?;
-            let values = device.read_native(binding, cache, context, weights, resident.weights.epsilon())?;
+            let values = device.read_native(env, weights, resident.weights.epsilon())?;
             env.detach_rows(inputs, &values, &failed)
         })();
         env.seal(batch, device, failed, result)
@@ -125,12 +125,10 @@ impl GrStage {
     pub(in crate::qwen_forward) fn prepare_micro_attention_block(
         binding: &ModelBinding,
         bank: &GrMicroAttentionBank<'_>,
-        index: usize,
-        read: &DetachedGrRead,
-        block: &[f32],
-        identity: TokenLayer,
+        request: MicroBlockRequest<'_>,
         txn: &mut QwenStepTxn,
     ) -> Result<GrMicroAttentionBlock> {
+        let MicroBlockRequest { index, read, block, identity } = request;
         read.retained_handoff_available()?;
         txn.validate_binding(&binding.identity())?;
         check_micro_bank(bank, binding, txn)?;
@@ -246,13 +244,7 @@ fn open_native_micro_device<'ctx>(
         .map_err(micro_driver_error)?,
     ))
 }
-// What the micro read needs besides the device owner.
-struct MicroEnv<'a, 'ctx> {
-    binding: &'a ModelBinding,
-    cache: &'a DenseWeightCache<'ctx>,
-    context: &'ctx Context<'ctx>,
-}
-impl<'a, 'ctx> MicroEnv<'a, 'ctx> {
+impl<'a, 'ctx> GrBatchScope<'a, 'ctx> {
     fn detach_rows(
         &self,
         inputs: Vec<GrMicroInput>,

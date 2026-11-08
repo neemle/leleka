@@ -1,30 +1,17 @@
 //! Only the explicitly selected new full-model MMQ gate. Old observers unchanged.
 use super::*;
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 use crate::qwen_forward::session::ResetReplaySnapshot;
 impl QwenForward {
-    pub(crate) fn test_mmq_on_loaded<'driver>(
-        binding: &ModelBinding,
-        session: &mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
-        kar: &mut KarPleCache<'_>,
-        moe: &mut MoeWeightCache<'driver>,
-        dense: &DenseWeightCache<'_>,
-    ) {
-        check_mmq_on_loaded(binding, session, output, kar, moe, dense);
+    pub(crate) fn test_mmq_on_loaded(owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>) {
+        check_mmq_on_loaded(owners);
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(in crate::qwen_forward) fn check_mmq_on_loaded<'driver>(
-    binding: &ModelBinding,
-    session: &mut QwenSession<'driver>,
-    output: &OutputStage<'_, '_>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'driver>,
-    dense: &DenseWeightCache<'_>,
-) {
-    let mut run = MmqRun::new(binding, session, output, kar, moe, dense);
+pub(in crate::qwen_forward) fn check_mmq_on_loaded(owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>) {
+    let binding = owners.binding;
+    let mut run = MmqRun::new(owners);
     let fresh = run.session.test_reset_replay_snapshot(binding).expect("fresh snapshot refused");
     assert!(fresh.has_prefix(0, [-1, -1]), "fresh target required");
     let mut scalar_draft = MtpDecoder::new(binding).expect("baseline draft refused");
@@ -38,7 +25,8 @@ pub(in crate::qwen_forward) fn check_mmq_on_loaded<'driver>(
     run.mtp_row_cancel(&mut candidate_draft, &fresh, &fresh_draft);
     let chunk = run.candidate_chunk(&mut candidate_draft);
     let head_exact = run.compare_head(&baseline, &chunk);
-    let exact = run.compare_chunk(&baseline, &baseline_streams, &chunk, &candidate_draft, head_exact);
+    let scalar_baseline = ScalarBaseline { observation: &baseline, streams: &baseline_streams };
+    let exact = run.compare_chunk(scalar_baseline, &chunk, &candidate_draft, head_exact);
     let continued_exact = run.candidate_continuation(&mut candidate_draft, &chunk, &continued, &exact);
     let continued_draft_exact = candidate_draft.test_chunk_eq(&continued.draft);
     run.output.test_reset_replay_record(false).expect("head observer did not drain");
@@ -87,6 +75,13 @@ pub(super) struct ChunkExact {
     pub(super) draft: bool,
 }
 
+/// The scalar target step the candidate chunk is compared with: its observation and residual stream words.
+#[derive(Clone, Copy)]
+struct ScalarBaseline<'a> {
+    observation: &'a Observation,
+    streams: &'a [u32],
+}
+
 /// Exactness flags of the continuation step.
 struct ContinuedExact {
     head: bool,
@@ -94,14 +89,8 @@ struct ContinuedExact {
 }
 
 impl<'a, 'driver, 'o, 'p, 'k, 'd> MmqRun<'a, 'driver, 'o, 'p, 'k, 'd> {
-    pub(super) fn new(
-        binding: &'a ModelBinding,
-        session: &'a mut QwenSession<'driver>,
-        output: &'a OutputStage<'o, 'p>,
-        kar: &'a mut KarPleCache<'k>,
-        moe: &'a mut MoeWeightCache<'driver>,
-        dense: &'a DenseWeightCache<'d>,
-    ) -> Self {
+    pub(super) fn new(owners: LoadedTargetOwners<'a, 'driver, 'o, 'p, 'k, 'd>) -> Self {
+        let LoadedTargetOwners { binding, session, output, kar, moe, dense } = owners;
         let vocab = Dimension::new(248320).expect("vocabulary refused");
         let ids: Vec<_> =
             [0, 1, 0, 1].into_iter().map(|n| TokenId::new(n, vocab).expect("fixed token refused")).collect();
@@ -307,12 +296,12 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
     }
     fn compare_chunk(
         &mut self,
-        baseline: &Observation,
-        baseline_streams: &[u32],
+        scalar_baseline: ScalarBaseline<'_>,
         chunk: &ChunkRun,
         candidate_draft: &MtpDecoder,
         head: bool,
     ) -> ChunkExact {
+        let ScalarBaseline { observation: baseline, streams: baseline_streams } = scalar_baseline;
         let predicted = chunk.product.predicted(self.session).expect("chunk current origin invalid");
         assert_eq!(baseline.greedy, predicted, "greedy mismatch");
         let actual_streams =

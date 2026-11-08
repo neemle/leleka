@@ -8,34 +8,25 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// Eager model/session owners precede expert prefix planning. The twelve
     /// resident checkpoints are installed together only after all producers exist.
     pub(in crate::qwen_forward) fn new(
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        session: &mut QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
+        target: ExecutorTarget<'_, 'ctx>,
         moe: &MoeWeightCache<'ctx>,
         embedding: &OriginalPromptEmbedding<'ctx>,
-        capacity: usize,
-        max_t: usize,
-        fused: bool,
+        sizing: ExecutorSizing,
     ) -> Result<Self> {
         // Pinned-pack source: the MoE cache already holds and charged the roles.
-        let retained = moe.retain_original_mtp_weights(binding, context)?;
-        Self::new_with_mtp_weights(binding, dense, session, context, retained, embedding, capacity, max_t, fused)
+        let retained = moe.retain_original_mtp_weights(target.weights.binding, target.context)?;
+        Self::new_with_mtp_weights(target, retained, embedding, sizing)
     }
     /// Same construction over any retained MTP role bank (the pinned pack, or
     /// the Original-literal RT directory bank of `select_rt_mtp`).
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn new_with_mtp_weights(
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        session: &mut QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
+        target: ExecutorTarget<'_, 'ctx>,
         retained: RetainedOriginalMtpWeights<'ctx>,
         embedding: &OriginalPromptEmbedding<'ctx>,
-        capacity: usize,
-        max_t: usize,
-        fused: bool,
+        sizing: ExecutorSizing,
     ) -> Result<Self> {
+        let ExecutorTarget { weights: PromptWeights { binding, dense }, session, context } = target;
+        let ExecutorSizing { capacity, max_t, fused } = sizing;
         Self::check_construction(binding, dense, session, context, (capacity, max_t))?;
         let mut owner = Self::empty(binding, context, (capacity, max_t, fused));
         let result = owner.build_owners(binding, (dense, session), retained, embedding);
@@ -203,29 +194,25 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// Returns both owners; the draft session is the sole mutator of the
     /// ring, the executor holds the actor.  Any failure releases everything
     /// built so far through the owners' own closure order.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn select_rt_mtp(
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        session: &mut QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        output: &OriginalNativeOutput<'ctx>,
-        rt_directory: &std::path::Path,
+        target: ExecutorTarget<'_, 'ctx>,
+        tables: DraftAttachmentTables<'_, 'ctx>,
+        load: RtMtpLoad<'_>,
         capacity: usize,
         fused: bool,
-        request: &OriginalMtpRequest,
     ) -> std::result::Result<(Self, OriginalDraftSession<'ctx>), OriginalMtpLoadError> {
+        let ExecutorTarget { weights, session, context } = target;
+        let (binding, request) = (weights.binding, load.request);
         if !(1..=8).contains(&request.max_t) || request.prompt_capacity != capacity || binding.layer_count() != 48 {
             return Err(Error::IdentityMismatch.into());
         }
-        let retained = Self::load_rt_retained(binding, context, rt_directory)?;
+        let retained = Self::load_rt_retained(binding, context, load.directory)?;
         let (shared, max_t) = (retained.clone(), request.max_t);
+        let target = ExecutorTarget { weights, session: &mut *session, context };
         let mut executor =
-            Self::new_with_mtp_weights(binding, dense, session, context, shared, embedding, capacity, max_t, fused)?;
-        let dir = rt_directory;
-        let assembly =
-            OriginalMtpFullOwner::assemble_rt(binding, session, context, &retained, embedding, output, request, dir)?;
+            Self::new_with_mtp_weights(target, shared, tables.embedding, ExecutorSizing { capacity, max_t, fused })?;
+        let assembly_target = DraftAttachmentTarget { binding, session: &*session, context };
+        let assembly = OriginalMtpFullOwner::assemble_rt(assembly_target, &retained, tables, load)?;
         let draft = executor.install_full_mtp(binding, session, assembly)?;
         Ok((executor, draft))
     }

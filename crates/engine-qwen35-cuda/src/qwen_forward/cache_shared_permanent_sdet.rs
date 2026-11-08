@@ -1,24 +1,38 @@
 //! Pure metadata/budget proof; never constructs a ModelBinding or device owner.
 use super::*;
 
-fn shared_descriptor(
-    layer: u32,
+/// Shape, quantisation kind and byte size of one shared-expert weight role, independent of the layer.
+struct SharedRoleShape {
     role: u8,
     raw_kind: u32,
     columns: usize,
     rows: usize,
     bytes: usize,
-) -> MoeWeightDescriptor {
+}
+fn shared_descriptor(layer: u32, shape: SharedRoleShape) -> MoeWeightDescriptor {
+    let SharedRoleShape { role, raw_kind, columns, rows, bytes } = shape;
     MoeWeightDescriptor { layer, expert: None, role, raw_kind, columns, rows, bytes }
 }
 fn descriptor_set() -> Vec<[MoeWeightDescriptor; 4]> {
     (0..48u32)
         .map(|layer| {
             [
-                shared_descriptor(layer, 0, 14, 2560, 640, 1_344_000),
-                shared_descriptor(layer, 1, 14, 2560, 640, 1_344_000),
-                shared_descriptor(layer, 2, 8, 640, 2560, 1_740_800),
-                shared_descriptor(layer, 3, 30, 2560, 1, 5120),
+                shared_descriptor(
+                    layer,
+                    SharedRoleShape { role: 0, raw_kind: 14, columns: 2560, rows: 640, bytes: 1_344_000 },
+                ),
+                shared_descriptor(
+                    layer,
+                    SharedRoleShape { role: 1, raw_kind: 14, columns: 2560, rows: 640, bytes: 1_344_000 },
+                ),
+                shared_descriptor(
+                    layer,
+                    SharedRoleShape { role: 2, raw_kind: 8, columns: 640, rows: 2560, bytes: 1_740_800 },
+                ),
+                shared_descriptor(
+                    layer,
+                    SharedRoleShape { role: 3, raw_kind: 30, columns: 2560, rows: 1, bytes: 5120 },
+                ),
             ]
         })
         .collect()

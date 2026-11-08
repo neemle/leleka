@@ -8,6 +8,22 @@ use crate::qwen_forward::kar_ple_cache::KarPleStaged;
 /// two tokens before the chunk (the per-token host path stages nothing).
 type StagedPrompt = (Option<StagedInput>, Option<KarPleStaged>, Option<[i32; 2]>);
 
+/// The chunk-wide staged embedding input and staged PLE rows; both are present after the batched staging and both
+/// are absent on the per-token host path.
+pub(super) struct StagedChunkInput<'a> {
+    pub(super) input: Option<&'a StagedInput>,
+    pub(super) ple: Option<KarPleStaged>,
+}
+
+/// Everything the device scatter of the staged rows consumes: the arena lease, one source per row and the staged
+/// input with its PLE rows.
+struct StagedUpload<'a, 'arena, 'loan, 'ctx> {
+    lease: leleka_cuda_driver::OriginalPromptRows<'arena, 'loan, 'ctx>,
+    sources: Vec<PromptDeviceSource<'static, 'ctx>>,
+    input: &'a StagedInput,
+    ple: KarPleStaged,
+}
+
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     pub(super) fn stage_prompt_inputs(
         binding: &ModelBinding,
@@ -75,29 +91,31 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     }
 
     /// Source rows, upload and device initialization of the chunk's rows.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn initialize_prompt_rows<'arena, 'loan>(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, 'ctx>,
-        tokens: &[TokenId],
+        chunk: &ChunkInFlight<'_, '_, 'ctx>,
         kar: &mut Option<&mut KarPleCache<'ctx>>,
         arena: &'arena mut OriginalPrefillArena<'loan, 'ctx>,
-        (staged_input, staged_ple): (Option<&StagedInput>, Option<KarPleStaged>),
+        staged: StagedChunkInput<'_>,
     ) -> Result<PromptDeviceRows<'static, 'arena, 'loan, 'ctx>> {
+        let weights = chunk.weights;
+        let (binding, tokens, txn) = (weights.binding, chunk.window, &*chunk.txn);
         let drain = Some(self.context as &dyn prof::Drain);
         let init_span = prof::span(PStage::Initialize, drain);
         let sources = Self::prompt_sources(binding, self.context, txn, tokens.len())?;
         let upload_span = prof::span(PStage::InitUpload, drain);
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
         let lease = arena.begin_rows(tokens.len()).map_err(driver_error)?;
-        let rows = match (staged_input, staged_ple) {
+        let rows = match (staged.input, staged.ple) {
             (Some(input), Some(ple)) => {
                 let cache = kar.as_deref_mut().ok_or(Error::IdentityMismatch)?;
-                Self::initialize_staged_rows(binding, dense, self.context, prompt, cache, lease, sources, (input, ple))?
+                let upload = StagedUpload { lease, sources, input, ple };
+                Self::initialize_staged_rows(weights, self.context, prompt, cache, upload)?
             }
-            _ => PromptDeviceRows::initialize(binding, dense, self.context, prompt, lease, sources, None)?,
+            _ => {
+                let upload = RowsUpload { lease, stage: None };
+                PromptDeviceRows::initialize(weights, self.context, prompt, upload, sources)?
+            }
         };
         drop(upload_span);
         drop(init_span);
@@ -105,17 +123,15 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     }
 
     /// The device scatters the staged embedding and PLE rows; the PLE cache learns them only after that succeeded.
-    #[allow(clippy::too_many_arguments)]
     fn initialize_staged_rows<'arena, 'loan>(
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         context: &'ctx Context<'ctx>,
         prompt: &mut OriginalPromptDevice<'ctx>,
         cache: &mut KarPleCache<'ctx>,
-        lease: leleka_cuda_driver::OriginalPromptRows<'arena, 'loan, 'ctx>,
-        sources: Vec<PromptDeviceSource<'static, 'ctx>>,
-        (input, ple): (&StagedInput, KarPleStaged),
+        upload: StagedUpload<'_, 'arena, 'loan, 'ctx>,
     ) -> Result<PromptDeviceRows<'static, 'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense } = weights;
+        let StagedUpload { lease, sources, input, ple } = upload;
         let result = Self::scatter_staged_rows(binding, dense, context, (prompt, cache), (lease, sources, input, &ple));
         match result {
             Ok(rows) => {
@@ -169,19 +185,20 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             ple_updates: ple.updates(),
             ple_slots: ple.slots(),
         };
-        PromptDeviceRows::initialize(binding, dense, context, prompt, lease, sources, Some(stage))
+        let upload = RowsUpload { lease, stage: Some(stage) };
+        PromptDeviceRows::initialize(PromptWeights::new(binding, dense), context, prompt, upload, sources)
     }
 
     /// The PLE packets of the next chunk are read from the archive on a thread of their own while this chunk computes
     /// (they are a function of the tokens and the archive only); `stage_batch` of that chunk takes them from there.
     pub(super) fn read_ahead_next_chunk(
         &self,
-        binding: &ModelBinding,
-        source: &std::rc::Rc<OriginalPromptInput>,
-        (tokens, first_position): (&[TokenId], u64),
+        chunk: &ChunkInFlight<'_, '_, 'ctx>,
         kar: &mut Option<&mut KarPleCache<'ctx>>,
         first_predecessors: Option<[i32; 2]>,
     ) {
+        let (binding, source) = (chunk.weights.binding, chunk.source);
+        let (tokens, first_position) = (chunk.window, chunk.first_position);
         let (Some(cache), Some(kar_binding), Some(mut before)) =
             (kar.as_deref_mut(), binding.kar_ple_binding(), first_predecessors)
         else {

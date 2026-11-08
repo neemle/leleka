@@ -5,8 +5,9 @@ use super::{
     contract::{Error, LayerId, Result},
     dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
+    prompt_device_rows::PromptWeights,
     qsa_index::{QsaPrior, validate_values},
-    qsa_prefill_batch::NativeProjectionRow,
+    qsa_prefill_batch::{ChunkAttentionSlot, NativeProjectionRow},
     session::{
         TargetStepOrigin,
         chunk::{PreparedLayerRow, QwenChunkTxn},
@@ -88,16 +89,18 @@ impl PromptHost {
         chunk: &QwenChunkTxn<'_, '_>,
         layer: LayerId,
     ) -> Result<()> {
+        let weights = PromptWeights::new(binding, cache);
         for (local, row) in rows.iter_mut().enumerate() {
-            self.k.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::K)?);
-            self.v.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::V)?);
-            let q = row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::Q)?;
+            let slot = ChunkAttentionSlot { layer, local };
+            self.k.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::K)?);
+            self.v.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::V)?);
+            let q = row.take_prompt(weights, chunk, slot, QsaMatrixRole::Q)?;
             for h in 0..24 {
                 self.gate.extend_from_slice(&q[h * 512 + 256..h * 512 + 512]);
             }
             self.qfull.extend_from_slice(&q);
-            self.raw.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::IndexK)?);
-            self.iq.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::IndexQ)?);
+            self.raw.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::IndexK)?);
+            self.iq.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::IndexQ)?);
         }
         Ok(())
     }

@@ -27,7 +27,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let prospective = self.launch_origin(session, &window, &before, accepted_row)?;
         before.validate(session)?;
         let actor = self.checked_mtp_actor(binding)?;
-        draft.with_mtp_launch_ring(binding, session, &before, &prospective, |ring, prior| {
+        let origins = WindowOrigins { before: &before, after: &prospective };
+        draft.with_mtp_launch_ring(binding, session, origins, |ring, prior| {
             let target = DraftTarget { ring, prior, policy };
             actor
                 .launch_draft_from_verifier(target, AcceptedWindow { window, selection, accepted_row }, min_p, after)
@@ -83,11 +84,11 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         let actor = self.mtp_actor(binding)?;
-        let completed =
-            draft.with_mtp_transition_ring(binding, session, &launched.before, &committed, |ring, prior| {
-                actor.finish_draft_from_verifier(ring, prior, policy).map_err(driver_error)
-            })?;
-        draft.publish_mtp_completion(binding, session, &launched.before, &committed, &completed)?;
+        let origins = WindowOrigins { before: &launched.before, after: &committed };
+        let completed = draft.with_mtp_transition_ring(binding, session, origins, |ring, prior| {
+            actor.finish_draft_from_verifier(ring, prior, policy).map_err(driver_error)
+        })?;
+        draft.publish_mtp_completion(binding, session, origins, &completed)?;
         Ok(OriginalMtpDraftReceipt { binding: binding.identity(), context: self.context, origin: committed, completed })
     }
     /// Literal source order: verifier completion -> target commit -> full MTP
@@ -110,14 +111,14 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             return Err(Error::InvalidDimension);
         }
         let actor = self.checked_mtp_actor(binding)?;
-        let completed =
-            draft.with_mtp_transition_ring(binding, session, &receipt.before, &receipt.committed, |ring, prior| {
-                let target = DraftTarget { ring, prior, policy };
-                let (window, selection, accepted_row) = (receipt.window, receipt.selection, receipt.accepted_row);
-                actor
-                    .draft_from_verifier(target, AcceptedWindow { window, selection, accepted_row }, min_p)
-                    .map_err(driver_error)
-            })?;
+        let origins = WindowOrigins { before: &receipt.before, after: &receipt.committed };
+        let completed = draft.with_mtp_transition_ring(binding, session, origins, |ring, prior| {
+            let target = DraftTarget { ring, prior, policy };
+            let (window, selection, accepted_row) = (receipt.window, receipt.selection, receipt.accepted_row);
+            actor
+                .draft_from_verifier(target, AcceptedWindow { window, selection, accepted_row }, min_p)
+                .map_err(driver_error)
+        })?;
         self.publish_draft_receipt(binding, session, draft, (&receipt.before, receipt.committed), completed)
     }
     /// generate.cpp `mtp.draft_first(o.spec, ss.R, x, p - 1, drafts, ...)`: the
@@ -140,12 +141,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             return Err(Error::InvalidDimension);
         }
         let actor = self.checked_mtp_actor(binding)?;
-        let completed =
-            draft.with_mtp_transition_ring(binding, session, &receipt.before, &receipt.committed, |ring, prior| {
-                let target = DraftTarget { ring, prior, policy };
-                let window = RepeatRowWindow { window: receipt.window, selection: receipt.selection, rows };
-                actor.draft_first_from_verifier(target, window, min_p).map_err(driver_error)
-            })?;
+        let origins = WindowOrigins { before: &receipt.before, after: &receipt.committed };
+        let completed = draft.with_mtp_transition_ring(binding, session, origins, |ring, prior| {
+            let target = DraftTarget { ring, prior, policy };
+            let window = RepeatRowWindow { window: receipt.window, selection: receipt.selection, rows };
+            actor.draft_first_from_verifier(target, window, min_p).map_err(driver_error)
+        })?;
         self.publish_draft_receipt(binding, session, draft, (&receipt.before, receipt.committed), completed)
     }
     /// The loaded actor, refused when its draft cap was never configured.
@@ -168,7 +169,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         (before, committed): (&TargetStepOrigin, TargetStepOrigin),
         completed: CompletedOriginalMtpDraft<'ctx>,
     ) -> Result<OriginalMtpDraftReceipt<'ctx>> {
-        draft.publish_mtp_completion(binding, session, before, &committed, &completed)?;
+        draft.publish_mtp_completion(binding, session, WindowOrigins { before, after: &committed }, &completed)?;
         Ok(OriginalMtpDraftReceipt { binding: binding.identity(), context: self.context, origin: committed, completed })
     }
     /// `mtp.set_draft_sampling(req_sp)` (a no-op unless coupled setup succeeded).

@@ -6,7 +6,10 @@
 use super::{
     contract::{Error, Result},
     executor::{TargetStepProduct, original_prompt::OriginalPromptExecutor},
-    session::{QwenSession, TargetStepOrigin, original_prompt::draft::OriginalDraftSession},
+    session::{
+        QwenSession, TargetStepOrigin,
+        original_prompt::draft::{OriginalDraftSession, WindowOrigins},
+    },
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
 use leleka_cuda_driver::{
