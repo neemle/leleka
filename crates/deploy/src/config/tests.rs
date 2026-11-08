@@ -268,6 +268,8 @@ fn the_server_profile_switches_reach_the_engine_environment_through_the_saved_co
     let env = loaded.engine_environment();
     for (key, value) in [
         ("LELEKA_SM120_ATTN_DAILY_MTP", "1"),
+        ("LELEKA_SM120_ATTN_DAILY", "1"),
+        ("LELEKA_SM120_GU_SWIGLU", "1"),
         ("LELEKA_ORIGINAL_SERVE_SEED", "off"),
         ("LELEKA_CHAIN", "all"),
     ] {
