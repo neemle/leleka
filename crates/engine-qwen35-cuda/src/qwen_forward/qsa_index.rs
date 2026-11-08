@@ -18,7 +18,7 @@ mod index_resident;
 pub(super) use index_resident::QsaIndexKeyCache;
 #[path = "qsa_selected_cache.rs"]
 mod selected_cache;
-pub(super) use selected_cache::QsaSelectedCache;
+pub(super) use selected_cache::{QsaAttendBuffers, QsaSelectedCache};
 #[path = "qsa_input_scratch.rs"]
 mod input_scratch;
 pub(super) use input_scratch::{QsaInputLease, QsaInputScratch};

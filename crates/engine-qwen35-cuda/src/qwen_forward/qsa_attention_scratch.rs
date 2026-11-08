@@ -230,9 +230,9 @@ impl<'ctx> QsaAttentionLease<'_, '_, 'ctx> {
         selected: &mut QsaSelectedCache<'_>,
     ) -> Result<Box<[f32]>> {
         let prepared = self.prepared;
-        self.slot
-            .buffers
-            .attend_by(prepared.q(), |q, y| selected.attend(&binding.identity(), context, prepared, q, y))?;
+        self.slot.buffers.attend_by(prepared.q(), |query, output| {
+            selected.attend(&binding.identity(), context, prepared, QsaAttendBuffers { query, output })
+        })?;
         self.slot.buffers.gate(prepared.gate())?;
         // Out source/cache acquisition is deliberately AFTER both finite boundaries.
         let output = self.project_out(binding, context, cache)?;
