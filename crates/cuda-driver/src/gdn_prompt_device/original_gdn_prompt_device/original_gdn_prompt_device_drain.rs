@@ -40,6 +40,7 @@ fn command_label(cmd: &DeviceCommand) -> &'static str {
         DeviceCommand::Kernel { .. } => "kernel",
         DeviceCommand::Gemm { .. } => "gemm",
         DeviceCommand::Stage { .. } => "stage",
+        DeviceCommand::TensorCore { .. } => "tensor-core",
     }
 }
 
@@ -56,7 +57,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         let host = self.execute(workspace, (commands, host), run)?;
         self.decode_run(host)
     }
-    fn fail_context(&mut self) {
+    pub(super) fn fail_context(&mut self) {
         self.failed = true;
         self.context.poison();
         self.context.retain_driver();
@@ -172,6 +173,9 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                 Some(module) => module.launch(*index, LinearLaunch::new(*grid, *block, blas.stream()), args),
                 None => Err(Error::ContextPoisoned),
             },
+            DeviceCommand::TensorCore { entry, grid, block, smem, args } => {
+                self.launch_tensor_core(blas, (*entry, *grid, *block, *smem), args)
+            }
         }
     }
     fn read_back(&self, hd: &Handles, host: &mut Host) -> Result<()> {

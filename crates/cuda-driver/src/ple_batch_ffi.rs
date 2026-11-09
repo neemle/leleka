@@ -63,6 +63,14 @@ impl LinearLaunch {
         Self { grid, block, stream }
     }
 }
+/// What a kernel module's host code needs to know about the current device: compute capability major, multiprocessor
+/// count and the opt-in limit of dynamic shared memory a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DeviceGeometry {
+    pub(crate) cc_major: u32,
+    pub(crate) multiprocessors: u32,
+    pub(crate) shared_optin: u32,
+}
 /// The grid `[x, y]`, `block` threads, cluster width and dynamic shared memory of one cluster launch.
 #[derive(Clone, Copy)]
 pub(crate) struct ClusterShape {

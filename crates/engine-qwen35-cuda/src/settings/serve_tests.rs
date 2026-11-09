@@ -121,5 +121,14 @@ fn the_draft_check_merge_is_one_or_on_and_off_by_default() {
     assert!(!serve(&[]).draft_check_merge);
     for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
         assert_eq!(serve(&[("LELEKA_DRAFT_CHECK_MERGE", value)]).draft_check_merge, want, "merge {value:?}");
+}
+
+#[test]
+fn the_prefill_gdn_tensor_core_scan_is_one_or_on_and_off_by_default() {
+    assert!(!serve(&[]).prefill_gdn_tc);
+    for (value, want) in
+        [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("true", false), ("", false)]
+    {
+        assert_eq!(serve(&[("LELEKA_PREFILL_GDN_TC", value)]).prefill_gdn_tc, want, "gdn tc {value:?}");
     }
 }

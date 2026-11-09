@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::gdn_prefill_tc as tc;
 
 /// The commands of one run under construction.
 struct Cmds<'f, 'ctx> {
@@ -14,6 +15,8 @@ struct Cmds<'f, 'ctx> {
     /// its FP16 image ride on the kernels that read or write those tensors (same status words).
     fused: bool,
     fast_dequant: bool,
+    /// The experimental tensor-core scan of the recurrence, when the device owner admitted it.
+    tensor_core: Option<tc::ScanPlan>,
     list: Vec<DeviceCommand>,
 }
 
@@ -44,10 +47,11 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         t: usize,
     ) -> Result<Vec<DeviceCommand>> {
         let mut list = Vec::new();
-        list.try_reserve_exact(48).map_err(|_| Error::HostAllocation)?;
+        list.try_reserve_exact(64).map_err(|_| Error::HostAllocation)?;
         let funcs = self.batch.as_ref().ok_or(Error::ContextPoisoned)?.functions.as_ref();
         let funcs = funcs.ok_or(Error::ContextPoisoned)?;
         let mut c = Cmds::new(funcs, self.context, (*hd, t), list);
+        c.tensor_core = self.tensor_core.plan();
         c.begin()?;
         c.projections(formats)?;
         c.gates()?;
@@ -67,7 +71,8 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
     ) -> Self {
         let (hd, t) = run;
         let fused = crate::prefill_stage::fused_scans() && t > 64;
-        Self { funcs, context, hd, t, fused, fast_dequant: crate::prefill_stage::fast_dequant(), list }
+        let fast_dequant = crate::prefill_stage::fast_dequant();
+        Self { funcs, context, hd, t, fused, fast_dequant, tensor_core: None, list }
     }
     fn kernel(&mut self, kernel: Kernel, geometry: ([u32; 3], [u32; 3]), args: &[ffi::KernelArg]) -> Result<()> {
         self.list.push(DeviceCommand::Kernel {
@@ -260,15 +265,50 @@ impl<'f, 'ctx> Cmds<'f, 'ctx> {
         self.kernel(Kernel::L2, ([32, t as u32, 1], [128, 1, 1]), &args)?;
         self.scan(GdnBatchStage::Qk, h)
     }
-    /// The state recurrence: the staged kernel when requested or usable, the original pipe kernel otherwise.
+    /// The state recurrence: the experimental tensor-core scan when the device admitted it and the run is long
+    /// enough, else the sequential kernels.
     fn recurrence(&mut self) -> Result<()> {
         let witness = self.word(GdnBatchStage::StateSteps)?;
-        if crate::prefill_stage::fast_rec() || crate::prefill_stage::gdn_kh_usable(self.context) {
-            self.recurrence_staged(witness);
-        } else {
-            self.recurrence_pipe(witness)?;
+        if !self.recurrence_tensor_core(witness)? {
+            self.recurrence_sequential(witness)?;
         }
         self.scan(GdnBatchStage::NextState, self.hd.sout)
+    }
+    /// The token-serial recurrence: the staged kernel when requested or usable, the original pipe kernel otherwise.
+    fn recurrence_sequential(&mut self, witness: ffi::BufferHandle) -> Result<()> {
+        if crate::prefill_stage::fast_rec() || crate::prefill_stage::gdn_kh_usable(self.context) {
+            self.recurrence_staged(witness);
+            Ok(())
+        } else {
+            self.recurrence_pipe(witness)
+        }
+    }
+    /// `LELEKA_PREFILL_GDN_TC` (EXPERIMENTAL, LOSSY): the prep and scan launches of every super-block of the run, same
+    /// interface as the kernels they replace (state in/out, readout `y`, the state witness). False: not taken.
+    fn recurrence_tensor_core(&mut self, witness: ffi::BufferHandle) -> Result<bool> {
+        let Some(plan) = self.tensor_core.filter(|p| p.takes(self.t)) else { return Ok(false) };
+        let (hd, p) = (self.hd, self.hd.c.p);
+        let io = tc::RecurrenceIo {
+            state_in: hd.sin,
+            state_out: hd.sout,
+            h: p.h,
+            gate: p.gate,
+            beta: p.beta,
+            y: p.y,
+            witness,
+            scratch: hd.scratch,
+        };
+        for l in tc::launches(&plan, &io, (SCRATCH, self.t))? {
+            let args = KernelArguments::new(l.args);
+            self.list.push(DeviceCommand::TensorCore {
+                entry: l.entry,
+                grid: l.grid,
+                block: l.block,
+                smem: l.smem,
+                args,
+            });
+        }
+        Ok(true)
     }
     fn recurrence_staged(&mut self, witness: ffi::BufferHandle) {
         let kh = !crate::prefill_stage::fast_rec();

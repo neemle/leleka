@@ -55,6 +55,12 @@ impl KernelModule {
     pub(crate) fn launch_cluster(&self, _: usize, _: ClusterShape, _: usize, _: &mut KernelArguments) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
+    pub(crate) fn launch_dynamic(&self, _: usize, _: LinearLaunch, _: u32, _: &mut KernelArguments) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn device_geometry(&self) -> Result<DeviceGeometry> {
+        Err(Error::UnsupportedPlatform)
+    }
     pub(crate) fn close(self) -> Result<()> {
         Ok(())
     }

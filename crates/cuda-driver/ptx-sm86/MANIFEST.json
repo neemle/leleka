@@ -2726,6 +2726,13 @@
    "problems": [
     "not built for sm_86 by design (claude/draft-round): LELEKA_DRAFT_FUSED_COMMIT is opt-in and original_verify_schedule.rs::record_commit fuses only on a compute capability 12 card, so an sm_86 build never loads this module"
    ]
+  },
+  {
+   "name": "gdn_prefill_tc.ptx",
+   "sm120_path": "crates/cuda-driver/src/gdn_prefill_tc.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/prefill-gdn-tensor-core): LELEKA_PREFILL_GDN_TC is opt-in and experimental and gdn_prefill_tc.rs::plan refuses every device below compute capability 12, so an sm_86 build never loads this module (the kernels use only sm_80 features and would retarget; the 3080 plan needs its own parity and quality run first)"
+   ]
   }
  ],
  "portable_no_companion_needed": [

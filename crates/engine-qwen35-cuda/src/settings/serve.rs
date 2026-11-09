@@ -45,6 +45,10 @@ pub(crate) struct ServeSettings {
     /// `LELEKA_DRAFT_CHECK_MERGE` is `1` or `on`: the adjacent finite and Q8_1 scale guards of the MTP draft step are
     /// launched as one batched guard (the same checks of the same buffers, fewer launches; the ledger row O8).
     pub(crate) draft_check_merge: bool,
+    /// `LELEKA_PREFILL_GDN_TC` is `1` or `on` (EXPERIMENTAL, LOSSY, off by default): the prompt GDN recurrence runs
+    /// as a chunked scan on the tensor cores (f16x3 products; not bitwise equal to the sequential kernel). Decided
+    /// by the first-token KL / logprob gates of docs/quality-gate.md, never by an identity probe.
+    pub(crate) prefill_gdn_tc: bool,
 }
 
 impl ServeSettings {
@@ -65,6 +69,7 @@ impl ServeSettings {
             prefix_park_async: one_of(env, "LELEKA_PREFIX_PARK_ASYNC", &["1", "on"]),
             decode_graph_reuse: one_of(env, "LELEKA_DECODE_GRAPH_REUSE", &["1", "on"]),
             draft_check_merge: one_of(env, "LELEKA_DRAFT_CHECK_MERGE", &["1", "on"]),
+            prefill_gdn_tc: one_of(env, "LELEKA_PREFILL_GDN_TC", &["1", "on"]),
         }
     }
 }

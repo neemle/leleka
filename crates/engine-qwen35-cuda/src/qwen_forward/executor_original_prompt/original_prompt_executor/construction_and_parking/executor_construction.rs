@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use leleka_cuda_driver::NativeBatchWorkspace;
+use leleka_cuda_driver::{GdnPromptOptions, NativeBatchWorkspace};
 
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// Eager model/session owners precede expert prefix planning. The twelve
@@ -99,7 +99,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let (context, capacity) = (self.context, self.capacity);
         let prompt = context.original_prompt_device(capacity, PleBf16Mode::HighOnly, GrNativeProfile::HighOnly);
         self.prompt = Some(prompt.map_err(driver_error)?);
-        let gdn = context.original_gdn_prompt_device(capacity, GrNativeProfile::HighOnly);
+        // LELEKA_PREFILL_GDN_TC (EXPERIMENTAL, LOSSY, off by default): the tensor-core scan of the prompt recurrence
+        let options = GdnPromptOptions { tensor_core_scan: crate::settings::process().serve.prefill_gdn_tc };
+        let gdn = context.original_gdn_prompt_device_with(capacity, GrNativeProfile::HighOnly, options);
         self.gdn = Some(gdn.map_err(driver_error)?);
         let qsa = context.original_qsa_resident_prompt_device(capacity, QsaNativePacking::HighOnly);
         self.qsa = Some(qsa.map_err(driver_error)?);

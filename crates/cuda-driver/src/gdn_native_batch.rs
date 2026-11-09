@@ -342,7 +342,7 @@ mod gpu;
 // Original physical prompt arena producer: old whole-owner API remains exact.
 #[path = "gdn_prompt_device.rs"]
 mod prompt_device;
-pub use prompt_device::{OriginalGdnPromptDevice, OriginalGdnPromptState, OriginalGdnPromptWeights};
+pub use prompt_device::{GdnPromptOptions, OriginalGdnPromptDevice, OriginalGdnPromptState, OriginalGdnPromptWeights};
 
 #[path = "gdn_native_batch/pinned.rs"]
 mod pinned;
