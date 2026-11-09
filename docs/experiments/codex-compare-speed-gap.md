@@ -364,3 +364,17 @@ Run `ab-l5v2` (server `/data/leleka-e2e/spd-gap/runs/`), A = release package, R 
 | tokens/round | 3.59 | 3.63 | +0.87 % | -2.69..+4.43 % |
 
 Reading: the deferred refill moves prefill time into decode (decode slower by about 0.9 %, significant), the end-to-end gain is +0.56 % and not significant. Not a lever by itself; stays an opt-in, off by default. `out_sha` identity is not usable in live replay (A/A floor about 10/30), so no identity claim from this run.
+
+## Lever 3, variant H (larger VRAM reserves → slot count), clean paired result, 10 blocks (2026-11-09)
+
+Run `ab-l3v2`, A = release package, H = A with the reserve settings of variant H, 27 requests per block after warm-up, 10 block pairs, `ab_report.py`:
+
+| metric | A | H | diff | 95 % CI |
+|---|---:|---:|---:|---|
+| decode tok/s | 181.00 | 181.91 | +0.51 % | -0.19..+1.20 % |
+| end-to-end tok/s | 163.07 | 164.79 | +1.06 % | -0.38..+2.50 % |
+| ms/round | 20.23 | 19.79 | -2.19 % | -3.55..-0.83 % |
+| tokens/round | 3.66 | 3.60 | -1.69 % | -3.33..-0.05 % |
+| VRAM % of routed | 90.31 | 90.75 | +0.44 pp | +0.19..+0.79 pp |
+
+Reading: the extra resident share (+0.44 pp) makes the round shorter (significant), but tokens per round fall by a similar amount (the tier placement differs, accept changes), so decode and end-to-end gains are not significant. Placement-class change: would need a quality gate against the control placement before any default. Not a lever on this evidence.
