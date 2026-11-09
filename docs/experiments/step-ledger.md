@@ -114,11 +114,23 @@ Structure first, then the layer steps in graph order: embed (R7), mixer half (V3
 | R8 | tail after the last layer's `add_hits` (final write, head, argmax) | 0.463 | 0.373 | +0.090 | CUPTI | device | open |
 | S9 | `HEAD_MIX_MULTI` | not ported | on | estimate 0.06-0.10 | upstream plan | device | open |
 
+## C2u. Upstream cc 12.0 defaults after 0.2.6 (owner 2026-11-09: +0.3 % and +0.5 % are tokens too)
+
+These are in upstream `strata-upstream/main` (October 31 to November 1) and not in the vanilla 0.2.6 arms (`VANL` 202.1 tok/s), so they widen upstream's lead; we take them when we have no equivalent. Columns `LEL` = what our tree has, `VANL` = the upstream claim.
+
+| id | step | LEL | VANL | difference | source | owner | status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| verify: programmatic dependent launch on the all-resident verify graph (U1) | PDL (`081d1c04d`): kernels carry `griddepcontrol.wait` after their constant-weight loads and are launched with the programmatic stream-serialization attribute inside the graph capture, only kernel-to-kernel edges, cc >= 9 | not present: the verify window issues ordinary launches (`launch_ex.rs` has only the cluster attribute); our sealed PTX has no `griddepcontrol` | claim +0.3..0.5 % decode, bit-identical, RTX PRO 5000, all-resident graph; -1.6..-4.5 % in the doorbell graph of a partly resident cache (our serve graph is the doorbell graph, hit rate 90.8 %) | not measured | upstream commit, `pdl.hpp` | device | open (plan: kernel edits in the dense kernels that upstream opted in - `native_mmvq` x4, `native_bf16` x1, `verify_kernels` x2 - behind `LELEKA_SM120_PDL`, off; section = gap between consecutive kernels in a CUPTI window; only worth keeping if the doorbell graph does not lose) |
+| verify: unrolled bf16 router read (U2) | `STRATA_SMALL_UNR` bit 0 (`bf16_f32_mmvf_multi`, constant-trip loops), default 3 on cc 12.0 (`08b20b104`) | no (our router read is the Original-literal kernel) | claim +0.18 % agent, +0.28 % code_py, 5/5 pairs, bitwise | not measured | upstream commit | device | open |
+| verify: unrolled GDN a/b projection (U3) | `STRATA_SMALL_UNR` bit 1 (`gdn_ab_body`; ours `verify_gdn_ab_multi_kernel`) | no | same A/B as U2 (bits 0 and 1 together) | not measured; part of the GDN role K7 | upstream commit | device | open (do with the GDN fused-kernel branch) |
+| verify: batched staging and read loads of the HC read (U4) | `STRATA_GR_V3_PF` bits 0 and 2 of `gr_down_v3`/`gr_up_v3` (`08b20b104`) | no `GR_V3` port (`upstream-port-plan.md` 5.7); our HC kernels are the chain kernels (`chain_gr_down_t2w8_nb4` 11.1 us, `chain_gr_up8` 8.5 us), ahead of vanilla 0.2.6 by K8/K9 | no number of its own | not measured against the chain kernels | upstream commit | device | open (needs the same-T kernel table of upstream's variant against the chain kernel) |
+| verify: HC down kernel, two rows a warp for windows of 5+ rows (U5) | `STRATA_GR_V3_PF` bit 7, default mask 133 on sm_120 (`4ab81c796`, `5f24b96db`, merged as `27a3e056a`; bitwise, same dots in the same order) | not present; chain down kernel 11.1 us average over all T | down kernel 16.1 / 16.2 / 17.6 / 19.5 -> 13.3 / 14.1 / 14.7 / 15.6 us at T 5-8 (upstream's own table); serve A/B spec 6 +1.21 %, spec 8 +1.4 %, ids identical 96/96 | not measured at equal T: cut the existing CUPTI windows by window rows | upstream commit | device | open (first a per-T cut of `chain_gr_down` in the windows we have; no code until we know whether we are already below 13-15 us at T 5-8) |
+
 ## C3. Accept (verdict of the window on the device) and the hand-over to the next draft
 
 | id | step | LEL | VANL | difference | source | owner | status |
 | --- | --- | ---: | ---: | ---: | --- | --- | --- |
-| O7 | verify end to first draft kernel, ms | 0.32 | 0.08 (accept decided on the device) | +0.24 | ORCH | hex-finish | open |
+| O7 | verify end to first draft kernel, ms (design note `docs/experiments/verify-accept-on-device.md`: vanilla decides the accept count on the HOST too, `generate.cpp:15255`; what vanilla keeps on the device is the finite check of the head logits, one sync; ours does a second launch pair, a stream sync, a DtoH and a context sync) | 0.32 | 0.08 | +0.24 | ORCH | hex-finish (finite check: device) | open (device part: `LELEKA_SM120_ACCEPT_ON_DEVICE` = the finite check inside the verify graph, est. 0.05 ms, branch `claude/verify-accept-on-device`; the rest is the host chain, hex-finish) |
 
 ## C4. Commit (accepted-prefix graph, GDN replay, QSA tail restore, re-append, PLE history)
 
