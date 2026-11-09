@@ -44,7 +44,7 @@ pub(super) fn print_of(index: &OriginalQsaResidentIndex<'_>, kv: &OriginalQsaMap
 }
 
 /// The accessors every use of the owners goes through: an error while the owners are out.
-impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
+impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     pub(super) fn index(&self, layer: usize) -> Result<Ref<'_, OriginalQsaResidentIndex<'ctx>>> {
         let cell = self.indices.get(layer).ok_or(Error::InvalidQwenShape)?;
         let held = cell.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
@@ -89,15 +89,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     /// Needs the journal idle: no window armed, every index published and standing where its journal does. The
     /// fingerprint of the owners' addresses is kept for `take_back`. Any use of the journal fails until then.
     pub fn lend(&self) -> Result<OriginalQsaOwners<'ctx>> {
-        self.validate_context(self.context)?;
-        let (position, armed) = {
-            let live = self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            (live.position, live.armed)
-        };
-        if armed {
-            return Err(Error::InvalidQwenShape);
-        }
-        self.check_idle_at(position)?;
+        self.require_idle()?;
         let prints = self.prints()?;
         let mut loan = self.loan.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
         loan.lend(prints).map_err(|_| Error::InvalidQwenShape)?;

@@ -9,16 +9,16 @@ use crate::owner_loan::OwnerLoan;
 use std::cell::RefCell;
 /// Resolved Original analytic constants, and actual optional retained device
 /// tables. Process policy is fixed before capture by the genuine model adapter.
-#[derive(Clone, Copy)]
-pub struct OriginalVerifyRope<'a, 'ctx> {
+#[derive(Clone)]
+pub struct OriginalVerifyRope<'ctx> {
     pub theta_scale: f32,
     pub freq_scale: f32,
     pub corr_low: f32,
     pub corr_high: f32,
     pub ext_factor: f32,
     pub magnitude: f32,
-    pub positions: Option<&'a DeviceBuffer<'ctx>>,
-    pub angles: Option<(&'a DeviceBuffer<'ctx>, &'a DeviceBuffer<'ctx>, usize)>,
+    pub positions: Option<DeviceRef<'ctx>>,
+    pub angles: Option<(DeviceRef<'ctx>, DeviceRef<'ctx>, usize)>,
 }
 /// Addresses of one QSA layer's fixed owners (see `OriginalVerifyQsaJournal::window_addresses`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,14 +44,14 @@ struct Live {
 /// The verifier retains both Original QSA state owners.  The index image alone
 /// is insufficient: upstream `verify.cpp` appends the real K/V projections
 /// before the indexer and resolves attention from that same K/V prefix.
-pub struct OriginalVerifyQsaJournal<'a, 'ctx> {
+pub struct OriginalVerifyQsaJournal<'ctx> {
     context: &'ctx Context<'ctx>,
     /// The owners; `None` while they are out on loan (`lend` / `take_back`).
     indices: [RefCell<Option<OriginalQsaResidentIndex<'ctx>>>; 12],
     mapped: [RefCell<Option<OriginalQsaMappedJournal<'ctx>>>; 12],
     loan: RefCell<OwnerLoan<[verify_qsa_journal_loan::OwnerPrint; 12]>>,
-    gamma: [&'a DeviceBuffer<'ctx>; 12],
-    rope: OriginalVerifyRope<'a, 'ctx>,
+    gamma: [DeviceRef<'ctx>; 12],
+    rope: OriginalVerifyRope<'ctx>,
     live: RefCell<Live>,
     failed: Cell<bool>,
     /// `set_window_snapshots`: the index state (12 x `WINDOW_STATE_BYTES`) and the PLE history image at the start of
@@ -74,5 +74,9 @@ mod verify_qsa_journal_loan;
 pub use verify_qsa_journal_loan::OriginalQsaOwners;
 #[path = "qsa_verification_commit/verify_qsa_journal_capture_commit.rs"]
 mod verify_qsa_journal_capture_commit;
+#[path = "qsa_verification_commit/verify_qsa_journal_index_image.rs"]
+mod verify_qsa_journal_index_image;
 #[path = "qsa_verification_commit/verify_qsa_journal_publish_discard.rs"]
 mod verify_qsa_journal_publish_discard;
+#[path = "qsa_verification_commit/verify_qsa_journal_rearm.rs"]
+mod verify_qsa_journal_rearm;

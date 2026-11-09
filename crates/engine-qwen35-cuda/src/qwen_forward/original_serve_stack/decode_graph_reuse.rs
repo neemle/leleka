@@ -182,8 +182,9 @@ impl<A> GraphReuse<A> {
 
     /// Retire the held assembly (a lost owner, a reconfigure, a narrowed window), after `retire` released the drafter.
     pub(crate) fn invalidate(&mut self, retire: impl FnOnce()) {
-        if self.held.take().is_some() {
+        if let Some(held) = self.held.take() {
             retire();
+            drop(held);
         }
     }
 
@@ -198,10 +199,173 @@ impl<A> GraphReuse<A> {
     }
 }
 
-/// The one line `open` writes when the switch is on while the stack cannot keep an assembly yet.
-pub(crate) fn refusal_line(requested: bool) -> Option<&'static str> {
+/// The one line `open` writes when the switch is on.
+pub(crate) fn enabled_line(requested: bool) -> Option<&'static str> {
     requested.then_some(concat!(
-        "decode graph reuse (LELEKA_DECODE_GRAPH_REUSE) requested: refused, the verify bank has no park/rearm API and ",
-        "the assembly still borrows the stack (docs/experiments/decode-graph-reuse.md); every request records graphs",
+        "decode graph reuse (LELEKA_DECODE_GRAPH_REUSE) on: the assembled decode graphs are kept across requests ",
+        "while their key is unchanged and the verify bank re-arms (docs/experiments/decode-graph-reuse.md)",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    type Log = Rc<RefCell<Vec<&'static str>>>;
+
+    /// An assembly that logs what the policy asks of it. `owners` stands for the QSA owners it holds while lent out
+    /// (`None`); `moved` makes `take_back` refuse; `rearm_ok` / `lend_ok` script the rest.
+    struct Probe {
+        log: Log,
+        home: Option<u32>,
+        moved: bool,
+        rearm_ok: bool,
+        lend_ok: bool,
+    }
+
+    impl Probe {
+        fn new(log: &Log) -> Self {
+            Self { log: Rc::clone(log), home: Some(1), moved: false, rearm_ok: true, lend_ok: true }
+        }
+    }
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            self.log.borrow_mut().push("drop");
+        }
+    }
+
+    impl HeldAssembly<(), u32> for Probe {
+        fn park(&mut self) -> bool {
+            self.log.borrow_mut().push("park");
+            true
+        }
+        fn lend(&mut self) -> Option<u32> {
+            self.log.borrow_mut().push("lend");
+            self.lend_ok.then(|| self.home.take()).flatten()
+        }
+        fn take_back(&mut self, owners: u32) -> Result<(), u32> {
+            self.log.borrow_mut().push("take_back");
+            if self.moved {
+                return Err(owners);
+            }
+            self.home = Some(owners);
+            Ok(())
+        }
+        fn rearm(&mut self, _: &()) -> bool {
+            self.log.borrow_mut().push("rearm");
+            self.rearm_ok
+        }
+    }
+
+    fn key() -> DecodeGraphKey {
+        DecodeGraphKey {
+            max_t: 8,
+            max_cells: 1 << 16,
+            pcie_mode: 0,
+            tier: true,
+            cluster_topk: true,
+            weights_epoch: 0,
+            owners_epoch: 0,
+        }
+    }
+
+    /// A reuse that holds a probe: one request ended cleanly with the owners home (`home` took them).
+    fn holding(log: &Log, configure: impl FnOnce(&mut Probe)) -> GraphReuse<Probe> {
+        let mut reuse = GraphReuse::new(true);
+        let mut probe = Probe::new(log);
+        configure(&mut probe);
+        let mut home = None;
+        assert!(matches!(reuse.end(&key(), probe, |owners| home.replace(owners).is_none()), Ended::Kept));
+        assert_eq!(home, Some(1));
+        log.borrow_mut().clear();
+        reuse
+    }
+
+    fn release(log: &Log) -> impl FnMut() + '_ {
+        move || log.borrow_mut().push("release")
+    }
+
+    #[test]
+    fn with_the_switch_off_the_policy_touches_nothing_and_keeps_nothing() {
+        let log = Log::default();
+        let mut reuse = GraphReuse::<Probe>::new(false);
+        match reuse.begin((&key(), &()), 5, release(&log)) {
+            Began::Record { owners: 5, why: Why::Disabled } => {}
+            _ => panic!("a disabled policy hands the owners straight back"),
+        }
+        let mut home = None;
+        let ended = reuse.end(&key(), Probe::new(&log), |owners| home.replace(owners).is_none());
+        assert!(matches!(ended, Ended::Retire { owners_home: false, .. }), "the existing teardown recovers the owners");
+        assert!(home.is_none() && !reuse.is_held());
+        drop(ended);
+        assert_eq!(*log.borrow(), ["drop"], "no park, no lend, no release, no re-arm");
+    }
+
+    #[test]
+    fn a_changed_key_retires_the_assembly_after_the_drafter_let_go_of_its_bank() {
+        let log = Log::default();
+        let mut reuse = holding(&log, |_| {});
+        let mut other = key();
+        other.pcie_mode = 2;
+        match reuse.begin((&other, &()), 7, release(&log)) {
+            Began::Record { owners: 7, why: Why::KeyChanged("pcie_mode") } => {}
+            _ => panic!("a changed key records again over the owners it was given"),
+        }
+        assert_eq!(*log.borrow(), ["release", "drop"], "the release comes first, then the bank closes");
+        assert!(!reuse.is_held());
+    }
+
+    #[test]
+    fn owners_at_other_addresses_retire_the_assembly_without_a_re_arm() {
+        let log = Log::default();
+        let mut reuse = holding(&log, |probe| probe.moved = true);
+        match reuse.begin((&key(), &()), 9, release(&log)) {
+            Began::Record { owners: 9, why: Why::OwnersChanged } => {}
+            _ => panic!("the refused owners go back to the caller"),
+        }
+        assert_eq!(*log.borrow(), ["take_back", "release", "drop"]);
+    }
+
+    #[test]
+    fn a_refused_re_arm_lends_the_owners_out_again_and_retires_the_assembly() {
+        let log = Log::default();
+        let mut reuse = holding(&log, |probe| probe.rearm_ok = false);
+        match reuse.begin((&key(), &()), 9, release(&log)) {
+            Began::Record { owners: 9, why: Why::RearmRefused } => {}
+            _ => panic!("the owners the re-arm refused come back from the journal"),
+        }
+        assert_eq!(*log.borrow(), ["take_back", "rearm", "lend", "release", "drop"]);
+    }
+
+    #[test]
+    fn owners_that_cannot_leave_after_a_refused_re_arm_are_a_lost_stack() {
+        let log = Log::default();
+        let mut reuse = holding(&log, |probe| probe.rearm_ok = false);
+        reuse.held.as_mut().unwrap().1.lend_ok = false;
+        assert!(matches!(reuse.begin((&key(), &()), 9, release(&log)), Began::Lost));
+        assert_eq!(*log.borrow(), ["take_back", "rearm", "lend", "release", "drop"]);
+    }
+
+    #[test]
+    fn a_clean_request_is_kept_and_the_next_one_re_arms_it() {
+        let log = Log::default();
+        let mut reuse = holding(&log, |_| {});
+        assert!(reuse.is_held());
+        let began = reuse.begin((&key(), &()), 1, release(&log));
+        assert!(matches!(began, Began::Reused(_)));
+        assert_eq!(*log.borrow(), ["take_back", "rearm"], "nothing is released while the bank is kept");
+    }
+
+    #[test]
+    fn invalidating_releases_the_drafter_before_the_bank_closes() {
+        let log = Log::default();
+        let mut reuse = holding(&log, |_| {});
+        reuse.invalidate(|| log.borrow_mut().push("release"));
+        assert_eq!(*log.borrow(), ["release", "drop"]);
+        reuse.invalidate(|| log.borrow_mut().push("release"));
+        assert_eq!(*log.borrow(), ["release", "drop"], "nothing held, nothing to release");
+    }
 }

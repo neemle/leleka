@@ -31,7 +31,7 @@ macro_rules! blank_cache {
             adaptive_shared: None,
             age: 0,
             window_pins: Default::default(),
-            raw_evictions: 0,
+            raw_evictions: Cell::new(0),
             failed: Cell::new(false),
             bank: None,
             dense: Vec::new(),

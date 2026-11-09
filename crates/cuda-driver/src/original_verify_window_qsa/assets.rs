@@ -48,6 +48,7 @@ impl OriginalVerifyQsaPolicy {
             scores_multi: true,
             cluster_topk: false,
             attn_daily: false,
+            fused_prelude: false,
         }
     }
     /// Refuse every variant that has no genuine sealed owner, with its reason.
@@ -99,7 +100,7 @@ impl QsaRope {
         Ok(Self { theta_scale, freq_scale, corr_low, corr_high, ext_factor, mscale })
     }
     /// From the journal's resolved Original constants. Table variants have no sealed kernel here.
-    pub fn from_rope(rope: &crate::OriginalVerifyRope<'_, '_>) -> Result<Self> {
+    pub fn from_rope(rope: &crate::OriginalVerifyRope<'_>) -> Result<Self> {
         if rope.positions.is_some() {
             return Err(refuse!("an M-RoPE position table needs the mtab variant of native_rope (no sealed kernel)"));
         }
@@ -120,7 +121,7 @@ impl QsaRope {
 }
 impl OriginalVerifyQsaKvBinding {
     /// Read the fixed addresses of QSA layer `layer` from the retained journal (nothing is changed).
-    pub(crate) fn from_journal(qsa: &crate::OriginalVerifyQsaJournal<'_, '_>, layer: usize) -> Result<Self> {
+    pub(crate) fn from_journal(qsa: &crate::OriginalVerifyQsaJournal<'_>, layer: usize) -> Result<Self> {
         let a = qsa.window_addresses(layer)?;
         Ok(Self {
             resident: a.resident,
@@ -162,11 +163,11 @@ impl OriginalVerifyQsaKvBinding {
         Ok(())
     }
 }
-impl<'a, 'ctx> OriginalVerifyQsaBinding<'a, 'ctx> {
+impl<'ctx> OriginalVerifyQsaBinding<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
         geometry: OriginalVerifyGeometry,
-        layers: [OriginalVerifyQsaLayerWeights<'a, 'ctx>; 12],
+        layers: [OriginalVerifyQsaLayerWeights<'ctx>; 12],
     ) -> Result<Self> {
         geometry.validate()?;
         let this = Self { context, geometry, layers };
@@ -184,7 +185,7 @@ impl<'a, 'ctx> OriginalVerifyQsaBinding<'a, 'ctx> {
         let sizes = Self::sizes(&self.geometry);
         let mut spans = Vec::with_capacity(60);
         for w in &self.layers {
-            let bufs = [w.attn_q_norm, w.attn_k_norm, w.index_q_norm, w.index_k_proj, w.index_q_proj];
+            let bufs = [&w.attn_q_norm, &w.attn_k_norm, &w.index_q_norm, &w.index_k_proj, &w.index_q_proj];
             for (b, bytes) in bufs.into_iter().zip(sizes) {
                 admit(context, b, bytes)?;
                 spans.push((handle(b)?, bytes));
@@ -202,11 +203,11 @@ impl<'a, 'ctx> OriginalVerifyQsaBinding<'a, 'ctx> {
         let w = self.layers.get(q).ok_or(Error::InvalidQwenShape)?;
         let s = Self::sizes(&self.geometry);
         Ok(QsaWeightAddrs {
-            q_norm: admit(self.context, w.attn_q_norm, s[0])?,
-            k_norm: admit(self.context, w.attn_k_norm, s[1])?,
-            index_q_norm: admit(self.context, w.index_q_norm, s[2])?,
-            index_k_proj: admit(self.context, w.index_k_proj, s[3])?,
-            index_q_proj: admit(self.context, w.index_q_proj, s[4])?,
+            q_norm: admit(self.context, &w.attn_q_norm, s[0])?,
+            k_norm: admit(self.context, &w.attn_k_norm, s[1])?,
+            index_q_norm: admit(self.context, &w.index_q_norm, s[2])?,
+            index_k_proj: admit(self.context, &w.index_k_proj, s[3])?,
+            index_q_proj: admit(self.context, &w.index_q_proj, s[4])?,
         })
     }
 }

@@ -24,6 +24,12 @@ impl DeviceBuffer<'_> {
         Ok(staging)
     }
     pub fn copy_from(&mut self, input: &[u8]) -> Result<()> {
+        self.copy_from_shared(input)
+    }
+    /// `copy_from` through a shared borrow, for a buffer behind a `DeviceRef` (the PLE history image the held
+    /// verify graphs read in place): the same staging, copy and synchronisation, so the caller keeps the device idle
+    /// of other writers to the buffer.
+    pub fn copy_from_shared(&self, input: &[u8]) -> Result<()> {
         let mut staging = self.staging(input.len())?;
         staging.copy_from_slice(input);
         self.copy_staged(staging, false).map(|_| ())

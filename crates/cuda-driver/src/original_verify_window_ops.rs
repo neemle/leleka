@@ -53,19 +53,19 @@ pub struct OriginalVerifyExpertLayout {
 /// twelve QSA images and the head rows (`OriginalVerifyResources`), plus the
 /// graph-referenced embedding rows and the expert blob layout, and the weight
 /// bindings of every producer family. A graph cannot pair owners of different contexts.
-pub struct OriginalVerifyWindowResources<'a, 'ctx> {
-    base: OriginalVerifyResources<'a, 'ctx>,
+pub struct OriginalVerifyWindowResources<'ctx> {
+    base: OriginalVerifyResources<'ctx>,
     embed: OriginalNativeEmbedRows<'ctx>,
     experts: OriginalVerifyExpertLayout,
     rows: usize,
     /// Native MMVQ projection matrices of the 36 GDN and 12 QSA layers (attached by the model adapter).
-    proj: Option<OriginalVerifyProjBinding<'a, 'ctx>>,
+    proj: Option<OriginalVerifyProjBinding<'ctx>>,
     /// hc weights of the 48 layers, the final mixer and the optional PLE block.
-    gr: Option<OriginalVerifyGrBinding<'a, 'ctx>>,
+    gr: Option<OriginalVerifyGrBinding<'ctx>>,
     /// QSA norms and indexer projections of the 12 QSA layers.
-    qsa: Option<OriginalVerifyQsaBinding<'a, 'ctx>>,
+    qsa: Option<OriginalVerifyQsaBinding<'ctx>>,
     /// Router, shared experts and routed expert formats of the 48 layers.
-    moe: Option<OriginalVerifyMoeBinding<'a, 'ctx>>,
+    moe: Option<OriginalVerifyMoeBinding<'ctx>>,
     /// The per-card fused-GR decisions, read once by `prepare`.
     gr_cfg: Option<GrConfig>,
 }
@@ -82,12 +82,14 @@ macro_rules! unattached {
 }
 
 /// The recorder's producer set over one graph's capture stream and resources.
-pub(crate) struct OriginalVerifyWindowOps<'c, 's, 'a, 'ctx> {
+pub(crate) struct OriginalVerifyWindowOps<'c, 's, 'ctx> {
     capture: &'c mut OriginalCapture<'s, 'ctx>,
-    resources: &'c mut OriginalVerifyWindowResources<'a, 'ctx>,
+    resources: &'c mut OriginalVerifyWindowResources<'ctx>,
     t: usize,
     groups: usize,
     policy: WindowPolicy,
+    /// The GDN kernel switches (`original_verify_window_gdn_fused.rs`).
+    gdn: gdn_fused::GdnFusedPolicy,
 }
 
 #[cfg(test)]
@@ -102,10 +104,14 @@ pub(super) use all_window_assets::all_window_assets;
 use all_window_assets::unsealed_keys;
 #[allow(unused_imports)]
 pub use all_window_assets::unsealed_window_assets;
+#[path = "original_verify_window_ops/gdn_stages.rs"]
+mod gdn_stages;
 #[path = "original_verify_window_ops/original_verifier.rs"]
 mod original_verifier;
 #[path = "original_verify_window_ops/original_verify_window_ops_methods.rs"]
 mod original_verify_window_ops_methods;
+#[path = "original_verify_window_ops/qsa_prelude_ops.rs"]
+mod qsa_prelude_ops;
 #[path = "original_verify_window_ops/side_qsa_branches.rs"]
 mod side_qsa_branches;
 #[path = "original_verify_window_ops/side_shared_expert.rs"]

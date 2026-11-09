@@ -43,6 +43,7 @@ pub use root_exports::*;
 
 pub mod compute_drain;
 mod deferred_status;
+mod device_ref;
 mod device_slab;
 #[allow(unsafe_code)]
 mod ffi;

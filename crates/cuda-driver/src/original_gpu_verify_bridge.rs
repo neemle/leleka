@@ -35,14 +35,24 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         }
         Ok(())
     }
+    /// The finite check of the whole head output. With `LELEKA_SM120_ACCEPT_ON_DEVICE` the graph recorded the scan
+    /// and stored its verdict in a mapped word: only that word is read here. Otherwise the literal scan runs after
+    /// the drain. Either way it raises the same error, before the window is completed and before any commit.
     fn validate_verifier_logits(&self, stream: &mut OriginalGpuStream<'ctx>) -> Result<()> {
         let r = self.resources.as_ref().ok_or(Error::ContextPoisoned)?;
-        let rows = r.native_head_rows()?.completed_logits()?;
-        let geometry = r.verifier_journal().geometry();
-        if rows.len() != r.native_head_rows()?.rows() * geometry.vocabulary * 4 {
-            return Err(Error::InvalidQwenShape);
-        }
-        r.verifier_journal().validate_completed_logits(stream, rows, rows.len() / (geometry.vocabulary * 4))
+        let head = r.native_head_rows()?;
+        crate::original_verify::finite_verdict::post_drain_check(
+            head.finite_verdict_in_graph(),
+            || {
+                let rows = head.completed_logits()?;
+                let geometry = r.verifier_journal().geometry();
+                if rows.len() != head.rows() * geometry.vocabulary * 4 {
+                    return Err(Error::InvalidQwenShape);
+                }
+                r.verifier_journal().validate_completed_logits(stream, rows, rows.len() / (geometry.vocabulary * 4))
+            },
+            || head.read_finite_verdict(),
+        )
     }
 }
 
@@ -75,6 +85,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let r = self.resources.as_ref().ok_or(Error::ContextPoisoned)?;
         r.verifier_journal().validate_bank(bank)?;
         r.verifier_qsa().complete_commit(bank)
+    }
+    /// No launch of this graph is outstanding (`park` waited them all): the precondition of a re-arm.
+    pub(crate) fn verifier_is_idle(&self) -> bool {
+        !self.launched
     }
     pub(crate) fn verifier_abandon_after_drain(&mut self) -> Result<()> {
         let r = self.resources_after_wait()?;

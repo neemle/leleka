@@ -90,8 +90,8 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         Ok(OriginalVerifyWindow {
             physical: b.physical.clone(),
             generation: b.generation,
-            rows: b.last_t,
-            position: b.last_position,
+            rows: b.staged.t,
+            position: b.staged.position,
             sampled_ids: self.completed_ids,
         })
     }
@@ -104,7 +104,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             return Err(Error::InvalidQwenShape);
         }
         let b = self.bank()?;
-        Ok(&b.last_tokens[..b.staged_keep()?])
+        Ok(&b.staged.tokens[..b.staged_keep()?])
     }
     pub fn with_committed_gdn<T>(
         &mut self,
@@ -216,7 +216,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     ) -> Result<T> {
         self.require_completed_window()?;
         let bank = self.bank()?;
-        let t = bank.last_t;
+        let t = bank.staged.t;
         let vocabulary = bank.geometry().vocabulary;
         let logits = self
             .window
@@ -227,6 +227,6 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         if logits.len() != t.checked_mul(vocabulary).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)? {
             return Err(Error::InvalidQwenShape);
         }
-        read(logits, t, vocabulary, bank.last_position)
+        read(logits, t, vocabulary, bank.staged.position)
     }
 }

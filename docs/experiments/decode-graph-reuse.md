@@ -1,12 +1,11 @@
 # Decode graph reuse across requests (ledger row Q7)
 
-Status: part 1 and the stack protocol are coded behind `LELEKA_DECODE_GRAPH_REUSE` (off by default, typed setting
-`serve.decode_graph_reuse`): the reuse policy (`DecodeGraphKey`, `GraphReuse::begin` / `end`, `HeldAssembly`), the QSA
-owner loan in the driver journal (B2), the drafter-binding decision (B3), the shared-expert pin and weights epoch, all
-tested on the lifecycle fake. The real stack does not keep an assembly yet: B1 (the assembly borrows the stack) is the
-speed session's handle change in `original_verify_window_{moe,gr,proj,qsa}.rs`, and the verify bank's `park` / `rearm` /
-`reseed` (part 2) is theirs too; `DecodeResources::park` and `rearm` refuse until then. With the switch on, `open` says so
-on stderr and every request records its graphs, as without the switch. No speedup claim.
+Status: wired behind `LELEKA_DECODE_GRAPH_REUSE` (off by default, typed setting `serve.decode_graph_reuse`), unit tested
+host-side and on the lifecycle fake, NOT run on a device. The speed session's driver part (`DeviceRef` handles, `OriginalVerifier::
+park` / `rearm`, `OriginalVerifyCanonicalGdn::reseed`, `docs/experiments/verify-decode-graph-reuse-handles.md`) is merged in;
+this side is the policy (`DecodeGraphKey`, `GraphReuse::begin` / `end`, `HeldAssembly`), the QSA owner loan in the journal
+(B2), the drafter decision (B3), the shared-expert pin and weights epoch, and the stack wiring (section 4). With the switch off
+every path is the one before this change. No speedup claim; the sections to compare are in section 5.
 
 ## 1. Why the graphs are recorded per request
 
@@ -91,9 +90,9 @@ Owners of the epochs:
   layers: resident pools, table, host copy, resolver, pooled and dead key spans) taken when it lent the owners with those
   of the owners that come back; any difference is a refusal and a re-record.
 
-## 4. What is not done and why
+## 4. The pieces: handles (speed session), owner loan, drafter, stack wiring
 
-### B1. The held assembly cannot borrow the stack (blocked: forbidden files)
+### B1. The held assembly cannot borrow the stack (done by the speed session: `DeviceRef` handles)
 
 `DecodeResources<'s>` is `OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>`; the aggregates hold `&'a
 DeviceBuffer<'ctx>` into the dense cache (projections, GR, QSA operands, gamma), the PLE history and scratch, the RoPE tables
@@ -142,7 +141,7 @@ owners are out, so a graph run, a window arm or a commit over a lent journal fai
   `take_back`: accepted when the prompt only appended; `take_back` of owners after a `reset` of the mapped journal (new
   resolver) must be refused.
 
-### B3. MTP drafter bound to the kept bank (coded in the policy, not in the real stack)
+### B3. MTP drafter bound to the kept bank (coded)
 
 `GraphReuse::begin` / `invalidate` take a `retire` callback that runs before the retired assembly is dropped; `end` never
 calls it when the assembly is kept. The stack passes `|| executor.mtp_release_verifier(binding)` (the current `release_mtp`).
@@ -152,23 +151,46 @@ retirement (key change, owners moved, refused re-arm, `invalidate`) and per requ
 Open point for the GPU run: the drafter's tail keeps the last staged window of the previous request; the first request after
 a re-arm must clear it (today `set_prompt_len` does; check `OriginalMtpActor` for anything keyed on the previous request).
 
-### The stack side, mechanical once the bank has `park` / `rearm` and the assembly stops borrowing the stack (B1)
+### The stack side (wired)
 
-1. `OriginalServeStack` gets `held: GraphReuse<DecodeResources<'ctx>>` (`GraphReuse::new(settings.serve.decode_graph_reuse)`),
-   and an `owners_epoch`/`weights_epoch` source for the key (`MoeWeightCache::weights_epoch()`, pinning via
-   `pin_for_window(&shared)` when a set is kept and `unpin_window()` on retire).
-2. `decode_phase`: build `DecodeGraphKey` in `decode_stage` (from `verifier_max_t`, `max_cells`, `pcie_mode`, tier present,
-   `qsa_cluster_requested`, the epochs). Replace `executor.take_qsa_owners()` + `assemble_decode` by
-   `held.begin((&key, &base), owners, retire)`: `Reused(resources)` skips `AssembleInputs::assemble`;
-   `Record { owners, .. }` assembles as today over those owners; `Lost` marks the stack broken.
-3. `teardown_decode`: `match held.end(&key, resources, |owners| home.adopt(owners))`: `Kept` returns (no `release_mtp`, no
-   `disassemble`); `Retire { assembly, owners_home: false }` is the current path (`release_mtp`, `disassemble`, adopt);
-   `Retire { owners_home: true }` calls `release_mtp` and drops the assembly (the owners are already home).
-4. `held.invalidate(retire)` on `reconfigure`, `reset_expert_tier`, a broken stack and `narrow_window_policy`.
-5. With the switch off `GraphReuse::end` always returns `Retire { owners_home: false }` and `begin` returns
-   `Record { Disabled }` with the owners untouched: the path is the current one.
+* `OriginalServeStack::held: GraphReuse<DecodeResources<'ctx>>`, enabled by the setting. `DecodeView::assemble` takes the QSA
+  owners from the executor as before, then `begin_kept`: with the switch off it returns them untouched (`Start::Record`,
+  the old path); on, it builds the `DecodeGraphKey` (`graph_key`: `verifier_max_t`, `max_cells`, `decode_pcie_mode`, tier
+  present, `cluster_topk_requested()`, `MoeWeightCache::weights_epoch()`) and the seed (`RearmSeed`: binding and the session's
+  `OriginalVerifiedBase`) and asks `GraphReuse::begin`. `Reused` skips `AssembleInputs::assemble` and queues the lent-slot
+  refill that assembly's prepare step would have queued; a refill that cannot be queued lends the owners out again and
+  retires the set (the failure goes through `resolve_assembled`, which adopts the owners). `Record { owners, why }`
+  assembles as today over those owners and prints why a kept set was not reused (`decode graphs recorded again: ...`).
+  `Lost` marks the stack broken.
+* `DecodeResources` implements `HeldAssembly` (`original_serve_verifier/held.rs`): `park` = `OriginalVerifier::park`, `rearm` =
+  `OriginalVerifier::rearm` with the 36 GDN priors (`gdn_layer_priors`) and the PLE history of the session's base, `lend` /
+  `take_back` = the journal's loan mapped to the executor's 48 slots. Any refusal or error answers `false` / `None` / `Err`,
+  and the policy retires the set.
+* `serve` computes the key before the request runs; `teardown_decode` (`decode_teardown.rs`) keeps the assembly only for a
+  request that was served without an error, whose host outcome is neither `failed` nor `dirty` (`keepable`), and whose
+  drafter and pins went through: `mtp_end_request_keep_bank` (the drafter forgets an unfinished draft and the staged window,
+  keeps its programs), `MoeWeightCache::pin_for_window(shared)`, then `GraphReuse::end` (park, lend, `QsaOwnerHome::adopt`).
+  Not kept: the old teardown (`release_mtp`, `disassemble`, adopt), or, when the owners were already home, `release_mtp` and
+  `verifier.close()`. Kept: no `release_mtp`, no `disassemble`, spans `decode.keep` (park + lend + adopt) in their place.
+* Retirement always runs `retire_kept` first (`release_mtp` = `mtp_release_verifier`, then `unpin_window`) and drops the
+  assembly after it, so the bank is never closed under the drafter. It happens in `begin` (changed key, owners at other
+  addresses, refused re-arm), in `OriginalServeStack::close`, and in `reset_expert_tier`.
+* Weights: the assembly holds handles, so an evicted tensor stays alive; the pin only avoids loading it a second time. A freed
+  entry the window reads, and the release of the pins, move `weights_epoch`, which retires the set at the next request.
+* With the switch off `Ending` carries no `Keep`, `GraphReuse::begin` is not called, and `teardown_decode` runs the old body
+  unchanged.
 
-### Scenarios the real implementation must pass (the lifecycle fake runs them: `backend/lifecycle_tests/graphs.rs`)
+### Drafter state keyed on the previous request (checked)
+
+`OriginalMtpDrafter` holds: `in_flight` (a draft launched and never finished), the tail owner's staged verifier window
+(`full.source`), the cached round programs (`graphs`, `graph_metadata`), `direct_window_mode`, `ring_owner`, `policy_key`.
+`end_request_keep_bank` clears the first two (after draining the draft stream) and keeps the rest: the programs name the bank's
+final-R span (unchanged for a kept bank; `stage_round` refuses a window at another address) and the draft ring
+(`ring_owner`, `policy_key` are checked by the drafter on use). The actor's other state (`DraftSettings`, prompt length, max
+drafts, the coupled host) is set per request by the stack as before. To confirm on the GPU: the draft trace and the top-16
+logprobs of request 2 equal the fresh-assembly run, and `draft.*` shows no capture at the first draft.
+
+### Scenarios (the lifecycle fake runs them; the real wiring answers the same way where it can run host-side: `backend/lifecycle_tests/graphs.rs`)
 
 | Scenario | Expected |
 | --- | --- |
@@ -181,7 +203,7 @@ a re-arm must clear it (today `set_prompt_len` does; check `OriginalMtpActor` fo
 | `park` refused | not kept, owners home, every request records |
 | request failed or cancelled | not kept, owners home, next request records `NothingHeld`; `invalidate` of a kept set releases the drafter once |
 
-### Part 2: the verify bank's re-arm API (speed session's files; the policy codes against `Reusable::rearm`)
+### Part 2: the verify bank's re-arm API (done by the speed session; the text below is the spec it was written from)
 
 Needed in `crates/cuda-driver` (`original_verify_schedule/*`, `original_verify.rs`, `original_verify_gpu_plan*`):
 
@@ -226,10 +248,21 @@ The policy retires and re-records on any `Err` or `false`, so a partial re-arm i
 
 ## 5. Validation (GPU, orchestrator)
 
-Identity of greedy output reuse-on vs off over N requests with different prompts and lengths and a forced eviction in between
-(must re-record, and match); paired A/B of `decode.assemble`, `decode.disassemble`, `record.capture`, `record.instantiate`,
-`record.modules`, the first-draft capture in `draft.*`, and end-to-end request time; VRAM at the decode low-water mark (a kept
-set holds the graph pool during prefill: the prefill arena and loan ladder budget shrink by the pool size).
+1. Identity: greedy output and top-16 logprob rows over N requests with different prompts and lengths, switch on vs off,
+   with an eviction of a shared expert in between, a changed `max_t` (graph OOM fallback) and a request that fails in the
+   middle (each must re-record and match); the draft trace of request 2 equal to the fresh-assembly run.
+2. The stderr lines: `decode graph reuse ... on` at open; `decode graphs recorded again: <why>` for every request that did not
+   re-arm (expect none after the first in a steady run; `OwnersChanged` means the prefill moved an owner buffer, `RearmRefused`
+   a driver refusal).
+3. Spans, paired A/B on the same workload (cache state recorded): `decode.assemble` (recording) against `decode.reuse`
+   (take back + re-arm), `decode.disassemble` against `decode.keep` (park + lend + adopt), `record.capture`,
+   `record.instantiate`, `record.modules` (should be 0 after the first request), the first-draft capture in `draft.*`,
+   `prefill.*` (the pins and the kept pool must not slow the prefill), end-to-end request time.
+4. VRAM at the decode low-water mark (`vram_note "decode end before disassemble"`) and during the prefill: a kept set holds the
+   graph pool, the bank arena, the mapped staging and the 118 MB canonical image; the loan ladder and the prefill arena
+   budget see that much less.
+5. The GPU tests of the speed session's doc (section 5 of `verify-decode-graph-reuse-handles.md`) and the journal check of
+   B2 (lend, a prompt over the owners, take_back accepted; a `reset` of the mapped journal between must be refused).
 
 ## 6. Expected size of the win and what stays
 

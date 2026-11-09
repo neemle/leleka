@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
+pub use device_ref::DeviceRef;
 pub use device_slab::{DeviceSlice, SlabAllocator, SlabPolicy, SlabStats};
 pub use gdn_state_finite_guard::GdnStateFiniteGuard;
 pub use head_greedy::{HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace};
@@ -226,8 +227,8 @@ pub use original_verify::{
     MAX_PCIE_FETCHES as ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalVerifier, OriginalVerifyBank,
     OriginalVerifyCanonicalGdn, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyGdnJournal,
     OriginalVerifyGdnStage, OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyGpuPlan,
-    OriginalVerifyGraphResources, OriginalVerifyLayout, OriginalVerifyPcieSource, OriginalVerifyResources,
-    OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow, OriginalVerifyWindowResult,
+    OriginalVerifyGraphResources, OriginalVerifyLayout, OriginalVerifyPcieSource, OriginalVerifyRearm,
+    OriginalVerifyResources, OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow, OriginalVerifyWindowResult,
     OriginalVerifyWindowTokens,
 };
 // Live verifier release/diagnostic owner, profile report and completed-logit readout.

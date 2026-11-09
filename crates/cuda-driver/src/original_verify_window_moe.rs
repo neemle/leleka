@@ -38,7 +38,7 @@ use super::window_plan::{PlanLayout, WINDOW_LAYERS};
 use super::window_record::{ExpertTier, Rows};
 use super::{OriginalVerifyGeometry, admit, handle};
 use crate::native_head::native_head_row_bytes;
-use crate::{Context, DeviceBuffer, Error, NativeHeadDispatch, Result};
+use crate::{Context, DeviceBuffer, DeviceRef, Error, NativeHeadDispatch, Result};
 
 macro_rules! unavailable {
     ($producer:literal, $why:literal) => {
@@ -323,21 +323,21 @@ pub(crate) struct MoeLayerAddrs {
 }
 
 /// One layer's MoE weights as the runtime hands them over.
-pub struct OriginalVerifyMoeLayerWeights<'a, 'ctx> {
-    pub router: &'a DeviceBuffer<'ctx>,
-    pub gate_inp_shexp: &'a DeviceBuffer<'ctx>,
-    pub gate_shexp: &'a DeviceBuffer<'ctx>,
+pub struct OriginalVerifyMoeLayerWeights<'ctx> {
+    pub router: DeviceRef<'ctx>,
+    pub gate_inp_shexp: DeviceRef<'ctx>,
+    pub gate_shexp: DeviceRef<'ctx>,
     pub gate_shexp_type: u32,
-    pub up_shexp: &'a DeviceBuffer<'ctx>,
+    pub up_shexp: DeviceRef<'ctx>,
     pub up_shexp_type: u32,
-    pub down_shexp: &'a DeviceBuffer<'ctx>,
+    pub down_shexp: DeviceRef<'ctx>,
     pub down_shexp_type: u32,
 }
 
 /// The router and shared-expert weights of all 48 layers plus the routed experts' formats. Construction
 /// validates context equality and the exact byte size of every tensor; the accessors yield addresses.
-pub struct OriginalVerifyMoeBinding<'a, 'ctx> {
-    layers: Vec<OriginalVerifyMoeLayerWeights<'a, 'ctx>>,
+pub struct OriginalVerifyMoeBinding<'ctx> {
+    layers: Vec<OriginalVerifyMoeLayerWeights<'ctx>>,
     formats: OriginalVerifyExpertFormats,
     n_embd: usize,
     n_ff: usize,

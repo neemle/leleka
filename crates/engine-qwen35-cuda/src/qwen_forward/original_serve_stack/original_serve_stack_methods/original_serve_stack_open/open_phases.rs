@@ -29,8 +29,8 @@ pub(super) struct Core<'ctx> {
 pub(super) struct Buffers<'a, 'ctx> {
     pub(super) arena: Option<OriginalPrefillArena<'ctx, 'ctx>>,
     pub(super) history: OriginalNativePenaltyHistory<'ctx>,
-    pub(super) ple_history: DeviceBuffer<'ctx>,
-    pub(super) ple_scratch: DeviceBuffer<'ctx>,
+    pub(super) ple_history: DeviceRef<'ctx>,
+    pub(super) ple_scratch: DeviceRef<'ctx>,
     pub(super) pool: CpuExpertPool<'a>,
     pub(super) empty_session: OriginalSessionCheckpoint<'ctx>,
     pub(super) empty_draft: OriginalDraftCheckpoint,
@@ -103,10 +103,10 @@ pub(super) fn load_buffers<'a, 'ctx>(
 
 fn ple_buffers<'ctx>(
     context: &'ctx Context<'ctx>,
-) -> std::result::Result<(DeviceBuffer<'ctx>, DeviceBuffer<'ctx>), ServeFailure> {
+) -> std::result::Result<(DeviceRef<'ctx>, DeviceRef<'ctx>), ServeFailure> {
     let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
     let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
-    Ok((ple_history, ple_scratch))
+    Ok((DeviceRef::from_buffer(ple_history), DeviceRef::from_buffer(ple_scratch)))
 }
 
 fn empty_checkpoints<'ctx>(

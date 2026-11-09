@@ -5,7 +5,7 @@ use super::side_qsa_branches::QsaSideLayer;
 #[allow(unused_imports)]
 use super::*;
 
-impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
+impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
     fn embed(&mut self) -> Result<()> {
         self.embed_stage_tokens()?;
         self.resources.embed.capture(self.capture)?;
@@ -51,36 +51,13 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.mmvq(layer, projection, rows))
     }
     fn gdn_conv(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::Conv,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_conv_stage(layer, rows)
     }
     fn gdn_alpha_beta(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        if self.side_gdn() {
-            return Ok(()); // issued on side stream 0 by `issue_gdn_side`
-        }
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::AlphaBeta,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_alpha_beta_stage(layer, rows)
     }
     fn gdn_recurrence(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        if self.side_gdn() {
-            // the recurrence reads the gates and the gate projection: the capture stream joins both branches
-            self.capture.side_join(0)?;
-            self.capture.side_join(1)?;
-        }
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::Recurrence,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_recurrence_stage(layer, rows)
     }
     fn qsa_index_k(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
         if self.side_qsa() {
@@ -97,6 +74,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         if self.side_qsa() {
             return Ok(()); // issued on side stream 0 by `issue_qsa_side`
         }
+        if self.fused_index_image(layer)?.is_some() {
+            return Ok(()); // the snapshot is the first step of the fused indexer launch of `qsa_indexer_append`
+        }
         let base = &self.resources.base;
         base.qsa.capture_tail_snapshot(&base.journal, self.capture, layer)
     }
@@ -106,6 +86,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     fn qsa_indexer_append(&mut self, layer: usize, rows: Rows) -> Result<()> {
         if self.side_qsa() {
             return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
+        if let Some(image) = self.fused_index_image(layer)? {
+            return self.issue_index_rows(layer, rows, image);
         }
         let base = &self.resources.base;
         base.qsa.capture_append_rows(&base.journal, self.capture, layer, rows.begin..rows.end)
@@ -241,11 +224,26 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         // quantize ALL T, native MMVQ ALL T, greedy argmax (`capture_head_greedy`).
         let mixed = handle(self.resources.base.head.mixed_mut()?)?.qwen_address();
         self.plan_launch(|p| p.head_mix(mixed, rows))?;
-        self.resources.base.head.capture_head_greedy(self.capture)
+        self.resources.base.head.capture_head_greedy(self.capture)?;
+        self.capture_finite_verdict()
     }
 }
 
-impl OriginalVerifyWindowOps<'_, '_, '_, '_> {
+impl OriginalVerifyWindowOps<'_, '_, '_> {
+    /// `LELEKA_SM120_ACCEPT_ON_DEVICE`: after the greedy pick, the finite scan of the logits and the store of its
+    /// verdict into the head rows' mapped word, as the last nodes of the graph (vanilla's order, `verify.cpp:2380`).
+    /// Recorded only when `resolve_sm120_switches` marked the head rows of this graph; the literal graph records
+    /// nothing here and the scan then runs after the drain. Nothing before the pick changes.
+    fn capture_finite_verdict(&mut self) -> Result<()> {
+        let head = &self.resources.base.head;
+        if !head.finite_verdict_in_graph() {
+            return Ok(());
+        }
+        let (rows, verdict) = (head.rows(), head.finite_verdict_address()?);
+        let logits = head.completed_logits()?;
+        self.resources.verifier_journal().capture_finite_verdict(self.capture, logits, (rows, verdict))
+    }
+
     /// Device block and mapped source of this group's GPU plan words.
     fn plan_copy_addresses(&self, rows: Rows) -> Result<(u64, u64)> {
         let layout = self.plan();

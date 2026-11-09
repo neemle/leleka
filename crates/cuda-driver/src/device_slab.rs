@@ -133,6 +133,15 @@ impl<'ctx> DeviceSlice<'ctx> {
         matches!(self.backing, SliceBacking::Carved { .. })
     }
 
+    /// The buffer this slice dereferences to and, for a carved range, the slab that keeps it alive
+    /// (`DeviceRef::from_slice`).
+    pub(crate) fn into_parts(self) -> (DeviceBuffer<'ctx>, Option<Rc<DeviceBuffer<'ctx>>>) {
+        match self.backing {
+            SliceBacking::Own(buffer) => (buffer, None),
+            SliceBacking::Carved { slab, view } => (view, Some(slab)),
+        }
+    }
+
     /// Release the buffer. The last slice of a slab frees the slab; an error of that free is returned.
     pub fn release(self) -> Result<()> {
         match self.backing {

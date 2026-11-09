@@ -4,6 +4,7 @@ use super::super::kernels::{LayoutMap, test_geometry};
 use super::super::moe::MoeLayerAddrs;
 use super::super::proj::NativeWeight;
 use super::super::qsa::{OriginalVerifyQsaKvBinding, QsaWeightAddrs, RopeCorrectionRange};
+use super::super::qsa::fused_prelude::{IndexImage, IndexRope};
 use super::super::window_plan::WINDOW_LAYERS;
 use super::super::window_record::{WindowOps, record_window};
 use super::*;
@@ -48,6 +49,21 @@ fn fake_qsa_kv(b: u64) -> OriginalVerifyQsaKvBinding {
         dead: b + 0x1410_0000,
         dead_bytes: 512,
     }
+}
+
+/// The retained index image of QSA layer `q` (distinct addresses, analytic RoPE).
+fn fake_index_image(q: usize) -> IndexImage {
+    let b = 0x70_0000_0000u64 + q as u64 * 0x1000_0000;
+    let rope = IndexRope {
+        theta_scale: 0.75,
+        freq_scale: 1.0,
+        corr_low: 0.0,
+        corr_high: 0.0,
+        ext_factor: 0.0,
+        magnitude: 1.0,
+    };
+    let (tail, dead, pooled, block_pos, gamma) = (b, b + 0x1000, b + 0x2000, b + 0x3000, b + 0x4000);
+    IndexImage { tail, dead, pooled, block_pos, gamma, positions: 0, rope }
 }
 
 impl WindowWeights for Fake {
@@ -201,13 +217,20 @@ impl WindowOps for PlanOps<'_> {
         self.plan("k_norm_rope", x)
     }
     fn qsa_tail_snapshot(&mut self, q: usize) -> Result<()> {
+        if self.planner.policy.qsa.fused_prelude {
+            return Ok(()); // the first step of the fused indexer launch
+        }
         self.mark(format!("tail q{q}"))
     }
     fn qsa_kv_append(&mut self, q: usize, r: Rows) -> Result<()> {
         let x = self.planner.qsa_kv_append(q, r);
         self.plan("kv_append", x)
     }
-    fn qsa_indexer_append(&mut self, q: usize, _: Rows) -> Result<()> {
+    fn qsa_indexer_append(&mut self, q: usize, r: Rows) -> Result<()> {
+        if self.planner.policy.qsa.fused_prelude {
+            let x = self.planner.qsa_index_rows(q, r, &fake_index_image(q));
+            return self.plan("index_rows", x);
+        }
         self.mark(format!("indexer_append q{q}"))
     }
     fn qsa_q_path(&mut self, q: usize, r: Rows, b: bool) -> Result<()> {
@@ -318,3 +341,5 @@ fn names(log: &[String]) -> Vec<&str> {
 
 #[path = "tests/every_window_size_and_group.rs"]
 mod every_window_size_and_group;
+#[path = "tests/fused_qsa_prelude.rs"]
+mod fused_qsa_prelude;

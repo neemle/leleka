@@ -75,10 +75,10 @@ impl OriginalVerifyExpertLayout {
             .ok_or(Error::InvalidQwenShape)
     }
 }
-impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
+impl<'ctx> OriginalVerifyWindowResources<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
-        base: OriginalVerifyResources<'a, 'ctx>,
+        base: OriginalVerifyResources<'ctx>,
         embed: OriginalNativeEmbedRows<'ctx>,
         experts: OriginalVerifyExpertLayout,
         rows: usize,
@@ -94,7 +94,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         self.rows
     }
     /// Attach the GDN/QSA native projection matrices (`quantize_q8_1` + `mmvq` producers).
-    pub fn with_projections(mut self, proj: OriginalVerifyProjBinding<'a, 'ctx>) -> Result<Self> {
+    pub fn with_projections(mut self, proj: OriginalVerifyProjBinding<'ctx>) -> Result<Self> {
         let context = self.base.journal.context();
         let geometry = self.base.journal.geometry();
         for i in 0..36 {
@@ -109,7 +109,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
     /// Attach the hyper-connection weights (`hc_read`, `final_write`, `head`, and `ple_layer1` with PLE).
     /// The PLE binding must match the journal: present exactly when the window carries a PLE history, and
     /// the SAME history buffer the journal snapshots.
-    pub fn with_gr(mut self, gr: OriginalVerifyGrBinding<'a, 'ctx>) -> Result<Self> {
+    pub fn with_gr(mut self, gr: OriginalVerifyGrBinding<'ctx>) -> Result<Self> {
         let journal = &self.base.journal;
         if gr.has_ple() != journal.has_ple() {
             return Err(Error::InvalidQwenShape);
@@ -121,7 +121,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         Ok(self)
     }
     /// Attach the QSA layer weights (norms, indexer projections).
-    pub fn with_qsa(mut self, qsa: OriginalVerifyQsaBinding<'a, 'ctx>) -> Result<Self> {
+    pub fn with_qsa(mut self, qsa: OriginalVerifyQsaBinding<'ctx>) -> Result<Self> {
         qsa.validate_context(self.base.journal.context())?;
         for q in 0..12 {
             OriginalVerifyQsaKvBinding::from_journal(&self.base.qsa, q)?.validate(&self.base.journal.geometry())?;
@@ -131,7 +131,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
     }
     /// Attach the router / shared-expert weights and the routed experts' formats. The formats' blob sizes must
     /// equal the expert layout this graph stages PCIe blobs with.
-    pub fn with_moe(mut self, moe: OriginalVerifyMoeBinding<'a, 'ctx>) -> Result<Self> {
+    pub fn with_moe(mut self, moe: OriginalVerifyMoeBinding<'ctx>) -> Result<Self> {
         moe.validate_context(self.base.journal.context())?;
         for layer in 0..WINDOW_LAYERS {
             if moe.formats().blob_bytes(layer)? != self.experts.blob_bytes(layer)? {
@@ -155,6 +155,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
             assets.extend(qsa::assets());
             assets.extend(qsa::cluster_assets(&policy.qsa));
             assets.extend(qsa::daily_assets(&policy.qsa));
+            assets.extend(qsa::fused_prelude::assets(policy.qsa.fused_prelude));
         }
         if self.moe.is_some() {
             assets.extend(moe::assets());
@@ -185,7 +186,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         Ok(())
     }
 }
-impl WindowWeights for OriginalVerifyWindowResources<'_, '_> {
+impl WindowWeights for OriginalVerifyWindowResources<'_> {
     fn gdn_projections(&self, gdn: usize) -> Result<GdnProjectionAddrs> {
         let p = self.proj.as_ref().ok_or(unattached!("mmvq", "projection weights"))?;
         p.gdn_addrs(self.base.journal.context(), &self.base.journal.geometry(), gdn)
@@ -211,7 +212,7 @@ impl WindowWeights for OriginalVerifyWindowResources<'_, '_> {
         Ok(QsaLayerAddrs { weights: b.addrs(q)?, kv })
     }
     fn rope(&self) -> Result<QsaRope> {
-        QsaRope::from_rope(&self.base.qsa.rope())
+        QsaRope::from_rope(self.base.qsa.rope())
     }
     fn moe(&self, layer: usize) -> Result<MoeLayerAddrs> {
         self.moe.as_ref().ok_or(unattached!("router", "router / shared-expert weights"))?.addrs(layer)
@@ -220,22 +221,22 @@ impl WindowWeights for OriginalVerifyWindowResources<'_, '_> {
         Ok(self.moe.as_ref().ok_or(unattached!("expert_groups", "routed expert formats"))?.formats())
     }
 }
-impl resources::Sealed for OriginalVerifyWindowResources<'_, '_> {}
-impl OriginalGraphResources for OriginalVerifyWindowResources<'_, '_> {
+impl resources::Sealed for OriginalVerifyWindowResources<'_> {}
+impl OriginalGraphResources for OriginalVerifyWindowResources<'_> {
     fn validate_context(&self, context: &Context<'_>) -> Result<()> {
         self.base.validate_context(context)?;
         self.embed.validate_context(context)
     }
 }
-impl<'ctx> OriginalVerifyGraphResources<'ctx> for OriginalVerifyWindowResources<'_, 'ctx> {
-    fn verifier_qsa(&self) -> &crate::OriginalVerifyQsaJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGraphResources<'ctx> for OriginalVerifyWindowResources<'ctx> {
+    fn verifier_qsa(&self) -> &crate::OriginalVerifyQsaJournal<'ctx> {
         self.base.verifier_qsa()
     }
-    fn verifier_journal(&self) -> &OriginalVerifyGdnJournal<'_, 'ctx> {
+    fn verifier_journal(&self) -> &OriginalVerifyGdnJournal<'ctx> {
         self.base.verifier_journal()
     }
 }
-impl<'ctx> OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyWindowResources<'_, 'ctx> {
+impl<'ctx> OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyWindowResources<'ctx> {
     fn native_head_rows(&self) -> Result<&crate::OriginalNativeHeadRows<'ctx>> {
         self.base.native_head_rows()
     }

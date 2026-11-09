@@ -22,8 +22,17 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.prefix.as_ref().map_or(0, |prefix| prefix.budget_bytes())
     }
 
+    /// Retire the kept decode graphs (`LELEKA_DECODE_GRAPH_REUSE`): the drafter lets go of their bank, the shared
+    /// experts are unpinned, then the assembly closes. Nothing happens when none is kept.
+    pub(super) fn retire_held(&mut self) {
+        let Self { held, executor, binding, moe, state, .. } = self;
+        let binding: &ModelBinding = binding;
+        held.invalidate(|| retire_kept(executor, binding, moe, &mut state.broken));
+    }
+
     /// Close every owner in dependency order; the first failure is reported after all were attempted.
-    pub(crate) fn close(self) -> Result<()> {
+    pub(crate) fn close(mut self) -> Result<()> {
+        self.retire_held();
         drop(self.conversation);
         // the span cache retains registered-source spans of the bank `moe` closes below
         drop(self.tier.residency);

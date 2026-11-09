@@ -29,7 +29,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             return Err(primary);
         }
         let index = self.buffers.len();
-        self.buffers.push(b);
+        self.buffers.push(DeviceRef::from_slice(b));
         let mut c = self.counters.get();
         c.matrices = c.matrices.checked_add(1).ok_or(Error::Overflow)?;
         c.read_bytes = c.read_bytes.checked_add(source_bytes as u64).ok_or(Error::Overflow)?;

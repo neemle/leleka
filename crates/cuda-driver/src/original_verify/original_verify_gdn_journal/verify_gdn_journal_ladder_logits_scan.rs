@@ -5,7 +5,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// Retain the actual PLE history after each chronological row, before its
     /// subsequent overwrite. Only the actual producer's capture calls this.
     /// Bring-up diagnostic (LELEKA_TRACE_LADDER): copy rows `[begin,end)` of the residual R into frame `frame` of the
@@ -45,7 +45,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         if row >= g.max_t {
             return Err(Error::InvalidQwenShape);
         }
-        let history = self.ple.ok_or(Error::InvalidQwenShape)?;
+        let history = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
         let words = 9 * 10240;
         let src = admit(self.physical.context, history, words * 4)?;
         self.submit(
@@ -84,6 +84,15 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         logits: &DeviceBuffer<'ctx>,
         rows: usize,
     ) -> Result<(Vec<Command>, crate::ffi::BufferHandle)> {
+        let (operands, status) = self.logits_scan_operands(logits, rows)?;
+        Ok((finite_verdict::scan_commands(operands)?, status))
+    }
+    /// The admitted logits, their word count and the status word (retired `hit_count` scratch) of the finite scan.
+    fn logits_scan_operands(
+        &self,
+        logits: &DeviceBuffer<'ctx>,
+        rows: usize,
+    ) -> Result<(finite_verdict::ScanOperands, crate::ffi::BufferHandle)> {
         let g = self.physical.layout.geometry;
         if !(1..=g.max_t).contains(&rows) {
             return Err(Error::InvalidQwenShape);
@@ -92,16 +101,21 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         let src = admit(self.physical.context, logits, words.checked_mul(4).ok_or(Error::InvalidSize)?)?;
         self.check_logits_unaliased(logits)?;
         let status = self.span("hit_count", 0, 4)?;
-        let commands = vec![
-            command("verify_clear_status", [1, 1, 1], [32, 1, 1], vec![Arg::Address(status.qwen_address())])?,
-            command(
-                "verify_scan_logits",
-                [words.div_ceil(256).min(65535) as u32, 1, 1],
-                [256, 1, 1],
-                vec![Arg::Address(src), Arg::U64(words as u64), Arg::Address(status.qwen_address())],
-            )?,
-        ];
-        Ok((commands, status))
+        let operands = finite_verdict::ScanOperands { logits: src, words: words as u64, status: status.qwen_address() };
+        Ok((operands, status))
+    }
+    /// `LELEKA_SM120_ACCEPT_ON_DEVICE`: record the same scan as the last nodes of the window graph, followed by the
+    /// store of its status into the host-mapped verdict word `verdict` (a device address of the head rows' mapped
+    /// block). The graph then carries the verdict; `validate_completed_logits` is not called for it.
+    pub(crate) fn capture_finite_verdict(
+        &self,
+        capture: &mut OriginalCapture<'_, 'ctx>,
+        logits: &DeviceBuffer<'ctx>,
+        (rows, verdict): (usize, u64),
+    ) -> Result<()> {
+        self.validate_context(self.physical.context)?;
+        let (operands, _status) = self.logits_scan_operands(logits, rows)?;
+        self.submit(capture, finite_verdict::tail_commands(operands, verdict)?)
     }
     /// The head output does not overlap the verifier arena.
     fn check_logits_unaliased(&self, logits: &DeviceBuffer<'ctx>) -> Result<()> {
@@ -158,7 +172,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
     /// Actual original PLE history image; selected accepted row, never final-image
     /// metadata relabel. Borrowed destination must survive the graph aggregate.
     pub fn capture_ple_commit(&self, capture: &mut OriginalCapture<'_, 'ctx>) -> Result<()> {
-        let history = self.ple.ok_or(Error::InvalidQwenShape)?;
+        let history = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
         let bytes = 9 * 10240 * 4;
         let dst = admit(self.physical.context, history, bytes)?;
         let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
@@ -192,11 +206,11 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         handle(b)?.checked_subspan(b.len(), s.offset + offset, bytes)
     }
 }
-impl<'a, 'ctx> OriginalVerifyResources<'a, 'ctx> {
+impl<'ctx> OriginalVerifyResources<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
-        journal: OriginalVerifyGdnJournal<'a, 'ctx>,
-        qsa: Rc<crate::OriginalVerifyQsaJournal<'a, 'ctx>>,
+        journal: OriginalVerifyGdnJournal<'ctx>,
+        qsa: Rc<crate::OriginalVerifyQsaJournal<'ctx>>,
         head: crate::OriginalNativeHeadRows<'ctx>,
     ) -> Result<Self> {
         journal.validate_context(context)?;
@@ -205,8 +219,8 @@ impl<'a, 'ctx> OriginalVerifyResources<'a, 'ctx> {
         Ok(Self { context, journal, qsa, head })
     }
 }
-impl resources::Sealed for OriginalVerifyResources<'_, '_> {}
-impl OriginalGraphResources for OriginalVerifyResources<'_, '_> {
+impl resources::Sealed for OriginalVerifyResources<'_> {}
+impl OriginalGraphResources for OriginalVerifyResources<'_> {
     fn validate_context(&self, context: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(self.context, context) {
             return Err(Error::ContextMismatch);
@@ -216,15 +230,15 @@ impl OriginalGraphResources for OriginalVerifyResources<'_, '_> {
         self.head.validate_context(context)
     }
 }
-impl<'ctx> OriginalVerifyGraphResources<'ctx> for OriginalVerifyResources<'_, 'ctx> {
-    fn verifier_qsa(&self) -> &crate::OriginalVerifyQsaJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGraphResources<'ctx> for OriginalVerifyResources<'ctx> {
+    fn verifier_qsa(&self) -> &crate::OriginalVerifyQsaJournal<'ctx> {
         self.qsa.as_ref()
     }
-    fn verifier_journal(&self) -> &OriginalVerifyGdnJournal<'_, 'ctx> {
+    fn verifier_journal(&self) -> &OriginalVerifyGdnJournal<'ctx> {
         &self.journal
     }
 }
-impl<'ctx> crate::OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyResources<'_, 'ctx> {
+impl<'ctx> crate::OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyResources<'ctx> {
     fn native_head_rows(&self) -> Result<&crate::OriginalNativeHeadRows<'ctx>> {
         Ok(&self.head)
     }
@@ -233,12 +247,12 @@ impl<'ctx> crate::OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyResou
     }
 }
 
-impl OriginalVerifyGdnJournal<'_, '_> {
+impl OriginalVerifyGdnJournal<'_> {
     pub(crate) fn has_ple(&self) -> bool {
         self.ple.is_some()
     }
     pub(crate) fn ple_history_address(&self) -> Result<Option<u64>> {
-        self.ple.map(|b| Ok(handle(b)?.qwen_address())).transpose()
+        self.ple.as_ref().map(|b| Ok(handle(b)?.qwen_address())).transpose()
     }
     pub(crate) fn canonical_identity(&self) -> usize {
         Rc::as_ptr(&self.canonical) as usize

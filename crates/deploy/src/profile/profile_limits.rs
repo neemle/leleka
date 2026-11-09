@@ -111,8 +111,8 @@ impl Profile {
         for (key, value) in &self.engine_env {
             if !engine_env_key_ok(key) {
                 return Err(format!(
-                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_*, LELEKA_SM120_* or \
-                     LELEKA_PLE_* name (or LELEKA_CHAIN)"
+                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_*, LELEKA_SM120_*, \
+                     LELEKA_DRAFT_* or LELEKA_PLE_* name (or LELEKA_CHAIN)"
                 ));
             }
             if value.is_empty() || value.len() > 1024 || value.chars().any(char::is_control) {
@@ -126,11 +126,13 @@ impl Profile {
 }
 
 /// LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md), LELEKA_SM120_* the compute-capability-12
-/// kernel switches (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the GGUF PLE row reader
+/// kernel switches, LELEKA_DRAFT_* the draft-round ones (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the
+/// GGUF PLE row reader
 /// (`kar_source: none`); every other switch is a serve-stack one.
 fn engine_env_key_ok(key: &str) -> bool {
     let known = key.starts_with("LELEKA_ORIGINAL_SERVE_")
         || key.starts_with("LELEKA_SM120_")
+        || key.starts_with("LELEKA_DRAFT_")
         || key.starts_with("LELEKA_PLE_")
         || key == "LELEKA_CHAIN";
     known

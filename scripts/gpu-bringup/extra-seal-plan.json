@@ -975,6 +975,88 @@
       },
       "group": "gdn-prefill-tc",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/original_verify_window_qsa_kv_rows.cu",
+      "ptx": "crates/cuda-driver/src/original_verify_window_qsa_kv_rows.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise, the recipe of mtp_original_kv.cu (the Original builds kv_q8.cu with default flags); verify-qsa-prelude K/V append rows, bitwise the n mtp_original_append launches it replaces",
+      "entries": [
+        "leleka_verify_qsa_kv_rows"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "crates/cuda-driver/src/original_verify_window_qsa/fused_prelude.rs": [
+          "KV_ROWS.sha"
+        ]
+      },
+      "group": "verify-qsa-prelude",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/original_verify_window_qsa_index_rows.cu",
+      "ptx": "crates/cuda-driver/src/original_verify_window_qsa_index_rows.ptx",
+      "flags": [
+        "--ptx",
+        "-std=c++17",
+        "-O3",
+        "-arch=sm_120",
+        "--fmad=true",
+        "--use_fast_math"
+      ],
+      "include_profile": "standard",
+      "policy": "fast-math, the recipe of original_verify_qsa.cu and draft_commit_qsa.cu (the Original compiles native_qsa_indexer with --use_fast_math); verify-qsa-prelude tail snapshot + indexer append rows, bitwise the 1 + n launches it replaces",
+      "entries": [
+        "leleka_verify_qsa_index_rows"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "crates/cuda-driver/src/original_verify_window_qsa/fused_prelude.rs": [
+          "INDEX_ROWS.sha"
+        ]
+      },
+      "group": "verify-qsa-prelude",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_gdn_fused.cu",
+      "ptx": "crates/cuda-driver/src/sm120_gdn_fused.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify.cu; verify-gdn-fused-kernels: the GDN layer's conv, a/b gates and step in one launch, and upstream's unrolled a/b projection; plain C++ expressions on purpose, ptxas contracts plain mul + add/sub, so the PTX shapes are the Original's)",
+      "entries": [
+        "leleka_verify_gdn_fused_step",
+        "leleka_gdn_ab_unrolled_t1",
+        "leleka_gdn_ab_unrolled_t2",
+        "leleka_gdn_ab_unrolled_t3",
+        "leleka_gdn_ab_unrolled_t4",
+        "leleka_gdn_ab_unrolled_t5",
+        "leleka_gdn_ab_unrolled_t6",
+        "leleka_gdn_ab_unrolled_t8"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "original_verify_window_gdn_fused.rs": [
+          "GDN_FUSED.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
     }
   ]
 }

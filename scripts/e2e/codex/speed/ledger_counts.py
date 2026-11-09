@@ -11,7 +11,8 @@ path = sys.argv[1] if len(sys.argv) > 1 else "docs/experiments/step-ledger.md"
 by_status, by_owner = collections.Counter(), collections.Counter()
 for line in open(path, encoding="utf-8"):
     cells = [c.strip() for c in line.strip().strip("|").split("|")]
-    if len(cells) < 6 or not re.fullmatch(r"[A-Z]\d+[a-z]?", cells[0]):
+    labelled = re.search(r"\(([A-Z]\d+[a-z]?)\)$", cells[0])
+    if len(cells) < 6 or not (labelled or re.fullmatch(r"[A-Z]\d+[a-z]?", cells[0])):
         continue
     status = cells[-1].split(" ")[0].split("(")[0]
     by_status[status] += 1

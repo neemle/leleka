@@ -1,39 +1,56 @@
 //! The shared experts a kept decode graph set reads in place (`LELEKA_DECODE_GRAPH_REUSE`, ledger row Q7).
 //!
-//! The window graphs hold the device addresses of the shared-expert tensors of all 48 layers. While a graph set is held
-//! across requests the prompt path must not free them: `pin_for_window` makes the cache skip them when it needs room
-//! (the same rule as the profile's permanent pool), and `raw_evictions` counts every raw entry the cache did free, so a
-//! graph set recorded before such an eviction is never replayed (the count is part of the graph key's weights epoch).
+//! The window graphs hold the device addresses of the shared-expert tensors of all 48 layers. The assembly keeps the
+//! allocations alive through its handles, but while a graph set is held across requests the prompt path should not even
+//! evict them (the cache would load them again at new addresses and the held copies would stay as dead weight):
+//! `pin_for_window` makes the cache skip them when it needs room, the same rule as the profile's permanent pool.
+//! `window_keys` remembers which entries a window reads; freeing one of them (only possible while unpinned) and
+//! releasing the pins both bump `weights_epoch`, which is part of the graph key, so a set recorded before is retired.
+//! Everything is `&self` (cells): the assembly holds the cache by shared reference while a request runs.
 use super::*;
+
+/// The entries a window reads, and whether the cache currently protects them.
+#[derive(Default)]
+pub(super) struct WindowPins {
+    keys: std::collections::HashSet<MoeWeightDescriptor>,
+    pinned: bool,
+}
 
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Keep the shared experts `keys` (from `ensure_original_verify_shared`) resident until `unpin_window`.
-    pub(in crate::qwen_forward) fn pin_for_window(&mut self, keys: &[[MoeWeightDescriptor; 4]]) -> Result<()> {
+    pub(in crate::qwen_forward) fn pin_for_window(&self, keys: &[[MoeWeightDescriptor; 4]]) -> Result<()> {
         if keys.iter().flatten().any(|key| !self.main.contains_key(key)) {
             return Err(Error::IdentityMismatch);
         }
-        self.window_pins.extend(keys.iter().flatten().copied());
+        let mut pins = self.window_pins.borrow_mut();
+        pins.keys = keys.iter().flatten().copied().collect();
+        pins.pinned = true;
         Ok(())
     }
 
     /// Release the pins: the entries can be evicted again, so a graph set that read them is no longer replayable.
-    pub(in crate::qwen_forward) fn unpin_window(&mut self) {
-        if !self.window_pins.is_empty() {
-            self.window_pins.clear();
-            self.raw_evictions = self.raw_evictions.wrapping_add(1);
+    pub(in crate::qwen_forward) fn unpin_window(&self) {
+        let mut pins = self.window_pins.borrow_mut();
+        if std::mem::take(&mut pins.pinned) {
+            self.raw_evictions.set(self.raw_evictions.get().wrapping_add(1));
         }
     }
 
-    /// Raw entries freed so far, plus the pins released: unchanged between two requests means every address a window
-    /// graph read is still the same live buffer.
+    /// Entries of the window freed so far, plus the pins released: unchanged between two requests means every tensor a
+    /// window graph read is still the live entry.
     pub(in crate::qwen_forward) fn weights_epoch(&self) -> u64 {
-        self.raw_evictions
+        self.raw_evictions.get()
     }
 
-    /// Account an entry the cache is about to free (the window reads raw entries only).
-    pub(super) fn note_eviction(&mut self, weight: &EncodedWeight<'ctx>) {
-        if matches!(weight, EncodedWeight::Raw(_)) {
-            self.raw_evictions = self.raw_evictions.wrapping_add(1);
+    pub(super) fn window_pinned(&self, key: &MoeWeightDescriptor) -> bool {
+        let pins = self.window_pins.borrow();
+        pins.pinned && pins.keys.contains(key)
+    }
+
+    /// Account an entry the cache is about to free: freeing one a window reads moves the epoch.
+    pub(super) fn note_eviction(&self, key: &MoeWeightDescriptor) {
+        if self.window_pins.borrow().keys.contains(key) {
+            self.raw_evictions.set(self.raw_evictions.get().wrapping_add(1));
         }
     }
 }

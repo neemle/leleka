@@ -72,7 +72,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             let key = self.eviction_key(&[])?;
             self.remove_lru_entry(key)?;
             let entry = self.main.remove(&key).ok_or(Error::IdentityMismatch)?;
-            self.note_eviction(&entry.weight);
+            self.note_eviction(&key);
             if entry.weight.close().is_err() {
                 self.failed.set(true);
                 return Err(Error::CudaExecution);

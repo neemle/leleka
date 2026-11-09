@@ -4,12 +4,12 @@ use super::original_verify_qsa_journal::{check_armed_window, image_addresses};
 #[allow(unused_imports)]
 use super::*;
 
-impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
+impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// EXACT Original commit: restore prewindow tail, append all maxT raw rows
     /// using accepted positions or -1. No batched-prompt rounding substitution.
     pub fn capture_commit_layer(
         &self,
-        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        journal: &OriginalVerifyGdnJournal<'ctx>,
         capture: &mut OriginalCapture<'_, 'ctx>,
         layer: usize,
     ) -> Result<()> {
@@ -42,7 +42,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     /// and records nothing.
     pub(crate) fn capture_commit_fused(
         &self,
-        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        journal: &OriginalVerifyGdnJournal<'ctx>,
         capture: &mut OriginalCapture<'_, 'ctx>,
     ) -> Result<bool> {
         self.validate_context(journal.context())?;
@@ -77,14 +77,14 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             layers[1][layer] = dead;
             layers[2][layer] = pooled;
             layers[3][layer] = block_pos;
-            layers[4][layer] = whole(self.context, self.gamma[layer], 512)?;
+            layers[4][layer] = whole(self.context, &self.gamma[layer], 512)?;
         }
         Ok(layers)
     }
     /// The launch words: the layer tables, the journal addresses, the positions, the sizes and the packed RoPE
     /// constants.
     fn fused_words(&self, layers: &[[u64; 12]; 5], io: [u64; 3], (t, max_cells): (usize, usize)) -> Result<Vec<u64>> {
-        let r = self.rope;
+        let r = &self.rope;
         let positions = self.positions_address()?;
         let pack = |a: f32, b: f32| (a.to_bits() as u64) | ((b.to_bits() as u64) << 32);
         let mut words: Vec<u64> = Vec::with_capacity(5 * 12 + 7 + 4);
@@ -105,6 +105,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         Ok(self
             .rope
             .positions
+            .as_ref()
             .map(|b| whole(self.context, b, crate::serving_context::geometry().cells() * 12))
             .transpose()?
             .unwrap_or(0))
@@ -113,7 +114,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     /// Caller records the tail snapshot before the first group's append.
     pub fn capture_append_rows(
         &self,
-        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        journal: &OriginalVerifyGdnJournal<'ctx>,
         capture: &mut OriginalCapture<'_, 'ctx>,
         layer: usize,
         rows: std::ops::Range<usize>,
@@ -123,7 +124,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     /// Records the row appends of `target` (`commit`: the steps come from the accepted-position words).
     pub(super) fn capture_append(
         &self,
-        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        journal: &OriginalVerifyGdnJournal<'ctx>,
         capture: &mut OriginalCapture<'_, 'ctx>,
         target: LayerRows,
         commit: bool,
@@ -135,14 +136,14 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let i = self.index(layer)?;
-        let gamma = whole(self.context, self.gamma[layer], 512)?;
+        let gamma = whole(self.context, &self.gamma[layer], 512)?;
         let commands = self.append_commands(journal, &i, (layer * t, begin..end), (commit, gamma))?;
         journal.submit_qsa(capture, commands)
     }
     /// One append command per row of the layer.
     fn append_commands(
         &self,
-        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        journal: &OriginalVerifyGdnJournal<'ctx>,
         i: &OriginalQsaResidentIndex<'ctx>,
         (layer_rows, rows): (usize, std::ops::Range<usize>),
         (commit, gamma): (bool, u64),
@@ -157,12 +158,12 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     }
     /// The kernel variant (analytic or table RoPE) and the fixed addresses of every row append of a layer.
     fn append_plan(&self, gamma: u64, is_commit: bool) -> Result<AppendPlan> {
-        let (name, cos, sin, max_pos) = match self.rope.angles {
+        let (name, cos, sin, max_pos) = match &self.rope.angles {
             Some((c, s, n)) => (
                 "verify_qsa_append_table",
-                whole(self.context, c, n * 128)?,
-                whole(self.context, s, n * 128)?,
-                n as i32,
+                whole(self.context, c, *n * 128)?,
+                whole(self.context, s, *n * 128)?,
+                *n as i32,
             ),
             None => ("verify_qsa_append_analytic", 0, 0, 0),
         };
@@ -172,7 +173,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     fn append_command(
         &self,
         plan: &AppendPlan,
-        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        journal: &OriginalVerifyGdnJournal<'ctx>,
         i: &OriginalQsaResidentIndex<'ctx>,
         (raw_row, row): (usize, usize),
     ) -> Result<Command> {
@@ -188,7 +189,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         Command::new(plan.name, [1, 1, 1], [256, 1, 1], 0, self.append_args(plan, &addresses, max_cells))
     }
     fn append_args(&self, plan: &AppendPlan, a: &AppendAddresses, max_cells: i32) -> Vec<Arg> {
-        let r = self.rope;
+        let r = &self.rope;
         vec![
             Arg::Address(a.raw),
             Arg::Address(a.step),
@@ -266,7 +267,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
 }
 /// The journal addresses of the fused commit: the raw index rows, the tail snapshots and the commit table. Their
 /// layer and row strides are affine, so the far ends are checked against the first.
-fn fused_io(journal: &OriginalVerifyGdnJournal<'_, '_>, t: usize) -> Result<[u64; 3]> {
+fn fused_io(journal: &OriginalVerifyGdnJournal<'_>, t: usize) -> Result<[u64; 3]> {
     let raw = journal.address("idx_raw_L", 0, 512)?;
     let snap = journal.address("tail_snap", 0, 1536)?;
     let commit = journal.address("commit", 0, (t + 2) * 4)?;

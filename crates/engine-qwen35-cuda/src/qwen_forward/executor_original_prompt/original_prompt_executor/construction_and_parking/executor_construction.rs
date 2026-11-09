@@ -264,6 +264,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     pub(in crate::qwen_forward) fn mtp_release_verifier(&mut self, binding: &ModelBinding) -> Result<()> {
         self.mtp_actor(binding)?.release_verifier_bindings().map_err(driver_error)
     }
+    /// End of a request whose verifier bank is kept for the next one (`LELEKA_DECODE_GRAPH_REUSE`): the drafter keeps
+    /// its programs bound to the bank and forgets what belongs to the request. See
+    /// `OriginalMtpActor::end_request_keep_bank`.
+    pub(in crate::qwen_forward) fn mtp_end_request_keep_bank(&mut self, binding: &ModelBinding) -> Result<()> {
+        self.mtp_actor(binding)?.end_request_keep_bank().map_err(driver_error)
+    }
     /// `MtpDrafter::device()`.
     pub(in crate::qwen_forward) fn mtp_device(&mut self, binding: &ModelBinding) -> Result<i32> {
         Ok(self.mtp_actor(binding)?.device())

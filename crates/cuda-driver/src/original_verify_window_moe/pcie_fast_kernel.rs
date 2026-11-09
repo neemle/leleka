@@ -146,11 +146,11 @@ impl OriginalVerifyExpertFormats {
         Ok(self.blob(layer)?.bytes)
     }
 }
-impl<'a, 'ctx> OriginalVerifyMoeBinding<'a, 'ctx> {
+impl<'ctx> OriginalVerifyMoeBinding<'ctx> {
     pub fn new(
         context: &Context<'_>,
         geometry: &OriginalVerifyGeometry,
-        layers: Vec<OriginalVerifyMoeLayerWeights<'a, 'ctx>>,
+        layers: Vec<OriginalVerifyMoeLayerWeights<'ctx>>,
         formats: OriginalVerifyExpertFormats,
     ) -> Result<Self> {
         let (n_embd, n_ff, experts) = (geometry.n, geometry.ff, geometry.experts);
@@ -165,7 +165,7 @@ impl<'a, 'ctx> OriginalVerifyMoeBinding<'a, 'ctx> {
     }
     pub fn validate_context(&self, context: &Context<'_>) -> Result<()> {
         for l in &self.layers {
-            for b in [l.router, l.gate_inp_shexp, l.gate_shexp, l.up_shexp, l.down_shexp] {
+            for b in [&l.router, &l.gate_inp_shexp, &l.gate_shexp, &l.up_shexp, &l.down_shexp] {
                 if !std::ptr::eq(context, b.context) {
                     return Err(Error::ContextMismatch);
                 }
@@ -181,11 +181,11 @@ impl<'a, 'ctx> OriginalVerifyMoeBinding<'a, 'ctx> {
         let l = self.layers.get(layer).ok_or(Error::InvalidQwenShape)?;
         let (n, f) = (self.n_embd, self.n_ff);
         Ok(MoeLayerAddrs {
-            router: exact_address(l.router, self.experts * n * 2)?,
-            gate_inp_shexp: exact_address(l.gate_inp_shexp, n * 2)?,
-            gate_shexp: shexp_address(l.gate_shexp, l.gate_shexp_type, (f, n))?,
-            up_shexp: shexp_address(l.up_shexp, l.up_shexp_type, (f, n))?,
-            down_shexp: shexp_address(l.down_shexp, l.down_shexp_type, (n, f))?,
+            router: exact_address(&l.router, self.experts * n * 2)?,
+            gate_inp_shexp: exact_address(&l.gate_inp_shexp, n * 2)?,
+            gate_shexp: shexp_address(&l.gate_shexp, l.gate_shexp_type, (f, n))?,
+            up_shexp: shexp_address(&l.up_shexp, l.up_shexp_type, (f, n))?,
+            down_shexp: shexp_address(&l.down_shexp, l.down_shexp_type, (n, f))?,
         })
     }
 }
@@ -206,15 +206,15 @@ fn shexp_address(b: &DeviceBuffer<'_>, ty: u32, (rows, k): (usize, usize)) -> Re
 /// The `new` admission of one layer's router and shared-expert buffers.
 fn admit_layer(
     context: &Context<'_>,
-    layer: &OriginalVerifyMoeLayerWeights<'_, '_>,
+    layer: &OriginalVerifyMoeLayerWeights<'_>,
     (n_embd, n_ff): (usize, usize),
     router_bytes: usize,
 ) -> Result<()> {
-    admit(context, layer.router, router_bytes)?;
-    admit(context, layer.gate_inp_shexp, n_embd * 2)?;
-    admit(context, layer.gate_shexp, n_ff * native_head_row_bytes(layer.gate_shexp_type, n_embd)?)?;
-    admit(context, layer.up_shexp, n_ff * native_head_row_bytes(layer.up_shexp_type, n_embd)?)?;
-    admit(context, layer.down_shexp, n_embd * native_head_row_bytes(layer.down_shexp_type, n_ff)?)?;
+    admit(context, &layer.router, router_bytes)?;
+    admit(context, &layer.gate_inp_shexp, n_embd * 2)?;
+    admit(context, &layer.gate_shexp, n_ff * native_head_row_bytes(layer.gate_shexp_type, n_embd)?)?;
+    admit(context, &layer.up_shexp, n_ff * native_head_row_bytes(layer.up_shexp_type, n_embd)?)?;
+    admit(context, &layer.down_shexp, n_embd * native_head_row_bytes(layer.down_shexp_type, n_ff)?)?;
     Ok(())
 }
 

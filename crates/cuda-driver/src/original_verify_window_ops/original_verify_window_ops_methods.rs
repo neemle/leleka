@@ -3,7 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
+impl<'ctx> OriginalVerifyWindowOps<'_, '_, 'ctx> {
     /// SIDE_MIXER (upstream `STRATA_SIDE_MIXER=2`, GDN part): the GDN gates and the gate projection run on side
     /// streams of the window's graph. Not in a split window (two row groups), as upstream.
     pub(super) fn side_gdn(&self) -> bool {
@@ -16,12 +16,7 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     pub(super) fn issue_gdn_side(&mut self, layer: usize, rows: Rows) -> Result<()> {
         let g = gdn_index(layer).ok_or(Error::InvalidQwenShape)?;
         self.capture.side_fork(0)?;
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::AlphaBeta,
-            self.capture,
-            g,
-            rows.begin..rows.end,
-        )?;
+        self.gdn_alpha_beta_kernel(g, rows)?;
         self.capture.side_end(0)?;
         self.capture.side_fork(1)?;
         self.plan_launch(|p| p.mmvq(layer, Projection::GdnGate, rows))?;
@@ -66,7 +61,7 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     pub(super) fn plan_group_offset(&self, group: usize) -> usize {
         group * self.plan().device_stride() * 4
     }
-    pub(super) fn journal(&self) -> &OriginalVerifyGdnJournal<'a, 'ctx> {
+    pub(super) fn journal(&self) -> &OriginalVerifyGdnJournal<'ctx> {
         &self.resources.base.journal
     }
     pub(super) fn submit(&mut self, commands: Vec<Command>) -> Result<()> {
