@@ -20,6 +20,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
             commands: RefCell::new(Vec::new()),
             t,
             failed: Cell::new(false),
+            verdict_in_graph: Cell::new(false),
         };
         if let Err(primary) = owner.allocate_buffers() {
             return combine(Err(primary), owner.close_inner());
@@ -32,14 +33,36 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         self.q8 = Some(context.allocate(t * self.head.n / 32 * 36)?);
         self.logits = Some(context.allocate(t * self.head.vocab * 4)?);
         let guard = context.enter()?;
-        let mapped = MappedAllocation::new(t * 4);
+        // the ids, then the finite verdict word (read only when the graph carries the scan)
+        let mapped = MappedAllocation::new(t * 4 + 4);
         let pop = guard.finish();
         if pop.is_err() {
             context.poison();
             context.retain_driver();
         }
         self.mapped = Some(combine(mapped, pop)?);
-        Ok(())
+        self.rearm_finite_verdict()
+    }
+    /// The verify graph of these rows ends with the finite scan and its store to the verdict word (set before capture).
+    pub(crate) fn set_finite_verdict_in_graph(&self, on: bool) {
+        self.verdict_in_graph.set(on);
+    }
+    pub(crate) fn finite_verdict_in_graph(&self) -> bool {
+        self.verdict_in_graph.get()
+    }
+    /// Device address of the verdict word, the destination of the graph's store.
+    pub(crate) fn finite_verdict_address(&self) -> Result<u64> {
+        self.mapped.as_ref().ok_or(Error::ContextPoisoned)?.address(self.t * 4, 4)
+    }
+    /// The word the graph stored, after a genuine drain: `Ok` when every logit was finite.
+    pub(crate) fn read_finite_verdict(&self) -> Result<()> {
+        let words = self.mapped.as_ref().ok_or(Error::ContextPoisoned)?.read_i32(self.t + 1)?;
+        crate::original_verify::finite_verdict::decode_verdict(words[self.t])
+    }
+    /// Back to "not written": a window whose graph did not store its verdict reads as an error, not as finite.
+    fn rearm_finite_verdict(&mut self) -> Result<()> {
+        let pending = crate::original_verify::finite_verdict::VERDICT_PENDING.to_le_bytes();
+        self.mapped.as_mut().ok_or(Error::ContextPoisoned)?.write(self.t * 4, &pending)
     }
     pub fn rows(&self) -> usize {
         self.t
@@ -160,6 +183,9 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
     ) -> Result<NativeHeadSelection> {
         let NativeHeadSampling { position: pos0, params, history, history_len, enabled: head_sampling, .. } = sampling;
         self.check_sampling_request(stream, &params, history_len, pos0)?;
+        if self.finite_verdict_in_graph() {
+            self.rearm_finite_verdict()?;
+        }
         self.commands.borrow_mut().clear();
         if head_sampling && sampling_needed(&params, history.is_some()) {
             self.sample_on_stream(stream, sampling)?;

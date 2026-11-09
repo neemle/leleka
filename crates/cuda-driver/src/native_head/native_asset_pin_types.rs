@@ -93,10 +93,13 @@ pub struct OriginalNativeHeadRows<'ctx> {
     pub(super) mixed: Option<DeviceBuffer<'ctx>>,
     pub(super) q8: Option<DeviceBuffer<'ctx>>,
     pub(super) logits: Option<DeviceBuffer<'ctx>>,
+    /// `t` sampled ids, then one word: the finite verdict of the logits when the graph carries it.
     pub(super) mapped: Option<MappedAllocation>,
     pub(super) commands: RefCell<Vec<Command>>,
     pub(super) t: usize,
     pub(super) failed: Cell<bool>,
+    /// `LELEKA_SM120_ACCEPT_ON_DEVICE`: the verify graph of these rows ends with the finite scan (set before capture).
+    pub(super) verdict_in_graph: Cell<bool>,
 }
 pub struct NativeHeadFlight<'a, 'ctx> {
     pub(super) rows: &'a mut OriginalNativeHeadRows<'ctx>,
