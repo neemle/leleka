@@ -48,6 +48,7 @@ impl OriginalVerifyQsaPolicy {
             scores_multi: true,
             cluster_topk: false,
             attn_daily: false,
+            fused_prelude: false,
         }
     }
     /// Refuse every variant that has no genuine sealed owner, with its reason.

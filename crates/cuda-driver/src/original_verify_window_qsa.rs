@@ -181,6 +181,10 @@ pub struct OriginalVerifyQsaPolicy {
     /// merge as the Original's chunk and merge kernels. Off in `mode17()`; `record_literal_window` resolves it from the
     /// card and `LELEKA_SM120_ATTN_DAILY`.
     pub attn_daily: bool,
+    /// `LELEKA_SM120_FUSED_QSA_PRELUDE` (`fused_prelude.rs`): the K/V rows and the indexer rows
+    /// (with the tail snapshot) of a layer as one launch each, bitwise the same cells. Off in `mode17()`;
+    /// `record_literal_window` resolves it from the card, the environment and the seal of its two modules.
+    pub fused_prelude: bool,
 }
 
 /// The resolved `rope_scaling()` constants of the window (`OriginalVerifyRope` without its tables).
@@ -302,5 +306,7 @@ use assets::max_blocks;
 use assets::scratch_floats;
 #[allow(unused_imports)]
 pub(crate) use assets::shared_attributes;
+#[path = "original_verify_window_qsa/fused_prelude.rs"]
+pub(crate) mod fused_prelude;
 #[path = "original_verify_window_qsa/qsa_window.rs"]
 mod qsa_window;

@@ -39,9 +39,13 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     fn issue_indexer_chain(&mut self, layer: QsaSideLayer) -> Result<()> {
         let QsaSideLayer { q, rows, batched } = layer;
         self.plan_launch(|p| p.qsa_index_k(q, rows, batched))?;
-        let base = &self.resources.base;
-        base.qsa.capture_tail_snapshot(&base.journal, self.capture, q)?;
-        base.qsa.capture_append_rows(&base.journal, self.capture, q, rows.begin..rows.end)?;
+        if let Some(image) = self.fused_index_image(q)? {
+            self.issue_index_rows(q, rows, image)?;
+        } else {
+            let base = &self.resources.base;
+            base.qsa.capture_tail_snapshot(&base.journal, self.capture, q)?;
+            base.qsa.capture_append_rows(&base.journal, self.capture, q, rows.begin..rows.end)?;
+        }
         self.plan_launch(|p| p.qsa_index_q_path(q, rows, batched))?;
         self.plan_launch(|p| p.qsa_block_scores_topk(q, rows))
     }

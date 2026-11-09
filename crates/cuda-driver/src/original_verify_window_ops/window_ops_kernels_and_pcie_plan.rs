@@ -97,6 +97,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         if self.side_qsa() {
             return Ok(()); // issued on side stream 0 by `issue_qsa_side`
         }
+        if self.fused_index_image(layer)?.is_some() {
+            return Ok(()); // the snapshot is the first step of the fused indexer launch of `qsa_indexer_append`
+        }
         let base = &self.resources.base;
         base.qsa.capture_tail_snapshot(&base.journal, self.capture, layer)
     }
@@ -106,6 +109,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     fn qsa_indexer_append(&mut self, layer: usize, rows: Rows) -> Result<()> {
         if self.side_qsa() {
             return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
+        if let Some(image) = self.fused_index_image(layer)? {
+            return self.issue_index_rows(layer, rows, image);
         }
         let base = &self.resources.base;
         base.qsa.capture_append_rows(&base.journal, self.capture, layer, rows.begin..rows.end)

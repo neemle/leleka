@@ -10,7 +10,7 @@ use super::gr::{self, GrConfig, HcAddrs, HeadAddrs, PleAddrs, PleConfig};
 use super::kernels::{ArenaMap, Launch};
 use super::moe::{self, MoeKnobs, MoeLayerAddrs, OriginalVerifyExpertFormats};
 use super::proj::{self, GdnProjectionAddrs, QsaProjectionAddrs};
-use super::qsa::{QsaLayerAddrs, QsaRope, QsaWindow};
+use super::qsa::{QsaLayerAddrs, QsaRope, QsaWindow, fused_prelude::IndexImage};
 use super::window_plan::{gdn_index, qsa_index};
 use super::window_record::{ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowPolicy};
 use crate::{Error, Result};
@@ -134,6 +134,10 @@ impl<'p> Planner<'p> {
     }
     pub(crate) fn qsa_kv_append(&self, q: usize, rows: Rows) -> Result<Vec<Launch>> {
         self.qsa_window()?.kv_append(q, &self.weights.qsa(q)?, rows)
+    }
+    /// `LELEKA_SM120_FUSED_QSA_PRELUDE`: the layer's tail snapshot and indexer append rows as one launch.
+    pub(crate) fn qsa_index_rows(&self, q: usize, rows: Rows, image: &IndexImage) -> Result<Vec<Launch>> {
+        Ok(vec![self.qsa_window()?.index_rows(q, image, rows)?])
     }
     pub(crate) fn qsa_q_path(&self, q: usize, rows: Rows, batched: bool) -> Result<Vec<Launch>> {
         self.qsa_window()?.q_path(q, &self.weights.qsa(q)?, rows, batched)

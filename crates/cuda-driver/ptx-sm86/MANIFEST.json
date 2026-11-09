@@ -2726,6 +2726,20 @@
    "problems": [
     "not built for sm_86 by design (claude/draft-round): LELEKA_DRAFT_FUSED_COMMIT is opt-in and original_verify_schedule.rs::record_commit fuses only on a compute capability 12 card, so an sm_86 build never loads this module"
    ]
+  },
+  {
+   "name": "original_verify_window_qsa_kv_rows.ptx",
+   "sm120_path": "crates/cuda-driver/src/original_verify_window_qsa_kv_rows.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/verify-qsa-fused-prelude): LELEKA_SM120_FUSED_QSA_PRELUDE is an opt-in compute capability 12 decode switch (original_verify_window_sm120.rs), so an sm_86 build never loads this module"
+   ]
+  },
+  {
+   "name": "original_verify_window_qsa_index_rows.ptx",
+   "sm120_path": "crates/cuda-driver/src/original_verify_window_qsa_index_rows.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/verify-qsa-fused-prelude): LELEKA_SM120_FUSED_QSA_PRELUDE is an opt-in compute capability 12 decode switch (original_verify_window_sm120.rs), so an sm_86 build never loads this module"
+   ]
   }
  ],
  "portable_no_companion_needed": [
