@@ -108,6 +108,8 @@ mod original_verifier;
 mod original_verify_window_ops_methods;
 #[path = "original_verify_window_ops/side_qsa_branches.rs"]
 mod side_qsa_branches;
+#[path = "original_verify_window_ops/side_shared_expert.rs"]
+mod side_shared_expert;
 #[path = "original_verify_window_ops/window_ops_kernels_and_pcie_plan.rs"]
 mod window_ops_kernels_and_pcie_plan;
 #[allow(unused_imports)]

@@ -7,7 +7,7 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     /// SIDE_MIXER (upstream `STRATA_SIDE_MIXER=2`, GDN part): the GDN gates and the gate projection run on side
     /// streams of the window's graph. Not in a split window (two row groups), as upstream.
     pub(super) fn side_gdn(&self) -> bool {
-        self.policy.side_mixer && self.groups == 1 && self.capture.has_side()
+        self.policy.side.gdn && self.groups == 1 && self.capture.has_side()
     }
     /// The branch of one GDN layer. The gates (`gdn_alpha_beta`) read only the mixed activations, the gate projection
     /// only their q8_1 blocks; both are complete before the qkv projection starts, and the qkv projection, the conv

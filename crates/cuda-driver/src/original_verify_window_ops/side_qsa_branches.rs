@@ -24,7 +24,7 @@ pub(super) struct QsaSideLayer {
 impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     /// The QSA layers run their indexer and query chains on side streams (not in a split window, as upstream).
     pub(super) fn side_qsa(&self) -> bool {
-        self.policy.side_qsa && self.groups == 1 && self.capture.has_side()
+        self.policy.side.qsa && self.groups == 1 && self.capture.has_side()
     }
     /// Fork the indexer chain on side stream 0 and the query chain on side stream 1.
     pub(super) fn issue_qsa_side(&mut self, layer: QsaSideLayer) -> Result<()> {

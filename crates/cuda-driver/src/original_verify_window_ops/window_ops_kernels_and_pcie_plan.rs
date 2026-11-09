@@ -150,6 +150,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.resources.base.journal.capture_doorbell(self.capture, rows.begin, rows.end)
     }
     fn shared_expert(&mut self, layer: usize, rows: Rows, dec_batch: bool) -> Result<()> {
+        if self.side_shared() {
+            return self.issue_shared_expert_side(layer, rows, dec_batch);
+        }
         self.plan_launch(|p| p.shared_expert(layer, rows, dec_batch))
     }
     fn quantize_expert_input(&mut self, _layer: usize, rows: Rows) -> Result<()> {
@@ -225,6 +228,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.hit_add(rows))
     }
     fn combine(&mut self, _layer: usize, rows: Rows, batched: bool) -> Result<()> {
+        if self.side_shared() {
+            self.capture.side_join(0)?; // the combine adds the shared expert's rows
+        }
         self.plan_launch(|p| p.combine(rows, batched))
     }
     fn final_write(&mut self, rows: Rows) -> Result<()> {

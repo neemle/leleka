@@ -26,7 +26,7 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         let mut resources = resources;
         resources.prepare(&policy)?;
         // SIDE_MIXER: this recording's capture creates the two side streams (a split window just leaves them unused)
-        crate::original_gpu_schedule::set_side_streams_wanted(policy.side_mixer || policy.side_qsa);
+        crate::original_gpu_schedule::set_side_streams_wanted(policy.side.any());
         let recorded = self.record_window(t, resources, |capture, resources, groups| {
             // The recorder re-validates the shape; the groups come from `set_split`.
             let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy };
@@ -80,14 +80,13 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, pol
     let want = sm120::Sm120Switches::from_env(major, minor);
     policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
     policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
-    policy.side_mixer = policy.side_mixer || want.side_mixer;
-    policy.side_qsa = policy.side_qsa || want.side_qsa;
+    policy.side = policy.side.union(want.side_branches());
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| {
         eprintln!(
-            "leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side_mixer={} side_qsa={} \
+            "leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side={:?} \
              (compute capability {major}.{minor}, requested {want:?})",
-            policy.qsa.attn_daily, policy.gu_swiglu, policy.side_mixer, policy.side_qsa
+            policy.qsa.attn_daily, policy.gu_swiglu, policy.side
         )
     });
     Ok(())
