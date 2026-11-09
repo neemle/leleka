@@ -234,7 +234,8 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         self.raise_after_copies(copy, flag_b, write)
     }
 
-    /// The copy kernel reads the bank's registered bytes inside the graph: keep the bank retained until the window's fence.
+    /// The copy kernel reads the bank's registered bytes inside the graph: the bank stays retained until the window's
+    /// fence.
     fn retain_for_copy_kernel(
         &mut self,
         plan: &OriginalVerifyGpuPlan,
