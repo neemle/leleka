@@ -21,9 +21,9 @@ No per-step figure exists for A1-A3; each is a `not measured` row that needs a s
 
 | id | step | LEL | VANL | difference | source | owner | status |
 | --- | --- | ---: | ---: | ---: | --- | --- | --- |
-| A1 | HTTP, gateway and proxy time per request | not measured per step | not measured per step | the sum 'rest' per request is Q10: 22 ms against 32 ms | LOG | hex-finish | open |
-| A2 | tokenizer and prompt assembly | not measured | not measured | n/a | none | hex-finish | open |
-| A3 | prefix-cache lookup and import (cached tokens per request, import time) | not measured | not measured | n/a (replay logs `cached_tokens`; import time only in `last_import_split`) | none | hex-finish | open |
+| A1 | HTTP, gateway and proxy time per request | probe pending (jobs `pr-lel`, `pr-van`, empty-request probe `pf_probe.py`) | not measured per step | the sum 'rest' per request is Q10: 22 ms against 32 ms | LOG | hex-finish | fixing (probe queued) |
+| A2 | tokenizer and prompt assembly | probe pending (long cached prompt minus tiny prompt) | not measured | n/a | none | hex-finish | fixing (probe queued) |
+| A3 | prefix-cache lookup and import (cached tokens per request, import time) | PROFILE `runs/dc1` (60 requests): `request.resume` 2.53 + `ctrl.begin_request` 0.60 + `prefix.import_session` 0.80 + `prefix.draft_resume_at` 1.05 + `prefix.mtp_kv_restore` 0.61 + `prefix.layer_index` 0.38 = 5.97 ms per request | not measured | n/a (replay logs `cached_tokens`; import time only in `last_import_split`) | none | hex-finish | fixing (VANL by the probe; if the LEL sum is larger, the instrumented copy of vanilla gives the split) |
 | Q10 | gateway, proxy, serialization ("rest" per request) | 22 ms | 32 ms | -10 ms | LOG | hex-finish | proved-equal (LEL ahead) |
 
 ## B. Prefill (chunks, expert ring and copies, refill, QSA, GDN, first token), then the hand-over to decode
@@ -31,15 +31,18 @@ No per-step figure exists for A1-A3; each is a `not measured` row that needs a s
 | id | step | LEL | VANL | difference | source | owner | status |
 | --- | --- | ---: | ---: | ---: | --- | --- | --- |
 | Q8 | request time per output token, prefill + decode | 0.59 + 5.63 = 6.22 ms | 0.36 + 4.61 = 4.97 ms | +1.25 ms (decode +1.02, prefill +0.23) | LOG | both | open |
-| Q1 | prefill per request at equal uncached tokens | 726 ms | 431 ms | +295 ms | LOG | hex-finish | open |
+| Q1 | prefill per request at equal uncached tokens | 726 ms | 431 ms | +295 ms. Ladder (`LELEKA_PREFILL_LOAN_TIERS=1`) paired on the sparse holder, n=5 blocks: -3.1 s per 30-request session +-0.5; <= 2048 new tokens -151 ms per request (faster in 19 of 19); n=10 in `pf-ab4` | LOG | hex-finish | fixing (profile switch ready, commit after `pf-ab4`) |
 | Q2 | prefill latency by uncached tokens (< 64, 64-256, 256-1024, 1024-4096, >= 4096), median ms | 430, 530, 722, 1002, 4405 | 268, 292, 435, 715, 2184 | +162, +238, +287, +287, +2221 | LOG | hex-finish | open |
 | Q3 | prefill throughput over uncached tokens | 930-1050 tok/s | 1460-1560 tok/s | -35 % | LOG | hex-finish | open |
-| Q4 | `prefill.read` fixed part (581 ms + 0.134 ms per token; 485 ms for 239 tokens) | 485-581 ms | whole prefill of that size class 292 ms | +193 and more | PROFILE | hex-finish | open |
-| Q5 | `moe.ring` in a small tail (72-80 % of the chunk, 48 layers x 7.4 ms, 355 ms for 238 tokens) | 355 ms | vanilla reads tails of up to 64 tokens through verify windows | +355 ms for the smallest tails | PROFILE `prof-l5` | hex-finish | open |
+| Q4 | `prefill.read` fixed part (581 ms + 0.134 ms per token; 485 ms for 239 tokens) | 485-581 ms | whole prefill of that size class 292 ms | +193 and more | PROFILE | hex-finish | open: root cause found (see Q5) |
+| Q5 | `moe.ring` in a small tail (72-80 % of the chunk, 48 layers x 7.4 ms, 355 ms for 238 tokens) | 355 ms | vanilla reads tails of up to 64 tokens through verify windows | +355 ms for the smallest tails. Root cause: `prompt_options` (`original_serve_stack_prefill_phase.rs`) sets `force_batched: true`; the planner already emits `PromptPath::Verify` actions for tails <= 64 tokens but the executor's `verify_window` hook (`original_prompt_executor_drop.rs:63`) is not implemented | PROFILE `prof-l5` | hex-finish | fixing (design pending) |
 | B1 | prefill GDN and QSA stages of a small tail (per stage split) | `prof-l5/Q.1` has moe, moe.ring, gdn, qsa, input per chunk | none for vanilla | n/a | PROFILE | hex-finish | open |
 | B2 | first token sampling and publication after prefill | not measured | not measured | n/a | none | hex-finish | open |
 | Q6 | `prefill.refill` of the lent expert slots (2,226 copy spans) | 137-140 ms per request | none | +138 ms; deferring it into the decode assembly (`LELEKA_REFILL_DEFER`): decode -0.92 % (CI -1.63..-0.21), end-to-end +0.56 % (CI -0.15..+1.27) | PROFILE, A/B `ab-l5v2` | hex-finish | fixing |
 | Q7 | `decode.assemble` (graph re-recording per request: `record_all` 83 ms of 98-109 ms, nine graphs, 54-62 capture + 27-30 instantiate) | 98-109 ms per request | none (vanilla keeps its graphs) | +98-109 ms | PROFILE | device | open |
+| B3 | prefix-cache parking in the request path (`prefix.export_kv` 19.0 + `export_index` 2.3 + `park_tail` 14.7 + `park_block` 6.5 + `after_prefill` 9.4 + `after_chunk` 0.7 + `after_decode` 12.5, mean per request) | 65.1 ms | vanilla parks the conversation (checkpoints) inside its own prompt time, not separable | n/a until the instrumented vanilla | PROFILE `runs/dc1` | hex-finish | open: move off the critical path (asynchronous parking after the first token) |
+| B4 | `decode.disassemble` | 11.7 ms per request | none | +11.7 ms | PROFILE `runs/dc1` | hex-finish | open |
+| B5 | `cpu.admit` (819 calls per request) | 43.2 ms per request | not measured | n/a | PROFILE `runs/dc1` | hex-finish | open |
 
 ## C. Decode round: summary, then draft, verify graph, accept, commit, publication, next round
 
@@ -55,8 +58,8 @@ Round-level totals first (they are the sum of the steps below).
 
 | id | step | LEL | VANL | difference | source | owner | status |
 | --- | --- | ---: | ---: | ---: | --- | --- | --- |
-| O9 | draft chain steps and idle between them | 0.27 | not given | +0.27 | ORCH | hex-finish | open |
-| O8 | draft finite and q8 guard checks (`mtp_original_finite` 158.8 x 0.87 us, `mtp_original_q8_guard` 28 x 0.87 us per round, 186.8 launches) | 0.162 | none | +0.162 | CUPTI | hex-finish | open |
+| O9 | draft chain steps and idle between them | 0.272 ms per round (2.38 boundaries x 114 us) | idle inside the draft 0.52 ms on 4.5 streams (draft span at equal steps: 1.83 against 1.85) | +0.27 | ORCH | hex-finish | fixing: S1 `LELEKA_DRAFT_CHAIN_PIPELINE` (code `1ab37e408`, opt-in; all chain steps of a greedy draft with min_p 0 enqueued back to back, one drain, flags read once); package `pkg-s1`, identity and profile pair `s1-id1`, paired A/B `s1-ab1` |
+| O8 | draft finite and q8 guard checks (`mtp_original_finite` 158.8 x 0.87 us, `mtp_original_q8_guard` 28 x 0.87 us per round, 186.8 launches) | 0.162 | none | +0.162 | CUPTI | hex-finish | open (S2': cheaper checks with the same detection) |
 | K13 | draft chain role total (chain GR kernels, `mtp_*`) | 3.544 | 2.471 | +1.073 (includes the draft head and checks of R3 and O8; VANL books its draft in the shared GR kernels) | CUPTI role table | hex-finish | open |
 | O12 | draft finish follows the window width (0.93 ms at T 3.0, 2.5 ms at T 6.2) | window price | | part of the +3.1 ms for +0.65 tokens per round | PROFILE | hex-finish | open |
 | O2 | kernels outside big graphs | 630 | 147 | +483 | CUPTI | hex-finish | open |
