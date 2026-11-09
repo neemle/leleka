@@ -30,6 +30,8 @@ macro_rules! blank_cache {
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             adaptive_shared: None,
             age: 0,
+            window_pins: Default::default(),
+            raw_evictions: 0,
             failed: Cell::new(false),
             bank: None,
             dense: Vec::new(),

@@ -21,10 +21,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod graphs;
 mod port;
 mod prefix;
 mod stack;
 
+pub(crate) use graphs::GraphBook;
 pub(crate) use prefix::{FakeBlock, FakeState};
 pub(crate) use stack::FakeStack;
 

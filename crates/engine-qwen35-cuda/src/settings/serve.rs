@@ -31,6 +31,10 @@ pub(crate) struct ServeSettings {
     /// `LELEKA_DRAFT_CHAIN_PIPELINE` is `1` or `on`: the MTP chain steps of a greedy draft run back to back, one
     /// stream drain for the run (identity and paired A/B of docs/experiments/decode-tail-5090.md).
     pub(crate) draft_chain_pipeline: bool,
+    /// `LELEKA_DECODE_GRAPH_REUSE` is `1` or `on`: keep the assembled decode graphs for the next request when nothing
+    /// they bake in changed (OFF by default; docs/experiments/decode-graph-reuse.md). The stack refuses the reuse
+    /// (and records every request, as without the switch) until the verify bank has its re-arm API.
+    pub(crate) decode_graph_reuse: bool,
 }
 
 impl ServeSettings {
@@ -47,6 +51,7 @@ impl ServeSettings {
             cpu_pool_plan: equals(env, "LELEKA_CPU_POOL_PLAN", "on"),
             prefill_loan_tiers: one_of(env, "LELEKA_PREFILL_LOAN_TIERS", &["1", "on"]),
             draft_chain_pipeline: one_of(env, "LELEKA_DRAFT_CHAIN_PIPELINE", &["1", "on"]),
+            decode_graph_reuse: one_of(env, "LELEKA_DECODE_GRAPH_REUSE", &["1", "on"]),
         }
     }
 }

@@ -96,3 +96,11 @@ fn the_draft_chain_pipeline_is_one_or_on_and_off_by_default() {
         assert_eq!(serve(&[("LELEKA_DRAFT_CHAIN_PIPELINE", value)]).draft_chain_pipeline, want, "pipeline {value:?}");
     }
 }
+
+#[test]
+fn the_decode_graph_reuse_is_one_or_on_and_off_by_default() {
+    assert!(!serve(&[]).decode_graph_reuse);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_DECODE_GRAPH_REUSE", value)]).decode_graph_reuse, want, "reuse {value:?}");
+    }
+}
