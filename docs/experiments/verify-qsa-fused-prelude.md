@@ -90,7 +90,7 @@ Both PTX files were compiled with nvcc 13.2.86 on the server (compile only, `/da
 verify-qsa-fused-prelude/`), recompiled once to confirm identical bytes, and pinned (`original_verify_window_qsa/fused_prelude.rs`
 `KV_ROWS.sha`, `INDEX_ROWS.sha`); recipes in `scripts/gpu-bringup/extra-seal-plan.json` (group `verify-qsa-prelude`), sm_86
 companions are "not built by design" in `ptx-sm86/MANIFEST.json`. The switch resolves off when a pin does not match
-(`qsa_prelude::resolve`).
+(`fused_prelude::resolve`).
 
 ## 7. What to look at in the CUPTI window
 
