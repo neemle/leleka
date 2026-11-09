@@ -28,6 +28,11 @@ pub const fn qsa_index(layer: usize) -> Option<usize> {
     if is_qsa_layer(layer) { Some(layer / 4) } else { None }
 }
 
+/// Layer index of QSA layer `q` among all layers (the inverse of `qsa_index`).
+pub const fn qsa_layer(q: usize) -> usize {
+    q * 4 + 3
+}
+
 /// Groups of a T-token window: split windows of at least two rows use two.
 pub const fn window_groups(t: usize, split: bool) -> usize {
     if split && t >= 2 { 2 } else { 1 }
@@ -135,6 +140,7 @@ mod tests {
         assert_eq!(gdn, (0..36).collect::<Vec<_>>(), "GDN indices are dense and ordered");
         let q: Vec<usize> = (0..WINDOW_LAYERS).filter_map(qsa_index).collect();
         assert_eq!(q, (0..12).collect::<Vec<_>>());
+        assert!((0..12).all(|i| qsa_index(qsa_layer(i)) == Some(i)));
         assert_eq!((gdn_index(4), gdn_index(3), qsa_index(3), qsa_index(4)), (Some(3), None, Some(0), None));
     }
 

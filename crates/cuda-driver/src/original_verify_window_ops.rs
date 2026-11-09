@@ -29,7 +29,7 @@ use super::planner::{Planner, WindowWeights};
 use super::proj::{self, GdnProjectionAddrs, OriginalVerifyProjBinding, QsaProjectionAddrs};
 use super::qsa::{self, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, QsaLayerAddrs, QsaRope};
 use super::sm120;
-use super::window_plan::gdn_index;
+use super::window_plan::{gdn_index, qsa_layer};
 use super::window_plan::{PlanLayout, WINDOW_LAYERS, staging_blobs_per_group};
 use super::window_record::{ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window};
 use super::*;
@@ -106,6 +106,10 @@ pub use all_window_assets::unsealed_window_assets;
 mod original_verifier;
 #[path = "original_verify_window_ops/original_verify_window_ops_methods.rs"]
 mod original_verify_window_ops_methods;
+#[path = "original_verify_window_ops/side_qsa_branches.rs"]
+mod side_qsa_branches;
+#[path = "original_verify_window_ops/side_shared_expert.rs"]
+mod side_shared_expert;
 #[path = "original_verify_window_ops/window_ops_kernels_and_pcie_plan.rs"]
 mod window_ops_kernels_and_pcie_plan;
 #[allow(unused_imports)]

@@ -76,12 +76,43 @@ pub(crate) fn gu_swiglu_entry(ty: u32) -> Option<&'static str> {
 pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = false;
 pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_MIXER: bool = false;
+pub(crate) const DEFAULT_ON_SIDE_QSA: bool = false;
+pub(crate) const DEFAULT_ON_SIDE_SHARED: bool = false;
+
+/// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
+/// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
+/// expert stream).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SideBranches {
+    pub gdn: bool,
+    pub qsa: bool,
+    pub shared_expert: bool,
+}
+impl SideBranches {
+    pub const NONE: Self = Self { gdn: false, qsa: false, shared_expert: false };
+    /// Some part needs the side streams.
+    pub const fn any(self) -> bool {
+        self.gdn || self.qsa || self.shared_expert
+    }
+    /// The parts either side takes.
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            gdn: self.gdn || other.gdn,
+            qsa: self.qsa || other.qsa,
+            shared_expert: self.shared_expert || other.shared_expert,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sm120Switches {
     pub attn_daily: bool,
     pub gu_swiglu: bool,
     pub side_mixer: bool,
+    /// The QSA part of upstream's `STRATA_SIDE_MIXER=2`: the indexer chain and the query chain on side streams.
+    pub side_qsa: bool,
+    /// The shared expert on a side stream, beside the routed experts.
+    pub side_shared: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -117,11 +148,18 @@ impl Sm120Switches {
         // the kernels are sm_120 PTX (no sm_86 companion): a card below 12.x never takes a switch, whatever the
         // variable says
         let capable = major >= 12;
+        let switch = |variable: &str, default_on: bool| capable && one(&get, variable, sm120 && default_on);
         Self {
-            attn_daily: capable && one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY),
-            gu_swiglu: capable && one(&get, "LELEKA_SM120_GU_SWIGLU", sm120 && DEFAULT_ON_GU_SWIGLU),
-            side_mixer: capable && one(&get, "LELEKA_SM120_SIDE_MIXER", sm120 && DEFAULT_ON_SIDE_MIXER),
+            attn_daily: switch("LELEKA_SM120_ATTN_DAILY", DEFAULT_ON_ATTN_DAILY),
+            gu_swiglu: switch("LELEKA_SM120_GU_SWIGLU", DEFAULT_ON_GU_SWIGLU),
+            side_mixer: switch("LELEKA_SM120_SIDE_MIXER", DEFAULT_ON_SIDE_MIXER),
+            side_qsa: switch("LELEKA_SM120_SIDE_QSA", DEFAULT_ON_SIDE_QSA),
+            side_shared: switch("LELEKA_SM120_SIDE_SHARED", DEFAULT_ON_SIDE_SHARED),
         }
+    }
+    /// The side-stream parts these switches ask for.
+    pub const fn side_branches(self) -> SideBranches {
+        SideBranches { gdn: self.side_mixer, qsa: self.side_qsa, shared_expert: self.side_shared }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
         let s = Self::resolve(major, minor, |k| std::env::var(k).ok());
@@ -129,6 +167,8 @@ impl Sm120Switches {
             attn_daily: overridden(&OVERRIDE_ATTN_DAILY, s.attn_daily),
             gu_swiglu: overridden(&OVERRIDE_GU_SWIGLU, s.gu_swiglu),
             side_mixer: overridden(&OVERRIDE_SIDE_MIXER, s.side_mixer),
+            side_qsa: s.side_qsa,
+            side_shared: s.side_shared,
         }
     }
 }
@@ -187,6 +227,26 @@ mod tests {
         assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_MIXER", "1")])).side_mixer);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_MIXER", "0")])).side_mixer);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_PERF", "0")])).side_mixer);
+    }
+
+    #[test]
+    fn side_qsa_follows_its_own_variable_and_the_master_switch() {
+        assert_eq!(Sm120Switches::resolve(12, 0, env(&[])).side_qsa, DEFAULT_ON_SIDE_QSA);
+        assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_QSA", "1")])).side_qsa);
+        assert!(!Sm120Switches::resolve(8, 6, env(&[("LELEKA_SM120_SIDE_QSA", "1")])).side_qsa);
+        assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_QSA", "0")])).side_qsa);
+    }
+
+    #[test]
+    fn side_shared_follows_its_own_variable_and_the_branches_union() {
+        assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_SHARED", "1")])).side_shared);
+        assert!(!Sm120Switches::resolve(8, 6, env(&[("LELEKA_SM120_SIDE_SHARED", "1")])).side_shared);
+        const PAIR: [(&str, &str); 2] = [("LELEKA_SM120_SIDE_SHARED", "1"), ("LELEKA_SM120_SIDE_QSA", "1")];
+        let both = Sm120Switches::resolve(12, 0, env(&PAIR)).side_branches();
+        assert_eq!(both, SideBranches { gdn: false, qsa: true, shared_expert: true });
+        assert!(both.any() && !SideBranches::NONE.any());
+        let gdn = SideBranches { gdn: true, ..SideBranches::NONE };
+        assert_eq!(both.union(gdn), SideBranches { gdn: true, qsa: true, shared_expert: true });
     }
 
     #[test]

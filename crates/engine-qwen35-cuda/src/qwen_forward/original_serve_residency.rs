@@ -283,7 +283,7 @@ use split_group_pcie::adapt_decay;
 #[allow(unused_imports)]
 use split_group_pcie::adapt_tuning;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use split_group_pcie::choose_swaps;
+pub(in crate::qwen_forward) use split_group_pcie::{choose_swaps, choose_swaps_by};
 #[cfg(test)]
 #[allow(unused_imports)]
 use split_group_pcie::choose_swaps_reference;
@@ -293,6 +293,8 @@ pub(in crate::qwen_forward) use split_group_pcie::pcie_locked_only;
 pub(in crate::qwen_forward) use split_group_pcie::split_group_pcie;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use split_group_pcie::{PcieSplitPolicy, RoutedGroup};
+mod swap_tie_order;
+pub(in crate::qwen_forward) use swap_tie_order::TieOrder;
 mod span_cache_and_pcie_lag;
 #[allow(unused_imports)]
 use span_cache_and_pcie_lag::span_cache_enabled;

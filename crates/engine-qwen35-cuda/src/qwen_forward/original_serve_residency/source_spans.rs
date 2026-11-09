@@ -256,11 +256,21 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
             }
         }
     }
+    /// How equal-gain swaps compete for the cap: the port's low-layer-first order unless `LELEKA_ADAPT_TIE_SPREAD`.
+    fn tie_order(&self) -> TieOrder {
+        if crate::settings::process().memory.adapt_tie_spread {
+            TieOrder::SpreadLayers { round: self.state.stats.adaptations }
+        } else {
+            TieOrder::LowLayerFirst
+        }
+    }
     /// The adaptive swaps chosen from the usage counts and queued onto the cache.
     fn queue_swaps(&mut self) -> Result<Vec<Swap>> {
         let cache = &*self.cache;
         let p = super::super::original_serve_profile::span("adapt.choose");
-        let swaps = choose_swaps(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), self.adapt_swaps);
+        let ties = self.tie_order();
+        let swaps =
+            choose_swaps_by(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), (self.adapt_swaps, ties));
         drop(p);
         let p = super::super::original_serve_profile::span("adapt.queue");
         for swap in &swaps {
