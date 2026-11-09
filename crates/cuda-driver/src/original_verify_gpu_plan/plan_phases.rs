@@ -219,15 +219,13 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         (kernel, staging, stride): (bool, u64, usize),
     ) -> Result<()> {
         let flag_b = self.flag_b_host_address()?;
-        if kernel {
-            if !plan.pcie.is_empty() {
+        if flag_b_route(kernel, pcie.is_some()) == FlagBRoute::AtOnce {
+            if kernel && !plan.pcie.is_empty() {
                 self.bank.retain_pcie_source(Rc::clone(pcie.as_ref().ok_or(Error::InvalidQwenShape)?.bank))?;
             }
             return self.raise_flag_b();
         }
-        let Some(source) = pcie else {
-            return self.raise_flag_b();
-        };
+        let source = pcie.ok_or(Error::InvalidQwenShape)?;
         if !plan.pcie.is_empty() {
             // The bank's registered bytes are read by the copy engine after this call returns: the bank
             // stays retained by the verifier until the window's copy-stream fence.
@@ -264,6 +262,24 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
             .ok_or(Error::ContextPoisoned)?
             .address(0, 4)
     }
+}
+
+/// Where a group's flag B is raised from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum FlagBRoute {
+    /// From the host at once.
+    AtOnce,
+    /// Queued on the copy stream behind the group's staging copies, so it lands only after them.
+    BehindStagingCopies,
+}
+
+/// The route of flag B for one group. Only a group staged by DMA waits for its copies; the copy kernel and a group
+/// without a PCIe source raise at once. Flag B is one monotone ring word shared by the groups of a window, so a window
+/// must not mix a staged group with an at-once group: the at-once raise of a later ring value would announce the
+/// earlier group's copies as landed. The product never mixes them: whether a PCIe source exists is `pcie_num > 0` of
+/// the round (`decode_parts.rs`), the same for every group of every window of that round.
+pub(super) const fn flag_b_route(copy_kernel: bool, has_pcie_source: bool) -> FlagBRoute {
+    if copy_kernel || !has_pcie_source { FlagBRoute::AtOnce } else { FlagBRoute::BehindStagingCopies }
 }
 
 /// Enqueues the host-to-device copies of every PCIe expert's spans into its staging slot: one batched call for all
