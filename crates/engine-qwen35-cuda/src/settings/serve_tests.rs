@@ -114,6 +114,7 @@ fn the_decode_graph_reuse_is_one_or_on_and_off_by_default() {
     assert!(!serve(&[]).decode_graph_reuse);
     for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
         assert_eq!(serve(&[("LELEKA_DECODE_GRAPH_REUSE", value)]).decode_graph_reuse, want, "reuse {value:?}");
+    }
 }
 
 #[test]
@@ -121,6 +122,7 @@ fn the_draft_check_merge_is_one_or_on_and_off_by_default() {
     assert!(!serve(&[]).draft_check_merge);
     for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
         assert_eq!(serve(&[("LELEKA_DRAFT_CHECK_MERGE", value)]).draft_check_merge, want, "merge {value:?}");
+    }
 }
 
 #[test]
