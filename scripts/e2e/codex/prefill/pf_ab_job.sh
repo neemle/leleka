@@ -21,6 +21,7 @@
 #   LT  as L with the bring-up trace (LELEKA_BRINGUP_TRACE=1: the driver error behind a failed chunk)
 #   C   as A with the draft chain pipeline (LELEKA_DRAFT_CHAIN_PIPELINE=1: the chain steps enqueued back to back, one drain)
 #   DT  as A with LELEKA_TRACE_DRAFT=1 (the draft-round identity lines)  MC  draft check merge (LELEKA_DRAFT_CHECK_MERGE=1)  MT = MC + DT  MCP = MC + profile
+#   RG  decode graph reuse across requests (LELEKA_DECODE_GRAPH_REUSE=1)  RGP = RG + profile  RGT = RG + draft trace
 #   GT  prefill GDN tensor-core scan (LELEKA_PREFILL_GDN_TC=1, EXPERIMENTAL, lossy)  GTP = GT + profile  GTD = GT + draft trace
 #   PF/PA parking fast / async (+P: with profile)   X = chain pipeline + check merge + parking fast (the group of host/draft switches)  XT = X + DT
 #   CP  as C with the step profile    AP  as A with the step profile (the pair for the host spans of the draft)
@@ -58,7 +59,7 @@ COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $
 for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
-  unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE LELEKA_DRAFT_CHAIN_PIPELINE LELEKA_PREFIX_PARK_FAST LELEKA_PREFIX_PARK_ASYNC LELEKA_DRAFT_CHECK_MERGE LELEKA_TRACE_DRAFT LELEKA_PREFILL_GDN_TC
+  unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE LELEKA_DRAFT_CHAIN_PIPELINE LELEKA_PREFIX_PARK_FAST LELEKA_PREFIX_PARK_ASYNC LELEKA_DRAFT_CHECK_MERGE LELEKA_TRACE_DRAFT LELEKA_PREFILL_GDN_TC LELEKA_DECODE_GRAPH_REUSE
   case $vb in
     A) ;;
     L) export LELEKA_PREFILL_LOAN_TIERS=1;;
@@ -70,6 +71,9 @@ for v in $VARS; do
     C) export LELEKA_DRAFT_CHAIN_PIPELINE=1;;
     CP) export LELEKA_DRAFT_CHAIN_PIPELINE=1 LELEKA_SERVE_PROFILE=1;;
     AP) export LELEKA_SERVE_PROFILE=1;;
+    RG) export LELEKA_DECODE_GRAPH_REUSE=1;;
+    RGP) export LELEKA_DECODE_GRAPH_REUSE=1 LELEKA_SERVE_PROFILE=1;;
+    RGT) export LELEKA_DECODE_GRAPH_REUSE=1 LELEKA_TRACE_DRAFT=1;;
     GT) export LELEKA_PREFILL_GDN_TC=1;;
     GTP) export LELEKA_PREFILL_GDN_TC=1 LELEKA_SERVE_PROFILE=1;;
     GTD) export LELEKA_PREFILL_GDN_TC=1 LELEKA_TRACE_DRAFT=1;;
