@@ -124,8 +124,8 @@ Structure first, then the layer steps in graph order: embed (R7), mixer half (V3
 
 | id | step | LEL | VANL | difference | source | owner | status |
 | --- | --- | ---: | ---: | ---: | --- | --- | --- |
-| S6 | `COMMIT_BATCH` + state-only GDN commit (commit graph 158 kernels, 0.463 ms) | not ported | on (`gdn_step_commit_layers` 0.9 per round, 0.095 ms) | estimate 0.25-0.35 | upstream plan, CUPTI | device | open |
-| O11 | commit graph (158 kernels, `verify_gdn_conv_commit` 36 x 1.7 us) | 0.463 | 0.095 (`gdn_step_commit_layers`) | +0.37 (S6) | CUPTI | device | open |
+| S6 | `COMMIT_BATCH` + state-only GDN commit (commit graph 158 kernels, 0.463 ms) | not ported | on (`gdn_step_commit_layers` 0.9 per round, 0.095 ms) | estimate 0.25-0.35 | upstream plan, CUPTI | device | fixing (the fused commit graph exists since draft-round: `LELEKA_DRAFT_FUSED_COMMIT=on`, 182 -> 4 nodes, GPU 516 -> 125 us, identity 2057/2057 rows and 1036/1036 draft-trace lines; it was never in the profile because the replay A/B called it neutral; now: section window `CF.1`/`CU.1` (`spd-sqf`) and identity `spd-sqid2` P2/P3 on this tree, then ON in the 5090 profiles) |
+| O11 | commit graph (158 kernels, `verify_gdn_conv_commit` 36 x 1.7 us) | 0.463 | 0.095 (`gdn_step_commit_layers`) | +0.37 (S6) | CUPTI | device | fixing (as S6) |
 | O10 | fused commit (`LELEKA_DRAFT_FUSED_COMMIT`) | measured | | -0.024 | ORCH | hex-finish | fixing |
 
 ## C5. Publication of the tokens, host work and syncs around the round
