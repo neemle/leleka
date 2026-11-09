@@ -67,5 +67,7 @@ use original_verify_rope::whole;
 mod original_verify_qsa_journal;
 #[path = "qsa_verification_commit/verify_qsa_journal_capture_commit.rs"]
 mod verify_qsa_journal_capture_commit;
+#[path = "qsa_verification_commit/verify_qsa_journal_index_image.rs"]
+mod verify_qsa_journal_index_image;
 #[path = "qsa_verification_commit/verify_qsa_journal_publish_discard.rs"]
 mod verify_qsa_journal_publish_discard;

@@ -78,6 +78,8 @@ pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_MIXER: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_QSA: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_SHARED: bool = false;
+/// The QSA prelude (K/V rows and indexer rows of a layer as one launch each, qsa/fused_prelude.rs).
+pub(crate) const DEFAULT_ON_FUSED_QSA_PRELUDE: bool = false;
 
 /// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
 /// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
@@ -113,6 +115,8 @@ pub struct Sm120Switches {
     pub side_qsa: bool,
     /// The shared expert on a side stream, beside the routed experts.
     pub side_shared: bool,
+    /// `LELEKA_SM120_FUSED_QSA_PRELUDE`: the K/V rows and the indexer rows of a QSA layer as one launch each.
+    pub fused_qsa_prelude: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -155,6 +159,7 @@ impl Sm120Switches {
             side_mixer: switch("LELEKA_SM120_SIDE_MIXER", DEFAULT_ON_SIDE_MIXER),
             side_qsa: switch("LELEKA_SM120_SIDE_QSA", DEFAULT_ON_SIDE_QSA),
             side_shared: switch("LELEKA_SM120_SIDE_SHARED", DEFAULT_ON_SIDE_SHARED),
+            fused_qsa_prelude: switch("LELEKA_SM120_FUSED_QSA_PRELUDE", DEFAULT_ON_FUSED_QSA_PRELUDE),
         }
     }
     /// The side-stream parts these switches ask for.
@@ -169,6 +174,7 @@ impl Sm120Switches {
             side_mixer: overridden(&OVERRIDE_SIDE_MIXER, s.side_mixer),
             side_qsa: s.side_qsa,
             side_shared: s.side_shared,
+            fused_qsa_prelude: s.fused_qsa_prelude,
         }
     }
 }
@@ -247,6 +253,19 @@ mod tests {
         assert!(both.any() && !SideBranches::NONE.any());
         let gdn = SideBranches { gdn: true, ..SideBranches::NONE };
         assert_eq!(both.union(gdn), SideBranches { gdn: true, qsa: true, shared_expert: true });
+    }
+
+    #[test]
+    fn fused_qsa_prelude_is_off_by_default_and_follows_its_own_variable() {
+        let on = |maj, min, e| Sm120Switches::resolve(maj, min, e).fused_qsa_prelude;
+        assert_eq!(on(12, 0, env(&[])), DEFAULT_ON_FUSED_QSA_PRELUDE);
+        assert!(!DEFAULT_ON_FUSED_QSA_PRELUDE && !on(12, 0, env(&[])));
+        assert!(on(12, 0, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "1")])));
+        assert!(!on(8, 6, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "1")])));
+        assert!(!on(12, 0, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "0")])));
+        // no other switch follows it
+        let all = Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "1")]));
+        assert_eq!(Sm120Switches { fused_qsa_prelude: false, ..all }, Sm120Switches::default());
     }
 
     #[test]

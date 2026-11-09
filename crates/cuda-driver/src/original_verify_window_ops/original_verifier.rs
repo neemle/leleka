@@ -81,6 +81,7 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, pol
     policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
     policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
     policy.side = policy.side.union(want.side_branches());
+    policy.qsa.fused_prelude = qsa::fused_prelude::resolve(policy.qsa.fused_prelude || want.fused_qsa_prelude);
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| {
         eprintln!(
