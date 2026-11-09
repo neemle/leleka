@@ -6,6 +6,7 @@
 use super::*;
 
 mod original_verify_window;
+mod verify_gdn_fused_step;
 mod verify_gdn_journal_ladder_logits_scan;
 mod verify_gdn_journal_stage_and_commit;
 mod verify_gdn_journal_window_launches;

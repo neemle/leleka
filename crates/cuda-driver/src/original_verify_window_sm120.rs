@@ -83,6 +83,9 @@ pub(crate) const DEFAULT_ON_SIDE_SHARED: bool = false;
 pub(crate) const DEFAULT_ON_ACCEPT_ON_DEVICE: bool = false;
 /// The QSA prelude (K/V rows and indexer rows of a layer as one launch each, qsa/fused_prelude.rs).
 pub(crate) const DEFAULT_ON_FUSED_QSA_PRELUDE: bool = false;
+// claude/verify-gdn-fused-kernels (original_verify_window_gdn_fused.rs): both off until a paired A/B and identity
+pub(crate) const DEFAULT_ON_FUSED_GDN: bool = false;
+pub(crate) const DEFAULT_ON_GDN_AB_UNROLL: bool = false;
 
 /// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
 /// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
@@ -122,6 +125,11 @@ pub struct Sm120Switches {
     pub accept_on_device: bool,
     /// `LELEKA_SM120_FUSED_QSA_PRELUDE`: the K/V rows and the indexer rows of a QSA layer as one launch each.
     pub fused_qsa_prelude: bool,
+    // ---- claude/verify-gdn-fused-kernels
+    /// `LELEKA_SM120_FUSED_GDN`: a GDN layer's conv, a/b gates and step as one launch (`sm120_gdn_fused.cu`).
+    pub fused_gdn: bool,
+    /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `STRATA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
+    pub gdn_ab_unroll: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -166,6 +174,8 @@ impl Sm120Switches {
             side_shared: switch("LELEKA_SM120_SIDE_SHARED", DEFAULT_ON_SIDE_SHARED),
             accept_on_device: switch("LELEKA_SM120_ACCEPT_ON_DEVICE", DEFAULT_ON_ACCEPT_ON_DEVICE),
             fused_qsa_prelude: switch("LELEKA_SM120_FUSED_QSA_PRELUDE", DEFAULT_ON_FUSED_QSA_PRELUDE),
+            fused_gdn: switch("LELEKA_SM120_FUSED_GDN", DEFAULT_ON_FUSED_GDN),
+            gdn_ab_unroll: switch("LELEKA_SM120_GDN_AB_UNROLL", DEFAULT_ON_GDN_AB_UNROLL),
         }
     }
     /// The side-stream parts these switches ask for.
@@ -182,6 +192,8 @@ impl Sm120Switches {
             side_shared: s.side_shared,
             accept_on_device: s.accept_on_device,
             fused_qsa_prelude: s.fused_qsa_prelude,
+            fused_gdn: s.fused_gdn,
+            gdn_ab_unroll: s.gdn_ab_unroll,
         }
     }
 }

@@ -51,36 +51,13 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.mmvq(layer, projection, rows))
     }
     fn gdn_conv(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::Conv,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_conv_stage(layer, rows)
     }
     fn gdn_alpha_beta(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        if self.side_gdn() {
-            return Ok(()); // issued on side stream 0 by `issue_gdn_side`
-        }
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::AlphaBeta,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_alpha_beta_stage(layer, rows)
     }
     fn gdn_recurrence(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        if self.side_gdn() {
-            // the recurrence reads the gates and the gate projection: the capture stream joins both branches
-            self.capture.side_join(0)?;
-            self.capture.side_join(1)?;
-        }
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::Recurrence,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_recurrence_stage(layer, rows)
     }
     fn qsa_index_k(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
         if self.side_qsa() {

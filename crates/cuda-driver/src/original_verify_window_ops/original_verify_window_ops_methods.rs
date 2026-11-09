@@ -16,12 +16,7 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     pub(super) fn issue_gdn_side(&mut self, layer: usize, rows: Rows) -> Result<()> {
         let g = gdn_index(layer).ok_or(Error::InvalidQwenShape)?;
         self.capture.side_fork(0)?;
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::AlphaBeta,
-            self.capture,
-            g,
-            rows.begin..rows.end,
-        )?;
+        self.gdn_alpha_beta_kernel(g, rows)?;
         self.capture.side_end(0)?;
         self.capture.side_fork(1)?;
         self.plan_launch(|p| p.mmvq(layer, Projection::GdnGate, rows))?;
