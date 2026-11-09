@@ -242,7 +242,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
             + self.mapped.iter().map(|m| m.borrow().allocated_bytes()).sum::<usize>()
     }
     /// Every index and journal is idle and stands at `position`.
-    fn check_idle_at(&self, position: usize) -> Result<()> {
+    pub(super) fn check_idle_at(&self, position: usize) -> Result<()> {
         for (i, m) in self.indices.iter().zip(self.mapped.iter()) {
             let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
             let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;

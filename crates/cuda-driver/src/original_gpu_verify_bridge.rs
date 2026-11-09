@@ -86,6 +86,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         r.verifier_journal().validate_bank(bank)?;
         r.verifier_qsa().complete_commit(bank)
     }
+    /// No launch of this graph is outstanding (`park` waited them all): the precondition of a re-arm.
+    pub(crate) fn verifier_is_idle(&self) -> bool {
+        !self.launched
+    }
     pub(crate) fn verifier_abandon_after_drain(&mut self) -> Result<()> {
         let r = self.resources_after_wait()?;
         r.verifier_qsa().abandon_after_drain();

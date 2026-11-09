@@ -71,3 +71,5 @@ mod verify_qsa_journal_capture_commit;
 mod verify_qsa_journal_index_image;
 #[path = "qsa_verification_commit/verify_qsa_journal_publish_discard.rs"]
 mod verify_qsa_journal_publish_discard;
+#[path = "qsa_verification_commit/verify_qsa_journal_rearm.rs"]
+mod verify_qsa_journal_rearm;

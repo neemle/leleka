@@ -10,6 +10,8 @@ pub(super) use verify_bank_and_canonical_gdn_open::admission;
 #[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::admit;
 #[allow(unused_imports)]
+pub(super) use verify_bank_and_canonical_gdn_open::check_canonical_lengths;
+#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::check_commands;
 #[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::command;

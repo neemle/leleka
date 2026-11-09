@@ -129,6 +129,13 @@ impl Registration {
     pub(super) fn end_window(&self) {
         self.shared.active.store(false, Ordering::SeqCst);
     }
+    /// No window yet: the numbers of a freshly registered verifier (a re-armed one starts the next request there).
+    pub(super) fn reset_window(&self) {
+        self.shared.rows.store(0, Ordering::SeqCst);
+        self.shared.first_position.store(0, Ordering::SeqCst);
+        self.shared.layer_step.store(0, Ordering::SeqCst);
+        self.shared.active.store(false, Ordering::SeqCst);
+    }
     /// Raised by the owner (or a watchdog); later windows are refused.
     pub(super) fn is_released(&self) -> bool {
         self.shared.released.load(Ordering::SeqCst)
@@ -267,6 +274,26 @@ mod tests {
         let mut out = Vec::new();
         r.snapshot().write_to(&mut out).unwrap();
         assert!(String::from_utf8(out).unwrap().contains("(last window, not the current stage)"));
+    }
+
+    #[test]
+    fn a_rearmed_registration_reports_no_window_until_the_next_one_begins() {
+        let _serial = serial();
+        let (cells, w) = words();
+        let r = Registration::new(w);
+        let used = snapshot_after_a_window(&r, &cells);
+        assert!(used.current && used.rows == 4);
+        // the mapped words are zeroed by the bank's re-arm; the registry's own numbers by this
+        for cell in cells.iter() {
+            cell.store(0, Ordering::SeqCst);
+        }
+        r.reset_window();
+        let fresh = r.snapshot();
+        assert_eq!((fresh.rows, fresh.first_position, fresh.host_layer_step), (0, 0, 0));
+        assert_eq!((fresh.gpu_rang, fresh.served, fresh.plan, fresh.copies), (0, 0, 0, 0));
+        assert!(!fresh.current && !fresh.released);
+        r.begin_window(2, 99);
+        assert_eq!((r.snapshot().rows, r.snapshot().first_position, r.snapshot().host_layer_step), (2, 99, 0));
     }
 
     #[test]

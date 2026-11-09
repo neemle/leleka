@@ -141,11 +141,9 @@ struct Physical<'ctx> {
 /// resource aggregate; commands retain the stable ABI through final graph drain.
 pub struct OriginalVerifyBank<'ctx> {
     physical: Rc<Physical<'ctx>>,
-    last_t: usize,
-    last_position: usize,
-    last_tokens: [i32; 8],
+    /// The window staged last (`stage`, `stage_commit`); empty after `rearm`.
+    staged: StagedWindow,
     generation: u64,
-    last_keep: usize,
     released: bool,
     /// Registered expert banks a window's PCIe DMA reads (`publish_gpu_plan`), held until the copy-stream fence.
     pcie_sources: Vec<Rc<crate::MappedExpertBank<'ctx>>>,
@@ -229,6 +227,9 @@ pub use schedule::{
     OriginalVerifier, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyWindowResult,
     OriginalVerifyWindowTokens,
 };
+mod original_verify_rearm;
+pub use original_verify_rearm::OriginalVerifyRearm;
+use original_verify_rearm::StagedWindow;
 #[path = "original_verify_window_ops.rs"]
 mod window_ops;
 pub use gr::{
@@ -254,6 +255,8 @@ mod share_window_modules;
 use share_window_modules::admission;
 #[allow(unused_imports)]
 use share_window_modules::admit;
+#[allow(unused_imports)]
+use share_window_modules::check_canonical_lengths;
 #[allow(unused_imports)]
 use share_window_modules::check_commands;
 #[allow(unused_imports)]
