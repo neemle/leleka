@@ -126,8 +126,8 @@ impl Profile {
 }
 
 /// LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md), LELEKA_SM120_* the compute-capability-12
-/// kernel switches, LELEKA_DRAFT_* the draft-round ones (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the GGUF PLE
-/// row reader
+/// kernel switches, LELEKA_DRAFT_* the draft-round ones (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the
+/// GGUF PLE row reader
 /// (`kar_source: none`); every other switch is a serve-stack one.
 fn engine_env_key_ok(key: &str) -> bool {
     let known = key.starts_with("LELEKA_ORIGINAL_SERVE_")
