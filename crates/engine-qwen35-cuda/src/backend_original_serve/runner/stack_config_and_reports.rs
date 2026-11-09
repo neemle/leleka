@@ -43,6 +43,7 @@ fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forwa
             Some(bytes) => PrefixBudget::Bytes(bytes),
         },
         block_tokens: prefix.block_tokens,
+        defer_decode_tail: crate::settings::process().serve.prefix_park_async,
         ..PrefixConfig::auto()
     };
     if let Some(seconds) = prefix.retention_s {

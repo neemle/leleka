@@ -96,3 +96,15 @@ fn the_draft_chain_pipeline_is_one_or_on_and_off_by_default() {
         assert_eq!(serve(&[("LELEKA_DRAFT_CHAIN_PIPELINE", value)]).draft_chain_pipeline, want, "pipeline {value:?}");
     }
 }
+
+#[test]
+fn the_prefix_park_switches_are_one_or_on_and_off_by_default() {
+    let defaults = serve(&[]);
+    assert!(!defaults.prefix_park_fast && !defaults.prefix_park_async);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_PREFIX_PARK_FAST", value)]).prefix_park_fast, want, "fast {value:?}");
+        assert_eq!(serve(&[("LELEKA_PREFIX_PARK_ASYNC", value)]).prefix_park_async, want, "async {value:?}");
+    }
+    let fast_only = serve(&[("LELEKA_PREFIX_PARK_FAST", "1")]);
+    assert!(fast_only.prefix_park_fast && !fast_only.prefix_park_async, "the two switches are independent");
+}

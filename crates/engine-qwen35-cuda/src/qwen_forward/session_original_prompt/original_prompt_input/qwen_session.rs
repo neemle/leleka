@@ -241,6 +241,7 @@ impl<'driver> QwenSession<'driver> {
         layers: &[Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
         first: usize,
         tokens: usize,
+        mode: SpanExport,
     ) -> Result<ParkedBlock> {
         if self.state_lag.is_some() || (first + tokens) as u64 > self.next_position {
             return Err(Error::InvalidPosition);
@@ -248,7 +249,7 @@ impl<'driver> QwenSession<'driver> {
         let mut out: [Option<ParkedLayerSpan>; STATE_CAPACITY] = std::array::from_fn(|_| None);
         for slot in 0..48 {
             match (&layers[slot], self.qsa_layers[slot]) {
-                (Some(layer), true) => out[slot] = Some(layer.export_span(first, tokens)?),
+                (Some(layer), true) => out[slot] = Some(layer.export_span(first, tokens, mode)?),
                 (None, false) => {}
                 _ => return Err(Error::IdentityMismatch),
             }

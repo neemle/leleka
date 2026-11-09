@@ -236,6 +236,8 @@ fn governor() -> leleka_memory::Governor {
     leleka_memory::Governor::new(cfg, std::sync::Arc::new(leleka_memory::FakeProc::default()))
 }
 
+#[path = "tests/deferred_decode_tail.rs"]
+mod deferred_decode_tail;
 #[path = "tests/one_token_prompt_reads.rs"]
 mod one_token_prompt_reads;
 #[path = "tests/second_session.rs"]
