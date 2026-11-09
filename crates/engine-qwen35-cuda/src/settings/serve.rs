@@ -25,8 +25,8 @@ pub(crate) struct ServeSettings {
     pub(crate) cpu_workers: Option<i32>,
     /// `LELEKA_CPU_POOL_PLAN=on`: the CPU pool size comes from the host plan when the worker count is not set.
     pub(crate) cpu_pool_plan: bool,
-    /// `LELEKA_PREFILL_LOAN_TIERS` is `1` or `on`: the prefill loan ladder (OFF by default until the identity
-    /// gate and the paired A/B of docs/prefill-throughput.md have run).
+    /// `LELEKA_PREFILL_LOAN_TIERS` is `1` or `on`: the prefill loan ladder (off in the engine; the shipped
+    /// profiles set it: identity PASS and the paired A/B n=10 of docs/prefill-throughput.md).
     pub(crate) prefill_loan_tiers: bool,
     /// `LELEKA_DRAFT_CHAIN_PIPELINE` is `1` or `on`: the MTP chain steps of a greedy draft run back to back, one
     /// stream drain for the run (identity and paired A/B of docs/experiments/decode-tail-5090.md).
