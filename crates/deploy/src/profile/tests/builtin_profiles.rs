@@ -189,8 +189,9 @@ fn only_the_5090_profiles_enable_the_sm120_main_attention_and_swiglu_kernels() {
     }
 }
 
-/// Engine switches of the compute capability 12 kernels that replace the main attention and the gate/up SwiGLU.
-const SM120_MAIN_KERNEL_KEYS: [&str; 2] = ["LELEKA_SM120_ATTN_DAILY", "LELEKA_SM120_GU_SWIGLU"];
+/// Engine switches of the compute capability 12 kernels (main attention, gate/up SwiGLU) and of the GDN side streams.
+const SM120_MAIN_KERNEL_KEYS: [&str; 3] =
+    ["LELEKA_SM120_ATTN_DAILY", "LELEKA_SM120_GU_SWIGLU", "LELEKA_SM120_SIDE_MIXER"];
 
 #[test]
 fn validation_rejects_unsafe_values() {
