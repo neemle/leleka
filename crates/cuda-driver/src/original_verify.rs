@@ -11,6 +11,8 @@ pub(crate) mod chain;
 mod diag;
 #[path = "original_verify_window_draft.rs"]
 pub(crate) mod draft;
+#[path = "original_verify/original_verify_window_gdn_fused.rs"]
+pub(crate) mod gdn_fused;
 #[path = "original_verify_window_gr.rs"]
 pub(crate) mod gr;
 #[path = "original_verify_window_kernels.rs"]

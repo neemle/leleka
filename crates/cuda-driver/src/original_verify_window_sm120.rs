@@ -78,6 +78,9 @@ pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_MIXER: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_QSA: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_SHARED: bool = false;
+// claude/verify-gdn-fused-kernels (original_verify_window_gdn_fused.rs): both off until a paired A/B and identity
+pub(crate) const DEFAULT_ON_FUSED_GDN: bool = false;
+pub(crate) const DEFAULT_ON_GDN_AB_UNROLL: bool = false;
 
 /// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
 /// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
@@ -113,6 +116,11 @@ pub struct Sm120Switches {
     pub side_qsa: bool,
     /// The shared expert on a side stream, beside the routed experts.
     pub side_shared: bool,
+    // ---- claude/verify-gdn-fused-kernels
+    /// `LELEKA_SM120_FUSED_GDN`: a GDN layer's conv, a/b gates and step as one launch (`sm120_gdn_fused.cu`).
+    pub fused_gdn: bool,
+    /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `STRATA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
+    pub gdn_ab_unroll: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -155,6 +163,8 @@ impl Sm120Switches {
             side_mixer: switch("LELEKA_SM120_SIDE_MIXER", DEFAULT_ON_SIDE_MIXER),
             side_qsa: switch("LELEKA_SM120_SIDE_QSA", DEFAULT_ON_SIDE_QSA),
             side_shared: switch("LELEKA_SM120_SIDE_SHARED", DEFAULT_ON_SIDE_SHARED),
+            fused_gdn: switch("LELEKA_SM120_FUSED_GDN", DEFAULT_ON_FUSED_GDN),
+            gdn_ab_unroll: switch("LELEKA_SM120_GDN_AB_UNROLL", DEFAULT_ON_GDN_AB_UNROLL),
         }
     }
     /// The side-stream parts these switches ask for.
@@ -169,6 +179,8 @@ impl Sm120Switches {
             side_mixer: overridden(&OVERRIDE_SIDE_MIXER, s.side_mixer),
             side_qsa: s.side_qsa,
             side_shared: s.side_shared,
+            fused_gdn: s.fused_gdn,
+            gdn_ab_unroll: s.gdn_ab_unroll,
         }
     }
 }

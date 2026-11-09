@@ -88,6 +88,8 @@ pub(crate) struct OriginalVerifyWindowOps<'c, 's, 'a, 'ctx> {
     t: usize,
     groups: usize,
     policy: WindowPolicy,
+    /// The GDN kernel switches (`original_verify_window_gdn_fused.rs`).
+    gdn: gdn_fused::GdnFusedPolicy,
 }
 
 #[cfg(test)]
@@ -102,6 +104,8 @@ pub(super) use all_window_assets::all_window_assets;
 use all_window_assets::unsealed_keys;
 #[allow(unused_imports)]
 pub use all_window_assets::unsealed_window_assets;
+#[path = "original_verify_window_ops/gdn_stages.rs"]
+mod gdn_stages;
 #[path = "original_verify_window_ops/original_verifier.rs"]
 mod original_verifier;
 #[path = "original_verify_window_ops/original_verify_window_ops_methods.rs"]

@@ -22,7 +22,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         self.submit(capture, single_command(commands.swap_remove(stage as usize))?)
     }
     /// The range check and the arena spans one layer stage works on.
-    fn stage_operands(&self, layer: usize, begin: usize, end: usize) -> Result<StageOperands> {
+    pub(super) fn stage_operands(&self, layer: usize, begin: usize, end: usize) -> Result<StageOperands> {
         let g = self.physical.layout.geometry;
         if layer >= 36 || begin >= end || end > g.max_t {
             return Err(Error::InvalidQwenShape);
@@ -260,14 +260,14 @@ impl FusedSpans {
 }
 
 /// The arena spans and range of one GDN layer stage.
-struct StageOperands {
-    layer: usize,
-    begin: usize,
-    end: usize,
-    qkv: u64,
-    h: u64,
-    gate: u64,
-    beta: u64,
+pub(super) struct StageOperands {
+    pub(super) layer: usize,
+    pub(super) begin: usize,
+    pub(super) end: usize,
+    pub(super) qkv: u64,
+    pub(super) h: u64,
+    pub(super) gate: u64,
+    pub(super) beta: u64,
 }
 
 /// The base spans of the fused commit: layer `i` of every operand is `base + i * stride`.

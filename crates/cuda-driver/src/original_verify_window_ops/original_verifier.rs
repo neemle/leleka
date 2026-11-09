@@ -25,11 +25,12 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
         let mut resources = resources;
         resources.prepare(&policy)?;
+        let gdn = gdn_fused::prepare(resources.verifier_journal())?;
         // SIDE_MIXER: this recording's capture creates the two side streams (a split window just leaves them unused)
         crate::original_gpu_schedule::set_side_streams_wanted(policy.side.any());
         let recorded = self.record_window(t, resources, |capture, resources, groups| {
             // The recorder re-validates the shape; the groups come from `set_split`.
-            let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy };
+            let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy, gdn };
             record_window(&mut ops, &policy, t, groups, ple)
         });
         crate::original_gpu_schedule::set_side_streams_wanted(false);
