@@ -6,7 +6,7 @@
 //! append/copy capability; both refuse while a window is armed (uncommitted).
 use crate::{Error, OriginalQsaMappedPrefix, OriginalVerifyQsaJournal, Result};
 
-impl<'ctx> OriginalVerifyQsaJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// The mapped K/V prefix of one resident QSA layer (`0..12`) after a committed window.
     pub fn committed_mapped_prefix(&self, layer: usize) -> Result<OriginalQsaMappedPrefix> {
         if layer >= 12 {

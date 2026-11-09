@@ -3,7 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// Exact batch convolution, BF16 MMVF alpha/beta, and recurrence. Canonical
     /// state/history are READ ONLY; retained qkv/h/gate/beta banks span all36 layers.
     pub fn capture_layer_stage(
@@ -50,7 +50,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
             vec![
                 Arg::Address(self.canonical.span(op.layer, true)?),
                 Arg::Address(op.qkv),
-                Arg::Address(admit(self.physical.context, w.conv, 10240 * 4 * 4)?),
+                Arg::Address(admit(self.physical.context, &w.conv, 10240 * 4 * 4)?),
                 Arg::Address(op.h),
                 Arg::I32(10240),
                 Arg::I32(32),
@@ -68,10 +68,10 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
             [256, 1, 1],
             vec![
                 Arg::Address(self.physical.span("mixed", op.begin * g.n * 4, n * g.n * 4)?),
-                Arg::Address(admit(c, w.alpha, 48 * 2560 * 2)?),
-                Arg::Address(admit(c, w.beta, 48 * 2560 * 2)?),
-                Arg::Address(admit(c, w.dt, 48 * 4)?),
-                Arg::Address(admit(c, w.a, 48 * 4)?),
+                Arg::Address(admit(c, &w.alpha, 48 * 2560 * 2)?),
+                Arg::Address(admit(c, &w.beta, 48 * 2560 * 2)?),
+                Arg::Address(admit(c, &w.dt, 48 * 4)?),
+                Arg::Address(admit(c, &w.a, 48 * 4)?),
                 Arg::Address(op.gate + (op.begin * 48 * 4) as u64),
                 Arg::Address(op.beta + (op.begin * 48 * 4) as u64),
                 Arg::I32(2560),
@@ -93,7 +93,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
                 Arg::Address(op.gate),
                 Arg::Address(op.beta),
                 Arg::Address(self.physical.span("z", 0, g.max_t * 6144 * 4)?),
-                Arg::Address(admit(self.physical.context, w.norm, 128 * 4)?),
+                Arg::Address(admit(self.physical.context, &w.norm, 128 * 4)?),
                 Arg::F32(EPS),
                 Arg::Address(self.physical.span("y", 0, g.max_t * 6144 * 4)?),
                 Arg::I32(16),
@@ -115,10 +115,10 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
             kernels::LaunchExtent::new([96, 1, 1], [32, 1, 1], 0),
             vec![
                 kernels::A::P(x),
-                kernels::A::P(admit(c, w.alpha, 48 * 2560 * 2)?),
-                kernels::A::P(admit(c, w.beta, 48 * 2560 * 2)?),
-                kernels::A::P(admit(c, w.dt, 48 * 4)?),
-                kernels::A::P(admit(c, w.a, 48 * 4)?),
+                kernels::A::P(admit(c, &w.alpha, 48 * 2560 * 2)?),
+                kernels::A::P(admit(c, &w.beta, 48 * 2560 * 2)?),
+                kernels::A::P(admit(c, &w.dt, 48 * 4)?),
+                kernels::A::P(admit(c, &w.a, 48 * 4)?),
                 kernels::A::P(op.gate + (op.begin * 48 * 4) as u64),
                 kernels::A::P(op.beta + (op.begin * 48 * 4) as u64),
                 kernels::A::I32(2560),
@@ -187,7 +187,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
                 Arg::Address(op.gate),
                 Arg::Address(op.beta),
                 Arg::Address(self.physical.span("z", 0, g.max_t * 6144 * 4)?),
-                Arg::Address(admit(self.physical.context, self.weights[op.layer].norm, 128 * 4)?),
+                Arg::Address(admit(self.physical.context, &self.weights[op.layer].norm, 128 * 4)?),
                 Arg::F32(EPS),
                 Arg::Address(self.physical.span("y_dummy", 0, g.max_t * 6144 * 4)?),
                 Arg::I32(16),
@@ -284,7 +284,7 @@ struct FusedSpans {
     small: usize,
 }
 
-impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// Whether layer `i`'s per-layer spans are affine in the layer, as the fused commit assumes.
     fn layer_is_affine(&self, i: usize, sp: &FusedSpans) -> Result<bool> {
         Ok(self.canonical_affine(i, sp)? && self.window_affine(i, sp)?)

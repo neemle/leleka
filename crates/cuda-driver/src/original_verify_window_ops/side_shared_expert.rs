@@ -11,7 +11,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
+impl<'ctx> OriginalVerifyWindowOps<'_, '_, 'ctx> {
     /// The shared expert runs on side stream 0 (not in a split window, as the other side branches).
     pub(super) fn side_shared(&self) -> bool {
         self.policy.side.shared_expert && self.groups == 1 && self.capture.has_side()

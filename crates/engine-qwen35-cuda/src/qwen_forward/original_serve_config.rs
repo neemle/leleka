@@ -177,7 +177,7 @@ impl RopeConstants {
             magnitude: args.attn_factor,
         }
     }
-    pub(in crate::qwen_forward) fn verify_rope<'a, 'ctx>(&self) -> OriginalVerifyRope<'a, 'ctx> {
+    pub(in crate::qwen_forward) fn verify_rope<'ctx>(&self) -> OriginalVerifyRope<'ctx> {
         OriginalVerifyRope {
             theta_scale: self.theta_scale,
             freq_scale: self.freq_scale,

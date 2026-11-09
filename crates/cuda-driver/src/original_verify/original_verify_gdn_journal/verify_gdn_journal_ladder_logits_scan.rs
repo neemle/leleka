@@ -5,7 +5,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// Retain the actual PLE history after each chronological row, before its
     /// subsequent overwrite. Only the actual producer's capture calls this.
     /// Bring-up diagnostic (LELEKA_TRACE_LADDER): copy rows `[begin,end)` of the residual R into frame `frame` of the
@@ -45,7 +45,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         if row >= g.max_t {
             return Err(Error::InvalidQwenShape);
         }
-        let history = self.ple.ok_or(Error::InvalidQwenShape)?;
+        let history = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
         let words = 9 * 10240;
         let src = admit(self.physical.context, history, words * 4)?;
         self.submit(
@@ -172,7 +172,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
     /// Actual original PLE history image; selected accepted row, never final-image
     /// metadata relabel. Borrowed destination must survive the graph aggregate.
     pub fn capture_ple_commit(&self, capture: &mut OriginalCapture<'_, 'ctx>) -> Result<()> {
-        let history = self.ple.ok_or(Error::InvalidQwenShape)?;
+        let history = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
         let bytes = 9 * 10240 * 4;
         let dst = admit(self.physical.context, history, bytes)?;
         let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
@@ -206,11 +206,11 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         handle(b)?.checked_subspan(b.len(), s.offset + offset, bytes)
     }
 }
-impl<'a, 'ctx> OriginalVerifyResources<'a, 'ctx> {
+impl<'ctx> OriginalVerifyResources<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
-        journal: OriginalVerifyGdnJournal<'a, 'ctx>,
-        qsa: Rc<crate::OriginalVerifyQsaJournal<'a, 'ctx>>,
+        journal: OriginalVerifyGdnJournal<'ctx>,
+        qsa: Rc<crate::OriginalVerifyQsaJournal<'ctx>>,
         head: crate::OriginalNativeHeadRows<'ctx>,
     ) -> Result<Self> {
         journal.validate_context(context)?;
@@ -219,8 +219,8 @@ impl<'a, 'ctx> OriginalVerifyResources<'a, 'ctx> {
         Ok(Self { context, journal, qsa, head })
     }
 }
-impl resources::Sealed for OriginalVerifyResources<'_, '_> {}
-impl OriginalGraphResources for OriginalVerifyResources<'_, '_> {
+impl resources::Sealed for OriginalVerifyResources<'_> {}
+impl OriginalGraphResources for OriginalVerifyResources<'_> {
     fn validate_context(&self, context: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(self.context, context) {
             return Err(Error::ContextMismatch);
@@ -230,15 +230,15 @@ impl OriginalGraphResources for OriginalVerifyResources<'_, '_> {
         self.head.validate_context(context)
     }
 }
-impl<'ctx> OriginalVerifyGraphResources<'ctx> for OriginalVerifyResources<'_, 'ctx> {
-    fn verifier_qsa(&self) -> &crate::OriginalVerifyQsaJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGraphResources<'ctx> for OriginalVerifyResources<'ctx> {
+    fn verifier_qsa(&self) -> &crate::OriginalVerifyQsaJournal<'ctx> {
         self.qsa.as_ref()
     }
-    fn verifier_journal(&self) -> &OriginalVerifyGdnJournal<'_, 'ctx> {
+    fn verifier_journal(&self) -> &OriginalVerifyGdnJournal<'ctx> {
         &self.journal
     }
 }
-impl<'ctx> crate::OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyResources<'_, 'ctx> {
+impl<'ctx> crate::OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyResources<'ctx> {
     fn native_head_rows(&self) -> Result<&crate::OriginalNativeHeadRows<'ctx>> {
         Ok(&self.head)
     }
@@ -247,12 +247,12 @@ impl<'ctx> crate::OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyResou
     }
 }
 
-impl OriginalVerifyGdnJournal<'_, '_> {
+impl OriginalVerifyGdnJournal<'_> {
     pub(crate) fn has_ple(&self) -> bool {
         self.ple.is_some()
     }
     pub(crate) fn ple_history_address(&self) -> Result<Option<u64>> {
-        self.ple.map(|b| Ok(handle(b)?.qwen_address())).transpose()
+        self.ple.as_ref().map(|b| Ok(handle(b)?.qwen_address())).transpose()
     }
     pub(crate) fn canonical_identity(&self) -> usize {
         Rc::as_ptr(&self.canonical) as usize

@@ -3,13 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
+impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
     /// Record the T-token window graph for `t` (split windows use two groups).
     /// `resources` is this graph's own aggregate (its head rows hold `t` rows).
     pub fn record_literal_window(
         &mut self,
         t: usize,
-        resources: OriginalVerifyWindowResources<'a, 'ctx>,
+        resources: OriginalVerifyWindowResources<'ctx>,
         policy: WindowPolicy,
     ) -> Result<()> {
         policy.validate_selected()?;
@@ -43,8 +43,8 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
     pub fn record_all(
         &mut self,
         policy: WindowPolicy,
-        mut window: impl FnMut(usize) -> Result<OriginalVerifyWindowResources<'a, 'ctx>>,
-        commit: OriginalVerifyWindowResources<'a, 'ctx>,
+        mut window: impl FnMut(usize) -> Result<OriginalVerifyWindowResources<'ctx>>,
+        commit: OriginalVerifyWindowResources<'ctx>,
     ) -> Result<()> {
         policy.validate_selected()?;
         let max_t = self.bank()?.geometry().max_t;
@@ -58,7 +58,7 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
 }
 
 /// The cluster top-k needs sm_90+ and a sealed module; anything else keeps the Original's qsa_topk_ref.
-fn resolve_cluster_topk(resources: &OriginalVerifyWindowResources<'_, '_>, policy: &mut WindowPolicy) -> Result<()> {
+fn resolve_cluster_topk(resources: &OriginalVerifyWindowResources<'_>, policy: &mut WindowPolicy) -> Result<()> {
     if policy.qsa.cluster_topk {
         let cc = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
         policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
@@ -75,7 +75,7 @@ fn resolve_cluster_topk(resources: &OriginalVerifyWindowResources<'_, '_>, polic
 
 /// The sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per
 /// recording.
-fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, policy: &mut WindowPolicy) -> Result<()> {
+fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_>, policy: &mut WindowPolicy) -> Result<()> {
     let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
     let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
     let want = sm120::Sm120Switches::from_env(major, minor);
@@ -99,7 +99,7 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, pol
 
 /// The per-layer gate/up/down role bytes of the experts for the copy-kernel pcie mode 2, else none.
 fn pcie_role_bytes(
-    resources: &OriginalVerifyWindowResources<'_, '_>,
+    resources: &OriginalVerifyWindowResources<'_>,
     pcie_mode: u8,
 ) -> Result<Option<[[usize; 3]; WINDOW_LAYERS]>> {
     if pcie_mode != 2 {

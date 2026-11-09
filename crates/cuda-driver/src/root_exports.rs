@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
+pub use device_ref::DeviceRef;
 pub use device_slab::{DeviceSlice, SlabAllocator, SlabPolicy, SlabStats};
 pub use gdn_state_finite_guard::GdnStateFiniteGuard;
 pub use head_greedy::{HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace};

@@ -5,7 +5,7 @@ use super::side_qsa_branches::QsaSideLayer;
 #[allow(unused_imports)]
 use super::*;
 
-impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
+impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
     fn embed(&mut self) -> Result<()> {
         self.embed_stage_tokens()?;
         self.resources.embed.capture(self.capture)?;
@@ -229,7 +229,7 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     }
 }
 
-impl OriginalVerifyWindowOps<'_, '_, '_, '_> {
+impl OriginalVerifyWindowOps<'_, '_, '_> {
     /// `LELEKA_SM120_ACCEPT_ON_DEVICE`: after the greedy pick, the finite scan of the logits and the store of its
     /// verdict into the head rows' mapped word, as the last nodes of the graph (vanilla's order, `verify.cpp:2380`).
     /// Recorded only when `resolve_sm120_switches` marked the head rows of this graph; the literal graph records

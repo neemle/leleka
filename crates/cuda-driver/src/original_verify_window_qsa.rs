@@ -28,7 +28,7 @@ use super::proj::{self, Bf16GemvExtents, StridedRows, plan_bf16_gemv};
 use super::window_record::Rows;
 use super::{OriginalVerifyGeometry, admit, handle};
 use crate::qsa_index_ffi::{RopeAbi, rope_abi};
-use crate::{Context, DeviceBuffer, Error, Result};
+use crate::{Context, DeviceRef, Error, Result};
 
 /// `EPS` of verify.cpp (RMS epsilon of every QSA norm).
 const EPS: f32 = 1e-6;
@@ -236,17 +236,17 @@ pub struct OriginalVerifyQsaKvBinding {
 }
 
 /// The weights of one QSA layer that the window producers read directly.
-pub struct OriginalVerifyQsaLayerWeights<'a, 'ctx> {
+pub struct OriginalVerifyQsaLayerWeights<'ctx> {
     /// `attn_q_norm.weight`, F32 `[head_dim]`.
-    pub attn_q_norm: &'a DeviceBuffer<'ctx>,
+    pub attn_q_norm: DeviceRef<'ctx>,
     /// `attn_k_norm.weight`, F32 `[head_dim]`.
-    pub attn_k_norm: &'a DeviceBuffer<'ctx>,
+    pub attn_k_norm: DeviceRef<'ctx>,
     /// `indexer.q_norm.weight`, F32 `[index_dim]`.
-    pub index_q_norm: &'a DeviceBuffer<'ctx>,
+    pub index_q_norm: DeviceRef<'ctx>,
     /// `indexer.k_proj.weight`, BF16 `[index_dim][n_embd]`.
-    pub index_k_proj: &'a DeviceBuffer<'ctx>,
+    pub index_k_proj: DeviceRef<'ctx>,
     /// `indexer.q_proj.weight`, BF16 `[index_heads * index_dim][n_embd]`.
-    pub index_q_proj: &'a DeviceBuffer<'ctx>,
+    pub index_q_proj: DeviceRef<'ctx>,
 }
 /// Device addresses of one layer's weights, after byte-exact admission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,10 +259,10 @@ pub struct QsaWeightAddrs {
 }
 /// The 12 QSA layers' direct weight operands. The index key norm gamma and the index images live in
 /// `OriginalVerifyQsaJournal`; the K/V and quantized projections are `proj`/mmvq operands.
-pub struct OriginalVerifyQsaBinding<'a, 'ctx> {
+pub struct OriginalVerifyQsaBinding<'ctx> {
     context: &'ctx Context<'ctx>,
     geometry: OriginalVerifyGeometry,
-    layers: [OriginalVerifyQsaLayerWeights<'a, 'ctx>; 12],
+    layers: [OriginalVerifyQsaLayerWeights<'ctx>; 12],
 }
 
 /// Everything one window's QSA plans need: arena, geometry, policy and RoPE constants.

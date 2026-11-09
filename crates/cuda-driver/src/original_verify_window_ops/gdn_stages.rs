@@ -6,7 +6,7 @@ use super::gdn_fused::{GdnStages, GdnStep};
 #[allow(unused_imports)]
 use super::*;
 
-impl OriginalVerifyWindowOps<'_, '_, '_, '_> {
+impl OriginalVerifyWindowOps<'_, '_, '_> {
     fn gdn_stages(&self) -> GdnStages {
         self.gdn.stages(self.side_gdn())
     }

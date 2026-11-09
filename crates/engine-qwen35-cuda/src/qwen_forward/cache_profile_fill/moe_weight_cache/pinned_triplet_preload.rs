@@ -147,7 +147,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 EncodedWeight::Dual(format, owner)
             } else {
                 // Original upload includes the same full encoded bytes.
-                EncodedWeight::Raw(self.upload(&raw[i])?)
+                EncodedWeight::Raw(DeviceRef::from_buffer(self.upload(&raw[i])?))
             };
             owned[i] = Some(weight);
         }

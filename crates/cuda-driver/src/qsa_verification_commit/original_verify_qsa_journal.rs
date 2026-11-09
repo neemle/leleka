@@ -41,10 +41,10 @@ fn image_clear(buffer: &DeviceBuffer<'_>, index: &OriginalQsaResidentIndex<'_>) 
 /// Every norm weight is a whole buffer that overlaps no index image.
 fn check_gamma<'ctx>(
     context: &'ctx Context<'ctx>,
-    gamma: &[&DeviceBuffer<'ctx>; 12],
+    gamma: &[DeviceRef<'ctx>; 12],
     indices: &Indices<'ctx>,
 ) -> Result<()> {
-    for g in gamma.iter().copied() {
+    for g in gamma.iter() {
         whole(context, g, 512)?;
         for i in indices {
             image_clear(g, i)?;
@@ -53,14 +53,14 @@ fn check_gamma<'ctx>(
     Ok(())
 }
 /// The retained RoPE tables must not overlap any index image.
-fn check_rope_clear(rope: &OriginalVerifyRope<'_, '_>, indices: &Indices<'_>) -> Result<()> {
+fn check_rope_clear(rope: &OriginalVerifyRope<'_>, indices: &Indices<'_>) -> Result<()> {
     for b in indices.iter().flat_map(|i| i.image.iter().flatten()) {
-        if let Some(p) = rope.positions {
+        if let Some(p) = &rope.positions {
             if overlaps(p, b)? {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        if let Some((cos, sin, _)) = rope.angles {
+        if let Some((cos, sin, _)) = &rope.angles {
             if overlaps(cos, b)? || overlaps(sin, b)? {
                 return Err(Error::OutputAliasesInput);
             }
@@ -84,13 +84,13 @@ fn check_aligned<'ctx>(
     }
     Ok(())
 }
-impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
+impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
         indices: [OriginalQsaResidentIndex<'ctx>; 12],
         mapped: [OriginalQsaMappedJournal<'ctx>; 12],
-        gamma: [&'a DeviceBuffer<'ctx>; 12],
-        rope: OriginalVerifyRope<'a, 'ctx>,
+        gamma: [DeviceRef<'ctx>; 12],
+        rope: OriginalVerifyRope<'ctx>,
     ) -> Result<Rc<Self>> {
         let end = indices[0].next_position();
         check_aligned(context, &indices, &mapped, end)?;
@@ -150,7 +150,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
                 i.image[2].as_ref().ok_or(Error::ContextPoisoned)?,
                 i.image[3].as_ref().ok_or(Error::ContextPoisoned)?,
             ],
-            self.gamma[layer],
+            &self.gamma[layer],
         )
     }
     pub(crate) fn with_committed_index<R>(
@@ -202,8 +202,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         consume(&mut m)
     }
     /// The resolved Original RoPE constants and optional retained tables (read only).
-    pub(crate) fn rope(&self) -> OriginalVerifyRope<'a, 'ctx> {
-        self.rope
+    pub(crate) fn rope(&self) -> &OriginalVerifyRope<'ctx> {
+        &self.rope
     }
     /// Fixed device addresses the captured window kernels of one QSA layer bind: the streamed INT8 KV
     /// (resident pools, page table, host copy, resolver) and the index image's pooled keys and spare key.
@@ -293,7 +293,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     /// full provisional window and is restored by the accepted-prefix graph.
     pub fn capture_tail_snapshot(
         &self,
-        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        journal: &OriginalVerifyGdnJournal<'ctx>,
         capture: &mut OriginalCapture<'_, 'ctx>,
         layer: usize,
     ) -> Result<()> {

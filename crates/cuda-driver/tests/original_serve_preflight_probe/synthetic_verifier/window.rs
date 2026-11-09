@@ -7,8 +7,8 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         &'w self,
         verifier: &Verifier<'w, 'ctx>,
         canonical: &mut OriginalVerifyCanonicalGdn<'ctx>,
-        qsa_journal: &Rc<OriginalVerifyQsaJournal<'w, 'ctx>>,
-    ) -> Option<Vec<Option<OriginalVerifyWindowResources<'w, 'ctx>>>> {
+        qsa_journal: &Rc<OriginalVerifyQsaJournal<'ctx>>,
+    ) -> Option<Vec<Option<OriginalVerifyWindowResources<'ctx>>>> {
         let mut windows = Vec::new();
         for t in 1..=self.max_t + 1 {
             let window_t = if t <= self.max_t { t } else { self.max_t };
@@ -20,15 +20,15 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         }
         Some(windows)
     }
-    fn gdn_weights(&self) -> [OriginalVerifyGdnWeights<'_, 'ctx>; 36] {
+    fn gdn_weights(&self) -> [OriginalVerifyGdnWeights<'ctx>; 36] {
         let gdn = &self.w.gdn;
         std::array::from_fn(|_| OriginalVerifyGdnWeights {
-            conv: &gdn.conv,
-            alpha: &gdn.alpha,
-            beta: &gdn.beta,
-            dt: &gdn.dt,
-            a: &gdn.a,
-            norm: &gdn.norm,
+            conv: gdn.conv.clone(),
+            alpha: gdn.alpha.clone(),
+            beta: gdn.beta.clone(),
+            dt: gdn.dt.clone(),
+            a: gdn.a.clone(),
+            norm: gdn.norm.clone(),
         })
     }
     /// The GDN journal, the head and embedding rows and the layout.
@@ -37,14 +37,14 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         window_t: usize,
         verifier: &Verifier<'w, 'ctx>,
         canonical: &mut OriginalVerifyCanonicalGdn<'ctx>,
-        qsa_journal: &Rc<OriginalVerifyQsaJournal<'w, 'ctx>>,
-    ) -> Option<OriginalVerifyWindowResources<'w, 'ctx>> {
+        qsa_journal: &Rc<OriginalVerifyQsaJournal<'ctx>>,
+    ) -> Option<OriginalVerifyWindowResources<'ctx>> {
         let context = self.context;
         let gdn_weights = self.gdn_weights();
         let bank = step!("verifier.bank()", verifier.bank())?;
         let journal = step!(
             format!("gdn_journal(t={window_t})"),
-            bank.gdn_journal(canonical, gdn_weights, Some(&self.w.ple.history))
+            bank.gdn_journal(canonical, gdn_weights, Some(self.w.ple.history.clone()))
         )?;
         let head_rows = step!(format!("head.rows({window_t})"), self.parts.head.rows(window_t))?;
         let resources = step!(
@@ -57,95 +57,86 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
             OriginalVerifyWindowResources::new(context, resources, embed_rows, self.parts.layout.clone(), window_t)
         )
     }
-    fn gdn_proj(&self) -> Vec<OriginalVerifyGdnProjections<'_, 'ctx>> {
+    fn gdn_proj(&self) -> Vec<OriginalVerifyGdnProjections<'ctx>> {
         let (proj, bufs) = (self.proj, &self.w.proj);
         (0..36)
             .map(|_| OriginalVerifyGdnProjections {
-                qkv: OriginalVerifyNativeMatrix { kind: proj[0], buffer: &bufs[0] },
-                gate: OriginalVerifyNativeMatrix { kind: proj[1], buffer: &bufs[1] },
-                out: OriginalVerifyNativeMatrix { kind: proj[2], buffer: &bufs[2] },
+                qkv: OriginalVerifyNativeMatrix { kind: proj[0], buffer: bufs[0].clone() },
+                gate: OriginalVerifyNativeMatrix { kind: proj[1], buffer: bufs[1].clone() },
+                out: OriginalVerifyNativeMatrix { kind: proj[2], buffer: bufs[2].clone() },
             })
             .collect::<Vec<_>>()
     }
-    fn qsa_proj(&self) -> Vec<OriginalVerifyQsaProjections<'_, 'ctx>> {
+    fn qsa_proj(&self) -> Vec<OriginalVerifyQsaProjections<'ctx>> {
         let (proj, bufs) = (self.proj, &self.w.proj);
         (0..12)
             .map(|_| OriginalVerifyQsaProjections {
-                k: OriginalVerifyNativeMatrix { kind: proj[3], buffer: &bufs[3] },
-                v: OriginalVerifyNativeMatrix { kind: proj[4], buffer: &bufs[4] },
-                q: OriginalVerifyNativeMatrix { kind: proj[5], buffer: &bufs[5] },
-                out: OriginalVerifyNativeMatrix { kind: proj[6], buffer: &bufs[6] },
+                k: OriginalVerifyNativeMatrix { kind: proj[3], buffer: bufs[3].clone() },
+                v: OriginalVerifyNativeMatrix { kind: proj[4], buffer: bufs[4].clone() },
+                q: OriginalVerifyNativeMatrix { kind: proj[5], buffer: bufs[5].clone() },
+                out: OriginalVerifyNativeMatrix { kind: proj[6], buffer: bufs[6].clone() },
             })
             .collect::<Vec<_>>()
     }
     fn with_projections<'w>(
         &'w self,
-        w: OriginalVerifyWindowResources<'w, 'ctx>,
-    ) -> Option<OriginalVerifyWindowResources<'w, 'ctx>> {
+        w: OriginalVerifyWindowResources<'ctx>,
+    ) -> Option<OriginalVerifyWindowResources<'ctx>> {
         step!(
             "with_projections",
             OriginalVerifyProjBinding::new(self.context, &self.parts.g, self.gdn_proj(), self.qsa_proj())
                 .and_then(|p| w.with_projections(p))
         )
     }
-    fn half(&self) -> HcHalfBuffers<'_, 'ctx> {
+    fn half(&self) -> HcHalfBuffers<'ctx> {
         let hc = &self.w.hc;
-        HcHalfBuffers { norm: &hc.norm, down: &hc.down, up: &hc.up, inject: &hc.inject }
+        HcHalfBuffers { norm: hc.norm.clone(), down: hc.down.clone(), up: hc.up.clone(), inject: hc.inject.clone() }
     }
-    fn with_gr<'w>(
-        &'w self,
-        w: OriginalVerifyWindowResources<'w, 'ctx>,
-    ) -> Option<OriginalVerifyWindowResources<'w, 'ctx>> {
+    fn with_gr<'w>(&'w self, w: OriginalVerifyWindowResources<'ctx>) -> Option<OriginalVerifyWindowResources<'ctx>> {
         let (hc, ple) = (&self.w.hc, &self.w.ple);
         let layers: Vec<_> = (0..48).map(|_| HcLayerBuffers { attention: self.half(), ffn: self.half() }).collect();
-        let output = HcOutputBuffers { norm: &hc.norm, down: &hc.down, up: &hc.up };
+        let output = HcOutputBuffers { norm: hc.norm.clone(), down: hc.down.clone(), up: hc.up.clone() };
         let ple = PleBuffers {
-            key: PleKeyBuffer::Bf16(&ple.key),
-            value: &ple.value,
-            norm_key: &ple.norm_key,
-            norm_query: &ple.norm_query,
-            norm_conv: &ple.norm_conv,
-            conv1d: &ple.conv1d,
-            scratch: &ple.scratch,
-            history: &ple.history,
+            key: PleKeyBuffer::Bf16(ple.key.clone()),
+            value: ple.value.clone(),
+            norm_key: ple.norm_key.clone(),
+            norm_query: ple.norm_query.clone(),
+            norm_conv: ple.norm_conv.clone(),
+            conv1d: ple.conv1d.clone(),
+            scratch: ple.scratch.clone(),
+            history: ple.history.clone(),
         };
         step!(
             "with_gr",
             OriginalVerifyGrBinding::new(self.context, layers, output, Some(ple)).and_then(|b| w.with_gr(b))
         )
     }
-    fn with_qsa<'w>(
-        &'w self,
-        w: OriginalVerifyWindowResources<'w, 'ctx>,
-    ) -> Option<OriginalVerifyWindowResources<'w, 'ctx>> {
+    fn with_qsa<'w>(&'w self, w: OriginalVerifyWindowResources<'ctx>) -> Option<OriginalVerifyWindowResources<'ctx>> {
         let qsa = &self.w.qsa;
-        let qsa_layers: [OriginalVerifyQsaLayerWeights<'_, 'ctx>; 12] =
+        let qsa_layers: [OriginalVerifyQsaLayerWeights<'ctx>; 12] =
             std::array::from_fn(|i| OriginalVerifyQsaLayerWeights {
-                attn_q_norm: &qsa[i][0],
-                attn_k_norm: &qsa[i][1],
-                index_q_norm: &qsa[i][2],
-                index_k_proj: &qsa[i][3],
-                index_q_proj: &qsa[i][4],
+                attn_q_norm: qsa[i][0].clone(),
+                attn_k_norm: qsa[i][1].clone(),
+                index_q_norm: qsa[i][2].clone(),
+                index_k_proj: qsa[i][3].clone(),
+                index_q_proj: qsa[i][4].clone(),
             });
         step!(
             "with_qsa",
             OriginalVerifyQsaBinding::new(self.context, self.parts.g, qsa_layers).and_then(|b| w.with_qsa(b))
         )
     }
-    fn with_moe<'w>(
-        &'w self,
-        w: OriginalVerifyWindowResources<'w, 'ctx>,
-    ) -> Option<OriginalVerifyWindowResources<'w, 'ctx>> {
+    fn with_moe<'w>(&'w self, w: OriginalVerifyWindowResources<'ctx>) -> Option<OriginalVerifyWindowResources<'ctx>> {
         let (moe, shared) = (&self.w.moe, self.shared);
         let moe_layers: Vec<_> = (0..48)
             .map(|_| OriginalVerifyMoeLayerWeights {
-                router: &moe.router,
-                gate_inp_shexp: &moe.gate_inp,
-                gate_shexp: &moe.gate,
+                router: moe.router.clone(),
+                gate_inp_shexp: moe.gate_inp.clone(),
+                gate_shexp: moe.gate.clone(),
                 gate_shexp_type: shared[0],
-                up_shexp: &moe.up,
+                up_shexp: moe.up.clone(),
                 up_shexp_type: shared[1],
-                down_shexp: &moe.down,
+                down_shexp: moe.down.clone(),
                 down_shexp_type: shared[2],
             })
             .collect();

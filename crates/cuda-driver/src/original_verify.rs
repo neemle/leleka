@@ -45,7 +45,7 @@ pub(crate) mod window_plan;
 #[path = "original_verify_window_record.rs"]
 pub(crate) mod window_record;
 use crate::original_gpu_schedule::{OriginalCapture, OriginalGraphResources, resources};
-use crate::{Context, DeviceBuffer, Error, Result, combine};
+use crate::{Context, DeviceBuffer, DeviceRef, Error, Result, combine};
 use abi::{Arg, Command, Module};
 pub use diag::{
     OriginalVerifyDiag, original_verify_diagnostics, original_verify_live_count, original_verify_release_live,
@@ -182,37 +182,37 @@ pub enum OriginalVerifyGdnStage {
     AlphaBeta = 1,
     Recurrence = 2,
 }
-pub struct OriginalVerifyGdnWeights<'a, 'ctx> {
-    pub conv: &'a DeviceBuffer<'ctx>,
-    pub alpha: &'a DeviceBuffer<'ctx>,
-    pub beta: &'a DeviceBuffer<'ctx>,
-    pub dt: &'a DeviceBuffer<'ctx>,
-    pub a: &'a DeviceBuffer<'ctx>,
-    pub norm: &'a DeviceBuffer<'ctx>,
+pub struct OriginalVerifyGdnWeights<'ctx> {
+    pub conv: DeviceRef<'ctx>,
+    pub alpha: DeviceRef<'ctx>,
+    pub beta: DeviceRef<'ctx>,
+    pub dt: DeviceRef<'ctx>,
+    pub a: DeviceRef<'ctx>,
+    pub norm: DeviceRef<'ctx>,
 }
-pub struct OriginalVerifyGdnJournal<'a, 'ctx> {
+pub struct OriginalVerifyGdnJournal<'ctx> {
     physical: Rc<Physical<'ctx>>,
     canonical: Rc<Canonical<'ctx>>,
-    weights: [OriginalVerifyGdnWeights<'a, 'ctx>; 36],
-    ple: Option<&'a DeviceBuffer<'ctx>>,
+    weights: [OriginalVerifyGdnWeights<'ctx>; 36],
+    ple: Option<DeviceRef<'ctx>>,
     commands: RefCell<Vec<Command>>,
 }
 
 /// Only real driver graph aggregates can implement this sealed association.
 /// Root's all-layer aggregate returns its retained journal; runtime cannot mint it.
 pub trait OriginalVerifyGraphResources<'ctx>: OriginalGraphResources {
-    fn verifier_qsa(&self) -> &crate::OriginalVerifyQsaJournal<'_, 'ctx>;
-    fn verifier_journal(&self) -> &OriginalVerifyGdnJournal<'_, 'ctx>;
+    fn verifier_qsa(&self) -> &crate::OriginalVerifyQsaJournal<'ctx>;
+    fn verifier_journal(&self) -> &OriginalVerifyGdnJournal<'ctx>;
 }
 
 /// The concrete all-owner resource aggregate for one captured verification
 /// graph.  It retains the GDN state journal, the twelve QSA index images, and
 /// the exact native-head output rows as one affine owner.  A graph cannot pair
 /// a journal from one context with a head or QSA checkpoint from another.
-pub struct OriginalVerifyResources<'a, 'ctx> {
+pub struct OriginalVerifyResources<'ctx> {
     context: &'ctx Context<'ctx>,
-    journal: OriginalVerifyGdnJournal<'a, 'ctx>,
-    qsa: Rc<crate::OriginalVerifyQsaJournal<'a, 'ctx>>,
+    journal: OriginalVerifyGdnJournal<'ctx>,
+    qsa: Rc<crate::OriginalVerifyQsaJournal<'ctx>>,
     head: crate::OriginalNativeHeadRows<'ctx>,
 }
 #[path = "original_verify_gpu_plan.rs"]
