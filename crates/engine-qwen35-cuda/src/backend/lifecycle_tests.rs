@@ -12,6 +12,7 @@ use crate::qwen_forward::original_serve_stack::lifecycle_fake::{FakeDevice, Fake
 use leleka_obs::time::ManualClock;
 
 mod ends;
+mod graphs;
 mod prefix;
 
 /// An id the model never produces: no request stops on it.

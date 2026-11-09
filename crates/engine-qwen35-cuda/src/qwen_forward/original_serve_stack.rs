@@ -233,6 +233,9 @@ mod tests;
 #[cfg(test)]
 pub(crate) mod lifecycle_fake;
 
+// The reuse policy ahead of its stack wiring (see its module doc): driven by the lifecycle fake until then.
+#[allow(dead_code)]
+pub(crate) mod decode_graph_reuse;
 mod stack_groups;
 use stack_groups::{RequestState, ServePolicy, TierState};
 mod stack_config_and_ttft_marks;

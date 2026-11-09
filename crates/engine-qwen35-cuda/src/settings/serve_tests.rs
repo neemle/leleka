@@ -108,3 +108,11 @@ fn the_prefix_park_switches_are_one_or_on_and_off_by_default() {
     let fast_only = serve(&[("LELEKA_PREFIX_PARK_FAST", "1")]);
     assert!(fast_only.prefix_park_fast && !fast_only.prefix_park_async, "the two switches are independent");
 }
+
+#[test]
+fn the_decode_graph_reuse_is_one_or_on_and_off_by_default() {
+    assert!(!serve(&[]).decode_graph_reuse);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_DECODE_GRAPH_REUSE", value)]).decode_graph_reuse, want, "reuse {value:?}");
+    }
+}

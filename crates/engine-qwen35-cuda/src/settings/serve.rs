@@ -38,6 +38,10 @@ pub(crate) struct ServeSettings {
     /// `LELEKA_PREFIX_PARK_ASYNC` is `1` or `on`: the checkpoint at the end of a decode (`--prefix-cache-tail reply`)
     /// is taken after the response was published, not before (row B3).
     pub(crate) prefix_park_async: bool,
+    /// `LELEKA_DECODE_GRAPH_REUSE` is `1` or `on`: keep the assembled decode graphs for the next request when nothing
+    /// they bake in changed (OFF by default; docs/experiments/decode-graph-reuse.md). The stack refuses the reuse
+    /// (and records every request, as without the switch) until the verify bank has its re-arm API.
+    pub(crate) decode_graph_reuse: bool,
 }
 
 impl ServeSettings {
@@ -56,6 +60,7 @@ impl ServeSettings {
             draft_chain_pipeline: one_of(env, "LELEKA_DRAFT_CHAIN_PIPELINE", &["1", "on"]),
             prefix_park_fast: one_of(env, "LELEKA_PREFIX_PARK_FAST", &["1", "on"]),
             prefix_park_async: one_of(env, "LELEKA_PREFIX_PARK_ASYNC", &["1", "on"]),
+            decode_graph_reuse: one_of(env, "LELEKA_DECODE_GRAPH_REUSE", &["1", "on"]),
         }
     }
 }

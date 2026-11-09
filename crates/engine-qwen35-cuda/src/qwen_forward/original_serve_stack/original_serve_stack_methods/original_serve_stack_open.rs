@@ -31,6 +31,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         this.register_memory_classes();
         crate::memory_governor::post_open();
         log_open_inventory();
+        if let Some(line) = decode_graph_reuse::refusal_line(crate::settings::process().serve.decode_graph_reuse) {
+            operator_text(line);
+        }
         Ok(this)
     }
 }
