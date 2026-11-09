@@ -9,6 +9,8 @@
 #   PF_OUT       result directory (default $PL/runs/main)
 #   PF_MAX       requests per cell (default all)
 #   PF_ROOT      the task directory (default /data/leleka-e2e/prefill-latency): pkg/bin (binaries under test), state/, prefix/, tools/
+#   PF_CLIENT    the client script in the tools directory (default replay_hash.py; pf_probe.py = the empty-request probe of ledger rows A1-A3)
+#   PF_PKG       the package directory (default $PF_ROOT/pkg): bin/ and SHA256SUMS; lets a second build run next to the first
 # Variants (engine environment of the `leleka up` process):
 #   A   shipped (the prompt loan is the full 8192-row loan for every chunk)
 #   L   the prompt loan ladder: LELEKA_PREFILL_LOAN_TIERS=1 (a chunk of at most 512 / 2048 rows borrows and refills a smaller loan)
@@ -17,6 +19,8 @@
 #   P   as A with the step profile (LELEKA_SERVE_PROFILE=1: one `DBG profile request` line of host spans per request)
 #   LP  as L with the step profile
 #   LT  as L with the bring-up trace (LELEKA_BRINGUP_TRACE=1: the driver error behind a failed chunk)
+#   C   as A with the draft chain pipeline (LELEKA_DRAFT_CHAIN_PIPELINE=1: the chain steps enqueued back to back, one drain)
+#   CP  as C with the step profile    AP  as A with the step profile (the pair for the host spans of the draft)
 set -uo pipefail
 PL=${PF_ROOT:-/data/leleka-e2e/prefill-latency}
 CMP=/data/leleka-e2e/codex-compare
@@ -34,9 +38,10 @@ log() { echo "[pf $(date -u +%T)] $*"; }
 note() { echo "[$(date -u +%FT%TZ)] [DEV prefill-latency] $*" >>/data/leleka-e2e/decode/notes.md; }
 readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs the holder's sealed memfd"; exit 3; }
 [ -d "$G/MODEL.lock" ] || { echo "MODEL.lock is not held"; exit 3; }
-AS=$CMP/ours-assets; ST=$PL/state; PFX=$PL/prefix; BIN=$PL/pkg/bin
+PKG=${PF_PKG:-$PL/pkg}
+AS=$CMP/ours-assets; ST=$PL/state; PFX=$PL/prefix; BIN=$PKG/bin
 [ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the prefill-latency package or state is not prepared"; exit 3; }
-(cd "$PL/pkg/bin" && sha256sum -c ../SHA256SUMS >/dev/null 2>&1) || { echo "the package binaries do not match $PL/pkg/SHA256SUMS"; exit 3; }
+(cd "$BIN" && sha256sum -c ../SHA256SUMS >/dev/null 2>&1) || { echo "the package binaries do not match $PKG/SHA256SUMS"; exit 3; }
 got=0; for _ in $(seq 1 4320); do if mkdir "$LOCK" 2>/dev/null; then echo "prefill-latency $(date -u +%FT%TZ) $RUN" >"$LOCK/owner"; got=1; break; fi; sleep 5; done
 [ $got = 1 ] || { echo "GPU lock held by: $(cat $LOCK/owner 2>/dev/null)"; exit 3; }
 SUP_PID=; MON_PID=
@@ -50,7 +55,7 @@ COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $
 for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
-  unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE
+  unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE LELEKA_DRAFT_CHAIN_PIPELINE
   case $vb in
     A) ;;
     L) export LELEKA_PREFILL_LOAN_TIERS=1;;
@@ -59,6 +64,9 @@ for v in $VARS; do
     P) export LELEKA_SERVE_PROFILE=1;;
     LP) export LELEKA_PREFILL_LOAN_TIERS=1 LELEKA_SERVE_PROFILE=1;;
     LT) export LELEKA_PREFILL_LOAN_TIERS=1 LELEKA_BRINGUP_TRACE=1;;
+    C) export LELEKA_DRAFT_CHAIN_PIPELINE=1;;
+    CP) export LELEKA_DRAFT_CHAIN_PIPELINE=1 LELEKA_SERVE_PROFILE=1;;
+    AP) export LELEKA_SERVE_PROFILE=1;;
     *) echo "unknown variant $v"; continue;;
   esac
   export LELEKA_SPEC_STATS=1
@@ -74,7 +82,7 @@ for v in $VARS; do
   log "ready after $(( $(date +%s) - t0 )) s"
   "$PFX/bin/leleka" status --state-dir "$ST" --json >"$D/status.json" 2>&1
   args=(); for c in $CELLS; do args+=(--cell "$c"); done
-  python3 -I "$PL/tools/replay_hash.py" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay.jsonl" --max-requests "$MAXR" >"$D/replay.out" 2>&1
+  python3 -I "$PL/tools/${PF_CLIENT:-replay_hash.py}" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay.jsonl" --max-requests "$MAXR" >"$D/replay.out" 2>&1
   log "replay rc=$? $(wc -l <"$D/replay.jsonl") requests"
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
   stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
