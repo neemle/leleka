@@ -56,9 +56,8 @@ export LELEKA_SPEC_STATS=1
 STK=$RUN/$VAR/stack-r$BLK; mkdir -p "$STK"
 { date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=name,driver_version,power.limit --format=csv,noheader; free -g | sed -n 2p; cat "$PL/pkg/COMMIT.txt"; env | grep -E '^(LELEKA_|STRATA_)' | grep -v KEY | sort; } | tee "$STK/host.txt"
 nvidia-smi --query-gpu=timestamp,temperature.gpu,clocks.sm,clocks.mem,power.draw,utilization.gpu --format=csv -l 10 >"$STK/mon.csv" 2>/dev/null & MON_PID=$!
-# Host memory counters every 0.25 s (epoch ms, PSI memory some/full total us, direct-reclaim stalls, major faults, direct scans, compaction stalls):
-# a request stall of the host-only spans (`input`, `other`) is matched against them by the request timestamps.
-( while :; do v=$(awk '/^allocstall_/{a+=$2} /^pgmajfault /{m=$2} /^pgscan_direct /{d=$2} /^compact_stall /{c=$2} END{print a","m","d","c}' /proc/vmstat);   p=$(awk '/^some/{split($5,s,"=")} /^full/{split($5,f,"=")} END{print s[2]","f[2]}' /proc/pressure/memory 2>/dev/null); echo "$(date +%s%3N),$p,$v"; sleep 0.25; done ) >"$STK/memstat.csv" 2>/dev/null & PSI_PID=$!
+# Host memory counters (pf_memstat.sh: memstat.csv every 0.25 s, memstat.mem.csv every 15 s): a stall of the host-only spans (`input`, `other`) is matched against them by the request timestamps.
+bash "$PL/tools/pf_memstat.sh" "$STK/memstat" & PSI_PID=$!
 # The engine log rotates at 16 MiB and the rotated files are overwritten by the next run: keep the profile lines of the whole session (epoch ms first).
 ( tail -n 0 -F "$ST/logs/engine.log" 2>/dev/null | grep --line-buffered -a -E 'PREFILL-PROFILE|DBG profile request|"ev":"request"'   | while IFS= read -r l; do echo "$(date +%s%3N) $l"; done ) >"$STK/prof.log" 2>/dev/null & TAIL_PID=$!
 COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --trust-archive --kar-fd $FD"
