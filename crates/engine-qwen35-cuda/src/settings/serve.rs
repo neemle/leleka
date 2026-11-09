@@ -42,6 +42,9 @@ pub(crate) struct ServeSettings {
     /// they bake in changed (OFF by default; docs/experiments/decode-graph-reuse.md). The stack refuses the reuse
     /// (and records every request, as without the switch) until the verify bank has its re-arm API.
     pub(crate) decode_graph_reuse: bool,
+    /// `LELEKA_DRAFT_CHECK_MERGE` is `1` or `on`: the adjacent finite and Q8_1 scale guards of the MTP draft step are
+    /// launched as one batched guard (the same checks of the same buffers, fewer launches; the ledger row O8).
+    pub(crate) draft_check_merge: bool,
 }
 
 impl ServeSettings {
@@ -61,6 +64,7 @@ impl ServeSettings {
             prefix_park_fast: one_of(env, "LELEKA_PREFIX_PARK_FAST", &["1", "on"]),
             prefix_park_async: one_of(env, "LELEKA_PREFIX_PARK_ASYNC", &["1", "on"]),
             decode_graph_reuse: one_of(env, "LELEKA_DECODE_GRAPH_REUSE", &["1", "on"]),
+            draft_check_merge: one_of(env, "LELEKA_DRAFT_CHECK_MERGE", &["1", "on"]),
         }
     }
 }

@@ -58,6 +58,7 @@ fn full_policy() -> OriginalMtpFullPolicy {
         kv: DraftKvPolicy::original_int8(1e7f32.powf(-2.0 / 64.0)),
         coupled_j: None,
         chain_pipeline: false,
+        check_merge: false,
     }
 }
 impl<'ctx> Replay<'ctx> {

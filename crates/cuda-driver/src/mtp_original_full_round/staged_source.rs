@@ -2,6 +2,7 @@
 //! crate_original_gpu_schedule_resources, impl OriginalGraphResources_for_OriginalMtpDraftProgram, impl
 //! OriginalMtpFullForward, fn mapped_i32 ....
 
+use super::super::mtp_original_check_batch_program::merge_prefix;
 #[allow(unused_imports)]
 use super::*;
 
@@ -95,6 +96,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let ra = 2 * self.inner.max_t - 1;
         let prefix = self.round_prefix(scalar, ring, policy, ra)?;
         let mut program = self.program(scalar, ring, prefix, policy)?;
+        let catchup_commands = Self::catchup_commands(&program, catchup.commands)?;
         let coupled_stage = program.coupled_stage.take();
         let before = self.round_before(scalar, rows)?;
         let after = self.round_after(scalar, rows, ra)?;
@@ -106,11 +108,18 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             before,
             after,
             post,
-            catchup: catchup.commands,
+            catchup: catchup_commands,
             catchup_embed: catchup.native_embedding,
             coupled_stage,
             direct_window: None,
         })
+    }
+    /// The catch-up commands, with their adjacent checks batched when the program's are.
+    fn catchup_commands(
+        program: &OriginalMtpForwardProgram<'ctx>,
+        commands: Vec<ScalarCommand>,
+    ) -> Result<Vec<ScalarCommand>> {
+        if program.check_batch.is_some() { merge_prefix(commands) } else { Ok(commands) }
     }
     fn check_round_rows(
         &self,

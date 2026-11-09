@@ -24,6 +24,22 @@ impl Arguments {
             + self.values.iter().map(|a| if matches!(a, Arg::GrMulti(_)) { 114 * 8 } else { 0 }).sum::<usize>()
     }
 
+    /// The three words of a check launch (buffer, count, status word), when the arguments are exactly those.
+    pub(crate) fn check_words(&self) -> Option<(u64, i32, u64)> {
+        match &*self.values {
+            [Arg::U64(data), Arg::I32(count), Arg::U64(flag)] => Some((*data, *count, *flag)),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn gr_words(&self) -> Option<&[u64; 114]> {
+        match &*self.values {
+            [Arg::GrMulti(words)] => Some(words),
+            _ => None,
+        }
+    }
+
     pub(crate) fn new(values: Vec<Arg>) -> Result<Self> {
         let mut pointers = Vec::new();
         pointers.try_reserve_exact(values.len()).map_err(|_| Error::HostAllocation)?;

@@ -1,6 +1,9 @@
 //! Moved out of the parent module by STRA-338: impl OriginalMtpForwardProgram, impl OriginalMtpForwardProgram, impl
 //! OriginalMtpForwardProgram.
 
+use super::mtp_original_check_batch_program::{
+    CheckBatchModules, is_tail_batch, launch_prefix_command, launch_tail_batch,
+};
 #[allow(unused_imports)]
 use super::*;
 use abi::LaunchShape;
@@ -20,7 +23,7 @@ impl OriginalMtpForwardProgram<'_> {
                 (&self.tail, &self.ring),
                 (&self.args.split, &mut self.args.window),
                 stream,
-                command,
+                (self.check_batch.as_ref(), command),
             )?;
         }
         Ok(())
@@ -38,7 +41,7 @@ impl OriginalMtpForwardProgram<'_> {
                 e.capture(capture)?;
             }
             if !(i == 0 && self.accumulate_flags) {
-                Self::launch_scalar(&self.owners.modules, stream, command)?;
+                launch_prefix_command(&self.owners.modules, self.check_batch.as_ref(), stream, command)?;
             }
         }
         Ok(())
@@ -60,20 +63,16 @@ impl OriginalMtpForwardProgram<'_> {
         self.owners.modules[0].launch(11, shape, stream, &mut self.args.reset)
     }
 
-    fn launch_scalar(modules: &[Rc<Module>; 6], stream: usize, command: &mut ScalarCommand) -> Result<()> {
-        match command {
-            ScalarCommand::Kernel { asset, index, shape, args } => modules[*asset].launch(*index, *shape, stream, args),
-            ScalarCommand::Copy { .. } => Err(Error::InvalidQwenShape),
-        }
-    }
-
     /// One tail command, preceded by the Q split copy or the window-ids transport where Original puts them.
     fn launch_tail_command(
         (tail, ring): (&FullOwned<'_>, &MtpOriginalRingResources<'_>),
         (split, window): (&full_abi::Copy2D, &mut abi::Arguments),
         stream: usize,
-        command: &mut FullCommand,
+        (batch, command): (Option<&CheckBatchModules>, &mut FullCommand),
     ) -> Result<()> {
+        if is_tail_batch(command) {
+            return launch_tail_batch(batch, stream, command);
+        }
         if command.asset == 16 && command.index == 0 {
             tail.modules[13].copy2d(split, stream)?;
         }

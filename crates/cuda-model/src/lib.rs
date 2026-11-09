@@ -18,6 +18,7 @@ macro_rules! driver_source {
 mod bringup_trace;
 pub mod command_profile;
 pub mod device_arena;
+pub mod draft_check_batch;
 mod error;
 mod error_display;
 pub mod host_profile;
