@@ -1,10 +1,12 @@
 # Decode graph reuse across requests (ledger row Q7)
 
-Status: part 1 coded behind `LELEKA_DECODE_GRAPH_REUSE` (off by default, typed setting `serve.decode_graph_reuse`): the reuse
-policy (`DecodeGraphKey`, `GraphReuse`, tested on the lifecycle fake), the shared-expert pin and the weights epoch in the MoE
-cache. The stack does not hold an assembly: B1 below (the assembly borrows the stack) cannot be done without editing
-`original_verify_window_{moe,gr,proj,qsa}.rs`, and part 2 (the verify bank's re-arm API) is the speed session's. With the
-switch on, `open` says so on stderr and every request records its graphs, as without the switch. No speedup claim.
+Status: part 1 and the stack protocol are coded behind `LELEKA_DECODE_GRAPH_REUSE` (off by default, typed setting
+`serve.decode_graph_reuse`): the reuse policy (`DecodeGraphKey`, `GraphReuse::begin` / `end`, `HeldAssembly`), the QSA
+owner loan in the driver journal (B2), the drafter-binding decision (B3), the shared-expert pin and weights epoch, all
+tested on the lifecycle fake. The real stack does not keep an assembly yet: B1 (the assembly borrows the stack) is the
+speed session's handle change in `original_verify_window_{moe,gr,proj,qsa}.rs`, and the verify bank's `park` / `rearm` /
+`reseed` (part 2) is theirs too; `DecodeResources::park` and `rearm` refuse until then. With the switch on, `open` says so
+on stderr and every request records its graphs, as without the switch. No speedup claim.
 
 ## 1. Why the graphs are recorded per request
 
@@ -67,10 +69,11 @@ Context length, window width, expert tier:
 
 `DecodeGraphKey { max_t, max_cells, pcie_mode, tier, cluster_topk, weights_epoch, owners_epoch }`. `weights_epoch` and
 `owners_epoch` are counters bumped by the owners of the physical buffers whenever one that a window reads or writes in place
-is freed, moved or reallocated. `GraphReuse::acquire((key, seed), record)` returns the held assembly only for an equal key and
-only if `Reusable::rearm(seed)` accepts; otherwise it retires it and calls `record()` (`Armed::Recorded(Why::KeyChanged(name) |
-RearmRefused | NothingHeld | Disabled)`). `release` keeps an assembly only after a clean request (a failed or cancelled one drops
-its set); `invalidate` retires it (broken stack, reconfigure, narrowed window). A reuse that cannot show an equal key is a
+is freed, moved or reallocated. `GraphReuse::begin((key, seed), owners, retire)` returns the held assembly only for an equal key, with the owners taken back
+at the addresses the graphs bound and `HeldAssembly::rearm(seed)` accepting; otherwise it retires it (`Why::KeyChanged(name) |
+OwnersChanged | RearmRefused | NothingHeld | Disabled`) and gives the owners back to record a new one. `end` parks the assembly
+of a clean request, lends the owners home and keeps it; a failed or cancelled request keeps nothing; `invalidate` retires it
+(broken stack, reconfigure, narrowed window). A reuse that cannot show an equal key is a
 re-record. The lifecycle fake (`lifecycle_fake/graphs.rs`, tests `backend/lifecycle_tests/graphs.rs`) bakes the key and the seed
 into its graph set and fails the request on a replay for another key or without a re-arm: kept and re-recorded sets give the
 same text, a kept set costs no recording, each of the seven key inputs forces a re-record, a refused re-arm and a failed
@@ -84,7 +87,7 @@ Owners of the epochs:
   yet: pinning shrinks what a prefill can evict, and a prefill that finds nothing evictable fails with `InputAllocation`, so
   it is switched on only together with a held set. The routers and the other dense operands live in the dense cache, which
   does not evict after open.
-* `owners_epoch`: not coded (needs B2): the journal compares the window addresses (`window_addresses(layer)` for the twelve
+* `owners_epoch`: replaced by the journal's own check (B2): `take_back` compares the window addresses (`window_addresses(layer)` for the twelve
   layers: resident pools, table, host copy, resolver, pooled and dead key spans) taken when it lent the owners with those
   of the owners that come back; any difference is a refusal and a re-record.
 
@@ -113,23 +116,70 @@ Exact change that removes the borrow (files of the speed session's area, or oper
   at the next request).
 * `seed_ple_history` writes through the shared handle (a `&self` upload of `DeviceBuffer`, device idle).
 
-### B2. QSA owner loan (not coded: dead until B1, touches 25 hot-path sites of the journal)
+### B2. QSA owner loan (coded, driver)
 
-`OriginalVerifyQsaJournal` keeps `indices: [RefCell<OriginalQsaResidentIndex>; 12]` and `mapped: [RefCell<...Journal>; 12]`.
-Needed: both as `RefCell<Option<..>>` behind accessors (`index(layer)`, `index_mut`, `kv`, `kv_mut`, which return
-`InvalidQwenShape` while lent), `lend(&self) -> Result<QsaOwners>` (requires not armed, every index idle and published; records
-the twelve `window_addresses`; leaves the journal `lent`) and `take_back(&self, QsaOwners) -> Result<()>` (requires the same
-addresses and `check_aligned` at the new position, else marks the journal failed so the set is retired). The executor side
-needs no change: `take_qsa_owners` / `adopt_qsa_owners` already move the physical owners by value and keep their buffers; the
-stack calls `journal.lend()` where it now calls `disassemble` and `journal.take_back(take_qsa_owners())` where it now builds a
-journal. The driver's `into_owners` stays for the retire path.
+`OriginalVerifyQsaJournal` (`cuda-driver/src/qsa_verification_commit*`, not a speed-session file) keeps its owners as
+`RefCell<Option<..>>` behind the accessors `index`, `index_mut`, `kv`, `kv_mut`, which refuse (`InvalidQwenShape`) while the
+owners are out, so a graph run, a window arm or a commit over a lent journal fails instead of touching nothing.
 
-### B3. MTP drafter bound to the kept bank (not coded: follows B1)
+* `lend(&self) -> Result<OriginalQsaOwners>`: needs the journal valid, not armed, every index idle and published and standing
+  where its journal does. It records the `OwnerPrint` of each of the twelve layers: the `window_addresses` (resident pools,
+  table, host copy, resolver, pooled and dead key spans) and the image's tail and block-position addresses, i.e. every
+  address the captured append and attention commands bind; then moves the 24 owners out (all 24 are borrowed and found full
+  before the first moves).
+* `take_back(&self, owners) -> Result<(), (Error, owners)>`: takes the print of the returning owners, requires all twelve
+  idle at one position (`check_aligned`) and the print equal to the lent one. Equal: the owners are put back, the journal
+  stands at their position, disarmed. Anything else (an address moved, a resolver reset, a print that cannot be taken,
+  called while not lent) fails the loan and the journal for good (`validate_context` then answers `ContextPoisoned`) and
+  gives the owners back to the caller with the error, so none is lost; the stack retires the assembly.
+* The state machine is `cuda-driver/src/owner_loan.rs` (pure; unit tests run without a GPU: round trip, a changed address or
+  a missing print fails for good, steps out of order change nothing).
+* `into_owners` (the retire path) keeps working and refuses a lent journal.
+* The stack side: `DecodeResources` implements `HeldAssembly` (`original_serve_verifier/held.rs`): `lend` / `take_back` map
+  the twelve layers to and from the executor's 48 slots (`place_owners`) and refuse owners that are not at exactly the
+  assembly's slots; `park` and `rearm` return `false` until the bank has them (below).
+* GPU check (orchestrator, with the speed session's `park` / `rearm`): lend, run a prompt over the executor's owners,
+  `take_back`: accepted when the prompt only appended; `take_back` of owners after a `reset` of the mapped journal (new
+  resolver) must be refused.
 
-`teardown_decode` calls `release_mtp` (`mtp_release_verifier`) before the bank closes. With a kept bank it skips that call
-(the drafter's cached round programs stay valid for the same bank and are not re-captured, which also removes the first-draft
-capture of every request), and the retire path (`GraphReuse::invalidate`, a changed key, a refused re-arm) calls it before the
-bank closes. The drafter keeps nothing keyed on the request (its tail is cleared by `OriginalMtpActor::set_prompt_len` as today).
+### B3. MTP drafter bound to the kept bank (coded in the policy, not in the real stack)
+
+`GraphReuse::begin` / `invalidate` take a `retire` callback that runs before the retired assembly is dropped; `end` never
+calls it when the assembly is kept. The stack passes `|| executor.mtp_release_verifier(binding)` (the current `release_mtp`).
+So a kept bank keeps the drafter's cached round programs (no first-draft capture in the next request) and a retired one
+releases them before its bank closes. Lifecycle fake: `drafter_releases` is 0 across kept requests and exactly 1 per
+retirement (key change, owners moved, refused re-arm, `invalidate`) and per request with the switch off or `park` refused.
+Open point for the GPU run: the drafter's tail keeps the last staged window of the previous request; the first request after
+a re-arm must clear it (today `set_prompt_len` does; check `OriginalMtpActor` for anything keyed on the previous request).
+
+### The stack side, mechanical once the bank has `park` / `rearm` and the assembly stops borrowing the stack (B1)
+
+1. `OriginalServeStack` gets `held: GraphReuse<DecodeResources<'ctx>>` (`GraphReuse::new(settings.serve.decode_graph_reuse)`),
+   and an `owners_epoch`/`weights_epoch` source for the key (`MoeWeightCache::weights_epoch()`, pinning via
+   `pin_for_window(&shared)` when a set is kept and `unpin_window()` on retire).
+2. `decode_phase`: build `DecodeGraphKey` in `decode_stage` (from `verifier_max_t`, `max_cells`, `pcie_mode`, tier present,
+   `qsa_cluster_requested`, the epochs). Replace `executor.take_qsa_owners()` + `assemble_decode` by
+   `held.begin((&key, &base), owners, retire)`: `Reused(resources)` skips `AssembleInputs::assemble`;
+   `Record { owners, .. }` assembles as today over those owners; `Lost` marks the stack broken.
+3. `teardown_decode`: `match held.end(&key, resources, |owners| home.adopt(owners))`: `Kept` returns (no `release_mtp`, no
+   `disassemble`); `Retire { assembly, owners_home: false }` is the current path (`release_mtp`, `disassemble`, adopt);
+   `Retire { owners_home: true }` calls `release_mtp` and drops the assembly (the owners are already home).
+4. `held.invalidate(retire)` on `reconfigure`, `reset_expert_tier`, a broken stack and `narrow_window_policy`.
+5. With the switch off `GraphReuse::end` always returns `Retire { owners_home: false }` and `begin` returns
+   `Record { Disabled }` with the owners untouched: the path is the current one.
+
+### Scenarios the real implementation must pass (the lifecycle fake runs them: `backend/lifecycle_tests/graphs.rs`)
+
+| Scenario | Expected |
+| --- | --- |
+| switch off, 3 requests | 3 recordings, 3 drafter releases, set never held |
+| switch on, 4 requests, different prompts | text equal to the switch-off run; 1 recording, 3 re-arms, 0 drafter releases; the 3 later requests pay no recording |
+| full cycle: request 1 records, `park`, request 2 re-arms | bank generation 1 then 2; a window token of request 1 refused after the re-arm, a window of request 2 accepted; windows, commits and the wait flag count request 2's rounds only (4, not 8); the canonical image holds request 2's seed, not request 1's |
+| each key input changed (max_t, max_cells, pcie_mode, tier, cluster top-k, weights epoch, owners epoch) | re-record with `KeyChanged(name)`, 1 drafter release, the new set kept again |
+| owners moved by the prefill (`take_back` refused) | re-record with `OwnersChanged`, owners not lost, the new set kept |
+| `rearm` refused | the owners are lent out again, the set retired (1 drafter release), re-record `RearmRefused`, next request re-arms |
+| `park` refused | not kept, owners home, every request records |
+| request failed or cancelled | not kept, owners home, next request records `NothingHeld`; `invalidate` of a kept set releases the drafter once |
 
 ### Part 2: the verify bank's re-arm API (speed session's files; the policy codes against `Reusable::rearm`)
 

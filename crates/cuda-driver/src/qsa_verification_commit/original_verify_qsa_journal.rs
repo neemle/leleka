@@ -1,6 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl OriginalVerifyQsaJournal.
 
 #[allow(unused_imports)]
+use super::verify_qsa_journal_loan::print_of;
 use super::*;
 
 type Indices<'ctx> = [OriginalQsaResidentIndex<'ctx>; 12];
@@ -69,7 +70,7 @@ fn check_rope_clear(rope: &OriginalVerifyRope<'_, '_>, indices: &Indices<'_>) ->
     Ok(())
 }
 /// Every index and journal belongs to `context`, is idle and stands at `end`.
-fn check_aligned<'ctx>(
+pub(super) fn check_aligned<'ctx>(
     context: &'ctx Context<'ctx>,
     indices: &Indices<'ctx>,
     mapped: &[OriginalQsaMappedJournal<'ctx>; 12],
@@ -99,8 +100,9 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         check_rope_clear(&rope, &indices)?;
         Ok(Rc::new(Self {
             context,
-            indices: indices.map(RefCell::new),
-            mapped: mapped.map(RefCell::new),
+            indices: indices.map(|i| RefCell::new(Some(i))),
+            mapped: mapped.map(|m| RefCell::new(Some(m))),
+            loan: RefCell::new(OwnerLoan::new()),
             gamma,
             rope,
             live: RefCell::new(Live { generation: 0, position: end, rows: 0, armed: false }),
@@ -117,9 +119,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if self.failed.get() || c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        for (i, m) in self.indices.iter().zip(self.mapped.iter()) {
-            let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        for layer in 0..12 {
+            let (i, m) = (self.index(layer)?, self.kv(layer)?);
             i.validate_context(c)?;
             m.validate_context(c)?;
             if i.next_position() != m.next_position() {
@@ -142,7 +143,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if layer >= 12 {
             return Err(Error::InvalidQwenShape);
         }
-        let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let i = self.index(layer)?;
         consume(
             [
                 i.image[0].as_ref().ok_or(Error::ContextPoisoned)?,
@@ -162,7 +163,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if layer >= 12 || self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?.armed {
             return Err(Error::InvalidQwenShape);
         }
-        let mut i = self.indices[layer].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        let mut i = self.index_mut(layer)?;
         if i.in_flight || i.unpublished {
             return Err(Error::InvalidQwenShape);
         }
@@ -180,8 +181,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         let mut held = Vec::new();
         held.try_reserve_exact(12).map_err(|_| Error::HostAllocation)?;
-        for i in &self.indices {
-            held.push(i.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?)
+        for layer in 0..12 {
+            held.push(self.index_mut(layer)?)
         }
         let mut refs: Vec<&mut OriginalQsaResidentIndex<'ctx>> = held.iter_mut().map(|i| &mut **i).collect();
         let saved = OriginalQsaResidentIndex::checkpoint_fenced_all(&mut refs, ws)?;
@@ -198,7 +199,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if layer >= 12 || self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?.armed {
             return Err(Error::InvalidQwenShape);
         }
-        let mut m = self.mapped[layer].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        let mut m = self.kv_mut(layer)?;
         consume(&mut m)
     }
     /// The resolved Original RoPE constants and optional retained tables (read only).
@@ -213,39 +214,17 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if layer >= 12 {
             return Err(Error::InvalidQwenShape);
         }
-        let (resident, table, host, resolver, slots) =
-            self.mapped[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?.window_kv_addresses()?;
-        let ((pooled, pooled_bytes), (dead, dead_bytes)) = self.index_spans(layer)?;
-        Ok(OriginalVerifyQsaWindowAddresses {
-            resident,
-            table,
-            host,
-            resolver,
-            slots,
-            pooled,
-            pooled_bytes,
-            dead,
-            dead_bytes,
-        })
-    }
-    /// The device address and byte length of the index image's pooled keys and of its spare key, as `(pooled, dead)`.
-    fn index_spans(&self, layer: usize) -> Result<((u64, usize), (u64, usize))> {
-        let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-        let pooled = i.image[0].as_ref().ok_or(Error::ContextPoisoned)?;
-        let dead = i.image[2].as_ref().ok_or(Error::ContextPoisoned)?;
-        let address =
-            |b: &DeviceBuffer<'ctx>| -> Result<u64> { Ok(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address()) };
-        Ok(((address(pooled)?, pooled.len()), (address(dead)?, dead.len())))
+        let (index, kv) = (self.index(layer)?, self.kv(layer)?);
+        Ok(print_of(&index, &kv)?.window)
     }
     pub fn allocated_bytes(&self) -> usize {
-        self.indices.iter().map(|i| i.borrow().allocated_bytes()).sum::<usize>()
-            + self.mapped.iter().map(|m| m.borrow().allocated_bytes()).sum::<usize>()
+        self.indices.iter().filter_map(|i| i.borrow().as_ref().map(|i| i.allocated_bytes())).sum::<usize>()
+            + self.mapped.iter().filter_map(|m| m.borrow().as_ref().map(|m| m.allocated_bytes())).sum::<usize>()
     }
     /// Every index and journal is idle and stands at `position`.
-    fn check_idle_at(&self, position: usize) -> Result<()> {
-        for (i, m) in self.indices.iter().zip(self.mapped.iter()) {
-            let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+    pub(super) fn check_idle_at(&self, position: usize) -> Result<()> {
+        for layer in 0..12 {
+            let (i, m) = (self.index(layer)?, self.kv(layer)?);
             if i.in_flight || i.unpublished || i.end != position || m.next_position() != position {
                 return Err(Error::InvalidQwenShape);
             }
@@ -263,8 +242,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         snapshot.clear();
         snapshot.try_reserve_exact(12 * n).map_err(|_| Error::HostAllocation)?;
         snapshot.resize(12 * n, 0);
-        for (layer, i) in self.indices.iter().enumerate() {
-            let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        for layer in 0..12 {
+            let i = self.index(layer)?;
             i.read_window_state(&mut snapshot[layer * n..(layer + 1) * n])?;
         }
         Ok(())
@@ -281,8 +260,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         self.snapshot_window_state()?;
         // All immutable borrows above are gone. This single-thread-affine owner
         // has no escaping RefMut; the fixed pass performs no fallible allocation.
-        for i in &self.indices {
-            let mut i = i.borrow_mut();
+        for layer in 0..12 {
+            let mut i = self.index_mut(layer)?;
             i.in_flight = true;
             i.unpublished = true;
         }
@@ -301,7 +280,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if layer >= 12 {
             return Err(Error::InvalidQwenShape);
         }
-        let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let i = self.index(layer)?;
         journal.submit(
             capture,
             vec![Command::new(

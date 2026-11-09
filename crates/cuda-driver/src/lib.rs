@@ -58,6 +58,8 @@ mod original_gpu_schedule;
 mod original_moe_prompt_device;
 mod original_prefill_arena;
 mod original_prefill_layout;
+#[cfg_attr(not(feature = "cuda-driver"), allow(dead_code))]
+mod owner_loan;
 mod routed_group_workspace;
 mod routed_stage_finite_guard;
 pub mod vram_ledger;

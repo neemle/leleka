@@ -4,7 +4,8 @@ use super::super::{
     PlanLimits, PrefixConfig, PrefixServe, PromptOptions, PromptPath, PromptPlan, RequestOwners, ResumePoint,
     ServeDevice, ServeError, ServeRequest, original_serve_residency, plan_error, run_request,
 };
-use super::{CELLS, FakeBlock, FakeDevice, FakeState, GRID, GraphBook, VOCAB};
+use super::graphs::{FakeOwners, WindowToken};
+use super::{CELLS, FakeBlock, FakeDevice, FakeState, GRID, GraphBook, OWNERS_AT, VOCAB};
 use crate::backend::original_prompt::PromptAction;
 use crate::qwen_forward::contract::Error;
 use crate::qwen_forward::original_serve_engine::{
@@ -12,6 +13,19 @@ use crate::qwen_forward::original_serve_engine::{
 };
 use crate::qwen_forward::original_spec_controller::{OriginalSpecController, SpecError};
 use leleka_obs::time::{Clock, ManualClock};
+
+/// The inputs the fake's graphs are recorded over at first.
+fn first_graph_key() -> DecodeGraphKey {
+    DecodeGraphKey {
+        max_t: 4,
+        max_cells: CELLS,
+        pcie_mode: 0,
+        tier: false,
+        cluster_topk: true,
+        weights_epoch: 0,
+        owners_epoch: 0,
+    }
+}
 
 /// An `OriginalServeStack` without a GPU. The settings are mode17's with the prompt-lookup drafter off, so that every
 /// drafted token comes from the scripted device: a window carries `1 + 3` rows at most.
@@ -28,6 +42,8 @@ pub(crate) struct FakeStack {
     graphs: GraphBook,
     graph_key: DecodeGraphKey,
     record_ms: u64,
+    owners: Option<FakeOwners>,
+    last_window: Option<WindowToken>,
 }
 
 impl FakeStack {
@@ -50,17 +66,29 @@ impl FakeStack {
             reused: 0,
             timing: (0.0, 0.0),
             graphs: GraphBook::new(false),
-            graph_key: DecodeGraphKey {
-                max_t: 4,
-                max_cells: CELLS,
-                pcie_mode: 0,
-                tier: false,
-                cluster_topk: true,
-                weights_epoch: 0,
-                owners_epoch: 0,
-            },
+            graph_key: first_graph_key(),
             record_ms: 0,
+            owners: Some(FakeOwners { address: OWNERS_AT }),
+            last_window: None,
         }
+    }
+
+    /// The prefill reallocated the QSA owners: they stand at other addresses when the next request lends them to the
+    /// verifier.
+    pub(crate) fn move_owners(&mut self) {
+        if let Some(owners) = self.owners.as_mut() {
+            owners.address += 0x1000;
+        }
+    }
+
+    /// The last window the bank ran, for a test that offers it to a later generation.
+    pub(crate) fn last_window(&self) -> Option<WindowToken> {
+        self.last_window
+    }
+
+    /// Whether the kept set (if any) accepts `window`.
+    pub(crate) fn kept_accepts(&self, window: WindowToken) -> Option<bool> {
+        self.graphs.held().map(|graphs| graphs.accepts(window))
     }
 
     /// `LELEKA_DECODE_GRAPH_REUSE` on or off, and what recording the graph set costs on the manual clock.
@@ -208,7 +236,8 @@ impl FakeStack {
         serve_request(&mut self.controller, &mut engine, speculative, callbacks)
     }
 
-    /// The graph set of the request (kept or recorded), the rounds over it, and the set kept again after a clean end.
+    /// The graph set of the request (kept or recorded) over the QSA owners, the rounds over it, and the set kept again
+    /// after a clean end. The owners go home on every path.
     fn decode_over_graphs(
         &mut self,
         request: &ServeRequest,
@@ -216,17 +245,22 @@ impl FakeStack {
         cancel: &mut dyn FnMut() -> bool,
     ) -> Result<ServeOutcome, SpecError> {
         let (key, seed) = (self.graph_key, self.dev.digest());
-        let (graphs, armed) = self.graphs.acquire(&key, seed)?;
+        let owners = self.owners.take().ok_or(Error::IdentityMismatch)?;
+        let (mut graphs, armed) = self.graphs.begin((&key, seed), owners)?;
         if let Armed::Recorded(why) = armed {
             self.clock.advance_ms(self.record_ms);
             self.dev.log(format!("graphs recorded: {why:?}"));
         } else {
             self.dev.log("graphs reused");
         }
-        graphs.replay(&key, seed)?;
-        let served = self.serve_rounds(request, emit, cancel);
-        if served.is_ok() {
-            self.graphs.release(&key, graphs);
+        let served = graphs.replay(&key, seed).map_err(SpecError::from).and_then(|()| {
+            let outcome = self.serve_rounds(request, emit, cancel)?;
+            self.last_window = Some(graphs.run_rounds(outcome.rounds));
+            Ok(outcome)
+        });
+        match &served {
+            Ok(_) => self.graphs.end(&key, graphs, &mut self.owners),
+            Err(_) => self.graphs.abandon(graphs, &mut self.owners),
         }
         served
     }
