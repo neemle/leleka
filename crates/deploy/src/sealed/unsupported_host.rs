@@ -63,6 +63,11 @@ pub fn check_inherited_archive(_fd: u32, _expect_bytes: u64) -> Result<(), Strin
 }
 
 #[cfg(not(target_os = "linux"))]
+pub fn inherited_archive_allocated_bytes(_fd: u32) -> Result<u64, String> {
+    Err("inherited descriptors require Linux".into())
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn open_inherited(_fd: u32) -> Result<std::fs::File, String> {
     Err("inherited descriptors require Linux".into())
 }

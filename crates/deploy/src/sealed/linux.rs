@@ -240,6 +240,16 @@ pub fn check_inherited_archive(fd: u32, expect_bytes: u64) -> Result<(), String>
     Ok(())
 }
 
+/// RAM the inherited sealed memfd really holds: allocated blocks (`st_blocks`), not the apparent length. A sparse copy
+/// (`memfd_extents: ple_only`) holds only its extents, a full copy holds the whole archive.
+pub fn inherited_archive_allocated_bytes(fd: u32) -> Result<u64, String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = open_inherited(fd)?
+        .metadata()
+        .map_err(|e| format!("cannot inspect descriptor {fd}: {e}"))?;
+    Ok(meta.blocks() * 512)
+}
+
 /// `leleka exec-inherit -- COMMAND ARG...`: standard input is the sealed archive. Move it to a descriptor
 /// number >= 3 (inheritable), give the command `/dev/null` as standard input, replace `{FD}` and `exec`.
 pub fn exec_inherit(args: &[String]) -> Result<Infallible, String> {
