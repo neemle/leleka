@@ -1,6 +1,7 @@
 # Verify end to the first draft kernel (ledger row O7): where the 0.32 ms go, and what "accept on the device" is
 
-Status: reading of the code and of existing measurements; no GPU run, no code change. Base: `5b8c0eba0` (branch
+Status: sections 1-7 are a reading of the code and of existing measurements; section 8 is option A, implemented behind
+`LELEKA_SM120_ACCEPT_ON_DEVICE` (default off) on the coordinator's decision. No GPU run: nothing here is measured. Base: `5b8c0eba0` (branch
 `claude/speed-vs-strata-08143a`), Strata pin `41cf05a06a25` (`docs/upstream.md`). Ledger row: `step-ledger.md` section C3,
 O7: LEL 0.32 ms, VANL 0.08 ms ("accept decided on the device"), +0.24 ms, source ORCH (a figure given by the
 orchestrator session; this note does not re-derive it).
@@ -22,8 +23,8 @@ orchestrator session; this note does not re-derive it).
    `original_gpu_verify_bridge.rs`).
 4. **An exact device-side accept that removes a host round trip cannot be built inside our files.** Every consumer of `a`
    (the controller, the draft round, the chain steps, token emission, the NaN guard) is host code outside them
-   (section 4). I stop at the decision point and give the options (section 5); nothing is implemented, the switch
-   `LELEKA_SM120_ACCEPT_ON_DEVICE` does not exist yet.
+   (section 4). I stopped at the decision point and gave the options (section 5); the coordinator chose option A, which
+   is section 8.
 5. **Recommendation:** option A (the finite verdict into the verify graph, mapped result, no new PTX; it is vanilla's
    structure and lives in our files) as the step for this row, with the honest size: the only measured span of the scan
    is 0.05 ms per round (older tree), i.e. about a fifth of the +0.24 ms. The rest of the gap is the host chain between the
@@ -144,3 +145,66 @@ finite-verdict scan after the drain (3 syncs against 1) and the host chain befor
   (per-round table at 247k), `docs/serve-step-costs.md` (job 901, "head validation scan 0.05"),
   `docs/experiments/codex-compare-speed-gap.md` "Kernel level: one CUPTI window of request 29" (round 17.86 against 15.89
   ms; after the verify graph to the next start 4.30 against 4.14), `docs/experiments/step-ledger.md` C3/C5.
+
+## 8. Option A as built: `LELEKA_SM120_ACCEPT_ON_DEVICE` (default off)
+
+**What it does.** With the switch on, the verify graph of every T ends with the finite scan of the head logits, after
+the greedy pick: `verify_clear_status`, `verify_scan_logits` (both already in the sealed `original_verify.ptx`, the
+same launch shapes and arguments as the literal post-drain scan) and one more node, `verify_copy_i32_from_mapped_kernel`
+with `n = 1`, that stores the status word into a host-mapped verdict word (a plain store, as the greedy kernel stores its
+ids; no atomics on mapped memory). So the graph has three more kernel nodes, not two: the store is the third. The
+post-drain check then reads that word and launches, copies and synchronises nothing. With the switch off nothing is
+recorded and the post-drain path is the literal one, unchanged.
+
+**Semantics when on (same as off).** The verdict is read at the same place, in `verifier_head_after_drain` before the
+head selection is read and before `complete_window`, so a non-finite window raises the same
+`Error::NonFiniteMmqOutput("Original Verifier full logits")` before `window_ready` is set and before any commit can be
+enqueued (the commit needs `window_ready`). `discard_window` and the controller's NaN-guard path are untouched. The word
+is `0` finite, `1` non-finite; it is armed with a pending sentinel (`0x5a5a5a5a`) at allocation and after each read, so a
+graph that did not store it reads as an `InvalidDriverValue` error, never as "finite".
+
+**Switch.** `Sm120Switches.accept_on_device`, `DEFAULT_ON_ACCEPT_ON_DEVICE = false`, resolved in
+`original_verify_window_sm120.rs` in its own lines (variable `LELEKA_SM120_ACCEPT_ON_DEVICE`, `=1`/`on` on, `=0`/`off`
+off; a card below compute capability 12.x never takes it, like the others). `resolve_sm120_switches` marks the head rows
+of the graph being recorded (each T has its own) through a `Cell<bool>` on `OriginalNativeHeadRows`; `WindowPolicy`
+(398 lines) is not touched. The startup line `leleka-serve sm120 switches: ...` prints `accept_on_device` in the
+requested set.
+
+**Files.** `original_verify/finite_verdict.rs` (new: the commands, the verdict decode, the post-drain dispatch),
+`original_verify_window_sm120.rs` (switch), `original_verify_window_ops/original_verifier.rs` (marks the head rows),
+`original_verify_window_ops/window_ops_kernels_and_pcie_plan.rs` (`head()` records the tail),
+`original_verify/original_verify_gdn_journal/verify_gdn_journal_ladder_logits_scan.rs` (shared operands, the capture),
+`native_head/...` (the mapped verdict word next to the ids), `original_gpu_verify_bridge.rs` (the post-drain dispatch),
+`original_verify.rs` (one `mod`). No PTX was added or changed, so no nvcc was needed.
+
+**Identity.** The model's numbers are not touched: nothing is recorded before the greedy pick changes, the added nodes
+read the logits and write only the status scratch (`hit_count` word 0, which the literal post-drain scan already
+overwrote) and the verdict word. The ids, logits and top-16 rows must be bit-equal; the orchestrator's teacher-forced job
+(`draftround-id.sh`) with the switch set is the gate. The scan ordering relative to the commit graph is the stream
+order, as before.
+
+**Tests (unit, no GPU):** switch default off, on by variable, master switch, below 12.x, not a side branch
+(`original_verify_window_sm120.rs`); the graph tail is exactly `verify_clear_status`, `verify_scan_logits`, the store, in
+that order, with the literal scan's launch shapes; the verdict decode (finite, non-finite with the literal error, pending
+or stale words refused); with the verdict in the graph the post-drain scan closure (launch, stream sync, copy back,
+context sync) is never called and only the mapped read runs, and with the switch off the scan runs and the word is not
+read; the same error on both paths. Not covered without a GPU: that the recorded graph really has the three nodes
+last (the recorder needs a device); the orchestrator checks it with `DBG graph window t=.. nodes=` (+3 nodes per window
+graph with the switch on) and with a CUPTI window (below).
+
+**How to see it.** CUPTI window: with the switch on, `verify_clear_status`, `verify_scan_logits` and
+`verify_copy_i32_from_mapped_kernel` (1 block) are the last three kernels of each verify graph and no longer launch
+after it; no `cuMemcpyDtoH` and no `cuCtxSynchronize` between the window's `cuStreamSynchronize` and the commit launch
+(API calls per round -1 to -2, syncs per round -2, rows O4 and O6). `LELEKA_SERVE_PROFILE=1`: the spans
+`head.validate_logits`, `head.validate_stream` and `head.validate_ctx_copy` disappear. Expected size: the 0.05 ms per round
+measured for the scan on the older tree (section 2), not the whole +0.24 ms.
+
+**Risks.** (1) The extra three nodes sit at the end of the graph and add their GPU time (the scan over `T x 248k` words,
+a few microseconds) to the graph itself while the host no longer waits for a separate launch; the net is for the
+measurement to say. (2) The store to mapped memory is visible to the host after the stream synchronisation, as the ids
+are; no separate fence was added. (3) A non-finite logit must still be injected on a GPU once to see the error path
+(vanilla has `STRATA_NAN_INJECT`; ours has no injector for the logits).
+
+### Corrected wording for ledger row O7 (section C3), to copy
+
+> | O7 | verify end to first draft kernel, ms | 0.32 | 0.08 | +0.24 | ORCH | hex-finish + device | fixing: the accept count is host-side in both engines (vanilla `generate.cpp:15255`, the draft takes `a` as an `int` and stages it, `mtp.cpp:1605`); the vanilla window decides only the finite verdict of the logits on the device (`verify.cpp:2380`) and reads it with the window's one sync, ours scans after the drain (stream sync, copy back, context sync: three syncs against one, 0.05 ms in the older profile). Device part: `LELEKA_SM120_ACCEPT_ON_DEVICE` records the scan in the verify graph (code on `claude/verify-accept-on-device`, off, not measured). The rest of the gap is the host chain between the sync and the draft launch (controller bookkeeping 0.09 at 247k, `begin_adaptation` 0.08, draft staging 0.03-0.04), `hex-finish`. Note: `docs/experiments/verify-accept-on-device.md` |

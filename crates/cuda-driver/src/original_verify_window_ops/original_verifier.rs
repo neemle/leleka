@@ -81,6 +81,9 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, pol
     policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
     policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
     policy.side = policy.side.union(want.side_branches());
+    // ACCEPT_ON_DEVICE: marks the head rows of THIS graph (each T has its own); `OriginalVerifyWindowOps::head` records
+    // the finite scan after the pick and the post-drain check reads its verdict word instead of scanning
+    resources.base.head.set_finite_verdict_in_graph(want.accept_on_device);
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| {
         eprintln!(

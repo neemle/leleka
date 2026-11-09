@@ -84,6 +84,15 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         logits: &DeviceBuffer<'ctx>,
         rows: usize,
     ) -> Result<(Vec<Command>, crate::ffi::BufferHandle)> {
+        let (operands, status) = self.logits_scan_operands(logits, rows)?;
+        Ok((finite_verdict::scan_commands(operands)?, status))
+    }
+    /// The admitted logits, their word count and the status word (retired `hit_count` scratch) of the finite scan.
+    fn logits_scan_operands(
+        &self,
+        logits: &DeviceBuffer<'ctx>,
+        rows: usize,
+    ) -> Result<(finite_verdict::ScanOperands, crate::ffi::BufferHandle)> {
         let g = self.physical.layout.geometry;
         if !(1..=g.max_t).contains(&rows) {
             return Err(Error::InvalidQwenShape);
@@ -92,16 +101,21 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         let src = admit(self.physical.context, logits, words.checked_mul(4).ok_or(Error::InvalidSize)?)?;
         self.check_logits_unaliased(logits)?;
         let status = self.span("hit_count", 0, 4)?;
-        let commands = vec![
-            command("verify_clear_status", [1, 1, 1], [32, 1, 1], vec![Arg::Address(status.qwen_address())])?,
-            command(
-                "verify_scan_logits",
-                [words.div_ceil(256).min(65535) as u32, 1, 1],
-                [256, 1, 1],
-                vec![Arg::Address(src), Arg::U64(words as u64), Arg::Address(status.qwen_address())],
-            )?,
-        ];
-        Ok((commands, status))
+        let operands = finite_verdict::ScanOperands { logits: src, words: words as u64, status: status.qwen_address() };
+        Ok((operands, status))
+    }
+    /// `LELEKA_SM120_ACCEPT_ON_DEVICE`: record the same scan as the last nodes of the window graph, followed by the
+    /// store of its status into the host-mapped verdict word `verdict` (a device address of the head rows' mapped
+    /// block). The graph then carries the verdict; `validate_completed_logits` is not called for it.
+    pub(crate) fn capture_finite_verdict(
+        &self,
+        capture: &mut OriginalCapture<'_, 'ctx>,
+        logits: &DeviceBuffer<'ctx>,
+        (rows, verdict): (usize, u64),
+    ) -> Result<()> {
+        self.validate_context(self.physical.context)?;
+        let (operands, _status) = self.logits_scan_operands(logits, rows)?;
+        self.submit(capture, finite_verdict::tail_commands(operands, verdict)?)
     }
     /// The head output does not overlap the verifier arena.
     fn check_logits_unaliased(&self, logits: &DeviceBuffer<'ctx>) -> Result<()> {
