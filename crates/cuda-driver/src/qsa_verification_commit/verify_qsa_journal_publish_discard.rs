@@ -4,7 +4,7 @@ use super::original_verify_qsa_journal::check_armed_window;
 #[allow(unused_imports)]
 use super::*;
 
-impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
+impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     // Called only by the closed graph bridge after its actual commit receipt.
     pub(crate) fn complete_commit(&self, bank: &OriginalVerifyBank<'ctx>) -> Result<()> {
         self.validate_context(self.context)?;

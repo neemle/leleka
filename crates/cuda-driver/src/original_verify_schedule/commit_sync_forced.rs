@@ -40,7 +40,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.event = Some(context.original_gpu_event(OriginalEventKind::Completion)?);
         Ok(())
     }
-    fn unopened() -> Self {
+    pub(super) fn unopened() -> Self {
         Self {
             bank: None,
             compute: None,

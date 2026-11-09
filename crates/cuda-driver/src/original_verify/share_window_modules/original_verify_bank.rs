@@ -15,11 +15,8 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         }
         Ok(Self {
             physical: Rc::new(owner),
-            last_t: 0,
-            last_position: 0,
-            last_tokens: [0; 8],
+            staged: StagedWindow::EMPTY,
             generation: 0,
-            last_keep: 0,
             released: false,
             pcie_sources: Vec::new(),
             pcie_mode: 0,
@@ -28,21 +25,21 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     }
     pub(crate) fn staged_window(&self) -> Result<(u64, usize, usize)> {
         self.validate_context(self.physical.context)?;
-        if self.last_t == 0 || self.released {
+        if self.staged.t == 0 || self.released {
             return Err(Error::InvalidQwenShape);
         }
-        Ok((self.generation, self.last_position, self.last_t))
+        Ok((self.generation, self.staged.position, self.staged.t))
     }
     pub(crate) fn staged_keep(&self) -> Result<usize> {
         self.staged_window()?;
-        if !(1..=self.last_t).contains(&self.last_keep) {
+        if !(1..=self.staged.t).contains(&self.staged.keep) {
             return Err(Error::InvalidQwenShape);
         }
-        Ok(self.last_keep)
+        Ok(self.staged.keep)
     }
     pub(crate) fn completed_row(&self, row: usize) -> Result<OriginalVerifyRow<'ctx>> {
         self.staged_window()?;
-        if row >= self.last_t {
+        if row >= self.staged.t {
             return Err(Error::InvalidQwenShape);
         }
         let bytes = self.geometry().hc * self.geometry().n * 4;
@@ -51,7 +48,7 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
             physical: self.physical.clone(),
             generation: self.generation,
             row,
-            position: self.last_position + row,
+            position: self.staged.position + row,
         })
     }
     pub fn allocated_bytes(&self) -> usize {
@@ -76,16 +73,16 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         // A failed partial staging cannot retain old generation authority.
         self.generation = generation;
         self.physical.generation.set(generation);
-        self.last_t = 0;
-        self.last_keep = 0;
+        self.staged.t = 0;
+        self.staged.keep = 0;
         self.write_staged_rows(tokens, position)?;
         std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
-        self.last_t = tokens.len();
-        self.last_position = position;
-        self.last_tokens[..tokens.len()].copy_from_slice(tokens);
+        self.staged.t = tokens.len();
+        self.staged.position = position;
+        self.staged.tokens[..tokens.len()].copy_from_slice(tokens);
         self.generation = generation;
         self.physical.generation.set(generation);
-        self.last_keep = 0;
+        self.staged.keep = 0;
         Ok(generation)
     }
     fn check_stage(&self, tokens: &[i32], position: usize) -> Result<()> {
@@ -140,7 +137,9 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     }
     pub(crate) fn stage_ple(&mut self, values: &[f32]) -> Result<()> {
         self.validate_context(self.physical.context)?;
-        if self.last_t == 0 || values.len() != self.last_t * self.geometry().n || values.iter().any(|x| !x.is_finite())
+        if self.staged.t == 0
+            || values.len() != self.staged.t * self.geometry().n
+            || values.iter().any(|x| !x.is_finite())
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -157,7 +156,7 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     }
     pub(crate) fn stage_commit(&mut self, keep: usize) -> Result<()> {
         self.validate_context(self.physical.context)?;
-        if !(1..=self.last_t).contains(&keep) {
+        if !(1..=self.staged.t).contains(&keep) {
             return Err(Error::InvalidQwenShape);
         }
         let m = &self.physical.mapped;
@@ -166,11 +165,11 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         m.write(0, &(keep as i32).to_le_bytes())?;
         m.write(4, &(keep as i32 - 1).to_le_bytes())?;
         for t in 0..self.geometry().max_t {
-            let p = if t < keep { (self.last_position + t) as i32 } else { -1 };
+            let p = if t < keep { (self.staged.position + t) as i32 } else { -1 };
             m.write((2 + t) * 4, &p.to_le_bytes())?
         }
         std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
-        self.last_keep = keep;
+        self.staged.keep = keep;
         Ok(())
     }
     pub(crate) fn release_gpu_waits(&mut self) -> Result<()> {

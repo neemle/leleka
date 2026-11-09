@@ -145,12 +145,12 @@ pub(crate) fn plan_ple_layer1(
     check_rows(window.geo, rows)?;
     (rows.begin..rows.end).map(|t| Ok((t, plan_ple_row(window, ple, a, t)?))).collect()
 }
-impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
+impl<'ctx> OriginalVerifyGrBinding<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
-        layers: Vec<HcLayerBuffers<'a, 'ctx>>,
-        output: HcOutputBuffers<'a, 'ctx>,
-        ple: Option<PleBuffers<'a, 'ctx>>,
+        layers: Vec<HcLayerBuffers<'ctx>>,
+        output: HcOutputBuffers<'ctx>,
+        ple: Option<PleBuffers<'ctx>>,
     ) -> Result<Self> {
         if layers.len() != LAYERS {
             return Err(Error::InvalidQwenShape);
@@ -167,7 +167,7 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
         }
         Ok(binding)
     }
-    pub(super) fn half(&self, layer: usize, half: HcHalf) -> Result<&HcHalfBuffers<'a, 'ctx>> {
+    pub(super) fn half(&self, layer: usize, half: HcHalf) -> Result<&HcHalfBuffers<'ctx>> {
         let l = self.layers.get(layer).ok_or(Error::InvalidQwenShape)?;
         Ok(match half {
             HcHalf::Attention => &l.attention,
@@ -179,24 +179,24 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
         let h = self.half(layer, half)?;
         let c = self.context;
         Ok(HcAddrs {
-            norm: admit(c, h.norm, HC_NORM_BYTES)?,
-            down: admit(c, h.down, HC_DOWN_BYTES)?,
-            up: admit(c, h.up, HC_UP_BYTES)?,
-            inject: admit(c, h.inject, HC_INJECT_BYTES)?,
+            norm: admit(c, &h.norm, HC_NORM_BYTES)?,
+            down: admit(c, &h.down, HC_DOWN_BYTES)?,
+            up: admit(c, &h.up, HC_UP_BYTES)?,
+            inject: admit(c, &h.inject, HC_INJECT_BYTES)?,
         })
     }
     pub(crate) fn head_addrs(&self) -> Result<HeadAddrs> {
         let c = self.context;
         Ok(HeadAddrs {
-            norm: admit(c, self.output.norm, HC_NORM_BYTES)?,
-            down: admit(c, self.output.down, HC_DOWN_BYTES)?,
-            up: admit(c, self.output.up, HC_UP_BYTES)?,
+            norm: admit(c, &self.output.norm, HC_NORM_BYTES)?,
+            down: admit(c, &self.output.down, HC_DOWN_BYTES)?,
+            up: admit(c, &self.output.up, HC_UP_BYTES)?,
         })
     }
     pub fn has_ple(&self) -> bool {
         self.ple.is_some()
     }
-    fn ple_key_addr(&self, key: &PleKeyBuffer<'a, 'ctx>) -> Result<PleKey> {
+    fn ple_key_addr(&self, key: &PleKeyBuffer<'ctx>) -> Result<PleKey> {
         let c = self.context;
         Ok(match key {
             PleKeyBuffer::Bf16(b) => PleKey::Bf16(admit(c, b, PLE_KEY_BF16_BYTES)?),
@@ -209,7 +209,7 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
             }
         })
     }
-    fn ple_scratch_addr(&self, scratch: &'a DeviceBuffer<'ctx>) -> Result<u64> {
+    fn ple_scratch_addr(&self, scratch: &DeviceBuffer<'ctx>) -> Result<u64> {
         if !std::ptr::eq(self.context, scratch.context) {
             return Err(Error::ContextMismatch);
         }
@@ -224,16 +224,16 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
         let p = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
         let c = self.context;
         let key = self.ple_key_addr(&p.key)?;
-        let scratch = self.ple_scratch_addr(p.scratch)?;
+        let scratch = self.ple_scratch_addr(&p.scratch)?;
         Ok(PleAddrs {
             key,
-            value: admit(c, p.value, PLE_VALUE_BYTES)?,
-            norm_key: admit(c, p.norm_key, PLE_NORM_BYTES)?,
-            norm_query: admit(c, p.norm_query, PLE_NORM_BYTES)?,
-            norm_conv: admit(c, p.norm_conv, PLE_NORM_BYTES)?,
-            conv1d: admit(c, p.conv1d, PLE_CONV_BYTES)?,
+            value: admit(c, &p.value, PLE_VALUE_BYTES)?,
+            norm_key: admit(c, &p.norm_key, PLE_NORM_BYTES)?,
+            norm_query: admit(c, &p.norm_query, PLE_NORM_BYTES)?,
+            norm_conv: admit(c, &p.norm_conv, PLE_NORM_BYTES)?,
+            conv1d: admit(c, &p.conv1d, PLE_CONV_BYTES)?,
             scratch,
-            history: admit(c, p.history, PLE_HISTORY_BYTES)?,
+            history: admit(c, &p.history, PLE_HISTORY_BYTES)?,
         })
     }
 }

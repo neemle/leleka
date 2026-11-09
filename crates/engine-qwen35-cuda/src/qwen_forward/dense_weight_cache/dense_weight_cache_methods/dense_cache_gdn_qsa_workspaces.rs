@@ -224,4 +224,18 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super) fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
         self.buffers.get(index).map(|slice| &**slice).ok_or(Error::IdentityMismatch)
     }
+    /// A shared handle to buffer `index` for a held verify assembly: one reference-count increment, so the
+    /// allocation outlives this cache's own release of it.
+    pub(in super::super) fn handle(&self, index: usize) -> Result<DeviceRef<'ctx>> {
+        self.buffers.get(index).cloned().ok_or(Error::IdentityMismatch)
+    }
+    /// `handle` of several slots at once, in order.
+    pub(in super::super) fn handles<const N: usize>(&self, slots: [usize; N]) -> Result<[DeviceRef<'ctx>; N]> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
+        for slot in slots {
+            out.push(self.handle(slot)?);
+        }
+        out.try_into().map_err(|_| Error::InvalidDimension)
+    }
 }

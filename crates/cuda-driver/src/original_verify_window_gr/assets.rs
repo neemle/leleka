@@ -54,11 +54,7 @@ impl GrConfig {
     }
 
     /// `from_device` with the attributes read from the verifier's device.
-    pub(crate) fn query(
-        journal: &OriginalVerifyGdnJournal<'_, '_>,
-        variant: GrVariant,
-        native_mmvf: bool,
-    ) -> Result<Self> {
+    pub(crate) fn query(journal: &OriginalVerifyGdnJournal<'_>, variant: GrVariant, native_mmvf: bool) -> Result<Self> {
         Ok(Self::from_device(
             variant,
             native_mmvf,

@@ -16,14 +16,14 @@ mod window;
 /// The drafter of the serve stack: the draft ring and its actor.
 type Mtp<'ctx> = (MtpOriginalInt8<'ctx>, OriginalMtpActor<'ctx>);
 /// A verifier over the window resources of one request.
-type Verifier<'w, 'ctx> = OriginalVerifier<'ctx, OriginalVerifyWindowResources<'w, 'ctx>>;
+type Verifier<'w, 'ctx> = OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>>;
 /// The QSA index checkpoint and the mapped prefix a request ends with.
 type Kept<'ctx> = (Option<OriginalQsaIndexCheckpoint<'ctx>>, Option<OriginalQsaMappedPrefix>);
 
 /// The twelve resident QSA indices and the twelve mapped journals.
 type Owners<'ctx> = ([OriginalQsaResidentIndex<'ctx>; 12], [OriginalQsaMappedJournal<'ctx>; 12]);
 
-fn rope<'a, 'ctx>() -> OriginalVerifyRope<'a, 'ctx> {
+fn rope<'ctx>() -> OriginalVerifyRope<'ctx> {
     OriginalVerifyRope {
         theta_scale: 1e7f32.powf(-2.0 / 64.0),
         freq_scale: 1.0,
@@ -50,8 +50,8 @@ pub(super) struct Drafting<'a, 'ctx> {
     pub(super) reset_snapshot: &'a mut Option<MtpInt8Snapshot>,
 }
 /// What a request leaves for `take_apart`: the QSA journal and the checkpoint and mapped prefix its replay ended with.
-struct QsaRequestEnd<'w, 'ctx> {
-    journal: Rc<OriginalVerifyQsaJournal<'w, 'ctx>>,
+struct QsaRequestEnd<'ctx> {
+    journal: Rc<OriginalVerifyQsaJournal<'ctx>>,
     kept: Kept<'ctx>,
 }
 /// The expert formats, geometry and layout, and the head and embedding rows.
@@ -189,10 +189,10 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         Some((indices.try_into().ok().expect("12"), mapped.try_into().ok().expect("12")))
     }
     /// The twelve QSA owners as one journal over the mapped prefixes, with the workspace they were prepared on.
-    fn qsa_journal<'w>(&'w self) -> Option<(Rc<OriginalVerifyQsaJournal<'w, 'ctx>>, NativeBatchWorkspace<'ctx>)> {
+    fn qsa_journal<'w>(&'w self) -> Option<(Rc<OriginalVerifyQsaJournal<'ctx>>, NativeBatchWorkspace<'ctx>)> {
         let mut batch_ws = step!("native_batch_workspace", self.context.native_batch_workspace())?;
         let (indices, mapped) = self.qsa_owners(&mut batch_ws)?;
-        let gamma: [&DeviceBuffer<'ctx>; 12] = std::array::from_fn(|i| &self.w.gamma[i]);
+        let gamma: [DeviceRef<'ctx>; 12] = std::array::from_fn(|i| self.w.gamma[i].clone());
         let journal = step!(
             "OriginalVerifyQsaJournal::new",
             OriginalVerifyQsaJournal::new(self.context, indices, mapped, gamma, rope())
@@ -217,7 +217,7 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         let before_verifier = context.allocated_bytes();
         let verifier = step!(
             "OriginalVerifier::new",
-            OriginalVerifier::<OriginalVerifyWindowResources<'_, 'ctx>>::new(context, self.parts.g)
+            OriginalVerifier::<OriginalVerifyWindowResources<'ctx>>::new(context, self.parts.g)
         )?;
         eprintln!(
             "PREFLIGHT verifier bank device={}MiB mapped_host={}MiB (context allocated {}MiB -> {}MiB)",
@@ -252,7 +252,7 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
     fn record<'w>(
         &self,
         verifier: &mut Verifier<'w, 'ctx>,
-        mut windows: Vec<Option<OriginalVerifyWindowResources<'w, 'ctx>>>,
+        mut windows: Vec<Option<OriginalVerifyWindowResources<'ctx>>>,
     ) -> bool {
         let max_t = self.max_t;
         let commit = windows.pop().flatten().expect("commit aggregate");
@@ -275,7 +275,7 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         request: usize,
         verifier: Verifier<'w, 'ctx>,
         mtp: &mut Option<Mtp<'ctx>>,
-        qsa: QsaRequestEnd<'w, 'ctx>,
+        qsa: QsaRequestEnd<'ctx>,
     ) -> Option<()> {
         let QsaRequestEnd { journal: qsa_journal, kept: (last_checkpoint, last_prefix) } = qsa;
         if std::env::var_os("PROBE_NO_RELEASE").is_none() {

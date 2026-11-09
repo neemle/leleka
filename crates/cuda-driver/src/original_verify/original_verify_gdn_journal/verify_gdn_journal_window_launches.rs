@@ -3,11 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// The device history image the window rows advance (and the commit graph sets from `hist_snap`): the one buffer
     /// all aggregates share.
     pub(crate) fn ple_buffer(&self) -> Option<&DeviceBuffer<'ctx>> {
-        self.ple
+        self.ple.as_deref()
     }
     pub(crate) fn submit(&self, capture: &mut OriginalCapture<'_, 'ctx>, commands: Vec<Command>) -> Result<()> {
         capture.validate_context(self.physical.context)?;

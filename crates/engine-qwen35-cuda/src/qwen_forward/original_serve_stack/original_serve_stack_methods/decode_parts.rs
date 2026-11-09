@@ -86,7 +86,7 @@ pub(super) fn assemble_decode<'a, 'ctx>(
     verifier_max_t: usize,
     moe: &MoeWeightCache<'ctx>,
     refill: RefillOwners<'_, 'ctx>,
-) -> std::result::Result<(usize, std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>>), SpecError> {
+) -> std::result::Result<(usize, std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>), SpecError> {
     let owners = executor.take_qsa_owners()?;
     let p = profile::span("decode.assemble");
     let mut refill = refill;
@@ -111,7 +111,7 @@ fn assemble_attempt<'a, 'ctx>(
     owners_slot: &mut Option<QsaOwners<'ctx>>,
     max_t: usize,
     queue_refill: &mut impl FnMut() -> Result<()>,
-) -> std::result::Result<DecodeResources<'a, 'ctx>, (AssembleFailure<'ctx>, Option<usize>)> {
+) -> std::result::Result<DecodeResources<'ctx>, (AssembleFailure<'ctx>, Option<usize>)> {
     let Some(owners) = owners_slot.take() else {
         return Err((
             AssembleFailure { failure: Error::IdentityMismatch.into(), owners: None, window_cap: None },
@@ -141,8 +141,8 @@ pub(super) fn settle_deferred_refill(
 }
 
 /// Close the verifier and hand the physical QSA owners back to the executor at the session's lineage.
-pub(super) fn return_owners<'a, 'ctx>(
-    resources: DecodeResources<'a, 'ctx>,
+pub(super) fn return_owners<'ctx>(
+    resources: DecodeResources<'ctx>,
     executor: &mut OriginalPromptExecutor<'ctx>,
     binding: &ModelBinding,
     dense: &DenseWeightCache<'ctx>,
@@ -152,11 +152,11 @@ pub(super) fn return_owners<'a, 'ctx>(
 }
 
 /// The assembly's outcome: the resources, or the failure with the owners given back (or the stack marked broken).
-pub(super) fn resolve_assembled<'a, 'ctx>(
-    assembled: std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>>,
+pub(super) fn resolve_assembled<'ctx>(
+    assembled: std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>,
     mut home: QsaOwnerHome<'_, 'ctx>,
     broken: &mut Option<Error>,
-) -> std::result::Result<DecodeResources<'a, 'ctx>, SpecError> {
+) -> std::result::Result<DecodeResources<'ctx>, SpecError> {
     let lost = match assembled {
         Ok(resources) => return Ok(resources),
         Err(lost) => lost,
@@ -228,8 +228,8 @@ pub(super) fn gpu_expert_pool<'p, 'a, 'ctx>(
 /// The end of the decode phase: release the MTP drafter's bindings to this verifier's bank, close the verifier and
 /// take the
 /// physical QSA owners back at the session's lineage (an abandoned window is rolled back there).
-pub(super) fn teardown_decode<'a, 'ctx>(
-    resources: DecodeResources<'a, 'ctx>,
+pub(super) fn teardown_decode<'ctx>(
+    resources: DecodeResources<'ctx>,
     outcome: Option<HostOutcome>,
     mut home: QsaOwnerHome<'_, 'ctx>,
     context: &'ctx Context<'ctx>,

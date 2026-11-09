@@ -80,5 +80,7 @@ mod original_verifier;
 mod verifier_commit_window_lifecycle;
 #[path = "original_verify_schedule/verifier_logits_diagnostics_close.rs"]
 mod verifier_logits_diagnostics_close;
+#[path = "original_verify_schedule/verifier_park_rearm.rs"]
+mod verifier_park_rearm;
 #[path = "original_verify_schedule/window_phases.rs"]
 mod window_phases;

@@ -2,57 +2,57 @@
 use super::*;
 
 /// One allocation, reported as the other preflight steps are.
-fn alloc<'ctx>(context: &'ctx Context<'ctx>, name: impl std::fmt::Display, bytes: usize) -> Option<DeviceBuffer<'ctx>> {
-    step!(name, context.allocate(bytes))
+fn alloc<'ctx>(context: &'ctx Context<'ctx>, name: impl std::fmt::Display, bytes: usize) -> Option<DeviceRef<'ctx>> {
+    step!(name, context.allocate(bytes).map(DeviceRef::from_buffer))
 }
 fn size(kind: u32, n_in: usize, n_out: usize) -> Result<usize> {
     native_head_row_bytes(kind, n_in).map(|r| r * n_out)
 }
 /// The hyper-connection weights of one half layer.
 pub(super) struct Hc<'ctx> {
-    pub(super) norm: DeviceBuffer<'ctx>,
-    pub(super) down: DeviceBuffer<'ctx>,
-    pub(super) up: DeviceBuffer<'ctx>,
-    pub(super) inject: DeviceBuffer<'ctx>,
+    pub(super) norm: DeviceRef<'ctx>,
+    pub(super) down: DeviceRef<'ctx>,
+    pub(super) up: DeviceRef<'ctx>,
+    pub(super) inject: DeviceRef<'ctx>,
 }
 pub(super) struct Ple<'ctx> {
-    pub(super) key: DeviceBuffer<'ctx>,
-    pub(super) value: DeviceBuffer<'ctx>,
-    pub(super) norm_key: DeviceBuffer<'ctx>,
-    pub(super) norm_query: DeviceBuffer<'ctx>,
-    pub(super) norm_conv: DeviceBuffer<'ctx>,
-    pub(super) conv1d: DeviceBuffer<'ctx>,
-    pub(super) scratch: DeviceBuffer<'ctx>,
-    pub(super) history: DeviceBuffer<'ctx>,
+    pub(super) key: DeviceRef<'ctx>,
+    pub(super) value: DeviceRef<'ctx>,
+    pub(super) norm_key: DeviceRef<'ctx>,
+    pub(super) norm_query: DeviceRef<'ctx>,
+    pub(super) norm_conv: DeviceRef<'ctx>,
+    pub(super) conv1d: DeviceRef<'ctx>,
+    pub(super) scratch: DeviceRef<'ctx>,
+    pub(super) history: DeviceRef<'ctx>,
 }
 /// The router and the shared experts.
 pub(super) struct Moe<'ctx> {
-    pub(super) router: DeviceBuffer<'ctx>,
-    pub(super) gate_inp: DeviceBuffer<'ctx>,
-    pub(super) gate: DeviceBuffer<'ctx>,
-    pub(super) up: DeviceBuffer<'ctx>,
-    pub(super) down: DeviceBuffer<'ctx>,
+    pub(super) router: DeviceRef<'ctx>,
+    pub(super) gate_inp: DeviceRef<'ctx>,
+    pub(super) gate: DeviceRef<'ctx>,
+    pub(super) up: DeviceRef<'ctx>,
+    pub(super) down: DeviceRef<'ctx>,
 }
 /// The GDN weights that are not matrices.
 pub(super) struct Gdn<'ctx> {
-    pub(super) conv: DeviceBuffer<'ctx>,
-    pub(super) alpha: DeviceBuffer<'ctx>,
-    pub(super) beta: DeviceBuffer<'ctx>,
-    pub(super) dt: DeviceBuffer<'ctx>,
-    pub(super) a: DeviceBuffer<'ctx>,
-    pub(super) norm: DeviceBuffer<'ctx>,
+    pub(super) conv: DeviceRef<'ctx>,
+    pub(super) alpha: DeviceRef<'ctx>,
+    pub(super) beta: DeviceRef<'ctx>,
+    pub(super) dt: DeviceRef<'ctx>,
+    pub(super) a: DeviceRef<'ctx>,
+    pub(super) norm: DeviceRef<'ctx>,
 }
 pub(super) struct Weights<'ctx> {
-    pub(super) proj: Vec<DeviceBuffer<'ctx>>,
+    pub(super) proj: Vec<DeviceRef<'ctx>>,
     pub(super) hc: Hc<'ctx>,
     pub(super) ple: Ple<'ctx>,
     /// QSA norms and indexer projections: pairwise disjoint per layer.
-    pub(super) qsa: Vec<Vec<DeviceBuffer<'ctx>>>,
-    pub(super) gamma: Vec<DeviceBuffer<'ctx>>,
+    pub(super) qsa: Vec<Vec<DeviceRef<'ctx>>>,
+    pub(super) gamma: Vec<DeviceRef<'ctx>>,
     pub(super) moe: Moe<'ctx>,
     pub(super) gdn: Gdn<'ctx>,
 }
-fn projections<'ctx>(context: &'ctx Context<'ctx>, proj: &[u32]) -> Option<Vec<DeviceBuffer<'ctx>>> {
+fn projections<'ctx>(context: &'ctx Context<'ctx>, proj: &[u32]) -> Option<Vec<DeviceRef<'ctx>>> {
     let mats: Vec<(usize, usize)> =
         vec![(2560, 10240), (2560, 6144), (6144, 2560), (2560, 512), (2560, 512), (2560, 12288), (6144, 2560)];
     let mut proj_bufs = Vec::new();
@@ -82,7 +82,7 @@ fn ple<'ctx>(context: &'ctx Context<'ctx>) -> Option<Ple<'ctx>> {
         history: alloc(context, "alloc ple_history", 9 * 10240 * 4)?,
     })
 }
-fn qsa_norms<'ctx>(context: &'ctx Context<'ctx>) -> Option<Vec<Vec<DeviceBuffer<'ctx>>>> {
+fn qsa_norms<'ctx>(context: &'ctx Context<'ctx>) -> Option<Vec<Vec<DeviceRef<'ctx>>>> {
     let mut qsa_bufs = Vec::new();
     for layer in 0..12 {
         let mut five = Vec::new();
@@ -93,7 +93,7 @@ fn qsa_norms<'ctx>(context: &'ctx Context<'ctx>) -> Option<Vec<Vec<DeviceBuffer<
     }
     Some(qsa_bufs)
 }
-fn gammas<'ctx>(context: &'ctx Context<'ctx>) -> Option<Vec<DeviceBuffer<'ctx>>> {
+fn gammas<'ctx>(context: &'ctx Context<'ctx>) -> Option<Vec<DeviceRef<'ctx>>> {
     let mut gamma_bufs = Vec::new();
     for i in 0..12 {
         gamma_bufs.push(alloc(context, format!("alloc gamma[{i}]"), 512)?);

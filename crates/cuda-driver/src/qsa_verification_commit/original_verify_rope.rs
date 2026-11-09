@@ -3,14 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl OriginalVerifyRope<'_, '_> {
+impl OriginalVerifyRope<'_> {
     pub(super) fn validate(&self, c: &Context<'_>, capacity: usize) -> Result<()> {
         self.validate_scalars()?;
-        if let Some(p) = self.positions {
+        if let Some(p) = &self.positions {
             whole(c, p, capacity * 3 * 4)?;
         }
-        if let Some((cos, sin, n)) = self.angles {
-            validate_angles(c, (cos, sin), n)?;
+        if let Some((cos, sin, n)) = &self.angles {
+            validate_angles(c, (cos, sin), *n)?;
         }
         Ok(())
     }
@@ -28,7 +28,7 @@ impl OriginalVerifyRope<'_, '_> {
     }
 }
 /// The `n` retained cos and sin rows are whole, exactly sized and disjoint.
-fn validate_angles(c: &Context<'_>, (cos, sin): (&DeviceBuffer<'_>, &DeviceBuffer<'_>), n: usize) -> Result<()> {
+fn validate_angles(c: &Context<'_>, (cos, sin): (&DeviceRef<'_>, &DeviceRef<'_>), n: usize) -> Result<()> {
     if n == 0 || n > i32::MAX as usize {
         return Err(Error::InvalidSize);
     }

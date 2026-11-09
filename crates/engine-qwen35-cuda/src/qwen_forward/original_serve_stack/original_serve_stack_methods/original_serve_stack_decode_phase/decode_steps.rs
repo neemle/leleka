@@ -18,14 +18,13 @@ pub(super) struct Staged<'ctx> {
 }
 
 /// The assembly's outcome: the window width it settled on and the resources or the failure.
-pub(super) type Assembled<'s, 'ctx> = (usize, std::result::Result<DecodeResources<'s, 'ctx>, AssembleFailure<'ctx>>);
+pub(super) type Assembled<'ctx> = (usize, std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>);
 
 /// The expert pool a request runs over: the GPU share over the CPU pool, or the CPU pool alone (decided at run time).
 type PoolRef<'q, 'ctx> = &'q mut dyn OriginalServePool<'ctx>;
 
 /// The pool, the QSA journal with its layer slots, and the PLE history image a host is built over.
-type HostTail<'h, 'ctx> =
-    (PoolRef<'h, 'ctx>, Rc<OriginalVerifyQsaJournal<'h, 'ctx>>, [usize; 12], &'h DeviceBuffer<'ctx>);
+type HostTail<'h, 'ctx> = (PoolRef<'h, 'ctx>, Rc<OriginalVerifyQsaJournal<'ctx>>, [usize; 12], &'h DeviceBuffer<'ctx>);
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// The request's start: a poisoned controller is renewed, the base position is checked, the PLE history is seeded
@@ -64,7 +63,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
 impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
     /// Hand the twelve QSA owners to a fresh verifier (windows repeated narrower when a graph does not fit).
-    pub(super) fn assemble(&mut self, staged: &Staged<'ctx>) -> std::result::Result<Assembled<'s, 'ctx>, SpecError> {
+    pub(super) fn assemble(&mut self, staged: &Staged<'ctx>) -> std::result::Result<Assembled<'ctx>, SpecError> {
         let (ids, reads, consts) = (&self.ids, &self.reads, &self.consts);
         let weights = VerifyWeights {
             dense: reads.dense,
@@ -98,8 +97,8 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
     /// are fewer than asked for.
     pub(super) fn resolve(
         &mut self,
-        assembled: Assembled<'s, 'ctx>,
-    ) -> std::result::Result<DecodeResources<'s, 'ctx>, SpecError> {
+        assembled: Assembled<'ctx>,
+    ) -> std::result::Result<DecodeResources<'ctx>, SpecError> {
         let (used_max_t, assembled) = assembled;
         self.book.marks.assembled = self.book.marks.since(&self.policy.config.clock);
         if let Some(error) = settle_deferred_refill(&mut *self.refill.pending, &mut *self.tier.expert_cache) {
@@ -124,7 +123,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
     /// The deferred refill failed: the stack is broken; the owners of an assembled verifier go back.
     fn abandon(
         &mut self,
-        assembled: std::result::Result<DecodeResources<'s, 'ctx>, AssembleFailure<'ctx>>,
+        assembled: std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>,
         error: Error,
     ) -> SpecError {
         self.book.broken.get_or_insert(error);
@@ -138,9 +137,9 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
     /// The windows that fit are fewer than the verifier was built for: the policy and its arms follow.
     fn narrow(
         &mut self,
-        resources: DecodeResources<'s, 'ctx>,
+        resources: DecodeResources<'ctx>,
         used_max_t: usize,
-    ) -> std::result::Result<DecodeResources<'s, 'ctx>, SpecError> {
+    ) -> std::result::Result<DecodeResources<'ctx>, SpecError> {
         if used_max_t < *self.arms.verifier_max_t {
             let stack = (&mut *self.policy.settings, &mut *self.policy.controller, &mut *self.arms.verifier_max_t);
             let executor = &mut *self.owners.executor;
@@ -159,7 +158,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         mut self,
         request: &ServeRequest,
         sampling: RequestSampling,
-        resources: DecodeResources<'s, 'ctx>,
+        resources: DecodeResources<'ctx>,
         (mut emit, mut cancel): (impl FnMut(&[i32]) -> Result<()>, impl FnMut() -> bool),
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let DecodeResources { verifier, qsa, slots } = resources;
@@ -170,7 +169,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         let groups = (&self.ids, &self.reads, &mut self.tier, &self.policy);
         let pool = expert_pool(groups, &mut gpu_pool)?;
         let want_tail = begin_tail(&mut self.policy, &mut self.book);
-        let tail = (pool, Rc::clone(&qsa), slots, self.ple_history);
+        let tail = (pool, Rc::clone(&qsa), slots, &**self.ple_history);
         let owners = host_owners((&self.ids, &self.reads, &mut self.owners, &mut self.extra), tail);
         let host = OriginalServeHost::new(owners, committed, self.policy.config.max_context as u64, sampling);
         let env = serve_env(&mut self.policy, &mut self.book, want_tail);

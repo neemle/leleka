@@ -6,7 +6,7 @@ use crate::model_binding::qwen4exp_input::{
     MtpRole,
 };
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, MmqFormat, MmqWeights, MmqWorkspace, MtpInputWorkspace, RoutedFiniteStage,
+    Context, DeviceBuffer, DeviceRef, MmqFormat, MmqWeights, MmqWorkspace, MtpInputWorkspace, RoutedFiniteStage,
     RoutedGroupWorkspace, RoutedStageFiniteGuard,
 };
 use std::cell::{Cell, RefCell};
@@ -76,7 +76,9 @@ pub(crate) struct WeightCacheCounters {
 // One allocation per actual descriptor. Dual storage is shared by native and
 // experimental MMQ consumers; the native logical extent never exposes a view.
 enum EncodedWeight<'ctx> {
-    Raw(DeviceBuffer<'ctx>),
+    /// A shared handle: the verify window's assembly holds the shared-expert and router tensors in place across
+    /// requests, so an evicted entry's memory outlives the cache's book while a held assembly still has it.
+    Raw(DeviceRef<'ctx>),
     Dual(MmqFormat, MmqWeights<'ctx>),
 }
 #[derive(Clone, Copy)]

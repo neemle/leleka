@@ -20,7 +20,7 @@ pub(super) struct Reads<'s, 'ctx> {
     pub(super) dense: &'s DenseWeightCache<'ctx>,
     pub(super) moe: &'s MoeWeightCache<'ctx>,
     pub(super) formats: &'s OriginalVerifyExpertFormats,
-    pub(super) ple_scratch: &'s DeviceBuffer<'ctx>,
+    pub(super) ple_scratch: &'s DeviceRef<'ctx>,
 }
 
 /// The constants the verifier window reads.
@@ -92,7 +92,7 @@ pub(super) struct DecodeView<'s, 'a, 'ctx> {
     pub(super) policy: Policy<'s>,
     pub(super) arms: Arms<'s>,
     pub(super) book: Book<'s, 'ctx>,
-    pub(super) ple_history: &'s DeviceBuffer<'ctx>,
+    pub(super) ple_history: &'s DeviceRef<'ctx>,
 }
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {

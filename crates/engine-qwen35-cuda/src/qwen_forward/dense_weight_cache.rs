@@ -16,7 +16,7 @@ use crate::model_binding::qwen4exp_input::{
 use leleka_cuda_driver::GrBatchInjectWorkspace;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::OriginalVerifyGdnWeights;
-use leleka_cuda_driver::{Context, DeviceBuffer, DeviceSlice, SlabAllocator, SlabPolicy};
+use leleka_cuda_driver::{Context, DeviceBuffer, DeviceRef, SlabAllocator, SlabPolicy};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::{
     OriginalVerifyGdnProjections, OriginalVerifyGeometry, OriginalVerifyNativeMatrix, OriginalVerifyProjBinding,
@@ -78,7 +78,7 @@ pub(crate) struct DenseWeightCache<'ctx> {
     context: &'ctx Context<'ctx>,
     /// Every resident weight, in `add` order. Small ones are sub-ranges of 64 MiB slabs (`dense_slab_policy`): the
     /// driver rounds each separate allocation above 1 MiB up to 2 MiB, which took 688 MiB for about 700 buffers.
-    buffers: Vec<DeviceSlice<'ctx>>,
+    buffers: Vec<DeviceRef<'ctx>>,
     slabs: Option<SlabAllocator<'ctx>>,
     gdn: Vec<Option<GdnResident>>,
     gdn_mirrors: Vec<Option<RefCell<GdnStateMirror<'ctx>>>>,

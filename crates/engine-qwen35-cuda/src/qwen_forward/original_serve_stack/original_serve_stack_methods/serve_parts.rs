@@ -6,7 +6,7 @@ use crate::qwen_forward::original_serve_engine::{OriginalServePort, ServeCallbac
 use crate::qwen_forward::original_serve_host::HostOutcome;
 use leleka_cuda_driver::{OriginalVerifier, OriginalVerifyWindowResources};
 
-type Verifier<'a, 'ctx> = OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>;
+type Verifier<'a, 'ctx> = OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>>;
 
 /// The borrowed state the serve step reads and writes besides the verifier and the host.
 pub(super) struct ServeEnv<'r, 'ctx> {

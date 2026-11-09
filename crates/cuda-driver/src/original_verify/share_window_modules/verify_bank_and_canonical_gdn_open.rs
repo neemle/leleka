@@ -103,7 +103,7 @@ impl<'ctx> Context<'ctx> {
         OriginalVerifyBank::new(self, geometry)
     }
 }
-fn check_canonical_lengths(states: &[&[f32]; 36], histories: &[&[f32]; 36]) -> Result<()> {
+pub(in super::super) fn check_canonical_lengths(states: &[&[f32]; 36], histories: &[&[f32]; 36]) -> Result<()> {
     for i in 0..36 {
         if states[i].len() != STATE_WORDS || histories[i].len() != HISTORY_WORDS {
             return Err(Error::InvalidQwenShape);
@@ -131,15 +131,22 @@ fn encode_layer(bytes: &mut [u8], state: &[f32], history: &[f32]) -> bool {
 impl Canonical<'_> {
     /// One pass per layer converts to little-endian bytes and checks every word finite; a non-finite word refuses the
     /// intake before the layer is uploaded.
-    fn upload_layers(&mut self, states: &[&[f32]; 36], histories: &[&[f32]; 36]) -> Result<()> {
+    fn upload_layers(&self, states: &[&[f32]; 36], histories: &[&[f32]; 36]) -> Result<()> {
         let mut bytes = zero(LAYER_BYTES)?;
         for i in 0..36 {
             if !encode_layer(&mut bytes, states[i], histories[i]) {
                 return Err(Error::NonFiniteMmqOutput("Original canonical GDN intake"));
             }
-            self.buffer.as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(i * LAYER_BYTES, &bytes)?;
+            self.buffer.as_ref().ok_or(Error::ContextPoisoned)?.copy_from_range_shared(i * LAYER_BYTES, &bytes)?;
         }
         Ok(())
+    }
+    /// Overwrite the image in place (same device address, so every graph that captured it stays valid) with the next
+    /// request's priors: the same checks and the same per-layer transfers as the intake of `new`.
+    pub(in super::super) fn reseed(&self, states: [&[f32]; 36], histories: [&[f32]; 36]) -> Result<()> {
+        check_canonical_lengths(&states, &histories)?;
+        self.validate_context(self.context)?;
+        self.upload_layers(&states, &histories)
     }
     pub fn allocated_bytes(&self) -> usize {
         self.buffer.as_ref().map_or(0, DeviceBuffer::len)
@@ -221,6 +228,12 @@ impl OriginalVerifyCanonicalGdn<'_> {
             return Err(Error::InvalidQwenShape);
         }
         self.inner.with_layer(layer, read)
+    }
+    /// Overwrite the image in place (same device address) with `states` and `histories`, 117.7 MB host to device. The
+    /// graphs that captured the image are idle: the caller parked the verifier first. A non-finite word refuses the
+    /// layer that holds it, after the layers before it were written (a partial reseed: the caller retires the set).
+    pub fn reseed(&self, states: [&[f32]; 36], histories: [&[f32]; 36]) -> Result<()> {
+        self.inner.reseed(states, histories)
     }
     pub fn close(self) -> Result<()> {
         match Rc::try_unwrap(self.inner) {

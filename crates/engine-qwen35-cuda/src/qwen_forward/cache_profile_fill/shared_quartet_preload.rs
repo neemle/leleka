@@ -95,7 +95,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             if raw.len() != key.bytes {
                 return Err(Error::InvalidDimension);
             }
-            owned[index] = Some(EncodedWeight::Raw(self.upload(&raw)?));
+            owned[index] = Some(EncodedWeight::Raw(DeviceRef::from_buffer(self.upload(&raw)?)));
         }
         Ok(())
     }

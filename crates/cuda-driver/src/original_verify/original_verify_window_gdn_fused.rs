@@ -127,7 +127,7 @@ impl GdnFusedPolicy {
 /// Resolves the switches for the card and loads the asset before capture (module loading is not capturable). A
 /// requested switch whose asset is not sealed refuses the recording, so a paired A/B never runs the default path
 /// under the name of the switch.
-pub(crate) fn prepare(journal: &super::OriginalVerifyGdnJournal<'_, '_>) -> Result<GdnFusedPolicy> {
+pub(crate) fn prepare(journal: &super::OriginalVerifyGdnJournal<'_>) -> Result<GdnFusedPolicy> {
     let major = journal.window_device_attribute(super::gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
     let minor = journal.window_device_attribute(super::gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
     let policy = GdnFusedPolicy::from_switches(&Sm120Switches::from_env(major, minor));

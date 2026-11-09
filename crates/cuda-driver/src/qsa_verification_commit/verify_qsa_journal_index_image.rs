@@ -5,12 +5,12 @@ use super::original_verify_qsa_journal::image_addresses;
 use super::*;
 use crate::original_verify::qsa::fused_prelude::{IndexImage, IndexRope};
 
-impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
+impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// The addresses and RoPE constants every row append of `layer` binds (`append_plan` / `append_args`), or `None`
     /// with retained angle tables: only the analytic variant (`verify_qsa_append_analytic`) is fused.
     pub(crate) fn index_image(
         &self,
-        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        journal: &OriginalVerifyGdnJournal<'ctx>,
         layer: usize,
     ) -> Result<Option<IndexImage>> {
         self.validate_context(journal.context())?;
@@ -22,10 +22,11 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let [tail, dead, pooled, block_pos] = image_addresses(&i)?;
-        let gamma = whole(self.context, self.gamma[layer], 512)?;
+        let gamma = whole(self.context, &self.gamma[layer], 512)?;
         let positions = self
             .rope
             .positions
+            .as_ref()
             .map(|b| whole(self.context, b, crate::serving_context::geometry().cells() * 12))
             .transpose()?
             .unwrap_or(0);
@@ -34,7 +35,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
 }
 
 /// The analytic RoPE constants every row append binds.
-fn index_rope(r: &OriginalVerifyRope<'_, '_>) -> IndexRope {
+fn index_rope(r: &OriginalVerifyRope<'_>) -> IndexRope {
     IndexRope {
         theta_scale: r.theta_scale,
         freq_scale: r.freq_scale,

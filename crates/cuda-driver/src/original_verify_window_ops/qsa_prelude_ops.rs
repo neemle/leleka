@@ -10,7 +10,7 @@
 use super::*;
 use qsa::fused_prelude::IndexImage;
 
-impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
+impl<'ctx> OriginalVerifyWindowOps<'_, '_, 'ctx> {
     /// The index image of QSA layer `q` when this window fuses the indexer rows: the switch is on and the retained
     /// RoPE is the analytic variant (the table variant keeps the per-row launches).
     pub(super) fn fused_index_image(&self, q: usize) -> Result<Option<IndexImage>> {

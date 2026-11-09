@@ -7,7 +7,7 @@ use super::verify_gdn_journal_stage_and_commit::StageOperands;
 #[allow(unused_imports)]
 use super::*;
 
-impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
+impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// One launch for the conv, the gates (computed inside unless `gates` says they are joined) and the recurrence of
     /// layer `layer` over `rows`. Writes `h`, `gate`, `beta` and `y` of those rows exactly as the three kernels do.
     pub(crate) fn capture_fused_recurrence(
@@ -58,12 +58,12 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
             state: self.canonical.span(op.layer, false)?,
             hist: self.canonical.span(op.layer, true)?,
             qkv: op.qkv,
-            conv_w: admit(c, w.conv, 10240 * 4 * 4)?,
+            conv_w: admit(c, &w.conv, 10240 * 4 * 4)?,
             h: op.h,
             gate: op.gate,
             beta: op.beta,
             z: self.physical.span("z", 0, g.max_t * 6144 * 4)?,
-            gamma: admit(c, w.norm, 128 * 4)?,
+            gamma: admit(c, &w.norm, 128 * 4)?,
             y: self.physical.span("y", 0, g.max_t * 6144 * 4)?,
         })
     }
@@ -77,10 +77,10 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         }
         Ok(GdnGateOperands {
             x: self.physical.span("mixed", op.begin * g.n * 4, n * g.n * 4)?,
-            alpha_w: admit(c, w.alpha, 48 * 2560 * 2)?,
-            beta_w: admit(c, w.beta, 48 * 2560 * 2)?,
-            dt: admit(c, w.dt, 48 * 4)?,
-            a: admit(c, w.a, 48 * 4)?,
+            alpha_w: admit(c, &w.alpha, 48 * 2560 * 2)?,
+            beta_w: admit(c, &w.beta, 48 * 2560 * 2)?,
+            dt: admit(c, &w.dt, 48 * 4)?,
+            a: admit(c, &w.a, 48 * 4)?,
         })
     }
 }

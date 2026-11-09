@@ -59,8 +59,9 @@ use crate::backend::original_prompt::{PlanError, PlanLimits, PromptOptions, Prom
 use crate::model_binding::qwen4exp_input::ModelBinding;
 use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy, OriginalMtpScalarPolicy,
-    OriginalPrefillArena, OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES, PrefillLayoutOptions,
+    Context, DeviceBuffer, DeviceRef, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy,
+    OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES,
+    PrefillLayoutOptions,
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};
 
@@ -193,8 +194,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     state: RequestState,
     // Owners, dependents first (fields drop in declaration order).
     history: OriginalNativePenaltyHistory<'ctx>,
-    ple_history: DeviceBuffer<'ctx>,
-    ple_scratch: DeviceBuffer<'ctx>,
+    ple_history: DeviceRef<'ctx>,
+    ple_scratch: DeviceRef<'ctx>,
     /// The prompt path's own buffers; `None` while it borrows the expert cache's last slots instead.
     arena: Option<OriginalPrefillArena<'ctx, 'ctx>>,
     /// The VRAM expert tier (`None`: off).
