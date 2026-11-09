@@ -82,7 +82,7 @@ mod resident_scalar_index;
 pub use resident_scalar_index::{OriginalQsaResidentScalarIndex, OriginalQsaResidentScalarSelection, ScalarStepRows};
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub use resident_index::verification_commit::{OriginalVerifyQsaJournal, OriginalVerifyRope};
+pub use resident_index::verification_commit::{OriginalQsaOwners, OriginalVerifyQsaJournal, OriginalVerifyRope};
 
 mod max_blocks;
 #[allow(unused_imports)]

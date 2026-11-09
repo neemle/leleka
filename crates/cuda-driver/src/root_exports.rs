@@ -313,4 +313,4 @@ pub use prompt_sync_trace_types::RoutedGateUpQ8;
 #[allow(unused_imports)]
 pub use q5_kshape_types::DeviceBuffer;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub use qsa_prompt_index::{OriginalVerifyQsaJournal, OriginalVerifyRope};
+pub use qsa_prompt_index::{OriginalQsaOwners, OriginalVerifyQsaJournal, OriginalVerifyRope};

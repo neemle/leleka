@@ -17,7 +17,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if layer >= 12 {
             return Err(Error::InvalidQwenShape);
         }
-        let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let i = self.index(layer)?;
         let t = journal.geometry().max_t;
         journal.submit(
             capture,
@@ -71,7 +71,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     fn fused_layers(&self) -> Result<[[u64; 12]; 5]> {
         let mut layers = [[0u64; 12]; 5];
         for layer in 0..12 {
-            let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            let i = self.index(layer)?;
             let [tail, dead, pooled, block_pos] = image_addresses(&i)?;
             layers[0][layer] = tail;
             layers[1][layer] = dead;
@@ -134,7 +134,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if layer >= 12 || begin >= end || end > t {
             return Err(Error::InvalidQwenShape);
         }
-        let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let i = self.index(layer)?;
         let gamma = whole(self.context, self.gamma[layer], 512)?;
         let commands = self.append_commands(journal, &i, (layer * t, begin..end), (commit, gamma))?;
         journal.submit_qsa(capture, commands)
@@ -224,8 +224,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         self.validate_context(self.context)?;
         workspace.validate_context(self.context)?;
         let keep = self.check_appended(bank, &appended)?;
-        for (m, a) in self.mapped.iter().zip(appended) {
-            let result = m.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?.accept_prefix(workspace, &a, keep);
+        for (layer, a) in appended.into_iter().enumerate() {
+            let result = self.kv_mut(layer)?.accept_prefix(workspace, &a, keep);
             if let Err(e) = result {
                 self.failed.set(true);
                 return Err(e);
@@ -244,18 +244,17 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         let staged = bank.staged_window()?;
         let keep = bank.staged_keep()?;
         check_armed_window(&live, staged, keep)?;
-        for (m, a) in self.mapped.iter().zip(appended.iter()) {
-            Self::check_receipt(m, a, (staged.1, staged.2))?;
+        for (layer, a) in appended.iter().enumerate() {
+            Self::check_receipt(&*self.kv(layer)?, a, (staged.1, staged.2))?;
         }
         Ok(keep)
     }
     /// A receipt covers exactly the staged window, and its journal accepts the final prefix.
     fn check_receipt(
-        m: &RefCell<OriginalQsaMappedJournal<'ctx>>,
+        m: &OriginalQsaMappedJournal<'ctx>,
         a: &OriginalQsaMappedAppend,
         (position, rows): (usize, usize),
     ) -> Result<()> {
-        let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         if a.first_position() != position
             || a.rows() != rows
             || a.final_prefix().next_position() != position.checked_add(rows).ok_or(Error::InvalidSize)?

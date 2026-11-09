@@ -326,6 +326,15 @@ pub(in crate::qwen_forward) fn disassemble<'a, 'ctx>(
 
 fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize; 12]) -> Option<QsaOwners<'ctx>> {
     let (indices, mapped) = OriginalVerifyQsaJournal::into_owners(qsa).ok()?;
+    place_owners(slots, indices, mapped)
+}
+
+/// The twelve resident layers at their slots of the executor's forty-eight.
+fn place_owners<'ctx>(
+    slots: [usize; 12],
+    indices: [OriginalQsaResidentIndex<'ctx>; 12],
+    mapped: [OriginalQsaMappedJournal<'ctx>; 12],
+) -> Option<QsaOwners<'ctx>> {
     let mut owners: QsaOwners<'ctx> = std::array::from_fn(|_| None);
     for ((slot, index), kv) in slots.into_iter().zip(indices).zip(mapped) {
         *owners.get_mut(slot)? = Some((index, kv));
@@ -334,6 +343,7 @@ fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize;
 }
 
 mod assemble_parts;
+mod held;
 use assemble_parts::{Prepared, RecordEnv, capture_verifier, split_owners};
 
 #[cfg(test)]
