@@ -20,6 +20,8 @@
 #   LP  as L with the step profile
 #   LT  as L with the bring-up trace (LELEKA_BRINGUP_TRACE=1: the driver error behind a failed chunk)
 #   C   as A with the draft chain pipeline (LELEKA_DRAFT_CHAIN_PIPELINE=1: the chain steps enqueued back to back, one drain)
+#   DT  as A with LELEKA_TRACE_DRAFT=1 (the draft-round identity lines)  MC  draft check merge (LELEKA_DRAFT_CHECK_MERGE=1)  MT = MC + DT  MCP = MC + profile
+#   PF/PA parking fast / async (+P: with profile)   X = chain pipeline + check merge + parking fast (the group of host/draft switches)  XT = X + DT
 #   CP  as C with the step profile    AP  as A with the step profile (the pair for the host spans of the draft)
 set -uo pipefail
 PL=${PF_ROOT:-/data/leleka-e2e/prefill-latency}
@@ -55,7 +57,7 @@ COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $
 for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
-  unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE LELEKA_DRAFT_CHAIN_PIPELINE LELEKA_PREFIX_PARK_FAST LELEKA_PREFIX_PARK_ASYNC
+  unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE LELEKA_DRAFT_CHAIN_PIPELINE LELEKA_PREFIX_PARK_FAST LELEKA_PREFIX_PARK_ASYNC LELEKA_DRAFT_CHECK_MERGE LELEKA_TRACE_DRAFT
   case $vb in
     A) ;;
     L) export LELEKA_PREFILL_LOAN_TIERS=1;;
@@ -67,6 +69,12 @@ for v in $VARS; do
     C) export LELEKA_DRAFT_CHAIN_PIPELINE=1;;
     CP) export LELEKA_DRAFT_CHAIN_PIPELINE=1 LELEKA_SERVE_PROFILE=1;;
     AP) export LELEKA_SERVE_PROFILE=1;;
+    DT) export LELEKA_TRACE_DRAFT=1;;
+    MC) export LELEKA_DRAFT_CHECK_MERGE=1;;
+    MT) export LELEKA_DRAFT_CHECK_MERGE=1 LELEKA_TRACE_DRAFT=1;;
+    MCP) export LELEKA_DRAFT_CHECK_MERGE=1 LELEKA_SERVE_PROFILE=1;;
+    X) export LELEKA_DRAFT_CHAIN_PIPELINE=1 LELEKA_DRAFT_CHECK_MERGE=1 LELEKA_PREFIX_PARK_FAST=1;;
+    XT) export LELEKA_DRAFT_CHAIN_PIPELINE=1 LELEKA_DRAFT_CHECK_MERGE=1 LELEKA_PREFIX_PARK_FAST=1 LELEKA_TRACE_DRAFT=1;;
     PF) export LELEKA_PREFIX_PARK_FAST=1;;
     PA) export LELEKA_PREFIX_PARK_FAST=1 LELEKA_PREFIX_PARK_ASYNC=1;;
     PFP) export LELEKA_PREFIX_PARK_FAST=1 LELEKA_SERVE_PROFILE=1;;
