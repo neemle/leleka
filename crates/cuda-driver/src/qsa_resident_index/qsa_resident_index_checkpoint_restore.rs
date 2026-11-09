@@ -201,8 +201,12 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         out.clear();
-        out.try_reserve_exact(rows * Self::ROW_BYTES).map_err(|_| Error::HostAllocation)?;
-        out.resize(rows * Self::ROW_BYTES, 0);
+        {
+            let _p = crate::host_profile::span("export.index_alloc");
+            out.try_reserve_exact(rows * Self::ROW_BYTES).map_err(|_| Error::HostAllocation)?;
+            out.resize(rows * Self::ROW_BYTES, 0);
+        }
+        let _p = crate::host_profile::span("export.index_copy");
         self.image[0].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(first_row * Self::ROW_BYTES, out)
     }
     /// The bytes of a checkpoint of this lineage: everything `import` needs besides the rows below its end.

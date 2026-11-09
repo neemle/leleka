@@ -196,10 +196,17 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         }
         // the GPU wrote these cells through the mapped alias; every public writer drains, this keeps the read ordered
         // after it
-        self.owner.context.synchronize()?;
+        {
+            let _p = crate::host_profile::span("export.sync");
+            self.owner.context.synchronize()?;
+        }
         out.clear();
-        out.try_reserve_exact(pages * Self::HOST_PAGE_BYTES).map_err(|_| Error::HostAllocation)?;
-        out.resize(pages * Self::HOST_PAGE_BYTES, 0);
+        {
+            let _p = crate::host_profile::span("export.alloc");
+            out.try_reserve_exact(pages * Self::HOST_PAGE_BYTES).map_err(|_| Error::HostAllocation)?;
+            out.resize(pages * Self::HOST_PAGE_BYTES, 0);
+        }
+        let _p = crate::host_profile::span("export.copy");
         let m = self.owner.mapped.as_ref().ok_or(Error::ContextPoisoned)?;
         let offsets = super::super::offsets()?;
         let mut at = 0;
