@@ -30,6 +30,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             native_embedding,
             coupled_stage,
             addrs: Self::program_addrs(scalar)?,
+            accumulate_flags: false,
         })
     }
 

@@ -12,7 +12,7 @@ impl OriginalGraphKey {
             Self::Token | Self::VerifyCommit => true,
             Self::VerifyWindow(t) => (1..=8).contains(&t),
             Self::MtpPrefill { rows, .. } | Self::MtpRound { rows, .. } => (1..=8).contains(&rows),
-            Self::MtpStep { step, .. } => (1..=6).contains(&step),
+            Self::MtpStep { step, .. } | Self::MtpChain { step } => (1..=6).contains(&step),
             Self::Registry { tokens, .. } => tokens > 0,
         };
         if valid { Ok(()) } else { Err(Error::InvalidQwenShape) }
@@ -21,7 +21,9 @@ impl OriginalGraphKey {
         match self {
             Self::VerifyWindow(_) => OriginalCapturePolicy::VerifierWindow,
             Self::VerifyCommit => OriginalCapturePolicy::VerifierCommit,
-            Self::MtpPrefill { .. } | Self::MtpRound { .. } | Self::MtpStep { .. } => OriginalCapturePolicy::Mtp,
+            Self::MtpPrefill { .. } | Self::MtpRound { .. } | Self::MtpStep { .. } | Self::MtpChain { .. } => {
+                OriginalCapturePolicy::Mtp
+            }
             Self::Registry { .. } => OriginalCapturePolicy::Registry,
             _ => OriginalCapturePolicy::Session,
         }

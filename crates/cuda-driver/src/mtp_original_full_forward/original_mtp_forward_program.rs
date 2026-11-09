@@ -29,19 +29,35 @@ impl OriginalMtpForwardProgram<'_> {
     /// The coupled sampler stage, the tail flag reset and the scalar prefix commands (the native embedding is
     /// captured before the second one).
     fn capture_prefix(&mut self, capture: &mut OriginalCapture<'_, '_>, stream: usize) -> Result<()> {
-        if let Some(stage) = &mut self.coupled_stage {
-            self.tail.modules[20].launch(1, LaunchShape::new([1, 1, 1], [256, 1, 1], 0), stream, stage)?;
-        }
-        self.owners.modules[0].launch(11, LaunchShape::new([1, 1, 1], [256, 1, 1], 0), stream, &mut self.args.reset)?;
+        self.capture_coupled_stage(stream)?;
+        self.capture_flag_reset(stream)?;
         for (i, command) in self.prefix.iter_mut().enumerate() {
             if i == 1
                 && let Some(e) = &mut self.native_embedding
             {
                 e.capture(capture)?;
             }
-            Self::launch_scalar(&self.owners.modules, stream, command)?;
+            if !(i == 0 && self.accumulate_flags) {
+                Self::launch_scalar(&self.owners.modules, stream, command)?;
+            }
         }
         Ok(())
+    }
+
+    fn capture_coupled_stage(&mut self, stream: usize) -> Result<()> {
+        match &mut self.coupled_stage {
+            Some(stage) => self.tail.modules[20].launch(1, LaunchShape::new([1, 1, 1], [256, 1, 1], 0), stream, stage),
+            None => Ok(()),
+        }
+    }
+
+    /// The tail flag reset, unless this program accumulates its flags with the steps around it.
+    fn capture_flag_reset(&mut self, stream: usize) -> Result<()> {
+        if self.accumulate_flags {
+            return Ok(());
+        }
+        let shape = LaunchShape::new([1, 1, 1], [256, 1, 1], 0);
+        self.owners.modules[0].launch(11, shape, stream, &mut self.args.reset)
     }
 
     fn launch_scalar(modules: &[Rc<Module>; 6], stream: usize, command: &mut ScalarCommand) -> Result<()> {
@@ -88,6 +104,16 @@ impl OriginalMtpForwardProgram<'_> {
     }
 }
 impl OriginalMtpForwardProgram<'_> {
+    /// Capture this program without the tail flag reset and without the prefix plan's leading status reset (the plan
+    /// keeps the command: the native embedding is captured by command index).
+    pub(crate) fn accumulate_flags(&mut self) -> Result<()> {
+        if !matches!(self.prefix.first(), Some(ScalarCommand::Kernel { asset: 0, index: 11, .. })) {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.accumulate_flags = true;
+        Ok(())
+    }
+
     pub(crate) fn validate_flags_after_actual_drain(&self) -> Result<()> {
         self.validate_context(self.context)?;
         let h = self.tail.handle(27)?;

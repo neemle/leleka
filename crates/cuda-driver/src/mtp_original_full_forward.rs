@@ -74,6 +74,9 @@ pub struct OriginalMtpFullPolicy {
     pub gr: OriginalMtpGrVariant,
     pub kv: DraftKvPolicy,
     pub coupled_j: Option<u8>,
+    /// Enqueue the chain steps of a greedy draft with `min_p` 0 back to back and read them after one stream drain
+    /// (`LELEKA_DRAFT_CHAIN_PIPELINE`; the kernels and their order are the sequential path's).
+    pub chain_pipeline: bool,
 }
 struct TailLayout {
     sizes: [usize; 36],
@@ -147,6 +150,10 @@ pub struct OriginalMtpForwardProgram<'ctx> {
     native_embedding: Option<OriginalMtpNativeGather<'ctx>>,
     coupled_stage: Option<FA>,
     addrs: ScalarAddrs,
+    /// Captured without the tail flag reset (the prefix plan drops its status reset too): the numerical flags of
+    /// a chain step OR into the words the draft round's own resets cleared, so the host reads them once for a run
+    /// of steps enqueued back to back.
+    accumulate_flags: bool,
 }
 
 /// The scalar prefix's modules and the buffers its commands run on.

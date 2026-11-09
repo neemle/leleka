@@ -88,3 +88,11 @@ fn pool_plan_is_exactly_on_and_loan_tiers_are_one_or_on() {
         assert_eq!(serve(&[("LELEKA_PREFILL_LOAN_TIERS", value)]).prefill_loan_tiers, want, "tiers {value:?}");
     }
 }
+
+#[test]
+fn the_draft_chain_pipeline_is_one_or_on_and_off_by_default() {
+    assert!(!serve(&[]).draft_chain_pipeline);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_DRAFT_CHAIN_PIPELINE", value)]).draft_chain_pipeline, want, "pipeline {value:?}");
+    }
+}

@@ -253,14 +253,41 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
         std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
+    /// Stages the cell record of chain step `j` while step `j - 1` is still in flight on the same stream (a run of
+    /// steps enqueued back to back): the sequential path moves `next_j` on only after reading the previous step's
+    /// output, here stream order guarantees the previous step finishes first, so the position is advanced now.
+    pub(crate) fn stage_chain_ahead(&self) -> Result<()> {
+        if self.j == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        {
+            let mut source = self.program.tail.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+            let s = source.as_mut().ok_or(Error::InvalidQwenShape)?;
+            if s.next_j + 1 != self.j && s.next_j != self.j {
+                return Err(Error::InvalidQwenShape);
+            }
+            s.next_j = self.j;
+        }
+        self.stage_chain()
+    }
+
     pub(crate) fn finish_after_drain(&self) -> Result<OriginalMtpStepOutput> {
         self.program.tail.validate_staged(self.j)?;
-        self.program.validate_flags_after_actual_drain()?;
+        self.finish_after_drain_flags(true)
+    }
+
+    /// The step's output after the stream drained; `check_flags` reads the numerical flag words too (the steps of a
+    /// run enqueued back to back share them, so only the last step's read covers the whole run).
+    pub(crate) fn finish_after_drain_flags(&self, check_flags: bool) -> Result<OriginalMtpStepOutput> {
+        self.program.tail.validate_staged_ahead(self.j)?;
+        if check_flags {
+            self.program.validate_flags_after_actual_drain()?;
+        }
         let (token, probability) = self.read_step_output()?;
         let mut b = self.program.tail.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
         let s = b.as_mut().ok_or(Error::InvalidQwenShape)?;
         s.validate(self.program.context)?;
-        s.next_j = self.j + 1;
+        s.next_j = s.next_j.max(self.j + 1);
         Ok(OriginalMtpStepOutput { token, probability })
     }
 

@@ -222,6 +222,7 @@ pub(in crate::qwen_forward) fn mtp_full_policy(rope: &RopeConstants) -> Original
         gr: mtp_gr_variant(),
         kv: rope.draft_kv(),
         coupled_j: None,
+        chain_pipeline: crate::settings::process().serve.draft_chain_pipeline,
     }
 }
 pub(in crate::qwen_forward) fn mtp_scalar_policy(rope: &RopeConstants) -> OriginalMtpScalarPolicy {

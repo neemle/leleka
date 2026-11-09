@@ -28,6 +28,9 @@ pub(crate) struct ServeSettings {
     /// `LELEKA_PREFILL_LOAN_TIERS` is `1` or `on`: the prefill loan ladder (OFF by default until the identity
     /// gate and the paired A/B of docs/prefill-throughput.md have run).
     pub(crate) prefill_loan_tiers: bool,
+    /// `LELEKA_DRAFT_CHAIN_PIPELINE` is `1` or `on`: the MTP chain steps of a greedy draft run back to back, one
+    /// stream drain for the run (identity and paired A/B of docs/experiments/decode-tail-5090.md).
+    pub(crate) draft_chain_pipeline: bool,
 }
 
 impl ServeSettings {
@@ -43,6 +46,7 @@ impl ServeSettings {
             cpu_workers: number::<i32>(env, "LELEKA_ORIGINAL_SERVE_CPU_WORKERS").filter(|n| (1..=64).contains(n)),
             cpu_pool_plan: equals(env, "LELEKA_CPU_POOL_PLAN", "on"),
             prefill_loan_tiers: one_of(env, "LELEKA_PREFILL_LOAN_TIERS", &["1", "on"]),
+            draft_chain_pipeline: one_of(env, "LELEKA_DRAFT_CHAIN_PIPELINE", &["1", "on"]),
         }
     }
 }
