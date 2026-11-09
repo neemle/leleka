@@ -98,9 +98,9 @@ pub struct WindowPolicy {
     /// the layer's gate/up format has the fused kernel. Off in `mode17()`; `record_literal_window` resolves it from the
     /// card and `LELEKA_SM120_GU_SWIGLU`.
     pub gu_swiglu: bool,
-    /// sm_120 `SIDE_MIXER` (GDN part of upstream's `STRATA_SIDE_MIXER=2`): the GDN gates and gate projection on side
-    /// streams of the window's graph.
+    /// sm_120 `SIDE_MIXER` (upstream `SIDE_MIXER=2`): GDN part `side_mixer`, QSA part `side_qsa`, on side streams.
     pub side_mixer: bool,
+    pub side_qsa: bool,
 }
 impl WindowPolicy {
     pub const fn mode17() -> Self {
@@ -123,6 +123,7 @@ impl WindowPolicy {
             qsa: super::qsa::OriginalVerifyQsaPolicy::mode17(),
             gu_swiglu: false,
             side_mixer: false,
+            side_qsa: false,
         }
     }
     pub fn validate_selected(&self) -> Result<()> {

@@ -1,6 +1,8 @@
 //! Moved out of the parent module by STRA-338: impl WindowOps_for_OriginalVerifyWindowOps.
 
 #[allow(unused_imports)]
+use super::side_qsa_branches::QsaSideLayer;
+#[allow(unused_imports)]
 use super::*;
 
 impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
@@ -33,6 +35,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.quantize_q8_1(source, rows))
     }
     fn mmvq(&mut self, layer: usize, projection: Projection, rows: Rows) -> Result<()> {
+        if self.side_qsa() && matches!(projection, Projection::QsaQ) {
+            return Ok(()); // issued on side stream 1 by `issue_qsa_side`
+        }
         if self.side_gdn() {
             match projection {
                 // SIDE_MIXER: the gates and the gate projection of this GDN layer are issued here, beside the qkv
@@ -78,12 +83,20 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         )
     }
     fn qsa_index_k(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        if self.side_qsa() {
+            // SIDE_MIXER, QSA part: the indexer chain and the query chain of this layer are issued here, beside the
+            // K/V projections
+            return self.issue_qsa_side(QsaSideLayer { q, rows, batched });
+        }
         self.plan_launch(|p| p.qsa_index_k(q, rows, batched))
     }
     fn qsa_k_norm_rope(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
         self.plan_launch(|p| p.qsa_k_norm_rope(q, rows, batched))
     }
     fn qsa_tail_snapshot(&mut self, layer: usize) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
         let base = &self.resources.base;
         base.qsa.capture_tail_snapshot(&base.journal, self.capture, layer)
     }
@@ -91,22 +104,40 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.qsa_kv_append(q, rows))
     }
     fn qsa_indexer_append(&mut self, layer: usize, rows: Rows) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
         let base = &self.resources.base;
         base.qsa.capture_append_rows(&base.journal, self.capture, layer, rows.begin..rows.end)
     }
     fn qsa_q_path(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 1 by `issue_qsa_side`
+        }
         self.plan_launch(|p| p.qsa_q_path(q, rows, batched))
     }
     fn qsa_index_q_path(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
         self.plan_launch(|p| p.qsa_index_q_path(q, rows, batched))
     }
     fn qsa_block_scores_topk(&mut self, q: usize, rows: Rows) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
         self.plan_launch(|p| p.qsa_block_scores_topk(q, rows))
     }
     fn qsa_kv_resolve(&mut self, q: usize, rows: Rows) -> Result<()> {
+        if self.side_qsa() {
+            self.capture.side_join(0)?; // the resolve reads the blocks the indexer chain selected
+        }
         self.plan_launch(|p| p.qsa_kv_resolve(q, rows))
     }
     fn qsa_decode_attention(&mut self, q: usize, rows: Rows) -> Result<()> {
+        if self.side_qsa() {
+            self.capture.side_join(1)?; // the attention reads the query the query chain produced
+        }
         self.plan_launch(|p| p.qsa_decode_attention(q, rows))
     }
     fn qsa_gate(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {

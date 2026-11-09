@@ -76,12 +76,15 @@ pub(crate) fn gu_swiglu_entry(ty: u32) -> Option<&'static str> {
 pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = false;
 pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_MIXER: bool = false;
+pub(crate) const DEFAULT_ON_SIDE_QSA: bool = false;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sm120Switches {
     pub attn_daily: bool,
     pub gu_swiglu: bool,
     pub side_mixer: bool,
+    /// The QSA part of upstream's `STRATA_SIDE_MIXER=2`: the indexer chain and the query chain on side streams.
+    pub side_qsa: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -117,10 +120,12 @@ impl Sm120Switches {
         // the kernels are sm_120 PTX (no sm_86 companion): a card below 12.x never takes a switch, whatever the
         // variable says
         let capable = major >= 12;
+        let switch = |variable: &str, default_on: bool| capable && one(&get, variable, sm120 && default_on);
         Self {
-            attn_daily: capable && one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY),
-            gu_swiglu: capable && one(&get, "LELEKA_SM120_GU_SWIGLU", sm120 && DEFAULT_ON_GU_SWIGLU),
-            side_mixer: capable && one(&get, "LELEKA_SM120_SIDE_MIXER", sm120 && DEFAULT_ON_SIDE_MIXER),
+            attn_daily: switch("LELEKA_SM120_ATTN_DAILY", DEFAULT_ON_ATTN_DAILY),
+            gu_swiglu: switch("LELEKA_SM120_GU_SWIGLU", DEFAULT_ON_GU_SWIGLU),
+            side_mixer: switch("LELEKA_SM120_SIDE_MIXER", DEFAULT_ON_SIDE_MIXER),
+            side_qsa: switch("LELEKA_SM120_SIDE_QSA", DEFAULT_ON_SIDE_QSA),
         }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
@@ -129,6 +134,7 @@ impl Sm120Switches {
             attn_daily: overridden(&OVERRIDE_ATTN_DAILY, s.attn_daily),
             gu_swiglu: overridden(&OVERRIDE_GU_SWIGLU, s.gu_swiglu),
             side_mixer: overridden(&OVERRIDE_SIDE_MIXER, s.side_mixer),
+            side_qsa: s.side_qsa,
         }
     }
 }
@@ -187,6 +193,14 @@ mod tests {
         assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_MIXER", "1")])).side_mixer);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_MIXER", "0")])).side_mixer);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_PERF", "0")])).side_mixer);
+    }
+
+    #[test]
+    fn side_qsa_follows_its_own_variable_and_the_master_switch() {
+        assert_eq!(Sm120Switches::resolve(12, 0, env(&[])).side_qsa, DEFAULT_ON_SIDE_QSA);
+        assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_QSA", "1")])).side_qsa);
+        assert!(!Sm120Switches::resolve(8, 6, env(&[("LELEKA_SM120_SIDE_QSA", "1")])).side_qsa);
+        assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_QSA", "0")])).side_qsa);
     }
 
     #[test]
