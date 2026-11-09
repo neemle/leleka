@@ -193,13 +193,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
     pub const TAIL_BYTES: usize = CHECKPOINT_BYTES;
     /// Copy the pooled key rows `first_row..first_row + rows` (all below the current end / 4) to the host.
     pub fn export_rows(&self, first_row: usize, rows: usize, out: &mut Vec<u8>) -> Result<()> {
-        self.validate()?;
-        if self.in_flight || self.unpublished {
-            return Err(Error::InvalidQwenShape);
-        }
-        if rows == 0 || first_row.checked_add(rows).is_none_or(|e| e > self.end / 4) {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.check_export(first_row, rows)?;
         out.clear();
         {
             let _p = crate::host_profile::span("export.index_alloc");
@@ -208,6 +202,28 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         }
         let _p = crate::host_profile::span("export.index_copy");
         self.image[0].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(first_row * Self::ROW_BYTES, out)
+    }
+    /// The image is settled and the rows lie below the current end / 4.
+    fn check_export(&self, first_row: usize, rows: usize) -> Result<()> {
+        self.validate()?;
+        if self.in_flight || self.unpublished {
+            return Err(Error::InvalidQwenShape);
+        }
+        if rows == 0 || first_row.checked_add(rows).is_none_or(|e| e > self.end / 4) {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    /// `export_rows` that takes the device read's own staging as the result instead of zero filling `out` and copying
+    /// the staging into it: the same bytes, one allocation, one zero fill and one copy fewer. `out` is replaced.
+    pub fn export_rows_fast(&self, first_row: usize, rows: usize, out: &mut Vec<u8>) -> Result<()> {
+        self.check_export(first_row, rows)?;
+        let _p = crate::host_profile::span("export.index_copy_fast");
+        *out = self.image[0]
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .copy_to_range_owned(first_row * Self::ROW_BYTES, rows * Self::ROW_BYTES)?;
+        Ok(())
     }
     /// The bytes of a checkpoint of this lineage: everything `import` needs besides the rows below its end.
     pub fn export_tail(&self, s: &OriginalQsaIndexCheckpoint<'ctx>) -> Result<Vec<u8>> {

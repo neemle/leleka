@@ -21,6 +21,7 @@ impl PrefixConfig {
                 policy
             },
             laptop: false,
+            defer_decode_tail: false,
         }
     }
     pub(crate) fn validate(&self, capacity: usize) -> Result<(), Error> {

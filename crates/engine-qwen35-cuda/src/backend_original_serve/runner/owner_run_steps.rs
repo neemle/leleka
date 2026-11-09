@@ -231,6 +231,8 @@ fn run_generation(
         }
     };
     let _ = emit_terminal(sink, terminal, clock);
+    // the response is out: an end-of-decode checkpoint the request deferred (LELEKA_PREFIX_PARK_ASYNC) is taken now
+    owner.prefix_after_response();
     publish_prefix_summary(owner, shared);
     if let Some(lost) = owner.health() {
         // a lost physical owner cannot be repaired in place: stop serving, keep the process

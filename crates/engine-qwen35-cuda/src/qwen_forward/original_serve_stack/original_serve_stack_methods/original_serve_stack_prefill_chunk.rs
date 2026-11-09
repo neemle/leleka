@@ -69,23 +69,28 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     pub(in super::super) fn prefix_after_decode(&mut self, consumed: &[i32]) {
         let Some(mut prefix) = self.prefix.take() else { return };
         let _span = profile::span("prefix.after_decode");
-        match prefix.after_decode(self, consumed) {
-            Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
-                operator_text(&format!(
-                    "prefix tail admit (decode end): tokens={tokens} new_blocks={new_blocks} mib={} \
-                     park_ms={park_ms:.1}",
-                    bytes >> 20
-                ));
-            }
-            Ok(other) => operator_text(&format!(
-                "prefix tail (decode end) not taken: {other:?}: {}",
-                prefix.take_note().unwrap_or_default()
-            )),
-            Err(error) => {
-                operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the decode; skipped"))
-            }
+        let taken = prefix.after_decode(self, consumed);
+        report_decode_tail(&mut prefix, taken.map(Some), "decode end");
+        self.prefix = Some(prefix);
+    }
+
+    /// After the response of a request was published (`LELEKA_PREFIX_PARK_ASYNC`): the end-of-decode checkpoint the
+    /// request deferred, taken before the next request can start. Nothing ran on the device since the decode ended,
+    /// so the parked bytes are those `prefix_after_decode` would have taken. Its profile sections are reported on
+    /// their own line, `park_deferred`.
+    pub(crate) fn prefix_after_response(&mut self) {
+        if self.state.broken.is_some() {
+            return;
+        }
+        let Some(mut prefix) = self.prefix.take() else { return };
+        {
+            let _span = profile::span("prefix.after_response");
+            let taken = prefix.after_response(self);
+            report_decode_tail(&mut prefix, taken, "decode end, after the response");
         }
         self.prefix = Some(prefix);
+        self.note_memory();
+        profile::report("park_deferred");
     }
 
     /// The prefix cache after a published chunk: a checkpoint at the grid point if the policy wants one. A checkpoint
@@ -147,6 +152,26 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             conversation.invalidate();
         }
         self.conversation = Some(conversation);
+    }
+}
+
+/// The operator line of an end-of-decode checkpoint attempt (`None`: nothing was deferred, nothing to say).
+fn report_decode_tail(
+    prefix: &mut PrefixServe<StackState, StackBlock>,
+    taken: std::result::Result<Option<ChunkOutcome>, Error>,
+    when: &str,
+) {
+    match taken {
+        Ok(Some(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms })) => operator_text(&format!(
+            "prefix tail admit ({when}): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}",
+            bytes >> 20
+        )),
+        Ok(None | Some(ChunkOutcome::Deferred)) => {}
+        Ok(Some(other)) => operator_text(&format!(
+            "prefix tail ({when}) not taken: {other:?}: {}",
+            prefix.take_note().unwrap_or_default()
+        )),
+        Err(error) => operator_text(&format!("prefix cache: {error:?} while checkpointing the {when}; skipped")),
     }
 }
 

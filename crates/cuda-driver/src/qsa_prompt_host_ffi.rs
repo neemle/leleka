@@ -126,6 +126,17 @@ mod enabled {
             }
             Ok(())
         }
+        /// `read` into bytes that are not initialised yet (the prefix-cache export fills a fresh buffer without
+        /// zeroing it first); every byte of `out` is written.
+        pub(crate) fn read_uninit(&self, o: usize, out: &mut [std::mem::MaybeUninit<u8>]) -> Result<()> {
+            let p = self.range(o, out.len())?;
+            // SAFETY: as `read`: `range` proved `[p, p + out.len())` lies inside the live allocation and `out` is a
+            // caller slice that cannot overlap it; the copy writes all `out.len()` bytes of `out`.
+            unsafe {
+                std::ptr::copy_nonoverlapping(p as *const u8, out.as_mut_ptr().cast::<u8>(), out.len());
+            }
+            Ok(())
+        }
         pub(crate) fn close(&mut self) -> Result<()> {
             if let Some(p) = self.host {
                 // SAFETY: `p` is the base returned by cuMemHostAlloc and not yet freed (`host` is cleared only after a
@@ -172,6 +183,9 @@ impl MappedAllocation {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn read(&self, _: usize, _: &mut [u8]) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn read_uninit(&self, _: usize, _: &mut [std::mem::MaybeUninit<u8>]) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn write(&mut self, _: usize, _: &[u8]) -> Result<()> {

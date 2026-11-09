@@ -31,6 +31,13 @@ pub(crate) struct ServeSettings {
     /// `LELEKA_DRAFT_CHAIN_PIPELINE` is `1` or `on`: the MTP chain steps of a greedy draft run back to back, one
     /// stream drain for the run (identity and paired A/B of docs/experiments/decode-tail-5090.md).
     pub(crate) draft_chain_pipeline: bool,
+    /// `LELEKA_PREFIX_PARK_FAST` is `1` or `on`: the prefix-cache export of the K/V cells and index rows drains the
+    /// context once per park and writes into unzeroed buffers (the same bytes; identity and paired A/B of
+    /// docs/experiments/step-ledger.md row B3).
+    pub(crate) prefix_park_fast: bool,
+    /// `LELEKA_PREFIX_PARK_ASYNC` is `1` or `on`: the checkpoint at the end of a decode (`--prefix-cache-tail reply`)
+    /// is taken after the response was published, not before (row B3).
+    pub(crate) prefix_park_async: bool,
 }
 
 impl ServeSettings {
@@ -47,6 +54,8 @@ impl ServeSettings {
             cpu_pool_plan: equals(env, "LELEKA_CPU_POOL_PLAN", "on"),
             prefill_loan_tiers: one_of(env, "LELEKA_PREFILL_LOAN_TIERS", &["1", "on"]),
             draft_chain_pipeline: one_of(env, "LELEKA_DRAFT_CHAIN_PIPELINE", &["1", "on"]),
+            prefix_park_fast: one_of(env, "LELEKA_PREFIX_PARK_FAST", &["1", "on"]),
+            prefix_park_async: one_of(env, "LELEKA_PREFIX_PARK_ASYNC", &["1", "on"]),
         }
     }
 }

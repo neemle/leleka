@@ -182,6 +182,9 @@ mod qsa_index_ffi;
 mod qsa_prompt_index;
 
 // Genuine page4 INT8 owners and literal Original prompt/decode programs.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[allow(unsafe_code)]
+mod exact_fill;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod kv_stream_gpu;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
