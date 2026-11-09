@@ -31,6 +31,9 @@ pub(crate) struct ServeSettings {
     /// `LELEKA_DRAFT_CHAIN_PIPELINE` is `1` or `on`: the MTP chain steps of a greedy draft run back to back, one
     /// stream drain for the run (identity and paired A/B of docs/experiments/decode-tail-5090.md).
     pub(crate) draft_chain_pipeline: bool,
+    /// `LELEKA_DRAFT_CHECK_MERGE` is `1` or `on`: the adjacent finite and Q8_1 scale guards of the MTP draft step are
+    /// launched as one batched guard (the same checks of the same buffers, fewer launches; the ledger row O8).
+    pub(crate) draft_check_merge: bool,
 }
 
 impl ServeSettings {
@@ -47,6 +50,7 @@ impl ServeSettings {
             cpu_pool_plan: equals(env, "LELEKA_CPU_POOL_PLAN", "on"),
             prefill_loan_tiers: one_of(env, "LELEKA_PREFILL_LOAN_TIERS", &["1", "on"]),
             draft_chain_pipeline: one_of(env, "LELEKA_DRAFT_CHAIN_PIPELINE", &["1", "on"]),
+            draft_check_merge: one_of(env, "LELEKA_DRAFT_CHECK_MERGE", &["1", "on"]),
         }
     }
 }

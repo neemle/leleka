@@ -1,6 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl OriginalMtpDraftProgram.
 
 #[allow(unused_imports)]
+use super::super::mtp_original_check_batch_program::launch_prefix_command;
 use super::*;
 
 impl<'ctx> OriginalMtpDraftProgram<'ctx> {
@@ -52,12 +53,8 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
             {
                 e.capture(c)?;
             }
-            match cmd {
-                ScalarCommand::Kernel { asset, index, shape, args } => {
-                    self.program.owners.modules[*asset].launch(*index, *shape, stream, args)?
-                }
-                ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
-            }
+            let (modules, batch) = (&self.program.owners.modules, self.program.check_batch.as_ref());
+            launch_prefix_command(modules, batch, stream, cmd)?;
         }
         Ok(())
     }

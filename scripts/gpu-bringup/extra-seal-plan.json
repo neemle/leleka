@@ -927,6 +927,25 @@
       },
       "group": "draft-round",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/mtp_original_check_batch.cu",
+      "ptx": "crates/cuda-driver/src/mtp_original_check_batch.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "policy": "precise (the recipe of scripts/build-original-verify-ptx.sh, which built the single-check kernels this one batches; the predicate is the same abs + setp.ne inf)",
+      "entries": [
+        "mtp_original_check_batch"
+      ],
+      "encoding": "include_bytes",
+      "group": "draft-check-batch",
+      "optional": false
     }
   ]
 }
