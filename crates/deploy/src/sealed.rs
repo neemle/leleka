@@ -30,6 +30,9 @@ mod tests;
 mod exec_arguments;
 pub use exec_arguments::{archive_serve_extents, parse_seal_exec, substitute};
 
+mod single_copy;
+pub use single_copy::{ALLOW_FULL_MEMFD_ENV, SINGLE_COPY_SLACK_BYTES, single_copy_verdict};
+
 #[cfg(not(target_os = "linux"))]
 mod unsupported_host;
 #[cfg(not(target_os = "linux"))]
