@@ -31,6 +31,10 @@ pub(crate) struct ServeSettings {
     /// `LELEKA_DRAFT_CHAIN_PIPELINE` is `1` or `on`: the MTP chain steps of a greedy draft run back to back, one
     /// stream drain for the run (identity and paired A/B of docs/experiments/decode-tail-5090.md).
     pub(crate) draft_chain_pipeline: bool,
+    /// `LELEKA_PREFILL_GDN_TC` is `1` or `on` (EXPERIMENTAL, LOSSY, off by default): the prompt GDN recurrence runs
+    /// as a chunked scan on the tensor cores (f16x3 products; not bitwise equal to the sequential kernel). Decided
+    /// by the first-token KL / logprob gates of docs/quality-gate.md, never by an identity probe.
+    pub(crate) prefill_gdn_tc: bool,
 }
 
 impl ServeSettings {
@@ -47,6 +51,7 @@ impl ServeSettings {
             cpu_pool_plan: equals(env, "LELEKA_CPU_POOL_PLAN", "on"),
             prefill_loan_tiers: one_of(env, "LELEKA_PREFILL_LOAN_TIERS", &["1", "on"]),
             draft_chain_pipeline: one_of(env, "LELEKA_DRAFT_CHAIN_PIPELINE", &["1", "on"]),
+            prefill_gdn_tc: one_of(env, "LELEKA_PREFILL_GDN_TC", &["1", "on"]),
         }
     }
 }

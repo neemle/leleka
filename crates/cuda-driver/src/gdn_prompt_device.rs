@@ -18,7 +18,20 @@ pub struct OriginalGdnPromptDevice<'ctx> {
     history: [Option<DeviceBuffer<'ctx>>; 2],
     /// `prefill_stage.cu`: element-parallel weight dequantization and the kernels with their guards folded in.
     stage: Option<KernelModule>,
+    options: GdnPromptOptions,
+    /// The EXPERIMENTAL tensor-core scan of the recurrence (`gdn_prefill_tc.cu`): off unless `options` ask, decided
+    /// once.
+    tensor_core: TensorCoreState,
     failed: bool,
+}
+/// What the operator chose for the prompt GDN device. Every field is off by default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GdnPromptOptions {
+    /// `LELEKA_PREFILL_GDN_TC` (EXPERIMENTAL, LOSSY): runs of 128 tokens and more take the chunked tensor-core scan
+    /// of the recurrence when the device fits it (sm_120, 48 or more SMs, 97,808 bytes of shared memory a block);
+    /// anything else keeps the sequential kernel. Not bitwise equal to it; the lossy gate of docs/quality-gate.md
+    /// decides.
+    pub tensor_core_scan: bool,
 }
 /// Actual complete role owners; source/row/current prior are authenticated by runtime.
 pub struct OriginalGdnPromptWeights<'w, 'ctx> {
@@ -57,6 +70,14 @@ enum DeviceCommand {
         block: u32,
         args: KernelArguments,
     },
+    /// A kernel of the experimental tensor-core scan module (1-D grid, dynamic shared memory).
+    TensorCore {
+        entry: usize,
+        grid: u32,
+        block: u32,
+        smem: u32,
+        args: KernelArguments,
+    },
 }
 
 #[cfg(test)]
@@ -67,5 +88,6 @@ mod stage_gpu_tests;
 mod context;
 #[path = "gdn_prompt_device/original_gdn_prompt_device.rs"]
 mod original_gdn_prompt_device;
+use original_gdn_prompt_device::TensorCoreState;
 #[path = "gdn_prompt_device/original_gdn_prompt_device_drop.rs"]
 mod original_gdn_prompt_device_drop;

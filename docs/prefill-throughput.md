@@ -160,6 +160,21 @@ binary measures old against new.
 | element-parallel dequantization (GDN, QSA) | `LELEKA_PREFILL_FAST_DEQUANT=0` | one thread per 32 values, ~6 GB/s on the laptop |
 | GDN chunk starts from the mirror's device state | `LELEKA_PREFILL_GDN_MIRROR=0` | canonical host state converted and uploaded for every layer of every chunk |
 | two-barrier GDN recurrence (EXPERIMENTAL, off) | `LELEKA_PREFILL_FAST_REC=1` | `gdn_rec_cols_pipe_kernel` |
+| chunked tensor-core GDN recurrence (EXPERIMENTAL, LOSSY, off) | `LELEKA_PREFILL_GDN_TC=1` | `leleka_prefill_gdn_rec` / `_kh` for runs of >= 128 tokens; NOT bitwise, see below |
+
+Tensor-core GDN recurrence (`LELEKA_PREFILL_GDN_TC=1`, EXPERIMENTAL, LOSSY, off by default; ledger row U1). A port of Strata
+upstream `gdn_tc.cuh` (`strata-upstream/main` 504b1433): the recurrence of a prompt chunk in WY form, 32-token chunks, every product an
+f16x3 `mma.sync` (x = hi + lo, hi.hi + hi.lo + lo.hi, power-of-two scaling per chunk). New sealed asset `gdn_prefill_tc.cu` (group
+`gdn-prefill-tc`, kernels `leleka_gdn_tc_prep`, `_scan_t1`, `_scan_t2`; no sm_86 companion, the plan refuses cc < 12). Plan for the
+RTX 5090: the 99-KB split plan (97,808 bytes of dynamic shared memory), two value tiles per head (upstream 51567de1a: 96 blocks of
+128 threads from 96 SMs; the card has 170) and a prep of `chunks * 16` blocks of 256 threads. The scratch (942,272 bytes a chunk,
+60,305,408 for upstream's 64 chunks) is the prompt device's dequantization scratch, idle during the recurrence, so the super-block is
+55 chunks (1,760 tokens) and the switch costs no device memory. Dispatch: switch on, cc >= 12, >= 48 SMs, >= 97,808 bytes of
+opt-in shared memory, run of >= 128 tokens; anything else runs the sequential kernels unchanged (one stderr line says why). The state
+in/out, the readout and the non-finite state witness are those of `leleka_prefill_gdn_rec_kh`. Not bitwise equal (upstream first-token
+KL mean 0.0019, max 0.0125): the gate is `docs/quality-gate.md` (first-token KL / q_tail_gate / logprob envelope), never an identity
+probe. GPU checks: `gdn_tensor_core_scan_stays_within_the_gate_of_the_sequential_recurrence` (1e-4, upstream's gate) and
+`gdn_tensor_core_scan_timing_against_the_kh_recurrence` (synthetic); the end-to-end number is the `gdn` stage of the prefill profile.
 
 Input staging: the rows of a chunk (16 per token) are resolved against the cache map on the host, the packets of the
 misses are read in parallel (`pread`, up to 32 threads), and one kernel decodes all of them straight into the arena's

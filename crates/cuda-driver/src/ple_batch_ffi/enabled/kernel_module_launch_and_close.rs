@@ -79,18 +79,63 @@ impl KernelModule {
         Ok(())
     }
     pub(crate) fn launch(&self, index: usize, launch: LinearLaunch, args: &mut KernelArguments) -> Result<()> {
+        self.launch_dynamic(index, launch, 0, args)
+    }
+    /// `launch` with `smem` bytes of dynamic shared memory. Above the 48 KiB default the function is first opted in
+    /// with `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE_BYTES)` (the device's opt-in limit is the caller's check).
+    pub(crate) fn launch_dynamic(
+        &self,
+        index: usize,
+        launch: LinearLaunch,
+        smem: u32,
+        args: &mut KernelArguments,
+    ) -> Result<()> {
         let LinearLaunch { grid, block, stream } = launch;
         if grid == 0 || !matches!(block, 128 | 256 | 512 | 1024) || stream == 0 {
             return Err(Error::InvalidQwenShape);
         }
         let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
+        if smem > 48 * 1024 {
+            self.allow_dynamic_shared(function, smem)?;
+        }
         args.pack()?;
         // SAFETY: owned boxed command fields and exact producer-declared
         // ABI persist until drain; Driver copies the parameter pointer array
         // during this call. No pointer/entry escapes to public callers.
         let (function, stream, pointers) = (function as *mut c_void, stream as *mut c_void, args.pointers.as_mut_ptr());
         check("cuLaunchKernel", unsafe {
-            (self.launch)(function, grid, 1, 1, block, 1, 1, 0, stream, pointers, std::ptr::null_mut())
+            (self.launch)(function, grid, 1, 1, block, 1, 1, smem, stream, pointers, std::ptr::null_mut())
+        })
+    }
+    /// `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE_BYTES, smem)` of one function of this module.
+    fn allow_dynamic_shared(&self, function: usize, smem: u32) -> Result<()> {
+        let library = self._library.as_ref().ok_or(Error::LibraryUnavailable)?;
+        let set_attribute = symbol!(library, c"cuFuncSetAttribute", FuncSetAttribute);
+        let attribute = crate::launch_ex::FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED;
+        // SAFETY: the function belongs to this live module and the context is current (the launch contract).
+        check("cuFuncSetAttribute", unsafe { set_attribute(function as *mut c_void, attribute, smem as c_int) })
+    }
+    /// Compute capability, multiprocessor count and opt-in shared memory of the device that is current (the caller runs
+    /// inside `Context::enter`).
+    pub(crate) fn device_geometry(&self) -> Result<crate::ple_batch_ffi::DeviceGeometry> {
+        type CtxGetDevice = unsafe extern "C" fn(*mut c_int) -> c_int;
+        type DeviceAttribute = unsafe extern "C" fn(*mut c_int, c_int, c_int) -> c_int;
+        let library = self._library.as_ref().ok_or(Error::LibraryUnavailable)?;
+        let device = symbol!(library, c"cuCtxGetDevice", CtxGetDevice);
+        let attribute = symbol!(library, c"cuDeviceGetAttribute", DeviceAttribute);
+        let mut d: c_int = 0;
+        // SAFETY: a valid out-pointer to a live local; a current context is the caller's precondition.
+        check("cuCtxGetDevice", unsafe { device(&mut d) })?;
+        let read = |id: c_int, what: &'static str| -> Result<u32> {
+            let mut value: c_int = 0;
+            // SAFETY: valid out-pointer to a live local and the device just returned by the driver.
+            check(what, unsafe { attribute(&mut value, id, d) })?;
+            u32::try_from(value).map_err(|_| Error::InvalidDriverValue(what))
+        };
+        Ok(crate::ple_batch_ffi::DeviceGeometry {
+            cc_major: read(75, "cuDeviceGetAttribute(compute capability major)")?,
+            multiprocessors: read(16, "cuDeviceGetAttribute(multiprocessors)")?,
+            shared_optin: read(97, "cuDeviceGetAttribute(shared memory opt-in)")?,
         })
     }
     /// `cuLaunchKernelEx` with a thread-block cluster (sm_90+): grid `[x, y, 1]`, `block` threads, cluster `[cx, 1,

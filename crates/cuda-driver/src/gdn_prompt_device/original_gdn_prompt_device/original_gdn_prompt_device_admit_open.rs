@@ -12,8 +12,8 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     }
     pub(in super::super) fn new(
         context: &'ctx Context<'ctx>,
-        capacity: usize,
-        profile: crate::GrNativeProfile,
+        (capacity, profile): (usize, crate::GrNativeProfile),
+        options: GdnPromptOptions,
     ) -> Result<Self> {
         Self::admit_budget(context, capacity)?;
         let mut owner = Self {
@@ -24,6 +24,8 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             scratch: None,
             history: [None, None],
             stage: None,
+            options,
+            tensor_core: TensorCoreState::new(options.tensor_core_scan),
             failed: false,
         };
         let operation = owner.open();

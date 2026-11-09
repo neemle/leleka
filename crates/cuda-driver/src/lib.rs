@@ -215,6 +215,7 @@ mod sealed_ptx;
 #[cfg(feature = "sm86")]
 mod sm86_table;
 
+mod gdn_prefill_tc;
 mod launch_ex;
 mod native_prompt_device;
 mod prefill_stage;
