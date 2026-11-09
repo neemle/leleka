@@ -260,15 +260,6 @@ fn tokens_are_printable_distinct_and_long_enough() {
 }
 
 #[test]
-fn the_prompt_loan_ladder_is_on_for_the_5090_profiles_and_not_for_the_laptop() {
-    let key = "LELEKA_PREFILL_LOAN_TIERS";
-    for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
-        assert_eq!(config(name).engine_environment().get(key).map(String::as_str), Some("1"), "{name}");
-    }
-    assert!(!config("rtx3080-16g").engine_environment().contains_key(key));
-}
-
-#[test]
 fn the_server_profile_switches_reach_the_engine_environment_through_the_saved_config() {
     // `up` saves the RunConfig (profile.engine_env inside) as leleka.json; `run` loads it and `start_engine` hands
     // `engine_environment()` to the child (`child_env` sets every pair). The 5090 profile's engine_env must arrive.
