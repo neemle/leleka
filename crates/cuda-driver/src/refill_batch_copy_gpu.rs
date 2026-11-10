@@ -60,6 +60,7 @@ fn expected(host: &[u8]) -> Vec<u8> {
 fn fill(api: &AsyncApi, (host, dest): (&[u8], &mut DeviceBuffer<'_>), stream: Stream, batched: bool) -> Vec<u8> {
     dest.copy_from(&vec![UNTOUCHED; SLOTS * SLOT]).unwrap();
     let copies = slot_copies(host, dest.handle.expect("live buffer").qwen_address());
+    eprintln!("fill batched={batched}: {} copies issued next", copies.len());
     if batched {
         let (report, refused) = issue_copies(api, &copies, stream, 512).unwrap();
         assert!(refused.is_none(), "the driver refused the batch: {refused:?}");
@@ -67,7 +68,8 @@ fn fill(api: &AsyncApi, (host, dest): (&[u8], &mut DeviceBuffer<'_>), stream: St
     } else {
         per_copy(api, &copies, stream).unwrap();
     }
-    api.synchronize_stream(stream).unwrap();
+    eprintln!("fill batched={batched}: issued, synchronising");
+    api.synchronize_stream(stream).unwrap_or_else(|e| panic!("batched={batched}: synchronise failed: {e:?}"));
     dest.copy_to_owned(SLOTS * SLOT).unwrap()
 }
 
