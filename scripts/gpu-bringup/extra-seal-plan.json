@@ -1032,6 +1032,9 @@
           "COMBINE_VEC4.sha"
         ]
       },
+      "group": "sm120-decode",
+      "optional": false
+    },
     {
       "cu": "crates/cuda-driver/src/sm120_gr_down_fused.cu",
       "ptx": "crates/cuda-driver/src/sm120_gr_down_fused.ptx",
