@@ -119,10 +119,10 @@ impl RingModel {
 
     /// `Ring::stage_room`: always true without reserved slots (the literal ring).
     fn room(&self, index: usize) -> bool {
-        let reserved = self.ring.iter().any(|s| s.reserved);
-        !reserved
-            || self.kinds[index] != Kind::Copy
-            || stage_target(self.ring.len(), self.next, |s| self.ring[s]).is_ok()
+        let found = stage_target(self.ring.len(), self.next, |s| self.ring[s]).is_ok();
+        let free = self.ring.iter().any(|s| !s.reserved && (!s.live || s.gathered));
+        assert_eq!(found, free, "stage_target refuses only when no unreserved slot is free (PET.1)");
+        self.kinds[index] != Kind::Copy || found
     }
 
     /// `Ring::stage_one`.
@@ -133,6 +133,8 @@ impl RingModel {
             return Ok(());
         }
         let sl = stage_target(self.ring.len(), self.next, |s| self.ring[s])?;
+        let target = self.ring[sl];
+        assert!(!target.reserved && !(target.live && !target.gathered), "source {index} overwrites slot {sl}");
         self.ring[sl].staged();
         self.at[index] = Some(sl);
         self.next = (sl + 1) % self.ring.len();
@@ -255,4 +257,71 @@ fn the_drains_stay_context_wide_unless_detached() {
     let policy = RingPrefetchPolicy::new(150, 8);
     assert!(!policy.detach_drains);
     assert!(policy.with_detached_drains(true).detach_drains);
+}
+
+/// A small deterministic generator for the randomized ring walks.
+struct Lcg(u64);
+
+impl Lcg {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as usize) % n
+    }
+}
+
+/// `sources` routed experts on `slots` stage slots: about a tenth resident, and the prefetch's `budget` entries in
+/// slots `0..budget`, each consumed (a hit) with probability ~55 % by a random copy source among the first ones.
+fn prefetched_layer(seed: u64, sources: usize, slots: usize) -> Vec<Kind> {
+    let mut rng = Lcg(seed);
+    let mut kinds: Vec<Kind> =
+        (0..sources).map(|_| if rng.below(10) == 0 { Kind::Resident } else { Kind::Copy }).collect();
+    let budget = RingPrefetchPolicy::new(150, 8).budget(slots);
+    for slot in 0..budget {
+        if rng.below(100) < 55 {
+            let source = rng.below(sources.min(300));
+            if kinds[source] == Kind::Copy {
+                kinds[source] = Kind::Hit(slot);
+            }
+        }
+    }
+    kinds
+}
+
+#[test]
+fn more_sources_than_slots_with_prefetch_hits_never_stage_onto_an_unread_slot() {
+    // PET.1: layers 46/47 route 410-460 experts on the 384-slot ring; the stage order wraps past the hits
+    for seed in 0..200 {
+        let kinds = prefetched_layer(seed, 460, 384);
+        let at = walk(384, &kinds);
+        for (i, kind) in kinds.iter().enumerate() {
+            match kind {
+                Kind::Resident => assert_eq!(at[i], None),
+                Kind::Hit(slot) => assert_eq!(at[i], Some(*slot), "seed {seed}: hit {i} reads its prefetched slot"),
+                Kind::Copy => assert!(at[i].is_some(), "seed {seed}: copy {i} was staged"),
+            }
+        }
+    }
+}
+
+#[test]
+fn the_next_slot_in_order_may_be_unread_after_hits_and_the_search_skips_it() {
+    // slot 1 holds an unread copy (an earlier source), slot 2 is free: the literal "next in order" would be refused
+    let mut ring = [SlotState::default(); 4];
+    ring[0].staged();
+    ring[0].gathered();
+    ring[1].staged();
+    assert_eq!(stage_target(4, 1, |s| ring[s]), Ok(2));
+    ring[2].staged();
+    ring[3].staged();
+    assert_eq!(stage_target(4, 1, |s| ring[s]), Ok(0), "wraps to the gathered slot");
+}
+
+#[test]
+fn every_size_and_seed_keeps_the_ring_sound() {
+    for (sources, slots) in [(40, 32), (100, 32), (200, 96), (460, 384), (512, 384), (300, 384)] {
+        for seed in 0..50 {
+            let kinds = prefetched_layer(seed, sources, slots);
+            assert!(walk(slots, &kinds).iter().zip(&kinds).all(|(at, k)| at.is_some() == (*k != Kind::Resident)));
+        }
+    }
 }

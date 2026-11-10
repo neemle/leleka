@@ -143,10 +143,11 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         ring_prefetch::stage_target(self.slots.len(), self.stage_next, |s| self.slots[s].state)
     }
 
-    /// Whether source `index` can be staged now. Always true without reserved slots (the literal ring); with them a
-    /// copy waits for a gather when the next free slot is still ungathered (the reserved slots shrink the lookahead).
+    /// Whether source `index` can be staged now: it needs no copy, or some unreserved slot is free. Always true for the
+    /// literal ring (no prefetch adopted); after a prefetch, a copy waits for a gather when every unreserved slot still
+    /// holds an unread copy (also once every hit was gathered: the slot order no longer follows the gather order).
     pub(in super::super::super) fn stage_room(&self, index: usize) -> bool {
-        if self.reserved == 0 || index >= self.sources.len() {
+        if index >= self.sources.len() {
             return true;
         }
         !matches!(self.stage_needed(index), Ok(true)) || self.stage_target().is_ok()

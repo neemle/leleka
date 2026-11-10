@@ -130,3 +130,20 @@ of the small-chunk mixers and routers while the copies are pending. A drain in t
 registered, for example the QSA resident-transfer side stream. This is a suspect, not a proven cause: the error code
 alone does not say which check refused. That mode is now opt-in
 (`_DETACH`). If the failure persists with it off, the `RING-REFUSE` line names the check.
+
+## Second GPU run (pkg-s16, 51b36adf7): `stage.slot_not_gathered` on layers 46/47
+
+9 of 30 requests failed with the same refusal in both arms (with and without `_DETACH`):
+`RING-REFUSE layer=46|47 check=stage.slot_not_gathered source=391..435 stage_next=7..191 reserved=0 slots=384
+sources=410..460`. So the detached drains were not the cause. The cause was the slot search. Without a prefetch,
+copies and gathers run in the same order and the lookahead is one slot short of the ring, so the next slot in ring order
+always holds the oldest copy, already gathered. With prefetch hits, the copies skip the hit sources, and once the
+layer's sources exceed the ring, the wrap reaches a slot that holds an earlier source's copy that is not gathered yet.
+The old `stage_room` shortcut (`reserved == 0`, true once every hit was gathered) then let `stage_one` refuse.
+
+Fix: `stage_target` searches forward, wrapping, for the first slot that is not reserved and is free (never filled, or
+already gathered). Without a prefetch it finds `stage_next` itself, as in the literal ring. `stage_room` is now always
+"needs no copy, or `stage_target` finds a slot", so the walk waits for a gather instead of refusing. Host tests: 200
+seeds of 460 sources on 384 slots with random prefetch hits among the first 300 sources, plus other sizes. The model
+asserts that no stage targets a reserved or unread slot, and that `stage_target` refuses only when no unreserved slot is
+free. With the old `stage_target`, both assertions fail.
