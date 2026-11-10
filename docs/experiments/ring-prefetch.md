@@ -28,20 +28,23 @@ during it.
    `0..K-1` of the same row lease. Each copy is the same as `stage_one`'s: the aligned supersets or the exact pieces,
    with the same destination offsets. The copies run on the schedule's copy stream, and each slot's `copied` event is
    recorded. The engine resolves the spans from the span cache, or from a walk of the binding that changes nothing.
-   Only experts whose bytes already passed the finite admission scan are resolved; others are not prefetched. The copy
-   stream then becomes the `compute_drain` background stream, so the combine's and the next mixer's drains do not wait
-   for these copies. This is the same mechanism the chunk expert stream uses.
-4. **Adopt** (`Ring::adopt_prefetch`, in `Ring::init` after `admit_sources`). The next ring takes the set, which
-   restores the context-wide drains and flushes the deferred frees. The set is used only if it was issued for this
+   Only experts whose bytes already passed the finite admission scan are resolved; others are not prefetched. By default
+   the drains stay context-wide: the combine's and the next mixer's drains wait for these copies (the PCIe time then
+   overlaps only the GPU work queued before such a drain). With `LELEKA_PREFILL_RING_PREFETCH_DETACH=1` the copy stream
+   becomes the `compute_drain` background stream, as under the chunk expert stream: the drains stop waiting for it,
+   all-zero uploads become memsets and frees are deferred.
+4. **Adopt** (`Ring::adopt_prefetch`, in `Ring::init` after `admit_sources`). The next ring takes the set (in the detached
+   mode this restores the context-wide drains and flushes the deferred frees). The set is used only if it was issued for this
    layer, from the same bank (`Rc::ptr_eq`), into the same slot spans, with the same blob size, and with no chunk
    stream. Otherwise it is drained and dropped. A routed, non-resident source whose host byte ranges are equal to an
    entry's ranges is consumed from that slot (`source.slot`, `dest`, `prefetched`). The slot is marked `reserved`
    until that source's gather, and its `copied` event orders the gather. Each entry is consumed at most once
    (`match_prefetch`). Entries that were not routed, or that became resident, are wasted: the slot stays free, and a
    later stage copy into it is ordered behind the prefetch by the copy stream's FIFO order.
-5. **Ring walk.** `stage_one` skips prefetched sources and picks the next slot that is not reserved
-   (`next_unreserved_slot`). Without reservations, that slot is the literal `stage_next`. `ring_stage_ahead` stops
-   early when the next free slot is not gathered yet (`Ring::stage_room`, always true without reservations). The
+5. **Ring walk.** The slot bookkeeping is the pure `SlotState` / `stage_needed` / `stage_target` of
+   `leleka_cuda_model::ring_prefetch`, which the driver's `Ring` and the host tests both call. `stage_one` skips prefetched
+   sources and picks the next slot that is not reserved. Without reservations, that slot is the literal `stage_next`.
+   `ring_stage_ahead` stops early when the next free slot is not gathered yet (`Ring::stage_room`, always true without reservations). The
    reserved slots therefore shrink the lookahead and never cause an overwrite. Since `K <= slots / 2`, a free slot
    always exists.
 
@@ -60,9 +63,22 @@ usual. A set that was adopted is covered by the ring's own drain, because `submi
 |---|---|---|
 | `LELEKA_PREFILL_RING_PREFETCH` | `1` / `on` (top K = 150), or a top K in `2..=512` | off |
 | `LELEKA_PREFILL_RING_PREFETCH_WINDOW` | recent chunks counted, `1..=64` | 8 |
+| `LELEKA_PREFILL_RING_PREFETCH_DETACH` | `1` / `on`: detach the drains from the pending copies (EXPERIMENTAL) | off |
 
 The driver reads no environment variable for this feature. The policy is passed with
 `OriginalMmqCopySchedule::set_ring_prefetch` when the arena owners are attached.
+
+## Refusal and decision trace (`LELEKA_TRACE_DRIVER_ERRORS` or `LELEKA_BRINGUP_TRACE`)
+
+The engine passes its driver-error trace switch with `OriginalMmqCopySchedule::set_ring_error_trace`; the driver reads no
+environment variable. Every copy-ring refusal still returns `InvalidProjectionShape` but also prints
+`RING-REFUSE layer=.. check=.. source=.. stage_next=.. reserved=.. slots=.. sources=.. error=..`. The checks:
+`new.validate`, `new.schedule_slots`, `layer.preflight`, `sources.spans`, `stream.layer` / `stream.no_entry` /
+`stream.entry_bytes` / `stream.pieces`, `stage.no_source`, `stage.source_already_staged`, `stage.all_slots_reserved`,
+`stage.slot_not_gathered`, `gather.no_source`, `gather.no_slot`, `gather.slot_not_live`,
+`gather.slot_already_gathered` (followed by `gather.slot` from the caller), `enqueue.closed_full_or_context`. The
+prefetch prints `RING-PREFETCH layer=.. issued=..`, `layer=.. hits=.. wasted=..`, `layer=.. dropped=.. issued_for=..`,
+`layer=.. cancelled=..` and `layer=.. issue failed: ..`.
 
 ## Counters (`LELEKA_SERVE_PROFILE=1`)
 
@@ -88,8 +104,8 @@ traffic equals `wasted` MB.
 3. **Latency.** Run a paired A/B of `prefill.read` and `ring.finish_statuses`, by tail class (chunk rows: <512,
    512-1535, >=1536 as the control, where the prefetch must stay inactive). Measure on the same workload and record the
    run metadata the charter requires. Watch `ring.init_sync`: it now waits for prefetch copies that are still in
-   flight. Also watch the mixer stages: while the background stream is set, their all-zero uploads become memsets,
-   exactly as under the chunk stream.
+   flight. Run the identity first with `_DETACH` off; only then the detached mode, which also changes the mixer's
+   drains, memsets and frees while the copies are pending.
 4. **Sweeps.** K in {100, 150, 200} and window in {4, 8, 16}.
 
 ## Risks and open points
@@ -101,4 +117,16 @@ traffic equals `wasted` MB.
 - Layer 0 of a chunk is never prefetched, because the prefetch is issued from the previous layer of the same chunk and
   row lease.
 - Not tested on a GPU: the event ordering, the background-stream switch and the reserved-slot walk are covered only by
-  review and by the host model in `crates/cuda-model/src/ring_prefetch/tests.rs`.
+  review and by the host tests in `crates/cuda-model/src/ring_prefetch/tests.rs`.
+
+## First GPU run (PET.1, 2026-11-10): failures with the first commit
+
+With the first commit (`3ba2a0e37`, the background stream always on) 5 of 12 requests failed with
+`InvalidProjectionShape`, and 9 of 30 in the earlier run. From reading the code, the host slot bookkeeping holds: the host
+tests drive the same functions through the scenarios that were suspected (a prefetched source staged again, a reserved
+slot reused, a gather of a slot that was never filled or was already read), and none of them can be reached. The
+unreviewed change was the background stream. It is a process-wide switch that changes every drain, memset and free
+of the small-chunk mixers and routers while the copies are pending. A drain in that mode skips streams that are not
+registered, for example the QSA resident-transfer side stream. This is a suspect, not a proven cause: the error code
+alone does not say which check refused. That mode is now opt-in
+(`_DETACH`). If the failure persists with it off, the `RING-REFUSE` line names the check.

@@ -45,11 +45,8 @@ trait RingArena: GroupArena {
 struct Slot {
     span: ffi::BufferHandle,
     bytes: usize,
-    live: bool,
-    gathered: bool,
-    /// holds a prefetched expert a routed source consumes (`LELEKA_PREFILL_RING_PREFETCH`): no copy reuses it before
-    /// that source's gather
-    reserved: bool,
+    /// filled / read / held for a prefetched source until its gather (`LELEKA_PREFILL_RING_PREFETCH`)
+    state: crate::ring_prefetch::SlotState,
 }
 struct Events<'ctx> {
     copied: Option<OriginalGpuEvent<'ctx>>,

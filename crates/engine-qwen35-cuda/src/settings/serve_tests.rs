@@ -146,6 +146,12 @@ fn the_ring_prefetch_is_one_on_or_a_top_k_and_off_by_default() {
         assert_eq!(window(invalid), default, "window {invalid:?} keeps the default");
     }
     assert_eq!(serve(&[("LELEKA_PREFILL_RING_PREFETCH_WINDOW", "4")]).prefill_ring_prefetch, None, "no switch: off");
+    let detach = |v: &str| serve(&[(key, "on"), ("LELEKA_PREFILL_RING_PREFETCH_DETACH", v)]).prefill_ring_prefetch;
+    assert_eq!(detach("1"), default.map(|p| p.with_detached_drains(true)));
+    assert_eq!(detach("on"), default.map(|p| p.with_detached_drains(true)));
+    for off in ["0", "yes", ""] {
+        assert_eq!(detach(off), default, "detach {off:?} stays off");
+    }
 }
 
 #[test]

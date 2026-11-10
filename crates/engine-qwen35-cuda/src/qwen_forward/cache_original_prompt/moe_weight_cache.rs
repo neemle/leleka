@@ -88,6 +88,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let mut schedule = context.original_mmq_copy_schedule(slots).map_err(|e| arena_driver_error(3, e))?;
         // EXPERIMENTAL, off by default: docs/experiments/ring-prefetch.md
         schedule.set_ring_prefetch(crate::settings::process().serve.prefill_ring_prefetch);
+        schedule.set_ring_error_trace(crate::driver_errors_traced());
         self.original_copy_schedule = Some(schedule);
         let device = context.original_moe_prompt_device(capacity as usize).map_err(|e| arena_driver_error(4, e))?;
         self.original_prompt_device = Some(device);

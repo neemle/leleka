@@ -150,7 +150,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-            self.slots.push(Slot { span: h, bytes: n, live: false, gathered: false, reserved: false });
+            self.slots.push(Slot { span: h, bytes: n, state: Default::default() });
         }
         Ok(())
     }
@@ -159,7 +159,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let bank = self.bank.as_ref().ok_or(Error::ContextPoisoned)?;
         for (i, spans) in spans.iter().enumerate() {
             let ordered = i == 0 || spans[0].expert() > self.sources[i - 1].spans[0].expert();
-            Self::check_source_spans(bank, spans, ordered, plan)?;
+            Self::check_source_spans(bank, spans, ordered, plan).map_err(|e| self.traced("sources.spans", i, e))?;
             let resident = self.resident_blob(spans[0].expert() as usize, plan)?;
             let source = Source { spans, resident, slot: None, job: None, entry: None, dest: None, prefetched: false };
             self.sources.push(source);
@@ -208,26 +208,35 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
 
     /// With an active chunk stream for this layer, every non-resident expert is the stream's entry.
     fn attach_stream(&mut self, plan: &RingPlan) -> Result<()> {
-        let bank = self.bank.as_ref().ok_or(Error::ContextPoisoned)?;
-        if let Some(stream) = self.schedule.stream.as_ref() {
-            if !stream.next_layer_is(plan.layer as u8) {
-                return Err(Error::InvalidProjectionShape);
-            }
-            for source in &mut self.sources {
-                if source.resident.is_some() {
-                    continue;
-                }
-                let entry =
-                    stream.entry(plan.layer as u8, source.spans[0].expert()).ok_or(Error::InvalidProjectionShape)?;
-                // the stream copies exactly the bytes this span names
-                if !stream.entry_matches(entry, Self::source_pieces(bank, source.spans)?) {
-                    return Err(Error::InvalidProjectionShape);
-                }
-                source.entry = Some(entry);
-            }
-            self.streamed = true;
+        let Some(stream) = self.schedule.stream.as_ref() else { return Ok(()) };
+        if !stream.next_layer_is(plan.layer as u8) {
+            return Err(self.traced("stream.layer", 0, Error::InvalidProjectionShape));
         }
+        for index in 0..self.sources.len() {
+            let entry = self.stream_entry(index, plan).map_err(|(check, e)| self.traced(check, index, e))?;
+            self.sources[index].entry = entry;
+        }
+        self.streamed = true;
         Ok(())
+    }
+
+    /// The chunk stream's entry of a non-resident source (`None` for a resident one), or the refused check.
+    fn stream_entry(&self, index: usize, plan: &RingPlan) -> std::result::Result<Option<usize>, (&'static str, Error)> {
+        let source = &self.sources[index];
+        if source.resident.is_some() {
+            return Ok(None);
+        }
+        let poisoned = || ("stream.bank", Error::ContextPoisoned);
+        let bank = self.bank.as_ref().ok_or_else(poisoned)?;
+        let stream = self.schedule.stream.as_ref().ok_or_else(poisoned)?;
+        let refused = |check| (check, Error::InvalidProjectionShape);
+        let entry = stream.entry(plan.layer as u8, source.spans[0].expert()).ok_or(refused("stream.no_entry"))?;
+        // the stream copies exactly the bytes this span names
+        let pieces = Self::source_pieces(bank, source.spans).map_err(|e| ("stream.pieces", e))?;
+        if !stream.entry_matches(entry, pieces) {
+            return Err(refused("stream.entry_bytes"));
+        }
+        Ok(Some(entry))
     }
 
     /// The gate, up and down host ranges of one expert.

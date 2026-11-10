@@ -29,6 +29,10 @@ pub struct RingPrefetchPolicy {
     pub top_k: usize,
     /// the misses of the last `window` chunks of a layer are counted
     pub window: usize,
+    /// EXPERIMENTAL on top of the prefetch: while the copies are pending, the copy stream is the `compute_drain`
+    /// background stream (the mixer's drains stop waiting for it; all-zero uploads become memsets; frees are deferred),
+    /// as under the chunk expert stream. Off: the drains stay context-wide and wait for the prefetch copies.
+    pub detach_drains: bool,
 }
 
 impl RingPrefetchPolicy {
@@ -37,9 +41,14 @@ impl RingPrefetchPolicy {
     pub const DEFAULT_WINDOW: usize = 8;
     pub const MAX_WINDOW: usize = 64;
 
-    /// `top_k` and `window` clamped to what the ring and the history can hold.
+    /// `top_k` and `window` clamped to what the ring and the history can hold; the drains stay context-wide.
     pub fn new(top_k: usize, window: usize) -> Self {
-        Self { top_k: top_k.min(EXPERTS), window: window.clamp(1, Self::MAX_WINDOW) }
+        Self { top_k: top_k.min(EXPERTS), window: window.clamp(1, Self::MAX_WINDOW), detach_drains: false }
+    }
+
+    /// The same policy with [`RingPrefetchPolicy::detach_drains`] set to `on`.
+    pub fn with_detached_drains(self, on: bool) -> Self {
+        Self { detach_drains: on, ..self }
     }
 
     /// The experts one layer may prefetch into a ring of `ring_slots` slots: none below [`MIN_RING_SLOTS`], else at
@@ -152,6 +161,92 @@ pub fn match_prefetch(prefetched: &[u32], needs_copy: &[Option<u32>]) -> Prefetc
 /// reserved. With no reservation this is `start` itself, the literal ring order.
 pub fn next_unreserved_slot(start: usize, slots: usize, reserved: impl Fn(usize) -> bool) -> Option<usize> {
     (0..slots).map(|step| (start + step) % slots).find(|slot| !reserved(*slot))
+}
+
+/// The copy-ring check that refused: the driver error stays `InvalidProjectionShape`, the trace names the check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RingRefusal {
+    /// `stage_one` of a source that already holds a slot and was not prefetched
+    SourceAlreadyStaged,
+    /// `stage_one` found every slot reserved by prefetched sources
+    AllSlotsReserved,
+    /// `stage_one`'s slot still holds a copy no gather read yet
+    SlotNotGathered,
+    /// `gather` of a source that needs a slot and has none
+    GatherNoSlot,
+    /// `gather` of a slot no copy filled
+    GatherSlotNotLive,
+    /// `gather` of a slot an earlier gather already read
+    GatherSlotGathered,
+}
+
+impl RingRefusal {
+    /// The check's name in the `RING-REFUSE` trace line.
+    pub fn check(self) -> &'static str {
+        match self {
+            Self::SourceAlreadyStaged => "stage.source_already_staged",
+            Self::AllSlotsReserved => "stage.all_slots_reserved",
+            Self::SlotNotGathered => "stage.slot_not_gathered",
+            Self::GatherNoSlot => "gather.no_slot",
+            Self::GatherSlotNotLive => "gather.slot_not_live",
+            Self::GatherSlotGathered => "gather.slot_already_gathered",
+        }
+    }
+}
+
+/// One stage slot of the copy ring: a copy filled it (`live`), a gather read it (`gathered`), a prefetched source
+/// holds it until its gather (`reserved`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlotState {
+    pub live: bool,
+    pub gathered: bool,
+    pub reserved: bool,
+}
+
+impl SlotState {
+    /// A slot a prefetch copy filled for a routed source.
+    pub const PREFETCHED: Self = Self { live: true, gathered: false, reserved: true };
+
+    /// After a stage copy into it.
+    pub fn staged(&mut self) {
+        *self = Self { live: true, gathered: false, reserved: false };
+    }
+
+    /// A gather may read it: a copy filled it and no gather read it yet.
+    pub fn check_gather(self) -> Result<(), RingRefusal> {
+        match (self.live, self.gathered) {
+            (false, _) => Err(RingRefusal::GatherSlotNotLive),
+            (true, true) => Err(RingRefusal::GatherSlotGathered),
+            (true, false) => Ok(()),
+        }
+    }
+
+    /// After its gather: the slot is free for the next copy; returns whether it was reserved.
+    pub fn gathered(&mut self) -> bool {
+        self.gathered = true;
+        std::mem::take(&mut self.reserved)
+    }
+}
+
+/// What `stage_one` does with a source: `Ok(true)` copy it, `Ok(false)` nothing (resident, a chunk-stream entry or
+/// prefetched); a source that already holds a slot without being prefetched is refused.
+pub fn stage_needed(no_copy: bool, prefetched: bool, has_slot: bool) -> Result<bool, RingRefusal> {
+    if no_copy || prefetched {
+        return Ok(false);
+    }
+    if has_slot { Err(RingRefusal::SourceAlreadyStaged) } else { Ok(true) }
+}
+
+/// The slot `stage_one` copies into from `start`: the next unreserved one, refused when every slot is reserved or when
+/// that slot still holds a copy no gather read (the literal ring never gets there; with reserved slots the stage-ahead
+/// walk waits instead, see `stage_room`).
+pub fn stage_target(slots: usize, start: usize, state: impl Fn(usize) -> SlotState) -> Result<usize, RingRefusal> {
+    let sl = next_unreserved_slot(start, slots, |s| state(s).reserved).ok_or(RingRefusal::AllSlotsReserved)?;
+    let target = state(sl);
+    if target.live && !target.gathered {
+        return Err(RingRefusal::SlotNotGathered);
+    }
+    Ok(sl)
 }
 
 #[cfg(test)]

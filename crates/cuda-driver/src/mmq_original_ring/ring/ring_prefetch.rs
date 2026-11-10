@@ -6,7 +6,7 @@
 use super::super::ring_prefetch_issue::{PendingPrefetch, PrefetchEntry};
 #[allow(unused_imports)]
 use super::*;
-use crate::ring_prefetch::{ExpertMask, mask_set, match_prefetch, next_unreserved_slot};
+use crate::ring_prefetch::{self, ExpertMask, RingRefusal, SlotState, mask_set, match_prefetch};
 
 /// `(address, length)` of the gate, up and down host ranges: the identity of the bytes a copy moved.
 pub(in super::super) type Pieces = [(usize, usize); 3];
@@ -30,7 +30,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         plan: &RingPlan,
     ) -> Result<PrefetchEntry> {
         Self::check_source_spans(bank, spans, true, plan)?;
-        let target = Slot { span: span.0, bytes: span.1, live: false, gathered: false, reserved: false };
+        let target = Slot { span: span.0, bytes: span.1, state: Default::default() };
         if target.bytes < plan.blob {
             return Err(Error::InvalidSize);
         }
@@ -80,6 +80,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         self.submitted = true;
         self.drained = false;
         if !self.prefetch_usable(&pending, plan) {
+            let (layer, n) = (pending.layer, pending.entries.len());
+            self.schedule.trace_prefetch(format_args!("layer={} dropped={n} issued_for={layer}", plan.layer));
             profile_prefetch("ring.prefetch_wasted", pending.entries.len(), plan.blob);
             return self.schedule.drain_dropped_prefetch(pending);
         }
@@ -94,18 +96,19 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         for (source, entry) in matched.hits {
             hits += usize::from(self.consume_prefetched(source, &pending.entries[entry])?);
         }
+        let wasted = pending.entries.len() - hits;
+        self.schedule.trace_prefetch(format_args!("layer={} hits={hits} wasted={wasted}", plan.layer));
         profile_prefetch("ring.prefetch_hit", hits, plan.blob);
-        profile_prefetch("ring.prefetch_wasted", pending.entries.len() - hits, plan.blob);
+        profile_prefetch("ring.prefetch_wasted", wasted, plan.blob);
         Ok(())
     }
 
     /// Whether the set was issued for this layer, from this ring's bank, into this arena's slots, with no chunk stream.
     fn prefetch_usable(&self, pending: &PendingPrefetch<'ctx>, plan: &RingPlan) -> bool {
         let same_bank = self.bank.as_ref().is_some_and(|b| Rc::ptr_eq(b, &pending.bank));
-        let same_slots = pending
-            .entries
-            .iter()
-            .all(|e| self.slots.get(e.slot).is_some_and(|s| (s.span, s.bytes) == e.span && !s.live && !s.reserved));
+        let same_slots = pending.entries.iter().all(|e| {
+            self.slots.get(e.slot).is_some_and(|s| (s.span, s.bytes) == e.span && s.state == SlotState::default())
+        });
         pending.layer == plan.layer
             && pending.blob == plan.blob
             && same_bank
@@ -120,38 +123,48 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             return Ok(false);
         }
         let slot = &mut self.slots[entry.slot];
-        (slot.live, slot.gathered, slot.reserved) = (true, false, true);
+        slot.state = SlotState::PREFETCHED;
         self.reserved += 1;
         let source = &mut self.sources[source];
         (source.slot, source.dest, source.prefetched) = (Some(entry.slot), entry.dest, true);
         Ok(true)
     }
 
-    /// Whether stage_one copies the source: not resident, not a chunk stream entry, not prefetched.
-    pub(super) fn needs_stage_copy(source: &Source<'read>) -> bool {
-        source.resident.is_none() && source.entry.is_none() && !source.prefetched
+    /// Whether `stage_one` copies source `index` (`Ok(false)`: resident, a chunk-stream entry or prefetched).
+    pub(super) fn stage_needed(&self, index: usize) -> std::result::Result<bool, RingRefusal> {
+        let source = &self.sources[index];
+        let no_copy = source.resident.is_some() || source.entry.is_some();
+        ring_prefetch::stage_needed(no_copy, source.prefetched, source.slot.is_some())
     }
 
-    /// The next stage slot in ring order that no prefetched source holds (`stage_next` itself without a prefetch).
-    pub(super) fn next_stage_slot(&self) -> Result<usize> {
-        next_unreserved_slot(self.stage_next, self.slots.len(), |s| self.slots[s].reserved)
-            .ok_or(Error::InvalidProjectionShape)
+    /// The slot `stage_one` copies into: the next one in ring order no prefetched source holds (`stage_next` itself
+    /// without a prefetch), refused when it still holds an unread copy.
+    pub(super) fn stage_target(&self) -> std::result::Result<usize, RingRefusal> {
+        ring_prefetch::stage_target(self.slots.len(), self.stage_next, |s| self.slots[s].state)
     }
 
     /// Whether source `index` can be staged now. Always true without reserved slots (the literal ring); with them a
     /// copy waits for a gather when the next free slot is still ungathered (the reserved slots shrink the lookahead).
     pub(in super::super::super) fn stage_room(&self, index: usize) -> bool {
-        if self.reserved == 0 {
+        if self.reserved == 0 || index >= self.sources.len() {
             return true;
         }
-        let Some(source) = self.sources.get(index) else { return true };
-        if !Self::needs_stage_copy(source) {
-            return true;
-        }
-        self.next_stage_slot().is_ok_and(|sl| !self.slots[sl].live || self.slots[sl].gathered)
+        !matches!(self.stage_needed(index), Ok(true)) || self.stage_target().is_ok()
+    }
+
+    /// The error of a refused ring check (`InvalidProjectionShape`); with the driver error trace on, a `RING-REFUSE`
+    /// line names the check, the layer, the source and the slot bookkeeping.
+    pub(in super::super::super) fn refuse(&self, refusal: RingRefusal, index: usize) -> Error {
+        self.traced(refusal.check(), index, Error::InvalidProjectionShape)
+    }
+
+    /// `error`, traced under the check name `check` when the driver error trace is on.
+    pub(in super::super::super) fn traced(&self, check: &'static str, index: usize, error: Error) -> Error {
+        let state = (self.stage_next, self.reserved, self.slots.len(), self.sources.len());
+        self.schedule.trace_refusal(usize::from(self.layer), check, (index, state), &error);
+        error
     }
 }
-
 /// `LELEKA_SERVE_PROFILE`: one call of `name` per expert, its MB as the value.
 pub(in super::super) fn profile_prefetch(name: &'static str, experts: usize, blob: usize) {
     for _ in 0..experts {

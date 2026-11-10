@@ -37,19 +37,36 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         groups: usize,
     ) -> Result<Self> {
         let RingExperts { layer, bank, formats, sources: spans } = experts;
-        Self::validate_new(context, read, &bank, (layer, groups, spans.len()), &formats)?;
-        let (gu, down, blob) = Self::blob_geometry(&formats)?;
-        let admitted: &dyn RingArena = read;
-        let count = admitted.stage_slots()?;
-        schedule.validate_context(context)?;
-        if !schedule_serves_ring(schedule.ring_slots(), count) {
-            return Err(Error::InvalidProjectionShape);
+        let shape = (layer, groups, spans.len());
+        if let Err(e) = Self::validate_new(context, read, &bank, shape, &formats) {
+            schedule.trace_refusal(layer, "new.validate", (spans.len(), (0, 0, 0, spans.len())), &e);
+            return Err(e);
         }
+        let (gu, down, blob) = Self::blob_geometry(&formats)?;
+        let count = Self::admitted_slots(context, read, schedule, layer)?;
         let mut owner = Self::empty(context, read, bank, schedule, layer);
         let plan = RingPlan { layer, groups, formats, gu, down, blob, count };
         if let Err(primary) = owner.init(spans, &plan) {
             return combine(Err(primary), owner.close_inner());
         }
         Ok(owner)
+    }
+
+    /// The arena's stage slot count, refused when the schedule has fewer slot events.
+    fn admitted_slots(
+        context: &'ctx Context<'ctx>,
+        read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
+        schedule: &OriginalMmqCopySchedule<'ctx>,
+        layer: usize,
+    ) -> Result<usize> {
+        let admitted: &dyn RingArena = read;
+        let count = admitted.stage_slots()?;
+        schedule.validate_context(context)?;
+        if !schedule_serves_ring(schedule.ring_slots(), count) {
+            let e = Error::InvalidProjectionShape;
+            schedule.trace_refusal(layer, "new.schedule_slots", (schedule.ring_slots(), (0, 0, count, 0)), &e);
+            return Err(e);
+        }
+        Ok(count)
     }
 }
