@@ -95,7 +95,9 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     fn start_jobs(&mut self, jobs: Vec<Job>, plan: &RingPlan) -> Result<()> {
         // The old input quantization/metadata upload used default stream.
         // Admit that dependency once before starting nonblocking producers.
+        let sync_span = crate::host_profile::span("ring.init_sync");
         self.context.synchronize()?;
+        drop(sync_span);
         if !jobs.is_empty() {
             self.start_host_stage(jobs, plan)?;
         }
