@@ -111,8 +111,7 @@ impl Profile {
         for (key, value) in &self.engine_env {
             if !engine_env_key_ok(key) {
                 return Err(format!(
-                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_*, LELEKA_SM120_*, \
-                     LELEKA_DRAFT_*, LELEKA_PLE_* or LELEKA_PREFILL_* name (or LELEKA_CHAIN)"
+                    "engine_env key {key} must be an upper-case name starting with one of {ENGINE_ENV_PREFIXES:?}"
                 ));
             }
             if value.is_empty() || value.len() > 1024 || value.chars().any(char::is_control) {
@@ -128,14 +127,24 @@ impl Profile {
 /// LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md), LELEKA_SM120_* the compute-capability-12
 /// kernel switches, LELEKA_DRAFT_* the draft-round ones (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the
 /// GGUF PLE row reader (`kar_source: none`), LELEKA_PREFILL_* the prompt-prefill switches (the loan ladder,
-/// docs/prefill-throughput.md); every other switch is a serve-stack one.
+/// docs/prefill-throughput.md), LELEKA_PREFIX_* the prefix-cache parking and LELEKA_DECODE_* the decode graph reuse
+/// (docs/experiments/step-ledger.md rows B3, Q7); every other switch is a serve-stack one.
+/// The name prefixes a profile `engine_env` key may start with.
+const ENGINE_ENV_PREFIXES: [&str; 8] = [
+    "LELEKA_ORIGINAL_SERVE_",
+    "LELEKA_SM120_",
+    "LELEKA_DRAFT_",
+    "LELEKA_PLE_",
+    "LELEKA_PREFILL_",
+    "LELEKA_PREFIX_",
+    "LELEKA_DECODE_",
+    "LELEKA_CHAIN",
+];
+
 fn engine_env_key_ok(key: &str) -> bool {
-    let known = key.starts_with("LELEKA_ORIGINAL_SERVE_")
-        || key.starts_with("LELEKA_SM120_")
-        || key.starts_with("LELEKA_DRAFT_")
-        || key.starts_with("LELEKA_PLE_")
-        || key.starts_with("LELEKA_PREFILL_")
-        || key == "LELEKA_CHAIN";
+    let known = ENGINE_ENV_PREFIXES
+        .iter()
+        .any(|prefix| key.starts_with(prefix));
     known
         && key
             .bytes()
