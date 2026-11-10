@@ -5,18 +5,18 @@
 use super::*;
 
 /// Layer-wide numbers every construction phase needs.
-pub(super) struct RingPlan {
-    pub(super) layer: usize,
-    pub(super) groups: usize,
-    pub(super) formats: [MmqFormat; 3],
+pub(in super::super) struct RingPlan {
+    pub(in super::super) layer: usize,
+    pub(in super::super) groups: usize,
+    pub(in super::super) formats: [MmqFormat; 3],
     /// raw bytes of one gate or up matrix
-    pub(super) gu: usize,
+    pub(in super::super) gu: usize,
     /// raw bytes of one down matrix
-    pub(super) down: usize,
+    pub(in super::super) down: usize,
     /// bytes of one expert blob (gate + up + down)
-    pub(super) blob: usize,
+    pub(in super::super) blob: usize,
     /// number of stage slots of the arena
-    pub(super) count: usize,
+    pub(in super::super) count: usize,
 }
 
 impl<'read, 'ctx> Ring<'read, 'ctx> {
@@ -44,7 +44,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     }
 
     /// `(gate/up bytes, down bytes, blob bytes)` of one expert.
-    pub(super) fn blob_geometry(formats: &[MmqFormat; 3]) -> Result<(usize, usize, usize)> {
+    pub(in super::super) fn blob_geometry(formats: &[MmqFormat; 3]) -> Result<(usize, usize, usize)> {
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
         let blob = gu.checked_mul(2).and_then(|n| n.checked_add(down)).ok_or(Error::InvalidSize)?;
@@ -74,6 +74,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             streamed: false,
             layer: layer as u8,
             stage_done: 0,
+            reserved: 0,
             submitted: false,
             drained: false,
             closed: false,
@@ -86,6 +87,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         self.check_metadata_budget()?;
         self.admit_slots(plan)?;
         self.admit_sources(spans, plan)?;
+        self.record_ring_misses(plan);
+        self.adopt_prefetch(plan)?;
         self.attach_stream(plan)?;
         let jobs = self.plan_host_jobs(plan)?;
         self.admit_status(plan)?;
@@ -147,7 +150,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-            self.slots.push(Slot { span: h, bytes: n, live: false, gathered: false });
+            self.slots.push(Slot { span: h, bytes: n, live: false, gathered: false, reserved: false });
         }
         Ok(())
     }
@@ -158,7 +161,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             let ordered = i == 0 || spans[0].expert() > self.sources[i - 1].spans[0].expert();
             Self::check_source_spans(bank, spans, ordered, plan)?;
             let resident = self.resident_blob(spans[0].expert() as usize, plan)?;
-            self.sources.push(Source { spans, resident, slot: None, job: None, entry: None, dest: None });
+            let source = Source { spans, resident, slot: None, job: None, entry: None, dest: None, prefetched: false };
+            self.sources.push(source);
         }
         self.trace_routes(plan);
         Ok(())
@@ -183,7 +187,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         eprintln!("PREFILL-ROUTE layer={} routed={} missing={}", plan.layer, hex(&routed), hex(&missing));
     }
 
-    fn check_source_spans(
+    pub(super) fn check_source_spans(
         bank: &crate::MappedExpertBank<'ctx>,
         spans: &[ResidentExpertBankSpan; 3],
         ordered: bool,
@@ -247,7 +251,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     }
 
     /// The gate, up and down host ranges of one expert.
-    fn source_pieces<'b>(
+    pub(super) fn source_pieces<'b>(
         bank: &'b crate::MappedExpertBank<'ctx>,
         spans: &[ResidentExpertBankSpan; 3],
     ) -> Result<[&'b [u8]; 3]> {

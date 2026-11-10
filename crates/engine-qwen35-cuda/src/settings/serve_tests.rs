@@ -126,6 +126,29 @@ fn the_draft_check_merge_is_one_or_on_and_off_by_default() {
 }
 
 #[test]
+fn the_ring_prefetch_is_one_on_or_a_top_k_and_off_by_default() {
+    use leleka_cuda_driver::ring_prefetch::RingPrefetchPolicy as P;
+    let key = "LELEKA_PREFILL_RING_PREFETCH";
+    assert_eq!(serve(&[]).prefill_ring_prefetch, None);
+    let default = Some(P::new(P::DEFAULT_TOP_K, P::DEFAULT_WINDOW));
+    #[rustfmt::skip]
+    let rows = [
+        ("1", default), ("on", default), ("200", Some(P::new(200, 8))), ("2", Some(P::new(2, 8))),
+        ("512", Some(P::new(512, 8))), ("0", None), ("513", None), ("off", None), ("yes", None), (" 1", None),
+        ("", None),
+    ];
+    for (value, want) in rows {
+        assert_eq!(serve(&[(key, value)]).prefill_ring_prefetch, want, "{value:?}");
+    }
+    let window = |w: &str| serve(&[(key, "on"), ("LELEKA_PREFILL_RING_PREFETCH_WINDOW", w)]).prefill_ring_prefetch;
+    assert_eq!(window("16"), Some(P::new(P::DEFAULT_TOP_K, 16)));
+    for invalid in ["0", "65", "x", ""] {
+        assert_eq!(window(invalid), default, "window {invalid:?} keeps the default");
+    }
+    assert_eq!(serve(&[("LELEKA_PREFILL_RING_PREFETCH_WINDOW", "4")]).prefill_ring_prefetch, None, "no switch: off");
+}
+
+#[test]
 fn the_prefill_gdn_tensor_core_scan_is_one_or_on_and_off_by_default() {
     assert!(!serve(&[]).prefill_gdn_tc);
     for (value, want) in

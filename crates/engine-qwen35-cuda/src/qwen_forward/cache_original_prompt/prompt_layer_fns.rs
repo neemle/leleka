@@ -7,6 +7,8 @@ use leleka_cuda_driver::{
     MappedExpertBank, MmqFormat, MmqWorkspace, OriginalMmqCopySchedule, OriginalMoePromptDevice, OriginalMoePromptLayer,
 };
 
+mod prompt_ring_prefetch;
+
 type SpanCache = (usize, Vec<Option<([ResidentExpertBankSpan; 3], [MmqFormat; 3])>>);
 type Spans = [ResidentExpertBankSpan; 3];
 const BITS: usize = 48 * 512;
@@ -81,6 +83,7 @@ pub(super) fn run_prompt_layer<'arena, 'loan, 'ctx>(
     let ring = RingOwners { mmq: io.mmq, schedule: io.schedule, layer: io.layer, bank: scan.bank };
     copy_ring(&mut layer_program, ring, &sources, routed)?;
     drop(ring_span);
+    prompt_ring_prefetch::prefetch_next_layer(&layer_program, io.schedule, scan);
     let _span = prof::span(PStage::MoeFinish, drain);
     let block = layer_program.finish(shared).map_err(driver_error)?;
     end_stream_if_last(io)?;

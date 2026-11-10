@@ -105,6 +105,9 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                 .ok_or(Error::ContextPoisoned)?
                 .record(self.schedule.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
             slot.gathered = true;
+            if std::mem::take(&mut slot.reserved) {
+                self.reserved -= 1;
+            }
         }
         Ok(())
     }

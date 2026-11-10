@@ -92,13 +92,14 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         Self::check_ring_statuses(statuses)
     }
 
-    /// Stages experts up to `limit` (the literal STAGE-1 lookahead) that are not yet staged.
+    /// Stages experts up to `limit` (the literal STAGE-1 lookahead) that are not yet staged. With prefetched slots
+    /// reserved in the ring (`LELEKA_PREFILL_RING_PREFETCH`) a copy that has no free slot yet waits for a later gather.
     fn ring_stage_ahead(
         ring: &mut copy_ring::Ring<'_, 'ctx>,
         formats: [MmqFormat; 3],
         (staged, limit, sources): (&mut usize, usize, usize),
     ) -> Result<()> {
-        while *staged < sources && *staged <= limit {
+        while *staged < sources && *staged <= limit && ring.stage_room(*staged) {
             ring.stage_one(*staged, formats)?;
             *staged += 1;
         }
