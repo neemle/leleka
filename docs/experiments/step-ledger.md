@@ -253,4 +253,5 @@ Naming rule (owner 2026-11-09): `<area>-<what it measures>-<arm or step>`, in wo
 | (new) | `prefill-gdn-tensor-core-logit-gate` | lossy gate: teacher-forced `night5-long-256k`, 240 tokens by top-16 logprob, shipped against `LELEKA_PREFILL_GDN_TC=1` (A/A floor), Original envelope via `q_tail_gate.py`; test binary `dt/rt-pf7` | U1 |
 | (new) | `prefill-gdn-tensor-core-profile` | `gdn` stage per chunk, shipped (AP) against tensor-core scan (GTP), replay of 30 requests | U1 |
 | (new) | `host-decode-graph-reuse-identity-and-profile` | Q7: replay hashes and draft trace equal to shipped with `LELEKA_DECODE_GRAPH_REUSE=1`, and the `decode.assemble`/`decode.reuse`/`record.*` spans; package `pkg-s6` (commit `2a1f2eccf`) | Q7 |
+| (new) | `prefill-prefix-park-async-fix-identity-and-profile` | rerun of the parking identity (reuse) and sections after the ASYNC admission fix; package `pkg-s8` (commit `4fef1b009`) | B3 |
 | `pr-van` | removed | empty-request probe on VANL; vanilla is not re-measured (owner 2026-11-09) | A1-A3 |
