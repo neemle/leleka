@@ -46,7 +46,7 @@ readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs t
 ALLOC_GIB=$(( $(stat -L -c %b "/proc/self/fd/$FD") / 2097152 ))
 log "inherited memfd: $ALLOC_GIB GiB allocated"
 if [ "${PF_ALLOW_FULL_MEMFD:-0}" != 1 ] && [ "$ALLOC_GIB" -gt "${PF_MEMFD_MAX_GIB:-20}" ]; then
-  JOBF=$(ls "$G"/holder2/jobs/*.running 2>/dev/null | head -1); JOBN=$(basename "${JOBF%.running}")
+  JOBF=$(ls -t "$G"/holder2/jobs/*.running 2>/dev/null | head -1)  # newest: stale .running files of killed jobs exist; JOBN=$(basename "${JOBF%.running}")
   [ -n "$JOBN" ] || { echo "memfd is not sparse and the queue entry of this job is unknown"; exit 3; }
   log "memfd is not sparse ($ALLOC_GIB GiB > ${PF_MEMFD_MAX_GIB:-20}): restarting the lab holder sparse and queueing $JOBN again"
   touch "$G/holder2/jobs/STOP"
