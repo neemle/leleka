@@ -90,6 +90,8 @@ pub(crate) struct OriginalVerifyWindowOps<'c, 's, 'ctx> {
     policy: WindowPolicy,
     /// The GDN kernel switches (`original_verify_window_gdn_fused.rs`).
     gdn: gdn_fused::GdnFusedPolicy,
+    /// The combine and head-mix kernel switches (`original_verify_window_combine_head.rs`).
+    combine_head: combine_head::CombineHeadKernels,
 }
 
 #[cfg(test)]

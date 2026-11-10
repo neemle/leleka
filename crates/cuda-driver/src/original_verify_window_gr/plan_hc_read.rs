@@ -18,11 +18,21 @@ pub(crate) fn plan_hc_read(
 ) -> Result<HcReadPlan> {
     let GrWindow { arena, geo, cfg } = window;
     check_rows(geo, rows)?;
-    let n = rows.len();
     let per_row = hc_read_rows(arena, half, rows)?;
-    let xn = arena.span("xn", rows.begin * D * 4, n * D * 4)?;
-    let full = multi_words(&per_row, w, apply, xn);
+    let xn = arena.span("xn", rows.begin * D * 4, rows.len() * D * 4)?;
+    hc_read_of_rows(cfg, w, apply, (&per_row, xn))
+}
 
+/// The three kernel groups of one `fused_gr_read_multi` call over `(per-row addresses, the xn staging span)`; shared by
+/// the layer reads and the head mix of `LELEKA_SM120_HEAD_MIX_MULTI`.
+pub(super) fn hc_read_of_rows(
+    cfg: &GrConfig,
+    w: &HcAddrs,
+    apply: bool,
+    (per_row, xn): (&[RowArgs], u64),
+) -> Result<HcReadPlan> {
+    let n = per_row.len();
+    let full = multi_words(per_row, w, apply, xn);
     let chain_gr = super::super::chain::flags().gr && cfg.variant == GrVariant::Staged;
     let norm = hc_read_norm(cfg, chain_gr, n, &full)?;
     let down = hc_read_down(cfg, chain_gr, n, &full)?;

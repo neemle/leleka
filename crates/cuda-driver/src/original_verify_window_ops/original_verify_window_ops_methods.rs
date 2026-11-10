@@ -77,7 +77,8 @@ impl<'ctx> OriginalVerifyWindowOps<'_, '_, 'ctx> {
             .resources
             .gr_cfg
             .ok_or(Error::InvalidDriverValue("Original verifier window: resources were not prepared before capture"))?;
-        Ok(Planner::new(&self.resources.base.journal, self.geometry(), self.policy, cfg, &*self.resources))
+        let planner = Planner::new(&self.resources.base.journal, self.geometry(), self.policy, cfg, &*self.resources);
+        Ok(planner.with_combine_head(self.combine_head))
     }
     /// Plan with the planner, then record the launches.
     pub(super) fn plan_launch(&mut self, plan: impl FnOnce(&Planner<'_>) -> Result<Vec<Launch>>) -> Result<()> {
