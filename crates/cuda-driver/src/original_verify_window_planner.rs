@@ -186,7 +186,7 @@ impl<'p> Planner<'p> {
             &self.geo,
             &self.moe_knobs(),
             self.weights.expert_formats()?,
-            moe::ExpertGroupSite { layer, rows, tier },
+            moe::ExpertGroupSite { layer, rows, tier, down_sub16: self.policy.ffn.down_sub16 },
         )
     }
     pub(crate) fn hit_add(&self, rows: Rows) -> Result<Vec<Launch>> {

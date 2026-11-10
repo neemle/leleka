@@ -183,9 +183,15 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
         self.submit(vec![pcie_rebase_command(source, count, stage, stride)?])
     }
     fn wait_cpu(&mut self, ring: u32) -> Result<()> {
+        if self.policy.ffn.wait_m_rows {
+            return self.ffn_defer_wait_m(ring);
+        }
         self.wait_flag(10, ring)
     }
     fn copy_cpu_rows(&mut self, rows: Rows, only_cpu_hits: bool) -> Result<()> {
+        if self.policy.ffn.wait_m_rows {
+            return self.ffn_wait_rows(rows, only_cpu_hits);
+        }
         let g = self.geometry();
         let n = rows.len();
         let first = rows.begin * g.k * g.n * 4;
@@ -208,11 +214,17 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
         self.submit(vec![command])
     }
     fn hit_add(&mut self, rows: Rows) -> Result<()> {
+        if self.policy.ffn.hits_in_combine {
+            return Ok(()); // folded into the combine (`ffn_hits_combine`)
+        }
         self.plan_launch(|p| p.hit_add(rows))
     }
     fn combine(&mut self, _layer: usize, rows: Rows, batched: bool) -> Result<()> {
         if self.side_shared() {
             self.capture.side_join(0)?; // the combine adds the shared expert's rows
+        }
+        if self.policy.ffn.hits_in_combine {
+            return self.ffn_hits_combine(rows, batched);
         }
         self.plan_launch(|p| p.combine(rows, batched))
     }

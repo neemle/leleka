@@ -12,6 +12,9 @@ pub(crate) struct ExpertGroupSite {
     pub layer: usize,
     pub rows: Rows,
     pub tier: ExpertTier,
+    /// D1 `DOWN_SUB16` (`WindowPolicy::ffn`): plan the down projection with the group-strided sub8/sub16 kernel.
+    #[allow(dead_code)] // read by the D1 task (down.rs)
+    pub down_sub16: bool,
 }
 
 /// `grouped(gp, gs, gn)` of `post`: `native_expert_grouped(L, ...)` for one tier, `L` the layer's native
@@ -23,7 +26,7 @@ pub(crate) fn plan_expert_groups(
     formats: &OriginalVerifyExpertFormats,
     site: ExpertGroupSite,
 ) -> Result<Vec<Launch>> {
-    let ExpertGroupSite { layer, rows, tier } = site;
+    let ExpertGroupSite { layer, rows, tier, .. } = site;
     let n = check_rows(g, rows)?;
     if !knobs.native_experts {
         return unavailable!(

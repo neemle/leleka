@@ -11,8 +11,12 @@ pub(crate) mod chain;
 mod diag;
 #[path = "original_verify/original_verify_window_combine_head.rs"]
 pub(crate) mod combine_head;
+#[path = "original_verify/original_verify_window_down.rs"]
+pub(crate) mod down;
 #[path = "original_verify_window_draft.rs"]
 pub(crate) mod draft;
+#[path = "original_verify/original_verify_window_ffn.rs"]
+pub(crate) mod ffn;
 pub(crate) mod finite_verdict;
 #[path = "original_verify/original_verify_window_gdn_fused.rs"]
 pub(crate) mod gdn_fused;

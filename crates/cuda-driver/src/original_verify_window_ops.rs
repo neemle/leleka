@@ -92,6 +92,8 @@ pub(crate) struct OriginalVerifyWindowOps<'c, 's, 'ctx> {
     gdn: gdn_fused::GdnFusedPolicy,
     /// The combine and head-mix kernel switches (`original_verify_window_combine_head.rs`).
     combine_head: combine_head::CombineHeadKernels,
+    /// D3 `WAIT_M_ROWS`: the ring of a wait on flag M deferred to the copy of the CPU rows (`wait_rows.rs`).
+    wait_m_ring: Option<u32>,
 }
 
 #[cfg(test)]
@@ -108,6 +110,8 @@ use all_window_assets::unsealed_keys;
 pub use all_window_assets::unsealed_window_assets;
 #[path = "original_verify_window_ops/gdn_stages.rs"]
 mod gdn_stages;
+#[path = "original_verify_window_ops/hits_combine.rs"]
+mod hits_combine;
 #[path = "original_verify_window_ops/original_verifier.rs"]
 mod original_verifier;
 #[path = "original_verify_window_ops/original_verify_window_ops_methods.rs"]
@@ -120,5 +124,7 @@ mod side_qsa_branches;
 mod side_shared_expert;
 #[path = "original_verify_window_ops/window_ops_kernels_and_pcie_plan.rs"]
 mod window_ops_kernels_and_pcie_plan;
+#[path = "original_verify_window_ops/wait_rows.rs"]
+mod wait_rows;
 #[allow(unused_imports)]
 pub(crate) use original_verifier::graph_oom_at;

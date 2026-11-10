@@ -91,6 +91,10 @@ pub(crate) const DEFAULT_ON_COMBINE_VEC4: bool = false;
 pub(crate) const DEFAULT_ON_HEAD_MIX_MULTI: bool = false;
 // claude/u5a-gr-down-fused (original_verify_window_gr/fused_down.rs): off until its identity run and a paired A/B
 pub(crate) const DEFAULT_ON_GR_DOWN_FUSED: bool = false;
+// claude/ffn-scaffold (original_verify_window_ffn.rs, the FFN phase options D1-D3): each off until its identity run
+pub(crate) const DEFAULT_ON_DOWN_SUB16: bool = false;
+pub(crate) const DEFAULT_ON_HITS_IN_COMBINE: bool = false;
+pub(crate) const DEFAULT_ON_WAIT_M_ROWS: bool = false;
 
 /// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
 /// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
@@ -143,6 +147,13 @@ pub struct Sm120Switches {
     // ---- claude/u5a-gr-down-fused
     /// `LELEKA_SM120_GR_DOWN_FUSED`: the hc split and down projection as one launch (`sm120_gr_down_fused.cu`).
     pub gr_down_fused: bool,
+    // ---- claude/ffn-scaffold (FFN phase options, see `ffn::FfnSwitches`)
+    /// `LELEKA_SM120_DOWN_SUB16`: the routed experts' down projection as upstream's group-strided sub8/sub16 kernel.
+    pub down_sub16: bool,
+    /// `LELEKA_SM120_HITS_IN_COMBINE`: the CPU hit rows added inside the combine kernel (no `add_hits` launch).
+    pub hits_in_combine: bool,
+    /// `LELEKA_SM120_WAIT_M_ROWS`: the wait on flag M and the copy of the CPU rows as one launch.
+    pub wait_m_rows: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -192,6 +203,9 @@ impl Sm120Switches {
             combine_vec4: switch("LELEKA_SM120_COMBINE_VEC4", DEFAULT_ON_COMBINE_VEC4),
             head_mix_multi: switch("LELEKA_SM120_HEAD_MIX_MULTI", DEFAULT_ON_HEAD_MIX_MULTI),
             gr_down_fused: switch("LELEKA_SM120_GR_DOWN_FUSED", DEFAULT_ON_GR_DOWN_FUSED),
+            down_sub16: switch("LELEKA_SM120_DOWN_SUB16", DEFAULT_ON_DOWN_SUB16),
+            hits_in_combine: switch("LELEKA_SM120_HITS_IN_COMBINE", DEFAULT_ON_HITS_IN_COMBINE),
+            wait_m_rows: switch("LELEKA_SM120_WAIT_M_ROWS", DEFAULT_ON_WAIT_M_ROWS),
         }
     }
     /// The side-stream parts these switches ask for.
@@ -213,6 +227,9 @@ impl Sm120Switches {
             combine_vec4: s.combine_vec4,
             head_mix_multi: s.head_mix_multi,
             gr_down_fused: s.gr_down_fused,
+            down_sub16: s.down_sub16,
+            hits_in_combine: s.hits_in_combine,
+            wait_m_rows: s.wait_m_rows,
         }
     }
 }
@@ -321,6 +338,25 @@ mod tests {
         // no other switch follows it
         let all = Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "1")]));
         assert_eq!(Sm120Switches { fused_qsa_prelude: false, ..all }, Sm120Switches::default());
+    }
+
+    #[test]
+    fn the_ffn_options_are_off_by_default_and_follow_their_own_variables() {
+        const VARS: [&str; 3] = ["LELEKA_SM120_DOWN_SUB16", "LELEKA_SM120_HITS_IN_COMBINE", "LELEKA_SM120_WAIT_M_ROWS"];
+        let ffn = |major, minor, pairs: &[(&str, &str)]| {
+            let get = |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+            let s = Sm120Switches::resolve(major, minor, get);
+            [s.down_sub16, s.hits_in_combine, s.wait_m_rows]
+        };
+        assert!(!DEFAULT_ON_DOWN_SUB16 && !DEFAULT_ON_HITS_IN_COMBINE && !DEFAULT_ON_WAIT_M_ROWS);
+        assert_eq!(ffn(12, 0, &[]), [false; 3]);
+        for (i, var) in VARS.iter().enumerate() {
+            let mut only_i = [false; 3];
+            only_i[i] = true;
+            assert_eq!(ffn(12, 0, &[(var, "1")]), only_i);
+            assert_eq!(ffn(8, 6, &[(var, "1")]), [false; 3]);
+            assert_eq!(ffn(12, 0, &[(var, "0")]), [false; 3]);
+        }
     }
 
     #[test]
