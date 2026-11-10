@@ -45,6 +45,11 @@ pub struct OriginalExpertCache<'ctx> {
     /// Non-blocking stream of `fill_slot_queued_async` (the lent-slot refill): its copies do not order the legacy
     /// default stream's other users behind them; `sync_queued` waits for it as well.
     fill_stream: Option<api::Stream>,
+    /// Batched refill from the default stream: recorded there and waited for by `fill_stream`, so the batch (which
+    /// the legacy default stream does not take) runs after everything queued before it, as the per-copy path does.
+    fill_event: Option<api::Event>,
+    /// Set when the driver refused a batch call once: later refills of this cache are issued per copy.
+    batch_refused: bool,
     swap_event: Option<api::Event>,
     /// Slots whose swap copy is queued on `swap_stream`, with the retained sources they read.
     swapping: Vec<usize>,
@@ -56,3 +61,4 @@ pub struct OriginalExpertCache<'ctx> {
 mod original_cache_prefix;
 mod original_expert_cache_drop;
 mod original_expert_cache_methods;
+pub use original_expert_cache_methods::RefillBatchOptions;

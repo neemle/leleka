@@ -183,10 +183,10 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.fills = next_fills;
         Ok(())
     }
-    fn check_fill(
+    pub(in super::super) fn check_fill(
         &self,
         slot: usize,
-        bank: &Rc<MappedExpertBank<'ctx>>,
+        bank: &MappedExpertBank<'ctx>,
         spans: &[ResidentExpertBankSpan; 3],
     ) -> Result<(ffi::BufferHandle, usize)> {
         self.ensure_live()?;
@@ -201,7 +201,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         check_total(bank, spans, capacity)?;
         Ok((handle, capacity))
     }
-    fn fill_layer(&self, bank: &Rc<MappedExpertBank<'ctx>>, spans: &[ResidentExpertBankSpan; 3]) -> Result<usize> {
+    fn fill_layer(&self, bank: &MappedExpertBank<'ctx>, spans: &[ResidentExpertBankSpan; 3]) -> Result<usize> {
         if self.file_source_digest.is_some() {
             return Err(Error::InvalidSize);
         }
@@ -235,7 +235,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         Ok(())
     }
     /// The default stream, or the cache's own non-blocking fill stream (created on first use).
-    fn fill_stream_for(
+    pub(in super::super) fn fill_stream_for(
         api: Option<&api::AsyncApi>,
         fill_stream: &mut Option<api::Stream>,
         own_stream: bool,

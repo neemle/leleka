@@ -15,6 +15,9 @@ pub(crate) struct MemorySettings {
     pub(crate) span_cache: bool,
     /// `LELEKA_REFILL_DEFER` is `on` or `1` (EXPERIMENTAL, off by default).
     pub(crate) refill_defer: bool,
+    /// `LELEKA_REFILL_BATCH` is `on` or `1` (EXPERIMENTAL, off by default): the lent-slot refill hands its copies to
+    /// `cuMemcpyBatchAsync_v2` in calls of a few hundred instead of one `cuMemcpyHtoDAsync_v2` each.
+    pub(crate) refill_batch: bool,
     /// `LELEKA_SERVE_SWAP_WAIT`: on unless `off` or `0`.
     pub(crate) swap_wait: bool,
     /// `LELEKA_PCIE_LOCKED_ONLY` is `on` or `1`.
@@ -69,6 +72,7 @@ impl MemorySettings {
             route_tail_skip_max_cached: trimmed_number::<f64>(env, "LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED").unwrap_or(90.0),
             span_cache: on_unless_off(env, "LELEKA_SPAN_CACHE"),
             refill_defer: one_of(env, "LELEKA_REFILL_DEFER", &["on", "1"]),
+            refill_batch: one_of(env, "LELEKA_REFILL_BATCH", &["on", "1"]),
             swap_wait: on_unless_off(env, "LELEKA_SERVE_SWAP_WAIT"),
             pcie_locked_only: one_of(env, "LELEKA_PCIE_LOCKED_ONLY", &["on", "1"]),
             pcie_auto_lag: equals(env, "LELEKA_PCIE_AUTO", "lag"),
