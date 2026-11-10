@@ -124,7 +124,8 @@ These are in upstream `strata-upstream/main` (October 31 to November 1) and not 
 | verify: unrolled bf16 router read (U2) | `STRATA_SMALL_UNR` bit 0 (`bf16_f32_mmvf_multi`, constant-trip loops), default 3 on cc 12.0 (`08b20b104`) | no (our router read is the Original-literal kernel) | claim +0.18 % agent, +0.28 % code_py, 5/5 pairs, bitwise | not measured | upstream commit | device | open |
 | verify: unrolled GDN a/b projection (U3) | `STRATA_SMALL_UNR` bit 1 (`gdn_ab_body`; ours `verify_gdn_ab_multi_kernel`) | no | same A/B as U2 (bits 0 and 1 together) | not measured; part of the GDN role K7 | upstream commit | device | fixing (`LELEKA_SM120_GDN_AB_UNROLL` (off), same branch as K7; identity P6, section CV.1 against CL.2) |
 | verify: batched staging and read loads of the HC read (U4) | `STRATA_GR_V3_PF` bits 0 and 2 of `gr_down_v3`/`gr_up_v3` (`08b20b104`) | no `GR_V3` port (`upstream-port-plan.md` 5.7); our HC kernels are the chain kernels (`chain_gr_down_t2w8_nb4` 11.1 us, `chain_gr_up8` 8.5 us), ahead of vanilla 0.2.6 by K8/K9 | no number of its own | not measured against the chain kernels | upstream commit | device | open (needs the same-T kernel table of upstream's variant against the chain kernel) |
-| verify: HC down kernel, two rows a warp for windows of 5+ rows (U5) | `STRATA_GR_V3_PF` bit 7, default mask 133 on sm_120 (`4ab81c796`, `5f24b96db`, merged as `27a3e056a`; bitwise, same dots in the same order) | not present; chain down kernel by window rows in `CL.1` (gy = rows/2): T 1-2 9.35 us, T 3-4 10.65 us, T 5-6 13.11 us, T 7-8 15.33 us (vanilla 0.2.6 `VANL` by its own grid-y 1/2/3/4/6: 8.80 / 9.04 / 10.18 / 12.54 / 15.92 us; a different row mapping) | down kernel 16.1 / 16.2 / 17.6 / 19.5 -> 13.3 / 14.1 / 14.7 / 15.6 us at T 5-8 (upstream's own table); serve A/B spec 6 +1.21 %, spec 8 +1.4 %, ids identical 96/96 | ours at T 5-8 is 13.1 / 15.3 us against upstream's own table 13.3 / 14.1 / 14.7 / 15.6 us (other card, RTX PRO 5000): level with upstream's bit-7 kernel within about 1 us; upstream's kernel is not measured on the 5090 | upstream commit | device | open (kernel micro-benchmark `verify-hc-down-kernel-microbench-vs-upstream` queued, branch `claude/verify-hc-down-microbench` merged: upstream masks 0/5/133 against `chain_gr_down_t2w8_nb4`, T 1-8, cold and warm weights, byte compare; the vanilla window is impossible, vanilla 0.2.6 has no mask 133; the grid-y of the two kernels is NOT the same row mapping (our launches: gy 2 most, vanilla: gy 4 most), so the two tables above cannot be compared row for row; the per-T comparison needs the window rows of each graph, taken from the graph's other kernels) |
+| verify: HC down kernel, two rows a warp for windows of 5+ rows (U5) | `STRATA_GR_V3_PF` bit 7, default mask 133 on sm_120 (`4ab81c796`, `5f24b96db`, merged as `27a3e056a`; bitwise, same dots in the same order) | not present; chain down kernel by window rows in `CL.1` (gy = rows/2): T 1-2 9.35 us, T 3-4 10.65 us, T 5-6 13.11 us, T 7-8 15.33 us (vanilla 0.2.6 `VANL` by its own grid-y 1/2/3/4/6: 8.80 / 9.04 / 10.18 / 12.54 / 15.92 us; a different row mapping) | down kernel 16.1 / 16.2 / 17.6 / 19.5 -> 13.3 / 14.1 / 14.7 / 15.6 us at T 5-8 (upstream's own table); serve A/B spec 6 +1.21 %, spec 8 +1.4 %, ids identical 96/96 | RTX 5090 micro-benchmark `verify-hc-down-kernel-microbench-vs-upstream` (2026-11-10, upstream 504b1433, ours 6b2a69f1d; 64-node graph, 7 rounds x 40 replays, weights cold from DRAM): the whole read, ours (split + down + up8) against upstream (down + up, mask 133), is slower by 3.9 / 4.4 / 3.4 / 3.1 / 3.9 / 5.2 / 5.9 / 5.2 us per layer half at T 1..8 (+15..+29 %, every point above the round spread); against mask 0 by 3.2 / 3.1 / 2.5 / 1.3 / 0.8 / 1.1 / 0.2 / -0.9 us. Our down kernel alone is slower by 2.8..5.1 us (warm); the split kernel adds 2.3..2.6 us that upstream's down kernel does itself (norm sum of squares and staging). At 96 launches a graph (48 layers x 2 halves, `docs/experiments/verify-hc-down-kernel-microbench-vs-upstream.md`) that is 0.30 (T 4) .. 0.56 ms (T 7) per verify graph. Bitwise: NOT established, the harness inputs give NaN in most outputs (`nonfinite` in the DIFF lines), so the byte compare says nothing; the finite rows show `rs` differing by 1 ulp from upstream. | upstream commit | device | fixing (measured: upstream faster at every T, so the earlier "level within 1 us" reading was wrong; steps: U5a. Section delta to confirm in the CUPTI window: `chain_gr_down_t2w8_nb4` + `chain_gr_split` -> one fused down kernel, per-layer-half time) |
+| verify: HC down plus split fused into one upstream-style kernel (U5a) | `gr_down_v3_kernel` mask 133: staging, norm sum of squares and the dots in one launch, no `chain_gr_split` | `chain_gr_split` + `chain_gr_down_t2w8_nb4` (+ `chain_gr_up8`): two launches, split 2.3..2.6 us (warm) | microbench (U5): ours slower by 3.1..5.9 us per layer half cold, 96 launches a graph = 0.30..0.56 ms a graph | not measured on the engine | microbench `verify-hc-down-kernel-microbench-vs-upstream` | device | open (port or tune our down kernel to read the staged rows like upstream and fold the norm sum of squares in; first make the microbench inputs finite so the byte compare is valid, then write the kernel behind `LELEKA_SM120_GR_DOWN_FUSED` (off); section = `chain_gr_split` + `chain_gr_down_t2w8_nb4` time per graph in CUPTI; identity by the teacher-forced harness) |
 
 ## C3. Accept (verdict of the window on the device) and the hand-over to the next draft
 
@@ -168,17 +169,16 @@ The tier adapts every 4 rounds and survives across requests.
 
 ## Counts
 
-Computed by `scripts/e2e/codex/speed/ledger_counts.py` (2026-11-09): 86 rows.
+Computed by `scripts/e2e/codex/speed/ledger_counts.py` (2026-11-10): 92 rows. The one `both` row and the `hex-finish (finite check: device)` row are counted in their owner's column below.
 
 | status | rows | device | hex-finish | both |
 | --- | ---: | ---: | ---: | ---: |
-| open | 52 | 28 | 23 | 1 |
-| fixing | 14 | 12 | 2 | 0 |
-| fixed | 0 | 0 | 0 | 0 |
+| open | 47 | 24 | 22 | 1 |
+| fixing | 20 | 16 | 3 | 1 |
+| fixed | 5 | 5 | 0 | 0 |
 | proved-equal | 20 | 18 | 2 | 0 |
 
-Nothing is `fixed` yet: the closing rule needs a section delta, identity and the set A/B for the same row, and no row has all three.
-
+`fixed` rows (V3a, V3b, V4, V4a, S3) have a section delta, identity and a set A/B; the rest of the `fixing` rows wait for GPU validation.
 
 ## Order of work in the device part (linear in the graph; step N closed before step N+1)
 
