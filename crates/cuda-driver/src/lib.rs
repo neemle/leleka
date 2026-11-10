@@ -33,7 +33,7 @@ use std::{
 pub(crate) use leleka_cuda_model::bringup_trace_enabled;
 pub use leleka_cuda_model::{
     command_profile, device_arena, host_profile, mmq_original_prefill_misc, native_flash_attn,
-    original_prefill_schedule, qsa_prompt_attention_select, s_gemv_legacy,
+    original_prefill_schedule, qsa_prompt_attention_select, ring_prefetch, s_gemv_legacy,
 };
 use leleka_cuda_model::{original_expert_slots, original_mtp_loader, serving_context};
 

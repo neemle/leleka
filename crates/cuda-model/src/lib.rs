@@ -29,6 +29,7 @@ pub mod original_mtp_loader;
 pub mod original_prefill_schedule;
 mod projection;
 pub mod qsa_prompt_attention_select;
+pub mod ring_prefetch;
 pub mod s_gemv_legacy;
 pub mod serving_context;
 mod shapes;

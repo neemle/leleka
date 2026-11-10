@@ -46,13 +46,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     }
     pub(in super::super::super) fn stage_one(&mut self, index: usize, formats: [MmqFormat; 3]) -> Result<()> {
         let source = self.sources.get(index).ok_or(Error::InvalidProjectionShape)?;
-        if source.resident.is_some() || source.entry.is_some() {
+        if !Self::needs_stage_copy(source) {
             return Ok(());
         }
         if source.slot.is_some() {
             return Err(Error::InvalidProjectionShape);
         }
-        let sl = self.stage_next;
+        let sl = self.next_stage_slot()?;
         let next = (sl + 1) % self.slots.len();
         self.stage_wait_slot(sl)?;
         let new_dest = self.stage_copy(index, sl, formats)?;
@@ -150,7 +150,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
 
     /// `(superset, lead, offset)` of the three pieces side by side at page offsets, when they fit `slot_bytes`.
     #[allow(clippy::type_complexity)]
-    fn aligned_parts<'b>(
+    pub(super) fn aligned_parts<'b>(
         bank: &'b crate::MappedExpertBank<'ctx>,
         spans: &[ResidentExpertBankSpan; 3],
         slot_bytes: usize,
@@ -168,7 +168,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         Ok((off <= slot_bytes).then_some(parts))
     }
 
-    fn copy_aligned(
+    pub(super) fn copy_aligned(
         copy: &mut OriginalGpuStream<'ctx>,
         api: &Api,
         slot: &Slot,
@@ -184,7 +184,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
 
     /// The exact gate, up and down host ranges and their destinations back to back in the slot.
     #[allow(clippy::type_complexity)]
-    fn exact_operands<'b>(
+    pub(super) fn exact_operands<'b>(
         bank: &'b crate::MappedExpertBank<'ctx>,
         slot: &Slot,
         spans: &[ResidentExpertBankSpan; 3],
@@ -199,7 +199,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         Ok((sources, destinations))
     }
 
-    fn copy_exact(
+    pub(super) fn copy_exact(
         copy: &mut OriginalGpuStream<'ctx>,
         api: &Api,
         bank: &crate::MappedExpertBank<'ctx>,

@@ -47,6 +47,9 @@ struct Slot {
     bytes: usize,
     live: bool,
     gathered: bool,
+    /// holds a prefetched expert a routed source consumes (`LELEKA_PREFILL_RING_PREFETCH`): no copy reuses it before
+    /// that source's gather
+    reserved: bool,
 }
 struct Events<'ctx> {
     copied: Option<OriginalGpuEvent<'ctx>>,
@@ -89,6 +92,9 @@ pub struct OriginalMmqCopySchedule<'ctx> {
     /// The per-layer status words, kept between layers: a cuMemFree per layer would synchronize the whole device
     /// (the copy stream included) and wait for every queued expert copy. `(bytes, buffer)`.
     status_pool: Option<(usize, DeviceBuffer<'ctx>)>,
+    /// EXPERIMENTAL ring prefetch (`LELEKA_PREFILL_RING_PREFETCH`, off by default): the policy, the per-layer miss
+    /// history and the experts copied ahead for the next layer's ring.
+    prefetch: RingPrefetch<'ctx>,
 }
 struct Source<'read> {
     spans: &'read [ResidentExpertBankSpan; 3],
@@ -101,6 +107,8 @@ struct Source<'read> {
     /// slot offsets of gate, up and down after a page-aligned copy (claude/ledger); `None`: the literal blob layout 0,
     /// gu, 2*gu
     dest: Option<[usize; 3]>,
+    /// the expert was prefetched into `slot` before the router ran: no stage copy
+    prefetched: bool,
 }
 /// Private owner: no external pointer/ready event can manufacture a stage.
 /// The actual source Rc prevents unregister/free during H2D or gathered use.
@@ -121,6 +129,8 @@ pub(super) struct Ring<'read, 'ctx> {
     streamed: bool,
     layer: u8,
     stage_done: usize,
+    /// slots still reserved for a prefetched expert (0 without the prefetch: the literal ring)
+    reserved: usize,
     submitted: bool,
     drained: bool,
     closed: bool,
@@ -147,3 +157,7 @@ mod original_mmq_copy_schedule_drop;
 mod ring;
 #[path = "mmq_original_ring/ring_drop.rs"]
 mod ring_drop;
+#[path = "mmq_original_ring/ring_prefetch_issue.rs"]
+mod ring_prefetch_issue;
+use ring_prefetch_issue::RingPrefetch;
+pub use ring_prefetch_issue::{PrefetchSource, PrefetchTarget};

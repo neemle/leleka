@@ -2,6 +2,7 @@
 //! experimental switches the Original serve load honours.
 use super::parse::{equals, number, one_of, positive_gib};
 use super::source::EnvSource;
+use leleka_cuda_driver::ring_prefetch::RingPrefetchPolicy;
 use std::ffi::OsString;
 
 /// What the operator chose for one serve process.
@@ -49,6 +50,12 @@ pub(crate) struct ServeSettings {
     /// as a chunked scan on the tensor cores (f16x3 products; not bitwise equal to the sequential kernel). Decided
     /// by the first-token KL / logprob gates of docs/quality-gate.md, never by an identity probe.
     pub(crate) prefill_gdn_tc: bool,
+    /// `LELEKA_PREFILL_RING_PREFETCH` (EXPERIMENTAL, off by default; docs/experiments/ring-prefetch.md): `1` or `on`
+    /// copies the most often recently missed experts of the next layer (top 150) into its copy ring's stage slots
+    /// before its router runs; a number `2..=512` sets that top K. `LELEKA_PREFILL_RING_PREFETCH_WINDOW`
+    /// (`1..=64`, default 8) is the number of recent chunks whose misses are counted. Bitwise neutral by
+    /// construction; the R-hash identity probe and the paired A/B are still owed.
+    pub(crate) prefill_ring_prefetch: Option<RingPrefetchPolicy>,
 }
 
 impl ServeSettings {
@@ -70,6 +77,19 @@ impl ServeSettings {
             decode_graph_reuse: one_of(env, "LELEKA_DECODE_GRAPH_REUSE", &["1", "on"]),
             draft_check_merge: one_of(env, "LELEKA_DRAFT_CHECK_MERGE", &["1", "on"]),
             prefill_gdn_tc: one_of(env, "LELEKA_PREFILL_GDN_TC", &["1", "on"]),
+            prefill_ring_prefetch: ring_prefetch(env),
         }
     }
+}
+
+/// `LELEKA_PREFILL_RING_PREFETCH`: `1` / `on` (the default top K) or a top K in `2..=512`; anything else is off.
+pub(super) fn ring_prefetch(env: &impl EnvSource) -> Option<RingPrefetchPolicy> {
+    let top_k = match env.get("LELEKA_PREFILL_RING_PREFETCH")?.as_str() {
+        "1" | "on" => RingPrefetchPolicy::DEFAULT_TOP_K,
+        value => value.parse::<usize>().ok().filter(|k| (2..=512).contains(k))?,
+    };
+    let window = number::<usize>(env, "LELEKA_PREFILL_RING_PREFETCH_WINDOW")
+        .filter(|n| (1..=RingPrefetchPolicy::MAX_WINDOW).contains(n))
+        .unwrap_or(RingPrefetchPolicy::DEFAULT_WINDOW);
+    Some(RingPrefetchPolicy::new(top_k, window))
 }
