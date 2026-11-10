@@ -50,6 +50,7 @@ impl GrConfig {
             // by the Original), so no attribute is emitted there
             attr_down: (cc_major >= 7 && optin > 0).then_some(want),
             attr_staged: (cc_major >= 7 && optin > 0).then_some(want_staged),
+            down_fused: false,
         }
     }
 

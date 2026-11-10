@@ -90,7 +90,7 @@ impl<'p> Planner<'p> {
     // ---- GR
     pub(crate) fn hc_read(&self, layer: usize, half: HcHalf, apply: bool, rows: Rows) -> Result<Vec<Launch>> {
         let w = self.weights.hc(layer, half)?;
-        Ok(gr::plan_hc_read(self.gr_window(), &w, half, apply, rows)?.launches())
+        gr::plan_hc_read_launches(self.gr_window(), &w, half, apply, rows)
     }
     pub(crate) fn final_write(&self, rows: Rows) -> Result<Vec<Launch>> {
         gr::plan_final_write(self.arena, &self.geo, &self.gr, rows)

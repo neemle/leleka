@@ -58,6 +58,8 @@ fn ple_addrs(key: PleKey) -> PleAddrs {
     }
 }
 
+#[path = "tests/fused_down_launches.rs"]
+mod fused_down_launches;
 #[path = "tests/head_mix_is_the_native.rs"]
 mod head_mix_is_the_native;
 #[path = "tests/head_mix_multi.rs"]
