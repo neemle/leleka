@@ -35,6 +35,9 @@ pub(super) struct RingPrefetch<'ctx> {
     pub(super) policy: Option<RingPrefetchPolicy>,
     pub(super) history: Option<MissHistory>,
     pub(super) pending: Option<PendingPrefetch<'ctx>>,
+    /// the engine's driver error trace (`LELEKA_TRACE_DRIVER_ERRORS` / `LELEKA_BRINGUP_TRACE`): name every refused ring
+    /// check and every prefetch decision on stderr
+    pub(super) trace_errors: bool,
 }
 
 /// The bank spans and matrix formats of one predicted expert, as the caller resolved them; `None` skips it.
@@ -54,6 +57,34 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         self.prefetch.policy = policy;
     }
 
+    /// The engine's driver error trace: a refused copy-ring check prints a `RING-REFUSE` line naming it, and the
+    /// prefetch prints its decisions (`RING-PREFETCH`). No environment is read here.
+    pub fn set_ring_error_trace(&mut self, on: bool) {
+        self.prefetch.trace_errors = on;
+    }
+
+    /// With the trace on: `RING-REFUSE layer check source stage_next reserved slots sources error`.
+    pub(crate) fn trace_refusal(
+        &self,
+        layer: usize,
+        check: &str,
+        (index, state): (usize, (usize, usize, usize, usize)),
+        error: &Error,
+    ) {
+        if self.prefetch.trace_errors {
+            let (next, reserved, slots, sources) = state;
+            let ring = format!("stage_next={next} reserved={reserved} slots={slots} sources={sources}");
+            eprintln!("RING-REFUSE layer={layer} check={check} source={index} {ring} error={error:?}");
+        }
+    }
+
+    /// With the trace on: one `RING-PREFETCH` line per decision.
+    pub(super) fn trace_prefetch(&self, what: std::fmt::Arguments<'_>) {
+        if self.prefetch.trace_errors {
+            eprintln!("RING-PREFETCH {what}");
+        }
+    }
+
     pub fn ring_prefetch(&self) -> Option<RingPrefetchPolicy> {
         self.prefetch.policy
     }
@@ -70,19 +101,31 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         }
         let _span = crate::host_profile::span("ring.prefetch_issue");
         let issued = self.issue_prefetch(&target, &mut sources);
-        if issued.is_err() {
+        if let Err(error) = &issued {
             // a copy may have been queued for the failed expert: let it land before anything is dropped
             crate::host_profile::add("ring.prefetch_failed", 1.0);
+            self.trace_prefetch(format_args!("layer={} issue failed: {error:?}", target.layer));
             let _ = self.copy.as_ref().map(OriginalGpuStream::synchronize);
         }
         let count = self.prefetch.pending.as_ref().map_or(0, |p| p.entries.len());
+        self.trace_prefetch(format_args!("layer={} issued={count}", target.layer));
         if count == 0 {
             self.prefetch.pending = None;
-        } else if let Some(Ok(copy)) = self.copy.as_mut().map(|c| c.with_enqueue(Ok)) {
-            // the mixer's drains stop waiting for these copies; the next ring's `take_ring_prefetch` restores them
-            crate::compute_drain::set_background(copy);
+        } else {
+            self.detach_drains();
         }
         count
+    }
+
+    /// `detach_drains` only (EXPERIMENTAL): the mixer's drains stop waiting for the prefetch copies; the next ring's
+    /// `take_ring_prefetch` restores them.
+    fn detach_drains(&mut self) {
+        if !self.prefetch.policy.is_some_and(|p| p.detach_drains) {
+            return;
+        }
+        if let Some(Ok(copy)) = self.copy.as_mut().map(|c| c.with_enqueue(Ok)) {
+            crate::compute_drain::set_background(copy);
+        }
     }
 
     /// No chunk stream, a registered (page-locked) bank, a healthy schedule and a layer that exists.
@@ -192,6 +235,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     /// Drops a set no ring took (a failed chunk, a chunk stream starting, the forward's exit). Idempotent.
     pub fn cancel_ring_prefetch(&mut self) -> Result<()> {
         let Some(pending) = self.take_ring_prefetch() else { return Ok(()) };
+        self.trace_prefetch(format_args!("layer={} cancelled={}", pending.layer, pending.entries.len()));
         profile_prefetch("ring.prefetch_wasted", pending.entries.len(), pending.blob);
         self.drain_dropped_prefetch(pending)
     }

@@ -14,7 +14,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         experts: RingExperts<'_, 'ctx>,
     ) -> Result<()> {
         let (formats, sources) = (experts.formats, experts.sources);
-        self.copy_ring_preflight(read, sources.len())?;
+        if let Err(e) = self.copy_ring_preflight(read, sources.len()) {
+            schedule.trace_refusal(experts.layer, "layer.preflight", (sources.len(), (0, 0, 0, self.counts.len())), &e);
+            return Err(e);
+        }
         let groups = self.counts.len().div_ceil(16);
         let init_span = crate::host_profile::span("ring.init");
         let mut ring = copy_ring::Ring::new(self.workspace.context, read, schedule, experts, groups)?;

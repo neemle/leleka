@@ -54,7 +54,9 @@ pub(crate) struct ServeSettings {
     /// copies the most often recently missed experts of the next layer (top 150) into its copy ring's stage slots
     /// before its router runs; a number `2..=512` sets that top K. `LELEKA_PREFILL_RING_PREFETCH_WINDOW`
     /// (`1..=64`, default 8) is the number of recent chunks whose misses are counted. Bitwise neutral by
-    /// construction; the R-hash identity probe and the paired A/B are still owed.
+    /// construction; the R-hash identity probe and the paired A/B are still owed. `LELEKA_PREFILL_RING_PREFETCH_DETACH`
+    /// (`1` / `on`, EXPERIMENTAL, off) also detaches the mixer's drains from the pending copies (the chunk stream's
+    /// background-stream mode); off, the drains stay context-wide and wait for them.
     pub(crate) prefill_ring_prefetch: Option<RingPrefetchPolicy>,
 }
 
@@ -91,5 +93,6 @@ pub(super) fn ring_prefetch(env: &impl EnvSource) -> Option<RingPrefetchPolicy> 
     let window = number::<usize>(env, "LELEKA_PREFILL_RING_PREFETCH_WINDOW")
         .filter(|n| (1..=RingPrefetchPolicy::MAX_WINDOW).contains(n))
         .unwrap_or(RingPrefetchPolicy::DEFAULT_WINDOW);
-    Some(RingPrefetchPolicy::new(top_k, window))
+    let detach = one_of(env, "LELEKA_PREFILL_RING_PREFETCH_DETACH", &["1", "on"]);
+    Some(RingPrefetchPolicy::new(top_k, window).with_detached_drains(detach))
 }

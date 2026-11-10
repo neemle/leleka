@@ -15,7 +15,11 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     }
     pub(in super::super::super) fn enqueue(&mut self, command: Command) -> Result<()> {
         if self.closed || self.commands.len() == COMMAND_CAP || !self.read.matches_context(self.context) {
-            return Err(Error::InvalidProjectionShape);
+            return Err(self.traced(
+                "enqueue.closed_full_or_context",
+                self.commands.len(),
+                Error::InvalidProjectionShape,
+            ));
         }
         self.commands.push(command);
         self.submitted = true;
@@ -45,14 +49,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         )
     }
     pub(in super::super::super) fn stage_one(&mut self, index: usize, formats: [MmqFormat; 3]) -> Result<()> {
-        let source = self.sources.get(index).ok_or(Error::InvalidProjectionShape)?;
-        if !Self::needs_stage_copy(source) {
+        if index >= self.sources.len() {
+            return Err(self.traced("stage.no_source", index, Error::InvalidProjectionShape));
+        }
+        if !self.stage_needed(index).map_err(|r| self.refuse(r, index))? {
             return Ok(());
         }
-        if source.slot.is_some() {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let sl = self.next_stage_slot()?;
+        let sl = self.stage_target().map_err(|r| self.refuse(r, index))?;
         let next = (sl + 1) % self.slots.len();
         self.stage_wait_slot(sl)?;
         let new_dest = self.stage_copy(index, sl, formats)?;
@@ -62,15 +65,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         Ok(())
     }
 
-    /// A live slot is reused only after its gather; the copy stream waits the previous gather.
+    /// A live slot is reused only after its gather (`stage_target` refused an ungathered one); the copy stream waits
+    /// the previous gather.
     fn stage_wait_slot(&mut self, sl: usize) -> Result<()> {
         let slot = &self.slots[sl];
         let events = &mut self.schedule.events[sl];
         let copy = self.schedule.copy.as_mut().ok_or(Error::ContextPoisoned)?;
-        if slot.live {
-            if !slot.gathered {
-                return Err(Error::InvalidProjectionShape);
-            }
+        if slot.state.live {
             // Re-recorded copied and used events have the same real source
             // streams; the copy stream waits the previous gather before reuse.
             events.used.as_mut().ok_or(Error::ContextPoisoned)?.wait_on(copy)?;
@@ -230,8 +231,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         if serialize_ring(Drain::Copies) {
             copy.synchronize()?;
         }
-        self.slots[sl].live = true;
-        self.slots[sl].gathered = false;
+        self.slots[sl].state.staged();
         self.sources[index].slot = Some(sl);
         self.sources[index].dest = new_dest;
         Ok(())

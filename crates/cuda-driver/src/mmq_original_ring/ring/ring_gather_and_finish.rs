@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::ring_prefetch::RingRefusal;
 
 impl<'read, 'ctx> Ring<'read, 'ctx> {
     pub(in super::super::super) fn gather(
@@ -12,7 +13,10 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         dest: GatherDest,
     ) -> Result<()> {
         let GatherDest { gate_up, down_out } = dest;
-        let source = self.sources.get(index).ok_or(Error::InvalidProjectionShape)?;
+        let source = self
+            .sources
+            .get(index)
+            .ok_or_else(|| self.traced("gather.no_source", index, Error::InvalidProjectionShape))?;
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
         let (sl, entry, dest, resident) = (source.slot, source.entry, source.dest, source.resident);
@@ -21,7 +25,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         } else if let Some(k) = entry {
             self.gather_streamed(k, (gu, down))?
         } else {
-            self.gather_slot(sl, dest, (gu, down))?
+            self.gather_slot(sl, dest, (gu, down)).map_err(|e| self.traced("gather.slot", index, e))?
         };
         Self::check_gather_destination(raw, (gate_up, down_out), (gu, down))?;
         self.enqueue(Command::Gather(
@@ -51,12 +55,12 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         dest: Option<[usize; 3]>,
         (gu, down): (usize, usize),
     ) -> Result<[ffi::BufferHandle; 3]> {
-        let sl = sl.ok_or(Error::InvalidProjectionShape)?;
-        let slot = &mut self.slots[sl];
-        let events = &mut self.schedule.events[sl];
-        if !slot.live || slot.gathered {
-            return Err(Error::InvalidProjectionShape);
+        let sl = sl.ok_or_else(|| self.refuse(RingRefusal::GatherNoSlot, usize::MAX))?;
+        if let Err(refusal) = self.slots[sl].state.check_gather() {
+            return Err(self.refuse(refusal, sl));
         }
+        let slot = &self.slots[sl];
+        let events = &mut self.schedule.events[sl];
         events
             .copied
             .as_mut()
@@ -104,8 +108,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                 .as_mut()
                 .ok_or(Error::ContextPoisoned)?
                 .record(self.schedule.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
-            slot.gathered = true;
-            if std::mem::take(&mut slot.reserved) {
+            if slot.state.gathered() {
                 self.reserved -= 1;
             }
         }

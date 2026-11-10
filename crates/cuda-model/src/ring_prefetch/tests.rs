@@ -18,7 +18,7 @@ fn the_budget_is_bounded_by_half_the_ring_and_zero_on_the_small_ring() {
     assert_eq!(policy.budget(32), 16);
     assert_eq!(policy.budget(96), 48);
     assert_eq!(policy.budget(384), 150);
-    assert_eq!(RingPrefetchPolicy::new(10_000, 0), RingPrefetchPolicy { top_k: 512, window: 1 });
+    assert_eq!(RingPrefetchPolicy::new(10_000, 0), RingPrefetchPolicy { top_k: 512, window: 1, detach_drains: false });
     assert_eq!(RingPrefetchPolicy::new(1, 1_000).window, RingPrefetchPolicy::MAX_WINDOW);
 }
 
@@ -90,82 +90,95 @@ enum Kind {
     Copy,
 }
 
-#[derive(Clone, Copy, Default)]
-struct ModelSlot {
-    live: bool,
-    gathered: bool,
-    reserved: bool,
-}
-
-/// The driver's stage-ahead walk (`stream_through_ring`) with reserved slots: copies only into an unreserved slot that
-/// is free or gathered, a gather releases its slot. Returns the slot each source was read from.
-fn walk(slots: usize, sources: &[Kind]) -> Vec<Option<usize>> {
-    let mut model = RingModel { ring: vec![ModelSlot::default(); slots], at: vec![None; sources.len()], next: 0 };
-    for (i, kind) in sources.iter().enumerate() {
-        if let Kind::Hit(slot) = kind {
-            model.ring[*slot] = ModelSlot { live: true, gathered: false, reserved: true };
-            model.at[i] = Some(*slot);
-        }
-    }
-    let mut staged = 0usize;
-    for j in 0..sources.len() {
-        while staged < sources.len() && staged < j + slots {
-            if sources[staged] == Kind::Copy && !model.stage(staged) {
-                break; // no room: stage after the next gather
-            }
-            staged += 1;
-        }
-        assert!(staged > j, "source {j} is staged before its gather");
-        model.gather(j);
-    }
-    model.at
-}
-
-/// The ring's slots, the slot each source reads and the next slot of the rotation.
+/// The copy ring's slot bookkeeping driven by the same functions the driver's `Ring` calls (`stage_needed`,
+/// `stage_target`, `SlotState`): the slots, the slot each source reads and the next slot of the rotation.
 struct RingModel {
-    ring: Vec<ModelSlot>,
+    ring: Vec<SlotState>,
+    kinds: Vec<Kind>,
     at: Vec<Option<usize>>,
     next: usize,
 }
 
 impl RingModel {
-    /// `stage_one`: copies source `index` into the next unreserved slot unless that one is still ungathered.
-    fn stage(&mut self, index: usize) -> bool {
-        let slots = self.ring.len();
-        let sl = next_unreserved_slot(self.next, slots, |s| self.ring[s].reserved).expect("a free slot");
-        if self.ring[sl].live && !self.ring[sl].gathered {
-            return false;
+    /// The ring after `adopt_prefetch`: every hit's slot is reserved for its source.
+    fn new(slots: usize, kinds: &[Kind]) -> Self {
+        let mut model = Self {
+            ring: vec![SlotState::default(); slots],
+            kinds: kinds.to_vec(),
+            at: vec![None; kinds.len()],
+            next: 0,
+        };
+        for (i, kind) in kinds.iter().enumerate() {
+            if let Kind::Hit(slot) = kind {
+                model.ring[*slot] = SlotState::PREFETCHED;
+                model.at[i] = Some(*slot);
+            }
         }
-        self.ring[sl] = ModelSlot { live: true, gathered: false, reserved: false };
-        self.at[index] = Some(sl);
-        self.next = (sl + 1) % slots;
-        true
+        model
     }
 
-    /// `gather`: reads the source's slot (live and not yet gathered) and releases it.
-    fn gather(&mut self, j: usize) {
-        if let Some(sl) = self.at[j] {
-            assert!(self.ring[sl].live && !self.ring[sl].gathered, "source {j} reads a live, ungathered slot");
-            self.ring[sl].gathered = true;
-            self.ring[sl].reserved = false;
-        }
+    /// `Ring::stage_room`: always true without reserved slots (the literal ring).
+    fn room(&self, index: usize) -> bool {
+        let reserved = self.ring.iter().any(|s| s.reserved);
+        !reserved
+            || self.kinds[index] != Kind::Copy
+            || stage_target(self.ring.len(), self.next, |s| self.ring[s]).is_ok()
     }
+
+    /// `Ring::stage_one`.
+    fn stage(&mut self, index: usize) -> Result<(), RingRefusal> {
+        let kind = self.kinds[index];
+        let prefetched = matches!(kind, Kind::Hit(_));
+        if !stage_needed(kind == Kind::Resident, prefetched, self.at[index].is_some())? {
+            return Ok(());
+        }
+        let sl = stage_target(self.ring.len(), self.next, |s| self.ring[s])?;
+        self.ring[sl].staged();
+        self.at[index] = Some(sl);
+        self.next = (sl + 1) % self.ring.len();
+        Ok(())
+    }
+
+    /// `Ring::gather` / `after_gather`.
+    fn gather(&mut self, j: usize) -> Result<(), RingRefusal> {
+        if self.kinds[j] == Kind::Resident {
+            return Ok(());
+        }
+        let sl = self.at[j].ok_or(RingRefusal::GatherNoSlot)?;
+        self.ring[sl].check_gather()?;
+        self.ring[sl].gathered();
+        Ok(())
+    }
+}
+
+/// The driver's stage-ahead walk (`stream_through_ring`); returns the slot each source was read from.
+fn walk(slots: usize, kinds: &[Kind]) -> Vec<Option<usize>> {
+    let mut model = RingModel::new(slots, kinds);
+    let mut staged = 0usize;
+    for j in 0..kinds.len() {
+        while staged < kinds.len() && staged < j + slots && model.room(staged) {
+            model.stage(staged).expect("stage_one refused");
+            staged += 1;
+        }
+        assert!(staged > j, "source {j} is staged before its gather");
+        model.gather(j).expect("gather refused");
+    }
+    model.at
 }
 
 #[test]
 fn reserved_slots_are_never_overwritten_before_their_gather() {
     let slots = 32;
     let budget = RingPrefetchPolicy::new(150, 8).budget(slots);
-    let mut sources = Vec::new();
-    for i in 0..120 {
-        sources.push(match i % 5 {
+    let kinds: Vec<Kind> = (0..120)
+        .map(|i| match i % 5 {
             0 if i / 5 < budget => Kind::Hit(i / 5),
             1 => Kind::Resident,
             _ => Kind::Copy,
-        });
-    }
-    let at = walk(slots, &sources);
-    for (i, kind) in sources.iter().enumerate() {
+        })
+        .collect();
+    let at = walk(slots, &kinds);
+    for (i, kind) in kinds.iter().enumerate() {
         match kind {
             Kind::Resident => assert_eq!(at[i], None),
             Kind::Hit(slot) => assert_eq!(at[i], Some(*slot), "a hit is consumed from its prefetched slot"),
@@ -183,10 +196,63 @@ fn without_prefetch_the_walk_is_the_literal_rotation() {
 
 #[test]
 fn a_ring_half_reserved_still_stages_every_copy() {
-    let slots = 32;
-    let mut sources: Vec<Kind> = (0..16).map(Kind::Hit).collect();
-    sources.extend([Kind::Copy; 100]);
-    sources.rotate_left(8); // copies before and after the hits
-    let at = walk(slots, &sources);
-    assert!(at.iter().all(Option::is_some));
+    let mut kinds: Vec<Kind> = (0..16).map(Kind::Hit).collect();
+    kinds.extend([Kind::Copy; 100]);
+    kinds.rotate_left(8); // copies before and after the hits
+    assert!(walk(32, &kinds).iter().all(Option::is_some));
+}
+
+#[test]
+fn a_prefetched_source_is_never_staged_again() {
+    let mut model = RingModel::new(8, &[Kind::Hit(3), Kind::Copy]);
+    model.stage(0).expect("a prefetched source needs no stage copy");
+    assert_eq!((model.at[0], model.ring[3]), (Some(3), SlotState::PREFETCHED), "its slot and state are untouched");
+    model.stage(1).unwrap();
+    assert_eq!(model.at[1], Some(0), "the next copy skips nothing but the reserved slot 3");
+    assert_eq!(stage_needed(false, false, true), Err(RingRefusal::SourceAlreadyStaged));
+    assert_eq!(stage_needed(false, true, true), Ok(false));
+    assert_eq!(stage_needed(true, false, false), Ok(false));
+}
+
+#[test]
+fn a_reserved_slot_is_skipped_until_its_gather_then_reused() {
+    let mut ring = [SlotState::PREFETCHED, SlotState::default(), SlotState::default()];
+    assert_eq!(stage_target(3, 0, |s| ring[s]), Ok(1), "slot 0 is reserved");
+    ring[1].staged();
+    ring[2].staged();
+    assert_eq!(stage_target(3, 1, |s| ring[s]), Err(RingRefusal::SlotNotGathered), "1 holds an unread copy");
+    assert!(ring[0].gathered(), "the gather releases the reservation");
+    assert_eq!(stage_target(3, 0, |s| ring[s]), Ok(0), "a gathered slot takes the next copy");
+    let all = [SlotState::PREFETCHED; 2];
+    assert_eq!(stage_target(2, 0, |s| all[s]), Err(RingRefusal::AllSlotsReserved));
+}
+
+#[test]
+fn a_gather_reads_a_slot_exactly_once() {
+    let mut slot = SlotState::default();
+    assert_eq!(slot.check_gather(), Err(RingRefusal::GatherSlotNotLive));
+    slot.staged();
+    assert_eq!(slot.check_gather(), Ok(()));
+    assert!(!slot.gathered(), "a staged slot was not reserved");
+    assert_eq!(slot.check_gather(), Err(RingRefusal::GatherSlotGathered));
+    let mut model = RingModel::new(4, &[Kind::Copy]);
+    assert_eq!(model.gather(0), Err(RingRefusal::GatherNoSlot), "a gather before the stage copy is refused");
+}
+
+#[test]
+fn every_refusal_has_its_own_trace_name() {
+    use RingRefusal::*;
+    let all =
+        [SourceAlreadyStaged, AllSlotsReserved, SlotNotGathered, GatherNoSlot, GatherSlotNotLive, GatherSlotGathered];
+    let mut names: Vec<&str> = all.iter().map(|r| r.check()).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), all.len());
+}
+
+#[test]
+fn the_drains_stay_context_wide_unless_detached() {
+    let policy = RingPrefetchPolicy::new(150, 8);
+    assert!(!policy.detach_drains);
+    assert!(policy.with_detached_drains(true).detach_drains);
 }
