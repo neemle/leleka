@@ -32,7 +32,7 @@ pub(crate) fn plan_hc_read(
 
 /// The per-row argument spans of the window rows; the attention half reads `inj2` and writes `inj`, the FFN the
 /// reverse.
-fn hc_read_rows(arena: &dyn ArenaMap, half: HcHalf, rows: Rows) -> Result<Vec<RowArgs>> {
+pub(super) fn hc_read_rows(arena: &dyn ArenaMap, half: HcHalf, rows: Rows) -> Result<Vec<RowArgs>> {
     let (inj_prev_name, inj_out_name) = match half {
         HcHalf::Attention => ("inj2", "inj"),
         HcHalf::Ffn => ("inj", "inj2"),
@@ -144,7 +144,7 @@ fn hc_read_down_buffered(cfg: &GrConfig, ct: usize, words: impl FnOnce() -> Vec<
     Launch::new(&chain::CHAIN, entry, LaunchExtent::new(blocks, [THREADS, 1, 1], shared), vec![A::Words(words())])
 }
 
-fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
+pub(super) fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
     if chain_gr {
         // 16 columns per block (160 blocks) with every load of the block's rows hoisted; chain_gr_up8 (320 blocks)
         // is the alternative shape

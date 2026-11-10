@@ -1009,6 +1009,30 @@
       },
       "group": "sm120-decode",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_gr_down_fused.cu",
+      "ptx": "crates/cuda-driver/src/sm120_gr_down_fused.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "policy": "precise (--fmad=true --ftz=false: the recipe of chain_window.cu, whose chain_gr_split + chain_gr_down_t2w8_nb4 this replaces bit for bit; claude/u5a-gr-down-fused: LELEKA_SM120_GR_DOWN_FUSED; plain C++ expressions on purpose, the contraction of mul + add is decided from the expression). Self-contained: it declares the 112-byte FusedGrArgs of the sealed chain kernels itself, so it takes no include profile",
+      "entries": [
+        "leleka_gr_down_fused_t2w8"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "crates/cuda-driver/src/original_verify_window_gr/fused_down.rs": [
+          "GR_DOWN_FUSED.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
     }
   ]
 }

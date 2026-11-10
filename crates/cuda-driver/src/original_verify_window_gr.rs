@@ -163,6 +163,9 @@ pub(crate) struct GrConfig {
     pub attr_down: Option<u32>,
     /// The same for `gr_down_staged_kernel`.
     pub attr_staged: Option<u32>,
+    /// `LELEKA_SM120_GR_DOWN_FUSED`, resolved by `fused_down::resolve` (off in `from_device`): the split and the tiled
+    /// chain down kernel of the staged read as one launch.
+    pub down_fused: bool,
 }
 
 /// What every gated-residual (GR) planner reads: the arena the spans come from, the window geometry and the
@@ -344,8 +347,11 @@ use assets::row_span;
 pub(crate) use assets::shared_attributes;
 #[allow(unused_imports)]
 pub(crate) use assets::tiled_down_geometry;
+#[path = "original_verify_window_gr/fused_down.rs"]
+pub(crate) mod fused_down;
 #[path = "original_verify_window_gr/plan_hc_read.rs"]
 mod plan_hc_read;
+pub(crate) use fused_down::plan_hc_read_launches;
 #[allow(unused_imports)]
 pub(crate) use plan_hc_read::plan_final_write;
 #[allow(unused_imports)]

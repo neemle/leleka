@@ -54,6 +54,7 @@ static Work new_work(const Inputs& in) {
     Work w{dev_floats((size_t) kTokensMax * D), dev_floats((size_t) kTokensMax * LR), dev_floats((size_t) kTokensMax * HC), dev_floats((size_t) kTokensMax * HC),
            dev_floats((size_t) kTokensMax * N), dev_floats((size_t) kTokensMax * D * 4)};
     CU_RT(cudaMemcpy(w.R, in.R0.data(), in.R0.size() * 4, cudaMemcpyHostToDevice));
+    CU_RT(cudaDeviceSynchronize());   // see reset_work: the memsets of dev_floats are on the default stream
     return w;
 }
 static void reset_work(const Work& w, const Inputs& in) {
@@ -61,6 +62,10 @@ static void reset_work(const Work& w, const Inputs& in) {
     CU_RT(cudaMemset(w.lo, 0xff, kTokensMax * LR * 4)); CU_RT(cudaMemset(w.rs, 0xff, kTokensMax * HC * 4));
     CU_RT(cudaMemset(w.inject_out, 0xff, kTokensMax * HC * 4)); CU_RT(cudaMemset(w.mixed, 0xff, (size_t) kTokensMax * N * 4));
     CU_RT(cudaMemset(w.scratch, 0xff, (size_t) kTokensMax * D * 4 * 4));
+    // The copies and memsets above run on the legacy default stream and the kernels on `s`, a non-blocking stream: the two are NOT ordered by the
+    // runtime, so a poison memset could land after (or beside) the kernel that was meant to overwrite it. That race, not the input values, made the
+    // first run's outputs NaN (0xffffffff). Wait for the poison before any launch.
+    CU_RT(cudaDeviceSynchronize());
 }
 
 static FusedGrArgs upstream_args(int t, const Work& w, const WeightSet& ws, const Inputs& in) {
@@ -288,6 +293,14 @@ static int run(int argc, char** argv) {
     for (auto& x : wd) x = bf16_bits(0.02f * nd(rng));
     for (auto& x : wu) x = bf16_bits(0.05f * nd(rng));
     for (auto& x : wi) x = bf16_bits(0.02f * nd(rng));
+    // the inputs are finite by construction (normal distributions, weights rounded to bf16); say so in the log, so a NaN in an output can only be a bug
+    {
+        size_t bad = 0;
+        for (const auto* v : {&bo, &inj, &wn, &c.in.R0}) for (float x : *v) bad += !std::isfinite(x);
+        for (const auto* v : {&wd, &wu, &wi}) for (uint16_t x : *v) bad += ((x & 0x7f80u) == 0x7f80u);
+        std::printf("inputs: %zu non-finite values (must be 0)\n", bad);
+        if (bad != 0) return 2;
+    }
     CU_RT(cudaMalloc((void**) &c.in.bo, bo.size() * 4)); CU_RT(cudaMemcpy(c.in.bo, bo.data(), bo.size() * 4, cudaMemcpyHostToDevice));
     CU_RT(cudaMalloc((void**) &c.in.inj, inj.size() * 4)); CU_RT(cudaMemcpy(c.in.inj, inj.data(), inj.size() * 4, cudaMemcpyHostToDevice));
     for (int i = 0; i < o.sets; ++i) {

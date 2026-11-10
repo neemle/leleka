@@ -341,5 +341,7 @@ fn names(log: &[String]) -> Vec<&str> {
 
 #[path = "tests/every_window_size_and_group.rs"]
 mod every_window_size_and_group;
+#[path = "tests/fused_gr_down.rs"]
+mod fused_gr_down;
 #[path = "tests/fused_qsa_prelude.rs"]
 mod fused_qsa_prelude;

@@ -86,6 +86,8 @@ pub(crate) const DEFAULT_ON_FUSED_QSA_PRELUDE: bool = false;
 // claude/verify-gdn-fused-kernels (original_verify_window_gdn_fused.rs): both off until a paired A/B and identity
 pub(crate) const DEFAULT_ON_FUSED_GDN: bool = false;
 pub(crate) const DEFAULT_ON_GDN_AB_UNROLL: bool = false;
+// claude/u5a-gr-down-fused (original_verify_window_gr/fused_down.rs): off until its identity run and a paired A/B
+pub(crate) const DEFAULT_ON_GR_DOWN_FUSED: bool = false;
 
 /// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
 /// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
@@ -130,6 +132,9 @@ pub struct Sm120Switches {
     pub fused_gdn: bool,
     /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `STRATA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
     pub gdn_ab_unroll: bool,
+    // ---- claude/u5a-gr-down-fused
+    /// `LELEKA_SM120_GR_DOWN_FUSED`: the hc split and down projection as one launch (`sm120_gr_down_fused.cu`).
+    pub gr_down_fused: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -176,6 +181,7 @@ impl Sm120Switches {
             fused_qsa_prelude: switch("LELEKA_SM120_FUSED_QSA_PRELUDE", DEFAULT_ON_FUSED_QSA_PRELUDE),
             fused_gdn: switch("LELEKA_SM120_FUSED_GDN", DEFAULT_ON_FUSED_GDN),
             gdn_ab_unroll: switch("LELEKA_SM120_GDN_AB_UNROLL", DEFAULT_ON_GDN_AB_UNROLL),
+            gr_down_fused: switch("LELEKA_SM120_GR_DOWN_FUSED", DEFAULT_ON_GR_DOWN_FUSED),
         }
     }
     /// The side-stream parts these switches ask for.
@@ -194,6 +200,7 @@ impl Sm120Switches {
             fused_qsa_prelude: s.fused_qsa_prelude,
             fused_gdn: s.fused_gdn,
             gdn_ab_unroll: s.gdn_ab_unroll,
+            gr_down_fused: s.gr_down_fused,
         }
     }
 }
