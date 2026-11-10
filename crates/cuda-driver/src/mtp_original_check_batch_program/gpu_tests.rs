@@ -81,8 +81,7 @@ struct Rig<'a> {
 }
 
 impl<'a> Rig<'a> {
-    fn new(context: &'a Context<'a>) -> Self {
-        let stream = context.native_batch_workspace().expect("workspace").blas().expect("blas").stream();
+    fn new(context: &'a Context<'a>, stream: usize) -> Self {
         let data: Vec<DeviceBuffer<'a>> = FLOATS.iter().map(|n| context.allocate(n * 4).expect("alloc")).collect();
         let blocks = context.allocate(BLOCKS * 36).expect("alloc");
         let status = context.allocate(WORDS * 4).expect("alloc");
@@ -100,8 +99,16 @@ impl<'a> Rig<'a> {
             })
             .collect();
         let batch = CheckBatchModules::load(context).expect("sealed batch asset");
+        Self { context, stream, data, blocks, status, checks, batch, singles: Self::load_singles(context) }
+    }
+
+    /// The separate guard kernels; loading a module needs the context current, as `CheckBatchModules::load` does.
+    fn load_singles(context: &Context<'_>) -> FM {
         let (ptx, entries) = symbols::ASSETS[TAIL_CHECKS];
-        Self { context, stream, data, blocks, status, checks, batch, singles: FM::load(ptx, entries).expect("singles") }
+        let guard = context.enter().expect("enter");
+        let singles = FM::load(ptx, entries).expect("single checks");
+        guard.finish().expect("pop");
+        singles
     }
 
     fn upload(&mut self, fault: &Fault) {
@@ -140,23 +147,37 @@ impl<'a> Rig<'a> {
     }
 }
 
+/// A readable name of a case for the verdict line.
+fn describe(fault: &Fault) -> String {
+    let floats = fault.floats.iter().enumerate().find_map(|(i, f)| f.map(|(at, x)| format!("floats[{i}][{at}]={x}")));
+    let scale = fault.scale.map(|(block, half, code)| format!("scale block {block} half {half} code {code:#06x}"));
+    floats.or(scale).unwrap_or_else(|| "clean".to_string())
+}
+
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn the_batched_guard_leaves_the_status_words_of_the_separate_launches() {
     let driver = Driver::load().expect("driver");
     let context = driver.device(0).expect("device").create_context(1usize << 30).expect("context");
-    let mut rig = Rig::new(&context);
+    // the workspace owns the stream: it must outlive every launch
+    let workspace = context.native_batch_workspace().expect("workspace");
+    let stream = workspace.blas().expect("blas").stream();
+    let mut rig = Rig::new(&context, stream);
     let guard = context.enter().expect("enter");
-    let (mut total, mut caught) = (0, 0);
+    let (mut total, mut caught, mut differ) = (0, 0, 0);
     for fault in faults() {
         rig.upload(&fault);
         let separate = rig.run(Rig::separate);
-        assert_eq!(rig.run(Rig::tail), separate, "tail interface");
-        assert_eq!(rig.run(Rig::prefix), separate, "prefix interface");
+        let (tail, prefix) = (rig.run(Rig::tail), rig.run(Rig::prefix));
+        let verdict = if tail == separate && prefix == separate { "equal" } else { "DIFFER" };
+        println!("CHECK-BATCH case {} status words {verdict} (separate {separate:?})", describe(&fault));
         total += 1;
         caught += usize::from(separate.iter().any(|w| *w != 0));
+        differ += usize::from(verdict == "DIFFER");
     }
     guard.finish().expect("pop");
+    println!("CHECK-BATCH summary: {total} cases, {caught} raise a flag, {differ} differ");
+    assert_eq!(differ, 0, "the batched guard must leave the separate launches' status words");
     assert_eq!(total - caught, 1, "exactly the clean case raises nothing");
 }
 
