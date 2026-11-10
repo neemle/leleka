@@ -33,7 +33,10 @@ pub(crate) struct AsyncApi {
     unregister: Unregister,
     stream_wait: Query,
     zero: Zero,
+    /// `cuMemcpyBatchAsync_v2` and `cuStreamWaitEvent`, resolved optionally (`None`: the per-copy path only).
+    batch: Option<batch_copy::BatchCopyApi>,
 }
+mod batch_copy;
 fn check(operation: &'static str, code: c_int) -> Result<()> {
     if code == 0 { Ok(()) } else { Err(Error::Driver { operation, code }) }
 }
@@ -70,6 +73,7 @@ impl AsyncApi {
             unregister: symbol!(library, c"cuMemHostUnregister", Unregister),
             stream_wait: symbol!(library, c"cuStreamSynchronize", Query),
             zero: symbol!(library, c"cuMemsetD8_v2", Zero),
+            batch: batch_copy::BatchCopyApi::resolve(&library),
             _library: library,
         })
     }

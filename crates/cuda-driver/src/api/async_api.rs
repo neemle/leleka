@@ -54,6 +54,15 @@ impl AsyncApi {
         let _ = stream.0;
         Err(Error::UnsupportedPlatform)
     }
+    pub(crate) fn can_batch(&self) -> bool {
+        false
+    }
+    pub(crate) fn copy_batch(&self, _: &mut crate::refill_batch_copy::BatchCall, _: Stream) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn wait_event(&self, _: Stream, _: Event) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
 }
 #[cfg(not(all(
     feature = "cuda-driver",

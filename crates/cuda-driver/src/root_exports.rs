@@ -19,7 +19,7 @@ pub use mtp_dense_kv::{
     CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalMixed,
     MtpOriginalQuery,
 };
-pub use original_expert_cache::OriginalExpertCache;
+pub use original_expert_cache::{OriginalExpertCache, RefillBatchOptions};
 pub use original_gpu_schedule::{
     OriginalCapture, OriginalCapturePolicy, OriginalEventKind, OriginalGpuEvent, OriginalGpuGraph, OriginalGpuStream,
     OriginalGraphFlight, OriginalGraphKey, OriginalGraphRegistry, OriginalGraphResources, OriginalStreamKind,

@@ -159,6 +159,12 @@ mod grouped_down_columns_gpu;
 #[allow(unsafe_code)]
 mod api;
 mod async_owned_copy;
+// The lent-slot refill's batched copies (`LELEKA_REFILL_BATCH`): the call plan (pure) and its issue.
+mod refill_batch_copy;
+pub use refill_batch_copy::RefillBatchReport;
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[path = "refill_batch_copy_gpu.rs"]
+mod refill_batch_copy_gpu;
 
 // Explicit experimental resident pipeline; original entry bodies remain unchanged.
 mod routed_resident_queue;
