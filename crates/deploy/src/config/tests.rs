@@ -349,3 +349,23 @@ fn expert_environment_wins_over_the_profile() {
     assert_eq!(env["LELEKA_ORIGINAL_SERVE_PCIE_FRAC"], "0.2");
     assert_eq!(env["LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS"], "auto");
 }
+
+#[test]
+fn the_expert_stream_starts_at_1536_rows_for_the_5090_profiles_only() {
+    // chunk residual hashes equal, prefill.read -180 ms at tails of 1.5-4k tokens (step ledger, row Q5)
+    for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
+        assert_eq!(
+            config(name)
+                .engine_environment()
+                .get("STRATA_PREFILL_STREAM_MIN")
+                .map(String::as_str),
+            Some("1536"),
+            "{name}"
+        );
+    }
+    assert!(
+        !config("rtx3080-16g")
+            .engine_environment()
+            .contains_key("STRATA_PREFILL_STREAM_MIN")
+    );
+}
