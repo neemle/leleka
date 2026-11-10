@@ -60,5 +60,7 @@ fn ple_addrs(key: PleKey) -> PleAddrs {
 
 #[path = "tests/head_mix_is_the_native.rs"]
 mod head_mix_is_the_native;
+#[path = "tests/head_mix_multi.rs"]
+mod head_mix_multi;
 #[path = "tests/tiled_down_projection_covers.rs"]
 mod tiled_down_projection_covers;

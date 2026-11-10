@@ -354,6 +354,10 @@ pub(crate) use plan_hc_read::plan_hc_read;
 pub(crate) use plan_hc_read::plan_head_mix;
 #[allow(unused_imports)]
 use plan_hc_read::write_row;
+#[path = "original_verify_window_gr/plan_head_mix_multi.rs"]
+mod plan_head_mix_multi;
+#[allow(unused_imports)]
+pub(crate) use plan_head_mix_multi::plan_head_mix_multi;
 #[path = "original_verify_window_gr/plan_ple_row.rs"]
 mod plan_ple_row;
 #[allow(unused_imports)]

@@ -1009,6 +1009,31 @@
       },
       "group": "sm120-decode",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_combine_vec4.cu",
+      "ptx": "crates/cuda-driver/src/sm120_combine_vec4.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify.cu; s11-s9-combine-headmix: upstream combine_k10_vec4, the first product rounded then one explicit fmaf per expert in order then the shared add, as the sealed mtp_full_combine does per column)",
+      "entries": [
+        "leleka_verify_combine_k10_vec4"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "original_verify_window_combine_head.rs": [
+          "COMBINE_VEC4.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
     }
   ]
 }

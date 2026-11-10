@@ -9,6 +9,8 @@ pub(crate) mod chain;
 #[path = "original_verify_diag.rs"]
 #[allow(unsafe_code)]
 mod diag;
+#[path = "original_verify/original_verify_window_combine_head.rs"]
+pub(crate) mod combine_head;
 #[path = "original_verify_window_draft.rs"]
 pub(crate) mod draft;
 pub(crate) mod finite_verdict;

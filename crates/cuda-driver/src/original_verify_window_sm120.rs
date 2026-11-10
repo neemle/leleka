@@ -86,6 +86,9 @@ pub(crate) const DEFAULT_ON_FUSED_QSA_PRELUDE: bool = false;
 // claude/verify-gdn-fused-kernels (original_verify_window_gdn_fused.rs): both off until a paired A/B and identity
 pub(crate) const DEFAULT_ON_FUSED_GDN: bool = false;
 pub(crate) const DEFAULT_ON_GDN_AB_UNROLL: bool = false;
+// claude/s11-s9-combine-headmix (original_verify_window_combine_head.rs): both off until identity and a paired A/B
+pub(crate) const DEFAULT_ON_COMBINE_VEC4: bool = false;
+pub(crate) const DEFAULT_ON_HEAD_MIX_MULTI: bool = false;
 
 /// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
 /// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
@@ -130,6 +133,11 @@ pub struct Sm120Switches {
     pub fused_gdn: bool,
     /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `STRATA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
     pub gdn_ab_unroll: bool,
+    // ---- claude/s11-s9-combine-headmix
+    /// `LELEKA_SM120_COMBINE_VEC4`: the routed-expert combine as upstream's float4 `combine_k10_vec4`.
+    pub combine_vec4: bool,
+    /// `LELEKA_SM120_HEAD_MIX_MULTI`: the final mixer of the window's tokens as one multi-token hc read.
+    pub head_mix_multi: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -176,6 +184,8 @@ impl Sm120Switches {
             fused_qsa_prelude: switch("LELEKA_SM120_FUSED_QSA_PRELUDE", DEFAULT_ON_FUSED_QSA_PRELUDE),
             fused_gdn: switch("LELEKA_SM120_FUSED_GDN", DEFAULT_ON_FUSED_GDN),
             gdn_ab_unroll: switch("LELEKA_SM120_GDN_AB_UNROLL", DEFAULT_ON_GDN_AB_UNROLL),
+            combine_vec4: switch("LELEKA_SM120_COMBINE_VEC4", DEFAULT_ON_COMBINE_VEC4),
+            head_mix_multi: switch("LELEKA_SM120_HEAD_MIX_MULTI", DEFAULT_ON_HEAD_MIX_MULTI),
         }
     }
     /// The side-stream parts these switches ask for.
@@ -194,6 +204,8 @@ impl Sm120Switches {
             fused_qsa_prelude: s.fused_qsa_prelude,
             fused_gdn: s.fused_gdn,
             gdn_ab_unroll: s.gdn_ab_unroll,
+            combine_vec4: s.combine_vec4,
+            head_mix_multi: s.head_mix_multi,
         }
     }
 }
