@@ -62,6 +62,8 @@ pub(crate) use original_verify_gpu_plan_methods::{PlanEntryShape, encode_plan_bl
 mod cpu_sink_publish_gpu_plan;
 #[path = "original_verify_gpu_plan/plan_phases.rs"]
 mod plan_phases;
+#[path = "original_verify_gpu_plan/plan_tier_tally.rs"]
+mod plan_tier_tally;
 #[allow(unused_imports)]
 pub(crate) use cpu_sink_publish_gpu_plan::dma_options;
 #[path = "original_verify_gpu_plan/dma_options_for.rs"]
