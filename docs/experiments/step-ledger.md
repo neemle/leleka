@@ -188,7 +188,7 @@ Computed by `scripts/e2e/codex/speed/ledger_counts.py` (2026-11-10): 92 rows. Th
 
 | status | rows | device | hex-finish | both |
 | --- | ---: | ---: | ---: | ---: |
-| open | 48 | 25 | 22 | 1 |
+| open | 47 | 24 | 22 | 1 |
 | fixing | 15 | 11 | 3 | 1 |
 | fixed | 10 | 10 | 0 | 0 |
 | proved-equal | 20 | 18 | 2 | 0 |
