@@ -13,8 +13,8 @@ restart_holder() {
   rmdir "$HOME/work/gpu-runs/MODEL.lock" 2>/dev/null   # ours, if the payload died holding it
   rm -f "$H/jobs/STOP" "$H/jobs/READY"
   # the restarted holder must not inherit this window's CMP_* settings (it passes its environment on to every later queue stub: cmp-van-r2 once ran as VANL because of it)
-  ( cd "$H" && unset CMP_ARM CMP_TASKS CMP_OPTIONAL CMP_REPS CMP_VANILLA_LOSSY CMP_WALL CMP_ROUNDS CMP_RUN CMP_TARBALL && setsid nohup bash /data/leleka-e2e/single-copy/tools/single-copy-holder.sh > "$H/holder3.out" 2>&1 < /dev/null & )
-  note "window $LABEL over: holder restarted with single-copy-holder.sh (holder3.out); queue open again"
+  ( cd "$H" && unset CMP_ARM CMP_TASKS CMP_OPTIONAL CMP_REPS CMP_VANILLA_LOSSY CMP_WALL CMP_ROUNDS CMP_RUN CMP_TARBALL && setsid nohup HOLDER_MEMFD=sparse bash /data/leleka-e2e/prefill-latency/tools/pf_holder_sparse.sh > "$H/holder3.out" 2>&1 < /dev/null & )
+  note "window $LABEL over: holder restarted SPARSE with pf_holder_sparse.sh (holder3.out; the full single-copy-holder.sh refilled the memfd to 51.5 GiB after every window); queue open again"
 }
 trap restart_holder EXIT
 note "window $LABEL: waiting for the holder to end (jobs/STOP is set), then cmp_codex_job.sh: arm=${CMP_ARM:-?} reps=[${CMP_REPS:-}] tasks=[${CMP_TASKS:-}]"

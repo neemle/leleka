@@ -42,6 +42,17 @@ spd_watch() { for _ in $(seq 1 30000); do n=$(wc -l <"$1" 2>/dev/null || echo 0)
 log() { echo "[spd $(date -u +%T)] $*"; }
 note() { echo "[$(date -u +%FT%TZ)] [DEV spd-gap] $*" >>/data/leleka-e2e/decode/notes.md; }
 readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs the holder's sealed memfd"; exit 3; }
+# Guard (as pf_ab_job.sh): the shipped profiles read only the PLE extents (~15 GiB). A holder that sealed the whole archive makes `leleka up` refuse
+# ("a second copy of model bytes") and inflates host memory: restart the lab holder sparse and queue this job again.
+ALLOC_GIB=$(( $(stat -L -c %b "/proc/self/fd/$FD") / 2097152 ))
+if [ "${SPD_ALLOW_FULL_MEMFD:-0}" != 1 ] && [ "$ALLOC_GIB" -gt "${SPD_MEMFD_MAX_GIB:-20}" ]; then
+  JOBF=$(ls "$G"/holder2/jobs/*.running 2>/dev/null | head -1); JOBN=$(basename "${JOBF%.running}")
+  [ -n "$JOBN" ] || { echo "memfd is not sparse ($ALLOC_GIB GiB) and the queue entry of this job is unknown"; exit 3; }
+  echo "[spd] memfd is not sparse ($ALLOC_GIB GiB > ${SPD_MEMFD_MAX_GIB:-20}): restarting the lab holder sparse and queueing $JOBN again"
+  touch "$G/holder2/jobs/STOP"
+  ( eval "exec ${FD}>&-"; setsid nohup bash /data/leleka-e2e/prefill-latency/tools/pf_sparse_requeue.sh "$JOBN" > "/data/leleka-e2e/spd-gap/window-requeue-$JOBN.launch" 2>&1 < /dev/null & )
+  exit 0
+fi
 [ -d "$G/MODEL.lock" ] || { echo "MODEL.lock is not held"; exit 3; }
 P=$CMP/ours-pkg; AS=$CMP/ours-assets; ST=$CMP/ours-state; PFX=$CMP/ours-prefix; BIN=${SPD_BIN:-$P/bin}
 [ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the codex-compare release state is not prepared"; exit 3; }
