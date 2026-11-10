@@ -237,16 +237,23 @@ pub fn stage_needed(no_copy: bool, prefetched: bool, has_slot: bool) -> Result<b
     if has_slot { Err(RingRefusal::SourceAlreadyStaged) } else { Ok(true) }
 }
 
-/// The slot `stage_one` copies into from `start`: the next unreserved one, refused when every slot is reserved or when
-/// that slot still holds a copy no gather read (the literal ring never gets there; with reserved slots the stage-ahead
-/// walk waits instead, see `stage_room`).
+/// The slot `stage_one` copies into: the first one from `start` (in ring order, wrapping) that no prefetched source
+/// holds and that is free (never filled, or its copy already gathered). Refused when every slot is reserved, or when
+/// every unreserved slot still holds a copy no gather read; the stage-ahead walk then waits for a gather
+/// (`Ring::stage_room`).
+///
+/// The literal ring always finds `start` itself: its copies and gathers run in the same order and its lookahead is one
+/// slot short of the ring, so the next slot in order holds the oldest copy, already gathered. With prefetched sources
+/// the copies skip the hits, the slot order is no longer the gather order, and the next slot in order can hold a copy
+/// of an earlier source of the same layer that is not gathered yet (PET.1: layers 46/47, 410-460 sources on 384 slots,
+/// `stage.slot_not_gathered` with no slot reserved); the search skips it.
 pub fn stage_target(slots: usize, start: usize, state: impl Fn(usize) -> SlotState) -> Result<usize, RingRefusal> {
-    let sl = next_unreserved_slot(start, slots, |s| state(s).reserved).ok_or(RingRefusal::AllSlotsReserved)?;
-    let target = state(sl);
-    if target.live && !target.gathered {
-        return Err(RingRefusal::SlotNotGathered);
-    }
-    Ok(sl)
+    next_unreserved_slot(start, slots, |s| state(s).reserved).ok_or(RingRefusal::AllSlotsReserved)?;
+    let free = |s: usize| {
+        let target = state(s);
+        !target.reserved && (!target.live || target.gathered)
+    };
+    (0..slots).map(|step| (start + step) % slots).find(|s| free(*s)).ok_or(RingRefusal::SlotNotGathered)
 }
 
 #[cfg(test)]
