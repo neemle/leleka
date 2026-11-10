@@ -87,6 +87,7 @@ for v in $VARS; do
     W4) export LELEKA_ADAPT_MARGIN=1.0;;                  # swap on a smaller count lead (default 1.5)
     X) export LELEKA_ADAPT_TIE_SPREAD=on;;   # equal-gain swaps share the 96-swap cap across layers (needs a binary with the switch: SPD_BIN)
     C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY) [ "$vb" != C ] && export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1; { [ "$vb" = CM ] || [ "$vb" = CU ]; } && export LELEKA_SM120_SIDE_MIXER=1; { [ "$vb" = CF ] || [ "$vb" = CU ]; } && export LELEKA_DRAFT_FUSED_COMMIT=on; { [ "$vb" = CN ] || [ "$vb" = CT ] || [ "$vb" = CU ]; } && export LELEKA_SM120_SIDE_QSA=1; { [ "$vb" = CE ] || [ "$vb" = CT ] || [ "$vb" = CU ]; } && export LELEKA_SM120_SIDE_SHARED=1; { [ "$vb" = CQ ] || [ "$vb" = CY ]; } && export LELEKA_SM120_FUSED_QSA_PRELUDE=1; { [ "$vb" = CG ] || [ "$vb" = CY ]; } && export LELEKA_SM120_FUSED_GDN=1; [ "$vb" = CV ] && export LELEKA_SM120_GDN_AB_UNROLL=1; { [ "$vb" = CA ] || [ "$vb" = CY ]; } && export LELEKA_SM120_ACCEPT_ON_DEVICE=1; [ "$vb" = CY ] && export LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_DRAFT_FUSED_COMMIT=on; export CUDA_INJECTION64_PATH=$DRT/tools/libleleka_cupti_trace.so LELEKA_CUPTI_TRIGGER=$D/cupti.trigger LCT_MAX_SECONDS=60 LD_LIBRARY_PATH=$DRT/cupti/lib:$LD_LIBRARY_PATH;;   # one CUPTI kernel window (WIN_S seconds) over request SPD_TRIG_AT of the replay; a profiling run, never an A/B arm
+    CP|CS|CH|CD|CZ) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_DRAFT_FUSED_COMMIT=1; { [ "$vb" = CS ] || [ "$vb" = CZ ]; } && export LELEKA_SM120_COMBINE_VEC4=1; { [ "$vb" = CH ] || [ "$vb" = CZ ]; } && export LELEKA_SM120_HEAD_MIX_MULTI=1; { [ "$vb" = CD ] || [ "$vb" = CZ ]; } && export LELEKA_SM120_GR_DOWN_FUSED=1; export CUDA_INJECTION64_PATH=$DRT/tools/libleleka_cupti_trace.so LELEKA_CUPTI_TRIGGER=$D/cupti.trigger LCT_MAX_SECONDS=60 LD_LIBRARY_PATH=$DRT/cupti/lib:$LD_LIBRARY_PATH;;   # CUPTI windows of the 5090 profile set as the profiles now carry it (CP, the control) and CP + one new verify switch each: CS combine vec4 (S11), CH head mix multi (S9), CD fused hc down (U5a), CZ all three
     P) export LELEKA_SERVE_PROFILE=1 STRATA_VERIFY_PROFILE=1;;
     Q) export LELEKA_SERVE_PROFILE=1 LELEKA_BRINGUP_TRACE=1 LELEKA_PREFILL_PROFILE_SYNC=1;;   # per-stage prefill timing (not for A/B pairs: the sync drains change timings)
     M) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1;;
@@ -130,11 +131,11 @@ for v in $VARS; do
     done
     touch "$D/replay.jsonl"
   else
-  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY) cupti_arm=1;; *) cupti_arm=0;; esac
+  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY|CP|CS|CH|CD|CZ) cupti_arm=1;; *) cupti_arm=0;; esac
   if [ $cupti_arm = 1 ]; then spd_watch "$D/replay.jsonl" "$D/cupti.trigger" "$D" "$TRIG_AT" & WATCH_PID=$!; fi
   python3 -I "$SPD/tools/replay_hash.py" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay.jsonl" --max-requests "$MAXR" >"$D/replay.out" 2>&1
   log "replay rc=$? $(wc -l <"$D/replay.jsonl") requests"
-  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY) cupti_arm=1;; *) cupti_arm=0;; esac
+  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY|CP|CS|CH|CD|CZ) cupti_arm=1;; *) cupti_arm=0;; esac
   if [ $cupti_arm = 1 ]; then for _ in $(seq 1 60); do [ -e "$D/cupti.trigger.done" ] && break; sleep 1; done; kill "$WATCH_PID" 2>/dev/null; fi
   fi
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
