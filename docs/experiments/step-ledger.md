@@ -254,4 +254,5 @@ Naming rule (owner 2026-11-09): `<area>-<what it measures>-<arm or step>`, in wo
 | (new) | `prefill-gdn-tensor-core-profile` | `gdn` stage per chunk, shipped (AP) against tensor-core scan (GTP), replay of 30 requests | U1 |
 | (new) | `host-decode-graph-reuse-identity-and-profile` | Q7: replay hashes and draft trace equal to shipped with `LELEKA_DECODE_GRAPH_REUSE=1`, and the `decode.assemble`/`decode.reuse`/`record.*` spans; package `pkg-s6` (commit `2a1f2eccf`) | Q7 |
 | (new) | `prefill-prefix-park-async-fix-identity-and-profile` | rerun of the parking identity (reuse) and sections after the ASYNC admission fix; package `pkg-s8` (commit `4fef1b009`) | B3 |
+| (new) | `host-draft-chain-gate-diagnosis` | which condition keeps the pipelined draft chain from engaging (`mtp.chain_gate.*` counters), and the step-graph node count with the check merge; package `pkg-s9` (commit `4b0f87bf0`) | O9, O8 |
 | `pr-van` | removed | empty-request probe on VANL; vanilla is not re-measured (owner 2026-11-09) | A1-A3 |
