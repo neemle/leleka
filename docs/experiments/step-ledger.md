@@ -135,8 +135,8 @@ Windows of request 29 of the VANL `nestng-crm-r2` replay, 15 s each, binary `bin
 | --- | --- | --- | --- | --- | --- | --- |
 | mixer phase, us per layer | 117.2 / 127.1 / 138.8 / 156.4 / 171.5 | -0.6 / -1.1 / -1.6 / -2.2 / -2.8 | -1.6 / -1.3 / -1.6 / -1.3 / -0.8 | -1.3 / -1.8 / -2.8 / -3.3 / -3.7 | +0.2 / +0.2 / 0 / 0 / -0.3 | not windowed |
 | same, ms per graph (x47) | 5.5 / 6.0 / 6.5 / 7.4 / 8.1 | -0.03 / -0.05 / -0.08 / -0.10 / -0.13 | -0.075 / -0.06 / -0.075 / -0.06 / -0.04 | -0.06 / -0.085 / -0.13 / -0.155 / -0.17 | 0 | |
-| QSA kernels, us per graph (launches) | 871 (192) / 974 (204) / 1046 (216) / 1118 (228) / 1255 (240) | +23 (192) / +21 (192) / +11 (192) / +3 (192) / -18 (192) | +5 / +7 / +5 / +2 / 0 | +1 / 0 / 0 / +6 / -24 | +6 / +5 / -2 / 0 / -21 | attention role 1.125 ms against ours 1.357 (K6) |
-| GDN kernels, us per graph (launches) | 430 (108) / 529 / 628 / 721 / 816 | +1 / +1 / +1 / +2 / +1 | -78 (36) / -74 / -82 / -70 / -60 | -63 / -93 / -137 / -177 / -168 | +1 / +1 / 0 / 0 / 0 | GDN role 0.759 ms against ours 0.914 (K7) |
+| QSA kernels, us per graph (launches) | 871 (192) / 974 (204) / 1046 (216) / 1118 (228) / 1255 (240) | +23 (192) / +21 (192) / +11 (192) / +3 (192) / -18 (192) | +5 / +7 / +5 / +1 / +1 | +1 / 0 / 0 / +6 / -24 | +6 / +5 / -1 / -1 / -21 | attention role 1.125 ms against ours 1.357 (K6) |
+| GDN kernels, us per graph (launches) | 430 (108) / 529 / 628 / 721 / 816 | +1 / +1 / +1 / +2 / +2 | -78 (36) / -74 / -82 / -70 / -60 | -63 / -93 / -137 / -177 / -168 | +1 / +1 / 0 / +1 / +1 | GDN role 0.759 ms against ours 0.914 (K7) |
 | accept: graph end to first draft kernel, us | 275 / 297 / 353 / 324 / 386 | n/a | n/a | n/a | 287 / 291 / 296 / 354 / 346 (no consistent sign) | vanilla decides on the host as well |
 | profile set CY.1 (side streams + everything), mixer us per layer | | | | | | CY.1: 108.4 / 116.6 / 126.3 / 143.2 / 155.6 (-8.8 .. -15.9 against CL.2, mostly the side streams) |
 
