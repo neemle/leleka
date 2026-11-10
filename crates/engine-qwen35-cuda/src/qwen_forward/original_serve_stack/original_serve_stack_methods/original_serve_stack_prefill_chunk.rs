@@ -78,11 +78,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// request deferred, taken before the next request can start. Nothing ran on the device since the decode ended,
     /// so the parked bytes are those `prefix_after_decode` would have taken. Its profile sections are reported on
     /// their own line, `park_deferred`.
-    pub(crate) fn prefix_after_response(&mut self) {
-        if self.state.broken.is_some() {
-            return;
+    ///
+    /// Returns whether a checkpoint was deferred and attempted (the prefix summary has changed).
+    pub(crate) fn prefix_after_response(&mut self) -> bool {
+        if self.state.broken.is_some() || !self.prefix.as_ref().is_some_and(PrefixServe::has_deferred_tail) {
+            return false;
         }
-        let Some(mut prefix) = self.prefix.take() else { return };
+        let Some(mut prefix) = self.prefix.take() else { return false };
         {
             let _span = profile::span("prefix.after_response");
             let taken = prefix.after_response(self);
@@ -91,6 +93,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.prefix = Some(prefix);
         self.note_memory();
         profile::report("park_deferred");
+        true
     }
 
     /// The prefix cache after a published chunk: a checkpoint at the grid point if the policy wants one. A checkpoint

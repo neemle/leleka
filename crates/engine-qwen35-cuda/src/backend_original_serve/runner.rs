@@ -1,7 +1,7 @@
 //! Moved out of the parent file by STRA-338 (same module path as before).
 
 use super::super::{
-    ActiveGuard, BackendError, Command, ErrorCode, FinishReason, GENERATION_TIMEOUT, GenerationEvent,
+    ActiveGuard, BackendError, Command, DeferredTail, ErrorCode, FinishReason, GENERATION_TIMEOUT, GenerationEvent,
     GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, QUEUE, Reply, Shared,
     Tokenizer, Usage, Utf8Pending, clock_seed, emit_event, emit_terminal, exhausted, invalid, load_failure,
     prepare_prompt, request_sampler, unavailable,

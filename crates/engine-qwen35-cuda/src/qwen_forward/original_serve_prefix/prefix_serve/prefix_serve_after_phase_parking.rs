@@ -190,6 +190,11 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.take_decode_tail(device, consumed, keep)
     }
 
+    /// A request left its end-of-decode checkpoint for `after_response`.
+    pub(in super::super::super) fn has_deferred_tail(&self) -> bool {
+        self.pending_tail.is_some()
+    }
+
     /// After the response of the request that deferred its end-of-decode checkpoint: take it now. The session stands
     /// where the decode left it (nothing ran on the device since), so this is the checkpoint `after_decode` would
     /// have taken. `None`: nothing was deferred.
