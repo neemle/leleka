@@ -5,17 +5,10 @@
 use super::*;
 
 /// `LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA=1` (EXPERIMENTAL, diagnostic, wrong outputs): the copy ring issues no
-/// expert copies, so a profile shows the ring's compute alone. `=N` with N > 1 skips only after the first N real
-/// copies, so the ring slots hold real expert blobs by then (a cold boot's slots are uninitialised and the finite
-/// guards refuse them). Never set in serving.
+/// expert copies, so a profile shows the ring's compute alone. Never set in serving.
 pub(super) fn skip_expert_dma() -> bool {
-    static AFTER: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    static COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let after = *AFTER.get_or_init(|| {
-        let value = std::env::var("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").ok()?;
-        value.parse::<u64>().ok().filter(|&n| n >= 1)
-    });
-    after.is_some_and(|n| n == 1 || COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= n)
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").is_some_and(|v| v == "1"))
 }
 #[cfg(not(all(
     feature = "cuda-driver",

@@ -128,8 +128,8 @@ impl Profile {
 /// kernel switches, LELEKA_DRAFT_* the draft-round ones (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the
 /// GGUF PLE row reader (`kar_source: none`), LELEKA_PREFILL_* the prompt-prefill switches (the loan ladder,
 /// docs/prefill-throughput.md), LELEKA_PREFIX_* the prefix-cache parking and LELEKA_DECODE_* the decode graph reuse
-/// (docs/experiments/step-ledger.md rows B3, Q7), STRATA_PREFILL_STREAM_MIN the chunk size from which the prompt streams
-/// every non-resident expert (row Q5); every other switch is a serve-stack one.
+/// (docs/experiments/step-ledger.md rows B3, Q7), STRATA_PREFILL_STREAM_MIN the chunk size from which the prompt
+/// streams every non-resident expert (row Q5); every other switch is a serve-stack one.
 /// The name prefixes a profile `engine_env` key may start with.
 const ENGINE_ENV_PREFIXES: [&str; 9] = [
     "LELEKA_ORIGINAL_SERVE_",
