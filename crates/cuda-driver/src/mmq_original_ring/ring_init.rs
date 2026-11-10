@@ -160,7 +160,27 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             let resident = self.resident_blob(spans[0].expert() as usize, plan)?;
             self.sources.push(Source { spans, resident, slot: None, job: None, entry: None, dest: None });
         }
+        self.trace_routes(plan);
         Ok(())
+    }
+
+    /// `LELEKA_PREFILL_ROUTE_TRACE=1`: one line per layer and chunk with the routed experts and the ones that are not
+    /// resident (512-bit masks in hex, a byte per eight experts), for an offline prefetch study.
+    fn trace_routes(&self, plan: &RingPlan) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("LELEKA_PREFILL_ROUTE_TRACE").is_ok_and(|v| v == "1")) {
+            return;
+        }
+        let (mut routed, mut missing) = ([0u8; 64], [0u8; 64]);
+        for source in &self.sources {
+            let e = source.spans[0].expert() as usize;
+            routed[e / 8] |= 1 << (e % 8);
+            if source.resident.is_none() {
+                missing[e / 8] |= 1 << (e % 8);
+            }
+        }
+        let hex = |m: &[u8; 64]| m.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        eprintln!("PREFILL-ROUTE layer={} routed={} missing={}", plan.layer, hex(&routed), hex(&missing));
     }
 
     fn check_source_spans(
