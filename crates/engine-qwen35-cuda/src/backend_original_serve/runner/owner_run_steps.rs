@@ -182,7 +182,7 @@ pub(super) fn serve_generate(
     command: (LoadedModel, GenerationRequest, Arc<AtomicBool>, Reply<GenerationStream>),
 ) -> Result<(), BackendError> {
     let (candidate, request, cancel, reply) = command;
-    let _guard = ActiveGuard(env.shared);
+    let guard = ActiveGuard(env.shared);
     let prompt = match admit_generate(env, &candidate, &request) {
         Ok(prompt) => prompt,
         Err(error) => {
@@ -200,7 +200,22 @@ pub(super) fn serve_generate(
         return Ok(());
     };
     run_generation(env, owner, (&sink, &cancel), &prompt, &request);
+    guard.release_then(&mut AfterResponse { owner, shared: env.shared });
     Ok(())
+}
+
+/// The owner after a request's terminal event: the end-of-decode prefix checkpoint it deferred
+/// (`LELEKA_PREFIX_PARK_ASYNC`), then the prefix summary with the new node in it.
+struct AfterResponse<'a, 'b, 'c> {
+    owner: &'a mut Stack<'b, 'c>,
+    shared: &'a Shared,
+}
+impl DeferredTail for AfterResponse<'_, '_, '_> {
+    fn run_deferred_tail(&mut self) {
+        if self.owner.prefix_after_response() {
+            publish_prefix_summary(self.owner, self.shared);
+        }
+    }
 }
 
 fn stack_unavailable() -> GenerationTerminal {
@@ -231,8 +246,6 @@ fn run_generation(
         }
     };
     let _ = emit_terminal(sink, terminal, clock);
-    // the response is out: an end-of-decode checkpoint the request deferred (LELEKA_PREFIX_PARK_ASYNC) is taken now
-    owner.prefix_after_response();
     publish_prefix_summary(owner, shared);
     if let Some(lost) = owner.health() {
         // a lost physical owner cannot be repaired in place: stop serving, keep the process
