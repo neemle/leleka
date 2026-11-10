@@ -56,6 +56,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let next = (sl + 1) % self.slots.len();
         self.stage_wait_slot(sl)?;
         let new_dest = self.stage_copy(index, sl, formats)?;
+        profile_copied(formats)?;
         self.stage_record(index, sl, new_dest)?;
         self.stage_next = next;
         Ok(())
@@ -235,4 +236,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         self.sources[index].dest = new_dest;
         Ok(())
     }
+}
+
+/// `LELEKA_SERVE_PROFILE`: the count of experts copied over PCIe (the call count of `ring.copied_mb`) and their MB.
+fn profile_copied(formats: [MmqFormat; 3]) -> Result<()> {
+    if crate::host_profile::enabled() {
+        let blob = formats[0].layout(1)?.raw_weight * 2 + formats[2].layout(1)?.raw_weight;
+        crate::host_profile::add("ring.copied_mb", blob as f64 / 1e6);
+    }
+    Ok(())
 }
