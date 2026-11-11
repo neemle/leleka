@@ -67,6 +67,8 @@ Round-level totals first (they are the sum of the steps below).
 
 ## C2. Verify graph: embed, 48 layers (mixer half, FFN half), final write and head
 
+**Rule from the stage A/B `decode-stage-group-ab-profile-set-pb-vs-pn` (2026-11-11, n=5): a device section delta does not carry into the round while the critical path is the arrival of the CPU/PCIe rows (host/tier, V2 +0.94 ms).** PB (before the stage) against PN (+ QSA prelude, fused commit, COMBINE_VEC4; about -0.45 ms/round by CUPTI sections): decode tok/s +0.30 % (CI -0.95..+1.55), end-to-end -0.85 % (CI -2.45..+0.76), ms/round +0.09 % (CI -4.08..+4.26), VRAM hit -0.29 points (same 12,192 slots); nothing is resolved and the upper decode bound (+1.55 %) does not confirm the expected +2.3 %. Do not extend new device-only steps without evidence that they are on the critical path of the round (layers without a CPU/PCIe wait, or a graph that is the bottleneck); the open levers are in host/tier (V2/V5/V7, H1-H7, pcie share). Orchestrator decision 2026-11-11.
+
 Structure first, then the layer steps in graph order: embed (R7), mixer half (V3 and the kernels in it), FFN half (V2/V4 and the kernels in it), tail (R8).
 
 | id | step | LEL | VANL | difference | source | owner | status |
