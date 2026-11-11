@@ -293,6 +293,7 @@ pub(in crate::qwen_forward) use split_group_pcie::pcie_locked_only;
 pub(in crate::qwen_forward) use split_group_pcie::split_group_pcie;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use split_group_pcie::{PcieSplitPolicy, RoutedGroup};
+mod cross_layer_potential;
 mod swap_tie_order;
 pub(in crate::qwen_forward) use swap_tie_order::TieOrder;
 mod span_cache_and_pcie_lag;
