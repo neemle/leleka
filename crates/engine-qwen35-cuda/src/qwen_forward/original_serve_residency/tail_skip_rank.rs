@@ -82,11 +82,11 @@ impl ExpertTierConfig {
             // (`LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130`) until its own arm measures it.
             decode_reserve_mib: 300,
             // the PCIe share that equalises the legs when the CPU pool and the DMA share the host's memory ceiling
-            // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at the auto-sized cache, equal at
-            // 2048 slots)
+            // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at auto-sized cache, equal at 2048 slots)
             pcie_frac: 0.45,
             pcie_frac_set: false,
             pcie_mode: PcieMode::Auto,
+            strata_pcie_auto: None,
             adapt_every: 4,
             adapt_swaps: 96,
             prefill_borrow: true,
@@ -152,6 +152,7 @@ impl ExpertTierConfig {
         let mut config = Self::off();
         config.read_placement(env)?;
         config.read_pcie(env)?;
+        config.read_strata_pcie_auto(env)?;
         config.read_adaptation(env)?;
         config.read_seed(env)?;
         config.read_seed_shape(env)?;
@@ -182,6 +183,23 @@ impl ExpertTierConfig {
                 _ => return Err(Error::InvalidDimension),
             };
         }
+        Ok(())
+    }
+    /// `_PCIE_AUTO` (`on` | `off`, also `yes`/`1` and `no`/`0`; anything else is refused) with `_PCIE_LINK_GBPS`
+    /// (a bandwidth above 0 and up to 1000, checked even while the switch is off).
+    fn read_strata_pcie_auto(&mut self, env: &impl EnvSource) -> Result<()> {
+        let link = match serve_var(env, "PCIE_LINK_GBPS") {
+            Some(v) => v.parse::<f64>().map_err(|_| Error::InvalidDimension)?,
+            None => strata_pcie_auto::DEFAULT_LINK_GBPS,
+        };
+        if !(link > 0.0 && link <= 1000.0) {
+            return Err(Error::InvalidDimension);
+        }
+        self.strata_pcie_auto = match serve_var(env, "PCIE_AUTO").as_deref() {
+            None | Some("off" | "no" | "0") => None,
+            Some("on" | "yes" | "1") => Some(link),
+            Some(_) => return Err(Error::InvalidDimension),
+        };
         Ok(())
     }
     fn read_adaptation(&mut self, env: &impl EnvSource) -> Result<()> {

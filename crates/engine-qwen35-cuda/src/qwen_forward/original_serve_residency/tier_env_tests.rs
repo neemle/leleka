@@ -111,3 +111,34 @@ fn the_profile_path_is_kept_as_set_without_a_check() {
     assert_eq!(read(&[("EXPERT_PROFILE", "/p/x.strp")]).unwrap().profile, Some(PathBuf::from("/p/x.strp")));
     assert_eq!(read(&[("EXPERT_PROFILE", "")]).unwrap().profile, Some(PathBuf::from("")));
 }
+
+#[test]
+fn strata_pcie_auto_is_off_unless_asked_and_its_link_has_a_default() {
+    assert_eq!(read(&[]).unwrap().strata_pcie_auto, None);
+    let link = Some(super::strata_pcie_auto::DEFAULT_LINK_GBPS);
+    for (value, want) in [("on", link), ("yes", link), ("1", link), ("off", None), ("no", None), ("0", None)] {
+        assert_eq!(read(&[("PCIE_AUTO", value)]).map(|c| c.strata_pcie_auto), Ok(want), "{value:?}");
+    }
+    for value in ["", "ON", "true", "lag", "2"] {
+        assert!(read(&[("PCIE_AUTO", value)]).is_err(), "{value:?}");
+    }
+}
+
+#[test]
+fn the_pcie_link_is_a_positive_bandwidth_up_to_a_thousand() {
+    assert_eq!(read(&[("PCIE_AUTO", "on"), ("PCIE_LINK_GBPS", "26.5")]).map(|c| c.strata_pcie_auto), Ok(Some(26.5)));
+    assert_eq!(read(&[("PCIE_LINK_GBPS", "26.5")]).map(|c| c.strata_pcie_auto), Ok(None), "no switch, no controller");
+    for value in ["0", "-1", "1000.5", "NaN", "inf", "x", ""] {
+        assert!(read(&[("PCIE_LINK_GBPS", value)]).is_err(), "{value:?}");
+        assert!(read(&[("PCIE_AUTO", "on"), ("PCIE_LINK_GBPS", value)]).is_err(), "{value:?}");
+    }
+}
+
+#[test]
+fn the_controller_exists_only_for_the_switch_and_the_fixed_share_is_untouched() {
+    let off = ExpertTierConfig::off();
+    assert!(ResidencyState::new(&off).strata_pcie_link_gbps.is_none());
+    let on = ExpertTierConfig { strata_pcie_auto: Some(30.0), ..off.clone() };
+    assert_eq!(ResidencyState::new(&on).strata_pcie_link_gbps, Some(30.0));
+    assert_eq!(on.pcie_num(), off.pcie_num(), "the start share is the configured one");
+}

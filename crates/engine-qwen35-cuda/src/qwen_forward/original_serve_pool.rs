@@ -170,6 +170,14 @@ pub(in crate::qwen_forward) struct CpuExpertPool<'a> {
     direct: Option<DirectTier>,
     legacy: Option<CpuMissWorkspace>,
     crosscheck: CrosscheckCounts,
+    /// What the last direct group spent in the worker pool (read by the PCIe share controller).
+    last_group: ComputeSample,
+}
+/// The worker pool's wall time in one group and the distinct experts it computed (Strata's `ms_run` / `multi_misses`).
+#[derive(Clone, Copy, Default)]
+pub(in crate::qwen_forward) struct ComputeSample {
+    pub(in crate::qwen_forward) elapsed: std::time::Duration,
+    pub(in crate::qwen_forward) experts: usize,
 }
 #[derive(Default)]
 struct CrosscheckCounts {
@@ -199,7 +207,7 @@ use prefetch_off_file_exists::same_spans;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists::scatter;
 mod direct_parts;
-use direct_parts::{borrow_experts, compute_into_sink, group_formats, plan_expert_ids, prefetch_group};
+use direct_parts::{GroupWork, borrow_experts, compute_into_sink, group_formats, plan_expert_ids, prefetch_group};
 mod cpu_expert_pool;
 mod direct_tier;
 mod direct_tier_drop;

@@ -62,18 +62,26 @@ pub(super) fn borrow_experts<'p>(plan: &'p [ExpertJob], opened: &'p [Opened]) ->
     Ok(experts)
 }
 
-/// Zero the entries the GPU tier owns and compute the rest of the group in place; the sink's result and the failure it
-/// saw.
+/// One group's work for the worker pool: its experts, their one format, and the instant the group was opened (the
+/// clock the pool's time is read from).
+pub(super) struct GroupWork<'e, 'b> {
+    pub(super) experts: &'e [BorrowedExpert<'b>],
+    pub(super) formats: Option<(GateUpFormat, DownFormat)>,
+    pub(super) opened_at: std::time::Instant,
+}
+
+/// Zero the entries the GPU tier owns and compute the rest of the group in place; the sink's result, the failure it
+/// saw and the wall time of the worker pool's dispatch (without the zeroing).
 pub(super) fn compute_into_sink(
     pool: &mut DirectCpuPool,
     sink: &mut OriginalVerifyCpuSink<'_, '_>,
     rows: &OriginalVerifyCpuRows<'_>,
     include: Option<&[bool]>,
-    work: (&[BorrowedExpert<'_>], Option<(GateUpFormat, DownFormat)>),
-) -> (leleka_cuda_driver::Result<()>, Option<Error>) {
-    let (experts, formats) = work;
+    work: GroupWork<'_, '_>,
+) -> (leleka_cuda_driver::Result<()>, Option<Error>, std::time::Duration) {
     let count = rows.ids.len() / TOP_K;
     let mut failure = None;
+    let mut pool_time = std::time::Duration::ZERO;
     let written = sink.with_output(|out| {
         if out.len() != count * TOP_K * HIDDEN {
             failure = Some(Error::InvalidDimension);
@@ -83,15 +91,27 @@ pub(super) fn compute_into_sink(
         zero_unselected(out, include);
         drop(zero_span);
         let _compute_span = super::super::original_serve_profile::span("cpu.compute");
-        if let Some(formats) = formats {
-            if let Err(error) = compute_chunks(pool, (rows, experts), formats, out) {
-                failure = Some(error);
-                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
-            }
+        let (computed, took) = compute_timed(pool, (rows, &work), out);
+        pool_time = took;
+        if let Err(error) = computed {
+            failure = Some(error);
+            return Err(leleka_cuda_driver::Error::InvalidQwenShape);
         }
         Ok(())
     });
-    (written, failure)
+    (written, failure, pool_time)
+}
+
+/// `compute_chunks` over the group's experts and the wall time it took (zero when the group holds none).
+fn compute_timed(
+    pool: &mut DirectCpuPool,
+    (rows, work): (&OriginalVerifyCpuRows<'_>, &GroupWork<'_, '_>),
+    out: &mut [f32],
+) -> (std::result::Result<(), Error>, std::time::Duration) {
+    let Some(formats) = work.formats else { return (Ok(()), std::time::Duration::ZERO) };
+    let before = work.opened_at.elapsed();
+    let computed = compute_chunks(pool, (rows, work.experts), formats, out);
+    (computed, work.opened_at.elapsed().saturating_sub(before))
 }
 
 /// The entries the GPU tier owns (`include` false) read as zeros.

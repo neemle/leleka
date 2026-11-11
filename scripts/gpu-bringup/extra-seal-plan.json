@@ -1183,6 +1183,32 @@
       },
       "group": "sm120-decode",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_head_chain.cu",
+      "ptx": "crates/cuda-driver/src/sm120_head_chain.ptx",
+      "flags": [
+        "--ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--use_fast_math"
+      ],
+      "policy": "fast-math (--fmad=true --use_fast_math: the flags mtp_original_full_gr_norm.cu and mtp_original_full_gr_post.cu were resealed with, extra-seal-plan group reseal-fastmath, because the batched kernels are their bodies and expf, rsqrtf and the divisions must lower to the same approximate PTX; claude/tail-fusion: LELEKA_SM120_HEAD_CHAIN_BATCH, the residual write, the head norm and the pre-final mix of all window rows as grid.y = row). Self-contained: cuda_runtime.h only, so it takes no include profile",
+      "entries": [
+        "leleka_verify_final_write_rows",
+        "leleka_verify_head_norm_rows",
+        "leleka_verify_head_pre_final_rows"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "crates/cuda-driver/src/original_verify_window_gr/head_chain.rs": [
+          "HEAD_CHAIN.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
     }
   ]
 }

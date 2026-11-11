@@ -81,12 +81,19 @@ impl CpuExpertPool<'_> {
         window_trace::add(window_trace::PREPARE, -group.fetch_ms);
         window_trace::add(window_trace::FETCH, group.fetch_ms);
         let sink_span = super::super::original_serve_profile::span("cpu.sink");
-        let (written, failure) = compute_into_sink(&mut tier.pool, sink, rows, include, (&experts, formats));
+        let work = GroupWork { experts: &experts, formats, opened_at: group.started };
+        let (written, failure, pool_time) = compute_into_sink(&mut tier.pool, sink, rows, include, work);
+        self.last_group = ComputeSample { elapsed: pool_time, experts: plan.len() };
         window_trace::lap(window_trace::JOIN, clock);
         drop(sink_span);
         let record = (group.any_mapped && failure.is_none() && !plan.is_empty()).then_some(group.use_pass);
         tier.finish_group(record, (group.started, plan.len()));
         sink_result(written, failure)
+    }
+
+    /// The worker pool's time and expert count of the last direct group (zero before one ran).
+    pub(in crate::qwen_forward) fn last_group_sample(&self) -> ComputeSample {
+        self.last_group
     }
 
     /// The VRAM tier tells the router lookahead which experts of `layer` it holds (before each group).

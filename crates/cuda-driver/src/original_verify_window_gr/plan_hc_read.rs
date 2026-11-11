@@ -202,6 +202,9 @@ pub(crate) fn plan_final_write(
     rows: Rows,
 ) -> Result<Vec<Launch>> {
     check_rows(geo, rows)?;
+    if cfg.head_chain_batch && rows.len() > 1 && cfg.native_mmvf {
+        return Ok(vec![super::head_chain::final_write_rows(arena, rows)?]);
+    }
     (rows.begin..rows.end).map(|t| write_row(arena, cfg, t, "final_write")).collect()
 }
 
@@ -232,6 +235,9 @@ pub(crate) fn plan_head_mix(
     }
     if !cfg.native_mmvf {
         return Err(refuse("head"));
+    }
+    if cfg.head_chain_batch && rows > 1 {
+        return super::head_chain::head_mix_rows(arena, geo, w, (mixed_out_base, rows));
     }
     let mut out = Vec::with_capacity(rows * 5);
     for t in 0..rows {

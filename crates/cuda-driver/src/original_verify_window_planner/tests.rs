@@ -347,3 +347,5 @@ mod every_window_size_and_group;
 mod fused_gr_down;
 #[path = "tests/fused_qsa_prelude.rs"]
 mod fused_qsa_prelude;
+#[path = "tests/head_chain_batch.rs"]
+mod head_chain_batch;
