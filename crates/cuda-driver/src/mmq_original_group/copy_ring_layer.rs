@@ -14,11 +14,18 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         experts: RingExperts<'_, 'ctx>,
     ) -> Result<()> {
         let (formats, sources) = (experts.formats, experts.sources);
-        self.copy_ring_preflight(read, sources.len())?;
+        if let Err(e) = self.copy_ring_preflight(read, sources.len()) {
+            schedule.trace_refusal(experts.layer, "layer.preflight", (sources.len(), (0, 0, 0, self.counts.len())), &e);
+            return Err(e);
+        }
         let groups = self.counts.len().div_ceil(16);
+        let init_span = crate::host_profile::span("ring.init");
         let mut ring = copy_ring::Ring::new(self.workspace.context, read, schedule, experts, groups)?;
+        drop(init_span);
         let operation = self.stream_through_ring(&mut ring, read, formats, sources.len());
+        let close_span = crate::host_profile::span("ring.close");
         let close = ring.close();
+        drop(close_span);
         if operation.is_err() || close.is_err() {
             // A failed layer cannot masquerade as a completed output or resume midway.
             // Numeric refusal does not poison Context; caller must discard this lease.
@@ -69,23 +76,33 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let lookahead = stages - 1;
         let mut staged = 0usize;
         for j in 0..sources {
+            let stage_span = crate::host_profile::span("ring.stage");
             Self::ring_stage_ahead(ring, formats, (&mut staged, j + lookahead, sources))?;
+            drop(stage_span);
+            let gather_span = crate::host_profile::span("ring.gather");
             self.ring_gather(ring, j, formats)?;
+            drop(gather_span);
             if self.staged < 16 && j + 1 < sources {
                 continue;
             }
+            let enqueue_span = crate::host_profile::span("ring.enqueue");
             self.ring_enqueue_group(ring, formats)?;
+            drop(enqueue_span);
         }
-        Self::check_ring_statuses(ring.finish_statuses()?)
+        let statuses_span = crate::host_profile::span("ring.finish_statuses");
+        let statuses = ring.finish_statuses()?;
+        drop(statuses_span);
+        Self::check_ring_statuses(statuses)
     }
 
-    /// Stages experts up to `limit` (the literal STAGE-1 lookahead) that are not yet staged.
+    /// Stages experts up to `limit` (the literal STAGE-1 lookahead) that are not yet staged. With prefetched slots
+    /// reserved in the ring (`LELEKA_PREFILL_RING_PREFETCH`) a copy that has no free slot yet waits for a later gather.
     fn ring_stage_ahead(
         ring: &mut copy_ring::Ring<'_, 'ctx>,
         formats: [MmqFormat; 3],
         (staged, limit, sources): (&mut usize, usize, usize),
     ) -> Result<()> {
-        while *staged < sources && *staged <= limit {
+        while *staged < sources && *staged <= limit && ring.stage_room(*staged) {
             ring.stage_one(*staged, formats)?;
             *staged += 1;
         }

@@ -5,6 +5,7 @@ use super::*;
 use crate::OriginalCapture;
 use crate::original_verify::abi::{Arg, Command};
 use crate::original_verify::{OriginalVerifyBank, OriginalVerifyGdnJournal};
+use crate::owner_loan::OwnerLoan;
 use std::cell::RefCell;
 /// Resolved Original analytic constants, and actual optional retained device
 /// tables. Process policy is fixed before capture by the genuine model adapter.
@@ -20,6 +21,7 @@ pub struct OriginalVerifyRope<'ctx> {
     pub angles: Option<(DeviceRef<'ctx>, DeviceRef<'ctx>, usize)>,
 }
 /// Addresses of one QSA layer's fixed owners (see `OriginalVerifyQsaJournal::window_addresses`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct OriginalVerifyQsaWindowAddresses {
     pub resident: [u64; 4],
     pub table: u64,
@@ -44,8 +46,10 @@ struct Live {
 /// before the indexer and resolves attention from that same K/V prefix.
 pub struct OriginalVerifyQsaJournal<'ctx> {
     context: &'ctx Context<'ctx>,
-    indices: [RefCell<OriginalQsaResidentIndex<'ctx>>; 12],
-    mapped: [RefCell<OriginalQsaMappedJournal<'ctx>>; 12],
+    /// The owners; `None` while they are out on loan (`lend` / `take_back`).
+    indices: [RefCell<Option<OriginalQsaResidentIndex<'ctx>>>; 12],
+    mapped: [RefCell<Option<OriginalQsaMappedJournal<'ctx>>>; 12],
+    loan: RefCell<OwnerLoan<[verify_qsa_journal_loan::OwnerPrint; 12]>>,
     gamma: [DeviceRef<'ctx>; 12],
     rope: OriginalVerifyRope<'ctx>,
     live: RefCell<Live>,
@@ -65,6 +69,9 @@ use original_verify_rope::overlaps;
 use original_verify_rope::whole;
 #[path = "qsa_verification_commit/original_verify_qsa_journal.rs"]
 mod original_verify_qsa_journal;
+#[path = "qsa_verification_commit/verify_qsa_journal_loan.rs"]
+mod verify_qsa_journal_loan;
+pub use verify_qsa_journal_loan::OriginalQsaOwners;
 #[path = "qsa_verification_commit/verify_qsa_journal_capture_commit.rs"]
 mod verify_qsa_journal_capture_commit;
 #[path = "qsa_verification_commit/verify_qsa_journal_index_image.rs"]

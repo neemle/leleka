@@ -332,3 +332,38 @@ fn preview_and_the_auto_fallback_are_refused_without_the_preview_path_feature() 
         assert!(error.message.contains("preview-path"), "{}", error.message);
     }
 }
+
+/// A deferred tail that plays the next client: while the owner is still busy with it, the proxy admits a request
+/// and puts its command in the control queue.
+struct ClientDuringTail<'a> {
+    proxy: &'a Proxy,
+    admitted: Option<Result<(), BackendError>>,
+    queued: Option<Result<(), BackendError>>,
+}
+impl DeferredTail for ClientDuringTail<'_> {
+    fn run_deferred_tail(&mut self) {
+        self.admitted = Some(self.proxy.idle());
+        let (reply, _) = mpsc::sync_channel(1);
+        self.queued = Some(self.proxy.send(Command::Reconfigure("{}".into(), reply)));
+    }
+}
+#[test]
+fn a_request_arriving_during_the_deferred_tail_is_admitted_and_queued_not_refused() {
+    let (tx, rx) = mpsc::sync_channel(QUEUE);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let shared = Arc::new(Shared {
+        ready: AtomicBool::new(true),
+        shutdown: AtomicBool::new(false),
+        active: Mutex::new(Some(Active { id: "finished".into(), cancel })),
+    });
+    let proxy = native_proxy(tx, Arc::clone(&shared));
+    // while the request runs, the next one is refused
+    assert!(proxy.idle().is_err());
+    let mut tail = ClientDuringTail { proxy: &proxy, admitted: None, queued: None };
+    ActiveGuard(&shared).release_then(&mut tail);
+    assert!(tail.admitted.expect("the tail ran").is_ok(), "the busy mark is gone before the tail starts");
+    assert!(tail.queued.expect("the tail ran").is_ok());
+    // the owner reads its queue after the tail: the command is there, in order
+    assert!(matches!(rx.try_recv(), Ok(Command::Reconfigure(..))));
+    assert!(shared.active.lock().unwrap().is_none());
+}

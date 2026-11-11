@@ -15,7 +15,11 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     }
     pub(in super::super::super) fn enqueue(&mut self, command: Command) -> Result<()> {
         if self.closed || self.commands.len() == COMMAND_CAP || !self.read.matches_context(self.context) {
-            return Err(Error::InvalidProjectionShape);
+            return Err(self.traced(
+                "enqueue.closed_full_or_context",
+                self.commands.len(),
+                Error::InvalidProjectionShape,
+            ));
         }
         self.commands.push(command);
         self.submitted = true;
@@ -45,31 +49,29 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         )
     }
     pub(in super::super::super) fn stage_one(&mut self, index: usize, formats: [MmqFormat; 3]) -> Result<()> {
-        let source = self.sources.get(index).ok_or(Error::InvalidProjectionShape)?;
-        if source.resident.is_some() || source.entry.is_some() {
+        if index >= self.sources.len() {
+            return Err(self.traced("stage.no_source", index, Error::InvalidProjectionShape));
+        }
+        if !self.stage_needed(index).map_err(|r| self.refuse(r, index))? {
             return Ok(());
         }
-        if source.slot.is_some() {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let sl = self.stage_next;
+        let sl = self.stage_target().map_err(|r| self.refuse(r, index))?;
         let next = (sl + 1) % self.slots.len();
         self.stage_wait_slot(sl)?;
         let new_dest = self.stage_copy(index, sl, formats)?;
+        profile_copied(formats)?;
         self.stage_record(index, sl, new_dest)?;
         self.stage_next = next;
         Ok(())
     }
 
-    /// A live slot is reused only after its gather; the copy stream waits the previous gather.
+    /// A live slot is reused only after its gather (`stage_target` refused an ungathered one); the copy stream waits
+    /// the previous gather.
     fn stage_wait_slot(&mut self, sl: usize) -> Result<()> {
         let slot = &self.slots[sl];
         let events = &mut self.schedule.events[sl];
         let copy = self.schedule.copy.as_mut().ok_or(Error::ContextPoisoned)?;
-        if slot.live {
-            if !slot.gathered {
-                return Err(Error::InvalidProjectionShape);
-            }
+        if slot.state.live {
             // Re-recorded copied and used events have the same real source
             // streams; the copy stream waits the previous gather before reuse.
             events.used.as_mut().ok_or(Error::ContextPoisoned)?.wait_on(copy)?;
@@ -149,7 +151,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
 
     /// `(superset, lead, offset)` of the three pieces side by side at page offsets, when they fit `slot_bytes`.
     #[allow(clippy::type_complexity)]
-    fn aligned_parts<'b>(
+    pub(super) fn aligned_parts<'b>(
         bank: &'b crate::MappedExpertBank<'ctx>,
         spans: &[ResidentExpertBankSpan; 3],
         slot_bytes: usize,
@@ -167,7 +169,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         Ok((off <= slot_bytes).then_some(parts))
     }
 
-    fn copy_aligned(
+    pub(super) fn copy_aligned(
         copy: &mut OriginalGpuStream<'ctx>,
         api: &Api,
         slot: &Slot,
@@ -183,7 +185,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
 
     /// The exact gate, up and down host ranges and their destinations back to back in the slot.
     #[allow(clippy::type_complexity)]
-    fn exact_operands<'b>(
+    pub(super) fn exact_operands<'b>(
         bank: &'b crate::MappedExpertBank<'ctx>,
         slot: &Slot,
         spans: &[ResidentExpertBankSpan; 3],
@@ -198,7 +200,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         Ok((sources, destinations))
     }
 
-    fn copy_exact(
+    pub(super) fn copy_exact(
         copy: &mut OriginalGpuStream<'ctx>,
         api: &Api,
         bank: &crate::MappedExpertBank<'ctx>,
@@ -229,10 +231,18 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         if serialize_ring(Drain::Copies) {
             copy.synchronize()?;
         }
-        self.slots[sl].live = true;
-        self.slots[sl].gathered = false;
+        self.slots[sl].state.staged();
         self.sources[index].slot = Some(sl);
         self.sources[index].dest = new_dest;
         Ok(())
     }
+}
+
+/// `LELEKA_SERVE_PROFILE`: the count of experts copied over PCIe (the call count of `ring.copied_mb`) and their MB.
+fn profile_copied(formats: [MmqFormat; 3]) -> Result<()> {
+    if crate::host_profile::enabled() {
+        let blob = formats[0].layout(1)?.raw_weight * 2 + formats[2].layout(1)?.raw_weight;
+        crate::host_profile::add("ring.copied_mb", blob as f64 / 1e6);
+    }
+    Ok(())
 }

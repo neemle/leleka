@@ -182,7 +182,7 @@ pub(super) fn serve_generate(
     command: (LoadedModel, GenerationRequest, Arc<AtomicBool>, Reply<GenerationStream>),
 ) -> Result<(), BackendError> {
     let (candidate, request, cancel, reply) = command;
-    let _guard = ActiveGuard(env.shared);
+    let guard = ActiveGuard(env.shared);
     let prompt = match admit_generate(env, &candidate, &request) {
         Ok(prompt) => prompt,
         Err(error) => {
@@ -200,7 +200,22 @@ pub(super) fn serve_generate(
         return Ok(());
     };
     run_generation(env, owner, (&sink, &cancel), &prompt, &request);
+    guard.release_then(&mut AfterResponse { owner, shared: env.shared });
     Ok(())
+}
+
+/// The owner after a request's terminal event: the end-of-decode prefix checkpoint it deferred
+/// (`LELEKA_PREFIX_PARK_ASYNC`), then the prefix summary with the new node in it.
+struct AfterResponse<'a, 'b, 'c> {
+    owner: &'a mut Stack<'b, 'c>,
+    shared: &'a Shared,
+}
+impl DeferredTail for AfterResponse<'_, '_, '_> {
+    fn run_deferred_tail(&mut self) {
+        if self.owner.prefix_after_response() {
+            publish_prefix_summary(self.owner, self.shared);
+        }
+    }
 }
 
 fn stack_unavailable() -> GenerationTerminal {

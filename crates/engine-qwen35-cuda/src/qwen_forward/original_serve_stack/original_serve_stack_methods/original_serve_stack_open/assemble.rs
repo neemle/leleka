@@ -63,23 +63,23 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Moves the opened parts into the stack: nothing is computed here but the two MTP policies.
     pub(super) fn assemble(parts: Assembly<'a, 'ctx>) -> Self {
         let Assembly { binding, context, config, prepared, core, buffers, tier } = parts;
-        let layout = prepared.layout;
         Self {
             binding,
             context,
             config,
+            tier: TierState::new(prepared.layout, tier.loan, tier.loan_tiers, tier.residency, tier.initial_owners),
             policy: serve_policy(prepared),
             empty_session: buffers.empty_session,
             empty_draft: buffers.empty_draft,
             conversation: tier.conversation,
             prefix: tier.prefix,
             state: RequestState::default(),
+            held: GraphReuse::new(crate::settings::process().serve.decode_graph_reuse),
             history: buffers.history,
             ple_history: buffers.ple_history,
             ple_scratch: buffers.ple_scratch,
             arena: buffers.arena,
             expert_cache: tier.expert_cache,
-            tier: TierState::new(layout, tier.loan, tier.loan_tiers, tier.residency, tier.initial_owners),
             executor: core.executor,
             draft: core.draft,
             session: core.session,

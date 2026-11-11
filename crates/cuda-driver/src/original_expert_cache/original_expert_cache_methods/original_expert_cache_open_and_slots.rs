@@ -75,6 +75,8 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             failed: false,
             swap_stream: None,
             fill_stream: None,
+            fill_event: None,
+            batch_refused: false,
             swap_event: None,
             swapping: Vec::new(),
             swap_sources: Vec::new(),

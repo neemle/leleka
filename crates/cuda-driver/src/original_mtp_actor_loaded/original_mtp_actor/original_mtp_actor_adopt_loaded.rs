@@ -216,6 +216,11 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.release_verifier_bindings()
     }
 
+    /// The end of a request over a verifier bank that stays (see `OriginalMtpDrafter::end_request_keep_bank`).
+    pub fn end_request_keep_bank(&mut self) -> Result<()> {
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.end_request_keep_bank()
+    }
+
     /// `kv_restore(upto)`: refill the draft ring's window for a sequence that
     /// continues at `upto` from the host pages `prior` authenticates. A no-op
     /// when the ring is fully resident, exactly as in Original.

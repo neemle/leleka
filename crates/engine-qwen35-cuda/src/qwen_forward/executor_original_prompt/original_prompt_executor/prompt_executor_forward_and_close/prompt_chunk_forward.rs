@@ -27,6 +27,33 @@ fn trace_step(step: &str) {
     crate::bringup_trace!("DBG[{:.0}s] {step}", crate::qwen_forward::original_serve_stack::dbg_el());
 }
 
+/// Whether a chunk of `rows` rows runs in an arena of `arena_capacity` rows on an executor sized for
+/// `executor_capacity` rows. The executor's own buffers are sized for its capacity; an arena up to that size serves
+/// the chunk (the prompt loan ladder lends a smaller arena to a smaller chunk). An arena that cannot hold the rows
+/// or that exceeds the executor's capacity is refused.
+fn arena_serves_chunk(rows: usize, arena_capacity: usize, executor_capacity: usize) -> bool {
+    rows != 0 && rows <= arena_capacity && arena_capacity <= executor_capacity
+}
+
+#[cfg(test)]
+mod arena_tests {
+    use super::arena_serves_chunk;
+
+    #[test]
+    fn a_smaller_arena_serves_a_chunk_that_fits_it() {
+        assert!(arena_serves_chunk(1815, 2048, 8192));
+        assert!(arena_serves_chunk(512, 512, 8192));
+        assert!(arena_serves_chunk(8192, 8192, 8192));
+    }
+
+    #[test]
+    fn an_arena_that_cannot_hold_the_rows_or_exceeds_the_executor_is_refused() {
+        assert!(!arena_serves_chunk(0, 2048, 8192));
+        assert!(!arena_serves_chunk(513, 512, 8192));
+        assert!(!arena_serves_chunk(100, 16384, 8192));
+    }
+}
+
 /// Traces a failing step of the chunk and passes the error on.
 fn trace_error(step: &str, error: Error) -> Error {
     crate::bringup_trace!("DBG[{:.0}s] {step} err {error:?}", crate::qwen_forward::original_serve_stack::dbg_el());
@@ -48,7 +75,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let ChunkCaches { kar, moe, arena } = caches;
         let (window, first_position) = self.admit_window(weights, session, chunk_source, arena.capacity())?;
         let _launch_sync = leleka_cuda_driver::PromptSyncTrace::enter();
-        if window.is_empty() || window.len() > self.capacity || arena.capacity() != self.capacity {
+        if !self.arena_holds_window(window.len(), arena.capacity()) {
             return Err(Error::InvalidDimension);
         }
         let checkpoint = session.original_checkpoint(binding)?;
@@ -60,6 +87,11 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let operation = self.forward_operation(chunk, caches, draft.reborrow(), &mut cancelled);
         let rollback = ChunkRollback { draft: draft.session, checkpoint, draft_checkpoint };
         self.finish_forward(operation, weights, OpenChunk { txn, moe }, rollback)
+    }
+
+    /// Whether a chunk of `rows` rows runs in an arena of `arena_capacity` rows (see `arena_serves_chunk`).
+    fn arena_holds_window(&self, rows: usize, arena_capacity: usize) -> bool {
+        arena_serves_chunk(rows, arena_capacity, self.capacity)
     }
 
     /// The prompt window of the chunk and its first position, after the executor accepted the session.

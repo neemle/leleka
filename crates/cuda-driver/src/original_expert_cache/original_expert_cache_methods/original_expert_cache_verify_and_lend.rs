@@ -151,13 +151,14 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             std::mem::forget(api);
         }
     }
-    /// Destroys the adaptive and fill streams and the swap event; the outer error is a failed context entry.
+    /// Destroys the adaptive and fill streams and the swap and fill events; the outer error is a failed context entry.
     fn release_streams(&mut self) -> Result<Result<()>> {
         let mut released = Ok(());
-        if self.swap_event.is_some() || self.swap_stream.is_some() || self.fill_stream.is_some() {
+        let events = self.swap_event.is_some() || self.fill_event.is_some();
+        if events || self.swap_stream.is_some() || self.fill_stream.is_some() {
             let guard = self.context.enter()?;
             if let Some(api) = self.api.as_ref() {
-                if let Some(event) = self.swap_event.take() {
+                for event in [self.swap_event.take(), self.fill_event.take()].into_iter().flatten() {
                     released = combine(released, api.destroy_event(event));
                 }
                 if let Some(stream) = self.fill_stream.take() {

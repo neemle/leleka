@@ -1,8 +1,9 @@
 //! Moved out of the parent module by STRA-338: fn open_tier, fn pin_resident_complement, fn loan_slots, fn
-//! refill_lent, fn settle_refill, fn refill_defer_enabled.
+//! refill_lent (per copy or batched), fn settle_refill, fn refill_defer_enabled, fn refill_batch_enabled.
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::RefillBatchOptions;
 
 /// generate.cpp startup of the tier for the serve stack: size and open the cache after every other owner,
 /// fill it from the profile through the registered bank (blocking, rank order; per-layer skips a full
@@ -201,18 +202,12 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
     known: &mut SpanCache,
     defer_wait: bool,
 ) -> Result<usize> {
-    let cached = span_cache_enabled();
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
-    let mut refilled = 0usize;
-    for slot in 0..cache.slots() {
-        let Some((layer, expert)) = cache.needs_refill(slot).map_err(|e| driver_error(&e))? else { continue };
-        let span_spans = super::super::original_serve_profile::span("refill.spans");
-        let spans = lent_spans(binding, moe, (known, cached), (layer, expert))?;
-        drop(span_spans);
-        let _span_queue = super::super::original_serve_profile::span("refill.queue");
-        queue_lent(cache, (slot, &bank, spans), defer_wait)?;
-        refilled += 1;
-    }
+    let refilled = if refill_batch_enabled() {
+        refill_lent_batched(binding, moe, cache, known, (&bank, defer_wait))?
+    } else {
+        refill_lent_per_copy(binding, moe, cache, known, (&bank, defer_wait))?
+    };
     if defer_wait {
         // the copies run behind the host's assembly of the decode phase; `settle_refill` waits for them before any
         // window reads the cache
@@ -220,6 +215,51 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
     }
     settle_refill(cache)?;
     Ok(refilled)
+}
+/// One `fill_slot_queued` (three or more `cuMemcpyHtoDAsync_v2`) per lent slot.
+fn refill_lent_per_copy<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    cache: &mut OriginalExpertCache<'ctx>,
+    known: &mut SpanCache,
+    (bank, defer_wait): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, bool),
+) -> Result<usize> {
+    let cached = span_cache_enabled();
+    let mut refilled = 0usize;
+    for slot in 0..cache.slots() {
+        let Some((layer, expert)) = cache.needs_refill(slot).map_err(|e| driver_error(&e))? else { continue };
+        let span_spans = super::super::original_serve_profile::span("refill.spans");
+        let spans = lent_spans(binding, moe, (known, cached), (layer, expert))?;
+        drop(span_spans);
+        let _span_queue = super::super::original_serve_profile::span("refill.queue");
+        queue_lent(cache, (slot, bank, spans), defer_wait)?;
+        refilled += 1;
+    }
+    Ok(refilled)
+}
+/// `LELEKA_REFILL_BATCH`: the same slots, spans and pieces in the same order, queued by one
+/// `fill_slots_queued_batched` (`cuMemcpyBatchAsync_v2` calls of `REFILL_BATCH_COPIES` copies).
+fn refill_lent_batched<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    cache: &mut OriginalExpertCache<'ctx>,
+    known: &mut SpanCache,
+    (bank, defer_wait): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, bool),
+) -> Result<usize> {
+    let cached = span_cache_enabled();
+    let mut fills = Vec::new();
+    for slot in 0..cache.slots() {
+        let Some((layer, expert)) = cache.needs_refill(slot).map_err(|e| driver_error(&e))? else { continue };
+        let _span_spans = super::super::original_serve_profile::span("refill.spans");
+        fills.push((slot, lent_spans(binding, moe, (known, cached), (layer, expert))?));
+    }
+    if fills.is_empty() {
+        return Ok(0);
+    }
+    let _span_queue = super::super::original_serve_profile::span("refill.queue");
+    let options = RefillBatchOptions { own_stream: defer_wait, max_copies_per_call: REFILL_BATCH_COPIES };
+    let report = cache.fill_slots_queued_batched(bank, fills, options).map_err(|e| driver_error(&e))?;
+    Ok(report.slots)
 }
 /// The bank spans of a lent slot's own expert, from the span cache when it is on.
 fn lent_spans(
@@ -264,4 +304,12 @@ pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>
 /// DMA. The current variant has no GPU result yet (job 904), so it stays opt-in.
 pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
     crate::settings::process().memory.refill_defer
+}
+
+/// Copies per `cuMemcpyBatchAsync_v2` call of the batched refill (about 170 slots of three pieces).
+const REFILL_BATCH_COPIES: usize = 512;
+/// `LELEKA_REFILL_BATCH=on` (EXPERIMENTAL, off by default): batch the lent-slot refill's copies; the slot bytes are the
+/// per-copy path's, only the host's issue cost changes (docs/experiments/refill-batch-copy.md).
+fn refill_batch_enabled() -> bool {
+    crate::settings::process().memory.refill_batch
 }

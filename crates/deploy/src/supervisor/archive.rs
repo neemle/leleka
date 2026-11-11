@@ -49,7 +49,27 @@ impl ServiceSupervisor {
             "using the sealed archive descriptor {fd} inherited from the parent"
         ));
         self.archive_sparse_pin = self.sparse_pin()?;
+        self.check_single_copy(fd)?;
         sealed::open_inherited(fd).map_err(|message| Flow::Fatal(Failure { code: 2, message }))
+    }
+
+    /// A `ple_only` profile must not be handed a memfd that holds the whole archive (a second copy in shmem).
+    fn check_single_copy(&self, fd: u32) -> Result<(), Flow> {
+        let allocated = sealed::inherited_archive_allocated_bytes(fd)
+            .map_err(|message| Flow::Fatal(Failure { code: 2, message }))?;
+        let allow_full_copy =
+            Self::operator_env(sealed::ALLOW_FULL_MEMFD_ENV).as_deref() == Some("1");
+        let form = self.config.profile.memfd_extents;
+        sealed::single_copy_verdict(form, allocated, allow_full_copy)
+            .or_else(|message| fail(2, message))?;
+        if allow_full_copy && form == MemfdExtents::PleOnly {
+            self.log.line(&format!(
+                "{} is set: the inherited memfd may hold the whole archive ({:.1} GiB allocated)",
+                sealed::ALLOW_FULL_MEMFD_ENV,
+                allocated as f64 / 1073741824.0
+            ));
+        }
+        Ok(())
     }
 
     async fn seal_archive(&mut self) -> Result<File, Flow> {

@@ -5,18 +5,18 @@
 use super::*;
 
 /// Layer-wide numbers every construction phase needs.
-pub(super) struct RingPlan {
-    pub(super) layer: usize,
-    pub(super) groups: usize,
-    pub(super) formats: [MmqFormat; 3],
+pub(in super::super) struct RingPlan {
+    pub(in super::super) layer: usize,
+    pub(in super::super) groups: usize,
+    pub(in super::super) formats: [MmqFormat; 3],
     /// raw bytes of one gate or up matrix
-    pub(super) gu: usize,
+    pub(in super::super) gu: usize,
     /// raw bytes of one down matrix
-    pub(super) down: usize,
+    pub(in super::super) down: usize,
     /// bytes of one expert blob (gate + up + down)
-    pub(super) blob: usize,
+    pub(in super::super) blob: usize,
     /// number of stage slots of the arena
-    pub(super) count: usize,
+    pub(in super::super) count: usize,
 }
 
 impl<'read, 'ctx> Ring<'read, 'ctx> {
@@ -44,7 +44,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     }
 
     /// `(gate/up bytes, down bytes, blob bytes)` of one expert.
-    pub(super) fn blob_geometry(formats: &[MmqFormat; 3]) -> Result<(usize, usize, usize)> {
+    pub(in super::super) fn blob_geometry(formats: &[MmqFormat; 3]) -> Result<(usize, usize, usize)> {
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
         let blob = gu.checked_mul(2).and_then(|n| n.checked_add(down)).ok_or(Error::InvalidSize)?;
@@ -74,6 +74,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             streamed: false,
             layer: layer as u8,
             stage_done: 0,
+            reserved: 0,
             submitted: false,
             drained: false,
             closed: false,
@@ -86,6 +87,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         self.check_metadata_budget()?;
         self.admit_slots(plan)?;
         self.admit_sources(spans, plan)?;
+        self.record_ring_misses(plan);
+        self.adopt_prefetch(plan)?;
         self.attach_stream(plan)?;
         let jobs = self.plan_host_jobs(plan)?;
         self.admit_status(plan)?;
@@ -95,7 +98,9 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     fn start_jobs(&mut self, jobs: Vec<Job>, plan: &RingPlan) -> Result<()> {
         // The old input quantization/metadata upload used default stream.
         // Admit that dependency once before starting nonblocking producers.
+        let sync_span = crate::host_profile::span("ring.init_sync");
         self.context.synchronize()?;
+        drop(sync_span);
         if !jobs.is_empty() {
             self.start_host_stage(jobs, plan)?;
         }
@@ -145,7 +150,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-            self.slots.push(Slot { span: h, bytes: n, live: false, gathered: false });
+            self.slots.push(Slot { span: h, bytes: n, state: Default::default() });
         }
         Ok(())
     }
@@ -154,14 +159,15 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let bank = self.bank.as_ref().ok_or(Error::ContextPoisoned)?;
         for (i, spans) in spans.iter().enumerate() {
             let ordered = i == 0 || spans[0].expert() > self.sources[i - 1].spans[0].expert();
-            Self::check_source_spans(bank, spans, ordered, plan)?;
+            Self::check_source_spans(bank, spans, ordered, plan).map_err(|e| self.traced("sources.spans", i, e))?;
             let resident = self.resident_blob(spans[0].expert() as usize, plan)?;
-            self.sources.push(Source { spans, resident, slot: None, job: None, entry: None, dest: None });
+            let source = Source { spans, resident, slot: None, job: None, entry: None, dest: None, prefetched: false };
+            self.sources.push(source);
         }
         Ok(())
     }
 
-    fn check_source_spans(
+    pub(super) fn check_source_spans(
         bank: &crate::MappedExpertBank<'ctx>,
         spans: &[ResidentExpertBankSpan; 3],
         ordered: bool,
@@ -202,30 +208,39 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
 
     /// With an active chunk stream for this layer, every non-resident expert is the stream's entry.
     fn attach_stream(&mut self, plan: &RingPlan) -> Result<()> {
-        let bank = self.bank.as_ref().ok_or(Error::ContextPoisoned)?;
-        if let Some(stream) = self.schedule.stream.as_ref() {
-            if !stream.next_layer_is(plan.layer as u8) {
-                return Err(Error::InvalidProjectionShape);
-            }
-            for source in &mut self.sources {
-                if source.resident.is_some() {
-                    continue;
-                }
-                let entry =
-                    stream.entry(plan.layer as u8, source.spans[0].expert()).ok_or(Error::InvalidProjectionShape)?;
-                // the stream copies exactly the bytes this span names
-                if !stream.entry_matches(entry, Self::source_pieces(bank, source.spans)?) {
-                    return Err(Error::InvalidProjectionShape);
-                }
-                source.entry = Some(entry);
-            }
-            self.streamed = true;
+        let Some(stream) = self.schedule.stream.as_ref() else { return Ok(()) };
+        if !stream.next_layer_is(plan.layer as u8) {
+            return Err(self.traced("stream.layer", 0, Error::InvalidProjectionShape));
         }
+        for index in 0..self.sources.len() {
+            let entry = self.stream_entry(index, plan).map_err(|(check, e)| self.traced(check, index, e))?;
+            self.sources[index].entry = entry;
+        }
+        self.streamed = true;
         Ok(())
     }
 
+    /// The chunk stream's entry of a non-resident source (`None` for a resident one), or the refused check.
+    fn stream_entry(&self, index: usize, plan: &RingPlan) -> std::result::Result<Option<usize>, (&'static str, Error)> {
+        let source = &self.sources[index];
+        if source.resident.is_some() {
+            return Ok(None);
+        }
+        let poisoned = || ("stream.bank", Error::ContextPoisoned);
+        let bank = self.bank.as_ref().ok_or_else(poisoned)?;
+        let stream = self.schedule.stream.as_ref().ok_or_else(poisoned)?;
+        let refused = |check| (check, Error::InvalidProjectionShape);
+        let entry = stream.entry(plan.layer as u8, source.spans[0].expert()).ok_or(refused("stream.no_entry"))?;
+        // the stream copies exactly the bytes this span names
+        let pieces = Self::source_pieces(bank, source.spans).map_err(|e| ("stream.pieces", e))?;
+        if !stream.entry_matches(entry, pieces) {
+            return Err(refused("stream.entry_bytes"));
+        }
+        Ok(Some(entry))
+    }
+
     /// The gate, up and down host ranges of one expert.
-    fn source_pieces<'b>(
+    pub(super) fn source_pieces<'b>(
         bank: &'b crate::MappedExpertBank<'ctx>,
         spans: &[ResidentExpertBankSpan; 3],
     ) -> Result<[&'b [u8]; 3]> {

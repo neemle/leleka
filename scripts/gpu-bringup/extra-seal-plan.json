@@ -956,6 +956,54 @@
       "optional": false
     },
     {
+      "cu": "crates/cuda-driver/src/mtp_original_check_batch.cu",
+      "ptx": "crates/cuda-driver/src/mtp_original_check_batch.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "policy": "precise (the recipe of scripts/build-original-verify-ptx.sh, which built the single-check kernels this one batches; the predicate is the same abs + setp.ne inf)",
+      "entries": [
+        "mtp_original_check_batch"
+      ],
+      "encoding": "include_bytes",
+      "group": "draft-check-batch",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/gdn_prefill_tc.cu",
+      "ptx": "crates/cuda-driver/src/gdn_prefill_tc.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--ftz=false",
+        "--prec-div=true",
+        "--prec-sqrt=true",
+        "--fmad=true"
+      ],
+      "policy": "precise (the recipe of prefill_stage; EXPERIMENTAL and LOSSY by design, LELEKA_PREFILL_GDN_TC: the prompt GDN recurrence as a chunked scan on f16x3 tensor-core products, a port of Strata upstream gdn_tc.cuh, not bitwise equal to leleka_prefill_gdn_rec_kh; the lossy gate of docs/quality-gate.md decides)",
+      "entries": [
+        "leleka_gdn_tc_prep",
+        "leleka_gdn_tc_scan_t1",
+        "leleka_gdn_tc_scan_t2"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "gdn_prefill_tc.rs": [
+          "PIN.source_sha256",
+          "PIN.ptx_sha256"
+        ]
+      },
+      "group": "gdn-prefill-tc",
+      "optional": false
+    },
+    {
       "cu": "crates/cuda-driver/src/original_verify_window_qsa_kv_rows.cu",
       "ptx": "crates/cuda-driver/src/original_verify_window_qsa_kv_rows.ptx",
       "flags": [

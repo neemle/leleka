@@ -172,6 +172,9 @@ pub(crate) struct MoeWeightCache<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     adaptive_shared: Option<cache_profile::SharedPermanentPool>,
     age: u64,
+    /// The entries a held decode graph set reads in place, and how many of them were freed (`window_pins.rs`).
+    window_pins: RefCell<window_pins::WindowPins>,
+    raw_evictions: Cell<u64>,
     failed: Cell<bool>,
     bank: Option<Rc<DeviceBuffer<'ctx>>>,
     dense: Vec<Dense<'ctx>>,
@@ -353,6 +356,9 @@ pub(in crate::qwen_forward) use original_mtp_weights::{MtpHeadSources, RetainedO
 
 mod validate_ranked_profile;
 #[allow(unused_imports)]
+// pinning and the epoch are read by the decode graph reuse, which the stack does not wire yet
+#[allow(dead_code)]
+mod window_pins;
 use validate_ranked_profile::dual_layout;
 #[allow(unused_imports)]
 use validate_ranked_profile::integer_iq3_triplet;

@@ -32,6 +32,15 @@ pub(in crate::qwen_forward) struct ParkedLayerSpan {
     pub(in crate::qwen_forward) kv: Vec<u8>,
     pub(in crate::qwen_forward) index: Vec<u8>,
 }
+/// How a layer's span is read out for the prefix cache; both give the same bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::qwen_forward) enum SpanExport {
+    /// Each read drains the context itself and fills a zeroed buffer (the reference path).
+    Checked,
+    /// The caller drained the context once for all the layers of the park: the reads skip their own drain and write
+    /// buffers that are not zeroed first (`LELEKA_PREFIX_PARK_FAST`).
+    Drained,
+}
 /// A parked prefix to install into a resident layer: the layer's spans up to the position `end`, and the tail of its
 /// index checkpoint at that position.
 #[derive(Clone, Copy)]

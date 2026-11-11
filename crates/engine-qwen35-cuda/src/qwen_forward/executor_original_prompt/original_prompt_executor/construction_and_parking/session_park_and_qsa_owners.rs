@@ -140,7 +140,18 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if self.layers.iter().flatten().count() != 12 {
             return Err(Error::IdentityMismatch);
         }
-        session.park_block(&self.layers, first, tokens)
+        let mode = self.span_export()?;
+        session.park_block(&self.layers, first, tokens, mode)
+    }
+    /// How this park reads the layers out: with `LELEKA_PREFIX_PARK_FAST` the context is drained here once, for all
+    /// twelve layers, instead of once per layer inside each read (nothing is enqueued between the reads).
+    fn span_export(&self) -> Result<SpanExport> {
+        if !crate::settings::process().serve.prefix_park_fast {
+            return Ok(SpanExport::Checked);
+        }
+        let _p = crate::qwen_forward::original_serve_profile::span("prefix.export_drain");
+        self.context.synchronize().map_err(|_| Error::CudaExecution)?;
+        Ok(SpanExport::Drained)
     }
     /// Prefix cache: make the session and the twelve layers stand at `parked`, writing `blocks`. A failure poisons
     /// the executor, as for `restore_session`.

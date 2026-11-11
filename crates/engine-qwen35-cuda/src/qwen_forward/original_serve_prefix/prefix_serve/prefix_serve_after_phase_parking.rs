@@ -183,6 +183,36 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         // the prompt-end checkpoint of this request stays: a client that resends the history without the reasoning
         // of the reply continues from the prompt, not from the decode end
         let keep = self.req.as_ref().map(|r| r.limit);
+        if self.cfg.defer_decode_tail {
+            self.pending_tail = Some(PendingTail { consumed: consumed.to_vec(), keep });
+            return Ok(ChunkOutcome::Deferred);
+        }
+        self.take_decode_tail(device, consumed, keep)
+    }
+
+    /// A request left its end-of-decode checkpoint for `after_response`.
+    pub(in super::super::super) fn has_deferred_tail(&self) -> bool {
+        self.pending_tail.is_some()
+    }
+
+    /// After the response of the request that deferred its end-of-decode checkpoint: take it now. The session stands
+    /// where the decode left it (nothing ran on the device since), so this is the checkpoint `after_decode` would
+    /// have taken. `None`: nothing was deferred.
+    pub(in super::super::super) fn after_response<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+    ) -> Result<Option<ChunkOutcome>, Error> {
+        let Some(PendingTail { consumed, keep }) = self.pending_tail.take() else { return Ok(None) };
+        self.note = None;
+        self.take_decode_tail(device, &consumed, keep).map(Some)
+    }
+
+    fn take_decode_tail<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+        consumed: &[i32],
+        keep: Option<usize>,
+    ) -> Result<ChunkOutcome, Error> {
         let outcome = self.admit_tail(device, consumed, keep)?;
         if matches!(outcome, ChunkOutcome::Admitted { .. } | ChunkOutcome::Exists) {
             // the buffer holds exactly these cells, and the node has a copy of them

@@ -20,7 +20,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         if self.rope.angles.is_some() {
             return Ok(None);
         }
-        let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let i = self.index(layer)?;
         let [tail, dead, pooled, block_pos] = image_addresses(&i)?;
         let gamma = whole(self.context, &self.gamma[layer], 512)?;
         let positions = self

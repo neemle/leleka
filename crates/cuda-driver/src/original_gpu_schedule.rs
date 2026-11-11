@@ -120,7 +120,8 @@ pub struct OriginalGraphFlight<'g, 'ctx, R: OriginalGraphResources> {
     active: bool,
 }
 
-/// Literal graph identities, with Original layer/token/window/coupled separation.
+/// Literal graph identities, with Original layer/token/window/coupled separation. `MtpChain` is a chain step
+/// recorded without the flag resets (`LELEKA_DRAFT_CHAIN_PIPELINE`, greedy drafts only).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OriginalGraphKey {
     LayerPre(u8),
@@ -134,6 +135,7 @@ pub enum OriginalGraphKey {
     MtpPrefill { rows: u8, device_inputs: bool },
     MtpRound { rows: u8, coupled: bool },
     MtpStep { step: u8, coupled: bool },
+    MtpChain { step: u8 },
     Registry { qsa: bool, tokens: u32 },
 }
 /// Fixed upfront capacity, capture-once/replay-many: a hit never calls either

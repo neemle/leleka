@@ -31,6 +31,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             store,
             live: Vec::new(),
             req: None,
+            pending_tail: None,
             seen_state_bytes: None,
             seen_block_bytes: None,
             park_ms_request: 0.0,
@@ -162,6 +163,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.store.clear();
         self.live.clear();
         self.req = None;
+        self.pending_tail = None;
     }
 
     /// Head of a request: install the deepest checkpoint that is a prefix of `prompt`, if any (`None` = read from 0;
@@ -172,9 +174,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         prompt: &[i32],
     ) -> Result<Option<Start>, Error> {
         let g = self.block_tokens;
-        self.park_ms_request = 0.0;
-        self.consider_ms_request = 0.0;
-        self.admitted_request = 0;
+        self.start_request_counters();
         if self.bypass {
             self.req = None;
             return Ok(None);
@@ -194,6 +194,14 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             return Ok(None);
         };
         self.import_hit(device, prompt, (hit, limit), match_us)
+    }
+    /// A new request: its counters start at zero, and a checkpoint the last request deferred and nobody took is
+    /// dropped (it names a device state that is gone).
+    fn start_request_counters(&mut self) {
+        self.pending_tail = None;
+        self.park_ms_request = 0.0;
+        self.consider_ms_request = 0.0;
+        self.admitted_request = 0;
     }
     /// Where a hit lands in the positional buffer: how much of it the buffer already holds and what is copied back.
     fn import_plan(&self, hit: &Match, head: &[i32]) -> ImportPlan {

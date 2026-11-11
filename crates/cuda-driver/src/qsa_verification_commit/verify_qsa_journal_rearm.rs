@@ -13,7 +13,7 @@ impl OriginalVerifyQsaJournal<'_> {
         if self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?.armed {
             return Err(Error::InvalidQwenShape);
         }
-        let end = self.indices[0].try_borrow().map_err(|_| Error::InvalidQwenShape)?.next_position();
+        let end = self.index(0)?.next_position();
         self.check_idle_at(end)
     }
 }

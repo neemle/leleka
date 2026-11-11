@@ -2728,6 +2728,13 @@
    ]
   },
   {
+   "name": "gdn_prefill_tc.ptx",
+   "sm120_path": "crates/cuda-driver/src/gdn_prefill_tc.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/prefill-gdn-tensor-core): LELEKA_PREFILL_GDN_TC is opt-in and experimental and gdn_prefill_tc.rs::plan refuses every device below compute capability 12, so an sm_86 build never loads this module (the kernels use only sm_80 features and would retarget; the 3080 plan needs its own parity and quality run first)"
+   ]
+  },
+  {
    "name": "original_verify_window_qsa_kv_rows.ptx",
    "sm120_path": "crates/cuda-driver/src/original_verify_window_qsa_kv_rows.ptx",
    "problems": [

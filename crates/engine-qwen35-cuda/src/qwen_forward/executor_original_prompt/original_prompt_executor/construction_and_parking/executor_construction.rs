@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use leleka_cuda_driver::NativeBatchWorkspace;
+use leleka_cuda_driver::{GdnPromptOptions, NativeBatchWorkspace};
 
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// Eager model/session owners precede expert prefix planning. The twelve
@@ -99,7 +99,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let (context, capacity) = (self.context, self.capacity);
         let prompt = context.original_prompt_device(capacity, PleBf16Mode::HighOnly, GrNativeProfile::HighOnly);
         self.prompt = Some(prompt.map_err(driver_error)?);
-        let gdn = context.original_gdn_prompt_device(capacity, GrNativeProfile::HighOnly);
+        // LELEKA_PREFILL_GDN_TC (EXPERIMENTAL, LOSSY, off by default): the tensor-core scan of the prompt recurrence
+        let options = GdnPromptOptions { tensor_core_scan: crate::settings::process().serve.prefill_gdn_tc };
+        let gdn = context.original_gdn_prompt_device_with(capacity, GrNativeProfile::HighOnly, options);
         self.gdn = Some(gdn.map_err(driver_error)?);
         let qsa = context.original_qsa_resident_prompt_device(capacity, QsaNativePacking::HighOnly);
         self.qsa = Some(qsa.map_err(driver_error)?);
@@ -261,6 +263,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// `OriginalMtpActor::release_verifier_bindings`.
     pub(in crate::qwen_forward) fn mtp_release_verifier(&mut self, binding: &ModelBinding) -> Result<()> {
         self.mtp_actor(binding)?.release_verifier_bindings().map_err(driver_error)
+    }
+    /// End of a request whose verifier bank is kept for the next one (`LELEKA_DECODE_GRAPH_REUSE`): the drafter keeps
+    /// its programs bound to the bank and forgets what belongs to the request. See
+    /// `OriginalMtpActor::end_request_keep_bank`.
+    pub(in crate::qwen_forward) fn mtp_end_request_keep_bank(&mut self, binding: &ModelBinding) -> Result<()> {
+        self.mtp_actor(binding)?.end_request_keep_bank().map_err(driver_error)
     }
     /// `MtpDrafter::device()`.
     pub(in crate::qwen_forward) fn mtp_device(&mut self, binding: &ModelBinding) -> Result<i32> {

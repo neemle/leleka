@@ -278,6 +278,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         if let Some(error) = self.state.broken {
             return Err(error);
         }
+        self.retire_held();
         self.tier.residency.clear_usage();
         self.policy.controller = self.policy.settings.controller()?;
         match self.expert_cache.as_mut() {

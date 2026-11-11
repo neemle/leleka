@@ -8,8 +8,8 @@ pub use device_slab::{DeviceSlice, SlabAllocator, SlabPolicy, SlabStats};
 pub use gdn_state_finite_guard::GdnStateFiniteGuard;
 pub use head_greedy::{HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace};
 pub use mmq::resident::original_group::{
-    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, OriginalStreamAllLayer, RingExperts,
-    original_mmq_group_bank_bytes,
+    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, OriginalStreamAllLayer, PrefetchSource,
+    PrefetchTarget, RingExperts, original_mmq_group_bank_bytes,
 };
 pub use mmq::resident::{FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace};
 pub use mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqRequest, MmqWeights};
@@ -19,7 +19,7 @@ pub use mtp_dense_kv::{
     CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalMixed,
     MtpOriginalQuery,
 };
-pub use original_expert_cache::OriginalExpertCache;
+pub use original_expert_cache::{OriginalExpertCache, RefillBatchOptions};
 pub use original_gpu_schedule::{
     OriginalCapture, OriginalCapturePolicy, OriginalEventKind, OriginalGpuEvent, OriginalGpuGraph, OriginalGpuStream,
     OriginalGraphFlight, OriginalGraphKey, OriginalGraphRegistry, OriginalGraphResources, OriginalStreamKind,
@@ -87,8 +87,8 @@ pub(crate) use qwen_dispatch::gdn_native_batch::GdnGeometry;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gdn_native_batch::{
     GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnBatchCompletion, GdnBatchPrefix, GdnBatchStage, GdnGemm,
-    GdnNativeFormat, GdnPrefillBatch, GdnStream, GemmShape, OriginalGdnPromptDevice, OriginalGdnPromptState,
-    OriginalGdnPromptWeights,
+    GdnNativeFormat, GdnPrefillBatch, GdnPromptOptions, GdnStream, GemmShape, OriginalGdnPromptDevice,
+    OriginalGdnPromptState, OriginalGdnPromptWeights,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::moe_prefill_batch::{
@@ -314,4 +314,4 @@ pub use prompt_sync_trace_types::RoutedGateUpQ8;
 #[allow(unused_imports)]
 pub use q5_kshape_types::DeviceBuffer;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub use qsa_prompt_index::{OriginalVerifyQsaJournal, OriginalVerifyRope};
+pub use qsa_prompt_index::{OriginalQsaOwners, OriginalVerifyQsaJournal, OriginalVerifyRope};

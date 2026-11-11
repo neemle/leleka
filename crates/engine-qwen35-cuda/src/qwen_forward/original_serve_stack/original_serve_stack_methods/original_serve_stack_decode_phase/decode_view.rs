@@ -93,6 +93,8 @@ pub(super) struct DecodeView<'s, 'a, 'ctx> {
     pub(super) arms: Arms<'s>,
     pub(super) book: Book<'s, 'ctx>,
     pub(super) ple_history: &'s DeviceRef<'ctx>,
+    /// The kept decode graphs (empty and switched off unless `LELEKA_DECODE_GRAPH_REUSE`).
+    pub(super) held: &'s mut GraphReuse<DecodeResources<'ctx>>,
 }
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
@@ -123,6 +125,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 prefix_live: self.prefix.is_some(),
             },
             ple_history: &self.ple_history,
+            held: &mut self.held,
         }
     }
 }

@@ -136,6 +136,14 @@ mod parked_tests {
         assert_eq!(*out, sub_span(kv, pages, 100, 150));
         // beyond the reachable end is refused
         assert!(journal.export_pages(500, 13, out).is_err());
+        // the fast export (drained context, no zero fill) returns the same bytes and refuses the same spans
+        let mut fast = vec![7u8; 3];
+        journal.export_pages_fast(0, pages, &mut fast).unwrap();
+        assert_eq!(fast, kv, "the fast export is byte for byte the export");
+        journal.export_pages_fast(100, 50, &mut fast).unwrap();
+        assert_eq!(fast, sub_span(kv, pages, 100, 150));
+        assert!(journal.export_pages_fast(500, 13, &mut fast).is_err());
+        assert!(journal.export_pages_fast(0, 0, &mut fast).is_err());
     }
 
     /// Rolled back, the image is written back in two pieces, and malformed spans are refused.
@@ -165,6 +173,16 @@ mod parked_tests {
         assert_eq!(out, kv);
     }
 
+    /// The fast export of the index image returns the rows of the export and refuses the same spans.
+    fn fast_rows_match(index: &OriginalQsaResidentIndex<'_>, rows: &[u8]) {
+        let (row, mut fast) = (OriginalQsaResidentIndex::ROW_BYTES, vec![7u8; 3]);
+        index.export_rows_fast(0, rows.len() / row, &mut fast).unwrap();
+        assert_eq!(fast, rows, "the fast export is byte for byte the export");
+        index.export_rows_fast(10, 20, &mut fast).unwrap();
+        assert_eq!(fast, rows[10 * row..30 * row]);
+        assert!(index.export_rows_fast(rows.len() / row, 1, &mut fast).is_err(), "rows beyond end / 4 are refused");
+    }
+
     /// The index: pooled rows below end/4 plus a 2564-byte tail, written back whole and then in part.
     fn index_round_trip<'c>(
         index: &mut OriginalQsaResidentIndex<'c>,
@@ -181,6 +199,7 @@ mod parked_tests {
         index.validate_checkpoint(&checkpoint).unwrap();
         index.export_rows(0, cells / 4, out).unwrap();
         assert_eq!(*out, rows, "the pooled rows come back");
+        fast_rows_match(index, &rows);
         assert_eq!(index.export_tail(&checkpoint).unwrap(), tail_bytes, "the tail round-trips through the image");
         // partial write-back: only the second half of the rows, on top of an image that already holds the first
         let second = rows[(cells / 8) * OriginalQsaResidentIndex::ROW_BYTES..].to_vec();

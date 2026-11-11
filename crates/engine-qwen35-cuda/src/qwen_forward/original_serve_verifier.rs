@@ -33,6 +33,12 @@ pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES 
 /// docs/upstream-port-plan.md row 2.5).
 const QSA_CLUSTER_DEFAULT: bool = true;
 
+/// Whether the decode top-k is asked to run as a thread-block cluster (`LELEKA_QSA_CLUSTER`, else the default): part of
+/// the key of a kept decode graph set, because the graph holds the kernel choice.
+pub(in crate::qwen_forward) fn cluster_topk_requested() -> bool {
+    leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT)
+}
+
 /// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ServeFailure {
@@ -326,6 +332,15 @@ pub(in crate::qwen_forward) fn disassemble<'ctx>(
 
 fn recover<'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'ctx>>, slots: [usize; 12]) -> Option<QsaOwners<'ctx>> {
     let (indices, mapped) = OriginalVerifyQsaJournal::into_owners(qsa).ok()?;
+    place_owners(slots, indices, mapped)
+}
+
+/// The twelve resident layers at their slots of the executor's forty-eight.
+fn place_owners<'ctx>(
+    slots: [usize; 12],
+    indices: [OriginalQsaResidentIndex<'ctx>; 12],
+    mapped: [OriginalQsaMappedJournal<'ctx>; 12],
+) -> Option<QsaOwners<'ctx>> {
     let mut owners: QsaOwners<'ctx> = std::array::from_fn(|_| None);
     for ((slot, index), kv) in slots.into_iter().zip(indices).zip(mapped) {
         *owners.get_mut(slot)? = Some((index, kv));
@@ -334,7 +349,9 @@ fn recover<'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'ctx>>, slots: [usize; 12]) ->
 }
 
 mod assemble_parts;
+mod held;
 use assemble_parts::{Prepared, RecordEnv, capture_verifier, split_owners};
+pub(in crate::qwen_forward) use held::RearmSeed;
 
 #[cfg(test)]
 mod tests;

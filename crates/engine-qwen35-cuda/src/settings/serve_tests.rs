@@ -88,3 +88,78 @@ fn pool_plan_is_exactly_on_and_loan_tiers_are_one_or_on() {
         assert_eq!(serve(&[("LELEKA_PREFILL_LOAN_TIERS", value)]).prefill_loan_tiers, want, "tiers {value:?}");
     }
 }
+
+#[test]
+fn the_draft_chain_pipeline_is_one_or_on_and_off_by_default() {
+    assert!(!serve(&[]).draft_chain_pipeline);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_DRAFT_CHAIN_PIPELINE", value)]).draft_chain_pipeline, want, "pipeline {value:?}");
+    }
+}
+
+#[test]
+fn the_prefix_park_switches_are_one_or_on_and_off_by_default() {
+    let defaults = serve(&[]);
+    assert!(!defaults.prefix_park_fast && !defaults.prefix_park_async);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_PREFIX_PARK_FAST", value)]).prefix_park_fast, want, "fast {value:?}");
+        assert_eq!(serve(&[("LELEKA_PREFIX_PARK_ASYNC", value)]).prefix_park_async, want, "async {value:?}");
+    }
+    let fast_only = serve(&[("LELEKA_PREFIX_PARK_FAST", "1")]);
+    assert!(fast_only.prefix_park_fast && !fast_only.prefix_park_async, "the two switches are independent");
+}
+
+#[test]
+fn the_decode_graph_reuse_is_one_or_on_and_off_by_default() {
+    assert!(!serve(&[]).decode_graph_reuse);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_DECODE_GRAPH_REUSE", value)]).decode_graph_reuse, want, "reuse {value:?}");
+    }
+}
+
+#[test]
+fn the_draft_check_merge_is_one_or_on_and_off_by_default() {
+    assert!(!serve(&[]).draft_check_merge);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_DRAFT_CHECK_MERGE", value)]).draft_check_merge, want, "merge {value:?}");
+    }
+}
+
+#[test]
+fn the_ring_prefetch_is_one_on_or_a_top_k_and_off_by_default() {
+    use leleka_cuda_driver::ring_prefetch::RingPrefetchPolicy as P;
+    let key = "LELEKA_PREFILL_RING_PREFETCH";
+    assert_eq!(serve(&[]).prefill_ring_prefetch, None);
+    let default = Some(P::new(P::DEFAULT_TOP_K, P::DEFAULT_WINDOW));
+    #[rustfmt::skip]
+    let rows = [
+        ("1", default), ("on", default), ("200", Some(P::new(200, 8))), ("2", Some(P::new(2, 8))),
+        ("512", Some(P::new(512, 8))), ("0", None), ("513", None), ("off", None), ("yes", None), (" 1", None),
+        ("", None),
+    ];
+    for (value, want) in rows {
+        assert_eq!(serve(&[(key, value)]).prefill_ring_prefetch, want, "{value:?}");
+    }
+    let window = |w: &str| serve(&[(key, "on"), ("LELEKA_PREFILL_RING_PREFETCH_WINDOW", w)]).prefill_ring_prefetch;
+    assert_eq!(window("16"), Some(P::new(P::DEFAULT_TOP_K, 16)));
+    for invalid in ["0", "65", "x", ""] {
+        assert_eq!(window(invalid), default, "window {invalid:?} keeps the default");
+    }
+    assert_eq!(serve(&[("LELEKA_PREFILL_RING_PREFETCH_WINDOW", "4")]).prefill_ring_prefetch, None, "no switch: off");
+    let detach = |v: &str| serve(&[(key, "on"), ("LELEKA_PREFILL_RING_PREFETCH_DETACH", v)]).prefill_ring_prefetch;
+    assert_eq!(detach("1"), default.map(|p| p.with_detached_drains(true)));
+    assert_eq!(detach("on"), default.map(|p| p.with_detached_drains(true)));
+    for off in ["0", "yes", ""] {
+        assert_eq!(detach(off), default, "detach {off:?} stays off");
+    }
+}
+
+#[test]
+fn the_prefill_gdn_tensor_core_scan_is_one_or_on_and_off_by_default() {
+    assert!(!serve(&[]).prefill_gdn_tc);
+    for (value, want) in
+        [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("true", false), ("", false)]
+    {
+        assert_eq!(serve(&[("LELEKA_PREFILL_GDN_TC", value)]).prefill_gdn_tc, want, "gdn tc {value:?}");
+    }
+}

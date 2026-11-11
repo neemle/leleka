@@ -4,10 +4,11 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::moe_weight_cache::SharedKeys;
 use crate::qwen_forward::original_serve_host::HostOutcome;
 use leleka_cuda_driver::{OriginalQsaMappedJournal, OriginalQsaResidentIndex};
 
-type QsaOwners<'ctx> = [Option<(OriginalQsaResidentIndex<'ctx>, OriginalQsaMappedJournal<'ctx>)>; 48];
+pub(super) type QsaOwners<'ctx> = [Option<(OriginalQsaResidentIndex<'ctx>, OriginalQsaMappedJournal<'ctx>)>; 48];
 
 /// The executor, binding, dense cache and session the physical QSA owners go back to when a decode phase ends.
 pub(super) struct QsaOwnerHome<'a, 'ctx> {
@@ -18,7 +19,7 @@ pub(super) struct QsaOwnerHome<'a, 'ctx> {
 }
 impl<'ctx> QsaOwnerHome<'_, 'ctx> {
     /// Hands the owners back to the executor at the session's lineage.
-    fn adopt(&mut self, owners: QsaOwners<'ctx>) -> Result<()> {
+    pub(super) fn adopt(&mut self, owners: QsaOwners<'ctx>) -> Result<()> {
         self.executor.adopt_qsa_owners(self.binding, self.dense, self.session, owners)
     }
 }
@@ -58,7 +59,7 @@ pub(super) struct RefillOwners<'r, 'ctx> {
 
 impl<'ctx> RefillOwners<'_, 'ctx> {
     /// Queued after assembly's own uploads (canonical GDN image), before the graph capture.
-    fn queue(&mut self, binding: &ModelBinding, moe: &MoeWeightCache<'ctx>) -> Result<()> {
+    pub(super) fn queue(&mut self, binding: &ModelBinding, moe: &MoeWeightCache<'ctx>) -> Result<()> {
         if !std::mem::take(&mut *self.due) {
             return Ok(());
         }
@@ -82,12 +83,11 @@ fn note_window_retry(failed: usize, next: usize) {
 /// memory.
 pub(super) fn assemble_decode<'a, 'ctx>(
     inputs: &AssembleInputs<'_, 'a, 'ctx>,
-    executor: &mut OriginalPromptExecutor<'ctx>,
+    owners: QsaOwners<'ctx>,
     verifier_max_t: usize,
     moe: &MoeWeightCache<'ctx>,
     refill: RefillOwners<'_, 'ctx>,
 ) -> std::result::Result<(usize, std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>), SpecError> {
-    let owners = executor.take_qsa_owners()?;
     let p = profile::span("decode.assemble");
     let mut refill = refill;
     let mut queue_refill = || refill.queue(inputs.binding, moe);
@@ -225,32 +225,13 @@ pub(super) fn gpu_expert_pool<'p, 'a, 'ctx>(
     })
 }
 
-/// The end of the decode phase: release the MTP drafter's bindings to this verifier's bank, close the verifier and
-/// take the
-/// physical QSA owners back at the session's lineage (an abandoned window is rolled back there).
-pub(super) fn teardown_decode<'ctx>(
-    resources: DecodeResources<'ctx>,
-    outcome: Option<HostOutcome>,
-    mut home: QsaOwnerHome<'_, 'ctx>,
-    context: &'ctx Context<'ctx>,
-    broken: &mut Option<Error>,
-) {
-    release_mtp(&mut *home.executor, home.binding, broken);
-    // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a
-    // request
-    vram_note(context, "decode end before disassemble");
-    let p = profile::span("decode.disassemble");
-    let disassembled = disassemble(resources);
-    drop(p);
-    adopt_disassembled(disassembled, home, broken);
-    if outcome.is_some_and(|o| o.failed) {
-        broken.get_or_insert(Error::IdentityMismatch);
-    }
-}
-
 /// The MTP drafter's cached round programs and staged window are bound to THIS verifier's bank: release them before the
 /// bank closes (it is shared while they live) and so the next request captures against its own bank.
-fn release_mtp(executor: &mut OriginalPromptExecutor<'_>, binding: &ModelBinding, broken: &mut Option<Error>) {
+pub(super) fn release_mtp(
+    executor: &mut OriginalPromptExecutor<'_>,
+    binding: &ModelBinding,
+    broken: &mut Option<Error>,
+) {
     let p = profile::span("decode.release_mtp");
     let released = executor.mtp_release_verifier(binding);
     drop(p);
@@ -261,7 +242,7 @@ fn release_mtp(executor: &mut OriginalPromptExecutor<'_>, binding: &ModelBinding
 }
 
 /// The owners the disassembly gave back return to the executor; a lost one marks the stack broken.
-fn adopt_disassembled<'ctx>(
+pub(super) fn adopt_disassembled<'ctx>(
     disassembled: std::result::Result<QsaOwners<'ctx>, ServeFailure>,
     mut home: QsaOwnerHome<'_, 'ctx>,
     broken: &mut Option<Error>,

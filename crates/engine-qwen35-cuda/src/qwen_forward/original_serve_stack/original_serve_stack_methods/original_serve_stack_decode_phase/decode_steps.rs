@@ -3,7 +3,7 @@
 //! log lines are those of the single function they were taken from.
 
 #[allow(unused_imports)]
-use super::decode_view::{Book, DecodeView, Extra, Ids, Owners, Policy, Reads, Tier};
+use super::decode_view::{Book, DecodeView, Extra, Ids, Owners, Policy, Reads, Refill, Tier};
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::moe_weight_cache::SharedKeys;
@@ -61,9 +61,102 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
 }
 
+/// The owners the refill hook works on, from the view's groups.
+fn refill_owners<'r, 'ctx>(refill: &'r mut Refill<'_>, tier: &'r mut Tier<'_, '_, 'ctx>) -> RefillOwners<'r, 'ctx> {
+    RefillOwners {
+        due: &mut *refill.due,
+        cache: &mut *tier.expert_cache,
+        residency: &mut *tier.residency,
+        pending: &mut *refill.pending,
+    }
+}
+
+/// How a request starts its decode: with the kept assembly (or the failure of re-arming it), or with the QSA owners to
+/// assemble a new one over.
+pub(super) enum Start<'ctx> {
+    Assembled(std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>),
+    Record(QsaOwners<'ctx>),
+}
+
 impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
-    /// Hand the twelve QSA owners to a fresh verifier (windows repeated narrower when a graph does not fit).
+    /// The inputs a recorded decode graph set is specific to, as they stand now (`LELEKA_DECODE_GRAPH_REUSE`).
+    pub(super) fn graph_key(&self) -> std::result::Result<DecodeGraphKey, SpecError> {
+        let (cache, moe) = (&*self.tier.expert_cache, self.reads.moe);
+        Ok(DecodeGraphKey {
+            max_t: *self.arms.verifier_max_t,
+            max_cells: self.ids.max_cells,
+            pcie_mode: decode_pcie_mode(self.policy.config, cache, moe, self.consts.blobs)?,
+            tier: cache.is_some(),
+            cluster_topk: cluster_topk_requested(),
+            weights_epoch: moe.weights_epoch(),
+            // the journal compares the addresses of the owners that come back (`take_back`)
+            owners_epoch: 0,
+        })
+    }
+
+    /// The kept assembly for this request when there is one and it re-arms (the owners go back into its journal),
+    /// otherwise the owners to record a new one over. With the switch off: the owners, untouched.
+    fn begin_kept(
+        &mut self,
+        staged: &Staged<'ctx>,
+        owners: QsaOwners<'ctx>,
+    ) -> std::result::Result<Start<'ctx>, SpecError> {
+        if !self.held.enabled() {
+            return Ok(Start::Record(owners));
+        }
+        let p = profile::span("decode.reuse");
+        let key = self.graph_key()?;
+        let seed = RearmSeed { binding: self.ids.binding, base: &staged.base };
+        let (binding, moe) = (self.ids.binding, self.reads.moe);
+        let (executor, broken) = (&mut *self.owners.executor, &mut *self.book.broken);
+        let began = self.held.begin((&key, &seed), owners, || retire_kept(executor, binding, moe, broken));
+        drop(p);
+        match began {
+            Began::Reused(resources) => Ok(self.start_reused(resources)),
+            Began::Record { owners, why } => {
+                if !matches!(why, Why::NothingHeld) {
+                    operator_text(&format!("decode graphs recorded again: {why:?}"));
+                }
+                Ok(Start::Record(owners))
+            }
+            Began::Lost => {
+                self.book.broken.get_or_insert(Error::IdentityMismatch);
+                Err(SpecError::Forward(Error::IdentityMismatch))
+            }
+        }
+    }
+
+    /// A kept assembly is re-armed: queue the refill of the lent slots that assembly's own prepare step would have
+    /// queued. A refill that cannot be queued gives the owners back with the failure and retires the assembly.
+    fn start_reused(&mut self, mut resources: DecodeResources<'ctx>) -> Start<'ctx> {
+        crate::bringup_trace!("DBG[{:.0}s] decode: graphs reused", dbg_el());
+        let mut refill = refill_owners(&mut self.refill, &mut self.tier);
+        let Err(error) = refill.queue(self.ids.binding, self.reads.moe) else {
+            return Start::Assembled(Ok(resources));
+        };
+        let owners = resources.lend_owners();
+        retire_kept(&mut *self.owners.executor, self.ids.binding, self.reads.moe, &mut *self.book.broken);
+        drop(resources);
+        Start::Assembled(Err(AssembleFailure { failure: error.into(), owners, window_cap: None }))
+    }
+
+    /// Hand the twelve QSA owners to a fresh verifier (windows repeated narrower when a graph does not fit), or take
+    /// the kept one (`LELEKA_DECODE_GRAPH_REUSE`).
     pub(super) fn assemble(&mut self, staged: &Staged<'ctx>) -> std::result::Result<Assembled<'ctx>, SpecError> {
+        let owners = self.owners.executor.take_qsa_owners()?;
+        let owners = match self.begin_kept(staged, owners)? {
+            Start::Assembled(assembled) => return Ok((*self.arms.verifier_max_t, assembled)),
+            Start::Record(owners) => owners,
+        };
+        self.assemble_over(staged, owners)
+    }
+
+    /// Assemble a new verifier over the QSA owners.
+    fn assemble_over(
+        &mut self,
+        staged: &Staged<'ctx>,
+        owners: QsaOwners<'ctx>,
+    ) -> std::result::Result<Assembled<'ctx>, SpecError> {
         let (ids, reads, consts) = (&self.ids, &self.reads, &self.consts);
         let weights = VerifyWeights {
             dense: reads.dense,
@@ -84,13 +177,8 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
             max_cells: ids.max_cells,
             pcie_mode: staged.pcie_mode,
         };
-        let refill = RefillOwners {
-            due: &mut *self.refill.due,
-            cache: &mut *self.tier.expert_cache,
-            residency: &mut *self.tier.residency,
-            pending: &mut *self.refill.pending,
-        };
-        assemble_decode(&inputs, &mut *self.owners.executor, *self.arms.verifier_max_t, reads.moe, refill)
+        let refill = refill_owners(&mut self.refill, &mut self.tier);
+        assemble_decode(&inputs, owners, *self.arms.verifier_max_t, reads.moe, refill)
     }
 
     /// Settle the deferred refill and the assembly's outcome, then narrow the window policy when the windows that fit
@@ -161,6 +249,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         resources: DecodeResources<'ctx>,
         (mut emit, mut cancel): (impl FnMut(&[i32]) -> Result<()>, impl FnMut() -> bool),
     ) -> std::result::Result<ServeOutcome, SpecError> {
+        let key = self.held.enabled().then(|| self.graph_key()).and_then(std::result::Result::ok);
         let DecodeResources { verifier, qsa, slots } = resources;
         // the NaN guard's retry takes a refused window back from these (OriginalVerifier::discard_window)
         qsa.set_window_snapshots(self.policy.settings.nan_guard.retries > 0);
@@ -178,7 +267,9 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         let resources = DecodeResources { verifier, qsa, slots };
         let (executor, session) = (&mut *self.owners.executor, &mut *self.owners.session);
         let home = QsaOwnerHome { executor, binding: self.ids.binding, dense: self.reads.dense, session };
-        teardown_decode(resources, outcome, home, self.ids.context, &mut *self.book.broken);
+        let tail = (self.reads.moe, self.ids.shared);
+        let ending = Ending::of(outcome, (key, served.is_ok()), &mut *self.held, tail);
+        teardown_decode(resources, ending, home, self.ids.context, &mut *self.book.broken);
         served
     }
 }

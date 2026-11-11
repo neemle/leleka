@@ -21,9 +21,10 @@ fn span_cache_and_swap_wait_are_on_unless_off_or_zero() {
 }
 
 #[test]
-fn refill_defer_and_locked_only_are_on_or_one() {
+fn refill_defer_batch_and_locked_only_are_on_or_one() {
     let spellings = [("on", true), ("1", true), ("off", false), ("0", false), ("yes", false), ("", false)];
     rows("LELEKA_REFILL_DEFER", |m| m.refill_defer, false, &spellings);
+    rows("LELEKA_REFILL_BATCH", |m| m.refill_batch, false, &spellings);
     rows("LELEKA_PCIE_LOCKED_ONLY", |m| m.pcie_locked_only, false, &spellings);
     rows("LELEKA_ADAPT_TIE_SPREAD", |m| m.adapt_tie_spread, false, &spellings);
 }

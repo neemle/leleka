@@ -74,6 +74,12 @@ pub struct OriginalMtpFullPolicy {
     pub gr: OriginalMtpGrVariant,
     pub kv: DraftKvPolicy,
     pub coupled_j: Option<u8>,
+    /// Enqueue the chain steps of a greedy draft with `min_p` 0 back to back and read them after one stream drain
+    /// (`LELEKA_DRAFT_CHAIN_PIPELINE`; the kernels and their order are the sequential path's).
+    pub chain_pipeline: bool,
+    /// Launch the adjacent finite and Q8_1 scale guards of a step as one batched guard
+    /// (`LELEKA_DRAFT_CHECK_MERGE`; the same checks of the same buffers at the same positions, fewer launches).
+    pub check_merge: bool,
 }
 struct TailLayout {
     sizes: [usize; 36],
@@ -147,6 +153,12 @@ pub struct OriginalMtpForwardProgram<'ctx> {
     native_embedding: Option<OriginalMtpNativeGather<'ctx>>,
     coupled_stage: Option<FA>,
     addrs: ScalarAddrs,
+    /// Captured without the tail flag reset (the prefix plan drops its status reset too): the numerical flags of
+    /// a chain step OR into the words the draft round's own resets cleared, so the host reads them once for a run
+    /// of steps enqueued back to back.
+    accumulate_flags: bool,
+    /// The batched guard module, loaded when the policy asks for merged checks.
+    check_batch: Option<mtp_original_check_batch_program::CheckBatchModules>,
 }
 
 /// The scalar prefix's modules and the buffers its commands run on.
@@ -306,6 +318,7 @@ mod role_map_tests {
 mod context;
 #[path = "mtp_original_full_forward/full_owned.rs"]
 mod full_owned;
+mod mtp_original_check_batch_program;
 mod mtp_original_full_init;
 #[path = "mtp_original_full_forward/original_mtp_full_forward.rs"]
 mod original_mtp_full_forward;

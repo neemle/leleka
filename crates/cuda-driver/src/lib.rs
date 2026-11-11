@@ -33,7 +33,7 @@ use std::{
 pub(crate) use leleka_cuda_model::bringup_trace_enabled;
 pub use leleka_cuda_model::{
     command_profile, device_arena, host_profile, mmq_original_prefill_misc, native_flash_attn,
-    original_prefill_schedule, qsa_prompt_attention_select, s_gemv_legacy,
+    original_prefill_schedule, qsa_prompt_attention_select, ring_prefetch, s_gemv_legacy,
 };
 use leleka_cuda_model::{original_expert_slots, original_mtp_loader, serving_context};
 
@@ -59,6 +59,8 @@ mod original_gpu_schedule;
 mod original_moe_prompt_device;
 mod original_prefill_arena;
 mod original_prefill_layout;
+#[cfg_attr(not(feature = "cuda-driver"), allow(dead_code))]
+mod owner_loan;
 mod routed_group_workspace;
 mod routed_stage_finite_guard;
 pub mod vram_ledger;
@@ -157,6 +159,12 @@ mod grouped_down_columns_gpu;
 #[allow(unsafe_code)]
 mod api;
 mod async_owned_copy;
+// The lent-slot refill's batched copies (`LELEKA_REFILL_BATCH`): the call plan (pure) and its issue.
+mod refill_batch_copy;
+pub use refill_batch_copy::RefillBatchReport;
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[path = "refill_batch_copy_gpu.rs"]
+mod refill_batch_copy_gpu;
 
 // Explicit experimental resident pipeline; original entry bodies remain unchanged.
 mod routed_resident_queue;
@@ -183,6 +191,9 @@ mod qsa_index_ffi;
 mod qsa_prompt_index;
 
 // Genuine page4 INT8 owners and literal Original prompt/decode programs.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[allow(unsafe_code)]
+mod exact_fill;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod kv_stream_gpu;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -216,6 +227,7 @@ mod sealed_ptx;
 #[cfg(feature = "sm86")]
 mod sm86_table;
 
+mod gdn_prefill_tc;
 mod launch_ex;
 mod native_prompt_device;
 mod prefill_stage;

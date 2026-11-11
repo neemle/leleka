@@ -8,7 +8,7 @@
  "source": {
   "dyn-trait:leleka-backend-api": 1,
   "dyn-trait:leleka-cpu-worker": 4,
-  "dyn-trait:leleka-cuda-driver": 46,
+  "dyn-trait:leleka-cuda-driver": 45,
   "dyn-trait:leleka-cuda-model": 3,
   "dyn-trait:leleka-deploy": 17,
   "dyn-trait:leleka-engine-core": 18,
