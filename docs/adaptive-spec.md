@@ -15,7 +15,7 @@ alternative). Whether a wider window pays depends on two things that differ betw
 At about 50 ms a round, one more accepted token per round is worth 30-40 %, so the choice of the width is worth more than most
 kernel work, and a fixed value is wrong for part of every session.
 
-## Policy (crates/leleka-runtime/src/qwen_forward/original_spec_adaptive.rs)
+## Policy (crates/engine-qwen35-cuda/src/qwen_forward/original_spec_adaptive.rs)
 
 Per round the policy sees everything the drafters offer: the MTP chain (tokens and their own probabilities) and the suffix
 continuation (up to `max_t - 1` tokens, the match length, whether its first token equals the MTP's first draft). It evaluates every

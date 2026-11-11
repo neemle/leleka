@@ -4,9 +4,9 @@ use crate::{runtime_rpc::proto::Usage, runtime_tools::ValidatedSegment};
 use axum::body::Bytes;
 use serde_json::{Value, json};
 
-const OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
-const SEGMENT_LIMIT: usize = 1024;
-const CALL_LIMIT: usize = 128;
+mod preflight;
+use preflight::preflight;
+
 const DELTA_BYTES: usize = 8192;
 
 pub struct ToolResponse {
@@ -16,6 +16,44 @@ pub struct ToolResponse {
     sequence: u64,
     begun: bool,
     terminal: Option<Value>,
+}
+
+/// The JSON field and the two delta events that carry the text of one kind of call.
+struct CallEvents {
+    field: &'static str,
+    delta: &'static str,
+    done: &'static str,
+    id_prefix: &'static str,
+}
+
+/// An output item of the response: its id and its position in the output.
+#[derive(Clone, Copy)]
+struct ItemRef<'a> {
+    id: &'a str,
+    index: usize,
+}
+
+/// The event that carries a text delta and whether it is a content-part delta (with `content_index` and `logprobs`).
+#[derive(Clone, Copy)]
+struct DeltaKind<'a> {
+    event: &'a str,
+    is_content_part: bool,
+}
+
+impl<'a> DeltaKind<'a> {
+    /// The delta of an assistant message's text.
+    const TEXT: DeltaKind<'static> = DeltaKind {
+        event: "response.output_text.delta",
+        is_content_part: true,
+    };
+
+    /// The delta of a tool call's arguments or input.
+    fn call(event: &'a str) -> Self {
+        Self {
+            event,
+            is_content_part: false,
+        }
+    }
 }
 
 impl ToolResponse {
@@ -57,112 +95,125 @@ impl ToolResponse {
         if self.terminal.is_some() {
             return Err("response_already_terminal");
         }
-        let status = match reason {
-            "stop" => "completed",
-            "length" => "incomplete",
-            _ => return Err("invalid_terminal_reason"),
-        };
-        let total = usage
-            .input_tokens
-            .checked_add(usage.output_tokens)
-            .ok_or("invalid_usage")?;
-        if usage.reused_input_tokens > usage.input_tokens {
-            return Err("invalid_usage");
-        }
+        let status = status_for_finish_reason(reason)?;
+        let total = sum_usage_tokens(usage)?;
         preflight(&segments)?;
         let mut events = self.beginning();
-        let mut output = Vec::new();
-        for segment in segments {
-            let index = output.len();
-            match segment {
-                ValidatedSegment::Text(text) if text.is_empty() => {}
-                ValidatedSegment::Text(text) => {
-                    let id = format!("msg_{}", uuid::Uuid::new_v4());
-                    let pending = json!({"id":id,"type":"message","role":"assistant","status":"in_progress","content":[]});
-                    events.push(self.event(
-                        "response.output_item.added",
-                        json!({"output_index":index,"item":pending}),
-                    ));
-                    events.push(self.event("response.content_part.added", json!({"item_id":id,"output_index":index,"content_index":0,"part":text_part("")})));
-                    self.deltas(
-                        &mut events,
-                        "response.output_text.delta",
-                        &id,
-                        index,
-                        &text,
-                        true,
-                    );
-                    events.push(self.event("response.output_text.done", json!({"item_id":id,"output_index":index,"content_index":0,"text":text,"logprobs":[]})));
-                    let part = text_part(&text);
-                    events.push(self.event(
-                        "response.content_part.done",
-                        json!({"item_id":id,"output_index":index,"content_index":0,"part":part}),
-                    ));
-                    let item = json!({"id":id,"type":"message","role":"assistant","status":status,"content":[part]});
-                    events.push(self.event(
-                        "response.output_item.done",
-                        json!({"output_index":index,"item":item}),
-                    ));
-                    output.push(item);
-                }
-                ValidatedSegment::Call(mut item) => {
-                    // All calls, including later segments, passed preflight
-                    // before the first public item/call identity is minted.
-                    let custom = item["type"] == "custom_tool_call";
-                    let (field, delta, done) = if custom {
-                        (
-                            "input",
-                            "response.custom_tool_call_input.delta",
-                            "response.custom_tool_call_input.done",
-                        )
-                    } else {
-                        (
-                            "arguments",
-                            "response.function_call_arguments.delta",
-                            "response.function_call_arguments.done",
-                        )
-                    };
-                    let id = format!(
-                        "{}{}",
-                        if custom { "ctc_" } else { "fc_" },
-                        uuid::Uuid::new_v4()
-                    );
-                    item["id"] = json!(id);
-                    item["call_id"] = json!(format!("call_{}", uuid::Uuid::new_v4()));
-                    item["status"] = json!("completed");
-                    let mut pending = item.clone();
-                    pending["status"] = json!("in_progress");
-                    pending[field] = json!("");
-                    events.push(self.event(
-                        "response.output_item.added",
-                        json!({"output_index":index,"item":pending}),
-                    ));
-                    // The string type was checked before publication.
-                    let content = item[field].as_str().expect("preflight call string");
-                    self.deltas(&mut events, delta, &id, index, content, false);
-                    let mut done_value = json!({"item_id":id,"output_index":index});
-                    done_value[field] = item[field].clone();
-                    events.push(self.event(done, done_value));
-                    events.push(self.event(
-                        "response.output_item.done",
-                        json!({"output_index":index,"item":item}),
-                    ));
-                    output.push(item);
-                }
-            }
-        }
-        let usage = json!({"input_tokens":usage.input_tokens,"output_tokens":usage.output_tokens,"total_tokens":total,"input_tokens_details":{"cached_tokens":usage.reused_input_tokens}});
-        let response = self.response(status, output, usage);
+        let output = self.publish_segments(&mut events, segments, status);
+        let response = self.response(status, output, build_usage_json(usage, total));
         events.push(self.event(
-            if reason == "length" {
-                "response.incomplete"
-            } else {
-                "response.completed"
-            },
+            event_kind_for_finish_reason(reason),
             json!({"response":response}),
         ));
         self.terminal = Some(response.clone());
         Ok((events, response))
+    }
+
+    /// One output item per non-empty segment; returns the finished items in order.
+    fn publish_segments(
+        &mut self,
+        events: &mut Vec<Bytes>,
+        segments: Vec<ValidatedSegment>,
+        status: &str,
+    ) -> Vec<Value> {
+        let mut output = Vec::new();
+        for segment in segments {
+            let index = output.len();
+            let item = match segment {
+                ValidatedSegment::Text(text) if text.is_empty() => continue,
+                ValidatedSegment::Text(text) => self.publish_text(events, index, &text, status),
+                ValidatedSegment::Call(item) => self.publish_call(events, index, item),
+            };
+            output.push(item);
+        }
+        output
+    }
+
+    /// The events of one assistant message: opened, text deltas, closed.
+    fn publish_text(
+        &mut self,
+        events: &mut Vec<Bytes>,
+        index: usize,
+        text: &str,
+        status: &str,
+    ) -> Value {
+        let id = format!("msg_{}", uuid::Uuid::new_v4());
+        self.open_text_item(events, index, &id);
+        self.deltas(events, DeltaKind::TEXT, ItemRef { id: &id, index }, text);
+        self.close_text_item(events, ItemRef { id: &id, index }, text, status)
+    }
+
+    /// Item added and the still empty content part added.
+    fn open_text_item(&mut self, events: &mut Vec<Bytes>, index: usize, id: &str) {
+        let pending = json!({
+            "id":id,"type":"message","role":"assistant","status":"in_progress","content":[]
+        });
+        events.push(self.event(
+            "response.output_item.added",
+            json!({"output_index":index,"item":pending}),
+        ));
+        events.push(self.event(
+            "response.content_part.added",
+            json!({"item_id":id,"output_index":index,"content_index":0,"part":text_part("")}),
+        ));
+    }
+
+    /// Text done, part done, item done; returns the finished item.
+    fn close_text_item(
+        &mut self,
+        events: &mut Vec<Bytes>,
+        item: ItemRef<'_>,
+        text: &str,
+        status: &str,
+    ) -> Value {
+        let ItemRef { id, index } = item;
+        events.push(self.event(
+            "response.output_text.done",
+            json!({"item_id":id,"output_index":index,"content_index":0,"text":text,"logprobs":[]}),
+        ));
+        let part = text_part(text);
+        events.push(self.event(
+            "response.content_part.done",
+            json!({"item_id":id,"output_index":index,"content_index":0,"part":part}),
+        ));
+        let item = json!({
+            "id":id,"type":"message","role":"assistant","status":status,"content":[part]
+        });
+        events.push(self.event(
+            "response.output_item.done",
+            json!({"output_index":index,"item":item}),
+        ));
+        item
+    }
+
+    /// The events of one tool call: added, argument deltas, done, item done.
+    fn publish_call(&mut self, events: &mut Vec<Bytes>, index: usize, mut item: Value) -> Value {
+        // All calls, including later segments, passed preflight
+        // before the first public item/call identity is minted.
+        let kind = events_for_call_kind(item["type"] == "custom_tool_call");
+        let id = format!("{}{}", kind.id_prefix, uuid::Uuid::new_v4());
+        item["id"] = json!(id);
+        item["call_id"] = json!(format!("call_{}", uuid::Uuid::new_v4()));
+        item["status"] = json!("completed");
+        let mut pending = item.clone();
+        pending["status"] = json!("in_progress");
+        pending[kind.field] = json!("");
+        events.push(self.event(
+            "response.output_item.added",
+            json!({"output_index":index,"item":pending}),
+        ));
+        // The string type was checked before publication.
+        let content = item[kind.field].as_str().expect("preflight call string");
+        let delta = DeltaKind::call(kind.delta);
+        self.deltas(events, delta, ItemRef { id: &id, index }, content);
+        let mut done_value = json!({"item_id":id,"output_index":index});
+        done_value[kind.field] = item[kind.field].clone();
+        events.push(self.event(kind.done, done_value));
+        events.push(self.event(
+            "response.output_item.done",
+            json!({"output_index":index,"item":item}),
+        ));
+        item
     }
 
     /// A second terminal never produces another event or changes final state.
@@ -172,21 +223,7 @@ impl ToolResponse {
         }
         let mut events = self.beginning();
         let mut response = self.response("failed", Vec::new(), Value::Null);
-        let code = match code {
-            "runtime_interrupted"
-            | "runtime_protocol_failed"
-            | "runtime_missing_terminal"
-            | "runtime_generation_failed"
-            | "runtime_cancelled"
-            | "invalid_tool_output"
-            | "tool_output_invalid"
-            | "tool_validation_failed"
-            | "tool_output_limit"
-            | "response_limit"
-            | "runtime_tool_output_invalid"
-            | "tool_retry_exhausted" => code,
-            _ => "runtime_generation_failed",
-        };
+        let code = public_failure_code(code);
         response["error"] = json!({"code":code,"message":code});
         events.push(self.event("response.failed", json!({"response":response})));
         self.terminal = Some(response.clone());
@@ -194,7 +231,16 @@ impl ToolResponse {
     }
 
     fn response(&self, status: &str, output: Vec<Value>, usage: Value) -> Value {
-        json!({"id":self.id,"object":"response","created_at":self.created_at,"model":self.model,"status":status,"output":output,"usage":usage,"error":null,"incomplete_details":if status=="incomplete" {json!({"reason":"max_output_tokens"})} else {Value::Null}})
+        let incomplete = if status == "incomplete" {
+            json!({"reason":"max_output_tokens"})
+        } else {
+            Value::Null
+        };
+        json!({
+            "id":self.id,"object":"response","created_at":self.created_at,"model":self.model,
+            "status":status,"output":output,"usage":usage,"error":null,
+            "incomplete_details":incomplete
+        })
     }
 
     fn event(&mut self, kind: &str, mut value: Value) -> Bytes {
@@ -210,14 +256,17 @@ impl ToolResponse {
     fn deltas(
         &mut self,
         events: &mut Vec<Bytes>,
-        kind: &str,
-        id: &str,
-        index: usize,
+        delta: DeltaKind<'_>,
+        item: ItemRef<'_>,
         text: &str,
-        content: bool,
     ) {
+        let DeltaKind {
+            event: kind,
+            is_content_part,
+        } = delta;
+        let ItemRef { id, index } = item;
         let mut rest = text;
-        if rest.is_empty() && !content {
+        if rest.is_empty() && !is_content_part {
             events.push(self.event(kind, json!({"item_id":id,"output_index":index,"delta":""})));
         }
         while !rest.is_empty() {
@@ -226,7 +275,7 @@ impl ToolResponse {
                 end -= 1;
             }
             let mut value = json!({"item_id":id,"output_index":index,"delta":&rest[..end]});
-            if content {
+            if is_content_part {
                 value["content_index"] = json!(0);
                 value["logprobs"] = json!([]);
             }
@@ -236,78 +285,77 @@ impl ToolResponse {
     }
 }
 
-fn text_part(text: &str) -> Value {
-    json!({"type":"output_text","text":text,"annotations":[],"logprobs":[]})
+fn status_for_finish_reason(reason: &str) -> Result<&'static str, &'static str> {
+    match reason {
+        "stop" => Ok("completed"),
+        "length" => Ok("incomplete"),
+        _ => Err("invalid_terminal_reason"),
+    }
 }
 
-fn valid_name(value: &Value) -> bool {
-    value.as_str().is_some_and(|name| {
-        !name.is_empty()
-            && name.len() <= 64
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+fn event_kind_for_finish_reason(reason: &str) -> &'static str {
+    if reason == "length" {
+        "response.incomplete"
+    } else {
+        "response.completed"
+    }
+}
+
+fn sum_usage_tokens(usage: &Usage) -> Result<u64, &'static str> {
+    let total = usage
+        .input_tokens
+        .checked_add(usage.output_tokens)
+        .ok_or("invalid_usage")?;
+    if usage.reused_input_tokens > usage.input_tokens {
+        return Err("invalid_usage");
+    }
+    Ok(total)
+}
+
+fn build_usage_json(usage: &Usage, total: u64) -> Value {
+    json!({
+        "input_tokens":usage.input_tokens,"output_tokens":usage.output_tokens,"total_tokens":total,
+        "input_tokens_details":{"cached_tokens":usage.reused_input_tokens}
     })
 }
 
-fn preflight(segments: &[ValidatedSegment]) -> Result<(), &'static str> {
-    if segments.len() > SEGMENT_LIMIT {
-        return Err("response_limit");
-    }
-    let mut bytes = 0usize;
-    let mut calls = 0usize;
-    for segment in segments {
-        let size = match segment {
-            ValidatedSegment::Text(text) => {
-                if text.len() > OUTPUT_LIMIT {
-                    return Err("response_limit");
-                }
-                text.len()
-            }
-            ValidatedSegment::Call(item) => {
-                calls += 1;
-                if calls > CALL_LIMIT {
-                    return Err("response_limit");
-                }
-                let fields = item.as_object().ok_or("invalid_tool_item")?;
-                let field = match item["type"].as_str() {
-                    Some("function_call") => "arguments",
-                    Some("custom_tool_call") => "input",
-                    _ => return Err("invalid_tool_item"),
-                };
-                if fields.keys().any(|key| {
-                    !matches!(key.as_str(), "type" | "name" | "namespace") && key != field
-                }) || !valid_name(&item["name"])
-                    || item.get("namespace").is_some_and(|v| !valid_name(v))
-                {
-                    return Err("invalid_tool_item");
-                }
-                let value = item[field].as_str().ok_or("invalid_tool_item")?;
-                if value.len() > OUTPUT_LIMIT {
-                    return Err("response_limit");
-                }
-                if field == "arguments"
-                    && !serde_json::from_str::<Value>(value).is_ok_and(|v| v.is_object())
-                {
-                    return Err("invalid_tool_item");
-                }
-                value
-                    .len()
-                    .checked_add(item["name"].as_str().map_or(0, str::len))
-                    .and_then(|size| {
-                        size.checked_add(
-                            item.get("namespace")
-                                .and_then(Value::as_str)
-                                .map_or(0, str::len),
-                        )
-                    })
-                    .ok_or("response_limit")?
-            }
-        };
-        bytes = bytes.checked_add(size).ok_or("response_limit")?;
-        if bytes > OUTPUT_LIMIT {
-            return Err("response_limit");
+fn events_for_call_kind(custom: bool) -> CallEvents {
+    if custom {
+        CallEvents {
+            field: "input",
+            delta: "response.custom_tool_call_input.delta",
+            done: "response.custom_tool_call_input.done",
+            id_prefix: "ctc_",
+        }
+    } else {
+        CallEvents {
+            field: "arguments",
+            delta: "response.function_call_arguments.delta",
+            done: "response.function_call_arguments.done",
+            id_prefix: "fc_",
         }
     }
-    Ok(())
+}
+
+/// The failure codes a client may see; every other code is reported as a generation failure.
+fn public_failure_code(code: &str) -> &str {
+    match code {
+        "runtime_interrupted"
+        | "runtime_protocol_failed"
+        | "runtime_missing_terminal"
+        | "runtime_generation_failed"
+        | "runtime_cancelled"
+        | "invalid_tool_output"
+        | "tool_output_invalid"
+        | "tool_validation_failed"
+        | "tool_output_limit"
+        | "response_limit"
+        | "runtime_tool_output_invalid"
+        | "tool_retry_exhausted" => code,
+        _ => "runtime_generation_failed",
+    }
+}
+
+fn text_part(text: &str) -> Value {
+    json!({"type":"output_text","text":text,"annotations":[],"logprobs":[]})
 }

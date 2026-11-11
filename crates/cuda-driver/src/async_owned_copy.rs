@@ -68,6 +68,49 @@ fn close_input_pairs(pairs: Vec<(DeviceBuffer<'_>, Vec<u8>)>) -> Result<()> {
     }
     result
 }
+/// Unregisters every still-registered source (clearing its flag on success); failures fold in order.
+fn unregister_sources(
+    api: &api::AsyncApi,
+    pairs: &mut OwnedCopyPairs<'_>,
+    registered: &mut [bool; MAX_ASYNC_COPY_PAIRS],
+    count: usize,
+) -> Result<()> {
+    let mut result = Ok(());
+    for i in 0..count {
+        if registered[i] {
+            let (_, source) = pairs[i].as_mut().expect("registered owner retained");
+            let release = api.unregister(source);
+            if release.is_ok() {
+                registered[i] = false;
+            }
+            result = combine(result, release);
+        }
+    }
+    result
+}
+/// Destroys the event then the stream (dropping each handle on success); failures fold into `result` in order.
+fn destroy_handles(
+    api: &api::AsyncApi,
+    event: &mut Option<api::Event>,
+    stream: &mut Option<api::Stream>,
+    mut result: Result<()>,
+) -> Result<()> {
+    if let Some(handle) = *event {
+        let release = api.destroy_event(handle);
+        if release.is_ok() {
+            *event = None;
+        }
+        result = combine(result, release);
+    }
+    if let Some(handle) = *stream {
+        let release = api.destroy_stream(handle);
+        if release.is_ok() {
+            *stream = None;
+        }
+        result = combine(result, release);
+    }
+    result
+}
 impl Context<'_> {
     /// Start a bounded whole-owner batch on its own NON_BLOCKING stream.
     /// The complete owned host capacities must fit this Context's byte budget;
@@ -77,37 +120,7 @@ impl Context<'_> {
         &'ctx self,
         pairs: Vec<(DeviceBuffer<'ctx>, Vec<u8>)>,
     ) -> Result<PendingOwnedCopy<'ctx>> {
-        let admitted = (|| -> Result<()> {
-            if !(1..=MAX_ASYNC_COPY_PAIRS).contains(&pairs.len()) {
-                return Err(Error::InvalidSize);
-            }
-            let mut capacities = [(0usize, 0usize); MAX_ASYNC_COPY_PAIRS];
-            for (i, (destination, source)) in pairs.iter().enumerate() {
-                if !std::ptr::eq(destination.context, self) {
-                    return Err(Error::ContextMismatch);
-                }
-                if destination.bytes != source.len() {
-                    return Err(Error::ShapeMismatch {
-                        expected: destination.bytes,
-                        actual: source.len(),
-                    });
-                }
-                let handle = destination.handle.ok_or(Error::ContextPoisoned)?;
-                handle.validate_extent(destination.bytes)?;
-                capacities[i] = (source.len(), source.capacity());
-                for (prior, _) in &pairs[..i] {
-                    let prior_handle = prior.handle.ok_or(Error::ContextPoisoned)?;
-                    if handle.overlaps(destination.bytes, prior_handle, prior.bytes) {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                }
-            }
-            admit_count_and_capacities(&capacities[..pairs.len()], self.budget)?;
-            if self.is_poisoned() {
-                return Err(Error::ContextPoisoned);
-            }
-            Ok(())
-        })();
+        let admitted = self.admit_owned_pairs(&pairs);
         if let Err(primary) = admitted {
             return combine(Err(primary), close_input_pairs(pairs));
         }
@@ -116,9 +129,54 @@ impl Context<'_> {
             Ok(api) => Rc::new(api),
             Err(primary) => return combine(Err(primary), close_input_pairs(pairs)),
         };
+        let mut pending = PendingOwnedCopy::new(self, pairs, api);
+        let guard = self.enter()?;
+        let launch = pending.enqueue();
+        let result = combine(launch, guard.finish());
+        if let Err(primary) = result {
+            return pending.launch_failed(primary);
+        }
+        Ok(pending)
+    }
+    fn admit_owned_pairs(&self, pairs: &[(DeviceBuffer<'_>, Vec<u8>)]) -> Result<()> {
+        if !(1..=MAX_ASYNC_COPY_PAIRS).contains(&pairs.len()) {
+            return Err(Error::InvalidSize);
+        }
+        let mut capacities = [(0usize, 0usize); MAX_ASYNC_COPY_PAIRS];
+        for i in 0..pairs.len() {
+            capacities[i] = self.admit_owned_pair(pairs, i)?;
+        }
+        admit_count_and_capacities(&capacities[..pairs.len()], self.budget)?;
+        if self.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        Ok(())
+    }
+    /// Checks pair `i` against this context and the pairs before it; returns its `(len, capacity)`.
+    fn admit_owned_pair(&self, pairs: &[(DeviceBuffer<'_>, Vec<u8>)], i: usize) -> Result<(usize, usize)> {
+        let (destination, source) = &pairs[i];
+        if !std::ptr::eq(destination.context, self) {
+            return Err(Error::ContextMismatch);
+        }
+        if destination.bytes != source.len() {
+            return Err(Error::ShapeMismatch { expected: destination.bytes, actual: source.len() });
+        }
+        let handle = destination.handle.ok_or(Error::ContextPoisoned)?;
+        handle.validate_extent(destination.bytes)?;
+        for (prior, _) in &pairs[..i] {
+            let prior_handle = prior.handle.ok_or(Error::ContextPoisoned)?;
+            if handle.overlaps(destination.bytes, prior_handle, prior.bytes) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok((source.len(), source.capacity()))
+    }
+}
+impl<'ctx> PendingOwnedCopy<'ctx> {
+    fn new(context: &'ctx Context<'ctx>, pairs: Vec<(DeviceBuffer<'ctx>, Vec<u8>)>, api: Rc<api::AsyncApi>) -> Self {
         let count = pairs.len();
         let mut pending = PendingOwnedCopy {
-            context: self,
+            context,
             pairs: std::array::from_fn(|_| None),
             count,
             api: Some(api),
@@ -132,26 +190,27 @@ impl Context<'_> {
         for (i, pair) in pairs.into_iter().enumerate() {
             pending.pairs[i] = Some(pair);
         }
-        let guard = self.enter()?;
-        let launch = pending.enqueue();
-        let result = combine(launch, guard.finish());
-        if let Err(primary) = result {
-            // Any native failure may report older asynchronous work. No pending
-            // bytes or registrations are reclaimable under uncertain completion.
-            if pending.attempted || self.is_poisoned() {
-                self.poisoned.set(true);
-                pending.retain_uncertain();
-                return Err(primary);
-            }
-            // No copy has been attempted: release every successful partial
-            // registration/event/stream, preserving the initial native error.
-            let cleanup = pending.drain_and_close();
-            return combine(Err(primary), cleanup);
-        }
-        Ok(pending)
+        pending
     }
-}
-impl<'ctx> PendingOwnedCopy<'ctx> {
+    fn launch_failed<T>(&mut self, primary: Error) -> Result<T> {
+        // Any native failure may report older asynchronous work. No pending
+        // bytes or registrations are reclaimable under uncertain completion.
+        if self.attempted || self.context.is_poisoned() {
+            self.context.poisoned.set(true);
+            self.retain_uncertain();
+            return Err(primary);
+        }
+        // No copy has been attempted: release every successful partial
+        // registration/event/stream, preserving the initial native error.
+        let cleanup = self.drain_and_close();
+        combine(Err(primary), cleanup)
+    }
+    /// Marks the context poisoned and retains every owner; hands the error back.
+    fn poison_and_retain(&mut self, error: Error) -> Error {
+        self.context.poisoned.set(true);
+        self.retain_uncertain();
+        error
+    }
     pub fn len(&self) -> usize {
         self.count
     }
@@ -171,14 +230,7 @@ impl<'ctx> PendingOwnedCopy<'ctx> {
         for i in 0..self.count {
             let (destination, source) = self.pairs[i].as_ref().expect("admitted whole pair");
             self.attempted = true;
-            api.copy(
-                destination
-                    .handle
-                    .expect("admitted live allocation")
-                    .qwen_address(),
-                source,
-                stream,
-            )?;
+            api.copy(destination.handle.expect("admitted live allocation").qwen_address(), source, stream)?;
         }
         api.record(self.event.expect("actual created event"), stream)?;
         self.recorded = true;
@@ -199,21 +251,10 @@ impl<'ctx> PendingOwnedCopy<'ctx> {
             }
             return Err(Error::ContextPoisoned);
         }
-        let guard = match self.context.enter() {
-            Ok(guard) => guard,
-            Err(primary) => {
-                self.context.poisoned.set(true);
-                self.retain_uncertain();
-                return Err(primary);
-            }
-        };
+        let guard = self.context.enter().map_err(|primary| self.poison_and_retain(primary))?;
         let api = self.api.as_ref().expect("private live ABI");
         let event = self.event.expect("actual recorded event");
-        let observed = if wait {
-            api.wait(event).map(|()| true)
-        } else {
-            api.query(event)
-        };
+        let observed = if wait { api.wait(event).map(|()| true) } else { api.query(event) };
         let observed = combine(observed, guard.finish());
         match observed {
             Ok(true) => {
@@ -221,11 +262,7 @@ impl<'ctx> PendingOwnedCopy<'ctx> {
                 Ok(true)
             }
             Ok(false) => Ok(false),
-            Err(primary) => {
-                self.context.poisoned.set(true);
-                self.retain_uncertain();
-                Err(primary)
-            }
+            Err(primary) => Err(self.poison_and_retain(primary)),
         }
     }
     /// Poll actual CUDA event; the caller receives this same pending owner when
@@ -247,10 +284,7 @@ impl<'ctx> PendingOwnedCopy<'ctx> {
         }
         self.cleanup_transport()?;
         let pairs = std::mem::replace(&mut self.pairs, std::array::from_fn(|_| None));
-        Ok(CompletedOwnedCopy {
-            pairs,
-            count: self.count,
-        })
+        Ok(CompletedOwnedCopy { pairs, count: self.count })
     }
     /// Cancellation/draining discards the unpublished destinations only after
     /// genuine completion; first failure is preserved with all cleanup attempts.
@@ -265,42 +299,12 @@ impl<'ctx> PendingOwnedCopy<'ctx> {
             self.retain_uncertain();
             return Err(Error::ContextPoisoned);
         }
-        let guard = match self.context.enter() {
-            Ok(guard) => guard,
-            Err(error) => {
-                self.context.poisoned.set(true);
-                self.retain_uncertain();
-                return Err(error);
-            }
-        };
+        let guard = self.context.enter().map_err(|error| self.poison_and_retain(error))?;
         let api = self.api.as_ref().expect("private live ABI");
-        let mut result = Ok(());
         // Completed work no longer references host storage. Still attempt every
         // unregister/destroy on partial cleanup failure, retaining failed owners.
-        for i in 0..self.count {
-            if self.registered[i] {
-                let (_, source) = self.pairs[i].as_mut().expect("registered owner retained");
-                let release = api.unregister(source);
-                if release.is_ok() {
-                    self.registered[i] = false;
-                }
-                result = combine(result, release);
-            }
-        }
-        if let Some(event) = self.event {
-            let release = api.destroy_event(event);
-            if release.is_ok() {
-                self.event = None;
-            }
-            result = combine(result, release);
-        }
-        if let Some(stream) = self.stream {
-            let release = api.destroy_stream(stream);
-            if release.is_ok() {
-                self.stream = None;
-            }
-            result = combine(result, release);
-        }
+        let mut result = unregister_sources(api, &mut self.pairs, &mut self.registered, self.count);
+        result = destroy_handles(api, &mut self.event, &mut self.stream, result);
         result = combine(result, guard.finish());
         if result.is_err() {
             self.context.poisoned.set(true);

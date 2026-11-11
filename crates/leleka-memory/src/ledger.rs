@@ -5,6 +5,7 @@
 //! registered with the inventory (cuBLAS workspaces, graphs, the CUDA context) show up here.
 
 use crate::host::{HostFacts, ProcSource};
+use leleka_obs::time::{AnyClock, Clock};
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -76,20 +77,25 @@ pub struct OpenStage {
 #[derive(Debug, Default)]
 pub struct Ledger {
     stages: Mutex<Vec<Stage>>,
+    clock: AnyClock,
 }
 
 impl Ledger {
     pub fn new() -> Self {
         Self::default()
     }
+    /// A ledger that times its stages on `clock`.
+    pub fn with_clock(clock: AnyClock) -> Self {
+        Self { stages: Mutex::default(), clock }
+    }
     pub fn begin(&self, name: &str, src: &dyn ProcSource, device: Option<DeviceSample>) -> OpenStage {
-        OpenStage { name: name.to_owned(), started: Instant::now(), host: HostSample::take(src), device }
+        OpenStage { name: name.to_owned(), started: self.clock.now(), host: HostSample::take(src), device }
     }
     pub fn end(&self, open: OpenStage, src: &dyn ProcSource, device: Option<DeviceSample>) -> Stage {
         let after = HostSample::take(src);
         let stage = Stage {
             name: open.name,
-            millis: open.started.elapsed().as_secs_f64() * 1e3,
+            millis: self.clock.since(open.started).as_secs_f64() * 1e3,
             rss: delta(after.rss, open.host.rss),
             pinned: delta(after.pinned, open.host.pinned),
             shmem: delta(after.shmem, open.host.shmem),
@@ -142,16 +148,25 @@ mod tests {
     use crate::host::FakeProc;
 
     fn proc(rss_kib: u64, pin_kib: u64, avail_kib: u64, shmem_kib: u64) -> FakeProc {
-        FakeProc::default()
-            .with("/proc/self/status", &format!("VmRSS: {rss_kib} kB\nVmPin: {pin_kib} kB\n"))
-            .with("/proc/meminfo", &format!("MemTotal: 100000000 kB\nMemAvailable: {avail_kib} kB\nShmem: {shmem_kib} kB\n"))
+        FakeProc::default().with("/proc/self/status", &format!("VmRSS: {rss_kib} kB\nVmPin: {pin_kib} kB\n")).with(
+            "/proc/meminfo",
+            &format!("MemTotal: 100000000 kB\nMemAvailable: {avail_kib} kB\nShmem: {shmem_kib} kB\n"),
+        )
     }
 
     #[test]
     fn a_stage_records_signed_deltas_of_host_and_device() {
         let led = Ledger::new();
-        let open = led.begin("expert bank", &proc(1000, 0, 90_000_000, 5000), Some(DeviceSample { accounted: 100, free: 1000, total: 2000 }));
-        let stage = led.end(open, &proc(51_000, 50_000, 40_000_000, 5000), Some(DeviceSample { accounted: 300, free: 700, total: 2000 }));
+        let open = led.begin(
+            "expert bank",
+            &proc(1000, 0, 90_000_000, 5000),
+            Some(DeviceSample { accounted: 100, free: 1000, total: 2000 }),
+        );
+        let stage = led.end(
+            open,
+            &proc(51_000, 50_000, 40_000_000, 5000),
+            Some(DeviceSample { accounted: 300, free: 700, total: 2000 }),
+        );
         assert_eq!(stage.rss, 50_000 * 1024);
         assert_eq!(stage.pinned, 50_000 * 1024);
         assert_eq!(stage.available, -50_000_000 * 1024);

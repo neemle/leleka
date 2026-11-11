@@ -1,7 +1,9 @@
 //! Shared local/SSH node boundary. Never retries an inference request.
 use crate::{gateway::Gateway, hardware, planner};
+mod respond;
 use axum::{Router, body::Body, http};
-use futures_util::{Stream, StreamExt};
+use futures_util::Stream;
+use respond::{response_frames, response_headers};
 use std::{net::SocketAddr, pin::Pin, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
 use tokio::sync::{Mutex, Semaphore, watch};
@@ -33,6 +35,32 @@ struct Inner {
     responses: Arc<Semaphore>,
     hardware: Mutex<Option<(std::time::Instant, hardware::Hardware)>>,
 }
+/// A node credential is 32..4096 printable ASCII bytes and, when there is a gateway, the gateway's own.
+fn check_credential(token: &str, gateway: Option<&Gateway>) -> Result<(), String> {
+    if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("node credential must be 32..4096 printable ASCII bytes".into());
+    }
+    if gateway.is_some_and(|g| !g.matches_credential(token)) {
+        return Err("gateway and node credentials must match".into());
+    }
+    Ok(())
+}
+
+/// The capabilities an agent advertises, by what it has been given.
+fn capabilities(gateway: bool, manager: Option<&crate::managed_worker::Manager>) -> Vec<String> {
+    let mut capabilities = vec!["hardware.v1".into(), "plan.v1".into(), "snapshot.v1".into()];
+    if gateway {
+        capabilities.push("responses.gateway.v1".into());
+    }
+    if manager.is_some_and(|m| m.durable()) {
+        capabilities.push("worker.journal.v1".into());
+    }
+    if manager.is_some() {
+        capabilities.push("worker.lifecycle.v1".into());
+    }
+    capabilities
+}
+
 impl Agent {
     pub fn managed(token: String, profile: crate::managed_worker::Profile) -> Result<Self, String> {
         Self::managed_journal(token, profile, None)
@@ -54,25 +82,8 @@ impl Agent {
         gateway: Option<Gateway>,
         manager: Option<crate::managed_worker::Manager>,
     ) -> Result<Self, String> {
-        if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err("node credential must be 32..4096 printable ASCII bytes".into());
-        }
-        if gateway
-            .as_ref()
-            .is_some_and(|g| !g.matches_credential(&token))
-        {
-            return Err("gateway and node credentials must match".into());
-        }
-        let mut capabilities = vec!["hardware.v1".into(), "plan.v1".into(), "snapshot.v1".into()];
-        if gateway.is_some() {
-            capabilities.push("responses.gateway.v1".into());
-        }
-        if manager.as_ref().is_some_and(|m| m.durable()) {
-            capabilities.push("worker.journal.v1".into());
-        }
-        if manager.is_some() {
-            capabilities.push("worker.lifecycle.v1".into());
-        }
+        check_credential(&token, gateway.as_ref())?;
+        let capabilities = capabilities(gateway.is_some(), manager.as_ref());
         let (state, _) = watch::channel(Snapshot {
             protocol_version: 1,
             agent_epoch: uuid::Uuid::new_v4().to_string(),
@@ -288,22 +299,7 @@ impl Node for Agent {
         r: Request<ResponseRequest>,
     ) -> Result<Response<Self::RespondStream>, Status> {
         self.auth(&r)?;
-        if self
-            .0
-            .manager
-            .as_ref()
-            .is_some_and(|m| m.state().phase != "ready")
-        {
-            return Err(Status::unavailable("managed worker is not ready"));
-        }
-        if r.get_ref().json.len() > 2 * 1024 * 1024 {
-            return Err(Status::resource_exhausted("request exceeds 2 MiB"));
-        }
-        if self.0.router.is_none() {
-            return Err(Status::failed_precondition(
-                "no inference gateway configured",
-            ));
-        }
+        self.check_respond_admission(&r)?;
         let permit = self
             .0
             .responses
@@ -313,34 +309,9 @@ impl Node for Agent {
         self.count(true);
         let active = Active(self.clone());
         let response = self.dispatch("/v1/responses", r.into_inner().json).await?;
-        let header = ResponseHeaders {
-            status: response.status().as_u16() as u32,
-            content_type: response
-                .headers()
-                .get("content-type")
-                .and_then(|s| s.to_str().ok())
-                .unwrap_or("")
-                .into(),
-            retry_after: response
-                .headers()
-                .get("retry-after")
-                .and_then(|s| s.to_str().ok())
-                .unwrap_or("")
-                .into(),
-        };
-        let mut body = response.into_body().into_data_stream();
-        let stream = async_stream::try_stream! {
-            let (_permit,_active) = (permit,active);
-            yield ResponseFrame{payload:Some(response_frame::Payload::Headers(header))};
-            while let Some(data) = body.next().await {
-                let data = data.map_err(|_|Status::aborted("response interrupted; do not replay"))?;
-                for chunk in data.chunks(64*1024) {
-                    yield ResponseFrame{payload:Some(response_frame::Payload::Data(chunk.to_vec()))};
-                }
-            }
-            yield ResponseFrame{payload:Some(response_frame::Payload::End(Empty{}))};
-        };
-        Ok(Response::new(Box::pin(stream)))
+        let header = response_headers(&response);
+        let body = response.into_body().into_data_stream();
+        Ok(Response::new(response_frames(header, body, permit, active)))
     }
 }
 fn document(value: &impl serde::Serialize) -> Result<JsonDocument, Status> {

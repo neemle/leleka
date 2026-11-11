@@ -33,14 +33,12 @@ impl DecodeTimes {
         for (n, (count, time)) in self.passes.iter().enumerate() {
             if *count > 0 {
                 accounted += *time;
-                passes.push_str(&format!(
-                    " {n}:{count}x{:.1}",
-                    ms(*time) / f64::from(*count)
-                ));
+                passes.push_str(&format!(" {n}:{count}x{:.1}", ms(*time) / f64::from(*count)));
             }
         }
         format!(
-            "decode {:.0} ms = passes{passes} (tokens:count x mean ms) | sample {:.0} | write {:.0} | draft {:.0} | truncate {:.0} | other {:.0}",
+            "decode {:.0} ms = passes{passes} (tokens:count x mean ms) | sample {:.0} | write {:.0} | draft {:.0} | \
+                truncate {:.0} | other {:.0}",
             ms(total),
             ms(self.sample),
             ms(self.write),
@@ -99,13 +97,7 @@ pub struct Control {
 }
 
 /// Serve requests from `input` until `QUIT` or end of input. Writes `READY` first.
-pub fn serve<D, R, W>(
-    decoder: &mut D,
-    input: R,
-    output: W,
-    stop_tokens: &[u32],
-    base_seed: u64,
-) -> io::Result<()>
+pub fn serve<D, R, W>(decoder: &mut D, input: R, output: W, stop_tokens: &[u32], base_seed: u64) -> io::Result<()>
 where
     D: Decoder,
     R: BufRead + Send + 'static,
@@ -113,41 +105,7 @@ where
 {
     let output = Arc::new(Mutex::new(output));
     write_line(&output, &protocol::ready_line(decoder.max_context()))?;
-    let control = Arc::new(Control::default());
-    let (commands, requests) = mpsc::channel::<Result<Generate, String>>();
-    let reader_control = control.clone();
-    let reader = std::thread::Builder::new()
-        .name("leleka-stdin".into())
-        .spawn(move || {
-            for line in input.lines() {
-                let Ok(line) = line else { break };
-                if line.trim().is_empty() {
-                    continue;
-                }
-                match protocol::parse_command(&line) {
-                    Ok(Command::Stop) => {
-                        if reader_control.active.load(Ordering::SeqCst) {
-                            reader_control.stop.store(true, Ordering::SeqCst);
-                        }
-                    }
-                    Ok(Command::Quit) => break,
-                    Ok(Command::Generate(g)) => {
-                        if commands.send(Ok(g)).is_err() {
-                            break;
-                        }
-                    }
-                    Err(message) => {
-                        if commands.send(Err(message)).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-            // QUIT or end of input: finish nothing new, abandon what runs
-            reader_control.quit.store(true, Ordering::SeqCst);
-            reader_control.stop.store(true, Ordering::SeqCst);
-            drop(commands);
-        })?;
+    let (control, requests, reader) = spawn_reader(input)?;
 
     let mut counter = 0u64;
     while let Ok(request) = requests.recv() {
@@ -161,23 +119,79 @@ where
                 let seed = request
                     .seed
                     .unwrap_or_else(|| base_seed.wrapping_add(counter.wrapping_mul(0x9E37_79B9)));
-                control.stop.store(false, Ordering::SeqCst);
-                control.active.store(true, Ordering::SeqCst);
-                let outcome = generate(decoder, &request, stop_tokens, seed, &control, &output);
-                control.active.store(false, Ordering::SeqCst);
-                match outcome {
-                    Ok(()) => {}
-                    Err(GenerationError::Protocol(e)) => return Err(e),
-                    Err(GenerationError::Engine(message)) => {
-                        write_line(&output, &protocol::error_line(&message))?
-                    }
-                }
+                run_request(decoder, &request, (stop_tokens, seed), &control, &output)?;
             }
         }
     }
     drop(requests);
     let _ = reader.join();
     Ok(())
+}
+
+/// The stdin reader thread's shared state, the channel of parsed requests and the thread.
+type Reader = (
+    Arc<Control>,
+    mpsc::Receiver<Result<Generate, String>>,
+    std::thread::JoinHandle<()>,
+);
+
+/// The stdin reader thread with its shared state and the channel of parsed requests.
+fn spawn_reader<R: BufRead + Send + 'static>(input: R) -> io::Result<Reader> {
+    let control = Arc::new(Control::default());
+    let (commands, requests) = mpsc::channel::<Result<Generate, String>>();
+    let reader_control = control.clone();
+    let reader = std::thread::Builder::new()
+        .name("leleka-stdin".into())
+        .spawn(move || read_commands(input, &reader_control, commands))?;
+    Ok((control, requests, reader))
+}
+
+/// The stdin reader thread: commands to the generation loop, `STOP` to the running generation.
+fn read_commands<R: BufRead>(input: R, control: &Control, commands: mpsc::Sender<Result<Generate, String>>) {
+    for line in input.lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let sent = match protocol::parse_command(&line) {
+            Ok(Command::Stop) => {
+                if control.active.load(Ordering::SeqCst) {
+                    control.stop.store(true, Ordering::SeqCst);
+                }
+                Ok(())
+            }
+            Ok(Command::Quit) => break,
+            Ok(Command::Generate(g)) => commands.send(Ok(g)),
+            Err(message) => commands.send(Err(message)),
+        };
+        if sent.is_err() {
+            break;
+        }
+    }
+    // QUIT or end of input: finish nothing new, abandon what runs
+    control.quit.store(true, Ordering::SeqCst);
+    control.stop.store(true, Ordering::SeqCst);
+    drop(commands);
+}
+
+/// One generation: marked active while it runs; an engine failure is answered with an `ERR` line, a failed
+/// output pipe ends the loop.
+fn run_request<D: Decoder, W: Write>(
+    decoder: &mut D,
+    request: &Generate,
+    (stop_tokens, seed): (&[u32], u64),
+    control: &Control,
+    output: &Mutex<W>,
+) -> io::Result<()> {
+    control.stop.store(false, Ordering::SeqCst);
+    control.active.store(true, Ordering::SeqCst);
+    let outcome = generate(decoder, request, (stop_tokens, seed), control, output);
+    control.active.store(false, Ordering::SeqCst);
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(GenerationError::Protocol(e)) => Err(e),
+        Err(GenerationError::Engine(message)) => write_line(output, &protocol::error_line(&message)),
+    }
 }
 
 enum GenerationError {
@@ -202,11 +216,58 @@ fn write_line<W: Write>(output: &Mutex<W>, line: &str) -> io::Result<()> {
 fn generate<D: Decoder, W: Write>(
     decoder: &mut D,
     request: &Generate,
-    stop_tokens: &[u32],
-    seed: u64,
+    (stop_tokens, seed): (&[u32], u64),
     control: &Control,
     output: &Mutex<W>,
 ) -> Result<(), GenerationError> {
+    check_budget(decoder, request)?;
+    let started = Instant::now();
+    let reused = prefill_prompt(decoder, request, control, output)?;
+    let prompt_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let prompt_tokens = request.prompt.len() as u64;
+    let Some(reused) = reused else {
+        let phases = protocol::PhaseMs { prompt_ms, decode_ms: 0.0 };
+        let cancelled = protocol::done_line(0, prompt_tokens, phases, Finish::Cancel, 0);
+        return Ok(write_line(output, &cancelled)?);
+    };
+    write_line(output, &protocol::reused_line(reused))?;
+    let stats = PromptStats {
+        tokens: prompt_tokens,
+        ms: prompt_ms,
+        reused,
+    };
+    decode_and_finish(decoder, request, (stop_tokens, seed), (control, output), stats)
+}
+
+/// What the prompt phase of a request cost: its tokens, the time and the tokens served from the cache.
+struct PromptStats {
+    tokens: u64,
+    ms: f64,
+    reused: usize,
+}
+
+/// Generate the tokens and end the request with its `DONE` line.
+fn decode_and_finish<D: Decoder, W: Write>(
+    decoder: &mut D,
+    request: &Generate,
+    (stop_tokens, seed): (&[u32], u64),
+    (control, output): (&Control, &Mutex<W>),
+    prompt: PromptStats,
+) -> Result<(), GenerationError> {
+    let decode_started = Instant::now();
+    let mut decoding = decode_loop::Decoding::new(decoder, request, seed);
+    let finish = decoding.run(decoder, request, stop_tokens, (control, output))?;
+    decoding.log(decode_started);
+    let decode_ms = decode_started.elapsed().as_secs_f64() * 1000.0;
+    let (generated, reused) = (decoding.generated, prompt.reused as u64);
+    let phases = protocol::PhaseMs { prompt_ms: prompt.ms, decode_ms };
+    let done = protocol::done_line(generated, prompt.tokens, phases, finish, reused);
+    write_line(output, &done)?;
+    Ok(())
+}
+
+/// Refuse a request whose prompt, output budget and margin exceed the context.
+fn check_budget<D: Decoder>(decoder: &D, request: &Generate) -> Result<(), GenerationError> {
     let budget = request
         .prompt
         .len()
@@ -217,7 +278,16 @@ fn generate<D: Decoder, W: Write>(
             "prompt, output budget, and 8-token margin exceed context".into(),
         ));
     }
-    let started = Instant::now();
+    Ok(())
+}
+
+/// Prefill the prompt, reporting progress; `None` when a stop cut it short.
+fn prefill_prompt<D: Decoder, W: Write>(
+    decoder: &mut D,
+    request: &Generate,
+    control: &Control,
+    output: &Mutex<W>,
+) -> Result<Option<usize>, GenerationError> {
     let mut write_failed: Option<io::Error> = None;
     let reused = decoder
         .prefill(&request.prompt, &mut |done, total| {
@@ -231,139 +301,7 @@ fn generate<D: Decoder, W: Write>(
     if let Some(e) = write_failed {
         return Err(e.into());
     }
-    let prompt_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let prompt_tokens = request.prompt.len() as u64;
-    let Some(reused) = reused else {
-        write_line(
-            output,
-            &protocol::done_line(0, prompt_tokens, prompt_ms, 0.0, Finish::Cancel, 0),
-        )?;
-        return Ok(());
-    };
-    write_line(output, &protocol::reused_line(reused))?;
-
-    let decode_started = Instant::now();
-    let mut rng = Rng::new(seed);
-    let mut generated = 0u64;
-    // Exact speculative decoding (see `leleka_gptoss::speculate`): drafts are verified as one batch and each
-    // emitted token is still sampled from the real logits, in order, so the output equals plain decoding.
-    let mut drafter = decoder.speculating().then(Drafter::default);
-    let mut history: Vec<u32> = if drafter.is_some() {
-        request.prompt.clone()
-    } else {
-        Vec::new()
-    };
-    let mut pending: VecDeque<(u32, Vec<f32>)> = VecDeque::new();
-    let mut round_drafted = 0usize;
-    let mut round_accepted = 0usize;
-    let mut speculative_logits: Option<Vec<f32>> = None;
-    let (mut drafted_total, mut accepted_total, mut batches) = (0u64, 0u64, 0u64);
-    let mut times = DecodeTimes::default();
-    let finish = loop {
-        if control.stop.load(Ordering::SeqCst) {
-            break Finish::Cancel;
-        }
-        let lap = Instant::now();
-        let token = {
-            let logits = speculative_logits
-                .as_deref()
-                .unwrap_or_else(|| decoder.logits());
-            sample(logits, request.temperature, request.top_p, &mut rng)
-        };
-        times.sample += lap.elapsed();
-        let lap = Instant::now();
-        write_line(output, &protocol::token_line(token))?;
-        times.write += lap.elapsed();
-        generated += 1;
-        if stop_tokens.contains(&token) {
-            break Finish::Stop;
-        }
-        if generated >= u64::from(request.max_new) {
-            break Finish::Length;
-        }
-        let Some(drafter) = drafter.as_mut() else {
-            let pass = Instant::now();
-            decoder.advance(token).map_err(GenerationError::Engine)?;
-            times.pass(1, pass);
-            continue;
-        };
-        history.push(token);
-        if pending.front().is_some_and(|(draft, _)| *draft == token) {
-            // the draft was right: its logits are already known and its keys are cached
-            let (_, logits) = pending.pop_front().expect("checked above");
-            speculative_logits = Some(logits);
-            round_accepted += 1;
-            accepted_total += 1;
-            if pending.is_empty() {
-                drafter.record(round_drafted, round_accepted);
-            }
-            continue;
-        }
-        if !pending.is_empty() {
-            // a wrong draft: drop the cache entries past the last confirmed token
-            let lap = Instant::now();
-            let keep = decoder.cached_len() - pending.len();
-            decoder.truncate(keep);
-            times.truncate += lap.elapsed();
-            pending.clear();
-            drafter.record(round_drafted, round_accepted);
-        }
-        speculative_logits = None;
-        let lap = Instant::now();
-        let mut drafts = drafter.draft(&history);
-        times.draft += lap.elapsed();
-        // a draft past the output budget would never be emitted; this also keeps the batch inside the context,
-        // which the budget check leaves only CONTEXT_MARGIN tokens beyond
-        drafts.truncate((u64::from(request.max_new) - generated - 1) as usize);
-        let pass = Instant::now();
-        if drafts.is_empty() {
-            decoder.advance(token).map_err(GenerationError::Engine)?;
-            drafter.observe(1, pass.elapsed().as_secs_f64());
-            times.pass(1, pass);
-            continue;
-        }
-        let mut batch = Vec::with_capacity(drafts.len() + 1);
-        batch.push(token);
-        batch.extend_from_slice(&drafts);
-        let mut logits = decoder
-            .advance_many(&batch)
-            .map_err(GenerationError::Engine)?
-            .into_iter();
-        drafter.observe(batch.len(), pass.elapsed().as_secs_f64());
-        times.pass(batch.len(), pass);
-        speculative_logits = logits.next();
-        round_drafted = drafts.len();
-        round_accepted = 0;
-        drafted_total += drafts.len() as u64;
-        batches += 1;
-        pending = drafts.into_iter().zip(logits).collect();
-    };
-    if std::env::var_os("LELEKA_SPECULATION_LOG").is_some() {
-        if batches > 0 {
-            eprintln!(
-                "leleka-cpu-worker: speculation: {generated} tokens, {batches} verified batches, {accepted_total} of {drafted_total} drafted tokens accepted"
-            );
-        }
-        eprintln!(
-            "leleka-cpu-worker: {} {}",
-            if drafter.is_some() {
-                "speculating"
-            } else {
-                "plain"
-            },
-            times.report(decode_started.elapsed())
-        );
-    }
-    write_line(
-        output,
-        &protocol::done_line(
-            generated,
-            prompt_tokens,
-            prompt_ms,
-            decode_started.elapsed().as_secs_f64() * 1000.0,
-            finish,
-            reused as u64,
-        ),
-    )?;
-    Ok(())
+    Ok(reused)
 }
+
+mod decode_loop;

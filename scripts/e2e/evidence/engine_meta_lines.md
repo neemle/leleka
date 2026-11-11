@@ -3,7 +3,7 @@
 The serving engine (`leleka-inference`, crate `leleka-runtime`) prints these lines once at start-up on stderr, beside the `leleka-serve cpu:` and `gpu:` kernel lines
 (which are unchanged). They are the engine's side of the run-facts that `capture.py` (STRA-251) needs for an END_TO_END record. Stdout/stderr only, no endpoint.
 
-Source of truth for the format: `crates/leleka-runtime/src/serve_meta.rs`. The golden sample `golden/engine_meta_sample.txt` is pinned byte for byte by a Rust unit test
+Source of truth for the format: `crates/engine-qwen35-cuda/src/serve_meta.rs`. The golden sample `golden/engine_meta_sample.txt` is pinned byte for byte by a Rust unit test
 (`serve_meta::tests::the_meta_lines_match_the_golden_sample_byte_for_byte`) and parsed by `test_capture.py` (`TestEngineMetaLines`).
 
 ## Shape

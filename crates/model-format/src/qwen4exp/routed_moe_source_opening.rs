@@ -1,0 +1,33 @@
+//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl Qwen4ExpArtifact {
+    pub fn begin_routed_moe_source(
+        &mut self,
+        layer: u32,
+        expert: u32,
+    ) -> Result<RoutedMoeSourceScope<'_>, BindingError> {
+        if layer >= self.topology.block_count || expert >= self.topology.expert_count {
+            return Err(BindingError::Range("routed_moe_source"));
+        }
+        let layer = u8::try_from(layer).map_err(|_| BindingError::Range("layer"))?;
+        let gate = self
+            .roles
+            .get(&TensorRole::Layer { layer, role: LayerRole::FfnGateExperts })
+            .ok_or(BindingError::Role("not_present"))?;
+        if gate.shard != 0 {
+            return Err(BindingError::Geometry("routed_moe_source_shard"));
+        }
+        let source = self.shards[0].begin_source_fence(gate.tensor_number).map_err(BindingError::Io)?;
+        Ok(RoutedMoeSourceScope {
+            source,
+            roles: &self.roles,
+            layer,
+            expert,
+            expert_count: self.topology.expert_count,
+            resident_experts: self.resident_experts.as_ref(),
+        })
+    }
+}

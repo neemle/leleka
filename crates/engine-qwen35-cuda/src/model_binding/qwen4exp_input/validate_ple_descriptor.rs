@@ -1,0 +1,69 @@
+//! Moved out of the parent module by STRA-338: fn validate_ple_descriptor, impl InputConstants, fn bind_layers, fn
+//! bind_layer, impl BindingIdentity.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn validate_ple_descriptor(artifact: &Qwen4ExpArtifact) -> InputResult<()> {
+    let ple = artifact
+        .tensor(TensorRole::Global(GlobalRole::PerLayerTokenEmbedding))
+        .map_err(|_| InputBindingError::Geometry)?;
+    if ple.shard() != 1 || ple.kind() != 20 || ple.dimensions() != [160, PLE_ROWS] {
+        return Err(InputBindingError::Geometry);
+    }
+    if ple.byte_length() != PLE_ROWS.checked_mul(90).ok_or(InputBindingError::Geometry)? {
+        return Err(InputBindingError::Geometry);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+impl InputConstants {
+    pub(crate) fn test_fixture() -> Self {
+        Self {
+            offsets: [
+                0, 20000003, 40000026, 60000059, 80000106, 100000165, 120000228, 140000297, 160000374, 180000455,
+                200000548, 220000655, 240000802, 260000955, 280001114, 300001275,
+            ],
+            vocabularies: [
+                20000003, 20000023, 20000033, 20000047, 20000059, 20000063, 20000069, 20000077, 20000081, 20000093,
+                20000107, 20000147, 20000153, 20000159, 20000161, 20000171,
+            ],
+            multipliers: [23703573157769, 20109073645365, 8052911324071],
+            eos: 248044,
+            context_length: 262144,
+        }
+    }
+}
+
+pub(super) fn bind_layers(artifact: &Qwen4ExpArtifact) -> InputResult<Box<[BoundLayer]>> {
+    let count = artifact.topology().block_count();
+    let interval = artifact.topology().full_attention_interval();
+    if count != 48 || interval != 4 {
+        return Err(InputBindingError::Metadata);
+    }
+    let mut layers = Vec::new();
+    layers.try_reserve_exact(count as usize).map_err(|_| InputBindingError::Allocation)?;
+    for index in 0..count {
+        layers.push(bind_layer(artifact, index, interval)?);
+    }
+    Ok(layers.into_boxed_slice())
+}
+pub(super) fn bind_layer(artifact: &Qwen4ExpArtifact, index: u32, interval: u32) -> InputResult<BoundLayer> {
+    let qsa = (index + 1).is_multiple_of(interval);
+    let (required, forbidden) =
+        if qsa { (LayerRole::AttnQ, LayerRole::AttnQkv) } else { (LayerRole::AttnQkv, LayerRole::AttnQ) };
+    let role = |role| TensorRole::Layer { layer: index as u8, role };
+    artifact.tensor(role(required)).map_err(|_| InputBindingError::Geometry)?;
+    if artifact.tensor(role(forbidden)).is_ok() {
+        return Err(InputBindingError::Geometry);
+    }
+    Ok(BoundLayer { index, kind: if qsa { BoundLayerKind::Qsa } else { BoundLayerKind::Gdn } })
+}
+
+#[cfg(test)]
+impl BindingIdentity {
+    pub(crate) fn test_identity() -> Self {
+        Self(Rc::new(()))
+    }
+}

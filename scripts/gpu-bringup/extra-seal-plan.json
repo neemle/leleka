@@ -758,7 +758,10 @@
         ]
       },
       "group": "chain-window",
-      "optional": false
+      "optional": false,
+      "repin_expect": {
+        "crates/cuda-driver/src/original_verify_window_chain.rs": 1
+      }
     },
     {
       "cu": "crates/cuda-driver/src/qsa_late.cu",

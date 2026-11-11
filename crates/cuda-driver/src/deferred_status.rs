@@ -1,48 +1,58 @@
-//! `LELEKA_PREFILL_DEFER_GUARDS` (default on, `=0` restores the immediate guards; claude/schedule): deferred guard status for the prompt producer's `run`.
+//! `LELEKA_PREFILL_DEFER_GUARDS` (default on, `=0` restores the immediate guards; claude/schedule): deferred guard
+//! status for the prompt producer's `run`.
 //!
-//! Today every `OriginalPromptDevice::run` (the hyper-connection reads and injections: about 560 per 8192-token chunk) zeroes its status
-//! words with a synchronous upload, runs its kernels, drains the whole context, reads the words back and refuses on the first set one:
-//! three host synchronizations and two transfers per call, each one a hole in the GPU queue and a latecomer in the H2D copy FIFO.
-//! Deferred mode keeps the same words, the same kernels and the same refusal, but moves the *host's look* at them:
+//! Today every `OriginalPromptDevice::run` (the hyper-connection reads and injections: about 560 per 8192-token
+//! chunk) zeroes its status words with a synchronous upload, runs its kernels, drains the whole context, reads the
+//! words back and refuses on the first set one: three host synchronizations and two transfers per call, each one a
+//! hole in the GPU queue and a latecomer in the H2D copy FIFO. Deferred mode keeps the same words, the same kernels
+//! and the same refusal, but moves the *host's look* at them:
 //!   1. the words are zeroed by a stream-ordered memset (no upload, no wait);
-//!   2. after the kernels the words are copied by a stream-ordered DtoH into a pinned slot and an event is recorded behind the copy;
-//!   3. every other stream (and the legacy default stream) is ordered after that event on the device, which replaces the context
+//!   2. after the kernels the words are copied by a stream-ordered DtoH into a pinned slot and an event is recorded
+//!   behind the copy;
+//!   3. every other stream (and the legacy default stream) is ordered after that event on the device, which replaces
+//!   the context
 //!      drain that used to order the next producer after this one (the host does not wait);
-//!   4. the slot is evaluated by `resolve`, in order, with the unchanged evaluation (`evaluate`): when the ring of 64 slots is full, and
-//!      at the points where results leave the device (final-row reads, preview/finish of the phase, row-lease teardown).
-//! A failing slot poisons the context exactly like the immediate check does (every later driver call refuses with `ContextPoisoned`) and
-//! returns the same error class and label as the immediate path would have, only later: work enqueued after the failing run has executed
-//! on its output, but nothing of it is observable (no row is read back, no phase is sealed, no session state is published) before `resolve`.
+//!   4. the slot is evaluated by `resolve`, in order, with the unchanged evaluation (`evaluate`): when the ring of 64
+//!   slots is full, and
+//!      at the points where results leave the device (final-row reads, preview/finish of the phase, row-lease
+//!      teardown).
+//! A failing slot poisons the context exactly like the immediate check does (every later driver call refuses with
+//! `ContextPoisoned`) and returns the same error class and label as the immediate path would have, only later: work
+//! enqueued after the failing run has executed on its output, but nothing of it is observable (no row is read back,
+//! no phase is sealed, no session state is published) before `resolve`.
 use crate::Error;
 use crate::Result;
 
-/// The evaluation of one status readback, shared by the immediate and the deferred path: any word above 1 is an unknown status; then
-/// the first set word in the producer's order (`stride == 10`: PLE, row first then stage order; otherwise GR, stage first over all rows).
+/// The evaluation of one status readback, shared by the immediate and the deferred path: any word above 1 is an
+/// unknown status; then the first set word in the producer's order (`stride == 10`: PLE, row first then stage order;
+/// otherwise GR, stage first over all rows).
 pub(crate) fn evaluate(readback: &[u8], stride: usize, order: &[usize], labels: &[&'static str]) -> Result<()> {
     for word in readback.as_chunks::<4>().0 {
         if u32::from_le_bytes(*word) > 1 {
             return Err(Error::InvalidDriverValue("Original prompt status"));
         }
     }
-    let word_at = |row: &[u8], stage: usize| -> Result<u32> {
-        Ok(u32::from_le_bytes(row[stage * 4..stage * 4 + 4].try_into().map_err(|_| Error::InvalidQwenShape)?))
-    };
     if stride == 10 {
         for row in readback.chunks_exact(stride * 4) {
             for &stage in order {
-                if word_at(row, stage)? != 0 {
-                    return Err(Error::NonFiniteMmqOutput(labels[stage]));
-                }
+                refuse_if_set(row, stage, labels)?;
             }
         }
     } else {
         for &stage in order {
             for row in readback.chunks_exact(stride * 4) {
-                if word_at(row, stage)? != 0 {
-                    return Err(Error::NonFiniteMmqOutput(labels[stage]));
-                }
+                refuse_if_set(row, stage, labels)?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Refuses with the stage's label when the status word of `stage` in `row` is set.
+fn refuse_if_set(row: &[u8], stage: usize, labels: &[&'static str]) -> Result<()> {
+    let word = u32::from_le_bytes(row[stage * 4..stage * 4 + 4].try_into().map_err(|_| Error::InvalidQwenShape)?);
+    if word != 0 {
+        return Err(Error::NonFiniteMmqOutput(labels[stage]));
     }
     Ok(())
 }
@@ -53,10 +63,24 @@ pub(crate) fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_DEFER_GUARDS").map_or(true, |v| v != "0"))
 }
 
+/// One deferred check: the status words (`bytes` of them at `status`), their `stride`, the streams to order after the
+/// readback and the labels of the guards.
+#[derive(Clone, Copy)]
+pub(crate) struct DeferredStatusCheck<'a> {
+    pub(crate) status: crate::ffi::BufferHandle,
+    pub(crate) bytes: usize,
+    pub(crate) stride: usize,
+    pub(crate) order: &'a [usize],
+    pub(crate) labels: &'a [&'static str],
+}
+
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod device {
     use super::evaluate;
-    use crate::ffi::{BufferHandle, deferred_status::{Api, HostBuffer}};
+    use crate::ffi::{
+        BufferHandle,
+        deferred_status::{Api, HostBuffer},
+    };
     use crate::{Context, Error, Result};
     use std::cell::RefCell;
     use std::collections::VecDeque;
@@ -95,7 +119,8 @@ mod device {
         Ok(State { api, context: std::ptr::from_ref(context) as usize, slots, live: VecDeque::new(), head: 0 })
     }
 
-    /// Wait for the oldest live check and evaluate it. The first failure poisons the context; every other live copy is still waited for.
+    /// Wait for the oldest live check and evaluate it. The first failure poisons the context; every other live copy
+    /// is still waited for.
     fn resolve_oldest(context: &Context<'_>, st: &mut State) -> Result<()> {
         let Some(check) = st.live.pop_front() else { return Ok(()) };
         let slot = &st.slots[check.slot];
@@ -110,11 +135,31 @@ mod device {
         verdict
     }
 
+    /// Step 2 of a deferred run: copy the words into the slot, record its event, order every other stream after it.
+    fn queue_readback(st: &State, slot_index: usize, status: BufferHandle, bytes: usize, stream: usize) -> Result<()> {
+        let slot = &st.slots[slot_index];
+        st.api.read_async(&slot.host, status, bytes, stream)?;
+        st.api.record(slot.event, stream)?;
+        for other in crate::compute_drain::streams_except(stream) {
+            st.api.wait_stream(other, slot.event)?;
+        }
+        Ok(())
+    }
+
     /// Step 1 of a deferred run: zero the status words, stream ordered.
-    pub(crate) fn begin(context: &Context<'_>, status: BufferHandle, bytes: usize, stream: usize, slot_bytes: usize) -> Result<()> {
+    pub(crate) fn begin(
+        context: &Context<'_>,
+        status: BufferHandle,
+        bytes: usize,
+        stream: usize,
+        slot_bytes: usize,
+    ) -> Result<()> {
         STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
-            if guard.as_ref().is_some_and(|s| s.context != std::ptr::from_ref(context) as usize || s.slots[0].host.bytes() < bytes) {
+            if guard
+                .as_ref()
+                .is_some_and(|s| s.context != std::ptr::from_ref(context) as usize || s.slots[0].host.bytes() < bytes)
+            {
                 if guard.as_ref().is_some_and(|s| !s.live.is_empty()) {
                     return Err(Error::ContextMismatch);
                 }
@@ -128,16 +173,10 @@ mod device {
         })
     }
 
-    /// Steps 2-3: copy the words out behind the kernels, record the event, order every other stream after it, remember the check.
-    pub(crate) fn finish(
-        context: &Context<'_>,
-        status: BufferHandle,
-        bytes: usize,
-        stream: usize,
-        stride: usize,
-        order: &[usize],
-        labels: &[&'static str],
-    ) -> Result<()> {
+    /// Steps 2-3: copy the words out behind the kernels, record the event, order every other stream after it,
+    /// remember the check.
+    pub(crate) fn finish(context: &Context<'_>, stream: usize, spec: super::DeferredStatusCheck<'_>) -> Result<()> {
+        let super::DeferredStatusCheck { status, bytes, stride, order, labels } = spec;
         STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
             let st = guard.as_mut().ok_or(Error::ContextPoisoned)?;
@@ -146,13 +185,14 @@ mod device {
             }
             let slot_index = st.head % SLOTS;
             st.head += 1;
-            let slot = &st.slots[slot_index];
-            st.api.read_async(&slot.host, status, bytes, stream)?;
-            st.api.record(slot.event, stream)?;
-            for other in crate::compute_drain::streams_except(stream) {
-                st.api.wait_stream(other, slot.event)?;
-            }
-            st.live.push_back(Check { slot: slot_index, bytes, stride, order: order.to_vec(), labels: labels.to_vec() });
+            queue_readback(st, slot_index, status, bytes, stream)?;
+            st.live.push_back(Check {
+                slot: slot_index,
+                bytes,
+                stride,
+                order: order.to_vec(),
+                labels: labels.to_vec(),
+            });
             Ok(())
         })
     }
@@ -189,14 +229,18 @@ mod device {
 #[allow(unused_imports)]
 pub(crate) use device::{begin, finish, pending, resolve};
 
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 mod unsupported {
     use crate::ffi::BufferHandle;
     use crate::{Context, Error, Result};
     pub(crate) fn begin(_: &Context<'_>, _: BufferHandle, _: usize, _: usize, _: usize) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn finish(_: &Context<'_>, _: BufferHandle, _: usize, _: usize, _: usize, _: &[usize], _: &[&'static str]) -> Result<()> {
+    pub(crate) fn finish(_: &Context<'_>, _: usize, _: super::DeferredStatusCheck<'_>) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn resolve(_: &Context<'_>) -> Result<()> {
@@ -206,10 +250,19 @@ mod unsupported {
         0
     }
 }
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 pub(crate) use unsupported::{begin, finish, pending, resolve};
 
-#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
 #[path = "deferred_status_gpu.rs"]
 mod gpu_tests;
 

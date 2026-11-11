@@ -24,7 +24,7 @@ TOML
   while read -r name; do
     case "$name" in ''|'#'*) continue;; esac
     case "$name" in
-      runtime:*) n=${name#runtime:}; echo "#[path = \"$root/crates/leleka-runtime/src/$n.rs\"]"; echo "pub mod $n;";;
+      runtime:*) n=${name#runtime:}; echo "#[path = \"$root/crates/engine-qwen35-cuda/src/$n.rs\"]"; echo "pub mod $n;";;
       *)         echo "#[path = \"$root/crates/cuda-driver/src/$name.rs\"]"; echo "pub mod $name;";;
     esac
   done < "$here/pure_modules.txt"

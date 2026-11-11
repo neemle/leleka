@@ -107,7 +107,7 @@ impl Api {
         block: [u32; 3],
         arguments: &mut KarLevelsArgs,
     ) -> Result<()> {
-        self.launch_closed(function, grid, block, 0, arguments)
+        self.launch_closed(function, crate::closed_kernels_gpu::Geometry { grid, block, shared: 0 }, arguments)
     }
     /// The same closed launch with dynamic shared memory (`shared` bytes), for the legacy GEMV reductions. Every
     /// other precondition is `launch_kar_levels`'s: the facade has validated geometry, extents and aliases, and the
@@ -115,11 +115,10 @@ impl Api {
     pub(crate) fn launch_closed(
         &self,
         function: FunctionHandle,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
+        geometry: crate::closed_kernels_gpu::Geometry,
         arguments: &mut KarLevelsArgs,
     ) -> Result<()> {
+        let crate::closed_kernels_gpu::Geometry { grid, block, shared } = geometry;
         // SAFETY: function belongs to the current context's live module; the
         // facade has validated grid/block/shared size, buffer extents/aliases
         // and scalar geometry, and the parameter table is raw-owned until after

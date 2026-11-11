@@ -1,12 +1,14 @@
 //! `leleka service install|uninstall|status|start|stop`: keep the service running without a terminal.
 //!
-//! * Native route (Windows): a Task Scheduler task that runs `leleka.exe run --config ... --hidden` at logon of the installing
-//!   user and restarts it when it fails. The task XML is generated here (pure text, unit-tested) and handed to `schtasks.exe`.
-//! * WSL route: the Linux user unit that `leleka up` installed is enabled/started inside the distribution, and a second task
-//!   (`leleka.exe service hold`) keeps the WSL2 VM alive after logon, because WSL2 shuts the VM down when no `wsl.exe` process
-//!   remains and a systemd user unit dies with it.
+//! * Native route (Windows): a Task Scheduler task that runs `leleka.exe run --config ... --hidden` at logon of the
+//!   installing user and restarts it when it fails. The task XML is generated here (pure text, unit-tested) and handed
+//!   to `schtasks.exe`.
+//! * WSL route: the Linux user unit that `leleka up` installed is enabled/started inside the distribution, and a second
+//!   task (`leleka.exe service hold`) keeps the WSL2 VM alive after logon, because WSL2 shuts the VM down when no
+//!   `wsl.exe` process remains and a systemd user unit dies with it.
 //!
-//! Nothing here registers a task unless the operator runs `service install`; the unit tests only look at generated text.
+//! Nothing here registers a task unless the operator runs `service install`; the unit tests only look at generated
+//! text.
 
 /// Name of the task of the native service.
 pub const NATIVE_TASK: &str = "Leleka";
@@ -66,11 +68,9 @@ pub fn quote_arg(arg: &str) -> String {
     out
 }
 
-/// The Task Scheduler XML (schema 1.4): at logon of `user`, interactive token, least privilege, no time limit, restart up to
-/// three times a minute apart when it fails, one instance only, battery and idle do not matter.
-pub fn task_xml(spec: &TaskSpec) -> String {
-    let e = xml_escape;
-    format!(
+/// The text of the task definition; the `{name}` holes are filled by [`task_xml`].
+macro_rules! task_xml_template {
+    () => {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -122,7 +122,17 @@ pub fn task_xml(spec: &TaskSpec) -> String {
     </Exec>
   </Actions>
 </Task>
-"#,
+"#
+    };
+}
+
+/// The Task Scheduler XML (schema 1.4): at logon of `user`, interactive token, least privilege, no time limit,
+/// restart up to
+/// three times a minute apart when it fails, one instance only, battery and idle do not matter.
+pub fn task_xml(spec: &TaskSpec) -> String {
+    let e = xml_escape;
+    format!(
+        task_xml_template!(),
         description = e(&spec.description),
         name = e(&spec.name),
         user = e(&spec.user),
@@ -153,7 +163,8 @@ fn parent_dir(path: &str) -> String {
 pub fn native_task(leleka_exe: &str, config: &str, user: &str) -> TaskSpec {
     TaskSpec {
         name: NATIVE_TASK.into(),
-        description: "Leleka runtime (engine, gateway, API) started at logon; stop it with `leleka service stop` or `leleka down`".into(),
+        description: "Leleka runtime (engine, gateway, API) started at logon; stop it with `leleka service stop` or \
+            `leleka down`".into(),
         command: leleka_exe.into(),
         arguments: format!("run --config {} --hidden", quote_arg(config)),
         working_dir: parent_dir(leleka_exe),
@@ -162,11 +173,13 @@ pub fn native_task(leleka_exe: &str, config: &str, user: &str) -> TaskSpec {
     }
 }
 
-/// The task that keeps the WSL2 VM alive and starts the user unit: `leleka.exe service hold --wsl-distro NAME --hidden`.
+/// The task that keeps the WSL2 VM alive and starts the user unit: `leleka.exe service hold --wsl-distro NAME
+/// --hidden`.
 pub fn wsl_task(leleka_exe: &str, distro: &str, user: &str) -> TaskSpec {
     TaskSpec {
         name: WSL_TASK.into(),
-        description: "Starts the Leleka user unit in WSL2 and keeps the WSL2 VM running (WSL2 stops its VM when no wsl.exe process is left)".into(),
+        description: "Starts the Leleka user unit in WSL2 and keeps the WSL2 VM running (WSL2 stops its VM when no \
+            wsl.exe process is left)".into(),
         command: leleka_exe.into(),
         arguments: format!("service hold --wsl-distro {} --hidden", quote_arg(distro)),
         working_dir: parent_dir(leleka_exe),
@@ -275,7 +288,10 @@ mod tests {
         let xml = task_xml(&task);
         assert!(balanced(&xml), "{xml}");
         assert!(xml.contains("<Command>C:\\Program Files\\Le &amp; Le\\leleka.exe</Command>"));
-        assert!(xml.contains(r#"<Arguments>run --config &quot;D:\my state\leleka.json&quot; --hidden</Arguments>"#), "{xml}");
+        assert!(
+            xml.contains(r#"<Arguments>run --config &quot;D:\my state\leleka.json&quot; --hidden</Arguments>"#),
+            "{xml}"
+        );
         assert!(xml.contains(r"<UserId>PC\o&apos;neil &lt;x&gt;</UserId>"));
     }
 
@@ -306,7 +322,9 @@ mod tests {
     #[test]
     fn schtasks_output_is_reduced_to_the_state() {
         let state = parse_schtasks_query(
-            "Folder: \\\nHostName:                             LAPTOP\nTaskName:                             \\Leleka\nNext Run Time:                        N/A\nStatus:                               Running\nLast Run Time:                        10/25/2026 2:00:00 PM\nLast Result:                          267009\n",
+            "Folder: \\\nHostName:                             LAPTOP\nTaskName:                             \
+            \\Leleka\nNext Run Time:                        N/A\nStatus:                               Running\nLast \
+            Run Time:                        10/25/2026 2:00:00 PM\nLast Result:                          267009\n",
         );
         assert_eq!(state.status.as_deref(), Some("Running"));
         assert_eq!(state.last_result.as_deref(), Some("267009"));

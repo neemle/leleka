@@ -20,43 +20,8 @@ pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 129 * 1024 * 1024;
 impl Store {
     #[cfg(unix)]
     pub(crate) fn open(directory: &Path) -> Result<Self, &'static str> {
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-        if !directory.is_absolute() || directory.file_name().is_none() {
-            return Err("response_history_dir must be an absolute non-root path");
-        }
-        match fs::DirBuilder::new().mode(0o700).create(directory) {
-            Ok(()) => (),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-            Err(_) => {
-                return Err("cannot create private response history directory; parent must exist");
-            }
-        }
-        let metadata =
-            fs::symlink_metadata(directory).map_err(|_| "cannot inspect history directory")?;
-        if !metadata.is_dir()
-            || metadata.file_type().is_symlink()
-            || metadata.uid() != unsafe { libc::geteuid() }
-            || metadata.mode() & 0o777 != 0o700
-        {
-            return Err(
-                "history directory must be owned by this user with mode 0700, not a symlink",
-            );
-        }
-        let directory = directory
-            .canonicalize()
-            .map_err(|_| "cannot resolve history directory")?;
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(directory.join("history.lock"))
-            .map_err(|_| "cannot open history lock")?;
-        private_file(&lock)?;
-        lock.try_lock()
-            .map_err(|_| "response history is already in use or cannot be locked")?;
+        let directory = prepare_directory(directory)?;
+        let lock = lock_directory(&directory)?;
         let store = Self {
             directory_handle: File::open(&directory)
                 .map_err(|_| "cannot open history directory")?,
@@ -64,16 +29,7 @@ impl Store {
             _lock: lock,
             failed: AtomicBool::new(false),
         };
-        // The only disposable file is our unpublished stage, after taking the lock.
-        let stage = store.directory.join(STAGE);
-        match fs::symlink_metadata(&stage) {
-            Ok(_) => {
-                drop(open_private(&stage)?);
-                fs::remove_file(stage).map_err(|_| "cannot clean interrupted history stage")?;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-            Err(_) => return Err("cannot inspect history stage"),
-        }
+        store.clean_stage()?;
         // Persist creation of the private directory before acknowledging any data.
         File::open(
             store
@@ -84,6 +40,21 @@ impl Store {
         .and_then(|f| f.sync_all())
         .map_err(|_| "cannot flush history parent directory")?;
         Ok(store)
+    }
+
+    /// The only disposable file is our unpublished stage, after taking the lock.
+    #[cfg(unix)]
+    fn clean_stage(&self) -> Result<(), &'static str> {
+        let stage = self.directory.join(STAGE);
+        match fs::symlink_metadata(&stage) {
+            Ok(_) => {
+                drop(open_private(&stage)?);
+                fs::remove_file(stage).map_err(|_| "cannot clean interrupted history stage")?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err("cannot inspect history stage"),
+        }
+        Ok(())
     }
 
     #[cfg(not(unix))]
@@ -135,60 +106,123 @@ impl Store {
 
     fn publish(&self, bytes: &[u8]) -> Result<(), &'static str> {
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let current = fs::symlink_metadata(&self.directory)
-                .map_err(|_| "history directory disappeared")?;
-            let original = self
-                .directory_handle
-                .metadata()
-                .map_err(|_| "cannot inspect history directory")?;
-            if current.dev() != original.dev()
-                || current.ino() != original.ino()
-                || !current.is_dir()
-                || current.mode() & 0o777 != 0o700
-                || current.uid() != unsafe { libc::geteuid() }
-            {
-                return Err("history directory identity or private permissions changed");
-            }
-        }
+        self.check_directory_identity()?;
         let path = self.directory.join(SNAPSHOT);
         if fs::symlink_metadata(&path).is_ok() {
             drop(open_private(&path)?);
         }
         let stage = self.directory.join(STAGE);
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-        }
-        let mut file = options
-            .open(&stage)
-            .map_err(|_| "cannot stage response history snapshot")?;
-        let result = (|| {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                file.set_permissions(fs::Permissions::from_mode(0o600))
-                    .map_err(|_| "cannot set private history snapshot permissions")?;
-                private_file(&file)?;
-            }
-            file.write_all(bytes)
-                .and_then(|_| file.sync_all())
-                .map_err(|_| "cannot flush response history snapshot")?;
-            fs::rename(&stage, &path).map_err(|_| "cannot publish response history snapshot")?;
-            self.directory_handle
-                .sync_all()
-                .map_err(|_| "history commit durability uncertain; restart and inspect storage")?;
-            Ok(())
-        })();
+        let mut file = create_stage(&stage)?;
+        let result = self.write_stage(&mut file, bytes, &stage, &path);
         if result.is_err() {
             let _ = fs::remove_file(stage);
         }
         result
     }
+
+    #[cfg(unix)]
+    fn check_directory_identity(&self) -> Result<(), &'static str> {
+        use std::os::unix::fs::MetadataExt;
+        let current =
+            fs::symlink_metadata(&self.directory).map_err(|_| "history directory disappeared")?;
+        let original = self
+            .directory_handle
+            .metadata()
+            .map_err(|_| "cannot inspect history directory")?;
+        if current.dev() != original.dev()
+            || current.ino() != original.ino()
+            || !current.is_dir()
+            || current.mode() & 0o777 != 0o700
+            || current.uid() != unsafe { libc::geteuid() }
+        {
+            return Err("history directory identity or private permissions changed");
+        }
+        Ok(())
+    }
+
+    /// Writes and syncs the staged snapshot, renames it over `path` and syncs the directory.
+    fn write_stage(
+        &self,
+        file: &mut File,
+        bytes: &[u8],
+        stage: &Path,
+        path: &Path,
+    ) -> Result<(), &'static str> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(|_| "cannot set private history snapshot permissions")?;
+            private_file(file)?;
+        }
+        file.write_all(bytes)
+            .and_then(|_| file.sync_all())
+            .map_err(|_| "cannot flush response history snapshot")?;
+        fs::rename(stage, path).map_err(|_| "cannot publish response history snapshot")?;
+        self.directory_handle
+            .sync_all()
+            .map_err(|_| "history commit durability uncertain; restart and inspect storage")?;
+        Ok(())
+    }
+}
+
+fn create_stage(stage: &Path) -> Result<File, &'static str> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    options
+        .open(stage)
+        .map_err(|_| "cannot stage response history snapshot")
+}
+
+/// Creates (if absent) and validates the private history directory; returns its canonical path.
+#[cfg(unix)]
+fn prepare_directory(directory: &Path) -> Result<PathBuf, &'static str> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    if !directory.is_absolute() || directory.file_name().is_none() {
+        return Err("response_history_dir must be an absolute non-root path");
+    }
+    match fs::DirBuilder::new().mode(0o700).create(directory) {
+        Ok(()) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(_) => {
+            return Err("cannot create private response history directory; parent must exist");
+        }
+    }
+    let metadata =
+        fs::symlink_metadata(directory).map_err(|_| "cannot inspect history directory")?;
+    if !metadata.is_dir()
+        || metadata.file_type().is_symlink()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o777 != 0o700
+    {
+        return Err("history directory must be owned by this user with mode 0700, not a symlink");
+    }
+    directory
+        .canonicalize()
+        .map_err(|_| "cannot resolve history directory")
+}
+
+#[cfg(unix)]
+fn lock_directory(directory: &Path) -> Result<File, &'static str> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(directory.join("history.lock"))
+        .map_err(|_| "cannot open history lock")?;
+    private_file(&lock)?;
+    lock.try_lock()
+        .map_err(|_| "response history is already in use or cannot be locked")?;
+    Ok(lock)
 }
 
 #[cfg(unix)]

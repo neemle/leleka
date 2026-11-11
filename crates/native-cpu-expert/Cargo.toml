@@ -15,12 +15,8 @@ unsafe_op_in_unsafe_fn = "deny"
 [lints.clippy]
 all = "warn"
 
-[target.'cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))'.dependencies]
-leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
-
-[[bin]]
-name = "native_expert_parity"
-path = "src/bin/native_expert_parity.rs"
+# The CPU expert adapter does not depend on the CUDA driver (hexagonal edge removed by STRA-338 S11): the CPU-vs-CUDA parity bench
+# `native_expert_parity` lives in crates/native-parity-bench.
 
 # Windows: thread affinity, physical-core list and the read-ahead hint come from Win32 (`src/rust_platform_win.rs`).
 [target.'cfg(windows)'.dependencies]

@@ -2,13 +2,7 @@
 
 use leleka_sampler_ref::RequestSampling;
 
-/// Per-request engine tuning (`strata_tune` in the Python server): the PCIe share of
-/// missed experts and the draft-probability floor, both in `0..=1`.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct EngineTune {
-    pub pcie_frac: Option<f64>,
-    pub spec_min_p: Option<f64>,
-}
+pub use leleka_gateway_domain::EngineTune;
 
 /// Reasoning-budget wrap-up (`reasoning_budget_tokens`, issue #123 of the Original): once the model
 /// has thought for `budget` tokens, at a clean point the worker stops the pass, appends `wrap_up`
@@ -61,9 +55,9 @@ pub struct Generate {
     pub keep: crate::vision::Keep,
     /// Reasoning-budget wrap-up, executed by the worker; never sent to the engine.
     pub reasoning: Option<ReasoningPlan>,
-    /// The text `token_ids` was produced from (`encode(text, true)`), when the HTTP layer still has it. A text-level engine
-    /// is sent this text after a cheap check that the ids decode to it, instead of decoding the ids and tokenizing the result
-    /// again to prove they round-trip.
+    /// The text `token_ids` was produced from (`encode(text, true)`), when the HTTP layer still has it. A text-level
+    /// engine is sent this text after a cheap check that the ids decode to it, instead of decoding the ids and
+    /// tokenizing the result again to prove they round-trip.
     pub prompt_text: Option<std::sync::Arc<str>>,
     /// The request's log record (`request_log`); empty outside the HTTP generation routes.
     pub obs: crate::request_log::ObsHandle,
@@ -96,15 +90,7 @@ impl Generate {
     }
 
     pub fn line(&self) -> Result<String, &'static str> {
-        if self.token_ids.is_empty() || self.max_new == 0 {
-            return Err("GEN needs prompt tokens and a positive max_new");
-        }
-        // The engine reads the first whitespace-delimited token without `=` as the path.
-        if self.embeddings.as_ref().is_some_and(|path| {
-            path.is_empty() || path.contains(|c: char| c.is_whitespace() || c == '=')
-        }) {
-            return Err("GENI embeddings path must be nonempty, without whitespace or '='");
-        }
+        self.check_inputs()?;
         let keys = self
             .sampling
             .gen_keys()
@@ -120,137 +106,38 @@ impl Generate {
             line.push_str(path);
         }
         line.push(' ');
+        self.push_token_ids(&mut line);
+        line.push('\n');
+        Ok(line)
+    }
+
+    /// The prompt must have tokens and a budget, and a GENI embeddings path must be one plain word.
+    fn check_inputs(&self) -> Result<(), &'static str> {
+        if self.token_ids.is_empty() || self.max_new == 0 {
+            return Err("GEN needs prompt tokens and a positive max_new");
+        }
+        // The engine reads the first whitespace-delimited token without `=` as the path.
+        if self.embeddings.as_ref().is_some_and(|path| {
+            path.is_empty() || path.contains(|c: char| c.is_whitespace() || c == '=')
+        }) {
+            return Err("GENI embeddings path must be nonempty, without whitespace or '='");
+        }
+        Ok(())
+    }
+
+    /// The prompt token ids, comma separated.
+    fn push_token_ids(&self, line: &mut String) {
         for (index, id) in self.token_ids.iter().enumerate() {
             if index > 0 {
                 line.push(',');
             }
             line.push_str(&id.to_string());
         }
-        line.push('\n');
-        Ok(line)
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Event {
-    Token(u32),
-    PromptProgress { read: u64, total: u64 },
-    Done(Done),
-    Error(String),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Done {
-    pub generated: u64,
-    pub prompt_tokens: u64,
-    pub prompt_ms: f64,
-    pub decode_ms: f64,
-    pub finish: Finish,
-    pub drafts_accepted: Option<u64>,
-    pub drafts_offered: Option<u64>,
-    pub reused: Option<u64>,
-    pub expert_hits: Option<u64>,
-    pub expert_lookups: Option<u64>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Finish {
-    Stop,
-    Length,
-    Cancel,
-}
-
-pub fn parse_line(line: &str) -> Result<Option<Event>, String> {
-    let line = line.trim_end_matches(['\r', '\n']);
-    let Some((tag, rest)) = line.split_once(' ') else {
-        return Err(format!("invalid engine line: {line}"));
-    };
-    match tag {
-        "T" => Ok(Some(Event::Token(
-            rest.parse().map_err(|_| "invalid T token id")?,
-        ))),
-        "PP" => {
-            let fields: Vec<_> = rest.split_whitespace().collect();
-            if fields.len() < 2 {
-                return Err("invalid PP progress line".to_owned());
-            }
-            let read: u64 = fields[0].parse().map_err(|_| "invalid PP read count")?;
-            let total: u64 = fields[1].parse().map_err(|_| "invalid PP total count")?;
-            if read > total {
-                return Err("PP read count exceeds total".to_owned());
-            }
-            Ok(Some(Event::PromptProgress { read, total }))
-        }
-        "DONE" => Ok(Some(Event::Done(parse_done(rest)?))),
-        "ERR" => Ok(Some(Event::Error(rest.to_owned()))),
-        // Upstream announces prefix reuse both before and after prefill.
-        // Final usage is reported by DONE; these are nonterminal metadata.
-        "RESUME" | "REUSED" => {
-            rest.parse::<u64>()
-                .map_err(|_| format!("invalid {tag} prefix count"))?;
-            Ok(None)
-        }
-        "INFO" => Ok(None),
-        _ => Err(format!("unknown engine line tag: {tag}")),
-    }
-}
-
-fn parse_done(rest: &str) -> Result<Done, String> {
-    let fields: Vec<_> = rest.split_whitespace().collect();
-    if fields.len() < 5 {
-        return Err("DONE needs generated, prompt, timings, and finish".to_owned());
-    }
-    let count = |index: usize| -> Result<u64, String> {
-        fields[index]
-            .parse()
-            .map_err(|_| format!("invalid DONE count at field {index}"))
-    };
-    let timing = |index: usize| -> Result<f64, String> {
-        let value: f64 = fields[index]
-            .parse()
-            .map_err(|_| format!("invalid DONE timing at field {index}"))?;
-        if !value.is_finite() || value < 0.0 {
-            return Err(format!("invalid DONE timing at field {index}"));
-        }
-        Ok(value)
-    };
-    let optional_count = |index: usize| -> Result<Option<u64>, String> {
-        if fields.len() > index {
-            count(index).map(Some)
-        } else {
-            Ok(None)
-        }
-    };
-    let finish = match fields[4] {
-        "stop" => Finish::Stop,
-        "length" => Finish::Length,
-        "cancel" => Finish::Cancel,
-        other => return Err(format!("unknown DONE finish: {other}")),
-    };
-    let done = Done {
-        generated: count(0)?,
-        prompt_tokens: count(1)?,
-        prompt_ms: timing(2)?,
-        decode_ms: timing(3)?,
-        finish,
-        drafts_accepted: optional_count(5)?,
-        drafts_offered: optional_count(6)?,
-        reused: optional_count(7)?,
-        expert_hits: optional_count(8)?,
-        expert_lookups: optional_count(9)?,
-    };
-    if done
-        .drafts_accepted
-        .zip(done.drafts_offered)
-        .is_some_and(|(a, b)| a > b)
-        || done
-            .reused
-            .is_some_and(|reused| reused > done.prompt_tokens)
-    {
-        return Err("inconsistent DONE counters".to_owned());
-    }
-    Ok(done)
-}
+// The worker-to-gateway event grammar lives in leleka-worker-protocol, shared with the CPU worker that writes it.
+pub use leleka_worker_protocol::{Done, Event, Finish, parse_line};
 
 #[cfg(test)]
 mod tests {
@@ -298,6 +185,34 @@ mod tests {
         }
     }
 
+    /// The `Generate` that one case of the golden fixture describes.
+    fn generate_of_case(case: &serde_json::Value) -> Generate {
+        let sampling = &case["sampling"];
+        let tune = sampling.get("strata_tune").map(|t| EngineTune {
+            pcie_frac: t.get("pcie_frac").and_then(serde_json::Value::as_f64),
+            spec_min_p: t.get("spec_min_p").and_then(serde_json::Value::as_f64),
+        });
+        Generate {
+            token_ids: case["token_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as u32)
+                .collect(),
+            max_new: case["max_new"].as_u64().unwrap() as u32,
+            sampling: sampling_of(sampling),
+            tune,
+            cvec: sampling
+                .get("experimental_speed_projection")
+                .and_then(serde_json::Value::as_bool),
+            embeddings: case["embeddings"].as_str().map(str::to_owned),
+            keep: Default::default(),
+            reasoning: None,
+            prompt_text: None,
+            obs: Default::default(),
+        }
+    }
+
     /// Every GEN/GENI line equals what the Original's `StrataEngine.generate` writes to the pipe
     /// (fixture from `tests/golden/gen_goldens.py`, which runs that real code with a fake pipe).
     #[test]
@@ -307,30 +222,7 @@ mod tests {
         let cases = fixture["cases"].as_array().unwrap();
         assert!(cases.len() >= 60);
         for case in cases {
-            let sampling = &case["sampling"];
-            let tune = sampling.get("strata_tune").map(|t| EngineTune {
-                pcie_frac: t.get("pcie_frac").and_then(serde_json::Value::as_f64),
-                spec_min_p: t.get("spec_min_p").and_then(serde_json::Value::as_f64),
-            });
-            let request = Generate {
-                token_ids: case["token_ids"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| v.as_u64().unwrap() as u32)
-                    .collect(),
-                max_new: case["max_new"].as_u64().unwrap() as u32,
-                sampling: sampling_of(sampling),
-                tune,
-                cvec: sampling
-                    .get("experimental_speed_projection")
-                    .and_then(serde_json::Value::as_bool),
-                embeddings: case["embeddings"].as_str().map(str::to_owned),
-                keep: Default::default(),
-                reasoning: None,
-                prompt_text: None,
-                obs: Default::default(),
-            };
+            let request = generate_of_case(case);
             assert_eq!(
                 request.line().unwrap(),
                 case["line"].as_str().unwrap(),
@@ -339,14 +231,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn out_of_contract_generate_fields_are_refused_before_the_pipe() {
-        let base = Generate {
+    fn out_of_contract_base() -> Generate {
+        Generate {
             token_ids: vec![1],
             max_new: 1,
             ..Default::default()
-        };
-        for bad in [
+        }
+    }
+
+    fn out_of_contract_samplings() -> Vec<RequestSampling> {
+        vec![
             RequestSampling {
                 temperature: Some(2.5),
                 ..Default::default()
@@ -367,14 +261,11 @@ mod tests {
                 presence_penalty: Some(f64::NAN),
                 ..Default::default()
             },
-        ] {
-            let request = Generate {
-                sampling: bad,
-                ..base.clone()
-            };
-            assert!(request.line().is_err(), "{request:?}");
-        }
-        for tune in [
+        ]
+    }
+
+    fn out_of_contract_tunes() -> Vec<EngineTune> {
+        vec![
             EngineTune {
                 pcie_frac: Some(1.5),
                 spec_min_p: None,
@@ -383,64 +274,35 @@ mod tests {
                 pcie_frac: None,
                 spec_min_p: Some(f64::NAN),
             },
-        ] {
+        ]
+    }
+
+    #[test]
+    fn out_of_contract_generate_fields_are_refused_before_the_pipe() {
+        let base = out_of_contract_base();
+        for bad in out_of_contract_samplings() {
+            let request = Generate {
+                sampling: bad,
+                ..base.clone()
+            };
+            assert!(request.line().is_err(), "{request:?}");
+        }
+        for tune in out_of_contract_tunes() {
             let request = Generate {
                 tune: Some(tune),
                 ..base.clone()
             };
             assert!(request.line().is_err());
         }
-        for path in ["", "a b", "a=b", "a\nb"] {
+        for path in [
+            "", "a b", "a=b", "a
+b",
+        ] {
             let request = Generate {
                 embeddings: Some(path.into()),
                 ..base.clone()
             };
             assert!(request.line().is_err(), "{path:?}");
         }
-    }
-
-    #[test]
-    fn parses_current_and_older_done_lines() {
-        let current = parse_line("DONE 12 300 45.1 88.2 stop 7 10 240 90 100 2 0 0.0\n")
-            .unwrap()
-            .unwrap();
-        let Event::Done(done) = current else {
-            panic!("expected DONE")
-        };
-        assert_eq!(done.finish, Finish::Stop);
-        assert_eq!(done.drafts_accepted, Some(7));
-        assert_eq!(done.reused, Some(240));
-        assert_eq!(done.expert_hits, Some(90));
-        assert_eq!(done.expert_lookups, Some(100));
-        let Event::Done(older) = parse_line("DONE 2 4 1.0 3.0 length\n").unwrap().unwrap() else {
-            panic!("expected DONE")
-        };
-        assert_eq!(older.reused, None);
-        assert_eq!(older.finish, Finish::Length);
-    }
-
-    #[test]
-    fn parses_tokens_progress_and_errors_without_losing_terminal_state() {
-        assert_eq!(parse_line("T 123\n").unwrap(), Some(Event::Token(123)));
-        assert_eq!(
-            parse_line("PP 64 128 10 5.0\n").unwrap(),
-            Some(Event::PromptProgress {
-                read: 64,
-                total: 128
-            })
-        );
-        assert_eq!(
-            parse_line("ERR bad request\n").unwrap(),
-            Some(Event::Error("bad request".into()))
-        );
-        assert_eq!(parse_line("INFO engine=0.1.8\n").unwrap(), None);
-        assert_eq!(parse_line("RESUME 0\n").unwrap(), None);
-        assert_eq!(parse_line("REUSED 262144\n").unwrap(), None);
-        assert!(parse_line("RESUME -1").is_err());
-        assert!(parse_line("REUSED 1 2").is_err());
-        assert!(parse_line("REUSED 18446744073709551616").is_err());
-        assert!(parse_line("UNKNOWN 0").is_err());
-        assert!(parse_line("DONE 1 2 NaN 3 stop").is_err());
-        assert!(parse_line("PP 129 128").is_err());
     }
 }

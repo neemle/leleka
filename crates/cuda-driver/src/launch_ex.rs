@@ -1,5 +1,6 @@
-//! `cuLaunchKernelEx` ABI pieces shared by the module wrappers (thread-block clusters, sm_90+; docs/upstream-port-plan.md row 2.5).
-//! `CUlaunchConfig` / `CUlaunchAttribute` of cuda.h (CUDA 12.x/13.x): the attribute is an enum id, padding to 8 bytes and a 64-byte union.
+//! `cuLaunchKernelEx` ABI pieces shared by the module wrappers (thread-block clusters, sm_90+;
+//! docs/upstream-port-plan.md row 2.5). `CUlaunchConfig` / `CUlaunchAttribute` of cuda.h (CUDA 12.x/13.x): the
+//! attribute is an enum id, padding to 8 bytes and a 64-byte union.
 use std::ffi::{c_int, c_void};
 
 /// `CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION`.
@@ -31,7 +32,8 @@ pub(crate) struct LaunchConfig {
     pub(crate) attrs: *mut LaunchAttribute,
     pub(crate) num_attrs: u32,
 }
-pub(crate) type LaunchEx = unsafe extern "C" fn(*const LaunchConfig, *mut c_void, *mut *mut c_void, *mut *mut c_void) -> c_int;
+pub(crate) type LaunchEx =
+    unsafe extern "C" fn(*const LaunchConfig, *mut c_void, *mut *mut c_void, *mut *mut c_void) -> c_int;
 pub(crate) type FuncSetAttribute = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> c_int;
 
 #[cfg(test)]

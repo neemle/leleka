@@ -7,7 +7,7 @@ its quality gate).
 ## What is being tested
 
 After a request the `reply` tail stores a checkpoint at the end of prompt + committed reply
-(`crates/leleka-runtime/src/qwen_forward/original_serve_prefix.rs`, around lines 511-526). The cells past the prompt were written by the decode
+(`crates/engine-qwen35-cuda/src/qwen_forward/original_serve_prefix.rs`, around lines 511-526). The cells past the prompt were written by the decode
 kernels. The next agent turn resumes from there; a cold prefill of the same tokens would write them with the prefill kernels. The states are not
 bit-identical by construction, so the question is whether the continuation is the same and whether tool calls stay intact.
 

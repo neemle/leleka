@@ -1,0 +1,20 @@
+//! Moved out of the parent module by STRA-338: fn project_adaptive_packets.
+
+use super::super::direct_packets_fns::PacketRun;
+use super::super::packet_run_project_group_direct::DirectRun;
+#[allow(unused_imports)]
+use super::*;
+
+/// Project every expert group of one batch into its slot packets, then drain the ephemeral routed owner whatever the
+/// outcome.
+pub(in super::super) fn project_adaptive_packets<'ctx>(
+    batch: &PacketRun<'_, '_, 'ctx, '_, '_, '_>,
+    cache: &mut MoeWeightCache<'_>,
+    run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+) -> Result<()> {
+    let ephemeral = cache.ephemeral_routed_owner(batch.binding, batch.context)?;
+    let operation = project_inner(batch, cache, run);
+    // Every genuine pending owner is drained, including prepare/copy/cancel errors.
+    let cleanup = ephemeral.try_borrow_mut().map_err(|_| Error::IdentityMismatch).and_then(|mut owner| owner.drain());
+    operation.and(cleanup)
+}

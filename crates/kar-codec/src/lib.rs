@@ -56,10 +56,16 @@ pub fn normalize_group_into(weights: &[f32], output: &mut [f32]) -> Result<u16, 
     {
         return Err("invalid KAR normalization input".into());
     }
-    let maximum = weights
-        .iter()
-        .map(|value| value.abs())
-        .fold(0.0f32, f32::max);
+    let (scale_bits, rounded_scale) = group_scale(weights)?;
+    for (position, value) in output.iter_mut().enumerate() {
+        *value = weights.get(position).map_or(0.0, |weight| *weight / rounded_scale);
+    }
+    Ok(scale_bits)
+}
+
+/// The f16 scale bits of a group and the scale they round to.
+fn group_scale(weights: &[f32]) -> Result<(u16, f32), String> {
+    let maximum = weights.iter().map(|value| value.abs()).fold(0.0f32, f32::max);
     if maximum > 65504.0 || (maximum != 0.0 && maximum < f32::from_bits(0x3380_0000)) {
         return Err("KAR scale overflows or underflows f16".into());
     }
@@ -73,12 +79,7 @@ pub fn normalize_group_into(weights: &[f32], output: &mut [f32]) -> Result<u16, 
     if !rounded_scale.is_finite() || rounded_scale == 0.0 {
         return Err("KAR rounded scale is invalid".into());
     }
-    for (position, value) in output.iter_mut().enumerate() {
-        *value = weights
-            .get(position)
-            .map_or(0.0, |weight| *weight / rounded_scale);
-    }
-    Ok(scale_bits)
+    Ok((scale_bits, rounded_scale))
 }
 
 pub struct Calibration {
@@ -90,47 +91,75 @@ pub struct Calibration {
 /// Fit koference's top-down nested scalar partitions to an already selected,
 /// normalized sample. Sampling policy and rate selection remain external.
 pub fn fit_topdown(sample: &[f32], levels: u8) -> Result<Calibration, String> {
-    if !(1..=16).contains(&levels)
-        || sample.len() < (1usize << levels)
-        || sample.iter().any(|value| !value.is_finite())
+    if !(1..=16).contains(&levels) || sample.len() < (1usize << levels) || sample.iter().any(|value| !value.is_finite())
     {
         return Err("invalid KAR calibration sample or level count".into());
     }
-    let mut sorted = sample
-        .iter()
-        .map(|value| f64::from(*value))
-        .collect::<Vec<_>>();
+    let mut sorted = sample.iter().map(|value| f64::from(*value)).collect::<Vec<_>>();
     sorted.sort_unstable_by(f64::total_cmp);
+    let mut boundaries = split_boundaries(&sorted, levels)?;
+    boundaries.sort_unstable_by(f32::total_cmp);
+    if boundaries.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err("KAR calibration boundaries collapse in f32".into());
+    }
+    let books = level_books(&sorted, &boundaries, levels);
+    Ok(Calibration { boundaries, books })
+}
+
+/// Prefix sums of the values and of their squares (one leading zero).
+fn prefix_sums(sorted: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let mut sums = Vec::with_capacity(sorted.len() + 1);
     let mut squares = Vec::with_capacity(sorted.len() + 1);
     sums.push(0.0);
     squares.push(0.0);
-    for value in &sorted {
+    for value in sorted {
         sums.push(sums.last().copied().unwrap() + value);
         squares.push(squares.last().copied().unwrap() + value * value);
     }
+    (sums, squares)
+}
+
+/// Prefix sums over a sorted sample, for the split search.
+struct Prefix<'a> {
+    sorted: &'a [f64],
+    sums: Vec<f64>,
+    squares: Vec<f64>,
+}
+
+impl Prefix<'_> {
+    /// The best split point of the cell `lo..hi` by least squared error, if the values allow one.
+    fn best_split(&self, lo: usize, hi: usize) -> Option<(usize, f64)> {
+        let (sorted, sums, squares) = (self.sorted, &self.sums, &self.squares);
+        let mut best = None;
+        for middle in lo + 1..hi {
+            if sorted[middle - 1] == sorted[middle] {
+                continue;
+            }
+            let left_count = (middle - lo) as f64;
+            let right_count = (hi - middle) as f64;
+            let left_sum = sums[middle] - sums[lo];
+            let right_sum = sums[hi] - sums[middle];
+            let left_cost = squares[middle] - squares[lo] - left_sum * left_sum / left_count;
+            let right_cost = squares[hi] - squares[middle] - right_sum * right_sum / right_count;
+            let cost = left_cost + right_cost;
+            if best.is_none_or(|(_, previous)| cost < previous) {
+                best = Some((middle, cost));
+            }
+        }
+        best
+    }
+}
+
+/// The cell boundaries of `levels` rounds of halving every cell (unsorted).
+fn split_boundaries(sorted: &[f64], levels: u8) -> Result<Vec<f32>, String> {
+    let (sums, squares) = prefix_sums(sorted);
+    let prefix = Prefix { sorted, sums, squares };
     let mut cells = vec![(0usize, sorted.len())];
     let mut boundaries = Vec::with_capacity((1usize << levels) - 1);
     for _ in 0..levels {
         let mut next = Vec::with_capacity(cells.len() * 2);
         for (lo, hi) in cells {
-            let mut best = None;
-            for middle in lo + 1..hi {
-                if sorted[middle - 1] == sorted[middle] {
-                    continue;
-                }
-                let left_count = (middle - lo) as f64;
-                let right_count = (hi - middle) as f64;
-                let left_sum = sums[middle] - sums[lo];
-                let right_sum = sums[hi] - sums[middle];
-                let left_cost = squares[middle] - squares[lo] - left_sum * left_sum / left_count;
-                let right_cost =
-                    squares[hi] - squares[middle] - right_sum * right_sum / right_count;
-                let cost = left_cost + right_cost;
-                if best.is_none_or(|(_, previous)| cost < previous) {
-                    best = Some((middle, cost));
-                }
-            }
+            let best = prefix.best_split(lo, hi);
             let (middle, _) = best.ok_or("KAR calibration sample cannot split every cell")?;
             boundaries.push(((sorted[middle - 1] + sorted[middle]) / 2.0) as f32);
             next.push((lo, middle));
@@ -138,14 +167,15 @@ pub fn fit_topdown(sample: &[f32], levels: u8) -> Result<Calibration, String> {
         }
         cells = next;
     }
-    boundaries.sort_unstable_by(f32::total_cmp);
-    if boundaries.windows(2).any(|pair| pair[0] >= pair[1]) {
-        return Err("KAR calibration boundaries collapse in f32".into());
-    }
+    Ok(boundaries)
+}
+
+/// One f16 reconstruction table per level, from level 1 upward.
+fn level_books(sorted: &[f64], boundaries: &[f32], levels: u8) -> Vec<Vec<u16>> {
     let finest = 1usize << levels;
     let mut counts = vec![0usize; finest];
     let mut totals = vec![0f64; finest];
-    for value in &sorted {
+    for value in sorted {
         let index = boundaries.partition_point(|boundary| f64::from(*boundary) < *value);
         counts[index] += 1;
         totals[index] += value;
@@ -155,68 +185,45 @@ pub fn fit_topdown(sample: &[f32], levels: u8) -> Result<Calibration, String> {
         books[level - 1] = counts
             .iter()
             .zip(&totals)
-            .map(|(count, total)| {
-                f64_to_f16_bits(if *count == 0 {
-                    0.0
-                } else {
-                    *total / *count as f64
-                })
-            })
+            .map(|(count, total)| f64_to_f16_bits(if *count == 0 { 0.0 } else { *total / *count as f64 }))
             .collect();
         if level > 1 {
-            counts = counts
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| pair[0] + pair[1])
-                .collect();
-            totals = totals
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| pair[0] + pair[1])
-                .collect();
+            counts = pair_sums(&counts);
+            totals = pair_sums(&totals);
         }
     }
-    Ok(Calibration { boundaries, books })
+    books
 }
 
-/// Decode a bounded range from a selected KAR prefix. `book` is the f16 table
-/// for exactly `planes.len()` levels; `start` is a flat element index.
+/// Adds neighbouring pairs (the next coarser level).
+fn pair_sums<T: Copy + std::ops::Add<Output = T>>(values: &[T]) -> Vec<T> {
+    values.as_chunks::<2>().0.iter().map(|pair| pair[0] + pair[1]).collect()
+}
+
+/// A selected KAR prefix as the decoder reads it: the f16 group scales, the f16 `book` for exactly `planes.len()`
+/// levels, the bit planes and the group size.
+#[derive(Clone, Copy)]
+pub struct KarPrefix<'a> {
+    pub scales: &'a [u16],
+    pub book: &'a [u16],
+    pub planes: &'a [&'a [u32]],
+    pub group: u16,
+}
+
+/// Decode a bounded range from a selected KAR prefix; `start` is a flat element index.
 pub fn decode_range(
-    scales: &[u16],
-    book: &[u16],
-    planes: &[&[u32]],
-    group: u16,
+    prefix: &KarPrefix<'_>,
     start: usize,
     output: &mut [f32],
 ) -> Result<(), String> {
+    let KarPrefix {
+        scales,
+        book,
+        planes,
+        group,
+    } = *prefix;
     let group = usize::from(group);
-    if group == 0
-        || group > 1024
-        || !group.is_multiple_of(32)
-        || !(1..=16).contains(&planes.len())
-        || book.len() != 1usize << planes.len()
-    {
-        return Err("invalid KAR decoder geometry or book".into());
-    }
-    let padded = scales
-        .len()
-        .checked_mul(group)
-        .ok_or("KAR decoder padded size overflow")?;
-    let end = start
-        .checked_add(output.len())
-        .ok_or("KAR decoder range overflow")?;
-    if end > padded || planes.iter().any(|plane| plane.len() != padded / 32) {
-        return Err("KAR decoder range or plane length is invalid".into());
-    }
-    if scales[start / group..end.div_ceil(group)]
-        .iter()
-        .any(|bits| bits & 0x7c00 == 0x7c00)
-        || book.iter().any(|bits| bits & 0x7c00 == 0x7c00)
-    {
-        return Err("KAR decoder received non-finite f16 data".into());
-    }
+    check_decoder_input(prefix, start, output.len())?;
     for (relative, value) in output.iter_mut().enumerate() {
         let position = start + relative;
         let mut index = 0usize;
@@ -229,6 +236,45 @@ pub fn decode_range(
     Ok(())
 }
 
+/// The geometry, range and finiteness checks of `decode_range`, in its order.
+fn check_decoder_input(prefix: &KarPrefix<'_>, start: usize, len: usize) -> Result<(), String> {
+    let KarPrefix {
+        scales,
+        book,
+        planes,
+        group,
+    } = *prefix;
+    let group = usize::from(group);
+    if !decoder_geometry_ok(book, planes, group) {
+        return Err("invalid KAR decoder geometry or book".into());
+    }
+    let padded = scales
+        .len()
+        .checked_mul(group)
+        .ok_or("KAR decoder padded size overflow")?;
+    let end = start.checked_add(len).ok_or("KAR decoder range overflow")?;
+    if end > padded || planes.iter().any(|plane| plane.len() != padded / 32) {
+        return Err("KAR decoder range or plane length is invalid".into());
+    }
+    let range = &scales[start / group..end.div_ceil(group)];
+    if has_non_finite(range) || has_non_finite(book) {
+        return Err("KAR decoder received non-finite f16 data".into());
+    }
+    Ok(())
+}
+
+fn decoder_geometry_ok(book: &[u16], planes: &[&[u32]], group: usize) -> bool {
+    group != 0
+        && group <= 1024
+        && group.is_multiple_of(32)
+        && (1..=16).contains(&planes.len())
+        && book.len() == 1usize << planes.len()
+}
+
+fn has_non_finite(bits: &[u16]) -> bool {
+    bits.iter().any(|bits| bits & 0x7c00 == 0x7c00)
+}
+
 pub fn encode_with_boundaries(
     weights: &[f32],
     group: u16,
@@ -238,16 +284,24 @@ pub fn encode_with_boundaries(
     if !(1..=16).contains(&levels) || boundaries.len() != (1usize << levels) - 1 {
         return Err("invalid KAR encoder shape or calibration".into());
     }
-    if boundaries.iter().any(|value| !value.is_finite())
-        || boundaries.windows(2).any(|pair| pair[0] >= pair[1])
-    {
+    if boundaries.iter().any(|value| !value.is_finite()) || boundaries.windows(2).any(|pair| pair[0] >= pair[1]) {
         return Err("KAR encoder needs increasing finite boundaries".into());
     }
     let normalized = normalize_for_calibration(weights, group)?;
     let padded = normalized.values.len();
-    let words = padded / 32;
+    let planes = quantize_planes(&normalized.values, boundaries, levels);
+    Ok(EncodedPlanes {
+        scales: normalized.scales,
+        planes,
+        padded_elements: padded,
+    })
+}
+
+/// One bit plane per level: the cell index of every value, most significant level first.
+fn quantize_planes(values: &[f32], boundaries: &[f32], levels: u8) -> Vec<Vec<u32>> {
+    let words = values.len() / 32;
     let mut planes = vec![vec![0u32; words]; usize::from(levels)];
-    for (position, value) in normalized.values.iter().enumerate() {
+    for (position, value) in values.iter().enumerate() {
         // NumPy searchsorted defaults to side='left': equality stays in
         // the lower cell, as in koference's reference encoder.
         let index = boundaries.partition_point(|boundary| *boundary < *value);
@@ -256,11 +310,7 @@ pub fn encode_with_boundaries(
             plane[position / 32] |= (bit as u32) << (position % 32);
         }
     }
-    Ok(EncodedPlanes {
-        scales: normalized.scales,
-        planes,
-        padded_elements: padded,
-    })
+    planes
 }
 
 // IEEE-754 round-to-nearest, ties-to-even conversion, independent of host
@@ -283,8 +333,7 @@ pub fn f32_to_f16_bits(value: f32) -> u16 {
         }
         let significand = mantissa | 0x80_0000;
         let shift = (14 - half_exponent) as u32;
-        let rounded =
-            (significand + ((1u32 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
+        let rounded = (significand + ((1u32 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
         return sign | rounded as u16;
     }
     let rounded = mantissa + 0x0fff + ((mantissa >> 13) & 1);
@@ -312,8 +361,7 @@ pub fn f64_to_f16_bits(value: f64) -> u16 {
         }
         let significand = mantissa | 0x0010_0000_0000_0000;
         let shift = (43 - half_exponent) as u32;
-        let rounded =
-            (significand + ((1u64 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
+        let rounded = (significand + ((1u64 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
         return sign | rounded as u16;
     }
     let rounded = mantissa + 0x0000_01ff_ffff_ffff + ((mantissa >> 42) & 1);

@@ -1,0 +1,376 @@
+//! Moved out of the parent file by STRA-338 (same module path as before).
+
+use super::{LockOutcome, PAGE};
+use std::io;
+use std::os::fd::{AsRawFd, BorrowedFd};
+
+/// A read-only `MAP_SHARED` mapping of a descriptor, held only for `mlock`, `mincore` and `madvise`.
+///
+/// Invariants (the whole safety argument of this module):
+/// * `addr..addr+len` is a live mapping created by `mmap` in `map_readonly` and unmapped exactly once, in `Drop`;
+/// * no reference or slice into it is ever created: the pointer is only passed to system calls, so there is
+///   nothing to dangle, alias or fault on (and the sealed memfd cannot shrink under it);
+/// * every range handed to a syscall is checked `offset + n <= len` and page aligned first.
+pub struct FdMapping {
+    addr: *mut libc::c_void,
+    len: usize,
+    locked: u64,
+    /// Ranges locked by `lock_ranges` (a sparse archive locks its extents only; the prefix counter above stays 0).
+    locked_spans: Vec<(u64, u64)>,
+}
+
+// SAFETY: the pointer is an address-space handle used only by thread-safe system calls on an immutable mapping; it
+// is never dereferenced, so sharing it between threads cannot race.
+unsafe impl Send for FdMapping {}
+// SAFETY: see `Send`; all methods take `&self` and only issue syscalls, or `&mut self` for the lock counter.
+unsafe impl Sync for FdMapping {}
+
+/// Raise the soft `RLIMIT_MEMLOCK` to `to` (never above the hard limit).
+pub fn raise_memlock_soft(to: u64) -> io::Result<()> {
+    let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: `lim` is a valid, writable rlimit for the duration of the call.
+    if unsafe { libc::getrlimit(libc::RLIMIT_MEMLOCK, &mut lim) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    lim.rlim_cur = to.min(lim.rlim_max);
+    // SAFETY: `lim` is a valid, initialized rlimit.
+    if unsafe { libc::setrlimit(libc::RLIMIT_MEMLOCK, &lim) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+impl FdMapping {
+    /// Map `len` bytes of `fd` read-only. `len` must be non-zero and the descriptor at least that long.
+    pub fn map_readonly(fd: BorrowedFd<'_>, len: usize) -> io::Result<Self> {
+        if len == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty mapping"));
+        }
+        // SAFETY: a fresh anonymous-address mapping request (null hint, no MAP_FIXED): it cannot replace any existing
+        // mapping; `fd` is a live descriptor for the duration of the call; the result is checked against MAP_FAILED.
+        let addr =
+            unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, fd.as_raw_fd(), 0) };
+        if addr == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self { addr, len, locked: 0, locked_spans: Vec::new() })
+    }
+    pub fn start(&self) -> u64 {
+        self.addr as usize as u64
+    }
+    pub fn len(&self) -> u64 {
+        self.len as u64
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+    pub fn locked_bytes(&self) -> u64 {
+        self.locked
+    }
+    fn range(&self, offset: u64, n: u64) -> io::Result<(*mut libc::c_void, usize)> {
+        if !offset.is_multiple_of(PAGE)
+            || n == 0
+            || offset.checked_add(n).is_none_or(|end| end > self.len as u64)
+            || usize::try_from(offset).is_err()
+            || usize::try_from(n).is_err()
+        {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "range outside the mapping"));
+        }
+        // SAFETY: `offset <= len` was checked, so the result stays inside (or one past) the mapping.
+        Ok((unsafe { self.addr.cast::<u8>().add(offset as usize) }.cast(), n as usize))
+    }
+    /// Lock `chunk` bytes at a time, calling `allow(bytes_that_may_fault_in)` before each; stop at the first refusal.
+    /// A chunk that is swapped out must be read back from swap (host memory), which is why the guard exists.
+    pub fn lock(&mut self, chunk: u64, mut allow: impl FnMut(u64) -> bool) -> LockOutcome {
+        let chunk = chunk.max(PAGE) / PAGE * PAGE;
+        let total = self.len as u64;
+        let mut offset = self.locked;
+        while offset < total {
+            let n = chunk.min(total - offset);
+            if !allow(n) {
+                return LockOutcome::Partial {
+                    locked: self.locked,
+                    wanted: total,
+                    why: "host memory guard refused the next chunk".into(),
+                };
+            }
+            let (ptr, n_usize) = match self.range(offset, n) {
+                Ok(r) => r,
+                Err(e) => return LockOutcome::Partial { locked: self.locked, wanted: total, why: e.to_string() },
+            };
+            // SAFETY: `ptr..ptr+n_usize` lies inside our live mapping (checked by `range`); mlock only faults/pins
+            // pages.
+            if unsafe { libc::mlock(ptr, n_usize) } != 0 {
+                let e = io::Error::last_os_error();
+                return LockOutcome::Partial { locked: self.locked, wanted: total, why: format!("mlock: {e}") };
+            }
+            offset += n;
+            self.locked = offset;
+        }
+        LockOutcome::Locked { bytes: self.locked }
+    }
+    /// `mlock` the `n` bytes at `offset` of the mapping; the reason when that fails.
+    fn mlock_range(&self, offset: u64, n: u64) -> Result<(), String> {
+        let (ptr, n_usize) = self.range(offset, n).map_err(|e| e.to_string())?;
+        // SAFETY: `ptr..ptr+n_usize` lies inside our live mapping (checked by `range`); mlock only faults/pins pages.
+        if unsafe { libc::mlock(ptr, n_usize) } != 0 {
+            return Err(format!("mlock: {}", io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+    /// Ask `allow`, then `mlock` and record the `n` bytes at `offset`; the reason when either refuses.
+    fn lock_chunk(&mut self, offset: u64, n: u64, allow: &mut impl FnMut(u64) -> bool) -> Result<(), String> {
+        if !allow(n) {
+            return Err("host memory guard refused the next chunk".to_owned());
+        }
+        self.mlock_range(offset, n)?;
+        self.locked_spans.push((offset, n));
+        Ok(())
+    }
+    /// Lock only `spans` (the extents a sparse archive holds), `chunk` bytes at a time, calling
+    /// `allow(bytes_that_may_fault_in)` before each; stop at the first refusal. The holes between the spans are never
+    /// touched: `mlock` of a hole in a shmem file allocates zero pages for it (the sparse copy would silently become
+    /// the full 55 GB again), so a range outside the spans is not representable here. `check_spans` runs first. The
+    /// counter `locked_bytes` is the sum of the locked spans.
+    pub fn lock_ranges(
+        &mut self,
+        spans: &[super::Span],
+        chunk: u64,
+        mut allow: impl FnMut(u64) -> bool,
+    ) -> LockOutcome {
+        let wanted = super::spans_bytes(spans);
+        if let Err(why) = super::check_spans(spans, self.len as u64) {
+            return LockOutcome::Partial { locked: 0, wanted, why };
+        }
+        let chunk = chunk.max(PAGE) / PAGE * PAGE;
+        let mut locked = 0u64;
+        for &(span_offset, span_len) in spans {
+            let mut done = 0u64;
+            while done < span_len {
+                let n = chunk.min(span_len - done);
+                if let Err(why) = self.lock_chunk(span_offset + done, n, &mut allow) {
+                    return LockOutcome::Partial { locked, wanted, why };
+                }
+                done += n;
+                locked += n;
+                self.locked = locked;
+            }
+        }
+        LockOutcome::Locked { bytes: locked }
+    }
+    /// Unlock everything this mapping locked.
+    pub fn unlock(&mut self) {
+        if self.locked > 0 && self.locked_spans.is_empty() {
+            // SAFETY: the locked prefix `addr..addr+locked` lies inside our live mapping.
+            let _ = unsafe { libc::munlock(self.addr, self.locked as usize) };
+        }
+        for (offset, n) in std::mem::take(&mut self.locked_spans) {
+            if let Ok((ptr, n_usize)) = self.range(offset, n) {
+                // SAFETY: the span was locked by `lock_ranges` and lies inside our live mapping (checked by `range`).
+                let _ = unsafe { libc::munlock(ptr, n_usize) };
+            }
+        }
+        self.locked = 0;
+    }
+    /// Which 4 KiB pages of `offset..offset+n` are in memory (`mincore`), one flag per page. For a descriptor the
+    /// caller may not write, newer kernels report every page resident: use the smaps number for totals.
+    pub fn incore(&self, offset: u64, n: u64) -> io::Result<Vec<bool>> {
+        let (ptr, n_usize) = self.range(offset, n)?;
+        let pages = n_usize.div_ceil(PAGE as usize);
+        let mut vec = vec![0u8; pages];
+        // SAFETY: `ptr..ptr+n_usize` lies inside our live mapping; `vec` has one byte per page of the range.
+        if unsafe { libc::mincore(ptr, n_usize, vec.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(vec.into_iter().map(|b| b & 1 == 1).collect())
+    }
+    /// Bring `offset..offset+n` into memory (read faults, including from swap) without touching the bytes.
+    pub fn populate(&self, offset: u64, n: u64) -> io::Result<()> {
+        let (ptr, n_usize) = self.range(offset, n)?;
+        // SAFETY: `ptr..ptr+n_usize` lies inside our live mapping; MADV_POPULATE_READ changes no contents.
+        if unsafe { libc::madvise(ptr, n_usize, libc::MADV_POPULATE_READ) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for FdMapping {
+    fn drop(&mut self) {
+        // SAFETY: `addr`/`len` are exactly what `mmap` returned/was given, and `drop` runs once; nothing borrows
+        // the mapping (no references are ever created into it). munlock is implied by munmap.
+        unsafe {
+            libc::munmap(self.addr, self.len);
+        }
+    }
+}
+
+#[cfg(all(test, not(miri)))]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::os::fd::AsFd;
+
+    fn file(len: usize) -> std::fs::File {
+        let mut f = tempfile_in_target();
+        f.write_all(&vec![7u8; len]).unwrap();
+        f.flush().unwrap();
+        f
+    }
+    fn tempfile_in_target() -> std::fs::File {
+        // an unlinked file under the system temp dir
+        let path = std::env::temp_dir().join(format!(
+            "leleka-memory-lock-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        f
+    }
+
+    #[test]
+    fn maps_locks_inside_the_limit_and_reports_incore() {
+        let f = file(64 * 4096);
+        let mut m = FdMapping::map_readonly(f.as_fd(), 64 * 4096).unwrap();
+        assert_eq!(m.len(), 64 * 4096);
+        let mut asked = Vec::new();
+        let outcome = m.lock(16 * 4096, |n| {
+            asked.push(n);
+            true
+        });
+        // 64 pages = 256 KiB: inside any RLIMIT_MEMLOCK of 8 MiB
+        assert_eq!(outcome, LockOutcome::Locked { bytes: 64 * 4096 }, "{outcome:?}");
+        assert_eq!(asked, vec![16 * 4096; 4]);
+        let pages = m.incore(0, 64 * 4096).unwrap();
+        assert_eq!(pages.len(), 64);
+        assert!(pages.iter().all(|&p| p));
+        m.populate(0, 64 * 4096).unwrap();
+        m.unlock();
+        assert_eq!(m.locked_bytes(), 0);
+    }
+
+    #[test]
+    fn the_guard_stops_the_lock_between_chunks() {
+        let f = file(32 * 4096);
+        let mut m = FdMapping::map_readonly(f.as_fd(), 32 * 4096).unwrap();
+        let mut calls = 0;
+        let outcome = m.lock(8 * 4096, |_| {
+            calls += 1;
+            calls <= 2
+        });
+        assert!(matches!(outcome, LockOutcome::Partial { locked, .. } if locked == 16 * 4096), "{outcome:?}");
+        assert_eq!(m.locked_bytes(), 16 * 4096);
+    }
+
+    #[test]
+    fn ranges_outside_the_mapping_or_unaligned_are_refused_before_any_syscall() {
+        let f = file(8 * 4096);
+        let m = FdMapping::map_readonly(f.as_fd(), 8 * 4096).unwrap();
+        assert!(m.incore(4096, 8 * 4096).is_err());
+        assert!(m.incore(1, 4096).is_err());
+        assert!(m.populate(0, 0).is_err());
+        assert!(m.populate(u64::MAX - 100, 4096).is_err());
+        assert!(m.incore(0, 8 * 4096).is_ok());
+    }
+
+    #[test]
+    fn an_empty_mapping_is_refused() {
+        let f = file(4096);
+        assert!(FdMapping::map_readonly(f.as_fd(), 0).is_err());
+    }
+
+    /// An anonymous memfd of `pages` pages with data in the page ranges `data` (everything else is a hole).
+    fn sparse_memfd(pages: u64, data: &[(u64, u64)]) -> std::fs::File {
+        use std::os::fd::FromRawFd;
+        use std::os::unix::fs::FileExt;
+        // SAFETY: memfd_create returns a fresh descriptor that nothing else owns; File takes ownership of it.
+        let f = unsafe {
+            let fd = libc::memfd_create(c"leleka-lock-test".as_ptr(), 0);
+            assert!(fd >= 0, "memfd_create: {}", io::Error::last_os_error());
+            std::fs::File::from_raw_fd(fd)
+        };
+        f.set_len(pages * PAGE).unwrap();
+        for &(first, count) in data {
+            for page in first..first + count {
+                f.write_all_at(&vec![0xA5u8; PAGE as usize], page * PAGE).unwrap();
+            }
+        }
+        f
+    }
+    fn allocated(f: &std::fs::File) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        f.metadata().unwrap().blocks() * 512
+    }
+    fn pages_to_spans(ranges: &[(u64, u64)]) -> Vec<(u64, u64)> {
+        ranges.iter().map(|&(first, count)| (first * PAGE, count * PAGE)).collect()
+    }
+
+    #[test]
+    fn locking_and_populating_the_extents_of_a_sparse_memfd_allocates_nothing_in_the_holes() {
+        let data = [(10u64, 4u64), (100, 6)];
+        let spans = pages_to_spans(&data);
+        let f = sparse_memfd(256, &data);
+        assert_eq!(allocated(&f), 10 * PAGE, "only the pages written exist");
+        let mut m = FdMapping::map_readonly(f.as_fd(), (256 * PAGE) as usize).unwrap();
+        assert_eq!(allocated(&f), 10 * PAGE, "mapping a sparse file allocates nothing");
+        let outcome = m.lock_ranges(&spans, 4 * PAGE, |_| true);
+        assert_eq!(outcome, LockOutcome::Locked { bytes: 10 * PAGE }, "{outcome:?}");
+        assert_eq!(m.locked_bytes(), 10 * PAGE);
+        assert_eq!(allocated(&f), 10 * PAGE, "locking the extents instantiated no hole");
+        for &(offset, n) in &spans {
+            m.populate(offset, n).unwrap();
+        }
+        assert_eq!(allocated(&f), 10 * PAGE, "populating the extents instantiated no hole");
+        m.unlock();
+        assert_eq!(m.locked_bytes(), 0);
+        assert_eq!(allocated(&f), 10 * PAGE);
+    }
+
+    #[test]
+    fn locking_the_whole_mapping_of_a_sparse_memfd_does_allocate_the_holes_which_is_why_ranges_exist() {
+        // the negative control of the test above: if this stopped allocating, the extents-only lock would no longer be
+        // needed
+        let f = sparse_memfd(256, &[(10, 4), (100, 6)]);
+        let mut m = FdMapping::map_readonly(f.as_fd(), (256 * PAGE) as usize).unwrap();
+        let outcome = m.lock(64 * PAGE, |_| true);
+        assert_eq!(outcome, LockOutcome::Locked { bytes: 256 * PAGE }, "{outcome:?}");
+        assert_eq!(allocated(&f), 256 * PAGE, "mlock of a shmem hole allocates a zero page");
+    }
+
+    #[test]
+    fn lock_ranges_refuses_spans_that_are_unaligned_overlapping_unsorted_or_outside_before_any_syscall() {
+        let f = sparse_memfd(16, &[(0, 2)]);
+        let mut m = FdMapping::map_readonly(f.as_fd(), (16 * PAGE) as usize).unwrap();
+        for bad in [
+            vec![(1, PAGE)],
+            vec![(0, 2 * PAGE), (PAGE, PAGE)],
+            vec![(4 * PAGE, PAGE), (0, PAGE)],
+            vec![(15 * PAGE, 2 * PAGE)],
+            vec![(0, 0)],
+        ] {
+            let outcome = m.lock_ranges(&bad, PAGE, |_| panic!("the guard must not be consulted for an invalid span"));
+            assert!(matches!(outcome, LockOutcome::Partial { locked: 0, .. }), "{bad:?}: {outcome:?}");
+        }
+        assert_eq!(m.locked_bytes(), 0);
+        assert_eq!(allocated(&f), 2 * PAGE);
+    }
+
+    #[test]
+    fn the_guard_can_stop_a_ranged_lock_between_chunks_and_unlock_releases_what_was_locked() {
+        let f = sparse_memfd(64, &[(0, 8), (32, 8)]);
+        let mut m = FdMapping::map_readonly(f.as_fd(), (64 * PAGE) as usize).unwrap();
+        let spans = pages_to_spans(&[(0, 8), (32, 8)]);
+        let mut calls = 0;
+        let outcome = m.lock_ranges(&spans, 4 * PAGE, |_| {
+            calls += 1;
+            calls <= 3
+        });
+        let LockOutcome::Partial { locked, wanted, .. } = outcome else { panic!("{outcome:?}") };
+        assert_eq!((locked, wanted), (12 * PAGE, 16 * PAGE), "{outcome:?}");
+        assert_eq!(m.locked_bytes(), 12 * PAGE);
+        m.unlock();
+        assert_eq!(m.locked_bytes(), 0);
+        assert_eq!(allocated(&f), 16 * PAGE);
+    }
+}

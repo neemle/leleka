@@ -15,7 +15,9 @@
 //! No state is acknowledged from metadata: a region is only readable or
 //! writable through the actual arena or the actual host owner.
 
-use super::{OriginalSessionLayout, OriginalSessionQsaLayout, OriginalSessionSpan, OriginalSessionState};
+use super::{
+    OriginalRingBlocks, OriginalSessionLayout, OriginalSessionQsaLayout, OriginalSessionSpan, OriginalSessionState,
+};
 use crate::{Context, Error, Result};
 
 // ---- plain data and traits: no CUDA types below until `OriginalSessionLayout` (begin)
@@ -53,9 +55,16 @@ pub enum OriginalRegion {
     Gdn,
     /// The PLE history window.
     PleHist,
-    Idx { owned: usize, kind: OriginalIdxKind },
+    Idx {
+        owned: usize,
+        kind: OriginalIdxKind,
+    },
     /// `resident` selects the VRAM slots over the authoritative copy.
-    Kv { layer: OriginalKvLayer, pool: OriginalKvPool, resident: bool },
+    Kv {
+        layer: OriginalKvLayer,
+        pool: OriginalKvPool,
+        resident: bool,
+    },
 }
 
 /// The model geometry fields the session layout knows. `ssm_k_heads` is not
@@ -127,12 +136,26 @@ pub struct OriginalSessionFacts {
 /// Authoritative mapped-host K/V and the drafter ring: memory the session
 /// arena does not contain. Implemented by the owner of those allocations.
 pub trait OriginalHostKv {
-    fn read(&mut self, layer: OriginalKvLayer, pool: OriginalKvPool, resident: bool, offset: usize, dst: &mut [u8]) -> Result<()>;
-    fn write(&mut self, layer: OriginalKvLayer, pool: OriginalKvPool, resident: bool, offset: usize, src: &[u8]) -> Result<()>;
+    fn read(
+        &mut self,
+        layer: OriginalKvLayer,
+        pool: OriginalKvPool,
+        resident: bool,
+        offset: usize,
+        dst: &mut [u8],
+    ) -> Result<()>;
+    fn write(
+        &mut self,
+        layer: OriginalKvLayer,
+        pool: OriginalKvPool,
+        resident: bool,
+        offset: usize,
+        src: &[u8],
+    ) -> Result<()>;
     /// `kv_stream_reset` on a streamed layer's device map.
     fn reset_stream_map(&mut self, owned: usize) -> Result<()>;
     /// `kv_ring_restore` of host blocks `[begin, end)` into a ring's slots.
-    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, begin: i64, end: i64, slots: i64) -> Result<()>;
+    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, blocks: OriginalRingBlocks) -> Result<()>;
 }
 
 /// Byte access to one session's state, in the runtime's vocabulary.
@@ -142,7 +165,7 @@ pub trait OriginalSessionBytes {
     fn synchronize(&mut self) -> Result<()>;
     fn set_ple_prev(&mut self, prev: [i32; 2]);
     fn reset_stream_map(&mut self, owned: usize) -> Result<()>;
-    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, begin: i64, end: i64, slots: i64) -> Result<()>;
+    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, blocks: OriginalRingBlocks) -> Result<()>;
 }
 
 /// Session lifecycle operations beyond raw bytes, supplied by the serving owner.
@@ -159,25 +182,73 @@ pub trait OriginalSessionControl {
 
 fn region_name(q: &OriginalSessionQsaLayout, pool: OriginalKvPool) -> Option<&'static str> {
     use OriginalKvPool::*;
-    Some(match pool {
-        Pooled => "idx_pooled",
-        K if q.kv_hybrid || (q.kv_int8 && !q.kv_q4) => "k_q",
-        K if q.kv_q4 => "k_q4",
-        K => "k_pool",
-        V if q.kv_hybrid || q.kv_q4 => "v_q4",
-        V if q.kv_int8 => "v_q",
-        V => "v_pool",
-        KScale if q.kv_hybrid || q.kv_int8 => "k_scale",
-        VScale if q.kv_int8 && !q.kv_hybrid && !q.kv_q4 => "v_scale",
-        KScale | VScale => return None,
-    })
+    match pool {
+        Pooled => Some("idx_pooled"),
+        K => Some(k_region(q)),
+        V => Some(v_region(q)),
+        KScale => (q.kv_hybrid || q.kv_int8).then_some("k_scale"),
+        VScale => (q.kv_int8 && !q.kv_hybrid && !q.kv_q4).then_some("v_scale"),
+    }
+}
+fn k_region(q: &OriginalSessionQsaLayout) -> &'static str {
+    if q.kv_hybrid || (q.kv_int8 && !q.kv_q4) {
+        "k_q"
+    } else if q.kv_q4 {
+        "k_q4"
+    } else {
+        "k_pool"
+    }
+}
+fn v_region(q: &OriginalSessionQsaLayout) -> &'static str {
+    if q.kv_hybrid || q.kv_q4 {
+        "v_q4"
+    } else if q.kv_int8 {
+        "v_q"
+    } else {
+        "v_pool"
+    }
 }
 
 impl OriginalSessionLayout {
     /// Facts for snapshot validation. Pure: reads the layout only.
     pub(crate) fn conversation_facts(&self) -> OriginalSessionFacts {
+        OriginalSessionFacts {
+            geometry: self.geometry_facts(),
+            max_cells: self.max_cells,
+            layer_lo: self.layer_lo,
+            layer_hi: self.layer_hi,
+            qsa_ord0: self.qsa_ord0,
+            qsa_alloc: self.qsa_alloc,
+            gdn_alloc: self.gdn_alloc,
+            gdn_state_bytes: self.gdn_state.bytes,
+            ple_hist_bytes: self.ple_hist.bytes,
+            qsa: self.qsa_facts(),
+        }
+    }
+    fn geometry_facts(&self) -> OriginalGeometryFacts {
         let g = self.geometry;
-        let qsa = (0..self.qsa_alloc)
+        OriginalGeometryFacts {
+            n_embd: g.n_embd,
+            n_layers: g.n_layers,
+            qsa_interval: g.qsa_interval,
+            state_size: g.state_size,
+            value_heads: g.value_heads,
+            conv_width: g.conv_width,
+            conv_channels: g.conv_channels,
+            value_dim: g.value_dim,
+            heads: g.heads,
+            kv_heads: g.kv_heads,
+            head_dim: g.head_dim,
+            index_heads: g.index_heads,
+            index_dim: g.index_dim,
+            hc: g.hc,
+            hc_lr: g.hc_lr,
+            experts: g.experts,
+            n_ff: g.n_ff,
+        }
+    }
+    fn qsa_facts(&self) -> Vec<OriginalQsaFacts> {
+        (0..self.qsa_alloc)
             .filter_map(|j| self.qsa.get(self.qsa_ord0 + j).and_then(Option::as_ref))
             .map(|q| OriginalQsaFacts {
                 ordinal: q.ordinal,
@@ -193,37 +264,7 @@ impl OriginalSessionLayout {
                 regions: q.regions.iter().map(|(name, _)| *name).collect(),
                 host_kv_bytes: q.host_kv_bytes,
             })
-            .collect();
-        OriginalSessionFacts {
-            geometry: OriginalGeometryFacts {
-                n_embd: g.n_embd,
-                n_layers: g.n_layers,
-                qsa_interval: g.qsa_interval,
-                state_size: g.state_size,
-                value_heads: g.value_heads,
-                conv_width: g.conv_width,
-                conv_channels: g.conv_channels,
-                value_dim: g.value_dim,
-                heads: g.heads,
-                kv_heads: g.kv_heads,
-                head_dim: g.head_dim,
-                index_heads: g.index_heads,
-                index_dim: g.index_dim,
-                hc: g.hc,
-                hc_lr: g.hc_lr,
-                experts: g.experts,
-                n_ff: g.n_ff,
-            },
-            max_cells: self.max_cells,
-            layer_lo: self.layer_lo,
-            layer_hi: self.layer_hi,
-            qsa_ord0: self.qsa_ord0,
-            qsa_alloc: self.qsa_alloc,
-            gdn_alloc: self.gdn_alloc,
-            gdn_state_bytes: self.gdn_state.bytes,
-            ple_hist_bytes: self.ple_hist.bytes,
-            qsa,
-        }
+            .collect()
     }
 
     /// The arena span of a region, or `None` when the bytes live outside the
@@ -232,27 +273,31 @@ impl OriginalSessionLayout {
         match region {
             OriginalRegion::Gdn => Ok(Some(self.gdn_state)),
             OriginalRegion::PleHist => Ok(Some(self.ple_hist)),
-            OriginalRegion::Idx { owned, kind } => {
-                let q = self.owned_qsa(owned)?;
-                let name = match kind {
-                    OriginalIdxKind::Tail => "idx_tail",
-                    OriginalIdxKind::Dead => "idx_dead",
-                    OriginalIdxKind::BlockPos => "idx_block_pos",
-                };
-                q.span(name).map(Some)
-            }
+            OriginalRegion::Idx { owned, kind } => self.idx_span(owned, kind),
             OriginalRegion::Kv { layer: OriginalKvLayer::Draft, .. } => Ok(None),
             OriginalRegion::Kv { layer: OriginalKvLayer::Owned(owned), pool, resident } => {
-                let q = self.owned_qsa(owned)?;
-                // A streamed layer's authoritative K/V lives in mapped host
-                // memory; its arena pools are the replaceable VRAM slots.
-                if q.mode != 0 && pool != OriginalKvPool::Pooled && !resident {
-                    return Ok(None);
-                }
-                let name = region_name(q, pool).ok_or(Error::InvalidQwenShape)?;
-                q.span(name).map(Some)
+                self.kv_span(owned, pool, resident)
             }
         }
+    }
+    fn idx_span(&self, owned: usize, kind: OriginalIdxKind) -> Result<Option<OriginalSessionSpan>> {
+        let q = self.owned_qsa(owned)?;
+        let name = match kind {
+            OriginalIdxKind::Tail => "idx_tail",
+            OriginalIdxKind::Dead => "idx_dead",
+            OriginalIdxKind::BlockPos => "idx_block_pos",
+        };
+        q.span(name).map(Some)
+    }
+    fn kv_span(&self, owned: usize, pool: OriginalKvPool, resident: bool) -> Result<Option<OriginalSessionSpan>> {
+        let q = self.owned_qsa(owned)?;
+        // A streamed layer's authoritative K/V lives in mapped host
+        // memory; its arena pools are the replaceable VRAM slots.
+        if q.mode != 0 && pool != OriginalKvPool::Pooled && !resident {
+            return Ok(None);
+        }
+        let name = region_name(q, pool).ok_or(Error::InvalidQwenShape)?;
+        q.span(name).map(Some)
     }
 
     fn owned_qsa(&self, owned: usize) -> Result<&OriginalSessionQsaLayout> {
@@ -330,9 +375,9 @@ impl<H: OriginalHostKv> OriginalSessionBytes for OriginalConversationAccess<'_, 
         self.host.reset_stream_map(owned)
     }
 
-    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, begin: i64, end: i64, slots: i64) -> Result<()> {
+    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, blocks: OriginalRingBlocks) -> Result<()> {
         self.state.validate_context(self.context)?;
-        self.host.restore_ring(layer, format, begin, end, slots)
+        self.host.restore_ring(layer, format, blocks)
     }
 }
 
@@ -347,78 +392,5 @@ impl<'ctx> OriginalSessionState<'ctx> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::{OriginalSessionGeometry, OriginalSessionKvPolicy, OriginalSessionLayout};
-    use super::*;
-
-    fn policy() -> OriginalSessionKvPolicy {
-        OriginalSessionKvPolicy {
-            resident_cells: 0,
-            main_off: false,
-            ring_off: false,
-            ring_cells: 0,
-            without_key: false,
-            int8: true,
-            int8_rotate: false,
-            q4: false,
-            hybrid: false,
-        }
-    }
-
-    // The Original geometry's running-state sizes, pinned against the
-    // compiled C++ `conversation_state_sizes` (golden/state_golden.json:
-    // whole = [117669888, 368640, 1536, 512, 4]).
-    #[test]
-    fn running_state_regions_match_the_original_conversation_sizes() {
-        let layout =
-            OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
-        let facts = layout.conversation_facts();
-        assert_eq!((facts.qsa_alloc, facts.gdn_alloc), (12, 36));
-        assert_eq!(facts.gdn_state_bytes, 117_669_888);
-        assert_eq!(facts.ple_hist_bytes, 368_640);
-        assert_eq!(facts.qsa.len(), 12);
-        for (j, q) in facts.qsa.iter().enumerate() {
-            let span = |kind| layout.conversation_span(OriginalRegion::Idx { owned: j, kind }).unwrap().unwrap();
-            assert_eq!(span(OriginalIdxKind::Tail).bytes, 1536);
-            assert_eq!(span(OriginalIdxKind::Dead).bytes, 512);
-            assert_eq!(span(OriginalIdxKind::BlockPos).bytes, 4);
-            assert!(q.has("idx_pooled") && q.has("page_table"));
-        }
-    }
-
-    #[test]
-    fn kv_regions_follow_the_state_format_and_streaming_mode() {
-        let layout =
-            OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
-        let kv = |pool, resident| {
-            layout.conversation_span(OriginalRegion::Kv { layer: OriginalKvLayer::Owned(0), pool, resident })
-        };
-        // INT8, resident: K/V codes and both scale pools are arena spans.
-        for pool in [OriginalKvPool::K, OriginalKvPool::V, OriginalKvPool::KScale, OriginalKvPool::VScale, OriginalKvPool::Pooled] {
-            assert!(kv(pool, false).unwrap().is_some(), "{pool:?}");
-        }
-        // The drafter's K/V is never in the session arena.
-        assert_eq!(
-            layout
-                .conversation_span(OriginalRegion::Kv {
-                    layer: OriginalKvLayer::Draft,
-                    pool: OriginalKvPool::K,
-                    resident: false
-                })
-                .unwrap(),
-            None
-        );
-        // Out-of-range owned layer is refused.
-        assert!(layout.conversation_span(OriginalRegion::Idx { owned: 12, kind: OriginalIdxKind::Tail }).is_err());
-        // Every span lies inside the session.
-        for j in 0..12 {
-            for pool in [OriginalKvPool::K, OriginalKvPool::V, OriginalKvPool::Pooled] {
-                let s = layout
-                    .conversation_span(OriginalRegion::Kv { layer: OriginalKvLayer::Owned(j), pool, resident: false })
-                    .unwrap()
-                    .unwrap();
-                assert!(s.end().unwrap() <= layout.session_bytes);
-            }
-        }
-    }
-}
+#[path = "original_conversation_state/tests.rs"]
+mod tests;

@@ -34,10 +34,8 @@ impl GdnPrefillArguments {
         if args.is_empty() || args.len() > MAX_ARGS {
             return Err(Error::InvalidQwenShape);
         }
-        let owner = Box::into_raw(Box::new(Storage {
-            slots: [0; MAX_ARGS],
-            parameters: [std::ptr::null_mut(); MAX_ARGS],
-        }));
+        let owner =
+            Box::into_raw(Box::new(Storage { slots: [0; MAX_ARGS], parameters: [std::ptr::null_mut(); MAX_ARGS] }));
         let owner = std::ptr::NonNull::new(owner).expect("Box is non-null");
         // SAFETY: freshly allocated, uniquely owned, stable storage; the
         // parameter pointers target this same Box and live until `Drop`.

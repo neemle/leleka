@@ -123,8 +123,8 @@ impl RuntimeClient {
         }
         Ok(value)
     }
-    /// Change the settings of the loaded model (JSON document, `leleka_runtime::serve_tuning`); the engine reopens its serve stack,
-    /// which takes tens of seconds, so the deadline is generous.
+    /// Change the settings of the loaded model (JSON document, `leleka_runtime::serve_tuning`); the engine reopens its
+    /// serve stack, which takes tens of seconds, so the deadline is generous.
     pub async fn reconfigure(
         &mut self,
         command: proto::ReconfigureRequest,
@@ -183,14 +183,7 @@ fn validate_operation(
 }
 
 pub fn validate_snapshot(value: &proto::Snapshot) -> Result<(), Status> {
-    if value.protocol_version != PROTOCOL_VERSION
-        || value.backend_api_version != 2
-        || uuid::Uuid::parse_str(&value.epoch).is_err()
-        || value.sequence == 0
-        || !value.full_snapshot
-        || (value.model_ready && value.loaded.is_none())
-        || value.encoded_len() > FRAME_LIMIT
-    {
+    if snapshot_is_malformed(value) {
         return Err(Status::data_loss("invalid_runtime_snapshot"));
     }
     if !value.model_ready
@@ -202,30 +195,46 @@ pub fn validate_snapshot(value: &proto::Snapshot) -> Result<(), Status> {
         return Err(Status::data_loss("unloaded_capability_advertisement"));
     }
     if let Some(loaded) = &value.loaded {
-        let descriptor = convert::descriptor_from_proto(
-            loaded
-                .descriptor
-                .as_ref()
-                .ok_or_else(|| Status::data_loss("missing_loaded_descriptor"))?,
-        )?;
-        let config = convert::config_from_proto(&proto::LoadConfig {
-            version: loaded.load_config_version,
-            mode: loaded.effective_mode.clone(),
-            gpu_memory_limit_bytes: None,
-            allow_experimental: true,
-        })?;
-        let result = leleka_backend_api::LoadedModel {
-            handle: loaded.handle.clone(),
-            descriptor: descriptor.clone(),
-            load_config_version: config.load_config_version,
-            effective_mode: config.inference_mode.clone(),
-            mode_identity_digest: loaded.mode_identity_digest.clone(),
-        };
-        result
-            .validate_for_load(&descriptor, &config)
-            .map_err(|_| Status::data_loss("invalid_loaded_identity"))?;
+        validate_loaded_identity(loaded)?;
     }
     Ok(())
+}
+
+/// The versions, the epoch, the sequence and the size of a snapshot, and that a ready model is reported.
+fn snapshot_is_malformed(value: &proto::Snapshot) -> bool {
+    value.protocol_version != PROTOCOL_VERSION
+        || value.backend_api_version != 2
+        || uuid::Uuid::parse_str(&value.epoch).is_err()
+        || value.sequence == 0
+        || !value.full_snapshot
+        || (value.model_ready && value.loaded.is_none())
+        || value.encoded_len() > FRAME_LIMIT
+}
+
+// The loaded model a snapshot reports must be one the contract accepts for its own descriptor and mode.
+fn validate_loaded_identity(loaded: &proto::LoadedModel) -> Result<(), Status> {
+    let descriptor = convert::descriptor_from_proto(
+        loaded
+            .descriptor
+            .as_ref()
+            .ok_or_else(|| Status::data_loss("missing_loaded_descriptor"))?,
+    )?;
+    let config = convert::config_from_proto(&proto::LoadConfig {
+        version: loaded.load_config_version,
+        mode: loaded.effective_mode.clone(),
+        gpu_memory_limit_bytes: None,
+        allow_experimental: true,
+    })?;
+    let result = leleka_backend_api::LoadedModel {
+        handle: loaded.handle.clone(),
+        descriptor: descriptor.clone(),
+        load_config_version: config.load_config_version,
+        effective_mode: config.inference_mode.clone(),
+        mode_identity_digest: loaded.mode_identity_digest.clone(),
+    };
+    result
+        .validate_for_load(&descriptor, &config)
+        .map_err(|_| Status::data_loss("invalid_loaded_identity"))
 }
 
 /// Validates request/epoch/sequence, initial acceptance and terminal completeness.
@@ -247,64 +256,74 @@ impl RuntimeGeneration {
         if self.failed {
             return Err(Status::data_loss("generation_stream_failed"));
         }
-        let value = match self.stream.message().await {
-            Ok(Some(value)) => value,
-            Ok(None) => {
-                self.failed = true;
-                return Err(Status::data_loss("generation_missing_terminal"));
-            }
-            Err(status) => {
-                self.failed = true;
-                return Err(status);
-            }
-        };
+        let value = self.next_frame().await?;
+        self.check_frame(&value)?;
+        if let Some(proto::generation_frame::Payload::Terminal(terminal)) = &value.payload {
+            self.finish_after_terminal(terminal).await?;
+        }
+        self.sequence = value.sequence;
+        Ok(Some(value))
+    }
+
+    /// Any failure ends the generation: every later read says so.
+    fn fail(&mut self, status: Status) -> Status {
+        self.failed = true;
+        status
+    }
+
+    async fn next_frame(&mut self) -> Result<proto::GenerationFrame, Status> {
+        match self.stream.message().await {
+            Ok(Some(value)) => Ok(value),
+            Ok(None) => Err(self.fail(Status::data_loss("generation_missing_terminal"))),
+            Err(status) => Err(self.fail(status)),
+        }
+    }
+
+    fn check_frame(&mut self, value: &proto::GenerationFrame) -> Result<(), Status> {
         let first = self.sequence == 0;
         if value.request_id != self.id
             || value.epoch != self.epoch
             || value.sequence != self.sequence + 1
             || value.encoded_len() > FRAME_LIMIT
             || value.payload.is_none()
-            || (first
-                && !matches!(
-                    value.payload,
-                    Some(proto::generation_frame::Payload::Accepted(
-                        proto::Accepted { accepted: true }
-                    ))
-                ))
+            || (first && !is_acceptance(&value.payload))
             || (!first
                 && matches!(
                     value.payload,
                     Some(proto::generation_frame::Payload::Accepted(_))
                 ))
         {
-            self.failed = true;
-            return Err(Status::data_loss("invalid_generation_frame"));
+            return Err(self.fail(Status::data_loss("invalid_generation_frame")));
         }
-        if let Some(proto::generation_frame::Payload::Terminal(terminal)) = &value.payload {
-            if !matches!(terminal.state, 1..=3) || (terminal.state == 1 && terminal.usage.is_none())
-            {
-                self.failed = true;
-                return Err(Status::data_loss("invalid_generation_terminal"));
-            }
-            // Do not publish the terminal until the HTTP2 stream finishes
-            // successfully. Duplicate frames and errors after terminal fail.
-            match self.stream.message().await {
-                Ok(None) => {}
-                Ok(Some(_)) => {
-                    self.failed = true;
-                    return Err(Status::data_loss("generation_after_terminal"));
-                }
-                Err(status) => {
-                    self.failed = true;
-                    return Err(status);
-                }
-            }
-            self.terminal = true;
+        Ok(())
+    }
+
+    async fn finish_after_terminal(&mut self, terminal: &proto::Terminal) -> Result<(), Status> {
+        if !matches!(terminal.state, 1..=3) || (terminal.state == 1 && terminal.usage.is_none()) {
+            return Err(self.fail(Status::data_loss("invalid_generation_terminal")));
         }
-        self.sequence = value.sequence;
-        Ok(Some(value))
+        // Do not publish the terminal until the HTTP2 stream finishes
+        // successfully. Duplicate frames and errors after terminal fail.
+        match self.stream.message().await {
+            Ok(None) => {}
+            Ok(Some(_)) => return Err(self.fail(Status::data_loss("generation_after_terminal"))),
+            Err(status) => return Err(self.fail(status)),
+        }
+        self.terminal = true;
+        Ok(())
     }
 }
+
+/// The payload is the `Accepted` frame with `accepted` set.
+fn is_acceptance(payload: &Option<proto::generation_frame::Payload>) -> bool {
+    matches!(
+        payload,
+        Some(proto::generation_frame::Payload::Accepted(
+            proto::Accepted { accepted: true }
+        ))
+    )
+}
+
 impl Drop for RuntimeGeneration {
     fn drop(&mut self) {
         if !self.terminal {
@@ -323,261 +342,4 @@ impl Drop for RuntimeGeneration {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use futures_util::Stream;
-    use std::{
-        pin::Pin,
-        sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
-        },
-    };
-    use tonic::Response;
-    #[test]
-    fn runtime_client_retained_handle_is_not_ready() {
-        let model = leleka_backend_api::ModelDescriptor {
-            family: "fixture".into(),
-            architecture: "fixture".into(),
-            weight_format: "fixture".into(),
-            artifact_digest: format!("sha256:{}", "a".repeat(64)),
-        };
-        let loaded = leleka_backend_api::LoadedModel {
-            handle: "retained-fixture".into(),
-            descriptor: model,
-            load_config_version: 1,
-            effective_mode: leleka_backend_api::InferenceMode::Native,
-            mode_identity_digest: format!("sha256:{}", "b".repeat(64)),
-        };
-        let mut snapshot = proto::Snapshot {
-            protocol_version: 1,
-            backend_api_version: 2,
-            epoch: uuid::Uuid::new_v4().to_string(),
-            sequence: 1,
-            full_snapshot: true,
-            transport_ready: true,
-            model_ready: false,
-            loaded: Some(convert::loaded_to_proto(&loaded)),
-            capabilities: Some(proto::Capabilities::default()),
-            active_request_id: String::new(),
-            prefix_cache_json: String::new(),
-            memory_json: String::new(),
-            telemetry_json: String::new(),
-        };
-        assert!(validate_snapshot(&snapshot).is_ok());
-        snapshot
-            .capabilities
-            .as_mut()
-            .unwrap()
-            .models
-            .push(proto::SupportedModelTuple {
-                family: "fixture".into(),
-                architecture: "fixture".into(),
-                weight_format: "fixture".into(),
-            });
-        assert!(validate_snapshot(&snapshot).is_err());
-        snapshot.capabilities = Some(proto::Capabilities::default());
-        snapshot.loaded = None;
-        snapshot.model_ready = true;
-        assert!(validate_snapshot(&snapshot).is_err());
-    }
-    #[derive(Clone)]
-    struct FaultServer {
-        epoch: String,
-        fault: u8,
-        cancels: Arc<AtomicUsize>,
-    }
-    impl FaultServer {
-        fn snapshot(&self) -> proto::Snapshot {
-            proto::Snapshot {
-                protocol_version: 1,
-                backend_api_version: 2,
-                epoch: self.epoch.clone(),
-                sequence: 1,
-                full_snapshot: true,
-                transport_ready: true,
-                model_ready: false,
-                loaded: None,
-                capabilities: Some(proto::Capabilities::default()),
-                active_request_id: String::new(),
-                prefix_cache_json: String::new(),
-                memory_json: String::new(),
-                telemetry_json: String::new(),
-            }
-        }
-    }
-    #[tonic::async_trait]
-    impl proto::runtime_server::Runtime for FaultServer {
-        async fn handshake(
-            &self,
-            _: Request<proto::Hello>,
-        ) -> Result<Response<proto::Snapshot>, Status> {
-            Ok(Response::new(self.snapshot()))
-        }
-        async fn snapshot(
-            &self,
-            _: Request<proto::Empty>,
-        ) -> Result<Response<proto::Snapshot>, Status> {
-            Ok(Response::new(self.snapshot()))
-        }
-        type WatchStream = Pin<Box<dyn Stream<Item = Result<proto::Snapshot, Status>> + Send>>;
-        async fn watch(
-            &self,
-            _: Request<proto::Cursor>,
-        ) -> Result<Response<Self::WatchStream>, Status> {
-            Err(Status::unimplemented("fixture"))
-        }
-        async fn load(
-            &self,
-            _: Request<proto::LoadRequest>,
-        ) -> Result<Response<proto::OperationResult>, Status> {
-            Err(Status::unimplemented("fixture"))
-        }
-        async fn unload(
-            &self,
-            _: Request<proto::UnloadRequest>,
-        ) -> Result<Response<proto::OperationResult>, Status> {
-            Err(Status::unimplemented("fixture"))
-        }
-        async fn operation(
-            &self,
-            _: Request<proto::OperationQuery>,
-        ) -> Result<Response<proto::OperationResult>, Status> {
-            Err(Status::unimplemented("fixture"))
-        }
-        async fn reconfigure(
-            &self,
-            _: Request<proto::ReconfigureRequest>,
-        ) -> Result<Response<proto::ReconfigureReply>, Status> {
-            Err(Status::unimplemented("fixture"))
-        }
-        async fn cancel(
-            &self,
-            request: Request<proto::CancelRequest>,
-        ) -> Result<Response<proto::CancelAck>, Status> {
-            self.cancels.fetch_add(1, Ordering::SeqCst);
-            Ok(Response::new(proto::CancelAck {
-                request_id: request.get_ref().request_id.clone(),
-                epoch: self.epoch.clone(),
-                acknowledged: true,
-            }))
-        }
-        type GenerateStream =
-            Pin<Box<dyn Stream<Item = Result<proto::GenerationFrame, Status>> + Send>>;
-        async fn generate(
-            &self,
-            request: Request<proto::GenerateRequest>,
-        ) -> Result<Response<Self::GenerateStream>, Status> {
-            let id = request.into_inner().request_id;
-            let frame = |sequence, payload| proto::GenerationFrame {
-                request_id: id.clone(),
-                epoch: self.epoch.clone(),
-                sequence,
-                payload: Some(payload),
-            };
-            let mut frames = vec![Ok(frame(
-                1,
-                proto::generation_frame::Payload::Accepted(proto::Accepted { accepted: true }),
-            ))];
-            let terminal = frame(
-                if self.fault == 4 { 5 } else { 2 },
-                proto::generation_frame::Payload::Terminal(proto::Terminal {
-                    state: 1,
-                    reason: "stop".into(),
-                    usage: Some(proto::Usage::default()),
-                    error_code: String::new(),
-                    retryable: false,
-                }),
-            );
-            if self.fault != 1 {
-                frames.push(Ok(terminal));
-            }
-            if self.fault == 2 {
-                frames.push(Ok(frame(
-                    3,
-                    proto::generation_frame::Payload::Text(proto::TextDelta {
-                        text: "must-not-publish".into(),
-                    }),
-                )));
-            }
-            if self.fault == 3 {
-                frames.push(Err(Status::internal("fixture_trailer_error")));
-            }
-            let stream = Box::pin(tokio_stream::iter(frames)) as Self::GenerateStream;
-            let mut response = Response::new(stream);
-            response
-                .metadata_mut()
-                .insert("x-leleka-accepted", "true".parse().unwrap());
-            Ok(response)
-        }
-    }
-    #[tokio::test(flavor = "current_thread")]
-    async fn runtime_client_requires_terminal_eof_and_rejects_trailing_data_or_status() {
-        for fault in 0..=4 {
-            let epoch = uuid::Uuid::new_v4().to_string();
-            let cancels = Arc::new(AtomicUsize::new(0));
-            let service = FaultServer {
-                epoch: epoch.clone(),
-                fault,
-                cancels: cancels.clone(),
-            };
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let address = listener.local_addr().unwrap();
-            let (stop, stopped) = tokio::sync::oneshot::channel();
-            let task = tokio::spawn(async move {
-                tonic::transport::Server::builder()
-                    .add_service(proto::runtime_server::RuntimeServer::new(service))
-                    .serve_with_incoming_shutdown(
-                        tokio_stream::wrappers::TcpListenerStream::new(listener),
-                        async {
-                            let _ = stopped.await;
-                        },
-                    )
-                    .await
-                    .unwrap();
-            });
-            let mut client =
-                RuntimeClient::connect(address, "synthetic-runtime-test-token-00000000".into())
-                    .await
-                    .unwrap();
-            let mut stream = client
-                .generate(proto::GenerateRequest {
-                    request_id: uuid::Uuid::new_v4().to_string(),
-                    expected_epoch: epoch,
-                    handle: "fixture".into(),
-                    prompt: String::new(),
-                    max_output_tokens: 1,
-                    temperature_milli: 0,
-                    ..Default::default()
-                })
-                .await
-                .unwrap();
-            assert!(matches!(
-                stream.message().await.unwrap().unwrap().payload,
-                Some(proto::generation_frame::Payload::Accepted(_))
-            ));
-            if fault == 0 {
-                assert!(matches!(
-                    stream.message().await.unwrap().unwrap().payload,
-                    Some(proto::generation_frame::Payload::Terminal(_))
-                ));
-                assert!(stream.message().await.unwrap().is_none());
-            } else {
-                assert!(stream.message().await.is_err());
-            }
-            drop(stream);
-            if fault != 0 {
-                for _ in 0..50 {
-                    if cancels.load(Ordering::SeqCst) > 0 {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(2)).await;
-                }
-                assert_eq!(cancels.load(Ordering::SeqCst), 1);
-            }
-            drop(client);
-            stop.send(()).unwrap();
-            task.await.unwrap();
-        }
-    }
-}
+mod tests;

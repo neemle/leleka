@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the #[ignore]d Root-only GPU smokes of leleka-cuda-driver / leleka-runtime on the RTX 5090 host.
+# Run the #[ignore]d Root-only GPU smokes of leleka-cuda-driver / leleka-engine-qwen35-cuda on the RTX 5090 host.
 #
 #   run_gpu_smokes.sh --list                       # table of every smoke, its group, env flags, needs
 #   run_gpu_smokes.sh --plan [--groups a,b]        # print the cargo commands, run nothing (works on macOS)
@@ -23,7 +23,7 @@
 # Environment: SMOKE_TIMEOUT (seconds per test, default 900), CARGO_PROFILE_FLAG (default empty = debug; use
 # --release only if remote_sync.sh built with it), RUN_DIR via --run-dir.
 # SMOKE_SM86=1 adds the `sm86` cargo feature (sm_86 companions of the sealed PTX, docs/sm86-assets.md) to the
-# leleka-cuda-driver and leleka-runtime test builds: for an RTX 30-series card such as the laptop RTX 3080 (cc 8.6).
+# leleka-cuda-driver and leleka-engine-qwen35-cuda test builds: for an RTX 30-series card such as the laptop RTX 3080 (cc 8.6).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,7 +45,7 @@ sm86="${SMOKE_SM86:-0}"
 # features for a package: the inventory's, plus `sm86` for the packages that have it when SMOKE_SM86=1
 features_for() { # pkg features -> features string, or "-" for none
   local pkg="$1" f="$2"
-  if [[ "$sm86" == 1 && ( "$pkg" == leleka-cuda-driver || "$pkg" == leleka-runtime ) ]]; then
+  if [[ "$sm86" == 1 && ( "$pkg" == leleka-cuda-driver || "$pkg" == leleka-engine-qwen35-cuda ) ]]; then
     if [[ "$f" == "-" ]]; then f="sm86"; else f="$f,sm86"; fi
   fi
   printf '%s' "$f"

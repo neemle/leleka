@@ -1,77 +1,13 @@
 //! GET-only deployment readiness: exact identity and one network wait deadline.
-use std::{collections::BTreeMap, net::IpAddr, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 use reqwest::{Client, Url, header::HeaderValue};
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: strata-next wait-ready --url LOOPBACK_ORIGIN --model ID [--key-file FILE] [--timeout-s N]";
 const MAX_BODY: usize = 64 * 1024;
 
-struct Options {
-    url: Url,
-    model: String,
-    key_file: Option<String>,
-    timeout: Duration,
-}
-
-fn parse(args: &[String]) -> Result<Options, String> {
-    let mut values = BTreeMap::new();
-    let mut args = args.iter();
-    while let Some(flag) = args.next() {
-        if !matches!(
-            flag.as_str(),
-            "--url" | "--model" | "--key-file" | "--timeout-s"
-        ) {
-            return Err(USAGE.into());
-        }
-        let value = args.next().ok_or(USAGE)?;
-        if values.insert(flag.as_str(), value).is_some() {
-            return Err(USAGE.into());
-        }
-    }
-    let mut url =
-        Url::parse(values.get("--url").ok_or(USAGE)?).map_err(|_| "invalid readiness URL")?;
-    let loopback = url
-        .host_str()
-        .and_then(|host| {
-            host.trim_start_matches('[')
-                .trim_end_matches(']')
-                .parse::<IpAddr>()
-                .ok()
-        })
-        .is_some_and(|ip| ip.is_loopback());
-    if url.scheme() != "http"
-        || !loopback
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || url.port_or_known_default().is_none_or(|port| port == 0)
-    {
-        return Err("readiness URL must be an HTTP literal loopback origin without credentials, path, query or fragment; use an SSH tunnel for remote nodes".into());
-    }
-    url.set_path("/status");
-    let model = values.get("--model").ok_or(USAGE)?.to_string();
-    if model.trim().is_empty() || model.len() > 4096 || model.chars().any(char::is_control) {
-        return Err("model ID must contain 1..4096 bytes without control characters".into());
-    }
-    let seconds = match values.get("--timeout-s") {
-        Some(value) => value
-            .parse::<u64>()
-            .map_err(|_| "timeout-s must be 1..3600")?,
-        None => 300,
-    };
-    if !(1..=3600).contains(&seconds) {
-        return Err("timeout-s must be 1..3600".into());
-    }
-    Ok(Options {
-        url,
-        model,
-        timeout: Duration::from_secs(seconds),
-        key_file: values.get("--key-file").map(|s| s.to_string()),
-    })
-}
+mod options;
+use options::{Options, parse};
 
 pub(crate) fn validate(args: &[String]) -> Result<(), String> {
     parse(args).map(|_| ())
@@ -93,7 +29,19 @@ async fn probe(
         Ok(response) => response,
         Err(_) => return Ok(false),
     };
-    let status = response.status();
+    if let Some(retry) = classify_status(response.status())? {
+        return Ok(retry);
+    }
+    let Some(bytes) = read_probe_body(&mut response).await? else {
+        return Ok(false);
+    };
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid readiness JSON")?;
+    check_probe_identity(&value, model, expected_pid)?;
+    readiness_flag(&value)
+}
+
+/// `Ok(None)` means the status is 200 and the body is to be read; `Ok(Some(false))` means try again later.
+fn classify_status(status: reqwest::StatusCode) -> Result<Option<bool>, String> {
     if status == 401 || status == 403 {
         return Err("readiness authentication rejected; check --key-file".into());
     }
@@ -101,7 +49,7 @@ async fn probe(
         return Err("readiness redirects are not allowed".into());
     }
     if status.is_server_error() || status == 429 {
-        return Ok(false);
+        return Ok(Some(false));
     }
     if status != 200 {
         return Err(format!(
@@ -109,6 +57,11 @@ async fn probe(
             status.as_u16()
         ));
     }
+    Ok(None)
+}
+
+/// The bounded body, or `None` when the connection broke mid-body (try again later).
+async fn read_probe_body(response: &mut reqwest::Response) -> Result<Option<Vec<u8>>, String> {
     if response
         .content_length()
         .is_some_and(|n| n > MAX_BODY as u64)
@@ -120,14 +73,21 @@ async fn probe(
         let chunk = match response.chunk().await {
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
-            Err(_) => return Ok(false),
+            Err(_) => return Ok(None),
         };
         if chunk.len() > MAX_BODY - bytes.len() {
             return Err("readiness response exceeds 64 KiB".into());
         }
         bytes.extend_from_slice(&chunk);
     }
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid readiness JSON")?;
+    Ok(Some(bytes))
+}
+
+fn check_probe_identity(
+    value: &Value,
+    model: &str,
+    expected_pid: Option<u32>,
+) -> Result<(), String> {
     if value.get("service").and_then(Value::as_str) != Some("strata-control")
         || value.get("model").and_then(Value::as_str) != Some(model)
     {
@@ -138,6 +98,10 @@ async fn probe(
     {
         return Err("readiness endpoint does not match the managed server PID".into());
     }
+    Ok(())
+}
+
+fn readiness_flag(value: &Value) -> Result<bool, String> {
     let ready = value
         .get("ready")
         .and_then(Value::as_bool)
@@ -193,24 +157,29 @@ impl Waiter {
         })
     }
 
-    async fn lifecycle_request(
-        &self,
-        path: &str,
-        mutation_pid: Option<u32>,
-    ) -> Result<Value, String> {
+    fn lifecycle_builder(&self, path: &str, mutation_pid: Option<u32>) -> reqwest::RequestBuilder {
         let mut url = self.options.url.clone();
         url.set_path(path);
-        let mut request = if let Some(pid) = mutation_pid {
+        let request = if let Some(pid) = mutation_pid {
             self.client
                 .post(url)
                 .header("x-strata-expected-pid", pid.to_string())
         } else {
             self.client.get(url)
         };
-        if let Some(key) = &self.key {
-            request = request.header(reqwest::header::AUTHORIZATION, key.clone());
+        match &self.key {
+            Some(key) => request.header(reqwest::header::AUTHORIZATION, key.clone()),
+            None => request,
         }
-        let mut response = request
+    }
+
+    async fn lifecycle_request(
+        &self,
+        path: &str,
+        mutation_pid: Option<u32>,
+    ) -> Result<Value, String> {
+        let mut response = self
+            .lifecycle_builder(path, mutation_pid)
             .send()
             .await
             .map_err(|_| "lifecycle HTTP request failed; mutation outcome may be unknown")?;
@@ -220,23 +189,7 @@ impl Waiter {
                 response.status().as_u16()
             ));
         }
-        if response
-            .content_length()
-            .is_some_and(|n| n > MAX_BODY as u64)
-        {
-            return Err("lifecycle response exceeds 64 KiB".into());
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| "lifecycle response interrupted; mutation outcome may be unknown")?
-        {
-            if chunk.len() > MAX_BODY - bytes.len() {
-                return Err("lifecycle response exceeds 64 KiB".into());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = read_lifecycle_body(&mut response).await?;
         serde_json::from_slice(&bytes).map_err(|_| "invalid lifecycle JSON".into())
     }
 
@@ -261,40 +214,32 @@ impl Waiter {
     }
 
     pub(crate) async fn admission(self, pid: u32, drain: bool) -> Result<Value, String> {
-        tokio::time::timeout(self.options.timeout, async {
-            let before = self.lifecycle_request("/admin/lifecycle", None).await?;
-            self.lifecycle_identity(&before, pid)?;
-            // Never replay a mutation after a lost response. The operator can
-            // explicitly reconcile or resume admission using the same PID check.
-            let path = if drain {
-                "/admin/drain"
-            } else {
-                "/admin/resume"
-            };
-            let mut state = self.lifecycle_request(path, Some(pid)).await?;
-            loop {
-                self.lifecycle_identity(&state, pid)?;
-                if state["draining"] != drain {
-                    return Err("admission state does not match requested action".into());
-                }
-                if !drain {
-                    return Ok(state);
-                }
-                if state["drained"] == true {
-                    if state["requests_in_flight"] != 0
-                        || state["generation_jobs"] != 0
-                        || !matches!(state["worker"].as_str(), Some("ready" | "unconfigured"))
-                    {
-                        return Err("inconsistent drained lifecycle state".into());
-                    }
-                    return Ok(state);
-                }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                state = self.lifecycle_request("/admin/lifecycle", None).await?;
+        tokio::time::timeout(self.options.timeout, self.admit(pid, drain))
+            .await
+            .map_err(
+                |_| "admission deadline expired; inspect lifecycle before retrying or resuming",
+            )?
+    }
+
+    async fn admit(&self, pid: u32, drain: bool) -> Result<Value, String> {
+        let before = self.lifecycle_request("/admin/lifecycle", None).await?;
+        self.lifecycle_identity(&before, pid)?;
+        // Never replay a mutation after a lost response. The operator can
+        // explicitly reconcile or resume admission using the same PID check.
+        let path = if drain {
+            "/admin/drain"
+        } else {
+            "/admin/resume"
+        };
+        let mut state = self.lifecycle_request(path, Some(pid)).await?;
+        loop {
+            self.lifecycle_identity(&state, pid)?;
+            if admission_settled(&state, drain)? {
+                return Ok(state);
             }
-        })
-        .await
-        .map_err(|_| "admission deadline expired; inspect lifecycle before retrying or resuming")?
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            state = self.lifecycle_request("/admin/lifecycle", None).await?;
+        }
     }
 
     pub(crate) async fn wait(self, expected_pid: Option<u32>) -> Result<Value, String> {
@@ -306,18 +251,69 @@ impl Waiter {
         // Includes connect, headers, every body chunk, and all retry sleeps. A peer
         // sending bytes more often than a socket timeout cannot prolong this budget.
         tokio::time::timeout(options.timeout, async {
-        let mut attempts = 0u64;
-        loop {
-            attempts += 1;
-            if probe(&client, &options.url, key.as_ref(), &options.model, expected_pid).await? {
-                let mut result = json!({"ready":true, "service":"strata-control", "model":options.model, "attempts":attempts});
-                if let Some(pid) = expected_pid { result["server_pid"] = json!(pid); }
-                return Ok(result);
+            let mut attempts = 0u64;
+            loop {
+                attempts += 1;
+                let (url, model) = (&options.url, &options.model);
+                if probe(&client, url, key.as_ref(), model, expected_pid).await? {
+                    return Ok(ready_result(model, attempts, expected_pid));
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
             }
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
-    }).await.map_err(|_| "readiness deadline expired; model did not become ready within timeout-s")?
+        })
+        .await
+        .map_err(|_| "readiness deadline expired; model did not become ready within timeout-s")?
     }
+}
+
+fn ready_result(model: &str, attempts: u64, expected_pid: Option<u32>) -> Value {
+    let mut result =
+        json!({"ready":true, "service":"strata-control", "model":model, "attempts":attempts});
+    if let Some(pid) = expected_pid {
+        result["server_pid"] = json!(pid);
+    }
+    result
+}
+
+/// An admission answer is settled when it shows the requested state (and, for a drain, no work left).
+fn admission_settled(state: &Value, drain: bool) -> Result<bool, String> {
+    if state["draining"] != drain {
+        return Err("admission state does not match requested action".into());
+    }
+    if !drain {
+        return Ok(true);
+    }
+    if state["drained"] != true {
+        return Ok(false);
+    }
+    if state["requests_in_flight"] != 0
+        || state["generation_jobs"] != 0
+        || !matches!(state["worker"].as_str(), Some("ready" | "unconfigured"))
+    {
+        return Err("inconsistent drained lifecycle state".into());
+    }
+    Ok(true)
+}
+
+async fn read_lifecycle_body(response: &mut reqwest::Response) -> Result<Vec<u8>, String> {
+    if response
+        .content_length()
+        .is_some_and(|n| n > MAX_BODY as u64)
+    {
+        return Err("lifecycle response exceeds 64 KiB".into());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "lifecycle response interrupted; mutation outcome may be unknown")?
+    {
+        if chunk.len() > MAX_BODY - bytes.len() {
+            return Err("lifecycle response exceeds 64 KiB".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 pub async fn run(args: &[String]) -> Result<Value, String> {
@@ -325,120 +321,4 @@ pub async fn run(args: &[String]) -> Result<Value, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn args(url: &str) -> Vec<String> {
-        ["--url", url, "--model", "fixture"]
-            .map(str::to_owned)
-            .to_vec()
-    }
-
-    #[tokio::test]
-    async fn managed_readiness_requires_exact_numeric_pid_but_plain_wait_is_compatible() {
-        for reported in [
-            None,
-            Some(json!(123)),
-            Some(json!(124)),
-            Some(json!("123")),
-            Some(json!(0)),
-        ] {
-            let mut body = json!({"service":"strata-control", "model":"fixture", "ready":true, "worker":"ready"});
-            if let Some(value) = reported.clone() {
-                body["server_pid"] = value;
-            }
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            let router = axum::Router::new().route(
-                "/status",
-                axum::routing::get(move || async move { axum::Json(body) }),
-            );
-            let server = tokio::spawn(async move {
-                axum::serve(listener, router).await.unwrap();
-            });
-            let managed = Waiter::new(&args(&url)).unwrap().wait(Some(123)).await;
-            assert_eq!(managed.is_ok(), reported == Some(json!(123)));
-            if let Ok(value) = managed {
-                assert_eq!(value["server_pid"], 123);
-            }
-            let plain = run(&args(&url)).await.unwrap();
-            assert_eq!(plain["ready"], true);
-            assert!(plain.get("server_pid").is_none());
-            server.abort();
-            let _ = server.await;
-        }
-    }
-
-    #[tokio::test]
-    async fn admission_refuses_wrong_endpoint_and_never_replays_failed_post() {
-        use std::sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
-        };
-        for reported_pid in [124, 123] {
-            let calls = Arc::new(AtomicUsize::new(0));
-            let observed = calls.clone();
-            let value = json!({"service":"strata-control","model":"fixture","server_pid":reported_pid,
-                "shutting_down":false,"draining":false,"drained":false,"requests_in_flight":0,"generation_jobs":0,"worker":"ready"});
-            let app = axum::Router::new()
-                .route(
-                    "/admin/lifecycle",
-                    axum::routing::get(move || async move { axum::Json(value) }),
-                )
-                .route(
-                    "/admin/drain",
-                    axum::routing::post(move |headers: axum::http::HeaderMap| async move {
-                        assert_eq!(headers["x-strata-expected-pid"], "123");
-                        observed.fetch_add(1, Ordering::SeqCst);
-                        axum::http::StatusCode::INTERNAL_SERVER_ERROR
-                    }),
-                );
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            let server = tokio::spawn(async move {
-                axum::serve(listener, app).await.unwrap();
-            });
-            assert!(
-                Waiter::new(&args(&url))
-                    .unwrap()
-                    .admission(123, true)
-                    .await
-                    .is_err()
-            );
-            assert_eq!(
-                calls.load(Ordering::SeqCst),
-                usize::from(reported_pid == 123)
-            );
-            server.abort();
-            let _ = server.await;
-        }
-    }
-
-    #[test]
-    fn validates_origin_and_budgets_before_network_or_credentials() {
-        for url in ["http://127.0.0.1:18082", "http://[::1]:18082/"] {
-            let options = parse(&args(url)).unwrap();
-            assert_eq!(options.url.path(), "/status");
-        }
-        for url in [
-            "https://127.0.0.1",
-            "http://localhost",
-            "http://192.0.2.1",
-            "http://key@127.0.0.1",
-            "http://127.0.0.1/status",
-            "http://127.0.0.1?key=x",
-            "http://127.0.0.1#x",
-            "http://127.0.0.1:0",
-        ] {
-            assert!(parse(&args(url)).is_err());
-        }
-        for budget in ["0", "3601", "-1", "nan"] {
-            let mut args = args("http://127.0.0.1");
-            args.extend(["--timeout-s".into(), budget.into()]);
-            assert!(parse(&args).is_err());
-        }
-        let mut repeated = args("http://127.0.0.1");
-        repeated.extend(["--model".into(), "other".into()]);
-        assert!(parse(&repeated).is_err());
-    }
-}
+mod tests;

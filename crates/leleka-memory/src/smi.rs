@@ -7,6 +7,7 @@
 //! [`RUN_LIMIT`]. The parser is a pure function over the CSV text and is unit-tested on real output samples, including
 //! the `[N/A]` and `[Not Supported]` placeholders.
 use crate::telemetry::GpuSample;
+use leleka_obs::time::{Clock, SystemClock};
 use std::{
     io::Read,
     process::{Command, Stdio},
@@ -15,16 +16,19 @@ use std::{
 };
 
 /// The `--query-gpu` fields, in the order [`parse_csv`] reads them.
-pub const QUERY: &str = "index,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,clocks.sm,temperature.gpu,name";
+pub const QUERY: &str =
+    "index,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,clocks.sm,temperature.gpu,name";
 /// A new process at most this often; the sample in between is the previous one.
 pub const MIN_INTERVAL: Duration = Duration::from_secs(2);
 /// A `nvidia-smi` that has not answered by now is killed (a wedged driver can block it for a long time).
 pub const RUN_LIMIT: Duration = Duration::from_secs(5);
 
 /// Where `nvidia-smi` is looked for besides `PATH`: the WSL2 shim and the usual package locations.
-const EXTRA_LOCATIONS: [&str; 3] = ["/usr/lib/wsl/lib/nvidia-smi", "/usr/bin/nvidia-smi", "/usr/local/nvidia/bin/nvidia-smi"];
+const EXTRA_LOCATIONS: [&str; 3] =
+    ["/usr/lib/wsl/lib/nvidia-smi", "/usr/bin/nvidia-smi", "/usr/local/nvidia/bin/nvidia-smi"];
 
-/// A field that is a number, or `None` for the placeholders `[N/A]`, `[Not Supported]`, `N/A`, `[Unknown Error]` and anything else.
+/// A field that is a number, or `None` for the placeholders `[N/A]`, `[Not Supported]`, `N/A`, `[Unknown Error]` and
+/// anything else.
 fn number(field: &str) -> Option<f64> {
     let field = field.trim();
     if field.is_empty() || field.starts_with('[') || field.eq_ignore_ascii_case("n/a") {
@@ -74,10 +78,9 @@ pub fn find_binary() -> Option<std::path::PathBuf> {
     from_path.or_else(|| EXTRA_LOCATIONS.iter().map(std::path::PathBuf::from).find(|candidate| candidate.is_file()))
 }
 
-/// Run `nvidia-smi` for [`QUERY`] on device `index` and parse the answer. `None`: the binary is missing, failed, timed out or
-/// printed something unusable.
-pub fn query(binary: &std::path::Path, index: u32) -> Option<GpuSample> {
-    let mut child = Command::new(binary)
+/// Start `nvidia-smi` for [`QUERY`] on device `index`, its standard output piped.
+fn spawn_query(binary: &std::path::Path, index: u32) -> Option<std::process::Child> {
+    Command::new(binary)
         .arg(format!("--query-gpu={QUERY}"))
         .arg("--format=csv,noheader,nounits")
         .arg("-i")
@@ -86,7 +89,13 @@ pub fn query(binary: &std::path::Path, index: u32) -> Option<GpuSample> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
+        .ok()
+}
+
+/// Run `nvidia-smi` for [`QUERY`] on device `index` and parse the answer. `None`: the binary is missing, failed, timed
+/// out or printed something unusable.
+pub fn query(binary: &std::path::Path, index: u32) -> Option<GpuSample> {
+    let mut child = spawn_query(binary, index)?;
     let mut stdout = child.stdout.take()?;
     let started = Instant::now();
     loop {
@@ -116,18 +125,27 @@ pub fn probe(index: u32) -> Option<Box<dyn Fn() -> Option<GpuSample> + Send + Sy
 
 /// [`probe`] over a given binary.
 pub fn probe_with(binary: std::path::PathBuf, index: u32) -> Box<dyn Fn() -> Option<GpuSample> + Send + Sync> {
+    Box::new(probe_with_clock(binary, index, SystemClock))
+}
+
+/// [`probe_with`] whose rate limit is judged on `clock`.
+pub fn probe_with_clock(
+    binary: std::path::PathBuf,
+    index: u32,
+    clock: impl Clock + Send + Sync + 'static,
+) -> impl Fn() -> Option<GpuSample> + Send + Sync {
     let last: Mutex<Option<(Instant, Option<GpuSample>)>> = Mutex::new(None);
-    Box::new(move || {
+    move || {
         let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some((at, sample)) = last.as_ref()
-            && at.elapsed() < MIN_INTERVAL
+            && clock.since(*at) < MIN_INTERVAL
         {
             return sample.clone();
         }
         let sample = query(&binary, index);
-        *last = Some((Instant::now(), sample.clone()));
+        *last = Some((clock.now(), sample.clone()));
         sample
-    })
+    }
 }
 
 #[cfg(test)]
@@ -147,12 +165,14 @@ mod tests {
 
     #[test]
     fn output_captured_from_real_drivers_parses() {
-        // `nvidia-smi --query-gpu=<QUERY> --format=csv,noheader,nounits` on the RTX 5090 server (driver 595.99.02, Linux)
+        // `nvidia-smi --query-gpu=<QUERY> --format=csv,noheader,nounits` on the RTX 5090 server (driver 595.99.02,
+        // Linux)
         let server = parse_csv("0, 94, 21, 31606, 32607, 271.40, 2887, 58, NVIDIA GeForce RTX 5090\n", 0).unwrap();
         assert_eq!((server.util_pct, server.vram_used_mib, server.vram_total_mib), (94, 31606, 32607));
         assert_eq!((server.power_w, server.sm_clock_mhz, server.temp_c), (Some(271.4), Some(2887), Some(58)));
         // and on the RTX 3080 Laptop through the Windows driver (the path WSL2 takes)
-        let laptop = parse_csv("0, 0, 100, 0, 16384, 32.83, 1545, 59, NVIDIA GeForce RTX 3080 Laptop GPU\n", 0).unwrap();
+        let laptop =
+            parse_csv("0, 0, 100, 0, 16384, 32.83, 1545, 59, NVIDIA GeForce RTX 3080 Laptop GPU\n", 0).unwrap();
         assert_eq!((laptop.vram_used_mib, laptop.vram_total_mib, laptop.temp_c), (0, 16384, Some(59)));
         assert_eq!(laptop.name.as_deref(), Some("NVIDIA GeForce RTX 3080 Laptop GPU"));
     }
@@ -170,7 +190,8 @@ mod tests {
 
     #[test]
     fn the_requested_device_is_picked_from_several_rows() {
-        let text = "0, 10, 5, 1000, 24576, 100.0, 1500, 40, NVIDIA GeForce RTX 3090\n1, 99, 80, 20000, 32607, 450.1, 2900, 71, NVIDIA GeForce RTX 5090\n";
+        let text = "0, 10, 5, 1000, 24576, 100.0, 1500, 40, NVIDIA GeForce RTX 3090\n1, 99, 80, 20000, 32607, 450.1, \
+2900, 71, NVIDIA GeForce RTX 5090\n";
         assert_eq!(parse_csv(text, 1).unwrap().vram_used_mib, 20000);
         assert_eq!(parse_csv(text, 0).unwrap().name.as_deref(), Some("NVIDIA GeForce RTX 3090"));
         assert_eq!(parse_csv(text, 2), None);
@@ -207,7 +228,10 @@ mod tests {
         // appends to a file on every call so the test can count the processes started
         std::fs::write(
             &script,
-            format!("#!/bin/sh\necho x >> {}\necho '0, 55, 20, 2048, 8192, 75.5, 1800, 50, Test GPU'\n", counter.display()),
+            format!(
+                "#!/bin/sh\necho x >> {}\necho '0, 55, 20, 2048, 8192, 75.5, 1800, 50, Test GPU'\n",
+                counter.display()
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -223,6 +247,35 @@ mod tests {
         std::fs::write(&failing, "#!/bin/sh\nexit 9\n").unwrap();
         std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(query(&failing, 0), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn the_probe_asks_again_only_after_the_clock_passes_the_interval() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("leleka-smi-clock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let counter = dir.join("calls");
+        let script = dir.join("nvidia-smi");
+        let body = format!(
+            "#!/bin/sh
+echo x >> {}
+echo '0, 55, 20, 2048, 8192, 75.5, 1800, 50, Test GPU'
+",
+            counter.display()
+        );
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let clock = leleka_obs::time::ManualClock::new();
+        let probe = probe_with_clock(script, 0, clock.clone());
+        let runs = || std::fs::read_to_string(&counter).map_or(0, |text| text.lines().count());
+        assert!(probe().is_some());
+        clock.advance(MIN_INTERVAL - Duration::from_millis(1));
+        assert!(probe().is_some());
+        assert_eq!(runs(), 1, "inside the interval the last answer is reused");
+        clock.advance_ms(1);
+        assert!(probe().is_some());
+        assert_eq!(runs(), 2, "at the interval the device is asked again");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

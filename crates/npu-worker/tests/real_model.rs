@@ -13,6 +13,26 @@ const PROMPT: [u32; 5] = [976, 9029, 328, 10128, 382];
 /// tiny numeric differences flip).
 const FIRST_TOKEN: u32 = 12650;
 
+/// The command line that serves `model` with every prompt of at least one token on the NPU.
+fn worker_args<'a>(model: &'a str, root: &'a str, device: &'a str) -> [&'a str; 14] {
+    [
+        "--serve",
+        "--model",
+        model,
+        "--threads",
+        "4",
+        "--ctx",
+        "512",
+        "--no-warm",
+        "--openvino-root",
+        root,
+        "--npu-device",
+        device,
+        "--npu-min-tokens",
+        "1",
+    ]
+}
+
 struct Worker {
     child: Child,
     stdin: ChildStdin,
@@ -24,22 +44,7 @@ impl Worker {
         let root = std::env::var("LELEKA_OPENVINO_ROOT").expect("LELEKA_OPENVINO_ROOT");
         let device = std::env::var("LELEKA_OPENVINO_DEVICE").unwrap_or_else(|_| "NPU".into());
         let mut child = Command::new(env!("CARGO_BIN_EXE_leleka-npu-worker"))
-            .args([
-                "--serve",
-                "--model",
-                model,
-                "--threads",
-                "4",
-                "--ctx",
-                "512",
-                "--no-warm",
-                "--openvino-root",
-                &root,
-                "--npu-device",
-                &device,
-                "--npu-min-tokens",
-                "1",
-            ])
+            .args(worker_args(model, &root, &device))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -103,8 +108,17 @@ fn the_npu_worker_serves_prompts_and_continues_from_a_cached_prefix() {
         return;
     };
     let mut worker = Worker::start(&model);
+    let tokens = first_prompt_is_served(&mut worker);
+    cached_prefix_is_reused(&mut worker, &tokens);
 
-    // the whole prompt is prefilled on the GPU (--gpu-min-tokens 1)
+    // a different prompt shares one token and still works after the reuse
+    let (tokens, _, reused) = worker.generate(3, &[976, 9029]);
+    assert_eq!(tokens.len(), 3);
+    assert_eq!(reused, 1);
+}
+
+/// The whole prompt is prefilled on the NPU; returns the generated tokens.
+fn first_prompt_is_served(worker: &mut Worker) -> Vec<u32> {
     let (tokens, done, reused) = worker.generate(16, &PROMPT);
     assert_eq!(tokens.len(), 16);
     assert_eq!(tokens[0], FIRST_TOKEN);
@@ -112,18 +126,16 @@ fn the_npu_worker_serves_prompts_and_continues_from_a_cached_prefix() {
     let fields: Vec<&str> = done.split_whitespace().collect();
     assert_eq!(&fields[1..3], ["16", "5"], "{done}");
     assert_eq!(fields[5], "length");
+    tokens
+}
 
-    // the prompt plus the first four generated tokens: the cached prefix is reused and the NPU path computes
-    // only the last token on top of keys and values it did not produce. The numbers differ slightly from
-    // the CPU's, so near-tie tokens may differ; the count and the reuse are what is checked.
+/// The prompt plus the first four generated tokens: the cached prefix is reused and the NPU path computes
+/// only the last token on top of keys and values it did not produce. The numbers differ slightly from
+/// the CPU's, so near-tie tokens may differ; the count and the reuse are what is checked.
+fn cached_prefix_is_reused(worker: &mut Worker, tokens: &[u32]) {
     let mut longer = PROMPT.to_vec();
     longer.extend_from_slice(&tokens[..4]);
     let (continued, done, reused) = worker.generate(12, &longer);
     assert_eq!(reused, longer.len() - 1, "{done}");
     assert_eq!(continued.len(), 12);
-
-    // a different prompt shares one token and still works after the reuse
-    let (tokens, _, reused) = worker.generate(3, &[976, 9029]);
-    assert_eq!(tokens.len(), 3);
-    assert_eq!(reused, 1);
 }

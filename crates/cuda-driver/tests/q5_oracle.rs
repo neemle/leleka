@@ -52,109 +52,108 @@ pub fn scalar(block: &[u8], i: usize) -> f32 {
     half(u16::from_le_bytes(block[0..2].try_into().unwrap())) * s as f32 * code(block, i) as f32
         - half(u16::from_le_bytes(block[2..4].try_into().unwrap())) * m as f32
 }
+/// OR code `q` of lane `lane` in group `g` into the packed low nibble and high bit planes of `b`.
+fn or_code(b: &mut [u8], g: usize, lane: usize, q: u8) {
+    b[48 + (g / 2) * 32 + lane] |= (q & 15) << (4 * (g % 2));
+    b[16 + lane] |= (q >> 4) << g;
+}
+/// The row/block dependent block of the plain patterns.
+fn varied_block(row: usize, k: usize, pattern: usize) -> [u8; 176] {
+    let mut b = [0u8; 176];
+    // Exactly representable halves; row/block vary independently.
+    b[0..2].copy_from_slice(&0x3000u16.to_le_bytes()); // 1/8
+    b[2..4].copy_from_slice(&0x2800u16.to_le_bytes()); // 1/32
+    for g in 0..8 {
+        pack_scale_min(
+            &mut b[4..16],
+            g,
+            ((g * 9 + row * 7 + k * 3 + 1) % 64) as u8,
+            ((g * 13 + row * 3 + k * 5) % 64) as u8,
+        );
+    }
+    for i in 0..256 {
+        let q = ((i * 7 + row * 11 + k * 17 + pattern * 5) % 32) as u8;
+        or_code(&mut b, i / 32, i % 32, q);
+    }
+    b
+}
+/// Constant d=1, dmin=.5, scale=2, min=3 block whose code of element i is `i / 32 * 4 + i % 4`.
+fn hand_block() -> [u8; 176] {
+    let mut b = [0u8; 176];
+    b[0..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+    b[2..4].copy_from_slice(&0x3800u16.to_le_bytes());
+    for g in 0..8 {
+        pack_scale_min(&mut b[4..16], g, 2, 3);
+        for lane in 0..32 {
+            or_code(&mut b, g, lane, (g * 4 + lane % 4) as u8);
+        }
+    }
+    b
+}
+fn pattern_block(row: usize, k: usize, pattern: usize) -> [u8; 176] {
+    let mut b = varied_block(row, k, pattern);
+    if pattern == 7 {
+        b = hand_block();
+    } else if pattern == 8 {
+        b[0..2].copy_from_slice(&0x7c00u16.to_le_bytes());
+    } else if pattern == 9 {
+        b[0..2].copy_from_slice(&0x7e00u16.to_le_bytes());
+    }
+    b
+}
 pub fn weights(rows: usize, columns: usize, pattern: usize) -> Vec<u8> {
     let mut out = Vec::new();
     for row in 0..rows {
         for k in 0..columns / 256 {
-            let mut b = [0u8; 176];
-            // Exactly representable halves; row/block vary independently.
-            b[0..2].copy_from_slice(&0x3000u16.to_le_bytes()); // 1/8
-            b[2..4].copy_from_slice(&0x2800u16.to_le_bytes()); // 1/32
-            for g in 0..8 {
-                pack_scale_min(
-                    &mut b[4..16],
-                    g,
-                    ((g * 9 + row * 7 + k * 3 + 1) % 64) as u8,
-                    ((g * 13 + row * 3 + k * 5) % 64) as u8,
-                );
-            }
-            for i in 0..256 {
-                let g = i / 32;
-                let lane = i % 32;
-                let q = ((i * 7 + row * 11 + k * 17 + pattern * 5) % 32) as u8;
-                b[48 + (g / 2) * 32 + lane] |= (q & 15) << (4 * (g % 2));
-                b[16 + lane] |= (q >> 4) << g;
-            }
-            if pattern == 7 {
-                b.fill(0);
-                b[0..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-                b[2..4].copy_from_slice(&0x3800u16.to_le_bytes());
-                for g in 0..8 {
-                    pack_scale_min(&mut b[4..16], g, 2, 3);
-                    for lane in 0..32 {
-                        let q = (g * 4 + lane % 4) as u8;
-                        b[48 + (g / 2) * 32 + lane] |= (q & 15) << (4 * (g % 2));
-                        b[16 + lane] |= (q >> 4) << g;
-                    }
-                }
-            } else if pattern == 8 {
-                b[0..2].copy_from_slice(&0x7c00u16.to_le_bytes());
-            } else if pattern == 9 {
-                b[0..2].copy_from_slice(&0x7e00u16.to_le_bytes());
-            }
-            out.extend_from_slice(&b);
+            out.extend_from_slice(&pattern_block(row, k, pattern));
         }
     }
     out
 }
+fn ramp(i: usize) -> f32 {
+    ((i * 37 % 251) as i32 - 125) as f32 * 0.03125
+}
+fn alternating(i: usize, magnitude: f32) -> f32 {
+    if i.is_multiple_of(2) { magnitude } else { -magnitude }
+}
+fn spikes(i: usize, hi: f32) -> f32 {
+    match i % 32 {
+        0 => hi,
+        1 => -hi,
+        _ => 0.0,
+    }
+}
+fn edges(i: usize) -> f32 {
+    match i % 32 {
+        0 => 127.0,
+        1 => -127.0,
+        2 => 0.5,
+        3 => -0.5,
+        _ => 0.0,
+    }
+}
+fn sample(i: usize, pattern: usize) -> f32 {
+    match pattern {
+        0 | 8 | 9 => ramp(i),
+        1 => edges(i),
+        2 => 0.0,
+        3 => -0.0,
+        4 => alternating(i, 1000.0),
+        5 => alternating(i, 1.0 / 1_048_576.0),
+        6 => spikes(i, 65504.0),
+        7 => 127.0,
+        _ => unreachable!(),
+    }
+}
 pub fn activation(n: usize, pattern: usize) -> Vec<f32> {
-    (0..n)
-        .map(|i| match pattern {
-            0 => ((i * 37 % 251) as i32 - 125) as f32 * 0.03125,
-            1 => match i % 32 {
-                0 => 127.0,
-                1 => -127.0,
-                2 => 0.5,
-                3 => -0.5,
-                _ => 0.0,
-            },
-            2 => 0.0,
-            3 => -0.0,
-            4 => {
-                if i.is_multiple_of(2) {
-                    1000.0
-                } else {
-                    -1000.0
-                }
-            }
-            5 => {
-                if i.is_multiple_of(2) {
-                    1.0 / 1_048_576.0
-                } else {
-                    -1.0 / 1_048_576.0
-                }
-            }
-            6 => match i % 32 {
-                0 => 65504.0,
-                1 => -65504.0,
-                _ => 0.0,
-            },
-            7 => 127.0,
-            8 | 9 => ((i * 37 % 251) as i32 - 125) as f32 * 0.03125,
-            _ => unreachable!(),
-        })
-        .collect()
+    (0..n).map(|i| sample(i, pattern)).collect()
 }
 pub fn f32bytes(x: &[f32]) -> Vec<u8> {
     x.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
-#[test]
-fn packed_layout_independent_hand_oracle() {
-    assert_eq!(half(0x3c00), 1.0);
-    assert_eq!(half(0x3000), 0.125);
-    assert_eq!(half(0x0001).to_bits(), 0x33800000);
-    assert_eq!(half(0x8000).to_bits(), 0x80000000);
+fn assert_scale_pack_layout() {
     let mut scales = [0u8; 12];
-    let pairs = [
-        (0, 63),
-        (1, 32),
-        (15, 16),
-        (16, 15),
-        (31, 1),
-        (32, 0),
-        (48, 48),
-        (63, 63),
-    ];
+    let pairs = [(0, 63), (1, 32), (15, 16), (16, 15), (31, 1), (32, 0), (48, 48), (63, 63)];
     for (g, (s, m)) in pairs.into_iter().enumerate() {
         pack_scale_min(&mut scales, g, s, m);
     }
@@ -163,17 +162,15 @@ fn packed_layout_independent_hand_oracle() {
     for (g, pair) in pairs.into_iter().enumerate() {
         assert_eq!(scale_min(&scales, g), pair);
     }
-    let mut b = [0u8; 176];
-    b[0..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-    b[2..4].copy_from_slice(&0x3800u16.to_le_bytes());
-    for g in 0..8 {
-        pack_scale_min(&mut b[4..16], g, 2, 3);
-        for lane in 0..32 {
-            let q = (g * 4 + lane % 4) as u8;
-            b[48 + (g / 2) * 32 + lane] |= (q & 15) << (4 * (g % 2));
-            b[16 + lane] |= (q >> 4) << g;
-        }
-    }
+}
+#[test]
+fn packed_layout_independent_hand_oracle() {
+    assert_eq!(half(0x3c00), 1.0);
+    assert_eq!(half(0x3000), 0.125);
+    assert_eq!(half(0x0001).to_bits(), 0x33800000);
+    assert_eq!(half(0x8000).to_bits(), 0x80000000);
+    assert_scale_pack_layout();
+    let b = hand_block();
     for i in 0..256 {
         let expected = (i / 32 * 4 + i % 4) as u8;
         assert_eq!(code(&b, i), expected);

@@ -52,8 +52,23 @@ pub async fn inventory() -> Hardware {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
     system.refresh_cpu_all();
+    let mut h = read_host_figures(&system);
+    if cfg!(target_os = "macos") {
+        add_apple_accelerators(&mut h).await;
+    } else {
+        add_nvidia_accelerators(&mut h).await;
+        h.warnings.push(
+            "Non-NVIDIA GPU inventory is not implemented; an empty list does not mean no GPU."
+                .into(),
+        );
+    }
+    h
+}
+
+/// The host figures that need no external probe; the accelerator list starts empty.
+fn read_host_figures(system: &sysinfo::System) -> Hardware {
     let total = system.total_memory();
-    let mut h = Hardware {
+    Hardware {
         schema_version: 1,
         sampled_at_unix_ms: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -76,46 +91,44 @@ pub async fn inventory() -> Hardware {
         warnings: vec![
             "NPU and inference provider availability are not probed in this version.".into(),
         ],
-    };
-    if cfg!(target_os = "macos") {
-        match probe(
-            "/usr/sbin/system_profiler",
-            &["SPDisplaysDataType", "-json"],
-            Duration::from_secs(5),
-        )
-        .await
-        {
-            Ok(data) => match parse_macos(&data, cfg!(target_arch = "aarch64")) {
-                Ok(gpus) => h.accelerators = gpus,
-                Err(e) => h.warnings.push(e),
-            },
-            Err(e) => h.warnings.push(format!("Apple display inventory: {e}")),
-        }
-    } else {
-        match probe(
-            "nvidia-smi",
-            &[
-                "--query-gpu=name,memory.total,memory.free,driver_version",
-                "--format=csv,noheader,nounits",
-            ],
-            Duration::from_secs(3),
-        )
-        .await
-        {
-            Ok(data) => match parse_nvidia(&data) {
-                Ok(gpus) => h.accelerators = gpus,
-                Err(e) => h.warnings.push(e),
-            },
-            Err(e) => h
-                .warnings
-                .push(format!("NVIDIA inventory unavailable: {e}")),
-        }
-        h.warnings.push(
-            "Non-NVIDIA GPU inventory is not implemented; an empty list does not mean no GPU."
-                .into(),
-        );
     }
-    h
+}
+
+async fn add_apple_accelerators(h: &mut Hardware) {
+    match probe(
+        "/usr/sbin/system_profiler",
+        &["SPDisplaysDataType", "-json"],
+        Duration::from_secs(5),
+    )
+    .await
+    {
+        Ok(data) => match parse_macos(&data, cfg!(target_arch = "aarch64")) {
+            Ok(gpus) => h.accelerators = gpus,
+            Err(e) => h.warnings.push(e),
+        },
+        Err(e) => h.warnings.push(format!("Apple display inventory: {e}")),
+    }
+}
+
+async fn add_nvidia_accelerators(h: &mut Hardware) {
+    match probe(
+        "nvidia-smi",
+        &[
+            "--query-gpu=name,memory.total,memory.free,driver_version",
+            "--format=csv,noheader,nounits",
+        ],
+        Duration::from_secs(3),
+    )
+    .await
+    {
+        Ok(data) => match parse_nvidia(&data) {
+            Ok(gpus) => h.accelerators = gpus,
+            Err(e) => h.warnings.push(e),
+        },
+        Err(e) => h
+            .warnings
+            .push(format!("NVIDIA inventory unavailable: {e}")),
+    }
 }
 
 fn cpu_features() -> Vec<String> {
@@ -144,6 +157,27 @@ fn cpu_features() -> Vec<String> {
     result
 }
 
+/// Reads at most 64 KiB of the probe's output, then waits for the probe to exit successfully.
+async fn read_probe_output(
+    stdout: tokio::process::ChildStdout,
+    data: &mut Vec<u8>,
+    child: &mut tokio::process::Child,
+) -> Result<(), &'static str> {
+    stdout
+        .take(65537)
+        .read_to_end(data)
+        .await
+        .map_err(|_| "probe read failed")?;
+    if data.len() > 65536 {
+        return Err("probe output too large");
+    }
+    let status = child.wait().await.map_err(|_| "probe wait failed")?;
+    if !status.success() {
+        return Err("probe exited unsuccessfully");
+    }
+    Ok(())
+}
+
 /// Fixed program/arguments from inventory only; no shell, prompts or process list.
 async fn probe(program: &str, args: &[&str], limit: Duration) -> Result<String, String> {
     let mut child = Command::new(program)
@@ -156,21 +190,7 @@ async fn probe(program: &str, args: &[&str], limit: Duration) -> Result<String, 
         .map_err(|_| "probe could not start".to_string())?;
     let stdout = child.stdout.take().ok_or("missing probe output")?;
     let mut data = Vec::new();
-    let read = async {
-        stdout
-            .take(65537)
-            .read_to_end(&mut data)
-            .await
-            .map_err(|_| "probe read failed")?;
-        if data.len() > 65536 {
-            return Err("probe output too large");
-        }
-        let status = child.wait().await.map_err(|_| "probe wait failed")?;
-        if !status.success() {
-            return Err("probe exited unsuccessfully");
-        }
-        Ok(())
-    };
+    let read = read_probe_output(stdout, &mut data, &mut child);
     match tokio::time::timeout(limit, read).await {
         Ok(Ok(())) => String::from_utf8(data).map_err(|_| "probe output is not UTF-8".into()),
         outcome => {
@@ -188,37 +208,40 @@ pub(crate) fn parse_nvidia(data: &str) -> Result<Vec<Accelerator>, String> {
     data.lines()
         .filter(|l| !l.trim().is_empty())
         .enumerate()
-        .map(|(i, line)| {
-            let parts: Vec<_> = line.split(',').map(str::trim).collect();
-            if parts.len() != 4 {
-                return Err("invalid NVIDIA inventory row".into());
-            }
-            let mib = |s: &str| {
-                s.parse::<u64>()
-                    .ok()
-                    .and_then(|n| n.checked_mul(1024 * 1024))
-            };
-            let total = mib(parts[1]);
-            let free = mib(parts[2]);
-            if let (Some(t), Some(f)) = (total, free)
-                && f > t
-            {
-                return Err("inconsistent NVIDIA memory".into());
-            }
-            Ok(Accelerator {
-                id: format!("nvidia-{i}"),
-                name: parts[0].into(),
-                vendor: "NVIDIA".into(),
-                memory_kind: MemoryKind::Dedicated,
-                memory: Memory {
-                    total_bytes: total,
-                    available_bytes: free,
-                },
-                driver: (!parts[3].is_empty()).then(|| parts[3].into()),
-                source: "nvidia-smi".into(),
-            })
-        })
+        .map(|(i, line)| nvidia_row(i, line))
         .collect()
+}
+
+/// One `nvidia-smi` CSV row (name, total MiB, free MiB, driver) as an accelerator.
+fn nvidia_row(i: usize, line: &str) -> Result<Accelerator, String> {
+    let parts: Vec<_> = line.split(',').map(str::trim).collect();
+    if parts.len() != 4 {
+        return Err("invalid NVIDIA inventory row".into());
+    }
+    let mib = |s: &str| {
+        s.parse::<u64>()
+            .ok()
+            .and_then(|n| n.checked_mul(1024 * 1024))
+    };
+    let total = mib(parts[1]);
+    let free = mib(parts[2]);
+    if let (Some(t), Some(f)) = (total, free)
+        && f > t
+    {
+        return Err("inconsistent NVIDIA memory".into());
+    }
+    Ok(Accelerator {
+        id: format!("nvidia-{i}"),
+        name: parts[0].into(),
+        vendor: "NVIDIA".into(),
+        memory_kind: MemoryKind::Dedicated,
+        memory: Memory {
+            total_bytes: total,
+            available_bytes: free,
+        },
+        driver: (!parts[3].is_empty()).then(|| parts[3].into()),
+        source: "nvidia-smi".into(),
+    })
 }
 
 fn parse_macos(data: &str, apple_silicon: bool) -> Result<Vec<Accelerator>, String> {
@@ -231,26 +254,36 @@ fn parse_macos(data: &str, apple_silicon: bool) -> Result<Vec<Accelerator>, Stri
     Ok(rows
         .iter()
         .enumerate()
-        .filter_map(|(i, r)| {
-            let name = r.get("sppci_model").or_else(|| r.get("_name"))?.as_str()?;
-            Some(Accelerator {
-                id: format!("display-{i}"),
-                name: name.into(),
-                vendor: if apple_silicon { "Apple" } else { "unknown" }.into(),
-                memory_kind: if apple_silicon {
-                    MemoryKind::Shared
-                } else {
-                    MemoryKind::Unknown
-                },
-                memory: Memory {
-                    total_bytes: None,
-                    available_bytes: None,
-                },
-                driver: None,
-                source: "system_profiler".into(),
-            })
-        })
+        .filter_map(|(i, r)| display_accelerator(i, r, apple_silicon))
         .collect())
+}
+
+/// One `system_profiler` display row as an accelerator; a row without a model name is skipped.
+fn display_accelerator(
+    i: usize,
+    row: &serde_json::Value,
+    apple_silicon: bool,
+) -> Option<Accelerator> {
+    let name = row
+        .get("sppci_model")
+        .or_else(|| row.get("_name"))?
+        .as_str()?;
+    Some(Accelerator {
+        id: format!("display-{i}"),
+        name: name.into(),
+        vendor: if apple_silicon { "Apple" } else { "unknown" }.into(),
+        memory_kind: if apple_silicon {
+            MemoryKind::Shared
+        } else {
+            MemoryKind::Unknown
+        },
+        memory: Memory {
+            total_bytes: None,
+            available_bytes: None,
+        },
+        driver: None,
+        source: "system_profiler".into(),
+    })
 }
 
 #[cfg(test)]

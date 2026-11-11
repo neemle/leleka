@@ -12,18 +12,34 @@ pub struct OriginalMtpRetainedScalarWeights<'ctx> {
 }
 #[derive(Clone, Copy)]
 enum RetainedEmbedding {
-    Native {
-        i: i32,
-        row_bytes: usize,
-        vocab: usize,
-    },
-    Compressed {
-        bits: i32,
-        bias: i32,
-        group: usize,
-        vocab: usize,
-        offsets: bool,
-    },
+    Native { i: i32, row_bytes: usize, vocab: usize },
+    Compressed { bits: i32, bias: i32, group: usize, vocab: usize, offsets: bool },
+}
+/// Byte extent of each of the eleven retained role owners, in Original record_forward order.
+const ROLE_EXTENTS: [usize; 11] = [
+    10240,
+    2560 * 80 * 34,
+    40960,
+    2560 * 80 * 34,
+    40960,
+    320 * 10240 * 2,
+    10240 * 320 * 2,
+    512 * 80 * 34,
+    512 * 80 * 34,
+    1024,
+    4 * 10240 * 2,
+];
+impl RetainedEmbedding {
+    fn of(kind: &EmbeddingKind) -> Self {
+        match kind {
+            EmbeddingKind::Native { kind, row_bytes, vocab } => {
+                Self::Native { i: *kind, row_bytes: *row_bytes, vocab: *vocab }
+            }
+            EmbeddingKind::Compressed { bits, bias, group, vocab, offsets, .. } => {
+                Self::Compressed { bits: *bits, bias: *bias, group: *group, vocab: *vocab, offsets: *offsets }
+            }
+        }
+    }
 }
 impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
     pub(super) fn prefix_context(&self) -> &'ctx Context<'ctx> {
@@ -41,26 +57,25 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
         if !std::ptr::eq(descriptor.table, Rc::as_ref(&embedding)) {
             return Err(Error::InvalidProjectionShape);
         }
-        let extents = [
-            10240,
-            2560 * 80 * 34,
-            40960,
-            2560 * 80 * 34,
-            40960,
-            320 * 10240 * 2,
-            10240 * 320 * 2,
-            512 * 80 * 34,
-            512 * 80 * 34,
-            1024,
-            4 * 10240 * 2,
-        ];
+        Self::check_roles(context, &roles, &embedding)?;
+        let kind = RetainedEmbedding::of(&descriptor.kind);
+        Ok(Self { context, roles, embedding, kind })
+    }
+    fn check_roles(
+        context: &Context<'_>,
+        roles: &[Rc<DeviceBuffer<'ctx>>; 11],
+        embedding: &Rc<DeviceBuffer<'ctx>>,
+    ) -> Result<()> {
         for (i, b) in roles.iter().enumerate() {
-            checked(context, b, extents[i])?;
+            checked(context, b, ROLE_EXTENTS[i])?;
         }
-        checked(context, &embedding, embedding.bytes)?;
+        checked(context, embedding, embedding.bytes)?;
+        Self::reject_role_alias(roles, embedding)
+    }
+    fn reject_role_alias(roles: &[Rc<DeviceBuffer<'ctx>>; 11], embedding: &Rc<DeviceBuffer<'ctx>>) -> Result<()> {
         for (i, b) in roles.iter().enumerate() {
             let h = b.handle.ok_or(Error::ContextPoisoned)?;
-            for a in roles.iter().take(i).chain(std::iter::once(&embedding)) {
+            for a in roles.iter().take(i).chain(std::iter::once(embedding)) {
                 let other = a.handle.ok_or(Error::ContextPoisoned)?;
                 if h.overlaps(b.bytes, other, a.bytes)
                     && !(h.qwen_address() == other.qwen_address() && b.bytes == a.bytes)
@@ -69,38 +84,7 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
                 }
             }
         }
-
-        let kind = match &descriptor.kind {
-            EmbeddingKind::Native {
-                kind,
-                row_bytes,
-                vocab,
-            } => RetainedEmbedding::Native {
-                i: *kind,
-                row_bytes: *row_bytes,
-                vocab: *vocab,
-            },
-            EmbeddingKind::Compressed {
-                bits,
-                bias,
-                group,
-                vocab,
-                offsets,
-                ..
-            } => RetainedEmbedding::Compressed {
-                bits: *bits,
-                bias: *bias,
-                group: *group,
-                vocab: *vocab,
-                offsets: *offsets,
-            },
-        };
-        Ok(Self {
-            context,
-            roles,
-            embedding,
-            kind,
-        })
+        Ok(())
     }
     pub fn metadata_bytes(&self) -> usize {
         std::mem::size_of::<Self>() + 12 * 2 * std::mem::size_of::<usize>()
@@ -112,21 +96,8 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
         if c.is_poisoned() || c.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        let extents = [
-            10240,
-            2560 * 80 * 34,
-            40960,
-            2560 * 80 * 34,
-            40960,
-            320 * 10240 * 2,
-            10240 * 320 * 2,
-            512 * 80 * 34,
-            512 * 80 * 34,
-            1024,
-            4 * 10240 * 2,
-        ];
         for (i, b) in self.roles.iter().enumerate() {
-            checked(c, b, extents[i])?;
+            checked(c, b, ROLE_EXTENTS[i])?;
         }
         checked(c, &self.embedding, self.embedding.bytes)?;
         Ok(())
@@ -134,10 +105,7 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
     pub(super) fn loans(
         &self,
         context: &Context<'_>,
-    ) -> Result<(
-        OriginalMtpScalarWeights<'_, 'ctx>,
-        OriginalMtpEmbedding<'_, 'ctx>,
-    )> {
+    ) -> Result<(OriginalMtpScalarWeights<'_, 'ctx>, OriginalMtpEmbedding<'_, 'ctx>)> {
         self.validate_context(context)?;
         let r = &self.roles;
         let input = OriginalMtpPrefillWeights {
@@ -153,33 +121,15 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
             key_norm: &r[9],
         };
         let embedding = match self.kind {
-            RetainedEmbedding::Native {
-                i,
-                row_bytes,
-                vocab,
-            } => OriginalMtpEmbedding::native(&self.embedding, i, row_bytes, vocab)?,
-            RetainedEmbedding::Compressed {
-                bits,
-                bias,
-                group,
-                vocab,
-                offsets,
-            } => OriginalMtpEmbedding::compressed(
+            RetainedEmbedding::Native { i, row_bytes, vocab } => {
+                OriginalMtpEmbedding::native(&self.embedding, i, row_bytes, vocab)?
+            }
+            RetainedEmbedding::Compressed { bits, bias, group, vocab, offsets } => OriginalMtpEmbedding::compressed(
                 &self.embedding,
-                bits,
-                bias,
-                group,
-                vocab,
-                offsets,
+                crate::CompressedEmbedding { bits, bias, group, vocab, offsets },
             )?,
         };
-        Ok((
-            OriginalMtpScalarWeights {
-                input,
-                gr_inject: &r[10],
-            },
-            embedding,
-        ))
+        Ok((OriginalMtpScalarWeights { input, gr_inject: &r[10] }, embedding))
     }
     pub fn with_whole_loans<R>(
         &self,

@@ -1,0 +1,23 @@
+# ttt browser checks (Chromium 1148 via playwright 1.49.1, software GL, laptop; each page one run at a time, 2026-11-05)
+# first column: check_ttt.mjs (thirds probe, scripts/e2e/codex/tasks/ttt/hidden), second: check_ttt_v2.mjs (gap-clustering probe, docs/e2e-data/codex-compare)
+LELK-r1 check_ttt.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
+LELK-r1 check_ttt_v2.mjs rc=1 3 pass, 3 fail, SUMMARY 3/6
+LELK-r2 check_ttt.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
+LELK-r2 check_ttt_v2.mjs rc=1 3 pass, 3 fail, SUMMARY 3/6
+LELK-r3 check_ttt.mjs rc=1 2 pass, 0 fail, 
+LELK-r3 check_ttt_v2.mjs rc=1 2 pass, 0 fail, 
+LELG-r1 check_ttt.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
+LELG-r1 check_ttt_v2.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
+LELG-r2 check_ttt.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
+LELG-r2 check_ttt_v2.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
+LELG-r3 check_ttt.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
+LELG-r3 check_ttt_v2.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
+ALLDONE
+# repeats of check_ttt_v2.mjs on the two pages that varied
+LELK-r1 v2 rep1: SUMMARY 3/6 FAIL 3 row win via real clicks :: X's turn;FAIL 4 moves blocked after the win :: X's turn -> O's turn;FAIL 6 draw via real clicks :: X's turn;
+LELK-r2 v2 rep1: SUMMARY 4/6 FAIL 3 row win via real clicks :: X's turn;FAIL 4 moves blocked after the win :: X's turn -> X's turn;
+LELK-r1 v2 rep2: SUMMARY 3/6 FAIL 3 row win via real clicks :: X's turn;FAIL 4 moves blocked after the win :: X's turn -> O's turn;FAIL 6 draw via real clicks :: X's turn;
+LELK-r2 v2 rep2: SUMMARY 5/6 FAIL 6 draw via real clicks :: X's turn;
+ALLDONE
+# earlier sequential first run (two copies of the probe were running at once for some of the others: discarded): LELK-r2 v2 6/6, LELK-r1 v2 3/6
+# LELK-r3: both probes stop at check 3, Playwright: '<canvas> intercepts pointer events' (the HUD with the Restart button lies under the full-screen canvas), 30 s timeout

@@ -81,7 +81,10 @@ fn extents_that_do_not_fit_the_descriptor_are_refused_before_any_mapping() {
     let f = sparse_memfd(16, &[(0, 1)]);
     let g = governor();
     for bad in [vec![(1u64, PAGE)], vec![(15 * PAGE, 2 * PAGE)], vec![(0, 2 * PAGE), (PAGE, PAGE)]] {
-        let e = g.guard_archive_extents(f.as_fd(), 16 * PAGE, Some(&bad)).err().unwrap_or_else(|| panic!("{bad:?} accepted"));
+        let e = g
+            .guard_archive_extents(f.as_fd(), 16 * PAGE, Some(&bad))
+            .err()
+            .unwrap_or_else(|| panic!("{bad:?} accepted"));
         assert!(e.to_string().contains("extents are invalid"), "{e}");
     }
     assert_eq!(allocated(&f), PAGE);

@@ -1,12 +1,12 @@
 //! Per-call-site ledger of the device allocations made through `Context::allocate`, for the VRAM footprint audit.
 //!
 //! `LELEKA_VRAM_LEDGER=1` turns it on (default off: the hot path then costs one cached `bool` read). Every allocation
-//! records its call site (the innermost `leleka_*` frames of a captured backtrace); every free removes it. `report(label)`
-//! prints the live bytes per site that appeared or grew since the previous report, so a report after each opening stage
-//! is the stage's own account. Beside the requested bytes it prints the bytes the driver is estimated to reserve:
-//! on the WDDM laptop probe (`scripts/dev/alloc-granularity-probe.py`) an allocation above 1 MiB is rounded up to a
-//! multiple of 2 MiB (3 MiB takes 4 MiB, 2.5 MiB takes 4 MiB) while smaller ones are packed; the 5090 load ledger
-//! agrees (the 322.1 MiB token table takes 324 MiB). The estimate is the "granularity waste" column.
+//! records its call site (the innermost `leleka_*` frames of a captured backtrace); every free removes it.
+//! `report(label)` prints the live bytes per site that appeared or grew since the previous report, so a report after
+//! each opening stage is the stage's own account. Beside the requested bytes it prints the bytes the driver is
+//! estimated to reserve: on the WDDM laptop probe (`scripts/dev/alloc-granularity-probe.py`) an allocation above 1 MiB
+//! is rounded up to a multiple of 2 MiB (3 MiB takes 4 MiB, 2.5 MiB takes 4 MiB) while smaller ones are packed; the
+//! 5090 load ledger agrees (the 322.1 MiB token table takes 324 MiB). The estimate is the "granularity waste" column.
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -17,11 +17,7 @@ const TOP_SITES: usize = 24;
 
 /// Bytes of device memory the driver is estimated to reserve for one allocation of `bytes`.
 pub fn driver_bytes(bytes: usize) -> usize {
-    if bytes > PACKED_BELOW {
-        bytes.div_ceil(GRANULE) * GRANULE
-    } else {
-        bytes.next_multiple_of(256)
-    }
+    if bytes > PACKED_BELOW { bytes.div_ceil(GRANULE) * GRANULE } else { bytes.next_multiple_of(256) }
 }
 
 #[derive(Default, Clone)]
@@ -83,38 +79,18 @@ impl Ledger {
 
     /// The sites whose live bytes grew since the previous report, biggest first, as text. Marks them reported.
     pub(crate) fn report(&mut self, label: &str) -> String {
-        let live: usize = self.live_bytes();
-        let driver: usize = self.driver_estimate();
-        let reported_live: usize = self.sites.iter().map(|s| s.reported_live).sum();
-        let reported_driver: usize = self.sites.iter().map(|s| s.reported_driver).sum();
-        let mut grown: Vec<usize> = (0..self.sites.len()).filter(|&i| self.sites[i].live != self.sites[i].reported_live).collect();
+        let mut grown: Vec<usize> =
+            (0..self.sites.len()).filter(|&i| self.sites[i].live != self.sites[i].reported_live).collect();
         grown.sort_by_key(|&i| std::cmp::Reverse(self.sites[i].live.abs_diff(self.sites[i].reported_live)));
-        let mut text = format!(
-            "leleka-vram-ledger [{label}]: live {:.1} MiB requested / {:.1} MiB driver-estimated in {} allocations; since the last report {:+.1} MiB requested / {:+.1} MiB driver-estimated (granularity waste in the delta {:+.1} MiB), {} sites changed",
-            live as f64 / MIB,
-            driver as f64 / MIB,
-            self.live.len(),
-            (live as f64 - reported_live as f64) / MIB,
-            (driver as f64 - reported_driver as f64) / MIB,
-            ((driver as f64 - live as f64) - (reported_driver as f64 - reported_live as f64)) / MIB,
-            grown.len()
-        );
+        let mut text = self.report_header(label, grown.len());
         for &i in grown.iter().take(TOP_SITES) {
-            let s = &self.sites[i];
-            let d_live = s.live as f64 - s.reported_live as f64;
-            let d_driver = s.driver as f64 - s.reported_driver as f64;
-            let d_n = s.live_n as i64 - s.reported_n as i64;
-            text.push_str(&format!(
-                "\n  {:+9.1} MiB req {:+9.1} MiB drv  waste {:+7.1}  n {:+5}  {}",
-                d_live / MIB,
-                d_driver / MIB,
-                (d_driver - d_live) / MIB,
-                d_n,
-                s.key
-            ));
+            text.push_str(&site_line(&self.sites[i]));
         }
         if grown.len() > TOP_SITES {
-            let rest: f64 = grown[TOP_SITES..].iter().map(|&i| self.sites[i].live as f64 - self.sites[i].reported_live as f64).sum();
+            let rest: f64 = grown[TOP_SITES..]
+                .iter()
+                .map(|&i| self.sites[i].live as f64 - self.sites[i].reported_live as f64)
+                .sum();
             text.push_str(&format!("\n  {:+9.1} MiB req in {} more sites", rest / MIB, grown.len() - TOP_SITES));
         }
         for s in &mut self.sites {
@@ -124,6 +100,39 @@ impl Ledger {
         }
         text
     }
+    /// The first line of a report: the totals, the change since the last report and the number of changed sites.
+    fn report_header(&self, label: &str, changed: usize) -> String {
+        let live: usize = self.live_bytes();
+        let driver: usize = self.driver_estimate();
+        let reported_live: usize = self.sites.iter().map(|s| s.reported_live).sum();
+        let reported_driver: usize = self.sites.iter().map(|s| s.reported_driver).sum();
+        format!(
+            "leleka-vram-ledger [{label}]: live {:.1} MiB requested / {:.1} MiB driver-estimated in {} allocations; \
+             since the last report {:+.1} MiB requested / {:+.1} MiB driver-estimated (granularity waste in the delta \
+             {:+.1} MiB), {} sites changed",
+            live as f64 / MIB,
+            driver as f64 / MIB,
+            self.live.len(),
+            (live as f64 - reported_live as f64) / MIB,
+            (driver as f64 - reported_driver as f64) / MIB,
+            ((driver as f64 - live as f64) - (reported_driver as f64 - reported_live as f64)) / MIB,
+            changed
+        )
+    }
+}
+/// The report line of one changed site.
+fn site_line(s: &Site) -> String {
+    let d_live = s.live as f64 - s.reported_live as f64;
+    let d_driver = s.driver as f64 - s.reported_driver as f64;
+    let d_n = s.live_n as i64 - s.reported_n as i64;
+    format!(
+        "\n  {:+9.1} MiB req {:+9.1} MiB drv  waste {:+7.1}  n {:+5}  {}",
+        d_live / MIB,
+        d_driver / MIB,
+        (d_driver - d_live) / MIB,
+        d_n,
+        s.key
+    )
 }
 
 /// The call site of an allocation from `Backtrace` text: the innermost frames of this workspace's crates, past the
@@ -131,28 +140,40 @@ impl Ledger {
 pub(crate) fn site_key(trace: &str) -> String {
     let mut frames: Vec<String> = Vec::new();
     for line in trace.lines() {
-        let line = line.trim_start();
-        let Some((number, symbol)) = line.split_once(':') else { continue };
-        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let symbol = symbol.trim();
-        let symbol = match symbol.rfind("::h") {
-            Some(at) if symbol.len() - at == 19 && symbol[at + 3..].bytes().all(|b| b.is_ascii_hexdigit()) => &symbol[..at],
-            _ => symbol,
-        };
-        if !(symbol.starts_with("leleka_") || symbol.starts_with("<leleka_")) {
-            continue;
-        }
-        if symbol.contains("vram_ledger") || symbol.ends_with("Context::allocate") || symbol.ends_with("Context::allocate_inner") {
-            continue;
-        }
+        let Some(symbol) = workspace_symbol(line) else { continue };
         frames.push(symbol.replace("leleka_runtime::qwen_forward::", "rt::").replace("leleka_cuda_driver::", "drv::"));
         if frames.len() == 4 {
             break;
         }
     }
     if frames.is_empty() { "unknown".to_owned() } else { frames.join(" < ") }
+}
+/// The symbol of a numbered `Backtrace` line, hash stripped, when it belongs to this workspace and is neither the
+/// ledger nor the allocator.
+fn workspace_symbol(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    let (number, symbol) = line.split_once(':')?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let symbol = strip_hash(symbol.trim());
+    if !(symbol.starts_with("leleka_") || symbol.starts_with("<leleka_")) {
+        return None;
+    }
+    if symbol.contains("vram_ledger")
+        || symbol.ends_with("Context::allocate")
+        || symbol.ends_with("Context::allocate_inner")
+    {
+        return None;
+    }
+    Some(symbol)
+}
+/// The symbol without its `::h<16 hex digits>` hash suffix.
+fn strip_hash(symbol: &str) -> &str {
+    match symbol.rfind("::h") {
+        Some(at) if symbol.len() - at == 19 && symbol[at + 3..].bytes().all(|b| b.is_ascii_hexdigit()) => &symbol[..at],
+        _ => symbol,
+    }
 }
 
 fn state() -> &'static Mutex<Ledger> {
@@ -252,16 +273,23 @@ mod tests {
 
     #[test]
     fn the_site_key_is_the_innermost_workspace_frames_past_the_allocator() {
-        let trace = "   0: leleka_cuda_driver::vram_ledger::note_alloc::h0123456789abcdef\n\
-                     \x20            at ./crates/cuda-driver/src/vram_ledger.rs:1\n\
-                     \x20  1: leleka_cuda_driver::Context::allocate::hfedcba9876543210\n\
-                     \x20  2: leleka_runtime::qwen_forward::dense_weight_cache::DenseWeightCache::add::h0011223344556677\n\
-                     \x20  3: leleka_runtime::qwen_forward::dense_weight_cache::DenseWeightCache::new_with_selected::{{closure}}::h8899aabbccddeeff\n\
-                     \x20  4: core::ops::function::FnOnce::call_once::h0000000000000000\n\
-                     \x20  5: leleka_runtime::qwen_forward::original_serve_stack::OriginalServeStack::open::h1111111111111111\n";
+        let trace = concat!(
+            "   0: leleka_cuda_driver::vram_ledger::note_alloc::h0123456789abcdef\n",
+            "             at ./crates/cuda-driver/src/vram_ledger.rs:1\n",
+            "   1: leleka_cuda_driver::Context::allocate::hfedcba9876543210\n",
+            "   2: leleka_runtime::qwen_forward::dense_weight_cache::DenseWeightCache::add::h0011223344556677\n",
+            "   3: leleka_runtime::qwen_forward::dense_weight_cache::DenseWeightCache::new_with_selected::",
+            "{{closure}}::h8899aabbccddeeff\n",
+            "   4: core::ops::function::FnOnce::call_once::h0000000000000000\n",
+            "   5: leleka_runtime::qwen_forward::original_serve_stack::OriginalServeStack::open::h1111111111111111\n",
+        );
         assert_eq!(
             site_key(trace),
-            "rt::dense_weight_cache::DenseWeightCache::add < rt::dense_weight_cache::DenseWeightCache::new_with_selected::{{closure}} < rt::original_serve_stack::OriginalServeStack::open"
+            concat!(
+                "rt::dense_weight_cache::DenseWeightCache::add < ",
+                "rt::dense_weight_cache::DenseWeightCache::new_with_selected::{{closure}} < ",
+                "rt::original_serve_stack::OriginalServeStack::open"
+            )
         );
         assert_eq!(site_key("nothing useful"), "unknown");
     }

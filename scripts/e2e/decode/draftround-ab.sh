@@ -9,8 +9,8 @@
 # BLOCKS="1 2 3 4 5": odd block runs a then b, even block b then a (alternating order). A block is the unit of pairing.
 # PROFILE=1: every run also loads the CUPTI tracer and writes one 20 s window over turn 5 (dir <run>/win-turn5.lct); the window perturbs the run slightly, profile runs are not A/B data.
 set -uo pipefail
-DR=/data/leleka-e2e/draft-round
-D=/data/leleka-e2e/decode/dt
+DR=${DR:-/data/leleka-e2e/draft-round}   # tools + MANIFEST.sha256; override to run from another tree
+D=${D:-/data/leleka-e2e/decode/dt}          # binaries (dt/<name>), dt/tools, dt/scripts; override to run from another tree
 LOCK=/data/leleka-e2e/gpu.lock
 OUTR=${OUTR:?OUTR}
 CORPUS=/data/leleka-e2e/decode/corpus/src/crates

@@ -1,0 +1,119 @@
+//! Moved out of the parent module by STRA-338: impl OriginalVerifier, fn graph_oom_at.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
+    /// Record the T-token window graph for `t` (split windows use two groups).
+    /// `resources` is this graph's own aggregate (its head rows hold `t` rows).
+    pub fn record_literal_window(
+        &mut self,
+        t: usize,
+        resources: OriginalVerifyWindowResources<'a, 'ctx>,
+        policy: WindowPolicy,
+    ) -> Result<()> {
+        policy.validate_selected()?;
+        if resources.rows() != t {
+            return Err(Error::InvalidQwenShape);
+        }
+        let mut policy = policy;
+        resolve_cluster_topk(&resources, &mut policy)?;
+        resolve_sm120_switches(&resources, &mut policy)?;
+        let ple = resources.verifier_journal().has_ple();
+        let roles = pcie_role_bytes(&resources, policy.pcie_mode)?;
+        self.set_pcie_mode(policy.pcie_mode, roles)?;
+        // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
+        let mut resources = resources;
+        resources.prepare(&policy)?;
+        // SIDE_MIXER: this recording's capture creates the two side streams (a split window just leaves them unused)
+        crate::original_gpu_schedule::set_side_streams_wanted(policy.side_mixer);
+        let recorded = self.record_window(t, resources, |capture, resources, groups| {
+            // The recorder re-validates the shape; the groups come from `set_split`.
+            let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy };
+            record_window(&mut ops, &policy, t, groups, ple)
+        });
+        crate::original_gpu_schedule::set_side_streams_wanted(false);
+        recorded
+    }
+    /// Record every T = 1..=max_t window graph and the real accepted-prefix commit
+    /// graph, in Original's order, BEFORE the first `run`. `window(t)` supplies each
+    /// graph's aggregate. All-or-nothing: the first unbound producer or admission
+    /// failure returns its error and `run` stays refused (`commit` is absent).
+    pub fn record_all(
+        &mut self,
+        policy: WindowPolicy,
+        mut window: impl FnMut(usize) -> Result<OriginalVerifyWindowResources<'a, 'ctx>>,
+        commit: OriginalVerifyWindowResources<'a, 'ctx>,
+    ) -> Result<()> {
+        policy.validate_selected()?;
+        let max_t = self.bank()?.geometry().max_t;
+        for t in 1..=max_t {
+            self.record_literal_window(t, window(t)?, policy).map_err(|e| graph_oom_at(e, t))?;
+        }
+        // The K/V half of a verifier commit is host publication of the mapped journal; the commit
+        // graph itself is GDN layer replay + QSA tail restore + re-append (+ PLE history).
+        self.record_commit(commit, |_, _, _| Ok(())).map_err(|e| graph_oom_at(e, 0))
+    }
+}
+
+/// The cluster top-k needs sm_90+ and a sealed module; anything else keeps the Original's qsa_topk_ref.
+fn resolve_cluster_topk(resources: &OriginalVerifyWindowResources<'_, '_>, policy: &mut WindowPolicy) -> Result<()> {
+    if policy.qsa.cluster_topk {
+        let cc = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+        policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| {
+            eprintln!(
+                "leleka-serve qsa decode top-k: {} (compute capability {cc})",
+                if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }
+            )
+        });
+    }
+    Ok(())
+}
+
+/// The sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per
+/// recording.
+fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, policy: &mut WindowPolicy) -> Result<()> {
+    let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+    let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
+    let want = sm120::Sm120Switches::from_env(major, minor);
+    policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
+    policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
+    policy.side_mixer = policy.side_mixer || want.side_mixer;
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        eprintln!(
+            "leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side_mixer={} \
+             (compute capability {major}.{minor}, requested {want:?})",
+            policy.qsa.attn_daily, policy.gu_swiglu, policy.side_mixer
+        )
+    });
+    Ok(())
+}
+
+/// The per-layer gate/up/down role bytes of the experts for the copy-kernel pcie mode 2, else none.
+fn pcie_role_bytes(
+    resources: &OriginalVerifyWindowResources<'_, '_>,
+    pcie_mode: u8,
+) -> Result<Option<[[usize; 3]; WINDOW_LAYERS]>> {
+    if pcie_mode != 2 {
+        return Ok(None);
+    }
+    let mut roles = [[0usize; 3]; WINDOW_LAYERS];
+    for (layer, r) in roles.iter_mut().enumerate() {
+        *r = resources.experts.role_bytes(layer)?;
+    }
+    Ok(Some(roles))
+}
+
+/// A graph instantiate that ran out of device memory, named by the graph that did not fit (`window` = its T, 0 = the
+/// commit graph). Any other error, and an out-of-memory that came with a cleanup failure (`Multiple`), stays as it
+/// is.
+pub(crate) fn graph_oom_at(error: Error, window: usize) -> Error {
+    if crate::original_gpu_schedule::is_graph_out_of_memory(&error) {
+        Error::GraphOutOfMemory { window }
+    } else {
+        error
+    }
+}

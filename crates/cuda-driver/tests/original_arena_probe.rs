@@ -9,11 +9,21 @@ fn arena_probe() {
     let device = driver.device(0).expect("device 0");
     let context = device.create_context(budget << 30).expect("context");
     eprintln!("PROBE context ok budget={budget}GiB");
-    let mut workspace = context.native_integer_iq3_mmq_original_formats_workspace().map_err(|e| { eprintln!("PROBE workspace err: {e:?}"); e }).expect("workspace");
+    let mut workspace = context
+        .native_integer_iq3_mmq_original_formats_workspace()
+        .map_err(|e| {
+            eprintln!("PROBE workspace err: {e:?}");
+            e
+        })
+        .expect("workspace");
     eprintln!("PROBE workspace ok");
     match workspace.enable_original_expert_group_arena(capacity) {
         Ok(()) => eprintln!("PROBE arena ok capacity={capacity}"),
-        Err(e) => { eprintln!("PROBE arena ERR: {e:?}"); let _ = workspace.close(); panic!("arena failed: {e:?}"); }
+        Err(e) => {
+            eprintln!("PROBE arena ERR: {e:?}");
+            let _ = workspace.close();
+            panic!("arena failed: {e:?}");
+        }
     }
     let _ = workspace.close();
 }

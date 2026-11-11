@@ -1,11 +1,11 @@
 //! A bounded ledger of generation identities.
 //!
-//! The runtime refuses an identity it has already accepted (`generation_not_replayed`): a request id may have had visible effects,
-//! so a repeated one must never run twice. Remembering every identity for the life of a runtime epoch caps the number of
-//! generations a process can serve; the first deployment limit was 256, which an agent session exhausts in minutes. This ledger
-//! keeps the most recent [`RecentIds::capacity`] identities and forgets the oldest first. Identities are random UUIDs minted per
-//! attempt, so a repeat is only possible within a short window; the window is large enough that a client retry or a duplicated
-//! delivery is always caught.
+//! The runtime refuses an identity it has already accepted (`generation_not_replayed`): a request id may have had
+//! visible effects, so a repeated one must never run twice. Remembering every identity for the life of a runtime epoch
+//! caps the number of generations a process can serve; the first deployment limit was 256, which an agent session
+//! exhausts in minutes. This ledger keeps the most recent [`RecentIds::capacity`] identities and forgets the oldest
+//! first. Identities are random UUIDs minted per attempt, so a repeat is only possible within a short window; the
+//! window is large enough that a client retry or a duplicated delivery is always caught.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -46,8 +46,8 @@ impl RecentIds {
         self.set.contains(id)
     }
 
-    /// Remember `id`, forgetting the oldest identity when the ledger is full. Returns false (and changes nothing) when `id` is
-    /// already remembered.
+    /// Remember `id`, forgetting the oldest identity when the ledger is full. Returns false (and changes nothing) when
+    /// `id` is already remembered.
     pub fn insert(&mut self, id: &str) -> bool {
         if self.set.contains(id) {
             return false;

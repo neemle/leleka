@@ -1,6 +1,6 @@
 //! Literal selected Original decode F32 sigmoid/multiply, not the DOUBLE fallback
 //! or prompt FP16 gate. The caller retains actual full finite readbacks.
-use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
+use crate::qsa_prompt_attention_ffi::{Arg, Arguments, LaunchGeometry, Module};
 use crate::qsa_prompt_kv::checked;
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 
@@ -21,50 +21,13 @@ impl<'ctx> QsaNativeGate<'ctx> {
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(RESERVE)
-            .is_none_or(|n| n > context.budget_bytes())
+        if context.allocated_bytes().checked_add(RESERVE).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < RESERVE
         {
             return Err(Error::BudgetExceeded);
         }
-        let guard = match context.enter() {
-            Ok(guard) => guard,
-            Err(error) => {
-                context.poison();
-                context.retain_driver();
-                return Err(error);
-            }
-        };
-        let loaded = Module::load(
-            include_bytes!("qsa_native_gate.ptx"),
-            &[c"leleka_qsa_native_gate"],
-        );
-        let pop = guard.finish();
-        let module = match loaded {
-            Ok(module) => {
-                if let Err(error) = pop {
-                    context.poison();
-                    context.retain_driver();
-                    std::mem::forget(module);
-                    return Err(error);
-                }
-                module
-            }
-            Err(error) => {
-                if pop.is_err() {
-                    context.poison();
-                    context.retain_driver();
-                }
-                return combine(Err(error), pop);
-            }
-        };
-        let owner = Self {
-            context,
-            module: Some(module),
-            failed: false,
-        };
+        let module = load_gate_module(context)?;
+        let owner = Self { context, module: Some(module), failed: false };
         if context.memory_info()?.0 < RESERVE {
             return combine(Err(Error::BudgetExceeded), owner.close());
         }
@@ -89,28 +52,8 @@ impl<'ctx> QsaNativeGate<'ctx> {
         if self.is_failed() {
             return Err(Error::ContextPoisoned);
         }
-        workspace.validate_context(self.context)?;
-        checked(self.context, attention, BYTES)?;
-        checked(self.context, gate, BYTES)?;
-        checked(self.context, output, BYTES)?;
-        let handles = [
-            attention.handle.ok_or(Error::ContextPoisoned)?,
-            gate.handle.ok_or(Error::ContextPoisoned)?,
-            output.handle.ok_or(Error::ContextPoisoned)?,
-        ];
-        for (i, h) in handles.iter().enumerate() {
-            workspace.reject_alias(*h, BYTES)?;
-            for other in &handles[..i] {
-                if h.overlaps(BYTES, *other, BYTES) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-        }
-        let mut arguments = Arguments::new(vec![
-            Arg::U64(handles[0].qwen_address()),
-            Arg::U64(handles[1].qwen_address()),
-            Arg::U64(handles[2].qwen_address()),
-        ])?;
+        let handles = self.admit_operands(workspace, attention, gate, output)?;
+        let mut arguments = Arguments::new(Vec::from(handles.map(|h| Arg::U64(h.qwen_address()))))?;
         let blas = workspace.blas()?;
         let guard = match self.context.enter() {
             Ok(guard) => guard,
@@ -123,18 +66,61 @@ impl<'ctx> QsaNativeGate<'ctx> {
             }
         };
         let dependency = self.context.driver.api.synchronize();
-        let launch = dependency.and_then(|()| {
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                0,
-                [24, 1, 1],
-                256,
-                0,
-                blas.stream(),
-                &mut arguments,
-            )
-        });
+        let launch = dependency.and_then(|()| self.launch_gate(blas.stream(), &mut arguments));
         let sync = blas.synchronize();
         let pop = guard.finish();
+        self.settle_launch(workspace, (launch, sync, pop), arguments)
+    }
+    fn launch_gate(&self, stream: usize, arguments: &mut Arguments) -> Result<()> {
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+            0,
+            LaunchGeometry::new([24, 1, 1], 256, 0),
+            stream,
+            arguments,
+        )
+    }
+    /// All three operands are this context's whole 6144-word owners and none aliases the workspace or another operand.
+    fn admit_operands(
+        &self,
+        workspace: &NativeBatchWorkspace<'ctx>,
+        attention: &DeviceBuffer<'_>,
+        gate: &DeviceBuffer<'_>,
+        output: &DeviceBuffer<'_>,
+    ) -> Result<[crate::ffi::BufferHandle; 3]> {
+        workspace.validate_context(self.context)?;
+        checked(self.context, attention, BYTES)?;
+        checked(self.context, gate, BYTES)?;
+        checked(self.context, output, BYTES)?;
+        let handles = [
+            attention.handle.ok_or(Error::ContextPoisoned)?,
+            gate.handle.ok_or(Error::ContextPoisoned)?,
+            output.handle.ok_or(Error::ContextPoisoned)?,
+        ];
+        Self::reject_operand_aliases(workspace, &handles)?;
+        Ok(handles)
+    }
+    /// No operand overlaps the workspace or an earlier operand.
+    fn reject_operand_aliases(
+        workspace: &NativeBatchWorkspace<'ctx>,
+        handles: &[crate::ffi::BufferHandle; 3],
+    ) -> Result<()> {
+        for (i, h) in handles.iter().enumerate() {
+            workspace.reject_alias(*h, BYTES)?;
+            for other in &handles[..i] {
+                if h.overlaps(BYTES, *other, BYTES) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Keeps the arguments alive when the stream or context state is unknown and marks the owners failed on any error.
+    fn settle_launch(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        (launch, sync, pop): (Result<()>, Result<()>, Result<()>),
+        arguments: Arguments,
+    ) -> Result<()> {
         if sync.is_err() || pop.is_err() {
             std::mem::forget(arguments);
         }
@@ -179,5 +165,37 @@ impl<'ctx> QsaNativeGate<'ctx> {
 impl Drop for QsaNativeGate<'_> {
     fn drop(&mut self) {
         let _ = self.close_inner();
+    }
+}
+
+/// Enters the context and loads the gate module there; a failed pop poisons the context and retains the driver.
+fn load_gate_module(context: &Context<'_>) -> Result<Module> {
+    let guard = match context.enter() {
+        Ok(guard) => guard,
+        Err(error) => {
+            context.poison();
+            context.retain_driver();
+            return Err(error);
+        }
+    };
+    let loaded = Module::load(include_bytes!("qsa_native_gate.ptx"), &[c"leleka_qsa_native_gate"]);
+    let pop = guard.finish();
+    match loaded {
+        Ok(module) => {
+            if let Err(error) = pop {
+                context.poison();
+                context.retain_driver();
+                std::mem::forget(module);
+                return Err(error);
+            }
+            Ok(module)
+        }
+        Err(error) => {
+            if pop.is_err() {
+                context.poison();
+                context.retain_driver();
+            }
+            combine(Err(error), pop)
+        }
     }
 }

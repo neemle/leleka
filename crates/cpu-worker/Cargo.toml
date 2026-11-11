@@ -16,6 +16,7 @@ leleka-cpu-sys = { path = "../cpu-sys" }
 leleka-gguf = { path = "../gguf" }
 leleka-gptoss = { path = "../gptoss" }
 leleka-tokenizer = { path = "../tokenizer" }
+leleka-worker-protocol = { path = "../worker-protocol" }
 
 [lints]
 workspace = true

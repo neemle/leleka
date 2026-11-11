@@ -1,16 +1,21 @@
-//! How many CPU expert workers to start by default (docs/upstream-port-plan.md row 2.3; upstream `pool_plan.hpp`, commit `5ece068f`).
+//! How many CPU expert workers to start by default (docs/upstream-port-plan.md row 2.3; upstream `pool_plan.hpp`,
+//! commit `5ece068f`).
 //!
-//! Pure arithmetic on a CPU description, unit tested on mock CPUs. The plan is opt-in (`LELEKA_CPU_POOL_PLAN=on`): the stack's default stays the
-//! Original's 15 until the plan has a paired A/B on the machine it changes. On the 16-core 9950X3D of the server the plan gives 15 as well.
+//! Pure arithmetic on a CPU description, unit tested on mock CPUs. The plan is opt-in (`LELEKA_CPU_POOL_PLAN=on`):
+//! the stack's default stays the Original's 15 until the plan has a paired A/B on the machine it changes. On the
+//! 16-core 9950X3D of the server the plan gives 15 as well.
 //!
-//! Why a plan and not "every physical core but the host's": the pool's workers spin while they wait, so a worker without a core of its own takes
-//! cycles from one that has one (a bigger count is slower, not just useless); the kernel is DRAM-bound, past the memory system's width more cores
-//! add nothing and the barrier at the end of every layer waits for more threads; a container limited by a CFS quota still shows every core of the
-//! machine. The pool refuses more than 15 workers (`NativePool::new`), so the count handed to the pool is also capped at [`POOL_MAX_WORKERS`].
+//! Why a plan and not "every physical core but the host's": the pool's workers spin while they wait, so a worker
+//! without a core of its own takes cycles from one that has one (a bigger count is slower, not just useless); the
+//! kernel is DRAM-bound, past the memory system's width more cores add nothing and the barrier at the end of every
+//! layer waits for more threads; a container limited by a CFS quota still shows every core of the machine. The pool
+//! refuses more than 15 workers (`NativePool::new`), so the count handed to the pool is also capped at
+//! [`POOL_MAX_WORKERS`].
 
 /// The pool's own ceiling (`NativePool::new` refuses more).
 pub const POOL_MAX_WORKERS: usize = 15;
-/// Upstream's measured cap of a default count (`kPoolWorkersCap`); above the pool's ceiling here, kept so the mock-CPU tests match upstream's.
+/// Upstream's measured cap of a default count (`kPoolWorkersCap`); above the pool's ceiling here, kept so the
+/// mock-CPU tests match upstream's.
 pub const WORKERS_CAP: usize = 32;
 /// A CPU with at least this many workers keeps [`RESERVE`] cores free for the engine's other threads.
 pub const RESERVE_FROM: usize = 16;
@@ -21,7 +26,8 @@ pub const RESERVE: usize = 1;
 pub struct PoolPlanInput {
     /// Logical processors this process may run on.
     pub logical: usize,
-    /// Physical cores this process may use per CPU package, the host thread's package first (its own core is counted); empty = unknown.
+    /// Physical cores this process may use per CPU package, the host thread's package first (its own core is
+    /// counted); empty = unknown.
     pub cores_per_package: Vec<usize>,
     /// CPUs a container quota allows (cgroup `cpu.max`); 0 = no quota.
     pub cpu_quota: f64,
@@ -43,16 +49,30 @@ pub struct PoolPlan {
     pub limit: &'static str,
 }
 
-pub fn plan_pool_workers(input: &PoolPlanInput) -> PoolPlan {
+/// A worker count and what bounded it.
+#[derive(Clone, Copy)]
+struct Bound {
+    n: usize,
+    limit: &'static str,
+}
+
+/// Physical cores counted, those of the host's package, the package count and whether the layout was known.
+fn core_layout(input: &PoolPlanInput) -> (usize, usize, usize, bool) {
     let mut cores: usize = input.cores_per_package.iter().sum();
     let mut local = input.cores_per_package.first().copied().unwrap_or(0);
     let packages = input.cores_per_package.len().max(1);
     let known = !input.cores_per_package.is_empty() && cores > 0;
     if !known {
-        // The OS did not say which logical processors share a core: counting every one as a core is what put a 256-thread machine at 255 workers.
+        // The OS did not say which logical processors share a core: counting every one as a core is what put a
+        // 256-thread machine at 255 workers.
         cores = if input.logical >= 16 { input.logical / 2 } else { input.logical };
         local = cores;
     }
+    (cores, local, packages, known)
+}
+
+/// Every physical core of the host's package but the host's, minus the reserve on a big CPU.
+fn base_bound(local: usize, packages: usize, known: bool) -> Bound {
     let mut limit = "every physical core but the host's";
     let mut n = local.saturating_sub(1).max(1); // the host thread has the first core
     if !known {
@@ -66,26 +86,38 @@ pub fn plan_pool_workers(input: &PoolPlanInput) -> PoolPlan {
             limit = "physical cores, one kept free";
         }
     }
+    Bound { n, limit }
+}
+
+/// A hybrid CPU with more E-cores than P-cores: the P-cores but the host's plus half of the E-cores.
+fn cap_hybrid(input: &PoolPlanInput, b: Bound) -> Bound {
     if input.p_cores > 0 && input.e_cores > input.p_cores {
-        // a hybrid CPU with more E-cores than P-cores: the P-cores but the host's plus half of the E-cores
         let h = (input.p_cores - 1 + input.e_cores / 2).max(1);
-        if h < n {
-            n = h;
-            limit = "the performance cores and half of the efficiency cores";
+        if h < b.n {
+            return Bound { n: h, limit: "the performance cores and half of the efficiency cores" };
         }
     }
+    b
+}
+
+/// A container CPU quota below the count.
+fn cap_quota(input: &PoolPlanInput, b: Bound) -> Bound {
     if input.cpu_quota > 0.0 {
         let q = ((input.cpu_quota as usize).saturating_sub(1)).max(1);
-        if q < n {
-            n = q;
-            limit = "the container's CPU quota";
+        if q < b.n {
+            return Bound { n: q, limit: "the container's CPU quota" };
         }
     }
-    if n > WORKERS_CAP {
-        n = WORKERS_CAP;
-        limit = "the measured cap";
+    b
+}
+
+pub fn plan_pool_workers(input: &PoolPlanInput) -> PoolPlan {
+    let (cores, local, packages, known) = core_layout(input);
+    let mut b = cap_quota(input, cap_hybrid(input, base_bound(local, packages, known)));
+    if b.n > WORKERS_CAP {
+        b = Bound { n: WORKERS_CAP, limit: "the measured cap" };
     }
-    PoolPlan { workers: n.max(1), cores, cores_local: local, packages, topology_known: known, limit }
+    PoolPlan { workers: b.n.max(1), cores, cores_local: local, packages, topology_known: known, limit: b.limit }
 }
 
 /// The CPU this process runs on, as far as this build can read it.
@@ -155,7 +187,11 @@ mod tests {
         let two = cpu(256, &[64, 64]);
         assert_eq!(workers(&two), WORKERS_CAP);
         assert_eq!((plan_pool_workers(&two).packages, plan_pool_workers(&two).cores), (2, 128));
-        assert_eq!(workers(&cpu(80, &[20, 20])), 18, "2x20 cores: the host's socket only, minus the host and the reserve");
+        assert_eq!(
+            workers(&cpu(80, &[20, 20])),
+            18,
+            "2x20 cores: the host's socket only, minus the host and the reserve"
+        );
         assert_eq!(workers(&cpu(48, &[6, 18])), 5, "a smaller host socket decides");
     }
 

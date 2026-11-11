@@ -1,10 +1,6 @@
-#![cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 
-use leleka_cuda_driver::{Context, Device, DeviceBuffer, Driver, Error};
+use leleka_cuda_driver::{Context, Device, DeviceBuffer, Driver, Error, MatvecDims};
 
 // Recorded binary32 expectations, independent of wrapper code and PTX output.
 const ARITHMETIC: &[(&[u32], &[u32], u32)] = &[
@@ -54,11 +50,7 @@ fn rounded_add(a: f32, b: f32) -> f32 {
 fn oracle(case: &MatvecCase) -> Vec<f32> {
     case.matrix
         .chunks_exact(case.vector.len())
-        .map(|row| {
-            row.iter()
-                .zip(&case.vector)
-                .fold(0.0f32, |s, (&a, &b)| rounded_add(s, rounded_product(a, b)))
-        })
+        .map(|row| row.iter().zip(&case.vector).fold(0.0f32, |s, (&a, &b)| rounded_add(s, rounded_product(a, b))))
         .collect()
 }
 
@@ -103,9 +95,7 @@ fn finish(context: Context<'_>) {
 fn double_output(context: &Context<'_>, input: &DeviceBuffer<'_>, values: &[f32]) {
     let expected: Vec<_> = values.iter().map(|&v| rounded_add(v, v)).collect();
     let mut output = upload(context, &vec![f32::NAN; values.len()]);
-    context
-        .vector_add_f32(input, input, &mut output)
-        .expect("interleaved add");
+    context.vector_add_f32(input, input, &mut output).expect("interleaved add");
     assert_output(&output, &expected);
     output.release().expect("interleaved output free");
     println!("VECTOR PASS count={} interleaved=true", values.len());
@@ -128,11 +118,7 @@ fn execute_matvec(context: &Context<'_>, case: &MatvecCase, interleave: bool) {
     vector.release().expect("vector free");
     output.release().expect("output free");
     assert_eq!(context.allocated_bytes(), 0);
-    println!(
-        "MATVEC PASS rows={} columns={}",
-        expected.len(),
-        case.vector.len()
-    );
+    println!("MATVEC PASS rows={} columns={}", expected.len(), case.vector.len());
 }
 
 fn launch_matvec(
@@ -146,20 +132,14 @@ fn launch_matvec(
             inputs[0],
             inputs[1],
             output,
-            case.matrix.len() / case.vector.len(),
-            case.vector.len(),
+            MatvecDims { rows: case.matrix.len() / case.vector.len(), columns: case.vector.len() },
         )
         .expect("installed-driver matvec launch, sync and restoration");
 }
 
 fn arithmetic(device: &Device<'_>) {
     assert_eq!(rounded_add(rounded_add(16777216.0, -16777216.0), 1.0), 1.0);
-    assert_eq!(
-        f32::from_bits(0x3f800001)
-            .mul_add(f32::from_bits(0x3f7ffffe), -1.0)
-            .to_bits(),
-        0xa8800000
-    );
+    assert_eq!(f32::from_bits(0x3f800001).mul_add(f32::from_bits(0x3f7ffffe), -1.0).to_bits(), 0xa8800000);
     for (index, &(a, b, expected)) in ARITHMETIC.iter().enumerate() {
         let case = MatvecCase {
             matrix: a.iter().map(|&bits| f32::from_bits(bits)).collect(),
@@ -178,9 +158,7 @@ fn rectangular_case(rows: usize, columns: usize, offset: f32) -> MatvecCase {
         matrix: (0..rows)
             .flat_map(|r| (0..columns).map(move |c| offset + r as f32 * 0.25 + c as f32 * 0.125))
             .collect(),
-        vector: (0..columns)
-            .map(|c| (c as f32 + 1.0) * if c.is_multiple_of(2) { 0.5 } else { -0.5 })
-            .collect(),
+        vector: (0..columns).map(|c| (c as f32 + 1.0) * if c.is_multiple_of(2) { 0.5 } else { -0.5 }).collect(),
     }
 }
 
@@ -192,9 +170,7 @@ fn shapes(device: &Device<'_>) {
             finish(context);
         }
     }
-    let context = device
-        .create_context(65536)
-        .expect("larger partial block context");
+    let context = device.create_context(65536).expect("larger partial block context");
     execute_matvec(&context, &rectangular_case(1025, 7, 1.0), false);
     finish(context);
 }
@@ -205,7 +181,7 @@ fn shared_input(device: &Device<'_>) {
     let mut output = upload(&context, &[f32::NAN]);
     assert_eq!(context.allocated_bytes(), 16, "shared input charged once");
     context
-        .matvec_f32(&input, &input, &mut output, 1, 3)
+        .matvec_f32(&input, &input, &mut output, MatvecDims { rows: 1, columns: 3 })
         .expect("shared immutable input");
     assert_output(&output, &[14.0]);
     assert_eq!(read(&input), bytes(&[1.0, -2.0, 3.0]));
@@ -220,11 +196,11 @@ fn foreign_refusal(first: &Context<'_>, second: &Context<'_>) {
     let vector = upload(second, &[3.0]);
     let mut output = upload(second, &[-0.0]);
     assert_eq!(
-        second.matvec_f32(&matrix, &vector, &mut output, 1, 1),
+        second.matvec_f32(&matrix, &vector, &mut output, MatvecDims { rows: 1, columns: 1 }),
         Err(Error::ContextMismatch)
     );
     assert_eq!(
-        second.matvec_f32(&vector, &vector, &mut output, 0, 1),
+        second.matvec_f32(&vector, &vector, &mut output, MatvecDims { rows: 0, columns: 1 }),
         Err(Error::InvalidMatvecShape)
     );
     assert_eq!(read(&output), bytes(&[-0.0]), "refusals preserve output");
@@ -237,12 +213,8 @@ fn foreign_refusal(first: &Context<'_>, second: &Context<'_>) {
 }
 
 fn two_contexts(device: &Device<'_>) {
-    let first = device
-        .create_context(65536)
-        .expect("first concurrent context");
-    let second = device
-        .create_context(65536)
-        .expect("second concurrent context");
+    let first = device.create_context(65536).expect("first concurrent context");
+    let second = device.create_context(65536).expect("second concurrent context");
     foreign_refusal(&first, &second);
     for _ in 0..2 {
         execute_matvec(&first, &rectangular_case(129, 3, 1.0), true);
@@ -253,24 +225,16 @@ fn two_contexts(device: &Device<'_>) {
 }
 
 fn vector_case(device: &Device<'_>, count: usize) {
-    let pairs: Vec<_> = (0..count)
-        .map(|i| ADD_INPUTS[i % ADD_INPUTS.len()])
-        .collect();
+    let pairs: Vec<_> = (0..count).map(|i| ADD_INPUTS[i % ADD_INPUTS.len()]).collect();
     let a: Vec<_> = pairs.iter().map(|&(a, _)| f32::from_bits(a)).collect();
     let b: Vec<_> = pairs.iter().map(|&(_, b)| f32::from_bits(b)).collect();
     let expected: Vec<_> = a.iter().zip(&b).map(|(&a, &b)| rounded_add(a, b)).collect();
-    assert_eq!(
-        expected[0].to_bits(),
-        0x80000000,
-        "negative-zero add reference"
-    );
+    assert_eq!(expected[0].to_bits(), 0x80000000, "negative-zero add reference");
     let context = device.create_context(count * 12).expect("vector context");
     let input_a = upload(&context, &a);
     let input_b = upload(&context, &b);
     let mut output = upload(&context, &vec![f32::NAN; count]);
-    context
-        .vector_add_f32(&input_a, &input_b, &mut output)
-        .expect("installed-driver vector add");
+    context.vector_add_f32(&input_a, &input_b, &mut output).expect("installed-driver vector add");
     assert_output(&output, &expected);
     assert_eq!(read(&input_a), bytes(&a));
     assert_eq!(read(&input_b), bytes(&b));

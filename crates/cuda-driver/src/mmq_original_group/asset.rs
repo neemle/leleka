@@ -1,0 +1,245 @@
+//! Moved out of the parent module by STRA-338: fn asset, fn sizes, fn original_mmq_group_bank_bytes, impl
+//! OriginalGroupBank, impl Drop_for_OriginalGroupBank.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
+    let bytes: &[u8] = match kind {
+        0 => include_bytes!("../mmq_original_group_swiglu.ptx"),
+        1 => include_bytes!("../mmq_original_group_mul.ptx"),
+        2 => include_bytes!("../mmq_original_group_fixup.ptx"),
+        _ => return Err(Error::InvalidProjectionShape),
+    };
+    let (size, sha) = SEALED[kind as usize].ok_or(Error::InvalidDriverValue("unsealed Original MMQ group"))?;
+    if bytes.len() != size
+        || bytes.last() != Some(&0)
+        || !bytes[..bytes.len() - 1].is_ascii()
+        || bytes[..bytes.len() - 1].contains(&0)
+        || crate::qwen_ffi::sha256(&bytes[..bytes.len() - 1]) != sha
+    {
+        return Err(Error::InvalidDriverValue("Original MMQ group asset digest"));
+    }
+    Ok(bytes)
+}
+pub(super) fn sizes(capacity: u32, sms: u32) -> Result<[usize; 12]> {
+    if !(1..=8192).contains(&capacity) || !(1..=4096).contains(&sms) {
+        return Err(Error::InvalidProjectionShape);
+    }
+    let t = capacity as usize;
+    let pairs = t.checked_mul(10).ok_or(Error::BudgetExceeded)?;
+    Ok([
+        t * 10240,
+        pairs * 4,
+        pairs * 4,
+        1057 * 4,
+        16 * 1843200 + 4096,
+        16 * 921600 + 4096,
+        pairs * 1280 * 4,
+        pairs * 640 * 4,
+        pairs * 8 * 144 + 128 * 144,
+        pairs * 20 * 144 + 128 * 144,
+        pairs * 2560 * 4,
+        sms as usize * 128 * 128 * 4,
+    ])
+}
+/// Actual eager group-bank charge; scratch depends on the real SM count, not a
+/// guessed device. This excludes unchanged existing workspace/native owners.
+pub fn original_mmq_group_bank_bytes(capacity: u32, sms: u32) -> Result<usize> {
+    sizes(capacity, sms)?.into_iter().try_fold(0usize, |a, b| a.checked_add(b).ok_or(Error::BudgetExceeded))
+}
+impl<'ctx> OriginalGroupBank<'ctx> {
+    pub(super) fn new(context: &'ctx Context<'ctx>, sms: u32, capacity: u32, arena_only: bool) -> Result<Self> {
+        for k in 0..3 {
+            asset(k)?;
+        }
+        crate::bringup_trace!("PROBE group bank new: sms={sms} capacity={capacity}");
+        let sizes = sizes(capacity, sms)?;
+        let charge = if arena_only { sizes[TMP] } else { original_mmq_group_bank_bytes(capacity, sms)? };
+        Self::admit_charge(context, charge)?;
+        let mut bank = Self {
+            context,
+            capacity,
+            arena_only,
+            buffers: std::array::from_fn(|_| None),
+            modules: [None; 3],
+            swiglu: None,
+            gather: None,
+            gu_finite: None,
+            functions: [[None; 11]; 7],
+            fixups: [[None; 11]; 7],
+            failed: false,
+        };
+        if let Err(e) = bank.init(sizes, charge) {
+            return combine(Err(e), bank.close());
+        }
+        Ok(bank)
+    }
+
+    /// The charge plus a 128 MiB reserve must fit the context budget and the physical free memory.
+    fn admit_charge(context: &'ctx Context<'ctx>, charge: usize) -> Result<()> {
+        if context
+            .allocated_bytes()
+            .checked_add(charge)
+            .and_then(|n| n.checked_add(128 * 1024 * 1024))
+            .is_none_or(|n| n > context.budget)
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        if context.memory_info()?.0 < charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)? {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+
+    /// Loads the modules and functions under one context guard, then allocates the buffers.
+    fn init(&mut self, sizes: [usize; 12], charge: usize) -> Result<()> {
+        self.load_guarded()?;
+        self.allocate_buffers(sizes, charge)
+    }
+
+    fn load_guarded(&mut self) -> Result<()> {
+        let context = self.context;
+        let guard = context.enter()?;
+        crate::arch_ptx::latch_stream_k_policy();
+        let operation = self.load_functions();
+        if let Err(e) = &operation {
+            crate::bringup_trace!("PROBE group operation err: {e:?}");
+        }
+        let pop = guard.finish();
+        if operation.is_err() || pop.is_err() {
+            context.poisoned.set(true);
+        }
+        combine(operation, pop)
+    }
+
+    fn allocate_buffers(&mut self, sizes: [usize; 12], charge: usize) -> Result<()> {
+        let context = self.context;
+        // Module residency is not an invented typed charge. Requery actual physical
+        // room after the real loads before allocating this complete charged bank.
+        let required = charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)?;
+        if context.memory_info()?.0 < required
+            || context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        for (i, bytes) in sizes.into_iter().enumerate() {
+            if !self.arena_only || i == TMP {
+                self.buffers[i] = Some(context.allocate(bytes)?);
+            }
+        }
+        Ok(())
+    }
+
+    /// Loads the three modules, the helper kernels and every format/width kernel that fits the shared capacity.
+    fn load_functions(&mut self) -> Result<()> {
+        let limit = self.load_helpers()?;
+        for (i, format) in FORMATS.into_iter().enumerate() {
+            for (j, width) in WIDTHS.into_iter().enumerate() {
+                self.load_format_function((i, j), (format, width), limit)?;
+            }
+            if self.functions[i].iter().all(Option::is_none) {
+                return Err(Error::UnsupportedProjection);
+            }
+        }
+        Ok(())
+    }
+
+    /// Loads the three modules and the helper kernels; returns the shared-memory limit.
+    fn load_helpers(&mut self) -> Result<u32> {
+        let context = self.context;
+        let limit = context.driver.api.mmq_original_group_shared_limit()?;
+        for k in 0..3 {
+            self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
+        }
+        let helpers = self.modules[0].ok_or(Error::ContextPoisoned)?;
+        self.swiglu = Some(context.driver.api.mmq_original_group_function(helpers, 0, 0, false)?);
+        self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
+        self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
+        Ok(limit)
+    }
+
+    fn load_format_function(
+        &mut self,
+        (i, j): (usize, usize),
+        (format, width): (MmqFormat, u32),
+        limit: u32,
+    ) -> Result<()> {
+        let context = self.context;
+        let shared = shared(format, width);
+        if shared > limit {
+            return Ok(());
+        }
+        let kind = kind(format);
+        crate::bringup_trace!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
+        let f = context.driver.api.mmq_original_group_function(
+            self.modules[1].ok_or(Error::ContextPoisoned)?,
+            kind,
+            width,
+            false,
+        )?;
+        context.driver.api.mmq_shared(f, shared)?;
+        self.functions[i][j] = Some(f);
+        self.fixups[i][j] = Some(context.driver.api.mmq_original_group_function(
+            self.modules[2].ok_or(Error::ContextPoisoned)?,
+            kind,
+            width,
+            true,
+        )?);
+        Ok(())
+    }
+    pub(super) fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
+        if self.failed || self.context.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        self.buffers.get(index).and_then(Option::as_ref).ok_or(Error::ContextPoisoned)
+    }
+    pub(super) fn handle(&self, index: usize, offset: usize, bytes: usize, align: u64) -> Result<ffi::BufferHandle> {
+        let b = self.buffer(index)?;
+        if !std::ptr::eq(self.context, b.context) {
+            return Err(Error::ContextMismatch);
+        }
+        let h = b.handle.ok_or(Error::ContextPoisoned)?;
+        h.validate_projection_extent(b.bytes, align)?;
+        let h = h.checked_subspan(b.bytes, offset, bytes)?;
+        h.validate_projection_extent(bytes, align)?;
+        Ok(h)
+    }
+    pub(in super::super) fn allocated_bytes(&self) -> usize {
+        self.buffers.iter().flatten().map(|b| b.bytes).sum()
+    }
+    pub(in super::super) fn close(mut self) -> Result<()> {
+        self.close_inner()
+    }
+    pub(super) fn close_inner(&mut self) -> Result<()> {
+        self.failed = true;
+        let mut result = Ok(());
+        for b in &mut self.buffers {
+            if let Some(b) = b.take() {
+                let step = b.release();
+                if step.is_err() {
+                    self.context.poisoned.set(true);
+                }
+                result = combine(result, step);
+            }
+        }
+        for m in &mut self.modules {
+            if let Some(m) = m.take() {
+                let step = match self.context.enter() {
+                    Ok(g) => combine(self.context.driver.api.unload(m), g.finish()),
+                    Err(e) => Err(e),
+                };
+                if step.is_err() {
+                    self.context.poisoned.set(true);
+                }
+                result = combine(result, step);
+            }
+        }
+        result
+    }
+}
+impl Drop for OriginalGroupBank<'_> {
+    fn drop(&mut self) {
+        let _ = self.close_inner();
+    }
+}

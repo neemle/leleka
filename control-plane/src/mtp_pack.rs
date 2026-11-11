@@ -111,11 +111,8 @@ fn regular(path: &Path) -> Result<File, &'static str> {
     Ok(file)
 }
 
-pub fn check(directory: &Path) -> Result<(), &'static str> {
-    let meta = fs::symlink_metadata(directory).map_err(|_| "MTP runtime directory is absent")?;
-    if !meta.is_dir() || meta.file_type().is_symlink() {
-        return Err("MTP pack must be a directory, not a symlink");
-    }
+/// The text of `dense.txt`, which must be a regular UTF-8 file of at most `INDEX_LIMIT` bytes.
+fn read_index(directory: &Path) -> Result<String, &'static str> {
     let index = regular(&directory.join("dense.txt"))?;
     if index
         .metadata()
@@ -133,6 +130,15 @@ pub fn check(directory: &Path) -> Result<(), &'static str> {
     if text.len() as u64 > INDEX_LIMIT {
         return Err("MTP index exceeds 64 KiB limit");
     }
+    Ok(text)
+}
+
+pub fn check(directory: &Path) -> Result<(), &'static str> {
+    let meta = fs::symlink_metadata(directory).map_err(|_| "MTP runtime directory is absent")?;
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        return Err("MTP pack must be a directory, not a symlink");
+    }
+    let text = read_index(directory)?;
     let dense = regular(&directory.join("dense.bin"))?
         .metadata()
         .map_err(|_| "cannot inspect MTP dense file")?
@@ -147,6 +153,8 @@ pub fn check(directory: &Path) -> Result<(), &'static str> {
     validate_index(&text, dense)
 }
 
+type Shapes<'a> = HashMap<&'a str, (&'a str, u64, u64)>;
+
 fn validate_index(text: &str, dense_bytes: u64) -> Result<(), &'static str> {
     if !text.is_ascii() {
         return Err("MTP index must use the ASCII engine format");
@@ -155,51 +163,79 @@ fn validate_index(text: &str, dense_bytes: u64) -> Result<(), &'static str> {
     let mut ranges = Vec::new();
     for line in text.lines().filter(|s| !s.is_empty()) {
         let fields: Vec<_> = line.split_whitespace().collect();
-        if fields.len() != 6 || tensors.len() >= 128 {
-            return Err("malformed or oversized MTP tensor index");
-        }
-        let name = fields[0];
-        if name.len() > 180
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b))
-            || tensors.contains_key(name)
-        {
-            return Err("invalid or duplicate MTP tensor name");
-        }
-        let numbers = fields[2..]
-            .iter()
-            .map(|s| s.parse::<u64>())
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| "invalid MTP tensor dimensions or offsets")?;
-        let (rows, cols, offset, bytes) = (numbers[0], numbers[1], numbers[2], numbers[3]);
-        if rows == 0
-            || cols == 0
-            || rows > i32::MAX as u64
-            || cols > i32::MAX as u64
-            || offset % 256 != 0
-        {
-            return Err("invalid MTP tensor dimensions or alignment");
-        }
-        let row_bytes = match fields[1] {
-            "f32" if rows == 1 => cols.checked_mul(4),
-            "bf16" => cols.checked_mul(2),
-            "q8_0" if cols.is_multiple_of(32) => (cols / 32).checked_mul(34),
-            _ => return Err("unsupported MTP tensor kind or row shape"),
-        }
-        .ok_or("MTP tensor row size overflow")?;
-        if row_bytes.checked_mul(rows) != Some(bytes) {
-            return Err("MTP tensor byte count mismatch");
-        }
-        let end = offset
-            .checked_add(bytes)
-            .ok_or("MTP tensor range overflow")?;
-        if end > dense_bytes {
-            return Err("MTP dense tensor extends beyond file");
-        }
-        tensors.insert(name, (fields[1], rows, cols));
-        ranges.push((offset, end));
+        check_row_head(&fields, &tensors)?;
+        let (rows, cols, range) = parse_row(&fields, dense_bytes)?;
+        tensors.insert(fields[0], (fields[1], rows, cols));
+        ranges.push(range);
     }
+    check_shapes(&tensors)?;
+    check_ranges(ranges, dense_bytes)
+}
+
+/// The row has six fields, the index is not oversized and the name is well formed and new.
+fn check_row_head(fields: &[&str], tensors: &Shapes) -> Result<(), &'static str> {
+    if fields.len() != 6 || tensors.len() >= 128 {
+        return Err("malformed or oversized MTP tensor index");
+    }
+    let name = fields[0];
+    if name.len() > 180
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b))
+        || tensors.contains_key(name)
+    {
+        return Err("invalid or duplicate MTP tensor name");
+    }
+    Ok(())
+}
+
+/// The geometry and byte range of one row: `(rows, cols, (offset, end))`.
+fn parse_row(fields: &[&str], dense_bytes: u64) -> Result<(u64, u64, (u64, u64)), &'static str> {
+    let (rows, cols, offset, bytes) = row_numbers(fields)?;
+    if row_size(fields[1], rows, cols)?.checked_mul(rows) != Some(bytes) {
+        return Err("MTP tensor byte count mismatch");
+    }
+    let end = offset
+        .checked_add(bytes)
+        .ok_or("MTP tensor range overflow")?;
+    if end > dense_bytes {
+        return Err("MTP dense tensor extends beyond file");
+    }
+    Ok((rows, cols, (offset, end)))
+}
+
+/// The `(rows, cols, offset, bytes)` of a row, parsed and checked for sane dimensions and alignment.
+fn row_numbers(fields: &[&str]) -> Result<(u64, u64, u64, u64), &'static str> {
+    let numbers = fields[2..]
+        .iter()
+        .map(|s| s.parse::<u64>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "invalid MTP tensor dimensions or offsets")?;
+    let (rows, cols, offset, bytes) = (numbers[0], numbers[1], numbers[2], numbers[3]);
+    if rows == 0
+        || cols == 0
+        || rows > i32::MAX as u64
+        || cols > i32::MAX as u64
+        || offset % 256 != 0
+    {
+        return Err("invalid MTP tensor dimensions or alignment");
+    }
+    Ok((rows, cols, offset, bytes))
+}
+
+/// The bytes of one row of a `kind` tensor.
+fn row_size(kind: &str, rows: u64, cols: u64) -> Result<u64, &'static str> {
+    match kind {
+        "f32" if rows == 1 => cols.checked_mul(4),
+        "bf16" => cols.checked_mul(2),
+        "q8_0" if cols.is_multiple_of(32) => (cols / 32).checked_mul(34),
+        _ => return Err("unsupported MTP tensor kind or row shape"),
+    }
+    .ok_or("MTP tensor row size overflow")
+}
+
+/// Every required tensor is present with the runtime's dtype and shape; an optional one matches when present.
+fn check_shapes(tensors: &Shapes) -> Result<(), &'static str> {
     for &(name, kind, rows, cols) in REQUIRED {
         if tensors.get(name) != Some(&(kind, rows, cols)) {
             return Err("MTP required tensor dtype or geometry does not match the current runtime");
@@ -213,6 +249,11 @@ fn validate_index(text: &str, dense_bytes: u64) -> Result<(), &'static str> {
             return Err("MTP optional tensor dtype or geometry does not match the current runtime");
         }
     }
+    Ok(())
+}
+
+/// The ranges do not overlap and end exactly at the end of the dense file.
+fn check_ranges(mut ranges: Vec<(u64, u64)>, dense_bytes: u64) -> Result<(), &'static str> {
     ranges.sort_unstable();
     if ranges.windows(2).any(|p| p[0].1 > p[1].0) {
         return Err("MTP dense tensor ranges overlap");
@@ -290,52 +331,56 @@ mod tests {
             );
         }
     }
-    #[test]
-    fn checks_sparse_files_without_loading_payloads() {
-        let dir = std::env::temp_dir().join(format!("strata-mtp-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let (text, bytes) = fixture();
-        fs::write(dir.join("dense.txt"), text).unwrap();
-        File::create(dir.join("dense.bin"))
-            .unwrap()
-            .set_len(bytes)
-            .unwrap();
-        File::create(dir.join("experts.bin"))
-            .unwrap()
-            .set_len(EXPERT_BYTES)
-            .unwrap();
-        check(&dir).unwrap();
-        File::create(dir.join("experts.bin"))
-            .unwrap()
-            .set_len(EXPERT_BYTES - 1)
-            .unwrap();
-        assert!(check(&dir).is_err());
-        File::create(dir.join("experts.bin"))
-            .unwrap()
-            .set_len(EXPERT_BYTES)
-            .unwrap();
-        fs::remove_file(dir.join("dense.bin")).unwrap();
-        assert!(check(&dir).is_err());
+    /// Create `name` in `dir` as a sparse file of `len` bytes.
+    fn sized(dir: &Path, name: &str, len: u64) {
+        File::create(dir.join(name)).unwrap().set_len(len).unwrap();
+    }
+
+    /// A symlink in place of the dense file is refused.
+    fn refuses_symlinked_dense(dir: &Path) {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(dir.join("experts.bin"), dir.join("dense.bin")).unwrap();
-            assert!(check(&dir).is_err());
+            assert!(check(dir).is_err());
             fs::remove_file(dir.join("dense.bin")).unwrap();
         }
-        File::create(dir.join("dense.bin"))
-            .unwrap()
-            .set_len(bytes)
-            .unwrap();
-        fs::write(dir.join("dense.txt"), " ".repeat(INDEX_LIMIT as usize + 1)).unwrap();
-        assert!(check(&dir).is_err());
+        #[cfg(not(unix))]
+        let _ = dir;
+    }
+
+    /// A FIFO in place of the index is refused without waiting for a writer.
+    fn refuses_fifo_index(dir: &Path) {
         #[cfg(unix)]
         {
             fs::remove_file(dir.join("dense.txt")).unwrap();
             let path = std::ffi::CString::new(dir.join("dense.txt").as_os_str().as_encoded_bytes())
                 .unwrap();
             assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
-            assert!(check(&dir).is_err()); // Must return without waiting for a FIFO writer.
+            assert!(check(dir).is_err()); // Must return without waiting for a FIFO writer.
         }
+        #[cfg(not(unix))]
+        let _ = dir;
+    }
+
+    #[test]
+    fn checks_sparse_files_without_loading_payloads() {
+        let dir = std::env::temp_dir().join(format!("strata-mtp-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (text, bytes) = fixture();
+        fs::write(dir.join("dense.txt"), text).unwrap();
+        sized(&dir, "dense.bin", bytes);
+        sized(&dir, "experts.bin", EXPERT_BYTES);
+        check(&dir).unwrap();
+        sized(&dir, "experts.bin", EXPERT_BYTES - 1);
+        assert!(check(&dir).is_err());
+        sized(&dir, "experts.bin", EXPERT_BYTES);
+        fs::remove_file(dir.join("dense.bin")).unwrap();
+        assert!(check(&dir).is_err());
+        refuses_symlinked_dense(&dir);
+        sized(&dir, "dense.bin", bytes);
+        fs::write(dir.join("dense.txt"), " ".repeat(INDEX_LIMIT as usize + 1)).unwrap();
+        assert!(check(&dir).is_err());
+        refuses_fifo_index(&dir);
         fs::remove_dir_all(dir).unwrap();
     }
 }

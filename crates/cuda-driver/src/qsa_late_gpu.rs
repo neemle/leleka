@@ -1,7 +1,7 @@
-//! Model-free GPU proof of `qsa_late.cu` at real size: `leleka_qsa_topk_fast` writes the same ids (same order, same unwritten
-//! tail) as the Original's `qsa_topk_ref`, and `leleka_qsa_score_scan_fast` raises the same flag as `qsa_score_scan`, for
-//! rows at positions up to 262,000 with continuous, heavily tied, all-equal and non-finite scores.
-//! Enable with `LELEKA_QSA_LATE_GPU=yes` (needs a CUDA device; no model).
+//! Model-free GPU proof of `qsa_late.cu` at real size: `leleka_qsa_topk_fast` writes the same ids (same order, same
+//! unwritten tail) as the Original's `qsa_topk_ref`, and `leleka_qsa_score_scan_fast` raises the same flag as
+//! `qsa_score_scan`, for rows at positions up to 262,000 with continuous, heavily tied, all-equal and non-finite
+//! scores. Enable with `LELEKA_QSA_LATE_GPU=yes` (needs a CUDA device; no model).
 use super::*;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 use crate::{Context, DeviceBuffer, Driver};
@@ -10,315 +10,154 @@ const ENABLE: &str = "LELEKA_QSA_LATE_GPU";
 const CAP: usize = 2051;
 
 struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-}
-fn upload<'c>(context: &'c Context<'c>, bytes: &[u8]) -> DeviceBuffer<'c> {
-    let mut b = context.allocate(bytes.len().max(16).next_multiple_of(16)).expect("alloc");
-    let mut padded = bytes.to_vec();
-    padded.resize(b.len(), 0);
-    b.copy_from(&padded).expect("upload");
-    b
-}
-fn download(b: &DeviceBuffer<'_>, n: usize) -> Vec<u8> {
-    b.copy_to_owned(b.len()).expect("download")[..n].to_vec()
+
+// ---------------------------------------------------------------------------------------------- selection kernels
+
+/// The modules of the selection proof: the Original's top-k and score scan, and the late kernels.
+struct SelectionRig<'a> {
+    context: &'a Context<'a>,
+    stream: usize,
+    max_blocks: usize,
+    select: KernelModule,
+    index: KernelModule,
+    late: KernelModule,
 }
 
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn selection_kernels_equal_the_originals_at_long_positions() {
-    assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
-    let driver = Driver::load().expect("driver");
-    let device = driver.device(0).expect("device");
-    let context = device.create_context(6usize << 30).expect("context");
-    let workspace = context.native_batch_workspace().expect("workspace");
-    let stream = workspace.blas().expect("blas").stream();
-    let max_blocks = crate::serving_context::geometry().max_blocks();
-    let guard = context.enter().expect("enter");
-    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
-    let index = KernelModule::load(include_bytes!("qsa_prompt_indexer.ptx"), &[c"qsa_score_scan"]).expect("index module");
-    let late = KernelModule::load(PTX, ENTRIES).expect("late module");
-    guard.finish().expect("finish");
-    let mut rng = Rng(0x243f6a8885a308d3);
-
-    // (first position of the tile, rows, score style)
-    let cases: [(usize, usize, u8); 9] = [
-        (180_000, 256, 0), // continuous
-        (180_000, 256, 1), // 16 levels, zeros and ties everywhere
-        (100_003, 64, 2),  // all equal
-        (261_000, 128, 1),
-        (5_000, 64, 0),
-        (2_040, 64, 1),    // the identity branch (n_kv <= width) for the first rows, selection after
-        (100, 32, 0),      // identity everywhere
-        (3_999, 40, 2),    // n_kv = 4 * n_bid on some rows (empty last block)
-        (65_536, 100, 1),
-    ];
-    for (case, (p0, rows, style)) in cases.into_iter().enumerate() {
-        let mut steps = Vec::new();
-        for r in 0..rows {
-            let pos = p0 + r;
-            for x in [pos, pos + 1, (pos + 1) / 4, (pos + 1).min(CAP)] {
-                steps.extend_from_slice(&(x as i32).to_le_bytes());
-            }
-        }
-        let mut scores = vec![0f32; rows * max_blocks];
-        for r in 0..rows {
-            let n_bid = (p0 + r + 1) / 4;
-            for b in 0..=n_bid.min(max_blocks - 1) {
-                let v = match style {
-                    0 => (rng.next() % 1_000_003) as f32 / 1000.0,
-                    1 => ((rng.next() % 16) as f32) * 0.5 * ((rng.next() % 3 != 0) as u32 as f32),
-                    _ => 0.0,
-                };
-                scores[r * max_blocks + b] = v;
-            }
-            if style == 1 || style == 0 {
-                // the tail block of the real scorer: +1e9 when it is partly filled
-                if (p0 + r + 1) % 4 != 0 {
-                    scores[r * max_blocks + n_bid] += 1e9;
-                }
-            }
-        }
-        let mut raw = Vec::with_capacity(scores.len() * 4);
-        scores.iter().for_each(|v| raw.extend_from_slice(&v.to_le_bytes()));
-        let scores_d = upload(&context, &raw);
-        let steps_d = upload(&context, &steps);
-        let out_len = rows * CAP * 4;
-        let ids_o = upload(&context, &vec![0xffu8; out_len]);
-        let ids_n = upload(&context, &vec![0xffu8; out_len]);
-        let h = |b: &DeviceBuffer<'_>| b.handle.expect("handle");
+    with_gpu(|context, stream, max_blocks| {
         let guard = context.enter().expect("enter");
-        let mut a_old = KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(&ids_o))]);
-        let mut a_new = KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(&ids_n))]);
-        let t0 = std::time::Instant::now();
-        select.launch(0, rows as u32, 256, stream, &mut a_old).expect("old topk");
-        context.driver.api.synchronize().expect("sync");
-        let old_ms = t0.elapsed().as_secs_f64() * 1e3;
-        let t1 = std::time::Instant::now();
-        late.launch(TOPK_FAST, rows as u32, 256, stream, &mut a_new).expect("new topk");
-        context.driver.api.synchronize().expect("sync");
-        let new_ms = t1.elapsed().as_secs_f64() * 1e3;
+        let select =
+            KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
+        let index =
+            KernelModule::load(include_bytes!("qsa_prompt_indexer.ptx"), &[c"qsa_score_scan"]).expect("index module");
+        let late = KernelModule::load(PTX, ENTRIES).expect("late module");
         guard.finish().expect("finish");
-        let (o, n) = (download(&ids_o, out_len), download(&ids_n, out_len));
-        assert!(o == n, "case {case} (p0 {p0}, rows {rows}, style {style}): ids differ");
-        eprintln!("QSA-LATE topk case {case} p0={p0} rows={rows} style={style}: ids equal ({} bytes); original {old_ms:.3} ms, fast {new_ms:.3} ms", out_len);
-
-        // the score scan: a clean tile, then a NaN inside a row's blocks, then a NaN beyond its last block
-        let reach = (p0 + rows) / 4 + 1;
-        for variant in 0..3 {
-            let mut bad = scores.clone();
-            match variant {
-                1 => bad[(rows / 2) * max_blocks + ((p0 + rows / 2 + 1) / 4) / 2] = f32::NAN,
-                2 => {
-                    let row = rows - 1;
-                    let n_bid = (p0 + row + 1) / 4;
-                    if n_bid + 1 < max_blocks {
-                        bad[row * max_blocks + n_bid + 1] = f32::INFINITY;
-                    }
-                }
-                _ => {}
-            }
-            let mut braw = Vec::with_capacity(bad.len() * 4);
-            bad.iter().for_each(|v| braw.extend_from_slice(&v.to_le_bytes()));
-            let bad_d = upload(&context, &braw);
-            let (st_o, st_n) = (upload(&context, &[0u8; 16]), upload(&context, &[0u8; 16]));
-            let guard = context.enter().expect("enter");
-            let mut so = KernelArguments::new(vec![A::Address(h(&bad_d)), A::Address(h(&steps_d)), A::I32(rows as i32), A::I64(max_blocks as i64), A::Address(h(&st_o)), A::U32(1)]);
-            index.launch(0, (rows * max_blocks).div_ceil(256) as u32, 256, stream, &mut so).expect("old scan");
-            let mut sn = KernelArguments::new(vec![A::Address(h(&bad_d)), A::Address(h(&steps_d)), A::I32(rows as i32), A::I64(max_blocks as i64), A::I64(reach as i64), A::Address(h(&st_n)), A::U32(1)]);
-            late.launch(SCORE_SCAN_FAST, (rows * reach).div_ceil(256) as u32, 256, stream, &mut sn).expect("new scan");
-            context.driver.api.synchronize().expect("sync");
-            guard.finish().expect("finish");
-            assert_eq!(download(&st_o, 8), download(&st_n, 8), "case {case} variant {variant}: scan flags");
-            if variant == 1 {
-                assert_ne!(download(&st_n, 8)[4..8], [0, 0, 0, 0], "a NaN inside the blocks must raise the flag");
-            }
+        let mut rng = Rng(0x243f6a8885a308d3);
+        let rig = SelectionRig { context, stream, max_blocks, select, index, late };
+        // (first position of the tile, rows, score style)
+        let cases: [(usize, usize, u8); 9] = [
+            (180_000, 256, 0), // continuous
+            (180_000, 256, 1), // 16 levels, zeros and ties everywhere
+            (100_003, 64, 2),  // all equal
+            (261_000, 128, 1),
+            (5_000, 64, 0),
+            (2_040, 64, 1), // the identity branch (n_kv <= width) for the first rows, selection after
+            (100, 32, 0),   // identity everywhere
+            (3_999, 40, 2), // n_kv = 4 * n_bid on some rows (empty last block)
+            (65_536, 100, 1),
+        ];
+        for (case, c) in cases.into_iter().enumerate() {
+            selection_case(&rig, &mut rng, case, c);
         }
-    }
+    });
 }
 
-/// Row 2.5: every top-k variant (`leleka_qsa_topk_fast`, `_wide`, `_sample` + `_wide_failed`, and the decode cluster kernel) writes the
-/// same ids as the Original's `qsa_topk_ref` (the whole output, tail included), on prompt-shaped tiles (256 rows) and decode-shaped
-/// calls (1..5 rows) at positions up to 262,000, with continuous, heavy-tailed, tied and all-equal scores; and the per-launch time of
-/// each variant (warm, 20 launches drained once) is printed as `QSA-TOPK-BENCH`.
+// ---------------------------------------------------------------------------------------------- top-k variants
+
+/// The Original's top-k, the late variants and the decode cluster kernel.
+struct BenchRig<'a> {
+    context: &'a Context<'a>,
+    stream: usize,
+    max_blocks: usize,
+    select: KernelModule,
+    late: KernelModule,
+    cluster: KernelModule,
+}
+
+type Run<'a> = Box<dyn Fn(&mut KernelArguments) + 'a>;
+
+/// Row 2.5: every top-k variant (`leleka_qsa_topk_fast`, `_wide`, `_sample` + `_wide_failed`, and the decode cluster
+/// kernel) writes the same ids as the Original's `qsa_topk_ref` (the whole output, tail included), on prompt-shaped
+/// tiles (256 rows) and decode-shaped calls (1..5 rows) at positions up to 262,000, with continuous, heavy-tailed, tied
+/// and all-equal scores; and the per-launch time of each variant (warm, 20 launches drained once) is printed as
+/// `QSA-TOPK-BENCH`.
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn topk_variants_equal_the_original_and_are_timed() {
-    assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
-    let driver = Driver::load().expect("driver");
-    let device = driver.device(0).expect("device");
-    let context = device.create_context(6usize << 30).expect("context");
-    let workspace = context.native_batch_workspace().expect("workspace");
-    let stream = workspace.blas().expect("blas").stream();
-    let max_blocks = crate::serving_context::geometry().max_blocks();
-    let guard = context.enter().expect("enter");
-    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
-    let late = KernelModule::load(PTX, ENTRIES).expect("late module");
-    let cluster = KernelModule::load(crate::qsa_cluster::PTX, crate::qsa_cluster::ENTRIES).expect("cluster module");
-    guard.finish().expect("finish");
-    let mut rng = Rng(0x9e3779b97f4a7c15);
-    // (first position, rows, style, label): style 0 uniform, 1 sixteen tied levels, 2 all equal, 3 heavy tail (relu-sum like)
-    let cases: [(usize, usize, u8, &str); 24] = [
-        (100, 4, 3, "decode"),
-        (2_040, 4, 3, "decode"),
-        (2_049, 5, 1, "decode"),
-        (3_000, 4, 3, "decode"),
-        (9_999, 3, 2, "decode"),
-        (2_040, 256, 3, "prompt"),
-        (8_000, 256, 3, "prompt"),
-        (24_000, 256, 3, "prompt"),
-        (48_000, 256, 3, "prompt"),
-        (70_000, 256, 3, "prompt"),
-        (100_003, 256, 0, "prompt"),
-        (100_003, 256, 3, "prompt"),
-        (180_000, 256, 0, "prompt"),
-        (180_000, 256, 3, "prompt"),
-        (180_000, 256, 1, "prompt"),
-        (245_000, 256, 3, "prompt"),
-        (245_000, 256, 2, "prompt"),
-        (131_072, 1, 3, "decode"),
-        (131_072, 4, 3, "decode"),
-        (245_000, 1, 3, "decode"),
-        (245_000, 4, 3, "decode"),
-        (245_000, 5, 0, "decode"),
-        (245_000, 4, 1, "decode"),
-        (261_500, 4, 2, "decode"),
-    ];
-    let reps = 20;
-    for (case, (p0, rows, style, label)) in cases.into_iter().enumerate() {
-        let mut steps = Vec::new();
-        for r in 0..rows {
-            let pos = p0 + r;
-            for x in [pos, pos + 1, (pos + 1) / 4, (pos + 1).min(CAP)] {
-                steps.extend_from_slice(&(x as i32).to_le_bytes());
-            }
+    with_gpu(|context, stream, max_blocks| {
+        let guard = context.enter().expect("enter");
+        let select =
+            KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
+        let late = KernelModule::load(PTX, ENTRIES).expect("late module");
+        let cluster = KernelModule::load(crate::qsa_cluster::PTX, crate::qsa_cluster::ENTRIES).expect("cluster module");
+        guard.finish().expect("finish");
+        let mut rng = Rng(0x9e3779b97f4a7c15);
+        let rig = BenchRig { context, stream, max_blocks, select, late, cluster };
+        let cases = bench_cases();
+        for (case, c) in cases.into_iter().enumerate() {
+            bench_case(&rig, &mut rng, case, c);
         }
-        let mut scores = vec![0f32; rows * max_blocks];
-        for r in 0..rows {
-            let n_bid = (p0 + r + 1) / 4;
-            for b in 0..=n_bid.min(max_blocks - 1) {
-                let u = (rng.next() % 1_000_003) as f32 / 1_000_003.0;
-                scores[r * max_blocks + b] = match style {
-                    0 => u * 1000.0,
-                    1 => ((rng.next() % 16) as f32) * 0.5 * ((rng.next() % 3 != 0) as u32 as f32),
-                    2 => 0.0,
-                    _ => (-(u.max(1e-6)).ln()) * 40.0 * ((rng.next() % 4 != 0) as u32 as f32) + ((b % 977) as f32) * 0.01,
-                };
-            }
-            if style != 2 && (p0 + r + 1) % 4 != 0 {
-                scores[r * max_blocks + n_bid] += 1e9;
-            }
-        }
-        let mut raw = Vec::with_capacity(scores.len() * 4);
-        scores.iter().for_each(|v| raw.extend_from_slice(&v.to_le_bytes()));
-        let scores_d = upload(&context, &raw);
-        let steps_d = upload(&context, &steps);
-        let out_len = rows * CAP * 4;
-        let h = |b: &DeviceBuffer<'_>| b.handle.expect("handle");
-        let args_for = |ids: &DeviceBuffer<'_>| {
-            KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(ids))])
-        };
-        let n = rows as u32;
-        // one runner per variant: (name, closure launching it once)
-        type Run<'a> = Box<dyn Fn(&mut KernelArguments) + 'a>;
-        let smem = crate::qsa_cluster::dynamic_smem(max_blocks);
-        let variants: Vec<(&str, Run<'_>)> = vec![
-            ("ref", Box::new(|a| select.launch(0, n, 256, stream, a).expect("ref"))),
-            ("fast", Box::new(|a| late.launch(TOPK_FAST, n, 256, stream, a).expect("fast"))),
-            ("wide", Box::new(|a| late.launch(TOPK_WIDE, n, 1024, stream, a).expect("wide"))),
-            (
-                "sample+failed",
-                Box::new(|a| {
-                    late.launch(TOPK_SAMPLE, n, 1024, stream, a).expect("sample");
-                    late.launch(TOPK_WIDE_FAILED, n, 1024, stream, a).expect("failed");
-                }),
-            ),
-            ("cluster", Box::new(|a| cluster.launch_cluster(crate::qsa_cluster::TOPK_CLUSTER, [8, n], 1024, 8, smem, stream, a).expect("cluster"))),
-        ];
-        let mut reference: Option<Vec<u8>> = None;
-        let mut line = format!("QSA-TOPK-BENCH case {case} {label} p0={p0} rows={rows} style={style}:");
-        for (name, run) in &variants {
-            if *name == "cluster" && rows > 16 {
-                continue; // the decode kernel (the upstream dispatch uses it for at most 16 queries)
-            }
-            let ids = upload(&context, &vec![0xffu8; out_len]);
-            let mut a = args_for(&ids);
-            let guard = context.enter().expect("enter");
-            // the sample kernel flags its failures in a module global that persists: clear by running sample first inside run
-            run(&mut a);
-            context.driver.api.synchronize().expect("sync");
-            let t0 = std::time::Instant::now();
-            for _ in 0..reps {
-                run(&mut a);
-            }
-            context.driver.api.synchronize().expect("sync");
-            let us = t0.elapsed().as_secs_f64() * 1e6 / reps as f64;
-            guard.finish().expect("finish");
-            let got = download(&ids, out_len);
-            match &reference {
-                None => reference = Some(got),
-                Some(r) => assert!(*r == got, "case {case} (p0 {p0}, rows {rows}, style {style}): {name} ids differ from the original"),
-            }
-            line.push_str(&format!(" {name} {us:.1} us;"));
-        }
-        eprintln!("{line} ids equal");
-    }
+    });
 }
 
-/// Timing only (row 2.5 follow-up): the decode window's block scores (`qsa_decode_scores`, the Original's multi-query kernel, 256 CTAs) next to its
-/// top-k at the same shape, to see what the select costs per QSA layer at depth. Prints `QSA-DECODE-SCORES`.
+// ---------------------------------------------------------------------------------------------- decode scores
+
+/// Timing only (row 2.5 follow-up): the decode window's block scores (`qsa_decode_scores`, the Original's multi-query
+/// kernel, 256 CTAs) next to its top-k at the same shape, to see what the select costs per QSA layer at depth. Prints
+/// `QSA-DECODE-SCORES`.
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn decode_scores_are_timed_next_to_the_topk() {
-    assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
-    let driver = Driver::load().expect("driver");
-    let device = driver.device(0).expect("device");
-    let context = device.create_context(6usize << 30).expect("context");
-    let workspace = context.native_batch_workspace().expect("workspace");
-    let stream = workspace.blas().expect("blas").stream();
-    let max_blocks = crate::serving_context::geometry().max_blocks();
-    let guard = context.enter().expect("enter");
-    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_decode_scores", c"qsa_topk_ref"]).expect("select module");
-    guard.finish().expect("finish");
-    let mut rng = Rng(0x1234_5678_9abc_def1);
-    for (pos, nq) in [(131_072usize, 4usize), (245_000, 1), (245_000, 4), (245_000, 5)] {
-        let n_bid_max = (pos + nq) / 4;
-        let pooled: Vec<f32> = (0..(max_blocks + 1) * 128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
-        let dead: Vec<f32> = (0..128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
-        let qidx: Vec<f32> = (0..nq * 4 * 128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
-        let mut steps = Vec::new();
-        for r in 0..nq {
-            let p = pos + r;
-            for x in [p, p + 1, (p + 1) / 4, (p + 1).min(CAP)] {
-                steps.extend_from_slice(&(x as i32).to_le_bytes());
-            }
-        }
-        let f = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-        let (pooled_d, dead_d, qidx_d, steps_d) = (upload(&context, &f(&pooled)), upload(&context, &f(&dead)), upload(&context, &f(&qidx)), upload(&context, &steps));
-        let scores_d = upload(&context, &vec![0u8; nq * max_blocks * 4]);
-        let ids_d = upload(&context, &vec![0xffu8; nq * CAP * 4]);
-        let h = |b: &DeviceBuffer<'_>| b.handle.expect("handle");
+    with_gpu(|context, stream, max_blocks| {
         let guard = context.enter().expect("enter");
-        let time = |run: &mut dyn FnMut()| -> f64 {
-            run();
-            context.driver.api.synchronize().expect("sync");
-            let t0 = std::time::Instant::now();
-            for _ in 0..20 {
-                run();
-            }
-            context.driver.api.synchronize().expect("sync");
-            t0.elapsed().as_secs_f64() * 1e6 / 20.0
-        };
-        let mut sa = KernelArguments::new(vec![A::Address(h(&pooled_d)), A::Address(h(&dead_d)), A::Address(h(&qidx_d)), A::Address(h(&steps_d)), A::I32(nq as i32), A::I64(max_blocks as i64), A::Address(h(&scores_d))]);
-        let scores_us = time(&mut || select.launch(0, 256, 256, stream, &mut sa).expect("scores"));
-        let mut ta = KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(&ids_d))]);
-        let topk_us = time(&mut || select.launch(1, nq as u32, 256, stream, &mut ta).expect("topk"));
+        let select =
+            KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_decode_scores", c"qsa_topk_ref"])
+                .expect("select module");
         guard.finish().expect("finish");
-        eprintln!("QSA-DECODE-SCORES pos={pos} nq={nq} n_bid={n_bid_max}: qsa_decode_scores {scores_us:.1} us, qsa_topk_ref {topk_us:.1} us (per layer, warm)");
-    }
+        let mut rng = Rng(0x1234_5678_9abc_def1);
+        for (pos, nq) in [(131_072usize, 4usize), (245_000, 1), (245_000, 4), (245_000, 5)] {
+            time_scores_and_topk(context, (&select, stream, max_blocks), &mut rng, (pos, nq));
+        }
+    });
 }
+
+#[path = "qsa_late_gpu/rng.rs"]
+mod rng;
+#[allow(unused_imports)]
+use rng::download;
+#[allow(unused_imports)]
+use rng::f32_raw;
+#[allow(unused_imports)]
+use rng::handle;
+#[allow(unused_imports)]
+use rng::scan_flags_match_original;
+#[allow(unused_imports)]
+use rng::scores_with_variant;
+#[allow(unused_imports)]
+use rng::selection_case;
+#[allow(unused_imports)]
+use rng::selection_scores;
+#[allow(unused_imports)]
+use rng::step_bytes;
+#[allow(unused_imports)]
+use rng::topk_args;
+#[allow(unused_imports)]
+use rng::topk_matches_original;
+#[allow(unused_imports)]
+use rng::upload;
+#[allow(unused_imports)]
+use rng::with_gpu;
+#[path = "qsa_late_gpu/scan_both.rs"]
+mod scan_both;
+#[allow(unused_imports)]
+use scan_both::bench_case;
+#[allow(unused_imports)]
+use scan_both::bench_cases;
+#[allow(unused_imports)]
+use scan_both::bench_scores;
+#[allow(unused_imports)]
+use scan_both::decode_inputs;
+#[allow(unused_imports)]
+use scan_both::scan_both;
+#[allow(unused_imports)]
+use scan_both::time_variant;
+#[allow(unused_imports)]
+use scan_both::topk_variants;
+#[path = "qsa_late_gpu/time_scores_and_topk.rs"]
+mod time_scores_and_topk;
+#[allow(unused_imports)]
+use time_scores_and_topk::time_scores_and_topk;
+#[allow(unused_imports)]
+use time_scores_and_topk::time_warm;

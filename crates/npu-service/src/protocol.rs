@@ -2,7 +2,8 @@
 //!
 //! Client to service: `PING`, `MM <tensor> <expert|-> <rows> <in_offset> <out_offset>`, `BATCH <n>` followed by
 //! `n` `MM` lines, `QUIT`.
-//! Service to client: `READY <device name>` once at start, then `PONG`, `OK <micros> <bucket> <shifted>` or `ERR <message>`
+//! Service to client: `READY <device name>` once at start, then `PONG`, `OK <micros> <bucket> <shifted>` or `ERR
+//! <message>`
 //! per line. Offsets are byte offsets into the shared region; activations and results are half floats.
 
 use crate::engine::{Done, Product};
@@ -27,32 +28,35 @@ pub fn parse(line: &str) -> Result<Command, String> {
             .and_then(|n| n.parse().ok())
             .map(Command::Batch)
             .ok_or_else(|| "BATCH needs a count".to_owned()),
-        Some("MM") => {
-            let name = fields.next().ok_or("MM needs a tensor name")?.to_owned();
-            let expert = match fields.next().ok_or("MM needs an expert or -")? {
-                "-" => None,
-                e => Some(e.parse().map_err(|_| format!("bad expert {e}"))?),
-            };
-            let mut number = |what: &str| -> Result<usize, String> {
-                fields
-                    .next()
-                    .and_then(|f| f.parse().ok())
-                    .ok_or_else(|| format!("MM needs {what}"))
-            };
-            let rows = number("a row count")?;
-            let in_offset = number("an input offset")?;
-            let out_offset = number("an output offset")?;
-            Ok(Command::Product(Product {
-                name,
-                expert,
-                rows,
-                in_offset,
-                out_offset,
-            }))
-        }
+        Some("MM") => parse_product(fields),
         Some(other) => Err(format!("unknown command {other}")),
         None => Err("empty command".into()),
     }
+}
+
+/// The fields of an `MM` line after the verb.
+fn parse_product<'a>(mut fields: impl Iterator<Item = &'a str>) -> Result<Command, String> {
+    let name = fields.next().ok_or("MM needs a tensor name")?.to_owned();
+    let expert = match fields.next().ok_or("MM needs an expert or -")? {
+        "-" => None,
+        e => Some(e.parse().map_err(|_| format!("bad expert {e}"))?),
+    };
+    let mut number = |what: &str| -> Result<usize, String> {
+        fields
+            .next()
+            .and_then(|f| f.parse().ok())
+            .ok_or_else(|| format!("MM needs {what}"))
+    };
+    let rows = number("a row count")?;
+    let in_offset = number("an input offset")?;
+    let out_offset = number("an output offset")?;
+    Ok(Command::Product(Product {
+        name,
+        expert,
+        rows,
+        in_offset,
+        out_offset,
+    }))
 }
 
 pub fn ready_line(device_name: &str) -> String {
@@ -60,12 +64,7 @@ pub fn ready_line(device_name: &str) -> String {
 }
 
 pub fn ok_line(done: Done) -> String {
-    format!(
-        "OK {} {} {}",
-        done.micros,
-        done.bucket,
-        u8::from(done.shifted)
-    )
+    format!("OK {} {} {}", done.micros, done.bucket, u8::from(done.shifted))
 }
 
 pub fn err_line(message: &str) -> String {
@@ -88,8 +87,7 @@ mod tests {
                 out_offset: 4096
             })
         );
-        let Command::Product(p) = parse("MM blk.0.ffn_down_exps.weight 31 7 100 200").unwrap()
-        else {
+        let Command::Product(p) = parse("MM blk.0.ffn_down_exps.weight 31 7 100 200").unwrap() else {
             panic!("not a product")
         };
         assert_eq!(p.expert, Some(31));

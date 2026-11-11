@@ -47,6 +47,44 @@ fn signature_name(signature: &str) -> String {
         .to_string()
 }
 
+/// Offset (from `after`) of the `}` that closes the `{` at `open`.
+fn matching_brace(after: &str, open: usize) -> usize {
+    let mut depth = 0i32;
+    for (k, ch) in after[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return open + k;
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unbalanced braces")
+}
+
+/// The normalised, non-trivial lines of a function body.
+fn body_lines(body: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for line in body.lines() {
+        let l = norm(line);
+        if l.len() >= 6 && !l.starts_with("//") {
+            lines.push(l);
+        }
+    }
+    lines
+}
+
+/// The first `__global__` / `__device__` marker of `rest`: its offset and length.
+fn next_marker(rest: &str) -> Option<(usize, usize)> {
+    ["__global__", "__device__"]
+        .iter()
+        .filter_map(|m| rest.find(m).map(|i| (i, m.len())))
+        .min()
+}
+
 /// Bodies of all device functions (text between the first `{` after the `__global__` / `__device__` marker and its
 /// matching `}`), signatures excluded.
 fn device_bodies(source: &str) -> Vec<Body> {
@@ -54,12 +92,7 @@ fn device_bodies(source: &str) -> Vec<Body> {
     let text = source;
     let mut search = 0;
     while search < text.len() {
-        let rest = &text[search..];
-        let hit = ["__global__", "__device__"]
-            .iter()
-            .filter_map(|m| rest.find(m).map(|i| (i, m.len())))
-            .min();
-        let Some((i, len)) = hit else { break };
+        let Some((i, len)) = next_marker(&text[search..]) else { break };
         let from = search + i + len;
         // a declaration like `__device__ int x;` has `;` before any `{`
         let after = &text[from..];
@@ -70,32 +103,10 @@ fn device_bodies(source: &str) -> Vec<Body> {
                 continue;
             }
             (Some(b), _) => {
-                let mut depth = 0i32;
-                let mut end = None;
-                for (k, ch) in after[b..].char_indices() {
-                    match ch {
-                        '{' => depth += 1,
-                        '}' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                end = Some(b + k);
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                let end = end.expect("unbalanced braces");
-                let mut lines = Vec::new();
-                for line in after[b + 1..end].lines() {
-                    let l = norm(line);
-                    if l.len() >= 6 && !l.starts_with("//") {
-                        lines.push(l);
-                    }
-                }
+                let end = matching_brace(after, b);
                 out.push(Body {
                     name: signature_name(&after[..b]),
-                    lines,
+                    lines: body_lines(&after[b + 1..end]),
                 });
                 search = from + end;
             }
@@ -108,33 +119,41 @@ fn device_bodies(source: &str) -> Vec<Body> {
 /// A device function of the Original that the port does not carry, and why.
 type Excluded = (&'static str, &'static str);
 
-fn check(name: &str, original: &str, port: &str, excluded: &[Excluded]) {
-    let have: HashSet<String> = port.lines().map(norm).collect();
-    let flat = norm(port);
-    let bodies = device_bodies(original);
-    let names: HashSet<&str> = bodies.iter().map(|b| b.name.as_str()).collect();
+/// Every exclusion names a device function of the Original and carries a reason.
+fn assert_exclusions_are_live(name: &str, names: &HashSet<&str>, excluded: &[Excluded]) {
     for (function, reason) in excluded {
         assert!(
             names.contains(function),
-            "{name}: EXCLUDED names `{function}` ({reason}) but the Original has no such device function; remove or rename the entry"
+            "{name}: EXCLUDED names `{function}` ({reason}) but the Original has no such device \
+             function; remove or rename the entry"
         );
         assert!(
             !reason.is_empty(),
             "{name}: `{function}` is excluded without a reason"
         );
     }
-    let skip: HashSet<&str> = excluded.iter().map(|(f, _)| *f).collect();
-    let kept: Vec<&Body> = bodies
-        .iter()
-        .filter(|b| !skip.contains(b.name.as_str()))
-        .collect();
-    let lines: Vec<&String> = kept.iter().flat_map(|b| b.lines.iter()).collect();
-    assert!(lines.len() > 5, "{name}: found no device bodies");
-    let missing: Vec<&String> = lines
+}
+
+/// The body lines that appear neither as a line of the port nor in its whitespace-flattened text.
+fn missing_lines<'a>(lines: &[&'a String], have: &HashSet<String>, flat: &str) -> Vec<&'a String> {
+    lines
         .iter()
         .copied()
         .filter(|l| !have.contains(*l) && !flat.contains(l.as_str()))
-        .collect();
+        .collect()
+}
+
+fn check(name: &str, original: &str, port: &str, excluded: &[Excluded]) {
+    let have: HashSet<String> = port.lines().map(norm).collect();
+    let flat = norm(port);
+    let bodies = device_bodies(original);
+    let names: HashSet<&str> = bodies.iter().map(|b| b.name.as_str()).collect();
+    assert_exclusions_are_live(name, &names, excluded);
+    let skip: HashSet<&str> = excluded.iter().map(|(f, _)| *f).collect();
+    let kept: Vec<&Body> = bodies.iter().filter(|b| !skip.contains(b.name.as_str())).collect();
+    let lines: Vec<&String> = kept.iter().flat_map(|b| b.lines.iter()).collect();
+    assert!(lines.len() > 5, "{name}: found no device bodies");
+    let missing = missing_lines(&lines, &have, &flat);
     assert!(
         missing.is_empty(),
         "{name}: {} original kernel-body lines are not in the port:\n{}",
@@ -146,7 +165,8 @@ fn check(name: &str, original: &str, port: &str, excluded: &[Excluded]) {
             .join("\n")
     );
     println!(
-        "{name}: {} kernel-body lines of {} device functions all present; {} functions excluded with a reason",
+        "{name}: {} kernel-body lines of {} device functions all present; {} functions excluded \
+         with a reason",
         lines.len(),
         kept.len(),
         excluded.len()
@@ -190,15 +210,18 @@ const KV_Q8_EXCLUDED: &[Excluded] = &[
 const QSA_ATTN_EXCLUDED: &[Excluded] = &[
     (
         "attn_chunk_kernel",
-        "thin __global__ wrapper over attn_chunk_body; the extern \"C\" entries of the port are the equivalent wrappers",
+        "thin __global__ wrapper over attn_chunk_body; the extern \"C\" entries of the port are the equivalent \
+            wrappers",
     ),
     (
         "attn_chunk_slots_kernel",
-        "same body over a per-query pool set (QsaAttnSlotPools kernel argument): engine batch slots, not an experimental entry",
+        "same body over a per-query pool set (QsaAttnSlotPools kernel argument): engine batch slots, not an \
+            experimental entry",
     ),
     (
         "attn_chunk_rows_kernel",
-        "same body over per-query pool rows (QsaAttnPoolsRows kernel argument): engine batch windows, not an experimental entry",
+        "same body over per-query pool rows (QsaAttnPoolsRows kernel argument): engine batch windows, not an \
+            experimental entry",
     ),
     (
         "attn_chunk_q8_v3_kernel",
@@ -206,7 +229,9 @@ const QSA_ATTN_EXCLUDED: &[Excluded] = &[
     ),
     (
         "attn_chunk_kernel_pre75",
-        "alternate schedule of attn_chunk_body (NC cells per step, reduce12); bitwise the reference schedule per the Original's parity harness; the Original selects it for pre-sm_75 cards and, by default, compute capability 12.0 (STRATA_ATTN_DAILY)",
+        "alternate schedule of attn_chunk_body (NC cells per step, reduce12); bitwise the reference schedule per the \
+            Original's parity harness; the Original selects it for pre-sm_75 cards and, by default, compute capability \
+            12.0 (STRATA_ATTN_DAILY)",
     ),
     ("shfl_x", "helper of attn_chunk_kernel_pre75 only"),
     ("warp_sum_x", "helper of attn_chunk_kernel_pre75 only"),
@@ -224,7 +249,8 @@ const QSA_ATTN_EXCLUDED: &[Excluded] = &[
     ("merge_sum_block", "helper of attn_merge_v2_kernel only"),
     (
         "attn_merge_v2_kernel",
-        "alternate merge (width-bounded, batched loads); bitwise attn_merge_kernel per the Original's parity harness; follows STRATA_ATTN_DAILY",
+        "alternate merge (width-bounded, batched loads); bitwise attn_merge_kernel per the Original's parity harness; \
+            follows STRATA_ATTN_DAILY",
     ),
 ];
 
@@ -271,29 +297,32 @@ pair!(
     &[]
 );
 
+/// A synthetic Original: one kernel and one helper device function.
+fn synthetic_original() -> &'static str {
+    concat!(
+        "__global__ void k(int a) {\n    int x = a + 1;\n    int y = x * 2;\n    int u = y + x;\n",
+        "    int v = u + y;\n    int z = y - 3;\n    int w = z;\n    return;\n}\n",
+        "__device__ __forceinline__ float helper(float v) {\n",
+        "    float s = v * 3.0f + 1.0f;\n    return s * s;\n}\n"
+    )
+}
+
+fn check_panics(original: &str, port: &str, excluded: &[Excluded]) -> bool {
+    std::panic::catch_unwind(|| check("synthetic", original, port, excluded)).is_err()
+}
+
 #[test]
 fn the_guard_notices_a_changed_or_unlisted_device_function() {
-    let original = "__global__ void k(int a) {\n    int x = a + 1;\n    int y = x * 2;\n    int u = y + x;\n    int v = u + y;\n    int z = y - 3;\n    int w = z;\n    return;\n}\n\
-                    __device__ __forceinline__ float helper(float v) {\n    float s = v * 3.0f + 1.0f;\n    return s * s;\n}\n";
+    let original = synthetic_original();
     let port_same = original.replace("__global__ void k(int a)", "__device__ void k_body(int a)");
     check("synthetic", original, &port_same, &[]);
     let changed = port_same.replace("int y = x * 2;", "int y = x * 3;");
-    assert!(std::panic::catch_unwind(|| check("synthetic", original, &changed, &[])).is_err());
+    assert!(check_panics(original, &changed, &[]));
     let without_helper = port_same.replace("float s = v * 3.0f + 1.0f;", "float s = v;");
-    assert!(
-        std::panic::catch_unwind(|| check("synthetic", original, &without_helper, &[])).is_err()
-    );
+    assert!(check_panics(original, &without_helper, &[]));
     // an exclusion lets the function go, a stale one is refused
-    check(
-        "synthetic",
-        original,
-        &without_helper,
-        &[("helper", "test")],
-    );
-    assert!(
-        std::panic::catch_unwind(|| check("synthetic", original, &port_same, &[("gone", "test")]))
-            .is_err()
-    );
+    check("synthetic", original, &without_helper, &[("helper", "test")]);
+    assert!(check_panics(original, &port_same, &[("gone", "test")]));
 }
 
 #[test]

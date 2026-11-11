@@ -1,6 +1,6 @@
 # Cross-session prefix cache
 
-Branch `claude/prefix-cache` (cut from `claude/port-gpu-bringup` 6b94e7c). Code: `crates/leleka-runtime/src/prefix_cache/`
+Branch `claude/prefix-cache` (cut from `claude/port-gpu-bringup` 6b94e7c). Code: `crates/engine-qwen35-cuda/src/prefix_cache/`
 (model-free store, hash chain, budget, pool summary), `qwen_forward/original_serve_prefix.rs` (the binding to the Original
 serve stack), the park/import primitives in `crates/cuda-driver` (`qsa_mapped_journal.rs`, `qsa_resident_index.rs`) and
 `qwen_forward/session_original_prompt.rs`, and the pool surface in `control-plane/src/prefix_view.rs`.
@@ -351,7 +351,7 @@ tokens average do not fit in 13 GB: the cache keeps the sessions it can and reje
 
 ## Tests
 
-* Model-free (`cargo test -p leleka-runtime --lib prefix`): hash chain (pinned values), budget profiles and parsing, store
+* Model-free (`cargo test -p leleka-engine-core -p leleka-engine-qwen35-cuda --lib prefix`: the hash chain, budget and store tests are in `leleka-engine-core`, the orchestrator tests in `leleka-engine-qwen35-cuda`): hash chain (pinned values), budget profiles and parsing, store
   (sharing, refcounts, collisions, eviction by value, caps, thinning, budget enforcement, orphans), the orchestrator over a fake
   device whose positional buffer is a token per cell (cross-session resume, interleaving, copy-only-what-the-buffer-lost,
   cancellation, failed import, budget, low host memory, pool queries) and `PromptPlan` grid cuts.

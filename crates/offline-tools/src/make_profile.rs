@@ -10,19 +10,22 @@ pub const N_EXPERT: usize = 512;
 const MAGIC: &[u8; 4] = b"STRP";
 const VERSION: u32 = 1;
 
+/// The `i`-th little-endian u32 word of the profile header (after the magic).
+fn profile_word(blob: &[u8], i: usize) -> Result<u32> {
+    let at = 4 + 4 * i;
+    Ok(u32::from_le_bytes(
+        blob.get(at..at + 4)
+            .ok_or("truncated profile header")?
+            .try_into()?,
+    ))
+}
+
 pub fn read_profile(path: &Path, n_expert: usize) -> Result<Vec<(u16, u16)>> {
     let blob = fs::read(path)?;
     if blob.get(..4) != Some(MAGIC) {
         return Err(format!("{}: not a Strata profile", path.display()).into());
     }
-    let word = |i: usize| -> Result<u32> {
-        let at = 4 + 4 * i;
-        Ok(u32::from_le_bytes(
-            blob.get(at..at + 4)
-                .ok_or("truncated profile header")?
-                .try_into()?,
-        ))
-    };
+    let word = |i: usize| profile_word(&blob, i);
     let (layers, experts, count) = (word(1)? as usize, word(2)? as usize, word(4)? as usize);
     if (layers, experts) != (N_LAYER, n_expert) {
         return Err(format!(
@@ -116,7 +119,24 @@ fn take(
     }
 }
 
-pub fn run(options: &Options) -> Result<String> {
+/// The pairs of all traces, most used first (ties by pair).
+fn pairs_by_use(traces: &[&Path], n_expert: usize) -> Result<Vec<(u16, u16)>> {
+    let mut frequency: HashMap<(u16, u16), u64> = HashMap::new();
+    for trace in traces {
+        for (pair, count) in read_trace(trace, n_expert)? {
+            *frequency.entry(pair).or_insert(0) += count;
+        }
+    }
+    let mut by_use: Vec<_> = frequency.into_iter().collect();
+    by_use.sort_by_key(|&(pair, count)| (std::cmp::Reverse(count), pair));
+    Ok(by_use.into_iter().map(|(pair, _)| pair).collect())
+}
+
+/// The ranked pairs, how many came from the base and how many from the traces.
+type Ranking = (Vec<(u16, u16)>, usize, usize);
+
+/// The profile order: the base, the traced pairs by use, then every other pair across the layers.
+fn rank_pairs(options: &Options) -> Result<Ranking> {
     let mut ranked: Vec<(u16, u16)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     if let Some(base) = options.base {
@@ -127,19 +147,8 @@ pub fn run(options: &Options) -> Result<String> {
         );
     }
     let n_base = ranked.len();
-    let mut frequency: HashMap<(u16, u16), u64> = HashMap::new();
-    for trace in options.traces {
-        for (pair, count) in read_trace(trace, options.n_expert)? {
-            *frequency.entry(pair).or_insert(0) += count;
-        }
-    }
-    let mut by_use: Vec<_> = frequency.into_iter().collect();
-    by_use.sort_by_key(|&(pair, count)| (std::cmp::Reverse(count), pair));
-    take(
-        &mut ranked,
-        &mut seen,
-        by_use.into_iter().map(|(pair, _)| pair),
-    );
+    let by_use = pairs_by_use(options.traces, options.n_expert)?;
+    take(&mut ranked, &mut seen, by_use.into_iter());
     let n_trace = ranked.len() - n_base;
     // the rest, across the layers
     take(
@@ -147,6 +156,11 @@ pub fn run(options: &Options) -> Result<String> {
         &mut seen,
         (0..options.n_expert).flat_map(|e| (0..N_LAYER).map(move |l| (l as u16, e as u16))),
     );
+    Ok((ranked, n_base, n_trace))
+}
+
+pub fn run(options: &Options) -> Result<String> {
+    let (ranked, n_base, n_trace) = rank_pairs(options)?;
     write_profile(options.out, &ranked, options.n_expert)?;
     if read_profile(options.out, options.n_expert)? != ranked {
         return Err("the profile did not survive the round trip".into());

@@ -1,7 +1,7 @@
 # Memory safety: inventory, budget governor, shedding, residency
 
 Branch `claude/memory-safety` (cut from `claude/port-gpu-bringup` 7330ddb). Code: `crates/leleka-memory` (new, model-free, no CUDA),
-`crates/leleka-runtime/src/memory_governor.rs` (the runtime's glue), the hooks in `qwen_forward/original_serve_stack.rs`,
+`crates/engine-qwen35-cuda/src/memory_governor.rs` (the runtime's glue), the hooks in `qwen_forward/original_serve_stack.rs`,
 `original_serve_prefix.rs`, `backend.rs`, `backend_original_serve.rs`, the status plumbing (`crates/backend-api`, `crates/runtime-client`,
 `desktop-core/src/runtime_rpc.rs`, `control-plane/src/memory_view.rs`) and the deploy profiles (`crates/deploy`, `deploy/rust-runtime/profiles`).
 
@@ -288,7 +288,7 @@ Everything is built in WSL (tar/rsync of the tracked files, never on the server)
 cargo test -p leleka-memory                              # parsers, planner, state machine, governor, mapping/mlock, flatness (67 tests)
 cargo +nightly miri test -p leleka-memory --lib          # the same pure modules under Miri
 cargo test -p strata-control --test memory_gate_http     # gate 503 + Retry-After, engine-side refusal, 600-request soak (threads/fds/RSS flat)
-cargo test -p leleka-runtime --lib original_serve_stack::prefix   # shed/restore and the churn test under random shed directives
+cargo test -p leleka-engine-qwen35-cuda --lib original_serve_stack::prefix   # shed/restore and the churn test under random shed directives
 cargo test -p leleka-deploy                              # profiles carry the memory section
 
 # swap A/B under real pressure, fenced into one cgroup (root; WSL2 or a test box)
@@ -297,13 +297,13 @@ sudo ARMS="A B C" HOG_RELEASE=20 SWAP_AB_BIN=target/release/examples/swap_ab scr
      --memfd-mib 6144 --hog-mib 5120 --limit-mib 9216 --secs 60 --reader /path/to/a/12GiB/file
 
 # real model on the 5090, through the serial holder queue (one model process at a time)
-cargo test --release -p leleka-runtime --lib --no-run    # the binary; copy it to ~/work/leleka-mem-bin/
+cargo test --release -p leleka-engine-qwen35-cuda --lib --no-run    # the binary; copy it to ~/work/leleka-mem-bin/
 cp scripts/memory/jobs/* ~/work/mem-jobs/                 # then: cp ~/work/mem-jobs/91x-*.sh ~/work/gpu-runs/holder2/jobs/
 #   910 archive probe (model-free, real 55 GB memfd + competing reader), 911 inventory (idle / 180k / prefix full), 912 soak (220 requests),
 #   913 shed path, 917 reader (decode speed and memfd residency next to a page-cache reader)
 
 # real model on the laptop (WSL2, RTX 3080): the same smoke with the laptop profile
-cargo test --release -p leleka-runtime --features sm86 --lib --no-run
+cargo test --release -p leleka-engine-qwen35-cuda --features sm86 --lib --no-run
 bash scripts/memory/laptop_run.sh LABEL ~/laptop/BIN LELEKA_MEM_SCENARIO=inventory LELEKA_MEM_TOKENS=24000 LELEKA_MEM_PREFIX_MIB=auto
 ```
 

@@ -85,36 +85,9 @@ impl Pool {
         groups: Vec<ResourceGroup>,
         queue_limit: usize,
     ) -> Result<Self, AdmissionError> {
-        if workers.is_empty()
-            || workers.len() > 256
-            || groups.is_empty()
-            || queue_limit == 0
-            || queue_limit > 4096
-        {
-            return Err(AdmissionError::Invalid);
-        }
-        let count = groups.len();
-        let groups: HashMap<_, _> = groups.into_iter().map(|g| (g.id.clone(), g)).collect();
-        if groups.len() != count
-            || groups
-                .values()
-                .any(|g| g.id.is_empty() || g.slots == 0 || g.slots > 4096)
-        {
-            return Err(AdmissionError::Invalid);
-        }
-        let mut ids = std::collections::HashSet::new();
-        for w in &workers {
-            if w.id.is_empty()
-                || !ids.insert(&w.id)
-                || w.slots == 0
-                || w.slots > 4096
-                || !groups
-                    .get(&w.group)
-                    .is_some_and(|g| w.request_bytes <= g.available_bytes)
-            {
-                return Err(AdmissionError::Invalid);
-            }
-        }
+        check_pool_bounds(&workers, &groups, queue_limit)?;
+        let groups = index_groups(groups)?;
+        check_workers_fit_their_group(&workers, &groups)?;
         Ok(Self(Arc::new(Mutex::new(State {
             ready: vec![true; workers.len()],
             workers,
@@ -126,6 +99,37 @@ impl Pool {
         }))))
     }
 
+    /// Queue a request for one of the `eligible` workers and return its lease (worker not yet assigned).
+    fn enqueue(
+        &self,
+        eligible: Vec<usize>,
+        deadline: Instant,
+        tx: oneshot::Sender<Result<usize, AdmissionError>>,
+    ) -> Result<Lease, AdmissionError> {
+        let mut s = self.0.lock().unwrap();
+        if eligible.is_empty() || eligible.iter().any(|i| *i >= s.workers.len()) {
+            return Err(AdmissionError::Invalid);
+        }
+        s.dispatch();
+        if s.pending.len() >= s.queue_limit {
+            return Err(AdmissionError::Full);
+        }
+        let id = s.next_id.checked_add(1).ok_or(AdmissionError::Closed)?;
+        s.next_id = id;
+        s.pending.push_back(Pending {
+            id,
+            eligible,
+            deadline,
+            tx,
+        });
+        s.dispatch();
+        Ok(Lease {
+            pool: self.clone(),
+            id,
+            worker: 0,
+        })
+    }
+
     pub async fn acquire(
         &self,
         eligible: Vec<usize>,
@@ -135,30 +139,7 @@ impl Pool {
             .checked_add(wait)
             .ok_or(AdmissionError::Invalid)?;
         let (tx, rx) = oneshot::channel();
-        let mut lease = {
-            let mut s = self.0.lock().unwrap();
-            if eligible.is_empty() || eligible.iter().any(|i| *i >= s.workers.len()) {
-                return Err(AdmissionError::Invalid);
-            }
-            s.dispatch();
-            if s.pending.len() >= s.queue_limit {
-                return Err(AdmissionError::Full);
-            }
-            let id = s.next_id.checked_add(1).ok_or(AdmissionError::Closed)?;
-            s.next_id = id;
-            s.pending.push_back(Pending {
-                id,
-                eligible,
-                deadline,
-                tx,
-            });
-            s.dispatch();
-            Lease {
-                pool: self.clone(),
-                id,
-                worker: 0,
-            }
-        };
+        let mut lease = self.enqueue(eligible, deadline, tx)?;
         // The guard exists before the first await, including the dispatch/cancel race.
         let worker = tokio::time::timeout_at(deadline, rx)
             .await
@@ -237,4 +218,56 @@ impl State {
             }
         }
     }
+}
+
+fn check_pool_bounds(
+    workers: &[Worker],
+    groups: &[ResourceGroup],
+    queue_limit: usize,
+) -> Result<(), AdmissionError> {
+    if workers.is_empty()
+        || workers.len() > 256
+        || groups.is_empty()
+        || queue_limit == 0
+        || queue_limit > 4096
+    {
+        return Err(AdmissionError::Invalid);
+    }
+    Ok(())
+}
+
+/// The groups by id; a repeated id or an out-of-range slot count is invalid.
+fn index_groups(
+    groups: Vec<ResourceGroup>,
+) -> Result<HashMap<String, ResourceGroup>, AdmissionError> {
+    let count = groups.len();
+    let groups: HashMap<_, _> = groups.into_iter().map(|g| (g.id.clone(), g)).collect();
+    if groups.len() != count
+        || groups
+            .values()
+            .any(|g| g.id.is_empty() || g.slots == 0 || g.slots > 4096)
+    {
+        return Err(AdmissionError::Invalid);
+    }
+    Ok(groups)
+}
+
+fn check_workers_fit_their_group(
+    workers: &[Worker],
+    groups: &HashMap<String, ResourceGroup>,
+) -> Result<(), AdmissionError> {
+    let mut ids = std::collections::HashSet::new();
+    for w in workers {
+        if w.id.is_empty()
+            || !ids.insert(&w.id)
+            || w.slots == 0
+            || w.slots > 4096
+            || !groups
+                .get(&w.group)
+                .is_some_and(|g| w.request_bytes <= g.available_bytes)
+        {
+            return Err(AdmissionError::Invalid);
+        }
+    }
+    Ok(())
 }

@@ -1,9 +1,9 @@
-//! The hardware half of `GET /metrics`, in the member names of the Python service's Monitor (`hardware`, `hardware_static`,
-//! `history`; `engine/strata/serve/telemetry.py`), built from the engine's telemetry document (`leleka-memory`'s
-//! `telemetry.rs`, copied here by the worker on its health tick).
+//! The hardware half of `GET /metrics`, in the member names of the Python service's Monitor (`hardware`,
+//! `hardware_static`, `history`; `engine/strata/serve/telemetry.py`), built from the engine's telemetry document
+//! (`leleka-memory`'s `telemetry.rs`, copied here by the worker on its health tick).
 //!
-//! Units follow the Python service: memory in bytes, utilisation and CPU in percent, power in watts, temperature in degrees
-//! Celsius, throughput in tokens per second. A figure the engine does not report is absent (never zero).
+//! Units follow the Python service: memory in bytes, utilisation and CPU in percent, power in watts, temperature in
+//! degrees Celsius, throughput in tokens per second. A figure the engine does not report is absent (never zero).
 
 use std::{
     collections::VecDeque,
@@ -13,8 +13,8 @@ use std::{
 
 use serde_json::{Map, Value, json};
 
-/// Samples kept per series. The worker copies the telemetry document on its health tick (2 s by default), so 60 samples are about two
-/// minutes (the Python Monitor samples every second and keeps a minute).
+/// Samples kept per series. The worker copies the telemetry document on its health tick (2 s by default), so 60
+/// samples are about two minutes (the Python Monitor samples every second and keeps a minute).
 pub const HISTORY_SAMPLES: usize = 60;
 /// Samples closer than this are the same second.
 const MIN_GAP: Duration = Duration::from_millis(900);
@@ -49,32 +49,11 @@ fn bytes(mib: &Value) -> Value {
 ///   `prefill_tok_s_mean` are the running averages of the engine's decode and prefill rates (null until measured)
 pub fn hardware_now(document: &Value) -> Value {
     let mut now = Map::new();
-    let gpu = &document["gpu"];
-    if gpu.is_object() {
-        now.insert("gpu_util".into(), gpu["util_pct"].clone());
-        now.insert("gpu_mem_util".into(), gpu["mem_util_pct"].clone());
-        now.insert("gpu_mem_used".into(), bytes(&gpu["vram_used_mib"]));
-        now.insert("gpu_mem_total".into(), bytes(&gpu["vram_total_mib"]));
-        now.insert("gpu_temp".into(), gpu["temp_c"].clone());
-        now.insert("gpu_power".into(), gpu["power_w"].clone());
-        now.insert("gpu_sm_clock_mhz".into(), gpu["sm_clock_mhz"].clone());
+    if document["gpu"].is_object() {
+        insert_gpu(&mut now, &document["gpu"]);
     }
-    let ram = &document["ram"];
-    if ram.is_object() {
-        let used = match (number(&ram["total_mib"]), number(&ram["available_mib"])) {
-            (Some(total), Some(available)) => {
-                json!(((total - available).max(0.0) * MIB).round() as u64)
-            }
-            _ => Value::Null,
-        };
-        now.insert("ram_used".into(), used);
-        now.insert("ram_total".into(), bytes(&ram["total_mib"]));
-        now.insert("ram_process_rss".into(), bytes(&ram["process_rss_mib"]));
-        now.insert(
-            "ram_process_pinned".into(),
-            bytes(&ram["process_pinned_mib"]),
-        );
-        now.insert("swap_used".into(), bytes(&ram["swap_used_mib"]));
+    if document["ram"].is_object() {
+        insert_ram(&mut now, &document["ram"]);
     }
     let cpu = &document["cpu"];
     if cpu.is_object() {
@@ -84,24 +63,55 @@ pub fn hardware_now(document: &Value) -> Value {
             cpu["process_busy_cores"].clone(),
         );
     }
-    let throughput = &document["throughput"];
-    if throughput.is_object() {
-        let decoding = document["phase"] == "decode";
-        now.insert(
-            "tok_s".into(),
-            if decoding {
-                throughput["decode_tok_s_live"].clone()
-            } else {
-                json!(0.0)
-            },
-        );
-        now.insert("tok_s_mean".into(), throughput["decode_tok_s_avg"].clone());
-        now.insert(
-            "prefill_tok_s_mean".into(),
-            throughput["prefill_tok_s_avg"].clone(),
-        );
+    if document["throughput"].is_object() {
+        insert_throughput(&mut now, document);
     }
     Value::Object(now)
+}
+
+fn insert_gpu(now: &mut Map<String, Value>, gpu: &Value) {
+    now.insert("gpu_util".into(), gpu["util_pct"].clone());
+    now.insert("gpu_mem_util".into(), gpu["mem_util_pct"].clone());
+    now.insert("gpu_mem_used".into(), bytes(&gpu["vram_used_mib"]));
+    now.insert("gpu_mem_total".into(), bytes(&gpu["vram_total_mib"]));
+    now.insert("gpu_temp".into(), gpu["temp_c"].clone());
+    now.insert("gpu_power".into(), gpu["power_w"].clone());
+    now.insert("gpu_sm_clock_mhz".into(), gpu["sm_clock_mhz"].clone());
+}
+
+fn insert_ram(now: &mut Map<String, Value>, ram: &Value) {
+    let used = match (number(&ram["total_mib"]), number(&ram["available_mib"])) {
+        (Some(total), Some(available)) => {
+            json!(((total - available).max(0.0) * MIB).round() as u64)
+        }
+        _ => Value::Null,
+    };
+    now.insert("ram_used".into(), used);
+    now.insert("ram_total".into(), bytes(&ram["total_mib"]));
+    now.insert("ram_process_rss".into(), bytes(&ram["process_rss_mib"]));
+    now.insert(
+        "ram_process_pinned".into(),
+        bytes(&ram["process_pinned_mib"]),
+    );
+    now.insert("swap_used".into(), bytes(&ram["swap_used_mib"]));
+}
+
+fn insert_throughput(now: &mut Map<String, Value>, document: &Value) {
+    let throughput = &document["throughput"];
+    let decoding = document["phase"] == "decode";
+    now.insert(
+        "tok_s".into(),
+        if decoding {
+            throughput["decode_tok_s_live"].clone()
+        } else {
+            json!(0.0)
+        },
+    );
+    now.insert("tok_s_mean".into(), throughput["decode_tok_s_avg"].clone());
+    now.insert(
+        "prefill_tok_s_mean".into(),
+        throughput["prefill_tok_s_avg"].clone(),
+    );
 }
 
 /// `hardware_static`: what does not change while the engine runs.
@@ -115,7 +125,8 @@ pub fn hardware_static(document: &Value) -> Value {
     })
 }
 
-/// The last [`HISTORY_SAMPLES`] samples of the headline series, oldest first. A sample the engine did not report is `null`.
+/// The last [`HISTORY_SAMPLES`] samples of the headline series, oldest first. A sample the engine did not report is
+/// `null`.
 #[derive(Default)]
 pub struct Series {
     inner: Mutex<Inner>,
@@ -128,7 +139,8 @@ struct Inner {
 }
 
 impl Series {
-    /// Add the sample `now` (the result of [`hardware_now`]) unless the previous one is less than a second old (a burst of ticks is one sample).
+    /// Add the sample `now` (the result of [`hardware_now`]) unless the previous one is less than a second old (a
+    /// burst of ticks is one sample).
     pub fn push(&self, now: &Value) {
         let Ok(mut inner) = self.inner.lock() else {
             return;
@@ -174,7 +186,8 @@ mod tests {
             "version": 1, "phase": phase,
             "gpu": {"index": 0, "util_pct": 91, "mem_util_pct": 40, "vram_used_mib": 30000, "vram_total_mib": 32607,
                     "power_w": 480.5, "sm_clock_mhz": 2900, "temp_c": 61, "name": "NVIDIA GeForce RTX 5090"},
-            "ram": {"total_mib": 122880, "available_mib": 70000, "process_rss_mib": 55000, "process_pinned_mib": 3000, "swap_used_mib": 0},
+            "ram": {"total_mib": 122880, "available_mib": 70000, "process_rss_mib": 55000, "process_pinned_mib": 3000,
+                    "swap_used_mib": 0},
             "cpu": {"cores": 32, "process_busy_cores": 7.4, "system_busy_pct": 31.0},
             "throughput": {"decode_tok_s_live": 128.4, "decode_tok_s_avg": 120.0, "prefill_tok_s_avg": 5050.0},
         })
@@ -226,7 +239,13 @@ mod tests {
             series.inner.lock().unwrap().last = None;
             series.push(&now);
         }
-        let snapshot = series.snapshot();
+        assert_every_series_is_bounded(&series.snapshot());
+        let bare = Series::default();
+        bare.push(&json!({}));
+        assert!(bare.snapshot()["gpu_util"][0].is_null());
+    }
+
+    fn assert_every_series_is_bounded(snapshot: &Value) {
         for key in SERIES {
             assert_eq!(
                 snapshot[key].as_array().unwrap().len(),
@@ -242,8 +261,5 @@ mod tests {
                 .iter()
                 .all(|v| v == 61)
         );
-        let bare = Series::default();
-        bare.push(&json!({}));
-        assert!(bare.snapshot()["gpu_util"][0].is_null());
     }
 }

@@ -48,21 +48,19 @@ pub struct RowLogprob {
     pub target_without_extra: f64,
 }
 
-/// Analyse one logit row exactly like `Verifier::window_logprobs`.
-/// `None` when the target is outside the vocabulary (the row is skipped).
-pub fn analyse_row(row: &[f32], position: i64, target: i32, extra_id: i32) -> Option<RowLogprob> {
-    let n = row.len();
-    if target < 0 || target as usize >= n {
-        return None;
-    }
+/// The first index of the row's maximum.
+fn argmax_first(row: &[f32]) -> usize {
     let mut top = 0usize;
-    for v in 1..n {
+    for v in 1..row.len() {
         if row[v] > row[top] {
             top = v;
         }
     }
-    let maxv = f64::from(row[top]);
-    let has_extra = extra_id >= 0 && (extra_id as usize) < n;
+    top
+}
+
+/// `(sum, sum_without)` of `exp(x - maxv)` over the row, the second without the `extra_id` entry.
+fn exp_sums(row: &[f32], maxv: f64, extra_id: i32) -> (f64, f64) {
     let (mut sum, mut sum_without) = (0.0f64, 0.0f64);
     for (v, &x) in row.iter().enumerate() {
         let e = (f64::from(x) - maxv).exp();
@@ -71,6 +69,20 @@ pub fn analyse_row(row: &[f32], position: i64, target: i32, extra_id: i32) -> Op
             sum_without += e;
         }
     }
+    (sum, sum_without)
+}
+
+/// Analyse one logit row exactly like `Verifier::window_logprobs`.
+/// `None` when the target is outside the vocabulary (the row is skipped).
+pub fn analyse_row(row: &[f32], position: i64, target: i32, extra_id: i32) -> Option<RowLogprob> {
+    let n = row.len();
+    if target < 0 || target as usize >= n {
+        return None;
+    }
+    let top = argmax_first(row);
+    let maxv = f64::from(row[top]);
+    let has_extra = extra_id >= 0 && (extra_id as usize) < n;
+    let (sum, sum_without) = exp_sums(row, maxv, extra_id);
     let lse = maxv + sum.ln();
     let extra = if has_extra { f64::from(row[extra_id as usize]) - lse } else { f64::NAN };
     let without = if has_extra && target != extra_id && sum_without > 0.0 {
@@ -103,10 +115,7 @@ pub fn top_k(row: &[f32], k: usize) -> Vec<(i32, f64)> {
     let lse = maxv + sum.ln();
     let mut order: Vec<i32> = (0..row.len() as i32).collect();
     order.sort_by(|&a, &b| {
-        row[b as usize]
-            .partial_cmp(&row[a as usize])
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.cmp(&b))
+        row[b as usize].partial_cmp(&row[a as usize]).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b))
     });
     order.truncate(k);
     order.into_iter().map(|id| (id, f64::from(row[id as usize]) - lse)).collect()
@@ -133,16 +142,31 @@ pub fn write_row_line(out: &mut dyn Write, r: &RowLogprob, topk: &[(i32, f64)]) 
     writeln!(out)
 }
 
+/// Consecutive logit rows of one window: `values` holds rows of `vocabulary` floats.
+#[derive(Clone, Copy, Debug)]
+pub struct LogitRows<'a> {
+    pub values: &'a [f32],
+    pub vocabulary: usize,
+}
+
+/// What a logprob readout reports besides the target: the token to renormalize without (`extra_id`) and how many top
+/// entries to print per row.
+#[derive(Clone, Copy, Debug)]
+pub struct LogprobReadout {
+    pub extra_id: i32,
+    pub topk: usize,
+}
+
 /// The whole readout over `rows` consecutive logit rows of width `vocab`.
 pub fn write_window_logprobs(
     out: &mut dyn Write,
-    logits: &[f32],
-    vocab: usize,
+    rows: LogitRows<'_>,
     targets: &[i32],
     first_position: i64,
-    extra_id: i32,
-    topk: usize,
+    readout: LogprobReadout,
 ) -> std::io::Result<()> {
+    let LogitRows { values: logits, vocabulary: vocab } = rows;
+    let LogprobReadout { extra_id, topk } = readout;
     for (t, &target) in targets.iter().enumerate() {
         let Some(row) = logits.get(t * vocab..(t + 1) * vocab) else { break };
         let Some(r) = analyse_row(row, first_position + t as i64, target, extra_id) else { continue };
@@ -224,7 +248,14 @@ mod tests {
     fn line_format_is_original_columns_with_nan_and_topk_tail() {
         let row = [0.0f32, 1.0, 3.0, 2.0];
         let mut out = Vec::new();
-        write_window_logprobs(&mut out, &row, 4, &[1], 7, -1, 2).unwrap();
+        write_window_logprobs(
+            &mut out,
+            LogitRows { values: &row, vocabulary: 4 },
+            &[1],
+            7,
+            LogprobReadout { extra_id: -1, topk: 2 },
+        )
+        .unwrap();
         let line = String::from_utf8(out).unwrap();
         let cols: Vec<&str> = line.trim_end().split('\t').collect();
         assert_eq!(cols.len(), 8 + 2);
@@ -241,7 +272,14 @@ mod tests {
     fn window_readout_stops_at_available_rows() {
         let logits = [0.0f32, 1.0, 1.0, 0.0];
         let mut out = Vec::new();
-        write_window_logprobs(&mut out, &logits, 2, &[1, 0, 1], 0, -1, 0).unwrap();
+        write_window_logprobs(
+            &mut out,
+            LogitRows { values: &logits, vocabulary: 2 },
+            &[1, 0, 1],
+            0,
+            LogprobReadout { extra_id: -1, topk: 0 },
+        )
+        .unwrap();
         assert_eq!(String::from_utf8(out).unwrap().lines().count(), 2);
     }
 }

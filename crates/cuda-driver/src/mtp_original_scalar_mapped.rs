@@ -1,9 +1,5 @@
 use crate::{Error, Result};
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod mapped_enabled {
     use super::super::physical_layout::Records;
     use super::*;
@@ -15,7 +11,8 @@ mod mapped_enabled {
     impl Drop for Library {
         fn drop(&mut self) {
             if !self.0.is_null() {
-                // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once, here.
+                // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once,
+                // here.
                 unsafe {
                     libc::dlclose(self.0);
                 }
@@ -23,26 +20,41 @@ mod mapped_enabled {
         }
     }
     fn check(op: &'static str, n: i32) -> Result<()> {
-        if n == 0 {
-            Ok(())
-        } else {
-            Err(Error::Driver {
-                operation: op,
-                code: n,
-            })
-        }
+        if n == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code: n }) }
     }
     macro_rules! sym {
         ($l:ident,$s:literal,$t:ty) => {{
-            // SAFETY: the handle is a live dlopen handle and the symbol name is a NUL-terminated literal; null is rejected right below.
+            // SAFETY: the handle is a live dlopen handle and the symbol name is a NUL-terminated literal; null is
+            // rejected right below.
             let p = unsafe { libc::dlsym($l.0, $s.as_ptr()) };
             if p.is_null() {
                 return Err(Error::MissingSymbol($s.to_str().expect("fixed ABI")));
             }
-            // SAFETY: p is the non-null address of the named libcuda export and the target type is that export's C signature
-            // (a plain pointer-sized fn pointer on 64-bit Linux, the only target this module is compiled for).
+            // SAFETY: p is the non-null address of the named libcuda export and the target type is that export's C
+            // signature (a plain pointer-sized fn pointer on 64-bit Linux, the only target this module is compiled
+            // for).
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
+    }
+    fn open_cuda() -> Result<Library> {
+        // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and
+        // null-checked next.
+        let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
+        if library.0.is_null() {
+            return Err(Error::LibraryUnavailable);
+        }
+        Ok(library)
+    }
+    fn host_alloc(alloc: Alloc, bytes: usize) -> Result<*mut c_void> {
+        let mut ptr = std::ptr::null_mut();
+        // SAFETY: valid out-pointer, nonzero size, flags 3 = PORTABLE|DEVICEMAP; the pointer is null-checked below.
+        // The block is owned by this type and released only by an explicit close() (Drop deliberately leaks instead
+        // of freeing).
+        check("cuMemHostAlloc", unsafe { alloc(&mut ptr, bytes, 3) })?;
+        if ptr.is_null() {
+            return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
+        }
+        Ok(ptr)
     }
     pub(crate) struct MappedOwner {
         library: Option<Library>,
@@ -58,23 +70,11 @@ mod mapped_enabled {
                 return Err(Error::InvalidQwenShape);
             }
             let bytes = max_t * 29 * 4;
-            // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-            let library = Library(unsafe {
-                libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-            });
-            if library.0.is_null() {
-                return Err(Error::LibraryUnavailable);
-            }
+            let library = open_cuda()?;
             let alloc = sym!(library, c"cuMemHostAlloc", Alloc);
             let address = sym!(library, c"cuMemHostGetDevicePointer_v2", Address);
             let free = sym!(library, c"cuMemFreeHost", Free);
-            let mut ptr = std::ptr::null_mut();
-            // SAFETY: valid out-pointer, nonzero size, flags 3 = PORTABLE|DEVICEMAP; the pointer is null-checked below. The block is
-            // owned by this type and released only by an explicit close() (Drop deliberately leaks instead of freeing).
-            check("cuMemHostAlloc", unsafe { alloc(&mut ptr, bytes, 3) })?;
-            if ptr.is_null() {
-                return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
-            }
+            let ptr = host_alloc(alloc, bytes)?;
             let mut owner = Self {
                 library: Some(library),
                 host: Some(ptr as usize),
@@ -83,45 +83,38 @@ mod mapped_enabled {
                 bytes,
                 shared: None,
             };
-            // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and flags are 0.
-            let op = check("cuMemHostGetDevicePointer_v2", unsafe {
-                address(&mut owner.alias, ptr, 0)
-            });
+            owner.map_and_zero(address, ptr)?;
+            Ok(owner)
+        }
+        fn map_and_zero(&mut self, address: Address, ptr: *mut c_void) -> Result<()> {
+            // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and flags
+            // are 0.
+            let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut self.alias, ptr, 0) });
             if let Err(primary) = op {
-                let _ = owner.close();
+                let _ = self.close();
                 return Err(primary);
             }
-            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0)
-            {
-                let _ = owner.close();
+            if self.alias == 0 || self.alias % 256 != 0 || self.host.is_none_or(|p| p % 256 != 0) {
+                let _ = self.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }
-            // SAFETY: `ptr` is the whole freshly allocated block of `bytes` bytes and no GPU work references it yet; zeroing makes
-            // the block fully initialized before the first CPU read.
+            // SAFETY: `ptr` is the whole freshly allocated block of `bytes` bytes and no GPU work references it yet;
+            // zeroing makes the block fully initialized before the first CPU read.
             unsafe {
-                std::ptr::write_bytes(ptr.cast::<u8>(), 0, bytes);
+                std::ptr::write_bytes(ptr.cast::<u8>(), 0, self.bytes);
             } // initialized final whole owner; never resized.
-            Ok(owner)
+            Ok(())
         }
         pub(crate) fn original(max_t: usize, shared: Rc<RefCell<Records>>) -> Self {
             let bytes = max_t * 29 * 4;
-            Self {
-                library: None,
-                host: None,
-                alias: 0,
-                free: None,
-                bytes,
-                shared: Some(shared),
-            }
+            Self { library: None, host: None, alias: 0, free: None, bytes, shared: Some(shared) }
         }
         pub(crate) fn address(&self, offset: usize, n: usize) -> Result<u64> {
             if let Some(shared) = &self.shared {
                 return shared.borrow().address(offset, n);
             }
             self.range(offset, n)?;
-            self.alias
-                .checked_add(offset as u64)
-                .ok_or(Error::InvalidSize)
+            self.alias.checked_add(offset as u64).ok_or(Error::InvalidSize)
         }
         fn range(&self, o: usize, n: usize) -> Result<usize> {
             if let Some(shared) = &self.shared {
@@ -135,9 +128,10 @@ mod mapped_enabled {
         }
         pub(crate) fn write(&mut self, o: usize, b: &[u8]) -> Result<()> {
             let p = self.range(o, b.len())?;
-            // SAFETY: range() delegates to the shared Records, which proved [p, p+len) lies inside the full owner's allocation;
-            // that block cannot be freed while this view's Rc is alive (full MappedOwner::close refuses at strong_count > 1)
-            // and `b` is a distinct Rust slice. Caller obligation: no enqueued GPU work reads or writes this range.
+            // SAFETY: range() delegates to the shared Records, which proved [p, p+len) lies inside the full owner's
+            // allocation; that block cannot be freed while this view's Rc is alive (full MappedOwner::close refuses at
+            // strong_count > 1) and `b` is a distinct Rust slice. Caller obligation: no enqueued GPU work reads or
+            // writes this range.
             unsafe {
                 std::ptr::copy_nonoverlapping(b.as_ptr(), p as *mut u8, b.len());
             }
@@ -145,11 +139,10 @@ mod mapped_enabled {
         }
         pub(crate) fn close(&mut self) -> Result<()> {
             if let Some(p) = self.host {
-                // SAFETY: `p` is the block allocated by this owner, still marked owned (host is Some) and freed once; callers drained every
-                // stream that references it before close(). On failure host stays Some so Drop leaks the block rather than re-freeing.
-                check("cuMemFreeHost", unsafe {
-                    (self.free.ok_or(Error::ContextPoisoned)?)(p as *mut c_void)
-                })?;
+                // SAFETY: `p` is the block allocated by this owner, still marked owned (host is Some) and freed once;
+                // callers drained every stream that references it before close(). On failure host stays Some so Drop
+                // leaks the block rather than re-freeing.
+                check("cuMemFreeHost", unsafe { (self.free.ok_or(Error::ContextPoisoned)?)(p as *mut c_void) })?;
                 self.host = None;
                 self.alias = 0;
             }
@@ -247,11 +240,7 @@ mod mapped_enabled {
         }
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use mapped_enabled::MappedOwner;
 #[cfg(not(all(
     feature = "cuda-driver",

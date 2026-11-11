@@ -11,7 +11,7 @@
 
 use leleka_sampler_ref::{
     chain::{SamplerParams, sample_row},
-    coupled::{COUPLED_HIST_CAP, coupled_draft_cell, coupled_draft_sample},
+    coupled::{COUPLED_HIST_CAP, DraftHead, RingSlot, coupled_draft_cell, coupled_draft_sample},
     serve::{ServeSampling, settle_window, window_rows},
 };
 
@@ -93,6 +93,17 @@ struct Spec {
     subset: bool,
 }
 
+const fn spec(mtp_t: usize, max_drafts: usize, spec_min_p: f32, noise: f32, subset: bool) -> Spec {
+    Spec {
+        mtp_t,
+        max_drafts,
+        spec_min_p,
+        noise,
+        subset,
+    }
+}
+
+#[derive(Default)]
 struct SpecRun {
     tokens: Vec<i32>,
     windows: usize,
@@ -100,36 +111,66 @@ struct SpecRun {
     accepted: usize,
 }
 
-/// The mode-17 serve loop, generate.cpp's `while (!cancelled && produced_n < max_new)`.
-fn speculative(sampling: &ServeSampling, prompt: &[i32], n: usize, spec: Spec) -> SpecRun {
-    let sub_to_id: Vec<i32> = (0..V as i32).filter(|id| id % 3 != 0).collect();
-    let mut id_to_sub = [-1i32; V];
-    for (s, &id) in sub_to_id.iter().enumerate() {
-        id_to_sub[id as usize] = s as i32;
+/// The state of the mode-17 serve loop, generate.cpp's `while (!cancelled && produced_n < max_new)`.
+struct SpecLoop<'a> {
+    sampling: &'a ServeSampling,
+    spec: Spec,
+    n: usize,
+    sub_to_id: Vec<i32>,
+    id_to_sub: [i32; V],
+    consumed: Vec<i32>,
+    x: i32,
+    p: i64,
+    drafts: Vec<i32>,
+    dprob: Vec<f32>,
+    first: bool,
+    out: Vec<i32>,
+    run: SpecRun,
+}
+
+/// The uncoupled proposal: the argmax with its softmax confidence.
+fn argmax_draft(logits: &[f32]) -> (i32, f32) {
+    let best = (0..V)
+        .max_by(|&i, &k| logits[i].total_cmp(&logits[k]).then(k.cmp(&i)))
+        .unwrap();
+    let z: f32 = logits.iter().map(|l| (l - logits[best]).exp()).sum();
+    (best as i32, 1.0 / z)
+}
+
+impl<'a> SpecLoop<'a> {
+    fn new(sampling: &'a ServeSampling, prompt: &[i32], n: usize, spec: Spec) -> Self {
+        let sub_to_id: Vec<i32> = (0..V as i32).filter(|id| id % 3 != 0).collect();
+        let mut id_to_sub = [-1i32; V];
+        for (s, &id) in sub_to_id.iter().enumerate() {
+            id_to_sub[id as usize] = s as i32;
+        }
+        Self {
+            sampling,
+            spec,
+            n,
+            sub_to_id,
+            id_to_sub,
+            consumed: prompt[..prompt.len() - 1].to_vec(),
+            x: prompt[prompt.len() - 1],
+            p: prompt.len() as i64 - 1,
+            drafts: Vec::new(),
+            dprob: Vec::new(),
+            first: true,
+            out: Vec::new(),
+            run: SpecRun::default(),
+        }
     }
-    let mut consumed: Vec<i32> = prompt[..prompt.len() - 1].to_vec();
-    let (mut x, mut p) = (prompt[prompt.len() - 1], prompt.len() as i64 - 1);
-    let (mut drafts, mut dprob): (Vec<i32>, Vec<f32>) = (Vec::new(), Vec::new());
-    let (mut first, mut out, mut run) = (
-        true,
-        Vec::new(),
-        SpecRun {
-            tokens: Vec::new(),
-            windows: 0,
-            offered: 0,
-            accepted: 0,
-        },
-    );
-    while out.len() < n {
-        let t = window_rows(spec.mtp_t, spec.spec_min_p, &dprob, first);
-        first = false;
-        let mut window = vec![x];
-        window.extend_from_slice(&drafts[..t - 1]);
-        // the verifier: row r draws counter p + r over the literal history of its row
-        let stage = sampling.window(p as u64, &consumed, &window).unwrap();
-        let picks: Vec<i32> = (0..t)
+
+    /// The verifier: row r draws counter p + r over the literal history of its row.
+    fn verify(&mut self) -> (Vec<i32>, Vec<i32>) {
+        let t = window_rows(self.spec.mtp_t, self.spec.spec_min_p, &self.dprob, self.first);
+        self.first = false;
+        let mut window = vec![self.x];
+        window.extend_from_slice(&self.drafts[..t - 1]);
+        let stage = self.sampling.window(self.p as u64, &self.consumed, &window).unwrap();
+        let picks = (0..t)
             .map(|r| {
-                let mut ctx = consumed.clone();
+                let mut ctx = self.consumed.clone();
                 ctx.extend_from_slice(&window[..=r]);
                 let hist = if stage.hist_n > 0 {
                     &stage.history[r * stage.hist_n..(r + 1) * stage.hist_n]
@@ -139,74 +180,83 @@ fn speculative(sampling: &ServeSampling, prompt: &[i32], n: usize, spec: Spec) -
                 sample_row(&target_logits(&ctx), hist, &stage.params, r as u64).unwrap()
             })
             .collect();
-        let settled = settle_window(&window, &picks, &[EOS], out.len(), n);
-        let a = settled.accepted;
-        run.windows += 1;
-        run.offered += t - 1;
-        run.accepted += a;
-        consumed.extend_from_slice(&window[..=a]);
-        out.extend_from_slice(&picks[..settled.emitted]);
-        if settled.eos || out.len() >= n {
-            break;
+        (window, picks)
+    }
+
+    /// One coupled draft: the subset head sees only the ids of its subset.
+    fn coupled(&self, ring: &mut [i32], logits: Vec<f32>, j: usize, cell: i64) -> (i32, f32) {
+        let params = self.sampling.draft_params().expect("a coupled draft has sampling parameters");
+        let (mut l, map): (Vec<f32>, Option<&[i32]>) = if self.spec.subset {
+            let picked = self.sub_to_id.iter().map(|&id| logits[id as usize]).collect();
+            (picked, Some(&self.sub_to_id[..]))
+        } else {
+            (logits, None)
+        };
+        let inv = self.spec.subset.then_some(&self.id_to_sub[..]);
+        let head = DraftHead { sub_to_id: map, id_to_sub: inv, id_vocab: V, params };
+        let d = coupled_draft_sample(&mut l, &head, ring, RingSlot { cap: COUPLED_HIST_CAP, j: j as i32 }, cell as i32);
+        (d.id, d.prob)
+    }
+
+    fn draft_one(&self, ring: &mut [i32], ctx: &[i32], a: usize, j: usize) -> (i32, f32) {
+        let cell = coupled_draft_cell(self.p, a as i32, j as i32);
+        let logits = draft_logits(ctx, cell, self.spec.noise);
+        match self.sampling.draft_params() {
+            Some(_) => self.coupled(ring, logits, j, cell),
+            None => argmax_draft(&logits),
         }
-        // the drafter: chain from cell p + a; the verifying row of step j draws counter cell + 1
-        let next = picks[a];
+    }
+
+    /// The drafter: chain from cell p + a; the verifying row of step j draws counter cell + 1.
+    fn draft_chain(&mut self, next: i32, a: usize) {
         let mut ring = vec![-1i32; COUPLED_HIST_CAP as usize + 8];
-        if sampling.draft_history_due(false, out.len(), n) {
-            let base = sampling.draft_history(&consumed, next).unwrap();
-            let h = sampling.hist_n();
+        if self.sampling.draft_history_due(false, self.out.len(), self.n) {
+            let base = self.sampling.draft_history(&self.consumed, next).unwrap();
+            let h = self.sampling.hist_n();
             let cap = COUPLED_HIST_CAP as usize;
             ring[cap - h..cap].copy_from_slice(&base);
         }
-        drafts.clear();
-        dprob.clear();
-        let mut ctx = consumed.clone();
+        self.drafts.clear();
+        self.dprob.clear();
+        let mut ctx = self.consumed.clone();
         ctx.push(next);
-        let limit = (spec.mtp_t - 1).min(spec.max_drafts);
+        let limit = (self.spec.mtp_t - 1).min(self.spec.max_drafts);
         let mut j = 0;
-        while j < limit.max(1) && (j == 0 || dprob[j - 1] >= spec.spec_min_p) {
-            let cell = coupled_draft_cell(p, a as i32, j as i32);
-            let logits = draft_logits(&ctx, cell, spec.noise);
-            let (id, prob) = if let Some(params) = sampling.draft_params() {
-                let (mut l, map): (Vec<f32>, Option<&[i32]>) = if spec.subset {
-                    (
-                        sub_to_id.iter().map(|&id| logits[id as usize]).collect(),
-                        Some(&sub_to_id),
-                    )
-                } else {
-                    (logits, None)
-                };
-                let inv = spec.subset.then_some(&id_to_sub[..]);
-                let d = coupled_draft_sample(
-                    &mut l,
-                    map,
-                    inv,
-                    V,
-                    params,
-                    &mut ring,
-                    COUPLED_HIST_CAP,
-                    j as i32,
-                    cell as i32,
-                );
-                (d.id, d.prob)
-            } else {
-                // uncoupled: the argmax proposal with its softmax confidence
-                let best = (0..V)
-                    .max_by(|&i, &k| logits[i].total_cmp(&logits[k]).then(k.cmp(&i)))
-                    .unwrap();
-                let z: f32 = logits.iter().map(|l| (l - logits[best]).exp()).sum();
-                (best as i32, 1.0 / z)
-            };
-            drafts.push(id);
-            dprob.push(prob);
+        while j < limit.max(1) && (j == 0 || self.dprob[j - 1] >= self.spec.spec_min_p) {
+            let (id, prob) = self.draft_one(&mut ring, &ctx, a, j);
+            self.drafts.push(id);
+            self.dprob.push(prob);
             ctx.push(id);
             j += 1;
         }
-        x = next;
-        p += a as i64 + 1;
     }
-    run.tokens = out;
-    run
+
+    /// One window: verify, settle, then draft the next chain. Returns false when the request is done.
+    fn step(&mut self) -> bool {
+        let (window, picks) = self.verify();
+        let settled = settle_window(&window, &picks, &[EOS], self.out.len(), self.n);
+        let a = settled.accepted;
+        self.run.windows += 1;
+        self.run.offered += window.len() - 1;
+        self.run.accepted += a;
+        self.consumed.extend_from_slice(&window[..=a]);
+        self.out.extend_from_slice(&picks[..settled.emitted]);
+        if settled.eos || self.out.len() >= self.n {
+            return false;
+        }
+        let next = picks[a];
+        self.draft_chain(next, a);
+        self.x = next;
+        self.p += a as i64 + 1;
+        true
+    }
+}
+
+fn speculative(sampling: &ServeSampling, prompt: &[i32], n: usize, spec: Spec) -> SpecRun {
+    let mut state = SpecLoop::new(sampling, prompt, n, spec);
+    while state.out.len() < n && state.step() {}
+    state.run.tokens = state.out;
+    state.run
 }
 
 fn param_sets() -> Vec<SamplerParams> {
@@ -239,6 +289,27 @@ fn param_sets() -> Vec<SamplerParams> {
     sets
 }
 
+fn check_speculation(
+    index: usize,
+    (params, coupled): (&SamplerParams, bool),
+    (seed_no, prompt): (usize, &[i32]),
+    (spec_no, spec): (usize, Spec),
+) {
+    // seed 0 exercises the clock fallback: the same tick drives both loops
+    let seed = if seed_no == 0 && spec_no == 0 {
+        0
+    } else {
+        1000 * index as u64 + 10 * seed_no as u64 + spec_no as u64 + 1
+    };
+    let sampling = ServeSampling::new(&SamplerParams { seed, ..*params }, 0xC10C_C10C, coupled);
+    let want = plain(&sampling, prompt, 40);
+    let got = speculative(&sampling, prompt, 40, spec);
+    assert_eq!(
+        got.tokens, want,
+        "params {index} coupled {coupled} prompt {seed_no} spec {spec_no}"
+    );
+}
+
 #[test]
 fn sampled_speculation_equals_plain_sampling_for_every_window_draft_and_penalty() {
     let prompts: [&[i32]; 4] = [
@@ -248,71 +319,19 @@ fn sampled_speculation_equals_plain_sampling_for_every_window_draft_and_penalty(
         &[7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8],
     ];
     let specs = [
-        Spec {
-            mtp_t: 2,
-            max_drafts: 1,
-            spec_min_p: 0.0,
-            noise: 0.0,
-            subset: false,
-        },
-        Spec {
-            mtp_t: 4,
-            max_drafts: 3,
-            spec_min_p: 0.0,
-            noise: 0.5,
-            subset: false,
-        },
-        Spec {
-            mtp_t: 8,
-            max_drafts: 7,
-            spec_min_p: 0.0,
-            noise: 3.0,
-            subset: false,
-        },
-        Spec {
-            mtp_t: 5,
-            max_drafts: 4,
-            spec_min_p: 0.3,
-            noise: 0.2,
-            subset: false,
-        },
-        Spec {
-            mtp_t: 6,
-            max_drafts: 5,
-            spec_min_p: 0.0,
-            noise: 0.0,
-            subset: true,
-        },
-        Spec {
-            mtp_t: 3,
-            max_drafts: 2,
-            spec_min_p: 0.5,
-            noise: 1.0,
-            subset: true,
-        },
+        spec(2, 1, 0.0, 0.0, false),
+        spec(4, 3, 0.0, 0.5, false),
+        spec(8, 7, 0.0, 3.0, false),
+        spec(5, 4, 0.3, 0.2, false),
+        spec(6, 5, 0.0, 0.0, true),
+        spec(3, 2, 0.5, 1.0, true),
     ];
     let mut runs = 0;
     for (index, params) in param_sets().iter().enumerate() {
         for coupled in [true, false] {
             for (seed_no, prompt) in prompts.iter().enumerate() {
                 for (spec_no, spec) in specs.iter().enumerate() {
-                    // seed 0 exercises the clock fallback: the same tick drives both loops
-                    let seed = if seed_no == 0 && spec_no == 0 {
-                        0
-                    } else {
-                        1000 * index as u64 + 10 * seed_no as u64 + spec_no as u64 + 1
-                    };
-                    let sampling = ServeSampling::new(
-                        &SamplerParams { seed, ..*params },
-                        0xC10C_C10C,
-                        coupled,
-                    );
-                    let want = plain(&sampling, prompt, 40);
-                    let got = speculative(&sampling, prompt, 40, *spec);
-                    assert_eq!(
-                        got.tokens, want,
-                        "params {index} coupled {coupled} prompt {seed_no} spec {spec_no}"
-                    );
+                    check_speculation(index, (params, coupled), (seed_no, prompt), (spec_no, *spec));
                     runs += 1;
                 }
             }
@@ -331,13 +350,7 @@ fn a_coupled_draft_close_to_the_target_is_accepted_far_more_often_than_an_argmax
         penalty_repeat: 1.2,
         ..SamplerParams::default()
     };
-    let spec = Spec {
-        mtp_t: 5,
-        max_drafts: 4,
-        spec_min_p: 0.0,
-        noise: 0.0,
-        subset: false,
-    };
+    let spec = spec(5, 4, 0.0, 0.0, false);
     let (mut coupled_rate, mut argmax_rate) = ((0, 0), (0, 0));
     for seed in 1..=40u64 {
         for (coupled, rate) in [(true, &mut coupled_rate), (false, &mut argmax_rate)] {

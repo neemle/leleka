@@ -13,7 +13,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static STREAMS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static BACKGROUND: AtomicUsize = AtomicUsize::new(0);
 
-
 pub(crate) fn register(stream: usize) {
     if stream == 0 {
         return;
@@ -35,8 +34,8 @@ pub(crate) fn set_background(stream: usize) {
 pub(crate) fn background() -> usize {
     BACKGROUND.load(Ordering::SeqCst)
 }
-/// Every registered stream except `except` and the chunk's background copy stream, plus the legacy default stream (0): the
-/// streams whose later work must be ordered after a stream's deferred-guard run (deferred_status.rs).
+/// Every registered stream except `except` and the chunk's background copy stream, plus the legacy default stream
+/// (0): the streams whose later work must be ordered after a stream's deferred-guard run (deferred_status.rs).
 pub(crate) fn streams_except(except: usize) -> Vec<usize> {
     let all = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
     let background = background();
@@ -88,8 +87,8 @@ static SHOWN: AtomicUsize = AtomicUsize::new(0);
 static SITES: Mutex<std::collections::BTreeMap<String, (usize, usize)>> = Mutex::new(std::collections::BTreeMap::new());
 static BLOCK_NS: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
 static BLOCK_N: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
-/// Run a host-blocking driver call (0 alloc, 1 free, 2 H2D, 3 D2H, 4 memset, 5 scoped drain, 6 D2D, 7 other stream/event sync), timing it while a chunk
-/// stream is in flight.
+/// Run a host-blocking driver call (0 alloc, 1 free, 2 H2D, 3 D2H, 4 memset, 5 scoped drain, 6 D2D, 7 other
+/// stream/event sync), timing it while a chunk stream is in flight.
 pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     if background() == 0 {
         return f();
@@ -99,37 +98,39 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     let took = started.elapsed();
     BLOCK_NS[kind].fetch_add(took.as_nanos() as usize, Ordering::Relaxed);
     BLOCK_N[kind].fetch_add(1, Ordering::Relaxed);
-    // LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 40 per chunk) with its callers, and a
-    // per-call-site histogram of the host-to-device / device-to-host / memset / device-to-device calls
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1")) {
+    if stall_trace() {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
-        let frames: Vec<&str> = trace
-            .lines()
-            .filter(|l| l.contains("leleka_cuda_driver::") || l.contains("leleka_runtime::"))
-            .skip(1)
-            .take(6)
-            .collect();
-        let key = format!("kind={kind} {}", frames.join(" <- "));
-        let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = sites.entry(key).or_insert((0, 0));
-        entry.0 += 1;
-        entry.1 += took.as_nanos() as usize;
+        note_site(kind, took, &trace);
     }
-    if took.as_micros() > 2000
-        && *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
-        && SHOWN.fetch_add(1, Ordering::Relaxed) < 40
-    {
+    if took.as_micros() > 2000 && stall_trace() && SHOWN.fetch_add(1, Ordering::Relaxed) < 40 {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
-        let frames: Vec<&str> = trace
-            .lines()
-            .filter(|l| l.contains("leleka_cuda_driver::") || l.contains("leleka_runtime::"))
-            .skip(1)
-            .take(6)
-            .collect();
-        eprintln!("PREFILL-STALL kind={kind} ms={:.1} at {}", took.as_secs_f64() * 1e3, frames.join(" <- "));
+        eprintln!("PREFILL-STALL kind={kind} ms={:.1} at {}", took.as_secs_f64() * 1e3, stall_frames(&trace));
     }
     out
+}
+/// LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 40 per chunk) with its callers, and a
+/// per-call-site histogram of the host-to-device / device-to-host / memset / device-to-device calls
+fn stall_trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
+}
+/// The driver and runtime frames of a backtrace taken in `timed`, past `timed` itself.
+fn stall_frames(trace: &str) -> String {
+    let frames: Vec<&str> = trace
+        .lines()
+        .filter(|l| l.contains("leleka_cuda_driver::") || l.contains("leleka_runtime::"))
+        .skip(1)
+        .take(6)
+        .collect();
+    frames.join(" <- ")
+}
+/// Adds one blocking call of `took` to the histogram of its call site.
+fn note_site(kind: usize, took: std::time::Duration, trace: &str) {
+    let key = format!("kind={kind} {}", stall_frames(trace));
+    let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = sites.entry(key).or_insert((0, 0));
+    entry.0 += 1;
+    entry.1 += took.as_nanos() as usize;
 }
 /// `alloc n/ms free n/ms h2d n/ms d2h n/ms memset n/ms drain n/ms` since the last call.
 pub(crate) fn take_blocking_report() -> String {

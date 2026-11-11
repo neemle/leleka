@@ -13,7 +13,31 @@ pub struct OriginalMtpSkippedPrefix {
     first_needed: usize,
     lease: OriginalPromptLeaseIdentity,
 }
+/// The prior state of a skip: the retained physical snapshot and the logical prefix already skipped, if any.
+#[derive(Clone, Copy)]
+pub struct OriginalMtpSkipPrior<'a> {
+    pub physical: &'a MtpInt8Snapshot,
+    pub logical: Option<&'a OriginalMtpSkippedPrefix>,
+}
 impl OriginalMtpSkippedPrefix {
+    /// `span` is the skipped `(start, logical_end)` cells and `prompt` the `(full_prompt_length, first_needed)` cutoff.
+    fn new(
+        physical: &MtpInt8Snapshot,
+        generation: u64,
+        span: (usize, usize),
+        prompt: (usize, usize),
+        lease: OriginalPromptLeaseIdentity,
+    ) -> Self {
+        Self {
+            physical: physical.clone(),
+            generation,
+            start: span.0,
+            logical_end: span.1,
+            full_prompt_length: prompt.0,
+            first_needed: prompt.1,
+            lease,
+        }
+    }
     pub fn logical_end(&self) -> usize {
         self.logical_end
     }
@@ -29,10 +53,7 @@ impl OriginalMtpSkippedPrefix {
     pub fn validate_current(&self, ring: &MtpOriginalInt8<'_>) -> Result<()> {
         ring.validate_snapshot(&self.physical)?;
         if ring.generation != self.generation
-            || !ring
-                .current
-                .as_ref()
-                .is_some_and(|s| Rc::ptr_eq(&s.0, &self.physical.0))
+            || !ring.current.as_ref().is_some_and(|s| Rc::ptr_eq(&s.0, &self.physical.0))
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -65,47 +86,15 @@ impl MtpOriginalInt8<'_> {
     pub fn skip_original_prompt_prefix(
         &mut self,
         residual: &OriginalDeviceResidual<'_, '_, '_>,
-        physical_prior: &MtpInt8Snapshot,
-        logical_prior: Option<&OriginalMtpSkippedPrefix>,
+        prior: OriginalMtpSkipPrior<'_>,
         cell0: usize,
         full_prompt_length: usize,
     ) -> Result<Option<OriginalMtpSkippedPrefix>> {
+        let OriginalMtpSkipPrior { physical: physical_prior, logical: logical_prior } = prior;
         self.validate_snapshot(physical_prior)?;
-        if !residual.context_matches(self.context)
-            || residual.rows() == 0
-            || full_prompt_length > MTP_ORIGINAL_MAX_CELLS
-        {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let end = cell0
-            .checked_add(residual.rows())
-            .ok_or(Error::InvalidSize)?;
-        if end > full_prompt_length || end > MTP_ORIGINAL_MAX_CELLS {
-            return Err(Error::InvalidProjectionShape);
-        }
+        let end = self.check_skip_range(residual, cell0, full_prompt_length)?;
         let first_needed = full_prompt_length.saturating_sub(MTP_ORIGINAL_WINDOW + 64);
-        let logical_start = if let Some(old) = logical_prior {
-            old.validate_current(self)?;
-            if old.full_prompt_length != full_prompt_length
-                || old.first_needed != first_needed
-                || !Rc::ptr_eq(&old.physical.0, &physical_prior.0)
-            {
-                return Err(Error::InvalidQwenShape);
-            }
-            old.logical_end
-        } else {
-            if self
-                .current
-                .as_ref()
-                .is_some_and(|s| !Rc::ptr_eq(&s.0, &physical_prior.0))
-            {
-                return Err(Error::InvalidQwenShape);
-            }
-            if self.current.is_none() && physical_prior.0.end != 0 {
-                return Err(Error::InvalidQwenShape);
-            }
-            physical_prior.0.end
-        };
+        let logical_start = self.logical_start(logical_prior, physical_prior, full_prompt_length, first_needed)?;
         if logical_start != cell0 {
             return Err(Error::InvalidQwenShape);
         }
@@ -114,19 +103,10 @@ impl MtpOriginalInt8<'_> {
         if end > first_needed {
             return Ok(None);
         }
-        let generation = self
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
-        let result = OriginalMtpSkippedPrefix {
-            physical: physical_prior.clone(),
-            generation,
-            start: cell0,
-            logical_end: end,
-            full_prompt_length,
-            first_needed,
-            lease: residual.lease_identity(),
-        };
+        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
+        let lease = residual.lease_identity();
+        let prompt = (full_prompt_length, first_needed);
+        let result = OriginalMtpSkippedPrefix::new(physical_prior, generation, (cell0, end), prompt, lease);
         self.current = Some(physical_prior.clone());
         self.generation = generation;
         Ok(Some(result))
@@ -134,22 +114,61 @@ impl MtpOriginalInt8<'_> {
 }
 
 impl MtpOriginalInt8<'_> {
+    /// The end cell of the chunk, after the context, row and prompt-length admission of a skip.
+    fn check_skip_range(
+        &self,
+        residual: &OriginalDeviceResidual<'_, '_, '_>,
+        cell0: usize,
+        full_prompt_length: usize,
+    ) -> Result<usize> {
+        if !residual.context_matches(self.context)
+            || residual.rows() == 0
+            || full_prompt_length > MTP_ORIGINAL_MAX_CELLS
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let end = cell0.checked_add(residual.rows()).ok_or(Error::InvalidSize)?;
+        if end > full_prompt_length || end > MTP_ORIGINAL_MAX_CELLS {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(end)
+    }
+    /// Where the logical cursor stands: the end of the logical prior, or of the physical prior without one.
+    fn logical_start(
+        &self,
+        logical_prior: Option<&OriginalMtpSkippedPrefix>,
+        physical_prior: &MtpInt8Snapshot,
+        full_prompt_length: usize,
+        first_needed: usize,
+    ) -> Result<usize> {
+        let Some(old) = logical_prior else {
+            if self.current.as_ref().is_some_and(|s| !Rc::ptr_eq(&s.0, &physical_prior.0)) {
+                return Err(Error::InvalidQwenShape);
+            }
+            if self.current.is_none() && physical_prior.0.end != 0 {
+                return Err(Error::InvalidQwenShape);
+            }
+            return Ok(physical_prior.0.end);
+        };
+        old.validate_current(self)?;
+        if old.full_prompt_length != full_prompt_length
+            || old.first_needed != first_needed
+            || !Rc::ptr_eq(&old.physical.0, &physical_prior.0)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(old.logical_end)
+    }
     /// Private affine transition used only by the literal captured drafter. Actual
     /// graph/window guards and successful drain, not these integers, authorize it.
     pub(crate) fn begin_original_graph_mutation(&mut self, prior: &MtpInt8Snapshot) -> Result<u64> {
         self.validate_snapshot(prior)?;
-        if self
-            .current
-            .as_ref()
-            .is_some_and(|s| !Rc::ptr_eq(&s.0, &prior.0))
+        if self.current.as_ref().is_some_and(|s| !Rc::ptr_eq(&s.0, &prior.0))
             || self.current.is_none() && prior.0.end != 0
         {
             return Err(Error::InvalidQwenShape);
         }
-        let generation = self
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         self.current = None;
         self.generation = generation;
         Ok(generation)
@@ -175,28 +194,39 @@ impl MtpOriginalInt8<'_> {
         if page0 > prior.0.pages.len() {
             return Err(Error::InvalidQwenShape);
         }
-        // The leading pages are shared with the prior (whole chunks, no per-page work); only the pages from `page0` on are read back.
+        let tail = self.read_tail_pages(page0, page1)?;
+        let snapshot = self.seal_snapshot(prior, (page0, end), tail);
+        self.current = Some(snapshot.clone());
+        Ok(snapshot)
+    }
+    fn seal_snapshot(
+        &self,
+        prior: &MtpInt8Snapshot,
+        (page0, end): (usize, usize),
+        tail: Vec<Rc<Page>>,
+    ) -> MtpInt8Snapshot {
+        MtpInt8Snapshot(Rc::new(Snapshot {
+            origin: self.origin.clone(),
+            pages: prior.0.pages.with_tail(page0, tail),
+            end,
+            // the leading pages are the checked prior's (`validate_snapshot` above), the others were just sized
+            // by `zero_bytes`
+            checked: std::cell::Cell::new(true),
+        }))
+    }
+    /// The leading pages are shared with the prior (whole chunks, no per-page work); only the pages from
+    /// `page0` on are read back.
+    fn read_tail_pages(&mut self, page0: usize, page1: usize) -> Result<Vec<Rc<Page>>> {
         let mut tail = Vec::new();
-        tail.try_reserve_exact(page1.saturating_sub(page0))
-            .map_err(|_| Error::HostAllocation)?;
+        tail.try_reserve_exact(page1.saturating_sub(page0)).map_err(|_| Error::HostAllocation)?;
         for p in page0..page1 {
             let mut runs: [Vec<u8>; 4] = std::array::from_fn(|_| Vec::new());
             for (i, n) in PAGE_BYTES.into_iter().enumerate() {
                 runs[i] = zero_bytes(n)?;
             }
             self.read_encoded_page(p, &mut runs)?;
-            tail.push(Rc::new(Page {
-                runs: runs.map(Vec::into_boxed_slice),
-            }));
+            tail.push(Rc::new(Page { runs: runs.map(Vec::into_boxed_slice) }));
         }
-        let snapshot = MtpInt8Snapshot(Rc::new(Snapshot {
-            origin: self.origin.clone(),
-            pages: prior.0.pages.with_tail(page0, tail),
-            end,
-            // the leading pages are the checked prior's (`validate_snapshot` above), the others were just sized by `zero_bytes`
-            checked: std::cell::Cell::new(true),
-        }));
-        self.current = Some(snapshot.clone());
-        Ok(snapshot)
+        Ok(tail)
     }
 }

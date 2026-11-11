@@ -1,0 +1,58 @@
+{
+ "_comment": "Policy read by scripts/check-architecture.py (STRA-338 ADR). Layers are ordered low to high; a normal dependency must point to the same or a lower layer. L2 (core) holds the extracted domain crates: leleka-gateway-domain (S21); the engine domain crates follow (S19). Every workspace package appears in exactly one layer.",
+ "max_lines": 400,
+ "adapter_layer": "L3",
+ "pure_layers": ["L0", "L1", "L2"],
+ "forbidden_in_pure": ["tokio", "axum", "tonic", "tonic-prost", "reqwest", "hyper", "libc", "rustix", "windows-sys", "sysinfo", "wgpu"],
+ "layers": {
+  "L0": ["leleka-backend-api", "leleka-worker-protocol"],
+  "L1": [
+   "leleka-obs", "leleka-context", "leleka-sampler-ref", "leleka-quant-core", "leleka-serving-policy", "leleka-harmony",
+   "leleka-tokenizer", "leleka-gguf", "leleka-kar-codec", "leleka-experimental-ref", "leleka-cpu-sys", "leleka-cpu-kernels",
+   "leleka-shm", "leleka-openvino", "leleka-memory", "leleka-gateway-text", "leleka-cuda-model"
+  ],
+  "L2": ["leleka-gateway-domain", "leleka-engine-core"],
+  "L3": [
+   "leleka-libc-shim", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
+   "leleka-gptoss-igpu", "leleka-gptoss-npu", "leleka-npu-service", "leleka-cpu-worker", "leleka-igpu-worker", "leleka-npu-worker",
+   "leleka-gpu-npu-worker", "leleka-offline-tools", "leleka-runtime-client",
+   "leleka-engine-fake",
+   "leleka-engine-qwen35-cuda"
+  ],
+  "L4": ["leleka-runtime", "strata-desktop-core", "strata-control", "leleka-deploy", "leleka-native-parity-bench"]
+ },
+ "adapter_edges": [
+  ["leleka-cuda-driver", "leleka-libc-shim"],
+  ["leleka-cuda-driver", "leleka-model-format"],
+  ["leleka-model-format", "leleka-libc-shim"],
+  ["leleka-native-cpu-expert", "leleka-libc-shim"],
+  ["leleka-cpu-worker", "leleka-gptoss"],
+  ["leleka-gptoss-igpu", "leleka-gptoss"],
+  ["leleka-gptoss-igpu", "leleka-igpu"],
+  ["leleka-gptoss-npu", "leleka-gptoss"],
+  ["leleka-igpu-worker", "leleka-cpu-worker"],
+  ["leleka-igpu-worker", "leleka-gptoss-igpu"],
+  ["leleka-npu-worker", "leleka-cpu-worker"],
+  ["leleka-npu-worker", "leleka-gptoss-npu"],
+  ["leleka-gpu-npu-worker", "leleka-cpu-worker"],
+  ["leleka-gpu-npu-worker", "leleka-gptoss"],
+  ["leleka-gpu-npu-worker", "leleka-gptoss-igpu"],
+  ["leleka-gpu-npu-worker", "leleka-gptoss-npu"],
+  ["leleka-offline-tools", "leleka-model-format"],
+  ["leleka-engine-qwen35-cuda", "leleka-cuda-driver"],
+  ["leleka-engine-qwen35-cuda", "leleka-model-format"],
+  ["leleka-engine-qwen35-cuda", "leleka-native-cpu-expert"]
+ ],
+ "mechanical_names": {
+  "why": "a module name must say what it is and what it is for; names left by mechanical splits (impl_*, *_fn, numbered) make the source hard to read",
+  "patterns": ["^impl_.*\\.rs$", "_fn\\.rs$", "_[0-9]+(_[0-9]+)*\\.rs$"],
+  "allow": ["^(quantize_)?q[0-9]_[0-9k]\\.rs$"]
+ },
+ "source_patterns": [
+  {"id": "env-read", "regex": "\\benv::var(_os)?\\(", "why": "configuration must be parsed once into a Settings struct (S13), not read all over the code"},
+  {"id": "instant-now", "regex": "\\bInstant::now\\(\\)", "why": "time must come from an injected Clock in core logic (S14)"},
+  {"id": "path-include", "regex": "#\\[path\\s*=\\s*\"(?![^\"]*tests\\.rs\")(?![A-Za-z0-9_]+/[A-Za-z0-9_]+\\.rs\")", "why": "a file compiled into two crates must be one crate (S8); a tests.rs or a child module file of the form dir/name.rs is not an include"},
+  {"id": "process-global", "regex": "\\b(OnceLock|LazyLock|OnceCell)\\b|\\bstatic\\s+mut\\b|Governor::global\\(|serving_cells\\(\\)", "why": "process globals make core logic untestable without a GPU (S14)"},
+  {"id": "dyn-trait", "regex": "\\bdyn\\s+[A-Z]", "why": "no dynamic dispatch per round or token; dyn is for startup composition only"}
+ ]
+}

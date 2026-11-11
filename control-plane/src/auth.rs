@@ -129,10 +129,19 @@ pub async fn authorize(
         return (
             StatusCode::UNAUTHORIZED,
             [(header::WWW_AUTHENTICATE, "Bearer")],
-            Json(if messages { crate::messages::error_value(StatusCode::UNAUTHORIZED, "Invalid API key") } else { json!({"error":{"message":"Invalid API key","type":"authentication_error","code":"invalid_api_key"}}) }),
-        ).into_response();
+            Json(invalid_key_body(messages)),
+        )
+            .into_response();
     }
     next.run(request).await
+}
+
+fn invalid_key_body(messages: bool) -> serde_json::Value {
+    if messages {
+        crate::messages::error_value(StatusCode::UNAUTHORIZED, "Invalid API key")
+    } else {
+        json!({"error":{"message":"Invalid API key","type":"authentication_error","code":"invalid_api_key"}})
+    }
 }
 
 #[cfg(test)]
@@ -170,17 +179,7 @@ mod tests {
         assert!(!key.accepts(&headers));
     }
 
-    #[tokio::test]
-    async fn protected_routes_fail_before_body_parsing_and_health_stays_public() {
-        let state = crate::app::AppState {
-            api_key: Some(Arc::new(ApiKey::from_token(KEY).unwrap())),
-            ..Default::default()
-        };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let server =
-            tokio::spawn(async move { axum::serve(listener, crate::app::router(state)).await });
-        let client = reqwest::Client::new();
+    async fn assert_protected_paths_are_unauthorized(client: &reqwest::Client, url: &str) {
         for path in [
             "/status",
             "/metrics",
@@ -202,15 +201,9 @@ mod tests {
             assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
             assert!(!response.text().await.unwrap().contains(KEY));
         }
-        assert_eq!(
-            client
-                .get(format!("{url}/health"))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::OK
-        );
+    }
+
+    async fn assert_authorized_requests_pass(client: &reqwest::Client, url: &str) {
         let response = client
             .get(format!("{url}/status"))
             .bearer_auth(KEY)
@@ -228,6 +221,33 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn protected_routes_fail_before_body_parsing_and_health_stays_public() {
+        let state = crate::app::AppState {
+            http: crate::app::HttpPolicy {
+                api_key: Some(Arc::new(ApiKey::from_token(KEY).unwrap())),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server =
+            tokio::spawn(async move { axum::serve(listener, crate::app::router(state)).await });
+        let client = reqwest::Client::new();
+        assert_protected_paths_are_unauthorized(&client, &url).await;
+        assert_eq!(
+            client
+                .get(format!("{url}/health"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_authorized_requests_pass(&client, &url).await;
         server.abort();
     }
 

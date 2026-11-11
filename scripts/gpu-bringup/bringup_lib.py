@@ -580,10 +580,18 @@ def fill_derived_entries(root: Path, asset: Asset) -> None:
 SYMBOLS_FILE = "crates/cuda-driver/src/mtp_original_full_symbols.rs"
 
 
+def _symbols_text(root: Path) -> str:
+    """The symbols table source: the module file and the child modules S12 split it into."""
+    base = root / SYMBOLS_FILE
+    parts = [base] + sorted((base.parent / base.stem).glob("*.rs"))
+    return chr(10).join(p.read_text(encoding="utf-8") for p in parts if p.is_file())
+
+
 def symbols_entries(root: Path, ptx_name: str) -> List[str]:
     """Entry names the Rust side loads from `ptx_name` (mtp_original_full_symbols.rs table)."""
-    text = (root / SYMBOLS_FILE).read_text(encoding="utf-8")
-    m = re.search(r'include_bytes!\("' + re.escape(ptx_name) + r'"\)\s*,\s*&\[([^\]]*)\]', text)
+    text = _symbols_text(root)
+    pattern = r'include_bytes!\("(?:\.\./)?' + re.escape(ptx_name) + r'"\)\s*,\s*&\[([^\]]*)\]'
+    m = re.search(pattern, text)
     if not m:
         raise PlanError(f"{ptx_name}: no entry table in {SYMBOLS_FILE}")
     names = re.findall(r'c"([^"]+)"', m.group(1))

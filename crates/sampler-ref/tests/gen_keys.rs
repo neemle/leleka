@@ -49,6 +49,12 @@ fn gen_keys_equal_the_originals_python_output() {
     );
 }
 
+/// The float a key contributes to the wire text, as the engine's `strtof` reads it.
+fn wire_float(keys: &str, name: &str) -> Option<f32> {
+    keys.split(' ')
+        .find_map(|tok| tok.strip_prefix(name)?.strip_prefix('=')?.parse::<f32>().ok())
+}
+
 #[test]
 fn engine_floats_are_what_strtof_reads_from_the_wire_text() {
     // Every float the engine would parse from the emitted text equals the f32 SamplingParams carries.
@@ -57,31 +63,12 @@ fn engine_floats_are_what_strtof_reads_from_the_wire_text() {
         let req = request(&case["request"]);
         let Ok(keys) = req.gen_keys() else { continue };
         let sp = SamplingParams::resolve(&req).unwrap();
-        let wire = |name: &str| -> Option<f32> {
-            keys.split(' ').find_map(|tok| {
-                tok.strip_prefix(name)?
-                    .strip_prefix('=')?
-                    .parse::<f32>()
-                    .ok()
-            })
-        };
+        let wire = |name: &str| wire_float(&keys, name);
         assert_eq!(wire("temperature").unwrap_or(0.0), sp.temperature, "{keys}");
         assert_eq!(wire("top_p").unwrap_or(1.0), sp.top_p, "{keys}");
         assert_eq!(wire("min_p").unwrap_or(0.0), sp.min_p, "{keys}");
-        assert_eq!(
-            wire("penalty_repeat").unwrap_or(1.0),
-            sp.penalty_repeat,
-            "{keys}"
-        );
-        assert_eq!(
-            wire("penalty_freq").unwrap_or(0.0),
-            sp.penalty_freq,
-            "{keys}"
-        );
-        assert_eq!(
-            wire("penalty_present").unwrap_or(0.0),
-            sp.penalty_present,
-            "{keys}"
-        );
+        assert_eq!(wire("penalty_repeat").unwrap_or(1.0), sp.penalty_repeat, "{keys}");
+        assert_eq!(wire("penalty_freq").unwrap_or(0.0), sp.penalty_freq, "{keys}");
+        assert_eq!(wire("penalty_present").unwrap_or(0.0), sp.penalty_present, "{keys}");
     }
 }

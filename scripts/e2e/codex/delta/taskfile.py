@@ -15,7 +15,7 @@ import sys
 
 BEGIN = "<!-- PROMPT BEGIN -->"
 END = "<!-- PROMPT END -->"
-SKIP_DIRS = {"__pycache__"}
+SKIP_DIRS = {"__pycache__", "node_modules", ".angular", "dist"}   # node_modules: hard-linked in by the runner (--link-tree), never part of a seed or a workspace digest
 
 
 def sha256_file(path):

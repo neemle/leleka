@@ -1,8 +1,8 @@
 //! Per-event token buckets: a burst is logged, a flood is sampled, and the line after a gap says how many were dropped.
 //!
-//! The root disk of the 5090 server stalls under sustained small writes, so a loop that fails every few milliseconds must
-//! cost a bounded number of bytes per hour, not per second. The limiter keeps one bucket per key (an event name or a call
-//! site), at most [`MAX_KEYS`] of them; a key beyond that shares one overflow bucket.
+//! The root disk of the 5090 server stalls under sustained small writes, so a loop that fails every few milliseconds
+//! must cost a bounded number of bytes per hour, not per second. The limiter keeps one bucket per key (an event name
+//! or a call site), at most [`MAX_KEYS`] of them; a key beyond that shares one overflow bucket.
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -24,7 +24,9 @@ impl Policy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     /// Log it; `suppressed` lines of this key were dropped since the last logged one.
-    Allow { suppressed: u64 },
+    Allow {
+        suppressed: u64,
+    },
     Drop,
 }
 
@@ -47,7 +49,11 @@ impl Limiter {
     pub fn check(&self, key: &str, policy: Policy, now_ms: u64) -> Verdict {
         let Ok(mut buckets) = self.buckets.lock() else { return Verdict::Allow { suppressed: 0 } };
         let key = if buckets.contains_key(key) || buckets.len() < MAX_KEYS { key } else { "(other)" };
-        let bucket = buckets.entry(key.to_owned()).or_insert(Bucket { tokens: f64::from(policy.burst), last_ms: now_ms, suppressed: 0 });
+        let bucket = buckets.entry(key.to_owned()).or_insert(Bucket {
+            tokens: f64::from(policy.burst),
+            last_ms: now_ms,
+            suppressed: 0,
+        });
         let earned = now_ms.saturating_sub(bucket.last_ms) as f64 / policy.refill_ms.max(1) as f64;
         bucket.tokens = (bucket.tokens + earned).min(f64::from(policy.burst));
         bucket.last_ms = now_ms;

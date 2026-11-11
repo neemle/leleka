@@ -15,6 +15,34 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// The production visitor's float32 bytes for `blocks` of the given `kind`.
+fn visit_all(blocks: &[u8], kind: u32, geometry: (u64, u64), name: &str) -> Vec<u8> {
+    let (elements, bytes) = geometry;
+    let mut got = Vec::new();
+    gguf_f32_stream::visit(
+        &mut Cursor::new(blocks.to_vec()),
+        0,
+        kind,
+        blocks.len() as u64,
+        |raw, f32| {
+            assert_eq!(raw.len() as u64 / bytes * elements, f32.len() as u64 / 4);
+            got.extend_from_slice(f32);
+            Ok(())
+        },
+    )
+    .unwrap_or_else(|e| panic!("{name}: {e}"));
+    got
+}
+
+fn differing_floats(got: &[u8], want: &[u8]) -> usize {
+    got.as_chunks::<4>()
+        .0
+        .iter()
+        .zip(want.as_chunks::<4>().0)
+        .filter(|(a, b)| a != b)
+        .count()
+}
+
 #[test]
 fn every_block_type_decodes_bit_exactly_like_gguf_py() {
     let golden: Value =
@@ -33,26 +61,8 @@ fn every_block_type_decodes_bit_exactly_like_gguf_py() {
             golden["elements"].as_u64().unwrap() / elements * bytes,
             "{name}"
         );
-        let mut got = Vec::new();
-        gguf_f32_stream::visit(
-            &mut Cursor::new(blocks.clone()),
-            0,
-            kind,
-            blocks.len() as u64,
-            |raw, f32| {
-                assert_eq!(raw.len() as u64 / bytes * elements, f32.len() as u64 / 4);
-                got.extend_from_slice(f32);
-                Ok(())
-            },
-        )
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let differing = got
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(want.as_chunks::<4>().0)
-            .filter(|(a, b)| a != b)
-            .count();
+        let got = visit_all(&blocks, kind, (elements, bytes), name);
+        let differing = differing_floats(&got, &want);
         assert_eq!(
             (got.len(), differing),
             (want.len(), 0),

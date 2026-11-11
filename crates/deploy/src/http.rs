@@ -22,7 +22,13 @@ pub async fn get(
     bearer: Option<&str>,
     limit: Duration,
 ) -> Result<Response, String> {
-    request(address, "GET", path, bearer, None, limit).await
+    let call = LoopbackRequest {
+        method: "GET",
+        path,
+        bearer,
+        body: None,
+    };
+    request(address, call, limit).await
 }
 
 /// `POST path` with a JSON body.
@@ -33,20 +39,33 @@ pub async fn post_json(
     body: &str,
     limit: Duration,
 ) -> Result<Response, String> {
-    request(address, "POST", path, bearer, Some(body), limit).await
+    let call = LoopbackRequest {
+        method: "POST",
+        path,
+        bearer,
+        body: Some(body),
+    };
+    request(address, call, limit).await
+}
+
+/// What one request says: the method and path, the bearer token and the JSON body when there are any.
+#[derive(Clone, Copy)]
+struct LoopbackRequest<'a> {
+    method: &'a str,
+    path: &'a str,
+    bearer: Option<&'a str>,
+    body: Option<&'a str>,
 }
 
 async fn request(
     address: SocketAddr,
-    method: &str,
-    path: &str,
-    bearer: Option<&str>,
-    body: Option<&str>,
+    call: LoopbackRequest<'_>,
     limit: Duration,
 ) -> Result<Response, String> {
     if !address.ip().is_loopback() {
         return Err("readiness probes talk to loopback addresses only".into());
     }
+    let path = call.path;
     if !path.starts_with('/') || path.bytes().any(|b| b <= b' ' || b == 0x7f) {
         return Err("invalid request path".into());
     }
@@ -54,43 +73,61 @@ async fn request(
         let mut stream = TcpStream::connect(address)
             .await
             .map_err(|e| e.to_string())?;
-        let mut request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nAccept: application/json\r\n"
-        );
-        if let Some(token) = bearer {
-            request.push_str(&format!("Authorization: Bearer {token}\r\n"));
-        }
-        if let Some(body) = body {
-            request.push_str(&format!(
-                "Content-Type: application/json\r\nContent-Length: {}\r\n",
-                body.len()
-            ));
-        }
-        request.push_str("\r\n");
-        if let Some(body) = body {
-            request.push_str(body);
-        }
+        let request = request_text(address, call);
         stream
             .write_all(request.as_bytes())
             .await
             .map_err(|e| e.to_string())?;
-        let mut raw = Vec::new();
-        let mut chunk = [0u8; 4096];
-        loop {
-            let count = stream.read(&mut chunk).await.map_err(|e| e.to_string())?;
-            if count == 0 {
-                break;
-            }
-            raw.extend_from_slice(&chunk[..count]);
-            if raw.len() > MAX_RESPONSE {
-                return Err("response exceeds 64 KiB".to_owned());
-            }
-        }
+        let raw = read_limited(&mut stream).await?;
         parse_response(&raw)
     };
     timeout(limit, exchange)
         .await
         .map_err(|_| "request timed out".to_owned())?
+}
+
+/// The request head (and the JSON body when there is one) as HTTP/1.1 text.
+fn request_text(address: SocketAddr, call: LoopbackRequest<'_>) -> String {
+    let LoopbackRequest {
+        method,
+        path,
+        bearer,
+        body,
+    } = call;
+    let mut request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nAccept: application/json\r\n"
+    );
+    if let Some(token) = bearer {
+        request.push_str(&format!("Authorization: Bearer {token}\r\n"));
+    }
+    if let Some(body) = body {
+        request.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        ));
+    }
+    request.push_str("\r\n");
+    if let Some(body) = body {
+        request.push_str(body);
+    }
+    request
+}
+
+/// Everything the peer sends until it closes, at most [`MAX_RESPONSE`] bytes.
+async fn read_limited(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
+    let mut raw = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let count = stream.read(&mut chunk).await.map_err(|e| e.to_string())?;
+        if count == 0 {
+            break;
+        }
+        raw.extend_from_slice(&chunk[..count]);
+        if raw.len() > MAX_RESPONSE {
+            return Err("response exceeds 64 KiB".to_owned());
+        }
+    }
+    Ok(raw)
 }
 
 pub fn parse_response(raw: &[u8]) -> Result<Response, String> {
@@ -152,17 +189,18 @@ mod tests {
                 body: "{}".into()
             }
         );
-        let chunked = parse_response(b"HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n4\r\n abc\r\n0\r\n\r\n").unwrap();
+        let chunked = parse_response(
+            b"HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: \
+            chunked\r\n\r\n5\r\nhello\r\n4\r\n abc\r\n0\r\n\r\n",
+        )
+        .unwrap();
         assert_eq!((chunked.status, chunked.body.as_str()), (503, "hello abc"));
         assert!(parse_response(b"garbage").is_err());
         assert!(parse_response(b"SMTP/1.0 200\r\n\r\n").is_err());
     }
 
-    #[tokio::test]
-    async fn gets_json_from_a_local_listener_and_sends_the_bearer_header() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
+    fn serve_one_ready_response(listener: TcpListener) -> tokio::task::JoinHandle<String> {
+        tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut buffer = vec![0u8; 2048];
             let count = stream.read(&mut buffer).await.unwrap();
@@ -179,7 +217,14 @@ mod tests {
                 .await
                 .unwrap();
             request
-        });
+        })
+    }
+
+    #[tokio::test]
+    async fn gets_json_from_a_local_listener_and_sends_the_bearer_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = serve_one_ready_response(listener);
         let response = get(address, "/ready", Some("tok-123"), Duration::from_secs(5))
             .await
             .unwrap();

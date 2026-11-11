@@ -14,31 +14,78 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
     }
     let mut output = [0.0f32; BLOCK_ELEMENTS];
     for subblock in 0..8 {
-        let high = block[66 + subblock];
-        let packed_scale = block[106 + subblock / 2];
-        let nibble = (packed_scale >> (4 * (subblock % 2))) & 0x0f;
-        let scale = base * f32::from(1 + 2 * nibble);
+        let scale = subblock_scale(block, subblock, base);
         for quartet_pair in 0..4 {
-            let signs = block[74 + 4 * subblock + quartet_pair];
-            for half in 0..2 {
-                let part = 2 * quartet_pair + half;
-                let low = usize::from(block[2 + 8 * subblock + part]);
-                let high_bit = usize::from((high >> part) & 1) << 8;
-                let grid = IQ3S_GRID[low | high_bit].to_le_bytes();
-                for (within, magnitude) in grid.iter().enumerate() {
-                    let local = 4 * half + within;
-                    let destination = 32 * subblock + 8 * quartet_pair + local;
-                    let value = scale * f32::from(*magnitude);
-                    output[destination] = if signs & (1 << local) != 0 {
-                        -value
-                    } else {
-                        value
-                    };
-                }
-            }
+            decode_quartet_pair(block, subblock, quartet_pair, scale, &mut output);
         }
     }
     Ok(output)
+}
+
+/// The scale of one 32-value subblock: the 4-bit group scale (two per byte) as an odd multiple of the block scale.
+#[inline(always)]
+fn subblock_scale(block: &[u8; BLOCK_BYTES], subblock: usize, base: f32) -> f32 {
+    let packed_scale = block[106 + subblock / 2];
+    let nibble = (packed_scale >> (4 * (subblock % 2))) & 0x0f;
+    base * f32::from(1 + 2 * nibble)
+}
+
+/// Eight values of a subblock: two grid entries (9-bit index: low byte plus one high bit) sharing one sign byte.
+#[inline(always)]
+fn decode_quartet_pair(
+    block: &[u8; BLOCK_BYTES],
+    subblock: usize,
+    quartet_pair: usize,
+    scale: f32,
+    output: &mut [f32; BLOCK_ELEMENTS],
+) {
+    let high = block[66 + subblock];
+    let signs = block[74 + 4 * subblock + quartet_pair];
+    for half in 0..2 {
+        let part = 2 * quartet_pair + half;
+        let low = usize::from(block[2 + 8 * subblock + part]);
+        let high_bit = usize::from((high >> part) & 1) << 8;
+        let grid = IQ3S_GRID[low | high_bit].to_le_bytes();
+        let first = 32 * subblock + 8 * quartet_pair;
+        let entry = SignedGrid {
+            grid,
+            signs,
+            scale,
+        };
+        store_signed_grid(output, first, 4 * half, entry);
+    }
+}
+
+/// One grid entry's four magnitudes with the sign bits and the scale they are stored under.
+#[derive(Clone, Copy)]
+struct SignedGrid {
+    grid: [u8; 4],
+    signs: u8,
+    scale: f32,
+}
+
+/// Four magnitudes of one grid entry, scaled and signed by bits `first_local..` of `signs`, stored at `first + local`.
+#[inline(always)]
+fn store_signed_grid(
+    output: &mut [f32; BLOCK_ELEMENTS],
+    first: usize,
+    first_local: usize,
+    entry: SignedGrid,
+) {
+    let SignedGrid {
+        grid,
+        signs,
+        scale,
+    } = entry;
+    for (within, magnitude) in grid.iter().enumerate() {
+        let local = first_local + within;
+        let value = scale * f32::from(*magnitude);
+        output[first + local] = if signs & (1 << local) != 0 {
+            -value
+        } else {
+            value
+        };
+    }
 }
 
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
@@ -65,8 +112,7 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
-    #[test]
-    fn decodes_constant_and_pinned_mixed_block() {
+    fn assert_grid_digest() {
         let mut table_bytes = Vec::with_capacity(512 * 4);
         for value in IQ3S_GRID {
             table_bytes.extend_from_slice(&value.to_le_bytes());
@@ -75,6 +121,9 @@ mod tests {
             hex::encode(Sha256::digest(table_bytes)),
             "bd1af4945a1717c65610b0284e4628b9a1ba3b306fae3a06f6e5f597356e349f"
         );
+    }
+
+    fn assert_constant_and_bulk_blocks() {
         let mut block = [0u8; BLOCK_BYTES];
         block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
         assert_eq!(decode_block(&block).unwrap(), [1.0; BLOCK_ELEMENTS]);
@@ -89,6 +138,9 @@ mod tests {
         decode_into(&blocks, &mut decoded).unwrap();
         assert_eq!(decoded[0], -1.0);
         assert_eq!(decoded[BLOCK_ELEMENTS], 1.0);
+    }
+
+    fn assert_mixed_block() {
         let mut mixed = [0u8; BLOCK_BYTES];
         for (index, byte) in mixed.iter_mut().enumerate() {
             *byte = (index as u8).wrapping_mul(73).wrapping_add(19);
@@ -107,5 +159,12 @@ mod tests {
         mixed[..2].copy_from_slice(&0x7c00u16.to_le_bytes());
         assert!(decode_block(&mixed).is_err());
         assert!(decode_into(&mixed[..109], &mut [0.0; BLOCK_ELEMENTS]).is_err());
+    }
+
+    #[test]
+    fn decodes_constant_and_pinned_mixed_block() {
+        assert_grid_digest();
+        assert_constant_and_bulk_blocks();
+        assert_mixed_block();
     }
 }

@@ -22,11 +22,16 @@ macro_rules! wlog {
     }};
 }
 
+/// The boxed error the command-line and offline-tool functions return.
+pub type BoxError = Box<dyn std::error::Error>;
+
+pub use leleka_gateway_domain::{codec, json_order, reasoning_budget, sampler_limit, sampling};
+
+pub mod adapters;
 pub mod app;
 pub mod asset_bundle;
 pub mod auth;
 pub mod backend_worker;
-pub mod codec;
 pub mod config;
 pub mod derived_iq3;
 pub mod derived_mixed;
@@ -44,7 +49,6 @@ mod history_store;
 mod immutable_directory;
 pub use leleka_quant_core::iq3_s;
 pub mod hardware_view;
-pub mod json_order;
 pub mod kar;
 pub mod kar_codec;
 pub mod kar_fixture;
@@ -66,13 +70,14 @@ pub mod mtp_pack;
 pub mod native_model;
 pub mod native_pack;
 pub mod pool;
+pub mod ports;
 pub mod prefix_view;
 pub mod preflight;
 pub mod prepare_preview;
 pub mod prometheus;
-pub mod prompt;
+pub use leleka_gateway_text::prompt;
 pub mod request_monitor;
-mod response_tools;
+use leleka_gateway_text::response_tools;
 pub mod responses;
 pub mod runtime_config;
 pub mod service_install;
@@ -81,7 +86,7 @@ pub mod stream_parts;
 pub mod tensor_export;
 pub use leleka_tokenizer as tokenizer;
 pub mod tokenizer_assets;
-pub mod tool_output;
+pub use leleka_gateway_text::tool_output;
 pub mod wire;
 pub mod worker;
 
@@ -99,8 +104,6 @@ pub mod service_switch;
 pub mod queue;
 pub mod request_log;
 
-pub mod sampling;
-
 pub mod server_api;
 
 pub mod stage_trace;
@@ -108,5 +111,4 @@ pub mod stage_trace;
 pub mod settings;
 
 pub mod mcp;
-pub mod reasoning_budget;
 pub mod vision;

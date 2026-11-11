@@ -1,0 +1,75 @@
+//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, impl BindingIdentity, impl
+//! BoundLayer, impl InputConstants.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl fmt::Display for InputBindingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Qwen input binding rejected: {self:?}")
+    }
+}
+impl std::error::Error for InputBindingError {}
+impl BindingIdentity {
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl BoundLayer {
+    pub(crate) fn index(&self) -> u32 {
+        self.index
+    }
+    pub(crate) fn kind(&self) -> BoundLayerKind {
+        self.kind
+    }
+}
+impl InputConstants {
+    pub(super) fn from_artifact(artifact: &Qwen4ExpArtifact) -> InputResult<Self> {
+        let t = artifact.topology();
+        if t.embedding_length() != 2560 || t.hc_count() != 4 || t.ple_layers() != [1] {
+            return Err(InputBindingError::Metadata);
+        }
+        let constants = Self {
+            offsets: t.ple_head_offsets().try_into().map_err(|_| InputBindingError::Metadata)?,
+            vocabularies: t.ple_head_vocab_sizes().try_into().map_err(|_| InputBindingError::Metadata)?,
+            multipliers: t.ple_layer_multipliers().try_into().map_err(|_| InputBindingError::Metadata)?,
+            eos: t.ple_eos_token_id(),
+            context_length: t.context_length(),
+        };
+        constants.validate()?;
+        Ok(constants)
+    }
+    pub(super) fn validate(&self) -> InputResult<()> {
+        if self.eos != 248_044 || self.context_length != 262_144 {
+            return Err(InputBindingError::Metadata);
+        }
+        for (&offset, &vocabulary) in self.offsets.iter().zip(&self.vocabularies) {
+            if vocabulary == 0 || offset.checked_add(vocabulary).is_none_or(|end| end > PLE_ROWS) {
+                return Err(InputBindingError::Metadata);
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn offsets(&self) -> &[u64; 16] {
+        &self.offsets
+    }
+    pub(crate) fn vocabularies(&self) -> &[u64; 16] {
+        &self.vocabularies
+    }
+    pub(crate) fn multipliers(&self) -> &[u64; 3] {
+        &self.multipliers
+    }
+    pub(crate) fn eos(&self) -> u32 {
+        self.eos
+    }
+    /// The serving context in cells (the bound of every `Position`): 262144 unless the process configured a
+    /// larger one. NOT the artifact's metadata value; that is [`Self::trained_context`].
+    pub(crate) fn context_length(&self) -> u32 {
+        crate::qwen_forward::contract::serving_cells() as u32
+    }
+    /// The context the artifact was trained over (`context_length` metadata), validated to be 262144.
+    #[allow(dead_code)]
+    pub(crate) fn trained_context(&self) -> u32 {
+        self.context_length
+    }
+}

@@ -1,0 +1,22 @@
+{
+ "_comment": "The legacy census of scripts/check-limits.py: functions over each limit and lines over the width, per scope (prod, test) and crate. A total over all crates may only fall (a function moved between crates keeps it). Do not edit by hand; regenerate with scripts/check-limits.py --update-baseline. Policy: limits.json.",
+ "limits": {
+  "fn_lines": 30,
+  "complexity": 10,
+  "nesting": 4,
+  "width": 120,
+  "params": 5
+ },
+ "census": {
+  "prod": {
+   "leleka-libc-shim": {
+    "params": 1
+   }
+  },
+  "test": {
+   "leleka-deploy": {
+    "fn_lines": 1
+   }
+  }
+ }
+}

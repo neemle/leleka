@@ -1,0 +1,22 @@
+[package]
+name = "leleka-gateway-text"
+version = "0.1.0"
+description = "Pure text logic shared by the gateway and the desktop daemon: chat template, tool catalog, tool-call parser."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hex = "0.4"
+regex = "=1.13.1"
+regex-syntax = "=0.8.11"
+minijinja = { version = "=2.24.0", default-features = false, features = ["builtins", "macros", "multi_template", "adjacent_loop_items", "serde", "preserve_order", "loop_controls"] }
+minijinja-contrib = { version = "=2.24.0", default-features = false, features = ["pycompat"] }
+serde = { version = "1", features = ["derive"] }
+# `preserve_order`: tool-call arguments and schemas reach the model in the order the client wrote them (see prompt.rs).
+# `float_roundtrip` is what both consumers already get through leleka-runtime / strata-control.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+sha2 = "0.11"
+
+[lints]
+workspace = true

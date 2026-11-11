@@ -1,0 +1,23 @@
+[package]
+name = "leleka-gateway-domain"
+version = "0.1.0"
+description = "Pure domain of the HTTP/Responses gateway: request sampling, reasoning budget, model-family codec, JSON ordering. No async runtime, no HTTP, no OS."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+jsonschema = { version = "0.58.4", default-features = false }
+leleka-gateway-text = { path = "../gateway-text" }
+leleka-harmony = { path = "../harmony" }
+leleka-sampler-ref = { path = "../sampler-ref" }
+leleka-serving-policy = { path = "../serving-policy" }
+leleka-tokenizer = { path = "../tokenizer" }
+leleka-worker-protocol = { path = "../worker-protocol" }
+serde = { version = "1", features = ["derive"] }
+# `preserve_order` and `float_roundtrip` as in leleka-gateway-text and strata-control: tool-call arguments and schemas keep
+# the order the client wrote them (json_order.rs builds the sorted forms explicitly).
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[lints]
+workspace = true

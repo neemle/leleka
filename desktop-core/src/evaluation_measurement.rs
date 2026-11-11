@@ -101,15 +101,20 @@ pub fn observer_adaptive_slots(path: PathBuf) -> Result<EvaluationObserver, &'st
     )
 }
 
-fn observer_output(
-    execution_policy: &'static str,
-    path: PathBuf,
-    evaluation_nonce: Option<String>,
-) -> Result<EvaluationObserver, &'static str> {
+/// The output file must be a fresh `measurements.jsonl` in a private, real, absolute directory.
+fn check_output_directory(path: &std::path::Path) -> Result<(), &'static str> {
     if !path.is_absolute() || path.file_name().is_none_or(|n| n != "measurements.jsonl") {
         return Err("invalid_evaluation_output");
     }
     let parent = path.parent().ok_or("invalid_evaluation_output")?;
+    if !directory_is_private(parent)? {
+        return Err("invalid_evaluation_directory");
+    }
+    Ok(())
+}
+
+/// A real, canonical directory that only this process's owner can use.
+fn directory_is_private(parent: &std::path::Path) -> Result<bool, &'static str> {
     #[cfg(unix)]
     let owner = std::fs::metadata("/proc/self").map_err(|_| "evaluation_owner_unavailable")?;
     let metadata =
@@ -119,15 +124,21 @@ fn observer_output(
     let private = metadata.uid() == owner.uid() && metadata.mode() & 0o077 == 0;
     #[cfg(not(unix))]
     let private = !metadata.file_type().is_symlink();
-    if !metadata.is_dir()
-        || !private
-        || parent
-            .canonicalize()
-            .map_err(|_| "invalid_evaluation_directory")?
-            != parent
-    {
-        return Err("invalid_evaluation_directory");
+    if !metadata.is_dir() || !private {
+        return Ok(false);
     }
+    let canonical = parent
+        .canonicalize()
+        .map_err(|_| "invalid_evaluation_directory")?;
+    Ok(canonical == parent)
+}
+
+fn observer_output(
+    execution_policy: &'static str,
+    path: PathBuf,
+    evaluation_nonce: Option<String>,
+) -> Result<EvaluationObserver, &'static str> {
+    check_output_directory(&path)?;
     // create_new rejects an existing file or final symlink; no truncation/append.
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -178,77 +189,8 @@ impl Output {
     ) -> Result<(), ()> {
         let mut encoded = BoundedBuffer(Vec::new());
         match result {
-            Ok(measurement) => {
-                if measurement.input_token_ids.len() > 262144
-                    || measurement.output_token_ids.len() > 4096
-                    || measurement.windows.len() > 4096
-                    || measurement.retained_prefix_tokens > measurement.input_token_ids.len()
-                    || measurement
-                        .input_token_ids
-                        .iter()
-                        .chain(&measurement.output_token_ids)
-                        .any(|id| *id >= 248320)
-                {
-                    return Err(());
-                }
-                let mut windows = Vec::new();
-                windows
-                    .try_reserve_exact(measurement.windows.len())
-                    .map_err(|_| ())?;
-                for witness in &measurement.windows {
-                    if witness.verified_count > 4
-                        || witness.draft_steps > 4
-                        || witness.accepted_non_eos_drafts
-                            != witness.verified_count.saturating_sub(1)
-                        || witness.accepted_non_eos_drafts > witness.draft_steps
-                        || witness.verified_ids[..witness.verified_count]
-                            .iter()
-                            .any(|id| *id >= 248320)
-                    {
-                        return Err(());
-                    }
-                    windows.push(WindowView::from(witness));
-                }
-                let record = Record {
-                    schema: "leleka_actual_owner_measurement_v1",
-                    execution_policy: self.execution_policy,
-                    evaluation_nonce: self.evaluation_nonce.as_deref(),
-                    index: self.records,
-                    status: "measurement",
-                    input_token_ids: &measurement.input_token_ids,
-                    output_token_ids: &measurement.output_token_ids,
-                    retained_prefix_tokens: measurement.retained_prefix_tokens,
-                    prefill_ns: u64::try_from(measurement.prefill.as_nanos()).map_err(|_| ())?,
-                    decode_ns: u64::try_from(measurement.decode.as_nanos()).map_err(|_| ())?,
-                    windows: &windows,
-                    cache_before: CacheView::from(measurement.cache_before),
-                    cache_after: CacheView::from(measurement.cache_after),
-                    completed: measurement.completed,
-                    stopped: measurement.stopped,
-                    terminal_published: measurement.terminal_published,
-                };
-                serde_json::to_writer(&mut encoded, &record).map_err(|_| ())?;
-            }
-            Err(failure) => {
-                let failure = match failure {
-                    MeasurementFailure::Bounds => "bounds",
-                    MeasurementFailure::Allocation => "allocation",
-                    MeasurementFailure::Incomplete => "incomplete",
-                    MeasurementFailure::CounterRewind => "counter_rewind",
-                };
-                serde_json::to_writer(
-                    &mut encoded,
-                    &Refusal {
-                        schema: "leleka_actual_owner_measurement_v1",
-                        execution_policy: self.execution_policy,
-                        evaluation_nonce: self.evaluation_nonce.as_deref(),
-                        index: self.records,
-                        status: "measurement_refused",
-                        failure,
-                    },
-                )
-                .map_err(|_| ())?;
-            }
+            Ok(measurement) => self.encode_measurement(&measurement, &mut encoded)?,
+            Err(failure) => self.encode_refusal(failure, &mut encoded)?,
         }
         encoded.write_all(b"\n").map_err(|_| ())?;
         let next = self
@@ -264,6 +206,91 @@ impl Output {
         self.records += 1;
         Ok(())
     }
+    fn encode_measurement(
+        &self,
+        measurement: &EvaluationMeasurement,
+        encoded: &mut BoundedBuffer,
+    ) -> Result<(), ()> {
+        if !measurement_in_bounds(measurement) {
+            return Err(());
+        }
+        let windows = window_views(measurement)?;
+        let record = Record {
+            schema: "leleka_actual_owner_measurement_v1",
+            execution_policy: self.execution_policy,
+            evaluation_nonce: self.evaluation_nonce.as_deref(),
+            index: self.records,
+            status: "measurement",
+            input_token_ids: &measurement.input_token_ids,
+            output_token_ids: &measurement.output_token_ids,
+            retained_prefix_tokens: measurement.retained_prefix_tokens,
+            prefill_ns: u64::try_from(measurement.prefill.as_nanos()).map_err(|_| ())?,
+            decode_ns: u64::try_from(measurement.decode.as_nanos()).map_err(|_| ())?,
+            windows: &windows,
+            cache_before: CacheView::from(measurement.cache_before),
+            cache_after: CacheView::from(measurement.cache_after),
+            completed: measurement.completed,
+            stopped: measurement.stopped,
+            terminal_published: measurement.terminal_published,
+        };
+        serde_json::to_writer(encoded, &record).map_err(|_| ())
+    }
+    fn encode_refusal(
+        &self,
+        failure: MeasurementFailure,
+        encoded: &mut BoundedBuffer,
+    ) -> Result<(), ()> {
+        let failure = match failure {
+            MeasurementFailure::Bounds => "bounds",
+            MeasurementFailure::Allocation => "allocation",
+            MeasurementFailure::Incomplete => "incomplete",
+            MeasurementFailure::CounterRewind => "counter_rewind",
+        };
+        let refusal = Refusal {
+            schema: "leleka_actual_owner_measurement_v1",
+            execution_policy: self.execution_policy,
+            evaluation_nonce: self.evaluation_nonce.as_deref(),
+            index: self.records,
+            status: "measurement_refused",
+            failure,
+        };
+        serde_json::to_writer(encoded, &refusal).map_err(|_| ())
+    }
+}
+/// Whether the sizes and token ids of a measurement are inside the closed record bounds.
+fn measurement_in_bounds(measurement: &EvaluationMeasurement) -> bool {
+    measurement.input_token_ids.len() <= 262144
+        && measurement.output_token_ids.len() <= 4096
+        && measurement.windows.len() <= 4096
+        && measurement.retained_prefix_tokens <= measurement.input_token_ids.len()
+        && !measurement
+            .input_token_ids
+            .iter()
+            .chain(&measurement.output_token_ids)
+            .any(|id| *id >= 248320)
+}
+/// Whether one verification window is internally consistent and uses valid token ids.
+fn window_in_bounds(witness: &WindowWitness) -> bool {
+    witness.verified_count <= 4
+        && witness.draft_steps <= 4
+        && witness.accepted_non_eos_drafts == witness.verified_count.saturating_sub(1)
+        && witness.accepted_non_eos_drafts <= witness.draft_steps
+        && !witness.verified_ids[..witness.verified_count]
+            .iter()
+            .any(|id| *id >= 248320)
+}
+fn window_views(measurement: &EvaluationMeasurement) -> Result<Vec<WindowView>, ()> {
+    let mut windows = Vec::new();
+    windows
+        .try_reserve_exact(measurement.windows.len())
+        .map_err(|_| ())?;
+    for witness in &measurement.windows {
+        if !window_in_bounds(witness) {
+            return Err(());
+        }
+        windows.push(WindowView::from(witness));
+    }
+    Ok(windows)
 }
 struct BoundedBuffer(Vec<u8>);
 impl Write for BoundedBuffer {

@@ -7,6 +7,7 @@
 //! the identical rules. No payload bytes are read here.
 
 use super::{KarError, KarInspection, RECORD_BYTES, round_up, u16_at, u32_at, u64_at};
+use crate::weight_source::{BackingKind, Region, Verification, WeightError, WeightIdentity, WeightSource, bounded};
 
 /// Nesting order stored in directory byte 45. Only top-down is decodable by
 /// the CPU oracle and the CUDA path; bottom-up is legal in the container.
@@ -78,48 +79,51 @@ impl KarNestedRecord {
     /// Re-derive the inspector's nested-section rules. Byte-for-byte the same
     /// formulas as `inspect_file`, so hand-built descriptors cannot be looser.
     pub fn validate(&self) -> Result<(), KarError> {
-        let fail = |message: &'static str| Err(KarError::Format(message));
         let group = u64::from(self.group);
-        let planes = u64::from(self.planes_stored);
-        if group == 0
-            || group > 1024
-            || !group.is_multiple_of(32)
-            || !(1..=16).contains(&self.planes_stored)
-            || self.planes_min == 0
-            || self.planes_min > self.planes_max
-            || self.planes_max > self.planes_stored
-            || self.nesting > 1
-        {
-            return fail("invalid KAR nested tensor parameters");
+        if !self.parameters_valid(group) {
+            return Err(KarError::Format("invalid KAR nested tensor parameters"));
         }
-        if self.dimensions.is_empty()
-            || self.dimensions.len() > 4
-            || self.n_elements == 0
-            || self
-                .dimensions
-                .iter()
-                .try_fold(1u64, |acc, dim| acc.checked_mul(*dim))
-                != Some(self.n_elements)
-        {
-            return fail("KAR tensor element count mismatch");
+        if !self.shape_valid() {
+            return Err(KarError::Format("KAR tensor element count mismatch"));
         }
-        let rounded = self
-            .n_elements
-            .div_ceil(group)
-            .checked_mul(group)
-            .ok_or(KarError::Format("KAR padded count overflow"))?;
+        let rounded =
+            self.n_elements.div_ceil(group).checked_mul(group).ok_or(KarError::Format("KAR padded count overflow"))?;
         if self.n_padded != rounded {
-            return fail("KAR padded tensor count mismatch");
+            return Err(KarError::Format("KAR padded tensor count mismatch"));
         }
-        let expected_scales = (self.n_padded / group)
-            .checked_mul(2)
-            .ok_or(KarError::Format("KAR scale count overflow"))?;
-        let expected_books = (1u64 << (planes + 2)) - 4;
-        let plane_words_bytes = (self.n_padded / 32)
-            .checked_mul(4)
-            .ok_or(KarError::Format("KAR plane size overflow"))?;
-        let expected_stride =
-            round_up(plane_words_bytes, 16).ok_or(KarError::Format("KAR plane stride overflow"))?;
+        let expected = self.expected_layout(group)?;
+        if !self.layout_matches(&expected) {
+            return Err(KarError::Format("invalid KAR nested tensor section layout"));
+        }
+        Ok(())
+    }
+
+    fn parameters_valid(&self, group: u64) -> bool {
+        group != 0
+            && group <= 1024
+            && group.is_multiple_of(32)
+            && (1..=16).contains(&self.planes_stored)
+            && self.planes_min != 0
+            && self.planes_min <= self.planes_max
+            && self.planes_max <= self.planes_stored
+            && self.nesting <= 1
+    }
+
+    fn shape_valid(&self) -> bool {
+        !self.dimensions.is_empty()
+            && self.dimensions.len() <= 4
+            && self.n_elements != 0
+            && self.dimensions.iter().try_fold(1u64, |acc, dim| acc.checked_mul(*dim)) == Some(self.n_elements)
+    }
+
+    /// Where the pieces of the section must lie, from the sizes this record states.
+    fn expected_layout(&self, group: u64) -> Result<ExpectedLayout, KarError> {
+        let scales_bytes =
+            (self.n_padded / group).checked_mul(2).ok_or(KarError::Format("KAR scale count overflow"))?;
+        let books_bytes = (1u64 << (u64::from(self.planes_stored) + 2)) - 4;
+        let plane_words_bytes =
+            (self.n_padded / 32).checked_mul(4).ok_or(KarError::Format("KAR plane size overflow"))?;
+        let stride = round_up(plane_words_bytes, 16).ok_or(KarError::Format("KAR plane stride overflow"))?;
         let books_start = self
             .scales_offset
             .checked_add(self.scales_bytes)
@@ -134,38 +138,41 @@ impl KarNestedRecord {
             .section_offset
             .checked_add(self.section_bytes)
             .ok_or(KarError::Format("KAR tensor section overflow"))?;
-        if self.scales_offset != self.section_offset
-            || self.scales_bytes != expected_scales
-            || self.books_offset != books_start
-            || self.books_bytes != expected_books
-            || self.planes_offset != planes_start
-            || u64::from(self.plane_stride_bytes) != expected_stride
-            || self
-                .planes_offset
-                .checked_add(planes * expected_stride)
-                .is_none_or(|end| end > section_end)
-        {
-            return fail("invalid KAR nested tensor section layout");
-        }
-        Ok(())
+        Ok(ExpectedLayout { scales_bytes, books_bytes, stride, books_start, planes_start, section_end })
     }
+
+    fn layout_matches(&self, expected: &ExpectedLayout) -> bool {
+        let planes = u64::from(self.planes_stored);
+        self.scales_offset == self.section_offset
+            && self.scales_bytes == expected.scales_bytes
+            && self.books_offset == expected.books_start
+            && self.books_bytes == expected.books_bytes
+            && self.planes_offset == expected.planes_start
+            && u64::from(self.plane_stride_bytes) == expected.stride
+            && self.planes_offset.checked_add(planes * expected.stride).is_some_and(|end| end <= expected.section_end)
+    }
+}
+
+/// The sizes and offsets `KarNestedRecord::validate` derives from a record's own fields.
+struct ExpectedLayout {
+    scales_bytes: u64,
+    books_bytes: u64,
+    stride: u64,
+    books_start: u64,
+    planes_start: u64,
+    section_end: u64,
 }
 
 impl KarInspection {
     /// Every NESTED record in directory order. RAW records are skipped.
     pub fn nested_records(&self) -> Result<Vec<KarNestedRecord>, KarError> {
         let mut records = Vec::new();
-        records
-            .try_reserve_exact(self.sources.len())
-            .map_err(|_| KarError::Allocation)?;
+        records.try_reserve_exact(self.sources.len()).map_err(|_| KarError::Allocation)?;
         for (index, source) in self.sources.iter().enumerate() {
-            let record: &[u8; RECORD_BYTES] = self.directory
-                [index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
+            let record: &[u8; RECORD_BYTES] = self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
                 .try_into()
                 .expect("validated directory");
-            if let Some(nested) =
-                KarNestedRecord::from_directory(&source.name, &source.dimensions, record)?
-            {
+            if let Some(nested) = KarNestedRecord::from_directory(&source.name, &source.dimensions, record)? {
                 records.push(nested);
             }
         }
@@ -179,10 +186,8 @@ impl KarInspection {
             .iter()
             .position(|source| source.name == name)
             .ok_or(KarError::Range("KAR tensor not found"))?;
-        let record: &[u8; RECORD_BYTES] = self.directory
-            [index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
-            .try_into()
-            .expect("validated directory");
+        let record: &[u8; RECORD_BYTES] =
+            self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES].try_into().expect("validated directory");
         let source = &self.sources[index];
         KarNestedRecord::from_directory(&source.name, &source.dimensions, record)?
             .ok_or(KarError::Range("KAR tensor is RAW, not NESTED"))
@@ -205,9 +210,7 @@ impl KarInspection {
     #[cfg(unix)]
     pub fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> Result<(), KarError> {
         use std::os::unix::fs::FileExt;
-        let end = offset
-            .checked_add(out.len() as u64)
-            .ok_or(KarError::Range("KAR read range overflows"))?;
+        let end = offset.checked_add(out.len() as u64).ok_or(KarError::Range("KAR read range overflows"))?;
         if end > self.summary.archive_bytes {
             return Err(KarError::Range("KAR read range exceeds the archive"));
         }
@@ -221,9 +224,7 @@ impl KarInspection {
     #[cfg(windows)]
     pub fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> Result<(), KarError> {
         use std::os::windows::fs::FileExt;
-        let end = offset
-            .checked_add(out.len() as u64)
-            .ok_or(KarError::Range("KAR read range overflows"))?;
+        let end = offset.checked_add(out.len() as u64).ok_or(KarError::Range("KAR read range overflows"))?;
         if end > self.summary.archive_bytes {
             return Err(KarError::Range("KAR read range exceeds the archive"));
         }
@@ -241,3 +242,29 @@ impl KarInspection {
         Ok(())
     }
 }
+
+/// The archive's open descriptor as a port source. Inspection checks structure and CRCs, not the archive digest, so the
+/// identity carries no digest and says `Unverified`; the pin lives with the verifier that holds the descriptor.
+impl WeightSource for KarInspection {
+    fn identity(&self) -> WeightIdentity {
+        WeightIdentity {
+            sha256: [0; 32],
+            bytes: self.summary.archive_bytes,
+            verification: Verification::Unverified,
+            backing: BackingKind::File,
+        }
+    }
+
+    fn region(&self, range: std::ops::Range<u64>) -> Result<Region<'_>, WeightError> {
+        bounded(&range, self.summary.archive_bytes)?;
+        Ok(Region::Positional { file: &self.file, offset: range.start, len: range.end - range.start })
+    }
+
+    fn live_len(&self) -> Result<u64, WeightError> {
+        Ok(self.file.metadata()?.len())
+    }
+}
+
+#[cfg(test)]
+#[path = "weight_source/kar_inspection_tests.rs"]
+mod weight_source_tests;

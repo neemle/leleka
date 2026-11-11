@@ -1,0 +1,3 @@
+# Line width of the lawbook (301): 120 columns. Max heuristics keep short calls and struct literals on one line.
+max_width = 120
+use_small_heuristics = "Max"

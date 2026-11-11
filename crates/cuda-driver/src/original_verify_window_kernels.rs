@@ -87,7 +87,12 @@ impl AssetSpec {
         wrong[31] ^= 1;
         assert_eq!(self.derived(self.ptx, wrong).sealed(), refuse, "{}", self.name);
         assert_eq!(self.derived(self.ptx, [0; 32]).sealed(), refuse, "{}", self.name);
-        // a placeholder marker is refused even when its digest matches the bytes
+        self.assert_marker_refused(refuse);
+    }
+
+    /// A placeholder marker is refused even when its digest matches the bytes.
+    fn assert_marker_refused(&self, refuse: Result<&'static [u8]>) {
+        use crate::sealed_ptx::test_support::*;
         let mut marked = b"// UNSEALED placeholder\n".to_vec();
         marked.extend_from_slice(&self.ptx[..self.ptx.len() - 1]);
         let digest = crate::qwen_ffi::sha256(&marked);
@@ -121,6 +126,22 @@ impl A {
     }
 }
 
+/// The `<<<grid, block, shared>>>` extent of one window kernel launch: blocks per grid, threads per block and
+/// dynamic shared memory bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LaunchExtent {
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub shared: u32,
+}
+impl LaunchExtent {
+    /// The extent of `grid` blocks of `block` threads with `shared` bytes of dynamic shared memory.
+    #[inline]
+    pub(crate) const fn new(grid: [u32; 3], block: [u32; 3], shared: u32) -> Self {
+        Self { grid, block, shared }
+    }
+}
+
 /// One `cuLaunchKernel`: `<<<grid, block, shared>>>` of `entry` in `asset`.
 #[derive(Clone, Debug)]
 pub(crate) struct Launch {
@@ -149,11 +170,10 @@ impl Launch {
     pub(crate) fn new(
         asset: &'static AssetSpec,
         entry: &'static str,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
+        extent: LaunchExtent,
         args: Vec<A>,
     ) -> Result<Self> {
+        let LaunchExtent { grid, block, shared } = extent;
         if !asset.has_entry(entry) || grid.contains(&0) || block.contains(&0) {
             return Err(Error::InvalidQwenShape);
         }
@@ -165,7 +185,8 @@ impl Launch {
         self
     }
     pub(crate) fn command(&self) -> Result<Command> {
-        Command::new(self.entry, self.grid, self.block, self.shared, self.args.iter().map(A::abi).collect()).map(|c| c.with_cluster(self.cluster))
+        Command::new(self.entry, self.grid, self.block, self.shared, self.args.iter().map(A::abi).collect())
+            .map(|c| c.with_cluster(self.cluster))
     }
     /// Short text used by unit tests and by diagnostics: `asset:entry <<<g,b,s>>>`.
     pub(crate) fn label(&self) -> String {
@@ -235,29 +256,40 @@ pub(crate) fn test_geometry() -> super::OriginalVerifyGeometry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    static SPEC: AssetSpec = AssetSpec {
-        name: "demo",
-        ptx: b"// demo\n\0",
-        sha: [0; 32],
-        entries: &["a", "b"],
-        unsealed: "demo unsealed",
-    };
+    static SPEC: AssetSpec =
+        AssetSpec { name: "demo", ptx: b"// demo\n\0", sha: [0; 32], entries: &["a", "b"], unsealed: "demo unsealed" };
 
     #[test]
     fn launch_refuses_foreign_entries_and_empty_geometry() {
-        assert!(Launch::new(&SPEC, "a", [1, 1, 1], [32, 1, 1], 0, vec![]).is_ok());
-        assert_eq!(Launch::new(&SPEC, "c", [1, 1, 1], [32, 1, 1], 0, vec![]).unwrap_err(), Error::InvalidQwenShape);
-        assert_eq!(Launch::new(&SPEC, "a", [0, 1, 1], [32, 1, 1], 0, vec![]).unwrap_err(), Error::InvalidQwenShape);
-        assert_eq!(Launch::new(&SPEC, "a", [1, 1, 1], [32, 0, 1], 0, vec![]).unwrap_err(), Error::InvalidQwenShape);
+        assert!(Launch::new(&SPEC, "a", LaunchExtent::new([1, 1, 1], [32, 1, 1], 0), vec![]).is_ok());
+        assert_eq!(
+            Launch::new(&SPEC, "c", LaunchExtent::new([1, 1, 1], [32, 1, 1], 0), vec![]).unwrap_err(),
+            Error::InvalidQwenShape
+        );
+        assert_eq!(
+            Launch::new(&SPEC, "a", LaunchExtent::new([0, 1, 1], [32, 1, 1], 0), vec![]).unwrap_err(),
+            Error::InvalidQwenShape
+        );
+        assert_eq!(
+            Launch::new(&SPEC, "a", LaunchExtent::new([1, 1, 1], [32, 0, 1], 0), vec![]).unwrap_err(),
+            Error::InvalidQwenShape
+        );
     }
 
     #[test]
     fn a_pin_mismatch_fails_closed_with_the_asset_name() {
         // all-zero digest cannot match any PTX
         assert_eq!(SPEC.sealed().unwrap_err(), Error::InvalidDriverValue("demo unsealed"));
-        static MARK: AssetSpec = AssetSpec { name: "m", ptx: b"UNSEALED placeholder\n\0", sha: [0; 32], entries: &[], unsealed: "m unsealed" };
+        static MARK: AssetSpec = AssetSpec {
+            name: "m",
+            ptx: b"UNSEALED placeholder\n\0",
+            sha: [0; 32],
+            entries: &[],
+            unsealed: "m unsealed",
+        };
         assert_eq!(MARK.sealed().unwrap_err(), Error::InvalidDriverValue("m unsealed"));
-        static NONUL: AssetSpec = AssetSpec { name: "n", ptx: b"abc", sha: [0; 32], entries: &[], unsealed: "n unsealed" };
+        static NONUL: AssetSpec =
+            AssetSpec { name: "n", ptx: b"abc", sha: [0; 32], entries: &[], unsealed: "n unsealed" };
         assert_eq!(NONUL.sealed().unwrap_err(), Error::InvalidDriverValue("n unsealed"));
     }
 
@@ -273,7 +305,7 @@ mod tests {
 
     #[test]
     fn launch_label_names_asset_entry_and_geometry() {
-        let l = Launch::new(&SPEC, "b", [2, 3, 1], [32, 4, 1], 16, vec![A::I32(1)]).unwrap();
+        let l = Launch::new(&SPEC, "b", LaunchExtent::new([2, 3, 1], [32, 4, 1], 16), vec![A::I32(1)]).unwrap();
         assert_eq!(l.label(), "demo:b <<<[2, 3, 1],[32, 4, 1],16>>>");
     }
 }

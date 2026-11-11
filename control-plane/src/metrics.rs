@@ -49,9 +49,9 @@ struct Inner {
     totals: Totals,
 }
 
-/// The last finished generations and the totals since the process started: the `requests`, `requests_kept` and `totals` of
-/// `GET /metrics`. Payload-free (counts and timings only). One per process: the worker status is `Copy`, so it holds a
-/// `&'static` handle, leaked once by [`History::leak`].
+/// The last finished generations and the totals since the process started: the `requests`, `requests_kept` and `totals`
+/// of `GET /metrics`. Payload-free (counts and timings only). One per process: the worker status is `Copy`, so it holds
+/// a `&'static` handle, leaked once by [`History::leak`].
 pub struct History {
     since: SystemTime,
     inner: Mutex<Inner>,
@@ -110,8 +110,8 @@ impl History {
         self.inner.lock().map_or(0, |inner| inner.kept.len())
     }
 
-    /// Newest first, at most `limit` (`None`: all). The members are the Python service's, with `null` where the engine did
-    /// not say (`reused`, `hit_rate`, the draft counters, the timings of a failed attempt).
+    /// Newest first, at most `limit` (`None`: all). The members are the Python service's, with `null` where the engine
+    /// did not say (`reused`, `hit_rate`, the draft counters, the timings of a failed attempt).
     pub fn requests(&self, limit: Option<usize>) -> Vec<Value> {
         let Ok(inner) = self.inner.lock() else {
             return Vec::new();
@@ -149,7 +149,8 @@ impl History {
             .map(|inner| inner.totals)
             .unwrap_or_default();
         json!({
-            "since": round(unix_seconds(self.since), 3), "requests": totals.requests, "prompt_tokens": totals.prompt_tokens,
+            "since": round(unix_seconds(self.since), 3), "requests": totals.requests,
+            "prompt_tokens": totals.prompt_tokens,
             "reused": totals.reused, "output_tokens": totals.output_tokens,
             "prompt_ms": round(totals.prompt_ms, 1), "decode_ms": round(totals.decode_ms, 1),
             "drafts_offered": totals.drafts_offered, "drafts_accepted": totals.drafts_accepted,
@@ -195,6 +196,32 @@ pub struct GenerationSummary {
 pub fn token_rate(tokens: u64, milliseconds: f64) -> Option<f64> {
     let rate = tokens as f64 / milliseconds * 1000.0;
     (milliseconds > 0.0 && rate.is_finite()).then_some(rate)
+}
+
+/// The name a finished generation is counted and reported under.
+fn finish_name(finish: Finish) -> &'static str {
+    match finish {
+        Finish::Stop => "stop",
+        Finish::Length => "length",
+        Finish::Cancel => "cancel",
+    }
+}
+
+/// What the status endpoint reports about the last finished generation.
+fn summary_of(done: &Done) -> GenerationSummary {
+    GenerationSummary {
+        generated_tokens: done.generated,
+        prompt_tokens: done.prompt_tokens,
+        prefill_ms: done.prompt_ms,
+        decode_ms: done.decode_ms,
+        decode_tokens_per_second: token_rate(done.generated, done.decode_ms),
+        finish: finish_name(done.finish),
+        reused_tokens: done.reused,
+        drafts_accepted: done.drafts_accepted,
+        drafts_offered: done.drafts_offered,
+        expert_hits: done.expert_hits,
+        expert_lookups: done.expert_lookups,
+    }
 }
 
 impl GenerationMetrics {
@@ -245,11 +272,7 @@ impl GenerationMetrics {
             if disconnected {
                 "disconnect"
             } else {
-                match done.finish {
-                    Finish::Stop => "stop",
-                    Finish::Length => "length",
-                    Finish::Cancel => "cancel",
-                }
+                finish_name(done.finish)
             },
             Some(done),
         );
@@ -263,23 +286,7 @@ impl GenerationMetrics {
         // Parser rejects negative/nonfinite individual timings; cap sum overflow.
         self.done_decode_ms = (self.done_decode_ms + done.decode_ms).min(f64::MAX);
         self.done_prefill_ms = (self.done_prefill_ms + done.prompt_ms).min(f64::MAX);
-        self.last_done = Some(GenerationSummary {
-            generated_tokens: done.generated,
-            prompt_tokens: done.prompt_tokens,
-            prefill_ms: done.prompt_ms,
-            decode_ms: done.decode_ms,
-            decode_tokens_per_second: token_rate(done.generated, done.decode_ms),
-            finish: match done.finish {
-                Finish::Stop => "stop",
-                Finish::Length => "length",
-                Finish::Cancel => "cancel",
-            },
-            reused_tokens: done.reused,
-            drafts_accepted: done.drafts_accepted,
-            drafts_offered: done.drafts_offered,
-            expert_hits: done.expert_hits,
-            expert_lookups: done.expert_lookups,
-        });
+        self.last_done = Some(summary_of(done));
     }
 }
 
@@ -338,12 +345,21 @@ mod tests {
         assert_eq!(listed[0]["finish"], "error");
         assert!(listed[0]["prompt_tokens"].is_null() && listed[0]["decode_tok_s"].is_null());
         assert_eq!(listed[1]["finish"], "disconnect");
+        assert_oldest_request_figures(history);
+        assert_history_totals(history);
+    }
+
+    /// The oldest settled request is the length-limited one, and the totals add up all three.
+    fn assert_oldest_request_figures(history: &History) {
         let all = history.requests(None);
         assert_eq!(all[2]["finish"], "length");
         assert_eq!(all[2]["prompt_tokens"], 100);
         assert_eq!(all[2]["output_tokens"], 20);
         assert_eq!(all[2]["decode_tok_s"], 20.0);
         assert!(all[2]["hit_rate"].is_null());
+    }
+
+    fn assert_history_totals(history: &History) {
         let totals = history.totals();
         assert_eq!(totals["requests"], 3);
         assert_eq!(totals["prompt_tokens"], 150);

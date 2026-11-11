@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 leleka-model-format = { path = "../model-format" }
 leleka-context = { path = "../context" }
+leleka-cuda-model = { path = "../cuda-model" }
 leleka-experimental-ref = { path = "../experimental-ref" }
 # sha256 of the opt-in draft-vocabulary subset file (LELEKA_DRAFT_VOCAB); same version as model-format
 sha2 = "0.11"

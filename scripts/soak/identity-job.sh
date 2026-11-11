@@ -2,7 +2,7 @@
 # unattended identity gate (bitwise): the fast cold load changes how the expert bank is read from shard 0 (large O_DIRECT blocks on 32 threads instead of a
 # sequential read loop). The bank must hold the same bytes, so the teacher-forced replay of the 256k-class capture night5-long-256k must give identical top-16
 # logprob rows and an identical draft trace. Adapted from scripts/e2e/decode/draftround-id.sh (same shape, same capture, same tools); ONE test binary for both processes
-# (a `cargo test --release --no-run -p leleka-runtime --lib` build of this branch), process 1 with LELEKA_LOAD_READ=legacy (the old loop), process 2 with the default
+# (a `cargo test --release --no-run -p leleka-engine-qwen35-cuda --lib` build of this branch; `-p leleka-runtime` before STRA-338 S22), process 1 with LELEKA_LOAD_READ=legacy (the old loop), process 2 with the default
 # (direct), two identical arms in each (the A/A floor). HOLDER JOB. ~25 GPU-min.
 #   ID_BIN   test binary path relative to /data/leleka-e2e/decode/dt   (default ../../unattended/bin-rt/rt-unattended)
 #   ID_OUT   output directory                                           (default /data/leleka-e2e/unattended/id-<utc>)

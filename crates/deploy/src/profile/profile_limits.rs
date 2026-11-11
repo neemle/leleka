@@ -1,0 +1,140 @@
+//! What a profile needs from the host: the sealed-archive size, the free RAM floor and its validation.
+
+use super::*;
+
+impl Profile {
+    /// Host RAM the sealed memfd holds for the life of the service (0 for a file-backed archive).
+    pub fn memfd_bytes(&self) -> u64 {
+        match (self.kar_source, self.memfd_extents) {
+            (KarSource::File | KarSource::None, _) => 0,
+            (KarSource::Memfd, MemfdExtents::Full) => ARCHIVE_BYTES,
+            (KarSource::Memfd, MemfdExtents::PleOnly) => SPARSE_MEMFD_BYTES_ESTIMATE,
+        }
+    }
+
+    /// `min_ram_available_bytes` for this profile. The profile figure is written for the full archive copy; a
+    /// `ple_only` memfd needs that much less.
+    pub fn min_ram_available(&self) -> u64 {
+        let saved = match (self.kar_source, self.memfd_extents) {
+            (KarSource::Memfd, MemfdExtents::PleOnly) => {
+                ARCHIVE_BYTES - SPARSE_MEMFD_BYTES_ESTIMATE
+            }
+            _ => 0,
+        };
+        self.min_ram_available_bytes.saturating_sub(saved)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        self.validate_sparse_memfd()?;
+        self.validate_identity()?;
+        self.validate_engine_options()?;
+        self.validate_expert_profile()?;
+        self.memory.validate()?;
+        self.validate_engine_env()
+    }
+
+    fn validate_sparse_memfd(&self) -> Result<(), String> {
+        if self.memfd_extents != MemfdExtents::PleOnly {
+            return Ok(());
+        }
+        if self.kar_source != KarSource::Memfd {
+            return Err("memfd_extents=ple_only needs kar_source=memfd \
+                        (a file-backed archive has no memfd to make sparse)"
+                .into());
+        }
+        // Freed RAM must not be refilled "on purpose" by an `auto` cache
+        // (docs/design/memory-single-copy-and-elastic-state.md section B).
+        if self.memory.prefix_cache_cap_mib().is_none() && self.memory.prefix_cache_on() {
+            return Err(
+                "memfd_extents=ple_only needs an explicit memory.prefix_cache_mib (or 0): \
+                        `auto` would size the cache from the RAM the sparse memfd frees"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn validate_identity(&self) -> Result<(), String> {
+        let name_ok = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.');
+        if self.name.is_empty() || self.name.len() > 64 || !self.name.bytes().all(name_ok) {
+            return Err("profile name must be 1..64 characters of [A-Za-z0-9._-]".into());
+        }
+        if self.gpu_budget_bytes < (1 << 30) || self.gpu_budget_bytes > (1 << 40) {
+            return Err("gpu_budget_bytes must be between 1 GiB and 1 TiB".into());
+        }
+        if !(1..=262_144).contains(&self.context_tokens) {
+            return Err("context_tokens must be 1..=262144 for the Original serve path".into());
+        }
+        Ok(())
+    }
+
+    fn validate_engine_options(&self) -> Result<(), String> {
+        if let Some(capacity) = self.prefill_capacity
+            && !PREFILL_CAPACITIES.contains(&capacity)
+        {
+            return Err(format!(
+                "prefill_capacity must be one of {PREFILL_CAPACITIES:?}"
+            ));
+        }
+        if let Some(p) = self.spec_min_p
+            && !(0.0..=1.0).contains(&p)
+        {
+            return Err("spec_min_p must be within 0..=1".into());
+        }
+        if let Some(kv) = &self.kv
+            && kv != "int8"
+        {
+            return Err("kv must be int8 (the engine refuses other formats)".into());
+        }
+        Ok(())
+    }
+
+    fn validate_expert_profile(&self) -> Result<(), String> {
+        if let Some(digest) = &self.expert_profile_sha256
+            && (digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err("expert_profile_sha256 must be 64 hex digits".into());
+        }
+        if let Some(path) = &self.expert_profile
+            && (path.is_empty()
+                || path.starts_with('/')
+                || path.split('/').any(|part| part == ".." || part.is_empty()))
+        {
+            return Err(
+                "expert_profile must be a relative path inside the assets directory".into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn validate_engine_env(&self) -> Result<(), String> {
+        for (key, value) in &self.engine_env {
+            if !engine_env_key_ok(key) {
+                return Err(format!(
+                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_*, LELEKA_SM120_* or \
+                     LELEKA_PLE_* name (or LELEKA_CHAIN)"
+                ));
+            }
+            if value.is_empty() || value.len() > 1024 || value.chars().any(char::is_control) {
+                return Err(format!(
+                    "engine_env value of {key} is empty or not printable"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md), LELEKA_SM120_* the compute-capability-12
+/// kernel switches (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the GGUF PLE row reader
+/// (`kar_source: none`); every other switch is a serve-stack one.
+fn engine_env_key_ok(key: &str) -> bool {
+    let known = key.starts_with("LELEKA_ORIGINAL_SERVE_")
+        || key.starts_with("LELEKA_SM120_")
+        || key.starts_with("LELEKA_PLE_")
+        || key == "LELEKA_CHAIN";
+    known
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}

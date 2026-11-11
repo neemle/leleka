@@ -115,6 +115,27 @@ fn mtp_missing_or_future_selection_cannot_fall_back_to_native() {
     }
 }
 
+fn assert_substituted_modes_refused(
+    matching: &LoadedModel,
+    requested: &RuntimeConfig,
+    opposite: &str,
+) {
+    for substituted in [
+        InferenceMode::Native,
+        InferenceMode::ExperimentalKarPle {
+            profile_id: "qwen-iq3-s-l2-v4-ple".into(),
+        },
+        mode(opposite),
+    ] {
+        let mut different = matching.clone();
+        different.effective_mode = substituted;
+        assert_eq!(
+            different.validate_for_load(&descriptor(), requested),
+            Err(ContractError::InvalidField("loaded_inference_mode"))
+        );
+    }
+}
+
 #[test]
 fn mtp_loaded_effective_profile_cannot_be_substituted_or_silently_disabled() {
     for requested_profile in [NATIVE_MTP, KAR_MTP] {
@@ -140,20 +161,7 @@ fn mtp_loaded_effective_profile_cannot_be_substituted_or_silently_disabled() {
         } else {
             NATIVE_MTP
         };
-        for substituted in [
-            InferenceMode::Native,
-            InferenceMode::ExperimentalKarPle {
-                profile_id: "qwen-iq3-s-l2-v4-ple".into(),
-            },
-            mode(opposite),
-        ] {
-            let mut different = matching.clone();
-            different.effective_mode = substituted;
-            assert_eq!(
-                different.validate_for_load(&descriptor(), &requested),
-                Err(ContractError::InvalidField("loaded_inference_mode"))
-            );
-        }
+        assert_substituted_modes_refused(&matching, &requested, opposite);
     }
 }
 

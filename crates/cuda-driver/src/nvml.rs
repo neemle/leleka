@@ -80,7 +80,8 @@ mod imp {
         name: Option<String>,
     }
 
-    // SAFETY: NVML's query functions are thread-safe after nvmlInit; the handle is plain data and the library stays loaded.
+    // SAFETY: NVML's query functions are thread-safe after nvmlInit; the handle is plain data and the library stays
+    // loaded.
     unsafe impl Send for Handle {}
     unsafe impl Sync for Handle {}
 
@@ -90,54 +91,64 @@ mod imp {
         (!address.is_null()).then_some(address)
     }
 
+    /// The NVML entry points: the first four are required, the rest degrade the sample to `None` fields.
+    struct Symbols {
+        init: Init,
+        get_handle: GetHandle,
+        utilization: GetUtilization,
+        memory: GetMemory,
+        power: Option<GetPower>,
+        clock: Option<GetClock>,
+        temperature: Option<GetTemperature>,
+        pcie: Option<GetPcie>,
+        throttle: Option<GetThrottle>,
+        get_name: Option<GetName>,
+    }
+
+    fn open_library() -> *mut c_void {
+        // SAFETY: fixed library names and flags.
+        unsafe {
+            let first = libc::dlopen(c"libnvidia-ml.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+            if first.is_null() {
+                libc::dlopen(c"libnvidia-ml.so".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
+            } else {
+                first
+            }
+        }
+    }
+
+    fn load_symbols(library: *mut c_void) -> Option<Symbols> {
+        // SAFETY: each transmute names the documented NVML C signature of the symbol it loads.
+        unsafe {
+            let init: Init = std::mem::transmute(symbol(library, c"nvmlInit_v2")?);
+            let get_handle: GetHandle = std::mem::transmute(symbol(library, c"nvmlDeviceGetHandleByIndex_v2")?);
+            let utilization: GetUtilization = std::mem::transmute(symbol(library, c"nvmlDeviceGetUtilizationRates")?);
+            let memory: GetMemory = std::mem::transmute(symbol(library, c"nvmlDeviceGetMemoryInfo")?);
+            let power =
+                symbol(library, c"nvmlDeviceGetPowerUsage").map(|p| std::mem::transmute::<*mut c_void, GetPower>(p));
+            let clock =
+                symbol(library, c"nvmlDeviceGetClockInfo").map(|p| std::mem::transmute::<*mut c_void, GetClock>(p));
+            let temperature = symbol(library, c"nvmlDeviceGetTemperature")
+                .map(|p| std::mem::transmute::<*mut c_void, GetTemperature>(p));
+            let pcie =
+                symbol(library, c"nvmlDeviceGetPcieThroughput").map(|p| std::mem::transmute::<*mut c_void, GetPcie>(p));
+            // Renamed from ...ClocksThrottleReasons to ...ClocksEventReasons in R535; either answers.
+            let throttle = symbol(library, c"nvmlDeviceGetCurrentClocksEventReasons")
+                .or_else(|| symbol(library, c"nvmlDeviceGetCurrentClocksThrottleReasons"))
+                .map(|p| std::mem::transmute::<*mut c_void, GetThrottle>(p));
+            let get_name =
+                symbol(library, c"nvmlDeviceGetName").map(|p| std::mem::transmute::<*mut c_void, GetName>(p));
+            Some(Symbols { init, get_handle, utilization, memory, power, clock, temperature, pcie, throttle, get_name })
+        }
+    }
+
     impl Handle {
         pub(super) fn open(index: u32) -> Option<Handle> {
-            // SAFETY: fixed library names and flags.
-            let library = unsafe {
-                let first = libc::dlopen(c"libnvidia-ml.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
-                if first.is_null() {
-                    libc::dlopen(c"libnvidia-ml.so".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-                } else {
-                    first
-                }
-            };
+            let library = open_library();
             if library.is_null() {
                 return None;
             }
-            let built = (|| {
-                // SAFETY: each transmute names the documented NVML C signature of the symbol it loads.
-                unsafe {
-                    let init: Init = std::mem::transmute(symbol(library, c"nvmlInit_v2")?);
-                    let get_handle: GetHandle = std::mem::transmute(symbol(library, c"nvmlDeviceGetHandleByIndex_v2")?);
-                    let utilization: GetUtilization = std::mem::transmute(symbol(library, c"nvmlDeviceGetUtilizationRates")?);
-                    let memory: GetMemory = std::mem::transmute(symbol(library, c"nvmlDeviceGetMemoryInfo")?);
-                    let power = symbol(library, c"nvmlDeviceGetPowerUsage").map(|p| std::mem::transmute::<*mut c_void, GetPower>(p));
-                    let clock = symbol(library, c"nvmlDeviceGetClockInfo").map(|p| std::mem::transmute::<*mut c_void, GetClock>(p));
-                    let temperature = symbol(library, c"nvmlDeviceGetTemperature").map(|p| std::mem::transmute::<*mut c_void, GetTemperature>(p));
-                    let pcie = symbol(library, c"nvmlDeviceGetPcieThroughput").map(|p| std::mem::transmute::<*mut c_void, GetPcie>(p));
-                    // Renamed from ...ClocksThrottleReasons to ...ClocksEventReasons in R535; either answers.
-                    let throttle = symbol(library, c"nvmlDeviceGetCurrentClocksEventReasons")
-                        .or_else(|| symbol(library, c"nvmlDeviceGetCurrentClocksThrottleReasons"))
-                        .map(|p| std::mem::transmute::<*mut c_void, GetThrottle>(p));
-                    let get_name = symbol(library, c"nvmlDeviceGetName").map(|p| std::mem::transmute::<*mut c_void, GetName>(p));
-                    if init() != 0 {
-                        return None;
-                    }
-                    let mut device: *mut c_void = std::ptr::null_mut();
-                    if get_handle(index, &mut device) != 0 || device.is_null() {
-                        return None;
-                    }
-                    // The board name does not change: read it once.
-                    let name = get_name.and_then(|f| {
-                        let mut buffer = [0 as std::ffi::c_char; 96];
-                        // SAFETY: a valid device handle and a buffer of the length passed.
-                        (f(device, buffer.as_mut_ptr(), buffer.len() as c_uint) == 0)
-                            .then(|| std::ffi::CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned())
-                            .filter(|name| !name.is_empty())
-                    });
-                    Some(Handle { library, device, index, utilization, memory, power, clock, temperature, pcie, throttle, name })
-                }
-            })();
+            let built = load_symbols(library).and_then(|symbols| Self::connect(library, index, symbols));
             if built.is_none() {
                 // SAFETY: the reference this call opened.
                 unsafe {
@@ -147,61 +158,106 @@ mod imp {
             built
         }
 
+        fn connect(library: *mut c_void, index: u32, symbols: Symbols) -> Option<Handle> {
+            let mut device: *mut c_void = std::ptr::null_mut();
+            // SAFETY: both functions are the symbols loaded from this live library with their documented C
+            // signatures, and `device` is a valid out-pointer.
+            let ready = unsafe { (symbols.init)() == 0 && (symbols.get_handle)(index, &mut device) == 0 };
+            if !ready || device.is_null() {
+                return None;
+            }
+            // The board name does not change: read it once.
+            let name = symbols.get_name.and_then(|f| board_name(f, device));
+            Some(Handle {
+                library,
+                device,
+                index,
+                utilization: symbols.utilization,
+                memory: symbols.memory,
+                power: symbols.power,
+                clock: symbols.clock,
+                temperature: symbols.temperature,
+                pcie: symbols.pcie,
+                throttle: symbols.throttle,
+                name,
+            })
+        }
+
         pub(super) fn sample(&self) -> Option<NvmlSample> {
             let mut utilization = Utilization::default();
             let mut memory = MemoryInfo::default();
             // SAFETY: valid device handle, correctly sized out-parameters.
-            let (ok_util, ok_mem) = unsafe { ((self.utilization)(self.device, &mut utilization) == 0, (self.memory)(self.device, &mut memory) == 0) };
+            let (ok_util, ok_mem) = unsafe {
+                ((self.utilization)(self.device, &mut utilization) == 0, (self.memory)(self.device, &mut memory) == 0)
+            };
             if !ok_util && !ok_mem {
                 return None;
             }
-            let power_w = self.power.and_then(|f| {
-                let mut milliwatts: c_uint = 0;
-                // SAFETY: as above.
-                (unsafe { f(self.device, &mut milliwatts) } == 0).then(|| f64::from(milliwatts) / 1000.0)
-            });
-            let sm_clock_mhz = self.clock.and_then(|f| {
-                let mut mhz: c_uint = 0;
-                // SAFETY: as above.
-                (unsafe { f(self.device, NVML_CLOCK_SM, &mut mhz) } == 0).then_some(mhz)
-            });
-            let temp_c = self.temperature.and_then(|f| {
-                let mut degrees: c_uint = 0;
-                // SAFETY: as above.
-                (unsafe { f(self.device, NVML_TEMPERATURE_GPU, &mut degrees) } == 0).then_some(degrees)
-            });
-            let mem_clock_mhz = self.clock.and_then(|f| {
-                let mut mhz: c_uint = 0;
-                // SAFETY: as above.
-                (unsafe { f(self.device, NVML_CLOCK_MEM, &mut mhz) } == 0).then_some(mhz)
-            });
-            let pcie = |counter: c_uint| {
-                self.pcie.and_then(|f| {
-                    let mut kb_s: c_uint = 0;
-                    // SAFETY: as above.
-                    (unsafe { f(self.device, counter, &mut kb_s) } == 0).then_some(kb_s)
-                })
-            };
-            let throttle_reasons = self.throttle.and_then(|f| {
-                let mut mask: u64 = 0;
-                // SAFETY: as above.
-                (unsafe { f(self.device, &mut mask) } == 0).then_some(mask)
-            });
             Some(NvmlSample {
                 index: self.index,
                 util_pct: utilization.gpu,
                 mem_util_pct: utilization.memory,
                 vram_used_mib: memory.used >> 20,
                 vram_total_mib: memory.total >> 20,
-                power_w,
-                sm_clock_mhz,
-                temp_c,
+                power_w: self.power_w(),
+                sm_clock_mhz: self.clock_mhz(NVML_CLOCK_SM),
+                temp_c: self.temp_c(),
                 name: self.name.clone(),
-                mem_clock_mhz,
-                pcie_tx_kb_s: pcie(NVML_PCIE_UTIL_TX_BYTES),
-                pcie_rx_kb_s: pcie(NVML_PCIE_UTIL_RX_BYTES),
-                throttle_reasons,
+                mem_clock_mhz: self.clock_mhz(NVML_CLOCK_MEM),
+                pcie_tx_kb_s: self.pcie_kb_s(NVML_PCIE_UTIL_TX_BYTES),
+                pcie_rx_kb_s: self.pcie_kb_s(NVML_PCIE_UTIL_RX_BYTES),
+                throttle_reasons: self.throttle_reasons(),
             })
+        }
+
+        fn power_w(&self) -> Option<f64> {
+            self.power.and_then(|f| {
+                let mut milliwatts: c_uint = 0;
+                // SAFETY: a valid device handle and a correctly typed out-parameter.
+                (unsafe { f(self.device, &mut milliwatts) } == 0).then(|| f64::from(milliwatts) / 1000.0)
+            })
+        }
+
+        fn clock_mhz(&self, clock: c_uint) -> Option<c_uint> {
+            self.clock.and_then(|f| {
+                let mut mhz: c_uint = 0;
+                // SAFETY: a valid device handle and a correctly typed out-parameter.
+                (unsafe { f(self.device, clock, &mut mhz) } == 0).then_some(mhz)
+            })
+        }
+
+        fn temp_c(&self) -> Option<c_uint> {
+            self.temperature.and_then(|f| {
+                let mut degrees: c_uint = 0;
+                // SAFETY: a valid device handle and a correctly typed out-parameter.
+                (unsafe { f(self.device, NVML_TEMPERATURE_GPU, &mut degrees) } == 0).then_some(degrees)
+            })
+        }
+
+        fn pcie_kb_s(&self, counter: c_uint) -> Option<c_uint> {
+            self.pcie.and_then(|f| {
+                let mut kb_s: c_uint = 0;
+                // SAFETY: a valid device handle and a correctly typed out-parameter.
+                (unsafe { f(self.device, counter, &mut kb_s) } == 0).then_some(kb_s)
+            })
+        }
+
+        fn throttle_reasons(&self) -> Option<u64> {
+            self.throttle.and_then(|f| {
+                let mut mask: u64 = 0;
+                // SAFETY: a valid device handle and a correctly typed out-parameter.
+                (unsafe { f(self.device, &mut mask) } == 0).then_some(mask)
+            })
+        }
+    }
+
+    fn board_name(f: GetName, device: *mut c_void) -> Option<String> {
+        let mut buffer = [0 as std::ffi::c_char; 96];
+        // SAFETY: a valid device handle and a buffer of the length passed; NVML NUL-terminates it on success.
+        unsafe {
+            (f(device, buffer.as_mut_ptr(), buffer.len() as c_uint) == 0)
+                .then(|| std::ffi::CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned())
+                .filter(|name| !name.is_empty())
         }
     }
 

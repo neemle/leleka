@@ -1,0 +1,51 @@
+//! Moved out of the parent module by STRA-338: impl OriginalPromptDevice (6).
+
+#[allow(unused_imports)]
+use super::inject_phases::{inject_commands, inject_fused_commands};
+use super::*;
+
+impl<'ctx> OriginalPromptDevice<'ctx> {
+    /// A completed real attention/MoE producer moved the read lease into Block.
+    /// Recheck its full actual Block before the Original ascending R write.
+    pub fn inject_gr<'arena, 'loan>(
+        &mut self,
+        mut block: OriginalDeviceBlock<'arena, 'loan, 'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
+        self.profile_tag = "injectchk";
+        let lease = &mut block.read.lease;
+        self.validate(lease, workspace)?;
+        let t = lease.rows();
+        let sp = self.inject_spans(lease)?;
+        self.check_block(lease, workspace, (sp.b, sp.flags), t)?;
+        self.profile_tag = "inject";
+        self.run_inject(lease, workspace, inject_commands(&sp, t)?, t)?;
+        Ok(OriginalDeviceResidual { lease: block.read.lease })
+    }
+    pub fn inject_gr_fused<'weight, 'arena, 'loan>(
+        &mut self,
+        mut block: OriginalDeviceBlock<'arena, 'loan, 'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        gamma: &'weight DeviceBuffer<'ctx>,
+        epsilon: f32,
+    ) -> Result<OriginalDeviceNormedResidual<'weight, 'arena, 'loan, 'ctx>> {
+        self.profile_tag = "injectchk";
+        let lease = &mut block.read.lease;
+        self.validate(lease, workspace)?;
+        if !epsilon.is_finite() || epsilon < 0. {
+            return Err(Error::InvalidQwenShape);
+        }
+        let w = self.weight(lease, workspace, gamma, WeightExtent::new(40960, 4))?;
+        let t = lease.rows();
+        let sp = self.inject_spans(lease)?;
+        let fs = self.fused_spans(lease, w)?;
+        self.check_block(lease, workspace, (sp.b, sp.flags), t)?;
+        self.profile_tag = "injectf";
+        self.run_inject_fused(lease, workspace, inject_fused_commands(&sp, &fs, epsilon, t)?, t)?;
+        let residual = OriginalDeviceResidual { lease: block.read.lease };
+        Ok(OriginalDeviceNormedResidual { residual, gamma, epsilon })
+    }
+    pub fn close(mut self) -> Result<()> {
+        self.close_inner()
+    }
+}

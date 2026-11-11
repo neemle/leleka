@@ -836,7 +836,7 @@ or parallel GPU requests.
 ## Tool-call parsing
 
 The Qwen model writes a call as `<tool_call>`, `<function=NAME>`, one `<parameter=P>` ... `</parameter>` per argument,
-`</function>`, `</tool_call>`. `control-plane/src/tool_output.rs` reads it; a call is published only after it is whole, and an
+`</function>`, `</tool_call>`. `crates/gateway-text/src/tool_output.rs` reads it; a call is published only after it is whole, and an
 argument value is the exact text between its tags. The specimens that pin this are listed in
 [tool-call-corpus.md](tool-call-corpus.md). This section is what a client can observe.
 

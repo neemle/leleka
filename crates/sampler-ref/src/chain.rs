@@ -26,6 +26,7 @@
 //! * `fmaxf` is `f32::max` (NaN-ignoring). Selected logits are never NaN.
 
 use crate::philox::philox_uniform;
+use pick::{check_shapes, draw_scaled, min_p_cut, top_p_cut};
 
 /// The widest top_k list the Original keeps (`kSelMax` / `KMAX`).
 pub const MAX_SELECT: usize = 64;
@@ -226,77 +227,25 @@ pub fn select_topk(scores: &[f32], k: usize) -> Selection {
 /// then min_p on its survivors, temperature, one Philox draw at `counter`.
 /// `sampled_tail_warp` / `mirror_pick`, instruction for instruction.
 pub fn pick_from_list(sel: &Selection, p: &SamplerParams, counter: u64) -> Pick {
-    let k = sel.ids.len();
     let l = &sel.logits;
     let inv_t: f32 = if p.temperature > 0.0 {
         1.0f32 / p.temperature
     } else {
         0.0
     };
-    let mut n_keep = k;
+    let mut n_keep = sel.ids.len();
     let mut mx = l[0];
     for &x in &l[1..] {
         mx = mx.max(x);
     }
     if p.top_p < 1.0 {
-        let mut sum = 0.0f64;
-        for &x in l.iter() {
-            sum += (f64::from(x) - f64::from(mx)).exp();
-        }
-        let mut cum = 0.0f64;
-        let mut cut = k;
-        for (i, &x) in l.iter().enumerate() {
-            cum += (f64::from(x) - f64::from(mx)).exp() / sum;
-            if cum >= f64::from(p.top_p) {
-                cut = i + 1;
-                break;
-            }
-        }
-        if (cut as i64) < i64::from(p.min_keep) {
-            cut = if i64::from(p.min_keep) < k as i64 {
-                p.min_keep as usize
-            } else {
-                k
-            };
-        }
-        n_keep = cut;
+        n_keep = top_p_cut(l, mx, p);
     }
     if p.min_p > 0.0 {
-        let thresh = l[0] + p.min_p.ln();
-        for (i, &x) in l.iter().enumerate().take(n_keep) {
-            if x < thresh {
-                n_keep = i;
-                break;
-            }
-        }
-    }
-    let scaled = |i: usize| l[i] * inv_t;
-    let mut smx = scaled(0);
-    for i in 1..n_keep {
-        smx = smx.max(scaled(i));
-    }
-    let exps: Vec<f64> = (0..n_keep)
-        .map(|i| (f64::from(scaled(i)) - f64::from(smx)).exp())
-        .collect();
-    let mut sum = 0.0f64;
-    for &e in &exps {
-        sum += e;
+        n_keep = min_p_cut(l, n_keep, p.min_p);
     }
     let u = philox_uniform(p.seed, counter);
-    let mut cum = 0.0f64;
-    let mut pi = n_keep.saturating_sub(1);
-    for (i, &e) in exps.iter().enumerate() {
-        cum += e / sum;
-        if f64::from(u) < cum {
-            pi = i;
-            break;
-        }
-    }
-    let prob = if n_keep > 0 {
-        (exps[pi] / sum) as f32
-    } else {
-        1.0
-    };
+    let (pi, prob) = draw_scaled(l, n_keep, inv_t, u);
     Pick {
         token: sel.ids[pi],
         index: pi,
@@ -347,30 +296,7 @@ pub fn sample_tokens(
     if n_vocab == 0 {
         return Err(SamplerError::EmptyVocabulary);
     }
-    let expected = n_tokens
-        .checked_mul(n_vocab)
-        .ok_or(SamplerError::LogitsLength {
-            expected: usize::MAX,
-            actual: logits.len(),
-        })?;
-    if logits.len() != expected {
-        return Err(SamplerError::LogitsLength {
-            expected,
-            actual: logits.len(),
-        });
-    }
-    let hl = history.map_or(0, |(_, hl)| hl);
-    if p.penalty_last_n > 0 && (history.is_none() || hl == 0) {
-        return Err(SamplerError::HistoryRequired);
-    }
-    if let Some((h, hl)) = history
-        && h.len() != n_tokens * hl
-    {
-        return Err(SamplerError::HistoryShape {
-            expected: n_tokens * hl,
-            actual: h.len(),
-        });
-    }
+    check_shapes(logits.len(), n_tokens, n_vocab, history, p)?;
     (0..n_tokens)
         .map(|t| {
             let row = &logits[t * n_vocab..(t + 1) * n_vocab];
@@ -383,173 +309,6 @@ pub fn sample_tokens(
         .collect()
 }
 
+mod pick;
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn p() -> SamplerParams {
-        SamplerParams {
-            seed: 7,
-            ..SamplerParams::default()
-        }
-    }
-
-    #[test]
-    fn sampled_k_rules() {
-        assert_eq!(sampled_k(20, 1000), 20);
-        assert_eq!(sampled_k(0, 1000), 64);
-        assert_eq!(sampled_k(-5, 1000), 64);
-        assert_eq!(sampled_k(63, 1000), 63);
-        assert_eq!(sampled_k(64, 1000), 64);
-        assert_eq!(sampled_k(65, 1000), 64);
-        assert_eq!(sampled_k(20, 8), 8);
-    }
-
-    #[test]
-    fn repeat_penalty_multiplies_negative_and_divides_positive() {
-        let q = SamplerParams {
-            penalty_repeat: 2.0,
-            ..p()
-        };
-        assert_eq!(apply_penalties(-3.0, 1, &q), -6.0);
-        assert_eq!(apply_penalties(4.0, 1, &q), 2.0);
-        assert_eq!(apply_penalties(4.0, 0, &q), 4.0);
-        let r = SamplerParams {
-            penalty_freq: 0.5,
-            penalty_present: 1.5,
-            ..p()
-        };
-        // count 3: 3*0.5 + 1*1.5 = 3.0 off the (unchanged) logit
-        assert_eq!(apply_penalties(10.0, 3, &r), 7.0);
-    }
-
-    #[test]
-    fn greedy_ties_go_to_lowest_index_and_empty_rows_answer_zero() {
-        assert_eq!(greedy_pick(&[1.0, 3.0, 3.0, 2.0]), 1);
-        assert_eq!(greedy_pick(&[f32::NEG_INFINITY, f32::NAN]), 0);
-        assert_eq!(greedy_pick(&[f32::NAN, -1.0]), 1);
-    }
-
-    #[test]
-    fn selection_is_descending_with_lowest_id_ties() {
-        let s = select_topk(&[1.0, 5.0, 5.0, 2.0, 5.0], 4);
-        assert_eq!(s.ids, vec![1, 2, 4, 3]);
-        assert_eq!(s.logits, vec![5.0, 5.0, 5.0, 2.0]);
-    }
-
-    #[test]
-    fn selection_sentinel_is_id_zero_neg_inf() {
-        let s = select_topk(&[f32::NEG_INFINITY, 1.0, f32::NAN], 3);
-        assert_eq!(s.ids, vec![1, 0, 0]);
-        assert_eq!(s.logits[0], 1.0);
-        assert!(s.logits[1] == f32::NEG_INFINITY && s.logits[2] == f32::NEG_INFINITY);
-    }
-
-    #[test]
-    fn penalty_window_is_the_tail() {
-        let h = [-1, -1, 5, 6, 7];
-        assert_eq!(penalty_window(&h, 2), &[6, 7]);
-        assert_eq!(penalty_window(&h, 99), &h);
-        assert_eq!(penalty_window(&h, 0), &[] as &[i32]);
-        assert_eq!(penalty_window(&h, -3), &[] as &[i32]);
-    }
-
-    #[test]
-    fn history_is_required_when_penalising() {
-        let q = SamplerParams {
-            penalty_last_n: 4,
-            ..p()
-        };
-        assert_eq!(
-            sample_row(&[0.0, 1.0], &[], &q, 0),
-            Err(SamplerError::HistoryRequired)
-        );
-        assert_eq!(
-            sample_tokens(&[0.0, 1.0], 1, 2, None, &q),
-            Err(SamplerError::HistoryRequired)
-        );
-    }
-
-    #[test]
-    fn shapes_are_checked() {
-        assert_eq!(
-            sample_tokens(&[0.0; 5], 2, 3, None, &p()),
-            Err(SamplerError::LogitsLength {
-                expected: 6,
-                actual: 5
-            })
-        );
-        assert_eq!(
-            sample_tokens(&[0.0; 6], 2, 3, Some((&[0; 5], 3)), &p()),
-            Err(SamplerError::HistoryShape {
-                expected: 6,
-                actual: 5
-            })
-        );
-        assert_eq!(sample_tokens(&[], 0, 3, None, &p()), Ok(vec![]));
-        assert_eq!(
-            sample_tokens(&[], 1, 0, None, &p()),
-            Err(SamplerError::EmptyVocabulary)
-        );
-    }
-
-    #[test]
-    fn counter_advances_per_row_and_batch_equals_singles() {
-        let vocab = 16;
-        let count = 32;
-        let logits = vec![0.0f32; count * vocab];
-        let q = SamplerParams {
-            top_k: 16,
-            top_p: 1.0,
-            seed: 123,
-            counter: (1 << 32) + 7,
-            ..p()
-        };
-        let batch = sample_tokens(&logits, count, vocab, None, &q).unwrap();
-        let singles: Vec<i32> = (0..count)
-            .map(|i| {
-                let one = SamplerParams {
-                    counter: q.counter + i as u64,
-                    ..q
-                };
-                sample_tokens(&logits[..vocab], 1, vocab, None, &one).unwrap()[0]
-            })
-            .collect();
-        assert_eq!(batch, singles);
-        assert!(
-            batch.iter().any(|&t| t != batch[0]),
-            "uniform logits must vary across draws"
-        );
-    }
-
-    #[test]
-    fn temperature_zero_or_greedy_flag_is_argmax() {
-        let l = [0.0, 2.0, 1.0];
-        let q = SamplerParams {
-            temperature: 0.0,
-            ..p()
-        };
-        assert_eq!(sample_row(&l, &[], &q, 0), Ok(1));
-        let g = SamplerParams {
-            greedy: true,
-            temperature: 1.0,
-            ..p()
-        };
-        assert_eq!(sample_row(&l, &[], &g, 0), Ok(1));
-    }
-
-    #[test]
-    fn min_p_cuts_a_prefix_of_the_list() {
-        let sel = Selection {
-            ids: vec![3, 1, 2],
-            logits: vec![5.0, 4.9, 0.0],
-        };
-        let q = SamplerParams {
-            top_p: 1.0,
-            min_p: 0.5,
-            ..p()
-        };
-        let pick = pick_from_list(&sel, &q, 0);
-        assert_eq!(pick.n_keep, 2);
-    }
-}
+mod tests;

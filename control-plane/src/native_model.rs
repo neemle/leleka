@@ -7,13 +7,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    error::Error,
     fs::{self, File, OpenOptions},
     io::Read,
     path::{Path, PathBuf},
 };
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, crate::BoxError>;
 const FILES: &[&str] = &[
     "dense.bin",
     "index.txt",
@@ -51,6 +50,33 @@ pub struct NativeModel {
     pub runtime_profile: Option<RuntimeProfile>,
 }
 
+/// The manifest itself must survive publication and cannot live in a generated tree.
+fn check_manifests_outside(all: &[AssetBundle], directories: &[PathBuf]) -> Result<()> {
+    for asset in all {
+        let manifest = resolved(&asset.manifest)?;
+        if directories
+            .iter()
+            .any(|directory| manifest.starts_with(directory))
+        {
+            return Err("asset manifests must be outside generated directories".into());
+        }
+    }
+    Ok(())
+}
+
+/// No directory contains another, after every filesystem alias has been resolved.
+fn check_no_overlap(directories: &[PathBuf]) -> Result<()> {
+    for (i, directory) in directories.iter().enumerate() {
+        if directories[..i]
+            .iter()
+            .any(|other| directory.starts_with(other) || other.starts_with(directory))
+        {
+            return Err("native model directories overlap through filesystem aliases".into());
+        }
+    }
+    Ok(())
+}
+
 impl NativeModel {
     pub fn validate(&self, assets: &[AssetBundle]) -> Result<()> {
         let mut all = vec![
@@ -72,25 +98,8 @@ impl NativeModel {
             .iter()
             .map(|a| resolved(&a.directory))
             .collect::<Result<Vec<_>>>()?;
-        for (i, directory) in directories.iter().enumerate() {
-            if directories[..i]
-                .iter()
-                .any(|other| directory.starts_with(other) || other.starts_with(directory))
-            {
-                return Err("native model directories overlap through filesystem aliases".into());
-            }
-        }
-        // The manifest itself must survive publication and cannot live in a generated tree.
-        for asset in &all {
-            let manifest = resolved(&asset.manifest)?;
-            if directories
-                .iter()
-                .any(|directory| manifest.starts_with(directory))
-            {
-                return Err("asset manifests must be outside generated directories".into());
-            }
-        }
-        Ok(())
+        check_no_overlap(&directories)?;
+        check_manifests_outside(&all, &directories)
     }
 
     pub async fn ensure(&self) -> Result<PathBuf> {
@@ -105,6 +114,26 @@ impl NativeModel {
         if let Some(RuntimeProfile::Qwen4expFlashNext) = self.runtime_profile {
             crate::gguf::check_flash_next_profile(&primary)?;
         }
+        let _lock = self.lock_output()?;
+        self.prepare_or_verify(&manifest).await?;
+        Ok(primary)
+    }
+
+    /// An existing pack is verified against its receipt; a missing one is prepared first.
+    async fn prepare_or_verify(&self, manifest: &model::Manifest) -> Result<()> {
+        match fs::symlink_metadata(&self.output) {
+            Ok(_) => verify_receipt(manifest, &self.output)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                native_pack::prepare(manifest, &self.source_dir, &self.output).await?;
+                verify_receipt(manifest, &self.output)?;
+            }
+            Err(e) => return Err(e.into()),
+        }
+        Ok(())
+    }
+
+    /// Take the exclusive lock beside the output; the pack is prepared or verified while it is held.
+    fn lock_output(&self) -> Result<File> {
         let parent = self.output.parent().ok_or("pack directory has no parent")?;
         fs::create_dir_all(parent)?;
         let mut name = std::ffi::OsString::from(".");
@@ -123,15 +152,7 @@ impl NativeModel {
         }
         lock.try_lock()
             .map_err(|_| "native model preparation is busy; retry when it finishes")?;
-        match fs::symlink_metadata(&self.output) {
-            Ok(_) => verify_receipt(&manifest, &self.output)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                native_pack::prepare(&manifest, &self.source_dir, &self.output).await?;
-                verify_receipt(&manifest, &self.output)?;
-            }
-            Err(e) => return Err(e.into()),
-        }
-        Ok(primary)
+        Ok(lock)
     }
 }
 
@@ -200,46 +221,48 @@ fn digest(path: &Path) -> Result<Entry> {
         sha256: hex::encode(hash.finalize()),
     })
 }
+const PACK_TOP: &[&str] = &[
+    "dense.bin",
+    "index.txt",
+    "native_experts.txt",
+    "conversions.json",
+    "source.json",
+    "receipt.json",
+    "tokenizer",
+];
+
+const TOKENIZER_FILES: &[&str] = &[
+    "vocab.json",
+    "merges.txt",
+    "token_type.json",
+    "tokenizer.json",
+    "chat_template.jinja",
+];
+
 fn exact_tree(output: &Path, optional: &[&str]) -> Result<()> {
-    let mut top = vec![
-        "dense.bin",
-        "index.txt",
-        "native_experts.txt",
-        "conversions.json",
-        "source.json",
-        "receipt.json",
-        "tokenizer",
-    ];
+    let mut top = PACK_TOP.to_vec();
     top.extend_from_slice(optional);
-    for (dir, expected) in [
-        (output.to_path_buf(), top),
-        (
-            output.join("tokenizer"),
-            vec![
-                "vocab.json",
-                "merges.txt",
-                "token_type.json",
-                "tokenizer.json",
-                "chat_template.jinja",
-            ],
-        ),
-    ] {
-        let md = fs::symlink_metadata(&dir)?;
-        if !md.is_dir() || md.file_type().is_symlink() {
-            return Err("pack must contain real directories".into());
-        }
-        let mut actual = fs::read_dir(&dir)?
-            .map(|r| r.map(|e| e.file_name()))
-            .collect::<std::io::Result<Vec<_>>>()?;
-        actual.sort();
-        let mut expected = expected
-            .into_iter()
-            .map(std::ffi::OsString::from)
-            .collect::<Vec<_>>();
-        expected.sort();
-        if actual != expected {
-            return Err("pack file set differs from receipt schema".into());
-        }
+    exact_dir(output, top)?;
+    exact_dir(&output.join("tokenizer"), TOKENIZER_FILES.to_vec())
+}
+
+/// `dir` is a real directory holding exactly the `expected` names.
+fn exact_dir(dir: &Path, expected: Vec<&str>) -> Result<()> {
+    let md = fs::symlink_metadata(dir)?;
+    if !md.is_dir() || md.file_type().is_symlink() {
+        return Err("pack must contain real directories".into());
+    }
+    let mut actual = fs::read_dir(dir)?
+        .map(|r| r.map(|e| e.file_name()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    actual.sort();
+    let mut expected = expected
+        .into_iter()
+        .map(std::ffi::OsString::from)
+        .collect::<Vec<_>>();
+    expected.sort();
+    if actual != expected {
+        return Err("pack file set differs from receipt schema".into());
     }
     Ok(())
 }
@@ -262,30 +285,40 @@ pub fn write_receipt(manifest: &model::Manifest, output: &Path) -> Result<()> {
     Ok(())
 }
 pub fn verify_receipt(manifest: &model::Manifest, output: &Path) -> Result<()> {
-    let path = output.join("receipt.json");
-    let md = fs::symlink_metadata(&path)?;
-    if !md.is_file() || md.file_type().is_symlink() || md.len() > 1_048_576 {
-        return Err("invalid pack receipt file".into());
-    }
-    let r: Receipt = serde_json::from_slice(&fs::read(path)?)?;
+    let r = read_receipt(output)?;
     let optional = OPTIONAL_FILES
         .iter()
         .copied()
         .filter(|n| r.files.contains_key(*n))
         .collect::<Vec<_>>();
-    if r.schema != 1
-        || r.converter != 1
-        || r.sources != sources(manifest)
-        || r.files.len() != FILES.len() + optional.len()
-        || !FILES.iter().all(|n| r.files.contains_key(*n))
-    {
-        return Err("native pack receipt does not match pinned sources/converter".into());
-    }
+    check_receipt_pins(manifest, &r, optional.len())?;
     exact_tree(output, &optional)?;
     for name in FILES.iter().chain(optional.iter()) {
         if r.files.get(*name) != Some(&digest(&output.join(name))?) {
             return Err("native pack checksum mismatch; use a new versioned output".into());
         }
+    }
+    Ok(())
+}
+
+fn read_receipt(output: &Path) -> Result<Receipt> {
+    let path = output.join("receipt.json");
+    let md = fs::symlink_metadata(&path)?;
+    if !md.is_file() || md.file_type().is_symlink() || md.len() > 1_048_576 {
+        return Err("invalid pack receipt file".into());
+    }
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
+/// The receipt names this manifest's sources, this converter and exactly the files of the schema.
+fn check_receipt_pins(manifest: &model::Manifest, r: &Receipt, optional: usize) -> Result<()> {
+    if r.schema != 1
+        || r.converter != 1
+        || r.sources != sources(manifest)
+        || r.files.len() != FILES.len() + optional
+        || !FILES.iter().all(|n| r.files.contains_key(*n))
+    {
+        return Err("native pack receipt does not match pinned sources/converter".into());
     }
     Ok(())
 }

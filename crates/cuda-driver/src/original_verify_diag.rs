@@ -73,7 +73,8 @@ impl OriginalVerifyDiag {
     pub fn write_to(&self, f: &mut dyn Write) -> std::io::Result<()> {
         writeln!(
             f,
-            "  verify window{}: {} tokens at position {}, host at layer step {}; the GPU rang {}; flags: served {}, plan (A) {}, copies (B) {}",
+            "  verify window{}: {} tokens at position {}, host at layer step {}; the GPU rang {}; \
+             flags: served {}, plan (A) {}, copies (B) {}",
             if self.current { "" } else { " (last window, not the current stage)" },
             self.rows,
             self.first_position,
@@ -166,19 +167,31 @@ pub fn original_verify_live_count() -> usize {
 /// true when no window remained in flight. Needs no driver call, so it is safe
 /// from the serve watchdog thread while the owner thread is blocked in a sync.
 pub fn original_verify_release_live(timeout: Duration, note: Option<&mut dyn Write>) -> bool {
-    let live: Vec<Arc<Shared>> = {
-        let guard = registry();
-        for s in guard.iter() {
-            s.released.store(true, Ordering::SeqCst);
-            for a in [s.words.served, s.words.plan, s.words.copies] {
-                raise_to_max(a);
-            }
-        }
-        guard.iter().cloned().collect()
-    };
+    let live = raise_all_released();
     let start = Instant::now();
+    let drained = wait_drained(&live, start, timeout);
+    if let Some(f) = note {
+        note_released(f, drained, start, timeout);
+    }
+    drained
+}
+
+/// Marks every live verifier released and raises the flags its spin kernels wait on; returns them.
+fn raise_all_released() -> Vec<Arc<Shared>> {
+    let guard = registry();
+    for s in guard.iter() {
+        s.released.store(true, Ordering::SeqCst);
+        for a in [s.words.served, s.words.plan, s.words.copies] {
+            raise_to_max(a);
+        }
+    }
+    guard.iter().cloned().collect()
+}
+
+/// Waits up to `timeout` for every window to leave the GPU; whether none remained in flight.
+fn wait_drained(live: &[Arc<Shared>], start: Instant, timeout: Duration) -> bool {
     let mut drained = true;
-    for s in &live {
+    for s in live {
         while s.active.load(Ordering::SeqCst) {
             if start.elapsed() > timeout {
                 drained = false;
@@ -187,23 +200,24 @@ pub fn original_verify_release_live(timeout: Duration, note: Option<&mut dyn Wri
             std::thread::sleep(Duration::from_millis(1));
         }
     }
-    if let Some(f) = note {
-        let _ = if drained {
-            writeln!(
-                f,
-                "strata: released the verify window's GPU waits (#267): the GPU finished in {} ms",
-                start.elapsed().as_millis()
-            )
-        } else {
-            writeln!(
-                f,
-                "strata: released the verify window's GPU waits (#267): the GPU did not finish within {} s",
-                timeout.as_secs()
-            )
-        };
-        let _ = f.flush();
-    }
     drained
+}
+
+fn note_released(f: &mut dyn Write, drained: bool, start: Instant, timeout: Duration) {
+    let _ = if drained {
+        writeln!(
+            f,
+            "strata: released the verify window's GPU waits (#267): the GPU finished in {} ms",
+            start.elapsed().as_millis()
+        )
+    } else {
+        writeln!(
+            f,
+            "strata: released the verify window's GPU waits (#267): the GPU did not finish within {} s",
+            timeout.as_secs()
+        )
+    };
+    let _ = f.flush();
 }
 
 #[cfg(test)]
@@ -224,23 +238,30 @@ mod tests {
         (b, w)
     }
 
+    fn snapshot_after_a_window(r: &Registration, cells: &[AtomicU32; 4]) -> OriginalVerifyDiag {
+        r.begin_window(4, 1234);
+        r.layer_step(7);
+        cells[0].store(6, Ordering::SeqCst);
+        cells[1].store(5, Ordering::SeqCst);
+        r.snapshot()
+    }
+
     #[test]
     fn diag_line_matches_original_format_and_tracks_window() {
         let _serial = serial();
         let (cells, w) = words();
         let r = Registration::new(w);
-        r.begin_window(4, 1234);
-        r.layer_step(7);
-        cells[0].store(6, Ordering::SeqCst);
-        cells[1].store(5, Ordering::SeqCst);
-        let d = r.snapshot();
+        let d = snapshot_after_a_window(&r, &cells);
         assert_eq!((d.rows, d.first_position, d.host_layer_step, d.gpu_rang), (4, 1234, 7, 6));
         assert!(d.current);
         let mut out = Vec::new();
         d.write_to(&mut out).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
-            "  verify window: 4 tokens at position 1234, host at layer step 7; the GPU rang 6; flags: served 5, plan (A) 0, copies (B) 0\n"
+            concat!(
+                "  verify window: 4 tokens at position 1234, host at layer step 7; the GPU rang 6; ",
+                "flags: served 5, plan (A) 0, copies (B) 0\n"
+            )
         );
         r.end_window();
         let mut out = Vec::new();

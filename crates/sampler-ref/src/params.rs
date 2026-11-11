@@ -80,29 +80,7 @@ impl RequestSampling {
     /// penalties finite and within the OpenAI `[-2, 2]`, `penalty_last_n` in
     /// `[0, i32::MAX]`, `seed` any `u64` (0 means a fresh clock seed).
     pub fn validate(&self) -> Result<(), SamplingError> {
-        finite_in(
-            "temperature",
-            self.temperature,
-            0.0,
-            2.0,
-            "a finite number in 0..=2",
-        )?;
-        finite_in("top_p", self.top_p, 0.0, 1.0, "a finite number in 0..=1")?;
-        finite_in("min_p", self.min_p, 0.0, 1.0, "a finite number in 0..=1")?;
-        finite_in(
-            "frequency_penalty",
-            self.frequency_penalty,
-            -2.0,
-            2.0,
-            "a finite number in -2..=2",
-        )?;
-        finite_in(
-            "presence_penalty",
-            self.presence_penalty,
-            -2.0,
-            2.0,
-            "a finite number in -2..=2",
-        )?;
+        self.validate_finite()?;
         if let Some(v) = self.repetition_penalty
             && (!v.is_finite() || v <= 0.0)
         {
@@ -111,13 +89,21 @@ impl RequestSampling {
         if self.top_k.is_some_and(|k| k < 0) {
             return Err(err("top_k", "an integer >= 0 (0 = widest list, 64)"));
         }
-        if self
-            .penalty_last_n
-            .is_some_and(|n| n < 0 || n > i64::from(i32::MAX))
-        {
+        if self.penalty_last_n.is_some_and(|n| n < 0 || n > i64::from(i32::MAX)) {
             return Err(err("penalty_last_n", "an integer in 0..=2147483647"));
         }
         Ok(())
+    }
+
+    /// The float fields that must be finite and inside a fixed range.
+    fn validate_finite(&self) -> Result<(), SamplingError> {
+        const UNIT: &str = "a finite number in 0..=1";
+        const PENALTY: &str = "a finite number in -2..=2";
+        finite_in("temperature", self.temperature, 0.0, 2.0, "a finite number in 0..=2")?;
+        finite_in("top_p", self.top_p, 0.0, 1.0, UNIT)?;
+        finite_in("min_p", self.min_p, 0.0, 1.0, UNIT)?;
+        finite_in("frequency_penalty", self.frequency_penalty, -2.0, 2.0, PENALTY)?;
+        finite_in("presence_penalty", self.presence_penalty, -2.0, 2.0, PENALTY)
     }
 
     /// The stricter ranges the Original enforces on *configured defaults*
@@ -172,6 +158,15 @@ impl RequestSampling {
     pub fn gen_keys(&self) -> Result<String, SamplingError> {
         self.validate()?;
         let mut keys = String::new();
+        self.push_sampling_keys(&mut keys);
+        self.push_penalty_keys(&mut keys);
+        if let Some(s) = self.seed.filter(|s| *s > 0) {
+            keys.push_str(&format!(" seed={s}"));
+        }
+        Ok(keys)
+    }
+
+    fn push_sampling_keys(&self, keys: &mut String) {
         if let Some(t) = self.temperature.filter(|t| *t > 0.0) {
             keys.push_str(&format!(" temperature={}", py_float_repr(t)));
         }
@@ -185,17 +180,16 @@ impl RequestSampling {
         if let Some(m) = self.min_p.filter(|m| *m > 0.0 && *m <= 1.0) {
             keys.push_str(&format!(" min_p={}", py_float_repr(m)));
         }
+    }
+
+    fn push_penalty_keys(&self, keys: &mut String) {
         let rp = self.repetition_penalty.filter(|v| *v != 1.0);
         let pf = self.frequency_penalty.filter(|v| *v != 0.0);
         let pp = self.presence_penalty.filter(|v| *v != 0.0);
-        if let Some(v) = rp {
-            keys.push_str(&format!(" penalty_repeat={}", py_float_repr(v)));
-        }
-        if let Some(v) = pf {
-            keys.push_str(&format!(" penalty_freq={}", py_float_repr(v)));
-        }
-        if let Some(v) = pp {
-            keys.push_str(&format!(" penalty_present={}", py_float_repr(v)));
+        for (name, v) in [("penalty_repeat", rp), ("penalty_freq", pf), ("penalty_present", pp)] {
+            if let Some(v) = v {
+                keys.push_str(&format!(" {name}={}", py_float_repr(v)));
+            }
         }
         if rp.is_some() || pf.is_some() || pp.is_some() {
             match self.penalty_last_n.filter(|n| *n > 0) {
@@ -203,10 +197,6 @@ impl RequestSampling {
                 None => keys.push_str(" penalty_last_n=64"),
             }
         }
-        if let Some(s) = self.seed.filter(|s| *s > 0) {
-            keys.push_str(&format!(" seed={s}"));
-        }
-        Ok(keys)
     }
 }
 
@@ -292,28 +282,28 @@ impl SamplingParams {
         } else {
             0.0
         };
-        let rp = request.repetition_penalty.filter(|v| *v != 1.0);
-        let pf = request.frequency_penalty.filter(|v| *v != 0.0);
-        let pp = request.presence_penalty.filter(|v| *v != 0.0);
-        let penalty_last_n = if request.penalties_on() {
-            match request.penalty_last_n.filter(|n| *n > 0) {
-                Some(n) => n as i32,
-                None => DEFAULT_PENALTY_LAST_N,
-            }
-        } else {
-            0
-        };
+        let penalty_last_n = Self::resolve_last_n(request);
         Ok(Self {
             temperature,
             top_p,
             top_k,
             min_p,
-            penalty_repeat: rp.map_or(1.0, wire_f32),
-            penalty_freq: pf.map_or(0.0, wire_f32),
-            penalty_present: pp.map_or(0.0, wire_f32),
+            penalty_repeat: request.repetition_penalty.filter(|v| *v != 1.0).map_or(1.0, wire_f32),
+            penalty_freq: request.frequency_penalty.filter(|v| *v != 0.0).map_or(0.0, wire_f32),
+            penalty_present: request.presence_penalty.filter(|v| *v != 0.0).map_or(0.0, wire_f32),
             penalty_last_n,
             seed: request.seed.and_then(NonZeroU64::new),
         })
+    }
+
+    fn resolve_last_n(request: &RequestSampling) -> i32 {
+        if !request.penalties_on() {
+            return 0;
+        }
+        match request.penalty_last_n.filter(|n| *n > 0) {
+            Some(n) => n as i32,
+            None => DEFAULT_PENALTY_LAST_N,
+        }
     }
 
     pub fn is_greedy(&self) -> bool {
@@ -370,375 +360,35 @@ pub fn py_float_repr(x: f64) -> String {
     let exp: i32 = exponent.parse().expect("integer exponent");
     let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
     let body = if (-4..16).contains(&exp) {
-        if exp >= 0 {
-            let int_len = exp as usize + 1;
-            if digits.len() <= int_len {
-                format!("{digits}{}.0", "0".repeat(int_len - digits.len()))
-            } else {
-                format!("{}.{}", &digits[..int_len], &digits[int_len..])
-            }
-        } else {
-            format!("0.{}{digits}", "0".repeat((-exp - 1) as usize))
-        }
+        fixed_notation(&digits, exp)
     } else {
-        let m = if digits.len() == 1 {
-            digits
-        } else {
-            format!("{}.{}", &digits[..1], &digits[1..])
-        };
-        format!("{m}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
+        scientific_notation(digits, exp)
     };
     format!("{sign}{body}")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn python_repr_matches_known_values() {
-        for (x, want) in [
-            (0.0, "0.0"),
-            (1.0, "1.0"),
-            (0.7, "0.7"),
-            (0.95, "0.95"),
-            (100.0, "100.0"),
-            (1e15, "1000000000000000.0"),
-            (1e16, "1e+16"),
-            (1.5e16, "1.5e+16"),
-            (0.0001, "0.0001"),
-            (0.00001, "1e-05"),
-            (1.5e-7, "1.5e-07"),
-            (123.456, "123.456"),
-            (-2.5, "-2.5"),
-            (0.1 + 0.2, "0.30000000000000004"),
-        ] {
-            assert_eq!(py_float_repr(x), want, "{x:?}");
-        }
+/// Fixed notation of `digits` times ten to `exp` (decimal exponent -4..=15).
+fn fixed_notation(digits: &str, exp: i32) -> String {
+    if exp < 0 {
+        return format!("0.{}{digits}", "0".repeat((-exp - 1) as usize));
     }
-
-    #[test]
-    fn absent_fields_are_the_originals_gen_defaults() {
-        let p = SamplingParams::resolve(&RequestSampling::default()).unwrap();
-        assert!(p.is_greedy());
-        assert_eq!((p.top_p, p.top_k, p.min_p), (1.0, 20, 0.0));
-        assert_eq!(
-            (p.penalty_repeat, p.penalty_freq, p.penalty_present),
-            (1.0, 0.0, 0.0)
-        );
-        assert_eq!(p.penalty_last_n, 0);
-        assert_eq!(p.seed, None);
-        assert_eq!(RequestSampling::default().gen_keys().unwrap(), "");
-    }
-
-    #[test]
-    fn top_k_normalises_to_the_engine_range() {
-        for (given, want) in [(0, 64), (1, 1), (20, 20), (64, 64), (65, 64), (100_000, 64)] {
-            let r = RequestSampling {
-                top_k: Some(given),
-                ..Default::default()
-            };
-            assert_eq!(SamplingParams::resolve(&r).unwrap().top_k, want);
-            assert_eq!(r.gen_keys().unwrap(), format!(" top_k={want}"));
-        }
-    }
-
-    #[test]
-    fn a_penalty_without_a_window_gets_64() {
-        let r = RequestSampling {
-            presence_penalty: Some(0.5),
-            ..Default::default()
-        };
-        let p = SamplingParams::resolve(&r).unwrap();
-        assert_eq!(p.penalty_last_n, 64);
-        assert_eq!(
-            r.gen_keys().unwrap(),
-            " penalty_present=0.5 penalty_last_n=64"
-        );
-        // a window with no active penalty is not emitted and not applied
-        let r = RequestSampling {
-            penalty_last_n: Some(10),
-            ..Default::default()
-        };
-        assert_eq!(SamplingParams::resolve(&r).unwrap().penalty_last_n, 0);
-        assert_eq!(r.gen_keys().unwrap(), "");
-        // an explicit window wins; a zero window falls back to 64 like Python
-        let r = RequestSampling {
-            repetition_penalty: Some(1.1),
-            penalty_last_n: Some(0),
-            ..Default::default()
-        };
-        assert_eq!(SamplingParams::resolve(&r).unwrap().penalty_last_n, 64);
-        let r = RequestSampling {
-            repetition_penalty: Some(1.1),
-            penalty_last_n: Some(4097),
-            ..Default::default()
-        };
-        let p = SamplingParams::resolve(&r).unwrap();
-        assert_eq!(p.penalty_last_n, 4097);
-        assert_eq!(p.history_slots(), 4096);
-    }
-
-    #[test]
-    fn engine_params_follow_generate_cpp() {
-        let r = RequestSampling {
-            temperature: Some(0.7),
-            top_p: Some(0.9),
-            seed: Some(42),
-            ..Default::default()
-        };
-        let sp = SamplingParams::resolve(&r).unwrap().to_sampler_params(999);
-        assert!(!sp.greedy);
-        assert_eq!(sp.seed, 42);
-        assert_eq!(sp.counter, 0);
-        assert_eq!(sp.min_keep, 1);
-        assert_eq!(sp.temperature, 0.7f32);
-        // no seed: the caller's entropy
-        let r = RequestSampling {
-            temperature: Some(1.0),
-            ..Default::default()
-        };
-        assert_eq!(
-            SamplingParams::resolve(&r)
-                .unwrap()
-                .to_sampler_params(999)
-                .seed,
-            999
-        );
-        // temperature 0 stays greedy whatever else is set
-        let r = RequestSampling {
-            temperature: Some(0.0),
-            top_p: Some(0.5),
-            ..Default::default()
-        };
-        assert!(
-            SamplingParams::resolve(&r)
-                .unwrap()
-                .to_sampler_params(1)
-                .greedy
-        );
-    }
-
-    #[test]
-    fn invalid_fields_are_rejected() {
-        let bad = |r: RequestSampling| SamplingParams::resolve(&r).unwrap_err().field;
-        let d = RequestSampling::default;
-        assert_eq!(
-            bad(RequestSampling {
-                temperature: Some(-0.1),
-                ..d()
-            }),
-            "temperature"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                temperature: Some(2.5),
-                ..d()
-            }),
-            "temperature"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                temperature: Some(f64::NAN),
-                ..d()
-            }),
-            "temperature"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                top_p: Some(1.5),
-                ..d()
-            }),
-            "top_p"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                top_p: Some(f64::INFINITY),
-                ..d()
-            }),
-            "top_p"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                top_k: Some(-1),
-                ..d()
-            }),
-            "top_k"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                min_p: Some(1.01),
-                ..d()
-            }),
-            "min_p"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                repetition_penalty: Some(0.0),
-                ..d()
-            }),
-            "repetition_penalty"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                frequency_penalty: Some(3.0),
-                ..d()
-            }),
-            "frequency_penalty"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                presence_penalty: Some(f64::NAN),
-                ..d()
-            }),
-            "presence_penalty"
-        );
-        assert_eq!(
-            bad(RequestSampling {
-                penalty_last_n: Some(-1),
-                ..d()
-            }),
-            "penalty_last_n"
-        );
-        // a bad request never reaches the wire either
-        assert!(
-            RequestSampling {
-                top_k: Some(-5),
-                ..d()
-            }
-            .gen_keys()
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn config_defaults_use_the_servers_stricter_ranges() {
-        let d = RequestSampling::default;
-        assert!(
-            RequestSampling {
-                top_p: Some(0.0),
-                ..d()
-            }
-            .validate()
-            .is_ok()
-        );
-        assert!(
-            RequestSampling {
-                top_p: Some(0.0),
-                ..d()
-            }
-            .validate_config_defaults()
-            .is_err()
-        );
-        assert!(
-            RequestSampling {
-                top_k: Some(0),
-                ..d()
-            }
-            .validate_config_defaults()
-            .is_err()
-        );
-        assert!(
-            RequestSampling {
-                top_k: Some(65),
-                ..d()
-            }
-            .validate_config_defaults()
-            .is_err()
-        );
-        assert!(
-            RequestSampling {
-                presence_penalty: Some(-0.5),
-                ..d()
-            }
-            .validate_config_defaults()
-            .is_err()
-        );
-        assert!(
-            RequestSampling {
-                seed: Some(0),
-                ..d()
-            }
-            .validate_config_defaults()
-            .is_err()
-        );
-        assert!(
-            RequestSampling {
-                temperature: Some(0.6),
-                top_k: Some(20),
-                seed: Some(7),
-                ..d()
-            }
-            .validate_config_defaults()
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn overlay_lets_the_request_win_including_explicit_zero() {
-        let defaults = RequestSampling {
-            temperature: Some(0.6),
-            top_p: Some(0.95),
-            top_k: Some(20),
-            ..Default::default()
-        };
-        let request = RequestSampling {
-            temperature: Some(0.0),
-            seed: Some(9),
-            ..Default::default()
-        };
-        let merged = RequestSampling::overlay(&defaults, &request);
-        assert_eq!(merged.temperature, Some(0.0));
-        assert_eq!(merged.top_p, Some(0.95));
-        assert_eq!(merged.seed, Some(9));
-        assert!(SamplingParams::resolve(&merged).unwrap().is_greedy());
-    }
-
-    #[test]
-    fn fixed_point_requests_match_the_decimal_the_client_wrote() {
-        let f = FixedPoint {
-            temperature_milli: 700,
-            top_p_micro: Some(950_000),
-            top_k: Some(40),
-            min_p_micro: Some(50_000),
-            repetition_penalty_micro: Some(1_100_000),
-            frequency_penalty_micro: Some(-250_000),
-            presence_penalty_micro: Some(500_000),
-            penalty_last_n: Some(128),
-            seed: Some(9),
-        };
-        let r = RequestSampling::from_fixed_point(&f);
-        assert_eq!(r.temperature, Some(0.7));
-        assert_eq!(r.top_p, Some(0.95));
-        assert_eq!(r.min_p, Some(0.05));
-        assert_eq!(r.repetition_penalty, Some(1.1));
-        assert_eq!(r.frequency_penalty, Some(-0.25));
-        let p = SamplingParams::resolve(&r).unwrap();
-        assert!(p.needs_sampler() && !p.is_greedy());
-        assert_eq!((p.top_k, p.penalty_last_n), (40, 128));
-        // the all-default request stays on the plain greedy path
-        let d = SamplingParams::resolve(&RequestSampling::from_fixed_point(&FixedPoint::default()))
-            .unwrap();
-        assert!(d.is_greedy() && !d.needs_sampler());
-        // greedy with a penalty still needs the penalised argmax
-        let g = FixedPoint {
-            presence_penalty_micro: Some(500_000),
-            ..FixedPoint::default()
-        };
-        let g = SamplingParams::resolve(&RequestSampling::from_fixed_point(&g)).unwrap();
-        assert!(g.is_greedy() && g.needs_sampler());
-        // out-of-range temperatures are refused
-        let hot = FixedPoint {
-            temperature_milli: 2001,
-            ..FixedPoint::default()
-        };
-        assert!(SamplingParams::resolve(&RequestSampling::from_fixed_point(&hot)).is_err());
-    }
-
-    #[test]
-    fn wire_floats_go_through_the_decimal_text() {
-        assert_eq!(wire_f32(0.7), 0.7f32);
-        assert_eq!(wire_f32(1e-7), 1e-7f32);
-        assert_eq!(wire_f32(1.0), 1.0f32);
+    let int_len = exp as usize + 1;
+    if digits.len() <= int_len {
+        format!("{digits}{}.0", "0".repeat(int_len - digits.len()))
+    } else {
+        format!("{}.{}", &digits[..int_len], &digits[int_len..])
     }
 }
+
+/// Scientific notation `d.ddde+XX` of `digits` times ten to `exp`.
+fn scientific_notation(digits: String, exp: i32) -> String {
+    let m = if digits.len() == 1 {
+        digits
+    } else {
+        format!("{}.{}", &digits[..1], &digits[1..])
+    };
+    format!("{m}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
+}
+
+#[cfg(test)]
+mod tests;

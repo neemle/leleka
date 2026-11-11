@@ -1,0 +1,186 @@
+//! The device, its buffers and pipelines, and construction of both.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// A device and queue plus the compiled kernels.
+pub struct Gpu {
+    pub(super) device: wgpu::Device,
+    pub(super) queue: wgpu::Queue,
+    pub(super) info: wgpu::AdapterInfo,
+    pub(super) gemm_q8: wgpu::ComputePipeline,
+    pub(super) gemm_mxfp4: wgpu::ComputePipeline,
+    pub(super) gemm_moe: wgpu::ComputePipeline,
+    pub(super) quantize: wgpu::ComputePipeline,
+    pub(super) swiglu_quant: wgpu::ComputePipeline,
+    pub(super) router: wgpu::ComputePipeline,
+    pub(super) moe_combine: wgpu::ComputePipeline,
+    pub(super) rmsnorm_quant: wgpu::ComputePipeline,
+    pub(super) rope: wgpu::ComputePipeline,
+    pub(super) kv_store: wgpu::ComputePipeline,
+    pub(super) attention: wgpu::ComputePipeline,
+    /// Stands in for the bias binding when a product has none.
+    pub(super) no_bias: wgpu::Buffer,
+    /// Outputs per thread along the activation rows and the weight rows.
+    pub(super) tile: (u32, u32),
+    /// Outputs per thread of the grouped expert products (their own tile: rows per expert are few).
+    pub(super) moe_tile: (u32, u32),
+}
+
+/// Workgroup counts for `threads` threads in workgroups of `wg`, split over two dimensions when the count
+/// exceeds the 65535 limit of one (shaders recover the flat group index as `y * num_workgroups.x + x`).
+pub(super) fn groups_1d(threads: usize, wg: usize) -> (u32, u32, u32) {
+    let total = threads.div_ceil(wg).max(1);
+    let x = total.min(65535);
+    (x as u32, total.div_ceil(x) as u32, 1)
+}
+
+pub(super) fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: buffer.as_entire_binding(),
+    }
+}
+
+pub(super) const STORAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
+    .union(wgpu::BufferUsages::COPY_SRC)
+    .union(wgpu::BufferUsages::COPY_DST);
+
+/// Experiment hook: `LELEKA_IGPU_MOE_TILE=TMxTN` sets the expert kernel's tile, else it is `tm` x `tn`.
+fn moe_tile_from_env(tm: u32, tn: u32) -> (u32, u32) {
+    std::env::var("LELEKA_IGPU_MOE_TILE")
+        .ok()
+        .and_then(|s| {
+            let (a, b) = s.split_once('x')?;
+            Some((a.parse().ok()?, b.parse().ok()?))
+        })
+        .unwrap_or((tm, tn))
+}
+
+/// The stand-in binding for a product without bias.
+fn no_bias_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("no bias"),
+        contents: &[0u8; 16],
+        usage: wgpu::BufferUsages::STORAGE,
+    })
+}
+
+/// The high-performance adapter (never a software one) and a device with its limits.
+fn open_device() -> Result<(wgpu::Device, wgpu::Queue, wgpu::AdapterInfo), GpuError> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .map_err(|e| GpuError::Unavailable(e.to_string()))?;
+    let info = adapter.get_info();
+    if info.device_type == wgpu::DeviceType::Cpu {
+        return Err(GpuError::Unavailable(format!(
+            "only a software adapter is present ({})",
+            info.name
+        )));
+    }
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("leleka-igpu"),
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .map_err(|e| GpuError::Unavailable(e.to_string()))?;
+    Ok((device, queue, info))
+}
+
+/// A compute pipeline for the WGSL `source`, entry point `main`.
+fn compute_pipeline(device: &wgpu::Device, label: &str, source: String) -> wgpu::ComputePipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(label),
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
+impl Gpu {
+    /// Open the high-performance adapter (Vulkan or DX12) and compile the kernels.
+    pub fn new() -> Result<Self, GpuError> {
+        Self::with_tile(shaders::TILE_M, shaders::TILE_N)
+    }
+
+    /// As [`Gpu::new`] with `tm` x `tn` outputs per thread (each 1 to 8; a workgroup is 8 x 8 threads).
+    pub fn with_tile(tm: u32, tn: u32) -> Result<Self, GpuError> {
+        if !(1..=8).contains(&tm) || !(1..=8).contains(&tn) {
+            return Err(GpuError::Shape(format!("tile {tm}x{tn} is outside 1..=8")));
+        }
+        let moe_tile = moe_tile_from_env(tm, tn);
+        let moe_gemm = shaders::gemm(WeightKind::Mxfp4, moe_tile.0, moe_tile.1, true);
+        let (device, queue, info) = open_device()?;
+        let pipeline = |label: &str, source: String| compute_pipeline(&device, label, source);
+        let no_bias = no_bias_buffer(&device);
+        Ok(Self {
+            gemm_q8: pipeline("gemm q8_0", shaders::gemm(WeightKind::Q8_0, tm, tn, false)),
+            gemm_mxfp4: pipeline("gemm mxfp4", shaders::gemm(WeightKind::Mxfp4, tm, tn, false)),
+            gemm_moe: pipeline("gemm moe mxfp4", moe_gemm),
+            quantize: pipeline("quantize", shaders::with_helpers(shaders::QUANTIZE)),
+            swiglu_quant: pipeline("swiglu quant", shaders::with_helpers(shaders::SWIGLU_QUANT)),
+            router: pipeline("router", shaders::ROUTER.to_owned()),
+            moe_combine: pipeline("moe combine", shaders::MOE_COMBINE.to_owned()),
+            rmsnorm_quant: pipeline("rmsnorm quant", shaders::with_helpers(shaders::RMSNORM_QUANT)),
+            rope: pipeline("rope", shaders::ROPE.to_owned()),
+            kv_store: pipeline("kv store", shaders::KV_STORE.to_owned()),
+            attention: pipeline("attention", shaders::ATTENTION.to_owned()),
+            no_bias,
+            device,
+            queue,
+            info,
+            tile: (tm, tn),
+            moe_tile,
+        })
+    }
+
+    pub fn adapter_name(&self) -> String {
+        format!("{} ({:?})", self.info.name, self.info.backend)
+    }
+
+    pub(super) fn storage(&self, label: &str, words: &[u8]) -> wgpu::Buffer {
+        self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            // a zero-length binding is invalid: keep at least one word
+            contents: if words.is_empty() { &[0u8; 4] } else { words },
+            usage: STORAGE,
+        })
+    }
+
+    // ---- device buffers ----
+
+    pub fn buf_f32(&self, data: &[f32]) -> Buf {
+        Buf {
+            buffer: self.storage("f32 buffer", bytemuck::cast_slice(data)),
+            len: data.len(),
+        }
+    }
+
+    pub fn buf_u32(&self, data: &[u32]) -> Buf {
+        Buf {
+            buffer: self.storage("u32 buffer", bytemuck::cast_slice(data)),
+            len: data.len(),
+        }
+    }
+
+    pub fn zeros(&self, len: usize) -> Buf {
+        Buf {
+            buffer: self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("zeroed buffer"),
+                size: (len.max(1) * 4) as u64,
+                usage: STORAGE,
+                mapped_at_creation: false,
+            }),
+            len,
+        }
+    }
+}

@@ -1,0 +1,462 @@
+{
+ "runs": {
+  "gguf-p1": {
+   "dir": "C:/Users/pavel/AppData/Local/Temp/ko4\\gguf-p1",
+   "replay_requests": 59,
+   "replay_errors": 0,
+   "engine_requests": 59,
+   "all": {
+    "requests": 59,
+    "output_tokens": 112495,
+    "uncached_prompt_tokens": 555449,
+    "decode_s": 619.8495000000001,
+    "prefill_s": 148.62519999999998,
+    "decode_tps": 181.4876030391248,
+    "prefill_tps": 3737.2464427297664,
+    "tok_per_round": 3.307120178739417,
+    "tier_vram_pct": 90.43728813559322
+   },
+   "cells": {
+    "nestng-crm-r2": {
+     "requests": 41,
+     "output_tokens": 79575,
+     "uncached_prompt_tokens": 88650,
+     "decode_s": 433.3109999999999,
+     "prefill_s": 46.626899999999985,
+     "decode_tps": 183.64408011797534,
+     "prefill_tps": 1901.2630048319752,
+     "tok_per_round": 3.4281836980871963,
+     "tier_vram_pct": 90.27073170731707
+    },
+    "ttt-r3": {
+     "requests": 18,
+     "output_tokens": 32920,
+     "uncached_prompt_tokens": 466799,
+     "decode_s": 186.53849999999997,
+     "prefill_s": 101.9983,
+     "decode_tps": 176.4783141281827,
+     "prefill_tps": 4576.537059931391,
+     "tok_per_round": 3.0470196223620882,
+     "tier_vram_pct": 90.81666666666666
+    }
+   },
+   "order": "2"
+  },
+  "gguf-p2": {
+   "dir": "C:/Users/pavel/AppData/Local/Temp/ko4\\gguf-p2",
+   "replay_requests": 59,
+   "replay_errors": 0,
+   "engine_requests": 59,
+   "all": {
+    "requests": 59,
+    "output_tokens": 96205,
+    "uncached_prompt_tokens": 556829,
+    "decode_s": 527.5549999999998,
+    "prefill_s": 148.91989999999998,
+    "decode_tps": 182.36013306669452,
+    "prefill_tps": 3739.1174718758202,
+    "tok_per_round": 3.3875,
+    "tier_vram_pct": 90.47627118644068
+   },
+   "cells": {
+    "nestng-crm-r2": {
+     "requests": 41,
+     "output_tokens": 68990,
+     "uncached_prompt_tokens": 90030,
+     "decode_s": 371.3674,
+     "prefill_s": 46.684400000000004,
+     "decode_tps": 185.77290306041942,
+     "prefill_tps": 1928.4814627584374,
+     "tok_per_round": 3.599040116855339,
+     "tier_vram_pct": 90.21707317073171
+    },
+    "ttt-r3": {
+     "requests": 18,
+     "output_tokens": 27215,
+     "uncached_prompt_tokens": 466799,
+     "decode_s": 156.1876,
+     "prefill_s": 102.23549999999999,
+     "decode_tps": 174.24558671751151,
+     "prefill_tps": 4565.918883362434,
+     "tok_per_round": 2.9482179612176362,
+     "tier_vram_pct": 91.06666666666666
+    }
+   },
+   "order": "3"
+  },
+  "gguf-p3": {
+   "dir": "C:/Users/pavel/AppData/Local/Temp/ko4\\gguf-p3",
+   "replay_requests": 59,
+   "replay_errors": 0,
+   "engine_requests": 59,
+   "all": {
+    "requests": 59,
+    "output_tokens": 102588,
+    "uncached_prompt_tokens": 555449,
+    "decode_s": 567.2275000000001,
+    "prefill_s": 148.2402,
+    "decode_tps": 180.85865018885715,
+    "prefill_tps": 3746.9525810137875,
+    "tok_per_round": 3.3004536241675515,
+    "tier_vram_pct": 90.7
+   },
+   "cells": {
+    "nestng-crm-r2": {
+     "requests": 41,
+     "output_tokens": 78564,
+     "uncached_prompt_tokens": 88650,
+     "decode_s": 431.9579,
+     "prefill_s": 46.078500000000005,
+     "decode_tps": 181.87883587729266,
+     "prefill_tps": 1923.8907516520717,
+     "tok_per_round": 3.3504200605569534,
+     "tier_vram_pct": 90.73658536585366
+    },
+    "ttt-r3": {
+     "requests": 18,
+     "output_tokens": 24024,
+     "uncached_prompt_tokens": 466799,
+     "decode_s": 135.2696,
+     "prefill_s": 102.16169999999998,
+     "decode_tps": 177.60088002034456,
+     "prefill_tps": 4569.217231114988,
+     "tok_per_round": 3.1469740634005765,
+     "tier_vram_pct": 90.61666666666667
+    }
+   },
+   "order": "6"
+  },
+  "kar-p1": {
+   "dir": "C:/Users/pavel/AppData/Local/Temp/ko4\\kar-p1",
+   "replay_requests": 59,
+   "replay_errors": 0,
+   "engine_requests": 59,
+   "all": {
+    "requests": 59,
+    "output_tokens": 94833,
+    "uncached_prompt_tokens": 555449,
+    "decode_s": 529.2361999999999,
+    "prefill_s": 131.53,
+    "decode_tps": 179.18842286298633,
+    "prefill_tps": 4222.983349806128,
+    "tok_per_round": 3.302904708832544,
+    "tier_vram_pct": 90.43389830508474
+   },
+   "cells": {
+    "nestng-crm-r2": {
+     "requests": 41,
+     "output_tokens": 66607,
+     "uncached_prompt_tokens": 88650,
+     "decode_s": 366.6871,
+     "prefill_s": 43.173399999999994,
+     "decode_tps": 181.64533194650153,
+     "prefill_tps": 2053.3476631444364,
+     "tok_per_round": 3.4658653345821624,
+     "tier_vram_pct": 90.11951219512196
+    },
+    "ttt-r3": {
+     "requests": 18,
+     "output_tokens": 28226,
+     "uncached_prompt_tokens": 466799,
+     "decode_s": 162.5491,
+     "prefill_s": 88.3566,
+     "decode_tps": 173.64599373358573,
+     "prefill_tps": 5283.125425831234,
+     "tok_per_round": 2.9730356014324837,
+     "tier_vram_pct": 91.15
+    }
+   },
+   "order": "1"
+  },
+  "kar-p2": {
+   "dir": "C:/Users/pavel/AppData/Local/Temp/ko4\\kar-p2",
+   "replay_requests": 59,
+   "replay_errors": 0,
+   "engine_requests": 59,
+   "all": {
+    "requests": 59,
+    "output_tokens": 79856,
+    "uncached_prompt_tokens": 555449,
+    "decode_s": 439.73339999999985,
+    "prefill_s": 131.5775,
+    "decode_tps": 181.6009427530409,
+    "prefill_tps": 4221.458836047197,
+    "tok_per_round": 3.4957100332691295,
+    "tier_vram_pct": 90.13389830508474
+   },
+   "cells": {
+    "nestng-crm-r2": {
+     "requests": 41,
+     "output_tokens": 59412,
+     "uncached_prompt_tokens": 88650,
+     "decode_s": 323.04409999999984,
+     "prefill_s": 43.256400000000006,
+     "decode_tps": 183.912970396302,
+     "prefill_tps": 2049.4077177018885,
+     "tok_per_round": 3.6496099268996867,
+     "tier_vram_pct": 89.76585365853659
+    },
+    "ttt-r3": {
+     "requests": 18,
+     "output_tokens": 20444,
+     "uncached_prompt_tokens": 466799,
+     "decode_s": 116.6893,
+     "prefill_s": 88.32109999999999,
+     "decode_tps": 175.2002968566955,
+     "prefill_tps": 5285.248938249184,
+     "tok_per_round": 3.1140898705255142,
+     "tier_vram_pct": 90.97222222222223
+    }
+   },
+   "order": "4"
+  },
+  "kar-p3": {
+   "dir": "C:/Users/pavel/AppData/Local/Temp/ko4\\kar-p3",
+   "replay_requests": 59,
+   "replay_errors": 0,
+   "engine_requests": 59,
+   "all": {
+    "requests": 59,
+    "output_tokens": 98956,
+    "uncached_prompt_tokens": 555449,
+    "decode_s": 547.5396,
+    "prefill_s": 133.0944,
+    "decode_tps": 180.72848064322656,
+    "prefill_tps": 4173.346136276206,
+    "tok_per_round": 3.331851851851852,
+    "tier_vram_pct": 90.37288135593221
+   },
+   "cells": {
+    "nestng-crm-r2": {
+     "requests": 41,
+     "output_tokens": 72281,
+     "uncached_prompt_tokens": 88650,
+     "decode_s": 395.92940000000004,
+     "prefill_s": 44.758400000000016,
+     "decode_tps": 182.56032514887755,
+     "prefill_tps": 1980.6338028169007,
+     "tok_per_round": 3.4483564715423882,
+     "tier_vram_pct": 90.1780487804878
+    },
+    "ttt-r3": {
+     "requests": 18,
+     "output_tokens": 26675,
+     "uncached_prompt_tokens": 466799,
+     "decode_s": 151.61020000000002,
+     "prefill_s": 88.336,
+     "decode_tps": 175.9446264169561,
+     "prefill_tps": 5284.3574533598985,
+     "tok_per_round": 3.052408742419041,
+     "tier_vram_pct": 90.81666666666666
+    }
+   },
+   "order": "5"
+  }
+ },
+ "summary": {
+  "all.decode_tps": {
+   "kar": {
+    "1": 179.18842286298633,
+    "2": 181.6009427530409,
+    "3": 180.72848064322656
+   },
+   "gguf": {
+    "1": 181.4876030391248,
+    "2": 182.36013306669452,
+    "3": 180.85865018885715
+   },
+   "pairs": [
+    2.2991801761384636,
+    0.7591903136536189,
+    0.13016954563059357
+   ]
+  },
+  "all.prefill_tps": {
+   "kar": {
+    "1": 4222.983349806128,
+    "2": 4221.458836047197,
+    "3": 4173.346136276206
+   },
+   "gguf": {
+    "1": 3737.2464427297664,
+    "2": 3739.1174718758202,
+    "3": 3746.9525810137875
+   },
+   "pairs": [
+    -485.7369070763616,
+    -482.3413641713769,
+    -426.3935552624189
+   ]
+  },
+  "all.tok_per_round": {
+   "kar": {
+    "1": 3.302904708832544,
+    "2": 3.4957100332691295,
+    "3": 3.331851851851852
+   },
+   "gguf": {
+    "1": 3.307120178739417,
+    "2": 3.3875,
+    "3": 3.3004536241675515
+   },
+   "pairs": [
+    0.004215469906872826,
+    -0.10821003326912937,
+    -0.03139822768430056
+   ]
+  },
+  "all.output_tokens": {
+   "kar": {
+    "1": 94833,
+    "2": 79856,
+    "3": 98956
+   },
+   "gguf": {
+    "1": 112495,
+    "2": 96205,
+    "3": 102588
+   },
+   "pairs": [
+    17662,
+    16349,
+    3632
+   ]
+  },
+  "nestng-crm-r2.decode_tps": {
+   "kar": {
+    "1": 181.64533194650153,
+    "2": 183.912970396302,
+    "3": 182.56032514887755
+   },
+   "gguf": {
+    "1": 183.64408011797534,
+    "2": 185.77290306041942,
+    "3": 181.87883587729266
+   },
+   "pairs": [
+    1.9987481714738067,
+    1.859932664117423,
+    -0.6814892715848941
+   ]
+  },
+  "nestng-crm-r2.prefill_tps": {
+   "kar": {
+    "1": 2053.3476631444364,
+    "2": 2049.4077177018885,
+    "3": 1980.6338028169007
+   },
+   "gguf": {
+    "1": 1901.2630048319752,
+    "2": 1928.4814627584374,
+    "3": 1923.8907516520717
+   },
+   "pairs": [
+    -152.08465831246122,
+    -120.92625494345111,
+    -56.74305116482901
+   ]
+  },
+  "nestng-crm-r2.tok_per_round": {
+   "kar": {
+    "1": 3.4658653345821624,
+    "2": 3.6496099268996867,
+    "3": 3.4483564715423882
+   },
+   "gguf": {
+    "1": 3.4281836980871963,
+    "2": 3.599040116855339,
+    "3": 3.3504200605569534
+   },
+   "pairs": [
+    -0.03768163649496614,
+    -0.05056981004434746,
+    -0.09793641098543482
+   ]
+  },
+  "nestng-crm-r2.output_tokens": {
+   "kar": {
+    "1": 66607,
+    "2": 59412,
+    "3": 72281
+   },
+   "gguf": {
+    "1": 79575,
+    "2": 68990,
+    "3": 78564
+   },
+   "pairs": [
+    12968,
+    9578,
+    6283
+   ]
+  },
+  "ttt-r3.decode_tps": {
+   "kar": {
+    "1": 173.64599373358573,
+    "2": 175.2002968566955,
+    "3": 175.9446264169561
+   },
+   "gguf": {
+    "1": 176.4783141281827,
+    "2": 174.24558671751151,
+    "3": 177.60088002034456
+   },
+   "pairs": [
+    2.8323203945969624,
+    -0.9547101391839874,
+    1.6562536033884498
+   ]
+  },
+  "ttt-r3.prefill_tps": {
+   "kar": {
+    "1": 5283.125425831234,
+    "2": 5285.248938249184,
+    "3": 5284.3574533598985
+   },
+   "gguf": {
+    "1": 4576.537059931391,
+    "2": 4565.918883362434,
+    "3": 4569.217231114988
+   },
+   "pairs": [
+    -706.5883658998428,
+    -719.3300548867501,
+    -715.1402222449105
+   ]
+  },
+  "ttt-r3.tok_per_round": {
+   "kar": {
+    "1": 2.9730356014324837,
+    "2": 3.1140898705255142,
+    "3": 3.052408742419041
+   },
+   "gguf": {
+    "1": 3.0470196223620882,
+    "2": 2.9482179612176362,
+    "3": 3.1469740634005765
+   },
+   "pairs": [
+    0.07398402092960454,
+    -0.16587190930787798,
+    0.09456532098153536
+   ]
+  },
+  "ttt-r3.output_tokens": {
+   "kar": {
+    "1": 28226,
+    "2": 20444,
+    "3": 26675
+   },
+   "gguf": {
+    "1": 32920,
+    "2": 27215,
+    "3": 24024
+   },
+   "pairs": [
+    4694,
+    6771,
+    -2651
+   ]
+  }
+ }
+}

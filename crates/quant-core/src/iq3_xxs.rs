@@ -20,19 +20,33 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
         let packed = u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]]);
         let scale = base * (0.5 + (packed >> 28) as f32) * 0.5;
         for group in 0..4 {
-            let signs = KSIGNS_IQ2XS[((packed >> (7 * group)) & 127) as usize];
-            for half in 0..2 {
-                let index = usize::from(block[2 + 8 * subblock + 2 * group + half]);
-                let grid = IQ3XXS_GRID[index].to_le_bytes();
-                for (lane, magnitude) in grid.into_iter().enumerate() {
-                    let local = 4 * half + lane;
-                    let sign = if signs & (1 << local) != 0 { -1.0 } else { 1.0 };
-                    output[32 * subblock + 8 * group + local] = scale * f32::from(magnitude) * sign;
-                }
-            }
+            decode_group(block, (subblock, group), packed, scale, &mut output);
         }
     }
     Ok(output)
+}
+
+/// Eight values of subblock `at.0`, group `at.1`: two grid entries sharing one sign pattern, which is 7 bits of
+/// `packed` (the subblock's sign word).
+#[inline(always)]
+fn decode_group(
+    block: &[u8; BLOCK_BYTES],
+    at: (usize, usize),
+    packed: u32,
+    scale: f32,
+    output: &mut [f32; BLOCK_ELEMENTS],
+) {
+    let (subblock, group) = at;
+    let signs = KSIGNS_IQ2XS[((packed >> (7 * group)) & 127) as usize];
+    for half in 0..2 {
+        let index = usize::from(block[2 + 8 * subblock + 2 * group + half]);
+        let grid = IQ3XXS_GRID[index].to_le_bytes();
+        for (lane, magnitude) in grid.into_iter().enumerate() {
+            let local = 4 * half + lane;
+            let sign = if signs & (1 << local) != 0 { -1.0 } else { 1.0 };
+            output[32 * subblock + 8 * group + local] = scale * f32::from(magnitude) * sign;
+        }
+    }
 }
 
 /// Invalid shapes fail before writes. Empty input/output is a zero-block
@@ -110,36 +124,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn sign_codes_signed_zero_and_nonfinite_scales_are_admitted() {
-        let mut block = [0u8; BLOCK_BYTES];
-        for code in 0..128u32 {
-            let word = code | (code << 7) | (code << 14) | (code << 21);
-            for chunk in block[66..].as_chunks_mut::<4>().0 {
-                chunk.copy_from_slice(&word.to_le_bytes());
-            }
-            block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-            let expected_signs = code as u8 | (((code.count_ones() & 1) as u8) << 7);
-            for (element, value) in decode_block(&block).unwrap().into_iter().enumerate() {
-                assert_eq!(
-                    value,
-                    if expected_signs & (1 << (element % 8)) != 0 {
-                        -1.0
-                    } else {
-                        1.0
-                    }
-                );
-            }
-        }
-        for chunk in block[66..].as_chunks_mut::<4>().0 {
-            chunk.copy_from_slice(&(1u32 | (1 << 7) | (1 << 14) | (1 << 21)).to_le_bytes());
-        }
+    fn assert_scale_policy(block: &mut [u8; BLOCK_BYTES]) {
         for scale in [
             0x0000u16, 0x8000, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00,
         ] {
             block[..2].copy_from_slice(&scale.to_le_bytes());
             let mut output = [0.0; BLOCK_ELEMENTS];
-            decode_into(&block, &mut output).unwrap();
+            decode_into(block, &mut output).unwrap();
             for (element, value) in output.into_iter().enumerate() {
                 let negative = (scale & 0x8000 != 0) ^ matches!(element % 8, 0 | 7);
                 if scale & 0x7c00 == 0x7c00 {
@@ -156,6 +147,32 @@ mod tests {
         }
     }
 
+    fn assert_signs(block: &[u8; BLOCK_BYTES], signs: u8) {
+        for (element, value) in decode_block(block).unwrap().into_iter().enumerate() {
+            assert_eq!(value, if signs & (1 << (element % 8)) != 0 { -1.0 } else { 1.0 });
+        }
+    }
+
+    fn assert_sign_code(block: &mut [u8; BLOCK_BYTES], code: u32) {
+        let word = code | (code << 7) | (code << 14) | (code << 21);
+        for chunk in block[66..].as_chunks_mut::<4>().0 {
+            chunk.copy_from_slice(&word.to_le_bytes());
+        }
+        block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+        assert_signs(block, code as u8 | (((code.count_ones() & 1) as u8) << 7));
+    }
+
+    #[test]
+    fn sign_codes_signed_zero_and_nonfinite_scales_are_admitted() {
+        let mut block = [0u8; BLOCK_BYTES];
+        for code in 0..128u32 {
+            assert_sign_code(&mut block, code);
+        }
+        for chunk in block[66..].as_chunks_mut::<4>().0 {
+            chunk.copy_from_slice(&(1u32 | (1 << 7) | (1 << 14) | (1 << 21)).to_le_bytes());
+        }
+        assert_scale_policy(&mut block);
+    }
     #[test]
     fn unaligned_bulk_and_bad_shapes_preserve_output_contract() {
         let mut block = [0u8; BLOCK_BYTES];

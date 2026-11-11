@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the port's Original serve stack (laptop profile) on the same pre-tokenized prompts as original_bench.sh.
 #   port_bench.sh LABEL
-# Environment: TEST_BIN (the built leleka-runtime test executable, `cargo test --release -p leleka-runtime
+# Environment: TEST_BIN (the built leleka-engine-qwen35-cuda test executable, `cargo test --release -p leleka-engine-qwen35-cuda
 # --features sm86 --lib --no-run`), MODEL_DIR (the two GGUF shards), KAR (read-only archive file) and
 # KAR_PROVENANCE, MTP (data/mtp-rt), MTP_STAGING (private 0700 dir), PROMPTS, OUT, CUBLAS12_LIB (dir with
 # libcublas.so.12). Every LELEKA_* switch of backend_original_serve_laptop.rs passes through (experts mapped or

@@ -1,5 +1,5 @@
 //! Opt-in packaged worker. The host still supplies the ELF's shared libraries.
-use std::{error::Error, ffi::OsStr, fs::File, path::PathBuf};
+use std::{ffi::OsStr, fs::File, path::PathBuf};
 
 mod payload {
     include!(concat!(env!("OUT_DIR"), "/embedded-engine.rs"));
@@ -25,7 +25,7 @@ pub struct EmbeddedEngine {
     pub executable: PathBuf,
 }
 
-pub fn resolve(executable: &OsStr) -> Result<Option<EmbeddedEngine>, Box<dyn Error>> {
+pub fn resolve(executable: &OsStr) -> Result<Option<EmbeddedEngine>, crate::BoxError> {
     if executable != OsStr::new("@embedded") {
         return Ok(None);
     }
@@ -39,7 +39,7 @@ pub fn resolve(executable: &OsStr) -> Result<Option<EmbeddedEngine>, Box<dyn Err
 }
 
 /// Explicit loader/help probe; this is not an inference or readiness check.
-pub fn help() -> Result<(), Box<dyn Error>> {
+pub fn help() -> Result<(), crate::BoxError> {
     let engine = resolve(OsStr::new("@embedded"))?.ok_or("no embedded engine")?;
     let status = std::process::Command::new(&engine.executable)
         .arg("--help")
@@ -52,33 +52,17 @@ pub fn help() -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn materialize(_: &[u8]) -> Result<EmbeddedEngine, Box<dyn Error>> {
+fn materialize(_: &[u8]) -> Result<EmbeddedEngine, crate::BoxError> {
     Err("embedded worker execution requires Linux".into())
 }
 
 #[cfg(target_os = "linux")]
-fn materialize(bytes: &[u8]) -> Result<EmbeddedEngine, Box<dyn Error>> {
+fn materialize(bytes: &[u8]) -> Result<EmbeddedEngine, crate::BoxError> {
     use std::{
         io::Write,
         os::fd::{AsRawFd, FromRawFd},
     };
-    // SAFETY: constant NUL-terminated name, supported flags, no borrowed pointers retained.
-    let mut fd = unsafe {
-        libc::memfd_create(
-            c"strata-engine".as_ptr(),
-            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC,
-        )
-    };
-    if fd < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL) {
-        // Older kernels do not know MFD_EXEC. Do not retry EPERM/EACCES policy failures.
-        // SAFETY: same constant name; legacy flags have been available since Linux 3.17.
-        fd = unsafe {
-            libc::memfd_create(
-                c"strata-engine".as_ptr(),
-                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
-            )
-        };
-    }
+    let fd = create_memfd();
     if fd < 0 {
         return Err(std::io::Error::last_os_error().into());
     }
@@ -100,6 +84,29 @@ fn materialize(bytes: &[u8]) -> Result<EmbeddedEngine, Box<dyn Error>> {
         _file: file,
         executable,
     })
+}
+
+/// The raw `memfd_create` result (negative on failure, errno set), retrying without `MFD_EXEC` on old kernels.
+#[cfg(target_os = "linux")]
+fn create_memfd() -> libc::c_int {
+    // SAFETY: constant NUL-terminated name, supported flags, no borrowed pointers retained.
+    let fd = unsafe {
+        libc::memfd_create(
+            c"strata-engine".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC,
+        )
+    };
+    if fd < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL) {
+        // Older kernels do not know MFD_EXEC. Do not retry EPERM/EACCES policy failures.
+        // SAFETY: same constant name; legacy flags have been available since Linux 3.17.
+        return unsafe {
+            libc::memfd_create(
+                c"strata-engine".as_ptr(),
+                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+            )
+        };
+    }
+    fd
 }
 
 #[cfg(test)]

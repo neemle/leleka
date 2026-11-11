@@ -21,9 +21,7 @@ pub struct SamplerParams {
     pub greedy: bool,
     tail: [u8; 7],
 }
-const _: () = assert!(
-    std::mem::size_of::<SamplerParams>() == 64 && std::mem::align_of::<SamplerParams>() == 8
-);
+const _: () = assert!(std::mem::size_of::<SamplerParams>() == 64 && std::mem::align_of::<SamplerParams>() == 8);
 impl Default for SamplerParams {
     fn default() -> Self {
         Self {
@@ -46,16 +44,9 @@ impl Default for SamplerParams {
 }
 impl SamplerParams {
     pub fn validate(&self) -> Result<()> {
-        if ![
-            self.top_p,
-            self.min_p,
-            self.temperature,
-            self.penalty_repeat,
-            self.penalty_freq,
-            self.penalty_present,
-        ]
-        .iter()
-        .all(|v| v.is_finite())
+        if ![self.top_p, self.min_p, self.temperature, self.penalty_repeat, self.penalty_freq, self.penalty_present]
+            .iter()
+            .all(|v| v.is_finite())
             || self.top_p < 0.0
             || self.top_p > 1.0
             || self.top_k < 0
@@ -130,12 +121,7 @@ mod tests {
         let samples = abi["samples"].as_array().unwrap();
         assert!(samples.len() >= 12);
         for sample in samples {
-            let want: Vec<u8> = sample["bytes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|b| b.as_u64().unwrap() as u8)
-                .collect();
+            let want: Vec<u8> = sample["bytes"].as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect();
             assert_eq!(params(&sample["params"]).bytes().to_vec(), want);
         }
         let p = params(&samples[3]["params"]);

@@ -89,7 +89,7 @@ New:
   the seed-0 clock fallback. The speculative token stream equals plain sampled decoding in every one; with a draft
   equal to the target every coupled draft is accepted and argmax drafts are not. Mutating the window counter or the
   draft counter (`cell + 1`) fails the suite.
-* `crates/leleka-runtime/src/qwen_forward/original_sampled_serve.rs` - `SampledServe`: the same for the cuda-driver
+* `crates/engine-qwen35-cuda/src/qwen_forward/original_sampled_serve.rs` - `SampledServe`: the same for the cuda-driver
   types (`SamplerParams` blob, `DriverWindow` with the history to upload), cross-checked against `original_sampler.rs`
   (`penalty_rows`, `coupled_hist_base`, `target_params`, `request_params`). Its tests run in
   `crates/sampler-ref/oracle/run_port_host_tests.sh` (macOS) and as ordinary crate tests on Linux.
@@ -236,6 +236,6 @@ code): no `DBG` / `PROBE` / `PREFILL-*` print fires without an explicit opt-in. 
 | `OriginalNativeOutput::load: ... refused`, `DenseWeightCache::new_original_prompt_capacity: ... refused`, `leleka-ple-reader-unavailable`, `native embedding: cannot pin`, `resident RAM budget ...` | operator-facing notices on a refusal or a fallback, not diagnostics (kept) |
 
 The test-only smokes (`backend_original_serve_*smoke*.rs`, `_replay.rs`, `_arms.rs`, `*_gpu.rs`) print `DBG`/`PROBE` lines as their evidence and are not
-compiled outside `cargo test`. A source scan, `crates/leleka-runtime/tests/bringup_prints_gated.rs`, now fails when a production `DBG`/`PROBE` print has
+compiled outside `cargo test`. A source scan, `crates/engine-qwen35-cuda/tests/bringup_prints_gated.rs`, now fails when a production `DBG`/`PROBE` print has
 neither `bringup_trace!` nor one of the opt-in switches in the lines above it. The only source change of this pass is one comment in
 `original_serve_stack.rs`; behaviour is unchanged.

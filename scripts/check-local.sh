@@ -8,6 +8,8 @@
 #                                     the release build of the six product binaries (leleka, strata-next, leleka-inference,
 #                                     leleka-daemon, leleka-cli, leleka-seal-exec), the tests of the product crates, the
 #                                     type-check of the CUDA-feature crates, Clippy and rustfmt (known debt is reported)
+#   scripts/check-local.sh --clippy-limits  opt-in, slow: ratchet of the Clippy length/complexity/argument lints (STRA-367,
+#                                     scripts/check-clippy-limits.sh); alone it runs only that, next to a mode it runs last
 #
 # Environment:
 #   STRICT_DEBT=1               fail on the known format/Clippy debt listed below instead of warning
@@ -21,15 +23,22 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-mode=full
-case "${1:-}" in
-  ""|--full) ;;
-  --fast) mode=fast ;;
-  --port) mode=port ;;
-  --product) mode=product ;;
-  -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
-  *) echo "usage: $0 [--fast|--port|--product|--full]" >&2; exit 2 ;;
-esac
+mode=""
+clippy_limits=0
+for arg in "$@"; do
+  case "${arg}" in
+    ""|--full) mode=full ;;
+    --fast) mode=fast ;;
+    --port) mode=port ;;
+    --product) mode=product ;;
+    --clippy-limits) clippy_limits=1 ;;
+    -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) echo "usage: $0 [--fast|--port|--product|--full] [--clippy-limits]" >&2; exit 2 ;;
+  esac
+done
+if [[ -z "${mode}" ]]; then
+  if ((clippy_limits)); then mode=clippy-limits; else mode=full; fi
+fi
 
 # Known debt on the port branch: these crates are not rustfmt/Clippy clean (other agents own the sources, so the gate
 # reports them instead of reformatting). New debt-free crates must be added to strict_crates below, not here.
@@ -73,7 +82,7 @@ linux_typecheck() {
     return 1
   fi
   cargo check --manifest-path "${repo_root}/Cargo.toml" --locked --target x86_64-unknown-linux-gnu --all-targets \
-    -p leleka-cuda-driver --features cuda-driver -p leleka-runtime
+    -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver -p leleka-engine-qwen35-cuda -p leleka-runtime
 }
 
 port_oracles() {
@@ -121,6 +130,12 @@ product_path() {
   gate() { if "$@"; then return 0; fi; failed+=("$*"); echo "PRODUCT STEP FAILED: $*" >&2; return 0; }
   echo "== product: coverage gate"
   gate python3 "${repo_root}/scripts/check-ci-coverage.py"
+  echo "== product: architecture gate (layers, adapter edges, size and source ratchets; STRA-338)"
+  gate python3 "${repo_root}/scripts/check_architecture_test.py"
+  gate python3 "${repo_root}/scripts/check-architecture.py"
+  echo "== product: limits gate (function 30 lines, complexity 10, nesting 4, width 120 on new and changed code; legacy census only falls; STRA-367)"
+  gate python3 "${repo_root}/scripts/check_limits_test.py"
+  gate python3 "${repo_root}/scripts/check-limits.py"
   echo "== product: sealed PTX are byte-exact LF (a CRLF checkout makes the engine refuse to start)"
   if grep -rl --include='*.ptx' $'\r' "${repo_root}/crates/cuda-driver" >&2; then
     echo "CR found in the sealed PTX listed above: check out with core.autocrlf=false (.gitattributes marks them -text)" >&2
@@ -140,7 +155,7 @@ product_path() {
     [[ -x "${out}/${bin}${exe}" ]] || { echo "missing release binary: ${out}/${bin}${exe}" >&2; failed+=("missing release binary ${bin}"); }
   done
   echo "== product: type-check the CUDA-feature crates (nothing is executed on a GPU)"
-  gate cargo check "${manifest[@]}" --all-targets -p leleka-cuda-driver --features cuda-driver -p leleka-runtime
+  gate cargo check "${manifest[@]}" --all-targets -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver -p leleka-engine-qwen35-cuda -p leleka-runtime -p leleka-native-parity-bench
   echo "== product: tests of the crates that ship"
   # The deploy end-to-end tests read the host GPU through nvidia-smi and the default loopback ports; the stand-in makes them
   # independent of the machine (a CI host has no GPU, a workstation has a busy one). LELEKA_REAL_NVIDIA_SMI=1 keeps the real tool.
@@ -152,9 +167,10 @@ product_path() {
   local host_tests=(dry_run_prints_the_plan_and_changes_nothing a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it)
   PATH="${smi_path}" gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-deploy --features test-fakes --     --skip "${host_tests[0]}" --skip "${host_tests[1]}"
   PATH="${smi_path}" gate debt cargo test "${manifest[@]}" -p leleka-deploy --features test-fakes --test e2e -- "${host_tests[@]}"
-  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-runtime-client -p strata-control -p strata-desktop-core
+  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-runtime-client -p leleka-gateway-text -p leleka-gateway-domain -p leleka-worker-protocol -p leleka-engine-core -p leleka-engine-fake -p strata-control -p strata-desktop-core
+  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cuda-model
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cuda-driver --features cuda-driver
-  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-runtime -p leleka-native-cpu-expert
+  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert
   # the remaining default-members (CPU, iGPU and NPU runtime, formats); the strict crates and experimental-ref run in the fast path
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cpu-kernels -p leleka-cpu-sys -p leleka-cpu-worker -p leleka-gguf \
     -p leleka-gptoss -p leleka-gptoss-igpu -p leleka-harmony -p leleka-igpu -p leleka-kar-codec -p leleka-igpu-worker \
@@ -169,9 +185,13 @@ product_path() {
     gate cargo clippy "${manifest[@]}" -p "${crate}" --all-targets --no-deps -- -D warnings
   done
   # Known debt (docs/ci-audit.md lists the counts); STRICT_DEBT=1 makes it fatal. Other agents own these sources.
-  gate debt cargo fmt -p leleka-deploy -p leleka-memory -p leleka-cuda-driver -p leleka-runtime -p leleka-native-cpu-expert --check
+  gate debt cargo fmt -p leleka-deploy -p leleka-memory -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
   gate debt cargo clippy "${manifest[@]}" -p leleka-cuda-driver --all-targets --all-features --no-deps -- -D warnings
-  gate debt cargo clippy "${manifest[@]}" -p leleka-runtime --all-targets --no-deps -- -D warnings
+  gate debt cargo clippy "${manifest[@]}" -p leleka-engine-qwen35-cuda --all-targets --no-deps -- -D warnings
+  if ((clippy_limits)); then
+    echo "== product: Clippy limits ratchet (opt-in, slow; STRA-367)"
+    gate "${repo_root}/scripts/check-clippy-limits.sh"
+  fi
   if ((${#failed[@]})); then
     echo "== product: ${#failed[@]} step(s) failed:" >&2
     printf '   %s\n' "${failed[@]}" >&2
@@ -180,7 +200,9 @@ product_path() {
   echo "== product: all steps passed"
 }
 
+if [[ "${mode}" == clippy-limits ]]; then exec "${repo_root}/scripts/check-clippy-limits.sh"; fi
 if [[ "${mode}" == product ]]; then product_path; exit 0; fi
+if ((clippy_limits)); then echo "--clippy-limits runs alone or together with --product" >&2; exit 2; fi
 fast_path
 [[ "${mode}" == fast ]] && exit 0
 linux_typecheck
@@ -205,10 +227,10 @@ python3 "${repo_root}/scripts/test-keyless-routing.py"
 
 # leleka-cuda-driver and leleka-runtime build only for Linux; on other hosts the type-check above is the check.
 if [[ "${host_os}" == Linux ]]; then
-  debt cargo fmt -p leleka-cuda-driver -p leleka-runtime -p leleka-native-cpu-expert --check
+  debt cargo fmt -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
   debt cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-driver --all-targets --all-features -- -D warnings
   # the crate does not compile without its `cuda-driver` feature (lib.rs gates only part of the modules); leleka-runtime always enables it
-  cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-driver --features cuda-driver
+  cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver
   # Stale since leleka-cuda-driver gained path dependencies (leleka-context, -model-format, -experimental-ref): the script builds a
   # synthetic workspace of the crate alone (cargo metadata fails) and also runs `cargo fmt --check` / Clippy `-D warnings` on it, which
   # carry the debt of finding 9 in docs/ci-audit.md. scripts/linux-tests/run.sh --mocks runs the same mock-ELF gates on the real tree.

@@ -2,10 +2,11 @@
 //!
 //! The children (engine, gateway, API) write straight into `STATE/logs/NAME.log`, opened by the supervisor in append
 //! mode and handed over as their standard output and error. Nothing in the children rotates them, so over weeks a
-//! chatty engine would fill the disk. The supervisor therefore checks the directory every few seconds and *copy-truncates*
-//! a file that passed its limit: the last `limit` bytes go to `NAME.log.1` (older generations shift to `.2`, `.3`, ...,
-//! the oldest is deleted) and the live file is truncated in place. A writer with `O_APPEND` continues at the new end of
-//! file, so no child has to be told; the only loss is the few lines written between the copy and the truncate.
+//! chatty engine would fill the disk. The supervisor therefore checks the directory every few seconds and
+//! *copy-truncates* a file that passed its limit: the last `limit` bytes go to `NAME.log.1` (older generations shift to
+//! `.2`, `.3`, ..., the oldest is deleted) and the live file is truncated in place. A writer with `O_APPEND` continues
+//! at the new end of file, so no child has to be told; the only loss is the few lines written between the copy and the
+//! truncate.
 //!
 //! The write volume is small by construction (one copy of at most `limit` bytes per rotation, and the engine is quiet
 //! unless a trace switch is on), which matters on a root NVMe that stalls under long writes. The total on disk is
@@ -77,35 +78,45 @@ pub fn rotate_if_needed(path: &Path, policy: Policy) -> io::Result<bool> {
     if len <= policy.limit {
         return Ok(false);
     }
-    // Shift the older generations (the oldest falls off the end).
     if policy.keep > 0 {
-        let _ = std::fs::remove_file(generation(path, policy.keep));
-        for n in (1..policy.keep).rev() {
-            let from = generation(path, n);
-            if from.exists() {
-                std::fs::rename(&from, generation(path, n + 1))?;
-            }
-        }
-        // The newest `limit` bytes of the live file, snapped to the start of a line (at most `limit` bytes in memory).
-        let start = len - policy.limit;
-        let mut window = Vec::with_capacity(policy.limit as usize);
-        let mut live_read = live.try_clone()?;
-        live_read.seek(SeekFrom::Start(start))?;
-        live_read.take(policy.limit).read_to_end(&mut window)?;
-        let skip = if start > 0 {
-            window.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1)
-        } else {
-            0
-        };
-        let mut copy = private_create(&generation(path, 1))?;
-        copy.write_all(&window[skip..])?;
-        copy.flush()?;
+        shift_generations(path, policy.keep)?;
+        copy_newest(&live, path, len, policy.limit)?;
     } else {
         let _ = std::fs::remove_file(generation(path, 1));
     }
     // Truncate in place; appenders continue at offset 0 of the same inode.
     live.set_len(0)?;
     Ok(true)
+}
+
+/// Shift the older generations (the oldest falls off the end).
+fn shift_generations(path: &Path, keep: usize) -> io::Result<()> {
+    let _ = std::fs::remove_file(generation(path, keep));
+    for n in (1..keep).rev() {
+        let from = generation(path, n);
+        if from.exists() {
+            std::fs::rename(&from, generation(path, n + 1))?;
+        }
+    }
+    Ok(())
+}
+
+/// The newest `limit` bytes of the live file, snapped to the start of a line (at most `limit` bytes in memory), as
+/// generation 1.
+fn copy_newest(live: &File, path: &Path, len: u64, limit: u64) -> io::Result<()> {
+    let start = len - limit;
+    let mut window = Vec::with_capacity(limit as usize);
+    let mut live_read = live.try_clone()?;
+    live_read.seek(SeekFrom::Start(start))?;
+    live_read.take(limit).read_to_end(&mut window)?;
+    let skip = if start > 0 {
+        window.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1)
+    } else {
+        0
+    };
+    let mut copy = private_create(&generation(path, 1))?;
+    copy.write_all(&window[skip..])?;
+    copy.flush()
 }
 
 /// Apply the policy to every `*.log` in `dir`. Returns the paths that were rotated.
@@ -200,13 +211,18 @@ mod tests {
             }
         }
         assert!(total > 50_000);
+        check_generations_hold_whole_lines_in_order(&p, policy);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    fn check_generations_hold_whole_lines_in_order(p: &Path, policy: Policy) {
         // Generations exist, are bounded, hold whole lines, and the newest generation ends before the live file starts.
-        let first = std::fs::read_to_string(generation(&p, 1)).unwrap();
+        let first = std::fs::read_to_string(generation(p, 1)).unwrap();
         assert!(first.len() as u64 <= policy.limit);
         assert!(first.lines().all(|l| l.starts_with("line ")), "{first:?}");
-        assert!(generation(&p, 2).exists());
-        assert!(!generation(&p, 3).exists());
-        let live = std::fs::read_to_string(&p).unwrap();
+        assert!(generation(p, 2).exists());
+        assert!(!generation(p, 3).exists());
+        let live = std::fs::read_to_string(p).unwrap();
         let last_of_first: u32 = first.lines().last().unwrap()[5..10].parse().unwrap();
         if let Some(first_live) = live.lines().next() {
             let n: u32 = first_live[5..10].parse().unwrap();
@@ -214,7 +230,6 @@ mod tests {
         }
         // The very last line is in the live file or the newest generation.
         assert!(live.contains("line 01999") || first.contains("line 01999"));
-        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

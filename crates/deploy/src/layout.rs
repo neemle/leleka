@@ -40,7 +40,9 @@ pub const MTP_FILES: [&str; 4] = ["dense.bin", "dense.txt", "draft_vocab.bin", "
 pub const MANIFEST: &str = "qwen-iq3-s";
 pub const MODEL_ID: &str = "qwen-iq3";
 pub const MTP_PROFILE: &str = "qwen4exp-kar-ple-mtp-v1";
-/// Digest of the pinned IQ3_S shard pair (`crates/leleka-runtime/src/backend.rs` `MODEL_DIGEST`).
+/// The typed load of `kar_source: none` (experimental): the same MTP stack with the PLE rows read from the GGUF shard.
+pub const NATIVE_MTP_PROFILE: &str = "qwen4exp-native-mtp-v1";
+/// Digest of the pinned IQ3_S shard pair (`crates/engine-qwen35-cuda/src/backend.rs` `MODEL_DIGEST`).
 pub const MODEL_DIGEST: &str =
     "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";
 
@@ -67,8 +69,9 @@ impl Dirs {
         #[cfg(windows)]
         {
             let _ = root;
-            // Everything under the user profile (`%LOCALAPPDATA%\leleka`): the key and the tokens inherit the profile's ACL,
-            // which excludes other users. The model volume (140 GB) is better put on a big disk with `--assets D:\leleka`.
+            // Everything under the user profile (`%LOCALAPPDATA%\leleka`): the key and the tokens inherit the profile's
+            // ACL, which excludes other users. The model volume (140 GB) is better put on a big disk with `--assets
+            // D:\leleka`.
             let pick =
                 |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
             let local = env("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| {

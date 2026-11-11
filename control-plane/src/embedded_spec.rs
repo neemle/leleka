@@ -22,36 +22,81 @@ pub fn copy_verified(
     digest: &str,
     revision: &str,
 ) -> io::Result<u64> {
-    copy_with_limit(source, destination, arch, digest, revision, MAX_BYTES)
+    let payload = ClaimedPayload {
+        arch,
+        digest,
+        revision,
+    };
+    copy_with_limit(source, destination, payload, MAX_BYTES)
+}
+
+/// What the payload is claimed to be: its target architecture, SHA256 and source revision.
+#[derive(Clone, Copy)]
+struct ClaimedPayload<'a> {
+    arch: &'a str,
+    digest: &'a str,
+    revision: &'a str,
 }
 
 fn copy_with_limit(
     mut source: impl Read,
     mut destination: impl Write,
-    arch: &str,
-    digest: &str,
-    revision: &str,
+    payload: ClaimedPayload<'_>,
     limit: u64,
 ) -> io::Result<u64> {
-    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+    let ClaimedPayload {
+        arch,
+        digest,
+        revision,
+    } = payload;
+    check_provenance(digest, revision)?;
+    let machine = elf_machine(arch)?;
+    let header = read_header(&mut source, machine)?;
+    let total = header.len() as u64;
+    if total > limit {
+        return Err(invalid("embedded engine exceeds size limit"));
+    }
+    let mut hash = Sha256::new();
+    hash.update(header);
+    destination.write_all(&header)?;
+    let total = copy_body(&mut source, &mut destination, &mut hash, total, limit)?;
+    if hex_digest(&hash.finalize()) != digest.to_ascii_lowercase() {
+        return Err(invalid("embedded engine SHA256 mismatch"));
+    }
+    destination.flush()?;
+    Ok(total)
+}
+
+fn is_hex_of_length(text: &str, length: usize) -> bool {
+    text.len() == length && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn check_provenance(digest: &str, revision: &str) -> io::Result<()> {
+    if !is_hex_of_length(digest, 64) {
         return Err(invalid(
             "embedded engine SHA256 must be 64 hexadecimal characters",
         ));
     }
-    if revision.len() != 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !is_hex_of_length(revision, 40) {
         return Err(invalid(
             "embedded engine source revision must be a full 40-character Git SHA",
         ));
     }
-    let machine = match arch {
-        "x86_64" => 62,
-        "aarch64" => 183,
-        _ => {
-            return Err(invalid(
-                "embedded engines support Linux x86_64 or aarch64 only",
-            ));
-        }
-    };
+    Ok(())
+}
+
+/// The ELF `e_machine` value of a supported target architecture.
+fn elf_machine(arch: &str) -> io::Result<u16> {
+    match arch {
+        "x86_64" => Ok(62),
+        "aarch64" => Ok(183),
+        _ => Err(invalid(
+            "embedded engines support Linux x86_64 or aarch64 only",
+        )),
+    }
+}
+
+fn read_header(source: &mut impl Read, machine: u16) -> io::Result<[u8; 64]> {
     let mut header = [0; 64];
     source.read_exact(&mut header)?;
     if &header[..7] != b"\x7fELF\x02\x01\x01"
@@ -62,13 +107,17 @@ fn copy_with_limit(
             "embedded engine must be an ELF64 little-endian executable for the target architecture",
         ));
     }
-    let mut total = header.len() as u64;
-    if total > limit {
-        return Err(invalid("embedded engine exceeds size limit"));
-    }
-    let mut hash = Sha256::new();
-    hash.update(header);
-    destination.write_all(&header)?;
+    Ok(header)
+}
+
+/// Copies the rest of `source` after the header, hashing it; returns the total byte count including the header.
+fn copy_body(
+    source: &mut impl Read,
+    destination: &mut impl Write,
+    hash: &mut Sha256,
+    mut total: u64,
+    limit: u64,
+) -> io::Result<u64> {
     let mut buffer = [0; BUFFER_BYTES];
     loop {
         // At the limit, read only one extra byte to distinguish EOF from overflow.
@@ -87,10 +136,6 @@ fn copy_with_limit(
         hash.update(&buffer[..count]);
         destination.write_all(&buffer[..count])?;
     }
-    if hex_digest(&hash.finalize()) != digest.to_ascii_lowercase() {
-        return Err(invalid("embedded engine SHA256 mismatch"));
-    }
-    destination.flush()?;
     Ok(total)
 }
 
@@ -127,38 +172,50 @@ mod tests {
         let rev = "a".repeat(40);
         let mut output = Vec::new();
         let mut input = io::Cursor::new(&elf);
+        let payload = ClaimedPayload {
+            arch: "x86_64",
+            digest: &digest,
+            revision: &rev,
+        };
         assert_eq!(
-            copy_with_limit(
-                &mut input,
-                &mut output,
-                "x86_64",
-                &digest,
-                &rev,
-                elf.len() as u64
-            )
-            .unwrap(),
+            copy_with_limit(&mut input, &mut output, payload, elf.len() as u64).unwrap(),
             elf.len() as u64
         );
         assert_eq!(output, elf);
         output.clear();
         input.set_position(0);
         let cap = BUFFER_BYTES as u64;
-        assert!(copy_with_limit(&mut input, &mut output, "x86_64", &digest, &rev, cap).is_err());
+        assert!(copy_with_limit(&mut input, &mut output, payload, cap).is_err());
         assert_eq!(input.position(), cap + 1);
         assert!(output.len() as u64 <= cap);
     }
 
+    struct BrokenWriter;
+    impl Write for BrokenWriter {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::other("fixture write failed"))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct InterruptedOnce<'a> {
+        inner: &'a mut dyn Read,
+        first: &'a mut bool,
+    }
+    impl Read for InterruptedOnce<'_> {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            assert!(out.len() <= BUFFER_BYTES);
+            if std::mem::take(self.first) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.inner.read(out)
+        }
+    }
+
     #[test]
     fn io_errors_and_truncated_sources_do_not_pass_verification() {
-        struct BrokenWriter;
-        impl Write for BrokenWriter {
-            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-                Err(io::Error::other("fixture write failed"))
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
         let elf = fixture(BUFFER_BYTES + 31);
         let digest = hex_digest(&Sha256::digest(&elf));
         let rev = "a".repeat(40);
@@ -167,19 +224,6 @@ mod tests {
         let mut interrupted = true;
         let mut input = io::Cursor::new(&elf);
         let source = io::Read::by_ref(&mut input);
-        struct InterruptedOnce<'a> {
-            inner: &'a mut dyn Read,
-            first: &'a mut bool,
-        }
-        impl Read for InterruptedOnce<'_> {
-            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-                assert!(out.len() <= BUFFER_BYTES);
-                if std::mem::take(self.first) {
-                    return Err(io::ErrorKind::Interrupted.into());
-                }
-                self.inner.read(out)
-            }
-        }
         assert!(
             copy_verified(
                 InterruptedOnce {

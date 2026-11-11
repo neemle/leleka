@@ -4,10 +4,7 @@
 //! (All checked-in assets were compiled with nvcc 13.2.86 and sealed on 2026-10-15; `None` and the
 //! mismatch paths stay as the fail-closed guards and are exercised on synthetic corrupted copies.)
 
-pub(crate) fn pinned(
-    ptx: &'static [u8],
-    pin: Option<(usize, [u8; 32])>,
-) -> Option<&'static [u8]> {
+pub(crate) fn pinned(ptx: &'static [u8], pin: Option<(usize, [u8; 32])>) -> Option<&'static [u8]> {
     let (len, digest) = pin?;
     if len < 2 || ptx.len() != len || ptx.last() != Some(&0) {
         return None;
@@ -52,10 +49,8 @@ pub(crate) mod test_support {
     /// A copy whose body differs from `ptx` in exactly one byte (still ASCII, still no NUL, same length).
     pub(crate) fn one_byte_corrupted(ptx: &[u8]) -> &'static [u8] {
         let mut copy = ptx.to_vec();
-        let at = copy[..copy.len() / 2 + 1]
-            .iter()
-            .rposition(|b| b.is_ascii_alphanumeric())
-            .expect("an alphanumeric byte");
+        let at =
+            copy[..copy.len() / 2 + 1].iter().rposition(|b| b.is_ascii_alphanumeric()).expect("an alphanumeric byte");
         copy[at] ^= 1;
         assert!(copy[at].is_ascii() && copy[at] != 0 && copy[at] != ptx[at]);
         assert_eq!(copy.iter().zip(ptx).filter(|(a, b)| a != b).count(), 1);

@@ -1,0 +1,191 @@
+//! Phases of the direct-packet layer batch (STRA-338 size: extract-method only).
+
+use super::finish_shared_with::RowTail;
+use super::ordered_down_refusal::close_packets;
+use super::packet_run_project_group_direct::DirectRun;
+use super::*;
+
+/// The sealed rows, their origins, expert groups and shared activations of one direct-packet layer batch.
+pub(super) struct PacketRun<'a, 'session, 'ctx, 'l, 'd, 'q> {
+    pub(super) context: &'ctx Context<'ctx>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) rows: &'a [ChunkFfnRow],
+    pub(super) scope: &'a DownScope<'ctx>,
+    pub(super) origins: &'a [Rc<DownOrigin>],
+    pub(super) activations: &'a [TransportBuffer<'ctx>],
+    /// The expert groups of the rows, in ascending expert order.
+    pub(super) groups: &'a [Vec<Pair>],
+    /// The Q8 owner of every uploaded activation.
+    pub(super) prepared: &'a [RoutedGateUpQ8<'q>],
+    /// The sealed chunk transaction every packet is validated against.
+    pub(super) actual: &'a QwenChunkTxn<'session, 'ctx>,
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(super) native: Option<prompt_finish::NativePromptFinish<'l, 'ctx, 'd>>,
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    pub(super) marker: std::marker::PhantomData<(&'l (), &'d ())>,
+}
+
+impl<'ctx> PacketRun<'_, '_, 'ctx, '_, '_, '_> {
+    /// Reserve the packets, run the batch and close every packet whatever the outcome.
+    pub(super) fn execute(
+        self,
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Vec<ExpertReady>> {
+        let mut packets = Vec::new();
+        packets.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
+        let scope = self.scope;
+        let operation = self.operate(&mut packets, cache, cancelled);
+        scope.record(&operation);
+        let cleanup = close_packets(packets);
+        operation.and_then(|values| cleanup.map(|()| values))
+    }
+
+    /// Initialise the packets, project the groups, then finish natively or row by row.
+    fn operate(
+        mut self,
+        packets: &mut Vec<ActualSlotPacket<'ctx>>,
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Vec<ExpertReady>> {
+        self.init_packets(packets)?;
+        self.project_groups(packets, cache, cancelled)?;
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if let Some(mut finish) = self.native.take() {
+            return self.finish_native(packets, cache, &mut finish, cancelled);
+        }
+        self.finish_rows(packets, cache, cancelled)
+    }
+
+    /// One empty packet per authenticated row.
+    pub(super) fn init_packets(&self, packets: &mut Vec<ActualSlotPacket<'ctx>>) -> Result<()> {
+        for (index, row) in self.rows.iter().enumerate() {
+            let identity = row.row().route.identity();
+            row.row().validate(&self.binding.identity(), identity.token(), identity.position(), identity.layer())?;
+            packets.push(ActualSlotPacket {
+                origin: Rc::clone(&self.origins[index]),
+                packet: super::super::moe_down::ResidentPackedDown::new(self.scope)?,
+            });
+        }
+        Ok(())
+    }
+
+    /// The adaptive producer (when selected) or every non-empty expert group, one at a time.
+    pub(super) fn project_groups(
+        &self,
+        packets: &mut [ActualSlotPacket<'ctx>],
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        let adaptive = uses_adaptive(cache);
+        if adaptive {
+            self.project_adaptive(packets, cache, cancelled)?;
+        }
+        for pairs in self.groups.iter().filter(|group| !group.is_empty() && !adaptive) {
+            if cancelled() {
+                return Err(Error::Unsupported(Stage::Executor));
+            }
+            self.project_one(pairs, packets, cache, cancelled)?;
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(
+        not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")),
+        allow(unused_variables)
+    )]
+    fn project_adaptive(
+        &self,
+        packets: &mut [ActualSlotPacket<'ctx>],
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        {
+            let run = DirectRun { actual: self.actual, packets, cancelled };
+            adaptive_packets::project_adaptive_packets(self, cache, run)?;
+        }
+        Ok(())
+    }
+
+    fn project_one(
+        &self,
+        pairs: &[Pair],
+        packets: &mut [ActualSlotPacket<'ctx>],
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        let run = DirectRun { actual: self.actual, packets, cancelled };
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        return self.project_group_fenced(pairs, cache, run);
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+        return self.project_group_direct(pairs, cache, run);
+    }
+
+    /// The native prompt finish consumes the completed packets of every row.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(super) fn finish_native(
+        &self,
+        packets: &[ActualSlotPacket<'ctx>],
+        cache: &mut MoeWeightCache<'ctx>,
+        finish: &mut prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Vec<ExpertReady>> {
+        let (rows, binding, actual) = (self.rows, self.binding, self.actual);
+        let layer = rows[0].row().route.identity().layer();
+        let mut refs = Vec::new();
+        refs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
+        for (index, packet) in packets.iter().enumerate() {
+            actual.validate_ffn_row(actual.micro_row_index(index)?, layer, &rows[index])?;
+            packet.validate(&self.origins[index], binding, rows[index].row().route.identity())?;
+            refs.push(&packet.packet);
+        }
+        let window =
+            prompt_finish::PromptRows { context: self.context, binding, layer, rows, txn: actual, scope: self.scope };
+        prompt_finish::finish(window, &refs, cache, finish, cancelled)
+    }
+
+    /// Complete each row's packet and run the shared tail, row by row.
+    pub(super) fn finish_rows(
+        &self,
+        packets: &[ActualSlotPacket<'ctx>],
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Vec<ExpertReady>> {
+        let actual = self.actual;
+        let mut outputs = Vec::new();
+        outputs.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
+        for (index, row) in self.rows.iter().enumerate() {
+            if cancelled() {
+                return Err(Error::Unsupported(Stage::Executor));
+            }
+            actual.validate_ffn_row(actual.micro_row_index(index)?, row.row().route.identity().layer(), row)?;
+            let values = self.finish_row(index, row.row(), &packets[index], cache)?;
+            if cancelled() {
+                return Err(Error::Unsupported(Stage::Executor));
+            }
+            outputs.push(ExpertReady::from_completed(self.binding.identity(), row.row().route.identity(), values)?);
+        }
+        Ok(outputs)
+    }
+
+    fn finish_row(
+        &self,
+        index: usize,
+        row: &PreparedMoeRow,
+        packet: &ActualSlotPacket<'ctx>,
+        cache: &mut MoeWeightCache<'ctx>,
+    ) -> Result<Box<[f32]>> {
+        let (context, binding, scope, origin) = (self.context, self.binding, self.scope, &self.origins[index]);
+        packet.validate(origin, binding, row.route.identity())?;
+        packet.packet.complete(scope)?;
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        packet.packet.with_completed(scope, |packet| direct_gpu::observe_packet(packet))?;
+        let activation = self.activations[index].buffer()?;
+        let tail = RowTail { context, binding, row, activation, scope, origin };
+        if use_shared_tail(cache) {
+            return packet.packet.with_completed(scope, |completed| finish_shared_queued(tail, cache, completed));
+        }
+        finish_shared_with(tail, cache, |weights, scaled| packet.packet.combine(scope, weights, scaled))
+    }
+}

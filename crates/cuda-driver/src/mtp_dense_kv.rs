@@ -23,12 +23,7 @@ fn finite(bytes: &[u8], expected: usize) -> Result<()> {
     if bytes.len() != expected {
         return Err(Error::InvalidQwenShape);
     }
-    if bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .any(|w| u16::from_le_bytes(*w) & 0x7c00 == 0x7c00)
-    {
+    if bytes.as_chunks::<2>().0.iter().any(|w| u16::from_le_bytes(*w) & 0x7c00 == 0x7c00) {
         return Err(Error::InvalidQwenShape);
     }
     Ok(())
@@ -39,11 +34,7 @@ impl<'ctx> Context<'ctx> {
         if self.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if self
-            .allocated_bytes()
-            .checked_add(2 * HALF_RING_BYTES)
-            .is_none_or(|n| n > self.budget_bytes())
-        {
+        if self.allocated_bytes().checked_add(2 * HALF_RING_BYTES).is_none_or(|n| n > self.budget_bytes()) {
             return Err(Error::BudgetExceeded);
         }
         let keys = self.allocate(HALF_RING_BYTES)?;
@@ -54,13 +45,7 @@ impl<'ctx> Context<'ctx> {
                 return Err(e);
             }
         };
-        Ok(MtpDenseKvRing {
-            context: self,
-            keys: Some(keys),
-            values: Some(values),
-            next_position: None,
-            failed: false,
-        })
+        Ok(MtpDenseKvRing { context: self, keys: Some(keys), values: Some(values), next_position: None, failed: false })
     }
 }
 impl MtpDenseKvRing<'_> {
@@ -74,11 +59,7 @@ impl MtpDenseKvRing<'_> {
         2 * HALF_RING_BYTES
     }
     fn live(&self) -> Result<()> {
-        if self.failed || self.context.is_poisoned() {
-            Err(Error::ContextPoisoned)
-        } else {
-            Ok(())
-        }
+        if self.failed || self.context.is_poisoned() { Err(Error::ContextPoisoned) } else { Ok(()) }
     }
     fn transport(&mut self, result: Result<()>) -> Result<()> {
         if result.is_err() {
@@ -97,20 +78,22 @@ impl MtpDenseKvRing<'_> {
         finite(keys, width * ROW)?;
         finite(values, width * ROW)?;
         let first = width.min(WINDOW - start) * ROW;
-        let result = (|| {
-            for (buffer, bytes) in [(self.keys.as_mut(), keys), (self.values.as_mut(), values)] {
-                let buffer = buffer.ok_or(Error::ContextPoisoned)?;
-                for mirror in [0, WINDOW * ROW] {
-                    buffer.copy_from_range(mirror + start * ROW, &bytes[..first])?;
-                    if first < bytes.len() {
-                        buffer.copy_from_range(mirror, &bytes[first..])?;
-                    }
-                }
-            }
-            Ok(())
-        })();
+        let result = self.write_window(start, first, [keys, values]);
         self.transport(result)?;
         self.next_position = Some(position + 1);
+        Ok(())
+    }
+    /// Both mirrors of the keys then the values: `first` bytes at `start`, the rest wrapped to the front.
+    fn write_window(&mut self, start: usize, first: usize, sources: [&[u8]; 2]) -> Result<()> {
+        for (buffer, bytes) in [(self.keys.as_mut(), sources[0]), (self.values.as_mut(), sources[1])] {
+            let buffer = buffer.ok_or(Error::ContextPoisoned)?;
+            for mirror in [0, WINDOW * ROW] {
+                buffer.copy_from_range(mirror + start * ROW, &bytes[..first])?;
+                if first < bytes.len() {
+                    buffer.copy_from_range(mirror, &bytes[first..])?;
+                }
+            }
+        }
         Ok(())
     }
     /// Only an immediate successor appends, duplicating the two canonical cells.
@@ -123,38 +106,33 @@ impl MtpDenseKvRing<'_> {
         finite(key, ROW)?;
         finite(value, ROW)?;
         let offset = position as usize % WINDOW * ROW;
-        let result = (|| {
-            for (buffer, bytes) in [(self.keys.as_mut(), key), (self.values.as_mut(), value)] {
-                let buffer = buffer.ok_or(Error::ContextPoisoned)?;
-                buffer.copy_from_range(offset, bytes)?;
-                buffer.copy_from_range(offset + WINDOW * ROW, bytes)?;
-            }
-            Ok(())
-        })();
+        let result = self.write_cells(offset, [key, value]);
         self.transport(result)?;
         self.next_position = Some(position + 1);
         Ok(())
     }
+    /// The key and value cell at `offset` in both mirrors.
+    fn write_cells(&mut self, offset: usize, sources: [&[u8]; 2]) -> Result<()> {
+        for (buffer, bytes) in [(self.keys.as_mut(), sources[0]), (self.values.as_mut(), sources[1])] {
+            let buffer = buffer.ok_or(Error::ContextPoisoned)?;
+            buffer.copy_from_range(offset, bytes)?;
+            buffer.copy_from_range(offset + WINDOW * ROW, bytes)?;
+        }
+        Ok(())
+    }
     /// Opaque ownership selects the active span; no DeviceBuffer is fabricated.
-    pub fn attend(
-        &mut self,
-        query: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
-        position: u32,
-    ) -> Result<()> {
+    pub fn attend(&mut self, query: &DeviceBuffer<'_>, output: &mut DeviceBuffer<'_>, position: u32) -> Result<()> {
         self.live()?;
         let (_, start) = shape(position)?;
         if self.next_position != Some(position + 1) {
             return Err(Error::InvalidQwenShape);
         }
-        let result = self.context.mtp_dense_attend_ring_f16(
-            query,
-            self.keys.as_ref().ok_or(Error::ContextPoisoned)?,
-            self.values.as_ref().ok_or(Error::ContextPoisoned)?,
-            output,
-            position,
-            start * ROW,
-        );
+        let kv = crate::MtpDenseKv {
+            keys: self.keys.as_ref().ok_or(Error::ContextPoisoned)?,
+            values: self.values.as_ref().ok_or(Error::ContextPoisoned)?,
+        };
+        let window = crate::MtpRingWindow { position, offset: start * ROW };
+        let result = self.context.mtp_dense_attend_ring_f16(query, kv, output, window);
         // Prelaunch refusal does not mutate the mirror. Transport/context failures
         // invalidate its numerical reuse along with the actor's failure flag.
         if result.is_err() {
@@ -173,9 +151,7 @@ mod tests {
     use super::*;
     #[test]
     fn duplicated_window_chronological_span_boundaries() {
-        for p in [
-            0, 1, 63, 64, 32767, 32768, 32769, 65535, 170000, 190000, 262143,
-        ] {
+        for p in [0, 1, 63, 64, 32767, 32768, 32769, 65535, 170000, 190000, 262143] {
             let (width, start) = shape(p).unwrap();
             assert!(start + width <= 2 * WINDOW);
             let oldest = p as usize + 1 - width;
@@ -200,23 +176,19 @@ mod original_int8;
 pub use original_int8::MTP_ORIGINAL_WINDOW;
 pub(crate) use original_int8::session_assets_sealed;
 pub use original_int8::{
-    CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8,
-    MtpOriginalMixed, MtpOriginalQuery, OriginalMtpSkippedPrefix,
+    CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalMixed,
+    MtpOriginalQuery, OriginalMtpSkipPrior, OriginalMtpSkippedPrefix,
 };
 
 pub use original_int8::{
-    CompletedDraftKv, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding,
-    OriginalMtpPrefill, OriginalMtpPrefillWeights,
+    CompletedDraftKv, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, DraftKvSources,
+    OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, PrefillRows, RecordRun,
 };
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use original_int8::{
-    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter,
-    OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant,
-    OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights,
-    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpStepOutput,
+    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpForwardProgram,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpRetainedFullWeights,
+    OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
+    OriginalMtpStepOutput, ScalarDraftKvSources,
 };

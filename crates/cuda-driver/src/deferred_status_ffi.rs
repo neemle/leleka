@@ -1,8 +1,9 @@
 //! Audited child of ffi (claude/schedule): the few asynchronous driver calls the deferred guard status block needs
-//! (`LELEKA_PREFILL_DEFER_GUARDS`, see deferred_status.rs): a device memset and a device-to-host copy on a stream, pinned host
-//! buffers, and events with cross-stream waits. Nothing here owns a device allocation or a stream; the host buffers are owned
-//! by `HostBuffer` and freed by `Api::free_host`. Callers keep the context current (their `enter()` guard) and keep every
-//! device allocation alive until the event of the copy that reads it has been waited for.
+//! (`LELEKA_PREFILL_DEFER_GUARDS`, see deferred_status.rs): a device memset and a device-to-host copy on a stream,
+//! pinned host buffers, and events with cross-stream waits. Nothing here owns a device allocation or a stream; the
+//! host buffers are owned by `HostBuffer` and freed by `Api::free_host`. Callers keep the context current (their
+//! `enter()` guard) and keep every device allocation alive until the event of the copy that reads it has been waited
+//! for.
 use super::BufferHandle;
 use crate::{Error, Result};
 use std::ffi::{CStr, c_void};
@@ -31,8 +32,8 @@ impl HostBuffer {
         if len > self.bytes {
             return Err(Error::InvalidSize);
         }
-        // SAFETY: `address` is a live pinned allocation of `bytes` bytes owned by `self`; `len <= bytes`; the protocol above
-        // guarantees no concurrent writer.
+        // SAFETY: `address` is a live pinned allocation of `bytes` bytes owned by `self`; `len <= bytes`; the
+        // protocol above guarantees no concurrent writer.
         Ok(unsafe { std::slice::from_raw_parts(self.address as *const u8, len) })
     }
 }
@@ -57,6 +58,21 @@ impl Drop for Api {
         }
     }
 }
+/// A dlopen handle that is closed again unless `Api::load` forgets it once every symbol resolved.
+struct Opening(Handle);
+impl Drop for Opening {
+    fn drop(&mut self) {
+        // SAFETY: dlopen handle not yet transferred to `Api`.
+        unsafe {
+            libc::dlclose(self.0);
+        }
+    }
+}
+fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
+    // SAFETY: valid dlopen handle and NUL-terminated name.
+    let p = unsafe { libc::dlsym(l, n.as_ptr()) };
+    if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("deferred status symbol"))) } else { Ok(p) }
+}
 impl Api {
     pub(crate) fn load() -> Result<Self> {
         // SAFETY: NUL-terminated literal name.
@@ -64,21 +80,7 @@ impl Api {
         if l.is_null() {
             return Err(Error::LibraryUnavailable);
         }
-        struct Opening(Handle);
-        impl Drop for Opening {
-            fn drop(&mut self) {
-                // SAFETY: dlopen handle not yet transferred to `Api`.
-                unsafe {
-                    libc::dlclose(self.0);
-                }
-            }
-        }
         let opening = Opening(l);
-        fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
-            // SAFETY: valid dlopen handle and NUL-terminated name.
-            let p = unsafe { libc::dlsym(l, n.as_ptr()) };
-            if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("deferred status symbol"))) } else { Ok(p) }
-        }
         macro_rules! sym {
             ($n:literal,$t:ty) => {
                 // SAFETY: the CUDA driver ABI of this symbol is exactly the declared function type.
@@ -148,13 +150,22 @@ impl Api {
         // SAFETY: validated extent of a live allocation of the current context; stream handle of the same context.
         check("cuMemsetD8Async", unsafe { (self.memset)(buffer.0, 0, bytes, stream as Handle) })
     }
-    pub(crate) fn read_async(&self, host: &HostBuffer, source: BufferHandle, bytes: usize, stream: usize) -> Result<()> {
+    pub(crate) fn read_async(
+        &self,
+        host: &HostBuffer,
+        source: BufferHandle,
+        bytes: usize,
+        stream: usize,
+    ) -> Result<()> {
         if bytes == 0 || bytes > host.bytes {
             return Err(Error::InvalidSize);
         }
         source.validate_extent(bytes)?;
-        // SAFETY: pinned destination of at least `bytes`, validated device extent, same-context stream; the caller keeps both
-        // alive and does not read or reuse the host buffer before the event recorded after this copy has completed.
-        check("cuMemcpyDtoHAsync_v2", unsafe { (self.dtoh)(host.address as *mut c_void, source.0, bytes, stream as Handle) })
+        // SAFETY: pinned destination of at least `bytes`, validated device extent, same-context stream; the caller
+        // keeps both alive and does not read or reuse the host buffer before the event recorded after this copy has
+        // completed.
+        check("cuMemcpyDtoHAsync_v2", unsafe {
+            (self.dtoh)(host.address as *mut c_void, source.0, bytes, stream as Handle)
+        })
     }
 }

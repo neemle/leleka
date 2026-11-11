@@ -6,7 +6,7 @@
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::simd::{e8m0_half, f16_to_f32};
-use leleka_igpu::{Gpu, WeightKind};
+use leleka_igpu::{Gpu, Operands, ProductOutput, WeightKind};
 
 struct Rng(u64);
 
@@ -61,7 +61,48 @@ fn quantize(d: &Dispatch, rng: &mut Rng, m: usize, blocks: usize) -> Vec<u8> {
     out
 }
 
-fn check(gpu: &Gpu, kind: WeightKind, m: usize, n: usize, blocks: usize, seed: u64) {
+/// The exact value (and the sum of the term magnitudes) of one output: the integer block sums combined with
+/// the block scales in f64.
+fn exact_output(
+    d: &Dispatch,
+    kind: WeightKind,
+    arow: &[u8],
+    wrow: &[u8],
+    sums: &mut [i32],
+) -> (f64, f64) {
+    match kind {
+        WeightKind::Q8_0 => d.q8_0_q8_0_block_sums(wrow, arow, sums).unwrap(),
+        WeightKind::Mxfp4 => d.mxfp4_q8_0_block_sums(wrow, arow, sums).unwrap(),
+    }
+    let (mut exact, mut magnitude) = (0f64, 0f64);
+    for b in 0..sums.len() {
+        let sa = f64::from(f16_to_f32(u16::from_le_bytes([
+            arow[b * 34],
+            arow[b * 34 + 1],
+        ])));
+        let sw = match kind {
+            WeightKind::Q8_0 => f64::from(f16_to_f32(u16::from_le_bytes([
+                wrow[b * 34],
+                wrow[b * 34 + 1],
+            ]))),
+            WeightKind::Mxfp4 => f64::from(e8m0_half(wrow[b * 17])),
+        };
+        let term = f64::from(sums[b]) * sa * sw;
+        exact += term;
+        magnitude += term.abs();
+    }
+    (exact, magnitude)
+}
+
+/// The size of a product: `m` activation rows, `n` weight rows, `blocks` blocks per row.
+struct ProductSize {
+    activation_rows: usize,
+    weight_rows: usize,
+    blocks: usize,
+}
+
+fn check(gpu: &Gpu, kind: WeightKind, shape: ProductSize, seed: u64) {
+    let ProductSize { activation_rows: m, weight_rows: n, blocks } = shape;
     let d = Dispatch::best();
     let mut rng = Rng(seed);
     let (w, block_bytes) = match kind {
@@ -78,27 +119,7 @@ fn check(gpu: &Gpu, kind: WeightKind, m: usize, n: usize, blocks: usize, seed: u
         let arow = &a[i * blocks * 34..(i + 1) * blocks * 34];
         for j in 0..n {
             let wrow = &w[j * blocks * block_bytes..(j + 1) * blocks * block_bytes];
-            match kind {
-                WeightKind::Q8_0 => d.q8_0_q8_0_block_sums(wrow, arow, &mut sums).unwrap(),
-                WeightKind::Mxfp4 => d.mxfp4_q8_0_block_sums(wrow, arow, &mut sums).unwrap(),
-            }
-            let (mut exact, mut magnitude) = (0f64, 0f64);
-            for b in 0..blocks {
-                let sa = f64::from(f16_to_f32(u16::from_le_bytes([
-                    arow[b * 34],
-                    arow[b * 34 + 1],
-                ])));
-                let sw = match kind {
-                    WeightKind::Q8_0 => f64::from(f16_to_f32(u16::from_le_bytes([
-                        wrow[b * 34],
-                        wrow[b * 34 + 1],
-                    ]))),
-                    WeightKind::Mxfp4 => f64::from(e8m0_half(wrow[b * 17])),
-                };
-                let term = f64::from(sums[b]) * sa * sw;
-                exact += term;
-                magnitude += term.abs();
-            }
+            let (exact, magnitude) = exact_output(&d, kind, arow, wrow, &mut sums);
             let tolerance = magnitude * (blocks as f64 + 8.0) * 2f64.powi(-23);
             let error = (f64::from(got[i * n + j]) - exact).abs();
             assert!(
@@ -121,14 +142,8 @@ fn q8_0_products_match_the_cpu_kernels_on_awkward_shapes() {
         (65, 129, 3),
         (7, 200, 11),
     ] {
-        check(
-            &gpu,
-            WeightKind::Q8_0,
-            m,
-            n,
-            blocks,
-            1000 + (m * 31 + n) as u64,
-        );
+        let shape = ProductSize { activation_rows: m, weight_rows: n, blocks };
+        check(&gpu, WeightKind::Q8_0, shape, 1000 + (m * 31 + n) as u64);
     }
 }
 
@@ -143,14 +158,8 @@ fn mxfp4_products_match_the_cpu_kernels_on_awkward_shapes() {
         (65, 129, 3),
         (7, 200, 11),
     ] {
-        check(
-            &gpu,
-            WeightKind::Mxfp4,
-            m,
-            n,
-            blocks,
-            2000 + (m * 31 + n) as u64,
-        );
+        let shape = ProductSize { activation_rows: m, weight_rows: n, blocks };
+        check(&gpu, WeightKind::Mxfp4, shape, 2000 + (m * 31 + n) as u64);
     }
 }
 
@@ -178,6 +187,54 @@ fn shapes_that_do_not_fit_are_refused_without_touching_the_gpu_state() {
     assert!(w.cols() == 64 && w.rows() == 1 && a.rows() == 1);
 }
 
+/// One epilogue variant against the plain product plus the bias and the starting values.
+struct Epilogue<'a> {
+    plain: &'a [f32],
+    bias: &'a [f32],
+    start: &'a [f32],
+    dims: (usize, usize),
+    flags: (bool, bool), // bias, accumulate
+}
+
+impl Epilogue<'_> {
+    fn check(&self, got: &[f32]) {
+        let ((m, n), (use_bias, accumulate)) = (self.dims, self.flags);
+        for i in 0..m {
+            for j in 0..n {
+                let mut want = self.plain[i * n + j];
+                if use_bias {
+                    want += self.bias[j];
+                }
+                if accumulate {
+                    want += self.start[i * n + j];
+                }
+                let g = got[i * n + j];
+                // the same f32 adds in the same order inside the kernel: equal up to the one rounding
+                assert!(
+                    (g - want).abs() <= 1e-5 * (1.0 + want.abs()),
+                    "bias={use_bias} acc={accumulate} ({i},{j}): {g} vs {want}"
+                );
+            }
+        }
+    }
+}
+
+/// The GPU product with the epilogue flags applied on top of `start`.
+fn run_epilogue(
+    gpu: &Gpu,
+    (wm, am): (&leleka_igpu::GpuMatrix, &leleka_igpu::GpuActivations),
+    (bias, start): (&[f32], &[f32]),
+    (use_bias, accumulate): (bool, bool),
+) -> Vec<f32> {
+    let bias_buf = gpu.buf_f32(bias);
+    let out = gpu.buf_f32(start);
+    let mut rec = gpu.recorder();
+    let io = ProductOutput { out: &out, bias: use_bias.then_some(&bias_buf) };
+    rec.matmul(Operands { w: wm, a: am }, io, accumulate).unwrap();
+    rec.submit().unwrap();
+    gpu.read_f32(&out).unwrap()
+}
+
 #[test]
 fn bias_and_accumulation_are_added_in_the_epilogue() {
     let Some(gpu) = gpu() else { return };
@@ -193,30 +250,15 @@ fn bias_and_accumulation_are_added_in_the_epilogue() {
     let plain = gpu.matmul(&wm, &am).unwrap();
     let bias: Vec<f32> = (0..n).map(|_| rng.unit()).collect();
     let start: Vec<f32> = (0..m * n).map(|_| rng.unit()).collect();
-    let bias_buf = gpu.buf_f32(&bias);
-    for (use_bias, accumulate) in [(true, false), (false, true), (true, true)] {
-        let out = gpu.buf_f32(&start);
-        let mut rec = gpu.recorder();
-        rec.matmul(&wm, &am, &out, use_bias.then_some(&bias_buf), accumulate)
-            .unwrap();
-        rec.submit().unwrap();
-        let got = gpu.read_f32(&out).unwrap();
-        for i in 0..m {
-            for j in 0..n {
-                let mut want = plain[i * n + j];
-                if use_bias {
-                    want += bias[j];
-                }
-                if accumulate {
-                    want += start[i * n + j];
-                }
-                let g = got[i * n + j];
-                // the same f32 adds in the same order inside the kernel: equal up to the one rounding
-                assert!(
-                    (g - want).abs() <= 1e-5 * (1.0 + want.abs()),
-                    "bias={use_bias} acc={accumulate} ({i},{j}): {g} vs {want}"
-                );
-            }
-        }
+    for flags in [(true, false), (false, true), (true, true)] {
+        let got = run_epilogue(&gpu, (&wm, &am), (&bias, &start), flags);
+        let epilogue = Epilogue {
+            plain: &plain,
+            bias: &bias,
+            start: &start,
+            dims: (m, n),
+            flags,
+        };
+        epilogue.check(&got);
     }
 }

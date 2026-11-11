@@ -44,34 +44,30 @@ pub fn for_chunks<T: Send>(data: &mut [T], chunk: usize, f: impl Fn(usize, &mut 
 
 /// Run `f(item, worker state)` for `items` work items claimed dynamically by all cores; each worker owns a
 /// state made by `init`, and the states come back for the caller to combine.
-pub fn dynamic<S: Send>(
-    items: usize,
-    init: impl Fn() -> S + Sync,
-    f: impl Fn(usize, &mut S) + Sync,
-) -> Vec<S> {
+pub fn dynamic<S: Send>(items: usize, init: impl Fn() -> S + Sync, f: impl Fn(usize, &mut S) + Sync) -> Vec<S> {
     let next = AtomicUsize::new(0);
     let workers = threads().min(items).max(1);
     std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut state = init();
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        if i >= items {
-                            break;
-                        }
-                        f(i, &mut state);
-                    }
-                    state
-                })
-            })
+            .map(|_| scope.spawn(|| claim_items(&next, items, init(), &f)))
             .collect();
         handles
             .into_iter()
             .map(|h| h.join().expect("worker panicked"))
             .collect()
     })
+}
+
+/// One worker of [`dynamic`]: claim items from the shared counter until none is left.
+fn claim_items<S>(next: &AtomicUsize, items: usize, mut state: S, f: &impl Fn(usize, &mut S)) -> S {
+    loop {
+        let i = next.fetch_add(1, Ordering::Relaxed);
+        if i >= items {
+            break;
+        }
+        f(i, &mut state);
+    }
+    state
 }
 
 #[cfg(test)]

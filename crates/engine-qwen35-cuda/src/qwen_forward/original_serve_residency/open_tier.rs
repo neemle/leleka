@@ -1,0 +1,267 @@
+//! Moved out of the parent module by STRA-338: fn open_tier, fn pin_resident_complement, fn loan_slots, fn
+//! refill_lent, fn settle_refill, fn refill_defer_enabled.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// generate.cpp startup of the tier for the serve stack: size and open the cache after every other owner,
+/// fill it from the profile through the registered bank (blocking, rank order; per-layer skips a full
+/// layer's pairs, global stops at the first refusal) and read slot 0 back. `None`: the tier is off or no
+/// slot fits.
+pub(in crate::qwen_forward) fn open_tier<'ctx>(
+    binding: &ModelBinding,
+    context: &'ctx Context<'ctx>,
+    moe: &MoeWeightCache<'ctx>,
+    config: &ExpertTierConfig,
+    prefill_capacity: usize,
+) -> Result<Option<(OriginalExpertCache<'ctx>, usize)>> {
+    config.validate()?;
+    if !config.enabled() {
+        return Ok(None);
+    }
+    let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
+    let profile = read_profile(config, binding)?;
+    warn_decode_headroom(config);
+    let options = cache_options(config, profile.is_some(), prefill_capacity)?;
+    // The MTP head is bound before the cache in this stack: nothing pending to reserve for it.
+    let Some(mut cache) = original_cache_startup::open(binding, context, options, profile.as_ref(), 0)? else {
+        return Ok(None);
+    };
+    let filled = fill_and_pin(binding, moe, (&bank, &mut cache), (config, profile.as_ref()))?;
+    Ok(Some((cache, filled)))
+}
+/// Fills the opened cache from a non-empty profile and pins the complement within the resident budget.
+fn fill_and_pin<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    (bank, cache): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, &mut OriginalExpertCache<'ctx>),
+    (config, profile): (&ExpertTierConfig, Option<&OriginalRankedExperts>),
+) -> Result<usize> {
+    let Some(profile) = profile.filter(|p| !p.is_empty()) else { return Ok(0) };
+    let filled = fill_from_profile(binding, moe, bank, cache, profile)?;
+    if config.resident_budget_gib > 0.0 && bank.pageable() {
+        pin_resident_complement(bank, cache, profile, config.resident_budget_gib)?;
+    }
+    Ok(filled)
+}
+fn read_profile(config: &ExpertTierConfig, binding: &ModelBinding) -> Result<Option<OriginalRankedExperts>> {
+    match &config.profile {
+        Some(path) => Ok(Some(OriginalRankedExperts::read(path, binding)?)),
+        None => Ok(None),
+    }
+}
+fn warn_decode_headroom(config: &ExpertTierConfig) {
+    if config.slots < 0 && config.decode_headroom_mib() < VANILLA_FREE_FLOOR_MIB as isize {
+        eprintln!(
+            "leleka-serve: WARNING: the VRAM reserves ({} + {} MiB) leave {} MiB free at decode after the {} MiB \
+             verifier assembly, below the {} MiB vanilla Strata runs with; the first request may not fit",
+            config.reserve_mib,
+            config.decode_reserve_mib,
+            config.decode_headroom_mib(),
+            VERIFIER_ASSEMBLY_MIB,
+            VANILLA_FREE_FLOOR_MIB
+        );
+    }
+}
+fn cache_options(
+    config: &ExpertTierConfig,
+    has_profile: bool,
+    prefill_capacity: usize,
+) -> Result<OriginalCacheOptions> {
+    Ok(OriginalCacheOptions {
+        slots: config.effective_slots(),
+        reserve_mib: config.reserve_mib.checked_add(config.decode_reserve_mib).ok_or(Error::Overflow)?,
+        prefill_capacity,
+        prefill_borrow: config.prefill_borrow && has_profile,
+        per_layer: config.per_layer,
+    })
+}
+/// Fills the opened cache from the profile (ranked order, blocking) and reads slot 0 back; returns the slots filled.
+fn fill_from_profile<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    bank: &Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>,
+    cache: &mut OriginalExpertCache<'ctx>,
+    profile: &OriginalRankedExperts,
+) -> Result<usize> {
+    let filled = fill_ranked(binding, moe, bank, cache, profile)?;
+    if filled > 0 {
+        let (layer, expert) = profile.pairs()[0];
+        let slot = usize::try_from(cache.slot_of(usize::from(layer), usize::from(expert)))
+            .map_err(|_| Error::IdentityMismatch)?;
+        let spans = moe.original_expert_spans(binding, u32::from(layer), u32::from(expert))?;
+        cache.verify_slot(slot, bank, &spans).map_err(|e| driver_error(&e))?;
+    }
+    Ok(filled)
+}
+fn fill_ranked<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    bank: &Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>,
+    cache: &mut OriginalExpertCache<'ctx>,
+    profile: &OriginalRankedExperts,
+) -> Result<usize> {
+    let mut filled = 0usize;
+    let per_layer = cache.per_layer_admission();
+    let want = if per_layer { profile.pairs().len() } else { profile.pairs().len().min(cache.slots()) };
+    for &(layer, expert) in &profile.pairs()[..want] {
+        let slot = cache.admit(usize::from(layer), usize::from(expert)).map_err(|e| driver_error(&e))?;
+        if slot < 0 {
+            if per_layer {
+                continue;
+            }
+            break;
+        }
+        let spans = moe.original_expert_spans(binding, u32::from(layer), u32::from(expert))?;
+        cache.fill_slot_blocking(slot as usize, Rc::clone(bank), spans).map_err(|e| driver_error(&e))?;
+        filled += 1;
+    }
+    Ok(filled)
+}
+
+/// generate.cpp `--resident-budget-gib N` over the low-RAM (file-mapped) bank: the experts the VRAM cache does
+/// not hold, in profile order, page-locked in RAM while they fit N GiB, clamped like
+/// `FileExpertSource::pin_cache_complement` to `MemAvailable` less the 4 GiB headroom and a 0.25 GiB margin.
+pub(super) fn pin_resident_complement(
+    bank: &leleka_cuda_driver::MappedExpertBank<'_>,
+    cache: &OriginalExpertCache<'_>,
+    profile: &OriginalRankedExperts,
+    budget_gib: f64,
+) -> Result<()> {
+    const GIB: f64 = 1_073_741_824.0;
+    let available = mem_available_bytes();
+    // the governor's soft floor + reserve (4 GiB headroom and a 0.25 GiB margin without one)
+    let room = crate::memory_governor::complement_room(available);
+    let budget = ((budget_gib * GIB) as u64).min(room);
+    let ranked = ranked_complement(cache, profile);
+    let started = std::time::Instant::now();
+    match bank.pin_resident(&ranked, budget) {
+        Ok((held, bytes)) => eprintln!(
+            "leleka-serve: resident RAM budget {:.2} GiB (asked {budget_gib:.2}, {:.2} GiB available): \
+             {held} experts the VRAM cache does not hold page-locked by profile rank ({:.2} GiB) in {:.1} s; \
+             the rest read from the file",
+            budget as f64 / GIB,
+            available as f64 / GIB,
+            bytes as f64 / GIB,
+            started.elapsed().as_secs_f64()
+        ),
+        // #403: a budget that cannot be kept is a warning; every miss is read from the file pages instead
+        Err(e) => eprintln!(
+            "leleka-serve: WARNING: the resident RAM budget cannot be kept ({e:?}); experts are read from the file"
+        ),
+    }
+    Ok(())
+}
+/// The profile's experts the VRAM cache does not hold, in profile order.
+fn ranked_complement(cache: &OriginalExpertCache<'_>, profile: &OriginalRankedExperts) -> Vec<(u8, u32)> {
+    profile
+        .pairs()
+        .iter()
+        .filter(|&&(layer, expert)| cache.slot_of(usize::from(layer), usize::from(expert)) < 0)
+        .map(|&(layer, expert)| (layer as u8, u32::from(expert)))
+        .collect()
+}
+/// `MemAvailable` in bytes (0 when the meminfo text is unreadable).
+fn mem_available_bytes() -> u64 {
+    #[cfg(not(target_os = "windows"))]
+    let meminfo = std::fs::read_to_string("/proc/meminfo");
+    // Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
+    #[cfg(target_os = "windows")]
+    let meminfo = {
+        use leleka_memory::ProcSource;
+        leleka_memory::RealProc.read("/proc/meminfo")
+    };
+    meminfo
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .find(|l| l.starts_with("MemAvailable:"))
+                .and_then(|l| l.split_ascii_whitespace().nth(1)?.parse::<u64>().ok())
+        })
+        .map_or(0, |kib| kib * 1024)
+}
+
+/// The serve stack's loan test (generate.cpp `fits_one`, fixed chunk): the prompt path's buffers for the
+/// configured chunk come from the cache's last `k` slots when `0 < k` and `k + 128 <= slots`. Unlike the
+/// Original the chunk is not halved to fit: the prompt executor is built for exactly this capacity.
+pub(in crate::qwen_forward) fn loan_slots(
+    cache: &OriginalExpertCache<'_>,
+    bytes_needed: usize,
+) -> Result<Option<usize>> {
+    let k = cache.lend_slots(bytes_needed).map_err(|e| driver_error(&e))?;
+    Ok((k > 0 && k.checked_add(LOAN_FLOOR).is_some_and(|n| n <= cache.slots())).then_some(k))
+}
+
+/// generate.cpp `refill`: every lent slot gets its own expert's bytes back from the bank (queued, one wait),
+/// so the windows always see the whole cache. Returns the slots refilled.
+pub(in crate::qwen_forward) fn refill_lent<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    cache: &mut OriginalExpertCache<'ctx>,
+    known: &mut SpanCache,
+    defer_wait: bool,
+) -> Result<usize> {
+    let cached = span_cache_enabled();
+    let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
+    let mut refilled = 0usize;
+    for slot in 0..cache.slots() {
+        let Some((layer, expert)) = cache.needs_refill(slot).map_err(|e| driver_error(&e))? else { continue };
+        let span_spans = super::super::original_serve_profile::span("refill.spans");
+        let spans = lent_spans(binding, moe, (known, cached), (layer, expert))?;
+        drop(span_spans);
+        let _span_queue = super::super::original_serve_profile::span("refill.queue");
+        queue_lent(cache, (slot, &bank, spans), defer_wait)?;
+        refilled += 1;
+    }
+    if defer_wait {
+        // the copies run behind the host's assembly of the decode phase; `settle_refill` waits for them before any
+        // window reads the cache
+        return Ok(refilled);
+    }
+    settle_refill(cache)?;
+    Ok(refilled)
+}
+/// The bank spans of a lent slot's own expert, from the span cache when it is on.
+fn lent_spans(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'_>,
+    (known, cached): (&mut SpanCache, bool),
+    (layer, expert): (usize, usize),
+) -> Result<[ResidentExpertBankSpan; 3]> {
+    if let Some(spans) = if cached { known.get(layer, expert as u32) } else { None } {
+        return Ok(spans);
+    }
+    let spans = moe.original_expert_spans(binding, layer as u32, expert as u32)?;
+    if cached {
+        known.insert(layer, expert as u32, spans.clone());
+    }
+    Ok(spans)
+}
+fn queue_lent<'ctx>(
+    cache: &mut OriginalExpertCache<'ctx>,
+    (slot, bank, spans): (usize, &Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, [ResidentExpertBankSpan; 3]),
+    defer_wait: bool,
+) -> Result<()> {
+    if defer_wait {
+        cache.fill_slot_queued_async(slot, Rc::clone(bank), spans).map_err(|e| driver_error(&e))
+    } else {
+        cache.fill_slot_queued(slot, Rc::clone(bank), spans).map_err(|e| driver_error(&e))
+    }
+}
+
+/// Wait for the refill copies queued by `refill_lent(.., defer_wait = true)` (a no-op when none are queued).
+pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>) -> Result<()> {
+    let _span_sync = super::super::original_serve_profile::span("refill.sync");
+    cache.sync_queued().map_err(|e| driver_error(&e))
+}
+
+/// `LELEKA_REFILL_DEFER=on` (EXPERIMENTAL, off by default): queue the lent-slot refill inside the decode phase's
+/// assembly, after
+/// its intake uploads and before the graph capture, instead of waiting for it at the end of the prompt phase. Job 902
+/// measured
+/// the earlier variant (queued at the end of the prompt phase, waited later) as no gain: the PLE seed upload waited
+/// for the same
+/// DMA. The current variant has no GPU result yet (job 904), so it stays opt-in.
+pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
+    crate::settings::process().memory.refill_defer
+}

@@ -38,10 +38,15 @@ fn kb(bytes: u64) -> u64 {
 /// `/proc/meminfo`.
 pub fn meminfo_text(m: &SystemMemory) -> String {
     let swap_total = m.total_commit.saturating_sub(m.total_phys);
-    let swap_used = m.total_commit.saturating_sub(m.avail_commit).saturating_sub(m.total_phys.saturating_sub(m.avail_phys));
+    let swap_used =
+        m.total_commit.saturating_sub(m.avail_commit).saturating_sub(m.total_phys.saturating_sub(m.avail_phys));
     let swap_free = swap_total.saturating_sub(swap_used);
     format!(
-        "MemTotal:       {} kB\nMemFree:        {} kB\nMemAvailable:   {} kB\nSwapTotal:      {} kB\nSwapFree:       {} kB\n",
+        "MemTotal:       {} kB\n\
+         MemFree:        {} kB\n\
+         MemAvailable:   {} kB\n\
+         SwapTotal:      {} kB\n\
+         SwapFree:       {} kB\n",
         kb(m.total_phys),
         kb(m.avail_phys),
         kb(m.avail_phys),
@@ -66,10 +71,15 @@ pub fn status_text(p: &ProcessMemory) -> String {
 /// `/proc/self/limits`: Windows has no `RLIMIT_MEMLOCK`; `VirtualLock` is bounded by the working-set quota and reports
 /// its own failure, so the limit is reported unlimited (the lock plan then attempts and the attempt decides).
 pub fn limits_text() -> String {
-    "Limit                     Soft Limit           Hard Limit           Units\nMax locked memory         unlimited            unlimited            bytes\n".to_owned()
+    concat!(
+        "Limit                     Soft Limit           Hard Limit           Units\n",
+        "Max locked memory         unlimited            unlimited            bytes\n"
+    )
+    .to_owned()
 }
 
-/// `/proc/self/stat` with only the fields the CPU telemetry reads: `utime` and `stime` (fields 14 and 15) in 10 ms ticks.
+/// `/proc/self/stat` with only the fields the CPU telemetry reads: `utime` and `stime` (fields 14 and 15) in 10 ms
+/// ticks.
 pub fn self_stat_text(user_ticks: u64, kernel_ticks: u64) -> String {
     format!("1 (leleka) R 0 0 0 0 0 0 0 0 0 0 {user_ticks} {kernel_ticks} 0 0 20 0 1 0 0\n")
 }
@@ -98,8 +108,9 @@ pub fn read(path: &str) -> Option<String> {
     }
 }
 
-/// Trim this process's working set (Windows only; `false` elsewhere or on failure). Windows counts the mapped pages a process still has in its
-/// working set as in use, so a file-mapped expert bank that was touched looks like pressure to the governor although the OS could reclaim it.
+/// Trim this process's working set (Windows only; `false` elsewhere or on failure). Windows counts the mapped pages a
+/// process still has in its working set as in use, so a file-mapped expert bank that was touched looks like pressure to
+/// the governor although the OS could reclaim it.
 pub fn trim_working_set() -> bool {
     #[cfg(windows)]
     {
@@ -144,7 +155,12 @@ mod win32 {
         if unsafe { GlobalMemoryStatusEx(&mut s) } == 0 {
             return None;
         }
-        Some(SystemMemory { total_phys: s.ullTotalPhys, avail_phys: s.ullAvailPhys, total_commit: s.ullTotalPageFile, avail_commit: s.ullAvailPageFile })
+        Some(SystemMemory {
+            total_phys: s.ullTotalPhys,
+            avail_phys: s.ullAvailPhys,
+            total_commit: s.ullTotalPageFile,
+            avail_commit: s.ullAvailPageFile,
+        })
     }
 
     pub fn process_memory() -> Option<ProcessMemory> {
@@ -155,11 +171,15 @@ mod win32 {
         if unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } == 0 {
             return None;
         }
-        Some(ProcessMemory { working_set: c.WorkingSetSize as u64, peak_working_set: c.PeakWorkingSetSize as u64, private_commit: c.PagefileUsage as u64 })
+        Some(ProcessMemory {
+            working_set: c.WorkingSetSize as u64,
+            peak_working_set: c.PeakWorkingSetSize as u64,
+            private_commit: c.PagefileUsage as u64,
+        })
     }
 
-    /// Move every trimmable page of this process (mapped expert-bank pages; page-locked and pinned ones stay) from its working set to the
-    /// standby list: they stay cached, count as available again and come back with a soft fault.
+    /// Move every trimmable page of this process (mapped expert-bank pages; page-locked and pinned ones stay) from its
+    /// working set to the standby list: they stay cached, count as available again and come back with a soft fault.
     pub fn trim_working_set() -> bool {
         // SAFETY: the pseudo handle of the current process is always valid.
         unsafe { EmptyWorkingSet(GetCurrentProcess()) != 0 }
@@ -200,7 +220,12 @@ mod tests {
 
     #[test]
     fn meminfo_round_trips_through_the_linux_parser() {
-        let text = meminfo_text(&SystemMemory { total_phys: 48 * GIB, avail_phys: 30 * GIB, total_commit: 80 * GIB, avail_commit: 55 * GIB });
+        let text = meminfo_text(&SystemMemory {
+            total_phys: 48 * GIB,
+            avail_phys: 30 * GIB,
+            total_commit: 80 * GIB,
+            avail_commit: 55 * GIB,
+        });
         let info = procfs::parse_meminfo(&text);
         assert_eq!(info.mem_total, Some(48 * GIB));
         assert_eq!(info.mem_available, Some(30 * GIB));
@@ -211,7 +236,11 @@ mod tests {
 
     #[test]
     fn status_and_limits_round_trip() {
-        let status = procfs::parse_status(&status_text(&ProcessMemory { working_set: 10 * GIB, peak_working_set: 12 * GIB, private_commit: 3 * GIB }));
+        let status = procfs::parse_status(&status_text(&ProcessMemory {
+            working_set: 10 * GIB,
+            peak_working_set: 12 * GIB,
+            private_commit: 3 * GIB,
+        }));
         assert_eq!(status.vm_rss, Some(10 * GIB));
         assert_eq!(status.vm_hwm, Some(12 * GIB));
         assert_eq!(status.rss_anon, Some(3 * GIB));
@@ -219,7 +248,11 @@ mod tests {
         assert_eq!(status.vm_lck, None);
         assert_eq!(procfs::parse_memlock_limit(&limits_text()), Some((u64::MAX, u64::MAX)));
         // a commit charge above the working set (pages out) never makes the file part negative
-        let paged = procfs::parse_status(&status_text(&ProcessMemory { working_set: GIB, peak_working_set: GIB, private_commit: 4 * GIB }));
+        let paged = procfs::parse_status(&status_text(&ProcessMemory {
+            working_set: GIB,
+            peak_working_set: GIB,
+            private_commit: 4 * GIB,
+        }));
         assert_eq!((paged.rss_anon, paged.rss_file), (Some(GIB), Some(0)));
     }
 

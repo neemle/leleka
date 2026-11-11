@@ -1,11 +1,12 @@
-//! `control-plane/examples/cp_replay.rs` with the real gRPC hop: the instant engine sits behind the real `RuntimeServer` and the
-//! control plane reaches it through `GrpcBackend` (snapshot RPC, a ~600 KB prompt string over HTTP/2, the event stream back), so
-//! the gap between the in-process and the gRPC run is the contract's transport and server-side handling, not the engine.
+//! `control-plane/examples/cp_replay/main.rs` with the real gRPC hop: the instant engine sits behind the real
+//! `RuntimeServer` and the control plane reaches it through `GrpcBackend` (snapshot RPC, a ~600 KB prompt string over
+//! HTTP/2, the event stream back), so the gap between the in-process and the gRPC run is the contract's transport and
+//! server-side handling, not the engine.
 //!
 //! ```text
 //! cargo run --release -p strata-desktop-core --example cp_replay_grpc -- TOKENIZER_DIR SESSION.json [same options]
 //! ```
-#[path = "../../control-plane/examples/cp_replay.rs"]
+#[path = "../../control-plane/examples/cp_replay/main.rs"]
 #[allow(dead_code)]
 mod replay;
 
@@ -21,25 +22,9 @@ use leleka_runtime_client::{
 use replay::{EngineMarks, InstantBackend};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
 
-async fn grpc_backend(marks: Arc<EngineMarks>) -> Box<dyn api::Backend> {
-    let token = format!(
-        "fixture-runtime-credential-{:x}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    );
-    let server =
-        RuntimeServer::new(Box::new(InstantBackend::new(marks)), token.clone()).expect("server");
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = server.serve(listener, std::future::pending::<()>()).await;
-    });
-    // what `leleka-cli load` does
-    let mut client = RuntimeClient::connect(address, token.clone())
-        .await
-        .unwrap();
+/// What `leleka-cli load` does: one Load RPC for the current epoch, then wait for readiness.
+async fn load_the_model(address: std::net::SocketAddr, token: String) {
+    let mut client = RuntimeClient::connect(address, token).await.unwrap();
     let epoch = client.snapshot().await.unwrap().epoch;
     client
         .load(proto::LoadRequest {
@@ -60,6 +45,24 @@ async fn grpc_backend(marks: Arc<EngineMarks>) -> Box<dyn api::Backend> {
     while !client.snapshot().await.unwrap().model_ready {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
+}
+
+async fn grpc_backend(marks: Arc<EngineMarks>) -> Box<dyn api::Backend> {
+    let token = format!(
+        "fixture-runtime-credential-{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let server =
+        RuntimeServer::new(Box::new(InstantBackend::new(marks)), token.clone()).expect("server");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = server.serve(listener, std::future::pending::<()>()).await;
+    });
+    load_the_model(address, token.clone()).await;
     Box::new(GrpcBackend::new(
         tokio::runtime::Handle::current(),
         address,

@@ -4,13 +4,14 @@ use crate::{
     node::proto::{WorkerCommand, WorkerOperation},
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    fs::{File, OpenOptions},
+    fs::File,
     io::{Read, Write},
     path::Path,
 };
+
+mod load;
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) type Entries = HashMap<String, (WorkerCommand, WorkerOperation)>;
@@ -36,52 +37,11 @@ struct Entry {
 }
 impl Journal {
     pub fn open(path: &Path, profile: &Profile) -> Result<(Self, Entries), String> {
-        if !path.is_absolute() {
-            return Err("journal path must be absolute".into());
-        }
-        let parent = path.parent().ok_or("journal parent required")?;
-        let parent_meta =
-            std::fs::symlink_metadata(parent).map_err(|_| "journal parent must exist")?;
-        if !parent_meta.is_dir() || parent_meta.file_type().is_symlink() {
-            return Err("journal parent must be a real private directory".into());
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if parent_meta.permissions().mode() & 0o077 != 0 {
-                return Err("journal directory must have mode 0700".into());
-            }
-        }
-        if let Ok(m) = std::fs::symlink_metadata(path)
-            && (!m.is_file() || m.file_type().is_symlink())
-        {
-            return Err("journal must be a regular file".into());
-        }
-        let mut options = OpenOptions::new();
-        options.create(true).read(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(path).map_err(|_| "cannot open journal")?;
-        file.try_lock()
-            .map_err(|_| "journal already owned or locking unavailable")?;
-        let meta = file.metadata().map_err(|_| "cannot inspect journal")?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{MetadataExt, PermissionsExt};
-            if meta.permissions().mode() & 0o077 != 0 || meta.nlink() != 1 {
-                return Err("journal must be private and not hardlinked".into());
-            }
-        }
-        if meta.len() > MAX_BYTES {
-            return Err("journal size limit".into());
-        }
-        let digest = Sha256::digest(serde_json::to_vec(profile).map_err(|_| "invalid profile")?)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
+        let parent = load::check_parent(path)?;
+        load::check_existing(path)?;
+        let mut file = load::open_file(path)?;
+        let meta = load::lock_and_inspect(&file)?;
+        let digest = load::profile_digest(profile)?;
         let mut text = String::new();
         file.read_to_string(&mut text)
             .map_err(|_| "unreadable journal")?;
@@ -90,79 +50,36 @@ impl Journal {
             bytes: meta.len(),
         };
         if text.is_empty() {
-            journal.line(&Header {
-                version: 1,
-                profile_sha256: digest,
-            })?;
-            #[cfg(unix)]
-            File::open(parent)
-                .and_then(|f| f.sync_all())
-                .map_err(|_| "journal directory sync failed")?;
-            return Ok((journal, HashMap::new()));
+            return journal.initialise(parent, digest);
         }
-        if !text.ends_with('\n') {
-            return Err("incomplete journal; preserve for reconciliation".into());
-        }
-        let mut lines = text.lines();
-        let header: Header = serde_json::from_str(lines.next().ok_or("missing journal header")?)
-            .map_err(|_| "invalid journal header")?;
-        if header.version != 1 || header.profile_sha256 != digest {
-            return Err("journal profile/version mismatch".into());
-        }
-        let mut records: Entries = HashMap::new();
-        for line in lines {
-            let e: Entry = serde_json::from_str(line).map_err(|_| "invalid journal record")?;
-            if uuid::Uuid::parse_str(&e.id).is_err()
-                || e.epoch.len() > 128
-                || e.reason.len() > 256
-                || !(1..=2).contains(&e.action)
-                || e.grace > 30000
-                || (e.action == 1 && e.grace != 0)
-                || ![
-                    "accepted",
-                    "running",
-                    "succeeded",
-                    "failed",
-                    "indeterminate",
-                ]
-                .contains(&e.status.as_str())
-            {
-                return Err("invalid journal command".into());
-            }
-            let c = WorkerCommand {
-                operation_id: e.id.clone(),
-                action: e.action,
-                drain_timeout_ms: e.grace,
-                expected_epoch: e.epoch,
-            };
-            let r = WorkerOperation {
-                operation_id: e.id.clone(),
-                status: e.status,
-                reason: e.reason,
-            };
-            if let Some((old, previous)) = records.get(&e.id) {
-                if old != &c
-                    || !matches!(
-                        (previous.status.as_str(), r.status.as_str()),
-                        ("accepted", "running" | "indeterminate")
-                            | ("running", "succeeded" | "failed" | "indeterminate")
-                    )
-                {
-                    return Err("invalid journal transition".into());
-                }
-            } else if r.status != "accepted" || records.len() >= 256 {
-                return Err("invalid journal history".into());
-            }
-            records.insert(e.id, (c, r));
-        }
+        let mut records = load::parse(&text, &digest)?;
+        journal.mark_restarted(&mut records)?;
+        Ok((journal, records))
+    }
+    /// A new journal: write the header and sync the directory.
+    fn initialise(mut self, parent: &Path, digest: String) -> Result<(Self, Entries), String> {
+        self.line(&Header {
+            version: 1,
+            profile_sha256: digest,
+        })?;
+        #[cfg(unix)]
+        File::open(parent)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| "journal directory sync failed")?;
+        #[cfg(not(unix))]
+        let _ = parent;
+        Ok((self, HashMap::new()))
+    }
+    /// Commands that were in flight when the node stopped are recorded as indeterminate.
+    fn mark_restarted(&mut self, records: &mut Entries) -> Result<(), String> {
         for (c, r) in records.values_mut() {
             if r.status == "accepted" || r.status == "running" {
                 r.status = "indeterminate".into();
                 r.reason = "node_restarted".into();
-                journal.append(c, r)?;
+                self.append(c, r)?;
             }
         }
-        Ok((journal, records))
+        Ok(())
     }
     fn line(&mut self, value: &impl Serialize) -> Result<(), String> {
         let mut bytes = serde_json::to_vec(value).map_err(|_| "journal encoding failed")?;
@@ -192,6 +109,7 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::OpenOptions;
     struct Temp(std::path::PathBuf);
     impl Temp {
         fn new() -> Self {
@@ -325,7 +243,9 @@ mod tests {
         );
     }
     #[test]
-    #[cfg(unix)] // Windows byte-range locks make the open journal unreadable for the comparison read; the leleka-cli journal is not part of serving
+    // Windows byte-range locks make the open journal unreadable for the comparison read;
+    // the leleka-cli journal is not part of serving.
+    #[cfg(unix)]
     fn append_failure_preserves_existing_evidence() {
         let t = Temp::new();
         let p = profile();

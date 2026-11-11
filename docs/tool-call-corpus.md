@@ -3,7 +3,7 @@
 The Strata upstream keeps a corpus of 49 model outputs for its tool-call and reasoning parser (`serve/test_tool_corpus.py`) and a
 file of quoted-call value shapes (`serve/test_quoted_call_values.py`), both MIT licensed. They are ported as
 `control-plane/tests/fixtures/tool_corpus/specimens.json` (provenance and licence in `NOTICE.md` next to it) and run by
-`control-plane/tests/tool_corpus.rs` against `control-plane/src/tool_output.rs`. This page records which of them the parser reads
+`control-plane/tests/tool_corpus.rs` against `crates/gateway-text/src/tool_output.rs`. This page records which of them the parser reads
 as upstream expects, stage by stage, so a fix can be shown to change the result it claims to change.
 
 Origin of the question: upstream issue #4078 (a string argument that quotes a tool call is cut at the quoted text), and #4427,

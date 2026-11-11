@@ -1,0 +1,11 @@
+//! Moved out of the parent module by STRA-338: impl QwenForward.
+
+#[allow(unused_imports)]
+use super::*;
+
+#[path = "qwen_forward/qwen_forward_reset.rs"]
+mod qwen_forward_reset;
+#[path = "qwen_forward/step_core.rs"]
+mod step_core;
+#[path = "qwen_forward/step_entries.rs"]
+mod step_entries;

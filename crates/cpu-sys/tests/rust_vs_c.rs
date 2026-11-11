@@ -1,5 +1,6 @@
 //! Differential test: the Rust `std::arch` kernels in `simd` must give bit-identical results to the C
-//! kernels they replace, for every instruction-set level this machine runs. Needs the c-reference`n//! feature: cargo test -p leleka-cpu-sys --features c-reference --test rust_vs_c.
+//! kernels they replace, for every instruction-set level this machine runs. Needs the c-reference`n//! feature: cargo
+//! test -p leleka-cpu-sys --features c-reference --test rust_vs_c.
 
 use leleka_cpu_sys::avx2_available;
 use leleka_cpu_sys::c_reference as c;
@@ -74,7 +75,11 @@ fn half_conversions_cover_every_pattern() {
             f.to_bits()
         );
     }
-    // sweep the subnormal and overflow edges densely
+    sweep_half_edges();
+}
+
+/// Sweep the subnormal and overflow edges densely.
+fn sweep_half_edges() {
     for bits in (0x3000_0000u32..0x3880_0000)
         .step_by(997)
         .chain((0x4780_0000u32..0x4800_0000).step_by(331))
@@ -101,34 +106,38 @@ fn portable_functions_match_c() {
         );
     }
     for &nb in &BLOCK_COUNTS {
-        let (xm, ym) = (mx_blocks(&mut rng, nb), q8_blocks(&mut rng, nb));
-        assert_eq!(
-            r::dot_mxfp4_q8_0_scalar(&xm, &ym).to_bits(),
-            c::dot_mxfp4_q8_0_scalar(&xm, &ym).unwrap().to_bits()
-        );
-        let (mut a, mut b) = (vec![0; nb], vec![0; nb]);
-        r::mxfp4_q8_0_isums_scalar(&xm, &ym, &mut a);
-        c::mxfp4_q8_0_isums_scalar(&xm, &ym, &mut b).unwrap();
-        assert_eq!(a, b);
-        let xq = q8_blocks(&mut rng, nb);
-        assert_eq!(
-            r::dot_q8_0_q8_0_scalar(&xq, &ym).to_bits(),
-            c::dot_q8_0_q8_0_scalar(&xq, &ym).unwrap().to_bits()
-        );
-        r::q8_0_q8_0_isums_scalar(&xq, &ym, &mut a);
-        c::q8_0_q8_0_isums_scalar(&xq, &ym, &mut b).unwrap();
-        assert_eq!(a, b);
-        let (ys, yq) = split_q8(&ym);
-        assert_eq!(
-            r::dot_mxfp4_q8r_scalar(&xm, &ys, &yq).to_bits(),
-            c::dot_mxfp4_q8r_scalar(&xm, &ys, &yq).unwrap().to_bits()
-        );
-        let floats: Vec<f32> = (0..nb * 32).map(|_| rng.f32_unit()).collect();
-        let (mut qa, mut qb) = (vec![0u8; nb * 34], vec![0u8; nb * 34]);
-        r::quantize_q8_0_scalar(&floats, &mut qa);
-        c::quantize_q8_0_scalar(&floats, &mut qb).unwrap();
-        assert_eq!(qa, qb);
+        portable_block_kernels_match_c(&mut rng, nb);
     }
+}
+
+fn portable_block_kernels_match_c(rng: &mut Rng, nb: usize) {
+    let (xm, ym) = (mx_blocks(rng, nb), q8_blocks(rng, nb));
+    assert_eq!(
+        r::dot_mxfp4_q8_0_scalar(&xm, &ym).to_bits(),
+        c::dot_mxfp4_q8_0_scalar(&xm, &ym).unwrap().to_bits()
+    );
+    let (mut a, mut b) = (vec![0; nb], vec![0; nb]);
+    r::mxfp4_q8_0_isums_scalar(&xm, &ym, &mut a);
+    c::mxfp4_q8_0_isums_scalar(&xm, &ym, &mut b).unwrap();
+    assert_eq!(a, b);
+    let xq = q8_blocks(rng, nb);
+    assert_eq!(
+        r::dot_q8_0_q8_0_scalar(&xq, &ym).to_bits(),
+        c::dot_q8_0_q8_0_scalar(&xq, &ym).unwrap().to_bits()
+    );
+    r::q8_0_q8_0_isums_scalar(&xq, &ym, &mut a);
+    c::q8_0_q8_0_isums_scalar(&xq, &ym, &mut b).unwrap();
+    assert_eq!(a, b);
+    let (ys, yq) = split_q8(&ym);
+    assert_eq!(
+        r::dot_mxfp4_q8r_scalar(&xm, &ys, &yq).to_bits(),
+        c::dot_mxfp4_q8r_scalar(&xm, &ys, &yq).unwrap().to_bits()
+    );
+    let floats: Vec<f32> = (0..nb * 32).map(|_| rng.f32_unit()).collect();
+    let (mut qa, mut qb) = (vec![0u8; nb * 34], vec![0u8; nb * 34]);
+    r::quantize_q8_0_scalar(&floats, &mut qa);
+    c::quantize_q8_0_scalar(&floats, &mut qb).unwrap();
+    assert_eq!(qa, qb);
 }
 
 fn split_q8(y: &[u8]) -> (Vec<f32>, Vec<i8>) {
@@ -141,6 +150,12 @@ fn split_q8(y: &[u8]) -> (Vec<f32>, Vec<i8>) {
     (ys, yq)
 }
 
+/// The three block rows of one block count: MXFP4 weights, Q8_0 weights, Q8_0 activations.
+#[cfg(target_arch = "x86_64")]
+fn block_rows(rng: &mut Rng, nb: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    (mx_blocks(rng, nb), q8_blocks(rng, nb), q8_blocks(rng, nb))
+}
+
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn avx2_kernels_match_c_bit_for_bit() {
@@ -150,59 +165,10 @@ fn avx2_kernels_match_c_bit_for_bit() {
     }
     let mut rng = Rng(7);
     for &n in &LENGTHS {
-        let w: Vec<i8> = (0..n).map(|_| rng.i8_in_contract()).collect();
-        let x: Vec<i8> = (0..n).map(|_| rng.i8_in_contract()).collect();
-        let w4: Vec<u8> = (0..n.div_ceil(2)).map(|_| rng.next() as u8).collect();
-        // SAFETY: AVX2 verified above; slice lengths are consistent.
-        unsafe {
-            assert_eq!(
-                r::x86::dot_i8i8_avx2(&w, &x),
-                c::dot_i8i8_avx2(&w, &x).unwrap()
-            );
-            assert_eq!(
-                r::x86::dot_i4i8_avx2(&w4, &x),
-                c::dot_i4i8_avx2(&w4, &x).unwrap()
-            );
-        }
+        avx2_int_dots_match_c(&mut rng, n);
     }
     for &nb in &BLOCK_COUNTS {
-        let (xm, ym, xq) = (
-            mx_blocks(&mut rng, nb),
-            q8_blocks(&mut rng, nb),
-            q8_blocks(&mut rng, nb),
-        );
-        let (ys, yq) = split_q8(&ym);
-        let (mut a, mut b) = (vec![0; nb], vec![0; nb]);
-        let floats: Vec<f32> = (0..nb * 32).map(|_| rng.f32_unit()).collect();
-        let (mut qa, mut qb) = (vec![0u8; nb * 34], vec![0u8; nb * 34]);
-        // SAFETY: AVX2, FMA and F16C verified above; lengths are consistent.
-        unsafe {
-            assert_eq!(
-                r::x86::dot_mxfp4_q8_0_avx2(&xm, &ym).to_bits(),
-                c::dot_mxfp4_q8_0_avx2(&xm, &ym).unwrap().to_bits()
-            );
-            r::x86::mxfp4_q8_0_isums_avx2(&xm, &ym, &mut a);
-            c::mxfp4_q8_0_isums_avx2(&xm, &ym, &mut b).unwrap();
-            assert_eq!(a, b);
-            assert_eq!(
-                r::x86::dot_mxfp4_q8r4_avx2(&xm, &ys, &yq).to_bits(),
-                c::dot_mxfp4_q8r4_avx2(&xm, &ys, &yq).unwrap().to_bits()
-            );
-            assert_eq!(
-                r::x86::dot_q8_0_q8_0_avx2(&xq, &ym).to_bits(),
-                c::dot_q8_0_q8_0_avx2(&xq, &ym).unwrap().to_bits()
-            );
-            r::x86::q8_0_q8_0_isums_avx2(&xq, &ym, &mut a);
-            c::q8_0_q8_0_isums_avx2(&xq, &ym, &mut b).unwrap();
-            assert_eq!(a, b);
-            r::x86::quantize_q8_0_avx2(&floats, &mut qa);
-            c::quantize_q8_0_avx2(&floats, &mut qb).unwrap();
-            assert_eq!(qa, qb);
-        }
-        // the SIMD quantizer must also equal the portable one
-        let mut qs = vec![0u8; nb * 34];
-        r::quantize_q8_0_scalar(&floats, &mut qs);
-        assert_eq!(qa, qs);
+        avx2_block_kernels_match_c(&mut rng, nb);
     }
     for _ in 0..20_000 {
         let f = f32::from_bits(rng.next() as u32);
@@ -216,6 +182,69 @@ fn avx2_kernels_match_c_bit_for_bit() {
 }
 
 #[cfg(target_arch = "x86_64")]
+fn avx2_int_dots_match_c(rng: &mut Rng, n: usize) {
+    let w: Vec<i8> = (0..n).map(|_| rng.i8_in_contract()).collect();
+    let x: Vec<i8> = (0..n).map(|_| rng.i8_in_contract()).collect();
+    let w4: Vec<u8> = (0..n.div_ceil(2)).map(|_| rng.next() as u8).collect();
+    // SAFETY: AVX2 verified by the caller; slice lengths are consistent.
+    unsafe {
+        assert_eq!(
+            r::x86::dot_i8i8_avx2(&w, &x),
+            c::dot_i8i8_avx2(&w, &x).unwrap()
+        );
+        assert_eq!(
+            r::x86::dot_i4i8_avx2(&w4, &x),
+            c::dot_i4i8_avx2(&w4, &x).unwrap()
+        );
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn avx2_block_kernels_match_c(rng: &mut Rng, nb: usize) {
+    let (xm, ym, xq) = block_rows(rng, nb);
+    let (ys, yq) = split_q8(&ym);
+    let (mut a, mut b) = (vec![0; nb], vec![0; nb]);
+    let floats: Vec<f32> = (0..nb * 32).map(|_| rng.f32_unit()).collect();
+    // SAFETY: AVX2, FMA and F16C verified by the caller; lengths are consistent.
+    unsafe {
+        assert_eq!(
+            r::x86::dot_mxfp4_q8_0_avx2(&xm, &ym).to_bits(),
+            c::dot_mxfp4_q8_0_avx2(&xm, &ym).unwrap().to_bits()
+        );
+        r::x86::mxfp4_q8_0_isums_avx2(&xm, &ym, &mut a);
+        c::mxfp4_q8_0_isums_avx2(&xm, &ym, &mut b).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(
+            r::x86::dot_mxfp4_q8r4_avx2(&xm, &ys, &yq).to_bits(),
+            c::dot_mxfp4_q8r4_avx2(&xm, &ys, &yq).unwrap().to_bits()
+        );
+        assert_eq!(
+            r::x86::dot_q8_0_q8_0_avx2(&xq, &ym).to_bits(),
+            c::dot_q8_0_q8_0_avx2(&xq, &ym).unwrap().to_bits()
+        );
+        r::x86::q8_0_q8_0_isums_avx2(&xq, &ym, &mut a);
+        c::q8_0_q8_0_isums_avx2(&xq, &ym, &mut b).unwrap();
+        assert_eq!(a, b);
+    }
+    avx2_quantizer_matches_c_and_portable(&floats, nb);
+}
+
+#[cfg(target_arch = "x86_64")]
+fn avx2_quantizer_matches_c_and_portable(floats: &[f32], nb: usize) {
+    let (mut qa, mut qb) = (vec![0u8; nb * 34], vec![0u8; nb * 34]);
+    // SAFETY: AVX2, FMA and F16C verified by the caller; lengths are consistent.
+    unsafe {
+        r::x86::quantize_q8_0_avx2(floats, &mut qa);
+        c::quantize_q8_0_avx2(floats, &mut qb).unwrap();
+    }
+    assert_eq!(qa, qb);
+    // the SIMD quantizer must also equal the portable one
+    let mut qs = vec![0u8; nb * 34];
+    r::quantize_q8_0_scalar(floats, &mut qs);
+    assert_eq!(qa, qs);
+}
+
+#[cfg(target_arch = "x86_64")]
 #[test]
 fn avxvnni_kernels_match_c_bit_for_bit() {
     if !c::avxvnni_available() {
@@ -224,49 +253,55 @@ fn avxvnni_kernels_match_c_bit_for_bit() {
     }
     let mut rng = Rng(99);
     for &n in &LENGTHS {
-        let w: Vec<i8> = (0..n).map(|_| rng.i8_in_contract()).collect();
-        let x: Vec<i8> = (0..n).map(|_| rng.i8_in_contract()).collect();
-        let w4: Vec<u8> = (0..n.div_ceil(2)).map(|_| rng.next() as u8).collect();
-        // SAFETY: AVX2 and AVX-VNNI verified above; lengths are consistent.
-        unsafe {
-            assert_eq!(
-                r::x86::dot_i8i8_avxvnni(&w, &x),
-                c::dot_i8i8_avxvnni(&w, &x).unwrap()
-            );
-            assert_eq!(
-                r::x86::dot_i4i8_avxvnni(&w4, &x),
-                c::dot_i4i8_avxvnni(&w4, &x).unwrap()
-            );
-        }
+        avxvnni_int_dots_match_c(&mut rng, n);
     }
     for &nb in &BLOCK_COUNTS {
-        let (xm, ym, xq) = (
-            mx_blocks(&mut rng, nb),
-            q8_blocks(&mut rng, nb),
-            q8_blocks(&mut rng, nb),
+        avxvnni_block_kernels_match_c(&mut rng, nb);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn avxvnni_int_dots_match_c(rng: &mut Rng, n: usize) {
+    let w: Vec<i8> = (0..n).map(|_| rng.i8_in_contract()).collect();
+    let x: Vec<i8> = (0..n).map(|_| rng.i8_in_contract()).collect();
+    let w4: Vec<u8> = (0..n.div_ceil(2)).map(|_| rng.next() as u8).collect();
+    // SAFETY: AVX2 and AVX-VNNI verified by the caller; lengths are consistent.
+    unsafe {
+        assert_eq!(
+            r::x86::dot_i8i8_avxvnni(&w, &x),
+            c::dot_i8i8_avxvnni(&w, &x).unwrap()
         );
-        let (ys, yq) = split_q8(&ym);
-        let (mut a, mut b) = (vec![0; nb], vec![0; nb]);
-        // SAFETY: AVX2, FMA, F16C and AVX-VNNI verified above; lengths are consistent.
-        unsafe {
-            assert_eq!(
-                r::x86::dot_mxfp4_q8_0_avxvnni(&xm, &ym).to_bits(),
-                c::dot_mxfp4_q8_0_avxvnni(&xm, &ym).unwrap().to_bits()
-            );
-            r::x86::mxfp4_q8_0_isums_avxvnni(&xm, &ym, &mut a);
-            c::mxfp4_q8_0_isums_avxvnni(&xm, &ym, &mut b).unwrap();
-            assert_eq!(a, b);
-            assert_eq!(
-                r::x86::dot_mxfp4_q8r4_avxvnni(&xm, &ys, &yq).to_bits(),
-                c::dot_mxfp4_q8r4_avxvnni(&xm, &ys, &yq).unwrap().to_bits()
-            );
-            assert_eq!(
-                r::x86::dot_q8_0_q8_0_avxvnni(&xq, &ym).to_bits(),
-                c::dot_q8_0_q8_0_avxvnni(&xq, &ym).unwrap().to_bits()
-            );
-            r::x86::q8_0_q8_0_isums_avxvnni(&xq, &ym, &mut a);
-            c::q8_0_q8_0_isums_avxvnni(&xq, &ym, &mut b).unwrap();
-            assert_eq!(a, b);
-        }
+        assert_eq!(
+            r::x86::dot_i4i8_avxvnni(&w4, &x),
+            c::dot_i4i8_avxvnni(&w4, &x).unwrap()
+        );
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn avxvnni_block_kernels_match_c(rng: &mut Rng, nb: usize) {
+    let (xm, ym, xq) = block_rows(rng, nb);
+    let (ys, yq) = split_q8(&ym);
+    let (mut a, mut b) = (vec![0; nb], vec![0; nb]);
+    // SAFETY: AVX2, FMA, F16C and AVX-VNNI verified by the caller; lengths are consistent.
+    unsafe {
+        assert_eq!(
+            r::x86::dot_mxfp4_q8_0_avxvnni(&xm, &ym).to_bits(),
+            c::dot_mxfp4_q8_0_avxvnni(&xm, &ym).unwrap().to_bits()
+        );
+        r::x86::mxfp4_q8_0_isums_avxvnni(&xm, &ym, &mut a);
+        c::mxfp4_q8_0_isums_avxvnni(&xm, &ym, &mut b).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(
+            r::x86::dot_mxfp4_q8r4_avxvnni(&xm, &ys, &yq).to_bits(),
+            c::dot_mxfp4_q8r4_avxvnni(&xm, &ys, &yq).unwrap().to_bits()
+        );
+        assert_eq!(
+            r::x86::dot_q8_0_q8_0_avxvnni(&xq, &ym).to_bits(),
+            c::dot_q8_0_q8_0_avxvnni(&xq, &ym).unwrap().to_bits()
+        );
+        r::x86::q8_0_q8_0_isums_avxvnni(&xq, &ym, &mut a);
+        c::q8_0_q8_0_isums_avxvnni(&xq, &ym, &mut b).unwrap();
+        assert_eq!(a, b);
     }
 }

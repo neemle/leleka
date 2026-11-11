@@ -22,13 +22,25 @@ pub const WRAP_UP: &str =
 
 const THINK_END: &str = "</think>";
 
+/// The value as a whole number, if it is one (floats only when finite, integral and below 1e18).
+fn whole_number(value: &Value) -> Option<i128> {
+    let Value::Number(n) = value else {
+        return None;
+    };
+    n.as_i64()
+        .map(i128::from)
+        .or_else(|| n.as_u64().map(i128::from))
+        .or_else(|| {
+            n.as_f64()
+                .filter(|f| f.is_finite() && f.fract() == 0.0 && f.abs() < 1e18)
+                .map(|f| f as i128)
+        })
+}
+
 /// `Service.reasoning_budget`: the request's `reasoning_budget_tokens`, else the config's; `0` or
 /// less means no budget (so a request can switch a configured one off); anything that is not a
 /// whole number is an error (a 400 in the Original).
-pub fn parse_budget(
-    request: Option<&Value>,
-    config_default: Option<&Value>,
-) -> Result<Option<u64>, String> {
+pub fn parse_budget(request: Option<&Value>, config_default: Option<&Value>) -> Result<Option<u64>, String> {
     let value = match request {
         Some(v) if !v.is_null() => Some(v),
         _ => config_default.filter(|v| !v.is_null()),
@@ -36,19 +48,7 @@ pub fn parse_budget(
     let Some(value) = value else {
         return Ok(None);
     };
-    let whole = match value {
-        Value::Number(n) => n
-            .as_i64()
-            .map(i128::from)
-            .or_else(|| n.as_u64().map(i128::from))
-            .or_else(|| {
-                n.as_f64()
-                    .filter(|f| f.is_finite() && f.fract() == 0.0 && f.abs() < 1e18)
-                    .map(|f| f as i128)
-            }),
-        _ => None,
-    };
-    match whole {
+    match whole_number(value) {
         Some(n) if n > 0 => Ok(Some(u64::try_from(n).unwrap_or(u64::MAX))),
         Some(_) => Ok(None),
         None => Err(format!(

@@ -64,7 +64,8 @@ pub fn classify_set(entries: &[(&str, &str, usize)], extra: usize) -> Option<Set
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = ".visible .entry k(\n\t.param .u64 k_param_0,\n\t.param .u32 k_param_1\n)\n.maxntid 1, 1, 1\n{\n}\n";
+    const SAMPLE: &str =
+        ".visible .entry k(\n\t.param .u64 k_param_0,\n\t.param .u32 k_param_1\n)\n.maxntid 1, 1, 1\n{\n}\n";
 
     #[test]
     fn counts_params_of_the_named_entry_only() {
@@ -88,9 +89,7 @@ mod tests {
     }
 
     fn committed(name: &str) -> String {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../cuda-driver/src")
-            .join(name);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../cuda-driver/src").join(name);
         std::fs::read_to_string(path).unwrap()
     }
 

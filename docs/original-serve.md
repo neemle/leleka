@@ -11,7 +11,7 @@ accepted-prefix commit. The preview path (the Rust-native decoder chain) is unch
 
 | piece | file |
 | --- | --- |
-| backend selection and owner loop | `crates/leleka-runtime/src/backend_original_serve.rs` |
+| backend selection and owner loop | `crates/engine-qwen35-cuda/src/backend_original_serve.rs` |
 | per-request flow (admit, reset, prefill, decode) | `qwen_forward/original_serve_request.rs`, `original_serve_stack.rs` |
 | verifier assembly per decode phase | `qwen_forward/original_serve_verifier.rs` |
 | the owners behind the serve port | `qwen_forward/original_serve_host.rs`, `original_serve_native.rs` |
@@ -39,6 +39,18 @@ in VRAM, the rest streamed from pinned host memory); see `docs/kv-streaming.md`.
 * `preview`: never starts the Original path.
 
 The load must be the explicit KAR PLE MTP load, as for the windowed256 modes.
+
+### Building without the preview path (`preview-path`, STRA-338 S25)
+
+The preview path sits behind the cargo feature `preview-path` of `leleka-engine-qwen35-cuda`, **on by default**, so the default build is the
+code it always was. Gated by it: the spawn tier (`backend/spawn_preview.rs`, `spawn_optimized.rs`; the `spawn_backend_*` factories and
+`Qwen35CudaStart::Native`), the native serve loop and generation (`serve_loop`, `serve_generate`, `serve_run`, `serve_report`, `serve_close`,
+`generate`, `generate_mtp`, `session`, `load_weights`, `load_moe*`) and the tests and GPU proofs that need them. With the feature off the crate
+keeps the Original serve path only: `original_serve_choice` refuses `preview` and the fallback of `auto` with an error that names the feature
+and the reason that led to the preview path (it never starts a different engine), and a Load without Original options is refused at the owner.
+Checked only on the engine crate (`cargo check -p leleka-engine-qwen35-cuda --no-default-features`); `strata-desktop-core` still names the
+preview factories, so the `leleka-inference` binary builds with the feature on only. The experimental KV and control-vector modes
+(`experimental.rs`) are not behind it: `NativeBackendConfig` carries them and the default tests use them.
 
 ## VRAM expert tier (off by default)
 
@@ -86,7 +98,7 @@ is built for exactly one capacity; without a loan the prompt path has no cache h
 from a lent prefix); `expert_cache_cpu_order`, remote caches, layer splits and the resident RAM mode are not
 ported (`cpu_order` only concerns the S2 hit kernel, not native packs).
 
-Proof without a model: `LELEKA_EXPERT_TIER_GPU=yes cargo test -p leleka-runtime --lib -- --ignored
+Proof without a model: `LELEKA_EXPERT_TIER_GPU=yes cargo test -p leleka-engine-qwen35-cuda --lib -- --ignored
 original_serve_residency_gpu` (synthetic IQ4_XS/IQ4_NL experts: placement, bit-identical CPU entries, GPU entries
 within 3e-2 relative L1 of the CPU path; RTX 5090 2026-10-16: worst 1.155e-2). Not yet run on a device: the PCIe
 DMA share and adaptive swaps (they need the registered model bank), and every real-model run.
@@ -167,7 +179,7 @@ LELEKA_STRA169_KAR_FD=… LELEKA_STRA169_KAR_PROVENANCE=… \
 LELEKA_STRA169_IQ3S_SHARD0=… LELEKA_STRA169_IQ3S_SHARD1=… \
 LELEKA_STRA169_MTP_PACK=… LELEKA_STRA169_MTP_STAGING=… \
 [LELEKA_ORIGINAL_SERVE_RT_DIR=…] [LELEKA_ORIGINAL_SERVE_CAPACITY=1024] [LELEKA_ORIGINAL_SERVE_BUDGET_GIB=28] \
-cargo test -p leleka-runtime --features cuda-driver -- --ignored original_serve_smoke
+cargo test -p leleka-engine-qwen35-cuda -- --ignored original_serve_smoke
 ```
 
 The long-context variant (`original_serve_long_context_streamed_kv_smoke`, `LELEKA_ORIGINAL_SERVE_LONG_SMOKE=yes`,

@@ -129,8 +129,8 @@ echo "== release build: leleka-cli leleka-daemon leleka-inference"
 ${nice}cargo build --release --locked $jf -p strata-desktop-core --bin leleka-cli --bin leleka-daemon --bin leleka-inference
 echo "== test binaries (not run): cuda-driver with --features cuda-driver"
 ${nice}cargo test --no-run --locked $jf $test_profile -p leleka-cuda-driver --features cuda-driver
-echo "== test binaries (not run): leleka-runtime"
-${nice}cargo test --no-run --locked $jf $test_profile -p leleka-runtime
+echo "== test binaries (not run): leleka-engine-qwen35-cuda"
+${nice}cargo test --no-run --locked $jf $test_profile -p leleka-engine-qwen35-cuda
 echo "== test binaries (not run): native-cpu-expert (build.rs has no C++ step; Rust only)"
 ${nice}cargo test --no-run --locked $jf $test_profile -p leleka-native-cpu-expert
 echo "== digests"
