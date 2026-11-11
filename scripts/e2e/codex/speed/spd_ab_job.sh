@@ -127,6 +127,8 @@ for v in $VARS; do
   log "ready after $(( $(date +%s) - t0 )) s"
   if [ -n "$FLOOR" ]; then "$PFX/bin/leleka" reconfigure --spec-min-p "$FLOOR" --state-dir "$ST" --assets "$AS" >"$D/reconfigure.txt" 2>&1; log "reconfigure --spec-min-p $FLOOR rc=$?"; fi
   "$PFX/bin/leleka" status --state-dir "$ST" --json >"$D/status.json" 2>&1
+  # A/A guard (2026-11-11): record what the engine really got; a profile embedded in the binary may override the shell env
+  grep -hE "requested Sm120Switches|expert cache [0-9]+ slots|pcie_auto|PcieAuto" "$ST/logs/engine.log" >"$D/effective-switches.txt" 2>/dev/null; grep -h "engine environment" "$D/up-foreground.txt" >>"$D/effective-switches.txt" 2>/dev/null
   args=(); for c in $CELLS; do args+=(--cell "$c"); done
   if [ "$vb" = S ]; then
     i=0
