@@ -163,6 +163,7 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
                 assets.push(&sm120::GU_SWIGLU);
             }
         }
+        assets.extend(wait_rows::assets(policy.ffn)); // D3 WAIT_M_ROWS (sm120_wait_copy_rows.ptx)
         assets.extend(chain::assets());
         // D1 DOWN_SUB16: a requested switch whose asset is unsealed refuses the recording
         assets.extend(down::assets(policy.ffn.down_sub16));

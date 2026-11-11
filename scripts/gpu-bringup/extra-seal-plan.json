@@ -1063,6 +1063,31 @@
       "optional": false
     },
     {
+      "cu": "crates/cuda-driver/src/sm120_wait_copy_rows.cu",
+      "ptx": "crates/cuda-driver/src/sm120_wait_copy_rows.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify.cu; claude/ffn-wait-m-rows: upstream copy_rows_from_mapped_after, thread 0 of each row block polls flag M then the rows of chain_copy_rows_from_mapped_kernel are copied; a pure copy, bitwise by construction)",
+      "entries": [
+        "leleka_verify_wait_copy_rows"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "crates/cuda-driver/src/original_verify_window_ops/wait_rows.rs": [
+          "WAIT_COPY_ROWS.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
+    },
+    {
       "cu": "crates/cuda-driver/src/sm120_combine_hits.cu",
       "ptx": "crates/cuda-driver/src/sm120_combine_hits.ptx",
       "flags": [
