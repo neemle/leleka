@@ -15,6 +15,9 @@ pub(crate) struct MemorySettings {
     pub(crate) span_cache: bool,
     /// `LELEKA_REFILL_DEFER` is `on` or `1` (EXPERIMENTAL, off by default).
     pub(crate) refill_defer: bool,
+    /// `LELEKA_REFILL_BATCH` is `on` or `1` (EXPERIMENTAL, off by default): the lent-slot refill hands its copies to
+    /// `cuMemcpyBatchAsync_v2` in calls of a few hundred instead of one `cuMemcpyHtoDAsync_v2` each.
+    pub(crate) refill_batch: bool,
     /// `LELEKA_SERVE_SWAP_WAIT`: on unless `off` or `0`.
     pub(crate) swap_wait: bool,
     /// `LELEKA_PCIE_LOCKED_ONLY` is `on` or `1`.
@@ -27,6 +30,9 @@ pub(crate) struct MemorySettings {
     pub(crate) adapt_min_count: f32,
     /// `LELEKA_ADAPT_MARGIN`: finite `f32`, 1.5 otherwise.
     pub(crate) adapt_margin: f32,
+    /// `LELEKA_ADAPT_TIE_SPREAD` is `on` or `1` (EXPERIMENTAL, off by default): equal-gain adaptive swaps share the
+    /// per-round cap across the layers instead of going to the lowest layer first.
+    pub(crate) adapt_tie_spread: bool,
     /// `LELEKA_ADAPT_DECAY`, as set: the range check and its log line stay with the tier that logs them.
     pub(crate) adapt_decay: Option<String>,
     /// `LELEKA_ORIGINAL_SERVE_DUMP_ROUTING`: the file the routing is dumped to.
@@ -66,12 +72,14 @@ impl MemorySettings {
             route_tail_skip_max_cached: trimmed_number::<f64>(env, "LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED").unwrap_or(90.0),
             span_cache: on_unless_off(env, "LELEKA_SPAN_CACHE"),
             refill_defer: one_of(env, "LELEKA_REFILL_DEFER", &["on", "1"]),
+            refill_batch: one_of(env, "LELEKA_REFILL_BATCH", &["on", "1"]),
             swap_wait: on_unless_off(env, "LELEKA_SERVE_SWAP_WAIT"),
             pcie_locked_only: one_of(env, "LELEKA_PCIE_LOCKED_ONLY", &["on", "1"]),
             pcie_auto_lag: equals(env, "LELEKA_PCIE_AUTO", "lag"),
             pcie_auto_on: equals(env, "LELEKA_PCIE_AUTO", "on"),
             adapt_min_count: tuning("LELEKA_ADAPT_MIN_COUNT", 2.0),
             adapt_margin: tuning("LELEKA_ADAPT_MARGIN", 1.5),
+            adapt_tie_spread: one_of(env, "LELEKA_ADAPT_TIE_SPREAD", &["on", "1"]),
             adapt_decay: env.get("LELEKA_ADAPT_DECAY"),
             dump_routing: env.get_os("LELEKA_ORIGINAL_SERVE_DUMP_ROUTING"),
             per_layer_sized: on_unless_zero(env, "LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED"),

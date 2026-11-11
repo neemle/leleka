@@ -127,6 +127,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
             stream_events: Vec::new(),
             stream_started: None,
             status_pool: None,
+            prefetch: RingPrefetch::default(),
         }
     }
     /// Create the copy and compute streams and the copied/used events of `slots` ring slots.

@@ -71,6 +71,8 @@ fn mtp_policies_stay_inside_the_closed_profile_and_share_one_kv_policy() {
     let scalar = mtp_scalar_policy(&rope);
     assert!(full.native_router && full.native_combine && full.native_shared_scalar && full.native_final_gr);
     assert!(!full.old_grouped_s2 && !full.fp32_final_gr && full.coupled_j.is_none() && full.legacy_router_mode == 0);
+    assert!(!full.chain_pipeline, "the chain pipeline is opt-in");
+    assert!(!full.check_merge, "the merged draft checks are opt-in");
     assert!(full.gr == OriginalMtpGrVariant::Plain && scalar.gr == OriginalMtpGrVariant::Plain);
     assert!(!scalar.per_group_sync);
     assert_eq!(full.kv.theta_scale, scalar.kv.theta_scale);

@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward (2).
 
+use super::super::mtp_original_check_batch_program::{CheckBatchModules, merge_prefix, merge_tail};
 #[allow(unused_imports)]
 use super::*;
 
@@ -16,7 +17,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let ScalarPrefixPlan { commands: prefix, native_embedding, step_row } = plan;
         self.program_reject_aliases(scalar, ring)?;
         let p = self.program_prefix(scalar, ring, step_row)?;
-        let commands = self.plan(&p, policy)?;
+        let (prefix, commands, check_batch) = self.program_commands(scalar.context, &p, (prefix, policy))?;
         let window = self.program_window(&p, ring)?;
         let coupled_stage = self.program_coupled_stage(policy)?;
         Ok(OriginalMtpForwardProgram {
@@ -30,7 +31,25 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             native_embedding,
             coupled_stage,
             addrs: Self::program_addrs(scalar)?,
+            accumulate_flags: false,
+            check_batch,
         })
+    }
+
+    /// The tail commands of the step, and with `LELEKA_DRAFT_CHECK_MERGE` the adjacent checks of the scalar prefix and
+    /// of the tail launched as batches, with the module that launches them. Without it the lists are as planned.
+    fn program_commands(
+        &self,
+        context: &'ctx Context<'ctx>,
+        p: &ForwardPrefix<'_, 'ctx>,
+        (prefix, policy): (Vec<ScalarCommand>, &OriginalMtpFullPolicy),
+    ) -> Result<(Vec<ScalarCommand>, Vec<FullCommand>, Option<CheckBatchModules>)> {
+        let tail = self.plan(p, policy)?;
+        if !policy.check_merge {
+            return Ok((prefix, tail, None));
+        }
+        let batch = CheckBatchModules::load(context)?;
+        Ok((merge_prefix(prefix)?, merge_tail(tail)?, Some(batch)))
     }
 
     fn program_addrs(scalar: &OriginalMtpScalarPrefill<'ctx>) -> Result<ScalarAddrs> {

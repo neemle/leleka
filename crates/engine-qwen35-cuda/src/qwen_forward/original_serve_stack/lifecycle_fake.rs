@@ -21,10 +21,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod graphs;
 mod port;
 mod prefix;
 mod stack;
 
+pub(crate) use graphs::{Bank, GraphBook, Refusals};
 pub(crate) use prefix::{FakeBlock, FakeState};
 pub(crate) use stack::FakeStack;
 
@@ -34,6 +36,8 @@ pub(crate) const VOCAB: u32 = 248_320;
 /// The prefix cache's grid and block size in the fake (the smallest the cache admits).
 pub(crate) const GRID: usize = 256;
 const CELLS: usize = 1 << 16;
+/// Where the fake's QSA owners stand at first.
+const OWNERS_AT: u64 = 0x10_0000;
 const FIRST: i32 = 33;
 const SPAN: i32 = 90;
 

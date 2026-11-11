@@ -95,21 +95,21 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     pub fn window_residual_rows(&self) -> Result<(usize, usize, Vec<f32>)> {
         self.require_completed_window()?;
         let bank = self.bank()?;
-        let t = bank.last_t;
+        let t = bank.staged.t;
         let g = bank.geometry();
         let bytes_len =
             [t, g.hc, g.n, 4].iter().try_fold(1usize, |n, &x| n.checked_mul(x)).ok_or(Error::InvalidSize)?;
         let s = bank.physical.layout.span("R")?;
         let span = arena_span(bank, s.offset, bytes_len)?;
         let bytes = read_device_bytes(bank.physical.context, span, bytes_len)?;
-        Ok((t, bank.last_position, decode_f32s(&bytes, bytes_len / 4)?))
+        Ok((t, bank.staged.position, decode_f32s(&bytes, bytes_len / 4)?))
     }
     /// Bring-up diagnostic: the `dbg_ladder` frames (96 x rows x hc*n f32, frame = 2*layer + half) of the last
     /// completed window, `None` when the region was not laid out (LELEKA_TRACE_LADDER unset at bank creation).
     pub fn window_ladder_rows(&self) -> Result<Option<Vec<f32>>> {
         self.require_completed_window()?;
         let bank = self.bank()?;
-        let t = bank.last_t;
+        let t = bank.staged.t;
         let g = bank.geometry();
         let row = g.hc * g.n;
         let Ok(s) = bank.physical.layout.span("dbg_ladder") else { return Ok(None) };

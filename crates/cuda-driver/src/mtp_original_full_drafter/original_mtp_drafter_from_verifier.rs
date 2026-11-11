@@ -13,14 +13,6 @@ impl OriginalMtpFullPolicy {
     pub(super) fn for_capture(&self, j: usize, coupled: bool) -> Self {
         let k = &self.kv;
         Self {
-            native_router: self.native_router,
-            legacy_router_mode: self.legacy_router_mode,
-            native_shared_scalar: self.native_shared_scalar,
-            native_combine: self.native_combine,
-            old_grouped_s2: self.old_grouped_s2,
-            native_final_gr: self.native_final_gr,
-            fp32_final_gr: self.fp32_final_gr,
-            gr: self.gr,
             kv: DraftKvPolicy {
                 disabled: k.disabled,
                 hybrid: k.hybrid,
@@ -38,6 +30,7 @@ impl OriginalMtpFullPolicy {
                 mscale: k.mscale,
             },
             coupled_j: if coupled { Some(j as u8) } else { None },
+            ..*self
         }
     }
 }

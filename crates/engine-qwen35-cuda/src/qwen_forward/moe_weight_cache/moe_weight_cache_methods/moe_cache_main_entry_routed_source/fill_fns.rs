@@ -142,7 +142,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         charged_bytes: usize,
     ) -> Result<EncodedWeight<'ctx>> {
         let Some((format, expected)) = dual else {
-            return Ok(EncodedWeight::Raw(self.upload(&bytes)?));
+            return Ok(EncodedWeight::Raw(DeviceRef::from_buffer(self.upload(&bytes)?)));
         };
         let built = self.context.mmq_weights(format, &bytes);
         self.admit_dual_weight(built, (format, expected), (bytes.len(), charged_bytes))
@@ -157,7 +157,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         charged_bytes: usize,
     ) -> Result<EncodedWeight<'ctx>> {
         let Some((format, expected)) = dual else {
-            return Ok(EncodedWeight::Raw(self.upload(&bytes)?));
+            return Ok(EncodedWeight::Raw(DeviceRef::from_buffer(self.upload(&bytes)?)));
         };
         let raw_bytes = bytes.len();
         let shape = gate_up_shape(key)?;

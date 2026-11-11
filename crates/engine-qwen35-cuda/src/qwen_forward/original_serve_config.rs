@@ -177,7 +177,7 @@ impl RopeConstants {
             magnitude: args.attn_factor,
         }
     }
-    pub(in crate::qwen_forward) fn verify_rope<'a, 'ctx>(&self) -> OriginalVerifyRope<'a, 'ctx> {
+    pub(in crate::qwen_forward) fn verify_rope<'ctx>(&self) -> OriginalVerifyRope<'ctx> {
         OriginalVerifyRope {
             theta_scale: self.theta_scale,
             freq_scale: self.freq_scale,
@@ -222,6 +222,8 @@ pub(in crate::qwen_forward) fn mtp_full_policy(rope: &RopeConstants) -> Original
         gr: mtp_gr_variant(),
         kv: rope.draft_kv(),
         coupled_j: None,
+        chain_pipeline: crate::settings::process().serve.draft_chain_pipeline,
+        check_merge: crate::settings::process().serve.draft_check_merge,
     }
 }
 pub(in crate::qwen_forward) fn mtp_scalar_policy(rope: &RopeConstants) -> OriginalMtpScalarPolicy {

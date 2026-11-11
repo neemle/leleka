@@ -20,7 +20,7 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier,
+    Context, DeviceBuffer, DeviceRef, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier,
     OriginalVerifyExpertFormats, OriginalVerifyQsaJournal, OriginalVerifyResources, OriginalVerifyWindowPolicy,
     OriginalVerifyWindowResources,
 };
@@ -32,6 +32,12 @@ pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES 
 /// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates,
 /// docs/upstream-port-plan.md row 2.5).
 const QSA_CLUSTER_DEFAULT: bool = true;
+
+/// Whether the decode top-k is asked to run as a thread-block cluster (`LELEKA_QSA_CLUSTER`, else the default): part of
+/// the key of a kept decode graph set, because the graph holds the kernel choice.
+pub(in crate::qwen_forward) fn cluster_topk_requested() -> bool {
+    leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT)
+}
 
 /// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -84,9 +90,9 @@ pub(in crate::qwen_forward) fn driver_error(error: &leleka_cuda_driver::Error) -
 type QsaOwners<'ctx> = [Option<(OriginalQsaResidentIndex<'ctx>, OriginalQsaMappedJournal<'ctx>)>; 48];
 
 /// The verifier plus the one extra reference to the QSA journal that lets the owners be recovered.
-pub(in crate::qwen_forward) struct DecodeResources<'a, 'ctx> {
-    pub(in crate::qwen_forward) verifier: OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>,
-    pub(in crate::qwen_forward) qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>,
+pub(in crate::qwen_forward) struct DecodeResources<'ctx> {
+    pub(in crate::qwen_forward) verifier: OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>>,
+    pub(in crate::qwen_forward) qsa: Rc<OriginalVerifyQsaJournal<'ctx>>,
     /// Model layer index of journal layer `i` (the owners were handed over in ascending slot order).
     pub(in crate::qwen_forward) slots: [usize; 12],
 }
@@ -166,7 +172,7 @@ fn gdn_layer_priors<'p>(binding: &ModelBinding, base: &'p OriginalVerifiedBase<'
 /// Upload the session's PLE prior into the device history image the commit graph keeps current.
 pub(in crate::qwen_forward) fn seed_ple_history<'ctx>(
     base: &OriginalVerifiedBase<'_>,
-    ple_history: &mut DeviceBuffer<'ctx>,
+    ple_history: &DeviceRef<'ctx>,
 ) -> std::result::Result<(), ServeFailure> {
     let ple = base.ple.as_ref().ok_or(Error::IdentityMismatch)?;
     if ple.history().len() != PLE_HISTORY_VALUES || ple_history.len() != PLE_HISTORY_BYTES {
@@ -177,7 +183,7 @@ pub(in crate::qwen_forward) fn seed_ple_history<'ctx>(
     for value in ple.history() {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    ple_history.copy_from(&bytes)?;
+    ple_history.copy_from_shared(&bytes)?;
     Ok(())
 }
 
@@ -201,7 +207,7 @@ pub(in crate::qwen_forward) struct VerifyWeights<'a, 'ctx> {
     pub(in crate::qwen_forward) moe: &'a MoeWeightCache<'ctx>,
     pub(in crate::qwen_forward) shared: &'a SharedKeys,
     pub(in crate::qwen_forward) formats: &'a OriginalVerifyExpertFormats,
-    pub(in crate::qwen_forward) ple_scratch: &'a DeviceBuffer<'ctx>,
+    pub(in crate::qwen_forward) ple_scratch: &'a DeviceRef<'ctx>,
 }
 
 /// What `assemble` reads: the borrowed weights and constants of one decode phase. `ple_history` must already hold the
@@ -212,7 +218,7 @@ pub(in crate::qwen_forward) struct AssembleInputs<'x, 'a, 'ctx> {
     pub(in crate::qwen_forward) weights: &'x VerifyWeights<'a, 'ctx>,
     pub(in crate::qwen_forward) output: &'x OriginalNativeOutput<'ctx>,
     pub(in crate::qwen_forward) base: &'x OriginalVerifiedBase<'ctx>,
-    pub(in crate::qwen_forward) ple_history: &'a DeviceBuffer<'ctx>,
+    pub(in crate::qwen_forward) ple_history: &'a DeviceRef<'ctx>,
     pub(in crate::qwen_forward) rope: &'x RopeConstants,
     pub(in crate::qwen_forward) blobs: &'x ExpertBlobSizes,
     pub(in crate::qwen_forward) max_cells: usize,
@@ -227,7 +233,7 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
         owners: QsaOwners<'ctx>,
         max_t: usize,
         after_prepare: &mut impl FnMut() -> std::result::Result<(), Error>,
-    ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
+    ) -> std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>> {
         let (prepared, owners) = self.prepare(owners, max_t, after_prepare)?;
         self.record(prepared, owners, max_t)
     }
@@ -240,7 +246,7 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
         mut owners: QsaOwners<'ctx>,
         max_t: usize,
         after_prepare: &mut impl FnMut() -> std::result::Result<(), Error>,
-    ) -> std::result::Result<(Prepared<'a, 'ctx>, QsaOwners<'ctx>), AssembleFailure<'ctx>> {
+    ) -> std::result::Result<(Prepared<'ctx>, QsaOwners<'ctx>), AssembleFailure<'ctx>> {
         let refused = |failure, owners| AssembleFailure { failure, owners: Some(owners), window_cap: None };
         // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
         // first append, so a ONE-token prompt on a fresh stack reaches the capture with none: initialise it here
@@ -265,10 +271,10 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
     /// From here the owners move into the journal; a failure gives them back when the journal can.
     fn record(
         &self,
-        prepared: Prepared<'a, 'ctx>,
+        prepared: Prepared<'ctx>,
         owners: QsaOwners<'ctx>,
         max_t: usize,
-    ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
+    ) -> std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>> {
         let (geometry, mut canonical, gamma) = prepared;
         let (slots, indices, mapped) = split_owners(owners)?;
         let p = super::original_serve_profile::span("assemble.qsa_journal");
@@ -311,8 +317,8 @@ fn ensure_resolvers<'ctx>(
 
 /// Close the verifier (drains both streams, drops every graph and aggregate) and take the physical QSA
 /// owners back from the journal.
-pub(in crate::qwen_forward) fn disassemble<'a, 'ctx>(
-    resources: DecodeResources<'a, 'ctx>,
+pub(in crate::qwen_forward) fn disassemble<'ctx>(
+    resources: DecodeResources<'ctx>,
 ) -> std::result::Result<QsaOwners<'ctx>, ServeFailure> {
     let DecodeResources { verifier, qsa, slots } = resources;
     let closed = verifier.close();
@@ -324,8 +330,17 @@ pub(in crate::qwen_forward) fn disassemble<'a, 'ctx>(
     }
 }
 
-fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize; 12]) -> Option<QsaOwners<'ctx>> {
+fn recover<'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'ctx>>, slots: [usize; 12]) -> Option<QsaOwners<'ctx>> {
     let (indices, mapped) = OriginalVerifyQsaJournal::into_owners(qsa).ok()?;
+    place_owners(slots, indices, mapped)
+}
+
+/// The twelve resident layers at their slots of the executor's forty-eight.
+fn place_owners<'ctx>(
+    slots: [usize; 12],
+    indices: [OriginalQsaResidentIndex<'ctx>; 12],
+    mapped: [OriginalQsaMappedJournal<'ctx>; 12],
+) -> Option<QsaOwners<'ctx>> {
     let mut owners: QsaOwners<'ctx> = std::array::from_fn(|_| None);
     for ((slot, index), kv) in slots.into_iter().zip(indices).zip(mapped) {
         *owners.get_mut(slot)? = Some((index, kv));
@@ -334,7 +349,9 @@ fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize;
 }
 
 mod assemble_parts;
+mod held;
 use assemble_parts::{Prepared, RecordEnv, capture_verifier, split_owners};
+pub(in crate::qwen_forward) use held::RearmSeed;
 
 #[cfg(test)]
 mod tests;

@@ -70,6 +70,10 @@ pub(crate) struct PrefixConfig {
     pub(crate) policy: PolicyParams,
     /// The laptop profile of `auto` (smaller floor and ceiling).
     pub(crate) laptop: bool,
+    /// `LELEKA_PREFIX_PARK_ASYNC`: the checkpoint at the end of the decode (`TailMode::Reply`) is not taken inside the
+    /// request but when the stack runs `after_response`, right after the response was published and before the next
+    /// request (default off).
+    pub(crate) defer_decode_tail: bool,
 }
 
 /// What the binding needs from the stack's owners.
@@ -123,12 +127,21 @@ pub(super) enum ChunkOutcome {
     Rejected(Reject),
     /// The host is short of memory: nothing was built.
     LowMemory,
+    /// The end-of-decode checkpoint is left for `after_response` (`PrefixConfig::defer_decode_tail`).
+    Deferred,
     Admitted {
         tokens: usize,
         new_blocks: usize,
         bytes: usize,
         park_ms: f64,
     },
+}
+
+/// The end-of-decode checkpoint a request left for after its response: the tokens the session holds and the prompt-end
+/// checkpoint that stays (`Req::limit`, which `finish` forgets).
+struct PendingTail {
+    consumed: Vec<i32>,
+    keep: Option<usize>,
 }
 
 struct Req {
@@ -146,6 +159,8 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     store: PrefixStore<S, B>,
     live: Vec<i32>,
     req: Option<Req>,
+    /// The end-of-decode checkpoint the last request deferred; dropped by the next `begin` and by `invalidate`.
+    pending_tail: Option<PendingTail>,
     /// Sizes measured on the last real payloads (the estimates for the next admission).
     seen_state_bytes: Option<usize>,
     seen_block_bytes: Option<usize>,

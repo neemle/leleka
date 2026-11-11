@@ -44,6 +44,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         copy: &mut OriginalGpuStream<'ctx>,
     ) -> Result<()> {
         let (layout, cap, ids) = self.plan_preflight(cache, copy)?;
+        super::plan_tier_tally::tally(self.layer, plan, &ids);
         let vram = self.plan_vram(plan, cache, &ids)?;
         let stride = self.check_pcie(plan, pcie.as_ref(), &ids)?;
         let staging = self.staging_base(plan)?;

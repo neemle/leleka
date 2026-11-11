@@ -71,3 +71,12 @@ fn a_corrupt_plan_is_refused_not_repaired() {
     // more entries than the block holds
     assert!(encode_plan_block(&layout, PlanEntryShape { cap: 40, k: 10, n_entries: 50 }, &[], &[]).is_err());
 }
+
+#[test]
+fn flag_b_waits_for_the_staging_copies_only_for_a_dma_group_with_a_pcie_source() {
+    use plan_phases::{FlagBRoute::*, flag_b_route};
+    assert_eq!(flag_b_route(false, true), BehindStagingCopies, "DMA with a source: behind the copies");
+    assert_eq!(flag_b_route(false, false), AtOnce, "no PCIe source: at once");
+    assert_eq!(flag_b_route(true, true), AtOnce, "copy kernel: the graph stages, flag B at once");
+    assert_eq!(flag_b_route(true, false), AtOnce);
+}

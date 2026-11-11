@@ -57,6 +57,8 @@ fn full_policy() -> OriginalMtpFullPolicy {
         gr: OriginalMtpGrVariant::Plain,
         kv: DraftKvPolicy::original_int8(1e7f32.powf(-2.0 / 64.0)),
         coupled_j: None,
+        chain_pipeline: false,
+        check_merge: false,
     }
 }
 impl<'ctx> Replay<'ctx> {
@@ -109,7 +111,7 @@ impl<'ctx> Replay<'ctx> {
         Some((window.selection, completed))
     }
     /// The reads `OriginalServeHost::publish_committed` / `settle_state` make after a commit.
-    fn reads<'w>(&mut self, verifier: &mut Verifier<'w, 'ctx>, qsa_journal: &Rc<OriginalVerifyQsaJournal<'w, 'ctx>>) {
+    fn reads<'w>(&mut self, verifier: &mut Verifier<'w, 'ctx>, qsa_journal: &Rc<OriginalVerifyQsaJournal<'ctx>>) {
         let _ = step!("verifier.accepted_tokens", verifier.accepted_tokens().map(|a| a.len()));
         let publish_ws = &mut self.publish_ws;
         self.last_checkpoint = step!(
@@ -174,7 +176,7 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         request: usize,
         verifier: &mut Verifier<'w, 'ctx>,
         drafting: Drafting<'_, 'ctx>,
-        qsa_journal: &Rc<OriginalVerifyQsaJournal<'w, 'ctx>>,
+        qsa_journal: &Rc<OriginalVerifyQsaJournal<'ctx>>,
     ) -> Option<Kept<'ctx>> {
         let Drafting { mtp, reset_snapshot } = drafting;
         let mut replay = Replay::start(self.context)?;

@@ -160,6 +160,21 @@ binary measures old against new.
 | element-parallel dequantization (GDN, QSA) | `LELEKA_PREFILL_FAST_DEQUANT=0` | one thread per 32 values, ~6 GB/s on the laptop |
 | GDN chunk starts from the mirror's device state | `LELEKA_PREFILL_GDN_MIRROR=0` | canonical host state converted and uploaded for every layer of every chunk |
 | two-barrier GDN recurrence (EXPERIMENTAL, off) | `LELEKA_PREFILL_FAST_REC=1` | `gdn_rec_cols_pipe_kernel` |
+| chunked tensor-core GDN recurrence (EXPERIMENTAL, LOSSY, off) | `LELEKA_PREFILL_GDN_TC=1` | `leleka_prefill_gdn_rec` / `_kh` for runs of >= 128 tokens; NOT bitwise, see below |
+
+Tensor-core GDN recurrence (`LELEKA_PREFILL_GDN_TC=1`, EXPERIMENTAL, LOSSY, off by default; ledger row U1). A port of Strata
+upstream `gdn_tc.cuh` (`strata-upstream/main` 504b1433): the recurrence of a prompt chunk in WY form, 32-token chunks, every product an
+f16x3 `mma.sync` (x = hi + lo, hi.hi + hi.lo + lo.hi, power-of-two scaling per chunk). New sealed asset `gdn_prefill_tc.cu` (group
+`gdn-prefill-tc`, kernels `leleka_gdn_tc_prep`, `_scan_t1`, `_scan_t2`; no sm_86 companion, the plan refuses cc < 12). Plan for the
+RTX 5090: the 99-KB split plan (97,808 bytes of dynamic shared memory), two value tiles per head (upstream 51567de1a: 96 blocks of
+128 threads from 96 SMs; the card has 170) and a prep of `chunks * 16` blocks of 256 threads. The scratch (942,272 bytes a chunk,
+60,305,408 for upstream's 64 chunks) is the prompt device's dequantization scratch, idle during the recurrence, so the super-block is
+55 chunks (1,760 tokens) and the switch costs no device memory. Dispatch: switch on, cc >= 12, >= 48 SMs, >= 97,808 bytes of
+opt-in shared memory, run of >= 128 tokens; anything else runs the sequential kernels unchanged (one stderr line says why). The state
+in/out, the readout and the non-finite state witness are those of `leleka_prefill_gdn_rec_kh`. Not bitwise equal (upstream first-token
+KL mean 0.0019, max 0.0125): the gate is `docs/quality-gate.md` (first-token KL / q_tail_gate / logprob envelope), never an identity
+probe. GPU checks: `gdn_tensor_core_scan_stays_within_the_gate_of_the_sequential_recurrence` (1e-4, upstream's gate) and
+`gdn_tensor_core_scan_timing_against_the_kh_recurrence` (synthetic); the end-to-end number is the `gdn` stage of the prefill profile.
 
 Input staging: the rows of a chunk (16 per token) are resolved against the cache map on the host, the packets of the
 misses are read in parallel (`pread`, up to 32 threads), and one kernel decodes all of them straight into the arena's
@@ -442,7 +457,7 @@ VRAM taken from the expert tier". **It is not.**
 8192-row loan; the lent slots are the last ones, so the rungs nest, and the refill is driven by the per-slot `NeedsRefill` state, so a small loan refills less with no other change. The stack opens with the
 rungs it can afford (`prompt loan ladder: ...` in the operator log). The arithmetic of a chunk does not depend on the arena capacity (buffers only); the gate is the hash of the final residual R of
 every chunk with and without the ladder (job p34: 24 requests of 9e3, arms `N = !notiers`, `T = !tiers`, static tier so the arms do identical work) and the paired A/B of TTFT (job p35, arms T N N T).
-**Off by default** (`LELEKA_PREFILL_LOAN_TIERS=1`, replay arm flag `!tiers`) until p34 passes; both jobs are queued behind the owner's disk-maintenance job (see the status in the report).
+**On in the shipped 5090 profiles** (`LELEKA_PREFILL_LOAN_TIERS=1` in `engine_env`; the engine default stays off, replay arm flag `!tiers`). Identity: the chunk residual hashes (PREFILL-R) of the ladder arm equal the full-loan arm (jobs id1-id4). Paired A/B on the lab holder (it held the FULL sealed memfd in both experiments: every holder window restarts the full seal, see the step ledger row M1), 10 blocks (`ab3` 5 + `prefill-ladder-ab-pairs-6-10` 5, same 30-request replay): session TTFT sum -3.0 s +-0.3 (CI excludes 0), median -104 ms per request, requests with at most 2048 new tokens -154 ms (faster in 19 of 19), above 2048 tokens -10 ms (no loss).
 
 Recommended once p34/p35 pass: `prefill_capacity: 8192` in the `rtx5090-32g` profile with the ladder on (cold re-reads at 4.4k tok/s, warm turns unchanged); the grid follows the capacity
 (`--prefix-cache-block` 0 = the chunk), the trade being the reuse granularity after a fork (up to 8192 tokens re-read instead of 2048: 67.9k vs 67.9k re-prefilled tokens in B2 vs A2, equal on this

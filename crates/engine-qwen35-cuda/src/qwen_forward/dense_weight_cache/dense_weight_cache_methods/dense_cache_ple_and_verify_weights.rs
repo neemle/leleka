@@ -53,21 +53,30 @@ impl<'ctx> DenseWeightCache<'ctx> {
         Err(Error::Unsupported(super::super::super::contract::Stage::Input))
     }
     pub(in super::super::super) fn ple_aux(&self, entry: &PleResident) -> Result<[&DeviceBuffer<'ctx>; 4]> {
+        let slots = self.ple_aux_slots(entry)?;
+        Ok([self.buffer(slots[0])?, self.buffer(slots[1])?, self.buffer(slots[2])?, self.buffer(slots[3])?])
+    }
+    /// The cache slots of the PLE norms and the causal convolution (`ple_aux` order).
+    pub(in super::super::super) fn ple_aux_slots(&self, entry: &PleResident) -> Result<[usize; 4]> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) {
             return Err(Error::IdentityMismatch);
         }
-        Ok([
-            self.buffer(entry.aux[0])?,
-            self.buffer(entry.aux[1])?,
-            self.buffer(entry.aux[2])?,
-            self.buffer(entry.aux[3])?,
-        ])
+        Ok(entry.aux)
     }
     pub(in super::super::super) fn gdn_matrix(
         &self,
         entry: &GdnResident,
         role: GdnMatrixRole,
     ) -> Result<(&DeviceBuffer<'ctx>, GdnMatrixKind)> {
+        let (index, kind) = self.gdn_matrix_slot(entry, role)?;
+        Ok((self.buffer(index)?, kind))
+    }
+    /// The cache slot and storage kind of one GDN matrix.
+    pub(in super::super::super) fn gdn_matrix_slot(
+        &self,
+        entry: &GdnResident,
+        role: GdnMatrixRole,
+    ) -> Result<(usize, GdnMatrixKind)> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) {
             return Err(Error::IdentityMismatch);
         }
@@ -78,28 +87,27 @@ impl<'ctx> DenseWeightCache<'ctx> {
             GdnMatrixRole::Beta => 3,
             GdnMatrixRole::Out => 4,
         };
-        let (index, kind) = entry.matrices[i];
-        Ok((self.buffer(index)?, kind))
+        Ok(entry.matrices[i])
     }
     pub(in super::super::super) fn gdn_aux(&self, entry: &GdnResident) -> Result<[&DeviceBuffer<'ctx>; 4]> {
+        let slots = self.gdn_aux_slots(entry)?;
+        Ok([self.buffer(slots[0])?, self.buffer(slots[1])?, self.buffer(slots[2])?, self.buffer(slots[3])?])
+    }
+    /// The cache slots of a GDN layer's conv, dt, a and norm tensors (`gdn_aux` order).
+    pub(in super::super::super) fn gdn_aux_slots(&self, entry: &GdnResident) -> Result<[usize; 4]> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) {
             return Err(Error::IdentityMismatch);
         }
-        Ok([
-            self.buffer(entry.aux[0])?,
-            self.buffer(entry.aux[1])?,
-            self.buffer(entry.aux[2])?,
-            self.buffer(entry.aux[3])?,
-        ])
+        Ok(entry.aux)
     }
     /// Ordered, retained operands for the native verifier's thirty-six GDN
     /// layers.  These are the cache's actual allocations: no host-side weight
     /// conversion or subrange projection is permitted at this boundary.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in super::super::super) fn original_verify_gdn_weights<'a>(
-        &'a self,
+    pub(in super::super::super) fn original_verify_gdn_weights(
+        &self,
         binding: &ModelBinding,
-    ) -> Result<[OriginalVerifyGdnWeights<'a, 'ctx>; 36]> {
+    ) -> Result<[OriginalVerifyGdnWeights<'ctx>; 36]> {
         self.check(binding)?;
         let mut retained = Vec::new();
         retained.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
@@ -112,27 +120,23 @@ impl<'ctx> DenseWeightCache<'ctx> {
         retained.try_into().map_err(|_| Error::InvalidDimension)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    fn original_verify_gdn_layer<'a>(
-        &'a self,
-        binding: &ModelBinding,
-        index: u32,
-    ) -> Result<OriginalVerifyGdnWeights<'a, 'ctx>> {
+    fn original_verify_gdn_layer(&self, binding: &ModelBinding, index: u32) -> Result<OriginalVerifyGdnWeights<'ctx>> {
         let resident = self.gdn(binding, index)?;
-        let (alpha, alpha_kind) = self.gdn_matrix(resident, GdnMatrixRole::Alpha)?;
-        let (beta, beta_kind) = self.gdn_matrix(resident, GdnMatrixRole::Beta)?;
+        let (alpha, alpha_kind) = self.gdn_matrix_slot(resident, GdnMatrixRole::Alpha)?;
+        let (beta, beta_kind) = self.gdn_matrix_slot(resident, GdnMatrixRole::Beta)?;
         if alpha_kind != GdnMatrixKind::Bf16 || beta_kind != GdnMatrixKind::Bf16 {
             return Err(Error::Unsupported(super::super::super::contract::Stage::Gdn));
         }
-        let aux = self.gdn_aux(resident)?;
-        Ok(OriginalVerifyGdnWeights { conv: aux[0], alpha, beta, dt: aux[1], a: aux[2], norm: aux[3] })
+        let [conv, dt, a, norm] = self.handles(self.gdn_aux_slots(resident)?)?;
+        Ok(OriginalVerifyGdnWeights { conv, alpha: self.handle(alpha)?, beta: self.handle(beta)?, dt, a, norm })
     }
     /// The twelve QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
     /// indexer append re-normalizes each raw index key with exactly these cache allocations.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in super::super::super) fn original_verify_qsa_gamma<'a>(
-        &'a self,
+    pub(in super::super::super) fn original_verify_qsa_gamma(
+        &self,
         binding: &ModelBinding,
-    ) -> Result<[&'a DeviceBuffer<'ctx>; 12]> {
+    ) -> Result<[DeviceRef<'ctx>; 12]> {
         self.check(binding)?;
         let mut gamma = Vec::new();
         gamma.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
@@ -142,20 +146,16 @@ impl<'ctx> DenseWeightCache<'ctx> {
             }
             let resident = self.qsa(binding, layer.index())?;
             // norms: [q, k, index q, index k]
-            gamma.push(self.qsa_norms(resident)?[3]);
+            gamma.push(self.handle(self.qsa_norm_slots(resident)?[3])?);
         }
         gamma.try_into().map_err(|_| Error::InvalidDimension)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    fn verify_gdn_projections<'a>(
-        &'a self,
-        binding: &ModelBinding,
-        layer: u32,
-    ) -> Result<OriginalVerifyGdnProjections<'a, 'ctx>> {
+    fn verify_gdn_projections(&self, binding: &ModelBinding, layer: u32) -> Result<OriginalVerifyGdnProjections<'ctx>> {
         let resident = self.gdn(binding, layer)?;
-        let matrix = |role| -> Result<OriginalVerifyNativeMatrix<'a, 'ctx>> {
-            let (buffer, kind) = self.gdn_matrix(resident, role)?;
-            Ok(OriginalVerifyNativeMatrix { kind: gdn_native_type(kind)?, buffer })
+        let matrix = |role| -> Result<OriginalVerifyNativeMatrix<'ctx>> {
+            let (slot, kind) = self.gdn_matrix_slot(resident, role)?;
+            Ok(OriginalVerifyNativeMatrix { kind: gdn_native_type(kind)?, buffer: self.handle(slot)? })
         };
         Ok(OriginalVerifyGdnProjections {
             qkv: matrix(GdnMatrixRole::Qkv)?,
@@ -164,15 +164,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         })
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    fn verify_qsa_projections<'a>(
-        &'a self,
-        binding: &ModelBinding,
-        layer: u32,
-    ) -> Result<OriginalVerifyQsaProjections<'a, 'ctx>> {
+    fn verify_qsa_projections(&self, binding: &ModelBinding, layer: u32) -> Result<OriginalVerifyQsaProjections<'ctx>> {
         let resident = self.qsa(binding, layer)?;
-        let matrix = |role| -> Result<OriginalVerifyNativeMatrix<'a, 'ctx>> {
-            let (buffer, kind) = self.qsa_matrix(resident, role)?;
-            Ok(OriginalVerifyNativeMatrix { kind: qsa_native_type(kind)?, buffer })
+        let matrix = |role| -> Result<OriginalVerifyNativeMatrix<'ctx>> {
+            let (slot, kind) = self.qsa_matrix_slot(resident, role)?;
+            Ok(OriginalVerifyNativeMatrix { kind: qsa_native_type(kind)?, buffer: self.handle(slot)? })
         };
         Ok(OriginalVerifyQsaProjections {
             k: matrix(QsaMatrixRole::K)?,
@@ -182,14 +178,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
         })
     }
     /// The native-format (GGUF block) MMVQ projection matrices of the 36 GDN and 12 QSA
-    /// layers for the literal Verifier window: the cache's own allocations, borrowed.
+    /// layers for the literal Verifier window: shared handles to the cache's own allocations.
     /// A matrix the cache holds as BF16 has no native MMVQ owner and is refused.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in super::super::super) fn original_verify_projections<'a>(
-        &'a self,
+    pub(in super::super::super) fn original_verify_projections(
+        &self,
         binding: &ModelBinding,
         geometry: &OriginalVerifyGeometry,
-    ) -> Result<OriginalVerifyProjBinding<'a, 'ctx>> {
+    ) -> Result<OriginalVerifyProjBinding<'ctx>> {
         self.check(binding)?;
         let mut gdn = Vec::new();
         let mut qsa = Vec::new();
@@ -208,6 +204,15 @@ impl<'ctx> DenseWeightCache<'ctx> {
         entry: &QsaResident,
         role: QsaMatrixRole,
     ) -> Result<(&DeviceBuffer<'ctx>, QsaMatrixKind)> {
+        let (index, kind) = self.qsa_matrix_slot(entry, role)?;
+        Ok((self.buffer(index)?, kind))
+    }
+    /// The cache slot and storage kind of one QSA matrix.
+    pub(in super::super::super) fn qsa_matrix_slot(
+        &self,
+        entry: &QsaResident,
+        role: QsaMatrixRole,
+    ) -> Result<(usize, QsaMatrixKind)> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) {
             return Err(Error::IdentityMismatch);
         }
@@ -219,19 +224,18 @@ impl<'ctx> DenseWeightCache<'ctx> {
             QsaMatrixRole::IndexK => 4,
             QsaMatrixRole::Out => 5,
         };
-        let (index, kind) = entry.matrices[i];
-        Ok((self.buffer(index)?, kind))
+        Ok(entry.matrices[i])
     }
     pub(in super::super::super) fn qsa_norms(&self, entry: &QsaResident) -> Result<[&DeviceBuffer<'ctx>; 4]> {
+        let slots = self.qsa_norm_slots(entry)?;
+        Ok([self.buffer(slots[0])?, self.buffer(slots[1])?, self.buffer(slots[2])?, self.buffer(slots[3])?])
+    }
+    /// The cache slots of a QSA layer's q, k, indexer-q and indexer-k norms (`qsa_norms` order).
+    pub(in super::super::super) fn qsa_norm_slots(&self, entry: &QsaResident) -> Result<[usize; 4]> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) {
             return Err(Error::IdentityMismatch);
         }
-        Ok([
-            self.buffer(entry.norms[0])?,
-            self.buffer(entry.norms[1])?,
-            self.buffer(entry.norms[2])?,
-            self.buffer(entry.norms[3])?,
-        ])
+        Ok(entry.norms)
     }
 }
 

@@ -32,3 +32,5 @@ use enable_types::Rng;
 mod gdn_recurrence_equals_the_original;
 #[path = "prefill_stage_gdn_gpu/gdn_stage_kernels_equal.rs"]
 mod gdn_stage_kernels_equal;
+#[path = "prefill_stage_gdn_gpu/gdn_tensor_core_scan_parity.rs"]
+mod gdn_tensor_core_scan_parity;

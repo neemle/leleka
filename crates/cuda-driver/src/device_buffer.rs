@@ -24,6 +24,12 @@ impl DeviceBuffer<'_> {
         Ok(staging)
     }
     pub fn copy_from(&mut self, input: &[u8]) -> Result<()> {
+        self.copy_from_shared(input)
+    }
+    /// `copy_from` through a shared borrow, for a buffer behind a `DeviceRef` (the PLE history image the held
+    /// verify graphs read in place): the same staging, copy and synchronisation, so the caller keeps the device idle
+    /// of other writers to the buffer.
+    pub fn copy_from_shared(&self, input: &[u8]) -> Result<()> {
         let mut staging = self.staging(input.len())?;
         staging.copy_from_slice(input);
         self.copy_staged(staging, false).map(|_| ())
@@ -73,24 +79,33 @@ impl DeviceBuffer<'_> {
     /// synchronization with the same poisoning/leak rule as whole-buffer reads;
     /// a failed synchronization never returns its bytes.
     pub fn copy_to_range(&self, offset: usize, output: &mut [u8]) -> Result<()> {
+        let staging = self.copy_range_staged(offset, output.len())?;
+        output.copy_from_slice(&staging);
+        Ok(())
+    }
+    /// `copy_to_range` that hands the completed staging over instead of copying it into a second buffer: the same
+    /// transfer, synchronization and poisoning/leak rule, the same bytes, one allocation and one copy fewer.
+    pub fn copy_to_range_owned(&self, offset: usize, bytes: usize) -> Result<Vec<u8>> {
+        self.copy_range_staged(offset, bytes)
+    }
+    fn copy_range_staged(&self, offset: usize, bytes: usize) -> Result<Vec<u8>> {
         if self.context.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
-        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(self.bytes, offset, output.len())?;
+        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(self.bytes, offset, bytes)?;
         let mut staging = Vec::new();
-        staging.try_reserve_exact(output.len()).map_err(|_| Error::HostAllocation)?;
-        staging.resize(output.len(), 0);
+        staging.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
+        staging.resize(bytes, 0);
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_to(handle, &mut staging);
         let sync = self.context.driver.api.synchronize();
         if sync.is_err() {
             self.context.poisoned.set(true);
             std::mem::forget(staging);
-            return combine(combine(copy, sync), guard.finish());
+            return combine(combine(copy, sync), guard.finish()).map(|()| Vec::new());
         }
         combine(copy, guard.finish())?;
-        output.copy_from_slice(&staging);
-        Ok(())
+        Ok(staging)
     }
     pub fn copy_to(&self, output: &mut [u8]) -> Result<()> {
         let staging = self.staging(output.len())?;

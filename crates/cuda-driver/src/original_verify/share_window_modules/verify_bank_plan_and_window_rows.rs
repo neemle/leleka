@@ -78,15 +78,15 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     }
     /// Fixed real layer operands and borrowed source weights remain alive inside
     /// the graph aggregate. No host-made readiness or arbitrary handles enter.
-    pub fn gdn_journal<'a>(
+    pub fn gdn_journal(
         &self,
         canonical: &mut OriginalVerifyCanonicalGdn<'ctx>,
-        weights: [OriginalVerifyGdnWeights<'a, 'ctx>; 36],
-        ple: Option<&'a DeviceBuffer<'ctx>>,
-    ) -> Result<OriginalVerifyGdnJournal<'a, 'ctx>> {
+        weights: [OriginalVerifyGdnWeights<'ctx>; 36],
+        ple: Option<DeviceRef<'ctx>>,
+    ) -> Result<OriginalVerifyGdnJournal<'ctx>> {
         let (owned, arena) = self.journal_buffers(canonical)?;
         self.check_journal_weights(&weights, owned, arena)?;
-        if let Some(history) = ple {
+        if let Some(history) = &ple {
             self.check_journal_ple(history, owned, arena)?;
         }
         Ok(OriginalVerifyGdnJournal {
@@ -114,18 +114,18 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     /// Every layer operand fits its size and overlaps neither the canonical buffer nor the arena.
     fn check_journal_weights(
         &self,
-        weights: &[OriginalVerifyGdnWeights<'_, 'ctx>; 36],
+        weights: &[OriginalVerifyGdnWeights<'ctx>; 36],
         owned: &DeviceBuffer<'ctx>,
         arena: &DeviceBuffer<'ctx>,
     ) -> Result<()> {
         for w in weights {
             for (b, n) in [
-                (w.conv, 10240 * 4 * 4),
-                (w.alpha, 48 * 2560 * 2),
-                (w.beta, 48 * 2560 * 2),
-                (w.dt, 48 * 4),
-                (w.a, 48 * 4),
-                (w.norm, 128 * 4),
+                (&w.conv, 10240 * 4 * 4),
+                (&w.alpha, 48 * 2560 * 2),
+                (&w.beta, 48 * 2560 * 2),
+                (&w.dt, 48 * 4),
+                (&w.a, 48 * 4),
+                (&w.norm, 128 * 4),
             ] {
                 admit(self.physical.context, b, n)?;
                 if handle(b)?.overlaps(n, handle(owned)?, owned.len())
@@ -220,13 +220,13 @@ impl<'ctx> OriginalVerifyWindow<'ctx> {
     }
 }
 /// The journal resolves arena spans for the pure window plans.
-impl kernels::ArenaMap for OriginalVerifyGdnJournal<'_, '_> {
+impl kernels::ArenaMap for OriginalVerifyGdnJournal<'_> {
     fn span(&self, name: &str, offset: usize, bytes: usize) -> Result<u64> {
         self.physical.span(name, offset, bytes)
     }
 }
-impl resources::Sealed for OriginalVerifyGdnJournal<'_, '_> {}
-impl OriginalGraphResources for OriginalVerifyGdnJournal<'_, '_> {
+impl resources::Sealed for OriginalVerifyGdnJournal<'_> {}
+impl OriginalGraphResources for OriginalVerifyGdnJournal<'_> {
     fn validate_context(&self, c: &Context<'_>) -> Result<()> {
         self.physical.validate(c)?;
         self.canonical.validate_context(c)

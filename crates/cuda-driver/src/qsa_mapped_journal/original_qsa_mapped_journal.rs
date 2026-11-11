@@ -189,17 +189,20 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     pub const HOST_PAGE_BYTES: usize = QSA_PROMPT_HOST_PAGE_BYTES;
     /// Copy the pages `first_page..first_page + pages` of the reachable prefix out of the host image.
     pub fn export_pages(&self, first_page: usize, pages: usize, out: &mut Vec<u8>) -> Result<()> {
-        self.validate_context(self.owner.context)?;
-        // whole pages up to the one holding the last reachable cell (a request-end checkpoint ends inside a page)
-        if pages == 0 || first_page.checked_add(pages).is_none_or(|e| e > self.end.div_ceil(4)) {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.check_export(first_page, pages)?;
         // the GPU wrote these cells through the mapped alias; every public writer drains, this keeps the read ordered
         // after it
-        self.owner.context.synchronize()?;
+        {
+            let _p = crate::host_profile::span("export.sync");
+            self.owner.context.synchronize()?;
+        }
         out.clear();
-        out.try_reserve_exact(pages * Self::HOST_PAGE_BYTES).map_err(|_| Error::HostAllocation)?;
-        out.resize(pages * Self::HOST_PAGE_BYTES, 0);
+        {
+            let _p = crate::host_profile::span("export.alloc");
+            out.try_reserve_exact(pages * Self::HOST_PAGE_BYTES).map_err(|_| Error::HostAllocation)?;
+            out.resize(pages * Self::HOST_PAGE_BYTES, 0);
+        }
+        let _p = crate::host_profile::span("export.copy");
         let m = self.owner.mapped.as_ref().ok_or(Error::ContextPoisoned)?;
         let offsets = super::super::offsets()?;
         let mut at = 0;
@@ -209,6 +212,35 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
             at += n;
         }
         Ok(())
+    }
+    /// The journal is this context's and the pages lie in the reachable prefix: whole pages up to the one holding the
+    /// last reachable cell (a request-end checkpoint ends inside a page).
+    fn check_export(&self, first_page: usize, pages: usize) -> Result<()> {
+        self.validate_context(self.owner.context)?;
+        if pages == 0 || first_page.checked_add(pages).is_none_or(|e| e > self.end.div_ceil(4)) {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    /// `export_pages` for a caller that has drained the context since the last enqueue (one
+    /// `Context::synchronize` for all the layers of a park, not one per layer) and for a buffer that is only ever
+    /// written by the copy: the bytes are the same as `export_pages`, with no synchronize and no zero fill first.
+    /// With an undrained context the cells the GPU wrote last may not have landed: the caller owns that ordering.
+    pub fn export_pages_fast(&self, first_page: usize, pages: usize, out: &mut Vec<u8>) -> Result<()> {
+        self.check_export(first_page, pages)?;
+        let m = self.owner.mapped.as_ref().ok_or(Error::ContextPoisoned)?;
+        let offsets = super::super::offsets()?;
+        let _p = crate::host_profile::span("export.copy_fast");
+        crate::exact_fill::fill_exact(out, pages * Self::HOST_PAGE_BYTES, |dst| {
+            let mut rest = dst;
+            let mut written = 0;
+            for (i, &page) in super::super::PAGE.iter().enumerate() {
+                let (run, tail) = rest.split_at_mut(pages * page);
+                m.read_uninit(offsets[i] + first_page * page, run)?;
+                (written, rest) = (written + run.len(), tail);
+            }
+            Ok(written)
+        })
     }
     /// Put parked spans `(first_page, bytes)` back into the host image and make the journal's reachable prefix end at
     /// `end` cells: the cells below `end` that no span names must already hold the prefix (the caller's live-prefix

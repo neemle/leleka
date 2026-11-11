@@ -31,7 +31,7 @@ use super::proj::{
 use super::window_record::{HcHalf, Rows};
 use super::{OriginalVerifyGdnJournal, admit, handle};
 use crate::native_head::native_head_row_bytes;
-use crate::{Context, DeviceBuffer, Error, NativeHeadDispatch, Result};
+use crate::{Context, DeviceBuffer, DeviceRef, Error, NativeHeadDispatch, Result};
 
 // ------------------------------------------------------------------------------------------------
 // Geometry of the artifact (`fused_gr.cu` is compiled for exactly these)
@@ -275,49 +275,49 @@ pub(crate) struct HcReadPlan {
 
 /// The four buffers of one hc half: `norm` F32 `[hc*N]`, `down` BF16 `[hc_lr][hc*N]`, `up` BF16
 /// `[hc*N][hc_lr]`, `inject` BF16 `[hc][hc*N]`.
-pub struct HcHalfBuffers<'a, 'ctx> {
-    pub norm: &'a DeviceBuffer<'ctx>,
-    pub down: &'a DeviceBuffer<'ctx>,
-    pub up: &'a DeviceBuffer<'ctx>,
-    pub inject: &'a DeviceBuffer<'ctx>,
+pub struct HcHalfBuffers<'ctx> {
+    pub norm: DeviceRef<'ctx>,
+    pub down: DeviceRef<'ctx>,
+    pub up: DeviceRef<'ctx>,
+    pub inject: DeviceRef<'ctx>,
 }
-pub struct HcLayerBuffers<'a, 'ctx> {
-    pub attention: HcHalfBuffers<'a, 'ctx>,
-    pub ffn: HcHalfBuffers<'a, 'ctx>,
+pub struct HcLayerBuffers<'ctx> {
+    pub attention: HcHalfBuffers<'ctx>,
+    pub ffn: HcHalfBuffers<'ctx>,
 }
 /// `output_hc_norm.weight` / `output_hc_down.weight` / `output_hc_up.weight` (no injection).
-pub struct HcOutputBuffers<'a, 'ctx> {
-    pub norm: &'a DeviceBuffer<'ctx>,
-    pub down: &'a DeviceBuffer<'ctx>,
-    pub up: &'a DeviceBuffer<'ctx>,
+pub struct HcOutputBuffers<'ctx> {
+    pub norm: DeviceRef<'ctx>,
+    pub down: DeviceRef<'ctx>,
+    pub up: DeviceRef<'ctx>,
 }
-pub enum PleKeyBuffer<'a, 'ctx> {
+pub enum PleKeyBuffer<'ctx> {
     /// BF16 `[hc_dim][n_embd]` (`PLE_KEY_BF16_BYTES`).
-    Bf16(&'a DeviceBuffer<'ctx>),
+    Bf16(DeviceRef<'ctx>),
     /// A native GGUF key of ggml type `ty` (42, 18, 23, 8): `hc_dim` rows of `n_embd`.
-    Native { ty: u32, data: &'a DeviceBuffer<'ctx> },
+    Native { ty: u32, data: DeviceRef<'ctx> },
 }
 /// The PLE weights and state of the layer-1 block. `history` must be the SAME buffer the verify
 /// journal snapshots (`ss.ple.hist`).
-pub struct PleBuffers<'a, 'ctx> {
-    pub key: PleKeyBuffer<'a, 'ctx>,
-    pub value: &'a DeviceBuffer<'ctx>,
-    pub norm_key: &'a DeviceBuffer<'ctx>,
-    pub norm_query: &'a DeviceBuffer<'ctx>,
-    pub norm_conv: &'a DeviceBuffer<'ctx>,
-    pub conv1d: &'a DeviceBuffer<'ctx>,
+pub struct PleBuffers<'ctx> {
+    pub key: PleKeyBuffer<'ctx>,
+    pub value: DeviceRef<'ctx>,
+    pub norm_key: DeviceRef<'ctx>,
+    pub norm_query: DeviceRef<'ctx>,
+    pub norm_conv: DeviceRef<'ctx>,
+    pub conv1d: DeviceRef<'ctx>,
     /// At least `PLE_SCRATCH_BYTES` (`ss.ple.scratch`).
-    pub scratch: &'a DeviceBuffer<'ctx>,
-    pub history: &'a DeviceBuffer<'ctx>,
+    pub scratch: DeviceRef<'ctx>,
+    pub history: DeviceRef<'ctx>,
 }
 
 /// The weights of the GR family for the 48 layers, the final mixer and (optionally) the PLE block,
 /// validated for context and exact byte sizes.
-pub struct OriginalVerifyGrBinding<'a, 'ctx> {
+pub struct OriginalVerifyGrBinding<'ctx> {
     context: &'ctx Context<'ctx>,
-    layers: Vec<HcLayerBuffers<'a, 'ctx>>,
-    output: HcOutputBuffers<'a, 'ctx>,
-    ple: Option<PleBuffers<'a, 'ctx>>,
+    layers: Vec<HcLayerBuffers<'ctx>>,
+    output: HcOutputBuffers<'ctx>,
+    ple: Option<PleBuffers<'ctx>>,
 }
 
 #[cfg(test)]

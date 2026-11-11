@@ -19,7 +19,9 @@ const MMQ_GROUP: usize = 16;
 const MMQ_TAIL: usize = 4096;
 
 mod carve_parts;
+mod mmq_identity;
 use carve_parts::{merge_spans, take_kv_int8, take_kv_q4, take_ple};
+use mmq_identity::mmq_identity_words;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefillPhase {
@@ -327,7 +329,7 @@ impl PrefillLayoutOptions {
 
     fn take_mmq_groups(&self, a: &mut Alloc, t: usize) -> Result<()> {
         if self.mmq_any {
-            a.rows("ids_identity", t, K, 4)?;
+            a.take("ids_identity", mmq_identity_words(t)?, 4)?;
             let bounds = self.mmq_bounds_words()?;
             a.take("bounds_dev", bounds, 4)?;
             for (name, max) in [("grp_gu", self.mmq_gu_max), ("grp_d", self.mmq_down_max)] {

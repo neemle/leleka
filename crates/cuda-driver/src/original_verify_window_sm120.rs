@@ -76,12 +76,60 @@ pub(crate) fn gu_swiglu_entry(ty: u32) -> Option<&'static str> {
 pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = false;
 pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_MIXER: bool = false;
+pub(crate) const DEFAULT_ON_SIDE_QSA: bool = false;
+pub(crate) const DEFAULT_ON_SIDE_SHARED: bool = false;
+/// ACCEPT_ON_DEVICE: the finite verdict of the head logits is decided in the verify graph and read from a mapped word
+/// (vanilla's `logits_nonfinite_rows` flags), not by a scan launched, synchronised and copied back after the drain.
+pub(crate) const DEFAULT_ON_ACCEPT_ON_DEVICE: bool = false;
+/// The QSA prelude (K/V rows and indexer rows of a layer as one launch each, qsa/fused_prelude.rs).
+pub(crate) const DEFAULT_ON_FUSED_QSA_PRELUDE: bool = false;
+// claude/verify-gdn-fused-kernels (original_verify_window_gdn_fused.rs): both off until a paired A/B and identity
+pub(crate) const DEFAULT_ON_FUSED_GDN: bool = false;
+pub(crate) const DEFAULT_ON_GDN_AB_UNROLL: bool = false;
+
+/// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
+/// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
+/// expert stream).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SideBranches {
+    pub gdn: bool,
+    pub qsa: bool,
+    pub shared_expert: bool,
+}
+impl SideBranches {
+    pub const NONE: Self = Self { gdn: false, qsa: false, shared_expert: false };
+    /// Some part needs the side streams.
+    pub const fn any(self) -> bool {
+        self.gdn || self.qsa || self.shared_expert
+    }
+    /// The parts either side takes.
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            gdn: self.gdn || other.gdn,
+            qsa: self.qsa || other.qsa,
+            shared_expert: self.shared_expert || other.shared_expert,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sm120Switches {
     pub attn_daily: bool,
     pub gu_swiglu: bool,
     pub side_mixer: bool,
+    /// The QSA part of upstream's `STRATA_SIDE_MIXER=2`: the indexer chain and the query chain on side streams.
+    pub side_qsa: bool,
+    /// The shared expert on a side stream, beside the routed experts.
+    pub side_shared: bool,
+    /// `LELEKA_SM120_ACCEPT_ON_DEVICE`: the finite verdict of the head logits in the verify graph.
+    pub accept_on_device: bool,
+    /// `LELEKA_SM120_FUSED_QSA_PRELUDE`: the K/V rows and the indexer rows of a QSA layer as one launch each.
+    pub fused_qsa_prelude: bool,
+    // ---- claude/verify-gdn-fused-kernels
+    /// `LELEKA_SM120_FUSED_GDN`: a GDN layer's conv, a/b gates and step as one launch (`sm120_gdn_fused.cu`).
+    pub fused_gdn: bool,
+    /// `LELEKA_SM120_GDN_AB_UNROLL`: upstream `STRATA_SMALL_UNR` bit 1, the unrolled a/b projection kernel.
+    pub gdn_ab_unroll: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -117,11 +165,22 @@ impl Sm120Switches {
         // the kernels are sm_120 PTX (no sm_86 companion): a card below 12.x never takes a switch, whatever the
         // variable says
         let capable = major >= 12;
+        let switch = |variable: &str, default_on: bool| capable && one(&get, variable, sm120 && default_on);
         Self {
-            attn_daily: capable && one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY),
-            gu_swiglu: capable && one(&get, "LELEKA_SM120_GU_SWIGLU", sm120 && DEFAULT_ON_GU_SWIGLU),
-            side_mixer: capable && one(&get, "LELEKA_SM120_SIDE_MIXER", sm120 && DEFAULT_ON_SIDE_MIXER),
+            attn_daily: switch("LELEKA_SM120_ATTN_DAILY", DEFAULT_ON_ATTN_DAILY),
+            gu_swiglu: switch("LELEKA_SM120_GU_SWIGLU", DEFAULT_ON_GU_SWIGLU),
+            side_mixer: switch("LELEKA_SM120_SIDE_MIXER", DEFAULT_ON_SIDE_MIXER),
+            side_qsa: switch("LELEKA_SM120_SIDE_QSA", DEFAULT_ON_SIDE_QSA),
+            side_shared: switch("LELEKA_SM120_SIDE_SHARED", DEFAULT_ON_SIDE_SHARED),
+            accept_on_device: switch("LELEKA_SM120_ACCEPT_ON_DEVICE", DEFAULT_ON_ACCEPT_ON_DEVICE),
+            fused_qsa_prelude: switch("LELEKA_SM120_FUSED_QSA_PRELUDE", DEFAULT_ON_FUSED_QSA_PRELUDE),
+            fused_gdn: switch("LELEKA_SM120_FUSED_GDN", DEFAULT_ON_FUSED_GDN),
+            gdn_ab_unroll: switch("LELEKA_SM120_GDN_AB_UNROLL", DEFAULT_ON_GDN_AB_UNROLL),
         }
+    }
+    /// The side-stream parts these switches ask for.
+    pub const fn side_branches(self) -> SideBranches {
+        SideBranches { gdn: self.side_mixer, qsa: self.side_qsa, shared_expert: self.side_shared }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
         let s = Self::resolve(major, minor, |k| std::env::var(k).ok());
@@ -129,6 +188,12 @@ impl Sm120Switches {
             attn_daily: overridden(&OVERRIDE_ATTN_DAILY, s.attn_daily),
             gu_swiglu: overridden(&OVERRIDE_GU_SWIGLU, s.gu_swiglu),
             side_mixer: overridden(&OVERRIDE_SIDE_MIXER, s.side_mixer),
+            side_qsa: s.side_qsa,
+            side_shared: s.side_shared,
+            accept_on_device: s.accept_on_device,
+            fused_qsa_prelude: s.fused_qsa_prelude,
+            fused_gdn: s.fused_gdn,
+            gdn_ab_unroll: s.gdn_ab_unroll,
         }
     }
 }
@@ -187,6 +252,56 @@ mod tests {
         assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_MIXER", "1")])).side_mixer);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_MIXER", "0")])).side_mixer);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_PERF", "0")])).side_mixer);
+    }
+
+    #[test]
+    fn side_qsa_follows_its_own_variable_and_the_master_switch() {
+        assert_eq!(Sm120Switches::resolve(12, 0, env(&[])).side_qsa, DEFAULT_ON_SIDE_QSA);
+        assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_QSA", "1")])).side_qsa);
+        assert!(!Sm120Switches::resolve(8, 6, env(&[("LELEKA_SM120_SIDE_QSA", "1")])).side_qsa);
+        assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_QSA", "0")])).side_qsa);
+    }
+
+    #[test]
+    fn side_shared_follows_its_own_variable_and_the_branches_union() {
+        assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_SHARED", "1")])).side_shared);
+        assert!(!Sm120Switches::resolve(8, 6, env(&[("LELEKA_SM120_SIDE_SHARED", "1")])).side_shared);
+        const PAIR: [(&str, &str); 2] = [("LELEKA_SM120_SIDE_SHARED", "1"), ("LELEKA_SM120_SIDE_QSA", "1")];
+        let both = Sm120Switches::resolve(12, 0, env(&PAIR)).side_branches();
+        assert_eq!(both, SideBranches { gdn: false, qsa: true, shared_expert: true });
+        assert!(both.any() && !SideBranches::NONE.any());
+        let gdn = SideBranches { gdn: true, ..SideBranches::NONE };
+        assert_eq!(both.union(gdn), SideBranches { gdn: true, qsa: true, shared_expert: true });
+    }
+
+    #[test]
+    fn accept_on_device_is_off_by_default_and_follows_its_own_variable() {
+        const VAR: &str = "LELEKA_SM120_ACCEPT_ON_DEVICE";
+        let accept = |major, minor, e| Sm120Switches::resolve(major, minor, e).accept_on_device;
+        assert!(!DEFAULT_ON_ACCEPT_ON_DEVICE);
+        assert!(!accept(12, 0, env(&[])));
+        assert!(accept(12, 0, env(&[(VAR, "1")])));
+        assert!(accept(12, 0, env(&[(VAR, "on")])));
+        assert!(!accept(12, 0, env(&[(VAR, "0")])));
+        // the master switch only turns the default set off; an explicit variable still wins, as for the others
+        assert!(accept(12, 0, env(&[("LELEKA_SM120_PERF", "0"), (VAR, "1")])));
+        // the kernels are in the common PTX, but the switch follows the rule of the others: below 12.x never taken
+        assert!(!accept(8, 6, env(&[(VAR, "1")])));
+        // it is not a side-stream part
+        assert!(!Sm120Switches::resolve(12, 0, env(&[(VAR, "1")])).side_branches().any());
+    }
+
+    #[test]
+    fn fused_qsa_prelude_is_off_by_default_and_follows_its_own_variable() {
+        let on = |maj, min, e| Sm120Switches::resolve(maj, min, e).fused_qsa_prelude;
+        assert_eq!(on(12, 0, env(&[])), DEFAULT_ON_FUSED_QSA_PRELUDE);
+        assert!(!DEFAULT_ON_FUSED_QSA_PRELUDE && !on(12, 0, env(&[])));
+        assert!(on(12, 0, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "1")])));
+        assert!(!on(8, 6, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "1")])));
+        assert!(!on(12, 0, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "0")])));
+        // no other switch follows it
+        let all = Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_FUSED_QSA_PRELUDE", "1")]));
+        assert_eq!(Sm120Switches { fused_qsa_prelude: false, ..all }, Sm120Switches::default());
     }
 
     #[test]

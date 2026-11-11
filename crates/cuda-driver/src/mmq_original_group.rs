@@ -124,7 +124,7 @@ pub struct OriginalMmqOutput<'lease, 'layer, 'ctx> {
 mod copy_ring;
 use copy_ring::GatherDest;
 pub(crate) use copy_ring::prefetch_point;
-pub use copy_ring::{OriginalMmqCopySchedule, RingExperts};
+pub use copy_ring::{OriginalMmqCopySchedule, PrefetchSource, PrefetchTarget, RingExperts};
 
 // Closed global issuer consumer. Old per-layer/synchronous producers unchanged.
 #[path = "mmq_original_stream_all.rs"]

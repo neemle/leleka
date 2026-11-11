@@ -12,7 +12,9 @@ use super::super::prompt_device_rows::{
 use super::super::prompt_device_rows::{
     PromptDeviceFinal, PromptDeviceNormedRows, PromptDeviceRows, PromptDeviceSource,
 };
-use super::super::qsa_index::prompt_device::resident_device::{ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior};
+use super::super::qsa_index::prompt_device::resident_device::{
+    ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, SpanExport,
+};
 use super::super::session::original_prompt::draft::{OriginalDraftCheckpoint, OriginalDraftSession};
 use super::super::session::original_prompt::{
     OriginalPromptInput, OriginalPromptTxn, OriginalSessionCheckpoint, ParkedBlock, ParkedSession,

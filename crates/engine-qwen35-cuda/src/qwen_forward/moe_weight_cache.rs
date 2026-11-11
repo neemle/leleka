@@ -6,7 +6,7 @@ use crate::model_binding::qwen4exp_input::{
     MtpRole,
 };
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, MmqFormat, MmqWeights, MmqWorkspace, MtpInputWorkspace, RoutedFiniteStage,
+    Context, DeviceBuffer, DeviceRef, MmqFormat, MmqWeights, MmqWorkspace, MtpInputWorkspace, RoutedFiniteStage,
     RoutedGroupWorkspace, RoutedStageFiniteGuard,
 };
 use std::cell::{Cell, RefCell};
@@ -76,7 +76,9 @@ pub(crate) struct WeightCacheCounters {
 // One allocation per actual descriptor. Dual storage is shared by native and
 // experimental MMQ consumers; the native logical extent never exposes a view.
 enum EncodedWeight<'ctx> {
-    Raw(DeviceBuffer<'ctx>),
+    /// A shared handle: the verify window's assembly holds the shared-expert and router tensors in place across
+    /// requests, so an evicted entry's memory outlives the cache's book while a held assembly still has it.
+    Raw(DeviceRef<'ctx>),
     Dual(MmqFormat, MmqWeights<'ctx>),
 }
 #[derive(Clone, Copy)]
@@ -170,6 +172,9 @@ pub(crate) struct MoeWeightCache<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     adaptive_shared: Option<cache_profile::SharedPermanentPool>,
     age: u64,
+    /// The entries a held decode graph set reads in place, and how many of them were freed (`window_pins.rs`).
+    window_pins: RefCell<window_pins::WindowPins>,
+    raw_evictions: Cell<u64>,
     failed: Cell<bool>,
     bank: Option<Rc<DeviceBuffer<'ctx>>>,
     dense: Vec<Dense<'ctx>>,
@@ -351,6 +356,9 @@ pub(in crate::qwen_forward) use original_mtp_weights::{MtpHeadSources, RetainedO
 
 mod validate_ranked_profile;
 #[allow(unused_imports)]
+// pinning and the epoch are read by the decode graph reuse, which the stack does not wire yet
+#[allow(dead_code)]
+mod window_pins;
 use validate_ranked_profile::dual_layout;
 #[allow(unused_imports)]
 use validate_ranked_profile::integer_iq3_triplet;

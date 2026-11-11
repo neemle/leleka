@@ -13,10 +13,6 @@
     "params": 1
    }
   },
-  "test": {
-   "leleka-deploy": {
-    "fn_lines": 1
-   }
-  }
+  "test": {}
  }
 }

@@ -15,7 +15,7 @@ use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
 use super::window_plan::{gdn_index, qsa_index};
 use super::window_record::{Projection, QuantSource, Rows};
 use crate::native_head::native_head_row_bytes;
-use crate::{Context, DeviceBuffer};
+use crate::{Context, DeviceRef};
 use crate::{Error, NativeHeadDispatch, Result};
 
 #[path = "mtp_original_full_head_dispatch.rs"]

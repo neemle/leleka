@@ -133,6 +133,9 @@ impl<'a> QsaWindow<'a> {
     /// `qsa_kv_append`: one `kv_append_q8_step` per row into the resident pool (if the page is resident)
     /// and the host copy.
     pub fn kv_append(&self, q: usize, w: &QsaLayerAddrs, rows: Rows) -> Result<Vec<Launch>> {
+        if self.policy.fused_prelude {
+            return Ok(vec![self.kv_rows(q, w, rows)?]);
+        }
         let s = self.rows(q, rows, None)?;
         let g = &self.g;
         let (nkv, hd) = (g.kv_heads, g.head_dim);

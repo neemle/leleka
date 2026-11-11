@@ -163,17 +163,6 @@ fn only_the_server_profile_enables_the_mtp_draft_attention_switch() {
             .engine_env
             .contains_key("LELEKA_SM120_ATTN_DAILY_MTP")
     );
-    // lever 1 of the speed program: the main attention and the gate/up SwiGLU kernels of the same card, bitwise
-    // identical on the teacher-forced gate (docs/experiments/codex-compare-speed-gap.md), decode +1.85 % paired
-    for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
-        let profile = Profile::builtin(name).unwrap();
-        for key in ["LELEKA_SM120_ATTN_DAILY", "LELEKA_SM120_GU_SWIGLU"] {
-            assert_eq!(profile.engine_env.get(key).map(String::as_str), Some("1"), "{name} {key}");
-        }
-    }
-    for key in ["LELEKA_SM120_ATTN_DAILY", "LELEKA_SM120_GU_SWIGLU"] {
-        assert!(!laptop.engine_env.contains_key(key), "{key}");
-    }
     // the key space of engine_env still refuses everything else
     let mut bad = server.clone();
     bad.engine_env.insert("LELEKA_SM86_X".into(), "1".into());
@@ -183,6 +172,31 @@ fn only_the_server_profile_enables_the_mtp_draft_attention_switch() {
         .insert("LELEKA_SM120_ATTN_DAILY_MTP".into(), "1".into());
     ok.validate().unwrap();
 }
+
+#[test]
+fn only_the_5090_profiles_enable_the_sm120_main_attention_and_swiglu_kernels() {
+    // lever 1 of the speed program: the main attention and the gate/up SwiGLU kernels of the same card, bitwise
+    // identical on the teacher-forced gate (docs/experiments/codex-compare-speed-gap.md), decode +1.85 % paired
+    let laptop = Profile::builtin("rtx3080-16g").unwrap();
+    for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
+        let profile = Profile::builtin(name).unwrap();
+        for key in SM120_MAIN_KERNEL_KEYS {
+            assert_eq!(profile.engine_env.get(key).map(String::as_str), Some("1"), "{name} {key}");
+        }
+    }
+    for key in SM120_MAIN_KERNEL_KEYS {
+        assert!(!laptop.engine_env.contains_key(key), "{key}");
+    }
+}
+
+/// Engine switches of the compute capability 12 kernels (main attention, gate/up SwiGLU) and of the GDN side streams.
+const SM120_MAIN_KERNEL_KEYS: [&str; 5] = [
+    "LELEKA_SM120_ATTN_DAILY",
+    "LELEKA_SM120_GU_SWIGLU",
+    "LELEKA_SM120_SIDE_MIXER",
+    "LELEKA_SM120_SIDE_QSA",
+    "LELEKA_SM120_SIDE_SHARED",
+];
 
 #[test]
 fn validation_rejects_unsafe_values() {

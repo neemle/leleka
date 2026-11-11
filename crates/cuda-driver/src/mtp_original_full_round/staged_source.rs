@@ -2,6 +2,7 @@
 //! crate_original_gpu_schedule_resources, impl OriginalGraphResources_for_OriginalMtpDraftProgram, impl
 //! OriginalMtpFullForward, fn mapped_i32 ....
 
+use super::super::mtp_original_check_batch_program::merge_prefix;
 #[allow(unused_imports)]
 use super::*;
 
@@ -34,6 +35,17 @@ impl FullOwned<'_> {
         let source = source.as_ref().ok_or(Error::InvalidQwenShape)?;
         source.validate(self.context)?;
         if !source.ready || source.next_j != j {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    /// As `validate_staged` for a step of a run enqueued back to back: later steps may already be staged.
+    pub(super) fn validate_staged_ahead(&self, j: usize) -> Result<()> {
+        self.validate(self.context)?;
+        let source = self.source.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let source = source.as_ref().ok_or(Error::InvalidQwenShape)?;
+        source.validate(self.context)?;
+        if !source.ready || source.next_j < j {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())
@@ -84,6 +96,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let ra = 2 * self.inner.max_t - 1;
         let prefix = self.round_prefix(scalar, ring, policy, ra)?;
         let mut program = self.program(scalar, ring, prefix, policy)?;
+        let catchup_commands = Self::catchup_commands(&program, catchup.commands)?;
         let coupled_stage = program.coupled_stage.take();
         let before = self.round_before(scalar, rows)?;
         let after = self.round_after(scalar, rows, ra)?;
@@ -95,11 +108,18 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             before,
             after,
             post,
-            catchup: catchup.commands,
+            catchup: catchup_commands,
             catchup_embed: catchup.native_embedding,
             coupled_stage,
             direct_window: None,
         })
+    }
+    /// The catch-up commands, with their adjacent checks batched when the program's are.
+    fn catchup_commands(
+        program: &OriginalMtpForwardProgram<'ctx>,
+        commands: Vec<ScalarCommand>,
+    ) -> Result<Vec<ScalarCommand>> {
+        if program.check_batch.is_some() { merge_prefix(commands) } else { Ok(commands) }
     }
     fn check_round_rows(
         &self,
@@ -216,10 +236,44 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         j: usize,
         policy: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
+        self.step_program(scalar, ring, (j, false), policy)
+    }
+
+    /// The chain step `j` for a run of steps enqueued back to back (`LELEKA_DRAFT_CHAIN_PIPELINE`): the same
+    /// kernels as `prepare_step` without the two flag resets (tail flags, prefix status words), so a fault of any
+    /// step stays set until the host reads the words once after the last step.
+    pub fn prepare_chain_step(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        j: usize,
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<OriginalMtpDraftProgram<'ctx>> {
+        self.step_program(scalar, ring, (j, true), policy)
+    }
+
+    fn step_program(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        (j, accumulate): (usize, bool),
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<OriginalMtpDraftProgram<'ctx>> {
         self.check_step_index(scalar, j, policy)?;
         let row = self.inner.max_t + j - 1;
         let prefix = self.prefix_commands(scalar, ring, policy, PrefixRows { rows: 1, step_row: row })?;
-        let program = self.program(scalar, ring, prefix, policy)?;
+        let mut program = self.program(scalar, ring, prefix, policy)?;
+        if accumulate {
+            program.accumulate_flags()?;
+        }
+        self.step_draft(program, (row, j))
+    }
+
+    fn step_draft(
+        &self,
+        program: OriginalMtpForwardProgram<'ctx>,
+        (row, j): (usize, usize),
+    ) -> Result<OriginalMtpDraftProgram<'ctx>> {
         let mut before = Vec::new();
         self.push_row_records(&mut before, row)?;
         let post = post_select(&program, j)?;

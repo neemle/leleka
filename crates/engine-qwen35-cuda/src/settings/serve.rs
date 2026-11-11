@@ -2,6 +2,7 @@
 //! experimental switches the Original serve load honours.
 use super::parse::{equals, number, one_of, positive_gib};
 use super::source::EnvSource;
+use leleka_cuda_driver::ring_prefetch::RingPrefetchPolicy;
 use std::ffi::OsString;
 
 /// What the operator chose for one serve process.
@@ -25,9 +26,38 @@ pub(crate) struct ServeSettings {
     pub(crate) cpu_workers: Option<i32>,
     /// `LELEKA_CPU_POOL_PLAN=on`: the CPU pool size comes from the host plan when the worker count is not set.
     pub(crate) cpu_pool_plan: bool,
-    /// `LELEKA_PREFILL_LOAN_TIERS` is `1` or `on`: the prefill loan ladder (OFF by default until the identity
-    /// gate and the paired A/B of docs/prefill-throughput.md have run).
+    /// `LELEKA_PREFILL_LOAN_TIERS` is `1` or `on`: the prefill loan ladder (off in the engine; the shipped
+    /// profiles set it: identity PASS and the paired A/B n=10 of docs/prefill-throughput.md).
     pub(crate) prefill_loan_tiers: bool,
+    /// `LELEKA_DRAFT_CHAIN_PIPELINE` is `1` or `on`: the MTP chain steps of a greedy draft run back to back, one
+    /// stream drain for the run (identity and paired A/B of docs/experiments/decode-tail-5090.md).
+    pub(crate) draft_chain_pipeline: bool,
+    /// `LELEKA_PREFIX_PARK_FAST` is `1` or `on`: the prefix-cache export of the K/V cells and index rows drains the
+    /// context once per park and writes into unzeroed buffers (the same bytes; identity and paired A/B of
+    /// docs/experiments/step-ledger.md row B3).
+    pub(crate) prefix_park_fast: bool,
+    /// `LELEKA_PREFIX_PARK_ASYNC` is `1` or `on`: the checkpoint at the end of a decode (`--prefix-cache-tail reply`)
+    /// is taken after the response was published, not before (row B3).
+    pub(crate) prefix_park_async: bool,
+    /// `LELEKA_DECODE_GRAPH_REUSE` is `1` or `on`: keep the assembled decode graphs for the next request when nothing
+    /// they bake in changed (OFF by default; docs/experiments/decode-graph-reuse.md). The stack refuses the reuse
+    /// (and records every request, as without the switch) until the verify bank has its re-arm API.
+    pub(crate) decode_graph_reuse: bool,
+    /// `LELEKA_DRAFT_CHECK_MERGE` is `1` or `on`: the adjacent finite and Q8_1 scale guards of the MTP draft step are
+    /// launched as one batched guard (the same checks of the same buffers, fewer launches; the ledger row O8).
+    pub(crate) draft_check_merge: bool,
+    /// `LELEKA_PREFILL_GDN_TC` is `1` or `on` (EXPERIMENTAL, LOSSY, off by default): the prompt GDN recurrence runs
+    /// as a chunked scan on the tensor cores (f16x3 products; not bitwise equal to the sequential kernel). Decided
+    /// by the first-token KL / logprob gates of docs/quality-gate.md, never by an identity probe.
+    pub(crate) prefill_gdn_tc: bool,
+    /// `LELEKA_PREFILL_RING_PREFETCH` (EXPERIMENTAL, off by default; docs/experiments/ring-prefetch.md): `1` or `on`
+    /// copies the most often recently missed experts of the next layer (top 150) into its copy ring's stage slots
+    /// before its router runs; a number `2..=512` sets that top K. `LELEKA_PREFILL_RING_PREFETCH_WINDOW`
+    /// (`1..=64`, default 8) is the number of recent chunks whose misses are counted. Bitwise neutral by
+    /// construction; the R-hash identity probe and the paired A/B are still owed. `LELEKA_PREFILL_RING_PREFETCH_DETACH`
+    /// (`1` / `on`, EXPERIMENTAL, off) also detaches the mixer's drains from the pending copies (the chunk stream's
+    /// background-stream mode); off, the drains stay context-wide and wait for them.
+    pub(crate) prefill_ring_prefetch: Option<RingPrefetchPolicy>,
 }
 
 impl ServeSettings {
@@ -43,6 +73,26 @@ impl ServeSettings {
             cpu_workers: number::<i32>(env, "LELEKA_ORIGINAL_SERVE_CPU_WORKERS").filter(|n| (1..=64).contains(n)),
             cpu_pool_plan: equals(env, "LELEKA_CPU_POOL_PLAN", "on"),
             prefill_loan_tiers: one_of(env, "LELEKA_PREFILL_LOAN_TIERS", &["1", "on"]),
+            draft_chain_pipeline: one_of(env, "LELEKA_DRAFT_CHAIN_PIPELINE", &["1", "on"]),
+            prefix_park_fast: one_of(env, "LELEKA_PREFIX_PARK_FAST", &["1", "on"]),
+            prefix_park_async: one_of(env, "LELEKA_PREFIX_PARK_ASYNC", &["1", "on"]),
+            decode_graph_reuse: one_of(env, "LELEKA_DECODE_GRAPH_REUSE", &["1", "on"]),
+            draft_check_merge: one_of(env, "LELEKA_DRAFT_CHECK_MERGE", &["1", "on"]),
+            prefill_gdn_tc: one_of(env, "LELEKA_PREFILL_GDN_TC", &["1", "on"]),
+            prefill_ring_prefetch: ring_prefetch(env),
         }
     }
+}
+
+/// `LELEKA_PREFILL_RING_PREFETCH`: `1` / `on` (the default top K) or a top K in `2..=512`; anything else is off.
+pub(super) fn ring_prefetch(env: &impl EnvSource) -> Option<RingPrefetchPolicy> {
+    let top_k = match env.get("LELEKA_PREFILL_RING_PREFETCH")?.as_str() {
+        "1" | "on" => RingPrefetchPolicy::DEFAULT_TOP_K,
+        value => value.parse::<usize>().ok().filter(|k| (2..=512).contains(k))?,
+    };
+    let window = number::<usize>(env, "LELEKA_PREFILL_RING_PREFETCH_WINDOW")
+        .filter(|n| (1..=RingPrefetchPolicy::MAX_WINDOW).contains(n))
+        .unwrap_or(RingPrefetchPolicy::DEFAULT_WINDOW);
+    let detach = one_of(env, "LELEKA_PREFILL_RING_PREFETCH_DETACH", &["1", "on"]);
+    Some(RingPrefetchPolicy::new(top_k, window).with_detached_drains(detach))
 }

@@ -3,13 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
+impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
     /// Record the T-token window graph for `t` (split windows use two groups).
     /// `resources` is this graph's own aggregate (its head rows hold `t` rows).
     pub fn record_literal_window(
         &mut self,
         t: usize,
-        resources: OriginalVerifyWindowResources<'a, 'ctx>,
+        resources: OriginalVerifyWindowResources<'ctx>,
         policy: WindowPolicy,
     ) -> Result<()> {
         policy.validate_selected()?;
@@ -25,11 +25,12 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
         let mut resources = resources;
         resources.prepare(&policy)?;
+        let gdn = gdn_fused::prepare(resources.verifier_journal())?;
         // SIDE_MIXER: this recording's capture creates the two side streams (a split window just leaves them unused)
-        crate::original_gpu_schedule::set_side_streams_wanted(policy.side_mixer);
+        crate::original_gpu_schedule::set_side_streams_wanted(policy.side.any());
         let recorded = self.record_window(t, resources, |capture, resources, groups| {
             // The recorder re-validates the shape; the groups come from `set_split`.
-            let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy };
+            let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy, gdn };
             record_window(&mut ops, &policy, t, groups, ple)
         });
         crate::original_gpu_schedule::set_side_streams_wanted(false);
@@ -42,8 +43,8 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
     pub fn record_all(
         &mut self,
         policy: WindowPolicy,
-        mut window: impl FnMut(usize) -> Result<OriginalVerifyWindowResources<'a, 'ctx>>,
-        commit: OriginalVerifyWindowResources<'a, 'ctx>,
+        mut window: impl FnMut(usize) -> Result<OriginalVerifyWindowResources<'ctx>>,
+        commit: OriginalVerifyWindowResources<'ctx>,
     ) -> Result<()> {
         policy.validate_selected()?;
         let max_t = self.bank()?.geometry().max_t;
@@ -57,7 +58,7 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
 }
 
 /// The cluster top-k needs sm_90+ and a sealed module; anything else keeps the Original's qsa_topk_ref.
-fn resolve_cluster_topk(resources: &OriginalVerifyWindowResources<'_, '_>, policy: &mut WindowPolicy) -> Result<()> {
+fn resolve_cluster_topk(resources: &OriginalVerifyWindowResources<'_>, policy: &mut WindowPolicy) -> Result<()> {
     if policy.qsa.cluster_topk {
         let cc = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
         policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
@@ -74,19 +75,23 @@ fn resolve_cluster_topk(resources: &OriginalVerifyWindowResources<'_, '_>, polic
 
 /// The sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per
 /// recording.
-fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, policy: &mut WindowPolicy) -> Result<()> {
+fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_>, policy: &mut WindowPolicy) -> Result<()> {
     let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
     let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
     let want = sm120::Sm120Switches::from_env(major, minor);
     policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
     policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
-    policy.side_mixer = policy.side_mixer || want.side_mixer;
+    policy.side = policy.side.union(want.side_branches());
+    // ACCEPT_ON_DEVICE: marks the head rows of THIS graph (each T has its own); `OriginalVerifyWindowOps::head` records
+    // the finite scan after the pick and the post-drain check reads its verdict word instead of scanning
+    resources.base.head.set_finite_verdict_in_graph(want.accept_on_device);
+    policy.qsa.fused_prelude = qsa::fused_prelude::resolve(policy.qsa.fused_prelude || want.fused_qsa_prelude);
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| {
         eprintln!(
-            "leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side_mixer={} \
+            "leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side={:?} \
              (compute capability {major}.{minor}, requested {want:?})",
-            policy.qsa.attn_daily, policy.gu_swiglu, policy.side_mixer
+            policy.qsa.attn_daily, policy.gu_swiglu, policy.side
         )
     });
     Ok(())
@@ -94,7 +99,7 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, pol
 
 /// The per-layer gate/up/down role bytes of the experts for the copy-kernel pcie mode 2, else none.
 fn pcie_role_bytes(
-    resources: &OriginalVerifyWindowResources<'_, '_>,
+    resources: &OriginalVerifyWindowResources<'_>,
     pcie_mode: u8,
 ) -> Result<Option<[[usize; 3]; WINDOW_LAYERS]>> {
     if pcie_mode != 2 {

@@ -5,19 +5,19 @@ use super::*;
 
 pub(super) fn admit_matrix(
     context: &Context<'_>,
-    m: &OriginalVerifyNativeMatrix<'_, '_>,
+    m: &OriginalVerifyNativeMatrix<'_>,
     n_in: usize,
     n_out: usize,
 ) -> Result<NativeWeight> {
     let bytes = native_matrix_bytes(m.kind, n_in, n_out)?;
-    Ok(NativeWeight { ty: m.kind, data: super::super::admit(context, m.buffer, bytes)? })
+    Ok(NativeWeight { ty: m.kind, data: super::super::admit(context, &m.buffer, bytes)? })
 }
-impl<'a, 'ctx> OriginalVerifyProjBinding<'a, 'ctx> {
+impl<'ctx> OriginalVerifyProjBinding<'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
         geometry: &OriginalVerifyGeometry,
-        gdn: Vec<OriginalVerifyGdnProjections<'a, 'ctx>>,
-        qsa: Vec<OriginalVerifyQsaProjections<'a, 'ctx>>,
+        gdn: Vec<OriginalVerifyGdnProjections<'ctx>>,
+        qsa: Vec<OriginalVerifyQsaProjections<'ctx>>,
     ) -> Result<Self> {
         if gdn.len() != 36 || qsa.len() != 12 {
             return Err(Error::InvalidQwenShape);

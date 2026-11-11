@@ -65,6 +65,8 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         bytes_per_second: f64,
     ) -> Result<()> {
         use crate::ffi::original_stager::Api as StagerApi;
+        // the stream owns the stage slots from here: a ring prefetch no ring took is drained and dropped
+        self.cancel_ring_prefetch()?;
         self.stream_admit(read, bank, first)?;
         let lease = read.lease();
         let ring = lease.copy_ring_slots()?;
@@ -80,9 +82,15 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         self.stream_launch(api, bank, StreamPlan { first, ring, entries, targets }, events)
     }
     /// End the chunk's expert stream: stop and join the issuer, drain the copy and compute streams, release the
-    /// raw events. Idempotent; a failure poisons the schedule.
+    /// raw events. Idempotent; a failure poisons the schedule. A ring prefetch no ring took is dropped first (its
+    /// copies drained), so no copy outlives the chunk's row lease.
     pub fn end_prompt_stream(&mut self) -> Result<()> {
-        let Some(mut stream) = self.stream.take() else { return Ok(()) };
+        let cancelled = self.cancel_ring_prefetch();
+        let Some(stream) = self.stream.take() else { return cancelled };
+        combine(cancelled, self.end_stream(stream))
+    }
+
+    fn end_stream(&mut self, mut stream: ChunkStream) -> Result<()> {
         let stopped = stream.stop();
         let copy = self.copy.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
         let compute = self.compute.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);

@@ -241,6 +241,15 @@ pub(in crate::qwen_forward) fn choose_swaps(
     resident: impl Fn(usize, usize) -> bool,
     max_swaps: usize,
 ) -> Vec<Swap> {
+    choose_swaps_by(usage, resident, (max_swaps, TieOrder::LowLayerFirst))
+}
+/// `choose_swaps` with the order in which equal-gain swaps compete for the `max_swaps` cap (`cap`.1).
+pub(in crate::qwen_forward) fn choose_swaps_by(
+    usage: &[f32],
+    resident: impl Fn(usize, usize) -> bool,
+    cap: (usize, TieOrder),
+) -> Vec<Swap> {
+    let (max_swaps, ties) = cap;
     let (min_count, margin, _) = adapt_tuning();
     let mut swaps = Vec::new();
     if usage.len() != LAYERS * EXPERTS {
@@ -260,7 +269,7 @@ pub(in crate::qwen_forward) fn choose_swaps(
         trim_victims(&mut vict, cand.len());
         push_pairs(&cand, &vict, margin, layer, &mut swaps);
     }
-    swaps.sort_by(|a, b| b.gain.total_cmp(&a.gain));
+    ties.order(&mut swaps);
     swaps.truncate(max_swaps);
     swaps
 }

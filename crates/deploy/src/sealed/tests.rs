@@ -61,3 +61,52 @@ fn placeholder_substitution() {
     ];
     assert_eq!(substitute(&args, 7), ["--kar-archive-fd", "7", "x7y"]);
 }
+
+#[test]
+fn a_sparse_profile_refuses_a_memfd_that_holds_the_whole_archive() {
+    use crate::profile::{ARCHIVE_BYTES, MemfdExtents::*, SPARSE_MEMFD_BYTES_ESTIMATE};
+    // the sparse copy and the slack above it pass; the whole archive (55.3 GB) does not
+    single_copy_verdict(PleOnly, SPARSE_MEMFD_BYTES_ESTIMATE, false).unwrap();
+    single_copy_verdict(
+        PleOnly,
+        SPARSE_MEMFD_BYTES_ESTIMATE + SINGLE_COPY_SLACK_BYTES,
+        false,
+    )
+    .unwrap();
+    let error = single_copy_verdict(PleOnly, ARCHIVE_BYTES, false).unwrap_err();
+    assert!(
+        error.contains("51.5 GiB") && error.contains("--sparse-ple"),
+        "{error}"
+    );
+    assert!(
+        single_copy_verdict(
+            PleOnly,
+            SPARSE_MEMFD_BYTES_ESTIMATE + SINGLE_COPY_SLACK_BYTES + 1,
+            false
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_full_profile_or_an_explicit_override_accepts_the_whole_archive() {
+    use crate::profile::{ARCHIVE_BYTES, MemfdExtents::*};
+    single_copy_verdict(Full, ARCHIVE_BYTES, false).unwrap();
+    single_copy_verdict(PleOnly, ARCHIVE_BYTES, true).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_allocated_bytes_of_an_inherited_memfd_are_its_blocks_not_its_length() {
+    use std::os::{fd::AsRawFd, unix::fs::FileExt};
+    // 1 GiB long, nothing written: a hole holds no RAM; 4 MiB written at the start: about 4 MiB held
+    let memfd =
+        rustix::fs::memfd_create("single-copy-test", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
+    let file = std::fs::File::from(memfd);
+    file.set_len(1 << 30).unwrap();
+    let fd = u32::try_from(file.as_raw_fd()).unwrap();
+    assert!(inherited_archive_allocated_bytes(fd).unwrap() < (1 << 20));
+    file.write_all_at(&vec![7u8; 4 << 20], 0).unwrap();
+    let held = inherited_archive_allocated_bytes(fd).unwrap();
+    assert!((4 << 20..64 << 20).contains(&held), "{held}");
+}

@@ -1,9 +1,11 @@
 //! Moved out of the parent module by STRA-338: impl WindowOps_for_OriginalVerifyWindowOps.
 
 #[allow(unused_imports)]
+use super::side_qsa_branches::QsaSideLayer;
+#[allow(unused_imports)]
 use super::*;
 
-impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
+impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
     fn embed(&mut self) -> Result<()> {
         self.embed_stage_tokens()?;
         self.resources.embed.capture(self.capture)?;
@@ -33,6 +35,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.quantize_q8_1(source, rows))
     }
     fn mmvq(&mut self, layer: usize, projection: Projection, rows: Rows) -> Result<()> {
+        if self.side_qsa() && matches!(projection, Projection::QsaQ) {
+            return Ok(()); // issued on side stream 1 by `issue_qsa_side`
+        }
         if self.side_gdn() {
             match projection {
                 // SIDE_MIXER: the gates and the gate projection of this GDN layer are issued here, beside the qkv
@@ -46,44 +51,32 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.mmvq(layer, projection, rows))
     }
     fn gdn_conv(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::Conv,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_conv_stage(layer, rows)
     }
     fn gdn_alpha_beta(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        if self.side_gdn() {
-            return Ok(()); // issued on side stream 0 by `issue_gdn_side`
-        }
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::AlphaBeta,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_alpha_beta_stage(layer, rows)
     }
     fn gdn_recurrence(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        if self.side_gdn() {
-            // the recurrence reads the gates and the gate projection: the capture stream joins both branches
-            self.capture.side_join(0)?;
-            self.capture.side_join(1)?;
-        }
-        self.resources.base.journal.capture_layer_stage(
-            OriginalVerifyGdnStage::Recurrence,
-            self.capture,
-            layer,
-            rows.begin..rows.end,
-        )
+        self.gdn_recurrence_stage(layer, rows)
     }
     fn qsa_index_k(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        if self.side_qsa() {
+            // SIDE_MIXER, QSA part: the indexer chain and the query chain of this layer are issued here, beside the
+            // K/V projections
+            return self.issue_qsa_side(QsaSideLayer { q, rows, batched });
+        }
         self.plan_launch(|p| p.qsa_index_k(q, rows, batched))
     }
     fn qsa_k_norm_rope(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
         self.plan_launch(|p| p.qsa_k_norm_rope(q, rows, batched))
     }
     fn qsa_tail_snapshot(&mut self, layer: usize) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
+        if self.fused_index_image(layer)?.is_some() {
+            return Ok(()); // the snapshot is the first step of the fused indexer launch of `qsa_indexer_append`
+        }
         let base = &self.resources.base;
         base.qsa.capture_tail_snapshot(&base.journal, self.capture, layer)
     }
@@ -91,22 +84,43 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.qsa_kv_append(q, rows))
     }
     fn qsa_indexer_append(&mut self, layer: usize, rows: Rows) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
+        if let Some(image) = self.fused_index_image(layer)? {
+            return self.issue_index_rows(layer, rows, image);
+        }
         let base = &self.resources.base;
         base.qsa.capture_append_rows(&base.journal, self.capture, layer, rows.begin..rows.end)
     }
     fn qsa_q_path(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 1 by `issue_qsa_side`
+        }
         self.plan_launch(|p| p.qsa_q_path(q, rows, batched))
     }
     fn qsa_index_q_path(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
         self.plan_launch(|p| p.qsa_index_q_path(q, rows, batched))
     }
     fn qsa_block_scores_topk(&mut self, q: usize, rows: Rows) -> Result<()> {
+        if self.side_qsa() {
+            return Ok(()); // issued on side stream 0 by `issue_qsa_side`
+        }
         self.plan_launch(|p| p.qsa_block_scores_topk(q, rows))
     }
     fn qsa_kv_resolve(&mut self, q: usize, rows: Rows) -> Result<()> {
+        if self.side_qsa() {
+            self.capture.side_join(0)?; // the resolve reads the blocks the indexer chain selected
+        }
         self.plan_launch(|p| p.qsa_kv_resolve(q, rows))
     }
     fn qsa_decode_attention(&mut self, q: usize, rows: Rows) -> Result<()> {
+        if self.side_qsa() {
+            self.capture.side_join(1)?; // the attention reads the query the query chain produced
+        }
         self.plan_launch(|p| p.qsa_decode_attention(q, rows))
     }
     fn qsa_gate(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
@@ -119,6 +133,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.resources.base.journal.capture_doorbell(self.capture, rows.begin, rows.end)
     }
     fn shared_expert(&mut self, layer: usize, rows: Rows, dec_batch: bool) -> Result<()> {
+        if self.side_shared() {
+            return self.issue_shared_expert_side(layer, rows, dec_batch);
+        }
         self.plan_launch(|p| p.shared_expert(layer, rows, dec_batch))
     }
     fn quantize_expert_input(&mut self, _layer: usize, rows: Rows) -> Result<()> {
@@ -194,6 +211,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.hit_add(rows))
     }
     fn combine(&mut self, _layer: usize, rows: Rows, batched: bool) -> Result<()> {
+        if self.side_shared() {
+            self.capture.side_join(0)?; // the combine adds the shared expert's rows
+        }
         self.plan_launch(|p| p.combine(rows, batched))
     }
     fn final_write(&mut self, rows: Rows) -> Result<()> {
@@ -204,11 +224,26 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         // quantize ALL T, native MMVQ ALL T, greedy argmax (`capture_head_greedy`).
         let mixed = handle(self.resources.base.head.mixed_mut()?)?.qwen_address();
         self.plan_launch(|p| p.head_mix(mixed, rows))?;
-        self.resources.base.head.capture_head_greedy(self.capture)
+        self.resources.base.head.capture_head_greedy(self.capture)?;
+        self.capture_finite_verdict()
     }
 }
 
-impl OriginalVerifyWindowOps<'_, '_, '_, '_> {
+impl OriginalVerifyWindowOps<'_, '_, '_> {
+    /// `LELEKA_SM120_ACCEPT_ON_DEVICE`: after the greedy pick, the finite scan of the logits and the store of its
+    /// verdict into the head rows' mapped word, as the last nodes of the graph (vanilla's order, `verify.cpp:2380`).
+    /// Recorded only when `resolve_sm120_switches` marked the head rows of this graph; the literal graph records
+    /// nothing here and the scan then runs after the drain. Nothing before the pick changes.
+    fn capture_finite_verdict(&mut self) -> Result<()> {
+        let head = &self.resources.base.head;
+        if !head.finite_verdict_in_graph() {
+            return Ok(());
+        }
+        let (rows, verdict) = (head.rows(), head.finite_verdict_address()?);
+        let logits = head.completed_logits()?;
+        self.resources.verifier_journal().capture_finite_verdict(self.capture, logits, (rows, verdict))
+    }
+
     /// Device block and mapped source of this group's GPU plan words.
     fn plan_copy_addresses(&self, rows: Rows) -> Result<(u64, u64)> {
         let layout = self.plan();

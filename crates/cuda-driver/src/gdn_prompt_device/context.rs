@@ -9,6 +9,15 @@ impl<'ctx> Context<'ctx> {
         capacity: usize,
         profile: crate::GrNativeProfile,
     ) -> Result<OriginalGdnPromptDevice<'ctx>> {
-        OriginalGdnPromptDevice::new(self, capacity, profile)
+        self.original_gdn_prompt_device_with(capacity, profile, GdnPromptOptions::default())
+    }
+    /// `original_gdn_prompt_device` with the operator's options (all off by default).
+    pub fn original_gdn_prompt_device_with(
+        &'ctx self,
+        capacity: usize,
+        profile: crate::GrNativeProfile,
+        options: GdnPromptOptions,
+    ) -> Result<OriginalGdnPromptDevice<'ctx>> {
+        OriginalGdnPromptDevice::new(self, (capacity, profile), options)
     }
 }

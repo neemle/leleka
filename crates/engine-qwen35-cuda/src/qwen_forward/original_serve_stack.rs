@@ -42,8 +42,8 @@ use super::{
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_seed::{self, SeedReport},
     original_serve_verifier::{
-        AssembleFailure, AssembleInputs, DecodeResources, PLE_HISTORY_BYTES, ServeFailure, VerifyWeights,
-        assemble_with_window_fallback, disassemble, seed_ple_history,
+        AssembleFailure, AssembleInputs, DecodeResources, PLE_HISTORY_BYTES, RearmSeed, ServeFailure, VerifyWeights,
+        assemble_with_window_fallback, cluster_topk_requested, disassemble, seed_ple_history,
     },
     original_spec_controller::{OriginalSpecController, SpecError},
     output_native::{OriginalNativeOutput, OriginalNativePenaltyHistory},
@@ -59,8 +59,9 @@ use crate::backend::original_prompt::{PlanError, PlanLimits, PromptOptions, Prom
 use crate::model_binding::qwen4exp_input::ModelBinding;
 use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy, OriginalMtpScalarPolicy,
-    OriginalPrefillArena, OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES, PrefillLayoutOptions,
+    Context, DeviceBuffer, DeviceRef, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy,
+    OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES,
+    PrefillLayoutOptions,
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};
 
@@ -191,10 +192,13 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     /// The prefix cache (`StackConfig::prefix`); replaces `conversation` when set.
     prefix: Option<PrefixServe<StackState, StackBlock>>,
     state: RequestState,
+    /// The assembled decode graphs kept for the next request (`LELEKA_DECODE_GRAPH_REUSE`): dropped before the
+    /// owners they read.
+    held: GraphReuse<DecodeResources<'ctx>>,
     // Owners, dependents first (fields drop in declaration order).
     history: OriginalNativePenaltyHistory<'ctx>,
-    ple_history: DeviceBuffer<'ctx>,
-    ple_scratch: DeviceBuffer<'ctx>,
+    ple_history: DeviceRef<'ctx>,
+    ple_scratch: DeviceRef<'ctx>,
     /// The prompt path's own buffers; `None` while it borrows the expert cache's last slots instead.
     arena: Option<OriginalPrefillArena<'ctx, 'ctx>>,
     /// The VRAM expert tier (`None`: off).
@@ -233,6 +237,10 @@ mod tests;
 #[cfg(test)]
 pub(crate) mod lifecycle_fake;
 
+// The reuse policy ahead of its stack wiring (see its module doc): driven by the lifecycle fake until then.
+#[allow(dead_code)]
+pub(crate) mod decode_graph_reuse;
+use decode_graph_reuse::{Began, DecodeGraphKey, Ended, GraphReuse, Why};
 mod stack_groups;
 use stack_groups::{RequestState, ServePolicy, TierState};
 mod stack_config_and_ttft_marks;

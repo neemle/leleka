@@ -139,6 +139,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.routed_workspace.as_ref().map(Rc::clone).ok_or(Error::IdentityMismatch)
     }
     pub(in super::super) fn is_pinned(&self, key: MoeWeightDescriptor) -> bool {
+        if self.window_pinned(&key) {
+            return true;
+        }
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if self.adaptive_shared.as_ref().is_some_and(|pool| pool.contains(key)) {
             return true;

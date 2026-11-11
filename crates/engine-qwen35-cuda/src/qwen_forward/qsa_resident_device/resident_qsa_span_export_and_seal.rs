@@ -8,24 +8,45 @@ use super::*;
 impl<'ctx> ResidentQsaLayer<'ctx> {
     /// Bytes of the cells `first..first + tokens` of this layer as a prefix-cache span (host K/V pages and pooled index
     /// rows). `first` and `tokens` are multiples of four and lie below the layer's end.
-    pub(in crate::qwen_forward) fn export_span(&self, first: usize, tokens: usize) -> Result<ParkedLayerSpan> {
+    pub(in crate::qwen_forward) fn export_span(
+        &self,
+        first: usize,
+        tokens: usize,
+        mode: SpanExport,
+    ) -> Result<ParkedLayerSpan> {
         // `tokens` is a multiple of four for a grid block; a request-end checkpoint ends anywhere: whole pages cover
         // its cells, and only the complete 4-cell rows of the index image are copied (the checkpoint's tail carries
         // the partial one)
         if first % 4 != 0 || tokens == 0 || first + tokens > self.current.next_position() as usize {
             return Err(Error::InvalidPosition);
         }
-        let (mut kv, mut index) = (Vec::new(), Vec::new());
-        {
-            let _p = crate::qwen_forward::original_serve_profile::span("prefix.export_kv");
-            self.kv.export_pages(first / 4, (first + tokens).div_ceil(4) - first / 4, &mut kv).map_err(device_error)?;
+        let kv = self.export_kv(first, tokens, mode)?;
+        let index = self.export_index(first, tokens, mode)?;
+        Ok(ParkedLayerSpan { first_token: first, tokens, kv, index })
+    }
+    /// The host K/V pages of the cells `first..first + tokens`: whole pages, up to the one holding the last cell.
+    fn export_kv(&self, first: usize, tokens: usize, mode: SpanExport) -> Result<Vec<u8>> {
+        let _p = crate::qwen_forward::original_serve_profile::span("prefix.export_kv");
+        let (pages, mut kv) = ((first + tokens).div_ceil(4) - first / 4, Vec::new());
+        match mode {
+            SpanExport::Checked => self.kv.export_pages(first / 4, pages, &mut kv),
+            SpanExport::Drained => self.kv.export_pages_fast(first / 4, pages, &mut kv),
         }
-        let rows = (first + tokens) / 4 - first / 4;
+        .map_err(device_error)?;
+        Ok(kv)
+    }
+    /// The pooled index rows of the complete 4-cell rows in `first..first + tokens` (none: an empty vector).
+    fn export_index(&self, first: usize, tokens: usize, mode: SpanExport) -> Result<Vec<u8>> {
+        let (rows, mut index) = ((first + tokens) / 4 - first / 4, Vec::new());
         if rows > 0 {
             let _p = crate::qwen_forward::original_serve_profile::span("prefix.export_index");
-            self.index.export_rows(first / 4, rows, &mut index).map_err(device_error)?;
+            match mode {
+                SpanExport::Checked => self.index.export_rows(first / 4, rows, &mut index),
+                SpanExport::Drained => self.index.export_rows_fast(first / 4, rows, &mut index),
+            }
+            .map_err(device_error)?;
         }
-        Ok(ParkedLayerSpan { first_token: first, tokens, kv, index })
+        Ok(index)
     }
     /// The tail of the layer's index checkpoint at its current end (what `import` needs besides the spans).
     pub(in crate::qwen_forward) fn export_tail(&self) -> Result<Vec<u8>> {

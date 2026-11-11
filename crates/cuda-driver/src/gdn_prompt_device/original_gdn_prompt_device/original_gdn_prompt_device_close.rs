@@ -26,6 +26,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         if let Some(m) = self.stage.take() {
             result = combine(result, self.release_stage(m));
         }
+        result = combine(result, self.release_tensor_core());
         if let Some(b) = self.batch.take() {
             result = combine(result, self.release_batch(b));
         }
@@ -35,7 +36,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         }
         result
     }
-    fn release_stage(&self, m: KernelModule) -> Result<()> {
+    pub(super) fn release_stage(&self, m: KernelModule) -> Result<()> {
         if self.context.is_poisoned() {
             std::mem::forget(m);
             return Err(Error::ContextPoisoned);

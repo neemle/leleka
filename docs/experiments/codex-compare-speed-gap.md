@@ -232,3 +232,161 @@ D (adaptive window with `spec_min_p` floor 0.5, `leleka reconfigure`) against sh
 ### Lever 3 (fewer misses), plan (2026-11-08)
 
 `docs/experiments/vram-footprint-5090.md` already holds the footprint work (dense slab default on; decode reserve 130 MiB and the prompt-embedding alias are opt-in, about +250 slots together, against vanilla's 12,575; our 12,192 now). Free VRAM at idle after load is about 1,040 MiB. The paired test queued here (`spd-l3a`, `spd-l3b`, variant `G` = `leleka up --gpu-budget-gib 31`, +0.43 GiB, about +190 slots, free VRAM after load about 600 MiB against vanilla's 389) measures the upper bound of what ~+200 slots are worth without any code change. If the gain is under 1 % the slot route is closed except for the larger prompt-buffer carve-out (+250..450 slots, needs code).
+
+### Where the real-session gap goes, per request (existing cells only, no new run; `scripts/e2e/codex/speed/session_split.py`, 2026-11-08)
+
+Source: `codex-compare/runs/main/{LEL,VANL,VAN}/{nestng-crm,ttt}-r1..3`. Proxy time per request (`proxy/rounds.jsonl`, `t_end - t_start`) joined by order with the engine's own prefill and decode milliseconds (the cell's `engine_log_start_offset` slice of the stack `engine.log`; join checked: request counts equal in all 6 cells per arm, 3 per task). Proxy "tok/s" = output tokens / proxy time = the `decode tok/s` of `compare.md`.
+
+| nestng-crm (3 cells per arm) | LEL | VANL | VAN | LEL - VANL |
+| --- | ---: | ---: | ---: | ---: |
+| requests | 162 | 186 | 214 | |
+| output tokens per request | 1,351 | 1,217 | 1,114 | |
+| uncached prompt tokens per request | 583 | 609 | 441 | |
+| proxy time per request, ms | 8,297 | 6,055 | 5,064 | |
+| of it engine prefill, ms | 726 | 431 | 354 | **+295** |
+| of it engine decode, ms | 7,549 | 5,592 | 4,674 | |
+| of it rest (gateway, tokenizer, HTTP, SSE, prefix-cache work), ms | 22 | 32 | 36 | **-10** |
+| pause between requests (tool run + Codex), ms | 713 | 1,405 | 1,013 | trajectory, not engine |
+| ms per output token, proxy | 6.14 | 4.97 | 4.54 | **+1.17** |
+| ... prefill / decode / rest | 0.54 / 5.59 / 0.02 | 0.35 / 4.59 / 0.03 | 0.32 / 4.19 / 0.03 | **+0.19 / +1.00 / -0.01** |
+| proxy tok/s (the 163 vs 201 of `compare.md`) | 162.8 | 201.0 | 220.1 | -19.0 % |
+| engine decode tok/s | 178.9 | 217.7 | 238.4 | -17.8 % |
+
+At LEL's own 1,351 output tokens per request the 1.17 ms/token gap is **about 1,580 ms per request: decode 1,350 ms (85 %), prefill 257 ms (16 %), gateway and the rest -13 ms (0 %)**. `ttt` is the same: 6.10 against 4.96 ms/token (+1.14 = prefill +0.13, decode +1.01, rest 0). The wall-clock of a cell also contains the pauses (LEL 38 s, VANL 86 s per CRM cell: the vanilla sessions ran heavier tool commands), which differ with the trajectory and are not the engine.
+
+So the 19 % (proxy) against the replay's 11-12 % (`dec tok/s` 183.8 against 208.3) is not a gateway, proxy, prefix-cache, tokenizer or serialization cost: the "rest" is 22 ms per request against 32 for vanilla. Two things make the gap look smaller in the replay: it counts decode only (the real-session proxy number adds the prefill gap, 0.19 of 1.17 ms/token, about 3 points), and the replay's two arms differ from the sessions by +-4 % each (LEL 186 in the replay against 178.9 in the sessions; VANL 208 against 217.7), i.e. a different text and a vanilla that ran at a different uptime. The decode gap itself is flat over the context: engine decode tok/s by prompt size (LEL / VANL): 0-20k 178.4 / 218.3 (-18.3 %), 20-40k 183.3 / 221.1 (-17.1 %), 40-70k 177.8 / 214.1 (-17.0 %), 70-100k 173.5 / 215.0 (-19.3 %), > 100k 155.8 / 206.7 (-24.6 %, 9 requests).
+
+Where the decode time goes (ms per round, phase 1): LEL 18.1-18.8, VANL 13.5-13.9: **+4.7 ms**. Our adaptive window pays +3.1 ms for +0.65 tokens per round (net +2.8 %, kept); the step-profile excess is `waitCPU` + `PCIe group` (+2.5 ms in miss-heavy windows, +0.6 in quiet ones, tied to the hit rate 90.2 % against 92.8 %), draft + commit outside the window +1.3 ms (full 248,320-row draft head against vanilla's 106,299-token subset), and +1.3 ms in quiet windows (12.0 against 10.7: kernels; the sm_120 sets of lever 1 took a part of it, +1.85 %).
+
+Prefill: +295 ms per request at equal uncached tokens (726 against 431); by size: < 64 tokens 430 against 268 ms, 64-256 530 against 292, >= 4096 4,405 against 2,184 (4 % of requests, 19 % of the prefill time). The known cause is old code work, not a switch: `docs/prefill-throughput.md` "Remaining gap" (8192-token chunks 2,830-2,930 tok/s against the Original's 5,400-5,900; tails of <= 64 tokens read through verify windows in the Original).
+
+What is available without lossy (E, none measured as an A/B yet beyond lever 1): lever 1 done (+1.85 % decode); lever 3 upper bound queued (`spd-l3a/b`: +190 slots); lever 4 (draft + commit, up to -1.3 ms of 18 = up to +7 % decode if all of it went, but the fused-commit graph measured neutral and the draft-vocabulary route is prompt-dependent and not bitwise); lever 5 (prefill: up to 16 % of the gap, code-level, placement-class numerics for the window tails). Nothing identified so far closes the 18 % without the lossy tail skip (+12.6 % decode, gate not passed).
+
+## Levers 4 and 5 after the base moved to hexagonal-finish (b686f6ab7), 2026-11-08
+
+### Lever 4, draft head 248k against 106k: the premise was wrong for the shipped product
+
+* What the Original does: a **static** subset file, not a prompt-dependent or frequency-ranked choice at run time. `rt/draft_vocab.bin` (106,299 int32 ids, 425,196 bytes, sha256 `b1e1d3a7…cb91`) is copied by setup from `data/draft_vocab*.bin`, built offline by `tools/draft_vocab.py` (base list + whole scripts `--add han,kana,hangul,cjk_punct,cyrillic` or a language corpus by token frequency `--corpus --coverage 0.99`). The engine computes draft logits over those rows only (`MtpDrafter::bind`, `src/core/mtp.cpp`).
+* What the product does: `leleka-deploy` always passes `--mtp-rt-dir <mtp pack>` (`crates/deploy/src/config/engine_launch.rs`), so the engine drafts over the same file. Checked on the running 5090 engine: argv has `--mtp-rt-dir /data/leleka-e2e/codex-compare/ours-assets/data/mtp-rt`, and that directory's `draft_vocab.bin` has sha256 `b1e1d3a7a9e4bf862dcd5923ce661fb59bbd07907e594df5cf86a62ac235cb91`, the Original's default. The "248,320-row head" in section 2 and in the ledger (section 5) described the model-free smokes and the daemon without `--mtp-rt-dir`, **not** the release package that the A/B and the Codex cells ran. There is no subset sub-lever to take: ours already equals vanilla there. (The opt-in `LELEKA_DRAFT_VOCAB=en|cyrillic|fr` exists, is not bitwise and is prompt-dependent: unchanged, see `2026-10-30-draft-vocab-en.md`.)
+* What is left of "draft + commit +1.3 ms/round": `draft.finish` 1.7 against vanilla's `draft` 1.17, `apply_pending` 0.6 and commit 0.4. The ledger's own split of the chain step with the subset bound is 0.466 ms against 0.421 (about 0.2 ms per round over 3.9 chain steps) plus launch calls of 100-200 us against 55-125 us. That is at most about 0.5 ms of 18.5 (2.7 %), spread over many small items; no single switch, nothing started.
+
+### Lever 5, prefill: the fixed cost per request, from the product's own profile lines (`runs/main/P/engine.log`, 30 replayed requests, `LELEKA_SERVE_PROFILE=1`)
+
+Per request, ms: `prefill.read` (the batched read of the uncached tokens), `prefill.refill` (the lent expert slots refilled after the read: 2,226 copy spans, constant), `decode.assemble` (host assembly and re-recording the window graphs: capture 54-62, instantiate 27-30, charged to the decode time).
+
+| uncached tokens | prefill.read | prefill.refill | decode.assemble |
+| ---: | ---: | ---: | ---: |
+| 239 | 485 | 139 | 109 |
+| 266 | 486 | 136 | 106 |
+| 536 | 582 | 140 | 104 |
+| 1223 | 668 | 140 | 105 |
+| 2453 | 1013 | 140 | 101 |
+| 5440 | 1229 | 136 | 108 |
+
+A least-squares line through the 29 post-warm-up requests gives 581 ms plus 0.134 ms per token for the read; the smallest tails (239-266 tokens) read in 485 ms, where vanilla's whole prefill for the same size class is 292 ms. Fixed per request: about 490 (read of a small tail) + 139 (refill) + 105 (assemble, inside decode) = about 730 ms, 9 % of a 8.3 s request. Two of the three have a known non-lossy handle:
+
+* `prefill.refill` (139 ms): `LELEKA_REFILL_DEFER=on` (opt-in, never measured: "no GPU result yet (job 904)") queues the same copies inside the decode assembly, after its uploads and before the graph capture. Same bytes, other time; `spd-l5a/b` run it as variant R against A, 10 pairs.
+* the read's ~490 ms fixed part: no per-stage split of a small tail exists for the 5090 (`docs/prefill-throughput.md` only has 8192-token chunks and an 80-token laptop run: GDN 1.3 s). `spd-l5q` is a single profiled replay (variant Q: `LELEKA_BRINGUP_TRACE=1`, `LELEKA_PREFILL_PROFILE_SYNC=1`) to get `PREFILL-PROFILE` lines per chunk; its sync drains make it a diagnosis run, never an A/B arm.
+
+### Lever 3, first attempt (variant G, `--gpu-budget-gib 31`): invalid, the arm opened the same cache
+
+`ab-l3`, 10 pairs, G against A: decode +0.58 % (CI -0.15..+1.31 %), end-to-end +0.07 %, tokens/round +1.71 %, ms/round +1.10 %, VRAM share 90.33 -> 90.28 %. **Both arms logged `expert cache 12192 slots`**: the cache is sized against `min(card free, context budget - allocated)` (`usable_room`, `original_cache_startup.rs`); on the 32 GiB card the card binds, so a larger declared budget adds no slot (the engine saw +177 MiB available for the prefix cache only). The result is a null experiment, not evidence about slots.
+
+Second attempt (`ab-l3h`, jobs `spd-l3c/d`): variant H = `LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130` (opt-in of `vram-footprint-5090.md`, bitwise: it moves only the cache size) and `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB=500` (from 700): 370 MiB less reserve = about +190 slots, placement class, an upper bound of what ~+200 slots are worth. The slot count has to be read from the H log before the pairs are used.
+
+### Lever 5 first A/B (R = `LELEKA_REFILL_DEFER=on`) and lever 3 H: both invalid, the job script leaked their variables
+
+`ab-l5` (10 pairs): decode -0.65 % (CI -1.60..+0.30 %), end-to-end -0.26 % (-1.52..+0.99 %), `pf_ms` per request 866 -> 870 (mean paired difference +6.9 ms, sd 17.6): **no change in the prefill time at all**. Cause found afterwards: `spd_ab_job.sh` unset a fixed list of variables between blocks and the list did not contain `LELEKA_REFILL_DEFER`, so every A block after the first R block ran with the deferral on (the pair order `A R R A A R R A` makes half of the A blocks contaminated). The same hole applied to the lever 3 variable pair of H (`DECODE_RESERVE_MIB`, `VRAM_RESERVE_MIB`) and to Q. Levers 1, 3-G, 6 and 7 were not affected (their variables, `FLOOR` and `UPX` were reset per block). The script now unsets all of them (commit of this section); the contaminated outputs are kept as `runs/ab-l5-contaminated` and `runs/ab-l3h-contaminated` and are not evidence. `spd-l3e/f` (H against A) and `spd-l5c/d` (R against A) rerun the pairs into `runs/ab-l3v2` and `runs/ab-l5v2`.
+
+### Lever 5, where a small tail's prefill goes (`prof-l5/Q.1`, `PREFILL-PROFILE` per chunk, `PREFILL_PROFILE_SYNC=1`, 31 chunks; ms)
+
+| tokens in chunk | total | moe | moe.ring | gdn | qsa | input |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 238 | 492 | 374 | 355 | 52 | 46 | 3 |
+| 278 | 558 | 424 | 404 | 66 | 42 | 8 |
+| 541 | 696 | 546 | 522 | 74 | 46 | 7 |
+| 1,242 | 738 | 516 | 475 | 108 | 56 | 18 |
+| 1,416 | 861 | 601 | 565 | 120 | 83 | 14 |
+
+For a tail under about 1,500 tokens **72-80 % of the chunk is `moe.ring`**: the per-layer expert copy ring (48 layers, about 7.4 ms per layer even for 238 tokens, 355 ms in all). It barely grows with the tokens (238 -> 1,416 tokens: +210 ms), which is the fixed cost found in the product's profile lines (about 490 ms of read). GDN, QSA and the input stage together are under 120 ms. The prompt stream (`STRATA_PREFILL_STREAM_MIN`, 4096 rows) is off for these chunks. Whether the ring is bandwidth-bound (bytes of the non-resident routed experts at 36-47 GB/s) or latency-bound (48 synchronous per-layer round trips) is not known from the existing counters: `PREFILL-COPY` is only printed for streamed chunks. Code proposal (needs the orchestrator's word): see the report of 2026-11-08.
+
+### Graph re-recording per request (`decode.assemble`, 2026-11-08): what it would take
+
+Per request (product profile lines, 30 replayed requests): `decode.assemble` 98-109 ms, of which `assemble.record_all` 83 ms (capture 54-62, instantiate 27-30; nine graphs: windows T = 1..8 and the commit graph, about 6 ms capture + 3 ms instantiate each); `assemble.prepare` 12, `assemble.verifier_new` 2, `assemble.aggregates` 0.75. The decode phase uses every width up to 8 in a long request (`T_hist` of a 2,444-round request: 187/681/635/523/235/85/56/42 for T = 1..8), so recording only the widths used saves little.
+
+Why the graphs are not kept: a recorded graph holds device pointers, and four things behind them are made per request in `AssembleInputs::assemble` (`original_serve_verifier.rs`): the canonical GDN image (`original_verify_canonical_gdn(states, histories)` allocates and seeds from the session's priors), the verifier bank and its GDN journal (`OriginalVerifier::new`, `bank().gdn_journal`), the per-width head/embedding row views and window resources, and the QSA journal that takes the twelve resident index and mapped K/V owners **by value** from the prompt executor (`take_qsa_owners`) and gives them back in `disassemble`. Keeping the verifier between requests therefore needs (1) a persistent, re-seedable canonical GDN image and bank (seed = upload, no allocation), (2) the QSA owners staying with the journal while the prompt path appends to the same buffers, (3) the `'a` borrows of `DecodeResources` (dense and MoE weight caches) to outlive a request, which is a self-referential shape in the present `OriginalServeStack`, and (4) invalidation when any pointer changes (prefix-cache switch, window-cap fallback, tier reconfigure). Expected gain at best -60..-80 ms per request of about 8,300 (under 1 % end to end); it is a cross-crate ownership change (`cuda-driver` verifier/bank and `engine-qwen35-cuda` stack), not a switch.
+
+### Decode miss leg, draft + commit, quiet windows: what the P profile lines say (2026-11-08, no new GPU run)
+
+Per round and per group (48 groups per round), from `runs/main/P/engine.log` (30 profile lines):
+
+| window kind | rounds' T | window.verifier | doorbell wait (GPU mixers) | pool.cpu (CPU leg on the critical path) | cpu.compute per group | draft.finish |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| miss-heavy (lines 2, 7, 26) | 4.5-7.0 | 23.3-26.0 ms | 8.8-10.4 ms | 12.0-14.1 ms | 233-272 us | 1.5-2.6 ms |
+| quiet (lines 16, 17) | 3.0-3.2 | 12.1-12.2 ms | 8.7-8.9 ms | 2.5-2.6 ms | 45-47 us | 0.93-0.97 ms |
+
+* The CPU leg is serial with the GPU mixers of the next layer (the layer output needs every expert): window time = doorbell wait + pool time + 0.5-0.7 ms sync. It is DRAM-bound (about 39 us per 2 MB expert = 52 GB/s, equal to vanilla's 44 us), so the miss leg is proportional to the number of CPU-computed experts; nothing in the host path adds to it: the fixed host work around a group (split 3, spans 2, publish plan 6, open + zero 5 us) is about 16 us x 48 = 0.8 ms per round and is already small.
+* `draft.finish` follows the window width (0.93 ms at T 3.0, 2.5 ms at T 6.2): the chain has more steps in a wider window. It is not a per-round defect; the "+1.3 ms" is the width of the adaptive window, the same cost as the "+3.1 ms for +0.65 tokens" of the window price.
+* Same speculation, ours against vanilla (B 178.8 against VANL 208.3 tok/s at 2.90 against 2.95 tokens/round): +2.0 ms per round (+14 %). The largest identified part is the miss count: hit rate 90.8 % against 92.8 % (28 % more misses, about +1.4 ms of CPU leg). Per request, vanilla's hit rate is higher in nearly every request, by up to 7 points in short ones (request 12: 93.2 against 86.4 at 276 tokens; request 26: 87.6 against 78.4), i.e. mostly at the start of a request.
+* The tier policy is the same as the Original's (decay 0.7, margin 1.5, min count 2.0, `adapt_every` 4, 96 swaps, candidates and victims paired per layer; counts survive across requests; the lent slots are refilled with their own previous experts, so the prefill borrow does not lose learned placement). The differences left are +3 % slots (12,575 against 12,192), the window width and whatever the first rounds of a request see. `spd-w1..5` (tier knobs) and `spd-l3e/f` (slots) measure how much each of them moves the hit rate.
+
+### Real-session weighting of the hit-rate gap and the gap by context (owner rule 2026-11-08: weigh by time in the real session, ignore short-request-only gains)
+
+Tools: `scripts/e2e/codex/speed/session_hit.py` and `session_ctx_gap.py` (run on the server with `python3 -I`; read the `engine-slice.log` of the `runs/main/{LEL,VANL}` cells, three repetitions each).
+
+* **VRAM hit share weighted by decode time**: nestng-crm LEL 91.38 % against VANL 92.41 % (-1.03 points), ttt 92.68 % against 93.38 % (-0.70). By output length of the request (share of decode time in brackets), nestng-crm LEL/VANL: < 600 tokens (10 %/12 %) 86.9/89.9, 600-2000 (33 %/34 %) 90.5/91.6, >= 2000 (58 %/54 %) 92.7/93.5 (-0.9). The 3-8 point gaps of the replay are in the short requests, which carry 10 % of the decode time; in the long ones the gap is about 0.9 point.
+* **Price of a point**: lever 7 raised the VRAM share by 3.5 points and took 2.0 ms off a round (19.3 -> 17.3) at equal tokens per round, so at most 0.57 ms per round per point (that figure also contains the skipped entries). One point of hit share is therefore at most 0.57 / 3.55 = 0.16 ms per output token: 2.6 % of nestng-crm's 6.14 ms request time per token (1.0 point), 1.8 % of ttt's (0.7 point). That is the ceiling for everything done about the hit rate together (tie order, tier knobs, slots).
+* **Gap by context** (decode tok/s LEL against VANL, same cells): nestng-crm 0-30k -18.2 %, 30-60k -16.6 %, 60-100k -18.7 %, 100-160k -24.6 % (3 % of the time); ttt 0-30k -16.8 %, 30-60k -20.0 %. The sessions never pass 160k; the gap is flat in context, so there is no long-context hot spot in these two tasks (a 245k session is not in the cells).
+
+### Kernel level: what vanilla has on by default and the release does not (2026-11-08; the measured per-kernel table is queued)
+
+Vanilla `sm120_series.hpp` turns five bitwise switches on for a 12.0 card (`SIDE_MIXER=2`, `ATTN_DAILY`, `GR_UP75`, `GR_DOWN_TG=1`, `GU_SWIGLU`) and its tables add the interleaved MMVQ (`MMVQ_IL`, 2-4 columns, 5-8 on sm_120). Upstream's own number for the set is 13.70 -> 12.23 ms per 4-token round on an RTX PRO 5000 (other hardware). Status in the release: `ATTN_DAILY` and `GU_SWIGLU` on since lever 1 (+1.85 % decode paired, bitwise); `SIDE_MIXER` exists (`LELEKA_SM120_SIDE_MIXER`), off, measured no gain (KS variants 209.4 against 209.1 tok/s); `GR_DOWN_TG` we have and better (`chain_gr_down_t2w8_nb4` 9.7 us against 18.4 us); `GR_UP75` partial; the rest below is missing. The remaining estimates are those of `docs/upstream-port-plan.md` rows 2.1/2.2 (estimates from our microseconds, not measurements), ms per round of about 18:
+
+| item | estimate ms/round | effort | numerics |
+| --- | ---: | --- | --- |
+| `COMMIT_BATCH` + state-only GDN commit (commit graph 158 kernels, 0.463 ms) | 0.25-0.35 | M, seal | bitwise (`gdn_parity`) |
+| `GU_SWIGLU` sub16 expert kernels beyond the fused launch (`window_moe_gu_*` are warp-per-row) | 0.20-0.35 | L, seal | bitwise (claimed) |
+| `MMVQ_IL` interleaved MMVQ 2-4 and 5-8 columns (we run the old `head_n*_t*`; dense 2.25 ms against a floor of ~2.0) | 0.10-0.40 | L, seal | bitwise (claimed) |
+| `HEAD_MIX_MULTI` (one multi-token head mix) | 0.06-0.10 | S | bitwise |
+| `GR_UP75` delta, batched K/V and indexer append, float4 combine, fused norm+rope | 0.05-0.10 each | S-M, seal | bitwise |
+
+Their sum is 1.0-1.4 ms per round, i.e. the "+1.3 ms in quiet windows" of the step profile; none is a single big defect. `spd-cuo` (ours, shipped package with the lever 1 switches) and `spd-cuv` (vanilla VANL) take one 15 s CUPTI window each over request 29 of the replay (67k context, 4,741 output tokens), `decode_rounds.py --tsv` per arm gives the measured per-kernel table.
+
+## Lever 5, variant R (`LELEKA_REFILL_DEFER=on`), clean paired result, 10 blocks (2026-11-08)
+
+Run `ab-l5v2` (server `/data/leleka-e2e/spd-gap/runs/`), A = release package, R = A + refill deferred into the decode assembly, 27 requests per block after the 3-request warm-up, 10 block pairs, `ab_report.py`:
+
+| metric | A | R | diff | 95 % CI |
+|---|---:|---:|---:|---|
+| decode tok/s | 180.19 | 178.53 | -0.92 % | -1.63..-0.21 % |
+| end-to-end tok/s | 162.93 | 163.84 | +0.56 % | -0.15..+1.27 % |
+| ms/round | 19.95 | 20.31 | +1.80 % | -1.26..+4.87 % |
+| tokens/round | 3.59 | 3.63 | +0.87 % | -2.69..+4.43 % |
+
+Reading: the deferred refill moves prefill time into decode (decode slower by about 0.9 %, significant), the end-to-end gain is +0.56 % and not significant. Not a lever by itself; stays an opt-in, off by default. `out_sha` identity is not usable in live replay (A/A floor about 10/30), so no identity claim from this run.
+
+## Lever 3, variant H (larger VRAM reserves → slot count), clean paired result, 10 blocks (2026-11-09)
+
+Run `ab-l3v2`, A = release package, H = A with the reserve settings of variant H, 27 requests per block after warm-up, 10 block pairs, `ab_report.py`:
+
+| metric | A | H | diff | 95 % CI |
+|---|---:|---:|---:|---|
+| decode tok/s | 181.00 | 181.91 | +0.51 % | -0.19..+1.20 % |
+| end-to-end tok/s | 163.07 | 164.79 | +1.06 % | -0.38..+2.50 % |
+| ms/round | 20.23 | 19.79 | -2.19 % | -3.55..-0.83 % |
+| tokens/round | 3.66 | 3.60 | -1.69 % | -3.33..-0.05 % |
+| VRAM % of routed | 90.31 | 90.75 | +0.44 pp | +0.19..+0.79 pp |
+
+Reading: the extra resident share (+0.44 pp) makes the round shorter (significant), but tokens per round fall by a similar amount (the tier placement differs, accept changes), so decode and end-to-end gains are not significant. Placement-class change: would need a quality gate against the control placement before any default. Not a lever on this evidence.
+
+## Kernel level: one CUPTI window of request 29 (67k context), LEL against VANL (2026-11-09)
+
+Runs `cupti/CL.1` (release package + lever 1 switches) and `cupti/VANL` (vanilla 0.2.6, tail skip and CPU prefill share off, no engine-side profile), 15 s over the same replay request (`/data/leleka-e2e/spd-gap/runs/cupti/*/win-r29.lct`); analysis `decode_rounds.py --tsv`, `scripts/e2e/codex/speed/{cupti_verify_graph,cupti_stream_overlap,kernel_roles}.py`. One window per arm, greedy trajectories differ a little: shapes, not CIs.
+
+Round (graph start to start): LEL 17.86 ms, VANL 15.89 ms (-1.98). Verify graph GPU span 13.56 against 11.75 (-1.81); after the verify graph to the next start (draft, commit, host, CPU-leg join) 4.30 against 4.14 (-0.16). Kernels per verify graph 2061 against 2098; idle inside the graph 0.21 against 0.12 ms (launch gaps are negligible). Outside the verify graph: 630 against 147 kernels per round, 5.38 against 4.47 graph executions, 207 against 20 API calls, 121 against 12 copies (71.5 against 23.6 MB), 27.8 against 89 syncs (2.47 against 0.93 ms) per round; the tail they feed is only 0.16 ms longer.
+
+Structure: in LEL the verify graph is on ONE stream (714; kernel sum 13.35 ms = span 13.56 ms, zero overlap). In VANL it forks over 11 streams (kernel sum 13.73 ms, span 11.75 ms): wall time with two or more streams active is 2.03 ms per graph (1.52 expert/shared-expert branches against the main stream, 0.51 the QSA mixer branch: `native_mmvq_il` + `norm_rope` on side streams). That 2.03 ms is the verify gap (1.81 ms).
+
+Matched kernels are not slower in LEL: attention `leleka_qsa_decode_chunk_daily` 18.3 us against `attn_chunk_kernel_pre75` 17.1, topk 17.3 against 18.0, scores 14.2 against 17.1; draft chain `chain_gr_down` 11.1 against `gr_down_staged` 11.5, `chain_gr_split` 3.1 against 2.9; GDN equal; dense (`head_n*`, mmvf) 3.9 against 4.6 ms (LEL faster); routed experts at equal entry count: `window_moe_down_20` with 40 entries 13.6 us against `native_down_multi<20>` 17.4 us, `sm120_moe_gu_swiglu_22` with 50 entries 12.3 us against vanilla 26 us (with 40). Mean-per-kernel comparisons are distorted by the entry mix (vanilla has many empty 0.7 us launches). CPU/PCIe leg handling in total (flag waits + doorbell + mapped copies + `fetch_blobs`) 3.25 ms in LEL against 3.08 ms in VANL.
+
+Conclusion: no single kernel explains the gap; the verify graph has no parallel branches. Candidate steps in order: (1) measure the existing GDN `SIDE_MIXER` at this context (CUPTI window overlap + paired A/B), then port the QSA part (indexer/queries chain, about 0.5 ms of overlap in VANL), then the routed/shared-expert branch (about 1.5 ms of overlap); bitwise (only graph edges change). (2) the draft/commit tail: 0.16 ms.

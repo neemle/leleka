@@ -242,6 +242,20 @@ impl Drop for ActiveGuard<'_> {
         clear_active(self.0);
     }
 }
+/// Work the owner thread still has for a request after its response was published
+/// (`LELEKA_PREFIX_PARK_ASYNC`: the end-of-decode prefix checkpoint).
+pub(super) trait DeferredTail {
+    fn run_deferred_tail(&mut self);
+}
+impl ActiveGuard<'_> {
+    /// The request is over for its client: the busy mark goes first, then the deferred tail runs. A request that
+    /// arrives meanwhile passes the admission (`Proxy::idle`) and waits in the control queue, which the owner reads
+    /// after the tail; it is never refused with `native generation is active`.
+    pub(super) fn release_then(self, tail: &mut impl DeferredTail) {
+        drop(self);
+        tail.run_deferred_tail();
+    }
+}
 pub(super) fn cancel_active(shared: &Shared) {
     if let Ok(active) = shared.active.lock()
         && let Some(active) = active.as_ref()

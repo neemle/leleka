@@ -15,5 +15,8 @@ mod original_gdn_prompt_device_drain;
 mod prompt_block_produce;
 #[path = "original_gdn_prompt_device/prompt_command_list.rs"]
 mod prompt_command_list;
+#[path = "original_gdn_prompt_device/prompt_tensor_core_scan.rs"]
+mod prompt_tensor_core_scan;
 #[allow(unused_imports)]
 use gdn_prompt_run_buffer_binder::{Binder, Carve, Carved, Handles, Phase};
+pub(super) use prompt_tensor_core_scan::TensorCoreState;

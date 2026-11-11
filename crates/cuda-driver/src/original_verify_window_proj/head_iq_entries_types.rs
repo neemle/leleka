@@ -151,22 +151,22 @@ pub(crate) struct NativeWeight {
 }
 
 /// One native projection weight with its buffer, as the runtime hands it over.
-pub struct OriginalVerifyNativeMatrix<'a, 'ctx> {
+pub struct OriginalVerifyNativeMatrix<'ctx> {
     pub kind: u32,
-    pub buffer: &'a DeviceBuffer<'ctx>,
+    pub buffer: DeviceRef<'ctx>,
 }
 /// `attn_qkv.weight`, `attn_gate.weight`, `ssm_out.weight` of one GDN layer.
-pub struct OriginalVerifyGdnProjections<'a, 'ctx> {
-    pub qkv: OriginalVerifyNativeMatrix<'a, 'ctx>,
-    pub gate: OriginalVerifyNativeMatrix<'a, 'ctx>,
-    pub out: OriginalVerifyNativeMatrix<'a, 'ctx>,
+pub struct OriginalVerifyGdnProjections<'ctx> {
+    pub qkv: OriginalVerifyNativeMatrix<'ctx>,
+    pub gate: OriginalVerifyNativeMatrix<'ctx>,
+    pub out: OriginalVerifyNativeMatrix<'ctx>,
 }
 /// `attn_k.weight`, `attn_v.weight`, `attn_q.weight`, `attn_output.weight` of one QSA layer.
-pub struct OriginalVerifyQsaProjections<'a, 'ctx> {
-    pub k: OriginalVerifyNativeMatrix<'a, 'ctx>,
-    pub v: OriginalVerifyNativeMatrix<'a, 'ctx>,
-    pub q: OriginalVerifyNativeMatrix<'a, 'ctx>,
-    pub out: OriginalVerifyNativeMatrix<'a, 'ctx>,
+pub struct OriginalVerifyQsaProjections<'ctx> {
+    pub k: OriginalVerifyNativeMatrix<'ctx>,
+    pub v: OriginalVerifyNativeMatrix<'ctx>,
+    pub q: OriginalVerifyNativeMatrix<'ctx>,
+    pub out: OriginalVerifyNativeMatrix<'ctx>,
 }
 /// Addresses of a GDN layer's projections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,7 +186,7 @@ pub(crate) struct QsaProjectionAddrs {
 
 /// The 36 GDN and 12 QSA layers' native projection matrices (the Original `native_of(...)` weights).
 /// Sizes are exact: `n_out` rows of `native_head_row_bytes(kind, n_in)`.
-pub struct OriginalVerifyProjBinding<'a, 'ctx> {
-    pub(super) gdn: Vec<OriginalVerifyGdnProjections<'a, 'ctx>>,
-    pub(super) qsa: Vec<OriginalVerifyQsaProjections<'a, 'ctx>>,
+pub struct OriginalVerifyProjBinding<'ctx> {
+    pub(super) gdn: Vec<OriginalVerifyGdnProjections<'ctx>>,
+    pub(super) qsa: Vec<OriginalVerifyQsaProjections<'ctx>>,
 }

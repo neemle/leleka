@@ -19,6 +19,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         let t = read.rows();
         self.admit(&read, workspace, history)?;
         let handles = self.admit_handles(read.lease(), (workspace, t), &weights, (state, next_state))?;
+        self.prepare_tensor_core()?;
         let commands = self.build_commands(&handles, weights.formats, t)?;
         let values = self.drain(workspace, commands, history, (&handles, t))?;
         Ok((read.from_completed_block(), values))

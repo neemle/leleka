@@ -18,6 +18,7 @@ macro_rules! driver_source {
 mod bringup_trace;
 pub mod command_profile;
 pub mod device_arena;
+pub mod draft_check_batch;
 mod error;
 mod error_display;
 pub mod host_profile;
@@ -28,6 +29,7 @@ pub mod original_mtp_loader;
 pub mod original_prefill_schedule;
 mod projection;
 pub mod qsa_prompt_attention_select;
+pub mod ring_prefetch;
 pub mod s_gemv_legacy;
 pub mod serving_context;
 mod shapes;
