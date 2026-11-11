@@ -2756,6 +2756,13 @@
     ]
    },
    {
+   "name": "sm120_wait_copy_rows.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_wait_copy_rows.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/ffn-wait-m-rows): LELEKA_SM120_WAIT_M_ROWS is a compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+    ]
+   },
+   {
    "name": "sm120_gr_down_fused.ptx",
    "sm120_path": "crates/cuda-driver/src/sm120_gr_down_fused.ptx",
    "problems": [
