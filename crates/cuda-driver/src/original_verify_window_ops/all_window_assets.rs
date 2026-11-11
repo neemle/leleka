@@ -164,6 +164,8 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
             }
         }
         assets.extend(chain::assets());
+        // D1 DOWN_SUB16: a requested switch whose asset is unsealed refuses the recording
+        assets.extend(down::assets(policy.ffn.down_sub16));
         assets
     }
     /// Pre-capture work: load the sealed modules, read the card's fused-GR decisions, raise the dynamic

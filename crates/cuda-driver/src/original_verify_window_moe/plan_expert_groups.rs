@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: fn plan_expert_groups, fn plan_hit_add, fn plan_combine.
 
+use super::super::down;
 #[allow(unused_imports)]
 use super::*;
 
@@ -13,7 +14,6 @@ pub(crate) struct ExpertGroupSite {
     pub rows: Rows,
     pub tier: ExpertTier,
     /// D1 `DOWN_SUB16` (`WindowPolicy::ffn`): plan the down projection with the group-strided sub8/sub16 kernel.
-    #[allow(dead_code)] // read by the D1 task (down.rs)
     pub down_sub16: bool,
 }
 
@@ -38,13 +38,42 @@ pub(crate) fn plan_expert_groups(
     if blob.n_embd != g.n || blob.n_ff != g.ff {
         return Err(Error::InvalidQwenShape);
     }
-    let gu_entry = GU_ENTRIES.iter().find(|e| e.0 == blob.gu_type).ok_or(Error::UnsupportedQwenOperation)?.1;
-    let down_entry = DOWN_ENTRIES.iter().find(|e| e.0 == blob.d_type).ok_or(Error::UnsupportedQwenOperation)?.1;
     let plan = GroupPlan::new(arena, g, rows, tier, n)?;
-    let words = blob.words();
-    let tiny = super::super::chain::flags().tiny;
-    let fused = fused_gate_up_entry(knobs, &blob);
-    plan.launches([gu_entry, down_entry], fused, words, tiny)
+    let kernels = group_kernels(knobs, &blob, site)?;
+    plan.launches(kernels, blob.words(), super::super::chain::flags().tiny)
+}
+
+/// The kernels of a layer's formats: the literal ones, or D1's sub-warp down projection (and, in the PCIe pass, the
+/// few block rows that the kernels striding over the groups take).
+fn group_kernels(knobs: &MoeKnobs, blob: &ExpertBlob, site: ExpertGroupSite) -> Result<GroupKernels> {
+    let gate_up = GU_ENTRIES.iter().find(|e| e.0 == blob.gu_type).ok_or(Error::UnsupportedQwenOperation)?.1;
+    let down_entry = DOWN_ENTRIES.iter().find(|e| e.0 == blob.d_type).ok_or(Error::UnsupportedQwenOperation)?.1;
+    let sub16 = site.down_sub16.then(|| down::kernel_for(blob.d_type, blob.n_ff)).flatten();
+    let strided_rows = (site.down_sub16 && site.tier == ExpertTier::Pcie).then_some(down::PCIE_GROUP_ROWS);
+    Ok(GroupKernels {
+        gate_up,
+        fused: fused_gate_up_entry(knobs, blob),
+        down: sub16.map_or(DownKernel::Literal(down_entry), DownKernel::Sub16),
+        strided_rows,
+    })
+}
+
+/// The down projection of a layer: the literal window kernel, or D1's group-strided sub-warp kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DownKernel {
+    Literal(&'static str),
+    Sub16(down::DownSub16),
+}
+
+/// The kernels one grouped-expert plan launches for a layer's formats.
+#[derive(Clone, Copy, Debug)]
+struct GroupKernels {
+    gate_up: &'static str,
+    /// The fused gate/up + SwiGLU + q8_1 kernel (`GU_SWIGLU`), when the layer's format has one.
+    fused: Option<&'static str>,
+    down: DownKernel,
+    /// D1 in the PCIe pass: the block rows (`grid.y`) of the kernels that stride over the groups, instead of `cap`.
+    strided_rows: Option<u32>,
 }
 
 /// sm_120 GU_SWIGLU: one launch for gate/up + SwiGLU + q8_1 where the layer's format has the fused kernel
@@ -100,23 +129,26 @@ impl GroupPlan {
     }
 
     /// The gate/up launches (fused, or gate/up then SwiGLU + quantise) and the down launch.
-    fn launches(
-        &self,
-        entries: [&'static str; 2],
-        fused: Option<&'static str>,
-        words: Vec<u64>,
-        tiny: bool,
-    ) -> Result<Vec<Launch>> {
+    fn launches(&self, kernels: GroupKernels, words: Vec<u64>, tiny: bool) -> Result<Vec<Launch>> {
         let mut launches = Vec::with_capacity(4);
-        match fused {
-            Some(entry) => launches.push(self.fused_gate_up(entry, &words)?),
+        let striding_rows = kernels.strided_rows.unwrap_or(self.cap as u32);
+        match kernels.fused {
+            Some(entry) => launches.push(self.fused_gate_up(entry, &words, striding_rows)?),
             None => {
-                launches.push(self.gate_up(entries[0], &words)?);
+                launches.push(self.gate_up(kernels.gate_up, &words)?);
                 launches.extend(self.swiglu_quant(tiny)?);
             }
         }
-        launches.push(self.down(entries[1], words)?);
+        launches.push(self.down(kernels.down, words, striding_rows)?);
         Ok(launches)
+    }
+
+    /// Upstream's 88-byte `NativeExpertLayout` the sm_120 kernels take: the 64 bytes of the window's layout, then
+    /// tail_off, had_block (+ padding) and d_signs, all zero.
+    fn upstream_layout(words: &[u64]) -> Vec<u64> {
+        let mut upstream = words.to_vec();
+        upstream.extend([0u64; 3]);
+        upstream
     }
 
     /// SwiGLU + q8_1 quantisation of the gate/up scratch: one chain launch (`tiny`) or the two expert-module ones.
@@ -137,11 +169,9 @@ impl GroupPlan {
         ])
     }
 
-    fn fused_gate_up(&self, entry: &'static str, words: &[u64]) -> Result<Launch> {
-        // upstream's 88-byte NativeExpertLayout: the 64 bytes above, then tail_off, had_block (+ padding) and d_signs,
-        // all zero
-        let mut fused_words = words.to_vec();
-        fused_words.extend([0u64; 3]);
+    /// `striding_rows`: `grid.y`, the kernel strides over the groups.
+    fn fused_gate_up(&self, entry: &'static str, words: &[u64], striding_rows: u32) -> Result<Launch> {
+        let fused_words = Self::upstream_layout(words);
         let args = vec![
             A::P(self.grp_ptr),
             A::P(self.grp_start),
@@ -151,7 +181,7 @@ impl GroupPlan {
             A::Words(fused_words),
             A::P(self.hq),
         ];
-        let grid = [(self.n_ff / 32) as u32, self.cap as u32, 1];
+        let grid = [(self.n_ff / 32) as u32, striding_rows, 1];
         Launch::new(&super::super::sm120::GU_SWIGLU, entry, LaunchExtent::new(grid, [512, 1, 1], 0), args)
     }
 
@@ -170,12 +200,25 @@ impl GroupPlan {
         Launch::new(&EXPERTS, entry, LaunchExtent::new(grid, [256, 1, 1], 0), args)
     }
 
-    fn down(&self, entry: &'static str, words: Vec<u64>) -> Result<Launch> {
+    /// The down launch: the literal window kernel, or D1's group-strided sub-warp kernel over upstream's layout.
+    fn down(&self, kernel: DownKernel, words: Vec<u64>, striding_rows: u32) -> Result<Launch> {
+        match kernel {
+            DownKernel::Literal(entry) => {
+                let grid = [self.n_embd.div_ceil(8) as u32, self.cap as u32, 1];
+                Launch::new(&EXPERTS, entry, LaunchExtent::new(grid, [256, 1, 1], 0), self.down_args(words))
+            }
+            DownKernel::Sub16(sub16) => {
+                let grid = [self.n_embd.div_ceil(sub16.rows_per_block) as u32, striding_rows, 1];
+                let extent = LaunchExtent::new(grid, [256, 1, 1], 0);
+                Launch::new(&down::DOWN_SUB16, sub16.entry, extent, self.down_args(Self::upstream_layout(&words)))
+            }
+        }
+    }
+
+    fn down_args(&self, layout_words: Vec<u64>) -> Vec<A> {
         let (ptr, start, groups, dst) = (self.grp_ptr, self.grp_start, self.n_groups, self.ent_dst);
-        let args =
-            vec![A::P(ptr), A::P(start), A::P(groups), A::P(dst), A::P(self.hq), A::Words(words), A::P(self.out)];
-        let grid = [self.n_embd.div_ceil(8) as u32, self.cap as u32, 1];
-        Launch::new(&EXPERTS, entry, LaunchExtent::new(grid, [256, 1, 1], 0), args)
+        let layout = A::Words(layout_words);
+        vec![A::P(ptr), A::P(start), A::P(groups), A::P(dst), A::P(self.hq), layout, A::P(self.out)]
     }
 }
 
