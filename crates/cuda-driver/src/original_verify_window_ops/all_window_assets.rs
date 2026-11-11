@@ -176,8 +176,11 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
         let cfg = GrConfig::query(&self.base.journal, policy.gr_variant, policy.native_mmvf)?;
         // claude/u5a-gr-down-fused: LELEKA_SM120_GR_DOWN_FUSED, decided before the assets are loaded
         let cfg = cfg.with_fused_down(gr::fused_down::resolve(&self.base.journal, &cfg)?);
+        // claude/tail-fusion: LELEKA_SM120_HEAD_CHAIN_BATCH, decided before the assets are loaded
+        let cfg = cfg.with_head_chain_batch(gr::head_chain::resolve(&self.base.journal, &cfg)?);
         let mut assets = self.required_assets(policy);
         assets.extend(gr::fused_down::assets(cfg.down_fused));
+        assets.extend(gr::head_chain::assets(cfg.head_chain_batch));
         self.base.journal.ensure_window_assets(&assets)?;
         let mut attributes = Vec::new();
         if self.gr.is_some() {

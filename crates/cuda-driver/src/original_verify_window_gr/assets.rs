@@ -51,6 +51,7 @@ impl GrConfig {
             attr_down: (cc_major >= 7 && optin > 0).then_some(want),
             attr_staged: (cc_major >= 7 && optin > 0).then_some(want_staged),
             down_fused: false,
+            head_chain_batch: false,
         }
     }
 

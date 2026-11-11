@@ -2789,6 +2789,13 @@
    "problems": [
     "not built for sm_86 by design (claude/u5a-gr-down-fused): LELEKA_SM120_GR_DOWN_FUSED is a compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
    ]
+  },
+  {
+   "name": "sm120_head_chain.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_head_chain.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/tail-fusion): LELEKA_SM120_HEAD_CHAIN_BATCH is an opt-in compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+   ]
   }
  ],
  "portable_no_companion_needed": [

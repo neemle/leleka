@@ -95,6 +95,8 @@ pub(crate) const DEFAULT_ON_GR_DOWN_FUSED: bool = false;
 pub(crate) const DEFAULT_ON_DOWN_SUB16: bool = false;
 pub(crate) const DEFAULT_ON_HITS_IN_COMBINE: bool = false;
 pub(crate) const DEFAULT_ON_WAIT_M_ROWS: bool = false;
+// claude/tail-fusion (original_verify_window_gr/head_chain.rs): off until its identity run and a paired A/B
+pub(crate) const DEFAULT_ON_HEAD_CHAIN_BATCH: bool = false;
 
 /// Which parts of the verify graph run on the two side streams: the GDN gates and gate projection, the QSA indexer and
 /// query chains (upstream `STRATA_SIDE_MIXER=2`), and the shared expert beside the routed experts (upstream's shared
@@ -154,6 +156,9 @@ pub struct Sm120Switches {
     pub hits_in_combine: bool,
     /// `LELEKA_SM120_WAIT_M_ROWS`: the wait on flag M and the copy of the CPU rows as one launch.
     pub wait_m_rows: bool,
+    // ---- claude/tail-fusion
+    /// `LELEKA_SM120_HEAD_CHAIN_BATCH`: the residual write and the head mix of all window rows, 6 launches not `6 T`.
+    pub head_chain_batch: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -206,6 +211,7 @@ impl Sm120Switches {
             down_sub16: switch("LELEKA_SM120_DOWN_SUB16", DEFAULT_ON_DOWN_SUB16),
             hits_in_combine: switch("LELEKA_SM120_HITS_IN_COMBINE", DEFAULT_ON_HITS_IN_COMBINE),
             wait_m_rows: switch("LELEKA_SM120_WAIT_M_ROWS", DEFAULT_ON_WAIT_M_ROWS),
+            head_chain_batch: switch("LELEKA_SM120_HEAD_CHAIN_BATCH", DEFAULT_ON_HEAD_CHAIN_BATCH),
         }
     }
     /// The side-stream parts these switches ask for.
@@ -230,6 +236,7 @@ impl Sm120Switches {
             down_sub16: s.down_sub16,
             hits_in_combine: s.hits_in_combine,
             wait_m_rows: s.wait_m_rows,
+            head_chain_batch: s.head_chain_batch,
         }
     }
 }
