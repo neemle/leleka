@@ -73,8 +73,9 @@ for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
   unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE LELEKA_DRAFT_CHAIN_PIPELINE LELEKA_PREFIX_PARK_FAST LELEKA_PREFIX_PARK_ASYNC LELEKA_DRAFT_CHECK_MERGE LELEKA_TRACE_DRAFT LELEKA_PREFILL_GDN_TC LELEKA_DECODE_GRAPH_REUSE LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA LELEKA_PREFILL_ROUTE_TRACE STRATA_PREFILL_STREAM_MIN LELEKA_PREFILL_RING_PREFETCH LELEKA_PREFILL_RING_PREFETCH_WINDOW LELEKA_PREFILL_RING_PREFETCH_DETACH LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER LELEKA_ORIGINAL_SERVE_PCIE_MODE LELEKA_REFILL_BATCH LELEKA_REFILL_DEFER LELEKA_TRACE_DRIVER_ERRORS
+  PROF_OFF=""; PROF_SET=""   # profile engine_env keys to drop / set for this variant (the built-in profile OVERRIDES the shell env of the engine since pkg-s14)
   case $vb in
-    A) ;;
+    A) ;;   # = the built-in profile as shipped (checks merge, park fast, graph reuse, stream 1536, loan tiers are ON in it)
     L) export LELEKA_PREFILL_LOAN_TIERS=1;;
     AR) export LELEKA_TRACE_PREFILL_R=1;;
     LR) export LELEKA_PREFILL_LOAN_TIERS=1 LELEKA_TRACE_PREFILL_R=1;;
@@ -116,7 +117,10 @@ for v in $VARS; do
     Z) export LELEKA_DRAFT_CHECK_MERGE=1 LELEKA_PREFIX_PARK_FAST=1 LELEKA_DECODE_GRAPH_REUSE=1 STRATA_PREFILL_STREAM_MIN=1536;;
     # V5/V7 probes (profiled, placement-class: CPU and GPU round an expert differently): PCIe share and PCIe mode
     # tier layout: vanilla fills the profile in global rank order, the 5090 profiles give every layer the same quota (254 slots); placement-class
-    GLP) export LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no LELEKA_SERVE_PROFILE=1;;
+    GLP) PROF_SET="LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no"; export LELEKA_SERVE_PROFILE=1;;
+    # the stage-start state: the profile without the prefill/host set of this stage (loan tiers, check merge, park fast, graph reuse, stream 1536)
+    A0) PROF_OFF="LELEKA_PREFILL_LOAN_TIERS LELEKA_DRAFT_CHECK_MERGE LELEKA_PREFIX_PARK_FAST LELEKA_DECODE_GRAPH_REUSE STRATA_PREFILL_STREAM_MIN";;
+    A0P) PROF_OFF="LELEKA_PREFILL_LOAN_TIERS LELEKA_DRAFT_CHECK_MERGE LELEKA_PREFIX_PARK_FAST LELEKA_DECODE_GRAPH_REUSE STRATA_PREFILL_STREAM_MIN"; export LELEKA_SERVE_PROFILE=1;;
     Q55) export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.55 LELEKA_SERVE_PROFILE=1;;
     Q35) export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.35 LELEKA_SERVE_PROFILE=1;;
     QK) export LELEKA_ORIGINAL_SERVE_PCIE_MODE=kernel LELEKA_SERVE_PROFILE=1;;
@@ -130,11 +134,16 @@ for v in $VARS; do
     *) echo "unknown variant $v"; continue;;
   esac
   export LELEKA_SPEC_STATS=1
+  PROFARG=""
+  if [ -n "$PROF_OFF$PROF_SET" ]; then
+    "$BIN/leleka" profiles show rtx5090-32g | PROF_OFF="$PROF_OFF" PROF_SET="$PROF_SET" python3 -I -c 'import json,os,sys; p=json.load(sys.stdin); e=p["engine_env"]; [e.pop(k,None) for k in os.environ["PROF_OFF"].split()]; [e.__setitem__(*kv.split("=",1)) for kv in os.environ["PROF_SET"].split()]; json.dump(p,open(sys.argv[1],"w"),indent=1)' "$D/profile.json" && PROFARG="--profile $D/profile.json"
+    log "variant $v: profile override off=[$PROF_OFF] set=[$PROF_SET]"
+  fi
   : >"$ST/logs/engine.log" 2>/dev/null
   nvidia-smi --query-gpu=timestamp,temperature.gpu,clocks.sm,clocks.mem,power.draw,utilization.gpu --format=csv -l 10 >"$D/mon.csv" 2>/dev/null & MON_PID=$!
   log "variant $v: leleka up --foreground"
   t0=$(date +%s)
-  setsid "$BIN/leleka" up --foreground $COMMON --timeout-s 1800 >"$D/up-foreground.txt" 2>&1 &
+  setsid "$BIN/leleka" up --foreground $COMMON $PROFARG --timeout-s 1800 >"$D/up-foreground.txt" 2>&1 &
   SUP_PID=$!
   ready=0
   for _ in $(seq 1 700); do "$PFX/bin/leleka" status --state-dir "$ST" >/dev/null 2>&1 && { ready=1; break; }; kill -0 "$SUP_PID" 2>/dev/null || break; sleep 3; done
