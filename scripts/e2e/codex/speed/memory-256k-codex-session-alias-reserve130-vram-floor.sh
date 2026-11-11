@@ -17,6 +17,7 @@ kill $SAMPLER 2>/dev/null
   echo "q245 job rc=$rc"
   echo "samples: $(wc -l <"$QC_RUN/vram-free.csv"); minimum free VRAM MiB: $(sort -n "$QC_RUN/vram-free.csv" | head -1) (pass >= 315)"
   grep -a -h -o "expert cache [0-9]* slots" "$QC_RUN"/*/stack/engine.log 2>/dev/null | sort | uniq -c
+  echo "expert cache lines (N slots ... filled) and VRAM-free lines of the engine log:"; grep -a -h -E "expert cache [0-9]+ slots|free after|MiB free|vram free" "$QC_RUN"/*/stack/engine.log "$QC_RUN"/*/stack/up-foreground.txt 2>/dev/null | cut -c1-300 | sort | uniq -c | head -20
   echo "failures in the engine log (OOM/CudaExecution/refused):"; grep -a -h -i -c "out of memory\|CudaExecution\|GraphOutOfMemory\|refus" "$QC_RUN"/*/stack/engine.log 2>/dev/null
   grep -a -h "accepted=" "$QC_RUN"/job.log 2>/dev/null | tail -6
 } | tee "$QC_RUN/vram-floor.txt"
