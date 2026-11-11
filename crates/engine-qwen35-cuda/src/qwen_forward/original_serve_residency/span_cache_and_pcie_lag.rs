@@ -159,6 +159,8 @@ impl ResidencyState {
             routing,
             pcie_auto: None,
             pcie_lag: None,
+            strata_pcie_link_gbps: config.strata_pcie_auto,
+            strata_pcie_auto: None,
             pcie_auto_checked: false,
             marks: Vec::new(),
             mark_base: [0; 3],

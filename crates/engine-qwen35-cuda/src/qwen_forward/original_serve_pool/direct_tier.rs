@@ -331,7 +331,8 @@ impl<'a> CpuExpertPool<'a> {
         if path != PoolPath::Direct {
             eprintln!("leleka-serve cpu expert pool: {path:?} path (LELEKA_CPU_POOL)");
         }
-        Ok(Self { binding, direct, legacy, crosscheck: CrosscheckCounts::default() })
+        let (crosscheck, last_group) = (CrosscheckCounts::default(), ComputeSample::default());
+        Ok(Self { binding, direct, legacy, crosscheck, last_group })
     }
 }
 impl<'ctx> OriginalServePool<'ctx> for CpuExpertPool<'_> {

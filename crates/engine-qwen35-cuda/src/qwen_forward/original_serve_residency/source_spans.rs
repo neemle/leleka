@@ -82,6 +82,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         let ran = self.cpu.run_entries(rows, sink, Some(&include));
         if ran.is_ok() {
             self.measure_pcie_lag(sink, &split);
+            self.note_cpu_pool_work();
         }
         ran
     }
@@ -90,6 +91,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             self.state.pcie_auto_checked = true;
             self.state.pcie_auto = PcieAuto::from_environment(self.pcie_num);
             self.state.pcie_lag = PcieLag::from_environment(self.pcie_num);
+            self.start_strata_pcie_auto();
         }
         if let Some(auto) = self.state.pcie_auto.as_mut() {
             auto.round();
@@ -97,6 +99,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         if let Some(lag) = self.state.pcie_lag.as_mut() {
             lag.round();
         }
+        self.end_strata_pcie_round();
         // The swaps issued beside the previous commit land before this window (`apply_pending(true)`): their copies
         // would otherwise read host memory while the CPU pool streams its experts (job 803: the overlap costs the CPU
         // share more than the wait), and the resident set no longer depends on when the copies finished.
@@ -184,13 +187,16 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         drop(profile_split);
         Ok(split)
     }
-    /// The PCIe share in 256ths: the lag controller's, else the auto controller's, else the configured one.
+    /// The PCIe share in 256ths: Strata's `PcieAuto` (`LELEKA_ORIGINAL_SERVE_PCIE_AUTO`), else the lag controller's,
+    /// else the hill climber's, else the configured one.
     fn current_pcie_num(&self) -> u32 {
-        self.state
-            .pcie_lag
+        let state = &*self.state;
+        state
+            .strata_pcie_auto
             .as_ref()
-            .map(PcieLag::pcie_num)
-            .or_else(|| self.state.pcie_auto.as_ref().map(PcieAuto::pcie_num))
+            .map(StrataPcieAuto::pcie_num)
+            .or_else(|| state.pcie_lag.as_ref().map(PcieLag::pcie_num))
+            .or_else(|| state.pcie_auto.as_ref().map(PcieAuto::pcie_num))
             .unwrap_or(self.pcie_num)
     }
     fn fetch_pcie_spans(
