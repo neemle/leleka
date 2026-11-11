@@ -9,28 +9,28 @@ impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
     pub fn record_literal_window(
         &mut self,
         t: usize,
-        resources: OriginalVerifyWindowResources<'ctx>,
-        policy: WindowPolicy,
+        mut resources: OriginalVerifyWindowResources<'ctx>,
+        mut policy: WindowPolicy,
     ) -> Result<()> {
         policy.validate_selected()?;
         if resources.rows() != t {
             return Err(Error::InvalidQwenShape);
         }
-        let mut policy = policy;
         resolve_cluster_topk(&resources, &mut policy)?;
         resolve_sm120_switches(&resources, &mut policy)?;
         let ple = resources.verifier_journal().has_ple();
         let roles = pcie_role_bytes(&resources, policy.pcie_mode)?;
         self.set_pcie_mode(policy.pcie_mode, roles)?;
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
-        let mut resources = resources;
         resources.prepare(&policy)?;
-        let gdn = gdn_fused::prepare(resources.verifier_journal())?;
+        let journal = resources.verifier_journal();
+        let (gdn, combine_head) = (gdn_fused::prepare(journal)?, combine_head::prepare(journal)?);
         // SIDE_MIXER: this recording's capture creates the two side streams (a split window just leaves them unused)
         crate::original_gpu_schedule::set_side_streams_wanted(policy.side.any());
         let recorded = self.record_window(t, resources, |capture, resources, groups| {
             // The recorder re-validates the shape; the groups come from `set_split`.
-            let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy, gdn };
+            let mut ops =
+                OriginalVerifyWindowOps { capture, resources, t, groups, policy, gdn, combine_head, wait_m_ring: None };
             record_window(&mut ops, &policy, t, groups, ple)
         });
         crate::original_gpu_schedule::set_side_streams_wanted(false);
@@ -82,6 +82,7 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_>, policy:
     policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
     policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
     policy.side = policy.side.union(want.side_branches());
+    policy.ffn = policy.ffn.or(ffn::FfnSwitches::from(&want));
     // ACCEPT_ON_DEVICE: marks the head rows of THIS graph (each T has its own); `OriginalVerifyWindowOps::head` records
     // the finite scan after the pick and the post-drain check reads its verdict word instead of scanning
     resources.base.head.set_finite_verdict_in_graph(want.accept_on_device);

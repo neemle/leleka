@@ -7,11 +7,11 @@ use super::*;
 
 /// The VRAM tier's group of `rows` in `layer`.
 fn vram_site(layer: usize, rows: Rows) -> ExpertGroupSite {
-    ExpertGroupSite { layer, rows, tier: ExpertTier::Vram }
+    ExpertGroupSite { layer, rows, tier: ExpertTier::Vram, down_sub16: false }
 }
 /// The PCIe tier's group of `rows` in `layer`.
 fn pcie_site(layer: usize, rows: Rows) -> ExpertGroupSite {
-    ExpertGroupSite { layer, rows, tier: ExpertTier::Pcie }
+    ExpertGroupSite { layer, rows, tier: ExpertTier::Pcie, down_sub16: false }
 }
 
 #[test]

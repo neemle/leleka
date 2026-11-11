@@ -1,8 +1,8 @@
 // claude/decode-sm120-switches: model-free probe of the sm_120 decode switches. Each switch's PTX (crates/cuda-driver/src/sm120_*.ptx) is run next to the
 // kernel of the current window that it replaces, on real-size random inputs, and EVERY output byte is compared; the kernels are also timed inside a CUDA graph
 // with cold data. Prints "RESULT name key=value" lines; exits 1 if any comparison differs. Never touches the model.
-//   sm120_probe PTXDIR [test ...]          tests: attn gu (default: all); PTXDIR holds the sealed Original PTX (mtp_original_full_attention, original_verify_window_moe_experts, mtp_original_full_head_iq) and the sm120_*.ptx
-// PTXDIR holds mtp_original_full_attention.ptx (the sealed Original chunk / merge) and sm120_attn_daily.ptx.
+//   sm120_probe PTXDIR [test ...]          tests: attn gu attn512 down (default: all); PTXDIR holds the sealed Original PTX (mtp_original_full_attention, original_verify_window_moe_experts, mtp_original_full_head_iq) and the sm120_*.ptx
+// PTXDIR holds mtp_original_full_attention.ptx (the sealed Original chunk / merge) and sm120_attn_daily.ptx; `down` also needs original_verify_window_moe_experts.ptx and sm120_down_sub16.ptx.
 #include <cuda.h>
 #include <vector_types.h>
 #include <cmath>
@@ -331,12 +331,112 @@ static void test_gu() {
     printf("RESULT gu_summary cases=%d byte_mismatches=%d\n", cases, g_fail - bad_before);
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// DOWN_SUB16: window_moe_down_<T> (sealed Original, one 32-lane warp a row, grid.y = a block row per possible group) against sm120_moe_down_<T> (8 / 16 lanes a row,
+// grid.y strides over the groups); T = 20 (IQ4_NL) and 42 (Q2_0) at n_ff 640. Compares the whole `out` buffer byte for byte, sentinel-filled before each launch so a row
+// one path writes and the other does not shows too: random expert blobs (valid fp16 block scales of both signs), random q8_1 hidden activations (some entries all
+// zero), T 1-8 rows (cap = 10 T), group counts 0-16 with 0-7 entries a group (empty groups included), the VRAM pass (grid.y = cap) and the PCIe pass (grid.y = 4,
+// the groups strided over the block rows), n_embd 2560 and 2552 (a partial last block row).
+static void test_down() {
+    CUmodule mOld = load_module(g_dir + "/original_verify_window_moe_experts.ptx");
+    CUmodule mNew = load_module(g_dir + "/sm120_down_sub16.ptx");
+    struct T { int ty; int lanes; };  // lanes a row of the new kernel; both formats have 18-byte blocks (fp16 d first) of 32 / 64 values
+    const T types[] = {{20, 8}, {42, 16}};
+    const int n_ff = 640, K = 10, pcie_rows = 4;
+    int cases = 0, bad_before = g_fail;
+    for (auto tt : types) {
+        const size_t d_row = (size_t)(n_ff / (tt.ty == 20 ? 32 : 64)) * 18;
+        for (int n_embd : {2560, 2552}) {
+            const size_t gu_row = 660, up_off = (size_t)n_ff * gu_row, down_off = 2 * up_off;
+            const size_t blob_bytes = down_off + (size_t)n_embd * d_row;
+            for (int T_rows = 1; T_rows <= 8; ++T_rows) {
+                const int cap = T_rows * K;
+                for (int pass = 0; pass < 2; ++pass) {  // 0: VRAM (grid.y = cap), 1: PCIe (grid.y = 4)
+                    int ng = (int)(rnd() % 17);  // 0 .. 16
+                    if (cases % 7 == 0) ng = 16;
+                    if (cases % 11 == 0) ng = 0;
+                    std::vector<int32_t> start(ng + 1, 0);
+                    for (int g = 0; g < ng; ++g) {
+                        int c = (rnd() % 10 == 0) ? 0 : 1 + (int)(rnd() % 7);
+                        c = std::min(c, cap - start[g]);
+                        start[g + 1] = start[g] + c;
+                    }
+                    const int E = start[ng];
+                    // an injective destination row for each entry (the plan's p_dst): a random subset of the cap rows
+                    std::vector<int32_t> perm(cap);
+                    for (int i = 0; i < cap; ++i) perm[i] = i;
+                    for (int i = cap - 1; i > 0; --i) std::swap(perm[i], perm[rnd() % (unsigned)(i + 1)]);
+                    std::vector<int32_t> dst(perm.begin(), perm.end());
+                    std::vector<std::vector<uint8_t>> blobs(ng);
+                    std::vector<Dev> dblob(ng);
+                    std::vector<uint64_t> ptrs(ng);
+                    for (int g = 0; g < ng; ++g) {
+                        blobs[g].resize(blob_bytes);
+                        for (auto& b : blobs[g]) b = (uint8_t)rnd();
+                        for (size_t off = down_off; off + 18 <= blob_bytes; off += 18) {
+                            float sc = 0.002f + 0.01f * fabsf(rndf());
+                            uint16_t h = half_of(rnd() & 1 ? sc : -sc);
+                            memcpy(&blobs[g][off], &h, 2);
+                        }
+                        dblob[g].alloc(blob_bytes); dblob[g].put(blobs[g].data(), blob_bytes); ptrs[g] = dblob[g].p;
+                    }
+                    const size_t hrow = 20 * 36;  // 20 q8_1 blocks an entry
+                    std::vector<uint8_t> hq((size_t)std::max(E, 1) * hrow);
+                    for (int e = 0; e < E; ++e) {
+                        const bool zero_entry = rnd() % 5 == 0;
+                        for (int b = 0; b < 20; ++b) {
+                            uint8_t* blk = &hq[(size_t)e * hrow + (size_t)b * 36];
+                            uint16_t d = half_of((rnd() & 1 ? 1.0f : -1.0f) * (0.01f + 0.02f * fabsf(rndf()))), s = half_of(rndf());
+                            memcpy(blk, &d, 2); memcpy(blk + 2, &s, 2);
+                            for (int j = 0; j < 32; ++j) blk[4 + j] = zero_entry ? 0 : (uint8_t)rnd();
+                        }
+                    }
+                    Dev dptr, dstart, dng, ddst, dhq, out0, out1;
+                    const size_t out_bytes = (size_t)cap * n_embd * 4;
+                    dptr.alloc(std::max(ng, 1) * 8); if (ng) dptr.put(ptrs.data(), ng * 8);
+                    dstart.alloc((ng + 1) * 4); dstart.put(start.data(), (ng + 1) * 4);
+                    int32_t ngi = ng; dng.alloc(4); dng.put(&ngi, 4);
+                    ddst.alloc(dst.size() * 4); ddst.put(dst.data(), dst.size() * 4);
+                    dhq.alloc(hq.size()); dhq.put(hq.data(), hq.size());
+                    out0.alloc(out_bytes); out1.alloc(out_bytes);
+                    std::vector<uint8_t> sentinel(out_bytes, 0xA5);
+                    Layout64 l64{16, tt.ty, n_embd, n_ff, gu_row, d_row, up_off, down_off, blob_bytes};
+                    Layout88 l88{};
+                    l88.gu_type = 16; l88.d_type = tt.ty; l88.n_embd = n_embd; l88.n_ff = n_ff; l88.gu_row = gu_row; l88.d_row = d_row;
+                    l88.up_off = up_off; l88.down_off = down_off; l88.bytes = blob_bytes;
+                    char nm[64];
+                    snprintf(nm, sizeof nm, "window_moe_down_%d", tt.ty); CUfunction fo = get_fn(mOld, nm);
+                    snprintf(nm, sizeof nm, "sm120_moe_down_%d", tt.ty); CUfunction fn = get_fn(mNew, nm);
+                    void* a0[] = {&dptr.p, &dstart.p, &dng.p, &ddst.p, &dhq.p, &l64, &out0.p};
+                    void* a1[] = {&dptr.p, &dstart.p, &dng.p, &ddst.p, &dhq.p, &l88, &out1.p};
+                    const unsigned gx_new = (unsigned)((n_embd + (256 / tt.lanes) - 1) / (256 / tt.lanes));
+                    const unsigned gy_new = pass ? (unsigned)pcie_rows : (unsigned)cap;
+                    auto old_path = [&]() { CU(cuLaunchKernel(fo, (n_embd + 7) / 8, cap, 1, 256, 1, 1, 0, g_s, a0, nullptr)); };
+                    auto new_path = [&]() { CU(cuLaunchKernel(fn, gx_new, gy_new, 1, 256, 1, 1, 0, g_s, a1, nullptr)); };
+                    out0.put(sentinel.data(), out_bytes); out1.put(sentinel.data(), out_bytes);
+                    old_path(); new_path(); CU(cuStreamSynchronize(g_s));
+                    char tag[128]; snprintf(tag, sizeof tag, "down type=%d n_embd=%d rows=%d groups=%d entries=%d pass=%s", tt.ty, n_embd, T_rows, ng, E, pass ? "pcie" : "vram");
+                    bool ok = same(tag, out0.get(), out1.get());
+                    ++cases;
+                    if (n_embd == 2560 && T_rows == 4 && ng >= 10) {
+                        double to = time_graph([&](int) { old_path(); }, 30), tn = time_graph([&](int) { new_path(); }, 30);
+                        printf("RESULT down type=%d rows=%d groups=%d entries=%d pass=%s ok=%d old_us=%.3f new_us=%.3f\n", tt.ty, T_rows, ng, E, pass ? "pcie" : "vram", ok, to, tn);
+                    }
+                    for (auto& d : dblob) cuMemFree(d.p);
+                    cuMemFree(dptr.p); cuMemFree(dstart.p); cuMemFree(dng.p); cuMemFree(ddst.p); cuMemFree(dhq.p); cuMemFree(out0.p); cuMemFree(out1.p);
+                }
+            }
+        }
+    }
+    printf("RESULT down_summary cases=%d byte_mismatches=%d\n", cases, g_fail - bad_before);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: sm120_probe PTXDIR [tests...]\n"); return 2; }
     g_dir = argv[1];
     std::vector<std::string> tests;
     for (int i = 2; i < argc; ++i) tests.push_back(argv[i]);
-    if (tests.empty()) tests = {"attn", "gu", "attn512"};
+    if (tests.empty()) tests = {"attn", "gu", "attn512", "down"};
     CU(cuInit(0)); CUdevice dev; CU(cuDeviceGet(&dev, 0)); CUcontext ctx; CU(cuDevicePrimaryCtxRetain(&ctx, dev)); CU(cuCtxSetCurrent(ctx));
     char name[256]; cuDeviceGetName(name, sizeof name, dev);
     int maj, min; cuDeviceGetAttribute(&maj, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev); cuDeviceGetAttribute(&min, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, dev);
@@ -346,6 +446,7 @@ int main(int argc, char** argv) {
         if (t == "attn") test_attn();
         else if (t == "gu") test_gu();
         else if (t == "attn512") test_attn512();
+        else if (t == "down") test_down();
         else fprintf(stderr, "unknown test %s\n", t.c_str());
     }
     printf("RESULT summary failures=%d\n", g_fail);

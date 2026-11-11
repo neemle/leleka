@@ -6,6 +6,8 @@ upstream `strata-upstream/main` = `504b143342a9fe1aa8320a7b31e11f5c0ac265c3`. Le
 11.1 us against `gr_down_staged` 11.5 us), U4 (batched staging/read loads, `STRATA_GR_V3_PF` bits 0 and 2), U5 (bit 7, two rows a warp for
 windows of 5+ rows, mask 133, upstream commits `4ab81c796`, `5f24b96db`, `08b20b104`).
 
+**Correction (claude/u5a-gr-down-fused, 2026-11-10): the byte compare of the first run is invalid, and not because of the input values.** The generated inputs are finite (normal distributions, bf16 weights; the harness now counts non-finite input values and prints `inputs: 0 non-finite values`). The NaN words in the `DIFF` lines are the 0xff poison that `reset_work` and `new_work` write with `cudaMemset`/`cudaMemcpy` on the legacy default stream while the kernels run on `s`, a non-blocking stream: the runtime does not order the two, so a poison memset could land after (or beside) the kernel that was meant to overwrite it. `reset_work` and `new_work` now end with `cudaDeviceSynchronize()`. The timing loops are unlikely to be affected (their memsets, at creation, finish long before the two seconds of warm-up are over), but the harness has to be re-run to get a valid correctness section.
+
 ## 1. Question
 
 Per window rows T = 1..8 on the RTX 5090: is upstream's down kernel (mask 133 = 128 + 4 + 1, and for reference mask 5 and the plain mask 0) faster

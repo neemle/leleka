@@ -6,6 +6,7 @@
 //! capture stream; the tests run the whole recorder through `PlanOps` (no driver) to pin
 //! the complete launch order of a window against verify.cpp.
 use super::OriginalVerifyGeometry;
+use super::combine_head::{self, CombineHeadKernels, CombineSite};
 use super::gr::{self, GrConfig, HcAddrs, HeadAddrs, PleAddrs, PleConfig};
 use super::kernels::{ArenaMap, Launch};
 use super::moe::{self, MoeKnobs, MoeLayerAddrs, OriginalVerifyExpertFormats};
@@ -39,6 +40,8 @@ pub(crate) struct Planner<'p> {
     pub policy: WindowPolicy,
     pub gr: GrConfig,
     pub weights: &'p dyn WindowWeights,
+    /// `LELEKA_SM120_COMBINE_VEC4` / `LELEKA_SM120_HEAD_MIX_MULTI` (off: the literal Original launches).
+    pub combine_head: CombineHeadKernels,
 }
 
 impl<'p> Planner<'p> {
@@ -49,7 +52,11 @@ impl<'p> Planner<'p> {
         gr: GrConfig,
         weights: &'p dyn WindowWeights,
     ) -> Self {
-        Self { arena, geo, policy, gr, weights }
+        Self { arena, geo, policy, gr, weights, combine_head: CombineHeadKernels::default() }
+    }
+    pub(crate) fn with_combine_head(mut self, combine_head: CombineHeadKernels) -> Self {
+        self.combine_head = combine_head;
+        self
     }
     pub(crate) fn moe_knobs_of(policy: &WindowPolicy) -> MoeKnobs {
         MoeKnobs {
@@ -83,7 +90,7 @@ impl<'p> Planner<'p> {
     // ---- GR
     pub(crate) fn hc_read(&self, layer: usize, half: HcHalf, apply: bool, rows: Rows) -> Result<Vec<Launch>> {
         let w = self.weights.hc(layer, half)?;
-        Ok(gr::plan_hc_read(self.gr_window(), &w, half, apply, rows)?.launches())
+        gr::plan_hc_read_launches(self.gr_window(), &w, half, apply, rows)
     }
     pub(crate) fn final_write(&self, rows: Rows) -> Result<Vec<Launch>> {
         gr::plan_final_write(self.arena, &self.geo, &self.gr, rows)
@@ -91,6 +98,9 @@ impl<'p> Planner<'p> {
     /// The per-token `lm_head_mix` launches writing the head rows' `mixed` buffer at `mixed_out_base`.
     pub(crate) fn head_mix(&self, mixed_out_base: u64, rows: usize) -> Result<Vec<Launch>> {
         let w = self.weights.head()?;
+        if self.combine_head.head_mix_multi {
+            return gr::plan_head_mix_multi(self.gr_window(), &w, mixed_out_base, rows);
+        }
         gr::plan_head_mix(self.gr_window(), &w, mixed_out_base, rows)
     }
     /// One entry per window row: that row's launches, to be followed by the PLE history snapshot copy of the row.
@@ -176,14 +186,21 @@ impl<'p> Planner<'p> {
             &self.geo,
             &self.moe_knobs(),
             self.weights.expert_formats()?,
-            moe::ExpertGroupSite { layer, rows, tier },
+            moe::ExpertGroupSite { layer, rows, tier, down_sub16: self.policy.ffn.down_sub16 },
         )
     }
     pub(crate) fn hit_add(&self, rows: Rows) -> Result<Vec<Launch>> {
         moe::plan_hit_add(self.arena, &self.geo, rows)
     }
     pub(crate) fn combine(&self, rows: Rows, batched: bool) -> Result<Vec<Launch>> {
-        moe::plan_combine(self.arena, &self.geo, &self.moe_knobs(), rows, batched)
+        let knobs = self.moe_knobs();
+        if self.combine_head.combine_vec4 {
+            let site = CombineSite { rows, batched, native_combine: knobs.native_combine };
+            if let Some(launches) = combine_head::plan_combine_vec4(self.arena, &self.geo, site)? {
+                return Ok(launches);
+            }
+        }
+        moe::plan_combine(self.arena, &self.geo, &knobs, rows, batched)
     }
 }
 

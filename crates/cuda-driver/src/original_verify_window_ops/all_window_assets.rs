@@ -163,17 +163,26 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
                 assets.push(&sm120::GU_SWIGLU);
             }
         }
+        assets.extend(wait_rows::assets(policy.ffn)); // D3 WAIT_M_ROWS (sm120_wait_copy_rows.ptx)
         assets.extend(chain::assets());
+        // D1 DOWN_SUB16: a requested switch whose asset is unsealed refuses the recording
+        assets.extend(down::assets(policy.ffn.down_sub16));
+        assets.extend(hits_combine::assets(policy.ffn)); // D2 HITS_IN_COMBINE
         assets
     }
     /// Pre-capture work: load the sealed modules, read the card's fused-GR decisions, raise the dynamic
     /// shared-memory limits Original raises once. Any failure leaves the window unrecorded.
     pub(super) fn prepare(&mut self, policy: &WindowPolicy) -> Result<()> {
-        self.base.journal.ensure_window_assets(&self.required_assets(policy))?;
         let cfg = GrConfig::query(&self.base.journal, policy.gr_variant, policy.native_mmvf)?;
+        // claude/u5a-gr-down-fused: LELEKA_SM120_GR_DOWN_FUSED, decided before the assets are loaded
+        let cfg = cfg.with_fused_down(gr::fused_down::resolve(&self.base.journal, &cfg)?);
+        let mut assets = self.required_assets(policy);
+        assets.extend(gr::fused_down::assets(cfg.down_fused));
+        self.base.journal.ensure_window_assets(&assets)?;
         let mut attributes = Vec::new();
         if self.gr.is_some() {
             attributes.extend(gr::shared_attributes(&cfg));
+            attributes.extend(gr::fused_down::shared_attributes(&cfg));
         }
         if self.qsa.is_some() {
             attributes.extend(qsa::shared_attributes(&policy.qsa, &self.base.journal.geometry()));

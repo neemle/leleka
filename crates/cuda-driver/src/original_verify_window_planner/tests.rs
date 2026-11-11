@@ -339,7 +339,11 @@ fn names(log: &[String]) -> Vec<&str> {
     log.iter().map(String::as_str).collect()
 }
 
+#[path = "tests/combine_head_switches.rs"]
+mod combine_head_switches;
 #[path = "tests/every_window_size_and_group.rs"]
 mod every_window_size_and_group;
+#[path = "tests/fused_gr_down.rs"]
+mod fused_gr_down;
 #[path = "tests/fused_qsa_prelude.rs"]
 mod fused_qsa_prelude;

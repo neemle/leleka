@@ -879,6 +879,33 @@
       "optional": false
     },
     {
+      "cu": "crates/cuda-driver/src/sm120_down_sub16.cu",
+      "ptx": "crates/cuda-driver/src/sm120_down_sub16.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false",
+        "-Iengine/strata/src/kernels/cuda"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify_window_moe_experts.cu; claude/ffn-down-sub16: LELEKA_SM120_DOWN_SUB16, upstream native_down_multi_kernel<TD, SUB_DOWN>, bitwise window_moe_down_<T>)",
+      "entries": [
+        "sm120_moe_down_20",
+        "sm120_moe_down_42"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "crates/cuda-driver/src/original_verify/original_verify_window_down.rs": [
+          "DOWN_SUB16.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
+    },
+    {
       "cu": "crates/cuda-driver/src/draft_commit.cu",
       "ptx": "crates/cuda-driver/src/draft_commit.ptx",
       "flags": [
@@ -1053,6 +1080,105 @@
       "rust_fields_to_fill": {
         "original_verify_window_gdn_fused.rs": [
           "GDN_FUSED.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_combine_vec4.cu",
+      "ptx": "crates/cuda-driver/src/sm120_combine_vec4.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify.cu; s11-s9-combine-headmix: upstream combine_k10_vec4, the first product rounded then one explicit fmaf per expert in order then the shared add, as the sealed mtp_full_combine does per column)",
+      "entries": [
+        "leleka_verify_combine_k10_vec4"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "original_verify_window_combine_head.rs": [
+          "COMBINE_VEC4.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_wait_copy_rows.cu",
+      "ptx": "crates/cuda-driver/src/sm120_wait_copy_rows.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify.cu; claude/ffn-wait-m-rows: upstream copy_rows_from_mapped_after, thread 0 of each row block polls flag M then the rows of chain_copy_rows_from_mapped_kernel are copied; a pure copy, bitwise by construction)",
+      "entries": [
+        "leleka_verify_wait_copy_rows"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "crates/cuda-driver/src/original_verify_window_ops/wait_rows.rs": [
+          "WAIT_COPY_ROWS.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_combine_hits.cu",
+      "ptx": "crates/cuda-driver/src/sm120_combine_hits.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify.cu; claude/ffn-hits-combine: upstream combine_k10_vec4_hits = add_hits_kernel's `part + hit` on the listed rows, then the arithmetic of sm120_combine_vec4: first product rounded, nine explicit fmaf in expert order, the shared add)",
+      "entries": [
+        "leleka_verify_combine_k10_vec4_hits"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "plan_hits_combine.rs": [
+          "HITS_COMBINE.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_gr_down_fused.cu",
+      "ptx": "crates/cuda-driver/src/sm120_gr_down_fused.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "policy": "precise (--fmad=true --ftz=false: the recipe of chain_window.cu, whose chain_gr_split + chain_gr_down_t2w8_nb4 this replaces bit for bit; claude/u5a-gr-down-fused: LELEKA_SM120_GR_DOWN_FUSED; plain C++ expressions on purpose, the contraction of mul + add is decided from the expression). Self-contained: it declares the 112-byte FusedGrArgs of the sealed chain kernels itself, so it takes no include profile",
+      "entries": [
+        "leleka_gr_down_fused_t2w8"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "crates/cuda-driver/src/original_verify_window_gr/fused_down.rs": [
+          "GR_DOWN_FUSED.sha"
         ]
       },
       "group": "sm120-decode",

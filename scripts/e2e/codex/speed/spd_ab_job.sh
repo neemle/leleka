@@ -42,6 +42,17 @@ spd_watch() { for _ in $(seq 1 30000); do n=$(wc -l <"$1" 2>/dev/null || echo 0)
 log() { echo "[spd $(date -u +%T)] $*"; }
 note() { echo "[$(date -u +%FT%TZ)] [DEV spd-gap] $*" >>/data/leleka-e2e/decode/notes.md; }
 readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs the holder's sealed memfd"; exit 3; }
+# Guard (as pf_ab_job.sh): the shipped profiles read only the PLE extents (~15 GiB). A holder that sealed the whole archive makes `leleka up` refuse
+# ("a second copy of model bytes") and inflates host memory: restart the lab holder sparse and queue this job again.
+ALLOC_GIB=$(( $(stat -L -c %b "/proc/self/fd/$FD") / 2097152 ))
+if [ "${SPD_ALLOW_FULL_MEMFD:-0}" != 1 ] && [ "$ALLOC_GIB" -gt "${SPD_MEMFD_MAX_GIB:-20}" ]; then
+  JOBF=$(ls "$G"/holder2/jobs/*.running 2>/dev/null | head -1); JOBN=$(basename "${JOBF%.running}")
+  [ -n "$JOBN" ] || { echo "memfd is not sparse ($ALLOC_GIB GiB) and the queue entry of this job is unknown"; exit 3; }
+  echo "[spd] memfd is not sparse ($ALLOC_GIB GiB > ${SPD_MEMFD_MAX_GIB:-20}): restarting the lab holder sparse and queueing $JOBN again"
+  touch "$G/holder2/jobs/STOP"
+  ( eval "exec ${FD}>&-"; setsid nohup bash /data/leleka-e2e/prefill-latency/tools/pf_sparse_requeue.sh "$JOBN" > "/data/leleka-e2e/spd-gap/window-requeue-$JOBN.launch" 2>&1 < /dev/null & )
+  exit 0
+fi
 [ -d "$G/MODEL.lock" ] || { echo "MODEL.lock is not held"; exit 3; }
 P=$CMP/ours-pkg; AS=$CMP/ours-assets; ST=$CMP/ours-state; PFX=$CMP/ours-prefix; BIN=${SPD_BIN:-$P/bin}
 [ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the codex-compare release state is not prepared"; exit 3; }
@@ -58,7 +69,7 @@ COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $
 for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
-  unset CUDA_INJECTION64_PATH LELEKA_CUPTI_TRIGGER LCT_MAX_SECONDS LELEKA_ADAPT_TIE_SPREAD LELEKA_ADAPT_DECAY LELEKA_ADAPT_MARGIN LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS LELEKA_REFILL_DEFER LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB LELEKA_BRINGUP_TRACE LELEKA_PREFILL_PROFILE_SYNC LELEKA_ORIGINAL_SERVE_ADAPT_EVERY LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_SM120_SIDE_QSA LELEKA_SM120_SIDE_SHARED LELEKA_DRAFT_FUSED_COMMIT LELEKA_SM120_FUSED_QSA_PRELUDE LELEKA_SM120_FUSED_GDN LELEKA_SM120_GDN_AB_UNROLL LELEKA_SM120_ACCEPT_ON_DEVICE LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_ROUTE_TAIL_SKIP LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_FLOOR_CEILING LELEKA_SPEC_STATS
+  unset CUDA_INJECTION64_PATH LELEKA_CUPTI_TRIGGER LCT_MAX_SECONDS LELEKA_ADAPT_TIE_SPREAD LELEKA_ADAPT_DECAY LELEKA_ADAPT_MARGIN LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS LELEKA_REFILL_DEFER LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB LELEKA_BRINGUP_TRACE LELEKA_PREFILL_PROFILE_SYNC LELEKA_ORIGINAL_SERVE_ADAPT_EVERY LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_SM120_SIDE_QSA LELEKA_SM120_SIDE_SHARED LELEKA_DRAFT_FUSED_COMMIT LELEKA_SM120_FUSED_QSA_PRELUDE LELEKA_SM120_FUSED_GDN LELEKA_SM120_GDN_AB_UNROLL LELEKA_SM120_ACCEPT_ON_DEVICE LELEKA_SM120_COMBINE_VEC4 LELEKA_SM120_HEAD_MIX_MULTI LELEKA_SM120_GR_DOWN_FUSED LELEKA_SM120_DOWN_SUB16 LELEKA_SM120_HITS_IN_COMBINE LELEKA_SM120_WAIT_M_ROWS LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_ROUTE_TAIL_SKIP LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_FLOOR_CEILING LELEKA_SPEC_STATS
   FLOOR=""; UPX=""
   case $vb in
     A) ;;
@@ -76,6 +87,7 @@ for v in $VARS; do
     W4) export LELEKA_ADAPT_MARGIN=1.0;;                  # swap on a smaller count lead (default 1.5)
     X) export LELEKA_ADAPT_TIE_SPREAD=on;;   # equal-gain swaps share the 96-swap cap across layers (needs a binary with the switch: SPD_BIN)
     C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY) [ "$vb" != C ] && export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1; { [ "$vb" = CM ] || [ "$vb" = CU ]; } && export LELEKA_SM120_SIDE_MIXER=1; { [ "$vb" = CF ] || [ "$vb" = CU ]; } && export LELEKA_DRAFT_FUSED_COMMIT=on; { [ "$vb" = CN ] || [ "$vb" = CT ] || [ "$vb" = CU ]; } && export LELEKA_SM120_SIDE_QSA=1; { [ "$vb" = CE ] || [ "$vb" = CT ] || [ "$vb" = CU ]; } && export LELEKA_SM120_SIDE_SHARED=1; { [ "$vb" = CQ ] || [ "$vb" = CY ]; } && export LELEKA_SM120_FUSED_QSA_PRELUDE=1; { [ "$vb" = CG ] || [ "$vb" = CY ]; } && export LELEKA_SM120_FUSED_GDN=1; [ "$vb" = CV ] && export LELEKA_SM120_GDN_AB_UNROLL=1; { [ "$vb" = CA ] || [ "$vb" = CY ]; } && export LELEKA_SM120_ACCEPT_ON_DEVICE=1; [ "$vb" = CY ] && export LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_DRAFT_FUSED_COMMIT=on; export CUDA_INJECTION64_PATH=$DRT/tools/libleleka_cupti_trace.so LELEKA_CUPTI_TRIGGER=$D/cupti.trigger LCT_MAX_SECONDS=60 LD_LIBRARY_PATH=$DRT/cupti/lib:$LD_LIBRARY_PATH;;   # one CUPTI kernel window (WIN_S seconds) over request SPD_TRIG_AT of the replay; a profiling run, never an A/B arm
+    CP|CS|CH|CD|CZ|WD|WH|WW|WZ) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_DRAFT_FUSED_COMMIT=1; { [ "$vb" = CS ] || [ "$vb" = CZ ]; } && export LELEKA_SM120_COMBINE_VEC4=1; { [ "$vb" = CH ] || [ "$vb" = CZ ]; } && export LELEKA_SM120_HEAD_MIX_MULTI=1; { [ "$vb" = CD ] || [ "$vb" = CZ ]; } && export LELEKA_SM120_GR_DOWN_FUSED=1; { [ "$vb" = WD ] || [ "$vb" = WZ ]; } && export LELEKA_SM120_DOWN_SUB16=1; { [ "$vb" = WH ] || [ "$vb" = WZ ]; } && export LELEKA_SM120_HITS_IN_COMBINE=1; { [ "$vb" = WW ] || [ "$vb" = WZ ]; } && export LELEKA_SM120_WAIT_M_ROWS=1; export CUDA_INJECTION64_PATH=$DRT/tools/libleleka_cupti_trace.so LELEKA_CUPTI_TRIGGER=$D/cupti.trigger LCT_MAX_SECONDS=60 LD_LIBRARY_PATH=$DRT/cupti/lib:$LD_LIBRARY_PATH;;   # CUPTI windows of the 5090 profile set as the profiles now carry it (CP, the control) and CP + one new verify switch each: CS combine vec4 (S11), CH head mix multi (S9), CD fused hc down (U5a), CZ all three; WD down sub16 (D1), WH hits in combine (D2), WW wait M + rows (D3), WZ all three (against CP)
     P) export LELEKA_SERVE_PROFILE=1 STRATA_VERIFY_PROFILE=1;;
     Q) export LELEKA_SERVE_PROFILE=1 LELEKA_BRINGUP_TRACE=1 LELEKA_PREFILL_PROFILE_SYNC=1;;   # per-stage prefill timing (not for A/B pairs: the sync drains change timings)
     M) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1;;
@@ -85,6 +97,8 @@ for v in $VARS; do
     U) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1;;   # M + the QSA chains + the shared expert: all three side-stream parts (base of the set A/B is M, the 5090 profile default)
     P2) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_DRAFT_FUSED_COMMIT=on;;   # the 5090 profile set (base of the group A/B of the new switches)
     Z) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_DRAFT_FUSED_COMMIT=on LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_SM120_FUSED_GDN=1 LELEKA_SM120_GDN_AB_UNROLL=1 LELEKA_SM120_ACCEPT_ON_DEVICE=1;;   # profile set + every new verify switch that passed identity (edit the list before queueing)
+    PB) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1;;   # the 5090 profile set before the prelude, exactly as the profiles carry it (no fused commit): base of the QSA prelude A/B
+    ZQ) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1;;   # PB + the QSA prelude: the set the 5090 profiles now carry (group A/B PB against ZQ)
     R) export LELEKA_REFILL_DEFER=on;;   # lever 5: the lent-slot refill queued inside the decode phase's assembly (same copies, other time)
     S) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100;;
     T*) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100; p=${vb#T}; p=${p%[a-z]}; [ "$p" != 45 ] && export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.$p;;
@@ -117,11 +131,11 @@ for v in $VARS; do
     done
     touch "$D/replay.jsonl"
   else
-  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY) cupti_arm=1;; *) cupti_arm=0;; esac
+  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY|CP|CS|CH|CD|CZ|WD|WH|WW|WZ) cupti_arm=1;; *) cupti_arm=0;; esac
   if [ $cupti_arm = 1 ]; then spd_watch "$D/replay.jsonl" "$D/cupti.trigger" "$D" "$TRIG_AT" & WATCH_PID=$!; fi
   python3 -I "$SPD/tools/replay_hash.py" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay.jsonl" --max-requests "$MAXR" >"$D/replay.out" 2>&1
   log "replay rc=$? $(wc -l <"$D/replay.jsonl") requests"
-  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY) cupti_arm=1;; *) cupti_arm=0;; esac
+  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY|CP|CS|CH|CD|CZ|WD|WH|WW|WZ) cupti_arm=1;; *) cupti_arm=0;; esac
   if [ $cupti_arm = 1 ]; then for _ in $(seq 1 60); do [ -e "$D/cupti.trigger.done" ] && break; sleep 1; done; kill "$WATCH_PID" 2>/dev/null; fi
   fi
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null

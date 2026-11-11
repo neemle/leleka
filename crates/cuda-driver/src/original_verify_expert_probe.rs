@@ -202,14 +202,14 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
                 g,
                 &knobs,
                 &self.formats,
-                moe::ExpertGroupSite { layer, rows: group, tier: ExpertTier::Vram },
+                moe::ExpertGroupSite { layer, rows: group, tier: ExpertTier::Vram, down_sub16: false },
             )?,
             pcie: moe::plan_expert_groups(
                 &arena,
                 g,
                 &knobs,
                 &self.formats,
-                moe::ExpertGroupSite { layer, rows: group, tier: ExpertTier::Pcie },
+                moe::ExpertGroupSite { layer, rows: group, tier: ExpertTier::Pcie, down_sub16: false },
             )?,
             hit_add: moe::plan_hit_add(&arena, g, group)?,
         })

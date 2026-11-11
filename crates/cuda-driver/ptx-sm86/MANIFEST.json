@@ -2754,6 +2754,41 @@
    "problems": [
     "not built for sm_86 by design (claude/verify-gdn-fused-kernels): LELEKA_SM120_FUSED_GDN and LELEKA_SM120_GDN_AB_UNROLL are compute capability 12.0 decode switches; original_verify_window_sm120.rs enables them only on a 12.x card, so an sm_86 build never loads this module"
    ]
+  },
+  {
+   "name": "sm120_down_sub16.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_down_sub16.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/ffn-down-sub16): LELEKA_SM120_DOWN_SUB16 is a compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+   ]
+  },
+  {
+   "name": "sm120_combine_vec4.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_combine_vec4.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/s11-s9-combine-headmix): LELEKA_SM120_COMBINE_VEC4 is a compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+    ]
+   },
+   {
+   "name": "sm120_wait_copy_rows.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_wait_copy_rows.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/ffn-wait-m-rows): LELEKA_SM120_WAIT_M_ROWS is a compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+    ]
+   },
+   {
+   "name": "sm120_combine_hits.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_combine_hits.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/ffn-hits-combine): LELEKA_SM120_HITS_IN_COMBINE is an opt-in compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+    ]
+   },
+   {
+   "name": "sm120_gr_down_fused.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_gr_down_fused.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/u5a-gr-down-fused): LELEKA_SM120_GR_DOWN_FUSED is a compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+   ]
   }
  ],
  "portable_no_companion_needed": [

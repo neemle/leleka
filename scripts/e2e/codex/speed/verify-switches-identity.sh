@@ -40,6 +40,17 @@ for f in $D/$ID_BIN $D/tools/q_pair.py $D/tools/q_tail_gate.py $DR/tools/draftro
 done
 sha256sum $D/$ID_BIN | tee $O/rt.sha256
 shape="reply@8192/8192!orig!fast!nocluster!store!qpf!gpool!mspan"
+# The holder's memfd may be the sparse PLE-only one (leleka seal-exec --sparse-ple, 14.9 GiB of 51.5): the test binary
+# must then verify the extents (LELEKA_KAR_SPARSE_EXTENTS_SHA256) instead of reading the whole archive, which would
+# touch every hole and fill the holder. Detected from the allocated size of the descriptor; a full holder keeps the old path.
+unset LELEKA_KAR_SPARSE_EXTENTS_SHA256
+if [ -n "${LELEKA_STRA169_KAR_FD:-}" ] && [ -e "/proc/self/fd/$LELEKA_STRA169_KAR_FD" ]; then
+  read -r kar_size kar_blocks < <(stat -L -c '%s %b' "/proc/self/fd/$LELEKA_STRA169_KAR_FD")
+  if [ $((kar_blocks * 512)) -lt $((kar_size / 2)) ]; then
+    export LELEKA_KAR_SPARSE_EXTENTS_SHA256=${EXTENTS_SHA256:-7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143}
+    echo "sparse holder memfd detected ($kar_blocks blocks of 512 B for $kar_size bytes): verifying the extents"
+  fi
+fi
 run() { # label extra-env
   got=0
   for i in $(seq 1 1080); do

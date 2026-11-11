@@ -18,11 +18,21 @@ pub(crate) fn plan_hc_read(
 ) -> Result<HcReadPlan> {
     let GrWindow { arena, geo, cfg } = window;
     check_rows(geo, rows)?;
-    let n = rows.len();
     let per_row = hc_read_rows(arena, half, rows)?;
-    let xn = arena.span("xn", rows.begin * D * 4, n * D * 4)?;
-    let full = multi_words(&per_row, w, apply, xn);
+    let xn = arena.span("xn", rows.begin * D * 4, rows.len() * D * 4)?;
+    hc_read_of_rows(cfg, w, apply, (&per_row, xn))
+}
 
+/// The three kernel groups of one `fused_gr_read_multi` call over `(per-row addresses, the xn staging span)`; shared by
+/// the layer reads and the head mix of `LELEKA_SM120_HEAD_MIX_MULTI`.
+pub(super) fn hc_read_of_rows(
+    cfg: &GrConfig,
+    w: &HcAddrs,
+    apply: bool,
+    (per_row, xn): (&[RowArgs], u64),
+) -> Result<HcReadPlan> {
+    let n = per_row.len();
+    let full = multi_words(per_row, w, apply, xn);
     let chain_gr = super::super::chain::flags().gr && cfg.variant == GrVariant::Staged;
     let norm = hc_read_norm(cfg, chain_gr, n, &full)?;
     let down = hc_read_down(cfg, chain_gr, n, &full)?;
@@ -32,7 +42,7 @@ pub(crate) fn plan_hc_read(
 
 /// The per-row argument spans of the window rows; the attention half reads `inj2` and writes `inj`, the FFN the
 /// reverse.
-fn hc_read_rows(arena: &dyn ArenaMap, half: HcHalf, rows: Rows) -> Result<Vec<RowArgs>> {
+pub(super) fn hc_read_rows(arena: &dyn ArenaMap, half: HcHalf, rows: Rows) -> Result<Vec<RowArgs>> {
     let (inj_prev_name, inj_out_name) = match half {
         HcHalf::Attention => ("inj2", "inj"),
         HcHalf::Ffn => ("inj", "inj2"),
@@ -144,7 +154,7 @@ fn hc_read_down_buffered(cfg: &GrConfig, ct: usize, words: impl FnOnce() -> Vec<
     Launch::new(&chain::CHAIN, entry, LaunchExtent::new(blocks, [THREADS, 1, 1], shared), vec![A::Words(words())])
 }
 
-fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
+pub(super) fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
     if chain_gr {
         // 16 columns per block (160 blocks) with every load of the block's rows hoisted; chain_gr_up8 (320 blocks)
         // is the alternative shape

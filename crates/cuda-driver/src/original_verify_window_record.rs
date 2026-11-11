@@ -100,6 +100,7 @@ pub struct WindowPolicy {
     pub gu_swiglu: bool,
     /// The parts of the graph that run on the side streams (`SIDE_MIXER` and the shared-expert fork).
     pub side: super::sm120::SideBranches,
+    pub ffn: super::ffn::FfnSwitches,
 }
 impl WindowPolicy {
     pub const fn mode17() -> Self {
@@ -122,6 +123,7 @@ impl WindowPolicy {
             qsa: super::qsa::OriginalVerifyQsaPolicy::mode17(),
             gu_swiglu: false,
             side: super::sm120::SideBranches::NONE,
+            ffn: super::ffn::FfnSwitches::NONE,
         }
     }
     pub fn validate_selected(&self) -> Result<()> {
