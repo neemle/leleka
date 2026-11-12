@@ -152,7 +152,7 @@ for v in $VARS; do
     D) ;;
     # CPU kernel A/B (package arms): B = release without the kernel change, K = with it, BT = A/A twin of B; the profile is the release default for all three
     B|BT|K) ;;
-    PT) export LELEKA_POOL_TIMING=layers;;
+    PT|PTB|PTK) export LELEKA_POOL_TIMING=layers;;
     # ring prefetch group A/B (shipped stream 1536 is in the profile): RP = prefetch on (K 150, window 8, drains context-wide); AD = base with the same driver-error trace flag (prints only on a refusal when the prefetch is off); ADT = A/A twin of AD
     RP) export LELEKA_PREFILL_RING_PREFETCH=1 LELEKA_TRACE_DRIVER_ERRORS=1;;
     AD|ADT) export LELEKA_TRACE_DRIVER_ERRORS=1;;
@@ -197,11 +197,19 @@ for v in $VARS; do
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
   # arm guard (placement arms): the meta line of the engine log must show the share and the layout this arm asked for; a mismatch marks the block INVALID
   META=$(grep -a "leleka-serve meta: config" "$D/engine.log" | tail -1 | grep -o "expert_per_layer=[0-9]* expert_profile=[0-9]* pcie_frac=[0-9.]*")
-  case $vb in QN) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; A|AT) WANT="expert_per_layer=1 expert_profile=1 pcie_frac=0.45";; D|PT|B|BT|K) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; *) WANT="";; esac
+  case $vb in QN) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; A|AT) WANT="expert_per_layer=1 expert_profile=1 pcie_frac=0.45";; D|PT|PTB|PTK|B|BT|K) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; *) WANT="";; esac
+  # the engine log is a bounded tail: with a long trace the start (the meta line) is gone; the same keys are then read from the `engine environment` line of up-foreground.txt
+  if [ -z "$META" ]; then
+    ENVL=$(grep -a "engine environment" "$D/up-foreground.txt" | head -1)
+    EPL=$(echo "$ENVL" | grep -o "EXPERT_PER_LAYER=[a-z]*" | cut -d= -f2); PCF=$(echo "$ENVL" | grep -o "PCIE_FRAC=[0-9.]*" | cut -d= -f2)
+    case $EPL in no) EPLN=0;; yes) EPLN=1;; *) EPLN=x;; esac
+    echo "$ENVL" | grep -q "EXPERT_PROFILE=" && EPR=1 || EPR=0
+    META="expert_per_layer=$EPLN expert_profile=$EPR pcie_frac=$PCF"; log "variant $v: meta line gone from the bounded engine log, arm keys read from the engine environment line"
+  fi
   RPN=$(grep -a -c "RING-PREFETCH layer" "$D/engine.log"); RFN=$(grep -a -c "RING-REFUSE" "$D/engine.log")
   case $vb in RP) [ "$RPN" -gt 100 ] || WANT="ring-prefetch-lines>100";; AD|ADT) [ "$RPN" -eq 0 ] || WANT="ring-prefetch-lines=0";; esac
   PLN=$(grep -a -c "leleka-serve pool-layer" "$D/engine.log")
-  case $vb in PT) [ "$PLN" -gt 1000 ] || WANT="pool-layer-lines>1000";; D) [ "$PLN" -eq 0 ] || WANT="pool-layer-lines=0";; esac
+  case $vb in PT|PTB|PTK) [ "$PLN" -gt 1000 ] || WANT="pool-layer-lines>1000";; D) [ "$PLN" -eq 0 ] || WANT="pool-layer-lines=0";; esac
   [ "$RFN" -eq 0 ] || { log "variant $v RING-REFUSE lines: $RFN"; touch "$D/INVALID"; }
   RUNSHA=$(sha256sum "$PFX/bin/leleka-inference" 2>/dev/null | cut -d' ' -f1); PKGSHA=$(sha256sum "$BIN/leleka-inference" | cut -d' ' -f1)
   [ -z "${PF_ARMS:-}" ] || [ "$RUNSHA" = "$PKGSHA" ] || { log "variant $v INVALID: the installed leleka-inference ($RUNSHA) is not the package's ($PKGSHA)"; touch "$D/INVALID"; }
