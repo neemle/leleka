@@ -15,6 +15,7 @@
 #   W   D + LELEKA_PLE_ON_CHAIN=on (PLE rows of the next window gathered behind the draft steps)    WP  W + profile    WV  W in verify mode (rows compared bit for bit)
 #   WC  W + CUPTI windows
 #   S   D + LELEKA_SERVE_SWAP_WAIT=off (placement class: swaps polled, not waited for)    SP  S + profile
+#   T   D + LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 and _ADAPT_SWAPS=48: the same swap throughput per round in bursts that fit under the draft (placement class)    TP  T + profile
 #   DTR D + LELEKA_TRACE_DRAFT=1 (draft ids and probability bits)   WTR  W + the same trace (identity pair)
 set -uo pipefail
 PL=${PF_ROOT:-/data/leleka-e2e/prefill-latency}
@@ -81,7 +82,7 @@ COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $
 for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
-  unset LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_TRACE_DRAFT LELEKA_PLE_ON_CHAIN LELEKA_SERVE_SWAP_WAIT CUDA_INJECTION64_PATH LELEKA_CUPTI_TRIGGER LCT_MAX_SECONDS
+  unset LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_TRACE_DRAFT LELEKA_PLE_ON_CHAIN LELEKA_SERVE_SWAP_WAIT LELEKA_ORIGINAL_SERVE_ADAPT_EVERY LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS CUDA_INJECTION64_PATH LELEKA_CUPTI_TRIGGER LCT_MAX_SECONDS
   CUPTI=0
   case $vb in
     D|DT) ;;
@@ -93,6 +94,8 @@ for v in $VARS; do
     WC) export LELEKA_PLE_ON_CHAIN=on; CUPTI=1;;
     S) export LELEKA_SERVE_SWAP_WAIT=off;;
     SP) export LELEKA_SERVE_SWAP_WAIT=off LELEKA_SERVE_PROFILE=1;;
+    T) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48;;
+    TP) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48 LELEKA_SERVE_PROFILE=1;;
     DTR) export LELEKA_TRACE_DRAFT=1;;
     WTR) export LELEKA_PLE_ON_CHAIN=on LELEKA_TRACE_DRAFT=1;;
     *) echo "unknown variant $v"; continue;;
@@ -121,7 +124,8 @@ for v in $VARS; do
   WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65"
   ONCHAIN=$(grep -a -c "leleka-serve ple-on-chain: mode=" "$D/engine.log"); MISMATCH=$(grep -a -c "leleka-ple-on-chain: MISMATCH" "$D/engine.log")
   VERIFIED=$(grep -a -c "leleka-ple-on-chain: verified" "$D/engine.log"); SWAPOFF=$(grep -a -c "leleka-serve swap-wait: off" "$D/engine.log")
-  echo "$META ple_on_chain_lines=$ONCHAIN verified_lines=$VERIFIED mismatch_lines=$MISMATCH swap_wait_off_lines=$SWAPOFF" >"$D/arm-meta.txt"
+  TIER=$(grep -a "expert tier adaptation:" "$D/engine.log" | tail -1 | grep -o "every [0-9]* rounds, up to [0-9]* swaps")
+  echo "$META ple_on_chain_lines=$ONCHAIN verified_lines=$VERIFIED mismatch_lines=$MISMATCH swap_wait_off_lines=$SWAPOFF tier=[$TIER]" >"$D/arm-meta.txt"
   BAD=""
   [ "$META" = "$WANT" ] || BAD="placement [$META]"
   case $vb in
@@ -130,6 +134,7 @@ for v in $VARS; do
     D|DT|DP|DC|DCT|DTR) [ "$ONCHAIN" -eq 0 ] || BAD="$BAD ple-on-chain line in a control arm";;
     S|SP) [ "$SWAPOFF" -ge 1 ] || BAD="$BAD no swap-wait line";;
   esac
+  case $vb in T|TP) [ "$TIER" = "every 2 rounds, up to 48 swaps" ] || BAD="$BAD tier [$TIER]";; *) [ -z "$TIER" ] || [ "$TIER" = "every 4 rounds, up to 96 swaps" ] || BAD="$BAD tier [$TIER]";; esac   # releases before the line existed print none
   [ "$MISMATCH" -eq 0 ] || BAD="$BAD MISMATCH lines: $MISMATCH"
   if [ -n "$BAD" ]; then log "variant $v INVALID (arm guard):$BAD"; touch "$D/INVALID"; else log "variant $v arm guard ok: $META on_chain=$ONCHAIN verified=$VERIFIED swapoff=$SWAPOFF"; fi
   stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=

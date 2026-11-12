@@ -36,7 +36,10 @@ impl OriginalSpecController {
                 self.fail_request();
                 Err(e)
             }
-            Ok(next) => self.adopt_draft(&facts, next, round_ms, cancel),
+            Ok(next) => {
+                let _adopt = crate::qwen_forward::original_serve_profile::span("round.adopt");
+                self.adopt_draft(&facts, next, round_ms, cancel)
+            }
         }
     }
     /// Original wait_commit occurs before any session checkpoint/reuse reads.
