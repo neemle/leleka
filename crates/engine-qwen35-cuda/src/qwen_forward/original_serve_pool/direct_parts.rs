@@ -211,14 +211,36 @@ impl DirectTier {
         }
     }
 
+    /// `LELEKA_POOL_TIMING=layers`: the per-phase thread times of the group the pool just computed, as one log line.
+    fn emit_layer_trace(
+        &mut self,
+        info: &GroupTraceInfo,
+        experts: usize,
+        stages: Option<[f64; leleka_native_cpu_expert::POOL_TIMING_STAGES]>,
+    ) {
+        let phases = self.pool.take_trace();
+        if phases.is_empty() {
+            return;
+        }
+        let size = super::pool_layer_trace::PoolSize { workers: self.pool.workers(), experts };
+        eprintln!("{}", super::pool_layer_trace::line((info, &size), stages, &phases));
+    }
+
     /// The pool's stage timings of the group, and the prefetch policy's measurement when the group ran over a mapped
     /// source.
-    pub(super) fn finish_group(&mut self, record: Option<bool>, group: (std::time::Instant, usize)) {
-        if let Some(stages) = self.pool.take_timing() {
+    pub(super) fn finish_group(
+        &mut self,
+        record: Option<bool>,
+        group: (std::time::Instant, usize),
+        info: &GroupTraceInfo,
+    ) {
+        let stages = self.pool.take_timing();
+        if let Some(stages) = stages {
             for (name, ms) in leleka_native_cpu_expert::POOL_TIMING_NAMES.iter().copied().zip(stages) {
                 super::super::original_serve_profile::add(name, ms);
             }
         }
+        self.emit_layer_trace(info, group.1, stages);
         let (started, groups) = group;
         if let Some(use_pass) = record.filter(|_| groups > 0) {
             self.prefetch.record(use_pass, started.elapsed().as_secs_f64() * 1e3 / groups as f64);

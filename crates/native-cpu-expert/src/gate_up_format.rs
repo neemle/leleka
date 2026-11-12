@@ -146,6 +146,10 @@ impl DirectCpuPool {
     pub fn take_timing(&mut self) -> Option<[f64; POOL_TIMING_STAGES]> {
         self.native.take_timing()
     }
+    /// The phases dispatched since the last call, with per-thread times (`LELEKA_POOL_TIMING=layers`; else empty).
+    pub fn take_trace(&mut self) -> Vec<PhaseTrace> {
+        self.native.take_trace()
+    }
     /// Compute every expert of `group` into `out` in one two-phase dispatch (at most `MAX_JOBS` experts,
     /// all of the same gate/up and down formats). Only the pairs' rows of `out` are written.
     pub fn compute_group(

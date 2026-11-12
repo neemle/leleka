@@ -24,9 +24,11 @@ impl NativePool {
     }
     pub fn new(workers: i32) -> Result<Self> {
         let (stack, cores, n) = Self::plan(workers)?;
-        let shared = Self::new_shared(n)?;
-        let timing = std::env::var("LELEKA_POOL_TIMING").is_ok_and(|v| v == "1").then_some([0.0; TIMING_STAGES]);
-        let mut out = Self { shared, workers: Vec::new(), timing };
+        // LELEKA_POOL_TIMING: `1` the host's stage times, `layers` those and the per-thread times of every phase
+        let mode = std::env::var("LELEKA_POOL_TIMING").unwrap_or_default();
+        let shared = Self::new_shared(n, mode == "layers")?;
+        let timing = (mode == "1" || mode == "layers").then_some([0.0; TIMING_STAGES]);
+        let mut out = Self { shared, workers: Vec::new(), timing, phases: Vec::new() };
         out.workers.try_reserve_exact(n).map_err(|_| Error::Allocation)?;
         for i in 0..n {
             let core = cores.get(i).copied().unwrap_or(-1);
@@ -34,7 +36,7 @@ impl NativePool {
         }
         Ok(out)
     }
-    fn new_shared(n: usize) -> Result<Arc<Shared>> {
+    fn new_shared(n: usize, traced: bool) -> Result<Arc<Shared>> {
         let spin = std::env::var("STRATA_POOL_SPIN_US")
             .map(|s| Duration::from_micros(super::super::rust_simd::atoi(&s).max(0) as u64))
             .unwrap_or(Duration::from_millis(20));
@@ -49,6 +51,7 @@ impl NativePool {
             sleep_cv: Condvar::new(),
             spin,
             n,
+            tr: traced.then(|| trace::TraceState::new(n)),
             batch: UnsafeCell::new(Self::empty_batch()?),
             act: allocated(MAX_JOBS)?,
             nact: allocated(MAX_JOBS)?,
@@ -73,7 +76,7 @@ impl NativePool {
         thread::Builder::new()
             .name(format!("strata-expert-{i}"))
             .stack_size(stack)
-            .spawn(move || shared.worker(core))
+            .spawn(move || shared.worker(core, i))
             .map_err(|_| Error::Allocation)
     }
     pub fn workers(&self) -> Result<usize> {
@@ -96,9 +99,12 @@ impl NativePool {
         lap(1);
         let (e, tasks) = self.publish_phase(mode, rows);
         lap(2);
-        self.shared.drain(e);
+        self.shared.drain(e, self.shared.n);
         lap(3);
         self.shared.wait_done(tasks);
+        if let Some(tr) = &self.shared.tr {
+            self.phases.push(tr.snapshot(mode, tasks));
+        }
         lap(4);
         self.shared.wait_parked();
         lap(5);
@@ -122,10 +128,17 @@ impl NativePool {
             b.tasks = tasks;
         }
         self.shared.done.0.store(0, Ordering::Relaxed);
+        if let Some(tr) = &self.shared.tr {
+            tr.begin();
+        }
         let e = self.shared.epoch.0.load(Ordering::Relaxed).wrapping_add(1);
         self.shared.head.0.store(((e as u64) << 32) | ((tasks as u64) << 16), Ordering::Release);
         self.shared.publish();
         (e, tasks)
+    }
+    /// The phases dispatched since the last call (`LELEKA_POOL_TIMING=layers`; empty when off).
+    pub fn take_trace(&mut self) -> Vec<PhaseTrace> {
+        std::mem::take(&mut self.phases)
     }
     /// The summed stage times since the last call (see `TIMING_STAGES`), zeroed; `None` when timing is off.
     pub fn take_timing(&mut self) -> Option<[f64; TIMING_STAGES]> {

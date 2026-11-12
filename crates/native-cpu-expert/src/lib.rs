@@ -53,6 +53,7 @@ mod rust_weight_iq;
 mod rust_weight_quant;
 pub use rust_kq::{MatrixDims, bf16_rows, bf16_rows_multi};
 pub use rust_platform::advise_will_need;
+pub use rust_pool::{PhaseTrace, ThreadTrace};
 
 const H: usize = 2560;
 const FF: usize = 640;
