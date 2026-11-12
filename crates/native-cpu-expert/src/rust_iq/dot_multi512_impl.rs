@@ -226,20 +226,31 @@ pub(super) unsafe fn iq4xs(row: &[u8], y: &[Q8K]) -> f32 {
         hsum_ggml(af)
     }
 }
-/// IQ4_NL rows specialised on the token count; the same operations in the same order per token.
+/// IQ4_NL rows against `ys.len()` tokens (1..=8) of one tree; the same operations in the same order per token.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn iq4nl_tokens<const SINGLE: bool>(row: &[u8], ys: &[&[Q8Zero]], out: &mut [f32]) {
+    unsafe {
+        match ys.len() {
+            1 => iq4nl_n::<1, SINGLE>(row, ys, out),
+            2 => iq4nl_n::<2, SINGLE>(row, ys, out),
+            3 => iq4nl_n::<3, SINGLE>(row, ys, out),
+            4 => iq4nl_n::<4, SINGLE>(row, ys, out),
+            5 => iq4nl_n::<5, SINGLE>(row, ys, out),
+            6 => iq4nl_n::<6, SINGLE>(row, ys, out),
+            7 => iq4nl_n::<7, SINGLE>(row, ys, out),
+            8 => iq4nl_n::<8, SINGLE>(row, ys, out),
+            _ => panic!("iq4nl: 1..=8 tokens"),
+        }
+    }
+}
+/// IQ4_NL rows specialised on the tree (`single`: the GGML single-token tree) and the token count.
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(in super::super) unsafe fn iq4nl(row: &[u8], ys: &[&[Q8Zero]], out: &mut [f32], single: bool) {
     unsafe {
-        match ys.len() {
-            1 => iq4nl_n::<1>(row, ys, out, single),
-            2 => iq4nl_n::<2>(row, ys, out, single),
-            3 => iq4nl_n::<3>(row, ys, out, single),
-            4 => iq4nl_n::<4>(row, ys, out, single),
-            5 => iq4nl_n::<5>(row, ys, out, single),
-            6 => iq4nl_n::<6>(row, ys, out, single),
-            7 => iq4nl_n::<7>(row, ys, out, single),
-            8 => iq4nl_n::<8>(row, ys, out, single),
-            _ => panic!("iq4nl: 1..=8 tokens"),
+        if single {
+            iq4nl_tokens::<true>(row, ys, out)
+        } else {
+            iq4nl_tokens::<false>(row, ys, out)
         }
     }
 }
