@@ -71,7 +71,7 @@ stop_stack() {
 cleanup() {
   stop_stack
   [ -n "$MON_PID" ] && kill "$MON_PID" 2>/dev/null
-  pkill -KILL -f "$CMP/ours-prefix/bin/" 2>/dev/null
+  pkill -KILL -f "$CMP/ours-prefix-${CMP_OURS_TAG:-none}/bin/" 2>/dev/null
   if [ "$ARM" = vanilla ]; then ( cd "$HOME/work/vanilla-strata/control" && ./bin/strata launch --stop >/dev/null 2>&1 ); fi
   sleep 3
   rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null
@@ -111,9 +111,12 @@ run_cells() {  # $1 upstream url, $2 upstream model, $3 engine log, $4 api key (
 if [ "$ARM" = ours ]; then
   # ---- the release package, prepared ONCE into $CMP/ours-* (state, assets, prefix) and reused by every block ---------------------------------------
   TARBALL=${CMP_TARBALL:-/data/leleka-e2e/release-5090/leleka-0.1.0-17e372944279-5090-linux-x86_64.tar.xz}
-  P=$CMP/ours-pkg; AS=$CMP/ours-assets; ST=$CMP/ours-state; PFX=$CMP/ours-prefix
+  # CMP_OURS_TAG: package, state and prefix of THIS release only (the original script unpacked the tarball once into a shared ours-pkg and reused it for every later release: the 2026-11-12 stage 7 runs silently ran 17e372944279). Assets are shared (same files).
+  TAGSUF=${CMP_OURS_TAG:?CMP_OURS_TAG (release commit) is required: a shared package directory serves a stale release}
+  P=$CMP/ours-pkg-$TAGSUF; AS=$CMP/ours-assets; ST=$CMP/ours-state-$TAGSUF; PFX=$CMP/ours-prefix-$TAGSUF
   if [ ! -x "$P/bin/leleka" ]; then mkdir -p "$P" && tar -xJf "$TARBALL" -C "$P" --strip-components=1 || { echo "unpack failed"; exit 5; }; fi
   BIN=$P/bin
+  "$BIN/leleka" version | grep -q "^commit .*${CMP_OURS_TAG}" || { echo "package version does not match CMP_OURS_TAG=${CMP_OURS_TAG}"; "$BIN/leleka" version; exit 5; }
   ( cd "$P" && sha256sum --quiet -c SHA256SUMS && echo "SHA256SUMS ok" ); "$BIN/leleka" version | tee "$STK/version.txt"; sha256sum "$TARBALL" | tee -a "$STK/version.txt"
   if [ ! -e "$AS/model" ]; then
     mkdir -p "$AS/data"
