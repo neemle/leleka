@@ -87,7 +87,9 @@ impl CpuExpertPool<'_> {
         window_trace::lap(window_trace::JOIN, clock);
         drop(sink_span);
         let record = (group.any_mapped && failure.is_none() && !plan.is_empty()).then_some(group.use_pass);
-        tier.finish_group(record, (group.started, plan.len()));
+        let entries = plan.iter().map(|j| j.pairs.len()).sum();
+        let info = GroupTraceInfo { layer: rows.layer, tokens: rows.ids.len() / TOP_K, entries, wall: pool_time };
+        tier.finish_group(record, (group.started, plan.len()), &info);
         sink_result(written, failure)
     }
 

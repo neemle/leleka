@@ -3,6 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The clock of the park/stall deadlines (one site for the three waits).
+fn stall_clock() -> Instant {
+    Instant::now()
+}
+
 impl Shared {
     pub(super) fn publish(&self) {
         self.epoch.0.fetch_add(1, Ordering::SeqCst);
@@ -28,17 +33,22 @@ impl Shared {
             }
         }
     }
-    pub(super) fn drain(&self, epoch: u32) {
+    /// Drain the phase of `epoch`; `slot` names this thread in the trace (workers 0..n, the host n).
+    pub(super) fn drain(&self, epoch: u32, slot: usize) {
         while let Some(i) = self.claim(epoch) {
+            let t0 = self.tr.as_ref().map(trace::TraceState::clock);
             // SAFETY: admission covers whole immutable blobs and output rows. The claim
             // uniquely owns [g0,g1); batch remains alive through done+parked barriers.
             unsafe {
                 self.execute(i);
             }
+            if let (Some(tr), Some(t0)) = (&self.tr, t0) {
+                tr.task_done(slot, i, t0);
+            }
             self.done.0.fetch_add(1, Ordering::Release);
         }
     }
-    pub(super) fn worker(&self, core: i32) {
+    pub(super) fn worker(&self, core: i32, slot: usize) {
         super::super::rust_platform::pin(core);
         let mut seen = 0u32;
         self.parked.0.fetch_add(1, Ordering::AcqRel);
@@ -48,13 +58,13 @@ impl Shared {
             }
             seen = self.epoch.0.load(Ordering::Acquire);
             self.parked.0.fetch_sub(1, Ordering::AcqRel);
-            self.drain(seen);
+            self.drain(seen, slot);
             self.parked.0.fetch_add(1, Ordering::AcqRel);
         }
     }
     /// Spin (then sleep) until the epoch moves past `seen`; false when the pool is stopping.
     fn await_epoch(&self, seen: u32) -> bool {
-        let parked_at = Instant::now();
+        let parked_at = stall_clock();
         let mut spins = 0u32;
         while self.epoch.0.load(Ordering::Acquire) == seen {
             if self.stop.0.load(Ordering::Relaxed) {
@@ -79,7 +89,7 @@ impl Shared {
     }
     pub(super) fn wait_parked(&self) {
         let mut spins = 0u32;
-        let mut t = Instant::now();
+        let mut t = stall_clock();
         while self.parked.0.load(Ordering::Acquire) != self.n as u32 {
             std::hint::spin_loop();
             spins = spins.wrapping_add(1);
@@ -87,7 +97,7 @@ impl Shared {
                 continue;
             }
             if spins == 1024 {
-                t = Instant::now();
+                t = stall_clock();
             } else if t.elapsed() > Duration::from_secs(60) {
                 eprintln!("strata: the CPU expert pool stalled waiting for workers to park");
                 std::process::abort();
@@ -97,7 +107,7 @@ impl Shared {
     pub(super) fn wait_done(&self, n: usize) {
         let mut spins = 0u32;
         let mut seen = 0u32;
-        let mut t = Instant::now();
+        let mut t = stall_clock();
         loop {
             let d = self.done.0.load(Ordering::Acquire);
             if d >= n as u32 {
@@ -109,7 +119,7 @@ impl Shared {
                 continue;
             }
             if spins == 1024 || d != seen {
-                t = Instant::now();
+                t = stall_clock();
                 seen = d;
             } else if t.elapsed() > Duration::from_secs(60) {
                 eprintln!("strata: the CPU expert pool stalled waiting for jobs");

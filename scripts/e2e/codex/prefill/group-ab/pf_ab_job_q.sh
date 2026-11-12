@@ -127,6 +127,12 @@ for v in $VARS; do
     # candidate of the 2026-11-12 group A/B: per-layer quota off (global rank fill) + PCIe share 0.65, profile keys (no tracing flag: throughput arm); AT = the A/A twin of A (same environment)
     QN) PROF_SET="LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.65";;
     AT) ;;
+    # release 83bdd85bb482+ (owner default quota=no + PCIe 0.65 in the profile): D = shipped default, PT = D + the per-phase pool thread trace (LELEKA_POOL_TIMING=layers, `pool-layer` lines)
+    D) ;;
+    PT) export LELEKA_POOL_TIMING=layers;;
+    # ring prefetch group A/B (shipped stream 1536 is in the profile): RP = prefetch on (K 150, window 8, drains context-wide); AD = base with the same driver-error trace flag (prints only on a refusal when the prefetch is off); ADT = A/A twin of AD
+    RP) export LELEKA_PREFILL_RING_PREFETCH=1 LELEKA_TRACE_DRIVER_ERRORS=1;;
+    AD|ADT) export LELEKA_TRACE_DRIVER_ERRORS=1;;
     GLP) PROF_SET="LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no"; export LELEKA_SERVE_PROFILE=1;;
     # the stage-start state: the profile without the prefill/host set of this stage (loan tiers, check merge, park fast, graph reuse, stream 1536)
     A0) PROF_OFF="LELEKA_PREFILL_LOAN_TIERS LELEKA_DRAFT_CHECK_MERGE LELEKA_PREFIX_PARK_FAST LELEKA_DECODE_GRAPH_REUSE STRATA_PREFILL_STREAM_MIN";;
@@ -167,9 +173,14 @@ for v in $VARS; do
   log "replay rc=$? $(wc -l <"$D/replay.jsonl") requests"
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
   # arm guard (placement arms): the meta line of the engine log must show the share and the layout this arm asked for; a mismatch marks the block INVALID
-  META=$(grep -a "leleka-serve meta" "$D/engine.log" | tail -1 | grep -o "expert_per_layer=[0-9]* expert_profile=[0-9]* pcie_frac=[0-9.]*")
-  case $vb in QN) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; A|AT) WANT="expert_per_layer=1 expert_profile=1 pcie_frac=0.45";; *) WANT="";; esac
-  echo "$META" >"$D/arm-meta.txt"; if [ -n "$WANT" ] && [ "$META" != "$WANT" ]; then log "variant $v INVALID (arm guard): engine got [$META], arm wants [$WANT]"; touch "$D/INVALID"; else log "variant $v arm guard ok: $META"; fi
+  META=$(grep -a "leleka-serve meta: config" "$D/engine.log" | tail -1 | grep -o "expert_per_layer=[0-9]* expert_profile=[0-9]* pcie_frac=[0-9.]*")
+  case $vb in QN) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; A|AT) WANT="expert_per_layer=1 expert_profile=1 pcie_frac=0.45";; D|PT) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; *) WANT="";; esac
+  RPN=$(grep -a -c "RING-PREFETCH layer" "$D/engine.log"); RFN=$(grep -a -c "RING-REFUSE" "$D/engine.log")
+  case $vb in RP) [ "$RPN" -gt 100 ] || WANT="ring-prefetch-lines>100";; AD|ADT) [ "$RPN" -eq 0 ] || WANT="ring-prefetch-lines=0";; esac
+  PLN=$(grep -a -c "leleka-serve pool-layer" "$D/engine.log")
+  case $vb in PT) [ "$PLN" -gt 1000 ] || WANT="pool-layer-lines>1000";; D) [ "$PLN" -eq 0 ] || WANT="pool-layer-lines=0";; esac
+  [ "$RFN" -eq 0 ] || { log "variant $v RING-REFUSE lines: $RFN"; touch "$D/INVALID"; }
+  echo "$META ring_prefetch_lines=$RPN pool_layer_lines=$PLN" >"$D/arm-meta.txt"; case $WANT in ring-prefetch-lines*|pool-layer-lines*) META="$WANT-violated:$RPN";; esac; if [ -n "$WANT" ] && { [ "$META" != "$WANT" ] || false; }; then log "variant $v INVALID (arm guard): engine got [$META], arm wants [$WANT]"; touch "$D/INVALID"; else log "variant $v arm guard ok: $META"; fi
   stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
   sleep 5
 done

@@ -11,6 +11,9 @@ impl NativePool {
     pub(super) fn workers(&self) -> Result<usize> {
         self.pool.as_ref().ok_or(Error::Closed)?.workers()
     }
+    pub(super) fn take_trace(&mut self) -> Vec<super::rust_pool::PhaseTrace> {
+        self.pool.as_mut().map(super::rust_pool::NativePool::take_trace).unwrap_or_default()
+    }
     pub(super) fn take_timing(&mut self) -> Option<[f64; super::rust_pool::TIMING_STAGES]> {
         self.pool.as_mut().and_then(super::rust_pool::NativePool::take_timing)
     }

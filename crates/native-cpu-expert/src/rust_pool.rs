@@ -63,6 +63,7 @@ struct Shared {
     sleep_cv: Condvar,
     spin: Duration,
     n: usize,
+    tr: Option<trace::TraceState>,
     batch: UnsafeCell<Batch>,
     act: Vec<UnsafeCell<[ActQ; MAX_ROWS]>>,
     nact: Vec<UnsafeCell<[NativeAct; MAX_ROWS]>>,
@@ -84,6 +85,7 @@ pub(super) struct NativePool {
     shared: Arc<Shared>,
     workers: Vec<thread::JoinHandle<()>>,
     timing: Option<[f64; TIMING_STAGES]>,
+    phases: Vec<trace::PhaseTrace>,
 }
 
 mod exec;
@@ -97,4 +99,6 @@ mod stage;
 #[allow(unused_imports)]
 use shared::tasks_per_thread;
 mod native_pool;
+mod trace;
+pub use trace::{PhaseTrace, ThreadTrace};
 mod native_pool_group_compute;

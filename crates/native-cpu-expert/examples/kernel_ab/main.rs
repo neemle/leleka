@@ -40,6 +40,11 @@
 //!                                             statistics: no class, no interval, no A/A verdict (those are S0.10b,
 //!                                             STRA-313).
 //!
+//!   kernel_ab pool-window --run-dir D --case ID [--workers 15] [--bank-experts 2048] [--ks 1,2,3,4] [--windows 400]
+//!                                             the real pool on a large replicated expert bank: HOT windows (same
+//!                                             experts, cache-resident) against COLD windows (random experts of the
+//!                                             bank); `cmd_pool_window.rs`
+//!
 //!   cargo run --release -p leleka-native-cpu-expert --example kernel_ab -- compare D
 //!   cargo test -p leleka-native-cpu-expert --example kernel_ab
 
@@ -62,7 +67,11 @@ thread_local! { static BUFFERS: Cell<usize> = const { Cell::new(0) }; }
 
 /// `time` and `alternate` take flags only (the command line of `kab time`).
 fn flag_command(cmd: &str, rest: &[String]) -> ExitCode {
-    let result = if cmd == "time" { cmd_time(rest) } else { cmd_alternate(rest) };
+    let result = match cmd {
+        "time" => cmd_time(rest),
+        "pool-window" => cmd_pool_window(rest),
+        _ => cmd_alternate(rest),
+    };
     result.unwrap_or_else(|e| {
         eprintln!("kernel_ab {cmd}: {e}");
         ExitCode::from(1)
@@ -86,7 +95,7 @@ fn verify_command(dir: &Path) -> Result<ExitCode, String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // the older commands take the directory first
-    if let Some(cmd @ ("time" | "alternate")) = args.first().map(String::as_str) {
+    if let Some(cmd @ ("time" | "alternate" | "pool-window")) = args.first().map(String::as_str) {
         return flag_command(cmd, &args[1..]);
     }
     let (Some(cmd), Some(dir)) = (args.first(), args.get(1)) else { return usage() };
@@ -155,6 +164,9 @@ use run_regime::{f32_bits_sha, run_regime};
 mod cmd_time;
 #[allow(unused_imports)]
 use cmd_time::cmd_time;
+mod cmd_pool_window;
+#[allow(unused_imports)]
+use cmd_pool_window::cmd_pool_window;
 mod regime_schedule;
 #[allow(unused_imports)]
 use regime_schedule::{

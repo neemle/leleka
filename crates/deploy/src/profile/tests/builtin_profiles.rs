@@ -189,6 +189,20 @@ fn only_the_5090_profiles_enable_the_sm120_main_attention_and_swiglu_kernels() {
     }
 }
 
+#[test]
+fn only_the_5090_profiles_default_to_global_rank_fill_and_pcie_share_065() {
+    // placement-class default of the owner (2026-11-12, step-ledger H4): per-layer quota off, PCIe share 0.65; the
+    // laptop profile keeps the engine defaults
+    let laptop = Profile::builtin("rtx3080-16g").unwrap();
+    for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
+        let env = &Profile::builtin(name).unwrap().engine_env;
+        assert_eq!(env.get("LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER").map(String::as_str), Some("no"), "{name}");
+        assert_eq!(env.get("LELEKA_ORIGINAL_SERVE_PCIE_FRAC").map(String::as_str), Some("0.65"), "{name}");
+    }
+    assert!(!laptop.engine_env.contains_key("LELEKA_ORIGINAL_SERVE_PCIE_FRAC"));
+    assert_ne!(laptop.engine_env.get("LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER").map(String::as_str), Some("no"));
+}
+
 /// Engine switches of the compute capability 12 kernels (main attention, gate/up SwiGLU) and of the GDN side streams.
 const SM120_MAIN_KERNEL_KEYS: [&str; 11] = [
     "LELEKA_SM120_ATTN_DAILY",
