@@ -55,7 +55,7 @@ def add_phases(name_of, record, segment, bell, next_bell_start):
     return record
 
 
-def graph_layers(name_of, kernels, tokens):
+def graph_layers(name_of, kernels, tokens, mode):
     """The 48 layer records of one verify graph, or None when it does not have 48 doorbells or T differs."""
     bells = [k for k in kernels if "doorbell_publish" in name_of(k)]
     if len(bells) != LAYERS:
@@ -64,7 +64,7 @@ def graph_layers(name_of, kernels, tokens):
     for index, bell in enumerate(bells):
         next_start = bells[index + 1].start if index + 1 < LAYERS else 0
         segment = [k for k in kernels if bell.start <= k.start < (next_start or bell.start + 400000)]
-        record = flag_waits.layer_record(name_of, segment, bell, "LEL")
+        record = flag_waits.layer_record(name_of, segment, bell, mode)
         if record is None or (tokens is not None and record["tokens"] != tokens):
             return None
         layers.append(add_phases(name_of, record, segment, bell, next_start))
@@ -86,12 +86,12 @@ def round_periods(spans):
     return periods, rests
 
 
-def extract(trace_dir, label, tokens):
+def extract(trace_dir, label, tokens, mode):
     trace, graphs = flag_waits.load(trace_dir)
     name_of = lambda k: trace.names.get(k.name, "")  # noqa: E731
     spans, per_graph = [], []
     for kernels in graphs:
-        layers = graph_layers(name_of, kernels, tokens)
+        layers = graph_layers(name_of, kernels, tokens, mode)
         spans.append((min(k.start for k in kernels), max(k.end for k in kernels)))
         if layers is not None:
             per_graph.append((spans[-1], layers))
@@ -177,13 +177,14 @@ def main():
     one.add_argument("label")
     one.add_argument("--lct", default="/data/leleka-e2e/decode/tools")
     one.add_argument("--tokens", type=int, default=None)
+    one.add_argument("--mode", choices=("LEL", "VANL"), default="LEL", help="engine of the trace")
     many = sub.add_parser("report")
     many.add_argument("files", nargs="+")
     many.add_argument("--first-layers", type=int, default=16)
     args = parser.parse_args()
     if args.cmd == "extract":
         sys.path.insert(0, args.lct)
-        json.dump(extract(args.trace, args.label, args.tokens), sys.stdout)
+        json.dump(extract(args.trace, args.label, args.tokens, args.mode), sys.stdout)
     else:
         report(args.files, args.first_layers)
 
