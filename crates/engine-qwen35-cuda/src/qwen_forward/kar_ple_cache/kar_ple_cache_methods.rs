@@ -53,7 +53,7 @@ impl<'ctx> KarPleCache<'ctx> {
         Ok(scratch)
     }
     // The failed flag and the binding/archive/profile identity every staging or gather starts with.
-    fn admit_binding(&self, binding: &KarPleBinding) -> Result<()> {
+    pub(super) fn admit_binding(&self, binding: &KarPleBinding) -> Result<()> {
         if self.failed {
             return Err(Error::CudaExecution);
         }
