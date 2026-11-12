@@ -1,7 +1,7 @@
 # Prompt copy-ring prefetch (EXPERIMENTAL, off by default)
 
-Switch: `LELEKA_PREFILL_RING_PREFETCH` (engine settings, `ServeSettings::prefill_ring_prefetch`). Status: implemented
-and host-tested only. No GPU run, no identity probe, no A/B yet. No speedup is claimed.
+Switch: `LELEKA_PREFILL_RING_PREFETCH` (engine settings, `ServeSettings::prefill_ring_prefetch`). Status: implemented,
+identity proved (31/31 chunk hashes), paired A/B 2026-11-12: small-tail prefill +13 % SLOWER, decode neutral. Stays off; see the step ledger (row Q5).
 
 ## Problem
 
