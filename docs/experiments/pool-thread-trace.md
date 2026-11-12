@@ -54,3 +54,15 @@ The pool always has 48 tasks (3 x 16 threads: 15 workers + host), whatever the e
 - Linear, about 63 us per expert, intercept about 0: the pool adds nothing per window. `LELEKA_POOL_TASKS_PER_THREAD` 1 / 3 / 6 gives the same wall (HOT k=1 66.6 / 63.7 / 66.5): finer tasks do not help.
 - Scaling in threads is perfect: thread time per expert is about 800 us at 4 (k=1: 199 us), 8 (103 us) and 16 threads (64 us). Not SMT, not the memory bus. HOT against COLD costs +14..35 us per window (mostly the down phase 13.7 -> 21 us).
 - The Original's kernel, one thread, no pool (`kab time`): 377 us RESIDENT / 395 us STREAMED (+5 %) for case 21-20-r1, 461 / 463 us for r3. Our pool path spends about 800 us of thread time per expert: about 2.1 x. The 2026-10-28 alternation record of case 18-20-r1 (IQ3_XXS) shows the same ratio (C++ 214 us, Rust twin 467 us, 60 runs each). The twin `kernel_ab time` runs through DirectCpuPool(1) with a spinning worker on the same pinned CPU, so it is not an equivalent harness; a clean one-thread number (spin off) is queued (`cpu-expert-kernel-one-thread-without-spin-and-window-amortisation-iq3s`). parity-audit-5090.md row 9 says +6 % per CPU entry (job 980, 37 vs 35 us), which contradicts 63 us per expert here; that run most likely used larger groups.
+
+## Follow-up (2026-11-13): new CPU expert kernels in the real pool, base against new
+
+Run `cpu-expert-kernel-register-indices-pool-thread-trace-base-vs-new` (blocks PTB.1, PTB.2 = release c1f15db2fa99 without the kernel commit `0c48c823e`, PTK.1, PTK.2 = release bcbfa2c99422 with it; owner default profile, replay VANL/nestng-crm-r2, 30 requests, `LELEKA_POOL_TIMING=layers`). The blocks cover different expert counts per window (placement changes between boots), so the table is by T and number of experts in the window (`pool_layer_report.py --by-experts`; p50, base = PTB.1/PTB.2, new = PTK.1/PTK.2, T = 2..4 pooled by eye, the columns agree within 1 us).
+
+| experts in window | group wall p50 / p75 / p90 base (us) | new | m5 gate/up task p50 base -> new | m6 down task p50 |
+|---|---|---|---|---|
+| 1 | 82 / 89 / 97 (PTB.2: 88 / 98 / 104) | 70 / 86 / 95 | 15.2-15.7 -> 10.6-11.1 us | 5.2-5.4 -> 5.0-5.3 |
+| 2 | 160 / 170 / 186 (PTB.2: 168 / 185 / 195) | 138-143 / 159-168 / 176-185 | 30.5-31.3 -> 24-25 | 11.0-11.5 -> 11.1-11.3 |
+| 3 | 241 / 255 / 274 | 218-227 / 239-248 / 258-278 | 44.5-46 -> 36-39 | 18-22 -> 21-23 |
+
+Reading: the gate/up task time fell by 30 % and the median window by 12-20 us (about 15 %), the down task did not change (the IQ4_NL accumulator change is on the single-row path; the pool decodes 2..5 rows, `multi512`). The tail did not follow: p75 -3..-9 us, p90 -2..-9 us. The earlier note that the tail comes from the number of CPU experts and from memory (COLD against HOT +25-80 us in the kernel bench) stands; the next steps are the 2048 B prefetch ahead of the Original and the multi-row down path. Group A/B at 243k: decode -0.34 % (CI -3.33..+2.65), A/A twin -0.43 % (`docs/experiments/step-ledger.md`).
