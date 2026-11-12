@@ -37,9 +37,14 @@ FD=${LELEKA_STRA169_KAR_FD:-}
 mkdir -p "$RUN"
 exec > >(tee -a "$RUN/job-$(date -u +%H%M%S).log") 2>&1
 DRT=/data/leleka-e2e/draft-round; WIN_S=${SPD_WIN_S:-15}; TRIG_AT=${SPD_TRIG_AT:-28}
-# fire one CUPTI window as soon as the replay output file has $4 lines (the next request starts at once)
-spd_watch() { for _ in $(seq 1 30000); do n=$(wc -l <"$1" 2>/dev/null || echo 0); if [ "${n:-0}" -ge "$4" ]; then printf '{"seconds": %s, "out": "%s/win-r%s", "label": "r%s"}
-' "$WIN_S" "$3" "$((n+1))" "$((n+1))" >"$2.tmp" && mv "$2.tmp" "$2"; return; fi; sleep 0.2; done; }
+# fire CUPTI windows, one per request count of the list $4 (space separated): as soon as the replay output file has that many lines
+# (the next request starts at once) and the previous window is finished; the window is named after the request it covers
+spd_watch() { for want in $4; do
+  for _ in $(seq 1 30000); do n=$(wc -l <"$1" 2>/dev/null || echo 0); [ "${n:-0}" -ge "$want" ] && [ ! -e "$2" ] && break; sleep 0.2; done
+  printf '{"seconds": %s, "out": "%s/win-r%s", "label": "r%s"}
+' "$WIN_S" "$3" "$((n+1))" "$((n+1))" >"$2.tmp" && mv "$2.tmp" "$2"
+  for _ in $(seq 1 600); do [ -e "$3/win-r$((n+1)).done" ] && break; sleep 0.5; done
+done; }
 log() { echo "[spd $(date -u +%T)] $*"; }
 note() { echo "[$(date -u +%FT%TZ)] [DEV spd-gap] $*" >>/data/leleka-e2e/decode/notes.md; }
 readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs the holder's sealed memfd"; exit 3; }
@@ -55,7 +60,8 @@ if [ "${SPD_ALLOW_FULL_MEMFD:-0}" != 1 ] && [ "$ALLOC_GIB" -gt "${SPD_MEMFD_MAX_
   exit 0
 fi
 [ -d "$G/MODEL.lock" ] || { echo "MODEL.lock is not held"; exit 3; }
-P=$CMP/ours-pkg; AS=$CMP/ours-assets; ST=$CMP/ours-state; PFX=$CMP/ours-prefix; BIN=${SPD_BIN:-$P/bin}
+SFX=${SPD_TAG:+-$SPD_TAG}   # SPD_TAG=<commit> uses the release layout ours-pkg-<commit>, ours-state-<commit>, ours-prefix-<commit>
+P=$CMP/ours-pkg$SFX; AS=$CMP/ours-assets; ST=$CMP/ours-state$SFX; PFX=$CMP/ours-prefix$SFX; BIN=${SPD_BIN:-$P/bin}
 [ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the codex-compare release state is not prepared"; exit 3; }
 got=0; for _ in $(seq 1 4320); do if mkdir "$LOCK" 2>/dev/null; then echo "spd-gap $(date -u +%FT%TZ) $RUN" >"$LOCK/owner"; got=1; break; fi; sleep 5; done
 [ $got = 1 ] || { echo "GPU lock held by: $(cat $LOCK/owner 2>/dev/null)"; exit 3; }
@@ -104,6 +110,7 @@ for v in $VARS; do
     PG|PH) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_DRAFT_FUSED_COMMIT=1 LELEKA_SM120_COMBINE_VEC4=1 LELEKA_SM120_DOWN_SUB16=1 LELEKA_SM120_HITS_IN_COMBINE=1;;   # PN + D1 and D2: the 5090 profiles as of 2026-11-11 (final set of the stage), against PB
     PA) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_DRAFT_FUSED_COMMIT=1 LELEKA_SM120_COMBINE_VEC4=1 LELEKA_SM120_DOWN_SUB16=1 LELEKA_SM120_HITS_IN_COMBINE=1 LELEKA_ORIGINAL_SERVE_PCIE_AUTO=on;;   # PG + the VANL PcieAuto share controller (placement class; needs a binary with the switch)
     QP|QQ|QT) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_DRAFT_FUSED_COMMIT=1 LELEKA_SM120_COMBINE_VEC4=1 LELEKA_SM120_DOWN_SUB16=1 LELEKA_SM120_HITS_IN_COMBINE=1; [ "$vb" = QT ] && export LELEKA_SM120_HEAD_CHAIN_BATCH=1; export CUDA_INJECTION64_PATH=$DRT/tools/libleleka_cupti_trace.so LELEKA_CUPTI_TRIGGER=$D/cupti.trigger LCT_MAX_SECONDS=60 LD_LIBRARY_PATH=$DRT/cupti/lib:$LD_LIBRARY_PATH;;   # CUPTI windows of the final profile set (QP, control) and + the batched head chain (QT, R8)
+    RP|RC|RD|SP|SC) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_DRAFT_FUSED_COMMIT=1 LELEKA_SM120_COMBINE_VEC4=1 LELEKA_SM120_DOWN_SUB16=1 LELEKA_SM120_HITS_IN_COMBINE=1; case $vb in RP|SP) export LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=yes;; *) export LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.65;; esac; case $vb in S*) export LELEKA_SERVE_PROFILE=1 STRATA_VERIFY_PROFILE=1;; *) export CUDA_INJECTION64_PATH=$DRT/tools/libleleka_cupti_trace.so LELEKA_CUPTI_TRIGGER=$D/cupti.trigger LCT_MAX_SECONDS=60 LD_LIBRARY_PATH=$DRT/cupti/lib:$LD_LIBRARY_PATH;; esac;;   # critical-path windows (plan 6b): RP = final profile set with the shipped placement (per-layer quota, share 0.45), RC = the hex-finish candidate (quota=no + PCIe 0.65), RD = its A/A twin; SP/SC = the same two placements with the step profile on and no CUPTI window (experts, pcie_experts, entries per window from the `DBG tier request` lines)
     PS) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_DRAFT_FUSED_COMMIT=1 LELEKA_SM120_COMBINE_VEC4=1 LELEKA_SM120_DOWN_SUB16=1 LELEKA_SM120_HITS_IN_COMBINE=1 LELEKA_PROMPT_EMBED_ALIAS=1 LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130;;   # PG + the embedding alias and a decode reserve of 130 MiB: 12,384 expert slots instead of 12,192 (docs/experiments/vram-hit-share-gap.md, experiment 1; placement class)
     PW) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1 LELEKA_SM120_SIDE_QSA=1 LELEKA_SM120_SIDE_SHARED=1 LELEKA_SM120_FUSED_QSA_PRELUDE=1 LELEKA_DRAFT_FUSED_COMMIT=1 LELEKA_SM120_COMBINE_VEC4=1 LELEKA_SM120_DOWN_SUB16=1 LELEKA_SM120_HITS_IN_COMBINE=1 LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2;;   # PG + a tier swap round every 2 verify rounds (vram-hit-share-gap.md, experiment 2; placement class)
     R) export LELEKA_REFILL_DEFER=on;;   # lever 5: the lent-slot refill queued inside the decode phase's assembly (same copies, other time)
@@ -148,12 +155,12 @@ for v in $VARS; do
     done
     touch "$D/replay.jsonl"
   else
-  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY|CP|CS|CH|CD|CZ|WD|WH|WW|WZ|QP|QQ|QT) cupti_arm=1;; *) cupti_arm=0;; esac
-  if [ $cupti_arm = 1 ]; then spd_watch "$D/replay.jsonl" "$D/cupti.trigger" "$D" "$TRIG_AT" & WATCH_PID=$!; fi
+  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY|CP|CS|CH|CD|CZ|WD|WH|WW|WZ|QP|QQ|QT|RP|RC|RD) cupti_arm=1;; *) cupti_arm=0;; esac
+  if [ $cupti_arm = 1 ]; then spd_watch "$D/replay.jsonl" "$D/cupti.trigger" "$D" "${SPD_TRIG_LINES:-$TRIG_AT}" & WATCH_PID=$!; fi
   python3 -I "$SPD/tools/replay_hash.py" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay.jsonl" --max-requests "$MAXR" >"$D/replay.out" 2>&1
   log "replay rc=$? $(wc -l <"$D/replay.jsonl") requests"
-  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY|CP|CS|CH|CD|CZ|WD|WH|WW|WZ|QP|QQ|QT) cupti_arm=1;; *) cupti_arm=0;; esac
-  if [ $cupti_arm = 1 ]; then for _ in $(seq 1 60); do [ -e "$D/cupti.trigger.done" ] && break; sleep 1; done; kill "$WATCH_PID" 2>/dev/null; fi
+  case $vb in C|CL|CM|CN|CE|CT|CF|CU|CQ|CG|CV|CA|CY|CP|CS|CH|CD|CZ|WD|WH|WW|WZ|QP|QQ|QT|RP|RC|RD) cupti_arm=1;; *) cupti_arm=0;; esac
+  if [ $cupti_arm = 1 ]; then want_windows=$(echo ${SPD_TRIG_LINES:-$TRIG_AT} | wc -w); for _ in $(seq 1 90); do [ "$(ls "$D"/win-r*.done 2>/dev/null | wc -l)" -ge "$want_windows" ] && break; sleep 1; done; kill "$WATCH_PID" 2>/dev/null; fi
   fi
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
   # the switch line of the engine log appears with the first request: check it after the arm ran and mark the arm, never abort it
