@@ -7,7 +7,8 @@ variable key is also in the profile compares the same engine twice. Two modes:
   make  < profile.json  > arm-profile.json
         Drop every guarded switch key from the profile's engine_env and set the ones this arm exports (the arm's
         shell env, LELEKA_* keys). Use with `leleka up --profile FILE` (SPD_ARM_PROFILE=1).
-  check ENGINE_LOG UP_FOREGROUND
+  env UP_FOREGROUND                (at ready: the engine log has no switch line yet, it appears with the first request)
+  check ENGINE_LOG UP_FOREGROUND   (after the arm has run)
         Compare what the engine really got with what this arm exports; exit 1 on any mismatch:
         1. the "requested Sm120Switches" line of the engine log: an exported switch must be true, an unexported one
            false (unless it is in SPD_SWITCH_DEFAULT_ON, comma separated field names);
@@ -87,7 +88,8 @@ def check_environment(up_foreground, errors):
 
 def check(engine_log, up_foreground):
     errors = []
-    check_switches(engine_log, errors)
+    if engine_log:
+        check_switches(engine_log, errors)
     check_environment(up_foreground, errors)
     for e in errors:
         print("A/A GUARD:", e)
@@ -100,5 +102,7 @@ if __name__ == "__main__":
         make()
     elif sys.argv[1:2] == ["check"] and len(sys.argv) == 4:
         check(sys.argv[2], sys.argv[3])
+    elif sys.argv[1:2] == ["env"] and len(sys.argv) == 3:
+        check(None, sys.argv[2])
     else:
         sys.exit(__doc__)

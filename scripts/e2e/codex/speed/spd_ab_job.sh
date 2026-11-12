@@ -134,8 +134,8 @@ for v in $VARS; do
   # A/A guard (2026-11-11): the engine_env of a profile embedded in the binary OVERRIDES the shell env (pkg-s14+). Record what the engine really got and
   # refuse an arm whose switches differ from what it exports (SPD_AA_GUARD=0 disables). Details: spd_arm_guard.py
   grep -hE "requested Sm120Switches|expert cache [0-9]+ slots" "$ST/logs/engine.log" >"$D/effective-switches.txt" 2>/dev/null; grep -h "engine environment" "$D/up-foreground.txt" >>"$D/effective-switches.txt" 2>/dev/null
-  if [ "${SPD_AA_GUARD:-1}" = 1 ] && ! python3 -I "$SPD/tools/spd_arm_guard.py" check "$ST/logs/engine.log" "$D/up-foreground.txt" >"$D/aa-guard.txt" 2>&1; then
-    log "variant $v NOT VALID (A/A guard): $(head -3 "$D/aa-guard.txt" | tr '\n' ' ')"; stop_stack; kill "$MON_PID" 2>/dev/null; continue
+  if [ "${SPD_AA_GUARD:-1}" = 1 ] && ! python3 -I "$SPD/tools/spd_arm_guard.py" env "$D/up-foreground.txt" >"$D/aa-guard-env.txt" 2>&1; then
+    log "variant $v NOT VALID (A/A guard): $(head -3 "$D/aa-guard-env.txt" | tr '\n' ' ')"; stop_stack; kill "$MON_PID" 2>/dev/null; continue
   fi
   args=(); for c in $CELLS; do args+=(--cell "$c"); done
   if [ "$vb" = S ]; then
@@ -155,6 +155,8 @@ for v in $VARS; do
   if [ $cupti_arm = 1 ]; then for _ in $(seq 1 60); do [ -e "$D/cupti.trigger.done" ] && break; sleep 1; done; kill "$WATCH_PID" 2>/dev/null; fi
   fi
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
+  # the switch line of the engine log appears with the first request: check it after the arm ran and mark the arm, never abort it
+  if [ "${SPD_AA_GUARD:-1}" = 1 ]; then python3 -I "$SPD/tools/spd_arm_guard.py" check "$D/engine.log" "$D/up-foreground.txt" >"$D/aa-guard.txt" 2>&1 || log "variant $v INVALID (A/A guard): $(head -3 "$D/aa-guard.txt" | tr '\n' ' ')"; fi
   stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
   sleep 5
 done
