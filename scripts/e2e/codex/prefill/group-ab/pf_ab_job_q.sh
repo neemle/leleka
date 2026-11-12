@@ -55,29 +55,50 @@ if [ "${PF_ALLOW_FULL_MEMFD:-0}" != 1 ] && [ "$ALLOC_GIB" -gt "${PF_MEMFD_MAX_GI
   exit 0
 fi
 [ -d "$G/MODEL.lock" ] || { echo "MODEL.lock is not held"; exit 3; }
-PKG=${PF_PKG:-$PL/pkg}
-AS=$CMP/ours-assets; ST=${PF_STATE:-$PL/state}; PFX=${PF_PREFIX:-$PL/prefix}; BIN=$PKG/bin
-# release layout (PF_RELEASE_TAG=<12 hex>): the package is the unpacked release tarball, identity by PROVENANCE git_commit, state and prefix prepared here once
-if [ -n "${PF_RELEASE_TAG:-}" ]; then
-  python3 -I "$PL/tools/prov_commit.py" "$PKG/PROVENANCE.json" "$PF_RELEASE_TAG" >/dev/null || { echo "package PROVENANCE git_commit does not match $PF_RELEASE_TAG"; exit 5; }
-  (cd "$PKG" && sha256sum -c SHA256SUMS >/dev/null 2>&1) || { echo "the release files do not match $PKG/SHA256SUMS"; exit 5; }
-  log "release package: commit $(python3 -I "$PL/tools/prov_commit.py" "$PKG/PROVENANCE.json" "$PF_RELEASE_TAG"), files verified against SHA256SUMS"
-  if [ ! -f "$ST/leleka.json" ]; then mkdir -p "$ST" "$PFX"; timeout 3000 "$BIN/leleka" up --mode none --assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --trust-archive --kar-fd $FD >"$RUN/up-prepare.txt" 2>&1; log "up --mode none rc=$?"; fi
+AS=$CMP/ours-assets
+# select_package <package dir> <release tag or empty> <state dir> <prefix dir>: sets PKG ST PFX BIN and verifies (and for a release layout prepares) that package
+select_package() {
+  PKG=$1; local tag=$2; ST=$3; PFX=$4; BIN=$PKG/bin
+  # release layout (tag = <12 hex>): the package is the unpacked release tarball, identity by PROVENANCE git_commit, state and prefix prepared here once
+  if [ -n "$tag" ]; then
+    python3 -I "$PL/tools/prov_commit.py" "$PKG/PROVENANCE.json" "$tag" >/dev/null || { echo "package PROVENANCE git_commit does not match $tag"; exit 5; }
+    (cd "$PKG" && sha256sum -c SHA256SUMS >/dev/null 2>&1) || { echo "the release files do not match $PKG/SHA256SUMS"; exit 5; }
+    log "release package: commit $(python3 -I "$PL/tools/prov_commit.py" "$PKG/PROVENANCE.json" "$tag"), files verified against SHA256SUMS"
+    if [ ! -f "$ST/leleka.json" ]; then mkdir -p "$ST" "$PFX"; timeout 3000 "$BIN/leleka" up --mode none --assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --trust-archive --kar-fd $FD >"$RUN/up-prepare-$(basename "$PKG").txt" 2>&1; log "up --mode none rc=$?"; fi
+  fi
+  [ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the prefill-latency package or state is not prepared"; exit 3; }
+  [ -n "$tag" ] || (cd "$BIN" && sha256sum -c ../SHA256SUMS >/dev/null 2>&1) || { echo "the package binaries do not match $PKG/SHA256SUMS"; exit 3; }
+}
+# Package arms (PF_ARMS="base new"): the variants run different packages, e.g. a kernel A/B where the two arms are two releases of the same tree with and without the change.
+# Per arm NAME: PF_ARM_NAME_PKG, PF_ARM_NAME_TAG, PF_ARM_NAME_STATE, PF_ARM_NAME_PREFIX; per variant letter V: PF_ARM_OF_V=NAME. Without PF_ARMS the single package of PF_PKG is used.
+declare -A ARM_PKG ARM_TAG ARM_ST ARM_PFX
+PFX_ALL=""
+if [ -n "${PF_ARMS:-}" ]; then
+  for arm in $PF_ARMS; do
+    kp=PF_ARM_${arm}_PKG; kt=PF_ARM_${arm}_TAG; ks=PF_ARM_${arm}_STATE; kx=PF_ARM_${arm}_PREFIX
+    select_package "${!kp:?$kp}" "${!kt:?$kt}" "${!ks:?$ks}" "${!kx:?$kx}"
+    ARM_PKG[$arm]=$PKG; ARM_TAG[$arm]=${!kt}; ARM_ST[$arm]=$ST; ARM_PFX[$arm]=$PFX; PFX_ALL="$PFX_ALL $PFX"
+  done
+else
+  select_package "${PF_PKG:-$PL/pkg}" "${PF_RELEASE_TAG:-}" "${PF_STATE:-$PL/state}" "${PF_PREFIX:-$PL/prefix}"
+  PFX_ALL=$PFX
 fi
-[ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the prefill-latency package or state is not prepared"; exit 3; }
-[ -n "${PF_RELEASE_TAG:-}" ] || (cd "$BIN" && sha256sum -c ../SHA256SUMS >/dev/null 2>&1) || { echo "the package binaries do not match $PKG/SHA256SUMS"; exit 3; }
 got=0; for _ in $(seq 1 4320); do if mkdir "$LOCK" 2>/dev/null; then echo "prefill-latency $(date -u +%FT%TZ) $RUN" >"$LOCK/owner"; got=1; break; fi; sleep 5; done
 [ $got = 1 ] || { echo "GPU lock held by: $(cat $LOCK/owner 2>/dev/null)"; exit 3; }
 SUP_PID=; MON_PID=
 stop_stack() { if [ -n "$SUP_PID" ] && kill -0 "$SUP_PID" 2>/dev/null; then kill -TERM "$SUP_PID" 2>/dev/null; for _ in $(seq 1 120); do kill -0 "$SUP_PID" 2>/dev/null || break; sleep 2; done; fi; SUP_PID=; }
-cleanup() { stop_stack; [ -n "$MON_PID" ] && kill "$MON_PID" 2>/dev/null; pkill -KILL -f "$PFX/bin/" 2>/dev/null; sleep 3; rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; note "prefill-latency job ended: $RUN"; }
+cleanup() { stop_stack; [ -n "$MON_PID" ] && kill "$MON_PID" 2>/dev/null; for px in $PFX_ALL; do pkill -KILL -f "$px/bin/" 2>/dev/null; done; sleep 3; rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; note "prefill-latency job ended: $RUN"; }
 trap cleanup EXIT
 note "prefill-latency job started: variants [$VARS] cells [$CELLS] out $RUN"
 [ -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ] || { echo "something uses the GPU"; exit 3; }
 export LD_LIBRARY_PATH=$CUBLAS:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
-COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --trust-archive --kar-fd $FD"
 for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
+  if [ -n "${PF_ARMS:-}" ]; then
+    of=PF_ARM_OF_$vb; arm=${!of:?variant $vb has no $of}
+    PKG=${ARM_PKG[$arm]}; ST=${ARM_ST[$arm]}; PFX=${ARM_PFX[$arm]}; BIN=$PKG/bin
+  fi
+  COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --trust-archive --kar-fd $FD"
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
   unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE LELEKA_DRAFT_CHAIN_PIPELINE LELEKA_PREFIX_PARK_FAST LELEKA_PREFIX_PARK_ASYNC LELEKA_DRAFT_CHECK_MERGE LELEKA_TRACE_DRAFT LELEKA_PREFILL_GDN_TC LELEKA_DECODE_GRAPH_REUSE LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA LELEKA_PREFILL_ROUTE_TRACE STRATA_PREFILL_STREAM_MIN LELEKA_PREFILL_RING_PREFETCH LELEKA_PREFILL_RING_PREFETCH_WINDOW LELEKA_PREFILL_RING_PREFETCH_DETACH LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER LELEKA_ORIGINAL_SERVE_PCIE_MODE LELEKA_REFILL_BATCH LELEKA_REFILL_DEFER LELEKA_TRACE_DRIVER_ERRORS
   PROF_OFF=""; PROF_SET=""   # profile engine_env keys to drop / set for this variant (the built-in profile OVERRIDES the shell env of the engine since pkg-s14)
@@ -129,6 +150,8 @@ for v in $VARS; do
     AT) ;;
     # release 83bdd85bb482+ (owner default quota=no + PCIe 0.65 in the profile): D = shipped default, PT = D + the per-phase pool thread trace (LELEKA_POOL_TIMING=layers, `pool-layer` lines)
     D) ;;
+    # CPU kernel A/B (package arms): B = release without the kernel change, K = with it, BT = A/A twin of B; the profile is the release default for all three
+    B|BT|K) ;;
     PT) export LELEKA_POOL_TIMING=layers;;
     # ring prefetch group A/B (shipped stream 1536 is in the profile): RP = prefetch on (K 150, window 8, drains context-wide); AD = base with the same driver-error trace flag (prints only on a refusal when the prefetch is off); ADT = A/A twin of AD
     RP) export LELEKA_PREFILL_RING_PREFETCH=1 LELEKA_TRACE_DRIVER_ERRORS=1;;
@@ -174,12 +197,15 @@ for v in $VARS; do
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
   # arm guard (placement arms): the meta line of the engine log must show the share and the layout this arm asked for; a mismatch marks the block INVALID
   META=$(grep -a "leleka-serve meta: config" "$D/engine.log" | tail -1 | grep -o "expert_per_layer=[0-9]* expert_profile=[0-9]* pcie_frac=[0-9.]*")
-  case $vb in QN) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; A|AT) WANT="expert_per_layer=1 expert_profile=1 pcie_frac=0.45";; D|PT) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; *) WANT="";; esac
+  case $vb in QN) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; A|AT) WANT="expert_per_layer=1 expert_profile=1 pcie_frac=0.45";; D|PT|B|BT|K) WANT="expert_per_layer=0 expert_profile=1 pcie_frac=0.65";; *) WANT="";; esac
   RPN=$(grep -a -c "RING-PREFETCH layer" "$D/engine.log"); RFN=$(grep -a -c "RING-REFUSE" "$D/engine.log")
   case $vb in RP) [ "$RPN" -gt 100 ] || WANT="ring-prefetch-lines>100";; AD|ADT) [ "$RPN" -eq 0 ] || WANT="ring-prefetch-lines=0";; esac
   PLN=$(grep -a -c "leleka-serve pool-layer" "$D/engine.log")
   case $vb in PT) [ "$PLN" -gt 1000 ] || WANT="pool-layer-lines>1000";; D) [ "$PLN" -eq 0 ] || WANT="pool-layer-lines=0";; esac
   [ "$RFN" -eq 0 ] || { log "variant $v RING-REFUSE lines: $RFN"; touch "$D/INVALID"; }
+  RUNSHA=$(sha256sum "$PFX/bin/leleka-inference" 2>/dev/null | cut -d' ' -f1); PKGSHA=$(sha256sum "$BIN/leleka-inference" | cut -d' ' -f1)
+  [ -z "${PF_ARMS:-}" ] || [ "$RUNSHA" = "$PKGSHA" ] || { log "variant $v INVALID: the installed leleka-inference ($RUNSHA) is not the package's ($PKGSHA)"; touch "$D/INVALID"; }
+  { echo "leleka-inference sha256 $RUNSHA package ${PKG}"; grep -a "engine environment" "$D/up-foreground.txt" | head -1 | cut -c1-1500; } >"$D/arm-binary.txt"
   echo "$META ring_prefetch_lines=$RPN pool_layer_lines=$PLN" >"$D/arm-meta.txt"; case $WANT in ring-prefetch-lines*|pool-layer-lines*) META="$WANT-violated:$RPN";; esac; if [ -n "$WANT" ] && { [ "$META" != "$WANT" ] || false; }; then log "variant $v INVALID (arm guard): engine got [$META], arm wants [$WANT]"; touch "$D/INVALID"; else log "variant $v arm guard ok: $META"; fi
   stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
   sleep 5
