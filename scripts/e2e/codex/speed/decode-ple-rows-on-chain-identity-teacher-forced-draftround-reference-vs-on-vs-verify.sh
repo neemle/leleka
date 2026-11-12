@@ -8,7 +8,7 @@
 ( cd /data/leleka-e2e/prefill-latency/host-round && sha256sum --quiet -c MANIFEST.sha256 ) || { echo "host-round inputs do not match MANIFEST.sha256" >&2; exit 3; }
 unset ID_BIN P1_ENV P2_ENV P3_ENV P4_ENV ID_OUT MAX_NEW ADAPT SKIP_P1 D DR
 export D=/data/leleka-e2e/prefill-latency/host-round/dt DR=/data/leleka-e2e/draft-round
-export ID_BIN=rt-host-round-ple-on-chain MAX_NEW=240 ADAPT=4
+export ID_BIN=rt-host-round-ple-on-chain-22d9689e73cd MAX_NEW=240 ADAPT=4
 export P2_ENV="LELEKA_PLE_ON_CHAIN=on" P3_ENV="LELEKA_PLE_ON_CHAIN=verify"
 export ID_OUT=/data/leleka-e2e/prefill-latency/runs/decode-ple-rows-on-chain-identity-teacher-forced-draftround-reference-vs-on-vs-verify
 unset LELEKA_KAR_SPARSE_EXTENTS_SHA256
