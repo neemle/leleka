@@ -223,15 +223,14 @@ pub(super) fn iq3_multi_fast() -> bool {
 }
 /// One 32-weight half of an IQ3_S (21) / IQ3_XXS (18) block in a register: the eight grid words (lane l = word l,
 /// `decode`'s bytes 4l..4l+4), the sign word `decode` returns and its (uniform) 16-bit scale.
+#[inline]
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(super) unsafe fn iq3_half<const T: i32>(b: &[u8], j: usize, h: usize) -> (__m256i, u32, i16) {
     let q = &b[2 + 16 * j + 8 * h..2 + 16 * j + 8 * h + 8];
     if T == 21 {
-        let high = b[66 + 2 * j + h] as usize;
-        let w = |l: usize| IQ3S_GRID[q[l] as usize | (((high >> l) & 1) << 8)] as i32;
         let sv = b[106 + j];
         (
-            _mm256_setr_epi32(w(0), w(1), w(2), w(3), w(4), w(5), w(6), w(7)),
+            iq3s_grid_words(q, b[66 + 2 * j + h]),
             u32(b, 74 + 8 * j + 4 * h),
             2 * (if h == 0 { sv & 15 } else { sv >> 4 }) as i16 + 1,
         )
@@ -243,6 +242,25 @@ pub(super) unsafe fn iq3_half<const T: i32>(b: &[u8], j: usize, h: usize) -> (__
             signs |= (KSIGNS_IQ2XS[((ws >> (7 * l)) & 127) as usize] as u32) << (8 * l);
         }
         (_mm256_setr_epi32(w(0), w(1), w(2), w(3), w(4), w(5), w(6), w(7)), signs, 2 * (ws >> 28) as i16 + 1)
+    }
+}
+/// The eight IQ3_S grid words of a 32-weight half (`q`: its eight low index bytes, `high`: the qh byte whose bit `l`
+/// is bit 8 of index `l`). The eight indices are built in one register (zero-extend, spread the bits of `high`, shift
+/// to bit 8, or), stored once and read back as scalars, like iq_avx2.cpp `grid_indices` + `G3`; the words are the same
+/// as the per-index shift/mask/or form, so the result is bit for bit the same.
+#[inline]
+#[target_feature(enable = "avx2,fma,f16c")]
+fn iq3s_grid_words(q: &[u8], high: u8) -> __m256i {
+    unsafe {
+        assert!(q.len() >= 8);
+        let low = _mm256_cvtepu8_epi32(_mm_loadl_epi64(q.as_ptr().cast()));
+        let spread = _mm256_srlv_epi32(_mm256_set1_epi32(i32::from(high)), _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7));
+        let bit8 = _mm256_slli_epi32::<8>(_mm256_and_si256(spread, _mm256_set1_epi32(1)));
+        let mut ix = [0u32; 8];
+        _mm256_storeu_si256(ix.as_mut_ptr().cast(), _mm256_or_si256(low, bit8));
+        // SAFETY: every index is a byte (<= 255) or'ed with bit 8 (<= 511), and IQ3S_GRID has 512 entries.
+        let w = |l: usize| *IQ3S_GRID.get_unchecked(ix[l] as usize) as i32;
+        _mm256_setr_epi32(w(0), w(1), w(2), w(3), w(4), w(5), w(6), w(7))
     }
 }
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
