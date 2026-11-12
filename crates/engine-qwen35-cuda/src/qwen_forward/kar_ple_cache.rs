@@ -89,8 +89,18 @@ struct Ahead {
     pending: Option<JoinHandle<Vec<(u64, KarRowPacket)>>>,
     ready: RowMap<KarRowPacket>,
 }
+/// The decoded values of a window row gathered ahead of its window (`gather_ahead`), until the window takes them.
+struct AheadRow {
+    rows: [u64; 16],
+    values: Box<[f32]>,
+}
+/// Rows gathered ahead and not taken yet are dropped past this many (a window has at most 8 rows).
+const AHEAD_ROWS_KEEP: usize = 16;
 pub(crate) struct KarPleCache<'ctx> {
     ahead: Ahead,
+    ahead_rows: Vec<AheadRow>,
+    /// Window rows `LELEKA_PLE_ON_CHAIN=verify` compared with a direct gather.
+    verified: u64,
     context: &'ctx Context<'ctx>,
     cache: DeviceBuffer<'ctx>,
     books: DeviceBuffer<'ctx>,
@@ -137,4 +147,5 @@ mod publish_gather;
 use publish_gather::ahead_enabled;
 #[allow(unused_imports)]
 use publish_gather::publish_gather;
+mod ahead_rows;
 mod kar_ple_cache_methods;

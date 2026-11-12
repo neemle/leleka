@@ -83,6 +83,7 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
             window_origin: None,
             launched: None,
             deferred_adaptation: None,
+            next_input: None,
         }
     }
 

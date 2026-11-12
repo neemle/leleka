@@ -107,6 +107,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         if swap_wait() {
             return self.cache.wait_swaps().map_err(|e| driver_error(&e));
         }
+        note_swap_poll();
         self.cache.poll_swaps().map(|_| ()).map_err(|e| driver_error(&e))
     }
     fn begin_adaptation(&mut self, next_round: u64) -> Result<()> {
@@ -132,6 +133,15 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         self.state.stats.swaps += swaps.len() as u64;
         Ok(())
     }
+    fn swap_copies_in_flight(&self) -> bool {
+        self.cache.swaps_pending()
+    }
+}
+
+/// `LELEKA_SERVE_SWAP_WAIT=off` on the operator log, once per process (the A/B runner's arm guard reads it).
+fn note_swap_poll() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| eprintln!("leleka-serve swap-wait: off (the adaptive swaps are polled at a round start)"));
 }
 
 /// `LELEKA_SERVE_SWAP_WAIT=off`: poll the adaptive swaps at a round start instead of waiting for them.

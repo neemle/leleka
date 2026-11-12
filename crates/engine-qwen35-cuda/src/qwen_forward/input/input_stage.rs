@@ -119,6 +119,25 @@ impl InputStage {
         }
         Ok(out)
     }
+    /// `original_window_ple` for ONE window row that its window does not ask for yet: the row's sixteen PLE rows are
+    /// gathered now and the KAR cache keeps the decoded values for the window's own gather of that row (same
+    /// provider, same rows, so the same values).
+    pub(in crate::qwen_forward) fn gather_window_row_ahead(
+        binding: &ModelBinding,
+        kar: &mut kar_cache::KarPleCache<'_>,
+        context: &Context<'_>,
+        (token, before): (i32, [i32; 2]),
+    ) -> Result<()> {
+        if !(0..VOCABULARY as i32).contains(&token) {
+            return Err(Error::InvalidToken);
+        }
+        let rows = hash::rows(token as u32, before, binding.input_constants())?;
+        let provider = binding.kar_ple_binding().ok_or(Error::IdentityMismatch)?;
+        if !provider.matches(&binding.identity()) || !kar.context_matches(context) {
+            return Err(Error::IdentityMismatch);
+        }
+        kar.gather_ahead(provider, &rows)
+    }
     pub(super) fn prepare(
         binding: &ModelBinding,
         token: TokenId,

@@ -39,14 +39,15 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let sampling = DraftSampling { min_probability, max_drafts, coupled };
         self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.launch_from_verifier(target, window, sampling, after)
     }
-    /// The read-back half of `launch_draft_from_verifier`.
+    /// The read-back half of `launch_draft_from_verifier`; `work.1` is the host's work between a launch and its
+    /// read-back (called with the draft ids known so far).
     pub fn finish_draft_from_verifier(
         &mut self,
         ring: &mut MtpOriginalInt8<'ctx>,
         prior: &MtpInt8Snapshot,
-        policy: &OriginalMtpFullPolicy,
+        work: (&OriginalMtpFullPolicy, impl FnMut(&[i32])),
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.finish_from_verifier(ring, prior, policy)
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.finish_from_verifier(ring, prior, work)
     }
 
     /// `draft_first(T, R_row, token, cell, ...)`: the Original repeat-row path.

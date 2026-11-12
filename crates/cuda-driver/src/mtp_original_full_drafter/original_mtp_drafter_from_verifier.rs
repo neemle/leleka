@@ -113,7 +113,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             request,
             None,
         )?;
-        self.finish_inner(target.ring, target.prior, target.policy)
+        self.finish_inner(target.ring, target.prior, target.policy, |_: &[i32]| {})
     }
     /// `draft_from_verifier` in two halves, so the host can work while the first draft graph runs (generate.cpp:
     /// the draft follows the commit on one stream and the host waits only for its tokens). `after` is the
@@ -130,13 +130,15 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         self.launch_inner(target, DraftRoundRequest::accepted(window, sampling, true), after)
     }
     /// The read-back half of `launch_from_verifier`: the same completed draft `draft_from_verifier` returns.
+    /// `while_gpu_drafts` runs each time the host is about to wait for the GPU, with the draft ids known so far (the
+    /// round graph's token and every finished step's; none before the round graph is read back).
     pub fn finish_from_verifier(
         &mut self,
         ring: &mut MtpOriginalInt8<'ctx>,
         prior: &MtpInt8Snapshot,
-        policy: &OriginalMtpFullPolicy,
+        (policy, while_gpu_drafts): (&OriginalMtpFullPolicy, impl FnMut(&[i32])),
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.finish_inner(ring, prior, policy)
+        self.finish_inner(ring, prior, policy, while_gpu_drafts)
     }
     /// A draft is enqueued and not yet finished.
     pub fn draft_in_flight(&self) -> bool {

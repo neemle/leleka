@@ -15,6 +15,8 @@ impl<'ctx> KarPleCache<'ctx> {
         let scratch = Self::allocate_scratch(context)?;
         Ok(Self {
             ahead: Ahead::default(),
+            ahead_rows: Vec::new(),
+            verified: 0,
             context,
             cache,
             books,
@@ -204,7 +206,7 @@ impl<'ctx> KarPleCache<'ctx> {
         self.next_slot = staged.next_slot;
         self.age = staged.stamp;
     }
-    pub(in super::super) fn gather(&mut self, binding: &KarPleBinding, rows: &[u64; 16]) -> Result<Box<[f32]>> {
+    pub(super) fn gather_direct(&mut self, binding: &KarPleBinding, rows: &[u64; 16]) -> Result<Box<[f32]>> {
         self.admit_binding(binding)?;
         let final_age = self.age.checked_add(16).ok_or(Error::Overflow)?;
         // Read/validate every packet before any cache/device mutation. The FD stays in model_binding.

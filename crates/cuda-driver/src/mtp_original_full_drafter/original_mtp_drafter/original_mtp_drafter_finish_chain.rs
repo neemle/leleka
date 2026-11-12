@@ -11,11 +11,13 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         ring: &mut MtpOriginalInt8<'ctx>,
         prior: &MtpInt8Snapshot,
         policy: &OriginalMtpFullPolicy,
+        while_gpu_drafts: impl FnMut(&[i32]),
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         let InFlightDraft { window, key, generation, a, rows, first, max_drafts, min_p, coupled: cp, policy_key } =
             self.in_flight.take().ok_or(Error::InvalidQwenShape)?;
         self.finish_admit(ring, prior, policy, policy_key)?;
-        let (ids, probabilities, count) = self.finish_chain(ring, key, policy, (a, cp, first, max_drafts, min_p))?;
+        let plan = ChainPlan { accepted_row: a, coupled: cp, first, max_drafts, min_p };
+        let (ids, probabilities, count) = self.finish_chain(ring, key, (policy, while_gpu_drafts), plan)?;
         window.validate_context(self.context)?;
         let end = first.checked_add(rows.max(a + count)).ok_or(Error::InvalidSize)?;
         let _span_ring = crate::host_profile::span("mtp.finish_ring");
@@ -37,9 +39,10 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         &mut self,
         ring: &mut MtpOriginalInt8<'ctx>,
         key: OriginalGraphKey,
-        policy: &OriginalMtpFullPolicy,
-        (a, cp, first, max_drafts, min_p): (usize, bool, usize, i32, f32),
+        (policy, mut while_gpu_drafts): (&OriginalMtpFullPolicy, impl FnMut(&[i32])),
+        plan: ChainPlan,
     ) -> Result<([i32; 8], [f32; 8], usize)> {
+        let ChainPlan { accepted_row: a, coupled: cp, first, max_drafts, min_p } = plan;
         let mut ids = [0i32; 8];
         let mut probabilities = [0f32; 8];
         // draft j writes the cell first + a + j, and the ring ends at MTP_ORIGINAL_MAX_CELLS (upstream `max_steps`)
@@ -54,159 +57,22 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             let count = self.finish_chain_pipelined(ring, policy, (key, limit), (&mut ids, &mut probabilities))?;
             return Ok((ids, probabilities, count));
         }
+        while_gpu_drafts(&[]);
         let output = self.finish_first_step(key)?;
         ids[0] = output.token;
         probabilities[0] = output.probability;
-        let count = self.finish_chain_steps(ring, policy, (cp, limit, min_p), (&mut ids, &mut probabilities))?;
+        let work = (policy, while_gpu_drafts);
+        let count = self.finish_chain_steps(ring, work, (cp, limit, min_p), (&mut ids, &mut probabilities))?;
         Ok((ids, probabilities, count))
     }
 
-    /// Chain steps 1..limit enqueued back to back behind the round graph (greedy drafts with `min_p` 0: the depth is
-    /// known up front, every step's cell record is static and its token comes from the device), one stream drain, then
-    /// every step's output is read and the shared numerical flags are checked once. The kernels and their order are
-    /// those of the sequential path; only the host round trip between two steps (stream sync, flag read-back, record
-    /// write, launch) is gone. The step graphs of this path are recorded without the flag resets, so a fault of any
-    /// step stays set until the single read. While a graph is missing it is recorded first, on the idle stream.
-    fn finish_chain_pipelined(
-        &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        policy: &OriginalMtpFullPolicy,
-        (key, limit): (OriginalGraphKey, i32),
-        (ids, probabilities): (&mut [i32; 8], &mut [f32; 8]),
-    ) -> Result<usize> {
-        let steps = 1..limit as usize;
-        let first = if self.chain_graphs_recorded(steps.clone())? {
-            None
-        } else {
-            let first = self.finish_first_step(key)?;
-            self.record_chain_graphs(ring, policy, steps.clone())?;
-            Some(first)
-        };
-        let _span = crate::host_profile::span("mtp.chain_pipelined");
-        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
-        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
-        let outputs = Self::run_chain(self.context, (graphs, stream), (key, steps), first);
-        let outputs = outputs.inspect_err(|_| self.fail_if_poisoned())?;
-        for (j, output) in outputs.into_iter().enumerate() {
-            ids[j] = output.token;
-            probabilities[j] = output.probability;
-        }
-        Ok(limit as usize)
-    }
-
-    /// Enqueues the steps back to back, drains the stream once and reads every output.
-    fn run_chain(
-        context: &'ctx Context<'ctx>,
-        (graphs, stream): (&mut ChainGraphs<'ctx>, &mut OriginalGpuStream<'ctx>),
-        (key, steps): (OriginalGraphKey, std::ops::Range<usize>),
-        first: Option<OriginalMtpStepOutput>,
-    ) -> Result<Vec<OriginalMtpStepOutput>> {
-        // LELEKA_SERVE_PROFILE: the GPU time of the whole run (events around the enqueues), next to its wall time
-        let mut timing = Self::timing_events(context);
-        if let Some((a, _)) = timing.as_mut() {
-            let _ = a.record(stream);
-        }
-        Self::enqueue_chain(graphs, stream, steps.clone())?;
-        if let Some((_, b)) = timing.as_mut() {
-            let _ = b.record(stream);
-        }
-        let done = stream.synchronize_with_receipt()?;
-        if let Some(ms) = timing.as_ref().and_then(|(a, b)| a.elapsed_ms(b).ok()) {
-            crate::host_profile::add("gpu.mtp_chain_pipelined", f64::from(ms));
-        }
-        Self::chain_outputs(graphs, key, steps, &done, first)
-    }
-
-    fn enqueue_chain(
-        graphs: &mut ChainGraphs<'ctx>,
-        stream: &mut OriginalGpuStream<'ctx>,
-        steps: std::ops::Range<usize>,
-    ) -> Result<()> {
-        for j in steps {
-            let graph = graphs.find_mut(chain_key(j))?.ok_or(Error::InvalidQwenShape)?;
-            graph.mtp_stage_chain_ahead()?;
-            graph.enqueue(stream)?;
-        }
-        Ok(())
-    }
-
-    /// The outputs of the round graph (when its read was deferred) and of every step, after the one drain; the flag
-    /// words are checked with the last step.
-    fn chain_outputs(
-        graphs: &mut ChainGraphs<'ctx>,
-        key: OriginalGraphKey,
-        steps: std::ops::Range<usize>,
-        done: &crate::OriginalStreamDrained<'ctx>,
-        first: Option<OriginalMtpStepOutput>,
-    ) -> Result<Vec<OriginalMtpStepOutput>> {
-        let mut outputs = Vec::with_capacity(steps.len() + 1);
-        outputs.push(match first {
-            Some(output) => output,
-            None => graphs.find_mut(key)?.ok_or(Error::InvalidQwenShape)?.mtp_finish_drained(done, false)?,
-        });
-        let last = steps.end - 1;
-        for j in steps {
-            let graph = graphs.find_mut(chain_key(j))?.ok_or(Error::InvalidQwenShape)?;
-            outputs.push(graph.mtp_finish_drained(done, j == last)?);
-        }
-        Ok(outputs)
-    }
-
-    fn chain_graphs_recorded(&mut self, steps: std::ops::Range<usize>) -> Result<bool> {
-        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
-        for j in steps {
-            if graphs.find_mut(chain_key(j))?.is_none() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    /// Records the missing no-reset step graphs; the stream must be idle (the round graph was read back).
-    fn record_chain_graphs(
-        &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        policy: &OriginalMtpFullPolicy,
-        steps: std::ops::Range<usize>,
-    ) -> Result<()> {
-        for j in steps {
-            self.record_chain_graph(ring, policy, j)?;
-        }
-        Ok(())
-    }
-
-    fn record_chain_graph(
-        &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        policy: &OriginalMtpFullPolicy,
-        j: usize,
-    ) -> Result<()> {
-        let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
-        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
-        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
-        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
-        let captures = graphs.captures();
-        let pol = policy.for_capture(j, false);
-        let graph = graphs.record(
-            chain_key(j),
-            stream,
-            || full.prepare_chain_step(scalar, ring, j, &pol),
-            |c, r| r.capture(c),
-        )?;
-        let metadata = graph.mtp_resource_metadata()?;
-        if graphs.captures() != captures {
-            self.graph_metadata = self.graph_metadata.checked_add(metadata).ok_or(Error::BudgetExceeded)?;
-        }
-        Ok(())
-    }
-
-    fn fail_if_poisoned(&mut self) {
+    pub(super) fn fail_if_poisoned(&mut self) {
         if self.context.is_poisoned() {
             self.failed = true;
         }
     }
 
-    fn finish_first_step(&mut self, key: OriginalGraphKey) -> Result<OriginalMtpStepOutput> {
+    pub(super) fn finish_first_step(&mut self, key: OriginalGraphKey) -> Result<OriginalMtpStepOutput> {
         let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
         let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
         let graph = graphs.find_mut(key)?.ok_or(Error::InvalidQwenShape)?;
@@ -220,32 +86,46 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         })
     }
 
-    /// Runs chain steps 1.. while the draft probability stays at or above `min_p`; returns the token count.
+    /// Runs chain steps 1.. while the draft probability stays at or above `min_p`; returns the token count. While a
+    /// step runs, `while_gpu_drafts` gets the draft ids known before it.
     fn finish_chain_steps(
         &mut self,
         ring: &mut MtpOriginalInt8<'ctx>,
-        policy: &OriginalMtpFullPolicy,
+        (policy, mut while_gpu_drafts): (&OriginalMtpFullPolicy, impl FnMut(&[i32])),
         (cp, limit, min_p): (bool, i32, f32),
         (ids, probabilities): (&mut [i32; 8], &mut [f32; 8]),
     ) -> Result<usize> {
-        let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
-        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
-        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
-        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
         let mut j = 1usize;
         while (j as i32) < limit && probabilities[j - 1] >= min_p {
-            let parts = (full, scalar, &mut *graphs, &mut *stream);
-            let step = Self::chain_step(self.context, parts, (&mut self.graph_metadata, &mut *ring), (j, cp, policy))?;
-            let output = step.inspect_err(|_| {
-                if self.context.is_poisoned() {
-                    self.failed = true;
-                }
-            })?;
+            let at = ChainStepAt { step: j, coupled: cp, policy };
+            let output = self.run_chain_step(ring, at, (&ids[..j], &mut while_gpu_drafts))?;
             ids[j] = output.token;
             probabilities[j] = output.probability;
             j += 1;
         }
         Ok(j)
+    }
+
+    /// One chain step: its graph enqueued, `while_gpu_drafts` run (with `known`, the drafts before it) behind it, its
+    /// token read back.
+    fn run_chain_step(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        at: ChainStepAt<'_>,
+        (known, while_gpu_drafts): (&[i32], &mut impl FnMut(&[i32])),
+    ) -> Result<OriginalMtpStepOutput> {
+        let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
+        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
+        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
+        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        let parts = (full, scalar, graphs, stream);
+        let idle = || while_gpu_drafts(known);
+        let step = Self::chain_step(self.context, parts, (&mut self.graph_metadata, ring), (at, idle))?;
+        step.inspect_err(|_| {
+            if self.context.is_poisoned() {
+                self.failed = true;
+            }
+        })
     }
 
     fn finish_admit(
@@ -278,8 +158,9 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             &mut OriginalGpuStream<'ctx>,
         ),
         (graph_metadata, ring): (&mut usize, &mut MtpOriginalInt8<'ctx>),
-        (j, cp, policy): (usize, bool, &OriginalMtpFullPolicy),
+        (at, idle): (ChainStepAt<'_>, impl FnMut()),
     ) -> Result<Result<OriginalMtpStepOutput>> {
+        let ChainStepAt { step: j, coupled: cp, policy } = at;
         let _span_chain = crate::host_profile::span("mtp.chain_step");
         let key = OriginalGraphKey::MtpStep { step: j as u8, coupled: cp };
         let pol = policy.for_capture(j, cp);
@@ -293,7 +174,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             }
         }
         graph.mtp_stage_chain()?;
-        Ok(Self::chain_step_run(context, graph, stream))
+        Ok(Self::chain_step_run(context, graph, (stream, idle)))
     }
 
     /// Enqueues the staged step graph and reads its token back; with the serve profile on, the GPU time of the
@@ -301,7 +182,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     fn chain_step_run(
         context: &'ctx Context<'ctx>,
         graph: &mut crate::original_gpu_schedule::OriginalGpuGraph<'ctx, OriginalMtpDraftProgram<'ctx>>,
-        stream: &mut OriginalGpuStream<'ctx>,
+        (stream, mut idle): (&mut OriginalGpuStream<'ctx>, impl FnMut()),
     ) -> Result<OriginalMtpStepOutput> {
         // LELEKA_SERVE_PROFILE: the GPU time of the step's graph (events around the launch), next to its wall time
         let mut timing = Self::timing_events(context);
@@ -312,6 +193,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             if let Some((_, b)) = timing.as_mut() {
                 let _ = b.record(stream);
             }
+            idle();
             graph.mtp_finish_step(stream)
         });
         if let Some((a, b)) = timing.as_ref() {
@@ -323,7 +205,9 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     }
 
     /// A pair of timing events when the serve profile is on and both can be created.
-    fn timing_events(context: &'ctx Context<'ctx>) -> Option<(OriginalGpuEvent<'ctx>, OriginalGpuEvent<'ctx>)> {
+    pub(super) fn timing_events(
+        context: &'ctx Context<'ctx>,
+    ) -> Option<(OriginalGpuEvent<'ctx>, OriginalGpuEvent<'ctx>)> {
         if !crate::host_profile::enabled() {
             return None;
         }
@@ -392,9 +276,26 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     }
 }
 
-type ChainGraphs<'ctx> = OriginalGraphRegistry<'ctx, OriginalMtpDraftProgram<'ctx>>;
+/// The shape of the draft being finished: its accepted row, the coupled flag, the first cell and the chain limits.
+#[derive(Clone, Copy)]
+struct ChainPlan {
+    accepted_row: usize,
+    coupled: bool,
+    first: usize,
+    max_drafts: i32,
+    min_p: f32,
+}
+
+/// Which chain step `chain_step` records and runs, and under which policy.
+struct ChainStepAt<'p> {
+    step: usize,
+    coupled: bool,
+    policy: &'p OriginalMtpFullPolicy,
+}
+
+pub(super) type ChainGraphs<'ctx> = OriginalGraphRegistry<'ctx, OriginalMtpDraftProgram<'ctx>>;
 
 /// The graph key of the no-reset chain step `j`.
-fn chain_key(j: usize) -> OriginalGraphKey {
+pub(super) fn chain_key(j: usize) -> OriginalGraphKey {
     OriginalGraphKey::MtpChain { step: j as u8 }
 }

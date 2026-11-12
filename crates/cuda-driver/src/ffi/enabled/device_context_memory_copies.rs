@@ -38,6 +38,10 @@ impl Api {
         Ok(ContextHandle(context as usize))
     }
     pub(crate) fn synchronize(&self) -> Result<()> {
+        if crate::compute_drain::local_drain() {
+            // SAFETY: caller guard makes its live owned context current; stream 0 is the legacy default stream.
+            return check("cuStreamSynchronize", unsafe { (self.stream_synchronize)(std::ptr::null_mut()) });
+        }
         if crate::compute_drain::background() != 0 {
             // a chunk expert stream is in flight: queue a few more of its copies behind the work being
             // drained, then wait for the compute streams only (never for the copy stream)

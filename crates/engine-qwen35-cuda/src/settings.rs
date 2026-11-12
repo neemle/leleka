@@ -28,7 +28,7 @@ mod serve_tests;
 
 #[cfg(test)]
 pub(crate) use decode::DRAFT_AFTER_COMMIT_ON;
-pub(crate) use decode::DecodeSettings;
+pub(crate) use decode::{DecodeSettings, PleOnChain};
 pub(crate) use diagnostics::DiagnosticsSettings;
 pub(crate) use kv::KvSettings;
 #[cfg(test)]

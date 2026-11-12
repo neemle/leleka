@@ -6,6 +6,17 @@ use std::ffi::OsString;
 /// The spellings that restore the earlier draft order (`LELEKA_SERVE_DRAFT_AFTER_COMMIT`).
 pub(crate) const DRAFT_AFTER_COMMIT_ON: [&str; 2] = ["on", "1"];
 
+/// What the host does with the next window's PLE rows while the GPU drafts (`LELEKA_PLE_ON_CHAIN`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PleOnChain {
+    /// Every row is gathered when the window is built, after the draft (the earlier order).
+    Off,
+    /// Each row is gathered as soon as its token is known, behind the draft step that is running.
+    On,
+    /// As `On`, and every row the window takes is also gathered directly and compared bit for bit (identity check).
+    Verify,
+}
+
 /// What the operator chose for the speculative decode loop.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DecodeSettings {
@@ -31,6 +42,8 @@ pub(crate) struct DecodeSettings {
     pub(crate) trace_draft: bool,
     /// `LELEKA_TRACE_RESIDUAL`: the directory the residual trace is written to, as set.
     pub(crate) trace_residual: Option<OsString>,
+    /// `LELEKA_PLE_ON_CHAIN`: `on`/`1` or `verify`; anything else (also unset) is off.
+    pub(crate) ple_on_chain: PleOnChain,
 }
 
 impl DecodeSettings {
@@ -50,6 +63,15 @@ impl DecodeSettings {
             trace_logprobs: number::<usize>(env, "LELEKA_TRACE_LOGPROBS").filter(|k| *k > 0),
             trace_draft: equals(env, "LELEKA_TRACE_DRAFT", "1"),
             trace_residual: env.get_os("LELEKA_TRACE_RESIDUAL"),
+            ple_on_chain: ple_on_chain(env.get("LELEKA_PLE_ON_CHAIN").as_deref()),
         }
+    }
+}
+
+fn ple_on_chain(value: Option<&str>) -> PleOnChain {
+    match value {
+        Some("on" | "1") => PleOnChain::On,
+        Some("verify") => PleOnChain::Verify,
+        _ => PleOnChain::Off,
     }
 }
