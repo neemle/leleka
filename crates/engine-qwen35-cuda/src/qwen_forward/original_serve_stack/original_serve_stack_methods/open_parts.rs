@@ -326,11 +326,10 @@ pub(super) fn open_expert_cache<'ctx>(
     Ok((expert_cache, loan))
 }
 
-/// How often the tier swaps and how many experts it swaps at most (`LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` / `_ADAPT_SWAPS`),
-/// on the operator log: an A/B arm that sets them can show the engine got them.
+/// The tier's adaptation settings on the operator log (an A/B arm that sets them can show the engine got them).
 fn note_tier_adaptation(tier: &original_serve_residency::ExpertTierConfig) {
     operator_note(&format!(
-        "expert tier adaptation: every {} rounds, up to {} swaps per adaptation",
+        "expert tier adaptation: every {} rounds, up to {} swaps",
         tier.adapt_every, tier.adapt_swaps
     ));
 }
