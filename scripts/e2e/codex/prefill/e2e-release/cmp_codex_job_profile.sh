@@ -116,7 +116,9 @@ if [ "$ARM" = ours ]; then
   P=$CMP/ours-pkg-$TAGSUF; AS=$CMP/ours-assets; ST=$CMP/ours-state-$TAGSUF; PFX=$CMP/ours-prefix-$TAGSUF
   if [ ! -x "$P/bin/leleka" ]; then mkdir -p "$P" && tar -xJf "$TARBALL" -C "$P" --strip-components=1 || { echo "unpack failed"; exit 5; }; fi
   BIN=$P/bin
-  "$BIN/leleka" version | grep -q "^commit .*${CMP_OURS_TAG}" || { echo "package version does not match CMP_OURS_TAG=${CMP_OURS_TAG}"; "$BIN/leleka" version; exit 5; }
+  # the package of this release must carry the commit of the tag: PROVENANCE.json (git_commit) inside the unpacked tarball; a binary built outside git prints "commit unknown" in 
+  python3 -I /data/leleka-e2e/prefill-latency/tools/prov_commit.py "$P/PROVENANCE.json" "$CMP_OURS_TAG" >/dev/null || { echo "package PROVENANCE git_commit does not match CMP_OURS_TAG=$CMP_OURS_TAG"; head -20 "$P/PROVENANCE.json"; exit 5; }
+  log "package provenance: commit $(python3 -I /data/leleka-e2e/prefill-latency/tools/prov_commit.py $P/PROVENANCE.json), tarball sha256 $(sha256sum $TARBALL | cut -c1-16)"
   ( cd "$P" && sha256sum --quiet -c SHA256SUMS && echo "SHA256SUMS ok" ); "$BIN/leleka" version | tee "$STK/version.txt"; sha256sum "$TARBALL" | tee -a "$STK/version.txt"
   if [ ! -e "$AS/model" ]; then
     mkdir -p "$AS/data"
