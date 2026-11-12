@@ -111,8 +111,8 @@ pub(in crate::qwen_forward) trait OriginalServePool<'ctx> {
     fn begin_adaptation(&mut self, _next_round: u64) -> Result<()> {
         Ok(())
     }
-    /// Tier-swap copies are queued on the copy engine and not published yet.
-    fn swap_copies_in_flight(&self) -> bool {
+    /// Tier-swap copies are still running on the copy engine (a small host-to-device copy queued now waits for them).
+    fn swap_copies_running(&self) -> bool {
         false
     }
 }

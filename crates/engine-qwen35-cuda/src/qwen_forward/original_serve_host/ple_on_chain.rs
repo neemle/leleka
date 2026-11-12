@@ -41,12 +41,14 @@ impl<'k, 'ctx> PleOnChainWork<'k, 'ctx> {
         Self { binding, kar, context, start, next: 0, stopped: false }
     }
 
-    /// Gather every window row whose token is known: the first input and `drafted`'s ids. A refusal stops the
-    /// gathering for this round; the window then gathers its rows itself and meets the same refusal.
-    pub(super) fn gather_known(&mut self, drafted: &[i32]) {
+    /// Gather every window row whose token is known: the first input and `drafted`'s ids. While tier-swap copies run
+    /// (`swaps_running`) nothing is gathered: a small host-to-device copy queued behind them would hold the host up
+    /// while it should launch the next draft step; a later call catches up. A refusal stops the gathering for this
+    /// round; the window then gathers its rows itself and meets the same refusal.
+    pub(super) fn gather_known(&mut self, drafted: &[i32], swaps_running: bool) {
         // window inputs: the accepted token, then the drafts; a window has at most 8 rows
         let known = (1 + drafted.len()).min(8);
-        if self.stopped || self.next >= known {
+        if self.stopped || self.next >= known || swaps_running {
             return;
         }
         let _span = profile::span("ple.ahead");
@@ -89,8 +91,7 @@ impl OriginalServeHost<'_, '_> {
         let mode = crate::settings::process().decode.ple_on_chain;
         note_mode(mode);
         let first = self.next_input.take()?;
-        if self.kar.is_none() || !enabled(mode, self.session.original_ple_required(), self.pool.swap_copies_in_flight())
-        {
+        if self.kar.is_none() || !enabled(mode, self.session.original_ple_required()) {
             return None;
         }
         let before = self.session.original_predecessors().ok()?;
@@ -106,10 +107,10 @@ fn note_mode(mode: PleOnChain) {
     }
 }
 
-/// Whether the switch is on for the next window: a model with PLE rows, a KAR cache to gather through and no tier-swap
-/// copies in flight (a small host-to-device copy queued behind them waits for the copy engine).
-pub(super) fn enabled(mode: PleOnChain, ple_required: bool, swaps_in_flight: bool) -> bool {
-    mode != PleOnChain::Off && ple_required && !swaps_in_flight
+/// Whether the switch is on for the next window: a model with PLE rows (and, checked by the caller, a KAR cache to
+/// gather through).
+pub(super) fn enabled(mode: PleOnChain, ple_required: bool) -> bool {
+    mode != PleOnChain::Off && ple_required
 }
 
 #[cfg(test)]

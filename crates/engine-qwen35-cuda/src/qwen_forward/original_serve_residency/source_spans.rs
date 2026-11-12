@@ -133,8 +133,8 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         self.state.stats.swaps += swaps.len() as u64;
         Ok(())
     }
-    fn swap_copies_in_flight(&self) -> bool {
-        self.cache.swaps_pending()
+    fn swap_copies_running(&self) -> bool {
+        self.cache.swap_copies_running()
     }
 }
 

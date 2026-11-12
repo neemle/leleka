@@ -168,9 +168,10 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         };
         let owners =
             MtpDraftOwners { binding: self.binding, session: self.session, draft: self.draft, policy: self.policy };
+        let pool = &*self.pool;
         let while_gpu_drafts = |drafted: &[i32]| {
             if let Some(work) = ahead.as_mut() {
-                work.gather_known(drafted);
+                work.gather_known(drafted, pool.swap_copies_running());
             }
         };
         let drafted = self.executor.finish_committing_mtp(owners, launched, while_gpu_drafts)?;

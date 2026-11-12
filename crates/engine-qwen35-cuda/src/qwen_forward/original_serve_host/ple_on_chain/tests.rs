@@ -29,10 +29,9 @@ fn the_predecessors_of_every_input_match_the_window_fold() {
 }
 
 #[test]
-fn a_row_is_gathered_only_for_a_known_token_and_never_past_eight_inputs() {
-    assert!(enabled(PleOnChain::On, true, false));
-    assert!(enabled(PleOnChain::Verify, true, false));
-    assert!(!enabled(PleOnChain::Off, true, false));
-    assert!(!enabled(PleOnChain::On, false, false));
-    assert!(!enabled(PleOnChain::On, true, true));
+fn the_switch_needs_a_mode_and_a_model_with_ple_rows() {
+    assert!(enabled(PleOnChain::On, true));
+    assert!(enabled(PleOnChain::Verify, true));
+    assert!(!enabled(PleOnChain::Off, true));
+    assert!(!enabled(PleOnChain::On, false));
 }

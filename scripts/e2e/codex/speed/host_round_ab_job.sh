@@ -16,6 +16,7 @@
 #   WC  W + CUPTI windows
 #   S   D + LELEKA_SERVE_SWAP_WAIT=off (placement class: swaps polled, not waited for)    SP  S + profile
 #   T   D + LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 and _ADAPT_SWAPS=48: the same swap throughput per round in bursts that fit under the draft (placement class)    TP  T + profile
+#   TW  D + LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 (swaps stay 96 per adaptation: twice the swap throughput; the "PW" arm of the 2026-11-12 slots/adapt A/B)    TWP  TW + profile
 #   DTR D + LELEKA_TRACE_DRAFT=1 (draft ids and probability bits)   WTR  W + the same trace (identity pair)
 set -uo pipefail
 PL=${PF_ROOT:-/data/leleka-e2e/prefill-latency}
@@ -96,6 +97,8 @@ for v in $VARS; do
     SP) export LELEKA_SERVE_SWAP_WAIT=off LELEKA_SERVE_PROFILE=1;;
     T) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48;;
     TP) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48 LELEKA_SERVE_PROFILE=1;;
+    TW) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2;;
+    TWP) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_SERVE_PROFILE=1;;
     DTR) export LELEKA_TRACE_DRAFT=1;;
     WTR) export LELEKA_PLE_ON_CHAIN=on LELEKA_TRACE_DRAFT=1;;
     *) echo "unknown variant $v"; continue;;
@@ -134,7 +137,7 @@ for v in $VARS; do
     D|DT|DP|DC|DCT|DTR) [ "$ONCHAIN" -eq 0 ] || BAD="$BAD ple-on-chain line in a control arm";;
     S|SP) [ "$SWAPOFF" -ge 1 ] || BAD="$BAD no swap-wait line";;
   esac
-  case $vb in T|TP) [ "$TIER" = "every 2 rounds, up to 48 swaps" ] || BAD="$BAD tier [$TIER]";; *) [ -z "$TIER" ] || [ "$TIER" = "every 4 rounds, up to 96 swaps" ] || BAD="$BAD tier [$TIER]";; esac   # releases before the line existed print none
+  case $vb in T|TP) [ "$TIER" = "every 2 rounds, up to 48 swaps" ] || BAD="$BAD tier [$TIER]";; TW|TWP) [ "$TIER" = "every 2 rounds, up to 96 swaps" ] || BAD="$BAD tier [$TIER]";; *) [ -z "$TIER" ] || [ "$TIER" = "every 4 rounds, up to 96 swaps" ] || BAD="$BAD tier [$TIER]";; esac   # releases before the line existed print none
   [ "$MISMATCH" -eq 0 ] || BAD="$BAD MISMATCH lines: $MISMATCH"
   if [ -n "$BAD" ]; then log "variant $v INVALID (arm guard):$BAD"; touch "$D/INVALID"; else log "variant $v arm guard ok: $META on_chain=$ONCHAIN verified=$VERIFIED swapoff=$SWAPOFF"; fi
   stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
