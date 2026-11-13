@@ -12,7 +12,7 @@ Read `PROJECT_CHARTER.md` before changing architecture, performance policy, or s
 
 - Keep production serving independent of Python. Python is allowed for offline conversion, calibration, experiments, and evaluations.
 - Keep model weights, request captures, credentials, logs, and generated artifacts out of Git. Use external volumes or ignored local paths. Sanitize any fixture committed to the repository.
-- Do not enable lossy optimizations by default until their separate quality gate passes. Mark experimental modes explicitly.
+- Do not enable lossy optimizations by default until their separate quality gate passes. Mark experimental modes explicitly. Recorded exception: the 5090 profiles run the lossy route tail skip by default, an explicit owner decision of 2026-11-13 that overrode the open points of its quality gate (`docs/deploy.md` section 4).
 - For non-lossy changes, compare greedy output or tensor values against the defined baseline and record numerical tolerances.
 - Do not label a change as a performance improvement without paired A/B measurements on the same workload and a quality result. Record hardware, software, model digest, configuration, cache state, token counts, and distributions as required by the charter.
 - Do not conflate a synthetic kernel gain with an end-to-end agent workload gain. Report both when relevant.
