@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn cached_mlp_down, fn cached_gate_up_scoped.
+//! Functions: `check_origin`, `swiglu_hidden`, `project_down`, `close_down_parts` and 4 more. Defines `DownProvenance`.
+//! Split out of `moe_expert` to keep its files under the line limit.
 
 use super::expert_matrix_projection::{MatrixDims, gate_up_dims, gate_up_prepared_format};
 #[allow(unused_imports)]

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn host_charge_bounded.
+//! Functions: `host_charge_bounded`.
+//! Split out of `chunk` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Rc, Result};
 
 pub(super) fn host_charge_bounded(tokens: usize, end: u64, limit: usize) -> Result<usize> {
     if !(1..=limit).contains(&tokens) || end > crate::qwen_forward::contract::serving_cells() {

@@ -4,8 +4,15 @@
 //! a_miss_resets_the_owners_so_nothing_is_claimed_even_if_the_request_is_cancelled_before_its_first_chunk,
 //! a_checkpoint_at_the_end_of_the_prefill_lets_the_next_turn_resume_at_the_exact_position ....
 
+use super::{
+    Block, Fake, G, PrefixServe, State, TailMode, cfg, doc, full_digest, request, serve, session, tail_serve, turn,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    AnyClock, ByteSize, Clock, Consider, Error, PlanLimits, PolicyParams, PrefixDevice, PrefixMatch, PrefixStore,
+    PrefixSummary, PromptOptions, PromptPath, PromptPlan, Reject, ResumePoint, Stats, Stopwatch, StoreConfig,
+};
 
 #[test]
 fn a_second_session_with_the_same_system_prompt_resumes_from_the_shared_blocks_and_ends_in_the_full_reads_state() {

@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl RequestSampling, fn serial_publish, fn operator_line, impl
-//! OriginalServeHost, fn adapt_defer, impl OriginalServeHost.
+//! Methods of `RequestSampling`: `new`, `enabled`.
+//! Methods of `OriginalServeHost`: `new`, `from_owners`, `position`, `settle_state` and 10 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, DraftCompletion, Error, GdnPrior, HostOutcome, HostOwners, OriginalNativeHeadGraphResources,
+    OriginalServeHost, OriginalVerifier, OriginalVerifyGraphResources, PlePrior, RequestSampling, Result,
+    SamplerParams, SamplerPath, ServeFailure, ServeLedger, TargetStepOrigin, driver_error, profile, read_ple_history,
+};
 use crate::qwen_forward::{
     original_mtp_verified_adapter::OriginalMtpDraftReceipt, qsa_index::prompt_device::resident_device::ResidentQsaPrior,
 };

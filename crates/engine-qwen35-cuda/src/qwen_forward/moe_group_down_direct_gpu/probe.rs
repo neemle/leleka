@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Probe, fn transport_probe, fn output_differences, fn same_outputs.
+//! Methods of `Probe`: `run`, `fill_sentinels`, `split_and_pack_old`, `copy_direct` and 7 more.
+//! Functions: `transport_probe`, `output_differences`, `same_outputs`.
 
 #[allow(unused_imports)]
 use super::*;

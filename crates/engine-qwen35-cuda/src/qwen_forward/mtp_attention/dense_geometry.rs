@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn geometry, fn validate_window, fn norm_rope, fn pack_kv, fn split, fn
-//! attend ....
+//! Functions: `geometry`, `validate_window`, `norm_rope_launch`, `norm_rope` and 6 more.
+//! Split out of `mtp_attention` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseGeometry, DeviceBuffer, Error, HALF_CELL, KV, NormGamma, PackedKv, Q, QGate, Result, WINDOW,
+    allocate, attention_driver_error, download, download_bytes, preflight, release, upload, upload_bytes,
+    validate_values,
+};
 
 pub(super) fn geometry(position: u64) -> Result<DenseGeometry> {
     if position >= crate::qwen_forward::contract::serving_cells() {

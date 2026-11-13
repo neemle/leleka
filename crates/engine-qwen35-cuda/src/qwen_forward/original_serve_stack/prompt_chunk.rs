@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PromptChunk, fn vram_note, fn dbg_el, fn report_kernel_selection,
-//! fn operator_note, fn operator_line ....
+//! Methods of `PromptChunk`: `run`. Methods of `OriginalServeStack`: `prefix_resume`, `prefix_begin`.
+//! Implements `ResumeDevice for OriginalServeStack`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl LruIndex.
+//! Methods of `LruIndex`: `new`, `with_capacity`, `metadata_bytes`, `len` and 15 more.
+//! Split out of `cache_lru_index` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

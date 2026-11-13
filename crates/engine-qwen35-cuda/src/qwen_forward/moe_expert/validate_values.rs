@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_values, fn upload_bytes, fn upload_f32, fn download_f32, fn
-//! binding_error, fn driver_error.
+//! Functions: `validate_values`, `upload_bytes`, `upload_f32`, `download_f32` and 2 more.
+//! Split out of `moe_expert` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

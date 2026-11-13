@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (2).
+//! Methods of `QwenChunkTxn`: `check_micro_open`, `micro_misaligned`, `phase_in_flight`, `micro_width` and 19 more.
+//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

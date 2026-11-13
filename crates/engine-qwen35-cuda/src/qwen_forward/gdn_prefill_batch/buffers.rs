@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Buffers, fn release_pool.
+//! Methods of `Buffers`: `allocated_bytes`, `new`, `pool_sizes`, `from_pool` and 1 more. Methods of `Images`: `take`.
+//! Functions: `next_buffer`, `release_pool`. Defines `PoolIter`, `Images`, `Projections` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

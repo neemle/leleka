@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn exact, fn down_weights, fn scalar_weights, fn project, fn
-//! original_down, fn retained ....
+//! Functions: `exact`, `down_weights`, `scalar_weights`, `project` and 3 more.
+//! Split out of `moe_down_reuse_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

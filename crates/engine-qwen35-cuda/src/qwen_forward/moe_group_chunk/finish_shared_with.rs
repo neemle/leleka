@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn finish_shared_with, fn uses_adaptive.
+//! Methods of `SharedOwners`: `scale_shared`, `combine_with`, `close_all`.
+//! Functions: `finish_shared_with`, `uses_adaptive`. Defines `RowTail`, `SharedOwners`.
 
 #[allow(unused_imports)]
 use super::*;

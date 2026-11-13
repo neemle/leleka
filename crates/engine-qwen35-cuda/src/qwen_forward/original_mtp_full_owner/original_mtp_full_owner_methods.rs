@@ -1,7 +1,14 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullOwner.
+//! Methods of `OriginalMtpFullOwner`: `bind_reserve`, `assemble_rt`, `assemble`, `assemble_core` and 5 more.
+//! Split out of `original_mtp_full_owner` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdoptParts, Context, DraftAttachmentTables, DraftAttachmentTarget, Error, ModelBinding, MoeWeightCache,
+    MtpHeadSources, MtpOriginalInt8, OriginalDraftSession, OriginalMtpActor, OriginalMtpDraftHead, OriginalMtpDrafter,
+    OriginalMtpFullAssembly, OriginalMtpFullOwner, OriginalMtpLoadError, OriginalMtpLoadMeter, OriginalMtpLoadPlan,
+    OriginalMtpRequest, OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalNativeOutput,
+    OriginalPromptEmbedding, Path, PreparedLoad, QwenSession, Rc, Result, RetainedOriginalMtpWeights, RtMtpLoad,
+    capture_of, driver_error, plan_error,
+};
 
 impl<'ctx> OriginalMtpFullOwner<'ctx> {
     /// `bind_bytes` for the startup reserve (generate.cpp `mtp.bind_bytes(...)`):

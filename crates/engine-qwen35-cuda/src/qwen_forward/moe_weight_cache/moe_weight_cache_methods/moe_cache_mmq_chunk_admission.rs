@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache (5).
+//! Methods of `MoeWeightCache`: `note_test_mmq_dispatch`, `mmq_context`, `weight_layout`, `has_original_prompt_mmq` ...
+//! Functions: `admit_triplets`.
 
 #[allow(unused_imports)]
 use super::*;

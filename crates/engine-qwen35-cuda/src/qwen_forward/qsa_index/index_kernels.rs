@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn norm, fn rope, fn split, fn pack, fn append, fn select ....
+//! Functions: `norm`, `upload_gamma`, `release_gamma`, `run_norm` and 15 more. Defines `BlockQuery`.
+//! Split out of `qsa_index` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, DeviceBuffer, Error, KV, ModelBinding, Norm, PackedKv, Q, QGate, QsaLayerProjection,
+    QsaMatrixKind, QsaMatrixLayout, QsaMatrixRole, QsaWeights, Result, allocate, binding_error, dispatch_projection,
+    download, download_bytes, driver_error, release, reserve, upload, validate_ids, validate_values,
+};
 
 pub(super) fn norm(
     context: &Context<'_>,

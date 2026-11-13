@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn compose_inner, fn compose_observed, fn compose_queued.
+//! Functions: `compose_inner`, `finish_streams`, `project_key_value`, `gate_of` and 7 more. Defines `ConvOperands`.
+//! Split out of `ple_transport` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

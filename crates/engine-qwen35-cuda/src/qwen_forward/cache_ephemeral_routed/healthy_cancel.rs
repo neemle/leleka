@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn healthy_cancel, fn observe_cancel, fn combine, fn close_buffers, fn
-//! close_slot, fn empty_slot.
+//! Functions: `healthy_cancel`, `observe_cancel`, `combine`, `close_buffers` and 2 more.
+//! Split out of `cache_ephemeral_routed` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Buffers, Cell, Error, Result, Slot, Stage, driver_error};
 
 /// A genuinely observed cancellation: the executor's cancelled closure returned true during
 /// THIS loan. The error code alone never qualifies (it is shared with other producers).

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn driver_error.
+//! Functions: `driver_error`.
+//! Split out of `original_mtp_verified_adapter` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::Error;
 
 pub(super) fn driver_error(error: leleka_cuda_driver::Error) -> Error {
     if crate::driver_errors_traced() {

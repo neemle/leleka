@@ -1,7 +1,6 @@
 //! How the prompt executor and its MTP drafter are opened.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{MTP_RESIDENT_CELLS, OriginalMtpRequest, StackConfig};
 
 /// How the prompt executor and its MTP drafter are opened: the stack config, the verifier's widest window and the
 /// drafter request derived from them.

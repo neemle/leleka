@@ -1,8 +1,10 @@
 //! Steps of `original_cache_startup::open`, moved out of it by STRA-338 (size): the slot count, the sizes of the slots,
 //! and the open-and-squeeze retry, in the order `open` ran them.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, Geometry, OriginalCacheOptions, OriginalExpertCache, OriginalRankedExperts, Plan, Result, align,
+    driver, sized_per_layer, usable_room,
+};
 
 /// The room the cache may be sized against right now: the card's free bytes under the Context budget.
 fn room(context: &Context<'_>) -> Result<usize> {

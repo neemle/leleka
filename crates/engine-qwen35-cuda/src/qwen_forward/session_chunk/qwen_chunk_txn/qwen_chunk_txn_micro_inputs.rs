@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (4).
+//! Methods of `QwenChunkTxn`: `input`, `settle_failure`, `ple_micro_cursors_off`, `check_ple_micro` and 11 more.
+//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::gr::{DetachedGrRead, GrMicroInput};

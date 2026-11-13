@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn prepare_q6_layer_columns.
+//! Functions: `prepare_q6_layer_columns`, `q6_inputs`, `q6_roles`, `q6_project` and 1 more.
+//! Split out of `prefill_chunk` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

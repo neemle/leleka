@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: DENSE_BYTES, EXPERT_BYTES, EXPERT_BLOB, INDEX_BYTES, MAX_ROWS, MAX_READ
-//! ....
+//! Defines `MtpIndex`, `MtpRows`, `MtpWeights`.
+//! DENSE_BYTES, EXPERT_BYTES, EXPERT_BLOB, INDEX_BYTES, MAX_ROWS, MAX_READ ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BindingIdentity, File, MtpKind};
 
 pub(super) const DENSE_BYTES: u64 = 116_099_072;
 pub(super) const EXPERT_BYTES: u64 = 707_788_800;

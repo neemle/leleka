@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn dense_copies_equal, impl MoeWeightCache.
+//! Methods of `MoeWeightCache`: `share_rt_mtp_dense`, `share_entry`, `device_copies_equal`, `adopt_rt_buffer` and 2 ...
+//! Functions: `dense_copies_equal`.
 
 #[allow(unused_imports)]
 use super::*;

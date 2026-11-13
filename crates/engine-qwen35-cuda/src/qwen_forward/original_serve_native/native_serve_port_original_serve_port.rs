@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServePort_for_NativeServePort.
+//! Implements `OriginalServePort for NativeServePort`. Functions: `start_foreign`, `check_completed`.
+//! Split out of `original_serve_native` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CommittedWindow, DraftCompletion, DraftLimits, Error, FirstDraftSeed, NativeServeHost, NativeServePort,
+    NativeWindow, OriginalNativeHeadGraphResources, OriginalServePort, OriginalVerifyGraphResources,
+    OriginalVerifyWindow, RefCell, Result, overlap, profile, trace_draft_line,
+};
 
 impl<'ctx, R, H> OriginalServePort for NativeServePort<'ctx, R, H>
 where

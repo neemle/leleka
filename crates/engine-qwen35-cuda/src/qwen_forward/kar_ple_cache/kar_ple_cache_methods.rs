@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl KarPleCache.
+//! Methods of `KarPleCache`: `new`, `admit_budget`, `allocate_scratch`, `admit_binding` and 15 more.
+//! Functions: `check_stage_rows`, `encode_staged`, `verify_ahead_packets`, `serialize_books` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AHEAD_KEEP, AHEAD_THREADS, Ahead, Arc, CACHE_BYTES, Context, DeviceBuffer, Error, GatherPlan, KarPleBinding,
+    KarPleCache, KarPleStaged, KarRowPacket, KarRowReader, Lookup, MAX_MISSES, Miss, OUTPUT_BYTES, PLE_ROWS,
+    PlannedMiss, Residents, Result, RowMap, SLOTS, UPDATE_RECORD_BYTES, ahead_enabled, assign_slots, lookup_rows,
+    plan_gather, publish_gather, scratch_bytes,
+};
 
 impl<'ctx> KarPleCache<'ctx> {
     pub(crate) fn new(context: &'ctx Context<'ctx>, binding: &KarPleBinding) -> Result<Self> {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DenseWeightCache (7).
+//! Methods of `DenseWeightCache`: `gr_buffers`, `counters`, `chunk_modules`, `close` and 4 more.
+//! Functions: `close_into`.
 
 #[allow(unused_imports)]
 use super::*;

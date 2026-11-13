@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PrefixDraftSnapshot, impl MtpSession, fn
-//! first_seed_retained_charge, impl Drop_for_MtpCheckpoint.
+//! Methods of `PrefixDraftSnapshot`: `has_prefix`, `numeric_eq`, `retained_bytes`.
+//! Methods of `MtpSession`: `test_prefix_snapshot`, `admit_snapshot_owner`, `admit_snapshot_frame`.
 
 #[allow(unused_imports)]
 use super::*;

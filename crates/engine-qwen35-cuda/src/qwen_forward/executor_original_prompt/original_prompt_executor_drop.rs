@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalPromptExecutor, impl OriginalPromptPending, impl
-//! Drop_for_OriginalPromptPending, impl OriginalPromptHooks_for_NoPromptHooks, impl crate_backend_original_prompt, fn
-//! run_original_prompt ....
+//! Methods of `OriginalPromptPending`: `publish`.
+//! Implements `Drop for OriginalPromptExecutor`, `Drop for OriginalPromptPending` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

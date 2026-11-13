@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl InheritedKarArchive, fn open_sealed_archive_fd, fn
-//! open_read_only_archive, fn check_read_only_archive, fn reopen_read_only_archive, fn verify_open_provenance.
+//! Methods of `InheritedKarArchive`: `open`, `open_sparse`, `open_sparse`, `sparse_extents` and 7 more.
+//! Functions: `open_sealed_archive_fd`, `open_read_only_archive`, `check_read_only_archive`, `reopen_read_only_archi...
 
 #[allow(unused_imports)]
 use super::*;

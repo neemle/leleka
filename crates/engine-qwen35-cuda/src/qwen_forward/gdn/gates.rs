@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gates, fn recur, fn out_norm, fn allocate, fn upload, fn
-//! pool_enabled ....
+//! Methods of `RecurHost`: `validate`, `upload_all`.
+//! Functions: `gates`, `upload_gate_inputs`, `run_gate_kernels`, `release_owned` and 16 more.
 
 #[allow(unused_imports)]
 use super::*;

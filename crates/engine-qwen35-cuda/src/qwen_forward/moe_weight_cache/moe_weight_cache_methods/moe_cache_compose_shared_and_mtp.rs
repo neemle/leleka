@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache (4).
+//! Methods of `MoeWeightCache`: `compose_target_shared_tail`, `compose_shared`, `compose_fixed_mtp_experts`, `admit_...
+//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
 use super::super::super::shared_expert_workspace::{SharedTailInputs, SharedTailKeys, WorkspaceOwner};
 use super::moe_cache_lru_updates::shared_keys::{raw_shared_buffers, shared_descriptors};

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_cached_cuda, fn inject_cached_cuda, fn copy_cached_f32, fn
-//! upload_cached_f32, fn release_all, fn admit_budget ....
+//! Functions: `read_cached_cuda`, `borrow_read_outputs`, `borrow_read_inject`, `cached_read_body` and 12 more.
+//! Split out of `gr` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

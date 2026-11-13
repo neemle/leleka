@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptExecutor (2).
+//! Methods of `OriginalPromptExecutor`: `close`.
+//! Split out of `prompt_executor_forward_and_close` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

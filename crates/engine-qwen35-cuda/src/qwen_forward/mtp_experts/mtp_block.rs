@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338.
+//! Methods of `MtpBlock`: `frame`, `output`. Methods of `MtpExpertStage`: `run`, `run_checked`.
+//! Functions: `admit_input`, `route_mixed`, `compose_bound`, `moe_driver_error` and 1 more.
 
 use super::mtp_expert_transport::SelectedRoute;
 #[allow(unused_imports)]

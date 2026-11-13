@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn exact, fn bytes, fn bank_fixture, fn matrix, fn scalar_matrix, fn
-//! original_project ....
+//! Methods of `Env`: `compare_observed`. Functions: `exact`, `bytes`, `fill_blob_part`, `bank_fixture` and 12 more.
+//! Defines `SharedStage`.
 
 #[allow(unused_imports)]
 use super::*;

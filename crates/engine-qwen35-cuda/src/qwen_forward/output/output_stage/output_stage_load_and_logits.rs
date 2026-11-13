@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OutputStage.
+//! Methods of `OutputStage`: `logits_original_prompt`, `finite_final_mix`, `certify_prompt_logits`, `load` and 13 more.
+//! Split out of `output_stage` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

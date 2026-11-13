@@ -1,8 +1,13 @@
-//! Moved out of the parent module by STRA-338: impl Report, fn valid_product, fn float_bytes, fn close_all, fn
-//! finish, fn original_project ....
+//! Methods of `Report`: `guard`, `compare`.
+//! Functions: `valid_product`, `float_bytes`, `close_all`, `finish` and 12 more.
 
+use super::{
+    Bf16ProjectionShape, Context, DeviceBuffer, Error, MATRIX_BYTES, Report, Result, RouterBuffers, map_driver_error,
+    validate_activation, validate_logits,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{AssertUnwindSafe, BindingIdentity, Cell, Driver, GrRole, Rc, RefMut, ResidualReady, TokenLayer, report};
 
 impl Report {
     pub(super) fn guard(&mut self, passed: bool) {

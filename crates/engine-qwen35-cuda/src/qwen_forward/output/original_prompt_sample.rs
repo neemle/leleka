@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptSample, impl FiniteLogits.
+//! Methods of `OriginalPromptSample`: `greedy`, `conditioning`, `validate`, `matches_final` and 3 more.
+//! Methods of `FiniteLogits`: `validate_for`.
 
 #[allow(unused_imports)]
 use super::*;

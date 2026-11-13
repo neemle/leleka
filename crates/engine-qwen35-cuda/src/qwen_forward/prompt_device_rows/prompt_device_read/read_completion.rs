@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PromptDeviceRead.
+//! Methods of `PromptDeviceRead`: `validate_original_rows`, `validate_row`, `device`, `attention_layer` and 8 more.
+//! Split out of `prompt_device_read` to keep its files under the line limit.
 
 use super::super::super::gdn::PromptSource;
 use super::produce_original_gdn::{

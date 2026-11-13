@@ -3,8 +3,17 @@
 //! begin_request_validates_tokens_and_rejects_a_live_request,
 //! the_adaptive_window_emits_the_same_text_as_a_fixed_one_under_any_drafter ....
 
+use super::{
+    EndRunSetup, Error, Fake, NanGuard, OriginalSpecController, SpecConfig, SpecWindow, VOCAB, begin, config, drive,
+    expected, prompt, run_to_the_end,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptiveConfig, AdaptivePolicy, Choice, DraftBatch, DraftPick, DraftPlan, DraftPolicy, DraftPreparation,
+    DraftSampling, FirstSeedPoint, MAX_T, Offer, Origin, OriginalDraftEngine, OriginalFirstDraftEngine,
+    OriginalSpecEngine, PrefixMemo, Rc, Result, RoundFacts, SpecStats, SuffixDrafter, TargetSeedRow, VerifiedWindow,
+};
 
 #[test]
 fn config_rejects_out_of_range_and_mtp_zero_means_max_t() {

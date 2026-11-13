@@ -1,7 +1,19 @@
-//! Moved out of the parent module by STRA-338: impl Flow.
+//! Methods of `Flow`: `step`, `warm`, `observe`, `matches_state` and 8 more. Defines `CancelledWindow`.
+//! Split out of `check_loaded` to keep its files under the line limit.
 
+use super::{
+    Chain, Collection, Error, Expected, Flow, MoeWeightCache, MtpDecoder, MtpWindowError, MtpWindowSpec,
+    PostcommitCancellation, Prefix, QwenForward, Refs, ResetReplaySnapshot, Result, Stage, TRANSACTION_CAP,
+    TargetStepProduct, TokenId, VOCAB, different_token, mtp, observe, row_matches,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    AssertUnwindSafe, DenseWeightCache, Dimension, DraftHeadOwners, Driver, InheritedKarArchive, KarPleCache,
+    ModelBinding, MtpInput, MtpSession, MtpVerifiedWindow, MtpWindowRequest, OutputStage, PathBuf, Position,
+    PrefillStepProduct, Qwen4ExpArtifact, QwenSession, Rc, ReadyMtpChunk, RefCell, Shared, StepSessions,
+    VerificationChunk, VerificationSource, VerifiedGgufFile, WindowCaches, WindowOwners, collection, flow,
+};
 use crate::qwen_forward::mtp::KnownNext;
 
 /// What the cancelled T3 window is compared with: the reference tokens, the two accepted row expectations and the tail

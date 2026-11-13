@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServeStack (2).
+//! Methods of `OriginalServeStack`: `health`, `serve`, `apply_memory_directive`, `note_memory` and 23 more.
+//! Split out of `original_serve_stack_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, ExpertTierConfig, OriginalServeStack, PLE_HISTORY_BYTES, PLE_SCRATCH_BYTES, PrefixMatch, PrefixSummary,
+    Result, SeedReport, ServeError, ServeOutcome, ServeRequest, TtftMarks, operator_note, original_serve_residency,
+    original_serve_seed, prefill_bytes, run_request,
+};
 
 // The formulas the inventory classes of `register_memory_classes` carry (reported next to their bytes).
 const KV_HOST_FORMULA: &str =

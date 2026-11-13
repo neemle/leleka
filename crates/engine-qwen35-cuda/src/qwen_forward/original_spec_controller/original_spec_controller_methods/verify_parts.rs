@@ -2,8 +2,10 @@
 //! the
 //! round in the order `verify_commit` did it, with the same checks, restores and log lines.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptivePolicy, Choice, DraftPolicy, Error, MAX_T, NanGuard, Offer, Origin, OriginalSpecController,
+    OriginalSpecEngine, Request, SpecConfig, SpecError, SpecResult, SuffixDrafter, WindowFailure,
+};
 
 /// The window the round will verify: its width and where the extra rows come from.
 pub(super) struct WindowPlan {

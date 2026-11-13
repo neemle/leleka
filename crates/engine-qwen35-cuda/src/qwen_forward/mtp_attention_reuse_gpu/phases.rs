@@ -1,7 +1,15 @@
 //! The phases of the retained attention proof (one body per phase, STRA-338).
 
+use super::{
+    AttendInput, Cell, Context, DenseGeometry, DeviceBuffer, Error, KvWindow, Q, Rc, RetainedAttended, RetainedGated,
+    attend_retained, exact, gate_retained, geometry, half_kv, original_transfer_chain, out_weights, upload_bytes,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseFormat, DenseKv, Driver, ModelBinding, MoeWeightCache, MtpAttentionRead, MtpFrame, MtpKind, MtpRole,
+    MtpSession, ProjectionKind, ProjectionSpec, QwenSession, Result, Stage, attend, release,
+};
 
 /// One context and the shared failure bit every phase works against.
 pub(super) struct Env<'c> {

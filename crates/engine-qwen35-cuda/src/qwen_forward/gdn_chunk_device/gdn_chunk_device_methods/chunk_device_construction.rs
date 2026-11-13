@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnChunkDevice.
+//! Methods of `GdnChunkDevice`: `new`, `empty`, `copy_history`, `take_prior_owners` and 16 more.
+//! Split out of `gdn_chunk_device_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

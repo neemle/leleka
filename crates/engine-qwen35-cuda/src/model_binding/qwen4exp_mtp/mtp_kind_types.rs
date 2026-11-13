@@ -1,7 +1,6 @@
-//! Moved out of the parent module by STRA-338: MtpKind, MtpExpertMatrix, MtpRole, Descriptor, Dense.
+//! Defines `MtpKind`, `MtpExpertMatrix`, `MtpExpertRef` and 3 more.
+//! MtpKind, MtpExpertMatrix, MtpRole, Descriptor, Dense.
 
-#[allow(unused_imports)]
-use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MtpKind {

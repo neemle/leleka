@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn run_cuda, fn map_driver_error.
+//! Functions: `logits_to_bytes`, `decode_route`, `release_route_buffers`, `run_cuda` and 1 more.
+//! Split out of `moe_route` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DriverError, EXPERTS, Error, IDS_BYTES, LOGITS_BYTES, Result, SELECTED, Stage, WEIGHTS_BYTES};
 use leleka_cuda_driver::DeviceBuffer;
 
 fn logits_to_bytes(values: &[f32; EXPERTS]) -> [u8; LOGITS_BYTES] {

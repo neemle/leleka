@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl EphemeralRoutedOwner (2).
+//! Methods of `EphemeralRoutedOwner`: `stage_inner`, `fixed_preparation`, `admit_stage`, `install_idle_buffers` and ...
+//! Functions: `check_block_matches`. Defines `DetachedPayloads`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Buffers, Cell, DeviceBuffer, EphemeralRoutedOwner, Error, HOST_LIMIT, ModelBinding, MoeExpertBlock,
+    MoeRoutedSourceScope, MoeWeightDescriptor, OwnedCopyPoll, ROLES, Result, Slot, TripletLoanRequest, binding_error,
+    close_buffers, combine, driver_error, healthy_cancel,
+};
 
 /// Host payloads taken out of the source blocks, with the pair vector reserved for the copy.
 struct DetachedPayloads<'ctx> {

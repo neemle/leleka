@@ -1,8 +1,13 @@
 //! Steps of `assemble`, moved out of it by STRA-338 (size): each helper does one step of the assembly in the order
 //! `assemble` ran it, with the same profile spans and the same failure ownership.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AssembleFailure, AssembleInputs, Context, Error, ExpertBlobSizes, ModelBinding, OriginalNativeOutput,
+    OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier, OriginalVerifyQsaJournal,
+    OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources, PLE_HISTORY_BYTES,
+    QSA_CLUSTER_DEFAULT, QsaOwners, Rc, ServeFailure, VerifyWeights, gdn_layer_priors, verify_geometry,
+    window_cap_after,
+};
 use leleka_cuda_driver::{DeviceRef, OriginalNativeEmbedRows, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry};
 
 type Window<'ctx> = OriginalVerifyWindowResources<'ctx>;

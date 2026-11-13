@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnChunkStart, impl GdnChunkRow, impl GdnChunkMicro, fn
-//! same_window_proof, impl GdnChunkSeal, impl GdnChunkStart ....
+//! Methods of `GdnChunkStart`: `prior`, `count`, `binding`, `validate_binding` and 2 more.
+//! Methods of `GdnChunkRow`: `ordinal`, `identity`, `readout_key`, `matches_readout` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

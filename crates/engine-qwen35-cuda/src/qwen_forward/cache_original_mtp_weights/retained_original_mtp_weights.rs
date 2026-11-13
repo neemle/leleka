@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RetainedOriginalMtpWeights, fn rt_kind.
+//! Methods of `RetainedOriginalMtpWeights`: `from_rt_bank`, `rt_dense`, `rt_extras`, `dense_file_bytes` and 11 more.
+//! Functions: `rt_kind`. Defines `HeadBinding`.
 
 #[allow(unused_imports)]
 use super::*;

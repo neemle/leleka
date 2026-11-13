@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn load_pinned_inherited_archive, fn log_startup_read, fn
-//! load_pinned_inherited_archive, fn load_pinned_inherited_archive, impl KarRowPacket, impl KarRowReader ....
+//! Methods of `KarRowPacket`: `payload`, `partition`. Methods of `KarRowReader`: `read_rows`.
+//! Functions: `open_archive_reader`, `load_pinned_inherited_archive`, `log_startup_read`, `load_pinned_inherited_arc...
 
 #[allow(unused_imports)]
 use super::*;

@@ -2,8 +2,13 @@
 //! The stack's own layout is flat and the verifier window resources of an assembly borrow its caches for the whole
 //! phase, so the phases cannot be `&mut self` methods of the stack; each phase is a method of this view instead.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, CpuExpertPool, DecodeResources, DenseWeightCache, DeviceRef, Error, ExpertBlobSizes, GraphReuse,
+    KarPleCache, ModelBinding, MoeWeightCache, OriginalExpertCache, OriginalMtpFullPolicy, OriginalNativeOutput,
+    OriginalNativePenaltyHistory, OriginalPromptExecutor, OriginalServeSettings, OriginalServeStack,
+    OriginalSpecController, OriginalVerifyExpertFormats, QwenSession, ResidencyState, RopeConstants, ServeConversation,
+    StackConfig, StackPoint, TtftMarks,
+};
 use crate::qwen_forward::moe_weight_cache::SharedKeys;
 use crate::qwen_forward::session::original_prompt::draft::OriginalDraftSession;
 

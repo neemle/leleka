@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Chain (4).
+//! Methods of `Chain`: `import_chunk_readout`, `out_norm`, `drain`, `finish`.
+//! Split out of `chain` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (9).
+//! Methods of `QwenChunkTxn`: `finish`, `check_finishable`, `witness_for`, `run_head` and 7 more.
+//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkCommit, ChunkDraftPublication, ChunkRowResidual, Dimension, Error, GrRole, InjectedResidual, LayerId,
+    Position, QwenChunkTxn, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TokenId,
+};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn finish(

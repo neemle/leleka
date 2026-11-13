@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DenseWeightCache (5).
+//! Methods of `DenseWeightCache`: `gdn_batch_resources`, `qsa_native_workspace`, `test_record_gr_batch_completed`, `...
+//! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

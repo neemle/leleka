@@ -1,7 +1,11 @@
 //! Validation and device phases of `MoePrefillStage::route_shared_micro` (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Buffers, CombineInput, DeviceBuffer, Dimension, EXPERTS, Error, GdnNativeFormat, GemmRef, GrRole, LayerId, MIXED,
+    MOE_BATCH_MAX_TOKENS, ModelBinding, MoeMicroProducts, MoePrefillResources, MoeRouteBatch, ResidualReady, Result,
+    RouteRow, SELECTED, SharedWeights, TokenLayer, down_format, driver_error, gate_up_format, validate_descriptors,
+    validate_route_row,
+};
 use leleka_cuda_driver::MoeBatchPrefix;
 
 /// The validated host side of one window: the packed mixed rows, their identities and the shared formats.

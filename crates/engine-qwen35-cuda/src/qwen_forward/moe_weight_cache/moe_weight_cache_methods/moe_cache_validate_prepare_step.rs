@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache (7).
+//! Methods of `MoeWeightCache`: `owners_failed`, `validate_original_owners`, `validate_original_owners`, `validate` ...
+//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
 use super::moe_cache_main_entry_routed_source::fill_fns::Room;
 #[allow(unused_imports)]

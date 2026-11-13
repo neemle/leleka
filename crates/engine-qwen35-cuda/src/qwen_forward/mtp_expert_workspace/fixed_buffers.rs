@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl FixedBuffers, impl Drop_for_FixedBuffers, impl MtpExpertWorkspace.
+//! Methods of `FixedBuffers`: `new`, `check`, `take`, `put` and 1 more.
+//! Methods of `MtpExpertWorkspace`: `new`, `compose`, `close`. Implements `Drop for FixedBuffers`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALLOCATED_BYTES, BindingIdentity, CHARGES, Cell, Context, DEVICE_PEAK, DeviceBuffer, Error, ExpertInputs,
+    FixedBuffers, FrameAnchor, MtpExpertWorkspace, Rc, Result, Slot, WorkspaceClaim, compose, moe_driver_error,
+    preflight,
+};
 
 impl<'ctx> FixedBuffers<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {

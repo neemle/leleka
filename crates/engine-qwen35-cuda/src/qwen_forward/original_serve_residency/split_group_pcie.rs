@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn split_group_pcie, fn pcie_locked_only, fn adapt_tuning, fn
-//! adapt_decay, fn choose_swaps, fn choose_swaps_reference ....
+//! Methods of `RoutedGroup`: `new`. Methods of `PcieShare`: `takes`.
+//! Functions: `split_group_pcie`, `is_valid_expert`, `is_miss`, `group_firsts` and 14 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ADAPT_DECAY_DEFAULT, EXPERTS, Error, GroupSplit, LAYERS, MAX_WINDOW_ENTRIES, ORIGINAL_VERIFY_MAX_PCIE_FETCHES,
+    OriginalVerifyGpuPlan, ResidencyStats, Result, Swap, TieOrder,
+};
 
 /// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged,
 /// the share

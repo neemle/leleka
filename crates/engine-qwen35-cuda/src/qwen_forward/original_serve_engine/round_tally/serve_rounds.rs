@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338.
+//! Implements `OriginalServePort for TracePort`. Functions: `serve_rounds`, `serve_round`, `tr_port`.
+//! Split out of `round_tally` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CommittedWindow, DraftCompletion, DraftLimits, FirstDraftSeed, OriginalServePort, OriginalSpecController,
+    OriginalSpecEngine, Result, RoundTally, ServeStop, SpecError, TracePort,
+};
 
 pub(super) fn serve_rounds<E: OriginalSpecEngine>(
     controller: &mut OriginalSpecController,

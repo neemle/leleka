@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpDecoder.
+//! Groups the submodules `batched_support`, `batched_window`, `draft_warm_and_window` and 1 more.
+//! Split out of `mtp_decode` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

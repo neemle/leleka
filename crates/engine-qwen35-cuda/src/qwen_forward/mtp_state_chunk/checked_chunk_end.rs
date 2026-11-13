@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn checked_chunk_end, impl ValidatedWarmEnd, impl MtpSession, impl
-//! MtpChunkStage.
+//! Methods of `ValidatedWarmEnd`: `from_txn`.
+//! Methods of `MtpSession`: `stage_chunk`, `stage_chunk_bound`, `stage_chunk_with_end`, `admit_chunk_start` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, ModelBinding, MtpChunkStage, MtpSession, Position, QwenChunkTxn, QwenSession, Rc, Result, TargetStepOrigin,
+    ValidatedWarmEnd,
+};
 
 pub(super) fn checked_chunk_end(start: u64, rows: usize, limit: usize) -> Result<u64> {
     if !matches!(limit, 64 | 256) || rows == 0 || rows > limit {

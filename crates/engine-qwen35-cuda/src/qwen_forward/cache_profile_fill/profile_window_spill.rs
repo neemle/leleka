@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn profile_window_spill, fn profile_window_spill_with_floor.
+//! Functions: `profile_window_spill`, `profile_window_spill_with_floor`.
+//! Split out of `cache_profile_fill` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

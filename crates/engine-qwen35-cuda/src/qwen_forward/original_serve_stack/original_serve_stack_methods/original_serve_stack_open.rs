@@ -1,7 +1,17 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServeStack.
+//! Methods of `OriginalServeStack`: `open`.
+//! Split out of `original_serve_stack_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, CpuExpertPool, DenseWeightCache, DeviceRef, Error, ExecutorOpening, ExpertBlobSizes, GraphReuse,
+    KarPleCache, LoanTier, ModelBinding, MoeWeightCache, OriginalDraftCheckpoint, OriginalExpertCache,
+    OriginalNativeOutput, OriginalNativePenaltyHistory, OriginalPrefillArena, OriginalPromptEmbedding,
+    OriginalPromptExecutor, OriginalServeStack, OriginalSessionCheckpoint, OriginalVerifyExpertFormats,
+    PLE_HISTORY_BYTES, PLE_SCRATCH_BYTES, Policies, PrefillLayoutOptions, PrefixServe, QwenSession, Rc, ResidencyState,
+    RopeConstants, ServeConversation, ServeFailure, StackBlock, StackConfig, StackPoint, StackState, Weights, at,
+    check_open, decode_graph_reuse, expert_formats, failure, load_weights, loan_ladder, log_open_inventory,
+    mtp_full_policy, mtp_scalar_policy, open_executor, open_expert_cache, open_prefix, operator_text,
+    prefill_layout_options, report_kernel_selection, serve_policies, share_rt_dense_roles, vram_note,
+};
 
 #[path = "original_serve_stack_open/open_phases.rs"]
 mod open_phases;

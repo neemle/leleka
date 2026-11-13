@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn step_cached, fn project_chain_input, fn preflight_budget.
+//! Methods of `CachedGdn`: `project`, `run`, `leading_products`, `recurrence` and 3 more.
+//! Functions: `step_cached`, `open_chain`, `settle_cached`, `chain_output_role` and 3 more.
 
 #[allow(unused_imports)]
 use super::*;

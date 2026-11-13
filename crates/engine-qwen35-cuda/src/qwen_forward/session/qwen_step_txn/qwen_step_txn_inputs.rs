@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenStepTxn.
+//! Methods of `QwenStepTxn`: `token`, `position`, `residual_handoff_owner`, `validate_projection_branch` and 18 more.
+//! Split out of `qwen_step_txn` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

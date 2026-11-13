@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338.
+//! Functions: `arm`, `probe_payload`, `preflight_copy`, `corrupted_bytes` and 1 more.
+//! Split out of `direct_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

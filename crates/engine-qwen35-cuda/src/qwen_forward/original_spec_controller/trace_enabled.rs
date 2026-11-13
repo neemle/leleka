@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn trace_enabled, fn stats_enabled, impl From_for_SpecError, impl
-//! NanGuard, impl SpecConfig, impl CommittedRound.
+//! Methods of `NanGuard`: `off`, `with_retries`, `with_injection`, `parse_switch` and 5 more.
+//! Methods of `SpecConfig`: `new`, `with_nan_guard`, `with_adaptive`. Implements `From for SpecError`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AdaptiveConfig, CommittedRound, Error, MAX_T, NanGuard, Result, SpecConfig, SpecError, SpecWindow};
 
 /// `LELEKA_SPEC_TRACE`: one `DBG spec-trace` line per timed round (width, source, accepted, round ms, the policy's
 /// expectation).

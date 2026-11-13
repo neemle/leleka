@@ -1,7 +1,13 @@
-//! Moved out of the parent module by STRA-338.
+//! Methods of `ScalarHost`: `gather`, `select`.
+//! Methods of `ResidentQsaLayer`: `scalar_guards`, `check_scalar_prior`, `prepare_scalar`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding, NativeBatchWorkspace,
+    OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, OriginalQsaResidentScalarIndex,
+    OriginalQsaResidentScalarSelection, QsaMatrixRole, QsaResident, QwenStepTxn, Rc, ResidentContinuation,
+    ResidentQsaLayer, ResidentQsaPrior, ResidentQsaScalar, ResidualReady, Result, ScalarContinuation, ScalarHost,
+    ScalarStep, ScalarStepRows, device_error, project, validate_values,
+};
 
 pub(super) fn driver(e: leleka_cuda_driver::Error) -> Error {
     device_error(e)

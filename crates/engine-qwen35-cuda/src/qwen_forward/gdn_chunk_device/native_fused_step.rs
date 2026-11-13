@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_GdnChunkDevice, impl GdnChunkDevice.
+//! Methods of `GdnChunkDevice`: `bind_native_fused`, `native_fused_operands`, `complete_native_fused_step`.
+//! Implements `Drop for GdnChunkDevice`.
 
 #[allow(unused_imports)]
 use super::*;

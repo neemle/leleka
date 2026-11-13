@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnStage.
+//! Methods of `GdnStage`: `step_chunk_selected`, `step`, `step_projected`, `step_impl` and 4 more.
+//! Split out of `gdn` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

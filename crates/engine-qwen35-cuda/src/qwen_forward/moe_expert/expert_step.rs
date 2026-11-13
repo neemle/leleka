@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ExpertReady, impl MoeExpertStage, fn execute_cuda, fn
-//! execute_cuda_kar, fn kar_error.
+//! Methods of `ExpertReady`: `identity`, `output`, `validate_origin`, `from_completed`.
+//! Methods of `StepCuda`: `dispatch`, `dispatch_prepared`.
 
 #[allow(unused_imports)]
 use super::*;

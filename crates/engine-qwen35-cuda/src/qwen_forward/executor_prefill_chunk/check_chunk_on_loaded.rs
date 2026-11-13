@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn check_chunk_on_loaded.
-//!
-//! STRA-338 size: the check runs as a scalar baseline, the two cancellation checks and the chunk comparison.
+//! Methods of `Ids`: `new`, `position`.
+//! Methods of `Rig`: `snapshot`, `prefill`, `step_final`, `prefill_chunk` and 7 more.
 #![cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 
 #[allow(unused_imports)]

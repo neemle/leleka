@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RetainedScalar, impl TransportBuffer, impl
-//! Drop_for_TransportBuffer, impl RetainedDown, impl ScaledDown, impl PackedDown.
+//! Methods of `RetainedScalar`: `close`. Methods of `TransportBuffer`: `buffer`, `buffer_mut`, `close`, `release`.
+//! Implements `Drop for TransportBuffer`.
 
 #[allow(unused_imports)]
 use super::*;

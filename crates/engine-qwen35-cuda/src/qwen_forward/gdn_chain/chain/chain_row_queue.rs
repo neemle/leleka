@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Chain (2).
+//! Methods of `Chain`: `run_row_queue`, `reserve_row_slots`, `drain_row_queue`, `row_input_buffers` and 12 more.
+//! Functions: `check_distinct_slots`. Defines `RowSlots`, `RowInputBuffers`, `RowOutputBuffers`.
 
 #[allow(unused_imports)]
 use super::*;

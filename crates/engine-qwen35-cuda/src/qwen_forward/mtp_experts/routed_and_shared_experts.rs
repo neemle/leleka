@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338.
+//! Functions: `route`, `route_on_device`, `compose`, `routed_parts` and 9 more. Defines `MtpRoutingScope`.
+//! Split out of `mtp_experts` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FF, K, ModelBinding, MoeWeightCache, MtpRole, N, Result, S2Tile, allocate,
+    append_row, download, download_bytes, moe_driver_error, project, release, reserve, upload, validate_route,
+    validate_values,
+};
 
 pub(super) fn route(context: &Context<'_>, logits: &[f32]) -> Result<([u32; K], [f32; K])> {
     let x = upload(context, logits)?;

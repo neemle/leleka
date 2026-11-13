@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrStage.
+//! Methods of `GrStage`: `prepare_detached_batch_injection`, `prepare_batch_injection`, `inject_batch`.
+//! Functions: `check_batch_read`.
 
 #[allow(unused_imports)]
 use super::batch_inject::{device_inject, gather_batch};

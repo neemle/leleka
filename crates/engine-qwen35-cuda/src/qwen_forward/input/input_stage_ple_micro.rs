@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl InputStage, fn ple_cuda_cached.
+//! Methods of `InputStage`: `prepare_ple_micro_input`, `apply_ple_micro_cached`, `apply_ple`, `apply_ple_cached`.
+//! Functions: `check_micro_origin`, `check_micro_source`, `copy_ple_values`, `check_micro_admission` and 12 more.
 
 #[allow(unused_imports)]
 use super::*;

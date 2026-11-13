@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Defines `GpuProbe`, `Run`.
+//! Split out of `original_serve` to keep its files under the line limit.
 
 use super::super::{
     ActiveGuard, BackendError, Command, DeferredTail, ErrorCode, FinishReason, GENERATION_TIMEOUT, GenerationEvent,

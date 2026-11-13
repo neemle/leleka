@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn exercise, fn run_gdn_chunk_numeric.
+//! Methods of `Fixture`: `new`, `row_guards`, `run_rows`, `compute_row` and 12 more.
+//! Functions: `require_rejected_clean`, `exercise`, `run_gdn_chunk_numeric`. Defines `Fixture`, `ComputedRow`.
 
 #[allow(unused_imports)]
 use super::*;

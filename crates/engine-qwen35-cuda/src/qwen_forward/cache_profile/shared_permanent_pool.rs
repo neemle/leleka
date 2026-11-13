@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl SharedPermanentPool, fn remaining_shared_main, fn
-//! learned_main_slot_bound.
+//! Methods of `SharedPermanentPool`: `new`, `contains`, `quartet`, `descriptor_count` and 7 more.
+//! Functions: `remaining_shared_main`, `learned_main_slot_bound`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, LAYERS, MoeWeightDescriptor, Result, RoleTraffic, SHARED_MAX_BYTES, SharedPermanentPool};
 
 impl SharedPermanentPool {
     pub(in super::super) fn new(descriptors: Vec<[MoeWeightDescriptor; 4]>) -> Result<Self> {

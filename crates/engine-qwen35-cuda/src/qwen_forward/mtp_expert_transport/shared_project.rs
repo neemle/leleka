@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn shared_project, fn shared, impl Packed, fn compose, fn compose_inner,
-//! fn compose_observed ....
+//! Methods of `Packed`: `new`, `pack`, `observe_packed`, `combine`.
+//! Functions: `shared_project`, `shared_hidden`, `shared_down`, `shared_scaled` and 6 more.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn append_row.
+//! Functions: `append_row`.
+//! Split out of `mtp_experts` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Result, S2Tile};
 
 pub(super) fn append_row(tile: &mut S2Tile, row: &[u8]) -> Result<()> {
     for block in row.as_chunks::<18>().0 {

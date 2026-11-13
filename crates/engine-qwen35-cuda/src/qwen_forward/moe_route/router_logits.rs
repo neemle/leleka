@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RouterLogits, impl RoutedExperts, impl MoeRouteStage, fn
-//! validate_activation, fn admit_projection_budget.
+//! Methods of `RouterLogits`: `from_preceding`, `fixture`.
+//! Methods of `RoutedExperts`: `new`, `identity`, `experts`, `weights` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ResidentQsaLayer (2), impl ResidentQsaPublication, impl
-//! ResidentQsaSeal, impl ResidentQsaSelection, impl ResidentQsaRow.
+//! Methods of `ResidentQsaLayer`: `export_span`, `export_kv`, `export_index`, `export_tail` and 5 more.
+//! Methods of `ResidentQsaPublication`: `publish_validated`. Functions: `span_views`. Defines `SpanViews`.
 
 #[allow(unused_imports)]
 use super::resident_qsa_layer::rehome;

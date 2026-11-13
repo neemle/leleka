@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache.
+//! Groups the submodules `moe_cache_close_owners`, `moe_cache_compose_shared_and_mtp`, `moe_cache_lru_updates` and 7...
+//! Split out of `moe_weight_cache` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

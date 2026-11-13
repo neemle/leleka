@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl QwenSession, impl ParkedSession, impl ParkedBlock, impl
-//! QwenSession.
+//! Methods of `QwenSession`: `check_resident_states`, `original_checkpoint`, `check_restore_slot`, `check_restore_sl...
+//! Methods of `ParkedSession`: `next_position`, `host_bytes`. Defines `RestoredLayers`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, Dimension, Error, GdnPrior, LayerId, ModelBinding, OriginalSessionCheckpoint, ParkedBlock,
+    ParkedLayerSpan, ParkedPoint, ParkedPrefix, ParkedSession, PlePrior, PromptWeights, QwenSession, ResidentQsaLayer,
+    ResidentQsaOwners, ResidentQsaPrior, Result, STATE_CAPACITY, SpanExport, TargetStepOrigin,
+};
 
 type RestoredLayers<'driver> = [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY];
 

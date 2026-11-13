@@ -1,7 +1,26 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServeStack.
+//! Groups the submodules `decode_parts`, `decode_teardown`, `executor_opening` and 8 more.
+//! Split out of `original_serve_stack` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AssembleFailure, AssembleInputs, Began, ChunkOutcome, Clock, Context, CpuExpertPool, DecodeGraphKey,
+    DecodeResources, DenseWeightCache, DeviceBuffer, DeviceRef, DraftAttachmentTables, DraftAttachmentTarget, Ended,
+    Error, ExecutorSizing, ExecutorTarget, ExpertBlobSizes, ExpertTierConfig, GpuExpertPool, GraphReuse, HostOwners,
+    KarPleCache, LOAN_TIER_ROWS, LoanTier, MTP_RESIDENT_CELLS, ModelBinding, MoeWeightCache, NativeHeadDispatch,
+    NativeServePort, OriginalDraftCheckpoint, OriginalExpertCache, OriginalMtpFullOwner, OriginalMtpFullPolicy,
+    OriginalMtpRequest, OriginalNativeOutput, OriginalNativePenaltyHistory, OriginalPrefillArena,
+    OriginalPromptEmbedding, OriginalPromptExecutor, OriginalPromptInput, OriginalServeEngine, OriginalServeHost,
+    OriginalServePool, OriginalServeSettings, OriginalServeStack, OriginalSessionCheckpoint, OriginalSpecController,
+    OriginalVerifyExpertFormats, PARKED_BYTES_PER_TOKEN, PARKED_STATE_ESTIMATE, PINNED_MODEL, PLE_HISTORY_BYTES,
+    PLE_SCRATCH_BYTES, PlanLimits, PrefillLayoutOptions, PrefixMatch, PrefixServe, PrefixSummary, PromptChunk,
+    PromptOptions, PromptPath, PromptPlan, PromptWeights, QwenSession, Rc, RearmSeed, RequestSampling, ResidencyState,
+    Result, ResumeDevice, ResumePoint, RopeConstants, RtMtpLoad, SeedReport, ServeConversation, ServeError,
+    ServeFailure, ServeOutcome, ServeRequest, SpecError, StackBlock, StackConfig, StackPoint, StackState, TailMode,
+    TierState, TtftMarks, VOCABULARY, VerifyWeights, Why, assemble_with_window_fallback, at, cluster_topk_requested,
+    dbg_el, decode_graph_reuse, disassemble, expert_formats, failure, mtp_full_policy, mtp_scalar_policy,
+    operator_line, operator_note, operator_text, original_serve_residency, original_serve_seed, plan_error,
+    prefill_bytes, prefill_layout_options, profile, report_kernel_selection, run_request, seed_ple_history,
+    serve_request, tier_for, vram_note,
+};
 
 mod decode_parts;
 use decode_parts::{

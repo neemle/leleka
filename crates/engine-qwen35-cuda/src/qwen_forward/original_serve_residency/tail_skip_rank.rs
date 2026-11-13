@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn tail_skip_rank, fn set_tail_skip_arm, fn effective_tail_rank, impl
-//! PcieMode, impl ExpertTierConfig, fn split_group ....
+//! Methods of `PcieMode`: `graph_mode`.
+//! Methods of `ExpertTierConfig`: `decode_headroom_mib`, `off`, `enabled`, `effective_slots` and 14 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AtomicU32, EXPERTS, EnvSource, Error, ExpertTierConfig, GroupSplit, LAYERS, Ordering, OriginalExpertCache, PathBuf,
+    PcieMode, PcieSplitPolicy, Result, RoutedGroup, TAIL_SKIP_RANK, TAIL_UNRESOLVED, TOP_K, VERIFIER_ASSEMBLY_MIB,
+    split_group_pcie, strata_pcie_auto,
+};
 
 /// The tail-skip rank in force (0 = off): the environment, read once, unless a replay arm set it.
 pub(crate) fn tail_skip_rank() -> u32 {

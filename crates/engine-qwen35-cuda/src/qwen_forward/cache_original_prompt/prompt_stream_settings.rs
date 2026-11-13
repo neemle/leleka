@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn prompt_stream_settings, fn native_format, fn span_cache_enabled, fn
-//! set_span_cache_override.
+//! Functions: `prompt_stream_settings`, `native_format`, `span_cache_enabled`, `set_span_cache_override`.
+//! Split out of `cache_original_prompt` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

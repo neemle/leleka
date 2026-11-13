@@ -1,7 +1,11 @@
 //! The batched MTP window: draft chain, rewind, then the joint target window (IQ3 integer/native Down policy).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, KnownNext, MoeWeightCache, MtpDecoder, MtpInput, MtpVerifiedWindow, MtpWindowError, MtpWindowRequest,
+    QwenForward, QwenSession, Result, StepSessions, TargetStepProduct, TokenId, VerificationChunk, VerificationSource,
+    WindowCaches, WindowOwners, first_seed_reuse_enabled, mtp, needed_draft_predictions, reserve, window_limit,
+    window_stage_error,
+};
 
 use super::batched_support::*;
 use crate::qwen_forward::mtp::RetainedFirstSeed;

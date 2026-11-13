@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSpecController.
+//! Methods of `OriginalSpecController`: `planned_host_bytes`, `new`, `set_final_draft`, `begin_request` and 11 more.
+//! Split out of `original_spec_controller_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptivePolicy, DraftBatch, DraftPolicy, Error, MAX_T, OriginalSpecController, OriginalSpecEngine, PrefixMemo, Rc,
+    Request, Result, SpecConfig, SpecError, SpecStats, SuffixDrafter,
+};
 
 impl OriginalSpecController {
     /// Conservative preallocation ledger for Root before construction. Actual

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ResetReplaySnapshot, impl QwenSession.
+//! Methods of `ResetReplaySnapshot`: `has_prefix`, `numeric_eq`, `same_shape`, `retained_bytes`.
+//! Methods of `QwenSession`: `oracle_capture_committed`, `validate_reset_states`, `validate_reset_ple`, `validate_re...
 
 #[allow(unused_imports)]
 use super::*;

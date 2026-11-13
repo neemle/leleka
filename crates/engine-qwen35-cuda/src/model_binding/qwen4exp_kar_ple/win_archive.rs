@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `io_error`, `open_regular`, `open_read_only_archive`, `check_len` and 3 more.
+//! Split out of `qwen4exp_kar_ple` to keep its files under the line limit.
 
 use super::{InputBindingError, InputResult};
 use std::{

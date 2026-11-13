@@ -1,8 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptTxn (3).
+//! Methods of `OriginalPromptTxn`: `validate_publish_inputs`, `publish_gdn_slot`, `check_qsa_seal`, `publish_qsa_slo...
+//! Split out of `original_prompt_txn` to keep its files under the line limit.
 
 use super::super::super::super::qsa_index::prompt_device::resident_device::ResidentQsaPublication;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, DevicePhase, Dimension, Error, GdnPrior, LayerId, ModelBinding, OriginalPromptTxn, PlePrior,
+    Position, PromptPublication, PromptWeights, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaSeal,
+    Result, STATE_CAPACITY, TargetStepOrigin, TokenId, draft,
+};
 
 impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     /// The final rows, the sampled token and the draft KV all name this transaction and agree on the next token.

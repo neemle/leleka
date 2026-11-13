@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OutputStage (2).
+//! Methods of `OutputStage`: `sampler_wants`, `sample_complete`, `check_projection`, `with_projected` and 8 more.
+//! Split out of `output_stage` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrStage.
+//! Methods of `GrStage`: `apply`, `read_ffn`, `read_attention`, `read_attention_after_ple` and 6 more.
+//! Functions: `copy_streams`, `resolve_gr_weights`, `read_candidate`, `check_injection_origin` and 2 more.
 
 #[allow(unused_imports)]
 use super::super::dense_weight_cache::GrResident;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn decode_selected_cached, fn attend_retained, fn gate_retained, fn
-//! upload_retained_bytes, fn upload_retained_f32, fn release_retained ....
+//! Methods of `AttendBuffers`: `upload`, `launch`.
+//! Functions: `decode_selected_cached`, `attend_selected`, `settle_retained`, `attend_retained` and 8 more.
 
 #[allow(unused_imports)]
 use super::*;

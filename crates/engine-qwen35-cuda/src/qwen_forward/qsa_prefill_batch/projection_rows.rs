@@ -1,8 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn concat_mixed, fn check_batches, fn check_shapes, fn
-//! retained_matrices, fn split_rows, fn row_values ....
+//! Methods of `NativeOutRow`: `take`.
+//! Functions: `concat_mixed`, `check_batches`, `check_shapes`, `retained_matrices` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AttendedRows, BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, LayerId, ModelBinding,
+    NativeBatchWorkspace, NativeOutRow, NativeProjectionRow, NativeQsaDevices, QsaGatedAttention, QsaMatrixKind,
+    QsaMatrixRole, QsaNativeBatchWorkspace, QsaNativeWeight, QsaResident, QsaWeights, QwenChunkTxn, ROLES, Rc,
+    ResidualReady, Result, Stage, TargetStepOrigin, WIDTHS, check_batch, native, native_error, validate_values,
+};
 use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use crate::qwen_forward::qsa_attention::{ChunkLayer, ProvenRow};
 

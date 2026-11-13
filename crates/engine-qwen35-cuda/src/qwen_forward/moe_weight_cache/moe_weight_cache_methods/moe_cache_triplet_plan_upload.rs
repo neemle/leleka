@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache (6).
+//! Methods of `MoeWeightCache`: `with_integer_mmq_triplet`, `triplet_fill`, `triplet_owners`, `triplet_admit` and 16...
+//! Functions: `read_triplet`. Defines `TripletAccounting`, `TripletPlan`.
 
 #[allow(unused_imports)]
 use super::*;
