@@ -21,7 +21,7 @@ tsd_proof_lines() {
 tsd_watch_proof() {
   local rep=$1 job_pid=$2 smoke=$TSD_RUN/LEL/smoke-mini-r10$1/cell.json rc
   until [ -f "$smoke" ]; do kill -0 "$job_pid" 2>/dev/null || return 0; sleep 20; done
-  if tsd_proof_lines >"$TSD_RUN/tail-skip-default-proof-r$rep.txt"; then
+  if tsd_proof_lines "$rep" >"$TSD_RUN/tail-skip-default-proof-r$rep.txt"; then
     grep -a -m1 "engine environment:" "$TSD_RUN/LEL/stack-r$rep/up-foreground.txt" >>"$TSD_RUN/tail-skip-default-proof-r$rep.txt"
     grep -a "leleka-serve meta: config" "$TSD_STATE/logs/engine.log" | tail -1 >>"$TSD_RUN/tail-skip-default-proof-r$rep.txt"
   else
