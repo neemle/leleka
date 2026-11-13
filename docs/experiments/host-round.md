@@ -118,4 +118,21 @@ T removes 0.25 ms of wait per round (-72 %) and the decode gain (+3.2 tok/s) is 
 from twice the swap throughput (VRAM share +0.46 points), as in the earlier A/B; T and TW are equal in decode tok/s (-0.09 %, CI -2.8..+2.6 %). As always for the adaptive tier, byte-identical requests
 are 4-5 of 90 per pair (placement noise); the quality verdict is the teacher-forced control gate.
 
+### Control-relative placement gate of the tier bursts (job `decode-tier-swap-bursts-placement-gate-teacher-forced-owner-default-vs-every2-swaps48-vs-every2-swaps96-vs-pcie-share-055-control`)
+
+Teacher-forced `night5-long-256k` (5 requests to 243k, 240 forced tokens each, top-16 logprob rows, adaptive tier ADAPT 4, EXPERT_SLOTS 8000), ONE test binary (rt-host-round-ple-on-chain-71354841ede0, sha256 1af19f5b...,
+MANIFEST.sha256 checked), reference idP1 = the owner-default placement (quota=no, PCIe share 0.65); the A/A floor (arm I2 against arm I1) is 0 in all four processes (2069 / 2065 / 2053 / 2041 rows identical, 0 flips).
+Each candidate against the reference, arm I1 (arm I2 gives the same numbers):
+
+| process | change | common rows | argmax flips | d_top1 p99 | d_top1 max | draft trace |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| idP2 | T: adapt every 2 rounds, up to 48 swaps | 1788 | 31 (1.73 %) | 0.1915 | 0.796 | differs by construction (placement) |
+| idP3 | TW: adapt every 2 rounds, up to 96 swaps | 1770 | 40 (2.26 %) | 0.2010 | 0.371 | differs |
+| idP4 | CONTROL: PCIe share 0.55 (an ordinary placement change) | 1731 | 29 (1.68 %) | 0.2062 | 0.398 | differs |
+
+Rule of ledger H4 (`q_tail_gate --control`): p99, max and flip rate each <= 1.25 x the control's, i.e. p99 <= 0.258, max <= 0.497, flips <= 2.09 %. Against this control T passes p99 and flips but its single-row max
+is 0.796 (one row; the max of a placement change is heavy-tailed: the 2026-11-12 controls on the old placement gave 0.746 and 0.665 with the same p99), TW passes p99 and max but its flip rate is 2.26 % against the limit 2.09 %.
+Read against the worst of the earlier controls (p99 0.224, max 0.746, flips 2.56 % -> limits 0.28 / 0.93 / 3.2 %) both pass. **Verdict: not a clean pass against a single control, so neither is a default.** The spread of
+the control itself is the open question: job `decode-tier-swap-bursts-placement-gate-more-controls-owner-default-pcie-share-075-and-035` adds the shares 0.75 and 0.35 against the same reference (queued).
+
 RESULTS_PLACEHOLDER
