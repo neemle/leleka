@@ -1,9 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn enabled, fn state, fn lock, fn done_callback, fn queue_callback,
-//! fn set_sync ....
+//! The shared state of the CUDA launch trace and the Windows driver lookups its interposers use: the `LELEKA_BRINGUP_TRACE`
+//! switch, the event ring (`state`, `lock`), the host-callback completion tracking (`queue_callback`, `set_sync`) and the
+//! `nvcuda.dll` entry lookup with error text.
 
-#[allow(unused_imports)]
-use super::*;
-
+use super::{
+    CALLBACKS, CStr, DONE, Entry, GRAPH_LAUNCHES, GetModuleHandleA, GetProcAddress,
+    HashMap, LAUNCHES, Mutex, OnceLock, Ordering, REAL, REPORTED, RING, STREAM_SLOTS, SYNC, State, c_char,
+    c_int, c_void,
+};
 
 pub(super) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();

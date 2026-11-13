@@ -1,9 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn w_launch, fn w_get_function, fn w_begin_capture, fn w_end_capture,
-//! fn interpose.
+//! The interposed `cuLaunchKernel`, `cuModuleGetFunction` and stream-capture entries (`w_launch`, `w_get_function`,
+//! `w_begin_capture`, `w_end_capture`) and the `interpose` lookup that hands them out when the trace is on.
 
-#[allow(unused_imports)]
-use super::*;
-
+use super::{
+    CStr, Entry, LAUNCHES, Ordering, REAL, SYNC, blank, c_char, c_int, c_void, enabled, failed, lock, nvcuda, push,
+    queue_callback, real_stream_synchronize, synced, w_batch_async, w_copy_async, w_ctx_sync, w_d2d, w_d2h, w_d2h_async,
+    w_event_query, w_event_record, w_event_sync, w_graph_launch, w_h2d, w_h2d_async, w_host_func, w_set, w_set_async,
+    w_stream_query, w_stream_sync, w_stream_wait_event,
+};
 
 type Launch =
     unsafe extern "C" fn(usize, usize, usize, usize, usize, usize, usize, usize, usize, usize, usize) -> c_int;
