@@ -199,8 +199,19 @@ fn only_the_5090_profiles_default_to_global_rank_fill_and_pcie_share_065() {
         assert_eq!(env.get("LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER").map(String::as_str), Some("no"), "{name}");
         assert_eq!(env.get("LELEKA_ORIGINAL_SERVE_PCIE_FRAC").map(String::as_str), Some("0.65"), "{name}");
     }
+    // the laptop pins the global rank fill, which is also the engine's own default (`ExpertTierConfig::off`), and takes
+    // no PCIe share: a pageable mapped bank pays more for the copies than the CPU pool does (docs/windows.md)
     assert!(!laptop.engine_env.contains_key("LELEKA_ORIGINAL_SERVE_PCIE_FRAC"));
-    assert_ne!(laptop.engine_env.get("LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER").map(String::as_str), Some("no"));
+    assert_eq!(laptop.engine_env.get("LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER").map(String::as_str), Some("no"));
+}
+
+#[test]
+fn the_laptop_profile_carries_exactly_the_audited_engine_env() {
+    // docs/laptop-profile.md "Update 2026-11-13": one pin, nothing else of the 5090 set. A new key here needs its own
+    // laptop measurement in that section.
+    let laptop = Profile::builtin("rtx3080-16g").unwrap();
+    let keys: Vec<&str> = laptop.engine_env.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER"]);
 }
 
 #[test]
@@ -239,6 +250,22 @@ fn engine_env_lets_through_the_two_tail_skip_keys_and_no_other_route_key() {
         let mut bad = Profile::builtin("rtx5090-32g").unwrap();
         bad.engine_env.insert(refused.into(), "1".into());
         assert!(bad.validate().is_err(), "{refused} must stay refused");
+    }
+}
+
+#[test]
+fn a_profile_below_compute_capability_12_refuses_the_switches_without_an_sm86_companion() {
+    // `mtp_original_check_batch.ptx` has no sm_86 companion and `sm120_attn_daily.ptx` is not built for sm_86; the
+    // engine reads both switches without asking the card, so the driver would refuse the module on the laptop
+    let laptop = Profile::builtin("rtx3080-16g").unwrap();
+    for key in ["LELEKA_DRAFT_CHECK_MERGE", "LELEKA_SM120_ATTN_DAILY_MTP"] {
+        let mut bad = laptop.clone();
+        bad.engine_env.insert(key.into(), "1".into());
+        let message = bad.validate().unwrap_err();
+        assert!(message.contains(key) && message.contains("sm_86"), "{message}");
+        let mut server = Profile::builtin("rtx5090-32g").unwrap();
+        server.engine_env.insert(key.into(), "1".into());
+        server.validate().unwrap();
     }
 }
 

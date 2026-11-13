@@ -30,7 +30,8 @@ impl Profile {
         self.validate_engine_options()?;
         self.validate_expert_profile()?;
         self.memory.validate()?;
-        self.validate_engine_env()
+        self.validate_engine_env()?;
+        self.validate_engine_env_for_the_card()
     }
 
     fn validate_sparse_memfd(&self) -> Result<(), String> {
@@ -122,7 +123,32 @@ impl Profile {
         }
         Ok(())
     }
+
+    /// A profile whose card window ends below compute capability 12.0 (`0 < select.sm_max <= 120`; the explicit-name
+    /// profiles have no window, 0..0) must not switch on a kernel that exists only as sm_120 PTX and is not gated by
+    /// the card in the engine.
+    fn validate_engine_env_for_the_card(&self) -> Result<(), String> {
+        if self.select.sm_max == 0 || self.select.sm_max > 120 {
+            return Ok(());
+        }
+        match KEYS_WITHOUT_AN_SM86_COMPANION.iter().find(|key| self.engine_env.contains_key(**key)) {
+            Some(key) => Err(format!(
+                "engine_env key {key} loads sealed sm_120 PTX that has no sm_86 companion, but this profile's \
+                 card window (sm {}..{}) is below compute capability 12.0",
+                self.select.sm_min, self.select.sm_max
+            )),
+            None => Ok(()),
+        }
+    }
 }
+
+/// Switches whose sealed PTX has no sm_86 companion and whose engine code does not check the card (the others of the
+/// compute-capability-12 kernels are gated in `Sm120Switches::resolve` and never load their module below 12.x): with
+/// either one on a card below 12.x the driver refuses the sealed sm_120 image. See
+/// `crates/cuda-driver/ptx-sm86/MANIFEST.json` (`mtp_original_check_batch.ptx` has no companion;
+/// `sm120_attn_daily.ptx` is "not built by design"); both switches are read straight from the environment by
+/// `mtp_original_check_batch_program.rs` and `validate_scalar_prefix.rs`.
+const KEYS_WITHOUT_AN_SM86_COMPANION: [&str; 2] = ["LELEKA_DRAFT_CHECK_MERGE", "LELEKA_SM120_ATTN_DAILY_MTP"];
 
 /// LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md), LELEKA_SM120_* the compute-capability-12
 /// kernel switches, LELEKA_DRAFT_* the draft-round ones (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the

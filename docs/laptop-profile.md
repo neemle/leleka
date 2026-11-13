@@ -248,3 +248,80 @@ for every miss; the VM already swaps anonymous pages (1.8-2.5 GB) with 40 GB of 
    seed swaps 1,024, prefix cache budget under the memory governor.
 4. Stability: 30 mixed requests and the 1-hour soak in 15-minute segments with `LELEKA_LAPTOP_SEQUENCE` / `LELEKA_LAPTOP_SOAK_S`
    (`mem.tsv` at 1 Hz holds RSS, VRAM, swap, clocks, power, temperature).
+
+## Update 2026-11-13: audit of the 5090 defaults for sm_86 / 16 GB / PCIe laptop, and the profile as it now ships
+
+Owner request 2026-11-13: finish the 3080 laptop. Scope of this section: which of the current 5090 `engine_env` defaults and engine switches can apply to this machine
+(sm_86, 16 GiB, a pageable file-mapped expert bank, PCIe x8 gen4 measured, 48 GB RAM, WSL2 or native Windows), read from the code of this tree
+(`crates/engine-qwen35-cuda`, `crates/cuda-driver`, `crates/deploy`), and the live check of the ones that are candidates. Part 1 is the audit (no GPU).
+
+### 1. Audit (no GPU): verdict per key
+
+Basis: the 5090 profile `rtx5090-32g.json` `engine_env` (25 keys), the laptop profile as it was (`engine_env` empty), `ExpertTierConfig` (`tail_skip_rank.rs`), `Sm120Switches::resolve`
+(`original_verify_window_sm120.rs`), the sm_86 companion manifest (`crates/cuda-driver/ptx-sm86/MANIFEST.json`, `python scripts/gpu-bringup/sm86_assets.py check`), the profile allow-list
+(`crates/deploy/src/profile/profile_limits.rs`) and the planners (`plan.rs`, `preflight.rs`, `resources/sizing.rs`, `reconfigure`).
+
+| key (5090 value) | what it is | on this laptop | verdict |
+| --- | --- | --- | --- |
+| `LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no` | tier filled in global rank order, not a uniform per-layer quota | `ExpertTierConfig::off()` has `per_layer: false`, so the engine already fills globally when the key is absent (a start log line says `global` or `per layer`); only `yes`/`1`/`on` turn the quota on. The key is an explicit pin, not a change | pin it (no behavioural change; the 5090 +8.2 % of ledger H4 was measured together with PCIe 0.65 and is not claimed here) |
+| `LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.65` | share of the tier's misses that go over PCIe | `pcie_num_for(pageable_source)` returns 0 for a pageable (mapped) bank unless the share is set explicitly; a set share sends pageable pieces through the driver on the window thread. Measured on this laptop (2026-10-27, native, section above in `docs/windows.md`): share 0.45 is 25-29 % slower than unset, 0.65 the slowest row of the single-request table (4.0-4.3 against 6.5-9.1 tok/s), `LOCKED_ONLY` + 0.6 about +8 % in 9 runs and not proven | **do not set** (0.65 was tuned for a page-locked 50 GB bank on PCIe 5; here it is a measured loss) |
+| `LELEKA_ROUTE_TAIL_SKIP=7`, `..._MAX_CACHED=100` | LOSSY: missed experts that every token of the window routes at rank 7+ are not computed | works on any card; applies while less than 100 % of the experts are in VRAM (here about 10 %), so it skips the most on this machine; vanilla Strata ships it on and gets 30-40 % of its decode from it (`docs/laptop-vs-vanilla.md` section 11). Its quality gate was passed only by the owner's override on the 5090 (logit flips 3.6 % against the Original's 2.8 %); no gate exists for the laptop tier | **opt-in, documented, not in the profile**; speed measured in this update (below), quality not |
+| `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2`, `..._ADAPT_SWAPS=48` | tier swap bursts | the 5090 gain is 0.25 ms of swap wait in a 18 ms round; the laptop round is 130-240 ms and its swap copies come from a pageable bank, nothing measured | not applied (no evidence; engine defaults 4 and 96) |
+| `LELEKA_PLE_ON_CHAIN=on` | next window's PLE rows gathered behind the draft chain (bit-identical) | saves 0.13 ms per round on the 5090; the laptop round is 130-240 ms, so < 0.1 % | not applied |
+| `LELEKA_SM120_ATTN_DAILY`, `_GU_SWIGLU`, `_SIDE_MIXER`, `_SIDE_QSA`, `_SIDE_SHARED`, `_FUSED_QSA_PRELUDE`, `_COMBINE_VEC4`, `_DOWN_SUB16`, `_HITS_IN_COMBINE`, `_HEAD_CHAIN_BATCH` | sm_120 decode kernels and side streams | inert: `Sm120Switches::resolve` takes `capable = major >= 12`, so on cc 8.6 every switch reads false whatever the variable says (unit test `a_switch_variable_wins_in_both_directions_on_any_card`); their PTX is "not built for sm_86 by design" in the manifest | not applied (no effect; the vanilla sm_86 equivalents are other kernels, `experiments/2026-10-28-s3-5-sm86-switch-audit.md`: nine upstream defaults, none ported) |
+| `LELEKA_SM120_ATTN_DAILY_MTP=1` | draft-step attention from sm_120 PTX | **not gated by the card**: `validate_scalar_prefix.rs::daily_mtp` reads the variable directly and loads `sm120_attn_daily.ptx`, which has no sm_86 companion, so the driver refuses the module | forbidden on a profile below cc 12 (new check in `Profile::validate`) |
+| `LELEKA_DRAFT_CHECK_MERGE=1` | one batched guard launch in the draft step | not gated by the card, and `mtp_original_check_batch.ptx` has no sm_86 companion (`sm86_assets.py check` fails on it today) | forbidden on a profile below cc 12 (same check) |
+| `LELEKA_DRAFT_FUSED_COMMIT=1` | fused commit graph | `record_commit` fuses only on cc 12; `draft_commit*.ptx` are "not built by design" | inert, not applied |
+| `LELEKA_CHAIN=all` | chain kernels of the verify window | `chain_window.ptx` has an sm_86 companion now (the "no sm_86 record" remark in `windows.md` is stale; the check fails on `mtp_original_check_batch.ptx` only); never run on the 3080 inside the product; STRA-235 (sm_86 stream-K faults in the live pipeline) shows that a kernel that is clean elsewhere needs its own laptop run | not applied; an A/B candidate, not run here |
+| `LELEKA_PREFILL_LOAN_TIERS=1` | smaller prompt loans for smaller chunks | lossless (chunk residual hashes equal, paired n=10: -150 ms per small request on the 5090). The laptop refills the lent slots from a pageable bank after every prompt, so the saving per small agent turn should be larger here | candidate, checked live below |
+| `LELEKA_PREFIX_PARK_FAST=1` | prefix-cache park drains once, same bytes | lossless (row B3); the laptop parks 6144-token grid points | candidate, checked live below |
+| `LELEKA_DECODE_GRAPH_REUSE=1` | keep the decode graph set between requests | "not run on a device" in its own document; it keeps the verifier arena and pins shared experts between requests, on a card where free VRAM is the scarce resource (459 MiB free in the vanilla reference) | not applied |
+| `STRATA_PREFILL_STREAM_MIN=1536` | smallest chunk that streams every non-resident expert | the 5090's tuning for small chunks; the laptop's chunk is 6144, the effect is on tails below 4096 rows, never measured here | not applied |
+| `LELEKA_ORIGINAL_SERVE_SEED=off` | no prompt-routing seed of the tier | the engine default is on; the 5090 measured +27 % decode at 45-247k prompts; the laptop tier is 2-3 k slots and has no measurement | candidate, checked live below |
+| prefix cache (`auto`, tail `prompt`, grid 6144), chunk 6144, workers 7 (preset), `lock off` | | already set by the profile and the preset (`docs/laptop-vs-vanilla.md` section 12) | unchanged |
+
+The CPU expert kernel fixes (AVX-512 rows, adaptive page-touch pass) are engine defaults and apply as they are. The three Windows-native open fixes of the 2026-10-25 run are all in the tree:
+`probe_libraries` (`facts/windows.rs`) finds `%LOCALAPPDATA%\leleka\cublas\bin` for `up --native` as `doctor` does; `plan_windows_mapped` (`resources/sizing.rs`) sets
+`resident_budget_gib` from the available RAM minus the desktop reserve and the engine's fixed footprint (never the greedy auto value); `reconfigure` refuses up front on a starved host
+(`refuse_starved_host`, HTTP 409, nothing changed) and exits the engine (code 70, the supervisor restarts it) when the reopen and the rollback both fail (`reconfigure_parts.rs`).
+
+### 2. Fixes (code, no GPU)
+
+* The three Windows-native open fixes of 2026-10-25 (cuBLAS probe of `up --native` against `doctor`, greedy resident budget, `reconfigure` bricking the engine) were already in the tree; the status with the places and the tests is in `docs/windows.md` ("The three open fixes ... status checked 2026-11-13"). Nothing was left to finish there; the memory note that still lists them as open is stale.
+* New, found by this audit: **route A planned 12 CPU expert workers** on the 8-core laptop under the `workstation` preset (native Windows plans 7: the pool pins to the physical cores left after the host thread and spins the rest). `facts/linux.rs` now fills `cpu_physical_cores` from `/proc/cpuinfo` when it runs under WSL2 only (`count_physical_cores`, test `physical_cores_count_each_package_and_core_pair_once`); `leleka up --dry-run --preset workstation` in WSL plans `LELEKA_ORIGINAL_SERVE_CPU_WORKERS=7`, chunk 6144, budget 13 GiB. The 5090 server and every non-WSL Linux host are unchanged (the field stays 0 there). Effect on speed not measured here (the GPU run did not happen, below); the 7-worker figure is the one measured natively (+5 to +18 % decode, `docs/laptop-vs-vanilla.md` section 12).
+* New: `Profile::validate` refuses `LELEKA_DRAFT_CHECK_MERGE` and `LELEKA_SM120_ATTN_DAILY_MTP` in a profile whose card window ends below sm_120 (`select.sm_max` 1..=120): neither is gated by the card in the engine and neither has an sm_86 companion PTX, so the driver would refuse the module. The three explicit-name 5090 profiles (window 0..0) and `rtx5090-32g` (120..130) are unaffected. Test `a_profile_below_compute_capability_12_refuses_the_switches_without_an_sm86_companion`. The engine itself still reads both variables without a card check; that is a one-line gate for the owner of `mtp_original_check_batch_program.rs` / `validate_scalar_prefix.rs`, not changed here.
+* Gates: `python scripts/check-limits.py` 0 errors, `python scripts/check-architecture.py` 0 errors (2 baselined violations unchanged); `cargo test -p leleka-deploy --lib` in WSL (target dir in the worktree): 200 passed, 0 failed, 2 ignored. The route A binaries (`scripts/laptop/build-route-a.sh`, sm86) were built from current main inside WSL and `leleka up --dry-run` was run with them.
+
+### 3. Profile: what changed in `rtx3080-16g.json`
+
+| | before | now |
+| --- | --- | --- |
+| `engine_env` | `{}` | `{"LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER": "no"}` (a pin of the engine default; no behavioural change expected: the start log's `global` / `per layer` line confirms it on the first run) |
+| everything else | | unchanged (context 262144, chunk and grid 6144, tail `prompt`, mapped experts, KAR file, floors) |
+
+No lossy key and no unmeasured speed key was added: the evidence that exists for the 5090 does not transfer (section 1), and the laptop run that would give evidence did not happen (section 4). `docs/deploy.md` section 4 (table row and the laptop paragraph) and a profile test (`the_laptop_profile_carries_exactly_the_audited_engine_env`) record this: a new key needs its own laptop measurement in this document.
+
+### 4. Live validation: NOT RUN (machine state), and how to run it
+
+**No GPU job was started.** The preflight of the safety protocol refused: `nvidia-smi -q -d PERFORMANCE,POWER` on 2026-11-13 (17:45-17:55 local, six readings) read **Current Power Limit 30.00 W** (default 115, max 140), P5, SW Power Cap / SW Thermal Slowdown intermittently active at idle, while Windows reported AC online (`PowerOnline True`) and the battery as discharging, the power plan "Turbo" and the OEM mode evidently not Performance. This is the signature of the OEM 30 W profile that preceded both 0x19C blue screens (state table at the top of the 2026-10-24 update) and that invalidated run d of `laptop-vs-vanilla.md`. System settings are the owner's; nothing was changed. Other conditions at the time: other agents' `cargo`/`rustc` builds were running on Windows and in WSL, Windows had 9-19 GB free.
+
+Found while preparing: a Leleka user service from 2026-10-25 (old binaries, `--context-tokens 8192`, enabled, started by WSL at boot, idle for 5.5 h) held 14.4 GB of VRAM and 12 GB of RAM; I stopped it with `leleka down`. It is `enabled`, so it starts again whenever the WSL VM boots; `leleka up` with the new binaries replaces it, `systemctl --user disable leleka` removes the autostart (owner's choice).
+
+What is ready for the run (all in the repository, nothing needs a rebuild except `leleka` itself for a profile change; arms are `--profile FILE`):
+
+| file | what |
+| --- | --- |
+| `scripts/laptop/build-route-a.sh` | the six Linux binaries for sm_86 inside WSL, target dir in the worktree |
+| `scripts/laptop/make_arm_profiles.py OUT [BASE]` | arm profiles: A-before (empty `engine_env`), B-shipped, C-lossless (+ `LELEKA_PREFILL_LOAN_TIERS=1`, `LELEKA_PREFIX_PARK_FAST=1`), D-seed-off (C + `LELEKA_ORIGINAL_SERVE_SEED=off`), E-tail7 (C + tail skip 7, LOSSY, speed only) |
+| `scripts/laptop/lap_guard.sh OUT.tsv ENGINE_LOG LELEKA_BIN` | 15 s sampler: stops the engine (`leleka down`) at 85 C, at P5 with a power cap and memory clock < 2 GHz, at a limit < 100 W under load, below 2.5 GB MemAvailable, at a 300 s log stall with the GPU busy, and at a sampler gap |
+| `scripts/laptop/lap_replay.py` | agent-shaped replay over `/v1/responses`: one cold turn of N tokens of real source, then small follow-up turns that hit the prefix cache; records input / cached / new tokens, TTFT, wall, decode tok/s, prefill tok/s per turn, the corpus digest |
+
+Procedure (one arm per stretch, <= 15 min, ABBA over A-before and B-shipped with a 2 min cool-down, 30k then ~64k first turn, 3 follow-ups of ~1,500 tokens, 200 output tokens; start with `leleka up --profile ARM.json --assets ~/leleka-assets --preset workstation --cublas-dir ~/cublas-12.9.1.4/x/libcublas-linux-x86_64-12.9.1.4-archive/lib`, stop with `leleka down`):
+only when `nvidia-smi -q -d PERFORMANCE,POWER` shows a limit >= 100 W with no SW cap at idle, no `cargo`/`rustc`/`link` on Windows or in WSL, and >= 10 GB free. Expected from the earlier native runs (not claims): cold prefill 200-300 tok/s at chunk 6144, decode 6-9 tok/s, TTFT of a 30k cold turn about 100-150 s.
+
+### 5. What the owner must change, and what stays open
+
+* **Power mode**: put the laptop in the OEM Performance / Turbo mode (limit >= 100 W at idle) and keep it on the charger before any GPU run; the 30 W cap is also what makes every number in this document unusable. This is the single blocker of the live validation.
+* `.wslconfig`: `memory=40GB`, `swap=8GB` is applied and sufficient; do not raise it while Windows has under ~12 GB free with the desktop running.
+* Autostart: the old `leleka.service` user unit starts at every WSL boot with whatever profile it was installed with; `leleka up` (new binaries) reinstalls it, or disable it.
+* Open: the A/B of `LOAN_TIERS` + `PARK_FAST` (lossless candidates), `SEED=off`, the opt-in tail skip (speed and, separately, a quality gate on the small tier), `DECODE_RESERVE_MIB`, `LELEKA_CHAIN` on sm_86, the worker count 7 against 12 under WSL, route B (native) rebuild and sanity run. None was run.

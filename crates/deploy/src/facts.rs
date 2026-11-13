@@ -109,6 +109,6 @@ pub use parsers::probe;
 #[cfg(all(not(target_os = "linux"), not(windows)))]
 pub use parsers::probe;
 pub use parsers::{
-    find_in_dirs, find_library, fs_type_for, is_slow_foreign_fs, is_wsl, parse_cgroup_max,
+    count_physical_cores, find_in_dirs, find_library, fs_type_for, is_slow_foreign_fs, is_wsl, parse_cgroup_max,
     parse_compute_capability, parse_env_file, parse_meminfo, parse_nvidia_smi,
 };

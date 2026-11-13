@@ -89,6 +89,26 @@ pub fn is_wsl(proc_version: &str) -> bool {
     lower.contains("microsoft") || lower.contains("wsl")
 }
 
+/// Physical cores of `/proc/cpuinfo`: the distinct (`physical id`, `core id`) pairs, so SMT siblings count once; 0 when
+/// the file carries no core ids (some virtual machines and non-x86 kernels).
+pub fn count_physical_cores(cpuinfo: &str) -> u32 {
+    let mut pairs = std::collections::BTreeSet::new();
+    let (mut package, mut core) = (None::<&str>, None::<&str>);
+    for line in cpuinfo.lines().chain(std::iter::once("")) {
+        match line.split_once(':') {
+            Some((key, value)) if key.trim() == "physical id" => package = Some(value.trim()),
+            Some((key, value)) if key.trim() == "core id" => core = Some(value.trim()),
+            None if line.trim().is_empty() => {
+                if let Some(core) = core.take() {
+                    pairs.insert((package.unwrap_or("0"), core));
+                }
+            }
+            _ => {}
+        }
+    }
+    pairs.len() as u32
+}
+
 /// `memory.max` content: a byte count, or `max` for unlimited.
 pub fn parse_cgroup_max(text: &str) -> Option<u64> {
     text.trim().parse().ok()
