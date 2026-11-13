@@ -204,6 +204,20 @@ fn only_the_5090_profiles_default_to_global_rank_fill_and_pcie_share_065() {
 }
 
 #[test]
+fn only_the_5090_profiles_default_to_tier_swap_bursts_every_2_rounds_of_48_swaps() {
+    // placement-class default of the owner (2026-11-13, docs/experiments/host-round.md section 5): the engine's own
+    // defaults are 4 rounds and 96 swaps (`tail_skip_rank.rs` `off()`), the same swap throughput per round; the laptop
+    // profile keeps them
+    let laptop = Profile::builtin("rtx3080-16g").unwrap();
+    for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
+        let env = &Profile::builtin(name).unwrap().engine_env;
+        assert_eq!(env.get("LELEKA_ORIGINAL_SERVE_ADAPT_EVERY").map(String::as_str), Some("2"), "{name}");
+        assert_eq!(env.get("LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS").map(String::as_str), Some("48"), "{name}");
+    }
+    assert!(!laptop.engine_env.keys().any(|key| key.starts_with("LELEKA_ORIGINAL_SERVE_ADAPT_")));
+}
+
+#[test]
 fn only_the_5090_profiles_turn_the_lossy_route_tail_skip_on() {
     // LOSSY, on by the owner's decision of 2026-11-13 (docs/deploy.md, step-ledger H9): rank 7, off once the VRAM tier
     // holds 100 % of the experts; the laptop profile keeps the engine default (off)
