@@ -130,10 +130,23 @@ Each candidate against the reference, arm I1 (arm I2 gives the same numbers):
 | idP3 | TW: adapt every 2 rounds, up to 96 swaps | 1770 | 40 (2.26 %) | 0.2010 | 0.371 | differs |
 | idP4 | CONTROL: PCIe share 0.55 (an ordinary placement change) | 1731 | 29 (1.68 %) | 0.2062 | 0.398 | differs |
 
-Rule of ledger H4 (`q_tail_gate --control`): p99, max and flip rate each <= 1.25 x the control's, i.e. p99 <= 0.258, max <= 0.497, flips <= 2.09 %. Against this control T passes p99 and flips but its single-row max
-is 0.796 (one row; the max of a placement change is heavy-tailed: the 2026-11-12 controls on the old placement gave 0.746 and 0.665 with the same p99), TW passes p99 and max but its flip rate is 2.26 % against the limit 2.09 %.
-Read against the worst of the earlier controls (p99 0.224, max 0.746, flips 2.56 % -> limits 0.28 / 0.93 / 3.2 %) both pass. **Verdict: not a clean pass against a single control, so neither is a default.** The spread of
-the control itself is the open question: job `decode-tier-swap-bursts-placement-gate-more-controls-owner-default-pcie-share-075-and-035` adds the shares 0.75 and 0.35 against the same reference (queued).
+Rule of ledger H4 (`q_tail_gate --control`): p99, max and flip rate each <= 1.25 x the control's. Against the single control 0.55 (limits p99 0.258, max 0.497, flips 2.09 %) T passes p99 and flips but its
+single-row max is 0.796 (one row), TW passes p99 and max but its flip rate is 2.26 %: not a clean pass against ONE control, because the max of a placement change is heavy-tailed. Job
+`decode-tier-swap-bursts-placement-gate-more-controls-owner-default-pcie-share-075-and-035` (same binary, environment and reference process, idP1.full copied; A/A floor 0 in both processes) adds the other two controls:
+
+| control (quota=no, reference share 0.65) | common rows | flips | d_top1 p99 | d_top1 max |
+| --- | ---: | ---: | ---: | ---: |
+| share 0.55 | 1731 | 29 (1.68 %) | 0.2062 | 0.398 |
+| share 0.75 | 1735 | 32 (1.84 %) | 0.2196 | 0.822 |
+| share 0.35 (vanilla's) | 1782 | 32 (1.80 %) | 0.1932 | 0.594 |
+| worst control x 1.25 | | 2.31 % | 0.2745 | 1.027 |
+| T (every 2, 48) | 1788 | 31 (1.73 %) | 0.1915 | 0.796 |
+| TW (every 2, 96) | 1770 | 40 (2.26 %) | 0.2010 | 0.371 |
+
+**Verdict: both T and TW pass the control-relative rule against the worst of three ordinary placement changes** (T with margin on all three numbers, TW with 2.26 % against 2.31 % on the flip rate). The tier cadence
+allocates no VRAM, so the 256k floor of H4 does not apply. Not made a default: the quota/share default (H4) went in only after the e2e acceptance of the candidate, and a placement-class default is the owner's word. The profile
+change is two keys (`LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` = 2, `LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS` = 48, both under the allowed `LELEKA_ORIGINAL_SERVE_` prefix) in the three 5090 profiles. Job
+`decode-tier-swap-bursts-every1-swaps48-vs-every2-swaps48-vs-default-throughput-blocks` (arm T1: a burst of 48 swaps after every round, twice the throughput of T in bursts of the same size) is queued behind the e2e series.
 
 ## 6. Cumulative paired A/B: PLE rows on the chain + tier bursts T against the default
 
