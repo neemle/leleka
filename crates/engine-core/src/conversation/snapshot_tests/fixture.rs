@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn fixture.
+//! Methods of `Fx`: `new`, `unchanged`, `restore`, `reject` and 13 more.
+//! Functions: `fixture_geometry`, `fixture_session`, `fixture_checkpoint`, `fixture_image` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConversationCheckpoint, ConversationImageKey, ConversationKvReuse, ConversationView, HostMemory, IDX_BLOCK,
+    KvLayer, KvPool, KvTarget, ModelGeometry, Pools, RestoreOutcome, SavedConversation, SessionShape, SessionSpec,
+    SnapshotSession, StateRegion, checkpoint_validate, equal, kv_bytes, kv_region, kv_verify, session_sizes,
+    snapshot_bytes, snapshot_capture_bytes, snapshot_restore, snapshot_save, snapshot_validate, state_sizes,
+};
 use crate::conversation::model::ConvResult;
 use crate::conversation::state::StateSizes;
 

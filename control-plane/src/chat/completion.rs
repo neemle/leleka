@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn completion, fn error, fn create, impl Stream_for_Events, fn send,
-//! fn chunk ....
+//! Methods of `Adapter`: `base`, `push`, `done_marker`, `created` and 5 more. Implements `Stream for Events`.
+//! Functions: `append_message_text`, `collect_output`, `completion`, `error` and 8 more. Defines `Adapter`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AppState, Body, Context, Event, Events, Infallible, IntoResponse, Json, JsonRejection, MAX_EVENT, NativeEvents,
+    Pin, Poll, Request, Response, State, StatusCode, Stream, Value, call, finish, identity, json, mpsc, responses,
+    stream_response, to_bytes, usage,
+};
 
 /// The text of a message item is appended to `text`.
 fn append_message_text(item: &Value, text: &mut String) {

@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl ExpertPool.
+//! Methods of `ExpertPool`: `new`, `assemble`, `worker_count`, `new_shared` and 14 more.
+//! Split out of `rust_general_pool` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Batch, Condvar, CpuTopology, Diagnostic, Duration,
+    Error, ExpertPool, H, Instant, Job, Line, Mutex, NativeFormat, Ordering, PlanarJob, PoolAffinity, Result, Shared,
+    SingleScratch, SingleSplit, Split, UnsafeCell, alloc_with, cells, now_ms, thread,
+};
 
 impl ExpertPool {
     pub fn new(workers: i32, pin: bool, host_works: bool, affinity: PoolAffinity) -> Result<Self> {

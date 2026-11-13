@@ -3,8 +3,10 @@
 //! stager_matches_the_reference_packet_and_refuses_short_or_changed_sources,
 //! expert_map_validation_and_cpu_reference_pipeline.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArchiveView, EXPERT, GpuRows, KarLevelSelector, KarLevelsError, LevelPolicy, ScratchBudget, Spec, TensorClass,
+    archive, cpu_reference_mlp, expert_scratch, expert_tensor_name, finite_image, model, stage_window, uniform,
+};
 
 #[test]
 fn scratch_budget_reserves_releases_and_reports_reuse_peak() {

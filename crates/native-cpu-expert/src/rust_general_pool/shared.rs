@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Shared.
+//! Methods of `Shared`: `publish`, `claim`, `state`, `drain` and 5 more.
+//! Split out of `rust_general_pool` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Duration, Instant, Ordering, RELEASE_GPU_WAITS, Shared, now_ms};
 
 impl Shared {
     pub(super) fn publish(&self) {

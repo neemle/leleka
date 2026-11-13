@@ -1,8 +1,6 @@
-//! Moved out of the parent module by STRA-338: fn q_prescale, fn pow2f, fn f16_hi_lo, fn f16_round, fn f32_to_f16, fn
-//! f16_to_f32.
+//! Functions: `q_prescale`, `pow2f`, `f16_hi_lo`, `f16_round` and 4 more.
+//! Split out of `qsa_prompt_attention_select` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
 
 /// The q pre-scale the kernels apply before the hi/lo FP16 split (exact, power of two): returns `(qe, qup,
 /// qdown)` where `qm < 2^qe`, `qup = 2^(14-qe)`, `qdown = scale_log2 * 2^(qe-14)`; an all-zero q gives `qe = 0`.

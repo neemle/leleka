@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn stream_buffer_bytes, fn stream_buffer_bytes, fn
-//! with_test_stream_buffer.
+//! Functions: `stream_buffer_bytes`, `stream_buffer_bytes`, `with_test_stream_buffer`.
+//! Split out of `gguf` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Layout, fn kv_q4_bytes_per_head, fn valid_extent, fn layout, fn
-//! valid, fn region ....
+//! Methods of `Layout`: `sizes`.
+//! Functions: `kv_q4_bytes_per_head`, `valid_extent`, `geometry_ok`, `check_layout_inputs` and 12 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConvError, ConvResult, ConversationKv, IDX_BLOCK, KV_HYBRID, KV_ROTATED, KvLayer, KvPool, Layout, ModelGeometry,
+    PAGE_SIZE, Q4_0_BLOCK_BYTES, QsaDesc, StateRegion, add, fail, product,
+};
 
 impl Layout {
     /// Byte sizes in `ConversationKv` buffer order.

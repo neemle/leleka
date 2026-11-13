@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn fields, fn optional_text, fn local_refs, fn add_identity.
+//! Functions: `fields`, `optional_text`, `local_refs`, `add_identity` and 1 more.
+//! Split out of `runtime_tools` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{HashMap, Identity, TOOL_LIMIT, Value, alias};
 
 pub(super) fn fields<'a>(
     value: &'a Value,

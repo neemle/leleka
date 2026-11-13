@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn analyze, fn analyze_previously_verified.
+//! Functions: `analyze`, `recorded_archive_sha256`, `analyze_previously_verified`.
+//! Split out of `kar_quality` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    File, Manifest, Path, Report, SourceShards, VerifiedRangeDecoder, derived_mixed, prepare_preview, previous,
+    sample_records, stream_parts,
+};
 
 pub fn analyze(
     manifest: &Manifest,

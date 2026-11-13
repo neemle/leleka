@@ -1,7 +1,10 @@
 //! Part-by-part encoding of the streamed sharded preview (STRA-338 size-fn).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    File, Path, PathBuf, PreparedTensor, StagingDir, StreamedTensor, TensorDistortion, checked_offset, derived_mixed,
+    gguf, gguf_f32_stream, kar_codec, kar_sample, kar_stream_encode, open_shard, require_shard_unchanged,
+    spool_raw_f32, stream_parts, tensor_elements,
+};
 
 type Parts = [Vec<stream_parts::PartIdentity>];
 

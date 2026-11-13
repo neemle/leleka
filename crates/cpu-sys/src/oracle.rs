@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `block_bytes`, `aligned`, `unaligned`, `dequantize_mxfp4` and 3 more.
+//! Split out of `crate` to keep its files under the line limit.
 
 use super::{BLOCK_ELEMS, MXFP4_BLOCK_BYTES, Q8_0_BLOCK_BYTES};
 

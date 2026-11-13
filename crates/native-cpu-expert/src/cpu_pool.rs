@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl CpuPool, impl PendingBatch, impl Drop_for_PendingBatch,
-//! impl Drop_for_CpuPool.
+//! Methods of `CpuPool`: `new`, `workers`, `charged_bytes`, `admit` and 1 more. Methods of `PendingBatch`: `join`.
+//! Implements `Drop for PendingBatch`, `Drop for CpuPool`. Functions: `actor_main`, `serve`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedJob, CpuPool, Error, MAX_BATCH_BYTES, MAX_JOBS, PendingBatch, PhantomData, PreparedJob, Result, ffi, mpsc,
+    thread,
+};
 
 /// The actor thread: build the native pool, report its worker count (or the failure), then serve batches until the
 /// command channel closes or a native failure closes the coordinator.

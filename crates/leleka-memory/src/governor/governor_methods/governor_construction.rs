@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl Governor.
+//! Methods of `Inner`: `new`.
+//! Methods of `Governor`: `new`, `with_pressure`, `with_parts`, `with_page_locking` and 26 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AnyClock, Arc, AtomicBool, AtomicU8, AtomicU64, Census, Clock, Counters, GLOBAL, Governor, GovernorConfig,
+    HostFacts, Inner, Inventory, Ledger, Level, MIB, MemoryPressure, Monitor, Mutex, NONE, Ordering, Plan, Policy,
+    ProcPressure, ProcSource, Refusal, Sample, Transition, TransitionRecord, TrimStats, VecDeque, gib, lock,
+};
 
 impl Inner {
     fn new(cfg: GovernorConfig, src: impl MemoryPressure + 'static, clock: AnyClock) -> Self {

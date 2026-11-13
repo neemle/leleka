@@ -1,9 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl ConversationCheckpoint, impl ConversationKv, impl
-//! ConversationKvReuse, impl Default_for_SavedConversation, impl SavedConversation, impl
-//! ParkedConversation_for_SavedConversation ....
+//! Methods of `ConversationCheckpoint`: `bytes`. Methods of `ConversationKv`: `bytes`, `buffers`, `buffers_mut`.
+//! Implements `Default for SavedConversation`, `ParkedConversation for SavedConversation`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CheckpointKey, ConversationBuffer, ConversationCheckpoint, ConversationImageKey, ConversationKv,
+    ConversationKvReuse, ParkedConversation, SavedConversation, size_of,
+};
 
 impl ConversationCheckpoint {
     pub fn bytes(&self) -> usize {

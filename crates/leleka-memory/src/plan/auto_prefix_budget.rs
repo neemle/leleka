@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn auto_prefix_budget, fn explicit_prefix_budget.
+//! Functions: `auto_prefix_budget`, `explicit_prefix_budget`.
+//! Split out of `plan` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{MIB, Policy};
 
 /// The `auto` prefix budget recomputed from the memory available when the stack opens (after the expert bank and the
 /// other fixed items are really resident): the same rule as [`plan`] with `fixed = 0`.

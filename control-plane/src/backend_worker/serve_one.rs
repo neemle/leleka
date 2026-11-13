@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn serve_one, fn serve_one_inner.
+//! Functions: `serve_one`, `call_start`, `count_failed_start`, `answer_refused_start` and 5 more.
+//! Split out of `backend_worker` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Engine, GenerationCommand, Run, RwLock, Served, Started, WorkerStatus, api, fail_command, on_engine,
+    prepare, pump_events, watch,
+};
 
 /// One generation, from the contract request to the terminal event the HTTP layer sees, plus its record.
 pub(super) async fn serve_one(

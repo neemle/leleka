@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl RenderOptions, fn err, fn truthy, fn to_json,
-//! fn write_json_string, fn write_json ....
+//! Methods of `RenderOptions`: `new`. Functions: `err`, `truthy`, `to_json`, `write_json_string` and 13 more.
+//! Split out of `render` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{HarmonyError, Map, NESTED_INDENT, ONE_OF_DEFAULT_INDENT, RenderOptions, Value};
 
 impl RenderOptions {
     pub fn new(current_date: impl Into<String>) -> Self {

@@ -1,7 +1,6 @@
 //! `/ready` and `/status`: whether the engine can take a request, and the service status body.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AppState, Json, State, StatusCode, StatusResponse, WorkerState, WorkerStatus};
 
 pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<StatusResponse>) {
     let worker = *state.engine.worker.read().await;

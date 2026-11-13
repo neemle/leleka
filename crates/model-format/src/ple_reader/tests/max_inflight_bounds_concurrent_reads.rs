@@ -2,8 +2,10 @@
 //! keepalive_reads_a_table_page_when_idle_and_stops_after_the_window,
 //! a_failing_keepalive_turns_itself_off_not_the_reader, latency_ring_is_bounded ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AlignedBuf, Arc, AtomicU64, Duration, File, LATENCY_RING, Mem, Ordering, PAGE, PageSource, PleReader,
+    PleReaderConfig, cfg, io, oracle, probe_aligned_read, table, thread, xorshift,
+};
 
 #[test]
 fn max_inflight_bounds_concurrent_reads() {

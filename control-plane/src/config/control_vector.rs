@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl ControlVector.
+//! Methods of `ControlVector`: `engine_args`, `checked_mode`, `arguments`.
+//! Functions: `check_entry`, `read_vector`, `check_direction`, `check_directions`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ControlVector, ControlVectorFile, fs};
 
 use leleka_serving_policy::cvec::{Mode, VectorFile};
 

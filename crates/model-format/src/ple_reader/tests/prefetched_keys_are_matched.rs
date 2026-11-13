@@ -4,8 +4,7 @@
 //! a_dropped_ticket_and_a_failed_read_together_do_not_wedge_the_reader,
 //! a_source_that_panics_is_a_failed_read_not_a_hang.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, Mem, PleReader, PleReaderConfig, cfg, flaky_reader, oracle, row_on_page, table, within};
 
 struct Case {
     name: &'static str,

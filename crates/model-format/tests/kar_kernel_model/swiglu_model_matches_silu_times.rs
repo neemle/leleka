@@ -1,8 +1,10 @@
 //! Tests of mod by topic (moved out of the test file by STRA-338):
 //! swiglu_model_matches_silu_times_up_and_flags_nonfinite, windows_beyond_four_gib_elements_use_exact_u64_addressing.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    KarNestedRecord, MAX_LEVEL, MIN_LEVEL, Rng, STATUS_BAD_ARGUMENT, STATUS_NONFINITE_OUTPUT, VirtualArchive,
+    assert_bits_eq, direct_element, kernel_decode, kernel_swiglu, plan_window, round_up,
+};
 
 #[test]
 fn swiglu_model_matches_silu_times_up_and_flags_nonfinite() {

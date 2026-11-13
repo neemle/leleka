@@ -1,7 +1,6 @@
 //! The upstream terminator fixture, undeclared tools, and a call closed by its wrapper.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Options, Segment, Value, call, calls_of, json, parse_complete, parse_with, stream};
 
 #[test]
 fn parses_upstream_terminator_fixture_without_truncating_content() {

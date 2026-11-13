@@ -1,4 +1,4 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Unit tests of `pressure`.
 
 use super::*;
 use crate::plan::GIB;

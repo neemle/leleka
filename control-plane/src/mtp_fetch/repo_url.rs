@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn repo_url, fn json_indent1, fn check_range, fn sha256_of.
+//! Functions: `repo_url`, `json_indent1`, `check_range`, `sha256_of`.
+//! Split out of `mtp_fetch` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Digest, File, Path, Read, Result, Serialize, Sha256};
 
 pub(super) fn repo_url(revision: &str) -> String {
     format!("https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/{revision}/")

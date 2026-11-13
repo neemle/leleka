@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl RopeScalingType, impl Default_for_RopeKernelArgs, impl
-//! RopeScalingError, impl fmt_Display_for, impl std_error_Error, impl Default_for_RopeScaling ....
+//! Methods of `RopeScalingType`: `name`, `parse`. Methods of `RopeScalingError`: `reason`.
+//! Implements `Default for RopeKernelArgs`, `Display for RopeScalingError` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DEFAULT_FREQ_BASE, PI, RopeKernelArgs, RopeScaling, RopeScalingError, RopeScalingType, RopeTableError,
+    TRAINED_CONTEXT, fmt,
+};
 
 impl RopeScalingType {
     pub fn name(self) -> &'static str {

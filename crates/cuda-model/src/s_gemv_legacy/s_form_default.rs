@@ -1,8 +1,9 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_SForm, impl Kernel, impl Error, fn grid_for, fn
-//! ceil_div, fn group_shift_of ....
+//! Methods of `Kernel`: `entry`. Methods of `Error`: `message`. Implements `Default for SForm`.
+//! Functions: `sgemv_entry`, `sgemv_split_entry`, `sgemv_q8k_entry`, `sgemv_q8k_split_entry` and 14 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Codebook, Error, Kernel, Launch, Plan, Q8_0_BLOCK_ELEMS, Q8K_BLOCK_ELEMS, S2_FAST_MAX_SHARED_HALVES, S2_QK, SForm,
+};
 
 impl Default for SForm {
     fn default() -> Self {

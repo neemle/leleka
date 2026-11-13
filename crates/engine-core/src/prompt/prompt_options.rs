@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl PromptOptions, fn request_capacity, fn choose_auto_capacity, impl
-//! PromptPlan, impl Iterator_for_PromptPlan, fn drive.
+//! Methods of `PromptOptions`: `original_mode17`.
+//! Methods of `PromptPlan`: `new_in_context`, `new`, `prompt`, `next_segment` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DriveError, DriveSummary, PlanError, PlanLimits, PromptAction, PromptOptions, PromptPath, PromptPlan, PromptRunner,
+    Result, ResumePoint,
+};
 
 impl PromptOptions {
     pub const fn original_mode17(context_tokens: usize) -> Self {

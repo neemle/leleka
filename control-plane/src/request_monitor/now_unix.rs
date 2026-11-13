@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn now_unix, fn seconds, fn append_clipped, fn clipped.
+//! Functions: `now_unix`, `seconds`, `append_clipped`, `clipped`.
+//! Split out of `request_monitor` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CAP, Instant, SystemTime, UNIX_EPOCH};
 
 pub(super) fn now_unix() -> f64 {
     SystemTime::now()

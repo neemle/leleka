@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Shared (2).
+//! Methods of `Shared`: `wait_done`, `quantize_lanes`. Functions: `quantize_native_lane`.
+//! Split out of `rust_general_pool` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Duration, Instant, Job, NativeFormat, Ordering, Result, Shared, Split};
 
 impl Shared {
     pub(super) fn wait_done(&self, n: usize) {

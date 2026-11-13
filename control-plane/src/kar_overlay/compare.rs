@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn compare, fn write_comparison, fn parse_digest, fn hash_file.
+//! Methods of `Comparer`: `compare_all`, `compare_record`, `stream_errors`, `decode_chunk`.
+//! Methods of `SourcePair`: `identity_differs`, `offsets_differ`. Implements `Default for ErrorSums`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BaseProvenance, CandidateSource, ComparedRecord, Comparison, Digest, File, HashMap, HashSet, Location, Manifest,
+    OverlayProvenance, OverlayRecord, Path, Read, Sha256, add_locations, candidate_source, gguf, index_by_name, kar,
+    read_json, shape_elements, sidecar_of, sorted_manifest_files, write_provenance,
+};
 
 /// Compare complete selected tensors against the verified source bytes.
 /// The large base archive is assumed unchanged since its earlier full verify;

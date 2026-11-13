@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn write_archive, fn write_archive_consuming_files.
+//! Functions: `write_archive`, `write_archive_consuming_files`.
+//! Split out of `kar_writer` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Path, SourceIdentity, Tensor, TensorData, kar, write_archive_inner};
 
 pub fn write_archive(
     destination: &Path,

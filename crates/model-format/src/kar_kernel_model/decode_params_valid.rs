@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn decode_params_valid, fn decode_grid, fn kernel_decode, fn
-//! kernel_multiply, fn kernel_swiglu, fn stage_packet.
+//! Methods of `MultiplyDims`: `new`.
+//! Functions: `decode_params_valid`, `level_and_count_ok`, `group_ok`, `layout_ok` and 12 more. Defines `MultiplyDims`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BLOCK_THREADS, BOOK_REGION_BYTES, DecodeParams, MAX_COLUMNS, MAX_LEVEL, MAX_RANGE_ELEMENTS, MAX_SWIGLU_VALUES,
+    MAX_TOKENS, MIN_LEVEL, NAN_BITS, Result, STATUS_BAD_ARGUMENT, STATUS_NONFINITE_INPUT, STATUS_NONFINITE_OUTPUT,
+    WindowPlan, f16_to_f32, le16, le32, nonfinite_f16, reject,
+};
 
 /// The argument guard at the top of `leleka_kar_decode_levels_f32`. It runs in
 /// 64-bit arithmetic before any packet byte is read, so a corrupt parameter

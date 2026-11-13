@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn kv_save, fn kv_validate, fn kv_restore, impl Verifier.
+//! Methods of `Verifier`: `compare`, `failure`.
+//! Functions: `set_geometry`, `reusable_prefix`, `capture_buffer`, `capture_layer` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConvError, ConvResult, ConversationKv, IDX_BLOCK, KvLayer, KvPool, KvTarget, Layout, ModelGeometry, PAGE_SIZE,
+    QsaDesc, RingBlocks, StateMemory, StateRegion, Verifier, fail, layout, region, transfer_err, valid,
+};
 
 /// Record the geometry of the layout in the image.
 fn set_geometry(image: &mut ConversationKv, l: &Layout, g: &ModelGeometry) {

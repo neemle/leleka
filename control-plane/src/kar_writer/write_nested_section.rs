@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn write_nested_section, fn validate_shape, fn validate_nested_slices,
-//! fn push_cstr, fn round_up, fn nested_layout.
+//! Functions: `write_nested_section`, `spool_layout`, `create_new_file`, `spool_entry` and 14 more.
+//! Defines `NestedGeometry`, `NestedSlices`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, File, NestedLayout, OpenOptions, Path, Placed, Read, SectionSummary, Seek, SeekFrom, Sha256, Tensor,
+    TensorData, fs, validate_nested_file, write_section,
+};
 
 /// The nesting parameters of one tensor: its group size, nesting flag, plane range and level count.
 #[derive(Clone, Copy)]

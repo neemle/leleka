@@ -1,7 +1,13 @@
-//! Moved out of the parent module by STRA-338: fn prepare.
+//! Methods of `PreviewPlan`: `load`, `require_supported`, `encode_tensors`, `count_tensor` and 7 more.
+//! Functions: `prepare`, `require_source_limits`, `derive_identity`, `preview_source_name` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DerivedIdentity, Digest, File, MAX_SOURCE_BYTES, MAX_TENSOR_ELEMENTS, MAX_TENSORS, Path, PathBuf, PreparedTensor,
+    PreviewKind, PreviewSummary, Sha256, SourceTensorRef, StagingDir, checked_offset, decode_source_tensor,
+    derived_iq3, derived_mixed, encode_preview_tensor, f32_digest, f32_from_le, gguf, hash_file, kar_writer,
+    nested_tensors, provenance_value, read_raw_tensor, require_levels, staging_dir, tensor_elements,
+    write_sibling_provenance,
+};
 
 pub(super) fn prepare(
     source_path: &Path,

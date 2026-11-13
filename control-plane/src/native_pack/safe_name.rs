@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn safe_name, fn align, fn form, fn expert, fn shards.
+//! Functions: `safe_name`, `align`, `form`, `expert` and 6 more.
+//! Split out of `native_pack` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{HashSet, Path, Result, Shard, gguf, model};
 
 pub(super) fn safe_name(name: &str) -> bool {
     !name.is_empty()

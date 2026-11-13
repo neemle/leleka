@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn expert_layout, fn kind_name, fn bf16_round_nearest_even,
-//! impl Error64, fn values_of, fn stream_f32.
+//! Methods of `Table`: `push_layer`. Methods of `Error64`: `new`, `note`.
+//! Functions: `expert_layout`, `index_tensors`, `expert_layer`, `blob_bytes` and 9 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, Error64, File, Layout, Result, Shard, expert, gguf, gguf_f32_stream};
 
 type Tensors<'a> = BTreeMap<&'a str, (usize, &'a gguf::TensorInfo)>;
 type Roles<'a> = [(usize, &'a gguf::TensorInfo); 3];

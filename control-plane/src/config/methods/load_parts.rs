@@ -1,8 +1,7 @@
 //! The values `Config::load_with_path` computes between reading the file and building the `Config`.
 
 use super::load_sections::{EngineSection, Limits};
-#[allow(unused_imports)]
-use super::*;
+use super::{Config, Duration, FileConfig, PathBuf};
 
 /// The runtime block and the tokenizer and gpt-oss settings that depend on the engine section.
 pub(super) struct EngineSide {

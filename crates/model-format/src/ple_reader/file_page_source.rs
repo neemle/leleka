@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PageSource_for_File, impl fmt_Display_for, impl std_error_Error, fn
-//! err, impl PleReaderConfig, impl ReaderStats ....
+//! Methods of `PleReaderConfig`: `new`. Methods of `ReaderStats`: `percentile`.
+//! Implements `PageSource for File`, `Display for PleError` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

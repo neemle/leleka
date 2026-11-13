@@ -4,8 +4,7 @@
 //! a_failed_restore_transfer_is_fatal_to_the_request,
 //! switching_steering_invalidates_checkpoints_and_isolates_parked_images ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ConversationImageKey, DeviceEngine, ReplayedRequest, TURN, chat, gen_tokens, options, world};
 
 #[test]
 fn the_byte_budget_and_slot_limit_evict_oldest_first() {

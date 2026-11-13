@@ -1,7 +1,8 @@
-//! Moved out of the parent module by STRA-338: fn load_experts, fn load_experts_ranges, fn read_up_to.
+//! Methods of `LoadShared`: `fill`.
+//! Functions: `load_experts`, `load_experts_ranges`, `load_failure`, `carve_windows` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use std::fmt::Write as _;
+use super::{ExpertLayout, FNV_SEED, LoadStats, ReadPlan, fnv1a64};
 
 /// `load_experts`: `layers` uniform ranges of `blobs_per_layer * blob_bytes`.
 #[cfg(unix)]

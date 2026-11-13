@@ -1,8 +1,10 @@
 //! Stages of the sampled analysis that reuses a prior full verification: provenance checks and
 //! the rebuilt source identity and part layout.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    File, HashMap, Manifest, Path, Provenance, ProvenancePart, ProvenancePartition, ProvenanceShard, ProvenanceTensor,
+    derived_mixed, gguf, kar, parse_digest, stream_parts,
+};
 use crate::model::ModelFile;
 
 type Groups = Vec<Vec<stream_parts::PartIdentity>>;

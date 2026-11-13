@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn adapt, fn stream_response.
+//! Methods of `Blocks`: `event`, `message_start`, `open_text`, `text_delta` and 4 more.
+//! Functions: `adapt`, `stream_response`. Defines `Step`, `Blocks`.
 
 #[allow(unused_imports)]
 use super::*;

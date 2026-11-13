@@ -1,7 +1,13 @@
-//! Moved out of the parent module by STRA-338: impl VerifiedKarPleArtifact.
+//! Methods of `VerifiedKarPleArtifact`: `verify`, `verify_sparse`, `verify_with`, `serve_extents` and 14 more.
+//! Split out of `kar` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArchiveView, Extent, FanOut, File, KarError, KarImmutableSource, KarInspection, KarPlePartProvenance,
+    KarPleProfile, KarPleRowPacket, KarPleRowReader, KarStartupRead, KarTensorSource, KarTrust, PLE_ROWS, ROW_HANDLES,
+    VerifiedKarPleArtifact, VerifiedPart, digest_extents, extents, extents_bytes, extents_cover,
+    identity_recheck_enabled, independent_handles, is_unlinked, normalize_extents, read_region, read_rows_parallel,
+    typed, u16_at, u64_at,
+};
 
 mod verify;
 use verify::verify_archive;

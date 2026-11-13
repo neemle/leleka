@@ -5,8 +5,10 @@ use std::{ops::ControlFlow, pin::Pin};
 use leleka_serving_policy::{reasoning::BudgetTracker, watchdog};
 use tokio::time::Sleep;
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AsyncWriteExt, BufReader, ChildStdin, Done, Duration, Event, Generate, GenerationCommand, RwLock, STALL_PREFIX,
+    STOP_DRAIN_TIMEOUT, WorkerStatus, combine_done, deliver, finish, send_failure, wire,
+};
 
 /// Write one protocol frame to the engine and flush it.
 pub(super) async fn write_frame(pipe: &mut ChildStdin, bytes: &[u8]) -> Result<(), String> {

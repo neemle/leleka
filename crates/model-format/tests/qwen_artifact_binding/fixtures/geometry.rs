@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn geometry, fn byte_len, fn logical_indexes, fn index.
+//! Methods of `TensorTable`: `add`, `add_rows`, `add_layer`, `assign_offsets`.
+//! Functions: `geometry`, `byte_len`, `logical_indexes`, `index`. Defines `Row`, `TensorTable`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, FORMATS, Summary, TensorIndex, TensorInfo};
 
 pub fn geometry(kind: u32) -> (u64, u64) {
     let &(_, elements, bytes) = FORMATS.iter().find(|x| x.0 == kind).unwrap();

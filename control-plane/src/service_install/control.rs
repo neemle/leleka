@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn control, fn active_pid, fn run.
+//! Methods of `Managed`: `open`, `recheck`, `drain_or_resume`, `stop_unit` and 2 more.
+//! Functions: `control`, `controlled`, `admit`, `active_pid` and 5 more. Defines `Managed`.
 
 #[allow(unused_imports)]
 use super::*;

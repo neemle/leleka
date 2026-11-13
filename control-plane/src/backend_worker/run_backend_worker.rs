@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn run_backend_worker, fn refresh_prefix_view, fn trigger_cancel,
-//! fn fail_command.
+//! Functions: `run_backend_worker`, `refresh_prefix_view`, `trigger_cancel`, `fail_command`.
+//! Split out of `backend_worker` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AttachLoop, BackendWorkerConfig, Engine, GenerationCommand, Mutex, RwLock, WorkerInbox, WorkerStatus, api,
+    on_engine, send_failure, watch,
+};
 
 pub async fn run_backend_worker(
     backend: Box<dyn api::Backend>,

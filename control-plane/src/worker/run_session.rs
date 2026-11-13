@@ -1,8 +1,11 @@
 //! One engine process from spawn to exit: start, wait for READY, then serve requests and control messages.
 
 use super::engine_io::{EngineLines, EnginePipes, generate_within_deadline, spawn_engine};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AsyncBufReadExt, BufReader, Child, ChildStdin, Control, Duration, GenerationCommand, LoadReply, RwLock,
+    STALL_PREFIX, SessionExit, WorkerConfig, WorkerState, WorkerStatus, mpsc, oneshot, parse_ready,
+    reconfigure_unavailable, send_failure, stop, stop_active, terminate, timeout, update, watch,
+};
 
 /// The command parked in the inbox, or else the next one from the queue.
 async fn next_command(

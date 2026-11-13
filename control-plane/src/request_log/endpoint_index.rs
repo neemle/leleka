@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn endpoint_index, fn session_tag, fn classify_error,
-//! fn class_of_status, impl ReqCtx, impl Drop_for_ReqCtx ....
+//! Methods of `ReqCtx`: `new`, `with`, `id`, `set_stream` and 7 more.
+//! Implements `Drop for ReqCtx`, `Debug for ObsHandle` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use std::fmt::Write as _;
+use super::{
+    Arc, Digest, Done, DoneInfo, Finish, HeaderMap, Live, Mutex, ObsHandle, Record, ReqCtx, SESSION_HEADERS, Sha256,
+};
 
 pub fn endpoint_index(path: &str) -> usize {
     match path {

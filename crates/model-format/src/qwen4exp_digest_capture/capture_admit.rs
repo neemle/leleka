@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn capture_admit, fn provisional_descriptor.
+//! Functions: `capture_admit`, `expert_tensor_name`, `provisional_descriptor`.
+//! Split out of `digest_capture` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BankDescriptor, FUTURE_HEADROOM, LayerRole, ResidentExpertSourceError, ResolvedTensor, SOURCE_CAP, TensorIndex,
+    TensorRole, checked_descriptor,
+};
 
 pub(super) fn capture_admit(capacity: usize, future: usize, available: usize) -> Result<(), ResidentExpertSourceError> {
     let headroom = usize::try_from(FUTURE_HEADROOM).map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;

@@ -2,8 +2,7 @@
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Body, Bytes, Gateway, InFlight, IntoResponse, Response, StatusCode, StreamExt, Terminal, Value, error};
 use std::pin::Pin;
 
 /// The state a relayed stream threads from chunk to chunk.

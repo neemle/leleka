@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn u16, fn u32, fn format_bytes, fn factor, fn decode, fn decoded ....
+//! Functions: `u16`, `u32`, `format_bytes`, `factor` and 17 more.
+//! Split out of `rust_iq` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

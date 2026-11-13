@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl Backend_for_ScriptedEngine.
+//! Implements `Backend for ScriptedEngine`. Functions: `check_loadable`, `admit`, `claim_slot`, `next_script`.
+//! Split out of `scripted` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActiveGeneration, Arc, AtomicBool, Backend, BackendCapabilities, BackendError, BackendIdentity, ErrorCode,
+    GenerationRequest, GenerationSink, GenerationStream, LoadedModel, ModelDescriptor, Ordering, RuntimeConfig, Script,
+    ScriptedEngine, Shared, Step, SupportedModelTuple, error, handle_name, play, thread,
+};
 
 impl Backend for ScriptedEngine {
     fn identity(&self) -> BackendIdentity {

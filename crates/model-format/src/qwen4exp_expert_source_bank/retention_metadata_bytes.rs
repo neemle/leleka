@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn retention_metadata_bytes, impl fmt_Display_for, impl
-//! Error_for_ResidentExpertSourceError, fn checked_descriptor, fn slot, fn memory_available ....
+//! Methods of `ResidentExpertBank`: `note_copy`, `report`, `tensor`.
+//! Implements `Display for ResidentExpertSourceError`, `Error for ResidentExpertSourceError`.
 
 #[allow(unused_imports)]
 use super::*;

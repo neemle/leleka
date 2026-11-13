@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn dispatch, fn cancelled, fn fmt_g.
+//! Functions: `dispatch`, `answer_request`, `cancelled`, `fmt_g`.
+//! Split out of `mcp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, AsyncMutex, AsyncWriteExt, Cancel, ChildStdin, HashMap, Mutex, Slot, Value, json};
 
 /// A message from the server: answers go to the waiting call; its own requests get `ping` answered
 /// and anything else "method not supported" (this client offers no client features); notifications

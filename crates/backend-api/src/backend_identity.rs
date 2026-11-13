@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl BackendIdentity, impl ModelDescriptor, impl BackendCapabilities,
-//! impl fmt_Display_for, impl std_error_Error, impl fmt_Display_for ....
+//! Methods of `BackendIdentity`: `supports_current_api`. Methods of `ModelDescriptor`: `validate`.
+//! Implements `Display for ContractError`, `Error for ContractError` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicBool, BACKEND_API_VERSION, BackendCapabilities, BackendError, BackendIdentity, ContractError, ErrorCode,
+    EventSender, FinishReason, GenerationEvent, GenerationSink, GenerationStream, GenerationTerminal, ModelDescriptor,
+    Mutex, Ordering, RecvError, SendError, StreamError, TrySendError, Usage, fmt, mpsc,
+};
 
 impl BackendIdentity {
     pub fn supports_current_api(&self) -> bool {

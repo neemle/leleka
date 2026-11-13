@@ -1,7 +1,9 @@
-//! Moved out of the parent module by STRA-338: impl PrefixStore.
+//! Methods of `PrefixStore`: `new`, `config`, `stats`, `bytes` and 26 more.
+//! Split out of `prefix_store` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ByteSize, CHAIN_SEED, HashMap, HashSet, Match, Node, PrefixStore, Stats, StoreConfig, chain_step, decayed,
+};
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn new(cfg: StoreConfig) -> Self {

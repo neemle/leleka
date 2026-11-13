@@ -1,8 +1,11 @@
 //! The loop of one generation: what wakes the worker (the engine's events, the deadlines, the client going away,
 //! the shutdown) and what each wake-up does, ending with the terminal event for the HTTP layer.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BackendWorkerConfig, Cancel, Conclusion, Duration, Engine, Event, GenerationCommand, Instant, RwLock,
+    STOP_LITERALS, Served, WorkerStatus, api, conclude, deliver, fail_command, mpsc, text_tokens, trigger_cancel,
+    watch,
+};
 
 type Item = Option<Result<api::GenerationEvent, api::StreamError>>;
 

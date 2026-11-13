@@ -7,7 +7,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
-use super::{ShardIdentity, ShardedIdentity, TensorIdentity, stream::fingerprint_inner};
+use super::{ShardIdentity, ShardedIdentity, TensorIdentity, fingerprint_inner};
 use crate::model::{Manifest, ModelFile};
 
 /// The sharded stream orders GGUF files by byte-wise filename, then tensors

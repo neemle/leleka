@@ -1,8 +1,10 @@
 //! The stages of `Backend::capabilities`, `start_generation` and `reconfigure` that need the connection or the
 //! attached identity.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Attached, GrpcBackend, Mutex, RuntimeClient, RuntimeGeneration, SocketAddr, api, convert, error, from_status,
+    log_status, proto,
+};
 
 impl GrpcBackend {
     /// One snapshot read over the connection we have, or one of its own: `None` when the runtime is unreachable.

@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn encode_preview_tensor, fn verify_iq3, fn verify_mixed, fn
-//! verify_sharded, fn verify_sharded_streamed, fn verify_sharded_streamed_ple ....
+//! Methods of `Quantized`: `fit`, `plane_refs`, `book_refs`, `relative_l2` and 1 more.
+//! Functions: `relative_l2_error`, `prepared_tensor`, `encode_preview_tensor`, `verify_iq3` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Manifest, PartLimits, Path, PreparedTensor, PreviewKind, StreamPolicy, derived_mixed, kar, kar_codec, kar_writer,
+    plan_verified_parts, require_sharded_header, require_sharded_provenance, require_sharded_sources, stream_parts,
+    verify_derived,
+};
 
 /// The calibrated planes of one tensor, before they are written as a section.
 struct Quantized {

@@ -1,8 +1,14 @@
-//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact, impl ProvisionalExpertSource, impl
-//! IncrementalCapture.
+//! Methods of `Qwen4ExpArtifact`: `open_shard0_with_expert_capture`, `adopt_resident_expert_capture`, `check_capture...
+//! Methods of `ProvisionalExpertSource`: `test_cells`, `test_bytes`, `test_discarded`, `test_memory` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BANKS, Bank, BindingError, CapturedTensor, Cell, FUTURE_HEADROOM, FUTURE_OWNERS, File, IncrementalCapture,
+    IncrementalTensor, Path, ProvisionalExpertSource, Qwen4ExpArtifact, Rc, ResidentExpertBank,
+    ResidentExpertSourceError, ResidentExpertSourceReport, SOURCE_CAP, VerifiedGgufFile, capture_admit,
+    checked_descriptor, gguf, memory_available, retention_metadata_bytes, slot,
+};
+#[cfg(test)]
+use super::{BankDescriptor, LayerRole, TensorIndex, TensorRole};
 
 impl Qwen4ExpArtifact {
     /// Same-FD full digest/index, with non-consumable optional expert capture.

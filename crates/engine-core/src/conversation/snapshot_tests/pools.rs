@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Pools.
+//! Methods of `Pools`: `new`, `register`, `image`. Functions: `mark_present`.
+//! Split out of `snapshot_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConversationKv, HostMemory, IdxKind, KvLayer, KvPool, ModelGeometry, Pools, QsaDesc, StateRegion, kv_region,
+    q4_per_head,
+};
 
 /// The buffers a state of `format` (0 fp16, 1 INT8, 2 Q4_0) has, and the indexer's.
 fn mark_present(st: &mut QsaDesc, format: i32) {

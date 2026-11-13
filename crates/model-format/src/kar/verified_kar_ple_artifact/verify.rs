@@ -1,7 +1,10 @@
 //! The checks `VerifiedKarPleArtifact::verify_with` runs on an inspected archive.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Extent, File, KarError, KarInspection, KarPlePartProvenance, KarPleProfile, KarStartupRead, KarTensorSource,
+    KarTrust, VerifiedPart, digest_extents, extents, extents_bytes, extents_cover, identity_recheck_enabled,
+    is_unlinked, normalize_extents, read_region, typed, u16_at, u64_at,
+};
 
 type FileIdentity = crate::verify_stamp::FileIdentity;
 

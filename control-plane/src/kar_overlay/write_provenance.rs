@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn write_provenance.
+//! Functions: `write_provenance`.
+//! Split out of `kar_overlay` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{OpenOptions, Path, Write, fs};
 
 pub(super) fn write_provenance(path: &Path, value: &serde_json::Value) -> Result<(), String> {
     let mut file = OpenOptions::new()

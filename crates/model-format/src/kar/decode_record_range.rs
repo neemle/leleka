@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn decode_record_range.
+//! Functions: `decode_record_range`, `decode_raw`, `decode_window`, `decode_nested` and 3 more. Defines `Window`.
+//! Split out of `kar` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DecodeSource, ElementRange, File, RECORD_BYTES, ScalarDecoder, read_region, u16_at, u32_at, u64_at};
 
 pub(super) fn decode_record_range(
     file: &mut File,

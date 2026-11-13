@@ -1,7 +1,10 @@
 //! The candidate loop and the overlay archive writer behind `prepare`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BaseProvenance, Candidate, CandidateSource, Candidates, File, HashMap, HashSet, Location, Path, PathBuf,
+    PendingArchive, Prepared, Staging, Summary, candidate_source, gguf_f32_stream, hash_file, kar, kar_codec,
+    kar_sample, kar_stream_encode, kar_writer, parse_digest, shape_elements, write_provenance,
+};
 
 /// What the candidate loop reads: the policy, the base provenance, the GGUF tensor locations and the base directory.
 pub(super) struct Encoder<'a> {

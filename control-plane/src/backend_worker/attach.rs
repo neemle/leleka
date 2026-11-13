@@ -1,8 +1,11 @@
 //! The attach loop of the backend worker: wait for the engine to load the model, serve requests and control
 //! messages while it is there, and attach again when it is lost.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, BackendWorkerConfig, Context, Control, Engine, GenerationCommand, Instant, LoadReply, RwLock, Served,
+    WorkerInbox, WorkerState, WorkerStatus, api, mpsc, on_engine, refresh_prefix_view, send_failure, serve_one, update,
+    watch,
+};
 
 /// How a stretch of serving ended.
 pub(super) enum Flow {

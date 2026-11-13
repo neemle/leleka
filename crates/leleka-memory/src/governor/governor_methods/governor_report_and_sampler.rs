@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Governor (4).
+//! Methods of `Governor`: `report`, `gate_json`, `config_json`, `caches_json` and 6 more.
+//! Functions: `nap`, `host_json`, `process_json`, `counters_json`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Counters, Duration, Governor, HostFacts, Inner, Level, Monitor, NONE, Ordering, PUBLISHED, Policy, SamplerGuard,
+    json, lock,
+};
 
 impl Governor {
     // ---- report -----------------------------------------------------------------------------------------------

@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl VerifiedGgufFile.
+//! Methods of `VerifiedGgufFile`: `open`, `index`, `duplicate_descriptor`, `artifact_sha256` and 10 more.
+//! Functions: `verify_digest`, `record_stamp`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, File, MetadataSnapshot, Path, QWEN4EXP_BINDING_KEYS, Result, Sha256, TensorIndex, TokenizerMetadata,
+    VerifiedGgufFile, ensure_size, open_regular_file, parse_artifact_digest, read_file_span_into, read_index_file,
+    read_metadata_snapshot, read_split_metadata_snapshot, sha256_pipelined, stream_file_span,
+};
 
 /// `VerifiedGgufFile` as a `WeightSource` (private fields: the impl must live below `gguf`).
 mod port;

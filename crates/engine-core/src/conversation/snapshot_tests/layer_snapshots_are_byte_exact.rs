@@ -3,8 +3,12 @@
 //! validation_rejects_before_any_device_write_and_faults_are_fatal,
 //! checkpoint_save_restore_round_trips_through_host_memory ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConversationCheckpoint, ConversationKv, Fixture, HYBRID, HostMemory, IDX_BLOCK, IdxKind, KV_F16, KV_INT8, KV_Q4,
+    KV_VALUE_INT8, KvLayer, KvPool, KvTarget, ModelGeometry, Pools, SessionShape, SessionSpec, StateRegion,
+    assert_image, assert_kv, checkpoint_restore, checkpoint_save, fixture, full_session, golden_state, kv_bytes,
+    kv_level, kv_region, kv_save, session_sizes, state_sizes,
+};
 
 #[test]
 fn layer_snapshots_are_byte_exact_across_formats_and_residency_modes() {

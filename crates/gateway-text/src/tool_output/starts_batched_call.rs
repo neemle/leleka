@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn starts_batched_call, fn parse_call, fn starts_next_call, fn
-//! patch_shell, impl PatchShell, impl Kinds.
+//! Methods of `Wrapping`: `wrapped`, `bare`.
+//! Methods of `CallScan`: `new`, `skip_space`, `step`, `close_function` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Kinds, Map, Notes, Options, PatchShell, Segment, Value, find_parameter_end, is_declared, is_tool_name, json,
+    parameter_value, read_opener,
+};
 
 /// Whether `tail` (after a call's `</function>`) opens another call in the same wrapper (`Options::recovery`).
 pub(super) fn starts_batched_call(tail: &str, tools: &[Value]) -> bool {

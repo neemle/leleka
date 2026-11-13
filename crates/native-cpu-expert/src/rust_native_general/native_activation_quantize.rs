@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_NativeActivation, impl NativeActivation, fn
-//! native_gu_rows, fn native_down_rows, fn gu_multi_route, fn group_dot ....
+//! Methods of `NativeActivation`: `quantize`, `encoded_bytes`, `check`, `raw`.
+//! Implements `Default for NativeActivation`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DotPolicy, DotRoute, EncodedRow, Error, Kind, NativeActivation, NativeFormat, Result, check_gu, check_rows,
+    group_dot_bytes_policy,
+};
 
 impl<const BYTES: usize> Default for NativeActivation<BYTES> {
     fn default() -> Self {

@@ -1,7 +1,9 @@
 //! Liveness, lifecycle (drain/resume) and `GET /metrics`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AppState, HeaderMap, HealthResponse, IntoResponse, Json, RawQuery, Response, State, StatusCode, WorkerState,
+    metrics_document,
+};
 
 pub(super) async fn health() -> Json<HealthResponse> {
     Json(HealthResponse { status: "ok" })

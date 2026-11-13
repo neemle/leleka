@@ -1,8 +1,7 @@
 //! The engine section of the config as `Config::read_engine` reads it: the knobs of the main worker, the worker
 //! itself, and the pool of extra workers. Same messages, same order as when it was one function.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Duration, FileConfig, FileEngine, FileExtraWorker, OsString, WorkerConfig, optional_env};
 
 /// The numbers and arguments of the main worker, each already checked against its range.
 pub(super) struct Knobs {

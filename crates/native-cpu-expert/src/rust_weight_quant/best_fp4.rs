@@ -1,8 +1,8 @@
-//! Moved out of the parent module by STRA-338: fn best_fp4, fn fp4, fn ternary, fn pack_k2, fn q2k, fn pack_scale3 ....
+//! Functions: `best_fp4`, `fp4`, `ternary`, `tq2_levels` and 15 more.
+//! Split out of `rust_weight_quant` to keep its files under the line limit.
 
 use super::nearest::{Qkx, Search, sum_sq};
-#[allow(unused_imports)]
-use super::*;
+use super::{FP4, Kind, e8_half, h, max_signed, nearest, pack_ue4, put_h, q3, qkx, qp, qx, ue4};
 
 pub(super) fn best_fp4(x: f32, d: f32) -> u8 {
     let mut best = 0;

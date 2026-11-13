@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl SpecStats.
+//! Methods of `SpecStats`: `record`, `line`.
+//! Split out of `adaptive` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{MAX_T, RoundFlags, SpecStats};
 
 impl SpecStats {
     pub fn record(&mut self, t: usize, accepted: usize, flags: RoundFlags, ms: f64) {

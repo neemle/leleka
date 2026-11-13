@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Cursor, fn value, fn parse_gguf, impl Default_for_Options, fn
-//! strtol.
+//! Methods of `Cursor`: `take`, `u32`, `u64`, `string`. Implements `Default for Options`.
+//! Functions: `value`, `skip_array`, `parse_gguf`, `read_header` and 4 more. Defines `Info`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cursor, Mode, Options, VectorFile, VectorTensor};
 
 impl<'a> Cursor<'a> {
     pub(super) fn take(&mut self, n: usize) -> Result<&'a [u8], String> {

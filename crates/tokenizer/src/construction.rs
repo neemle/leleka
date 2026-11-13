@@ -1,7 +1,9 @@
 //! The tokenizer value: loading from assets or a vocabulary, the segment cache and the special tokens.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Config, DecodeTable, HashMap, LiteralMarks, LiteralMatcher, Path, QWEN35_PATTERN, Regex, Result, byte_alphabet,
+    cache, fast, fs, literal_matcher, pair_key,
+};
 
 pub struct Tokenizer {
     pub(super) vocab: HashMap<String, u32>,

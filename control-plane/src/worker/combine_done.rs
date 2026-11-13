@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn combine_done, fn generate, fn deliver.
+//! Functions: `combine_done`, `generate`, `deliver`.
+//! Split out of `worker` to keep its files under the line limit.
 
 use super::engine_io::EnginePipes;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Done, Duration, Event, Generation, GenerationCommand, GenerationResult, RwLock, STOP_DRAIN_TIMEOUT, WorkerStatus,
+    add_opt, admit_request, wire, write_frame,
+};
 
 /// What the client sees after a budget wrap-up: one `DONE` for the whole request.
 pub(super) fn combine_done(

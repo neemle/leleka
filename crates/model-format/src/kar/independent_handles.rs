@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn independent_handles, fn reopen_independent, fn reopen_independent,
-//! impl KarPleRowReader, fn read_rows_parallel, fn check_archive_state ....
+//! Methods of `KarPleRowReader`: `read_rows`.
+//! Functions: `independent_handles`, `reopen_independent`, `reopen_independent`, `read_rows_parallel` and 11 more.
 
 #[allow(unused_imports)]
 use super::*;

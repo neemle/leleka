@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Weights, fn ov_error, impl Runtime, fn two_mut, fn load, fn
-//! io_error ....
+//! Methods of `Weights`: `matrix`. Methods of `Runtime`: `make_slot`, `pair`.
+//! Functions: `ov_error`, `two_mut`, `load`, `io_error` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BUCKETS, Element, Engine, Format, GROUP, Key, Matrix, Pair, Plan, Product, Runtime, Slot, Tensor, TensorType,
+    Weights, expand, graph,
+};
 
 impl Weights {
     pub(super) fn matrix(&self, name: &str, expert: Option<usize>) -> Result<Matrix<'_>, String> {

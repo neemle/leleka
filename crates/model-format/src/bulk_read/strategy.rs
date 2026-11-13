@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Strategy, impl Plan, impl Default_for_Plan, impl Report, impl
-//! Aligned, fn open_direct ....
+//! Methods of `Strategy`: `as_str`. Methods of `Plan`: `from_env`, `with_overrides`. Implements `Default for Plan`.
+//! Functions: `open_direct`, `open_direct`, `read_at`, `read_at` and 3 more.
 
 #[allow(unused_imports)]
 use super::*;

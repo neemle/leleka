@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: the legacy, 4/5/8-bit and FP4 block formats.
+//! Functions: `block`, `q1_zero`, `q2_zero`, `q458` and 3 more.
+//! the legacy, 4/5/8-bit and FP4 block formats.
 use super::{FP4, e8_half, h, u16at, u32at, ue4};
 use crate::rust_ggml::Kind;
 pub(super) fn block(kind: Kind, x: &[u8], y: &mut [f32]) {

@@ -1,7 +1,10 @@
 //! The supervisor loop: load and unload the engine, restart it with a backoff, answer what arrives meanwhile.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, Control, Duration, GenerationCommand, LoadError, LoadReply, RwLock, SessionChannels, SessionExit, Wake,
+    WorkerConfig, WorkerState, WorkerStatus, fail_loads, mpsc, reload_gate, run_session, send_failure, update,
+    wait_unloaded, watch,
+};
 
 /// What the supervisor does after one engine session ended.
 enum AfterSession {

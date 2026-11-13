@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl NativePool (2), impl Drop_for_NativePool.
+//! Methods of `NativePool`: `validate_group`, `group_shape`, `check_expert`, `claim_row` and 2 more.
+//! Implements `Drop for NativePool`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, H, Instant, MAX_JOBS, MAX_ROWS, NativeFmt, NativePool, Ordering, Result, all_finite};
 
 impl NativePool {
     /// Shape, extent, destination and bounds checks of a whole borrowed group before anything is quantized or

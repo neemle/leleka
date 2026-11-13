@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn parse, fn validate_name, fn install_options,
-//! fn ready_control_args, fn control_options, fn unit_directory.
+//! Methods of `SplitFlags`: `take`. Functions: `parse`, `options_from`, `validate_name`, `install_options` and 5 more.
+//! Defines `SplitFlags`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,8 @@
-//! Moved out of the parent module by STRA-338: fn iq3, fn iq2_s, fn compare_pair, fn pairs.
+//! Methods of `Iq3Out`: `store`, `finish`. Functions: `iq3`, `iq3_block`, `iq2_s`, `iq2_s_finish` and 3 more.
+//! Defines `Iq3Out`, `BlockFit`.
 
 use super::alloc::{Block, Trial, fix_groups, flip, search_scale, sum_sq, vmax, weights};
-#[allow(unused_imports)]
-use super::*;
+use super::{Grid, Kind, Pair, Result, nearest, put_h, qsort};
 
 /// The packed output of the IQ3 quantizers while the blocks are being fitted.
 struct Iq3Out {

@@ -1,7 +1,9 @@
-//! Moved out of the parent module by STRA-338: impl PrefixStore (3).
+//! Methods of `PrefixStore`: `enforce_budget`, `abort`, `release_orphans`, `evict` and 6 more.
+//! Split out of `prefix_store` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ByteSize, Candidate, HashSet, Node, PrefixStore};
+#[cfg(test)]
+use super::HashMap;
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub(in super::super) fn enforce_budget(&mut self, fresh: u64) {

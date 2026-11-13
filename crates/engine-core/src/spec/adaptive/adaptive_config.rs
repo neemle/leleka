@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl AdaptiveConfig, impl Cell, fn p_bucket, fn m_bucket, fn logit, fn
-//! sigmoid.
+//! Methods of `AdaptiveConfig`: `new`, `with_policy`, `set_option`, `set_tuning` and 1 more.
+//! Methods of `Cell`: `rate`, `add`. Functions: `p_bucket`, `m_bucket`, `logit`, `sigmoid`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AdaptiveConfig, Cell, FLOOR_CEILING, FLOOR_CEILING_LEGACY, MAX_T, P_BUCKETS, P_EDGES};
 
 impl AdaptiveConfig {
     pub fn new(max_t: usize, max_drafts: usize) -> Self {

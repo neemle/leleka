@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, impl TensorClass, impl
-//! ClassLevels, fn check_level, impl ArchiveView ....
+//! Methods of `TensorClass`: `classify`, `index`. Methods of `ClassLevels`: `uniform`, `with`, `level_for`.
+//! Implements `Display for KarLevelsError`, `Error for KarLevelsError`. Functions: `check_level`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArchiveSlot, ArchiveView, BTreeMap, ClassLevels, KarInspection, KarLevelSelector, KarLevelsError, KarNestedRecord,
+    LevelPolicy, MAX_LEVEL, MIN_LEVEL, Result, Selection, TensorClass, fmt,
+};
 
 impl fmt::Display for KarLevelsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

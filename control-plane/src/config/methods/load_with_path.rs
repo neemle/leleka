@@ -2,8 +2,7 @@
 
 use super::load_checks as check;
 use super::load_parts::CheckedSections;
-#[allow(unused_imports)]
-use super::*;
+use super::{Config, Path};
 
 impl Config {
     /// An explicit CLI config path takes precedence over STRATA_CONFIG.

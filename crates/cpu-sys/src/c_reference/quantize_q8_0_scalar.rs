@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn quantize_q8_0_scalar, fn quantize_q8_0_avx2, fn dot_q8_0_q8_0_scalar,
-//! fn q8_0_q8_0_isums_scalar, fn dot_q8_0_q8_0_avx2, fn q8_0_q8_0_isums_avx2 ....
+//! Functions: `quantize_q8_0_scalar`, `quantize_q8_0_avx2`, `dot_q8_0_q8_0_scalar`, `q8_0_q8_0_isums_scalar` and 10 ...
+//! Split out of `c_reference` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

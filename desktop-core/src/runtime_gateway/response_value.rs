@@ -1,10 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn response_value, impl Trace, fn accepted, fn responses,
-//! fn needs_tool_adapter.
+//! Methods of `Trace`: `beginning`, `interrupted`, `event`, `frame` and 4 more.
+//! Functions: `response_value`, `accepted`, `responses`, `open_generation` and 7 more.
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Body, Bytes, Duration, HeaderMap, IntoResponse, Json, Registry, Response, RuntimeClient, RuntimeGeneration, State,
+    StatusCode, Trace, Value, error, json, proto, render, tool_responses,
+};
 
 pub(super) fn response_value(
     id: &str,

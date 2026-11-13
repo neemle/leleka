@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_RingPolicy, fn ring_slots, fn chunks, impl
-//! fmt_Display_for, impl PleReadAhead, fn fuse_after_half ....
+//! Methods of `PleReadAhead`: `new`, `chunk`. Methods of `Handoff`: `end_of_chunk`, `finish`.
+//! Implements `Default for RingPolicy`, `Display for PleOp` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CopySource, Handoff, HandoffStep, JobKind, PlanStats, Planner, PleOp, PleReadAhead, RING_MAX, RingPolicy, STAGE,
+    STREAM_ALL_MIN_DEFAULT, SchedOp, SourceView, StreamEntry, StreamSequence, fmt,
+};
 
 impl Default for RingPolicy {
     fn default() -> Self {

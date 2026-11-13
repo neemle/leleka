@@ -2,8 +2,7 @@
 //! retained_buffers_count_against_bytes_but_not_slots, a_b_a_recovery_and_slot_eviction,
 //! checkpoints_steering_and_boundary_rules, image_identity_is_part_of_the_prefix ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{A, B, ConversationCache, ConversationImageKey, ConversationKv, cp, exact_kv_layers, image, size_of, with};
 
 #[test]
 fn retained_buffers_count_against_bytes_but_not_slots() {

@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl PleReader.
+//! Methods of `PleReader`: `open`, `row_bytes`, `rows`, `issue` and 9 more.
+//! Functions: `check_config`, `check_table`, `initial_state`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, Condvar, DEFAULT_IO_THREADS, Duration, EMPTY, HashMap, Instant, KeepAlive, Mutex, PAGE, PageSource, PleError,
+    PleReader, PleReaderConfig, ReaderStats, RowCache, Shared, State, Ticket, TicketState, VecDeque, err, lock,
+    plan_reads, thread,
+};
 
 impl PleReader {
     /// `source` is the table's file. The table must fit exactly in it from

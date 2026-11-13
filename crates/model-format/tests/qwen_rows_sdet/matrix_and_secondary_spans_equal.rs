@@ -4,8 +4,10 @@
 //! retained_fd_and_chunked_streams_preserve_large_tiles_after_both_paths_are_replaced,
 //! invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingError, EXPERT, Error, FORMATS, LARGE, LayerRole, PLE, Qwen4ExpArtifact, ROWS, ResolvedTensor, RowRange,
+    SPANS, TensorRole, VECTOR, io, literal_bytes, matrix, rows, tiny_tiles, with_test_stream_buffer,
+};
 
 /// The rows one at a time through `stream_row`, concatenated: what the legacy reader delivered.
 fn legacy_rows(artifact: &mut Qwen4ExpArtifact, role: TensorRole, first: u64, count: u64) -> Vec<u8> {

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Config.
+//! Methods of `Config`: `load`.
+//! Split out of `methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::Config;
 
 impl Config {
     pub fn load() -> Result<Self, Box<dyn std::error::Error>> {

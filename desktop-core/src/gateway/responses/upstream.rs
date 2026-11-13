@@ -2,8 +2,7 @@
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Gateway, Response, StatusCode, Value, error};
 
 pub(super) async fn send_upstream(
     g: &Gateway,

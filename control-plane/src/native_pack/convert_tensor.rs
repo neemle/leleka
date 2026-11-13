@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn convert_tensor, fn native_ple_key.
+//! Methods of `Conv`: `new`, `src_lower`, `need_compat`, `finish` and 7 more.
+//! Functions: `convert_tensor`, `write_counted`, `exact_bf16_value`, `rounded_bf16_value` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Converted, Digest, Error64, File, Result, Sha256, Shard, Write, bf16_round_nearest_even, gguf, kar_codec,
+    kind_name, stream_f32, values_of,
+};
 
 /// A tensor to convert and the shard it is read from.
 #[derive(Clone, Copy)]

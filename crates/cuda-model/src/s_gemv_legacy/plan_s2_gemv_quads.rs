@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn plan_s2_gemv_quads, fn plan_s2_gemv_q8, fn plan_s2_gemv_fast, fn
-//! f16_to_f32, fn code_at, fn pack_codes ....
+//! Methods of `Weights`: `per`, `row_codes`, `weight`.
+//! Functions: `plan_s2_gemv_quads`, `plan_s2_gemv_q8`, `plan_s2_gemv_fast`, `fast_checks` and 11 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Codebook, Error, IQ4NL, Kernel, Launch, Plan, Q8_0_BLOCK_BYTES, Q8_0_BLOCK_ELEMS, Q8K_BLOCK_BYTES, Q8K_BLOCK_ELEMS,
+    S2_FAST_MAX_SHARED_HALVES, S2_QK, Weights, check_tpr, grid_for,
+};
 
 /// `s2_gemv_quads`: one block per row; the Original only checks `n_in % 4`.
 pub fn plan_s2_gemv_quads(n_in: i64, n_out: i64, threads_per_row: i32) -> Result<Option<Plan>, Error> {

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn history, fn completed_item.
+//! Methods of `Replay`: `item`, `message`, `call`, `output` and 1 more.
+//! Functions: `history`, `call_fields`, `call_arguments`, `call_markup` and 1 more. Defines `Replay`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{HashSet, ITEM_LIMIT, Pending, Role, ToolPolicy, Value, alias, content, fields, json, valid_id};
 
 const CUSTOM_CALL_FIELDS: [&str; 7] = [
     "type",

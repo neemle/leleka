@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn find_parameter_end, fn scan_parameter_end, impl QuoteBalance.
+//! Methods of `QuoteBalance`: `new`, `opener_end`, `opened_before`, `closed_before`.
+//! Functions: `find_parameter_end`, `scan_parameter_end`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::QuoteBalance;
 
 /// Where a parameter value in `text` (which starts at the value) ends, and whether the call's `</function>` was left
 /// out. The value ends at the first `</parameter>` that is followed, after whitespace, by the next `<parameter=` or

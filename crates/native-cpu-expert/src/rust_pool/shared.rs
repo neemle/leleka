@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Shared, fn tasks_per_thread.
+//! Methods of `Shared`: `publish`, `claim`, `drain`, `worker` and 4 more. Functions: `stall_clock`, `tasks_per_thread`.
+//! Split out of `rust_pool` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Duration, Instant, Ordering, Shared, trace};
 
 /// The clock of the park/stall deadlines (one site for the three waits).
 fn stall_clock() -> Instant {

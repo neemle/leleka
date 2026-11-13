@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn inspect_file.
+//! Functions: `inspect_file`, `read_tables`, `check_directory_digest`.
+//! Split out of `kar` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, File, HEADER_BYTES, HashSet, KarSummary, KarTensorSource, MAX_NAMES, MAX_TENSORS, Parsed, RECORD_BYTES,
+    Section, Sha256, crc32, read_region, round_up, u16_at, u32_at, u64_at,
+};
 
 mod header;
 mod nested;

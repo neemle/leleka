@@ -1,7 +1,9 @@
 //! Helpers shared by the preview preparation and verification paths (STRA-338 size-fn).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, File, Path, PathBuf, PreparedTensor, Read, Seek, SeekFrom, Sha256, StagingDir, derived_mixed, fs, gguf,
+    hash_file, kar_writer, partitioned_provenance, provenance_path, stream_parts, write_provenance,
+};
 
 pub(super) fn require_levels(levels: u8, message: &str) -> Result<(), String> {
     if !(1..=8).contains(&levels) {

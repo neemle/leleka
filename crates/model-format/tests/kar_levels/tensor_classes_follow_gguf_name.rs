@@ -2,8 +2,10 @@
 //! policy_levels_are_bounded_to_2_through_5, base_only_selection_hand_computed_expert_window_and_scratch,
 //! overlay_replaces_by_name_with_its_own_level_and_dial ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArchiveSlot, ArchiveView, ClassLevels, EXPERT, GpuRows, KarLevelSelector, KarLevelsError, KarNestedRecord,
+    KarTensorSource, LevelPolicy, Spec, TensorClass, archive, record, uniform,
+};
 
 #[test]
 fn tensor_classes_follow_gguf_name_suffixes() {

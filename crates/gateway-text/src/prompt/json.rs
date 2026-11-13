@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Json, fn schema_order, impl Serialize_for_Json, impl
-//! Deserialize_for_Json, fn py_space, fn trim ....
+//! Methods of `Json`: `object`, `str`, `get`, `from_value` and 1 more.
+//! Implements `Serialize for Json`, `Deserialize for Json` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Deserialize, Json, MapAccess, Plain, SeqAccess, Serialize, SerializeMap, SerializeSeq, Serializer, Value, Visitor,
+    fmt,
+};
 
 impl Json {
     pub fn object<const N: usize>(fields: [(&str, Json); N]) -> Self {

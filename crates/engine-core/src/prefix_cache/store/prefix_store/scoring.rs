@@ -1,7 +1,6 @@
 //! The value of every node of the store: the tokens an eviction would cost per byte it frees.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ByteSize, HashMap, HashSet, Node, PrefixStore, Scored};
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// How many of the `removed` nodes cover each block.

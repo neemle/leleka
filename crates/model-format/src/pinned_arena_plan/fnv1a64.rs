@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn fnv1a64, impl SharedArenaHeader, fn plan_shared_file, fn
-//! shared_mapping_note, fn open_shared_arena_file, fn arena_pin_cap_gib ....
+//! Methods of `SharedArenaHeader`: `new`, `describes`, `encode`, `decode`.
+//! Methods of `LoadStats`: `gib_per_second`, `read_gib_per_second`.
 
-#[allow(unused_imports)]
-use super::*;
+use std::fmt::Write as _;
+use super::{
+    FNV_PRIME, LoadStats, PinDecision, SHARED_ARENA_HEADER_BYTES, SHARED_ARENA_HEADER_STRUCT_BYTES, SHARED_ARENA_MAGIC,
+    SHARED_NOTE_MAPPED, SharedArenaHeader, SharedFileAction, SliceLimit, SlicedPin,
+};
 
 pub fn fnv1a64(bytes: &[u8], seed: u64) -> u64 {
     bytes.iter().fold(seed, |h, b| (h ^ u64::from(*b)).wrapping_mul(FNV_PRIME))

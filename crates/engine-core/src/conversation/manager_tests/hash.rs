@@ -1,8 +1,9 @@
-//! Moved out of the parent module by STRA-338: fn hash, fn pat, fn pattern, fn idx, impl SimDevice, impl
-//! StateMemory_for_SimDevice.
+//! Methods of `SimDevice`: `per`, `row_bytes`, `write_cell`, `mirror_ring` and 7 more.
+//! Implements `StateMemory for SimDevice`. Functions: `hash`, `pat`, `pattern`, `idx`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    IdxKind, KvLayer, KvPool, PAGE, RingBlocks, SLOTS, SimDevice, StateMemory, StateRegion, kv_region, state_sizes,
+};
 
 pub(super) fn hash(ids: &[i32]) -> u64 {
     let mut h: u64 = 1469598103934665603;

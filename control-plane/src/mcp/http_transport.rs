@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Http, fn read_events.
+//! Methods of `Http`: `new`, `alive`, `builder`, `post` and 8 more.
+//! Functions: `timeout_error`, `response_in_event`, `read_events`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AtomicU64, Cancel, Duration, Http, Map, McpError, Mutex, Ordering, Value, cancelled, failed, fmt_g, json,
+    response_result,
+};
 
 impl Http {
     pub(super) fn new(config: &Map<String, Value>) -> Self {

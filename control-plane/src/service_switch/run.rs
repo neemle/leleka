@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn run, fn reconcile_arguments.
+//! Functions: `run`, `reconcile_arguments`.
+//! Split out of `service_switch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

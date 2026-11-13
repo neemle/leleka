@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Debug_for, impl Drop_for_PleReader.
+//! Implements `Debug for PleReader`, `Drop for PleReader`.
+//! Split out of `ple_reader` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{PleReader, fmt};
 
 impl fmt::Debug for PleReader {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

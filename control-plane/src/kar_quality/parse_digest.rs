@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn parse_digest, fn sample_records, fn sample_windows, fn write_report.
+//! Functions: `parse_digest`, `sample_all`, `sample_records`, `sample_starts` and 2 more. Defines `SourceShards`.
+//! Split out of `kar_quality` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    File, Path, RecordError, Report, SAMPLE_ELEMENTS, SampleWindow, VerifiedRangeDecoder, Write, derived_mixed, gguf,
+    sample, stream_parts,
+};
 
 pub(super) fn parse_digest(value: &str) -> Result<[u8; 32], String> {
     hex::decode(value)

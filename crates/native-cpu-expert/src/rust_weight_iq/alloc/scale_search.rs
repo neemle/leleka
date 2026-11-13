@@ -1,7 +1,6 @@
 //! STRA-338: the block preparation and scale search shared by the IQ2_XS, IQ2_S and IQ3 quantizers.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CandidateStep, Grid, QuantTarget, nearest, quant_candidates, signs, totals};
 
 /// Sum of squares, accumulated left to right in f32.
 pub(in super::super) fn sum_sq(x: &[f32]) -> f32 {

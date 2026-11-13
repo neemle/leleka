@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn conversions_inexact, fn primary_shard,
-//! fn tokenizer_assets_preflight, fn copy_directory, fn write_experts_bin, fn base_files.
+//! Methods of `Rebuild`: `add_row`, `reuse_float`, `move_to_extra`, `assign_pool_offsets` and 1 more.
+//! Functions: `conversions_inexact`, `primary_shard`, `tokenizer_assets_preflight`, `copy_directory` and 13 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, Digest, File, FileRun, Layout, Path, PathBuf, Read, Result, Seek, SeekFrom, Sha256, Shard, Write, align,
+    fs, gguf, json, kind_name, model, same_bytes, shards, write, write_conversions, write_index,
+};
 
 /// Whether any recorded conversion rounded a weight (`exact: false`).
 pub(super) fn conversions_inexact(stage: &Path) -> Result<bool> {

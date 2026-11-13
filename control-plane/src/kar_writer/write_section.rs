@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn write_section, fn validate_nested_file, fn check_file_region, fn
-//! write_bytes, fn pad_to.
+//! Methods of `Out`: `bytes`, `pad_to`. Methods of `FileSpan`: `of`.
+//! Functions: `write_section`, `open_span`, `stream_span`, `write_raw_file` and 9 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Digest, File, Path, Placed, Read, RegionRule, Seek, SeekFrom, Sha256, TensorData, Write, kar};
 
 /// The running output of one section: the file plus the CRC and byte count of what was written so far.
 struct Out<'f> {

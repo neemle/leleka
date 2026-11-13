@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact.
+//! Methods of `Qwen4ExpArtifact`: `bind`, `bind_after_identity`, `topology`, `tokenizer` and 9 more.
+//! Functions: `check_owner_split`, `read_profile_snapshots`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingError, GlobalRole, LogicalShardView, MetadataSnapshot, PINNED_IDENTITIES, Qwen4ExpArtifact,
+    Qwen4ExpTopology, ResolvedTensor, RowRange, RowTableSource, TensorRole, TokenizerMetadata, VerifiedGgufFile, io,
+    plan_row, plan_stream_rows, topology, validate_logical_views, validate_owner_index_split,
+    validate_owner_metadata_split,
+};
 
 impl Qwen4ExpArtifact {
     pub fn bind(shard0: VerifiedGgufFile, shard1: VerifiedGgufFile) -> Result<Self, BindingError> {

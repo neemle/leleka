@@ -2,8 +2,10 @@
 //! disabled_caches_store_nothing, take_out_of_range_is_none_and_prefix_len_is_generic_over_token_types,
 //! struct_sizes_match_the_64_bit_original_layout.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, B, ConversationCache, ConversationCheckpoint, ConversationImageKey, ConversationKv, SavedConversation, cp,
+    exact_kv_layers, image, image_mode, size_of,
+};
 
 #[test]
 fn what_is_not_superseded() {

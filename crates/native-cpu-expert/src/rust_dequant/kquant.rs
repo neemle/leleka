@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: the K-quant and ternary block formats.
+//! Functions: `block`, `q2k`, `q3k`, `q45k` and 4 more.
+//! the K-quant and ternary block formats.
 use super::{h, k4, six};
 use crate::rust_ggml::Kind;
 pub(super) fn block(kind: Kind, x: &[u8], y: &mut [f32]) {

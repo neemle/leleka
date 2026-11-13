@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn event_to_proto.
+//! Functions: `event_to_proto`, `terminal_to_proto`, `error_code_name`.
+//! Split out of `runtime_rpc` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{api, proto, usage_to_proto};
 
 pub(super) fn event_to_proto(value: api::GenerationEvent) -> proto::generation_frame::Payload {
     use proto::generation_frame::Payload;

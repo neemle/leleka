@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn fill_rope_table, impl RopeTable, fn build_rope_table, impl
-//! Default_for_RopeKnobs, impl fmt_Display_for, impl std_error_Error ....
+//! Methods of `RopeTable`: `half`, `row_cos`, `row_sin`.
+//! Implements `Default for RopeKnobs`, `Display for RopeKnobError` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ModelRopeKeys, ResolvedRope, RopeKnobError, RopeKnobs, RopeScaling, RopeScalingType, RopeTable, RopeTableError,
+    check_n_rot, fmt, rope_yarn_ramp,
+};
 
 /// The rows being filled: `rows` rows of `half` entries, starting at position `first_pos`.
 #[derive(Clone, Copy)]

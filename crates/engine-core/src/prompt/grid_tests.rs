@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `cuts`, `assert_cuts_sit_on_the_grid_and_a_resume_reads_the_rest`, `a_grid_puts_every_chunk_end_but_th...
+//! Split out of `prompt` to keep its files under the line limit.
 
 use super::*;
 

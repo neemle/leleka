@@ -2,8 +2,11 @@
 //! fused_integrity_scan_preserves_crc_bits_boundaries_and_sha_precedence,
 //! recomputed_integrity_fuzz_admits_only_gpu_consistent_records.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, EXPECTED, ElementRange, File, Fixture, KarError, KarInspection, KarNestedRecord, KarPleProfile, Read,
+    Section, Sha256, VerifiedKarPleArtifact, crc32, crc32_step, directory_digest, profile, put32, scalar, tiny_archive,
+    verify_integrity_stream,
+};
 
 fn bit_step(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {

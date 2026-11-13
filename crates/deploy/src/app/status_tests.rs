@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `the_supervisor_part_of_status_shows_age_restarts_and_a_dead_supervisor`.
+//! Split out of `app` to keep its files under the line limit.
 
 use super::*;
 use serde_json::json;

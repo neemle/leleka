@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn value_width, impl GgufSourceFence, impl VerifiedGgufFile.
+//! Methods of `GgufSourceFence`: `validate_tensor`, `stream_tensor`, `read_tensor_owned`, `finish`.
+//! Methods of `VerifiedGgufFile`: `validate_empty_tensor_source`, `validate_empty_tensor_span`, `begin_source_fence`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{GgufSourceFence, Result, VerifiedGgufFile};
 
 pub(super) fn value_width(kind: u32) -> Result<u64> {
     match kind {

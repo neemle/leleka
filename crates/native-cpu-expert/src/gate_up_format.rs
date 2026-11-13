@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl GateUpFormat, impl DownFormat, impl PreparedJob,
-//! impl DirectCpuPool, impl Drop_for_DirectCpuPool, impl CompletedJob.
+//! Methods of `GateUpFormat`: `kind`, `matrix_bytes`, `block`.
+//! Methods of `DownFormat`: `kind`, `matrix_bytes`, `block`. Implements `Drop for DirectCpuPool`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BorrowedExpert, BorrowedGroup, CompletedJob, DirectCpuPool, DownFormat, Error, ExpertBytes, ExpertFormats, FF,
+    GateUpFormat, H, MAX_ROWS, POOL_TIMING_STAGES, PhantomData, PhaseTrace, PreparedJob, Result, ffi, rust_platform,
+};
 
 impl GateUpFormat {
     pub(super) fn kind(self) -> i32 {

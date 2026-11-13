@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn quantize_raw, fn dot_raw.
+//! Functions: `raw_align`, `quantize_half_raw`, `quantize_raw`, `dot_raw_zero` and 2 more.
+//! Split out of `rust_ggml` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

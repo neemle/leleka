@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn run.
+//! Methods of `RunState`: `new`, `feed_token`, `on_token`, `segment` and 2 more. Functions: `run`.
+//! Defines `Step`, `RunState`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Finish, ReasoningScan, Run, RunRequest, TokenCodec, TokenEngine, Utf8Stream};
 
 /// What one token did to the loop.
 enum Step {

@@ -1,7 +1,6 @@
 //! Bare functions at a line start, recovery of open brackets, and the default reading.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BODY, ON, Options, Segment, call, calls_of, json, parse_complete, parse_with, read_on, write_tools};
 
 /// The same bare call written as text in contexts where it is not a call.
 fn bare_function_texts(bare: &str) -> Vec<String> {

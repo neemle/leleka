@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn mtime_ns, fn mtime_ns, fn cli.
+//! Functions: `mtime_ns`, `mtime_ns`, `cli`, `build_fetcher` and 2 more.
+//! Split out of `mtp_fetch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

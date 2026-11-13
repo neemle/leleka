@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl LockMode, fn plan_lock, impl LockOutcome, fn residency_from_smaps,
-//! fn spans_bytes, fn check_spans ....
+//! Methods of `LockMode`: `parse`. Methods of `LockOutcome`: `locked_bytes`.
+//! Functions: `memlock_advice`, `plan_lock`, `residency_from_smaps`, `spans_bytes` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CAP_IPC_LOCK_BIT, LockDecision, LockMode, LockOutcome, PAGE, ProcStatus, Residency, Span, procfs};
 
 impl LockMode {
     pub fn parse(text: &str) -> Option<Self> {

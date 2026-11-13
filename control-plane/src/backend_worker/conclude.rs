@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn conclude.
+//! Methods of `Ending`: `done`, `fail`, `finish_with`, `deliver_tail` and 4 more. Functions: `timings`, `conclude`.
+//! Defines `Ending`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cancel, Conclusion, Done, Event, Finish, GenerationCommand, Instant, RwLock, Served, WorkerStatus, api, deliver,
+    fail_command, finish, text_tokens,
+};
 
 /// What `conclude` threads through its stages: the command, the text held back and the engine's own accounting.
 struct Ending<'a> {

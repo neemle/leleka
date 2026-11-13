@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn iq4nl_n.
+//! Functions: `iq4nl_values`, `iq4nl_block`, `iq4nl_alternating`, `iq4nl_n`.
+//! Split out of `rust_iq` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

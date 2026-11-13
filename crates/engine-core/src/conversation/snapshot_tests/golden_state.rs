@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn golden_state, fn fnv, fn fnv_buf, fn assert_kv, fn assert_checkpoint,
-//! fn assert_image.
+//! Functions: `golden_state`, `fnv`, `fnv_buf`, `assert_kv` and 2 more.
+//! Split out of `snapshot_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ConversationCheckpoint, ConversationKv, SavedConversation};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Differential tests against the ORIGINAL C++ (golden/gen_state_golden.cpp).

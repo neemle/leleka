@@ -4,8 +4,7 @@
 //! pathname_replacement_keeps_original_verified_file_and_index,
 //! opened_file_size_changes_are_refused_and_same_size_mutation_is_not_immutability.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Digest, OwnedFixture, Seek, SeekFrom, Sha256, VerifiedGgufFile, tensor_index};
 
 #[test]
 fn empty_owned_tensor_validation_preserves_cursor_bounds_and_size_checks() {

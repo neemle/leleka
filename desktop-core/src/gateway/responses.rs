@@ -1,9 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn responses, fn serve.
+//! Functions: `responses`, `forward`, `serve`.
+//! Split out of `gateway` to keep its files under the line limit.
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdmissionError, Body, Bytes, Config, Duration, Gateway, HashSet, HeaderMap, InFlight, IntoResponse, Response,
+    State, StatusCode, StreamExt, Terminal, Value, error, required_caps,
+};
 
 mod relay;
 mod request;

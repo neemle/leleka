@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn stream_response.
+//! Functions: `stream_response`.
+//! Split out of `chat` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Body, Event, Events, IntoResponse, Response, Sse, adapt, json, mpsc, send};
 
 pub(super) fn stream_response(mut body: Body, include_usage: bool) -> Response {
     let (sender, received) = mpsc::channel(8);

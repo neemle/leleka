@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `operator_figures`, `the_machine_view_names_every_figure_the_operator_asked_for`, `the_settings_block_...
+//! Split out of `app` to keep its files under the line limit.
 
 use super::render_machine;
 use serde_json::json;

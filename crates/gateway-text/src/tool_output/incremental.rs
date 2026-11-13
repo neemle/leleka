@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Incremental, fn held_tag_prefix, fn parse_complete, fn parse_with.
+//! Methods of `Incremental`: `new`, `with_options`, `notes`, `track` and 10 more.
+//! Functions: `held_tag_prefix`, `parse_complete`, `parse_with`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bare, CodeState, Incremental, Notes, Options, Parsed, Segment, Value, Wrapping, find_bare, parse_call, parse_text,
+    read_wrapped,
+};
 
 impl<'a> Incremental<'a> {
     pub fn new(tools: &'a [Value]) -> Self {

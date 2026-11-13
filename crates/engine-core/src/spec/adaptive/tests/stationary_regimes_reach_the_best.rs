@@ -2,8 +2,10 @@
 //! it_widens_when_rows_are_cheap_and_narrows_when_they_are_not, it_follows_a_change_of_content_and_of_cost,
 //! reaction_to_a_switch_takes_tens_of_rounds_not_hundreds ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptivePolicy, CODE_CHEAP, CODE_COSTLY, Choice, MAX_T, Offer, Origin, PROSE_CHEAP, PROSE_COSTLY, REPEAT, Rng,
+    World, adaptive_run, best_fixed, cfg, fixed_rate, legacy_plan, play,
+};
 
 #[test]
 fn stationary_regimes_reach_the_best_fixed_width() {

@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn validate_role_inventory, fn plan_row, fn plan_rows.
+//! Functions: `validate_role_inventory`, `index_actual`, `resolve_tensor`, `check_tensor_geometry` and 8 more.
+//! Defines `IndexedTensors`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, BTreeSet, BindingError, ExpectedTensor, LogicalShardView, ResolvedTensor, TensorRole, expected_inventory,
+    gguf, plan_row_span,
+};
 
 /// The GGUF tensor kinds the model profile admits.
 const ALLOWED_KINDS: [u32; 13] = [0, 1, 8, 12, 13, 14, 18, 20, 21, 22, 23, 30, 42];

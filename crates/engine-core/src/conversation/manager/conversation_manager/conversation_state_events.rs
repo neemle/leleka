@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl ConversationManager.
+//! Methods of `ConversationManager`: `new`, `options`, `live`, `live_ok` and 13 more.
+//! Split out of `conversation_manager` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CheckpointKey, ConvResult, ConversationCache, ConversationCheckpoint, ConversationKvReuse, ConversationManager,
+    ConversationOptions, ConversationView, SavedConversation, SessionEngine, is_allocation, memory_admit,
+};
 
 impl ConversationManager {
     pub fn new(options: ConversationOptions) -> Self {

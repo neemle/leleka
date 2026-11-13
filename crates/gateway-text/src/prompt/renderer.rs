@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Renderer, fn pinned, impl Role, impl Message, impl Effort, fn
-//! render ....
+//! Methods of `Renderer`: `new`, `render`. Methods of `Role`: `name`.
+//! Functions: `pinned`, `render`, `chat_tool`, `render_with_tools` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, ChatInput, Effort, Environment, Error, ErrorKind, Json, Message, OnceLock, PINNED_TEMPLATE, Part, Plain,
+    Renderer, Role, Value, py_space, render_with_images, tojson, trim, without_empty_assistant_turns,
+};
 
 impl Renderer {
     /// A template configured like `ChatTemplate`: `trim_blocks`, `lstrip_blocks`, no autoescape, Python string

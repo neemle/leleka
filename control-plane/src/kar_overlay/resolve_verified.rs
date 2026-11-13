@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn resolve_verified.
+//! Functions: `resolve_verified`, `check_archives`, `check_base_directory`, `policy_differs` and 14 more.
+//! Defines `ExpectedSource`, `ExpectedSources`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BaseProvenance, BaseTensor, HashMap, HashSet, OverlayProvenance, OverlayRecord, PartitionPart, PartitionedTensor,
+    Path, Resolution, ResolvedRecord, hash_file, kar, parse_digest, read_json, shape_f32_bytes, sidecar_of,
+};
 
 /// Verify both complete archives and bind every replacement to the same
 /// virtual-F32 source record before a loader selects an archive by tensor name.

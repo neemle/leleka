@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl GovernorConfig, fn published_report, fn lock.
+//! Methods of `Policy`: `apply_env_floors`, `apply_env_psi`.
+//! Methods of `GovernorConfig`: `new`, `apply_env_runtime`, `from_env`. Implements `EnvLookup for F`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{GIB, GovernorConfig, LockMode, MIB, Mutex, MutexGuard, PUBLISHED, Policy};
 
 /// The `LELEKA_MEMORY_*` overrides over any lookup `Fn(&str) -> Option<String>`.
 trait EnvLookup {

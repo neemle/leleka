@@ -1,7 +1,6 @@
 //! Tests of the `tojson` and `trim` filters and of object key order (moved out of `tests.rs` by STRA-338 size6).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, ChatInput, Json, Renderer, Value, pinned};
 
 #[test]
 fn tojson_matches_python_json_dumps() {

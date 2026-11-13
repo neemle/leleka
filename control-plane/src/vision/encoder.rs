@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl Vision.
+//! Methods of `Vision`: `start`, `unstarted`, `dir`, `spawn` and 12 more. Functions: `reply_tokens`, `await_ready`.
+//! Split out of `vision` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AsyncBufReadExt, AsyncWriteExt, AtomicBool, AtomicU64, BufReader, CACHE_LIMIT, Child, ChildStdout, Command,
+    Digest, Duration, Encoded, Inner, Keep, Mutex, NEXT_DIR, Ordering, Path, PathBuf, Proc, START_TIMEOUT, Sha256,
+    Stdio, TempFile, Vision, VisionConfig, VisionError, fetch, policy, timeout,
+};
 
 /// The token count in an `OK <tokens>` reply of the encoder; an `ERR` reply or a closed pipe is an invalid image.
 fn reply_tokens(line: &str) -> Result<usize, VisionError> {

@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn parse_artifact_digest, fn sha256_pipelined, fn stream_file_span, fn
-//! read_file_span_owned, fn read_file_span_into, fn check_flash_next_profile ....
+//! Functions: `parse_artifact_digest`, `sha256_pipelined`, `stream_file_span`, `read_file_span_owned` and 8 more.
+//! Split out of `gguf` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, Cursor, Digest, FLASH_NEXT_PROFILE_KEYS, File, HashSet, MetadataSnapshot, MetadataValue, Path, Read,
+    Result, STREAM_BUFFER_BYTES, Seek, SeekFrom, Sha256, TokenizerMetadata, read_index_file,
+    read_metadata_snapshot_with_architecture, stream_buffer_bytes, validate_tokenizer_metadata,
+};
 
 pub(super) fn parse_artifact_digest(value: &str) -> Result<[u8; 32]> {
     let hex = value.strip_prefix("sha256:").ok_or("invalid GGUF artifact digest")?;

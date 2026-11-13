@@ -1,7 +1,8 @@
 //! The device image of a dispatch, the copy back of its compact rows and the per-request counters.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Dispatch, META_BYTES, META_COUNT_OFFSET, META_DST_OFFSET, META_PTR_OFFSET, META_START_OFFSET, META_TOK_OFFSET,
+};
 
 /// The device image of a dispatch (`struct RemoteMeta`): group device pointers (`device_slot(slot)`, supplied
 /// by the cache), starts, destinations, token indices and the group count. Unused tails are zero.

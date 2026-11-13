@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Hub, fn falsy.
+//! Methods of `Hub`: `new`, `start`, `routes`, `template_tools` and 5 more. Functions: `falsy`, `tool_outcome`.
+//! Split out of `mcp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, BTreeMap, CallOutput, Cancel, Duration, Hub, Instant, Map, McpError, Server, Settings, Status, Value, clean,
+    group_thousands, json, result_text,
+};
 
 impl Hub {
     pub fn new(servers: BTreeMap<String, Map<String, Value>>, settings: Settings) -> Self {

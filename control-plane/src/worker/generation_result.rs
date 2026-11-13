@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl GenerationResult, impl Default_for_WorkerStatus,
-//! impl Default_for_WorkerConfig, fn reconfigure_unavailable, fn run, fn run_with_requests ....
+//! Methods of `GenerationResult`: `take`, `is_closed`, `closed`, `send_event`.
+//! Implements `Default for WorkerStatus`, `Default for WorkerConfig`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, BeforeLoad, Command, Control, Duration, Event, GenerationCommand, GenerationResult, LoadError, LoadReply,
+    OsString, RwLock, Stdio, Wake, WorkerConfig, WorkerState, WorkerStatus, mpsc, oneshot, run_supervised, timeout,
+    watch,
+};
 
 impl GenerationResult {
     pub(crate) fn take(&mut self) -> Self {

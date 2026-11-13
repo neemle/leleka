@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl NativeFormat, fn dot, fn float_dot, fn q2_generic, fn q1_dot.
+//! Methods of `NativeFormat`: `offsets`, `new`, `validate`.
+//! Functions: `iq4nl_dot`, `dot_zero`, `dot_k`, `dot` and 8 more.
 
 #[allow(unused_imports)]
 use super::*;

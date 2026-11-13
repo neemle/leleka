@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl PoolPresence, impl Shapes, impl SelectSwitches, impl
-//! PromptAttnKernel, fn align_up, fn smem_bytes ....
+//! Methods of `PoolPresence`: `int8`, `fp16`, `hybrid_k8v4`, `q4`. `impl Shapes`.
+//! Functions: `align_up`, `smem_bytes`, `smem2_bytes`, `pools_admitted` and 9 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CH, CH2, CStr, DEFAULT_SHARED_LIMIT, DeviceCaps, ENTRY_FP16, ENTRY_K8V4, ENTRY_V1_INT8, ENTRY_V2_INT8, G, HD,
+    LaunchSlice, MAX_GRID_X, PoolPresence, PromptAttnKernel, QS, STEP_COUNT, SelectSwitches, SelectionArrays, Shapes,
+    THREADS,
+};
 
 impl PoolPresence {
     pub const fn int8() -> Self {

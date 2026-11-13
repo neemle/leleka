@@ -1,7 +1,6 @@
 //! The in-flight guard of a gateway request (quarantine on drop) and the terminal state of a stream.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{InFlight, Terminal, Value};
 
 impl Drop for InFlight {
     fn drop(&mut self) {

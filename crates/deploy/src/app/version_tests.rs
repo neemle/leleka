@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `the_version_names_the_commit_and_the_strata_pin_and_keeps_the_first_line`.
+//! Split out of `app` to keep its files under the line limit.
 
 use super::version_text;
 

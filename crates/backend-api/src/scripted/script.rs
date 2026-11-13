@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Script, impl ScriptedEngine, impl ScriptedHandle, fn error, fn
-//! handle_name.
+//! Methods of `Script`: `new`, `stop_with`, `finishing`, `dying_after` and 2 more.
+//! Methods of `ScriptedEngine`: `new`, `fixture_descriptor`. Functions: `error`, `handle_name`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicU64, BackendError, ErrorCode, FinishReason, GenerationRequest, ModelDescriptor, Mutex,
+    Ordering, RuntimeConfig, Script, ScriptedEngine, ScriptedHandle, Shared, Step, Usage, VecDeque,
+};
 
 impl Script {
     pub fn new(steps: Vec<Step>) -> Self {

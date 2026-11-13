@@ -1,7 +1,6 @@
 //! Byte-pair merging of one word by rank scan or by heap.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BinaryHeap, Result, Reverse, Tokenizer};
 
 impl Tokenizer {
     pub(super) fn encode_plain(&self, text: &str) -> Result<Vec<u32>> {

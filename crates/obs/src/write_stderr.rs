@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn write_stderr, impl FileSink, fn request_sink, fn emit, fn emit_keyed,
-//! fn emit_always ....
+//! Methods of `FileSink`: `new`, `path`, `write_line`.
+//! Functions: `write_stderr`, `request_sink`, `emit`, `emit_keyed` and 10 more.
 
-#[allow(unused_imports)]
-use super::*;
+use std::io::Write as _;
+use super::{
+    EventHead, Field, FileSink, Format, LIMITER, Level, Mutex, OnceLock, Settings, V, format_line, now_ms, rate,
+    redact, settings,
+};
 
 pub(super) fn write_stderr(line: &str) {
     let mut stderr = std::io::stderr().lock();

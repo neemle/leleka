@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, fn byte_alphabet, fn
-//! byte_chars.
+//! Implements `Display for TokenizerError`, `Error for TokenizerError`. Functions: `byte_alphabet`, `byte_chars`.
+//! Split out of `gguf_bpe` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{TokenizerError, fmt};
 
 impl fmt::Display for TokenizerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

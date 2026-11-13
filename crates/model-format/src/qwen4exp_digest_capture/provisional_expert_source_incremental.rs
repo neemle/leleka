@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl ProvisionalExpertSource, impl Qwen4ExpArtifact.
+//! Methods of `ProvisionalExpertSource`: `prepare_incremental`, `prepare_incremental_inner`, `reserve_incremental_ce...
+//! Methods of `Qwen4ExpArtifact`: `open_shard0_with_expert_capture_incremental`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BANKS, Bank, BankDescriptor, CapturedTensor, FUTURE_OWNERS, File, IncrementalCapture, IncrementalTensor,
+    PINNED_IDENTITIES, Path, ProvisionalExpertSource, Qwen4ExpArtifact, ResidentExpertBank, ResidentExpertSourceError,
+    TensorIndex, VerifiedGgufFile, capture_admit, check_retained_kar, expert_roles, gguf, memory_available,
+    provisional_descriptor, size_of,
+};
 
 impl ProvisionalExpertSource {
     pub(crate) fn prepare_incremental(index: &TensorIndex, retained_kar: Option<&File>) -> Self {

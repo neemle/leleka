@@ -1,8 +1,7 @@
 //! Tests of manager_tests by topic (moved out of the test file by STRA-338):
 //! random_conversation_traffic_always_resumes_into_the_exact_prefix_state.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{MAX_CELLS, ReplayedRequest, RequestStart, Rng, TURN, World, chat, gen_tokens, options, world};
 
 fn random_world(rng: &mut Rng) -> World {
     let mut o = options();

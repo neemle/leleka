@@ -1,7 +1,6 @@
 //! Opening a GGUF source for verification: the regular-file checks and the same-descriptor size observation.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{File, Path, Result};
 
 /// Open `path`, refusing anything that is not a regular file; returns the file and its metadata.
 pub(super) fn open_regular_file(path: &Path) -> Result<(File, std::fs::Metadata)> {

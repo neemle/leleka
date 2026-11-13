@@ -1,7 +1,6 @@
 //! The GGUF v3 header walk shared by the owned reader and the provisional capture reader.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, Cursor, HashSet, Read, Result, Seek, Summary, TensorIndex, TensorInfo, block_geometry};
 
 /// What differs between the two readers: which header counts are reasonable and how `general.alignment` is read.
 pub(super) struct IndexRules {

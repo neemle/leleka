@@ -2,8 +2,10 @@
 //! the_default_ceiling_is_the_new_one_and_the_legacy_switch_restores_the_old_policy_exactly,
 //! the_smooth_floor_moves_continuously_with_the_bar, a_trace_is_reproducible, stats_line_reports_the_histograms.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptiveConfig, AdaptivePolicy, CODE_COSTLY, FLOOR_CEILING, P_BUCKETS, P_EDGES, PROSE_CHEAP, Rng, RoundFlags,
+    SpecStats, cfg, play,
+};
 
 fn assert_legacy_is_the_earlier_policy_but_for_the_ceiling(new: AdaptiveConfig, legacy: AdaptiveConfig) {
     // everything but the ceiling is the earlier policy's, field by field

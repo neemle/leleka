@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn lock, fn with_state, fn published_telemetry, fn set_settings, fn
-//! set_context_max, fn request_started ....
+//! Methods of `State`: `fold_prefill`, `fold_decode`.
+//! Functions: `lock`, `with_state`, `published_telemetry`, `set_settings` and 20 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Clock, CpuReading, Duration, EMA_ALPHA, Instant, LastRequest, Mutex, MutexGuard, PUBLISHED, Phase, ProcSource,
+    RequestLine, SETTINGS, STATE, State, SystemClock, TierCounters, USER_HZ,
+};
 
 pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())

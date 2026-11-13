@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn secret, impl Gateway, fn error, fn models, fn status,
-//! fn required_caps.
+//! Methods of `Gateway`: `dispatch`, `ready_catalog`, `new`, `with_token` and 7 more.
+//! Functions: `secret`, `error`, `models`, `status` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, Bytes, Config, ConstantTimeEq, DefaultBodyLimit, Duration, Gateway, HashSet, HeaderMap, Inner, IntoResponse,
+    IpAddr, Json, Mutex, Pool, ResourceGroup, Response, Router, State, StatusCode, Value, VecDeque, Worker, get, json,
+    post, responses,
+};
 
 pub(super) fn secret(name: &str) -> Result<String, String> {
     if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {

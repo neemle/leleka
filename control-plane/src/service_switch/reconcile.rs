@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn reconcile.
+//! Methods of `Interrupted`: `verified_target`, `check_recorded`, `moved_since`, `record` and 1 more.
+//! Functions: `reconcile`, `reconcile_journal`, `load_interrupted`, `recorded_catalog` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

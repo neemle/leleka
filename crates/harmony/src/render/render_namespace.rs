@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn render_namespace, impl Out, fn render.
+//! Methods of `Out`: `new`, `lit`, `text`.
+//! Functions: `render_namespace`, `render_tool_definition`, `render_tool_parameter`, `render_parameter_default` and ...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    HarmonyError, Message, Out, RenderOptions, Role, SENTINELS, Tool, ToolCall, Value, as_concat_str, err, render_type,
+    required_names, to_json, truthy,
+};
 
 pub(super) fn render_namespace(name: &str, tools: &[Tool]) -> Result<String, HarmonyError> {
     let mut out = format!("## {name}\n\nnamespace {name} {{\n\n");

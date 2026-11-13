@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn unicode_ranges, fn contains, impl Classes, impl PairTable.
+//! Methods of `Classes`: `new`, `flags_of`, `at`, `letters_end` and 4 more.
+//! Methods of `PairTable`: `with_capacity`, `slot`, `insert`, `get`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Class, Classes, EMPTY, HirKind, LETTER, LETTER_OR_MARK, MARK, NUMBER, PairTable, ParserBuilder, SPACE};
 
 pub(super) fn unicode_ranges(pattern: &str) -> Result<Vec<(u32, u32)>, String> {
     let hir = ParserBuilder::new()

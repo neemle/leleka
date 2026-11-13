@@ -1,7 +1,6 @@
 //! The vocabulary file layout, the literal matcher of special tokens and the byte alphabet.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AhoCorasick, AhoCorasickBuilder, Deserialize, HashMap, MatchKind, Result};
 
 #[derive(Deserialize)]
 pub(super) struct Config {

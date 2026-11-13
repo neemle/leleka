@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn group_dot_bytes_policy, fn kq_rows, fn iq_rows, fn iq_gu_rows.
+//! Functions: `typed_bytes`, `typed`, `kq_dot`, `kq256_enabled` and 16 more.
+//! Defines `EncodedRow`, `DotRoute`, `DotPolicy` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Kind, NativeActivation, NativeFormat, Q8K, Q8One, Q8Zero, Result, gu_multi_route};
 
 /// Reinterpret the raw bytes of up to eight activations as `blocks` blocks of `T` each.
 ///
