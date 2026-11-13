@@ -20,8 +20,8 @@ pub(crate) struct DiagnosticsSettings {
     pub(crate) prefix_trace: bool,
     /// `LELEKA_SERVE_PROFILE`: set, non-empty and not `0`.
     pub(crate) serve_profile: bool,
-    /// `LELEKA_SERVE_PROFILE_TIER_CROSS`: set, non-empty and not `0`; the cross-layer swap estimate of the profile (it
-    /// sorts the usage counts of all 24,576 experts at every adaptation, about 0.6 ms of host time in the draft's shadow).
+    /// `LELEKA_SERVE_PROFILE_TIER_CROSS`: set, non-empty and not `0`; the cross-layer swap estimate of the profile.
+    /// It sorts the usage of all 24,576 experts at every adaptation: about 0.6 ms of host time in the draft's shadow.
     pub(crate) profile_tier_cross: bool,
     /// `LELEKA_PREFILL_PROFILE_SYNC` is set (to anything); it only matters while the bring-up trace is on.
     pub(crate) prefill_profile_sync: bool,
