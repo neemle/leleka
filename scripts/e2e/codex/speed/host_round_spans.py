@@ -58,7 +58,8 @@ def interval(xs):
 
 def blocks(run_dir, name):
     return {d.split(".", 1)[1]: os.path.join(run_dir, d) for d in sorted(os.listdir(run_dir))
-            if d.startswith(name + ".") and not os.path.exists(os.path.join(run_dir, d, "INVALID"))}
+            if d.startswith(name + ".") and os.path.exists(os.path.join(run_dir, d, "engine.log"))
+            and not os.path.exists(os.path.join(run_dir, d, "INVALID"))}
 
 
 def main(argv):
