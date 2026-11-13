@@ -390,3 +390,22 @@ Structure: in LEL the verify graph is on ONE stream (714; kernel sum 13.35 ms = 
 Matched kernels are not slower in LEL: attention `leleka_qsa_decode_chunk_daily` 18.3 us against `attn_chunk_kernel_pre75` 17.1, topk 17.3 against 18.0, scores 14.2 against 17.1; draft chain `chain_gr_down` 11.1 against `gr_down_staged` 11.5, `chain_gr_split` 3.1 against 2.9; GDN equal; dense (`head_n*`, mmvf) 3.9 against 4.6 ms (LEL faster); routed experts at equal entry count: `window_moe_down_20` with 40 entries 13.6 us against `native_down_multi<20>` 17.4 us, `sm120_moe_gu_swiglu_22` with 50 entries 12.3 us against vanilla 26 us (with 40). Mean-per-kernel comparisons are distorted by the entry mix (vanilla has many empty 0.7 us launches). CPU/PCIe leg handling in total (flag waits + doorbell + mapped copies + `fetch_blobs`) 3.25 ms in LEL against 3.08 ms in VANL.
 
 Conclusion: no single kernel explains the gap; the verify graph has no parallel branches. Candidate steps in order: (1) measure the existing GDN `SIDE_MIXER` at this context (CUPTI window overlap + paired A/B), then port the QSA part (indexer/queries chain, about 0.5 ms of overlap in VANL), then the routed/shared-expert branch (about 1.5 ms of overlap); bitwise (only graph edges change). (2) the draft/commit tail: 0.16 ms.
+
+### Lever 7 gate on the owner-default release 83bdd85bb482 (2026-11-13, plan stage 6f), n = 3 CRM + 3 ttt
+
+Jobs `e2e-codex-ttt-and-crm-release-83bdd85bb482-route-tail-skip-7-experimental-lel-r{1,2,3}` and `-report` (stubs `scripts/e2e/codex/prefill/e2e-release/`, evidence `/data/leleka-e2e/prefill-latency/runs/e2e-codex-ttt-and-crm-release-83bdd85bb482-route-tail-skip-7-experimental/`). Tarball sha256 3837a32b..., PROVENANCE git_commit 83bdd85bb482, `LELEKA_ROUTE_TAIL_SKIP=7`, `..._MAX_CACHED=100` exported in the job shell (the profile key allow-list has no `LELEKA_ROUTE_` prefix); the engine log of all three blocks has `EXPERIMENTAL route tail skip is ON (... 49.9% of the experts in VRAM)`. Baseline = the stored owner-default series of the same release (CRM rounds 62/43/74, decode 184.2, wall 539.1; ttt rounds 27/24/13, decode 181.7, wall 170.5), vanilla cells not re-run (VANL 202.1 / 462 s, VAN 221.4 / 434 s; ttt VANL 202, VAN 226).
+
+| cell set | tail skip 7 | owner default | change |
+| --- | --- | --- | --- |
+| CRM decode tok/s | 211.1 / 212.4 / 209.5 = 211.0 | 184.2 | +14.5 % (VAN 221.4, VANL 202.1) |
+| CRM rounds | 56 / 48 / 55 = 53.0 | 59.7 | -11 % |
+| CRM wall s | 499 / 493 / 385 = 458.8 | 539.1 | -15 % |
+| CRM tool calls | 56 / 51 / 64 | 66 / 47 / 79 | |
+| CRM accepted, RELAXED (gate) | 56/56, 56/56, 55/56 (r3: only the literal `/api/<name>` check) | 55/56 (same check), 56/56, 56/56 | 2 of 3 in both |
+| CRM accepted, STRICT | 56/56, 55/56, 54/56 | 54/56, 55/56, 55/56 | 1 of 3 vs 0 of 3 |
+| ttt decode tok/s | 196.4 / 203.9 / 207.4 = 202.6 | 181.7 | +11.5 % (VAN 226, VANL 202) |
+| ttt rounds | 49 / 16 / 24 = 29.7 | 21.3 | +39 % (median 24 vs 24) |
+| ttt wall s | 327 / 127 / 203 = 218.9 | 170.5 | +28 % |
+| ttt checks | 14/14 x 3 (static; no browser) | 14/14 x 3 | |
+
+Owner criterion (rounds growth <= decode gain in %): CRM passes (-11 % against +14.5 %); ttt fails on the point estimate (+39 % against +11.5 %), driven by one 49-round session (r1: the agent wrote its own test harness and fixed two bugs; the median equals the baseline). n = 3 per arm with a CV of 20-30 % cannot separate these; the earlier n = 7 series on release 17e372944279 had CRM rounds +31 % (not significant). Both acceptance versions were applied to every cell (`cmp_accept_both.py`, relaxed `reaccept-1` is the gate): CRM 56/56 is NOT reached in 3 of 3 under either, but neither is the stored owner default without tail skip (2 of 3 relaxed). The logit gate stays failed (60 argmax flips = 3.6 % against the 2.8 % envelope, `spd-l7id`). Verdict: the speed gain is real and large (CRM 184 -> 211 tok/s, 4.7 % below VAN), the quality gate is not shown to pass; not enabled by default, decision with the owner (more repetitions or an explicit opt-in flag).
