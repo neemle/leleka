@@ -54,7 +54,7 @@ read with `host_round_spans.py`): `round.apply_pending` 0.39 / 0.37, `window.ple
 So the real serial host cost between two verify graphs is the swap wait (`round.apply_pending`, 0.39 mean, about 1.5 ms in the quarter of rounds that swap) and the PLE gather
 (`window.ple`, 0.195, 0.035 ms per row), not the draft launches the tracer inflates.
 
-## 4. LELEKA_PLE_ON_CHAIN (bit-identical, switch off by default)
+## 4. LELEKA_PLE_ON_CHAIN (bit-identical; off in the code, on in the three 5090 profiles)
 
 Row `k` of the next window needs its token and the two before it. The accepted token is known when the draft launches, draft id `j` when chain step `j` has been read back.
 The host sits in `cuStreamSynchronize` behind every step (0.47 ms of GPU each), so it now gathers every row whose token is known right after it has enqueued the next step:
@@ -73,6 +73,14 @@ and the window's own `gather` takes them (`ple.ahead_hit`); only the last draft'
 * Default path unchanged: with the switch off the hook is a no-op closure; the chain-step refactor (generic closure instead of a dyn, `run_chain_step`, the pipelined chain in its own file) moves no kernel.
 
 New profile spans: `ple.ahead` (host time in the hook), `ple.ahead_hit` (rows taken from the cache), `round.plan`, `round.checkpoints`, `round.adopt`.
+
+### Identity (job `decode-ple-rows-on-chain-identity-teacher-forced-draftround-reference-vs-on-vs-verify-rerun`, test binary sha256 1af19f5bb83a6fa62afaab44a912c06cf2109d519c11076424f6a8a98b4ba93e = rt-host-round-ple-on-chain-71354841ede0, in `host-round/MANIFEST.sha256`)
+
+`draftround-id.sh`, teacher-forced `night5-long-256k` (5 requests, 240 forced tokens each), production shape, adaptive tier ADAPT 4 (swaps in flight), three processes of ONE binary, two arms each (the A/A floor):
+idP1 reference (switch unset), idP2 `LELEKA_PLE_ON_CHAIN=on`, idP3 `LELEKA_PLE_ON_CHAIN=verify`. top-16 logprob rows: 2057 of 2057 identical in every comparison (idP1 I2 against I1, idP2 and idP3 against the reference in both
+arms, idP2 and idP3 I2 against I1), 0 argmax flips; draft trace: 1036 of 1036 lines identical (idP2 and idP3 against idP1, and 518 of 518 inside each process). The path ran: `ple.ahead_hit` counts of hundreds per request in
+the profile lines of idP2, `leleka-serve ple-on-chain: mode=On`, and the verify process printed `leleka-ple-on-chain: verified 1000 window rows equal to a direct gather` with no `MISMATCH` (every row the window took was also
+gathered directly and compared over all 2560 floats). The first run of this job (`…-reference-vs-on-vs-verify`) stopped at once because its tools link pointed to a directory without `q_pair.py`; the rerun makes the link itself.
 
 ### Sectional delta (job `decode-ple-rows-on-chain-vs-default-step-profile-pairs`, package 22d9689e73cd, PROVENANCE git_commit 22d9689e73cdb3318cf82e19a8d3561d06579891, tarball sha256 4fc6ef4f...)
 
