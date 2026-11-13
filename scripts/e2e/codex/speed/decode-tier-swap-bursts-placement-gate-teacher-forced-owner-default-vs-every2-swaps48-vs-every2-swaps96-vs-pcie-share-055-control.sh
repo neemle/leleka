@@ -12,7 +12,7 @@
 ( cd /data/leleka-e2e/prefill-latency/host-round && sha256sum --quiet -c MANIFEST.sha256 ) || { echo "host-round inputs do not match MANIFEST.sha256" >&2; exit 3; }
 unset ID_BIN P1_ENV P2_ENV P3_ENV P4_ENV ID_OUT MAX_NEW ADAPT SKIP_P1 D DR
 export D=/data/leleka-e2e/prefill-latency/host-round/dt DR=/data/leleka-e2e/draft-round
-export ID_BIN=rt-host-round-ple-on-chain-22d9689e73cd MAX_NEW=240 ADAPT=4
+export ID_BIN=rt-host-round-ple-on-chain-71354841ede0 MAX_NEW=240 ADAPT=4
 OWNER="LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.65"
 export P1_ENV="$OWNER"
 export P2_ENV="$OWNER LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48"
