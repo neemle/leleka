@@ -301,6 +301,25 @@ fn the_switches_that_passed_the_bitwise_gate_are_on_for_the_5090_profiles_only()
 }
 
 #[test]
+fn the_ple_rows_on_the_draft_chain_are_on_for_the_5090_profiles_only() {
+    // teacher-forced identity: 2057 rows, 1036 draft lines, A/A floor, and the verify mode's bit-for-bit comparison of
+    // every row taken (docs/experiments/host-round.md); the GGUF PLE profile carries the key too (the profiles differ
+    // only in the PLE source) and it does nothing there: there is no KAR cache to gather ahead through
+    let key = "LELEKA_PLE_ON_CHAIN";
+    for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
+        assert_eq!(
+            config(name)
+                .engine_environment()
+                .get(key)
+                .map(String::as_str),
+            Some("on"),
+            "{name}"
+        );
+    }
+    assert!(!config("rtx3080-16g").engine_environment().contains_key(key));
+}
+
+#[test]
 fn the_server_profile_switches_reach_the_engine_environment_through_the_saved_config() {
     // `up` saves the RunConfig (profile.engine_env inside) as leleka.json; `run` loads it and `start_engine` hands
     // `engine_environment()` to the child (`child_env` sets every pair). The 5090 profile's engine_env must arrive.
