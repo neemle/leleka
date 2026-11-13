@@ -135,4 +135,34 @@ is 0.796 (one row; the max of a placement change is heavy-tailed: the 2026-11-12
 Read against the worst of the earlier controls (p99 0.224, max 0.746, flips 2.56 % -> limits 0.28 / 0.93 / 3.2 %) both pass. **Verdict: not a clean pass against a single control, so neither is a default.** The spread of
 the control itself is the open question: job `decode-tier-swap-bursts-placement-gate-more-controls-owner-default-pcie-share-075-and-035` adds the shares 0.75 and 0.35 against the same reference (queued).
 
-RESULTS_PLACEHOLDER
+## 6. Cumulative paired A/B: PLE rows on the chain + tier bursts T against the default
+
+Job `decode-host-round-cumulative-ple-on-chain-plus-tier-bursts-vs-default-paired-ab-5-blocks-with-twin` (package 71354841ede0, PROVENANCE git_commit 71354841ede09fc0d0d44e37e68fac4138d639ef, tarball sha256
+1b0cdbf0b448cd83ace0c22e31a90526481811d97d36d9bbefe92c43c7101943, arm guard ok on all 15 arms, no profile, 67k replay nestng-crm-r2, 30 requests, first 3 dropped = 27 per block, five blocks, orders rotated):
+D = the default of this build, DT = its A/A twin, C = `LELEKA_PLE_ON_CHAIN=on` + adapt every 2 rounds with up to 48 swaps. `ab_report.py`, paired differences over 5 blocks:
+
+| comparison | decode tok/s | end-to-end tok/s | tokens/round | ms/round | VRAM share |
+| --- | --- | --- | --- | --- | --- |
+| **C against D** | 206.23 -> 211.80, **+5.57 +- 0.78 (+2.70 %, CI +2.32..+3.08 %)** | 186.90 -> 191.31, +2.36 % (CI +0.18..+4.54 %) | 3.55 -> 3.66 (+3.2 %, CI -3.5..+9.7 %) | 17.19 -> 17.27 (+0.45 %, CI -5.8..+6.7 %) | 90.90 -> 90.91 |
+| A/A floor: DT against D | 206.23 -> 207.30, +1.07 +- 1.28 (+0.52 %, CI -0.10..+1.14 %) | +0.93 % (CI -1.0..+2.9 %) | +2.1 % (CI -3.1..+7.4 %) | +1.60 % (CI -3.2..+6.4 %) | -0.17 |
+| C against the twin DT | 207.30 -> 211.80, **+4.50 +- 0.81 (+2.17 %, CI +1.78..+2.56 %)** | +1.42 % (CI +0.56..+2.27 %) | +1.0 % | -1.13 % | +0.17 |
+
+The decode gain is resolved above the A/A floor against both bases (CI of C against DT excludes 0 and the +0.52 % of the twin). ms/round and tokens/round do not resolve: the adaptive window moves
+tokens per round by more than the 0.4 ms the change is worth (the byte-identical requests are 7 of 150, placement noise as in every adaptive-tier A/B). Parts: PLE rows on the chain -0.134 ms measured
+sectionally (+0.75 %), the tier bursts -0.25 ms of swap wait (+1.5 %, section 5). 17.19 ms per round and 3.55 tokens per round are 206 tok/s in this replay (the e2e sessions are 184 tok/s at
+the owner default: tok/s = tokens per round / round ms holds for each).
+
+## 7. What is left of the 4.38 ms (untraced, per round)
+
+| item | ms | kind |
+| --- | ---: | --- |
+| draft round graph + chain steps (GPU) | 1.8-2.0 | 6d / kernels |
+| host turn of a chain step (27 us x 3.2 steps) | 0.085 | needs a device-side stop rule; the untraced cost is below what the on-device chain (0.08) was expected to save, no work done |
+| swap wait with T (0.098 measured, 0.395 at the default) | 0.098 | the copies of the longest chains still outlive the draft; a burst sized by the measured draft time would take the rest, placement class |
+| PLE gather of the last draft's row (+ rows skipped while swap copies run) | 0.060 | the token is known only at the end of the chain |
+| scan, status, accept, wake | 0.044 | scan + status into the verify graph tail: at most -0.04 |
+| window build, ledger, launch prep (`round.plan`, `round.checkpoints`, `round.adopt` are 0.001 each) | ~0.03 | nothing to move |
+| commit wait + publish + deferred adaptation | 0.47 | hidden under the 0.6 ms round graph |
+
+The bit-identical host items that remain add up to about 0.1-0.15 ms (under 1 %). The 220 tok/s target (+19 % over 184) cannot come from this stage: the host between two verify graphs is 2.6 ms of GPU-bound draft
+plus about 0.5 ms of host work that is now mostly overlapped; the verify graph (13-15 ms, of which 3.8 ms are waits for the CPU/PCIe rows) and the tokens per round are where the milliseconds are.
