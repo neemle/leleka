@@ -74,4 +74,26 @@ and the window's own `gather` takes them (`ple.ahead_hit`); only the last draft'
 
 New profile spans: `ple.ahead` (host time in the hook), `ple.ahead_hit` (rows taken from the cache), `round.plan`, `round.checkpoints`, `round.adopt`.
 
+### Sectional delta (job `decode-ple-rows-on-chain-vs-default-step-profile-pairs`, package 22d9689e73cd, PROVENANCE git_commit 22d9689e73cdb3318cf82e19a8d3561d06579891, tarball sha256 4fc6ef4f...)
+
+67k replay (nestng-crm-r2, 30 requests, first 3 dropped), step profile in both arms, three blocks each, order DP WP WP DP DP WP, arm guard ok on all six
+(the WP engine logs carry `leleka-serve ple-on-chain: mode=On`, the DP logs none; `expert tier adaptation: every 4 rounds, up to 96 swaps` in all). `host_round_spans.py`, ms per round, paired difference WP - DP over 3 blocks:
+
+| span | DP | WP | difference | +-95 % | spread of the DP blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `window.ple` (serial PLE gather before the window) | 0.194 | 0.060 | **-0.134** | 0.002 | 0.001 |
+| `mtp.finish_first_step` (host waiting for the round graph) | 0.355 | 0.306 | -0.049 | 0.004 | 0.001 |
+| `ple.ahead` (host time in the hook, hidden under the draft) | - | 0.152 | | | |
+| `ple.ahead_hit` rows taken from the cache per round | - | 3.1 of 4.4 rows | | | |
+| GPU time of one chain step (`gpu.mtp_chain_step` / calls) | 0.459 | 0.459 | 0.000 | | |
+| host wall of one chain step (`mtp.chain_step` / calls) | 0.486 | 0.485 | 0.000 | | |
+| `round.apply_pending` | 0.384 | 0.402 | +0.018 | 0.034 | 0.023 |
+| tokens per round | 3.55 | 3.66 | +0.11 | 0.32 | 0.04 |
+
+The hook is hidden: a chain step costs the same with and without it (0.485 ms host, 0.459 ms GPU), `draft.finish` grows only with the number of steps the adaptive window chose
+(3.15 -> 3.26-3.38 steps per round in the WP blocks), and the round graph's wait shrinks by the row it gathers. The serial gain is therefore the 0.134 ms of `window.ple`
+(70 %: the last draft's row and the rows skipped while swap copies run stay). Paired end-to-end numbers of the same job, 3 blocks (`ab_report.py`): decode tok/s 203.8 -> 206.2
+(+1.2 %, CI -1.6..+4.0 %), ms/round +0.34 (CI -4.6..+8.5 %), tokens per round +0.11 (CI -5.9..+12.3 %): they resolve nothing, the adaptive window moves tokens per round by
+more than the 0.134 ms (0.75 % of a 17.4 ms round) is worth. 0.134 ms at 17.4 ms per round and 3.55 tokens per round is +1.4 tok/s (+0.75 %).
+
 RESULTS_PLACEHOLDER
