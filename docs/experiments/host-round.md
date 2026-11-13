@@ -152,7 +152,7 @@ single-row max is 0.796 (one row), TW passes p99 and max but its flip rate is 2.
 | TW (every 2, 96) | 1770 | 40 (2.26 %) | 0.2010 | 0.371 |
 
 **Verdict: both T and TW pass the control-relative rule against the worst of three ordinary placement changes** (T with margin on all three numbers, TW with 2.26 % against 2.31 % on the flip rate). The tier cadence
-allocates no VRAM, so the 256k floor of H4 does not apply. Not made a default: the quota/share default (H4) went in only after the e2e acceptance of the candidate, and a placement-class default is the owner's word. The profile
+allocates no VRAM, so the 256k floor of H4 does not apply. Made a default by the owner's explicit decision of 2026-11-13 (he accepted that T did not pass against the single 0.55 control alone, max 0.796 against 0.497; a placement-class change is judged against the worst ordinary control, as for the PCIe 0.65 default). The profile
 change is two keys (`LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` = 2, `LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS` = 48, both under the allowed `LELEKA_ORIGINAL_SERVE_` prefix) in the three 5090 profiles. Job
 `decode-tier-swap-bursts-every1-swaps48-vs-every2-swaps48-vs-default-throughput-blocks` (arm T1: a burst of 48 swaps after every round, twice the throughput of T in bursts of the same size) is queued behind the e2e series.
 
