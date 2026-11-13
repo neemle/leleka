@@ -111,6 +111,10 @@ pub(in crate::qwen_forward) trait OriginalServePool<'ctx> {
     fn begin_adaptation(&mut self, _next_round: u64) -> Result<()> {
         Ok(())
     }
+    /// Tier-swap copies are still running on the copy engine (a small host-to-device copy queued now waits for them).
+    fn swap_copies_running(&self) -> bool {
+        false
+    }
 }
 
 /// One expert's work in a group: every `(row, slot)` that selected it, rows ascending.

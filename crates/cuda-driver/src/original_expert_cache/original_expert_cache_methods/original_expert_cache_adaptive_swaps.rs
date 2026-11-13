@@ -32,6 +32,18 @@ impl<'ctx> OriginalExpertCache<'ctx> {
     pub fn swaps_pending(&self) -> bool {
         !self.swapping.is_empty()
     }
+    /// The queued swap copies are still running on the copy engine: the batch's event has not completed. Read-only
+    /// (nothing is published); an error counts as running.
+    pub fn swap_copies_running(&self) -> bool {
+        if self.swapping.is_empty() {
+            return false;
+        }
+        let (Some(api), Some(event), true) = (self.api.as_ref(), self.swap_event, self.swap_armed) else { return true };
+        let Ok(guard) = self.context.enter() else { return true };
+        let running = api.query(event).map(|done| !done).unwrap_or(true);
+        let _ = guard.finish();
+        running
+    }
     /// generate.cpp `apply_pending(false)`: when the batch's event has completed, every swapped slot becomes
     /// resident (`host_res[in] = slot`) and its sources are released. NOT_READY publishes nothing.
     pub fn poll_swaps(&mut self) -> Result<bool> {

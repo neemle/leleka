@@ -197,6 +197,7 @@ impl OriginalSpecController {
         round_ms: impl FnOnce() -> f64,
         mut cancel: impl FnMut() -> bool,
     ) -> SpecResult<()> {
+        let _adopt = crate::qwen_forward::original_serve_profile::span("round.adopt");
         let r = self.request.as_mut().ok_or(Error::IdentityMismatch)?;
         let drafts_after = next.as_ref().map_or(0, |b| b.produced());
         if let Some(batch) = next {

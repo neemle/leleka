@@ -72,3 +72,20 @@ fn the_residual_trace_directory_is_kept_as_set() {
     assert_eq!(decode(&[("LELEKA_TRACE_RESIDUAL", "")]).trace_residual, Some(std::ffi::OsString::new()));
     assert_eq!(decode(&[("LELEKA_TRACE_RESIDUAL", "/t")]).trace_residual, Some(std::ffi::OsString::from("/t")));
 }
+
+#[test]
+fn ple_on_chain_is_off_unless_on_one_or_verify() {
+    assert_eq!(decode(&[]).ple_on_chain, PleOnChain::Off);
+    for (value, want) in [
+        ("on", PleOnChain::On),
+        ("1", PleOnChain::On),
+        ("verify", PleOnChain::Verify),
+        ("off", PleOnChain::Off),
+        ("0", PleOnChain::Off),
+        ("", PleOnChain::Off),
+        ("ON", PleOnChain::Off),
+        ("yes", PleOnChain::Off),
+    ] {
+        assert_eq!(decode(&[("LELEKA_PLE_ON_CHAIN", value)]).ple_on_chain, want, "LELEKA_PLE_ON_CHAIN={value:?}");
+    }
+}

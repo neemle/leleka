@@ -92,6 +92,8 @@ pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx> {
     /// host does that
     /// work while the GPU runs the draft instead of before the commit and the draft are enqueued.
     deferred_adaptation: Option<u64>,
+    /// The token the next window starts with (the accepted row's sampled id), noted when the draft launches.
+    next_input: Option<i32>,
 }
 
 /// Everything a host borrows, in one place so the stack can build it in one expression.
@@ -121,6 +123,7 @@ use request_sampling::adapt_defer;
 use request_sampling::operator_line;
 #[allow(unused_imports)]
 use request_sampling::serial_publish;
+mod ple_on_chain;
 mod window_parts;
 use window_parts::{report_window, run_pool_group};
 mod original_serve_host_native_serve_host;

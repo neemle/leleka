@@ -5,6 +5,7 @@ use super::*;
 use crate::qwen_forward::original_mtp_verified_adapter::VerifiedWindow;
 use crate::qwen_forward::original_serve_engine::{DraftLimits, FirstDraftSeed};
 use crate::qwen_forward::original_serve_native::NativeCommittedWindow;
+use ple_on_chain::PleOnChainWork;
 
 impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     type TargetCheckpoint = LedgerCheckpoint;
@@ -149,6 +150,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         if self.launched.is_some() {
             return Err(Error::IdentityMismatch);
         }
+        self.next_input = selection.ids().get(accepted_row).copied();
         let before = self.admit_draft_origin(position, max_drafts)?;
         let owners =
             MtpDraftOwners { binding: self.binding, session: self.session, draft: self.draft, policy: self.policy };
@@ -159,9 +161,20 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     }
     fn finish_draft(&mut self) -> Result<DraftCompletion> {
         let launched = self.launched.take().ok_or(Error::IdentityMismatch)?;
+        let start = self.ple_window_start();
+        let mut ahead = match (start, self.kar.as_deref_mut()) {
+            (Some(start), Some(kar)) => Some(PleOnChainWork::begin(self.binding, kar, self.context, start)),
+            _ => None,
+        };
         let owners =
             MtpDraftOwners { binding: self.binding, session: self.session, draft: self.draft, policy: self.policy };
-        let drafted = self.executor.finish_committing_mtp(owners, launched)?;
+        let pool = &*self.pool;
+        let while_gpu_drafts = |drafted: &[i32]| {
+            if let Some(work) = ahead.as_mut() {
+                work.gather_known(drafted, pool.swap_copies_running());
+            }
+        };
+        let drafted = self.executor.finish_committing_mtp(owners, launched, while_gpu_drafts)?;
         let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
             + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
         Ok(DraftCompletion {

@@ -46,3 +46,11 @@ fn driver_errors_print_under_either_trace() {
     assert!(diag(&[("LELEKA_TRACE_DRIVER_ERRORS", "")]).traces_driver_errors());
     assert!(!diag(&[("LELEKA_TRACE_PLE", "1")]).traces_driver_errors());
 }
+
+#[test]
+fn the_tier_cross_estimate_is_set_non_empty_and_not_zero() {
+    assert!(!diag(&[]).profile_tier_cross);
+    for (value, want) in [("1", true), ("on", true), ("0", false), ("", false)] {
+        assert_eq!(diag(&[("LELEKA_SERVE_PROFILE_TIER_CROSS", value)]).profile_tier_cross, want, "{value:?}");
+    }
+}

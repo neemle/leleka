@@ -7,11 +7,41 @@
 //! (blas, Original schedule, owned-copy, swap), so the only work a drain no longer waits for is the chunk's copy
 //! stream, whose consumers order themselves with the per-slot `copied`/`used` events. Outside a chunk stream
 //! (background == 0) a drain is the unchanged context-wide `cuCtxSynchronize`.
+use std::cell::Cell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static STREAMS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static BACKGROUND: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static LOCAL_DRAINS: Cell<u32> = const { Cell::new(0) };
+}
+
+/// While alive, every context drain of this thread (the one `DeviceBuffer` copies and fixed kernels end with) waits for
+/// the legacy default stream only (`cuStreamSynchronize(0)`) instead of the whole context. For host work that uses
+/// only its own buffers on the default stream (the decode-time PLE row gather) and runs while a draft or swap stream
+/// is busy: a context-wide drain would wait for that stream too and turn the overlap into a serial wait. All streams
+/// of this crate are NON_BLOCKING, so the default stream does not order itself against them.
+pub struct LocalDrain(());
+
+impl LocalDrain {
+    pub fn enter() -> Self {
+        LOCAL_DRAINS.with(|n| n.set(n.get() + 1));
+        Self(())
+    }
+}
+
+impl Drop for LocalDrain {
+    fn drop(&mut self) {
+        LOCAL_DRAINS.with(|n| n.set(n.get().saturating_sub(1)));
+    }
+}
+
+/// A `LocalDrain` is alive on this thread.
+pub(crate) fn local_drain() -> bool {
+    LOCAL_DRAINS.with(|n| n.get() > 0)
+}
 
 pub(crate) fn register(stream: usize) {
     if stream == 0 {

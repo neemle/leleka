@@ -1,4 +1,6 @@
-//! Profile-only estimate of what moving slots between layers could win (`LELEKA_SERVE_PROFILE=1`, ledger V5/V7).
+//! Profile-only estimate of what moving slots between layers could win (`LELEKA_SERVE_PROFILE=1` with
+//! `LELEKA_SERVE_PROFILE_TIER_CROSS=1`, ledger V5/V7). It costs about 0.6 ms of host time per adaptation, which lands
+//! in the draft's shadow and distorts the round it is measured in, so it is its own switch.
 //!
 //! The adaptive swaps pair a candidate and a victim of the SAME layer, so the slot count of a layer is fixed by the
 //! initial fill. At every adaptation this adds, for the usage counts the swaps are chosen from: the usage mass, the
@@ -34,10 +36,10 @@ fn pairing(mut cand: Vec<Entry>, mut vict: Vec<Entry>, margin: f32) -> (f64, usi
     pairs.fold((0.0, 0), |(gain, n), (c, v)| (gain + f64::from(c.0 - v.0), n + 1))
 }
 
-/// Adds the estimate of one adaptation; a no-op unless the profile is on.
+/// Adds the estimate of one adaptation; a no-op unless the profile and its tier-cross switch are on.
 pub(super) fn record(usage: &[f32], resident: impl Fn(usize, usize) -> bool) {
     use super::super::original_serve_profile::{add, enabled};
-    if !enabled() || usage.len() != LAYERS * EXPERTS {
+    if !enabled() || !crate::settings::process().diagnostics.profile_tier_cross || usage.len() != LAYERS * EXPERTS {
         return;
     }
     let (min_count, margin, _) = adapt_tuning();

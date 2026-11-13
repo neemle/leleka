@@ -64,10 +64,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     }
     /// The second half of `launch_committing_mtp`, after the commit was published: the session must hold exactly the
     /// launched draft's prospective origin. Then the completion is published to the ring as `draft_committed_mtp` does.
+    /// `while_gpu_drafts` is the host's work behind each draft step (it gets the draft ids known so far).
     pub(in crate::qwen_forward) fn finish_committing_mtp(
         &mut self,
         owners: MtpDraftOwners<'_, 'ctx>,
         launched: OriginalLaunchedMtpDraft,
+        while_gpu_drafts: impl FnMut(&[i32]),
     ) -> Result<OriginalMtpDraftReceipt<'ctx>> {
         let MtpDraftOwners { binding, session, draft, policy } = owners;
         let committed = session.target_origin()?;
@@ -77,7 +79,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let actor = self.mtp_actor(binding)?;
         let origins = WindowOrigins { before: &launched.before, after: &committed };
         let completed = draft.with_mtp_transition_ring(binding, session, origins, |ring, prior| {
-            actor.finish_draft_from_verifier(ring, prior, policy).map_err(driver_error)
+            actor.finish_draft_from_verifier(ring, prior, (policy, while_gpu_drafts)).map_err(driver_error)
         })?;
         draft.publish_mtp_completion(binding, session, origins, &completed)?;
         Ok(OriginalMtpDraftReceipt { binding: binding.identity(), context: self.context, origin: committed, completed })

@@ -318,11 +318,20 @@ pub(super) fn open_expert_cache<'ctx>(
                         .map_err(at("expert-cache loan"))?;
             }
             note_expert_cache(&cache, filled, loan);
+            note_tier_adaptation(&config.expert_tier);
             Some(cache)
         }
         None => None,
     };
     Ok((expert_cache, loan))
+}
+
+/// The tier's adaptation settings on the operator log (an A/B arm that sets them can show the engine got them).
+fn note_tier_adaptation(tier: &original_serve_residency::ExpertTierConfig) {
+    operator_note(&format!(
+        "expert tier adaptation: every {} rounds, up to {} swaps",
+        tier.adapt_every, tier.adapt_swaps
+    ));
 }
 
 fn note_expert_cache(cache: &OriginalExpertCache<'_>, filled: usize, loan: Option<usize>) {
