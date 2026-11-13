@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpSession.
+//! Methods of `MtpSession`: `new`, `frame`, `prior`, `validate_frame` and 17 more. Functions: `seed_frame_foreign`.
+//! Split out of `state` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

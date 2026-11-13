@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrNativeBatch.
+//! Groups the submodules `native_command_drain`, `native_gemm_launch`, `native_inject`.
+//! Split out of `gr_native_batch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

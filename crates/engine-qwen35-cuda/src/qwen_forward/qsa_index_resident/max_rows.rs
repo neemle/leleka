@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn max_rows, fn update, fn capacity, fn upload_words, fn delta, impl
-//! QsaIndexKeyCache.
+//! Methods of `QsaIndexKeyCache`: `layer_bytes`, `new`, `with_eager`, `admit_mirror` and 9 more.
+//! Functions: `max_rows`, `update`, `append_rows`, `capacity` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

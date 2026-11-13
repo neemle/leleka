@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalNativeEmbed, impl NativeEmbedFlight, impl
-//! Drop_for_NativeEmbedFlight, impl OriginalNativeEmbedRows, impl Drop_for_OriginalNativeEmbedRows, impl
-//! resources_Sealed_for.
+//! Methods of `OriginalNativeEmbed`: `validate_context`, `kind`, `bytes`, `is_mapped` and 6 more.
+//! Methods of `NativeEmbedFlight`: `wait`.
 
 #[allow(unused_imports)]
 use super::*;

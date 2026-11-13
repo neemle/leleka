@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_expert_rows, fn row_range, fn allocate, fn read_exact_range, fn
-//! interleave_q2, fn validate_numeric.
+//! Functions: `read_expert_rows`, `read_expert_row`, `row_range`, `allocate` and 3 more.
+//! Split out of `mtp` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

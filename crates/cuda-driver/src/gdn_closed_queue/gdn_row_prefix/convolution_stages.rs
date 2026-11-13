@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnRowPrefix.
+//! Methods of `GdnRowPrefix`: `ready`, `latch`, `handle_of`, `same` and 11 more.
+//! Split out of `gdn_row_prefix` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

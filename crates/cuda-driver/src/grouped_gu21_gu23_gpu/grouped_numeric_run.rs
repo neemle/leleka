@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn numeric and its phases.
+//! Methods of `GuRig`: `new`, `finish`. Methods of `ScalarBuffers`: `new`, `release`, `column`, `down_columns`.
+//! Functions: `scalar_products`, `input_unchanged`, `close_owners`, `release_inputs` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

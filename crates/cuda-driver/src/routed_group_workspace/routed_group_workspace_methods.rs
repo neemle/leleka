@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RoutedGroupWorkspace, impl RoutedGroupWorkspace, impl
-//! RoutedColumnsLoan.
+//! Methods of `DownIo`: `check_grouped_extents`, `check_scratch`.
+//! Methods of `RoutedGroupWorkspace`: `down_weight`, `admit_down`, `check_down_buffers`, `down_scratch` and 2 more.
 
 #[allow(unused_imports)]
 use super::context::{check_table, reserve_pointers};

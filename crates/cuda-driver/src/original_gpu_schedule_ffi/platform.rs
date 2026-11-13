@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Defines `Handle`, `Library`, `StreamCreate` and 21 more.
+//! Split out of `abi` to keep its files under the line limit.
 
 use super::*;
 use std::ffi::{CStr, c_void};

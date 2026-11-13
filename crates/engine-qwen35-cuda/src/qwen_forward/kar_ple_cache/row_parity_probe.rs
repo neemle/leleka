@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `fnv`, `probe_binding`, `probe_rows`, `dump_decoded_rows_for_original_comparison` and 2 more.
+//! Split out of `kar_ple_cache` to keep its files under the line limit.
 
 use super::*;
 use crate::model_binding::qwen4exp_kar_ple::pinned_profile;

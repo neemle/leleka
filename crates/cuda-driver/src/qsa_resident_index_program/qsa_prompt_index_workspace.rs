@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace.
+//! Methods of `QsaPromptIndexWorkspace`: `run_resident_arena`, `run_arena`, `submit_arena`, `arena_steps` and 7 more.
+//! Functions: `late_label`.
 
 #[allow(unused_imports)]
 use super::*;

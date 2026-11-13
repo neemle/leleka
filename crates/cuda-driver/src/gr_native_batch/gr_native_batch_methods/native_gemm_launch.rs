@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrNativeBatch.
+//! Methods of `GrNativeBatch`: `prompt_device_bytes`, `new`, `new_bounded`, `check_new_inputs` and 15 more.
+//! Defines `GemmRoles`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn native_owner, fn direct, fn gather.
+//! Functions: `native_owner`, `native_gate_up_owner`, `native_down_owner`, `direct` and 2 more.
+//! Split out of `mmq_resident_gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

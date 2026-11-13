@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServeStack (5).
+//! Methods of `OriginalServeStack`: `prefill_phase`, `refill_deferred`, `begin_prefill`, `refill_after_read` and 8 m...
+//! Functions: `trace_action`, `seed_rows_capped`, `trace_seed_report`, `coverage_by_layer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Clock, Error, ModelBinding, OriginalPromptInput, OriginalServeStack, PlanLimits, PromptOptions, PromptPath,
+    PromptPlan, Rc, Result, ResumePoint, SeedReport, ServeRequest, SpecError, dbg_el, original_serve_residency,
+    original_serve_seed, plan_error, profile,
+};
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Condition `prompt[resume..n-1]` through the batched Original prefill, one chunk transaction at a time

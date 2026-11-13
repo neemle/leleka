@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqOriginalGatherArguments.
+//! Methods of `MmqOriginalGatherArguments`: `new`, `parameters`.
+//! Split out of `mmq_abi` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

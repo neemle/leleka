@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptExecutor.
+//! Methods of `OriginalPromptExecutor`: `new`, `new_with_mtp_weights`, `check_construction`, `empty` and 17 more.
+//! Split out of `construction_and_parking` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

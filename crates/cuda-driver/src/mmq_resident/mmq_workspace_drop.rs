@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_MmqWorkspace, impl MmqChunkActivation, impl
-//! MmqGroupActivation, impl MmqHidden, impl FiniteMmqOutput.
+//! Methods of `MmqChunkActivation`: `gather_gate_up`, `gather_group`, `upload_gather_ids`, `gather_handles`.
+//! Methods of `MmqGroupActivation`: `admits`, `gate_up`, `project_swiglu`, `swiglu_hidden` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

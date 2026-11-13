@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn pack_identity, fn descriptor, fn pinned_dense_bytes, fn
-//! rt_dense_roles, fn rt_dense_name, fn rt_dense_shape ....
+//! Methods of `IndexScan`: `accept`, `fits`, `complete`. Methods of `MtpIndex`: `inspect`.
+//! Functions: `pack_identity`, `descriptor`, `pinned_dense_bytes`, `rt_dense_roles` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DENSE_BYTES, DESCRIPTORS, Dense, Descriptor, FILE_PINS, INDEX_LIMIT, InputBindingError, InputResult, MtpIndex,
+    MtpKind, MtpRole, MtpRows,
+};
 
 pub(in super::super) fn pack_identity() -> [&'static str; 3] {
     FILE_PINS.map(|(_, _, digest)| digest)

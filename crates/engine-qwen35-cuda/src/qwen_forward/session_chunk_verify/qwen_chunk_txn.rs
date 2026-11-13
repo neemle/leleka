@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn.
+//! Groups the submodules `qwen_chunk_txn_begin_verification`, `qwen_chunk_txn_verification_state`, `qwen_chunk_txn_v...
+//! Split out of `verify` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

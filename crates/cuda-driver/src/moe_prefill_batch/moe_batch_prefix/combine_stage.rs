@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeBatchPrefix (3).
+//! Methods of `MoeBatchPrefix`: `combine_from`, `combine_body`, `combine_inputs`, `upload_slot_map` and 8 more.
+//! Methods of `DrainStaging`: `new`. Defines `DrainStaging`.
 
 #[allow(unused_imports)]
 use super::*;

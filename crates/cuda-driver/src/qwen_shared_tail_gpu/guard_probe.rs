@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn guard_probe, fn run.
+//! Functions: `refused`, `probe_inputs`, `probe_weights`, `probe_alias` and 12 more.
+//! Split out of `shared_tail_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

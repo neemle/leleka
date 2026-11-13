@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (6).
+//! Methods of `QwenChunkTxn`: `prepare_attention_device_gdn`, `gdn_micro_cursors_off`, `gdn_micro_start`, `build_gdn...
+//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::{gdn::chunk_device::ChunkEdge, gr::DetachedGrRead};

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyQsaJournal (3).
+//! Methods of `OriginalVerifyQsaJournal`: `complete_commit`, `check_all_in_flight`, `publish_window_indices`, `publi...
+//! Split out of `verification_commit` to keep its files under the line limit.
 
 use super::original_verify_qsa_journal::check_armed_window;
 #[allow(unused_imports)]

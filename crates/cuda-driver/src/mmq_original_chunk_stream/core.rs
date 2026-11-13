@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Core, fn prefetch_point.
+//! Methods of `Core`: `ring`, `layer_end`, `limit`, `issue_until` and 9 more. Functions: `prefetch_point`.
+//! Split out of `chunk_stream` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

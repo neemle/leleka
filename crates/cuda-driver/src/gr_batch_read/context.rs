@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, fn checked_row, fn encode.
+//! Methods of `Context`: `gr_microbatch_read`. Functions: `checked_row`, `encode`.
+//! Split out of `gr_batch_read` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

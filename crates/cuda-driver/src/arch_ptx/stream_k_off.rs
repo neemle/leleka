@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn stream_k_off, fn forced_sms, fn chunk_drain, fn
-//! latch_stream_k_policy, fn cc_major_ok, fn mmq_cc_ok ....
+//! Functions: `stream_k_off`, `marker_files_present`, `forced_sms`, `chunk_drain` and 10 more.
+//! Split out of `arch_ptx` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

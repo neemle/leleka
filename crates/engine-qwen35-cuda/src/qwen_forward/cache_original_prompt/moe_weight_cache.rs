@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache.
+//! Methods of `MoeWeightCache`: `new_original_prompt_arena`, `retained_bank_mapping`, `arena_workspace`, `attach_are...
+//! Functions: `arena_driver_error`, `shared_descriptors`, `shared_bytes`. Defines `ArenaPlan`, `ExpertBankMapping`.
 
 #[allow(unused_imports)]
 use super::*;

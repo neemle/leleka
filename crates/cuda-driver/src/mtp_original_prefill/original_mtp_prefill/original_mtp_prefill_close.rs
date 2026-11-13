@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpPrefill (5).
+//! Methods of `OriginalMtpPrefill`: `close`, `close_inner`, `close_module`, `release_buffer`.
+//! Split out of `original_mtp_prefill` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

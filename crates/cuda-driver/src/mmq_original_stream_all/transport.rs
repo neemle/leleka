@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Transport, impl Drop_for_Transport, impl Drop_for_Producer.
+//! Methods of `Transport`: `new`, `reserve_host`, `check_host_budget`, `check_device_budget` and 5 more.
+//! Implements `Drop for Transport`, `Drop for Producer`.
 
 #[allow(unused_imports)]
 use super::*;

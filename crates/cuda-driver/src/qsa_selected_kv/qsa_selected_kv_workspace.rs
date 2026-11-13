@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaSelectedKvWorkspace.
+//! Methods of `QsaSelectedKvWorkspace`: `new`, `admit_new`, `load`, `load_modules` and 12 more.
+//! Functions: `check_shapes`, `check_finite`, `release_buffer`, `unload_module`. Defines `SelectedLaunch`.
 
 #[allow(unused_imports)]
 use super::*;

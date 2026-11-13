@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gather_rows, fn binding_error, impl InputReady, impl PleOwner, impl
-//! PlePrior, impl PlePending ....
+//! Methods of `InputReady`: `test_fixture`. Methods of `PleOwner`: `new`, `matches`.
+//! Functions: `gather_rows`, `binding_error`.
 
 #[allow(unused_imports)]
 use super::*;

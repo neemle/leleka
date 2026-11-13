@@ -1,7 +1,6 @@
 //! Window PLE rows decoded ahead of their window (`LELEKA_PLE_ON_CHAIN`): impl KarPleCache.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AHEAD_ROWS_KEEP, AheadRow, Error, KarPleBinding, KarPleCache, Result};
 
 impl<'ctx> KarPleCache<'ctx> {
     /// The decoded values of the sixteen rows: the ones `gather_ahead` already decoded when it holds them, else a

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn add, fn mul, fn product, fn align, fn q8k, fn sum ....
+//! Methods of `OriginalSessionGeometry`: `original`, `dimensions`, `validate`, `recurrence_bytes` and 14 more.
+//! Methods of `OriginalSessionSpan`: `end`, `at`. Functions: `add`, `mul`, `product`, `align` and 6 more.
 
 #[allow(unused_imports)]
 use super::*;

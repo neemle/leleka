@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl PrefixServe.
+//! Methods of `PrefixServe`: `new`, `new_store`, `with_clock`, `wall_ms` and 23 more. Defines `ImportPlan`.
+//! Split out of `prefix_serve` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AnyClock, ByteSize, Clock, Error, PrefixConfig, PrefixDevice, PrefixMatch, PrefixServe, PrefixStore, PrefixSummary,
+    Req, Start, Stats, Stopwatch, StoreConfig, fingerprint, lcp,
+};
 use crate::prefix_cache::store::Match;
 
 /// Where a prefix hit lands in the positional buffer.

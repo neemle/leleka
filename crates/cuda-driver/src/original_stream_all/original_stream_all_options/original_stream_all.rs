@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStreamAll, impl Drop_for_OriginalStreamAll.
+//! Methods of `OriginalStreamAll`: `issue_inline`, `healthy`, `give_back`, `release_unused` and 5 more.
+//! Implements `Drop for OriginalStreamAll`.
 
 #[allow(unused_imports)]
 use super::*;

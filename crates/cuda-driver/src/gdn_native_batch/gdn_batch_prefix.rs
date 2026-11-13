@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnBatchPrefix.
+//! Groups the submodules `native_projection`, `qkv_and_z_projections`, `recurrence_and_output`.
+//! Split out of `gdn_native_batch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

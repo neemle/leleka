@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenStepTxn (2).
+//! Methods of `QwenStepTxn`: `qsa_prior`, `initial_qsa_prior`, `validate_qsa_prior`, `stage_qsa` and 8 more.
+//! Functions: `next_ple`, `next_gdn`, `next_qsa`, `check_forward_output` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

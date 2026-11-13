@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaResidentSelection, impl Context, impl
-//! OriginalQsaResidentPromptDevice.
+//! Methods of `OriginalQsaResidentSelection`: `abort`, `complete`, `complete_inner`, `reject_weight_overlap` and 3 m...
+//! Methods of `Context`: `original_qsa_resident_prompt_device`.
 
 use super::original_qsa_prompt_device::lap;
 #[allow(unused_imports)]

@@ -1,7 +1,18 @@
-//! Moved out of the parent module by STRA-338: fn check_handoff.
+//! Functions: `check_handoff`, `handoff_reference`, `residual_differences`, `ffn_differences`.
+//! Split out of `output_workspace_gpu` to keep its files under the line limit.
 
+use super::{
+    BindingIdentity, Context, DeviceBuffer, Error, GR_OUTPUT_DEVICE_BYTES, GrScratch, ReadCandidate, Result, block,
+    download_f32, driver_error, fresh_inject, fresh_read, poison_all, read_cached_cuda, retained_handoff, streams,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    AttentionBlockOutput, Cell, DenseWeightCache, DetachedGrRead, Dimension, Driver, DriverError, GrBatchRow,
+    GrMicroAttention, GrMicroAttentionBank, GrMicroAttentionBlock, GrMicroBlock, GrMicroInput, GrRole, GrWeights,
+    InputBindingError, LayerId, MicroBlockRequest, ModelBinding, PleReady, QwenStepTxn, Rc, RefCell, RefMut, Stage,
+    TokenLayer, coefficients,
+};
 
 pub(super) fn check_handoff<'ctx>(
     scratch: &mut GrScratch<'ctx>,

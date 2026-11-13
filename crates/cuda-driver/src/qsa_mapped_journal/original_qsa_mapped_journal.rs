@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaMappedJournal, impl OriginalQsaMappedJournal.
+//! Methods of `OriginalQsaMappedJournal`: `append_resident_decode`, `completed_kv_handles`, `admit_append`, `reject_...
+//! Defines `AppendPlan`.
 
 #[allow(unused_imports)]
 use super::*;

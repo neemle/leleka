@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PromptSyncTrace, impl Drop_for_PromptSyncTrace, fn combine,
-//! fn valid_size, impl Driver ....
+//! Methods of `PromptSyncTrace`: `enter`. Methods of `Driver`: `load`, `version`, `device`.
+//! Implements `Drop for PromptSyncTrace`, `Drop for RoutedGateUpQ8`. Functions: `combine`, `valid_size`.
 
 #[allow(unused_imports)]
 use super::*;

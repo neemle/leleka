@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpOriginalInt8.
+//! Methods of `MtpOriginalInt8`: `planned_device_bytes`, `pinned_host_bytes`, `max_snapshot_payload_bytes`, `max_sna...
+//! Functions: `kv_assets_sealed`.
 
 #[allow(unused_imports)]
 use super::*;

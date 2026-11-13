@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnFusedT1, impl GdnFusedCompletion.
+//! Methods of `GdnFusedT1`: `new`, `open`, `load_functions`, `status_handle` and 5 more.
+//! Methods of `GdnFusedCompletion`: `numerical_refusal`, `into_fetched`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RoutedResidentQueue.
+//! Methods of `RoutedResidentQueue`: `allocated_bytes`, `is_failed`, `handles`, `checked_owner` and 4 more.
+//! Split out of `routed_resident_queue` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::compose_phases::{ComposeHostBuffers, compose_operations, zeroed_staging};

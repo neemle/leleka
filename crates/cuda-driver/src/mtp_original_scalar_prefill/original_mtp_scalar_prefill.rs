@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpScalarPrefill.
+//! Groups the submodules `call_admission`, `group_capture`, `group_loop` and 5 more.
+//! Split out of `scalar` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

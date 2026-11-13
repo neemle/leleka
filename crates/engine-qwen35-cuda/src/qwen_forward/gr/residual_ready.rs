@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ResidualReady, impl InjectedResidual.
+//! Methods of `ResidualReady`: `oracle_inject`, `validate_origin`, `identity`, `streams` and 1 more.
+//! Methods of `InjectedResidual`: `from_candidates`, `validate_origin`, `identity`, `streams`.
 
 #[allow(unused_imports)]
 use super::*;

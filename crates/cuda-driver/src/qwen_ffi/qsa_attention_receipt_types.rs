@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: QSA_ATTENTION_RECEIPT, QSA_GATE_RECEIPT, QSA_ASSETS, KAR_PLE_RECEIPT,
-//! KAR_PLE_ASSETS, MTP_INPUT_RECEIPT ....
+//! Items of the parent module.
+//! QSA_ATTENTION_RECEIPT, QSA_GATE_RECEIPT, QSA_ASSETS, KAR_PLE_RECEIPT, KAR_PLE_ASSETS, MTP_INPUT_RECEIPT ....
 
 #[allow(unused_imports)]
 use super::*;

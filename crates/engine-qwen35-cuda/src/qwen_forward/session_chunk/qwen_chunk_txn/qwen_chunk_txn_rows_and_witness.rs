@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (3).
+//! Methods of `QwenChunkTxn`: `qsa_prior_mismatch`, `validate_prompt_qsa_prior`, `original_session`, `rows` and 16 m...
+//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

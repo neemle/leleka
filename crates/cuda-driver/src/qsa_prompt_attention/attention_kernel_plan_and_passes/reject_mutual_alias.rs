@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn reject_mutual_alias, fn admit_budget.
+//! Functions: `reject_mutual_alias`, `admit_budget`.
+//! Split out of `attention_kernel_plan_and_passes` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

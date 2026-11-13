@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338.
+//! Functions: `scan_both`, `bench_cases`, `bench_scores`, `topk_variants` and 4 more.
+//! Split out of `gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

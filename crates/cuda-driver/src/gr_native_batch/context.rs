@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, fn encode, fn decode.
+//! Methods of `Context`: `gr_native_batch`, `gr_native_prompt_batch`. Functions: `encode`, `decode`.
+//! Split out of `gr_native_batch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

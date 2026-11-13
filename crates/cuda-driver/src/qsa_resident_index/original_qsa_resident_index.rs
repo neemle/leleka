@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaResidentIndex.
+//! Methods of `OriginalQsaResidentIndex`: `device_bytes`, `new`, `empty`, `init_image` and 19 more.
+//! Functions: `poison_unless_host_allocation`.
 
 #[allow(unused_imports)]
 use super::*;

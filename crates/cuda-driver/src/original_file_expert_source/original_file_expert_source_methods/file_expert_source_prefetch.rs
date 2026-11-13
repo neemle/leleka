@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalFileExpertSource (4).
+//! Methods of `OriginalFileExpertSource`: `prefetch_impl`, `prefetch_jobs`, `claim_prefetch`, `note_warm_hit` and 7 ...
+//! Functions: `fetch_worker`, `scoped_fetch`. Defines `FetchOutcomes`.
 
 #[allow(unused_imports)]
 use super::*;

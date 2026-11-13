@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ModelBinding.
+//! Groups the submodules `model_binding_moe_descriptors`, `moe_expert_block_reads`.
+//! Split out of `moe_expert` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

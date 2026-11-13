@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Methods of `Module`: `load`, `bind`, `load_entries`, `launch` and 4 more.
+//! Implements `Drop for Library`, `Drop for Module`.
 
 use super::*;
 type Load = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> i32;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn compute_row, impl ActiveLease, impl VerifiedRow.
+//! Methods of `ActiveLease`: `validate`, `refuse`. Methods of `VerifiedRow`: `history`, `validate`.
+//! Functions: `compute_row`.
 
 #[allow(unused_imports)]
 use super::*;

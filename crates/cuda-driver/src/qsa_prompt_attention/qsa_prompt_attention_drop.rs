@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_QsaPromptAttention, impl QsaPromptAttentionCompletion, fn
-//! guard_grid.
+//! Methods of `QsaPromptAttentionCompletion`: `rows`, `with_output`, `into_values`.
+//! Implements `Drop for QsaPromptAttention`. Functions: `guard_grid`.
 
 #[allow(unused_imports)]
 use super::*;

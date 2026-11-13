@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpInputWorkspace, impl Drop_for_MtpInputWorkspace, fn staging,
-//! impl Command.
+//! Methods of `MtpInputWorkspace`: `close_inner`. Methods of `Command`: `launch`.
+//! Implements `Drop for MtpInputWorkspace`. Functions: `retire_buffer`, `retire_module`, `staging`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338.
+//! Defines `RoundTally`.
+//! Split out of `original_serve_engine` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ADAPTIVE_DEFAULT, AdaptiveConfig, CommittedWindow, DraftCompletion, DraftLimits, DraftPick, DraftStage, EnvSource,
+    Error, FirstDraftSeed, FirstStage, MAX_T, NanGuard, OriginalFirstDraftEngine, OriginalServeEngine,
+    OriginalServePort, OriginalServeSettings, OriginalSpecController, OriginalSpecEngine, Result, ServeOutcome,
+    ServeStop, SpecConfig, SpecError, SpecWindow, TracePort,
+};
 
 /// The produced-token and round counters of one served request, and why it stopped if a round decided that.
 struct RoundTally {

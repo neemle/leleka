@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context.
+//! Methods of `Context`: `original_mtp_full_forward`.
+//! Split out of `full_forward` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

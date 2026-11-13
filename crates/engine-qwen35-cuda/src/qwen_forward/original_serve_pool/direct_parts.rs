@@ -2,8 +2,11 @@
 //! the
 //! order `run_direct` ran it.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BorrowedExpert, BorrowedGroup, DirectCpuPool, DirectTier, DownFormat, Error, ExpertJob, GateUpFormat,
+    GroupTraceInfo, HIDDEN, ModelBinding, Opened, OriginalVerifyCpuRows, OriginalVerifyCpuSink, ResidentExpertBankSpan,
+    Result, TOP_K, native_cpu_error, prefetch_off_file_exists, runtime_error, window_trace,
+};
 
 /// The experts of the plan as ids for `open_group`.
 pub(super) fn plan_expert_ids(plan: &[ExpertJob]) -> Result<Vec<u32>> {

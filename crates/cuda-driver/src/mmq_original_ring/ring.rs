@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Ring.
+//! Groups the submodules `ring_construction`, `ring_gather_and_finish`, `ring_init` and 2 more.
+//! Split out of `copy_ring` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

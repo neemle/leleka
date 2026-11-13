@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl OriginalDraftCheckpoint, impl OriginalDraftSession.
+//! Methods of `OriginalDraftCheckpoint`: `host_bytes`.
+//! Methods of `OriginalDraftSession`: `new`, `from_original_ring`, `validate`, `checkpoint` and 7 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedOriginalMtpDraft, Context, Error, ModelBinding, MtpInt8Snapshot, MtpOriginalInt8, OriginalDraftCheckpoint,
+    OriginalDraftSession, OriginalPromptTxn, QwenSession, Result, TargetStepOrigin, WindowOrigins, draft_driver_error,
+};
 
 impl OriginalDraftCheckpoint {
     /// Host bytes of the ring image (prefix-cache accounting; pages shared with neighbouring points are counted in

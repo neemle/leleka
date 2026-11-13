@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Shared, impl Drop_for_Active, fn worker, fn available_memory, fn
-//! available_memory, fn metadata.
+//! Methods of `Shared`: `fail`, `error`, `claim`, `enter_claim` and 1 more. Implements `Drop for Active`.
+//! Functions: `worker`, `worker_loop`, `wait_generation`, `drain_claims` and 6 more.
 
 #[allow(unused_imports)]
 use super::*;

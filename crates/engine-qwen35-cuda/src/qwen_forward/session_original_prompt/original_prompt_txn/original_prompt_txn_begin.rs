@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptTxn.
+//! Methods of `OriginalPromptTxn`: `begin`, `check`, `original_session`, `origin` and 14 more.
+//! Methods of `OriginalPromptPhase`: `start`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DevicePhase, Dimension, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalPromptInput,
+    OriginalPromptPhase, OriginalPromptRowKey, OriginalPromptTxn, Position, QwenSession, QwenStepTxn, Rc, RefCell,
+    Result, TargetStepOrigin, TokenId,
+};
 
 impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn begin(

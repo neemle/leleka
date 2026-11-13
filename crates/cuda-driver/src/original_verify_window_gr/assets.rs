@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn assets, impl GrVariant, impl GrConfig, fn shared_attributes, fn
-//! tiled_down_geometry, impl PleConfig ....
+//! Methods of `GrVariant`: `from_env_value`. Methods of `GrConfig`: `from_device`, `query`, `down_entry`.
+//! Functions: `assets`, `cap_to_optin`, `shared_attributes`, `tiled_down_geometry` and 6 more.
 
 #[allow(unused_imports)]
 use super::*;

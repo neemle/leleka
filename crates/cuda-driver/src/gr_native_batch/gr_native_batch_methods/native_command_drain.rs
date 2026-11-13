@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrNativeBatch (2).
+//! Methods of `GrNativeBatch`: `finish`, `native_status`, `native_settle`, `native_fail` and 13 more.
+//! Defines `NativeDrain`.
 
 use super::native_gemm_launch::GemmRoles;
 #[allow(unused_imports)]

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Cache, impl Backend_for_Context, fn restore, fn registered, fn
-//! execute, fn prepare_pair.
+//! Methods of `Cache`: `new`. Implements `Backend for Context`.
+//! Functions: `restore`, `registered`, `execute`, `prepare_pair` and 3 more.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaWindow (2).
+//! Methods of `QsaWindow`: `block_scores_topk`, `scores_launch`, `topk_launch`, `kv_resolve` and 5 more.
+//! Defines `AttnDims`, `AttnSpans`.
 
 #[allow(unused_imports)]
 use super::*;

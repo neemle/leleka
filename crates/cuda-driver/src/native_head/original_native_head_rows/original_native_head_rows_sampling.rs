@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalNativeHeadRows (2).
+//! Methods of `OriginalNativeHeadRows`: `sample_commands`, `sample_args`, `history_shared_bytes`, `greedy_sample` an...
+//! Defines `SampleArgs`.
 
 #[allow(unused_imports)]
 use super::*;

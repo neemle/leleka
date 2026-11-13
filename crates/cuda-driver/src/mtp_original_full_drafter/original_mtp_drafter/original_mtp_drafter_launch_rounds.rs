@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpDrafter (2).
+//! Methods of `OriginalMtpDrafter`: `launch_inner`, `launch_prepare`, `launch_record`, `launch_enqueue` and 9 more.
+//! Split out of `original_mtp_drafter` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

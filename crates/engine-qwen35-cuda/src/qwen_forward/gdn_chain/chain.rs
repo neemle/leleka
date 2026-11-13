@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Chain.
+//! Groups the submodules `chain_construction_and_buffers`, `chain_projection_convolution`, `chain_readout_and_finish...
+//! Split out of `chain` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalNativeHeadRows.
+//! Methods of `OriginalNativeHeadRows`: `new`, `allocate_buffers`, `set_finite_verdict_in_graph`, `finite_verdict_in...
+//! Functions: `sampling_needed`.
 
 #[allow(unused_imports)]
 use super::*;

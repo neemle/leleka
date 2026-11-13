@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnBatchPrefix (3).
+//! Methods of `GdnBatchPrefix`: `recurrence`, `recurrence_arguments`, `out_norm`, `project_out` and 7 more.
+//! Functions: `fetched_history`, `history_words`. Defines `Fenced`.
 
 use super::native_projection::{NativeProjection, ProjectionOperands};
 #[allow(unused_imports)]

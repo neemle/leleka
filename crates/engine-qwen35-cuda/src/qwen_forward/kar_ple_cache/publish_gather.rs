@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn publish_gather, fn ahead_enabled, impl Ahead.
+//! Methods of `Ahead`: `collect`. Functions: `publish_gather`, `ahead_enabled`.
+//! Split out of `kar_ple_cache` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Ahead, PlannedMiss, Residents};
 
 /// Publish a gather the device accepted: evict the victims, map the new rows, and age the sixteen rows `age_base +
 /// 1..=16` in order (a row named twice keeps the later age), as the scan-based code did.

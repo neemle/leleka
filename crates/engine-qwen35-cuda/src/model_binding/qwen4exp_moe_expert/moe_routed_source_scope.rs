@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeRoutedSourceScope, impl ModelBinding, impl ModelBinding.
+//! Methods of `MoeRoutedSourceScope`: `retarget`, `check_first_member`, `check_members`.
+//! Methods of `ModelBinding`: `with_moe_routed_group_source`, `moe_shared_preload_descriptors`, `moe_shared_preload_...
 
 use super::routed_source_descriptor::check_moe_metadata;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

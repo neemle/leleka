@@ -4,8 +4,16 @@
 //! context_seam_missing_owner_refuses_after_identity_checks, context_seam_wrong_thread_refuses_before_backend_access
 //! ....
 
+use super::{
+    BindingIdentity, Dimension, Error, GdnPending, InputReady, LayerId, QwenSession, Rc, Stage, TokenId, TokenLayer,
+    position, token,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, Context, FiniteLogits, GdnOwner, GdnPrior, GrRole, InjectedResidual, ModelBinding, PleOwner,
+    PlePending, PlePrior, Position, QsaIndexPrior, QsaOwner, QsaPending, Result, TargetStepOrigin, ThreadId,
+};
 
 #[test]
 fn gdn_session_commit_advances_all_state_once_and_failed_reset_preserves_owner() {

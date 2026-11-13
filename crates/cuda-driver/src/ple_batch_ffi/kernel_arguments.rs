@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl KernelArguments, impl Blas, impl KernelModule.
+//! Methods of `KernelArguments`: `new`. Methods of `Blas`: `load`, `stream`, `gemm_bf16`, `gemm_f16` and 4 more.
+//! Split out of `ple_batch_ffi` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

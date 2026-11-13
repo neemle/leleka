@@ -1,8 +1,13 @@
-//! Moved out of the parent module by STRA-338: impl DirectTier, impl CpuExpertPool, impl
-//! OriginalServePool_for_CpuExpertPool.
+//! Methods of `DirectTier`: `admit_all`, `start_lookahead`, `layer_layout`, `index` and 7 more.
+//! Methods of `CpuExpertPool`: `new`, `with_path`. Implements `OriginalServePool for CpuExpertPool`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ComputeSample, CpuExpertPool, CpuMissWorkspace, CrosscheckCounts, DirectCpuPool, DirectTier, EXPERTS, Error,
+    LayerLayout, ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, Opened, OriginalGpuStream,
+    OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, PoolPath, ResidentExpertBankSpan, Result,
+    RouterLookahead, TOP_K, admit_eager, admit_job, binding_error, native_cpu_error, open_job, runtime_error,
+    same_spans,
+};
 
 impl DirectTier {
     /// Admit every routed expert of every layer now (stack open), through the same `open_group` admission the decode

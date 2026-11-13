@@ -1,8 +1,19 @@
-//! Moved out of the parent module by STRA-338: impl Collection, impl Drop_for_Collection, impl PostcommitCancellation,
-//! impl Drop_for_PostcommitCancellation, fn after_joint_publish, fn collecting ....
+//! Methods of `Collection`: `begin`, `finish`. Methods of `PostcommitCancellation`: `arm`, `cancelled`.
+//! Implements `Drop for Collection`, `Drop for PostcommitCancellation`.
 
+use super::{
+    COLLECTOR, Collection, Collector, Dimension, Error, Expected, ModelBinding, OutputStage, POSTCOMMIT_CANCEL,
+    PathBuf, Position, PostcommitCancellation, QwenSession, ROW_CAP, Rc, Report, ResetReplaySnapshot, Result,
+    RowObservation, TargetStepProduct, TokenId, VOCAB, env,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    AssertUnwindSafe, DenseWeightCache, DraftHeadOwners, Driver, InheritedKarArchive, KarPleCache, KnownNext,
+    MoeWeightCache, MtpInput, MtpSession, MtpWindowRequest, PrefillStepProduct, Qwen4ExpArtifact, QwenForward,
+    ReadyMtpChunk, RefCell, Shared, Stage, StepSessions, VerificationChunk, VerificationSource, VerifiedGgufFile,
+    WindowCaches, WindowOwners,
+};
 
 impl Collection {
     pub(super) fn begin(count: usize) -> Result<Self> {

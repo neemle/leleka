@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace.
+//! Methods of `QsaPromptIndexWorkspace`: `new`, `new_capacity`, `init_resources`, `prompt_device_bytes` and 11 more.
+//! Functions: `capacity_sizes`, `check_assets_sealed`, `check_peak_budget`.
 
 #[allow(unused_imports)]
 use super::*;

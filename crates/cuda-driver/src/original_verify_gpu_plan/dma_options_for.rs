@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn dma_options_for.
+//! Functions: `dma_options_for`.
+//! Split out of `gpu_plan` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

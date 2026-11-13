@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyGdnJournal.
+//! Methods of `OriginalVerifyGdnJournal`: `ple_buffer`, `submit`, `submit_qsa`, `submit_with` and 16 more.
+//! Functions: `launch_commands`, `admit_window_launches`, `window_module`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl VerifiedTargetPrefix, fn verification_extra_charge, fn
-//! greedy_prefix.
+//! Methods of `VerifiedTargetPrefix`: `count`. Functions: `verification_extra_charge`, `greedy_prefix`.
+//! Split out of `verify` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, PrefixState, Rc, Result, TokenId, VerifiedTargetPrefix};
 
 impl VerifiedTargetPrefix {
     pub(in crate::qwen_forward) fn count(&self) -> usize {

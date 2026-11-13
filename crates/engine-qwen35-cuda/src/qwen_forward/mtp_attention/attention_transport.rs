@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn release_transport, fn close_transport, fn note_transport, fn
-//! upload_transport, fn upload_transport_f32, fn attend_retained ....
+//! Methods of `AttendBuffers`: `upload_window`, `attend`, `attend_ring`. Methods of `GateBuffers`: `apply`.
+//! Functions: `release_transport`, `close_transport`, `note_transport`, `upload_transport` and 7 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DenseGeometry, DeviceBuffer, Error, KvWindow, Q, Rc, Result, RetainedAttended, RetainedGated,
+    RingSource, Stage, allocate, download, driver_error, preflight, reserve, validate_values, validate_window,
+};
 
 pub(super) fn release_transport<const C: usize>(
     buffers: [Option<DeviceBuffer<'_>>; C],

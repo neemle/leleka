@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl MoePrefillResources, impl Drop_for_MoePrefillResources, fn admit,
-//! fn gate_up_format, fn down_format, impl RouteRow ....
+//! Methods of `MoePrefillResources`: `new`, `validate_context`, `allocated_bytes`, `close` and 1 more.
+//! Methods of `RouteRow`: `validate_origin`. Implements `Drop for MoePrefillResources`, `Drop for MoeMicroProducts`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Context, DeviceBuffer, EXPERTS, Error, GdnNativeFormat, GrRole, LayerId, MOE_BATCH_SCRATCH_BYTES,
+    MOE_PREFILL_PERSISTENT_BYTES, MoeBf16Profile, MoeMicroProducts, MoePrefillBatch, MoePrefillResources,
+    MoeWeightDescriptor, RESERVE, Result, RouteRow, SELECTED, TokenLayer, driver_error,
+};
 
 impl<'ctx> MoePrefillResources<'ctx> {
     pub(in crate::qwen_forward) fn new(context: &'ctx Context<'ctx>, profile: MoeBf16Profile) -> Result<Self> {

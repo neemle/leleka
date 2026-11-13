@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl PromptDeviceRows.
+//! Methods of `PromptDeviceRows`: `final_point`, `preview_conditioning`, `preview_final`, `with_final_residual` and ...
+//! Split out of `std_ops_deref` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, Error, FinalProduct, GrRole, ModelBinding, OriginalDeviceResidual, OriginalPromptDevice,
+    OriginalPromptPhase, OriginalPromptRows, OriginalPromptTxn, Position, PromptDeviceFinal, PromptDeviceRows,
+    PromptDeviceSource, PromptWeights, QwenStepTxn, Rc, Result, RowsUpload, Sources, TokenId, TokenLayer,
+    micro_driver_error, run_transfer,
+};
 
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// The final phase of `txn` is the one these rows hold: its phase, and the last row's token and position.

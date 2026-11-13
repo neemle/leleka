@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSpecController.
+//! Methods of `OriginalSpecController`: `finish_round`, `finish_request`.
+//! Split out of `original_spec_controller` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CommittedRound, DraftBatch, Error, OriginalSpecController, OriginalSpecEngine, Result, RoundFacts, SpecResult,
+    combine_round,
+};
 
 impl OriginalSpecController {
     /// Call AFTER the committed tokens have been emitted. Exactly like serve,

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn allocate_qk_slot, fn normalize_retained_qk, impl QkScratch, impl
-//! Role, impl Product, impl RecurrenceBorrow ....
+//! Methods of `QkScratch`: `test_slot_bytes`, `new`, `validate`, `take` and 2 more. Methods of `Role`: `count`.
+//! Functions: `allocate_qk_slot`, `normalize_retained_qk`.
 
 #[allow(unused_imports)]
 use super::*;

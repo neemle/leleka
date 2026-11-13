@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn operands, fn convolution_input, fn convolution_weights, fn
-//! difference, fn require, fn reference ....
+//! Methods of `Operands`: `recurrence`.
+//! Functions: `operands`, `convolution_input`, `convolution_weights`, `difference` and 3 more.
 
 #[allow(unused_imports)]
 use super::*;

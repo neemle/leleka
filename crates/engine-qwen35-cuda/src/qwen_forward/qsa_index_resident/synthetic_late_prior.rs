@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn synthetic_late_prior, fn synthetic_late_prior_for.
+//! Functions: `synthetic_late_prior`, `synthetic_late_prior_for`.
+//! Split out of `index_resident` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

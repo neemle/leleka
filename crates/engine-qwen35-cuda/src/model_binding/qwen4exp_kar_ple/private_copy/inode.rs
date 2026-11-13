@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn inode, fn diagnostic, fn report_io, fn phase_error, fn
-//! provenance_error, fn open_regular ....
+//! Methods of `OwnedCopy`: `create`, `created`, `writer`, `detach` and 2 more. Implements `Drop for OwnedCopy`.
+//! Functions: `inode`, `diagnostic`, `report_io`, `phase_error` and 8 more.
 
 #[allow(unused_imports)]
 use super::*;

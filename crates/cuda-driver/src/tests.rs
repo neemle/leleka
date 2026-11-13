@@ -1,4 +1,4 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Unit tests of `crate`.
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn readback_source(size: usize, round: u32) -> Vec<u8> {

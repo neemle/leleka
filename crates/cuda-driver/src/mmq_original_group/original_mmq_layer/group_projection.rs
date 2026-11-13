@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMmqLayer (3).
+//! Methods of `OriginalMmqLayer`: `project`, `project_plan`, `project_kernels`, `project_grid` and 11 more.
+//! Defines `ProjectPlan`, `ProjectHandles`.
 
 #[allow(unused_imports)]
 use super::*;

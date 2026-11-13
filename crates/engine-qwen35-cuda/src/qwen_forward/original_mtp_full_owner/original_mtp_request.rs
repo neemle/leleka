@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338.
+//! Methods of `OriginalMtpRequest`: `ring_int8`.
+//! Implements `From for OriginalMtpLoadError`, `From for OriginalMtpLoadError`. Functions: `plan_error`, `capture_of`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, ModelBinding, OriginalMtpCapture, OriginalMtpKvStartup, OriginalMtpLoadError,
+    OriginalMtpLoadFailure, OriginalMtpPlanError, OriginalMtpRequest, Stage,
+};
 
 impl OriginalMtpRequest {
     /// Original defaults: window 32768 and the INT8 window-ring draft state.

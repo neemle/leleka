@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache.
+//! Groups the submodules `pinned_triplet_preload`, `profile_ranked_fill_and_pool`.
+//! Split out of `cache_profile_fill` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

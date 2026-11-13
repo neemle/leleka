@@ -1,8 +1,11 @@
 //! Groups of cohesive plain-data fields of `OriginalServeStack`, moved out of it by STRA-338 (size). None owns a
 //! device resource; each is declared at the position of its first member, so the stack's drop order is unchanged.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, ExpertBlobSizes, LoanTier, OriginalMtpFullPolicy, OriginalMtpScalarPolicy, OriginalServeSettings,
+    OriginalSpecController, OriginalVerifyExpertFormats, PrefillLayoutOptions, ResidencyState, RopeConstants,
+    SeedReport, TtftMarks,
+};
 
 /// The per-request state the last request left behind; every field starts empty.
 #[derive(Default)]

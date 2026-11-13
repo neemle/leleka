@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn post_select.
+//! Functions: `post_select`.
+//! Split out of `full_round` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

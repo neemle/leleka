@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Workspace (2), impl Drop_for_Workspace, impl ReplaySeal, impl
-//! PoolRow, impl Drop_for_PoolRow.
+//! Methods of `Workspace`: `replay`, `replayed_prior`, `replay_row`, `settle_replay` and 9 more.
+//! Methods of `ReplaySeal`: `validate_prior`. Implements `Drop for Workspace`, `Drop for PoolRow`.
 
 #[allow(unused_imports)]
 use super::*;

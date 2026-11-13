@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn context, fn device_peak, impl QsaOwner, impl QsaPrior.
+//! Methods of `QsaOwner`: `new`, `matches`.
+//! Methods of `QsaPrior`: `oracle_capture_parts`, `test_reset_replay_numeric_eq`, `same_native_kv`, `same_pages` and...
 
 #[allow(unused_imports)]
 use super::*;

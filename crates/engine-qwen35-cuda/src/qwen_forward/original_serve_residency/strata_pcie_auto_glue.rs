@@ -4,8 +4,7 @@
 
 use super::super::original_serve_config::ExpertBlobSizes;
 use super::strata_pcie_auto::{PcieAutoInputs, PoolWork};
-#[allow(unused_imports)]
-use super::*;
+use super::{GpuExpertPool, LAYERS, ModelBinding, StrataPcieAuto, strata_pcie_auto};
 
 /// The mean routed-expert blob size over the layers (Strata: the sum of `blob_bytes(l)` over `n_layers`); 0 when the
 /// layout cannot be read.

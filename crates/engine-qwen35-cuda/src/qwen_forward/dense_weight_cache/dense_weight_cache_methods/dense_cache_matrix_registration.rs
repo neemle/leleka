@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DenseWeightCache (4).
+//! Methods of `DenseWeightCache`: `add`, `add_f32`, `add_bf16`, `add_gr` and 13 more. Defines `ExpectedPleMatrix`.
+//! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

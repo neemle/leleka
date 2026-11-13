@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Operation.
+//! Methods of `Operation`: `entry`, `entry_group_0`, `entry_group_1`, `entry_group_2` and 10 more.
+//! Functions: `router_layout`.
 
 #[allow(unused_imports)]
 use super::*;

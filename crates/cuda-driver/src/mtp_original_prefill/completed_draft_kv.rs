@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl CompletedDraftKv, impl OriginalMtpEmbedding, impl DraftKvPolicy, fn
-//! fastdiv, fn aligned, fn q8_bytes.
+//! Methods of `CompletedDraftKv`: `validate_current`, `first_materialized`, `next_position`, `owner_id` and 3 more.
+//! Methods of `OriginalMtpEmbedding`: `native`, `compressed`, `vocab`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ClosedKernels (2).
+//! Methods of `FlashBuffers`: `admit`, `operands`.
+//! Methods of `ClosedKernels`: `native_flash_attn_short`, `poison_f32`, `s_gemv`, `s2_gemv`.
 
 #[allow(unused_imports)]
 use super::*;

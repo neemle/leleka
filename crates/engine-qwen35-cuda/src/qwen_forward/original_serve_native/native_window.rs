@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl NativeWindow, impl NativeServePort, fn trace_logprobs, fn
-//! trace_draft, fn trace_draft_line, fn trace_residual ....
+//! Methods of `NativeWindow`: `generation`.
+//! Methods of `NativeServePort`: `new`, `verifier`, `verifier_mut`, `host` and 13 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DraftCompletion, DraftLimits, Error, NativeCommittedWindow, NativeServeHost, NativeServePort, NativeWindow,
+    OriginalNativeHeadGraphResources, OriginalVerifier, OriginalVerifyGraphResources, Result, profile,
+};
 
 impl NativeWindow {
     pub(in crate::qwen_forward) fn generation(&self) -> u64 {

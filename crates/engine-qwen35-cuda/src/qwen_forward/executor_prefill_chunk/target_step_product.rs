@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl TargetStepProduct, fn chunk_diagnostic.
+//! Methods of `TargetStepProduct`: `from_chunk_commit`. Functions: `chunk_diagnostic`.
+//! Split out of `prefill_chunk` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

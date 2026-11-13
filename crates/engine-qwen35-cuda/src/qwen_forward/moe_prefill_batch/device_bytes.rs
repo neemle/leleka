@@ -1,7 +1,9 @@
-//! Moved out of the parent module by STRA-338: fn device_bytes, impl Buffers, fn release_pool.
+//! Methods of `Buffers`: `new`, `from_pool`, `into_outputs`, `release`.
+//! Functions: `device_bytes`, `release_pool`, `buffer_sizes`, `allocate_pool` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Buffers, Context, DeviceBuffer, EXPERTS, Error, FF, MIXED, MoeBf16Profile, Result, SELECTED, driver_error,
+};
 
 /// Device bytes one batched step allocates for `tokens` rows (without the persistent scratch / owner words and
 /// without the caller's `dm`).

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn finalize, fn finalize_legacy, fn inject_residual, fn down_silu, fn
-//! final_gate.
+//! Functions: `admit_final_inputs`, `finalize`, `finalize_checked`, `final_matrix` and 7 more.
+//! Defines `FinalStageInputs`.
 
 #[allow(unused_imports)]
 use super::*;

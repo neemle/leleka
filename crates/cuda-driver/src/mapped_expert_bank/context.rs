@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, fn aligned_copy_enabled.
+//! Methods of `Context`: `mapped_expert_bank`, `check_bank_inputs`, `bank_ranges`, `bank_role` and 2 more.
+//! Methods of `MappedExpertBank`: `opened`, `load_banks`. Functions: `aligned_copy_enabled`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, impl GdnPrefillBatch, impl Command, impl
-//! GdnBatchCompletion.
+//! Methods of `Context`: `gdn_prefill_batch`, `gdn_prefill_batch_for_prompt`.
+//! Methods of `GdnPrefillBatch`: `new`, `new_capacity`, `open`, `load_functions` and 6 more. Functions: `reserved`.
 
 #[allow(unused_imports)]
 use super::*;

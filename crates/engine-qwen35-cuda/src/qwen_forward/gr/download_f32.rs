@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn download_f32, fn driver_error, fn binding_error, fn
-//! validate_values, fn validate_layer, fn validate_streams ....
+//! Methods of `GrStage`: `validate_detached_ffn`, `validate_ffn_ready`.
+//! Functions: `download_f32`, `driver_error`, `binding_error`, `validate_values` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DetachedGrRead, DeviceBuffer, Dimension, DriverError, Error, GrRole, GrStage, InputBindingError, LayerId,
+    ModelBinding, QwenStepTxn, ResidualReady, Result, Stage,
+};
 
 pub(super) fn download_f32(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
     let byte_count = count.checked_mul(4).ok_or(Error::Overflow)?;

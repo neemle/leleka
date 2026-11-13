@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, fn i32_of, fn i64_of.
+//! Methods of `Context`: `experimental_program`, `unload_failed`. Functions: `resolve_entries`, `i32_of`, `i64_of`.
+//! Split out of `experimental_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalExpertCache.
+//! Methods of `OriginalExpertCache`: `validate_file_source_context`, `completed_file_source_member`, `open`, `unopen...
+//! Functions: `span_layer`, `check_total`, `queue_span_copies`. Defines `SwapPlan`, `SlotRegion`.
 
 #[allow(unused_imports)]
 use super::*;

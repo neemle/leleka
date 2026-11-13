@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalExpertStager, impl OriginalStreamAllForward, impl
-//! OriginalStreamAllMember, impl OriginalStreamAllGatheredGroup, impl OriginalStreamAllForward.
+//! Methods of `OriginalExpertStager`: `run_stream_all_forward`, `admit_forward`, `check_forward_caps`.
+//! Methods of `OriginalStreamAllForward`: `settle`, `validate_rows`, `with_compute`, `consume_layer` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

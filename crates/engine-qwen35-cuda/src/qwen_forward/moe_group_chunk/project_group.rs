@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_group.
+//! Methods of `ResidentGroup`: `run`, `project_gate_up`, `project_gate_up_role`, `finish_gate_up` and 7 more.
+//! Methods of `DownArgs`: `refusal_values`. Functions: `project_group`.
 
 use super::packet_run_project_group_direct::{DownProjection, GroupBuffers, RefusalReplay};
 #[allow(unused_imports)]

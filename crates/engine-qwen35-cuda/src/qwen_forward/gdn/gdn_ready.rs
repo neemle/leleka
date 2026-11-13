@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnReady.
+//! Methods of `GdnReady`: `identity`, `output`, `validate_origin`, `take_pending`.
+//! Split out of `gdn` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

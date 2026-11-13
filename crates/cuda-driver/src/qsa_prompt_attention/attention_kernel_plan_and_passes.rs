@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptAttention.
+//! Methods of `KernelPlan`: `entry`. Defines `KernelPlan`, `KernelEntry`, `AttnPasses` and 1 more.
+//! Split out of `qsa_prompt_attention` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (2).
+//! Methods of `QwenChunkTxn`: `record_gdn_prior`, `record_qsa_prior`, `record_verification_prior`, `validate_state_g...
+//! Functions: `journal_state`, `journal_state_mut`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_MappedExpertBank, impl PendingMappedExpertCopy, impl
-//! Drop_for_PendingMappedExpertCopy, impl Context, impl MappedExpertCopyScratch, impl MappedExpertCopyCompletion ....
+//! Methods of `PendingMappedExpertCopy`: `destination_bytes`, `new`, `observe`, `settle_observation` and 6 more.
+//! Methods of `Context`: `mapped_expert_copy_scratch`.
 
 #[allow(unused_imports)]
 use super::*;

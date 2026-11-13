@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pinned, fn prefill_asset, impl MoeKernel, fn format_index, fn linear,
-//! impl MoeBatchStage ....
+//! Methods of `MoeKernel`: `entry`, `index`. Methods of `MoeBatchStage`: `slot`, `elements`, `is_half`, `bytes`.
+//! Functions: `pinned`, `prefill_asset`, `format_index`, `linear` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

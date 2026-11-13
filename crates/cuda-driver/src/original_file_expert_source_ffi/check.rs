@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn check, impl Drop_for_Api, impl Api.
+//! Methods of `Api`: `load`, `allocate`, `try_pinned`, `exchange_allocate` and 3 more.
+//! Implements `Drop for Opening`, `Drop for Api`. Functions: `check`, `symbol`. Defines `Opening`.
 
 #[allow(unused_imports)]
 use super::*;

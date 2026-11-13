@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_EphemeralRoutedOwner, impl MappedStageShape, impl
-//! EphemeralRoutedOwner, impl MappedStage, impl Drop_for_MappedStage.
+//! Methods of `MappedStageShape`: `slots`.
+//! Methods of `EphemeralRoutedOwner`: `new_mapped`, `slot_count`, `uses_mapped`, `mapped_eligible`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Buffers, Context, DeviceBuffer, EphemeralRoutedOwner, Error, HOST_LIMIT, MappedExpertCopyScratch, MappedSlot,
+    MappedStage, MappedStageShape, ModelBinding, MoeRoutedSourceScope, MoeWeightDescriptor, ROLES, Rc, Result, SLOTS,
+    TripletLoanRequest, binding_error, close_buffers, combine, driver_error, empty_slot,
+};
 
 type CompletedLoan<'ctx> = ([MoeWeightDescriptor; 3], Buffers<'ctx>, Option<MappedExpertCopyScratch<'ctx>>);
 

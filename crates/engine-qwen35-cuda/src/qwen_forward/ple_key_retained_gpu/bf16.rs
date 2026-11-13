@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn bf16, fn source, fn exact, impl Matrices, fn value_bytes, fn run ....
+//! Methods of `Matrices`: `new`, `aux`, `unchanged`, `close`.
+//! Methods of `Chain`: `key_value`, `norms`, `gate`, `gated` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

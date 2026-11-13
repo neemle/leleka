@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn admission, fn owned_mtp_scratch.
+//! Functions: `admission`, `check_owned`, `admitted_layout`, `buffer_handles` and 1 more.
+//! Split out of `qwen_dispatch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

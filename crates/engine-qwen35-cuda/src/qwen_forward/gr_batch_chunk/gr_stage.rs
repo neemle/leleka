@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrStage.
+//! Methods of `GrStage`: `mint_micro_input`, `prepare_micro_initial`, `prepare_micro_after_ple`, `prepare_micro_afte...
+//! Methods of `GrBatchScope`: `detach_rows`, `refuse_device`, `seal`.
 
 #[allow(unused_imports)]
 use super::super::super::dense_weight_cache::GrResident;

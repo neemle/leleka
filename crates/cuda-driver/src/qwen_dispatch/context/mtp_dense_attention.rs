@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (2).
+//! Methods of `Context`: `mtp_dense_attend_f16`, `mtp_dense_attend_ring_f16`, `dense_plan`, `check_dense_buffer` and...
+//! Functions: `dense_admission`, `dense_clear`, `ring_active`. Defines `DensePlan`.
 
 use super::fixed_operands::{MtpDenseKv, MtpRingWindow};
 #[allow(unused_imports)]

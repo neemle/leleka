@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn guards and its phases.
+//! Methods of `GuardRig`: `new`, `shape_refusals`, `short_refusals`, `foreign_refusal` and 5 more.
+//! Functions: `is_finite_words`, `budget_refusal`, `budget_run`, `guards`. Defines `GuardRig`.
 
 #[allow(unused_imports)]
 use super::*;

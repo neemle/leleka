@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Rng, fn f16_bits, fn upload, fn download, fn f32s, fn open ....
+//! Methods of `Rng`: `next`, `normal`. Functions: `f16_bits`, `upload`, `download`, `f32s` and 4 more.
+//! Split out of `closed_kernels_gpu_smoke` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

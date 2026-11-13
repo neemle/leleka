@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn numeric, fn numeric_retained.
+//! Methods of `Q6Job`: `fence_refusal`, `admit_budget`, `project`, `download` and 1 more.
+//! Functions: `numeric`, `numeric`, `numeric_retained`, `numeric_retained` and 1 more. Defines `Q6Buffers`, `Q6Job`.
 
 #[allow(unused_imports)]
 use super::*;

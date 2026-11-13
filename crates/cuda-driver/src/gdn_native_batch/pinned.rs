@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pinned, fn prefill_asset, fn dequant_asset, impl Kernel, fn linear,
-//! impl GdnNativeFormat ....
+//! Methods of `Kernel`: `entry`, `is_dequant`, `index`.
+//! Methods of `GdnNativeFormat`: `ggml_type`, `block`, `kernel`, `matrix_bytes`.
 
 #[allow(unused_imports)]
 use super::*;

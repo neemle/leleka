@@ -1,8 +1,14 @@
-//! Moved out of the parent module by STRA-338: impl MtpAttentionReady, impl MtpAttentionStage, fn produce_kv_cell, impl
-//! MtpGated, impl RetainedAttended, impl Drop_for_RetainedAttended ....
+//! Methods of `MtpAttentionReady`: `frame`, `output`, `streams`, `inject` and 2 more.
+//! Methods of `MtpAttentionStage`: `run`. Implements `Drop for RetainedAttended`, `Drop for RetainedGated`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DenseGeometry, DenseKv, DeviceBuffer, Error, KV, KvWindow, ModelBinding, MoeWeightCache,
+    MtpAttentionRead, MtpAttentionReady, MtpAttentionStage, MtpFrame, MtpGated, MtpKind, MtpRole, MtpSession,
+    MtpStepOwners, N, NormGamma, PackedKv, Q, QGate, QwenSession, Rc, Result, RetainedAttended, RetainedGated,
+    RingSource, attend_retained, attend_ring_retained, binding_error, close_transport, f32_weights, gate_retained,
+    geometry, norm_rope, pack_kv, preflight, project, project_attention_output, release_transport, reserve, split,
+    validate_values, validate_window,
+};
 
 impl MtpAttentionReady {
     pub(in super::super) fn frame(&self) -> &MtpFrame {

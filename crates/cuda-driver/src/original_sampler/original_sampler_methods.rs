@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSampler.
+//! Groups the submodules `original_sampler_bring_up`, `original_sampler_close_resources`, `original_sampler_coupled_...
+//! Split out of `original_sampler` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl GdnStateMirror (2).
+//! Methods of `GdnStateMirror`: `compute_borrowed`, `step_products`, `publish`, `admit_publish` and 5 more.
+//! Split out of `gdn_state_mirror_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, GdnStateMirror, MIRROR_BYTES, MirrorAuthority,
+    MirrorNext, MirrorReadout, PendingContents, Result, STATE_ELEMENTS, StepBuffers, TokenLayer, VALUES, allocate,
+    driver_error, validate_values,
+};
 
 impl<'ctx> GdnStateMirror<'ctx> {
     pub(in super::super::super) fn compute_borrowed(

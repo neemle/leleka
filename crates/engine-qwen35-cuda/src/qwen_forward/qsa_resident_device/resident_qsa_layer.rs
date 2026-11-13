@@ -1,7 +1,14 @@
-//! Moved out of the parent module by STRA-338: impl ResidentQsaLayer.
+//! Methods of `ResidentQsaLayer`: `new`, `empty_guards`, `current`, `validate` and 11 more.
+//! Functions: `check_empty`, `mint`, `rehome`, `resident_identities` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Context, DenseWeightCache, Error, InputReady, LayerId, ModelBinding, NativeBatchWorkspace,
+    OriginalDeviceGrRead, OriginalQsaIndexCheckpoint, OriginalQsaMappedJournal, OriginalQsaMappedPrefix,
+    OriginalQsaPromptWeights, OriginalQsaResidentIndex, OriginalQsaResidentTransport, Prior, QsaOwner, QsaPrior,
+    QsaResident, QsaWeights, QwenSession, Rc, ResidentContinuation, ResidentPrepareDevices, ResidentQsaLayer,
+    ResidentQsaOwners, ResidentQsaPrior, ResidentQsaPublication, ResidentQsaSeal, ResidentQsaSelection, Result,
+    TargetStepOrigin, TokenLayer, check_prompt_shapes, device_error, native, prompt_projections,
+};
 
 impl<'ctx> ResidentQsaLayer<'ctx> {
     pub(in crate::qwen_forward) fn new(

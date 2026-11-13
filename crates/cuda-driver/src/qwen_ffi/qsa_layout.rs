@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn qsa_layout, fn ple_layout, fn moe_layout, fn gdn_layout.
+//! Functions: `qsa_layout`, `check_qsa_value`, `qsa_geometry`, `qsa_plain_geometry` and 5 more. Defines `QsaGeometry`.
+//! Split out of `qwen_ffi` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

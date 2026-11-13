@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DenseWeightCache (6).
+//! Methods of `DenseWeightCache`: `ple`, `ple_key`, `ple_value`, `ple_value_tile` and 16 more.
+//! Functions: `gdn_native_type`, `qsa_native_type`.
 
 #[allow(unused_imports)]
 use super::*;

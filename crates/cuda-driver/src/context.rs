@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context.
+//! Methods of `Context`: `poison`, `retain_driver`, `budget_bytes`, `device_ordinal` and 16 more.
+//! Split out of `crate` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

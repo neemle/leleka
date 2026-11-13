@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSampler (3).
+//! Methods of `OriginalSampler`: `set_subset`, `stage_coupled_round`, `write_round_staging`, `launch_stage` and 11 m...
+//! Split out of `original_sampler_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn float_owner, impl Command.
+//! Methods of `Command`: `launch`. Functions: `float_owner`.
+//! Split out of `ple_closed_queue` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_TtftMarks, impl TtftMarks, impl StackConfig, fn
-//! prefill_bytes, fn tier_for ....
+//! Methods of `TtftMarks`: `start`, `since`, `note_first_round`, `as_array`.
+//! Methods of `StackConfig`: `new`, `kv_footprint`, `capacity_invalid`, `context_invalid` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ADMITTED_CAPACITIES, AnyClock, ByteSize, CPU_WORKERS, Clock, ConversationConfig, DEFAULT_CAPACITY, Error,
+    ExpertTierConfig, KvFormat, LoanTier, PlanError, PrefillLayoutOptions, Result, ServeFailure, StackBlock,
+    StackConfig, StackState, TtftMarks,
+};
 
 impl Default for TtftMarks {
     fn default() -> Self {

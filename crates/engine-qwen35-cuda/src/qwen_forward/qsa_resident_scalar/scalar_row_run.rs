@@ -1,7 +1,13 @@
-//! Moved out of the parent module by STRA-338.
+//! Methods of `ResidentQsaScalar`: `validate`, `check_identity`, `attend`, `gate_out` and 3 more.
+//! Methods of `ResidentQsaScalarReady`: `into_parts`, `check_identity`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundDense, Cell, Context, DenseWeightCache, Error, GateBuffers, GateDevices, GateRows, GrRole, LayerId,
+    ModelBinding, NativeBatchWorkspace, OriginalQsaMappedAppend, QsaAttentionInputs, QsaNativeDecode, QsaNativeGate,
+    QsaResident, QwenStepTxn, Rc, ResidentQsaScalar, ResidentQsaScalarReady, ResidentQsaSeal, ResidualReady, Result,
+    ScalarOwners, ScalarStep, TargetStepOrigin, TokenLayer, allocate, driver, gate_and_out, mint, upload,
+    validate_values,
+};
 
 /// The transaction, the input row and the projection branch agree with the layer before any lineage is looked at.
 fn validate_scalar_row(

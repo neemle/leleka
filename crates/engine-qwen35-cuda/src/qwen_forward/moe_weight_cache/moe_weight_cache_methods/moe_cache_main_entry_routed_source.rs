@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache (8).
+//! Methods of `MoeWeightCache`: `main_entry`, `main_entry_owned_gate_up`, `with_matrix_routed_source`, `source_healt...
+//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

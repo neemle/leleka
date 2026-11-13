@@ -1,7 +1,9 @@
-//! Moved out of the parent module by STRA-338: impl RankedProfile, impl PrefixPlan.
+//! Methods of `RankedProfile`: `parse`, `check_header`, `parse_pair`, `ordered_pairs` and 1 more.
+//! Methods of `PlanBudget`: `capacity`, `new`. Defines `PlanBudget`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, EXPERTS, Error, HOST_CAP, LAYERS, PAIRS, PrefixPlan, ProfileLimits, RankedProfile, Result, Sha256,
+};
 
 const RANKED_BASE: usize = 24 + PAIRS * 4;
 

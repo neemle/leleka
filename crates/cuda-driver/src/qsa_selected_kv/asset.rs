@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn asset, impl Context.
+//! Methods of `Context`: `qsa_selected_kv_workspace`. Functions: `asset`.
+//! Split out of `qsa_selected_kv` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

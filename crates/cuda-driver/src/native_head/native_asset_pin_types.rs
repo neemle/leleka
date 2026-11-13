@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: NATIVE_ASSET_PIN, IQ_ASSET_PIN, SAMPLER_ASSET_PIN, RESERVE,
-//! NativeHeadSampling, NativeHeadDispatch ....
+//! Defines `NativeHeadSampling`, `NativeHeadPayload`, `NativeHeadDispatch` and 11 more.
+//! NATIVE_ASSET_PIN, IQ_ASSET_PIN, SAMPLER_ASSET_PIN, RESERVE, NativeHeadSampling, NativeHeadDispatch ....
 
 #[allow(unused_imports)]
 use super::*;

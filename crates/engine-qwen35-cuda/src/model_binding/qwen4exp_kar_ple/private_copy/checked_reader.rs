@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn checked_reader, fn copy_exact, fn copy_exact_reporting.
+//! Functions: `checked_reader`, `copy_exact`, `copy_exact_reporting`, `copy_buffer` and 1 more.
+//! Split out of `private_copy` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DenseKv, fn validate_half.
+//! Methods of `DenseKv`: `empty`, `append`, `ring_validate`, `ring_same` and 6 more. Functions: `validate_half`.
+//! Split out of `state` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

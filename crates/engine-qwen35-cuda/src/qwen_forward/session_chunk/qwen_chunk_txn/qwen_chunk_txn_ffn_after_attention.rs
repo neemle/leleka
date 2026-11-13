@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (7).
+//! Methods of `QwenChunkTxn`: `ffn_after_attention_step`, `prepare_ffn_after_attention`, `check_edge_step`, `check_e...
+//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::{gr::DetachedGrRead, moe_expert::PreparedMoeRow};

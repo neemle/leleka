@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaResidentIndex (2), impl OriginalQsaResidentIndex, impl
-//! Drop_for_OriginalQsaResidentIndex, impl OriginalQsaResidentIndex.
+//! Methods of `OriginalQsaResidentIndex`: `restore_private`, `checkpoint_ranges`, `placed`, `reset` and 16 more.
+//! Implements `Drop for Placement`, `Drop for OriginalQsaResidentIndex`. Defines `Placement`.
 
 use super::original_qsa_resident_index::poison_unless_host_allocation;
 #[allow(unused_imports)]

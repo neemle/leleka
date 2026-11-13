@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptExecutor (2).
+//! Groups the submodules `prompt_chunk_forward`, `prompt_executor_close`.
+//! Split out of `original_prompt_executor` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

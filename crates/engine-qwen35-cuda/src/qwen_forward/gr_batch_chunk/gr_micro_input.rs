@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl GrMicroInput, impl GrMicroAttention, impl GrMicroDevice, fn
-//! save_micro_values, fn micro_driver_error, impl GrMicroAttentionBank ....
+//! Methods of `GrMicroInput`: `validate_origin`, `identity`. Methods of `GrMicroAttention`: `into_parts`.
+//! Implements `Drop for GrMicroAttentionBank`. Functions: `save_micro_values`, `micro_driver_error`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, DetachedGrRead, DeviceBuffer, DriverError, Error, GrBatchScope, GrMicroAttention,
+    GrMicroAttentionBank, GrMicroDevice, GrMicroInput, GrRole, Result, TokenLayer, driver_error, validate_streams,
+    validate_values,
+};
 
 impl GrMicroInput {
     pub(in crate::qwen_forward) fn validate_origin(&self, binding: &BindingIdentity, role: GrRole) -> Result<()> {

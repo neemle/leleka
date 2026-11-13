@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptKv.
+//! Methods of `QsaPromptKv`: `new`, `init_resources`, `map_host`, `empty_snapshot` and 16 more.
+//! Functions: `check_host_memory`.
 
 #[allow(unused_imports)]
 use super::*;

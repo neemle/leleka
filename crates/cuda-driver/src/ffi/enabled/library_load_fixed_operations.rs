@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api (4).
+//! Methods of `Api`: `launch_qwen`, `load`, `resolve`, `load_q6_batch_preview` and 4 more.
+//! Functions: `is_projection_family`.
 
 #[allow(unused_imports)]
 use super::*;

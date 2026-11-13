@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Methods of `AsyncApi`: `load`, `create_stream`, `create_event`, `register` and 9 more.
+//! Methods of `MappedApi`: `load`, `register_bank`, `bank_alias`, `unregister_bank` and 12 more.
 
 use super::*;
 use libc::{c_int, c_uint, c_void};

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpPrefill (2).
+//! Methods of `OriginalMtpPrefill`: `project`, `project_launch`, `project_tile`, `project_grid` and 6 more.
+//! Split out of `original_mtp_prefill` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

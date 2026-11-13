@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqWorkspace (3).
+//! Methods of `MmqWorkspace`: `prepare_original_gate_up_chunk`, `prepare_gate_up_chunk_with_operator`, `upload_and_q...
+//! Split out of `mmq_workspace` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

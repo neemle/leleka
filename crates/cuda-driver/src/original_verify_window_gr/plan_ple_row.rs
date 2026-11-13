@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn plan_ple_row, fn plan_ple_layer1, impl OriginalVerifyGrBinding.
+//! Methods of `PleScratch`: `at`.
+//! Methods of `OriginalVerifyGrBinding`: `new`, `half`, `half_addrs`, `head_addrs` and 4 more.
 
 #[allow(unused_imports)]
 use super::*;

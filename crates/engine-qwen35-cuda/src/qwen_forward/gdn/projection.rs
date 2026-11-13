@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project, fn dispatch_projection, fn project_retained, fn convolve,
-//! fn normalize_qk.
+//! Methods of `ProjectionOperands`: `without_cache`.
+//! Functions: `project`, `project_leased`, `project_uploaded`, `upload_matrix_block` and 10 more.
 
 use super::gates::{release_with_owned, upload_unless_resident};
 #[allow(unused_imports)]

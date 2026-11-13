@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn run_case, fn check_clean.
+//! Functions: `run_case`, `check_case`, `push_program`, `inputs_untouched` and 8 more.
+//! Split out of `gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

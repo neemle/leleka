@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalMtpDrafter, impl OriginalMtpFullPolicy, impl
-//! OriginalMtpFullPolicy, impl OriginalMtpFullPolicy, impl OriginalMtpDrafter, impl OriginalMtpDrafter.
+//! Methods of `OriginalMtpFullPolicy`: `for_capture`, `capture_key`, `validate_selected`.
+//! Methods of `OriginalMtpDrafter`: `draft_inner`, `launch_from_verifier`, `finish_from_verifier`, `draft_in_flight`...
 
 #[allow(unused_imports)]
 use super::*;

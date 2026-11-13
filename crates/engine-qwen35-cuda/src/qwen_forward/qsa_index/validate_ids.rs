@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn validate_ids, fn validate_half, fn validate_values, fn reserve, fn
-//! upload, fn upload_bytes ....
+//! Functions: `validate_ids`, `validate_half`, `validate_values`, `reserve` and 10 more.
+//! Split out of `qsa_index` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, DeviceBuffer, DriverError, Error, InputBindingError, ModelBinding, QsaMatrixKind,
+    QsaMatrixLayout, QsaMatrixRole, QsaWeights, Result, Stage, context, dispatch_projection,
+};
 
 pub(in super::super) fn validate_ids(ids: &[i32], n: u64) -> Result<()> {
     if n == 0 || n > context() as u64 || ids.len() != usize::try_from(n).map_err(|_| Error::Overflow)?.min(2051) {

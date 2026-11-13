@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn source_spans, impl OriginalServePool_for_GpuExpertPool, fn swap_wait.
+//! Methods of `GpuExpertPool`: `admit_group`, `note_usage`, `split_group`, `current_pcie_num` and 7 more.
+//! Implements `OriginalServePool for GpuExpertPool`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn asset, fn original_formats_asset, fn bytes, fn finite_f32, impl
-//! Context.
+//! Methods of `Context`: `mmq_experiment`.
+//! Functions: `artifacts_valid`, `asset`, `original_formats_asset`, `bytes` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

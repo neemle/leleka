@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqWorkspace.
+//! Methods of `MmqWorkspace`: `new`, `check_integer_policy`, `charge`, `bring_up` and 13 more.
+//! Split out of `mmq_workspace` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

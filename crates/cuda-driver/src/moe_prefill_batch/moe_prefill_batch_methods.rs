@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoePrefillBatch, impl Command, impl MoeBatchCompletion.
+//! Methods of `MoePrefillBatch`: `new`, `bring_up`, `load_functions`, `status_handle` and 7 more.
+//! Methods of `Command`: `launch`. Functions: `reserved`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Rng, fn upload, fn addr, fn f32s, fn i32s, fn launch ....
+//! Methods of `Rng`: `next`, `unit`, `below`. Functions: `upload`, `addr`, `f32s`, `i32s` and 6 more.
+//! Defines `KernelShape`, `ImageLayout`.
 
 #[allow(unused_imports)]
 use super::*;

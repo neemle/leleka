@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_chunk_attention_ffn, impl QwenForward.
+//! Methods of `AttentionHandoff`: `new`.
+//! Methods of `QwenForward`: `test_layer0_pair_on_loaded`, `run_layer0_diagnostic`.
 
 #[allow(unused_imports)]
 use super::*;

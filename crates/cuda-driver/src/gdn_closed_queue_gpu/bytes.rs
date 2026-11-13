@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn bytes, fn upload, fn blank, fn read, fn pattern, impl Row ....
+//! Methods of `Row`: `conv_buffers`, `recurrence_buffers`, `out_norm_buffers`, `new` and 7 more.
+//! Functions: `bytes`, `upload`, `blank`, `read` and 6 more.
 
 #[allow(unused_imports)]
 use super::*;

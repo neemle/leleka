@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpSession.
+//! Methods of `MtpSession`: `test_chunk_snapshot`, `test_chunk_eq`.
+//! Split out of `chunk` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

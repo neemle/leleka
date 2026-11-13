@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn dispatch.
+//! Functions: `dispatch`, `head_launch_shape`, `iq_columns`, `kind_geometry` and 3 more.
+//! Split out of `native_head` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalExpertCache (2).
+//! Methods of `OriginalExpertCache`: `arm_swaps`, `record_swap_event`, `swaps_pending`, `swap_copies_running` and 15...
+//! Split out of `original_expert_cache_methods` to keep its files under the line limit.
 
 use super::original_expert_cache_open_and_slots::{check_total, span_layer};
 #[allow(unused_imports)]

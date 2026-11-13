@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, fn native_block, fn native_entry, fn arena_span, fn
-//! common.
+//! Methods of `Context`: `original_qsa_prompt_device`.
+//! Functions: `native_block`, `native_entry`, `arena_span`, `common`.
 
 #[allow(unused_imports)]
 use super::*;

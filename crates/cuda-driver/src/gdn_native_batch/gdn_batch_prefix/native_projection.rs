@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnBatchPrefix.
+//! Methods of `GdnBatchPrefix`: `tokens`, `ready`, `latch`, `function` and 12 more. Functions: `size_admitted`.
+//! Defines `NativeProjection`, `ProjectionOperands`.
 
 #[allow(unused_imports)]
 use super::*;

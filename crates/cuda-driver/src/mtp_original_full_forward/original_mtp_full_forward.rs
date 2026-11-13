@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward.
+//! Methods of `OriginalMtpFullForward`: `planned_device_bytes`, `new`, `new_internal`, `allocated_bytes` and 4 more.
+//! Split out of `full_forward` to keep its files under the line limit.
 
 use super::mtp_original_full_init::FullGeometry;
 #[allow(unused_imports)]

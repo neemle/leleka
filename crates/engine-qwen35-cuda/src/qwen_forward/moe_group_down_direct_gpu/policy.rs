@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338.
+//! Methods of `Observation`: `begin`, `take`. Methods of `DirectDownReport`: `assert_after_teardown`.
+//! Implements `Drop for Observation`. Functions: `policy`, `copy_completed`, `observe_packet`, `compare` and 7 more.
 
 #[allow(unused_imports)]
 use super::*;

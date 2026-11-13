@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn dense_slab_policy, fn startup_step.
+//! Functions: `dense_slab_policy`, `startup_step`.
+//! Split out of `dense_weight_cache` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

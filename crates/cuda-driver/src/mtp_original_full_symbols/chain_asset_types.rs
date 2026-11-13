@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: CHAIN_ASSET, DAILY_ASSET, DAILY_CHUNK, DAILY_MERGE_V2, CHAIN_QSA_CHUNK,
-//! CHAIN_QSA_MERGE_N ....
+//! Items of the parent module.
+//! CHAIN_ASSET, DAILY_ASSET, DAILY_CHUNK, DAILY_MERGE_V2, CHAIN_QSA_CHUNK, CHAIN_QSA_MERGE_N ....
 
 #[allow(unused_imports)]
 use super::*;

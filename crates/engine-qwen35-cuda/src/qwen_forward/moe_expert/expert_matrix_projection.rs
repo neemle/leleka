@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_matrix, fn collect_rows, fn dual_format_kind, fn
-//! dual_routed_format, fn launch_cached_projection, fn launch_cached_prepared ....
+//! Functions: `matrix_dims`, `gate_up_dims`, `prepared_routed_format`, `gate_up_prepared_format` and 15 more.
+//! Defines `MatrixDims`, `ExpertMatrix`, `ExpertActivation` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

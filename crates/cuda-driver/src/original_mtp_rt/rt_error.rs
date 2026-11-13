@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RtError, impl OriginalMtpTensorKind, fn digits, impl DenseIndex, fn
-//! open_regular, fn zeroed.
+//! Methods of `RtError`: `message`, `index_message`, `pack_message`, `limit_message`.
+//! Methods of `OriginalMtpTensorKind`: `parse`, `index_name`, `row_bytes`.
 
 #[allow(unused_imports)]
 use super::*;

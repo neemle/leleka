@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpDrafter.
+//! Methods of `OriginalMtpDrafter`: `loaded_max_t`, `loaded_coupled`, `idle_public`, `plan_public_prefill` and 12 more.
+//! Functions: `resume_copies`, `fill_public_records`.
 
 #[allow(unused_imports)]
 use super::*;

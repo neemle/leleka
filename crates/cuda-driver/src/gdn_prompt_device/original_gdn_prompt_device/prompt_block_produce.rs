@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGdnPromptDevice (2). `produce` admits the buffers, records
-//! the command list (`prompt_command_list.rs`) and drains it (`original_gdn_prompt_device_drain.rs`).
+//! Methods of `OriginalGdnPromptDevice`: `produce`, `admit`, `admit_handles`, `admit_state` and 4 more.
+//! `produce` admits the buffers, records the command list (`prompt_command_list.rs`) and drains it (`original_gdn_pr...
 
 #[allow(unused_imports)]
 use super::*;

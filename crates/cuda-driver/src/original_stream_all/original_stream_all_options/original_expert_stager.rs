@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalExpertStager.
+//! Methods of `OriginalExpertStager`: `run_stream_all`.
+//! Split out of `original_stream_all_options` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::stream_phases::{arm_scope, finish_scope, open_scope, start_or_cleanup};

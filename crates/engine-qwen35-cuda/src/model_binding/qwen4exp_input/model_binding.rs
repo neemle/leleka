@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ModelBinding, fn bind_expert_counts.
+//! Methods of `ModelBinding`: `bind`, `from_artifact`, `from_artifact_with_kar_ple`, `with_kar_expert_source` and 22...
+//! Functions: `bind_expert_counts`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn driver_error, fn validate_candidates, fn state_index, fn key_head.
+//! Functions: `driver_error`, `validate_candidates`, `state_index`, `key_head`.
+//! Split out of `gdn` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

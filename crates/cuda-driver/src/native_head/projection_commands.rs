@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn projection_commands.
+//! Functions: `projection_commands`, `admit_projection`, `quant_command`, `head_command`. Defines `ProjectionBuffers`.
+//! Split out of `native_head` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

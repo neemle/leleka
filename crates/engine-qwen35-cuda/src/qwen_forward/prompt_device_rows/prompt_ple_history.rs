@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl PromptPleHistory, fn micro_driver_error.
+//! Methods of `PromptPleHistory`: `from_prior`, `into_completed`, `close`.
+//! Functions: `micro_driver_error`, `run_transfer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Context, Error, ModelBinding, OriginalPleHistory, OriginalPromptDevice, PlePrior,
+    PromptPleHistory, PromptWeights, Result,
+};
 use leleka_cuda_driver::NativeBatchWorkspace;
 
 impl<'ctx> PromptPleHistory<'ctx> {

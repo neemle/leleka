@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn native_asset, fn iq_asset, fn sampler_asset, impl
-//! Default_for_NativeHeadDispatch, impl NativeHeadDispatch, fn native_head_supported ....
+//! Methods of `NativeHeadDispatch`: `from_original_environment`.
+//! Methods of `Kernels`: `load`, `load_modules`, `module`, `close`. Implements `Default for NativeHeadDispatch`.
 
 #[allow(unused_imports)]
 use super::*;

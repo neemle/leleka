@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_impl.
+//! Methods of `RowFactory`: `row`.
+//! Functions: `check_inputs`, `check_row`, `check_successor`, `gdn_matrix_of` and 8 more. Defines `RowFactory`.
 
 #[allow(unused_imports)]
 use super::*;

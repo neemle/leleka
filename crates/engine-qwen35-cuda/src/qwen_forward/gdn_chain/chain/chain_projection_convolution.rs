@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Chain (3).
+//! Methods of `Chain`: `upload_values`, `note`, `note_err`, `free` and 10 more.
+//! Split out of `chain` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

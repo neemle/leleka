@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnQueueStage, impl Step, fn decode_statuses, fn
-//! column_row_offset, impl GdnRowCompletion, impl Context ....
+//! Methods of `GdnQueueStage`: `words`, `slot`. Methods of `Step`: `next`.
+//! Functions: `decode_statuses`, `column_row_offset`.
 
 #[allow(unused_imports)]
 use super::*;

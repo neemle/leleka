@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaMappedJournal (2), impl OriginalQsaMappedJournal.
+//! Methods of `OriginalQsaMappedJournal`: `append_resident_arena`, `arena_plan`, `stage_arena`, `stage_prefix_from_h...
+//! Split out of `original_qsa_mapped_prefix` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::super::original_qsa_mapped_journal::AppendPlan;

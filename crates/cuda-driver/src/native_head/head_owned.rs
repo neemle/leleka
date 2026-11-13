@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl HeadOwned, impl Drop_for_HeadOwned, impl Context, impl
-//! OriginalNativeHead.
+//! Methods of `HeadOwned`: `validate`, `close`, `is_released`, `leak_all` and 4 more.
+//! Methods of `Context`: `original_native_head`. Implements `Drop for HeadOwned`.
 
 #[allow(unused_imports)]
 use super::*;

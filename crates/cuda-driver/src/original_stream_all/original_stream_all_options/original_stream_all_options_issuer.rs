@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStreamAllOptions, impl EventBank, impl Issuer, fn
-//! issuer_thread, impl OriginalStreamAllCompleted.
+//! Methods of `OriginalStreamAllOptions`: `from_environment`, `eligible`. Methods of `EventBank`: `retire`.
+//! Functions: `issuer_thread`, `issue_all`.
 
 #[allow(unused_imports)]
 use super::*;

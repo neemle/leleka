@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_SharedExpertWorkspace, fn staging, fn status_spans, fn
-//! first_refusal, fn append_finite, fn append_projection ....
+//! Methods of `Command`: `launch`. Implements `Drop for SharedExpertWorkspace`.
+//! Functions: `staging`, `status_spans`, `first_refusal`, `append_finite` and 3 more.
 
 #[allow(unused_imports)]
 use super::*;

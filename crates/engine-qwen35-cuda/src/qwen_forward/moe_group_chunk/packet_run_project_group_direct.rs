@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_group_direct.
+//! Methods of `PacketRun`: `project_group_direct`.
+//! Methods of `DirectGroup`: `check_descriptors`, `run`, `project_gate_up`, `project_gate_up_role` and 6 more.
 
 use super::direct_packets_fns::PacketRun;
 #[allow(unused_imports)]

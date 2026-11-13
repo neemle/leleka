@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_MtpOriginalInt8, impl MtpOriginalInt8.
+//! Methods of `MtpOriginalInt8`: `new_original_state`, `bring_up_state`, `load_state_modules`, `adopt_selected` and ...
+//! Implements `Drop for MtpOriginalInt8`. Functions: `original_state_sealed`.
 
 #[allow(unused_imports)]
 use super::*;

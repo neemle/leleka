@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpDrafter.
+//! Methods of `OriginalMtpDrafter`: `new`, `unregistered`, `validate_context`, `metadata_bytes` and 3 more.
+//! Split out of `original_mtp_drafter` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

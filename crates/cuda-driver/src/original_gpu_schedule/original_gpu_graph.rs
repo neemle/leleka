@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGpuGraph, impl Drop_for_OriginalGpuGraph, impl
-//! OriginalGraphFlight, impl Drop_for_OriginalGraphFlight.
+//! Methods of `OriginalGpuGraph`: `validate`, `nodes`, `policy`, `validate_context` and 14 more.
+//! Methods of `OriginalGraphFlight`: `query`, `wait`, `wait_ms`.
 
 #[allow(unused_imports)]
 use super::*;

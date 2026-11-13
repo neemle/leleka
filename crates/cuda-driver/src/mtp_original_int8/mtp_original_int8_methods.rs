@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpOriginalInt8.
+//! Groups the submodules `mtp_original_int8_attend_split_k`, `mtp_original_int8_kv_only_replay`, `mtp_original_int8_...
+//! Split out of `original_int8` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

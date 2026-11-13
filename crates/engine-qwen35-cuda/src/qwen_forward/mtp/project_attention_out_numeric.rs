@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_attention_out_numeric.
+//! Functions: `project_gated`, `project_attention_out_numeric`.
+//! Split out of `mtp` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

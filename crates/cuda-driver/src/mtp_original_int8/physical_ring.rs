@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PhysicalRing, impl Drop_for_PhysicalRing, fn zero_bytes, fn
-//! checked, fn rows_range, fn layout ....
+//! Methods of `PhysicalRing`: `validate_context`, `unavailable`, `close_inner`, `close_modules` and 1 more.
+//! Methods of `Context`: `mtp_original_int8`. Implements `Drop for PhysicalRing`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn case.
+//! Methods of `CaseRig`: `allocate`, `run`, `pair_over_inputs`, `refusal_pass` and 3 more.
+//! Functions: `with_columns`, `block_width`, `case`, `refusal_step` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

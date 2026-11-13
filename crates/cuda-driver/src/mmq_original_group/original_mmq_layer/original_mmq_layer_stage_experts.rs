@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMmqLayer (2).
+//! Methods of `OriginalMmqLayer`: `stage_raw`, `stage_slots`, `raw_amount`, `check_raw_handles` and 4 more.
+//! Split out of `original_mmq_layer` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

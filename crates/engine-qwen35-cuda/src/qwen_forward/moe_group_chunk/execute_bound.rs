@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn execute_bound.
+//! Functions: `execute_bound`, `open_bound`, `finish_bound`, `is_extended_group` and 8 more.
+//! Split out of `grouped` to keep its files under the line limit.
 
 use super::bound_rows::{BoundRows, DirectPacketInputs};
 #[allow(unused_imports)]

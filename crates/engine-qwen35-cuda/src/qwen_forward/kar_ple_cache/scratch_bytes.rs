@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn scratch_bytes, impl Hasher_for_RowHasher, impl Residents, impl
-//! KarPleStaged, fn lookup_rows, fn assign_slots ....
+//! Methods of `Residents`: `len`, `get`, `contains_key`, `try_reserve` and 7 more.
+//! Methods of `KarPleStaged`: `updates`, `slots`. Implements `Hasher for RowHasher`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Entry, Error, GatherPlan, Hasher, KarPleStaged, Lookup, MAX_MISSES, PlannedMiss, Residents, Result, RowHasher,
+    RowMap, UPDATE_RECORD_BYTES,
+};
 
 /// Bytes of the staging buffers for 1..=16 misses.
 pub(super) fn scratch_bytes() -> usize {

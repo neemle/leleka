@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMmqLayer.
+//! Methods of `OriginalMmqLayer`: `enqueue_global_group`, `enqueue_zeroes`, `enqueue_hidden_checks`, `enqueue_hidden...
+//! Split out of `stream_all_mmq` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

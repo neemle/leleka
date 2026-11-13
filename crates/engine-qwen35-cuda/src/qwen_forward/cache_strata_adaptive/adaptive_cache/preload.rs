@@ -1,7 +1,9 @@
 //! Slot preload phases of the adaptive cache: reservation, per-role admission and upload.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ADAPT_SWAPS, AdaptiveCache, AdaptivePolicy, DeviceBuffer, Error, HOST_CAP, ModelBinding, MoeWeightDescriptor,
+    Reserved, Result, Transfer, UploadReserve, WORKING_RESERVE, binding_error, driver_error, reserve,
+};
 
 impl<'ctx> AdaptiveCache<'ctx> {
     pub(super) fn reserve_owners(policy: &AdaptivePolicy, external_metadata: usize) -> Result<Reserved<'ctx>> {

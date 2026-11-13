@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnRowQueue, impl Drop_for_GdnRowQueue, fn staging, impl Command.
+//! Methods of `GdnRowQueue`: `close_inner`, `release_status`, `release_module`. Methods of `Command`: `launch`.
+//! Implements `Drop for GdnRowQueue`. Functions: `staging`.
 
 #[allow(unused_imports)]
 use super::*;

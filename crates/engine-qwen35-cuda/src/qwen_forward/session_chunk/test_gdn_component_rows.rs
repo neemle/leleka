@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl TestGdnComponentRows.
+//! Methods of `TestGdnComponentRows`: `new`, `start`, `row`, `seal`.
+//! Split out of `chunk` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

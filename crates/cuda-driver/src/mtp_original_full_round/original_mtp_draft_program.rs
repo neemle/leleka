@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpDraftProgram.
+//! Methods of `OriginalMtpDraftProgram`: `enqueue_commands`, `capture`, `capture_all`, `capture_catchup` and 17 more.
+//! Split out of `full_round` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::super::mtp_original_check_batch_program::launch_prefix_command;

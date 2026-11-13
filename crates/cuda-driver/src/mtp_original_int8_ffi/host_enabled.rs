@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Methods of `MappedOwner`: `new`, `new_sized`, `new_for_state`, `new_inner` and 9 more.
+//! Implements `Drop for Library`, `Drop for MappedOwner`. Functions: `check`, `host_alloc`.
 
 use super::*;
 use std::ffi::c_void;

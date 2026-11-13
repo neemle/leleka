@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn encoded, fn exact, fn bounded_gate_up, fn down_projection, fn raw, fn
-//! down ....
+//! Functions: `block_geometry`, `fill_block`, `encoded`, `exact` and 9 more.
+//! Split out of `moe_activation_reuse_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

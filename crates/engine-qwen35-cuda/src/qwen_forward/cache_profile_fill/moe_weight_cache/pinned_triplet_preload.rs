@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache (2).
+//! Methods of `MoeWeightCache`: `preload_pinned_triplet`, `admit_pinned_triplet`, `pinned_layouts`, `check_pinned_ro...
+//! Defines `PinnedLayouts`, `PinnedSource`, `PinnedAdmission`.
 
 #[allow(unused_imports)]
 use super::*;

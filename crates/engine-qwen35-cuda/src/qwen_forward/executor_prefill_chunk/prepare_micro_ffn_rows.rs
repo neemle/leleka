@@ -1,7 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn prepare_micro_ffn_rows.
-//!
-//! STRA-338 size: the phases live in the child modules: the attention blocks (native GDN, native QSA or row by row),
-//! then the FFN read of the retained bank and the routing of every row.
+//! Methods of `MicroRows`: `reserve`, `push`, `collect`, `inject`. Functions: `prepare_micro_ffn_rows`.
+//! Defines `MicroEnv`, `MicroSources`, `MicroBlockSources` and 2 more.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 
 #[allow(unused_imports)]

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalDeviceBlock, impl Context, impl OriginalDeviceResidual,
-//! impl OriginalDeviceGrRead, impl OriginalDeviceGrRead.
+//! Methods of `OriginalDeviceBlock`: `lease_identity`.
+//! Methods of `Context`: `original_prompt_device`, `original_ple_history`, `check_history_budget`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read, fn f32_bytes, fn finite, fn input, fn packet, fn scalar_weights
-//! ....
+//! Functions: `read`, `f32_bytes`, `finite`, `input` and 7 more.
+//! Split out of `shared_tail_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

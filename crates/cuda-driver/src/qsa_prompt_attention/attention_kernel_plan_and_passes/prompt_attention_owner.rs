@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptAttention.
+//! Methods of `QsaPromptAttention`: `new`, `new_capacity`, `with_module`, `allocate_buffers` and 13 more.
+//! Split out of `attention_kernel_plan_and_passes` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

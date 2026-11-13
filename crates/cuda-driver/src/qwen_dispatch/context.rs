@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context.
+//! Groups the submodules `context_gr_gate_mean_inject`, `gdn_ple_fixed_kernels`, `gdn_step_kernels` and 4 more.
+//! Split out of `qwen_dispatch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

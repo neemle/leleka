@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn private_owner_guards.
+//! Methods of `Env`: `private_owner_guards`. Functions: `gate_guards`, `slot_guards`. Defines `Count`.
+//! Split out of `mtp_expert_transport_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

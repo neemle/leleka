@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn former_fixture_domain_refusal, fn saturation_and_refusals.
+//! Methods of `DomainFixture`: `build`, `release`.
+//! Functions: `hidden_extrema`, `former_fixture_domain_refusal`, `nonfinite_hidden_refused`, `late_nan_projection_re...
 
 #[allow(unused_imports)]
 use super::*;

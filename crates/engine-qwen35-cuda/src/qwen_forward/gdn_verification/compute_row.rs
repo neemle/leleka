@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn compute_row, impl ActiveLease, impl VerifiedRow, impl Workspace,
-//! impl Drop_for_Workspace, impl ReplaySeal ....
+//! Groups the submodules `verified_row_compute_and_lease`, `workspace`, `workspace_replay`.
+//! Split out of `verification` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

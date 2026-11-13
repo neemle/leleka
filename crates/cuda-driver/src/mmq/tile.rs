@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Tile, impl MmqFormat.
+//! Methods of `Tile`: `width`, `index`, `original`.
+//! Methods of `MmqFormat`: `index`, `entry`, `fixup_entry`, `geometry` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

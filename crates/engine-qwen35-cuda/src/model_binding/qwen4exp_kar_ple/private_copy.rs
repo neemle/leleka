@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Defines `Inode`, `IoPhase`, `OwnedCopy`.
+//! Split out of `qwen4exp_kar_ple` to keep its files under the line limit.
 
 use super::{InputBindingError, InputResult, LoadPhase, input_failure};
 #[cfg(target_os = "linux")]

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqWorkspace.
+//! Groups the submodules `mmq_workspace_bring_up`, `mmq_workspace_gate_up_chunk_close`, `projection_plan`.
+//! Split out of `resident` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

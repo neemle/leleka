@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: PromptSyncTrace, Error, Result, Bf16ProjectionShape, Driver, Device ....
+//! Defines `PromptSyncTrace`, `Driver`, `Device` and 8 more.
+//! PromptSyncTrace, Error, Result, Bf16ProjectionShape, Driver, Device ....
 
 #[allow(unused_imports)]
 use super::*;

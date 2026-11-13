@@ -3,8 +3,18 @@
 //! a_refused_window_is_taken_back_only_after_it_drained_and_a_failed_take_back_poisons,
 //! first_draft_path_is_cached_and_drains, controller_over_the_engine_emits_the_greedy_continuation ....
 
+use super::{
+    ADAPTIVE_DEFAULT, AdaptiveConfig, DraftPreparation, DraftSampling, Error, Fake, OriginalDraftEngine,
+    OriginalFirstDraftEngine, OriginalServeEngine, OriginalServeSettings, OriginalSpecController, OriginalSpecEngine,
+    ServeStop, SpecConfig, SpecError, SpecWindow, SpeculativeRequest, VOCAB, VerifiedWindow, engine, events, idx,
+    model, prompt, prompt_long, run_request, seed_row, serve, serve_in,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    DraftPick, EnvSource, MAX_T, NanGuard, OriginalServePort, Rc, RefCell, Result, ServeCallbacks, TargetSeedRow,
+    verify_commit,
+};
 
 #[test]
 fn restore_attempts_do_not_depend_on_engine_health_and_reset_draft_state() {

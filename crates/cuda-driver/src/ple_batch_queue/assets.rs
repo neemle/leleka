@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn assets, impl PleBatchCompletion, impl Context.
+//! Methods of `PleBatchCompletion`: `rows`, `numerical_refusal`, `take_row`.
+//! Methods of `PleBatchQueue`: `read_row`, `settle_row`. Functions: `assets`, `check_ptx`.
 
 #[allow(unused_imports)]
 use super::*;

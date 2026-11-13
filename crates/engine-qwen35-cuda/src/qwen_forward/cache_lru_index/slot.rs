@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn slot.
+//! Functions: `slot`.
+//! Split out of `cache_lru_index` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MAX_KEYS, MoeWeightDescriptor, PER_LAYER, Result};
 
 pub(super) fn slot(key: MoeWeightDescriptor) -> Result<usize> {
     let layer = usize::try_from(key.layer).map_err(|_| Error::Overflow)?;

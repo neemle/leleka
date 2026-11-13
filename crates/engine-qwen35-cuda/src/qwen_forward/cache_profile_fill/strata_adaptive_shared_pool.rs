@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache.
+//! Methods of `MoeWeightCache`: `new_native_strata_adaptive_shared_permanent`, `new_native_strata_adaptive_shared_pe...
+//! Functions: `adaptive_template`. Defines `AdaptivePlan`, `SharedKeys`.
 
 #[allow(unused_imports)]
 use super::profile_build::ProfileFile;

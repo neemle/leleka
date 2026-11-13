@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn share_window_modules, fn admission, fn handle, fn admit, fn poison,
-//! fn transport ....
+//! Groups the submodules `verify_bank_and_canonical_gdn_open`, `original_verify_bank`, `physical` and 1 more.
+//! Split out of `original_verify` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;
