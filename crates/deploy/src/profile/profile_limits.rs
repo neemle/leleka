@@ -143,10 +143,20 @@ const ENGINE_ENV_PREFIXES: [&str; 9] = [
     "STRATA_PREFILL_STREAM_",
 ];
 
+/// Exact engine_env keys let through besides the prefixes. Only the two switches of the LOSSY route tail skip: the
+/// 5090 profiles turn it on by default (owner decision 2026-11-13, docs/deploy.md "Route tail skip"), so a profile
+/// must be able to carry them. The whole `LELEKA_ROUTE_` prefix stays closed on purpose: any other route switch
+/// would reach the engine only through the shell, as before.
+const ENGINE_ENV_EXACT_KEYS: [&str; 2] = [
+    "LELEKA_ROUTE_TAIL_SKIP",
+    "LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED",
+];
+
 fn engine_env_key_ok(key: &str) -> bool {
-    let known = ENGINE_ENV_PREFIXES
-        .iter()
-        .any(|prefix| key.starts_with(prefix));
+    let known = ENGINE_ENV_EXACT_KEYS.contains(&key)
+        || ENGINE_ENV_PREFIXES
+            .iter()
+            .any(|prefix| key.starts_with(prefix));
     known
         && key
             .bytes()

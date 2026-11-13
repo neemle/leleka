@@ -203,6 +203,31 @@ fn only_the_5090_profiles_default_to_global_rank_fill_and_pcie_share_065() {
     assert_ne!(laptop.engine_env.get("LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER").map(String::as_str), Some("no"));
 }
 
+#[test]
+fn only_the_5090_profiles_turn_the_lossy_route_tail_skip_on() {
+    // LOSSY, on by the owner's decision of 2026-11-13 (docs/deploy.md, step-ledger H9): rank 7, off once the VRAM tier
+    // holds 100 % of the experts; the laptop profile keeps the engine default (off)
+    let laptop = Profile::builtin("rtx3080-16g").unwrap();
+    for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
+        let env = &Profile::builtin(name).unwrap().engine_env;
+        assert_eq!(env.get("LELEKA_ROUTE_TAIL_SKIP").map(String::as_str), Some("7"), "{name}");
+        assert_eq!(env.get("LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED").map(String::as_str), Some("100"), "{name}");
+    }
+    assert!(!laptop.engine_env.keys().any(|key| key.starts_with("LELEKA_ROUTE_")));
+}
+
+#[test]
+fn engine_env_lets_through_the_two_tail_skip_keys_and_no_other_route_key() {
+    let mut profile = Profile::builtin("rtx5090-32g").unwrap();
+    profile.engine_env.insert("LELEKA_ROUTE_TAIL_SKIP".into(), "0".into());
+    profile.validate().unwrap();
+    for refused in ["LELEKA_ROUTE_TAIL", "LELEKA_ROUTE_TAIL_SKIP_X", "LELEKA_ROUTE_OTHER"] {
+        let mut bad = Profile::builtin("rtx5090-32g").unwrap();
+        bad.engine_env.insert(refused.into(), "1".into());
+        assert!(bad.validate().is_err(), "{refused} must stay refused");
+    }
+}
+
 /// Engine switches of the compute capability 12 kernels (main attention, gate/up SwiGLU) and of the GDN side streams.
 const SM120_MAIN_KERNEL_KEYS: [&str; 11] = [
     "LELEKA_SM120_ATTN_DAILY",
