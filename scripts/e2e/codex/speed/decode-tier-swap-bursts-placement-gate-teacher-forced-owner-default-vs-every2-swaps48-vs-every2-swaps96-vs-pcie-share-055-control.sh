@@ -19,6 +19,7 @@ export P2_ENV="$OWNER LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_ORIGINAL_SERVE_
 export P3_ENV="$OWNER LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2"
 export P4_ENV="LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.55"
 export ID_OUT=/data/leleka-e2e/prefill-latency/runs/decode-tier-swap-bursts-placement-gate-teacher-forced-owner-default-vs-every2-swaps48-vs-every2-swaps96-vs-pcie-share-055-control
+ln -sfn /data/leleka-e2e/decode/dt/tools "$D/tools"   # q_pair.py, q_tail_gate.py (the gate reads $D/tools)
 unset LELEKA_KAR_SPARSE_EXTENTS_SHA256
 if [ -n "${LELEKA_STRA169_KAR_FD:-}" ] && [ -e "/proc/self/fd/$LELEKA_STRA169_KAR_FD" ]; then
   read -r kar_size kar_blocks < <(stat -L -c "%s %b" "/proc/self/fd/$LELEKA_STRA169_KAR_FD")

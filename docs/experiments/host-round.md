@@ -18,22 +18,33 @@ The tracer matters for the ranking: the traced stages `draft_launch` (0.186) and
 2.45 x 0.03 = 0.10 ms), `verify_launch` (1.345) is entirely inflation. What stays real is anything that blocks on a stream or a copy: the PLE staging, the tier-swap wait,
 the draft chain's GPU time.
 
-## 2. Timeline of one round (traced, old placement; QP, ms per round, mean of 770 rounds)
+## 2. Timeline of one round at the owner default (release 83bdd85bb482, quota=no + PCIe 0.65)
 
-| # | stage | ms | critical path | GPU while it runs | verdict |
-| ---: | --- | ---: | --- | --- | --- |
-| 1 | verify end -> scan kernels, 4-byte status D2H, context sync, host accept | 0.045 | serial | idle 0.041 | accept decision itself 4 us; scan into the graph tail saves at most 0.04 |
-| 2 | commit graph + round graph launch | 0.186 (untraced 0.031) | serial | commit graph 0.124 beside it | tracer; nothing to win |
-| 3 | MTP round graph | 0.595 | serial, GPU-bound | busy | draft kernels (6d), not host |
-| 4 | MTP chain steps (2.45 per round) | 1.160 | serial, GPU-bound | busy | draft kernels / fewer steps (6d) |
-| 5 | chain turnaround: D2H of id and probability, stop rule, step launch | 0.304 (untraced 0.074) | serial | idle 0.195 traced | device-side chaining would remove at most the untraced 0.07 |
-| 6 | last draft -> window build | 0.087 | serial | idle 0.068 | host compute 0.060: plan, checkpoints, ledger; see section 3 spans |
-| 7 | tier-swap wait on copy stream 70 | 0.371 mean, 1.48 in the 25 % swap rounds | serial | copies only | placement policy (section 5) |
-| 8 | PLE staging for the next window's rows + launch prep | 0.207 | serial | idle | rows are known while the chain runs: this stage's work (section 4) |
-| 9 | verify graph launch to its first kernel | 1.345 | serial | idle | tracer artefact |
+Job `decode-host-round-cupti-windows-67k-owner-default-release-83bdd85bb482-and-twin-and-step-profile` (2026-11-13, pkg `ours-pkg-83bdd85bb482`, PROVENANCE git_commit
+83bdd85bb48226a41bcec6034d87e1ea6528b570, tarball sha256 3837a32b3101b92f2c7da125290fc594e534536bc926b992202468de951ed51c, arm guard ok on all arms, 67k replay nestng-crm-r2, 30 requests):
+arm DC.1 and its A/A twin DCT.1, three 15 s CUPTI windows each (over requests 11, 20, 29), and arm DP.1 with the step profile. `between_graphs_report.py`, rounds pooled over the six windows
+(4,075 rounds; the windows differ a lot: graph 19.5 / 14.1 / 11.0 ms and between graphs 5.7 / 4.3 / 3.4 ms by the request's context, so the twins differ by 0.4 ms in the pooled mean):
 
-Overlapped and therefore not on the path: the commit graph (0.126 ms, ends 2.1 ms before the draft), the controller's bookkeeping under the round graph
-(0.25 ms of 0.595), 0.45 of the 0.83 ms of tier-swap copy time per round.
+| # | stage (traced) | ms | DC | DCT | untraced evidence | on the critical path | verdict |
+| ---: | --- | ---: | ---: | ---: | --- | --- | --- |
+| 1 | verify end -> scan kernels, status D2H, host accept (`tail_wake`, `scan_status`, `accept_host`) | 0.044 | 0.045 | 0.044 | the decision itself is 4 us | serial | scan into the graph tail saves at most 0.04 |
+| 2 | commit + round graph launch (`draft_launch`) | 0.170 | 0.173 | 0.167 | `draft.launch` 0.009 (DP.1) | serial | tracer; nothing to win |
+| 3 | MTP round graph (`draft_round`) | 0.595 | 0.591 | 0.598 | GPU-bound | serial | draft kernels (6d) |
+| 4 | MTP chain steps (`chain_steps`) | 1.338 | 1.241 | 1.447 | GPU-bound, 0.473 ms each | serial | draft kernels / fewer steps (6d) |
+| 5 | chain turnaround (`chain_turn`) | 0.327 | 0.306 | 0.349 | about 0.03 ms of host per step untraced (`draft-round-5090.md`) | serial | at most 0.07-0.08 real |
+| 6 | last draft -> window build (`post_draft`) | 0.075 | 0.075 | 0.076 | host compute 0.056 | serial | plan, checkpoints, ledger (new spans `round.plan`, `round.checkpoints`) |
+| 7 | tier-swap wait on stream 70 (`swap_wait`) | 0.395 | 0.338 | 0.459 | `round.apply_pending` 0.395 (DP.1) | serial; 0 in 75 % of the rounds, 1.5-2.2 ms in the swap rounds | placement policy |
+| 8 | PLE staging + launch prep (`ple_staging`, `launch_prep`) | 0.205 | 0.197 | 0.213 | `window.ple` 0.206 (DP.1) | serial | rows are known while the chain runs |
+| 9 | verify launch call -> first verify kernel (`verify_launch`) | 1.230 | 1.218 | 1.244 | untraced launch 6 us (microbench) | serial in the trace only | tracer artefact |
+| | **between graphs** | **4.380** | 4.185 | 4.598 | | | graph 14.62 ms pooled |
+
+Untraced (DP.1, profile spans, ms per round, 13,778 rounds, T 4.44 rows, 3.69 tokens per round): `round.apply_pending` 0.395, `window.ple` 0.206, `window.verifier` 14.997, `draft.finish` 1.955
+(the host waiting for the draft chain), `round.draft_committed` 2.441, `commit.wait` 0.095 + `commit.publish` 0.113 + `round.adapt_deferred` 0.267 (all three hidden under the round graph), `draft.launch` 0.009;
+`round.verify_commit` 15.616 + `round.finish` 2.444 = 18.06 ms per round. So of the 4.38 ms the traced timeline shows, the host-attributable serial part that survives the tracer is
+the swap wait (0.395) and the PLE gather (0.206): 0.60 ms, 3.3 % of the round, plus about 0.15 ms of chain turns, window build and accept that no overlap can remove entirely.
+
+Overlapped and therefore not on the path: the commit graph (0.126 ms, ends about 2 ms before the draft), the controller's bookkeeping under the round graph (0.47 ms of 0.6 ms), the tier-swap
+copies that fit under the chain.
 
 ## 3. Untraced ground truth (host spans of `LELEKA_SERVE_PROFILE`, ms per round)
 
