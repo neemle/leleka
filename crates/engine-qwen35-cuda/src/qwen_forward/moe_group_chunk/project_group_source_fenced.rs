@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_group_source_fenced.
+//! Methods of `PacketRun`: `direct_group`, `project_group_fenced`. Functions: `source_members`.
+//! Split out of `grouped` to keep its files under the line limit.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::direct_packets_fns::PacketRun;

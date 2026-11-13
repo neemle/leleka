@@ -1,7 +1,6 @@
 //! Encoding text to ids: marked text, plain text, special tokens, segments and the reference path.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Result, Tokenizer, cache, fast};
 
 impl Tokenizer {
     /// Token ids of a rendered prompt whose message text went through [`LiteralMarks::mark`] before the chat template

@@ -1,4 +1,4 @@
-//! Tests of rope_plan_golden by topic (moved out of the test file by STRA-338): every_fixture_case_has_a_test,
+//! Tests of `rope_plan_golden` by topic: every_fixture_case_has_a_test,
 //! yarn_is_observably_different_from_none, strata_plan_cli_output_is_reproduced_exactly,
 //! kv_pool_bytes_match_the_originals_layer_cpp.
 

@@ -1,7 +1,6 @@
 //! The stages of `Fetcher::fetch`: the rows, the stale files, the download of one tensor and the manifest.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CHUNK, Fetcher, ManifestRow, OpenOptions, Path, Result, Row, Value, Write, fs, json_indent1, sha256_of};
 
 /// A tensor of the stored inventory, as `mtp-inventory.json` lists it.
 fn stored_row(t: &Value) -> Result<Row> {

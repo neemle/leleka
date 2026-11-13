@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SharedExpertWorkspace (2).
+//! Methods of `SharedExpertWorkspace`: `compose`.
+//! Split out of `shared_expert_workspace` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::shared_phases::SharedStaging;

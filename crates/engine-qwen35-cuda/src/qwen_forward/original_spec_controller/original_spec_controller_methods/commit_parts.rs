@@ -2,8 +2,7 @@
 //! window is accepted, its prefix committed and the receipt handed back, in the order `verify_commit` did it.
 
 use super::verify_parts::{Round, WindowPlan};
-#[allow(unused_imports)]
-use super::*;
+use super::{CommittedRound, Error, MAX_T, OriginalSpecController, OriginalSpecEngine, Rc, SpecError, SpecResult};
 
 /// The verified window of a round with the plan it ran under and the number of the round it completes.
 pub(super) type Judged<'p, V> = (V, &'p WindowPlan, u64);

@@ -1,7 +1,18 @@
-//! Moved out of the parent module by STRA-338: fn check_loaded (one body per phase of the authentic boundary).
+//! Defines `Shared`, `Refs`, `Chain` and 2 more.
+//! Split out of `batch_gpu` to keep its files under the line limit.
 
+use super::{
+    AssertUnwindSafe, Collection, DenseWeightCache, Dimension, DraftHeadOwners, Driver, Error, Expected,
+    InheritedKarArchive, KarPleCache, KnownNext, ModelBinding, MoeWeightCache, MtpDecoder, MtpInput, MtpSession,
+    MtpWindowError, MtpWindowRequest, MtpWindowSpec, OutputStage, PathBuf, Position, PostcommitCancellation,
+    PrefillStepProduct, Qwen4ExpArtifact, QwenForward, QwenSession, ROW_CAP, Rc, ReadyMtpChunk, RefCell, Report,
+    ResetReplaySnapshot, Result, SNAPSHOT_CAP, Stage, StepSessions, TRANSACTION_CAP, TargetStepProduct, TokenId, VOCAB,
+    VerificationChunk, VerificationSource, VerifiedGgufFile, WindowCaches, WindowOwners, collection, different_token,
+    mtp, observe, row_matches,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::path;
 use crate::qwen_forward::mtp_decode::MtpVerifiedWindow;
 
 /// The window preparation of one flow against the candidate cache. The prepared window borrows the target session

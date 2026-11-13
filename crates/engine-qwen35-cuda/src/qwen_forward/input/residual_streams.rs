@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl ResidualStreams, impl InputReady, impl StagedInput, impl
-//! From_for_Error.
+//! Methods of `ResidualStreams`: `broadcast`, `values`.
+//! Methods of `InputReady`: `binding_identity`, `token`, `position`, `streams` and 3 more. Implements `From for Error`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, EMBEDDING_VALUES, Error, InputError, InputReady, Position, ResidualStreams, Result, StagedInput,
+    TokenId, binding_error,
+};
 
 impl ResidualStreams {
     pub(super) fn broadcast(embedding: &[f32]) -> Result<Self> {

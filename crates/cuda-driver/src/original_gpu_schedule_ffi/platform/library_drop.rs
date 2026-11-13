@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_Library, fn check, fn raise_after_copies, fn noop_host_fn,
-//! fn callback_warmup_enabled.
+//! Implements `Drop for Library`. Functions: `check`, `raise_after_copies`, `noop_host_fn`, `callback_warmup_enabled`.
+//! Split out of `platform` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

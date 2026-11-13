@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl StdioTransport.
+//! Methods of `StdioTransport`: `spawn`, `tail`, `alive`, `send` and 5 more.
+//! Methods of `StdoutReader`: `transport`, `run`, `finish`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AsyncBufReadExt, AsyncMutex, AsyncWriteExt, AtomicU64, BufReader, Cancel, Child, ChildStdin, Command,
+    Duration, HashMap, Map, McpError, Mutex, Ordering, Slot, Stdio, StdioTransport, Value, VecDeque, cancelled,
+    dispatch, failed, json, oneshot, response_result, timeout_error,
+};
 
 impl StdioTransport {
     pub(super) async fn spawn(name: &str, config: &Map<String, Value>) -> Result<Self, McpError> {

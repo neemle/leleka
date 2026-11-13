@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn failure.
+//! Functions: `failure`.
+//! Split out of `closed_kernels_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn published_first_materialized, fn draft_driver_error.
+//! Functions: `published_first_materialized`, `draft_driver_error`.
+//! Split out of `draft` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Stage};
 
 /// The ring's lower materialized bound after a prompt chunk `[start, end)` whose recording materialized
 /// `[chunk_first, end)`. The driver reports the chunk's own bound (`cell0 + r0`); when the chunk starts where

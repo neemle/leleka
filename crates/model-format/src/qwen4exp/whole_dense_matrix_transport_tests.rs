@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `two_byte_tensor`, `assert_partial_matrices_are_refused`, `assert_edited_tensor_is_refused`, `assert_p...
+//! Split out of `qwen4exp` to keep its files under the line limit.
 
 use super::*;
 

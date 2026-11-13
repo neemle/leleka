@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqExperiment.
+//! Methods of `MmqExperiment`: `new`, `enable_original_formats`, `function`, `weights` and 16 more.
+//! Defines `ObservedRun`.
 
 #[allow(unused_imports)]
 use super::*;

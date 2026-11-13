@@ -1,7 +1,13 @@
-//! Moved out of the parent module by STRA-338: fn full_session.
+//! Methods of `Session`: `new`, `spare`, `fill`, `save_checkpoint` and 9 more.
+//! Functions: `session_geometry`, `put_session_regions`, `session_spec`, `full_session`. Defines `Session`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConversationCheckpoint, ConversationImageKey, ConversationKv, ConversationKvReuse, Fixture, HYBRID, HostMemory,
+    IdxKind, KV_INT8, KV_VALUE_INT8, KvLayer, KvPool, KvTarget, ModelGeometry, Observation, QsaDesc, RestoreOutcome,
+    SavedConversation, SessionShape, SessionSpec, SnapshotSession, StateRegion, checkpoint_restore, checkpoint_save,
+    equal, kv_region, kv_verify, mk_view, snapshot_bytes, snapshot_capture_bytes, snapshot_restore, snapshot_save,
+    state_sizes,
+};
 use crate::conversation::model::ConvResult;
 use crate::conversation::state::StateSizes;
 

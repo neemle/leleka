@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpDrafter (3).
+//! Methods of `OriginalMtpDrafter`: `finish_inner`, `finish_chain`, `fail_if_poisoned`, `finish_first_step` and 10 m...
+//! Functions: `chain_key`. Defines `ChainPlan`, `ChainStepAt`, `ChainGraphs`.
 
 #[allow(unused_imports)]
 use super::*;

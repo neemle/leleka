@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Role, impl Transport.
+//! Methods of `Role`: `slot`, `output_slot`, `count`.
+//! Methods of `Transport`: `new`, `note`, `allocate`, `buffer` and 11 more.
 
 #[allow(unused_imports)]
 use super::*;

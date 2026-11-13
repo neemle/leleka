@@ -1,7 +1,6 @@
 //! Scalar format helpers (E8M0, f16) and the portable dot-product and attention kernels.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AttnShape, KVALUES_MXFP4, MXFP4_BYTES, Q8_0_BYTES, ScoreSpec, dot_i4i8_tail};
 
 // ------------------------------------------------------------------ portable helpers ----------
 

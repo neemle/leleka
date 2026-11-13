@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Defines `Create`, `Destroy`, `SetStream` and 10 more.
+//! Split out of `ple_batch_ffi` to keep its files under the line limit.
 
 use super::*;
 use libc::{c_int, c_uint, c_void};

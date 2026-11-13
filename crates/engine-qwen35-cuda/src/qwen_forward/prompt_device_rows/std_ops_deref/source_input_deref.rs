@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl std_ops_Deref, impl PromptDeviceSource, impl PromptDeviceFinal,
-//! impl Sources.
+//! Methods of `PromptDeviceSource`: `from_current`, `check_input_values`, `from_original`.
+//! Methods of `PromptDeviceFinal`: `validate`, `token`, `position`, `streams` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Context, DenseWeightCache, Dimension, Error, FinalProduct, GrRole, InputReady, LayerId,
+    ModelBinding, OriginalPromptPhase, OriginalPromptRowKey, OriginalPromptTxn, Position, PromptDeviceFinal,
+    PromptDeviceSource, PromptWeights, QwenStepTxn, Rc, Result, SourceInput, Sources, TokenId, TokenLayer,
+};
 
 impl std::ops::Deref for SourceInput<'_> {
     type Target = InputReady;

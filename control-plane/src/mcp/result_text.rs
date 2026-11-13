@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn result_text, fn group_thousands, fn clean.
+//! Functions: `result_text`, `field_text`, `block_text`, `resource_text` and 3 more.
+//! Split out of `mcp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Map, Value};
 
 // ------------------------------------------------------------------------------------------------ the hub
 

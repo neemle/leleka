@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl MoeExpertWeights, impl MoeExpertBlock, fn index, fn matrix_kind, fn
-//! descriptor, fn validate_selected ....
+//! Methods of `MoeExpertWeights`: `matches`, `matrix`, `shape`, `kind`.
+//! Methods of `MoeExpertBlock`: `kind`, `columns`, `rows`, `bytes` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, E, EXPERTS, FF, InputResult, Matrix, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights,
+    MoeMatrixKind, MoeMatrixRole, N, SELECTED, TILE,
+};
 
 impl MoeExpertWeights {
     pub(crate) fn matches(&self, binding: &BindingIdentity, layer: u32) -> bool {

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Owned, impl Drop_for_Owned, fn fastdiv, impl MmqQuantArguments,
-//! impl MmqArguments, impl MmqFixupArguments.
+//! Methods of `Owned`: `new`, `parameters`. Methods of `MmqQuantArguments`: `new`, `parameters`.
+//! Implements `Drop for Owned`. Functions: `fastdiv`.
 
 #[allow(unused_imports)]
 use super::*;

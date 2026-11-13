@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl std_fmt_Debug, fn span_cache_enabled, impl SpanCache, impl
-//! PcieLag, impl PcieAuto, impl ResidencyState ....
+//! Methods of `SpanCache`: `key`, `get`, `contains`, `insert`.
+//! Methods of `PcieLag`: `from_environment`, `pcie_num`, `measure`, `round`. Implements `Debug for SpanCache`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    EXPERTS, ExpertTierConfig, GpuExpertPool, LAYERS, PcieAuto, PcieLag, ResidencyState, ResidencyStats,
+    ResidentExpertBankSpan, Result, SpanCache, SwapSources, TOP_K, source_spans,
+};
 
 impl std::fmt::Debug for SpanCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

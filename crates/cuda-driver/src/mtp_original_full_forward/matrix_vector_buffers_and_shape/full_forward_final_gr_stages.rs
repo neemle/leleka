@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward (3).
+//! Methods of `OriginalMtpFullForward`: `gr_weight`, `final_gr`, `final_gr_native`, `final_gr_native_tail` and 4 more.
+//! Split out of `matrix_vector_buffers_and_shape` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

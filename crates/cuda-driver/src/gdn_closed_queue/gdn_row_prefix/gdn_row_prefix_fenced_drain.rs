@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnRowPrefix (3).
+//! Methods of `GdnRowPrefix`: `drain`, `drain_buffers`, `decoded_refusal`, `fenced` and 2 more.
+//! Functions: `fetched_history`, `history_words`. Defines `Fenced`.
 
 #[allow(unused_imports)]
 use super::*;

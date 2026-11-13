@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pcie_fast_kernel, fn assets, fn shared_attributes, impl MoeKnobs,
-//! fn gu_qk, fn d_qk ....
+//! Methods of `MoeKnobs`: `mode17`. Methods of `ExpertBlob`: `words`.
+//! Functions: `pcie_fast_kernel`, `pcie_kernel_name`, `pcie_grid`, `assets` and 13 more.
 
 #[allow(unused_imports)]
 use super::*;

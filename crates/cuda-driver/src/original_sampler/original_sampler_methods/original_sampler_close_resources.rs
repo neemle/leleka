@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSampler (4).
+//! Methods of `OriginalSampler`: `close_inner`, `is_released`, `close_module_and_mapped`, `retain_module_and_mapped`.
+//! Functions: `release_buffer`.
 
 #[allow(unused_imports)]
 use super::*;

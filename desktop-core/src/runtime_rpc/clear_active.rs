@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn clear_active, impl Drop_for_LifecycleGuard, fn close_admission,
-//! fn refresh_capabilities, fn cancel_detached, impl Drop_for_AcceptanceGuard ....
+//! Implements `Drop for LifecycleGuard`, `Drop for AcceptanceGuard` and 2 more.
+//! Functions: `clear_active`, `close_admission`, `refresh_capabilities`, `cancel_detached` and 9 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AcceptanceGuard, Arc, Context, FRAME_LIMIT, GenerationResponse, Inner, LifecycleGuard, Message, Pin, Poll, Status,
+    Stream, api, event_to_proto, mpsc, proto, publish,
+};
 
 pub(super) fn clear_active(inner: &Inner, id: &str) {
     if let Ok(mut state) = inner.state.lock()

@@ -1,8 +1,13 @@
-//! Moved out of the parent module by STRA-338: fn native_error, fn native, impl NativeProjectionRow, fn project, fn
-//! chunk_owners, fn check_batch ....
+//! Methods of `NativeProjectionRow`: `validate`, `same_row`, `check_values`, `validate_fresh` and 7 more.
+//! Functions: `native_error`, `native`, `project`, `chunk_owners` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AttentionRow, ChunkAttentionSlot, Context, DenseWeightCache, Error, GrRole, LayerId, ModelBinding,
+    NativeBatchWorkspace, NativeProjectionRow, NativeQsaDevices, PromptWeights, QsaInputWeights, QsaMatrixKind,
+    QsaMatrixRole, QsaNativeBatchWorkspace, QsaNativeKind, QsaResident, QsaWeights, QwenChunkTxn, QwenStepTxn, ROLES,
+    Rc, ResidualReady, Result, Stage, TargetStepOrigin, WIDTHS, check_batches, check_shapes, concat_mixed,
+    retained_matrices, split_rows, validate_values,
+};
 
 pub(super) fn native_error(error: leleka_cuda_driver::Error) -> Error {
     match error {

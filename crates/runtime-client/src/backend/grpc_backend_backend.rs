@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl api_Backend_for.
+//! Implements `Backend for GrpcBackend`.
+//! Split out of `backend` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActiveRequest, Arc, Attached, GrpcBackend, api, convert, error, from_status, probe, proto, pump};
 
 impl api::Backend for GrpcBackend {
     fn identity(&self) -> api::BackendIdentity {

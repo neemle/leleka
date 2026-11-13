@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn validate_owner_index_split, fn validate_owner_metadata_split, fn
-//! required_uint, fn required_u32, fn required_float, fn required_array ....
+//! Functions: `validate_owner_index_split`, `validate_owner_metadata_split`, `required_uint`, `required_u32` and 11 ...
+//! Split out of `qwen4exp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BindingError, MetadataSnapshot, MetadataValue, Qwen4ExpTopology, TokenizerMetadata, VerifiedGgufFile};
 
 pub(super) fn validate_owner_index_split(owners: &[VerifiedGgufFile; 2]) -> Result<(), BindingError> {
     for (number, owner) in owners.iter().enumerate() {

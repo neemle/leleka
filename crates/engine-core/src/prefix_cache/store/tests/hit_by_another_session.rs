@@ -4,8 +4,9 @@
 //! the_budget_is_enforced_again_when_the_real_payload_is_bigger_than_the_estimate,
 //! commit_refuses_blocks_that_are_not_the_candidates ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BLOCK, Consider, G, Payload, PolicyParams, PrefixStore, Reject, STATE, StoreConfig, chain, put, store, tokens,
+};
 
 #[test]
 fn a_hit_by_another_session_makes_a_shared_root_outlive_private_leaves() {

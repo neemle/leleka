@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn numerical, fn zeros, fn refs, fn outputs, fn rel, fn bits ....
+//! Functions: `numerical`, `zeros`, `refs`, `outputs` and 11 more.
+//! Split out of `rust_bench_frontend` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

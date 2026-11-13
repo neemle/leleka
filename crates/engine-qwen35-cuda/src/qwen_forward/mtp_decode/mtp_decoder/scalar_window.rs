@@ -1,7 +1,10 @@
 //! The scalar MTP window: draft chain, rewind, then verified catch-up one target step at a time.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, Error, KnownNext, ModelBinding, MtpDecoder, MtpInput, MtpVerifiedWindow, MtpWindowError,
+    MtpWindowRequest, MtpWindowSpec, OutputStage, Position, QwenForward, QwenSession, Result, StepSessions,
+    TargetStepProduct, TokenId, WindowOwners, mtp, reserve, window_limit,
+};
 
 use crate::qwen_forward::executor::{StepCaches, StepRequest};
 use crate::qwen_forward::mtp::MtpCheckpoint;

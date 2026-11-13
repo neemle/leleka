@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn run, fn run_modes, fn unbound_main.
+//! Functions: `run`, `default_iq_mt_min`, `finish`, `run_modes` and 5 more.
+//! Split out of `rust_bench_frontend` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

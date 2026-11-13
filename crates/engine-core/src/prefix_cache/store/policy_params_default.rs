@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_PolicyParams, impl Candidate.
+//! Methods of `Candidate`: `key`, `blocks`. Implements `Default for PolicyParams`.
+//! Split out of `store` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Candidate, PolicyParams};
 
 impl Default for PolicyParams {
     fn default() -> Self {

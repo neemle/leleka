@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn mtp_s2_full_layout, fn mtp_extended_layout, fn mtp_input_layout, fn
-//! mtp_dense_layout.
+//! Methods of `Layout`: `flat`.
+//! Functions: `mtp_s2_full_layout`, `mtp_extended_layout`, `mtp_gr_geometry`, `mtp_tile_geometry` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

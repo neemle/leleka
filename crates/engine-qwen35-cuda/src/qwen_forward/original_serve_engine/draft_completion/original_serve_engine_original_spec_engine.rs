@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSpecEngine_for_OriginalServeEngine.
+//! Implements `OriginalSpecEngine for OriginalServeEngine`.
+//! Split out of `draft_completion` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, OriginalServeEngine, OriginalServePort, OriginalSpecEngine, Rc, Result, ServedWindow};
 
 impl<P: OriginalServePort> OriginalSpecEngine for OriginalServeEngine<P> {
     type Verified = ServedWindow<P::Window>;

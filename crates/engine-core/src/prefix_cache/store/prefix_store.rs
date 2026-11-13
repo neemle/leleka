@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl PrefixStore.
+//! Groups the submodules `admit`, `prefix_store_consider_commit`, `prefix_store_evict_and_budget` and 2 more.
+//! Split out of `store` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Block, ByteSize, CHAIN_SEED, Candidate, Consider, HashMap, HashSet, KeptTail, Match, Node, NodePayload,
+    PrefixStore, Reject, Scored, Stats, StoreConfig, Tail, chain_step, decayed,
+};
 
 mod admit;
 mod prefix_store_consider_commit;

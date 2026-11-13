@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pinned_profile, fn pinned_parts, fn pinned_profile_spec, fn
-//! load_pinned_archive, fn verify_pinned_provenance, fn load_pinned_archive ....
+//! Methods of `InheritedKarArchive`: `expert_capture_observation`.
+//! Functions: `pinned_profile`, `pinned_parts`, `pinned_profile_spec`, `load_pinned_archive` and 3 more.
 
 #[allow(unused_imports)]
 use super::*;

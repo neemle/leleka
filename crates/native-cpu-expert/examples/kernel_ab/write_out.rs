@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn write_out, fn compute_case, fn family_of, fn cmd_run_tree, fn
-//! sibling_idle, fn rustc_info ....
+//! Functions: `write_out`, `compute_case`, `family_of`, `pin_or_warn` and 14 more.
+//! Split out of `kernel_ab` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

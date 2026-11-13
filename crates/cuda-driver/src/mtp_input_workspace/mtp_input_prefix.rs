@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpInputPrefix.
+//! Methods of `MtpInputPrefix`: `weight`, `ready`, `latch`, `status` and 14 more. Methods of `DrainStaging`: `new`.
+//! Functions: `first_refusal`, `queue_qwen`, `square_shape`. Defines `DrainStaging`.
 
 #[allow(unused_imports)]
 use super::*;

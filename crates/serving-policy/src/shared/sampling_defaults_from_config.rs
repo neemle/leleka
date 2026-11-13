@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn sampling_defaults_from_config, fn normalize_aliases, fn
-//! merged_defaults, impl MergedDefaults, fn shared_max_tokens.
+//! Methods of `Field`: `error`. Methods of `MergedDefaults`: `props_params`.
+//! Functions: `sampling_defaults_from_config`, `apply_field`, `store`, `range_field` and 6 more. Defines `Field`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConfigSampling, Map, MergedDefaults, RequestSampling, SharedDefaults, Value, as_f64, config_error, float_value,
+    integral, is_number, py_repr,
+};
 
 /// Parse the config's `sampling` object. A bad value is an error (the Original stops the start).
 pub fn sampling_defaults_from_config(block: &Value) -> Result<ConfigSampling, String> {

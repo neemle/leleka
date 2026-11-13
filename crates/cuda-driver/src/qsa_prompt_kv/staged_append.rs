@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptKv.
+//! Defines `StagedAppend`.
+//! Split out of `qsa_prompt_kv` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

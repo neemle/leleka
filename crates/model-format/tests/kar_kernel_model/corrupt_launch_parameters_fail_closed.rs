@@ -4,8 +4,11 @@
 //! rows_and_experts_decode_like_flat_ranges_for_unaligned_row_lengths,
 //! multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DecodeParams, Fixture, KarNestedRecord, MAX_LEVEL, MAX_RANGE_ELEMENTS, MAX_TOKENS, MIN_LEVEL, MultiplyDims,
+    Nesting, Rng, STATUS_BAD_ARGUMENT, STATUS_NONFINITE_INPUT, STATUS_NONFINITE_OUTPUT, assert_bits_eq, expert_rows,
+    fixture, kernel_decode, kernel_multiply, oracle, plan_rows, plan_window, run_kernel, stage_packet,
+};
 
 fn corrupt_mutations(good: DecodeParams) -> Vec<(&'static str, DecodeParams)> {
     vec![

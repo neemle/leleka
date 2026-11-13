@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: MAX_OUTPUT_TOKENS, BACKEND_API_VERSION, BackendIdentity,
-//! ModelDescriptor, SupportedModelTuple, BackendCapabilities ....
+//! Defines `BackendIdentity`, `ModelDescriptor`, `SupportedModelTuple` and 14 more.
+//! MAX_OUTPUT_TOKENS, BACKEND_API_VERSION, BackendIdentity, ModelDescriptor, SupportedModelTuple, BackendCapabilitie...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, AtomicBool, EventSender, GenerationStream, InferenceMode, Mutex};
 
 /// The most output tokens one generation may ask for. A single agent turn that writes a whole source file in one tool
 /// call needs well over the 4,096 this used to be (found by the Codex run of the e2e job 943: three 4,096-token turns

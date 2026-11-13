@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpScalarPrefill (5).
+//! Methods of `OriginalMtpScalarPrefill`: `close`, `close_inner`, `finish_host`, `close_stream` and 3 more.
+//! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl VerifiedGgufFile, impl VerifiedGgufFile, impl ResidentTensor, impl
-//! VerifiedGgufFile.
+//! Methods of `VerifiedGgufFile`: `capture_source_identity`, `admit_captured_tensor`, `validate_capture_identity`, `...
+//! Methods of `ResidentTensor`: `into_retained`, `retained_bytes`, `retention_metadata_bytes`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ResidentStorage, ResidentTensor, Result, VerifiedGgufFile, next_source_id};
 
 impl VerifiedGgufFile {
     pub(crate) fn capture_source_identity(&mut self) -> Result<u64> {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_group_source_consumers.
+//! Methods of `DirectGroup`: `run_source`, `source_gate_up`, `source_up`, `source_gate_up_role` and 5 more.
+//! Functions: `project_group_source_consumers`, `check_source_members`.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::packet_run_project_group_direct::{

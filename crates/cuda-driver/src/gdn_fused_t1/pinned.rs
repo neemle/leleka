@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pinned, fn fused_asset, impl FusedKernel, fn linear, impl
-//! GdnFusedStage, fn decode_statuses ....
+//! Methods of `FusedKernel`: `entry`, `index`. Methods of `GdnFusedStage`: `slot`, `elements`, `bytes`.
+//! Functions: `pinned`, `fused_asset`, `linear`, `decode_statuses`.
 
 #[allow(unused_imports)]
 use super::*;

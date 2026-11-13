@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: Q5KShape, Q6KShape, MatvecShape, CurrentGuard, DeviceBuffer.
+//! Defines `Q5KShape`, `Q6KShape`, `MatvecShape` and 2 more.
+//! Q5KShape, Q6KShape, MatvecShape, CurrentGuard, DeviceBuffer.
 
 #[allow(unused_imports)]
 use super::*;

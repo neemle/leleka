@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSpecController.
+//! Groups the submodules `commit_parts`, `verify_parts`, `original_spec_controller_start_request` and 1 more.
+//! Split out of `original_spec_controller` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptivePolicy, Choice, CommittedRound, DraftBatch, DraftPolicy, Error, MAX_T, NanGuard, Offer, Origin,
+    OriginalSpecController, OriginalSpecEngine, PrefixMemo, Rc, Request, Result, SpecConfig, SpecError, SpecResult,
+    SpecStats, SuffixDrafter, WindowFailure,
+};
 
 mod commit_parts;
 mod verify_parts;

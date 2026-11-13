@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact.
+//! Methods of `Qwen4ExpArtifact`: `begin_routed_moe_source`.
+//! Split out of `qwen4exp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BindingError, LayerRole, Qwen4ExpArtifact, RoutedMoeSourceScope, TensorRole};
 
 impl Qwen4ExpArtifact {
     pub fn begin_routed_moe_source(

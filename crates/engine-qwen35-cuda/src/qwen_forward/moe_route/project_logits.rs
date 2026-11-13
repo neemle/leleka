@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_logits, fn collect_logits, fn binding_error, fn
-//! validate_request, fn validate_logits, fn route_with ....
+//! Functions: `activation_bytes`, `upload_router_matrix`, `finish_logits`, `project_logits` and 9 more.
+//! Defines `RouterInput`.
 
 #[allow(unused_imports)]
 use super::*;

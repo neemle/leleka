@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaReady, impl QsaAttentionStage, impl QsaGated, fn decode_cached.
+//! Methods of `QsaReady`: `identity`, `output`, `validate_origin`.
+//! Methods of `QsaAttentionStage`: `decode_native`, `complete_native`, `decode`, `decode_selected` and 4 more.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{

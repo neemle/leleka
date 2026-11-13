@@ -1,10 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn buffered_tool_generation, fn validated_tool_generation,
-//! fn tool_responses.
+//! Functions: `buffered_tool_generation`, `next_tool_payload`, `append_tool_text`, `finish_tool_terminal` and 8 more.
+//! Defines `ToolOutcome`, `ToolDispatch`.
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Body, Bytes, Duration, IntoResponse, Json, Registry, Response, RuntimeGeneration, StatusCode, Value, accepted,
+    error, event_stream_response, proto, ready_member,
+};
 
 /// What a buffered tool generation yields: the validated segments, the summed usage and the finish reason.
 pub(super) type ToolOutcome = Result<

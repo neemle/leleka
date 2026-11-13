@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn nearest, fn put_h, fn h, fn max_signed, fn weight, fn qx ....
+//! Methods of `Search`: `new`, `record`, `factors`, `steps`. `impl Qkx`.
+//! Functions: `nearest`, `put_h`, `h`, `sum_sq` and 15 more. Defines `Search`, `QxStart`, `Qkx` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{EPS, half, half_rn};
 
 pub(in super::super) fn nearest(x: f32) -> i32 {
     debug_assert!(x.abs() <= 4194303.0);

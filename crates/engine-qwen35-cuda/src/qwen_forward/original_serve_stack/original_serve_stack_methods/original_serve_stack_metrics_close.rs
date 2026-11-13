@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServeStack (3).
+//! Methods of `OriginalServeStack`: `prefix_metrics`, `prefix_bytes`, `prefix_budget_bytes`, `retire_held` and 2 more.
+//! Split out of `original_serve_stack_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, ModelBinding, OriginalServeStack, Result, retire_kept};
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// The prefix cache's metrics line (`None` when the cache is off).

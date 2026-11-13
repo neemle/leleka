@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Governor (2).
+//! Methods of `Governor`: `refuse_context`, `refuse_pressure`, `admit`, `relieve_working_set` and 9 more.
+//! Split out of `governor_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admission, Governor, HostFacts, Level, LockReport, NONE, OnceLock, Ordering, ProcSource, Refusal, Refuse,
+    RequestShape, ShedDirective, WORKING_SET_TRIM_EVERY, gib, lock,
+};
 
 impl Governor {
     // ---- admission and shedding -------------------------------------------------------------------------------

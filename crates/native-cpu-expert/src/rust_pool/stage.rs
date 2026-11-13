@@ -3,8 +3,7 @@
 //! parked, so the host is the sole accessor of `batch` and the activation cells.
 
 use super::super::rust_quant;
-#[allow(unused_imports)]
-use super::*;
+use super::{ActQ, Batch, H, Job, MAX_ROWS, NativeFmt, PreparedJob, Shared, dispatch};
 
 /// Quantize one hidden row to the Q8 one-block activation (AVX-512 or AVX2 path).
 ///

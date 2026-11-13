@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn prepare.
+//! Functions: `prepare`, `plan_sources`, `read_candidates`, `read_base` and 7 more. Defines `SourcePlan`.
+//! Split out of `kar_overlay` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BaseProvenance, BaseShard, Candidates, Component, Digest, Encoder, HashMap, HashSet, Location, Manifest,
+    OverlayIdentity, Path, Prepared, Sha256, Staging, Summary, add_locations, fs, gguf, index_by_name, kar,
+    parse_digest, read_json, sidecar_of, sorted_manifest_files,
+};
 
 pub fn prepare(
     manifest: &Manifest,

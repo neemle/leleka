@@ -1,7 +1,8 @@
-//! Moved out of the parent module by STRA-338: fn note_engine_attached, fn render_prometheus.
+//! Functions: `note_engine_attached`, `render_prometheus`, `render_requests`, `render_errors` and 4 more.
+//! Split out of `request_log` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use std::fmt::Write as _;
+use super::{ENDPOINTS, ERROR_CLASSES, OUTCOMES, Ordering, REGISTRY};
 
 /// The worker attached to a loaded engine (at start and after every restart).
 pub fn note_engine_attached() {

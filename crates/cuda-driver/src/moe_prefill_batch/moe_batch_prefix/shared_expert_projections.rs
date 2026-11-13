@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeBatchPrefix (2).
+//! Methods of `MoeBatchPrefix`: `project_native`, `push_dequant`, `shared_gate`, `shared_up` and 4 more.
+//! Defines `NativeProjection`, `ProjectionOperands`.
 
 #[allow(unused_imports)]
 use super::*;

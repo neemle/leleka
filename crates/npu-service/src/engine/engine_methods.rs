@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Engine.
+//! Methods of `Engine`: `new`, `device_name`, `bucket_for`, `run` and 3 more.
+//! Functions: `stamped`, `read_activations`, `choose_slots`, `open_runtime` and 4 more. Defines `Upcoming`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BUCKETS, BufReader, Core, Done, Duration, Engine, File, Gguf, HashMap, Instant, OpenVino, Options, Pair, Plan,
+    Product, Profile, ReadMap, Runtime, Shared, Slot, Weights, io_error, load, ov_error, plan, two_mut,
+};
 
 impl Engine {
     pub fn new(options: &Options) -> Result<Self, String> {

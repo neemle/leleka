@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn bytes, fn upload, fn read, fn full_finite, fn raw, fn inputs ....
+//! Functions: `bytes`, `upload`, `read`, `full_finite` and 13 more. Defines `Step`.
+//! Split out of `gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

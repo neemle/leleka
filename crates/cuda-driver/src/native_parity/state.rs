@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl State, impl Drop_for_State, impl Context.
+//! Methods of `State`: `healthy`, `upload`, `enqueue`, `check_registered` and 6 more.
+//! Methods of `Context`: `native_parity`. Implements `Drop for State`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn kind, fn shared, fn format_index, fn layout, impl Context, impl
-//! GroupArena_for_crate.
+//! Methods of `Context`: `native_integer_iq3_mmq_original_grouped_workspace`.
+//! Implements `GroupArena for OriginalDeviceGrRead`. Functions: `kind`, `shared`, `format_index`, `layout` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaNativeBatchWorkspace (2), impl Drop_for_QsaNativeBatchWorkspace.
+//! Methods of `QsaNativeBatchWorkspace`: `project`, `project_io`, `launch_project`, `reset_status` and 10 more.
+//! Methods of `ProjectionShape`: `new`, `inputs`. Implements `Drop for QsaNativeBatchWorkspace`.
 
 #[allow(unused_imports)]
 use super::*;

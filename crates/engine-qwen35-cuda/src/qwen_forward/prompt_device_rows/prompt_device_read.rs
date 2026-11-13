@@ -1,8 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl PromptDeviceRead, fn produce_original_gdn, fn
-//! produce_original_qsa, impl PromptDeviceNormedRows, impl PromptDeviceRead.
+//! Groups the submodules `produce_original_gdn`, `read_completion`.
+//! Split out of `prompt_device_rows` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, Dimension, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalDeviceBlock,
+    OriginalDeviceGrRead, OriginalDeviceNormedResidual, OriginalPromptDevice, OriginalPromptPhase, OriginalPromptTxn,
+    PromptDeviceNormedRows, PromptDeviceRead, PromptDeviceRows, PromptWeights, QwenStepTxn, Result, TokenLayer,
+    micro_driver_error, run_transfer,
+};
 
 mod produce_original_gdn;
 mod read_completion;

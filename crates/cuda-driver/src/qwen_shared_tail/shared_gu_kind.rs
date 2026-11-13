@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SharedGuKind, impl SharedDownKind, impl SharedTailCompletion, impl
-//! Context.
+//! Methods of `SharedGuKind`: `index`, `weight_bytes`. Methods of `SharedDownKind`: `index`, `weight_bytes`.
+//! Split out of `qwen_shared_tail` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

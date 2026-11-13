@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn metadata, fn string.
+//! Functions: `insert_scalar_profile`, `insert_array_profile`, `insert_tokenizer_profile`, `metadata` and 1 more.
+//! Split out of `fixtures` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, Meta};
 
 const SCALAR_PROFILE: [(&str, u64); 29] = [
     ("block_count", 48),

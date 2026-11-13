@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ClosedKernels.
+//! Methods of `ClosedKernels`: `open`, `close`, `expect`, `build` and 4 more.
+//! Functions: `resolve_functions`, `reject_aliasing`.
 
 #[allow(unused_imports)]
 use super::*;

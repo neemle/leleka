@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl AdaptivePolicy.
+//! Methods of `AdaptivePolicy`: `new`, `config`, `rounds`, `begin_request` and 7 more.
+//! Split out of `adaptive` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptiveConfig, AdaptivePolicy, Cand, Cell, M_BUCKETS, MAX_T, N0_BUCKET, N0_DEPTH, N0_SUFFIX, Offer, Origin,
+    P_BUCKETS, P_PRIOR, PRIOR_SLOPE, S_CONT_AGREE, S_CONT_OTHER, S_FIRST_AGREE, S_FIRST_OTHER, logit, m_bucket,
+    p_bucket, sigmoid,
+};
 
 impl AdaptivePolicy {
     pub fn new(cfg: AdaptiveConfig) -> Self {

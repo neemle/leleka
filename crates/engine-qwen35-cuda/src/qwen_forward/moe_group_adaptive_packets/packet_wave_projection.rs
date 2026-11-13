@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_inner.
+//! Functions: `project_inner`, `observe_adaptive`, `ephemeral_slot_count`.
+//! Split out of `adaptive_packets` to keep its files under the line limit.
 
 use super::super::direct_packets_fns::PacketRun;
 use super::super::packet_run_project_group_direct::DirectRun;

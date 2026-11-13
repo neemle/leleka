@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_ple_descriptor, impl InputConstants, fn bind_layers, fn
-//! bind_layer, impl BindingIdentity.
+//! Methods of `InputConstants`: `test_fixture`. Methods of `BindingIdentity`: `test_identity`.
+//! Functions: `validate_ple_descriptor`, `bind_layers`, `bind_layer`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Role, impl Transport, impl Drop_for_Transport, fn at, fn routed.
+//! Methods of `Role`: `count`. Methods of `Transport`: `new`, `note`, `allocate`, `buffer` and 9 more.
+//! Implements `Drop for Transport`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DEVICE_PEAK, DeviceBuffer, Error, FF, Finite, K, N, Rc, Result, Role, Transport, download,
+    moe_driver_error, preflight, validate_values,
+};
 
 impl Role {
     pub(super) fn count(self) -> usize {

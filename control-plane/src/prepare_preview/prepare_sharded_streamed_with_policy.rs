@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn prepare_sharded_streamed_with_policy.
+//! Functions: `prepare_sharded_streamed_with_policy`, `require_free_destination`, `plan_stream_parts`, `require_stre...
+//! Split out of `prepare_preview` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Manifest, PartLimits, Path, PreviewSummary, StreamedEncoding, StreamedRun, StreamedTensor, apply_stream_policy,
+    derived_mixed, fs, hash_file, kar, kar_writer, minimum_part_payload_bytes, model, nested_file_data,
+    provenance_path, require_architecture, require_levels, sharded_provenance_value, staging_dir, stream_parts,
+    write_sibling_provenance,
+};
 
 pub(super) fn prepare_sharded_streamed_with_policy(
     manifest: &Manifest,

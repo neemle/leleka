@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn ordered_down_refusal, fn use_direct_packets, fn
-//! validate_packet_pairs, fn execute_direct_packets, fn finish_shared, fn use_shared_tail ....
+//! Functions: `ordered_down_refusal`, `replay_selection`, `use_direct_packets`, `validate_packet_pairs` and 5 more.
+//! Defines `PacketGroupMembers`.
 
 use super::finish_shared_with::RowTail;
 use super::packet_run_project_group_direct::{DownProjection, RefusalReplay};

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyGpuPlan, fn encode_plan_block, fn span_layer.
+//! Methods of `OriginalVerifyGpuPlan`: `new`, `push_vram`, `push_pcie`, `vram` and 3 more.
+//! Methods of `PlanWriter`: `put_u64`, `add_entries`, `group`. Functions: `encode_plan_block`, `span_layer`.
 
 #[allow(unused_imports)]
 use super::*;

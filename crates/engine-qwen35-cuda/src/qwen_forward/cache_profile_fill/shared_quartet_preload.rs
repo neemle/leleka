@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache.
+//! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floo...
+//! Defines `QuartetRoom`.
 
 #[allow(unused_imports)]
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

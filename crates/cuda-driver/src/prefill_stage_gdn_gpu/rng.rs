@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Rng, fn f32_bytes, fn upload, fn hd, fn download, fn words ....
+//! Methods of `Rng`: `next`, `f`, `f16`. Methods of `Old`: `run`.
+//! Functions: `f32_bytes`, `upload`, `hd`, `download` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

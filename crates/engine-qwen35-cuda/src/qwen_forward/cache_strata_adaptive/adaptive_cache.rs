@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl AdaptiveCache.
+//! Methods of `AdaptiveCache`: `preload`, `unpublished`, `validate`, `revalidate_keys` and 19 more.
+//! Defines `StagedPairs`, `Staged`, `UploadReserve` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ADAPT_EVERY, ADAPT_SWAPS, AdaptiveCache, AdaptivePolicy, AdaptiveSizing, AdaptiveWitness, CachedMoeMatrix, Context,
+    DeviceBuffer, Error, HOST_CAP, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
+    MoeWeightDescriptor, OwnedCopyPoll, Result, Swap, Transfer, WORKING_RESERVE, binding_error, blob_bytes, cell,
+    driver_error, reserve,
+};
 
 #[path = "adaptive_cache/preload.rs"]
 mod preload;

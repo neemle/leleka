@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn default_capabilities, impl Profile, impl Drop_for_Owner,
-//! impl Manager, fn state, fn healthy ....
+//! Methods of `Profile`: `validate`, `identity_ok`, `capabilities_ok`, `model_ok` and 4 more.
+//! Methods of `Manager`: `new`, `with_journal`, `durable`, `state` and 2 more. Implements `Drop for Owner`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, BTreeMap, Child, Duration, Entries, Gateway, History, IpAddr, Journal, Manager, Mutex, Owner, Profile,
+    SocketAddr, Status, WorkerCommand, WorkerOperation, WorkerState, gateway, mpsc, run, watch,
+};
 
 pub(super) fn default_capabilities() -> Vec<String> {
     vec!["responses".into()]

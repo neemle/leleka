@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, fn setup_resolve_rope.
+//! Implements `Display for SetupRopeError`, `Error for SetupRopeError`. Functions: `setup_resolve_rope`.
+//! Split out of `rope_scaling` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{RopeScalingType, SetupRopeError, derived_factor, fmt};
 
 impl fmt::Display for SetupRopeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

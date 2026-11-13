@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalNativeHeadRows, impl resources_Sealed_for, impl
-//! OriginalGraphResources_for_OriginalNativeHeadRows, impl NativeHeadFlight, impl Drop_for_NativeHeadFlight, impl
-//! NativeHeadSelection ....
+//! Methods of `NativeHeadFlight`: `finish`.
+//! Methods of `NativeHeadSelection`: `ids`, `position`, `vocabulary`, `into_ids`.
 
 #[allow(unused_imports)]
 use super::*;

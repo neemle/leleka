@@ -4,8 +4,11 @@
 //! kernel_matches_oracle_on_alignment_edges_and_partial_last_group, multi_block_ranges_cross_block_boundaries_exactly
 //! ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BLOCK_THREADS, Fixture, KarNestedRecord, KernelModelError, MAX_LEVEL, MAX_RANGE_ELEMENTS, MIN_LEVEL, Nesting, Rng,
+    SECTION_OFFSET, WindowPlan, assert_bits_eq, decode_grid, decode_params_valid, f16_to_f32, fixture, oracle,
+    plan_window, round16, run_kernel,
+};
 
 // ---------------------------------------------------------------- tests
 #[test]

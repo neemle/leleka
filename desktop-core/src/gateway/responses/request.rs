@@ -2,8 +2,9 @@
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdmissionError, Bytes, Duration, Gateway, HashSet, InFlight, Response, StatusCode, Value, error, required_caps,
+};
 
 pub(super) fn parse_request(body: &Bytes) -> Result<Value, Response> {
     let v: Value = match serde_json::from_slice(body) {

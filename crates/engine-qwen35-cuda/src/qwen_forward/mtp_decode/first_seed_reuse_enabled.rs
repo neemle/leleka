@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn first_seed_reuse_enabled, fn needed_draft_predictions, fn
-//! window_limit, fn window_stage_error.
+//! Functions: `first_seed_reuse_enabled`, `needed_draft_predictions`, `window_limit`, `window_stage_error`.
+//! Split out of `mtp_decode` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

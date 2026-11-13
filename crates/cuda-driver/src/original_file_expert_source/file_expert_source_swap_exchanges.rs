@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalFileExpertSource, impl OriginalFileExpertSource,
-//! fn available_memory.
+//! Methods of `OriginalFileExpertSource`: `reserve_exchanges`, `admit_exchanges`, `replace_exchange`, `stage_swaps` ...
+//! Implements `Drop for OriginalFileExpertSource`. Functions: `available_memory`. Defines `Candidate`.
 
 #[allow(unused_imports)]
 use super::*;

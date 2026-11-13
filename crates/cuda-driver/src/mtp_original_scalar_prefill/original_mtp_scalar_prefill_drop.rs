@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalMtpScalarPrefill.
+//! Implements `Drop for OriginalMtpScalarPrefill`.
+//! Split out of `scalar` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

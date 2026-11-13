@@ -1,9 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn iq1_m, fn row.
+//! Functions: `iq1_m`, `half_values`, `iq1_m_block`, `iq1_m_search` and 7 more. Defines `Iq1MFit`.
+//! Split out of `rust_weight_iq` to keep its files under the line limit.
 
 use super::alloc::{sum_sq, weights};
 use super::grid::{abs_max, flip_levels, split_levels};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, Grid, Kind, Pair, Result, XM, XP, grid, half_rn, iq1_s, iq2_s, iq2_xs, iq2_xxs, iq3, nearest, pairs,
+};
 
 /// What the IQ1_M search settled on for one block of 16.
 struct Iq1MFit {

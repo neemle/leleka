@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (8).
+//! Methods of `QwenChunkTxn`: `row_step`, `check_layer_row`, `layer`, `prepare_layer_batch` and 13 more.
+//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
 
 use super::super::super::super::gdn::chunk_device::ChunkEdge;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkFfnRow, Context, Error, InjectedResidual, LayerId, Position, PreparedLayerRow, QwenChunkTxn, QwenSession,
+    QwenStepTxn, Rc, Result, Stage,
+};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The step of row `index` over a fresh stage view: its input and completed-layer count come from the row.

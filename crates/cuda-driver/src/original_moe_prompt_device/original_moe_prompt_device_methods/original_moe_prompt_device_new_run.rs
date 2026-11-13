@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMoePromptDevice.
+//! Methods of `OriginalMoePromptDevice`: `new`, `allocate_and_load`, `allocated_bytes`, `handle` and 9 more.
+//! Split out of `original_moe_prompt_device_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

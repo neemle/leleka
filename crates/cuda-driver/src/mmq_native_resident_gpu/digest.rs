@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn digest, fn read, fn fixture, fn upload, fn download, fn half_bits
-//! ....
+//! Functions: `digest`, `read`, `parse_pins`, `read_pinned` and 10 more.
+//! Split out of `mmq_native_resident_gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

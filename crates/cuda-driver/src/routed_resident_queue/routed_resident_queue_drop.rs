@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_RoutedResidentQueue, fn gu_operation, fn scan, impl
-//! Command.
+//! Methods of `Command`: `launch`. Implements `Drop for RoutedResidentQueue`. Functions: `gu_operation`, `scan`.
+//! Split out of `routed_resident_queue` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

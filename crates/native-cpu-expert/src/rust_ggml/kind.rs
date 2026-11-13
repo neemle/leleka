@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Kind, impl ActKind, fn alloc, impl Activation.
+//! Methods of `Kind`: `from_original`, `original_id`, `block`, `row_bytes` and 3 more. Methods of `ActKind`: `bytes`.
+//! Functions: `alloc`, `store_f16`, `bf16_bits`, `store_bf16` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

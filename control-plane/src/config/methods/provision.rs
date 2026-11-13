@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Config (3).
+//! Methods of `Config`: `provision`, `prepare_for_switch`, `prepare_assets`, `probe_engine` and 3 more.
+//! Split out of `methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::Config;
 
 impl Config {
     /// Complete acquisition/preparation before the listener or worker starts.

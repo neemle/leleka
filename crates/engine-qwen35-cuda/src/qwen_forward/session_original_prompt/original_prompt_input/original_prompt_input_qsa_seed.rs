@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptInput, impl QwenSession, impl QwenSession, impl
-//! OriginalSessionCheckpoint.
+//! Methods of `OriginalPromptInput`: `from_tokenized`, `len`, `window`.
+//! Methods of `QwenSession`: `validate_resident_qsa_owner`, `original_qsa_seed`, `install_original_qsa_seed`, `seed_...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Dimension, Error, LayerId, ModelBinding, OriginalPromptInput, OriginalSessionCheckpoint, QsaIndexPrior, QsaOwner,
+    QwenSession, Rc, ResidentQsaPrior, Result, STATE_CAPACITY, TokenId,
+};
 
 impl OriginalPromptInput {
     pub(in crate::qwen_forward) fn from_tokenized(binding: &ModelBinding, tokens: &[u32]) -> Result<Rc<Self>> {

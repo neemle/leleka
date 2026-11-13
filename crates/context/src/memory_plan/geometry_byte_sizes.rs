@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_Geometry, impl Geometry, impl Default_for_Costs, impl
-//! fmt_Display_for, impl std_error_Error, fn mul ....
+//! Methods of `Geometry`: `n_gdn_layers`, `validate`. Methods of `KvFormat`: `name`, `parse_cli`, `is_experimental`.
+//! Implements `Default for Geometry`, `Default for Costs` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BLOCK_Q4_0_BYTES, Costs, Geometry, KV_Q8_GROUP, KvFormat, KvShapes, Plan, PlanError, QK4_0, R, fmt,
+    plan_with_per_token,
+};
 
 impl Default for Geometry {
     fn default() -> Self {

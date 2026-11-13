@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaNativeKind, impl Context, fn encoded, impl
-//! QsaNativeBatchWorkspace.
+//! Methods of `QsaNativeKind`: `entry`, `block`.
+//! Methods of `Context`: `qsa_native_batch_workspace`, `qsa_native_batch_workspace_for_prompt`.
 
 #[allow(unused_imports)]
 use super::*;

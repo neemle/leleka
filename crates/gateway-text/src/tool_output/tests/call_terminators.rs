@@ -1,7 +1,6 @@
 //! Where a call ends: quoted tails, and a missing wrapper close.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Options, Value, calls_of, json, parse_complete, parse_with, stream};
 
 #[test]
 fn a_value_that_quotes_a_malformed_tail_is_not_cut_when_the_real_close_exists() {

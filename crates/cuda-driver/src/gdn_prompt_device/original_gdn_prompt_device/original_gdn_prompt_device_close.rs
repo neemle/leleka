@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGdnPromptDevice (3).
+//! Methods of `OriginalGdnPromptDevice`: `close`, `close_inner`, `release_stage`, `release_batch`.
+//! Functions: `release_buffer`.
 
 #[allow(unused_imports)]
 use super::*;

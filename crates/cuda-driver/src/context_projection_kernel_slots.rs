@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (5).
+//! Methods of `Context`: `matvec_admission`, `kernel_slot`, `kernel_slot_rest`, `fixed_kernel` and 10 more.
+//! Split out of `crate` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

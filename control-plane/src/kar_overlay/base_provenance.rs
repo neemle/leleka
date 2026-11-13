@@ -1,7 +1,9 @@
 //! Base-archive provenance, the candidate source lookup and the cleanup of staging and pending archives.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BaseProvenance, BaseTensor, CandidateSource, HashMap, Location, PartitionPart, PartitionedTensor, PendingArchive,
+    Staging, fs, gguf,
+};
 
 impl BaseProvenance {
     pub(super) fn supported_partition_policy(&self) -> bool {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_MmqExperiment, impl MmqWeights, impl Drop_for_MmqWeights.
+//! Methods of `MmqWeights`: `allocated_bytes`, `native_buffer`, `native_layout`, `native_spec` and 10 more.
+//! Implements `Drop for MmqExperiment`, `Drop for MmqWeights`.
 
 #[allow(unused_imports)]
 use super::*;

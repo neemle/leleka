@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (5).
+//! Methods of `Context`: `gdn_step_from_products_f32`, `admit_gdn_step`, `gdn_out_norm_f32`, `qwen_route_top10` and ...
+//! Split out of `context` to keep its files under the line limit.
 
 use super::fixed_operands::{GdnGates, GdnOutNormInput, GdnStepProducts, GdnStepResult};
 #[allow(unused_imports)]

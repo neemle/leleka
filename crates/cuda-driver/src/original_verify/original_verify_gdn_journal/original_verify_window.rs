@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyWindow, impl OriginalVerifyWindow, fn
-//! verify_assets_sealed.
+//! Methods of `OriginalVerifyWindow`: `validate_mtp_geometry`, `retained_residual_address_for_mtp`, `actual_mtp_resi...
+//! Functions: `verify_assets_sealed`.
 
 #[allow(unused_imports)]
 use super::*;

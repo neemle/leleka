@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn counter, fn gauge, fn labelled_counter, fn labelled, fn escape,
-//! fn format_value ....
+//! Functions: `counter`, `gauge`, `labelled_counter`, `labelled` and 9 more.
+//! Split out of `prometheus` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Kind, PHASES, SERIES, Series, THROTTLE_REASONS, Value, Write};
 
 pub(super) const fn counter(
     name: &'static str,

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Workspace.
+//! Methods of `Workspace`: `bind_native_fused`.
+//! Split out of `verification` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

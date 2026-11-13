@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl DownScope.
+//! Methods of `DownScope`: `new`, `with_routed_finite`, `with_routed_workspace`, `with_workspace` and 15 more.
+//! Functions: `check_grouped_selections`, `completed_row_source`. Defines `GroupedColumn`, `GroupedHandoff`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, CompletedCpuRow, Context, DeviceBuffer, DownScope, DownSelection, Error, K, N, Rc, Result, RetainedDown,
+    RetainedScalar, RoutedFiniteOwner, RoutedFiniteStage, RoutedGroupWorkspace, RoutedWorkspaceOwner, TransportBuffer,
+    download_f32, driver_error, validate_values,
+};
 
 impl<'ctx> DownScope<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Self {

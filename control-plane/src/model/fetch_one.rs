@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn fetch_one, fn preflight_space, fn require_space,
-//! fn available_bytes, fn available_bytes, fn verify_one ....
+//! Functions: `fetch_one`, `publish_complete_partial`, `open_body`, `verified_in_place` and 16 more.
+//! Split out of `model` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

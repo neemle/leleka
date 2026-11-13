@@ -2,8 +2,10 @@
 
 #[allow(unused_imports)]
 use super::archive_plan::Plan;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, File, Placed, Seek, SeekFrom, Sha256, SourceIdentity, TensorData, Write, fs, kar, put_u32, put_u64,
+    write_record, write_section,
+};
 
 fn io_error(error: std::io::Error) -> String {
     error.to_string()

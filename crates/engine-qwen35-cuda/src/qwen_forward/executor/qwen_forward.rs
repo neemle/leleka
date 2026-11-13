@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenForward.
+//! Groups the submodules `qwen_forward_reset`, `step_core`, `step_entries`.
+//! Split out of `executor` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

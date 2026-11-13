@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn q8_1_row_bytes, fn is_iq_kind, fn mmvq_assets, fn mmvq_asset, fn
-//! plan_quantize_q8_1, fn plan_mmvq ....
+//! Methods of `StridedRows`: `new`. Methods of `Bf16GemvExtents`: `new`.
+//! Functions: `q8_1_row_bytes`, `is_iq_kind`, `mmvq_assets`, `mmvq_asset` and 17 more.
 
 #[allow(unused_imports)]
 use super::*;

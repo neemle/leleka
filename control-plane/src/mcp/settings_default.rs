@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_Settings, impl std_fmt_Display, fn failed, fn
-//! response_result.
+//! Implements `Default for Settings`, `Display for McpError`. Functions: `failed`, `response_result`.
+//! Split out of `mcp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{McpError, Settings, Value, json};
 
 impl Default for Settings {
     fn default() -> Self {

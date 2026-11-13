@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalFileExpertSource (2).
+//! Methods of `OriginalFileExpertSource`: `build_cache_complement`.
+//! Split out of `original_file_expert_source_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::build_phases::{ArenaFillPlan, alloc_failed, discard_arena, leak_arena, poison_parts};

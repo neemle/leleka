@@ -1,7 +1,6 @@
 //! Admission of a request before it reaches the engine: abandoned, refused, or sent.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{GenerationCommand, send_failure};
 
 /// What becomes of a request before it reaches the engine.
 enum Admission {

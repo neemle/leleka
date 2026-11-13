@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl LoaderError, fn add, fn mul, fn ceil, fn aligned, impl
-//! WeightBankPlan ....
+//! Methods of `LoaderError`: `message`. Methods of `WeightBankPlan`: `new`, `expert_reads`.
+//! Implements `Iterator for ExpertReads`. Functions: `add`, `mul`, `ceil`, `aligned` and 10 more. Defines `Placement`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindInputs, COUPLED_HISTORY, CoupledPlan, EXPERT_BLOB_BYTES, EXPERT_READ_BYTES, ExpertReads, KvFormat, KvInputs,
+    KvMode, KvPlan, LoaderError, OriginalMtpCapture, OriginalMtpKvStartup, PlanResult, ReadRange, VOCABULARY_LIMIT,
+    WeightBankPlan,
+};
 
 impl LoaderError {
     pub fn message(self) -> String {

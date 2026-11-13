@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn admit, fn gate_up_rows, fn down_rows, fn expert_quantized, fn expert,
-//! fn expert_scalar.
+//! Functions: `admit`, `gate_up_rows`, `down_rows`, `admit_expert` and 9 more. Defines `RowSpace`.
+//! Split out of `rust_legacy` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

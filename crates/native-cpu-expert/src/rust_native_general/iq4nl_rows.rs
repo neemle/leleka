@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn iq4nl_rows, fn native_experts_available, fn kq_supported, fn
-//! iq_supported, fn cpu_avx2_ok, fn cpu_avx512_ok ....
+//! Functions: `admit_iq4nl`, `iq4nl_rows`, `native_experts_available`, `kq_supported` and 10 more.
+//! Split out of `rust_native_general` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, Kind, NativeActivation, NativeFormat, Q8Zero, Result, check_gu, check_rows, check_weights, kq_dot, store,
+    typed,
+};
 
 /// Admission of the IQ4_NL row API (shapes, activations, CPU); returns the row stride.
 fn admit_iq4nl(

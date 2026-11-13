@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn q4_k_native_indices_fit, fn projection_shape, fn
-//! projection_ranges, fn q5_k_shape.
+//! Functions: `q4_k_native_indices_fit`, `q4_k_last_signed_byte_offset`, `bounded_projection_size`, `check_projectio...
+//! Split out of `crate` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

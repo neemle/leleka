@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn time_scores_and_topk, fn time_warm.
+//! Functions: `time_scores_and_topk`, `time_warm`.
+//! Split out of `gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

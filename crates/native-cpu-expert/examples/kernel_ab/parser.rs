@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Parser, fn parse_json, impl Json, impl InHeader.
+//! Methods of `Parser`: `ws`, `err`, `lit`, `hex4` and 10 more.
+//! Methods of `Json`: `get`, `req`, `str`, `uint` and 4 more. Functions: `simple_escape`, `parse_json`.
 
 #[allow(unused_imports)]
 use super::*;

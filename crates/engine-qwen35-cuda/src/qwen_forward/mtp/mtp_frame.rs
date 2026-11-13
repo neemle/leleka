@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpFrame, impl MtpInput, fn queued_fc_shape, fn input_refusal, impl
-//! MtpStepProduct.
+//! Methods of `MtpFrame`: `within_bounds`, `validate`, `token`, `position` and 1 more.
+//! Methods of `MtpInput`: `from_previous`, `frame`, `streams`, `from_target` and 5 more.
 
 #[allow(unused_imports)]
 use super::*;

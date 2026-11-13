@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Server.
+//! Methods of `Server`: `new`, `start`, `start_locked`, `record_failure` and 5 more.
+//! Functions: `handshake`, `initialize`, `server_info`, `page_tools` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AsyncMutex, Cancel, Duration, Http, Instant, Map, McpError, PROTOCOL, Server, Settings, StartResult, State,
+    Status, StdioTransport, Transport, Value, failed, json,
+};
 
 impl Server {
     pub(super) fn new(name: String, config: Map<String, Value>, settings: Settings) -> Self {

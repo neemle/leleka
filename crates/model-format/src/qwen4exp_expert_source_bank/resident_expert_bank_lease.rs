@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact, impl ResidentExpertBankSpan, impl
-//! ResidentExpertBank.
+//! Methods of `Qwen4ExpArtifact`: `resident_expert_bank_lease`, `resident_expert_bank_member`.
+//! Methods of `ResidentExpertBankSpan`: `bytes`, `offset`, `expert`, `role` and 3 more. Functions: `bank_directory_ok`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BANKS, BindingError, LayerRole, Qwen4ExpArtifact, Rc, ResidentExpertBank, ResidentExpertBankLease,
+    ResidentExpertBankMember, ResidentExpertBankSpan, ResolvedTensor, SOURCE_CAP, TensorRole, plan_stream_rows, slot,
+};
 
 impl Qwen4ExpArtifact {
     /// Short actual artifact borrow; result owns all144 existing allocations.

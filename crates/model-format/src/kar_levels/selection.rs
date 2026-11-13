@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Selection, fn align, impl GpuWindow, impl RowShape, impl GpuRows,
-//! impl ScratchBytes ....
+//! Methods of `Selection`: `window_error`, `resident_prefix_bytes`, `window`, `rows` and 1 more.
+//! Methods of `GpuWindow`: `new`, `staged_source_bytes`, `scratch`.
 
 #[allow(unused_imports)]
 use super::*;

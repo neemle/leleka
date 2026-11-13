@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl ObsHandle, fn observe, fn round1, impl Record, impl Registry,
-//! fn note_engine_lost.
+//! Methods of `ObsHandle`: `current`, `now`, `id`, `set_stream` and 6 more.
+//! Methods of `Record`: `from_state`, `fields`, `push_identity`, `push_measures` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, CURRENT, Done, ENDPOINTS, ERROR_CLASSES, HeaderValue, Instant, Live, Next, OUTCOMES, ObsHandle, Observe,
+    Ordering, REGISTRY, REQUEST_ID_HEADER, Record, Registry, ReqCtx, ReqIdentity, Request, Response, State, V,
+    class_of_status, endpoint_index, session_tag,
+};
 
 impl ObsHandle {
     /// The request being served by the current task, if the `observe` middleware wrapped it.

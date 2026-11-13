@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_SamplerGuard.
+//! Implements `Drop for SamplerGuard`.
+//! Split out of `governor` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Ordering, SamplerGuard};
 
 impl Drop for SamplerGuard {
     fn drop(&mut self) {

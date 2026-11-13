@@ -30,6 +30,76 @@ text is built from the same `io::Error`); the page-locking calls are per archive
 (`lock` no longer opts in) and runs under Miri in full. Gate: `forbidden-dep` entries gone from `architecture-baseline.json`; `leleka-memory-os` is in
 `ci-coverage.json` and the product test and Clippy lists.
 
+### (c) Files left by the mechanical splits (headers 1,111 -> 0, glob imports 1,465 -> 961)
+
+Start of the pass (main `fc79029eb`): 1,111 `.rs` files whose header said "Moved out of the parent module by STRA-338: fn a, fn b ..." and 1,465 files
+carrying the pair `#[allow(unused_imports)] use super::*;` (3,576 `#[allow(unused_imports)]` in all, the other 2,100 or so on the `pub use child::name;`
+re-exports that keep the old paths). The names of the split files already say what they hold (`mechanical_names` is 0), the headers and the glob
+imports were the debt.
+
+What the pass did, by `scripts/dev/explicit_imports.py` (with `scripts/dev/rust_modtree.py`, an offline refactoring aid, Python as allowed for tooling):
+
+* **Header.** Every "Moved out of the parent module" header is replaced by two `//!` lines generated from what the file defines (`Methods of T:
+  a, b, c`, `Implements Trait for T`, `Functions: ...`, `Defines ...`, `Groups the submodules ...`), or, when a person had written a sentence under
+  the generated list, by that sentence. `tests.rs` files say "Unit tests of `parent`". The lines say what the file holds and that it was split for the
+  size limit; they do not say why the code is a separate responsibility, which only an author can write (see "What is left").
+* **Glob import.** `#[allow(unused_imports)] use super::*;` becomes `use super::{A, B, ...};` with exactly the names the file uses: the tool reads the
+  module tree (`mod x;`, `#[path]`, `pub use x::*;` chains, `extern` blocks, item-defining macro calls, traits imported for method calls and `as _`
+  imports), takes the identifiers of the file (and of the glob children below it, and of the `macro_rules!` bodies above it), imports the candidates, compiles
+  `cargo check --lib --bins` and `--tests` (all features where the crate has features) and removes every name the compiler reports unused. A name used
+  only by `#[cfg(test)]` code gets a `#[cfg(test)] use`; a name used only with some cargo features stays under a narrow `#[allow(unused_imports)]` with a
+  comment. A compile error reverts the file and every ancestor that still holds a glob, and the pass repeats until the crate compiles.
+* **Safety.** No logic, signature or numeric code is touched: the diff of every file is the header and the `use` lines. The crates were checked with
+  `cargo check --all-targets` and the tests of each crate ran; the engine identity pair is in the ledger (`scripts/e2e/codex/prefill/arch-debt/`).
+
+| Crate | "Moved out" headers | `#[allow(unused_imports)] use super::*;` files | What stays a glob |
+|---|---|---|---|
+| `cuda-driver` | 471 -> 0 | 564 -> 564 | all: the compile-and-prune loop reached a state it could not close (glob sources the tool cannot trace, `macro_rules!` and item-defining macro calls, 172 files under cfg-gated names, 17 under platform cfg); two attempts with the failing top-level modules excluded were interrupted by the laptop GPU stretch, so the crate got the doc headers only |
+| `engine-qwen35-cuda` | 343 -> 0 | 407 -> 236 | 127 platform cfg, 105 under cfg-gated names; `open_parts.rs` stays a glob on purpose (it is at the 400-line limit and the explicit list would put it over) |
+| `strata-control` | 66 -> 0 | 113 -> 22 | 5 platform cfg, 17 under cfg-gated names (the `responses` and `messages` trees) |
+| `leleka-model-format` | 54 -> 0 | 77 -> 10 | platform cfg (`bulk_read`, `gguf_resident`, `kar`) |
+| `leleka-native-cpu-expert` | 58 -> 0 | 62 -> 34 | 10 behind an `extern "C"` glob chain, the rest macro-defined names |
+| `leleka-engine-core`, `strata-desktop-core`, `leleka-gateway-text`, `leleka-memory`, `leleka-cuda-model`, `leleka-tokenizer`, `leleka-backend-api`, `leleka-context`, `leleka-serving-policy`, `leleka-obs`, `leleka-runtime-client`, `leleka-harmony`, `leleka-gateway-domain`, `leleka-npu-service`, `leleka-experimental-ref`, `leleka-deploy`, `leleka-libc-shim` | 114 -> 0 | 158 -> 14 | `leleka-context` 1, `leleka-experimental-ref` 5, `leleka-runtime-client` 8 |
+| `leleka-cpu-sys` | 4 -> 0 | 16 -> 13 | opaque glob chain, cfg-gated names |
+| `gptoss`, `igpu`, `gguf`, `gptoss-npu`, `openvino`, `cpu-worker`, `cpu-kernels`, `gpu-npu-worker`, `gptoss-igpu` | none | 74 -> 74 | not touched: the CPU/iGPU/NPU runtime is another stream's code and has no "Moved out" header; the tool works on them unchanged |
+
+Left as a glob, and why (counts above): a module under a `cfg(windows)`, `cfg(target_os = ...)` or `not(...)` platform attribute (the tool compiles on
+Linux only, so it cannot prove the explicit list there: 5 to 20 files a crate); a module whose parent chain declares names under a `cfg` attribute (an
+explicit import would need the same `cfg`); a glob that comes from a crate outside the module tree (`use libc::*` style, `opaque`). Next step for
+each: one author-side pass per crate, adding the cfg on the import or a platform-aware compile (a Windows `cargo check` for the crates that build there:
+`leleka-deploy`, `strata-control`, `leleka-model-format`); estimate one to two days for `cuda-driver` (group by top-level module, bisect the failing group), an hour for each other crate.
+
+What is left of the owner's request in (c): the file names. They are descriptive in most places but still carry the split's function list
+(`governor_admit_and_relieve.rs`, `tokenizer_error_display_error.rs`, `gguf_bpe_methods.rs`); a rename needs a person who knows the responsibility, so it
+is not generated. The rule for new splits: after `scripts/dev/rustsplit`, run `python scripts/dev/explicit_imports.py <worktree> <crate dir> <package>`
+and write the real doc comment; the two new source ratchets `glob-super-import` and `allow-unused-imports` (`architecture.json`) fall with every file
+that is fixed and fail the gate when a split adds one. `crates/libc-shim` (Windows-only, not built on Linux) was done by hand: `cuda_trace/enabled.rs`
+is now `trace_state.rs` and `w_launch.rs` is `launch_interposers.rs`.
+
+### (b) Source ratchets: measured, classified, not moved in this pass
+
+The numbers did not fall in this pass (the only change is the code that moved from `leleka-memory` to `leleka-memory-os`: XX
+of the `heap` module, counted there now). What the census shows (production code of `src/`, counts of `architecture-baseline.json`):
+
+| Pattern (total) | What it is made of | Next step | Estimate |
+|---|---|---|---|
+| `process-global` 265 | about 42 are the switch idiom `static ON: OnceLock<bool>` read from one environment variable (`cuda-driver` 25, `native-cpu-expert`, `libc-shim`, `cuda-model`, `model-format`), the rest are lazily built tables and caches (`OnceLock<Vec<f32>>`, regex, parse tables), the settings capture (`settings::process()`), and a few real singletons (`Governor::global()`, `Inventory`, the serve loop `INSTANCE`/`RECONFIGURING`, the load-time lap printer) | one `EnvSwitch` type (name, rule `fn(Option<&OsStr>) -> bool`, `OnceLock<bool>` inside, `get()`) in `leleka-cuda-model` for the switches; keep the tables (they are pure caches); the singletons need the injection of S13/S14 (a settings handle and a clock through the engine stack) | EnvSwitch: one day for about 25 sites plus an identity run, because several (`up8`, `fused_commit`, `commit_sync_forced`, `daily_mtp`) sit on the decode path that this pass must not touch; singletons: the S13/S14 follow-up, several days |
+| `env-read` 200 | `cuda-driver` 67 (25 switch idiom, the rest option parsers such as `OriginalStagerOptions`), `deploy` 41 (CLI and child environment on purpose), `native-cpu-expert` 19, `strata-control` 19, `strata-desktop-core` 15 | per crate a `settings` module that is the only reader (the engine has one: `EnvSource`, `ProcessEnv`, `MapEnv`); `deploy` sets the child's environment, which stays | one day per crate; `cuda-driver` waits for the `EnvSwitch` type and for a settings crate below the driver (S13 follow-up) |
+| `instant-now` 188 | `deploy` 28, `native-cpu-expert` 27 (per-window and per-miss timers of the CPU expert pool), `cuda-driver` 25 (stall and profile spans), `strata-control` 22, `engine-qwen35-cuda` 16, `gptoss-npu` 12 | `leleka_obs::time::Clock` (generic, `SystemClock` by default) for the coarse points (deploy, control, desktop-core: one reading per request or probe); the timers inside the decode loop and the pool stay on `Instant` until a clock parameter is designed, because each is one reading per kernel or miss | half a day for `deploy` + `strata-*`; the pool and driver timers are a design decision |
+| `path-include` 234 | `cuda-driver` 118 and `engine-qwen35-cuda` 100 are `#[path = "dir/file.rs"] mod x;` declarations of the files the splits made, `model-format` 12 | declare the children through the directory layout (`mod x;` with the file at `parent/x.rs`) and drop the attribute; `git mv` per module; mechanical but it renames paths that the ledger and the identity scripts quote | one day with `rustsplit`'s layout rule; no behaviour change |
+| `dyn-trait` 207 | `engine-qwen35-cuda` 53, `cuda-driver` 45, `engine-core` 18, `deploy` 17, `leleka-memory` 17 (the `&dyn ProcSource` of the host reads, the `SharedPageLocking`), `strata-control` 11 | request-level and start-up composition only (the policy); the `&dyn ProcSource` parameters of `leleka-memory` can become generics (two were changed in this pass: `HostFacts::probe`, `Census::take`, `HostSample::take`) | half a day for `leleka-memory`; the rest are the carve-outs listed in `hexagonal.md` |
+
+No source ratchet was raised. `leleka-memory`: `dyn-trait` 17 -> 12 (`HostFacts::probe` and its cgroup helpers, `Census::take` and `HostSample::take` are generic over
+`ProcSource` now), `env-read` 3 -> 2 and `process-global` 10 -> 8 (the trim switch and its cache moved to `leleka-memory-os`, which counts `env-read` 1 and `process-global` 2).
+
+### (d) Other open items of this file (unchanged by the pass; the owner's order for them)
+
+1. S13/S14 injection: `settings::process()`, `Governor::global()`, `INSTANCE`/`RECONFIGURING` and the clock into the engine stack (sections S13, S14, S19 below). Blocks most of the `process-global` and `instant-now` numbers of (b).
+2. The decode-phase glue and the MTP window loop: `generate_mtp_resume` (250 lines, complexity 44), `generate`, `OriginalServeStack::open` (section `backend/`); needs the GPU identity and A/B gates, so it is a step of its own.
+3. `WeightSource` follow-ups: shard open and bind, KAR verification, the governor's mappings (section S18).
+4. Gateway: `create` (391 lines), `render_request_with` (385) and the other entries of the limits table at the end of this file.
+5. The `leleka-memory` governor module is still split by function lists (`governor_methods/`, `governor_admit_and_relieve.rs`); the explicit imports are done where the platform cfg allows, the names need a responsibility pass (admission, pressure, archive guard, report).
+
 ## crates/engine-qwen35-cuda `backend/` (formerly leleka-runtime; STRA-338 S5a, S5b)
 
 `backend.rs` (3797 lines) is a parent of 258 lines plus responsibility-named children. `serve_load` is decomposed

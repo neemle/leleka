@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Planner, fn check_trace.
+//! Methods of `Planner`: `new`, `push`, `issue_until`, `plan_chunk` and 5 more.
+//! Functions: `is_stream_all`, `check_config`, `chunk_sequence`, `staging_jobs` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkStreaming, CopySource, IssueState, JobKind, PlanError, Planner, RING_MAX, STAGE, SchedOp, Slot, SourceView,
+    StreamConfig, StreamSequence, TraceReport,
+};
 
 impl Planner {
     pub fn new() -> Self {

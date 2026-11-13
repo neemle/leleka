@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpDrafter.
+//! Groups the submodules `original_mtp_drafter_chain_gate`, `original_mtp_drafter_finish_chain`, `original_mtp_draft...
+//! Split out of `full_drafter` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

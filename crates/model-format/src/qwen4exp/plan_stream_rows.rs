@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn plan_stream_rows, fn plan_row_span, impl RoutedMoeSourceScope.
+//! Methods of `RoutedMoeSourceScope`: `retarget`, `role`, `tensor`, `validate_descriptor` and 4 more.
+//! Functions: `matrix_shape`, `layer_matrix_shape`, `global_matrix_shape`, `plan_stream_rows` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingError, GlobalRole, LayerRole, ResidentExpertBankSpan, ResolvedTensor, RoutedMoeSourceScope, TensorRole, io,
+    plan_row, plan_rows,
+};
 
 /// (columns, rows, routed) of the one complete matrix a role may stream whole.
 type MatrixShape = (u64, u64, bool);

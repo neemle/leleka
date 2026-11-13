@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl EphemeralRoutedOwner (3).
+//! Methods of `EphemeralRoutedOwner`: `loan_completed`, `borrow_triplet`, `with_triplet_inner`, `settle_inner_loan` ...
+//! Split out of `ephemeral_routed_owner` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Buffers, DeviceBuffer, EphemeralRoutedOwner, Error, MappedStage, MoeRoutedSourceScope, MoeWeightDescriptor,
+    PendingOwnedCopy, Result, SLOTS, Slot, TripletLoanRequest, close_slot, combine, driver_error, empty_slot,
+};
 
 impl<'ctx> EphemeralRoutedOwner<'ctx> {
     fn loan_completed(

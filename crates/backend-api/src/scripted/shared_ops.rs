@@ -1,8 +1,10 @@
 //! The state transitions of the scripted engine's shared state: what `load` and `start_generation`
 //! record, validate and claim, one action per function.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActiveGeneration, Arc, AtomicBool, BackendError, ErrorCode, GenerationRequest, LoadedModel, ModelDescriptor,
+    Ordering, RuntimeConfig, Script, Shared, Step, error, handle_name,
+};
 
 impl Shared {
     /// Remembers a load request before it is validated (the test sees refused loads too).

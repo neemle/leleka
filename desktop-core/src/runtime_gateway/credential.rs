@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn credential, impl Config, impl Registry, fn control,
-//! fn control_peer, fn operation_value.
+//! Methods of `Config`: `read`, `credential`, `validate`, `check_shape` and 2 more.
+//! Methods of `Registry`: `new`, `authorized`, `observe`, `refresh` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, Bytes, Config, ConstantTimeEq, Control, DefaultBodyLimit, HashSet, HeaderMap, Inner, IntoResponse, Json,
+    MemberState, Mutex, Peer, Registry, Response, Router, RuntimeClient, StatusCode, gateway, get, json, load, models,
+    operation, post, proto, responses, status, unload,
+};
 
 pub(super) fn credential(name: &str) -> Result<String, String> {
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {

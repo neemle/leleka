@@ -1,8 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn produce_original_gdn, fn produce_original_qsa, impl
-//! PromptDeviceNormedRows, impl PromptDeviceRead.
+//! Methods of `Lap`: `new`, `off`, `at`. Methods of `GdnLayer`: `enter`, `compute`, `leave`.
+//! Functions: `produce_original_gdn`, `produce_original_qsa`, `normed_gamma`, `produce_block` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalDeviceBlock,
+    OriginalDeviceGrRead, OriginalDeviceNormedResidual, OriginalPromptDevice, OriginalPromptTxn,
+    PromptDeviceNormedRows, PromptDeviceRead, PromptWeights, QwenStepTxn, Result, TokenLayer, micro_driver_error,
+    run_transfer,
+};
 
 use super::super::super::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
 use super::super::super::gdn::{GdnPrior, PromptLayer, PromptProgram, PromptSource};

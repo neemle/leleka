@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServeSettings, fn serve_request.
+//! Methods of `OriginalServeSettings`: `mode17`, `from_environment`, `adaptive_wanted`, `arms_from_environment` and ...
+//! Methods of `SpeculativeRequest`: `from_request`. Functions: `serve_request`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ADAPTIVE_DEFAULT, AdaptiveConfig, EnvSource, MAX_T, NanGuard, OriginalServeSettings, OriginalSpecController,
+    OriginalSpecEngine, Result, RoundTally, ServeOutcome, ServeStop, SpecConfig, SpecError, SpecWindow, serve_rounds,
+};
 
 impl OriginalServeSettings {
     pub(crate) fn mode17(max_context: i64, vocabulary: u32, coupled: bool) -> Self {

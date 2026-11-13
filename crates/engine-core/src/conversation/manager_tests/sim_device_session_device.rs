@@ -1,8 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl SessionDevice_for_SimDevice, fn options, fn world, fn
-//! prompt_options, fn chat, impl World ....
+//! Methods of `ReplayedRequest`: `new`. Methods of `World`: `read_plan`, `request`.
+//! Implements `SessionDevice for SimDevice`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConversationImageKey, ConversationManager, ConversationOptions, DeviceEngine, Fixture, FixtureGeometry, GIB,
+    HostMemory, IdxKind, KvLayer, MAX_CELLS, ModelGeometry, PAGE, PlanLimits, PromptOptions, PromptPath, PromptPlan,
+    ResumePoint, Rng, Run, SLOTS, SessionDevice, SessionShape, SessionSpec, SimDevice, StateRegion, TURN, World, idx,
+    state_sizes,
+};
 
 impl SessionDevice for SimDevice {
     fn zero_session(&mut self) -> Result<(), String> {

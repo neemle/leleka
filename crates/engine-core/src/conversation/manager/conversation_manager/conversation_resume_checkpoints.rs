@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl ConversationManager (2).
+//! Methods of `ConversationManager`: `pick_resume`, `take_incoming`, `restore_parked`, `align_to_request` and 10 more.
+//! Split out of `conversation_manager` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConvError, ConvResult, ConversationCheckpoint, ConversationImageKey, ConversationManager, PromptAction, PromptPath,
+    RequestStart, RestoreOutcome, SavedConversation, SessionEngine, eviction_victim, images_below, starts_with,
+};
 
 impl ConversationManager {
     /// The longest prefix of `ids` the device can continue from without a parked conversation: the live session or

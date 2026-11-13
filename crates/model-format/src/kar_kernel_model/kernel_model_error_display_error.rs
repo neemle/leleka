@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, fn reject, fn round_up, impl
-//! WindowPlan, fn plan_window ....
+//! Methods of `WindowPlan`: `packet_bytes`, `output_bytes`, `grid_blocks`, `ranges` and 1 more.
+//! Methods of `WindowGeometry`: `plane_ranges`, `params`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BLOCK_THREADS, BOOK_REGION_BYTES, ByteRange, DecodeParams, KarNestedRecord, KernelModelError, MAX_COLUMNS,
+    MAX_LEVEL, MAX_RANGE_ELEMENTS, MIN_LEVEL, NESTING_TOPDOWN, PACKET_ALIGN, Result, RowPlan, WindowPlan, fmt,
+};
 
 impl fmt::Display for KernelModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

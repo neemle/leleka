@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSampler (2).
+//! Methods of `OriginalSampler`: `run`, `issue_guarded`, `launch_all`, `read_outputs` and 10 more.
+//! Methods of `SampleArgs`: `split_partial`, `greedy`, `old`, `fused`. Functions: `zeroed`, `split_merge`.
 
 #[allow(unused_imports)]
 use super::*;

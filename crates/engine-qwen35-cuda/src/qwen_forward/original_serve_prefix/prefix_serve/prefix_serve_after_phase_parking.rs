@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl PrefixServe (2).
+//! Methods of `PrefixServe`: `after_chunk`, `plan_chunk`, `park_chunk`, `park_missing` and 16 more. Defines `Point`.
+//! Split out of `prefix_serve` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ByteSize, ChunkOutcome, Clock, Consider, Error, PendingTail, PrefixDevice, PrefixServe, PrefixStore, TailMode,
+    admission_reading, budget,
+};
 use crate::prefix_cache::store::{Candidate, KeptTail, NodePayload};
 use std::ops::ControlFlow;
 

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn expert_scratch, fn cpu_reference_mlp.
+//! Functions: `expert_scratch`, `cpu_reference_mlp`.
+//! Split out of `kar_levels` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{GpuRows, KarLevelsError, Result, STATUS_BYTES, ScratchBytes, model};
 
 /// Device scratch of one expert FFN as the closed CUDA program allocates it:
 /// three packets, one reused F32 weight matrix, input, gate/up/act

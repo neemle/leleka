@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn project_gated_out, fn release_gate_buffers, fn gate_and_out.
+//! Functions: `out_matrix`, `project_gated_out`, `release_gate_buffers`, `gate_and_out`.
+//! Split out of `scalar` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundDense, Context, DenseWeightCache, DeviceBuffer, Error, GateBuffers, GateDevices, GateRows, ModelBinding,
+    QsaMatrixKind, QsaMatrixRole, QsaWeights, Result, Stage, allocate, apply_gate, download, driver,
+    project_scratch_out_numeric, upload_gate_inputs, validate_values,
+};
 
 /// The `Out` matrix of the layer's QSA weights; the weights must be the resident ones and quantized.
 fn out_matrix<'a, 'ctx>(

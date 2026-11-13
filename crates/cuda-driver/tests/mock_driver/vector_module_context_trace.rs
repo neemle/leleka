@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn vector_module_context_trace, fn f32_bytes, fn rounded_product, fn
-//! rounded_add, fn matvec_oracle, fn check_f32_output ....
+//! Functions: `vector_module_context_trace`, `f32_bytes`, `rounded_product`, `rounded_add` and 11 more.
+//! Split out of `mock_driver` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

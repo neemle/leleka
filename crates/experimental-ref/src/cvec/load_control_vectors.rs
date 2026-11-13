@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn load_control_vectors, fn check_tables, fn sigmoid, fn warp_xor_sum,
-//! fn apply.
+//! Functions: `direction_layer`, `add_scaled`, `add_file`, `steer_row` and 13 more. Defines `CvecRows`.
+//! Split out of `cvec` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CvecError, CvecMode, CvecOptions, CvecTables, MAXK, THREADS, parse_gguf};
 
 /// The layer a `direction.<l>` tensor is for, or `None` for another tensor. Like `std::strtol`: an optional sign
 /// and leading digits, anything else stops the parse (0 if none).

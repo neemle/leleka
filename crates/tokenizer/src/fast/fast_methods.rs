@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Fast.
+//! Methods of `Fast`: `build`, `encode_piece`, `rank_of`, `merge_at` and 2 more.
+//! Methods of `Links`: `new`, `is_stale`, `absorb`, `chain`. Functions: `lowest_rank`. Defines `MergeQueue`, `Links`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Classes, Fast, HashMap, NO_RANK, PairTable, Scratch};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 impl Fast {

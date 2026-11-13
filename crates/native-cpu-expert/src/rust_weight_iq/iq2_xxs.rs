@@ -1,8 +1,8 @@
-//! Moved out of the parent module by STRA-338: fn iq2_xxs, fn iq2_xs.
+//! Functions: `iq2_xxs`, `iq2_xxs_finish`, `iq2_xxs_block`, `iq2_xxs_search` and 3 more.
+//! Split out of `rust_weight_iq` to keep its files under the line limit.
 
 use super::alloc::{Block, Trial, fix_groups, flip, search_scale, sum_sq, vmax, weights};
-#[allow(unused_imports)]
-use super::*;
+use super::{CandidateStep, Grid, QuantTarget, Result, nearest, put_h, qp, quant_candidates, totals};
 
 pub(super) fn iq2_xxs(g: &Grid, x: &[f32], y: &mut [u8], qw: &[f32]) -> Result<()> {
     let mut scales = [0.0; 8];

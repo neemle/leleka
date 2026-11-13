@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl PrefixDevice_for_OriginalServeStack, impl
-//! RequestOwners_for_OriginalServeStack.
+//! Methods of `OriginalServeStack`: `settle_lent_refills`, `report_tier_request`, `pcie_num_for_report`, `report_req...
+//! Implements `PrefixDevice for OriginalServeStack`, `RequestOwners for OriginalServeStack` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Clock, Error, OriginalServeStack, PARKED_BYTES_PER_TOKEN, PARKED_STATE_ESTIMATE, ParkedBlock, PrefixDevice,
+    PromptWeights, RequestOwners, Result, ServeDevice, ServeError, ServeOutcome, ServeRequest, SpecError, StackBlock,
+    StackState, operator_text, original_serve_residency, profile,
+};
 
 /// The prefix cache's device side over the stack's own owners.
 impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {

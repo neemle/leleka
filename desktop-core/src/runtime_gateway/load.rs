@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn load, fn unload, fn operation, fn error, fn models, fn status ....
+//! Functions: `load`, `explicit_mode`, `pinned_descriptor`, `load_request` and 15 more. Defines `Owned`.
+//! Split out of `runtime_gateway` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bytes, Control, Effort, FixedPoint, HeaderMap, IntoResponse, Json, Message, Registry, Response, Role, State,
+    StatusCode, Value, control, control_peer, gateway, json, operation_value, proto, runtime_prompt,
+};
 
 pub(super) async fn load(State(r): State<Registry>, h: HeaderMap, body: Bytes) -> Response {
     if !r.authorized(&h) {

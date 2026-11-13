@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn original, fn compare, impl RestoreHandle, impl
-//! Drop_for_RestoreHandle.
+//! Methods of `OldPath`: `stage`, `product`, `gate`, `up` and 6 more. Methods of `RestoreHandle`: `new`.
+//! Implements `Drop for RestoreHandle`. Functions: `refused`, `chain`, `original`, `compare` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

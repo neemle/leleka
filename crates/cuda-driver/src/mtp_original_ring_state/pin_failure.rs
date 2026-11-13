@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pin_failure, impl PreparedState, impl Drop_for_PreparedState.
+//! Methods of `PreparedState`: `attempt`, `budgeted_layout`, `build`, `pin_hosts` and 6 more.
+//! Implements `Drop for PreparedState`. Functions: `pin_failure`, `enter_poisoning`.
 
 use super::cleanup_fns::{close_mapped, release_state};
 #[allow(unused_imports)]

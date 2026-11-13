@@ -4,8 +4,10 @@
 //! sec_uc143_checked_row_planner_refuses_alignment_product_tensor_and_file_overflow,
 //! sec_uc143_rank1_float_vectors_stream_literal_bytes_from_retained_fd ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingError, Error, GlobalRole, LayerRole, Qwen4ExpArtifact, RANK1_ROLE, RANK1_VECTOR_BYTES, ResolvedTensor,
+    TensorRole, io, miniature, plan_row, rank1_vector_owner,
+};
 
 /// The chunk sizes and the bytes `stream_row` delivers for one row.
 fn collect_row(artifact: &mut Qwen4ExpArtifact, role: TensorRole, row: u64) -> (Vec<usize>, Vec<u8>) {

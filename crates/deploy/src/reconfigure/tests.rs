@@ -1,4 +1,4 @@
-//! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
+//! Unit tests of this module (split out of its file; the test ids are unchanged).
 
 use super::*;
 use crate::{config::Ports, facts::Memory, layout::Dirs, profile::KarSource};

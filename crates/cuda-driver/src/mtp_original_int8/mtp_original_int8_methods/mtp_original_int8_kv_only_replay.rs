@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpOriginalInt8 (4).
+//! Methods of `MtpOriginalInt8`: `record_kv_only`, `kv_only_admit`, `kv_only_stage`, `kv_only_run` and 13 more.
+//! Split out of `mtp_original_int8_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

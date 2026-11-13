@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn asset, impl QueuedCommand, fn commands, impl Context, impl Context,
-//! impl Context ....
+//! Methods of `QueuedCommand`: `launch`, `launch_projection`.
+//! Methods of `Context`: `mmq_workspace`, `native_mmq_workspace`, `native_integer_iq3_mmq_workspace`, `native_intege...
 
 #[allow(unused_imports)]
 use super::*;

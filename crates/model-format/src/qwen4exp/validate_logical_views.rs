@@ -1,7 +1,9 @@
-//! Moved out of the parent module by STRA-338: fn validate_logical_views.
+//! Functions: `validate_logical_views`, `check_split_numbers`, `check_tensor_counts`.
+//! Split out of `qwen4exp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingError, LogicalShardView, ValidatedBindingView, gguf, topology, validate_role_inventory, validate_tokenizer,
+};
 
 pub(super) fn validate_logical_views(
     mut shards: [LogicalShardView<'_>; 2],

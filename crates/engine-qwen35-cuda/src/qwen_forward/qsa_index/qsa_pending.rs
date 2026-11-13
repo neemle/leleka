@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPending, impl QsaPrepared.
+//! Methods of `QsaPending`: `new`, `next_pooled`, `admit`, `next_page` and 5 more.
+//! Methods of `QsaPrepared`: `identity`, `validate_for`, `validate_binding`, `validate_origin` and 7 more.
 
 #[allow(unused_imports)]
 use super::*;

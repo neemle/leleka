@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn provision_budget, fn ready_budget, impl Profile, fn arguments, fn
-//! pid, fn inactive ....
+//! Methods of `Profile`: `readiness`, `control`.
+//! Functions: `provision_budget`, `ready_budget`, `check_profile_ids`, `arguments` and 8 more.
 
 #[allow(unused_imports)]
 use super::*;

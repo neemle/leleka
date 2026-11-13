@@ -1,7 +1,6 @@
 //! The directory records of a KAR archive, checked one by one against the header totals.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{HashSet, KarHeader, KarTensorSource, Section, u16_at, u32_at, u64_at};
 
 use super::nested::{Nested, check_raw};
 

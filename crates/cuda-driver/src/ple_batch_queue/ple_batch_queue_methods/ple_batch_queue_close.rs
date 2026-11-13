@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PleBatchQueue (3).
+//! Methods of `PleBatchQueue`: `close`, `close_inner`, `close_guard`. Functions: `close_or_leak`, `poison_on_error`.
+//! Split out of `ple_batch_queue_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

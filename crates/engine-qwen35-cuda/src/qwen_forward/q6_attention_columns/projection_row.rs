@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl Role, impl RetainedColumns, impl Drop_for_RetainedColumns, impl
-//! RetainedRow, impl ProjectionRow, fn project ....
+//! Methods of `Role`: `rows`, `qsa`. Methods of `RetainedColumns`: `buffer`. Implements `Drop for RetainedColumns`.
+//! Functions: `project`, `project_retained`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ColumnKey, ColumnTarget, Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding,
+    ProjectionRow, Provider, QsaMatrixRole, QwenChunkTxn, Rc, ResidualReady, Result, RetainedColumns, RetainedRow,
+    Role, RowAdmission, project_impl, validate_values,
+};
 
 impl Role {
     pub(super) fn rows(self) -> usize {

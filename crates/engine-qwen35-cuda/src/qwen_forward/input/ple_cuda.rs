@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn ple_cuda, fn ple_project, fn ple_budget, fn ple_values, fn
-//! ple_zeros, fn ple_upload.
+//! Methods of `PleUploads`: `upload`. Methods of `OwnedPleAux`: `upload`, `select`, `release`.
+//! Functions: `ple_cuda`, `project_key_value`, `ple_project`, `project_resident_key` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bf16ProjectionShape, Context, DenseWeightCache, DeviceBuffer, Error, ModelBinding, PLE_DEVICE_PEAK, PLE_HC,
+    PLE_HISTORY, PleCandidate, PleMatrixRole, PleResident, PleWeights, Result, binding_error, ple_download,
+    ple_driver_error, ple_upload_f32, ple_upload_u16,
+};
 
 pub(super) fn ple_cuda(
     context: &Context<'_>,

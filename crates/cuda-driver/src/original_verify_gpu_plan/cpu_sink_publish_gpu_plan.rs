@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl schedule_OriginalVerifyCpuSink, fn dma_options.
+//! Methods of `OriginalVerifyCpuSink`: `plan_capacity`, `staging_capacity`, `copies_landed`, `group_ids` and 1 more.
+//! Functions: `dma_options`.
 
 #[allow(unused_imports)]
 use super::*;

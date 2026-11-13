@@ -1,4 +1,4 @@
-//! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
+//! Unit tests of this module (split out of its file; the test ids are unchanged).
 
 use super::*;
 /// `copy2d` hands the driver a raw descriptor of fixed extents; the two owners it names (`TailLayout` roles

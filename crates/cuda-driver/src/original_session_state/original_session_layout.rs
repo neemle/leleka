@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSessionLayout, impl OriginalSessionState, impl
-//! Drop_for_OriginalSessionState.
+//! Methods of `OriginalSessionLayout`: `new`, `gdn_point_at`, `gdn_local_index`, `gdn_point_spans` and 1 more.
+//! Methods of `OriginalSessionState`: `session_init_carve`, `validate_context`, `layout`, `with_carved_arena` and 3 ...
 
 #[allow(unused_imports)]
 use super::*;

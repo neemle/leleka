@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn verify_derived, fn decode_source_tensor, fn provenance_path, fn
-//! provenance_value, fn sharded_provenance_value, fn partitioned_provenance ....
+//! Functions: `load_derived_identity`, `require_derived_header`, `require_derived_source`, `verify_derived` and 10 m...
+//! Split out of `prepare_preview` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DerivedIdentity, Digest, File, Path, PathBuf, PreviewKind, Read, Sha256, derived_iq3, derived_mixed, fs, iq3_s,
+    kar, kar_codec, read_recorded_provenance, stream_parts,
+};
 
 fn load_derived_identity(source_path: &Path, kind: PreviewKind) -> Result<DerivedIdentity, String> {
     Ok(match kind {

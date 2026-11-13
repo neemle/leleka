@@ -1,4 +1,4 @@
-//! Tests of q6_mock by topic (moved out of the test file by STRA-338): isolated_q6_protocol_matrix.
+//! Tests of `q6_mock` by topic: isolated_q6_protocol_matrix.
 
 #[allow(unused_imports)]
 use super::*;

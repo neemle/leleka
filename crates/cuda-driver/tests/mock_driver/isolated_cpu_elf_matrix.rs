@@ -1,4 +1,4 @@
-//! Tests of mock_driver by topic (moved out of the test file by STRA-338): isolated_cpu_elf_matrix, fixture_child.
+//! Tests of `mock_driver` by topic: isolated_cpu_elf_matrix, fixture_child.
 
 #[allow(unused_imports)]
 use super::*;

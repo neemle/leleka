@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpInt8OwnerId, fn snapshot_memo, impl Pages, impl MtpInt8Snapshot,
-//! impl MtpOriginalMixed, impl MtpOriginalQuery ....
+//! Methods of `MtpInt8OwnerId`: `same_owner`. Methods of `Pages`: `empty`, `from_vec`, `with_tail`, `len` and 2 more.
+//! Implements `Clone for MtpOriginalRingResources`. Functions: `snapshot_memo`.
 
 #[allow(unused_imports)]
 use super::*;

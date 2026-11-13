@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenForward (2).
+//! Methods of `QwenForward`: `prefill_chunk_native_integer_iq3_windowed256_retained_gr_joint`, `prepare_prefill_chun...
+//! Split out of `qwen_forward` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

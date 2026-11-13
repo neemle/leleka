@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn kv_level.
+//! Methods of `Level`: `save`, `restore`, `reject_hybrid_streaming`, `reject_bad_extents` and 5 more.
+//! Functions: `kv_level`. Defines `Level`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConversationKv, Fixture, HYBRID, HostMemory, KV_INT8, KV_Q4, KV_VALUE_INT8, KvLayer, KvPool, KvTarget, equal,
+    kv_bytes, kv_region, kv_restore, kv_save, kv_verify, q4_per_head,
+};
 use crate::conversation::model::ConvResult;
 
 /// One layer's K/V level test: the fixture, its host memory and the format under test.

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, impl BindingIdentity, impl
-//! BoundLayer, impl InputConstants.
+//! Methods of `BindingIdentity`: `matches`. Methods of `BoundLayer`: `index`, `kind`.
+//! Implements `Display for InputBindingError`, `Error for InputBindingError`.
 
 #[allow(unused_imports)]
 use super::*;

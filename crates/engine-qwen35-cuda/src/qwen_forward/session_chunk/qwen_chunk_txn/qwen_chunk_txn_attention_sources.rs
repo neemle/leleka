@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (5).
+//! Methods of `QwenChunkTxn`: `check_attention_column`, `open_attention_sources`, `admit_row_ple`, `publish_attentio...
+//! Defines `DeviceGdnFfn`.
 
 use super::super::super::super::gr::DetachedGrRead;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AttentionSource, ChunkAttentionRow, ChunkFfnRow, Error, GdnChunkRow, GrRole, LayerId, Position, PreparedLayerRow,
+    QwenChunkTxn, QwenStepTxn, Rc, Result, Stage, TokenLayer,
+};
 
 /// The prepared MoE row and chunk edge of a device-GDN attention FFN.
 type DeviceGdnFfn =

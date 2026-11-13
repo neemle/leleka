@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn.
+//! Methods of `QwenChunkTxn`: `validate_verification_source`, `preflight_mtp_verification`, `begin_mtp_verification`...
+//! Functions: `verification_total_charge`. Defines `ReplayInputs`.
 
 #[allow(unused_imports)]
 use super::*;

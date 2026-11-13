@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl OriginalFirstDraftEngine_for_OriginalServeEngine.
+//! Implements `OriginalFirstDraftEngine for OriginalServeEngine`.
+//! Split out of `round_tally` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DraftLimits, DraftPick, DraftStage, Error, FirstDraftSeed, FirstStage, OriginalFirstDraftEngine,
+    OriginalServeEngine, OriginalServePort, Result,
+};
 
 /// Seed receipt for the CLI `draft_first` path; same one-shot caching.
 impl<P: OriginalServePort> OriginalFirstDraftEngine<P::Seed> for OriginalServeEngine<P> {

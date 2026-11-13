@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_NativeAct, impl Default_for_Scratch, impl
-//! Default_for_Job, impl Default_for_SingleSplit, impl Sync_for_Shared, impl Send_for_Shared ....
+//! Implements `Default for NativeAct`, `Default for Scratch` and 4 more. Functions: `all_finite`, `allocated`.
+//! Split out of `rust_pool` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActQ, Error, FF, Job, MAX_ROWS, NativeAct, Q8K, Result, Scratch, Shared, SingleSplit};
 
 impl Default for NativeAct {
     fn default() -> Self {

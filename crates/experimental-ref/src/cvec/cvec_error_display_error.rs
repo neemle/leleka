@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl std_fmt_Display, impl std_error_Error, impl GgufTensor, impl
-//! Cursor, fn read_value, fn parse_gguf ....
+//! Methods of `GgufTensor`: `elements`. Methods of `Cursor`: `need`, `take`, `u32`, `u64` and 1 more.
+//! Implements `Display for CvecError`, `Error for CvecError` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cursor, CvecError, CvecMode, CvecOptions, CvecTables, GgufFile, GgufTensor, Meta};
 
 impl std::fmt::Display for CvecError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

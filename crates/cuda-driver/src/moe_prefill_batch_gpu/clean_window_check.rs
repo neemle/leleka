@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn check_clean.
+//! Functions: `check_clean`, `check_down_reads_h`, `check_dequantized_scratch`, `check_mixed_images` and 5 more.
+//! Split out of `gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

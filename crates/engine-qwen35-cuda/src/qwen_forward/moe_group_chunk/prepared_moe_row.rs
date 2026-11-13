@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PreparedMoeRow, impl MoeExpertStage, fn grouped_pairs.
+//! Methods of `PreparedMoeRow`: `validate`, `into_read`.
+//! Methods of `MoeExpertStage`: `prepare_chunk_row`, `prepare_chunk_row_detached`, `execute_chunk`, `execute_chunk_n...
 
 use super::bound_rows::DirectPacketInputs;
 #[allow(unused_imports)]

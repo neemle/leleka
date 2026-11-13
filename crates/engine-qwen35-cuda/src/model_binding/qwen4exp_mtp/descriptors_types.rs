@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: DESCRIPTORS.
+//! Items of the parent module.
+//! Split out of `mtp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Dense, Descriptor, MtpKind, MtpRole};
 
 pub(super) const DESCRIPTORS: [Descriptor; 31] = [
     Descriptor {

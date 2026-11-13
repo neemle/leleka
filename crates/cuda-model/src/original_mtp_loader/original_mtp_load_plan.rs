@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpLoadPlan.
+//! Methods of `OriginalMtpLoadPlan`: `new`, `kv_inputs`, `check_profile`, `check_session` and 9 more.
+//! Split out of `original_mtp_loader` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CLOSED_MAX_CELLS, CLOSED_WINDOW, CoupledPlan, KvInputs, KvMode, KvPlan, LoaderError, OriginalMtpCapture,
+    OriginalMtpLoadPlan, PROFILE_HEAD_DIM, PROFILE_HEADS, PROFILE_INDEX_DIM, PROFILE_KV_HEADS, PROFILE_N_EXPERT,
+    PROFILE_TOP_K, PlanResult, VOCABULARY_LIMIT, WeightBankPlan, coupled_plan, mapped_staging,
+    original_mtp_bind_reserve,
+};
 
 impl OriginalMtpLoadPlan {
     pub fn new(capture: OriginalMtpCapture, dense_file_bytes: u64) -> PlanResult<Self> {

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn cmd_compare, impl Flags, fn mono_ns, fn core_ghz, fn median_of, fn
-//! percentile_of ....
+//! Methods of `CompareRun`: `new`, `run_tree_process`, `compare_trees`, `compare_tree` and 3 more.
+//! Methods of `Flags`: `parse`, `get`, `req`, `number`.
 
 #[allow(unused_imports)]
 use super::*;

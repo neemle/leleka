@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn lock, fn uuid, fn backend_status, fn bounded, fn operation_digest,
-//! fn fence ....
+//! Functions: `lock`, `uuid`, `backend_status`, `bounded` and 8 more.
+//! Split out of `runtime_rpc` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, Inner, Message, Mutex, PROTOCOL_VERSION, Sha256, State, Status, Uuid, api, capabilities_to_proto,
+    loaded_to_proto, proto, refresh_capabilities, refusal,
+};
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, Status> {
     mutex

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api.
+//! Methods of `Api`: `record`, `wait`, `copy_slot`, `load` and 13 more. Implements `Drop for Opening`.
+//! Functions: `symbol`. Defines `Opening`.
 
 #[allow(unused_imports)]
 use super::*;

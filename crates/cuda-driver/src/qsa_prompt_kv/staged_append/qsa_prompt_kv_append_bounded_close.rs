@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptKv (2).
+//! Methods of `QsaPromptKv`: `append_bounded`, `close`, `close_inner`, `close_mapped` and 1 more.
+//! Split out of `staged_append` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

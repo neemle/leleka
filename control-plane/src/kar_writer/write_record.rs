@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn write_record, fn put_u16, fn put_u32, fn put_u64.
+//! Functions: `write_record`, `write_identity`, `nested_params`, `write_nested_fields` and 3 more.
+//! Defines `NestedParams`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Placed, Tensor, TensorData};
 
 /// The parameters of a nested tensor: group, nesting, planes_min, planes_max, levels.
 type NestedParams = (u16, u8, u8, u8, u8);

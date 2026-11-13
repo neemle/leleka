@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gate_up_row, fn down_row, impl Refusal, impl std_fmt_Display, fn
-//! sha_hex, fn take_buffer ....
+//! Methods of `Refusal`: `new`. Implements `Display for Refusal`.
+//! Functions: `gate_up_row`, `down_row`, `sha_hex`, `take_buffer` and 8 more.
 
 #[allow(unused_imports)]
 use super::*;

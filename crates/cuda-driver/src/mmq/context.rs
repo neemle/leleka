@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context.
+//! Methods of `Context`: `mmq_weight_triplet`, `allocate_triplet`, `publish_triplet`, `admit_formats` and 12 more.
+//! Functions: `check_weight_blocks`, `buffer_handles`, `check_padded_targets`, `owned_gate_up_layout`.
 
 #[allow(unused_imports)]
 use super::*;

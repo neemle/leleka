@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn skip_expert_dma, fn prefetch_point, impl ChunkStream, impl
-//! RingArena_for_crate, fn serialize_ring, impl Context.
+//! Methods of `ChunkStream`: `entry`, `next_layer_is`, `entry_matches`, `acquire` and 3 more.
+//! Methods of `Drain`: `index`. Implements `RingArena for OriginalDeviceGrRead`.
 
 #[allow(unused_imports)]
 use super::*;

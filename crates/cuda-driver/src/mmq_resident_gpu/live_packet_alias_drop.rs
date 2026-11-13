@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_LivePacketAlias.
+//! Implements `Drop for LivePacketAlias`.
+//! Split out of `mmq_resident_gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

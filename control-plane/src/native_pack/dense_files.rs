@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn dense_files, fn write_index, fn write_conversions, fn write.
-//! The staging and publication of the whole pack is in `pack_publication`.
+//! Methods of `Dense`: `add_shard`, `add_tensor`, `pad_and_advance`, `convert` and 1 more.
+//! Functions: `dense_files`, `matrix_dims`, `serves_natively`, `copy_verbatim` and 4 more. Defines `Dense`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Converted, File, Options, Path, PathBuf, Record, Result, Shard, SourceTensor, Write, align, convert_tensor, expert,
+    form, gguf, gguf_f32_stream, json, kind_name, native_ple_key,
+};
 
 /// `tools/iq_pack.py::index_standalone`: every non-expert tensor of the model. Floats the engine reads from the pack
 /// go into `dense.bin` in the form it reads them; quantized ones are served natively from the GGUF.

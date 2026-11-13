@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnChunkDevice (3).
+//! Methods of `GdnChunkDevice`: `finish`, `sealed_prior`, `return_scratch_and_guard`, `adopt_final_state` and 5 more.
+//! Split out of `gdn_chunk_device_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

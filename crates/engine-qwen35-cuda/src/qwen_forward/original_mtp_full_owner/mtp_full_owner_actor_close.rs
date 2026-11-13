@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338.
+//! Methods of `OriginalMtpFullOwner`: `validate`, `actor_mut`, `actor`, `close` and 1 more.
+//! Implements `Drop for OriginalMtpFullOwner`. Functions: `driver_error`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, ModelBinding, OriginalMtpActor, OriginalMtpFullOwner, Result, Stage};
 
 impl<'ctx> OriginalMtpFullOwner<'ctx> {
     pub(in crate::qwen_forward) fn validate(

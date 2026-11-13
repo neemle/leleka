@@ -1,8 +1,8 @@
-//! Moved out of the parent module by STRA-338: fn reasoning_budget, fn python_repr, fn float_repr, fn string_repr,
-//! fn is_printable, impl Utf8Stream ....
+//! Methods of `Utf8Stream`: `pending`, `push`. Methods of `ReasoningScan`: `feed`.
+//! Implements `TokenCodec for Tokenizer`.
 
-#[allow(unused_imports)]
-use super::*;
+use std::fmt::Write as _;
+use super::{REASONING_WRAP_UP, ReasoningScan, TokenCodec, Utf8Stream, Value, think_marker};
 
 /// `Service.reasoning_budget`: the request's `reasoning_budget_tokens`, else the configured default; 0 or less (and an
 /// absent budget) mean no budget. An `Err` is the message of the 400.

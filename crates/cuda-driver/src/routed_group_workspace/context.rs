@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, impl RoutedGroupWorkspace, impl
-//! Drop_for_RoutedGroupWorkspace, impl RoutedGroupWorkspace.
+//! Methods of `Context`: `routed_group_workspace`.
+//! Methods of `RoutedGroupWorkspace`: `allocated_bytes`, `is_failed`, `validate`, `disjoint` and 12 more.
 
 #[allow(unused_imports)]
 use super::*;

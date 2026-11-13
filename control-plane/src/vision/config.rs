@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl VisionConfig, impl std_fmt_Display, impl std_error_Error, impl
-//! Keep, impl PartialEq_for_Keep, impl Drop_for_TempFile.
+//! Methods of `VisionConfig`: `args`, `env`, `validate`. Methods of `Keep`: `none`.
+//! Implements `Display for VisionError`, `Error for VisionError` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, Keep, TempFile, VisionConfig, VisionError};
 
 impl VisionConfig {
     /// `Vision.__init__`'s arguments.

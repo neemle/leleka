@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn start, fn stop, impl History, fn run.
+//! Methods of `History`: `persist`, `update`.
+//! Methods of `Owner`: `command`, `write_command_status`, `run_worker_command`, `tick`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Child, Command, Duration, Gateway, History, Profile, Records, Stdio, WorkerCommand, WorkerOperation, WorkerState,
+    healthy, mpsc, state, terminate, watch,
+};
 
 /// Environment variables a managed worker inherits; nothing else is passed on.
 const INHERITED_ENVIRONMENT: [&str; 11] = [

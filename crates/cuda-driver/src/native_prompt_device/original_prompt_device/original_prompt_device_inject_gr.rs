@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptDevice (6).
+//! Methods of `OriginalPromptDevice`: `inject_gr`, `inject_gr_fused`, `close`.
+//! Split out of `original_prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::inject_phases::{inject_commands, inject_fused_commands};

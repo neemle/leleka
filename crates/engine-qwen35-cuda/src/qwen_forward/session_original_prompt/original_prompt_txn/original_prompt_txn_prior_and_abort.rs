@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptTxn (2).
+//! Methods of `OriginalPromptTxn`: `gdn_start_prior`, `gdn_prior`, `stage_gdn`, `validate_ple_at` and 9 more.
+//! Split out of `original_prompt_txn` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, DraftRollback, Error, GdnPrior, GrRole, InputReady, LayerId, ModelBinding, OriginalPromptTxn,
+    OriginalSessionCheckpoint, PlePrior, Position, PromptWeights, Rc, ResidentQsaLayer, ResidentQsaOwners,
+    ResidentQsaPrior, ResidentQsaSeal, Result, STATE_CAPACITY, draft,
+};
 
 impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     /// The rolling GDN state at the window start: the session's prior, or the zero state at position 0.

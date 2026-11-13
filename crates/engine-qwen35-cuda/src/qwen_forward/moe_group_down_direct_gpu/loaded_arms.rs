@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl LoadedArms, impl QwenForward.
+//! Methods of `LoadedArms`: `arm`, `matches_snapshot`, `precheck`, `reference_and_candidate` and 2 more.
+//! Methods of `QwenForward`: `test_direct_down_on_loaded`.
 
 #[allow(unused_imports)]
 use super::*;

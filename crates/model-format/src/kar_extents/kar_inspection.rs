@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl KarInspection, impl RecordClass, impl KarCensus.
+//! Methods of `KarInspection`: `payload_offset`, `serve_reads`, `census`. Methods of `RecordClass`: `label`.
+//! Functions: `census_record`, `gib`, `pct`.
 
-#[allow(unused_imports)]
-use super::*;
+use std::fmt::Write as _;
+use super::{
+    CensusRecord, ClassTotals, Extent, KarCensus, KarError, KarInspection, KarNestedRecord, KarTensorSource, PLE_ROWS,
+    PartReads, RecordClass, ServeReads, exact_reads, extents_overlap, merge_exact, normalize_extents, part_from_record,
+};
 
 impl KarInspection {
     /// Offset of the first tensor section; everything before it is header, directory and names.

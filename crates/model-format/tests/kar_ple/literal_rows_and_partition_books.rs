@@ -4,8 +4,11 @@
 //! asymmetric_plane_bytes_low_high_bits_and_negative_zero_scale_are_exact,
 //! range_overflow_empty_huge_unknown_and_unstored_level_refuse_before_decoder ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BOOKS, DecodeSource, EXPECTED, ElementRange, Fixture, KarError, KarPlePartProvenance, KarPleProfile, SCALES,
+    VerifiedKarPleArtifact, directory_digest, header_crc, oracle_crc, payload_integrity, profile, put16, put32, put64,
+    refused, scalar, tiny_archive, unexpected_decoder,
+};
 
 #[test]
 fn literal_rows_and_partition_books_decode_exactly_in_requested_order() {

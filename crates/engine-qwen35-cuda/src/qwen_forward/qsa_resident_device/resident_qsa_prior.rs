@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl ResidentQsaPrior, impl ResidentQsaPrior, impl ParkedLayerSpan.
+//! Methods of `ResidentQsaPrior`: `next_position`, `layer`, `same_prior`, `validate_for_session` and 5 more.
+//! Methods of `ParkedLayerSpan`: `bytes`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Error, LayerId, ModelBinding, OriginalQsaIndexCheckpoint, OriginalQsaMappedPrefix,
+    ParkedLayerSpan, Prior, QwenSession, Rc, ResidentQsaPrior, Result, TargetStepOrigin, device_error,
+};
 
 impl ResidentQsaPrior<'_> {
     pub(in crate::qwen_forward) fn next_position(&self) -> u64 {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context.
+//! Methods of `Context`: `kar_levels_kernels`, `resolve_kar_entries`, `abandon_kar_module`.
+//! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

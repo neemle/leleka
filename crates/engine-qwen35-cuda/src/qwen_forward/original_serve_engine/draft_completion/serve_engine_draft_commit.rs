@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl DraftCompletion, impl ServedWindow, impl OriginalServeEngine, impl
-//! OriginalDraftEngine_for_OriginalServeEngine.
+//! Methods of `DraftCompletion`: `validate`. Methods of `ServedWindow`: `rows`, `committed_rows`.
+//! Implements `OriginalDraftEngine for OriginalServeEngine`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CommittedWindow, DraftCompletion, DraftLimits, DraftPick, DraftStage, Error, FirstStage, MAX_T,
+    OriginalDraftEngine, OriginalServeEngine, OriginalServePort, Rc, Result, ServedWindow, TargetSeedRow,
+};
 
 impl DraftCompletion {
     pub(in super::super) fn validate(&self, vocabulary: u32, max_picks: usize, cell: i64, row: usize) -> Result<()> {

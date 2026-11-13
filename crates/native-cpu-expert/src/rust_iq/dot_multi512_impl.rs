@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn dot_multi512_impl, fn iq3_single_fast, fn dot_single, fn
-//! dot_single_generic, fn dot_single_iq3, fn iq4xs ....
+//! Functions: `iq3_regs512`, `gather_grid512`, `stack_regs512`, `block_acc512` and 11 more.
+//! Split out of `rust_iq` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

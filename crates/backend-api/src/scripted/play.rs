@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn play.
+//! Methods of `Player`: `release`, `killed`, `halted`, `interrupted` and 5 more.
+//! Functions: `streamed`, `ended`, `play`. Defines `Flow`, `Player`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AtomicBool, Duration, GenerationEvent, GenerationSink, GenerationTerminal, Instant, Ordering, Script, Shared, Step,
+    thread,
+};
 
 /// What the player does after one step.
 enum Flow {

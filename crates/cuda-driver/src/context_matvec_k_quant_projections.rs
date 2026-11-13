@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (2).
+//! Methods of `Context`: `matvec_f32`, `q5_k_q8_1`, `q5_k_operation`, `q6_k_q8_1` and 4 more. Defines `MatvecDims`.
+//! Split out of `crate` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

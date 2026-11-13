@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_Transport, fn at, fn routed, fn shared_project, fn shared,
-//! impl Packed ....
+//! Methods of `Packed`: `new`, `pack`, `observe_packed`, `combine`. Methods of `Slot`: `bytes`.
+//! Implements `Drop for Transport`. Functions: `at`, `routed_hidden`, `routed_down`, `routed` and 8 more.
 
 #[allow(unused_imports)]
 use super::*;

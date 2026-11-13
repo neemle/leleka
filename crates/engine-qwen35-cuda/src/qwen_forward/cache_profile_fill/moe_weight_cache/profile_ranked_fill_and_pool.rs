@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache.
+//! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile`, `new_native_intege...
+//! Functions: `ranked_keys`. Defines `MapReservation`, `ProfileFill`.
 
 #[allow(unused_imports)]
 use super::*;

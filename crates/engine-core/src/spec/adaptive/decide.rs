@@ -1,8 +1,9 @@
 //! The decision of one round: which origin and width to verify, the exploration of neighbouring widths, and how deep
 //! the next MTP chain should go.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptivePolicy, Cand, Choice, DraftPlan, MAX_T, N0_BUCKET, Offer, P_BUCKETS, P_EDGES, P_PRIOR, logit, sigmoid,
+};
 
 /// The candidate with the highest rate (the first one on a tie).
 fn best_candidate(cands: &[Cand]) -> Cand {

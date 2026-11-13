@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnStage.
+//! Methods of `GdnStage`: `step_chunk_batch`.
+//! Split out of `prefill_batch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::step_batch::{

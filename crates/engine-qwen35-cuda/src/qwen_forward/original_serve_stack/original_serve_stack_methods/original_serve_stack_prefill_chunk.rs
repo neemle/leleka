@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServeStack (6).
+//! Methods of `OriginalServeStack`: `prefill_chunk`, `prefix_after_prefill`, `prefix_after_decode`, `prefix_after_re...
+//! Functions: `report_decode_tail`, `lend_tail`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkOutcome, Error, OriginalExpertCache, OriginalPrefillArena, OriginalPromptInput, OriginalServeStack,
+    PrefixServe, PromptChunk, Rc, ResumeDevice, ServeRequest, SpecError, StackBlock, StackState, TierState,
+    operator_text, profile, tier_for,
+};
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// One batched chunk of `count` rows from the session's position: the forward transaction and its publication.

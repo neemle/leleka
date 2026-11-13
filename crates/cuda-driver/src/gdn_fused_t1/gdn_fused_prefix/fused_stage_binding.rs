@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnFusedPrefix.
+//! Methods of `GdnFusedPrefix`: `ready`, `latch`, `bind`, `push` and 10 more.
+//! Split out of `gdn_fused_prefix` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

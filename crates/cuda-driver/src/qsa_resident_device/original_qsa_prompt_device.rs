@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice, impl OriginalQsaResidentSelection, fn
-//! kv_stage_spans_of.
+//! Methods of `ResidentJob`: `run_index`.
+//! Methods of `OriginalQsaPromptDevice`: `prepare_resident`, `resident_bounds`, `check_resident_idle`, `admit_budget...
 
 #[allow(unused_imports)]
 use super::*;

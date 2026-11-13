@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptDevice (7).
+//! Methods of `OriginalPromptDevice`: `close_inner`. Functions: `poison_on_error`, `close_module`, `release_owner`.
+//! Split out of `original_prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

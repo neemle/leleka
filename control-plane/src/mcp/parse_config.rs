@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn parse_config, fn servers_from, fn settings_from.
+//! Functions: `parse_config`, `misshapen`, `url_problem`, `command_problem` and 6 more.
+//! Split out of `mcp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, Map, Settings, Value, falsy, json};
 
 pub(super) fn parse_config(
     name: &str,

@@ -1,11 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn write_archive_inner.
+//! Functions: `write_archive_inner`, `check_request`, `temporary_path`, `publish`.
+//! Split out of `kar_writer` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::archive_file::write_archive_file;
 #[allow(unused_imports)]
 use super::archive_plan::plan;
-#[allow(unused_imports)]
-use super::*;
+use super::{OpenOptions, Path, SourceIdentity, Tensor, fs, kar};
 
 pub(super) fn write_archive_inner(
     destination: &Path,

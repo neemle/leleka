@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptExecutor.
+//! Groups the submodules `executor_construction`, `session_park_and_qsa_owners`.
+//! Split out of `original_prompt_executor` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

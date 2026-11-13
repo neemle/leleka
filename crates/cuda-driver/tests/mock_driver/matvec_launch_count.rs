@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn matvec_launch_count, fn check_matvec_geometry, fn
-//! check_matvec_both_cleanup, fn check_launch_sync.
+//! Functions: `matvec_launch_count`, `check_matvec_geometry`, `check_matvec_both_cleanup`, `check_launch_sync`.
+//! Split out of `mock_driver` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

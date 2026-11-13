@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGdnPromptDevice.
+//! Methods of `OriginalGdnPromptDevice`: `device_bytes`, `new`, `admit_budget`, `open` and 2 more.
+//! Split out of `original_gdn_prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

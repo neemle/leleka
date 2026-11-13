@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Role, impl Transport, impl Drop_for_Transport, fn at, fn compose,
-//! fn admit.
+//! Methods of `Role`: `count`. Methods of `Transport`: `new`, `note`, `allocate`, `buffer` and 8 more.
+//! Implements `Drop for Transport`. Functions: `at`, `compose`, `admit`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, Error, Finite, PLE_HC, PLE_HISTORY, PleCandidate, PleRows, Rc, Result, Role,
+    Transport, compose_inner, ple_budget, ple_download, ple_driver_error, ple_values,
+};
 use leleka_cuda_driver::PleClosedWeights;
 
 impl Role {

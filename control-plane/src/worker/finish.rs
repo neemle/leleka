@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn finish, fn unix_ms, fn send_failure, fn parse_ready, fn update,
-//! fn stop ....
+//! Functions: `legacy_done_line`, `finish`, `unix_ms`, `send_failure` and 5 more.
+//! Split out of `worker` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AsyncWriteExt, Child, ChildStdin, Done, Duration, Event, GenerationCommand, GenerationResult, RwLock, WorkerState,
+    WorkerStatus, timeout,
+};
 
 /// The lab scripts (`scripts/cp/live_report.py`, `scripts/e2e/analyze_session.py`) parse this exact line: it is
 /// written only under LELEKA_LOG_LEGACY=1.

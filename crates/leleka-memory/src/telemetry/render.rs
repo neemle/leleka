@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn render, fn render_now, impl Sampler, impl Drop_for_Sampler, fn start.
+//! Methods of `Sampler`: `stop`. Implements `Drop for Sampler`.
+//! Functions: `ram_of`, `live_rate_of`, `live_request_of`, `rates_of` and 12 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicBool, Cache, Clock, Context, Cpu, CpuReading, Document, Duration, GpuProbe, Instant, LiveRequest,
+    Measured, NanGuard, Ordering, PUBLISHED, Phase, ProcSource, Ram, Rates, SETTINGS, STATE, Sampler, Spec, State,
+    SystemClock, SystemTime, Tier, UNIX_EPOCH, cpu_usage, lifetime_rate, lock, procfs, ratio, read_cpu, round1,
+};
 
 fn ram_of(measured: &Measured) -> Option<Ram> {
     let mib = |bytes: Option<u64>| bytes.map_or(0, |b| b >> 20);

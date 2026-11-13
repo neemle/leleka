@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `run_proof`, `compare_outputs`, `release_owners`, `original_first_fixed_outputs_repeat_overwrite_abort...
+//! Defines `Tally`.
 
 use super::*;
 use leleka_cuda_driver::Driver;

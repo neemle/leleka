@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn llc_of_cpu, fn proc_stat_cpu, fn busy_fraction, fn current_cpu, fn
-//! observed_threads, fn is_managed_name ....
+//! Methods of `Arena`: `new`, `slice`, `slice_mut`. Methods of `Timed`: `call`.
+//! Functions: `llc_of_cpu`, `proc_stat_cpu`, `busy_fraction`, `current_cpu` and 9 more.
 
 #[allow(unused_imports)]
 use super::*;

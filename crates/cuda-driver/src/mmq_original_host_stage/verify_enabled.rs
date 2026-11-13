@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn verify_enabled, fn layer_priority, fn apply_priority, fn block_bytes,
-//! fn scales_finite, impl Shared.
+//! Methods of `Shared`: `claim`, `finished`, `work`, `await_jobs` and 4 more.
+//! Functions: `verify_enabled`, `layer_priority`, `apply_priority`, `block_bytes` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

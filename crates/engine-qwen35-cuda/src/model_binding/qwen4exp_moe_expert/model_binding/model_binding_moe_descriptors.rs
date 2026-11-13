@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ModelBinding.
+//! Methods of `ModelBinding`: `moe_expert_weights`, `moe_preload_descriptor`, `check_preload_key`, `moe_preload_bloc...
+//! Functions: `moe_matrix`, `check_gate_scalar`, `preload_key`, `preload_matrix_role` and 1 more.
 
 use super::super::routed_source_descriptor::validate_rows_finite;
 use super::super::routed_source_descriptor::{check_matrix_tensor, check_moe_metadata, selected_expert};

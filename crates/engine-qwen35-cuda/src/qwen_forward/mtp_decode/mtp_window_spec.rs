@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl MtpWindowSpec, impl From_for_MtpWindowError, impl
-//! MtpVerifiedWindow, fn kv_prefill_host_charge.
+//! Methods of `MtpWindowSpec`: `new`. Methods of `MtpVerifiedWindow`: `tokens`, `draft_steps`, `into_parts`.
+//! Implements `From for MtpWindowError`. Functions: `kv_prefill_host_charge`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Dimension, Error, MtpVerifiedWindow, MtpWindowError, MtpWindowSpec, Result, TargetStepProduct, TokenId};
 
 impl MtpWindowSpec {
     pub(crate) fn new(depth: usize, remaining: usize, eos: Option<TokenId>) -> Result<Self> {

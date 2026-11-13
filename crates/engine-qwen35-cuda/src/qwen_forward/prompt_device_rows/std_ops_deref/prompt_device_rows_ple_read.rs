@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl PromptDeviceRows (2).
+//! Methods of `PromptDeviceRows`: `apply_ple`, `check_ple`, `ple_weights`, `read` and 1 more.
+//! Split out of `std_ops_deref` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, Error, GrRole, ModelBinding, OriginalDeviceGrRead, OriginalDeviceResidual,
+    OriginalPromptDevice, PromptDeviceRead, PromptDeviceRows, PromptPleHistory, PromptWeights, Result,
+    micro_driver_error, run_transfer,
+};
 
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     pub(in crate::qwen_forward) fn apply_ple(

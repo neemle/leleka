@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_QsaPromptKv, impl QsaPromptStage, impl
-//! Drop_for_QsaPromptStage, fn read_range.
+//! Methods of `QsaPromptStage`: `new`, `allocate_all`, `allocated_bytes`, `is_failed` and 11 more.
+//! Implements `Drop for QsaPromptKv`, `Drop for QsaPromptStage`. Functions: `read_range`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: the IQ block formats.
+//! Methods of `Iq2Group`: `lane`. Methods of `Iq3Group`: `sign`, `grid`.
+//! Functions: `block`, `iq2_group`, `iq2`, `iq3_group` and 6 more. Defines `Iq2Group`, `Iq3Group`.
 use super::{h, u16at, u32at};
 use crate::rust_codebooks::*;
 use crate::rust_ggml::Kind;

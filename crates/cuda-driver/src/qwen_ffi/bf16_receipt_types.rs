@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: BF16_RECEIPT, BF16_ASSETS, PLE_RECEIPT, PLE_ASSETS,
-//! PLE_VALUE_FULL_RECEIPT, PLE_VALUE_FULL_ASSET ....
+//! Items of the parent module.
+//! BF16_RECEIPT, BF16_ASSETS, PLE_RECEIPT, PLE_ASSETS, PLE_VALUE_FULL_RECEIPT, PLE_VALUE_FULL_ASSET ....
 
 #[allow(unused_imports)]
 use super::*;

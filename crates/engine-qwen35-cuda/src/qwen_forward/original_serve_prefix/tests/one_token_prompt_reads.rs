@@ -4,8 +4,17 @@
 //! the_budget_bounds_the_store_and_the_newest_frontier_survives,
 //! a_memory_shed_evicts_to_the_target_and_the_configured_budget_comes_back ....
 
+use super::{
+    Block, ChunkOutcome, Fake, G, PrefixBudget, PrefixConfig, PrefixServe, State, cfg, doc, full_digest, governor,
+    request, serve, session,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    AnyClock, ByteSize, Bytes, Clock, Consider, Error, PlanLimits, PolicyParams, PrefixDevice, PrefixMatch,
+    PrefixStore, PrefixSummary, PromptOptions, PromptPath, PromptPlan, Reject, ResumePoint, Stats, Stopwatch,
+    StoreConfig, budget, turn,
+};
 
 /// Upstream 41cf05a0 `aece46db` (a 1-token prompt with `--spec`): the prompt has no token to read (the single token is
 /// the first

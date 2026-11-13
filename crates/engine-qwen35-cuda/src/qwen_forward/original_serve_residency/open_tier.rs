@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn open_tier, fn pin_resident_complement, fn loan_slots, fn
-//! refill_lent (per copy or batched), fn settle_refill, fn refill_defer_enabled, fn refill_batch_enabled.
+//! Functions: `open_tier`, `fill_and_pin`, `read_profile`, `warn_decode_headroom` and 15 more.
+//! Split out of `original_serve_residency` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

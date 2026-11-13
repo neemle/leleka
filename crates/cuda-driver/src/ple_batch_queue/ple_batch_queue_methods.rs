@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PleBatchQueue.
+//! Groups the submodules `compose_phases`, `ple_batch_queue_bring_up`, `ple_batch_queue_close` and 1 more.
+//! Split out of `ple_batch_queue` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

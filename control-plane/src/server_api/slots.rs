@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn slots, fn v1_prefix_match, fn v1_status, fn status_value, fn
-//! settings_get, fn own_page_check ....
+//! Functions: `slots`, `v1_prefix_match`, `invalid_request`, `v1_status` and 12 more.
+//! Split out of `server_api` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AppState, Bytes, HeaderMap, Outcome, Response, State, StatusCode, UNIX_EPOCH, Value, WorkerState, WorkerStatus,
+    context_of, error_body, header_str, is_busy, is_loaded, json, load, load_error_response, machine_view, now_s,
+    own_page, reply, unload,
+};
 
 /// `GET /slots`: one slot while the engine is loaded, none otherwise.
 pub async fn slots(State(state): State<AppState>) -> Response {

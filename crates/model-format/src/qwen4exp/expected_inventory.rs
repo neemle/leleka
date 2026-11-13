@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn expected_inventory.
+//! Functions: `expert_roles`, `expected_tensor`, `expected_inventory`, `push_layer`. Defines `LayerEntry`.
+//! Split out of `qwen4exp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ExpectedTensor, GlobalRole, LayerRole, TensorRole};
 
 /// (role, name suffix, dimensions, GGUF kind pinned for it if any) of a tensor of every layer or of one family of
 /// layers.

@@ -1,7 +1,9 @@
-//! Moved out of the parent module by STRA-338: fn kv_verify.
+//! Functions: `verify_ring`, `kv_verify`.
+//! Split out of `kv` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConvResult, ConversationKv, KvLayer, KvPool, KvTarget, QsaDesc, StateMemory, Verifier, kv_validate, region,
+};
 
 /// Compare the pages of the drafter ring (the last `st.n_slots` pages of the saved pool) with the device's resident
 /// copy of them; false once a page differs or cannot be read (the verifier holds the failure).

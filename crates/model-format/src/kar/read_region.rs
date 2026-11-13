@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn read_region, fn u16_at, fn u32_at, fn u64_at, fn crc32, fn crc32_step
-//! ....
+//! Methods of `SectionCrc`: `new`, `feed`. Functions: `read_region`, `u16_at`, `u32_at`, `u64_at` and 9 more.
+//! Defines `SectionCrc`, `ChunkReceiver`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CRC32_SLICES, CRC32_TABLE, Digest, File, KarError, Read, Section, Seek, SeekFrom, Sha256};
 
 pub(super) fn read_region(file: &mut File, offset: u64, length: usize) -> Result<Vec<u8>, String> {
     file.seek(SeekFrom::Start(offset)).map_err(|error| error.to_string())?;

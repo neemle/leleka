@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl Extent, fn extents_bytes, fn normalize_extents, fn extents_cover,
-//! fn extents_overlap, fn digest_extents_with ....
+//! Methods of `Extent`: `new`, `end`. Methods of `VerifiedPart`: `reads`.
+//! Functions: `extents_bytes`, `normalize_extents`, `extents_cover`, `extents_overlap` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use std::fmt::Write as _;
+use super::{
+    DOMAIN, Digest, EXTENT_ALIGN, Extent, HASH_CHUNK, KarError, KarNestedRecord, PLE_ROW_PLANE_BYTES,
+    PLE_ROW_SCALE_BYTES, ServeReads, Sha256, VerifiedPart, read_at, round_up,
+};
 
 impl Extent {
     pub fn new(offset: u64, len: u64) -> Self {

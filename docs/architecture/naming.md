@@ -58,6 +58,9 @@ names" (<https://www.ssw.com.au/rules/avoid-generic-names>).
 
 * `scripts/dev/rustsplit` names the modules it creates after what they hold (`foo`, `thing_methods`, `display_for_thing`,
   `thing_methods_from_<method>`); a taken name gets a word (`_more`), never a number.
+* After `scripts/dev/rustsplit`, run `python scripts/dev/explicit_imports.py <worktree> <crate dir> <package>`: it replaces the generated
+  `use super::*;` by the names the file uses and the generated header by a doc comment built from what the file defines; write the real
+  "what and why" sentence over it. The `glob-super-import` and `allow-unused-imports` ratchets count what is left.
 * The architecture gate rejects new mechanical file names and counts the existing ones down to zero
   (`architecture-baseline.json`, `mechanical_names`).
 * The limits gate caps a function at 5 parameters, `self` included (`docs/architecture/limits-gate.md`).

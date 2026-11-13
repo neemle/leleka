@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn consumer_gone, fn pump.
+//! Functions: `consumer_gone`, `next_frame`, `next_event`, `clear_active` and 1 more.
+//! Split out of `backend` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActiveRequest, Arc, Mutex, RuntimeGeneration, api, convert, proto};
 
 /// Completes when the consumer dropped its stream.
 pub(super) async fn consumer_gone(sink: &api::GenerationSink) {

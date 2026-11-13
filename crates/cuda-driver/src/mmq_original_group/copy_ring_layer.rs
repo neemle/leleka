@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMmqLayer.
+//! Methods of `OriginalMmqLayer`: `execute_original_copy_ring`, `copy_ring_preflight`, `copy_ring_same_spans`, `stre...
 
 #[allow(unused_imports)]
 use super::*;

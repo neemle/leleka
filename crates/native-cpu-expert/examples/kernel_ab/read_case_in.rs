@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_case_in, fn read_out, fn read_manifest, fn verify_dir, impl
-//! Outcome, fn compare_bits ....
+//! Methods of `Outcome`: `equal`. Functions: `open_file`, `read_header`, `read_body`, `check_in_len` and 12 more.
+//! Split out of `kernel_ab` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

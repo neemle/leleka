@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl AsyncApi, impl MappedApi, fn page_size.
+//! Methods of `AsyncApi`: `load`, `create_stream`, `create_event`, `register` and 12 more.
+//! Methods of `MappedApi`: `load`, `register_bank`, `bank_alias`, `unregister_bank` and 12 more.
 
 #[allow(unused_imports)]
 use super::*;

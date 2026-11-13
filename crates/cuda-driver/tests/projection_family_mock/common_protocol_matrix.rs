@@ -1,4 +1,4 @@
-//! Tests of projection_family_mock by topic (moved out of the test file by STRA-338): common_protocol_matrix.
+//! Tests of `projection_family_mock` by topic: common_protocol_matrix.
 
 #[allow(unused_imports)]
 use super::*;

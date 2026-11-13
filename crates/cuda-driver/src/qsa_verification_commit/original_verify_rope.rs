@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyRope, fn whole, fn overlaps.
+//! Methods of `OriginalVerifyRope`: `validate`, `validate_scalars`. Functions: `validate_angles`, `whole`, `overlaps`.
+//! Split out of `verification_commit` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl EphemeralRoutedOwner.
+//! Methods of `EphemeralRoutedOwner`: `new`, `validate_maximum`, `allocate_idle`, `room` and 9 more.
+//! Functions: `key_identity_ok`, `key_shape_ok`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CLOSED_MAXIMUM, Context, DeviceBuffer, EphemeralRoutedOwner, Error, MappedStage, ModelBinding,
+    MoeRoutedSourceScope, MoeWeightDescriptor, RESERVE, ROLES, Result, SLOTS, Slot, binding_error, driver_error,
+    empty_slot,
+};
 
 impl<'ctx> EphemeralRoutedOwner<'ctx> {
     /// Maximum is a sizing prediction from Root's actual 48 descriptor triplets,

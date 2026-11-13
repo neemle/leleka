@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn plan_f32_to_bf16, fn plan_route, fn plan_router, fn
-//! plan_shared_expert, fn plan_quantize_expert_input, fn expert_scratch.
+//! Methods of `BatchedRows`: `new`. Methods of `RouterSpans`: `mixed`, `logits`, `ids`, `weights`.
+//! Functions: `plan_f32_to_bf16`, `plan_route`, `plan_router`, `router_batched` and 5 more.
 
 #[allow(unused_imports)]
 use super::*;

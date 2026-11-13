@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RoutedSourceHealth, impl MoeWeightCache.
+//! Methods of `RoutedSourceHealth`: `validate`.
+//! Methods of `MoeWeightCache`: `note_permanent_lookup`, `note_permanent_hit`, `note_permanent_fill`, `note_permanen...
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,9 @@
-//! Moved out of the parent module by STRA-338: impl Policy, impl FixedItem, impl std_fmt_Display, impl std_error_Error,
-//! fn gib, fn check_vram ....
+//! Methods of `Policy`: `admit_floor`, `for_host`. Methods of `FixedItem`: `new`.
+//! Implements `Display for Refusal`, `Error for Refusal`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CacheWish, FixedItem, GIB, KarForm, MIB, Plan, PlanInput, Policy, Refusal, Space, VramFacts, VramPlan, wsl_advice,
+};
 
 impl Policy {
     /// Below this much available memory a cache stops admitting new entries (before anything has to be shed):

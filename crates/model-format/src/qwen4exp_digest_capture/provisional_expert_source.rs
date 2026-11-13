@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl ProvisionalExpertSource.
+//! Methods of `ProvisionalExpertSource`: `empty`, `fail`, `geometry_failure`, `prepare` and 12 more.
+//! Functions: `check_retained_kar`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BANKS, Bank, BankDescriptor, BindingError, CapturedTensor, FUTURE_OWNERS, File, PINNED_IDENTITIES,
+    ProvisionalExpertSource, RETAINED_KAR_BYTES, ResidentExpertBank, ResidentExpertSourceError, SOURCE_CAP,
+    TensorIndex, VerifiedGgufFile, capture_admit, expert_roles, memory_available, provisional_descriptor, size_of,
+};
 
 impl ProvisionalExpertSource {
     pub(super) fn empty() -> Self {

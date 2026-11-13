@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn batch_adoption.
+//! Functions: `batch_adoption`, `adoption_rows`, `adoption_phase`, `batch_operand_guards` and 6 more.
+//! Split out of `numeric_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

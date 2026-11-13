@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn minimum_part_payload_bytes, impl DerivedIdentity, impl
-//! Drop_for_StagingDir, fn prepare_f32, fn prepare_iq3, fn prepare_mixed.
+//! Methods of `DerivedIdentity`: `gguf_digest`, `derived_digest`, `derived_bytes`, `tensor` and 1 more.
+//! Implements `Drop for StagingDir`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DerivedIdentity, DerivedTensorRef, Path, PreviewKind, PreviewSummary, StagingDir, fs, prepare};
 
 pub(crate) fn minimum_part_payload_bytes(derived_bytes: u64, levels: u8) -> Result<u64, String> {
     if !derived_bytes.is_multiple_of(4) || !(1..=8).contains(&levels) {

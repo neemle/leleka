@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnBatchResources, fn admit_batch_bytes, impl
-//! Drop_for_GdnBatchResources, fn native_format, fn batch_device_bytes, fn f32_bytes.
+//! Methods of `GdnBatchResources`: `new`, `new_for_prompt`, `new_capacity`, `admit_capacity` and 8 more.
+//! Implements `Drop for GdnBatchResources`.
 
 #[allow(unused_imports)]
 use super::*;

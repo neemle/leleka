@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn check, impl Drop_for_Api.
+//! Implements `Drop for Api`. Functions: `check`.
+//! Split out of `original_stager` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

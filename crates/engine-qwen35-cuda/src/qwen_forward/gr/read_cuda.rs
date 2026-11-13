@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_cuda.
+//! Methods of `OwnedReadWeights`: `upload`, `select`, `release`.
+//! Methods of `ReadWork`: `allocate`, `norm_down_silu`, `up_gates`, `release`.
 
 #[allow(unused_imports)]
 use super::*;

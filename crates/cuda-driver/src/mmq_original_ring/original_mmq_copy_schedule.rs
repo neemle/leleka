@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMmqCopySchedule.
+//! Methods of `OriginalMmqCopySchedule`: `retain_host_metadata_charge`, `ring_slots`, `prompt_stream_active`, `begin...
+//! Split out of `copy_ring` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

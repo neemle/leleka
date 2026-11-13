@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStreamAllOptions, impl EventBank, impl Issuer, fn
-//! issuer_thread, impl OriginalStreamAllCompleted, impl OriginalExpertStager ....
+//! Groups the submodules `original_stream_all_options_issuer`, `original_expert_stager`, `original_stream_all` and 1...
+//! Split out of `stream_all` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

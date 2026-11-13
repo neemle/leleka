@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SharedExpertWorkspace (3).
+//! Methods of `SharedExpertWorkspace`: `append_qwen`, `close`, `close_inner`, `unload_module`.
+//! Functions: `release_buffer`.
 
 #[allow(unused_imports)]
 use super::*;

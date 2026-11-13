@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl TinyOwner, impl Drop_for_TinyOwner.
+//! Methods of `TinyOwner`: `new`, `replace_metadata_key_after_open`, `set_metadata_u16_after_open`, `set_metadata_i3...
+//! Implements `Drop for TinyOwner`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AtomicU64, BTreeMap, Digest, Meta, MetadataLocation, OpenOptions, Ordering, PathBuf, Seek, SeekFrom, Sha256,
+    TensorInfo, TinyOwner, VerifiedGgufFile, Write, byte_len, string,
+};
 
 fn fixture_directory() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);

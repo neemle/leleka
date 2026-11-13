@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl NativePool.
+//! Methods of `NativePool`: `plan`, `new`, `new_shared`, `empty_batch` and 13 more.
+//! Split out of `rust_pool` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicU32, AtomicU64, Batch, Condvar, Duration, Error, FF, H, Instant, Job, Line, MAX_JOBS,
+    MAX_ROWS, Mutex, NativeFmt, NativePool, Ordering, PhaseTrace, PreparedJob, Result, Shared, TIMING_STAGES,
+    UnsafeCell, allocated, tasks_per_thread, thread, trace,
+};
 
 impl NativePool {
     /// Validate the worker request and the CPU; returns the worker stack size, the core list and the worker count.

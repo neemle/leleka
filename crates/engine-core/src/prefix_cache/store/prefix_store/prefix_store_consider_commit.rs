@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl PrefixStore (2).
+//! Methods of `PrefixStore`: `consider`, `consider_tail`, `candidate_value`, `commit` and 3 more.
+//! Split out of `prefix_store` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ByteSize, Candidate, Consider, HashSet, KeptTail, NodePayload, PrefixStore, Reject};
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// Decide whether a node for `tokens` (a whole number of blocks) is worth its bytes, making room if so.

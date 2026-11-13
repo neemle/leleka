@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl GdnStateMirror.
+//! Methods of `GdnStateMirror`: `new`, `allocate_mirror`, `compute`, `compute_retained` and 13 more.
+//! Split out of `gdn_state_mirror_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPrior, GdnStateMirror, MIRROR_BYTES, MirrorNext,
+    MirrorReadout, Rc, RecurrenceOperands, Result, STATE_ELEMENTS, StepBuffers, TokenLayer, VALUES, allocate, download,
+    driver_error, preflight_budget, upload_checked, validate_values,
+};
 
 impl<'ctx> GdnStateMirror<'ctx> {
     pub(in crate::qwen_forward) fn new(

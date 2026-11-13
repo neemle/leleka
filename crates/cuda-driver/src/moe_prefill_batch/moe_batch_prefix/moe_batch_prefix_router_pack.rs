@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeBatchPrefix.
+//! Methods of `MoeBatchPrefix`: `tokens`, `ready`, `latch`, `moe_function` and 13 more.
+//! Functions: `bind_size_admitted`.
 
 #[allow(unused_imports)]
 use super::*;

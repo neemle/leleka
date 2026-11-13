@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaWindow.
+//! Methods of `QsaWindow`: `new`, `span`, `rows`, `rms` and 12 more. Functions: `append_launch`.
+//! Split out of `qsa_window` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,8 @@
-//! Moved out of the parent module by STRA-338: impl Grid, fn iq1_s.
+//! Methods of `Grid`: `resolve_one`, `best_neighbor`.
+//! Functions: `point_error`, `abs_max`, `split_levels`, `flip_levels` and 8 more. Defines `Iq1Fit`.
 
 use super::alloc::{sum_sq, weights};
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Grid, Pair, Result, XM, XP, nearest, pairs, put_h};
 
 impl Grid {
     pub(super) fn resolve_one(

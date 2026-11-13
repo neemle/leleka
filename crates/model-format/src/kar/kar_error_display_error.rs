@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl std_fmt_Display, impl std_error_Error, fn typed, impl
-//! KarTensorSource, impl KarInspection.
+//! Methods of `KarTensorSource`: `gpu_resident_bytes`, `gpu_decode_bytes`, `gpu_one_row_decode_bytes`.
+//! Methods of `KarInspection`: `inspect`, `summary`, `tensor_sources`, `verify_payloads` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ElementRange, File, KarError, KarImmutableSource, KarInspection, KarSummary, KarTensorSource, Parsed, RECORD_BYTES,
+    Read, ScalarDecoder, Seek, SeekFrom, crc32_step, decode_record_range, inspect_file, verify_integrity_pipelined,
+};
 
 impl std::fmt::Display for KarError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

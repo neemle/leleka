@@ -1,7 +1,6 @@
 //! Steps shared by prepare, compare and resolve_verified: sidecar lookup, JSON reading, the GGUF tensor locations.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{File, HashMap, Location, Manifest, Path, PathBuf, gguf, kar};
 
 /// The `.provenance.json` file next to an archive; `missing_name` is the error when the path has no file name.
 pub(super) fn sidecar_of(archive: &Path, missing_name: &'static str) -> Result<PathBuf, String> {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache (10).
+//! Methods of `MoeWeightCache`: `close_original_owners`, `close_original_owners`, `close_shared_owners`, `close_work...
+//! Functions: `close_shared`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl SharedDefaults, fn float_value, fn py_repr, fn py_str_repr, fn
-//! is_number, fn as_f64 ....
+//! Methods of `SharedDefaults`: `is_empty`, `to_json`, `sampling`.
+//! Functions: `float_value`, `py_repr`, `push_escaped`, `py_str_repr` and 10 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Map, Number, RequestSampling, SharedDefaults, Value, py_float_repr};
 
 impl SharedDefaults {
     pub fn is_empty(&self) -> bool {

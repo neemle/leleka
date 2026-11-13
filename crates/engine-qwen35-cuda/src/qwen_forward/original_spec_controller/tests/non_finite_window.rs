@@ -3,8 +3,17 @@
 //! the_guard_costs_nothing_when_nothing_is_wrong, a_window_that_stays_non_finite_fails_the_request_after_the_retries,
 //! only_a_non_finite_failure_is_retried_and_a_guard_that_is_off_retries_nothing ....
 
+use super::{
+    Error, Fake, NanGuard, OriginalSpecController, OriginalSpecEngine, SpecError, VOCAB, begin, config, drive,
+    expected, guarded, prompt,
+};
+// used only with some cargo features of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{
+    AdaptiveConfig, AdaptivePolicy, Choice, DraftBatch, DraftPick, DraftPlan, DraftPolicy, DraftPreparation,
+    DraftSampling, FirstSeedPoint, MAX_T, Offer, Origin, OriginalDraftEngine, OriginalFirstDraftEngine, PrefixMemo, Rc,
+    Result, RoundFacts, SpecStats, SuffixDrafter, TargetSeedRow, VerifiedWindow,
+};
 
 #[test]
 fn a_non_finite_window_is_run_again_from_its_checkpoint_and_the_request_completes() {

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl ResidentPackedDown.
+//! Methods of `ResidentPackedDown`: `new`, `validate`, `complete`, `with_completed` and 7 more.
+//! Split out of `moe_down` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, DownScope, Error, K, N, Rc, ResidentPackedDown, Result, ScaledDown};
 
 impl<'ctx> ResidentPackedDown<'ctx> {
     pub(in super::super) fn new(scope: &DownScope<'ctx>) -> Result<Self> {

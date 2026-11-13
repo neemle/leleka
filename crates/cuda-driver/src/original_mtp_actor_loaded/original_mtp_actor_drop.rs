@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalMtpActor.
+//! Implements `Drop for OriginalMtpActor`.
+//! Split out of `loaded` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

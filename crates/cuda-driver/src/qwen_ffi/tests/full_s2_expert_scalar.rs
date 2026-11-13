@@ -1,4 +1,4 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): full_s2_expert_scalar_and_fixed_bank_abi,
+//! Tests of `tests` by topic: full_s2_expert_scalar_and_fixed_bank_abi,
 //! mtp_new_nine_pointer_owner_and_scaled_packets,
 //! gr_saturation_asset_requires_exact_independent_qualification_and_bytes,
 //! kar_ple_qualified_receipt_matches_frozen_source_and_ptx ....

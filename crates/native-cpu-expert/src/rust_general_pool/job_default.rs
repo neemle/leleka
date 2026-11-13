@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_Job, impl Default_for_Split, impl
-//! Default_for_SingleSplit, impl Sync_for_Shared, impl Send_for_Shared, fn alloc_with ....
+//! Implements `Default for Job`, `Default for Split` and 3 more.
+//! Functions: `alloc_with`, `cells`, `install_release_gpu_waits`, `now_ms`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, FF, Instant, Job, OnceLock, PlanarActivation, RELEASE_GPU_WAITS, Result, Shared, SingleSplit, Split,
+    UnsafeCell,
+};
 
 impl Default for Job {
     fn default() -> Self {

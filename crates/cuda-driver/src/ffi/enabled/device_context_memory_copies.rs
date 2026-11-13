@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api (6).
+//! Methods of `Api`: `device`, `create`, `destroy`, `push` and 11 more.
+//! Split out of `enabled` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

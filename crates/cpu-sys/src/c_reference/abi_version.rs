@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn abi_version, fn check_i8, fn check_i4, fn dot_i8i8_scalar, fn
-//! dot_i4i8_scalar, fn avxvnni_available ....
+//! Functions: `abi_version`, `check_i8`, `check_i4`, `dot_i8i8_scalar` and 17 more.
+//! Split out of `c_reference` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BLOCK_ELEMS, KernelError, MAX_DOT_LEN, MXFP4_BLOCK_BYTES, Q8_0_BLOCK_BYTES, avx2_available, ffi};
 
 /// The version reported by the linked C library.
 pub fn abi_version() -> u32 {

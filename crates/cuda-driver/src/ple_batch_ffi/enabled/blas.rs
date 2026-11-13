@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Blas.
+//! Methods of `Blas`: `load`, `init_handle`, `stream`, `gemm` and 7 more.
+//! Functions: `gemm_shape_admitted`, `gdn_shape_admitted`, `gdn_bf16_shape_admitted`, `gdn_f16_shape_admitted`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl NativeParityExpert, impl Drop_for_NativeParityExpert, impl
-//! Temporary, impl Drop_for_Temporary, fn read, fn gu_entry ....
+//! Methods of `NativeParityExpert`: `diagnostics`, `release`, `release_inner`.
+//! Methods of `Temporary`: `new`, `release`, `release_inner`.
 
 #[allow(unused_imports)]
 use super::*;

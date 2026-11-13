@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GgufBpe.
+//! Methods of `GgufBpe`: `from_gguf`, `from_parts`, `vocab_size`, `token_id` and 10 more.
+//! Split out of `gguf_bpe` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::{build, symbols::Symbols, *};

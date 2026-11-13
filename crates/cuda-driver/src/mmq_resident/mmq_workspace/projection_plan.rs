@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqWorkspace (2).
+//! Methods of `MmqWorkspace`: `finish_finite`, `finite`, `quantize`, `quantize_with_operator` and 15 more.
+//! Functions: `finite_extent`, `finite_verdict`, `finite_output_name`. Defines `StreamKLaunch`, `ProjectPlan`.
 
 #[allow(unused_imports)]
 use super::*;

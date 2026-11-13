@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn cpu_blob.
+//! Methods of `Case`: `new`, `gate_up`, `down`.
+//! Functions: `quantize_acts`, `cpu_blob`, `iq_gate_up`, `time_ggml_gu` and 15 more. Defines `Fail`, `Case`, `KqCase`.
 
 #[allow(unused_imports)]
 use super::*;

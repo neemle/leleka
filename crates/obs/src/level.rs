@@ -1,8 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl Level, impl From_for_V, impl From_for_V, impl From_for_V, impl
-//! From_for_V, impl From_for_V ....
+//! Methods of `Level`: `as_str`, `parse`. Methods of `Settings`: `from_env`.
+//! Implements `From for V`, `From for V` and 8 more.
 
-#[allow(unused_imports)]
-use super::*;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use super::{
+    Field, Format, IsTerminal, KeyClass, Level, MAX_LINE, MAX_MSG, MAX_VALUE, Rendered, SETTINGS, Settings, V,
+    classify_key, format_utc_ms, redact,
+};
 
 impl Level {
     pub fn as_str(self) -> &'static str {

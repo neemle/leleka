@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn s_gemv_slots.
+//! Functions: `s_gemv_slots`, `head_slots`.
+//! Split out of `closed_kernels` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,7 @@
 //! What one finished round teaches the policy: the acceptance cells and biases, the per-width costs and the fit
 //! through them, and the running rates the next draft chain is judged by.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AdaptivePolicy, Choice, MAX_T, Origin, PRIOR_SLOPE, m_bucket, p_bucket};
 
 impl AdaptivePolicy {
     /// The row `j` (1-based) of an MTP window: its draft probability's cell and the global bias learn the outcome.

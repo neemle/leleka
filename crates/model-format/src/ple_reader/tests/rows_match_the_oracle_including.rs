@@ -1,9 +1,11 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): rows_match_the_oracle_including_out_of_range,
+//! Tests of `tests` by topic: rows_match_the_oracle_including_out_of_range,
 //! rows_on_one_page_share_one_read_and_straddlers_read_two_pages, a_later_straddler_widens_the_read_of_its_first_page,
 //! plan_is_sorted_by_offset_and_covers_every_missing_row_once ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicU64, Duration, Instant, Mem, Mutex, Ordering, PAGE, PleReader, ReaderStats, RowCache, cfg,
+    oracle, plan_reads, table,
+};
 
 #[test]
 fn rows_match_the_oracle_including_out_of_range() {

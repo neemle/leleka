@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSpecController (2).
+//! Methods of `OriginalSpecController`: `verify_commit`.
+//! Split out of `original_spec_controller_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CommittedRound, Error, OriginalSpecController, OriginalSpecEngine, Round, SpecResult, window_inputs};
 
 impl OriginalSpecController {
     pub(crate) fn verify_commit<E: OriginalSpecEngine>(

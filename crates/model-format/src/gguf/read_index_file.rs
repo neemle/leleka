@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn read_index_file, fn block_geometry.
+//! Functions: `read_index_file`, `block_geometry`.
+//! Split out of `gguf` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cursor, File, IndexRules, Result, Seek, SeekFrom, TensorIndex, parse_index};
 
 pub(super) fn read_index_file(file: &mut File, size: u64, strict: bool) -> Result<TensorIndex> {
     file.seek(SeekFrom::Start(0))?;

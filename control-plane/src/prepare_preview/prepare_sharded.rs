@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn prepare_sharded, fn prepare_sharded_streamed, fn
-//! prepare_sharded_streamed_ple, fn prepare_sharded_streamed_with_limit.
+//! Functions: `prepare_sharded`, `require_sharded_source_limit`, `require_sharded_tensor_count`, `sharded_builder` a...
+//! Split out of `prepare_preview` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    MAX_SOURCE_BYTES, MAX_TENSORS, Manifest, PartLimits, Path, PreviewSummary, ShardedEncoding, derived_mixed,
+    encode_shards, hash_file, kar_writer, nested_tensors, prepare_sharded_streamed_with_policy, require_architecture,
+    require_levels, sharded_provenance_value, staging_dir, stream_parts, write_sibling_provenance,
+};
 
 pub fn prepare_sharded(
     manifest: &Manifest,

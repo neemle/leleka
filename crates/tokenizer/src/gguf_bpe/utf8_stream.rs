@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Utf8Stream.
+//! Methods of `Utf8Stream`: `push`, `finish`.
+//! Split out of `gguf_bpe` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::Utf8Stream;
 
 impl Utf8Stream {
     /// Add bytes; returns the longest valid prefix of everything pending (invalid sequences become

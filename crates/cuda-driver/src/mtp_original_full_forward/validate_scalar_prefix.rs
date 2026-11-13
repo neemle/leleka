@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_scalar_prefix, fn push, fn daily_mtp, fn chain_mtp_assets,
-//! fn fixed_entry, fn mmvf_block.
+//! Functions: `validate_scalar_prefix`, `push`, `daily_mtp`, `chain_mtp_assets` and 2 more.
+//! Split out of `full_forward` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

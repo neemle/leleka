@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl KarDecodeLevels.
+//! Methods of `KarDecodeLevels`: `open`, `close`, `admit`, `disjoint` and 15 more. Defines `MultiplyBuffers`.
+//! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

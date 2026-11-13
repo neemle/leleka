@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DenseWeightCache.
+//! Groups the submodules `dense_cache_buffers_and_close`, `dense_cache_eager_layer_load`, `dense_cache_gdn_qsa_works...
+//! Split out of `dense_weight_cache` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_ConversationOptions, fn images_below, fn starts_with,
-//! fn is_allocation.
+//! Implements `Default for ConversationOptions`. Functions: `images_below`, `starts_with`, `is_allocation`.
+//! Split out of `manager` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ConvError, ConversationImageKey, ConversationOptions};
 
 impl Default for ConversationOptions {
     fn default() -> Self {

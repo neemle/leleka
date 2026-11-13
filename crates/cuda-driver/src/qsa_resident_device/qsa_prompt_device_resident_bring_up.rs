@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice.
+//! Methods of `OriginalQsaPromptDevice`: `new_resident`, `unloaded`, `init_resident`, `allocate_resident` and 2 more.
+//! Functions: `check_sealed`, `resident_sizes`.
 
 #[allow(unused_imports)]
 use super::*;

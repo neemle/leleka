@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl Error_for_BindingError, impl
-//! Qwen4ExpTopology, impl ResolvedTensor.
+//! Methods of `Qwen4ExpTopology`: `architecture`, `rms_epsilon`, `rope_frequency_base`, `compression_ratios` and 5 m...
+//! Methods of `ResolvedTensor`: `shard`, `tensor_number`, `name`, `kind` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BindingError, Error, Qwen4ExpTopology, ResolvedTensor, fmt};
 
 impl fmt::Display for BindingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

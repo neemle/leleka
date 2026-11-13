@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn ple_upload_f32, fn ple_upload_u16, fn ple_download, fn
-//! ple_driver_error, impl InputStage.
+//! Methods of `InputStage`: `prepare_original_prompt_history`, `finish_original_prompt_history`, `prepare_prompt_dev...
+//! Functions: `ple_upload_f32`, `ple_upload_u16`, `ple_download`, `ple_driver_error`.
 
 #[allow(unused_imports)]
 use super::*;

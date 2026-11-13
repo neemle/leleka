@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_in_header, fn validate_out_header, fn fp16_finite, fn
-//! parse_manifest, fn case_files, impl CaseIn.
+//! Methods of `CaseIn`: `gate`, `up`, `down`, `input`.
+//! Functions: `check_magic_version`, `check_rows_dims`, `check_byte_counts`, `validate_in_header` and 15 more.
 
 #[allow(unused_imports)]
 use super::*;

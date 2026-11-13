@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn iq4, fn row_without_iq.
+//! Functions: `iq4`, `iq4_search`, `iq4_block`, `iq4_sums` and 5 more.
+//! Split out of `rust_weight_quant` to keep its files under the line limit.
 
 use super::nearest::sum_sq;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    EPS, Error, Kind, Result, best_iq4, fp4, max_signed, nearest, pack4, put_h, q2k, q3k, q6k, q45k, small, ternary,
+};
 
 pub(super) fn iq4(kind: Kind, x: &[f32], y: &mut [u8], qw: Option<&[f32]>, ntry: i32) {
     let nb = x.len() / 32;

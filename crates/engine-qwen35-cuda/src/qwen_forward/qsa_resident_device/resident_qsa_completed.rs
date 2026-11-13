@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ResidentQsaCompleted.
+//! Methods of `ResidentQsaCompleted`: `first`, `rows`, `layer`, `validate_rows` and 7 more.
+//! Defines `ResidentSealOwners`.
 
 #[allow(unused_imports)]
 use super::resident_qsa_layer::mint;

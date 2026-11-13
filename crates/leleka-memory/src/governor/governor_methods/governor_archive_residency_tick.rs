@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl Governor (3).
+//! Methods of `Governor`: `guard_archive_extents`, `mapping_swapped`, `residency_tick`, `residency_tick`.
+//! Split out of `governor_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Clock, Governor, Guarded, Level, LockMode, LockOutcome, LockReport, MIB, ProcSource, Refusal, archive_guard, lock,
+    plan_lock, residency_from_smaps,
+};
 
 impl Governor {
     /// [`Self::guard_archive`] for a sparse memfd: `extents` are the `(offset, len)` ranges that hold data, everything

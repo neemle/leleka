@@ -1,8 +1,11 @@
 //! The stack configuration and the reports around it: GPU probe, start-up facts, error classes, the per-request
 //! log line and the offline capture of served requests.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admission, BackendError, ErrorCode, ForwardError, GenerationRequest, GpuProbe, LoadPhase, Ordering,
+    OriginalServeOptions, OriginalServeStack, PREFIX_SUMMARY, PREFIX_SUMMARY_HEADS, PREVIOUS_TIER, PrefixTail,
+    ServeFailure, Shared, StackConfig, Usage, exhausted, invalid, load_failure,
+};
 
 /// The telemetry sampler's view of the GPU: NVML when `libnvidia-ml` loads, otherwise polling `nvidia-smi` (WSL2,
 /// containers without the management library), otherwise nothing (the document then has no `gpu` block).

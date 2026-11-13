@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn upload_checked.
+//! Functions: `upload_checked`.
+//! Split out of `mirror` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cell, Context, DeviceBuffer, Error, Result, driver_error};
 
 pub(super) fn upload_checked<'ctx>(
     context: &'ctx Context<'ctx>,

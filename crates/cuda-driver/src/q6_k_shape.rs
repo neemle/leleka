@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn q6_k_shape, fn matvec_shape, fn matvec_allocations, fn vector_shape.
+//! Functions: `q6_k_shape`, `q6_abi_extents`, `q6_checked_bytes`, `q6_grids` and 4 more.
+//! Split out of `crate` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

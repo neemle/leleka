@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn log_status, fn error, fn from_status, impl GrpcBackend.
+//! Methods of `GrpcBackend`: `new`, `snapshot`. Functions: `log_status`, `error`, `from_status`.
+//! Split out of `backend` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, Code, GrpcBackend, Handle, Mutex, RuntimeClient, SocketAddr, api, proto};
 
 /// A failed call to the runtime, as one structured warning (rate limited per event by the log layer): the gRPC code and
 /// the runtime's own short reason, never request content.

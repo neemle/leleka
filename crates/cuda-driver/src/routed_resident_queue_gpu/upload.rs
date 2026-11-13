@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn upload, fn read, fn weights, fn activation, fn view, fn finite ....
+//! Functions: `upload`, `read`, `weights`, `activation` and 9 more. Defines `Refusal`.
+//! Split out of `gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

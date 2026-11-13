@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_Vision, fn fetch.
+//! Implements `Drop for Vision`. Functions: `fail`, `fetch_client`, `fetch`.
+//! Split out of `vision` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{FETCH_TIMEOUT, MAX_IMAGE_BYTES, Vision, VisionError};
 
 impl Drop for Vision {
     fn drop(&mut self) {

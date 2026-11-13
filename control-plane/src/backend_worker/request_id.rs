@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn request_id, fn on_engine, fn prompt_text, fn text_tokens, fn prepare.
+//! Functions: `request_id`, `on_engine`, `prompt_text`, `text_tokens` and 5 more.
+//! Split out of `backend_worker` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, BackendWorkerConfig, Engine, Generate, Tokenizer, api};
 
 /// The runtime gRPC contract names a request by UUID and refuses a repeated one.
 pub(super) fn request_id() -> String {

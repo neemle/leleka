@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptPhase, impl OriginalPromptRowKey.
+//! Methods of `OriginalPromptPhase`: `validate_role`, `initialize`, `read`, `prepare_read` and 5 more.
+//! Methods of `OriginalPromptRowKey`: `validate_initial`, `validate`, `phase`, `ordinal`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, DevicePhase, Dimension, Error, GrRole, InputReady, LayerId, OriginalPromptPhase,
+    OriginalPromptRowKey, Rc, Result, TokenLayer,
+};
 
 impl OriginalPromptPhase {
     pub(in crate::qwen_forward) fn validate_role(

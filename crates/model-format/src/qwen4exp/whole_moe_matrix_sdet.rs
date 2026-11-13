@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `complete_moe_spans_match_literal_legacy_tiles_and_refuse_boundary_crossing`, `check_layout`, `check_e...
+//! Defines `Expected`.
 
 use super::*;
 

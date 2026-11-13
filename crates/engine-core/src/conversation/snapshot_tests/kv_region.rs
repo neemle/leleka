@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn kv_region, fn mk_view, fn equal, fn q4_per_head, impl Fixture.
+//! Methods of `Alloc`: `put`. Methods of `Fixture`: `new`, `with_geometry`, `source`, `fill` and 1 more.
+//! Functions: `kv_region`, `mk_view`, `equal`, `q4_per_head` and 8 more. Defines `Alloc`, `Dims`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ConversationCheckpoint, ConversationImageKey, ConversationKv, ConversationView, Fixture, FixtureGeometry, HYBRID,
+    HostMemory, KV_INT8, KV_Q4, KV_VALUE_INT8, KvLayer, KvPool, ModelGeometry, QsaDesc, StateRegion, StreamMap,
+};
 
 pub(in super::super) fn kv_region(layer: KvLayer, pool: KvPool, resident: bool) -> StateRegion {
     StateRegion::Kv { layer, pool, resident }

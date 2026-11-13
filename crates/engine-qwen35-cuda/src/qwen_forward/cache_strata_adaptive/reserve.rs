@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn reserve, fn cell, fn blob_bytes, impl AdaptivePolicy.
+//! Methods of `AdaptivePolicy`: `new`, `template_charges`, `initial_slots_for`, `measure_metadata` and 13 more.
+//! Functions: `reserve`, `cell`, `blob_key_identity_ok`, `blob_key_shape_ok` and 2 more. Defines `InitialSlots`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ADAPT_EVERY, ADAPT_SWAPS, AdaptivePolicy, CELLS, EXPERTS, Error, HOST_CAP, LAYERS, MoeWeightDescriptor, PrefixPlan,
+    ProfileLimits, RankedProfile, Result, Slot, Swap,
+};
 
 pub(super) fn reserve<T>(count: usize) -> Result<Vec<T>> {
     let mut v = Vec::new();

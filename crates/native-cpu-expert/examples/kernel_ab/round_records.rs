@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn round_records, fn aa_equality_block, fn parse_alt_args, fn
-//! create_new_file, fn file_sha, fn ours_flags.
+//! Functions: `aa_equality_block`, `alt_rounds_batch`, `alt_case_slices`, `alt_counts` and 4 more. Defines `AltCounts`.
+//! Split out of `kernel_ab` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn sealed_ptx, fn message, fn first, fn native_parity_iq_supported, fn
-//! native_parity_embed_supported, fn native_parity_row_bytes ....
+//! Functions: `sealed_ptx`, `message`, `first`, `native_parity_iq_supported` and 9 more.
+//! Split out of `native_parity` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Workspace.
+//! Methods of `Workspace`: `new`, `empty`, `reserve_slot_tables`, `allocate_owners` and 15 more.
+//! Split out of `compute_row` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptDevice.
+//! Methods of `OriginalPromptDevice`: `device_bytes`, `new`, `blank`, `init_resources` and 12 more.
+//! Functions: `check_sealed_assets`.
 
 #[allow(unused_imports)]
 use super::*;

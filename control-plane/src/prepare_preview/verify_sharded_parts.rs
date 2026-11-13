@@ -1,7 +1,9 @@
 //! Stages of the sharded archive verification (STRA-338 size-fn).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Path, apply_stream_policy, derived_mixed, hash_file, kar, read_recorded_provenance, sharded_provenance_value,
+    stream_parts,
+};
 
 type Parts = [Vec<stream_parts::PartIdentity>];
 

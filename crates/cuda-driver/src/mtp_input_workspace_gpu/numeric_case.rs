@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn numeric_case, fn run.
+//! Functions: `numeric_case`, `run`, `run_cases`, `upload_corpus` and 5 more.
+//! Split out of `gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

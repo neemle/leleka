@@ -1,7 +1,8 @@
 //! Per-part sampling of the original GGUF payload against the KAR reconstruction.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    File, RecordError, SampleWindow, VerifiedRangeDecoder, gguf, gguf_f32_stream, sample_windows, stream_parts,
+};
 
 /// Open source shard and archive decoder used while sampling the parts of one shard.
 pub(super) struct Sampler<'a> {

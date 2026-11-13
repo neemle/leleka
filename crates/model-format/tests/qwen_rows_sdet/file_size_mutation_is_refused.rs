@@ -3,8 +3,7 @@
 //! positional_ple_reader_returns_exactly_the_bytes_stream_row_returns,
 //! row_table_source_refuses_non_tables_and_a_resized_shard.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BindingError, EXPERT, LARGE, PLE, ROWS, VECTOR, tiny_tiles, with_test_stream_buffer};
 
 #[test]
 fn file_size_mutation_is_refused_before_and_after_contiguous_read() {

@@ -1,8 +1,11 @@
 //! The command loop of the Original owner, moved out of `run` by STRA-338 (size): receive, sweep the idle sessions,
 //! and answer each command in the order `run` did.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BackendError, Command, Duration, GenerateEnv, IdleSweep, Live, LoadPhase, LoadedModel, Ordering,
+    OriginalServeStack, Receiver, ReopenEnv, Reply, Shared, SystemClock, Tokenizer, abandon_stack, exhausted, invalid,
+    load_failure, mpsc, reconfigure, serve_generate, sweep_idle, unavailable,
+};
 
 /// What the loop reads and does not change: the channel, the flags, the model handle and the clock.
 pub(super) struct LoopCtx<'r, 'a, 'ctx> {

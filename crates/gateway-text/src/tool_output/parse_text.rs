@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn parse_text, fn calls_at_end, fn find_bare, fn is_declared, fn
-//! is_tool_name, fn read_wrapped ....
+//! Functions: `parse_text`, `push_text_before_call`, `next_opener`, `read_call` and 12 more.
+//! Split out of `tool_output` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bare, CodeState, Notes, Options, Parsed, Segment, Value, Wrapping, held_tag_prefix, json, parse_call, parse_with,
+    stands_outside_code,
+};
 
 pub(super) fn parse_text(
     mut text: &str,

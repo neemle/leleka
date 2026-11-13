@@ -1,7 +1,6 @@
 //! The stages of `Fetcher::inventory`: the index, the shard headers, the checks and the two reports.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, BTreeSet, Fetcher, Result, Row, Value};
 
 impl Fetcher {
     /// The `mtp.*` tensors of the checkpoint index and the shard that holds each.

@@ -3,8 +3,7 @@
 //! a_rewritten_tail_resumes_from_the_turn_boundary_checkpoint, the_shared_root_is_pinned_while_other_checkpoints_rotate
 //! ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{GIB, ReplayedRequest, Run, TURN, World, chat, gen_tokens, options, world};
 
 #[test]
 fn a_continuing_chat_reuses_the_live_session_without_a_copy() {

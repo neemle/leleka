@@ -1,7 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenForward (3).
-//!
-//! `prepare_prefill_chunk_with_policy_windowed` is the batched prefill of one chunk. STRA-338 size: its phases live in
-//! the child modules, in the order they run: setup, layer loop, window attention, window FFN rows, expert execution.
+//! Methods of `ChunkEnv`: `new`, `with_boundary`, `native_prompt`. Methods of `ChunkRun`: `window`.
+//! Defines `MicroBank`, `MicroBank`, `NativeMoe` and 6 more.
 
 #[allow(unused_imports)]
 use super::*;

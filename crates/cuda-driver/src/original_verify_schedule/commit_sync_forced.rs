@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn commit_sync_forced, impl OriginalVerifyCpuSink, impl
-//! OriginalVerifier.
+//! Methods of `OriginalVerifyCpuSink`: `with_output`.
+//! Methods of `OriginalVerifier`: `new`, `open`, `unopened`, `bank` and 9 more.
 
 #[allow(unused_imports)]
 use super::*;

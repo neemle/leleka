@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqResidentArguments, impl Iq3NativeIntegerArguments, impl
-//! MmqQuantArguments, impl MmqArguments, impl MmqFixupArguments, impl MmqOriginalSwigluArguments.
+//! Methods of `MmqResidentArguments`: `native_resident_d4`, `zero`, `finite`, `gather` and 1 more.
+//! Methods of `Iq3NativeIntegerArguments`: `dot`, `reduce`, `new`, `parameters`.
 
 #[allow(unused_imports)]
 use super::*;

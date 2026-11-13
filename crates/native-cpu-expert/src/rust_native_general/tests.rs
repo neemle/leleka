@@ -1,4 +1,4 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Unit tests of `rust_native_general`.
 
 use super::super::rust_simd::{Dispatch, avx2_ok, avx512_ok};
 use super::*;

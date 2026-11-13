@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn.
+//! Groups the submodules `qwen_chunk_txn_attention_sources`, `qwen_chunk_txn_begin`, `qwen_chunk_txn_ffn_after_atten...
+//! Split out of `chunk` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

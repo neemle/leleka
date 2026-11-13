@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn read_metadata_snapshot_with_architecture, fn
-//! validate_tokenizer_metadata, fn inspect, fn tensor_index, fn tensor_sha256, fn read_index.
+//! Methods of `SnapshotBuilder`: `read_entry`, `try_architecture`, `try_split`, `try_tokenizer` and 4 more.
+//! Functions: `read_metadata_snapshot_with_architecture`, `validate_tokenizer_metadata`, `check_tokenizer_shape`, `c...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, Cursor, Digest, File, HashSet, MetadataSnapshot, MetadataValue, Path, Read, Result, Seek, SeekFrom,
+    Sha256, Summary, TensorIndex, TokenizerMetadata, ensure_size, read_index_file,
+};
 
 /// Which optional groups of keys a snapshot read keeps.
 struct Wanted<'a> {

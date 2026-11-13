@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptDevice.
+//! Groups the submodules `gr_read_phases`, `inject_phases`, `original_prompt_device_apply_ple` and 8 more.
+//! Split out of `native_prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

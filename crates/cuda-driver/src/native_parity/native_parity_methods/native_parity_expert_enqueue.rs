@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl NativeParity.
+//! Methods of `NativeParity`: `new`, `idle`, `expert`, `old_kernels` and 9 more.
+//! Functions: `expert_head_args`, `old_iq_mmvq`, `scratch_slots`, `gate_up_args` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

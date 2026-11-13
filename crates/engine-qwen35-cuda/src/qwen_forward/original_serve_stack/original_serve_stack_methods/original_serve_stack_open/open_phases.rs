@@ -1,8 +1,15 @@
 //! Phases of `OriginalServeStack::open`, moved out of it by STRA-338 (size): each helper runs one step of the startup
 //! in the order `open` called it, with the same stage marks, notes and error context.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, CpuExpertPool, DenseWeightCache, DeviceRef, ExecutorOpening, KarPleCache, LoanTier, ModelBinding,
+    MoeWeightCache, OriginalDraftCheckpoint, OriginalExpertCache, OriginalNativeOutput, OriginalNativePenaltyHistory,
+    OriginalPrefillArena, OriginalPromptEmbedding, OriginalPromptExecutor, OriginalSessionCheckpoint,
+    PLE_HISTORY_BYTES, PLE_SCRATCH_BYTES, PrefillLayoutOptions, PrefixServe, QwenSession, Rc, ResidencyState,
+    ServeConversation, ServeFailure, StackBlock, StackConfig, StackPoint, StackState, Weights, at, load_weights,
+    loan_ladder, open_executor, open_expert_cache, open_prefix, report_kernel_selection, share_rt_dense_roles,
+    vram_note,
+};
 use crate::qwen_forward::session::original_prompt::draft::OriginalDraftSession;
 
 /// What every phase of the startup reads: the binding, the context, the configuration and the prompt layout.

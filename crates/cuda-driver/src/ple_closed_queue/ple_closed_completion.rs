@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PleClosedCompletion, impl Context, impl PleClosedQueue.
+//! Methods of `PleClosedCompletion`: `numerical_refusal`, `into_parts`. Methods of `Context`: `ple_closed_queue`.
+//! Functions: `check_charge`.
 
 #[allow(unused_imports)]
 use super::*;

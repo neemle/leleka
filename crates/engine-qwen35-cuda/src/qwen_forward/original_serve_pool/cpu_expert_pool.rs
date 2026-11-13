@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl CpuExpertPool.
+//! Methods of `CpuExpertPool`: `run_entries`, `admit_rows`, `plan_group`, `run_direct` and 6 more.
+//! Functions: `legacy_batch`, `prepare_legacy_jobs`, `validate_legacy_job`, `compare_rows` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BATCH_ALLOWANCE, ComputeSample, CpuExpertPool, CpuMissWorkspace, Error, ExpertJob, GroupTraceInfo, GroupWork,
+    HIDDEN, JOBS_PER_BATCH, ModelBinding, MoeMatrixRole, OriginalVerifyCpuRows, OriginalVerifyCpuSink,
+    ResidentExpertBankSpan, Result, TOP_K, binding_error, borrow_experts, compute_into_sink, group_formats,
+    output_offset, plan_experts_where, runtime_error, scatter, selection, sink_result, window_trace,
+};
 
 /// One group of CPU expert entries: its input rows, the sink their outputs are written to and which entries the CPU
 /// owns (`None`: all).

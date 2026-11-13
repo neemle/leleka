@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn columns_pair, fn compare, fn clean_pair, fn refusal_case, fn refuse.
+//! Functions: `columns_pair`, `poisoned_image`, `compare_columns`, `note_qkv_refusal` and 4 more.
+//! Defines `ColumnsCase`, `ColumnsPoison`, `RetainedColumns`.
 
 #[allow(unused_imports)]
 use super::*;

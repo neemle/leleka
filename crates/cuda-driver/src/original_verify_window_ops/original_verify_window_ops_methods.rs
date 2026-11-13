@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyWindowOps.
+//! Methods of `OriginalVerifyWindowOps`: `side_gdn`, `issue_gdn_side`, `embed_stage_tokens`, `embed_broadcast` and 1...
+//! Split out of `window_ops` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

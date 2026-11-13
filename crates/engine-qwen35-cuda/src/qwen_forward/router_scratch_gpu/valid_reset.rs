@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn valid_reset, fn numeric.
+//! Methods of `Env`: `reset`, `project_refused`, `route_refused`, `project_refused_late`. Methods of `Held`: `release`.
+//! Functions: `valid_reset`, `stage_buffers`, `install_workspace`, `open_proof` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

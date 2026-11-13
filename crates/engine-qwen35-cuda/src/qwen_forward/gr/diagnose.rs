@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn diagnose, fn diagnose_extrema, impl GrScratch, impl
-//! Drop_for_GrScratch, impl GrRead.
+//! Methods of `GrScratch`: `new`, `new_identity`, `allocate_owned`, `buffer` and 5 more.
+//! Methods of `GrRead`: `ready`, `finish`. Implements `Drop for GrScratch`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GR_INJECT_BYTES, GR_OUTPUT_BYTES, GR_OWNED_DEVICE_BYTES,
+    GrPhase, GrRead, GrScratch, InjectedResidual, ModelBinding, Rc, RefCell, ResidualReady, Result, admit_budget,
+    driver_error, release_all, validate_streams,
+};
 
 pub(super) fn diagnose<T>(phase: GrPhase, result: Result<T>) -> Result<T> {
     result.inspect_err(|error| {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnFusedPrefix (2).
+//! Methods of `GdnFusedPrefix`: `step_norm`, `step_norm_handles`, `push_step_norm`, `fetch_candidate` and 8 more.
+//! Functions: `fetched_candidate`, `candidate_words`. Defines `DrainBuffers`, `Fenced`.
 
 #[allow(unused_imports)]
 use super::*;

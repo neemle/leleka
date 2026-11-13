@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gate_each, fn down_each, impl Default_for_SingleScratch, fn
-//! whole_single.
+//! Implements `Default for SingleScratch`. Functions: `gate_each`, `down_each`, `whole_single`.
+//! Split out of `rust_legacy` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

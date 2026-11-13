@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGraphResources_for_OriginalNativeEmbedRows.
+//! Implements `OriginalGraphResources for OriginalNativeEmbedRows`.
+//! Split out of `native_head` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

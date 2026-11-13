@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_ranked_profile, fn room_fits, fn oldest_weight, impl
-//! EncodedWeight, fn dual_layout, fn original_dual_layout ....
+//! Methods of `EncodedWeight`: `close`.
+//! Methods of `RoutedFiniteOwner`: `new`, `matches_context`, `is_failed`, `check_stage` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

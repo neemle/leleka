@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl ConversationCache.
+//! Methods of `ConversationCache`: `new`, `enabled`, `budget`, `slots` and 15 more. Functions: `deepest_key`.
+//! Split out of `cache` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CheckpointKey, ConversationCache, ConversationImageKey, ConversationKv, ConversationKvReuse, Match,
+    ParkedConversation, VecDeque, prefix_len,
+};
 
 /// The checkpoint with the most tokens (the first of them on a tie).
 fn deepest_key<'a>(keys: impl IntoIterator<Item = CheckpointKey<'a>>) -> Option<CheckpointKey<'a>> {

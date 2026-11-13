@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl PrefixConfig, fn admission_reading, fn wall_ms, fn lcp.
+//! Methods of `PrefixConfig`: `auto`, `validate`, `resolved_block`, `resolve_budget`.
+//! Functions: `admission_reading`, `lcp`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, PolicyParams, PrefixBudget, PrefixConfig, TailMode, budget};
 
 impl PrefixConfig {
     pub(crate) fn auto() -> Self {

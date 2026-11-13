@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward (2).
+//! Methods of `OriginalMtpFullForward`: `finite_tail`, `q8_tail`, `quant`, `mmvq` and 3 more.
+//! Functions: `second_mlp_entry`.
 
 #[allow(unused_imports)]
 use super::*;

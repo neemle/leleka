@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn prepare_gr_read_set, fn unload, fn ranges, fn ranges_layout, fn
-//! native_span.
+//! Functions: `prepare_gr_read_set`, `load_gr_missing`, `load_gr_entry`, `unload_gr_pending` and 12 more.
+//! Split out of `qwen_dispatch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

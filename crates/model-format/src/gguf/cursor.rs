@@ -1,7 +1,9 @@
-//! Moved out of the parent module by STRA-338: impl Cursor.
+//! Methods of `Cursor`: `new`, `with_test_capacity`, `position`, `skip` and 23 more.
+//! Split out of `gguf` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufRead, BufReader, Cursor, HashSet, MetadataValue, Read, Result, STREAM_BUFFER_BYTES, Seek, SeekFrom, value_width,
+};
 
 impl<R: Read + Seek> Cursor<R> {
     // Both parser entrypoints have already sought the same descriptor to zero.

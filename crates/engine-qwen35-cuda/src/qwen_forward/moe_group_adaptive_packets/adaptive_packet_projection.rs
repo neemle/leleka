@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_adaptive_packets.
+//! Functions: `project_adaptive_packets`.
+//! Split out of `adaptive_packets` to keep its files under the line limit.
 
 use super::super::direct_packets_fns::PacketRun;
 use super::super::packet_run_project_group_direct::DirectRun;

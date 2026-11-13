@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalCachePrefix, impl Context.
+//! Methods of `OriginalCachePrefix`: `completed_slot_span`.
+//! Methods of `Context`: `original_expert_cache_uniform`, `original_expert_cache_sized`.
 
 #[allow(unused_imports)]
 use super::*;

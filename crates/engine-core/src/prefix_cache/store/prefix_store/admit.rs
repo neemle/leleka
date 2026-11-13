@@ -1,8 +1,10 @@
 //! Admission to the store: `consider` decides whether a node is worth its bytes (making room if so), `insert` puts
 //! an admitted candidate in.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Block, ByteSize, CHAIN_SEED, Candidate, Consider, HashSet, KeptTail, Node, NodePayload, PrefixStore, Reject,
+    Scored, Tail, chain_step,
+};
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// Note a rejection and report it.

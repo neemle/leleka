@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn required_path.
+//! Functions: `required_path`.
+//! Split out of `original_serve_replay` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

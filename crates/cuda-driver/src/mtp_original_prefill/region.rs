@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Region, impl Context.
+//! Methods of `Region`: `new`, `per_row`, `widths`, `handle` and 1 more. Methods of `Context`: `original_mtp_prefill`.
+//! Split out of `prefill` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,6 @@
 //! String type unions, unpublished calls, and the incremental parser.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Incremental, Segment, Value, json, parse_complete};
 
 /// Feeds `text` to the incremental parser one character at a time.
 fn stream_chars(tools: &[Value], text: &str) -> Vec<Segment> {

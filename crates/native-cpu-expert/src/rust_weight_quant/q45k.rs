@@ -1,8 +1,8 @@
-//! Moved out of the parent module by STRA-338: fn q45k, fn q6k, fn best_iq4.
+//! Functions: `q45k`, `q45k_search`, `q45k_weights`, `q45k_scales` and 7 more.
+//! Split out of `rust_weight_quant` to keep its files under the line limit.
 
 use super::nearest::{Qkx, Search, sum_sq};
-#[allow(unused_imports)]
-use super::*;
+use super::{EPS, h, nearest, pack_scale4, put_h, qkx, qp, qx, unpack_scale4};
 
 pub(super) fn q45k(five: bool, x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
     let nmax = if five { 31 } else { 15 };

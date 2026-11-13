@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_DirectTier, fn admit_eager, fn sink_result, fn
-//! native_cpu_error, fn selection.
+//! Implements `Drop for DirectTier`. Functions: `admit_eager`, `sink_result`, `native_cpu_error`, `selection`.
+//! Split out of `original_serve_pool` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DirectTier, Error, Result, TOP_K};
 
 impl Drop for DirectTier {
     fn drop(&mut self) {

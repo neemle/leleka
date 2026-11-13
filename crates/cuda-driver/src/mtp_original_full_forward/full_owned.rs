@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl FullOwned, impl Drop_for_FullOwned.
+//! Methods of `FullOwned`: `validate`, `validate_original`, `handle`, `original_handle` and 12 more.
+//! Implements `Drop for FullOwned`. Functions: `extra_slot`.
 
 #[allow(unused_imports)]
 use super::*;

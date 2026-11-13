@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: MTP_EXTENDED_ASSETS, MTP_S2_FULL_RECEIPT, MTP_S2_FULL_ASSETS, Storage,
-//! Arguments.
+//! Defines `Storage`, `Arguments`.
+//! MTP_EXTENDED_ASSETS, MTP_S2_FULL_RECEIPT, MTP_S2_FULL_ASSETS, Storage, Arguments.
 
 #[allow(unused_imports)]
 use super::*;

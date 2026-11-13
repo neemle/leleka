@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn expert_mlp, fn project_cached_gate_up, fn project_retained_gate_up,
-//! fn finish_cached_mlp.
+//! Functions: `expert_mlp`, `cached_expert_mlp`, `uncached_hidden`, `project_cached_gate_up` and 3 more.
+//! Split out of `moe_expert` to keep its files under the line limit.
 
 use super::expert_matrix_projection::{gate_up_dims, gate_up_prepared_format};
 #[allow(unused_imports)]

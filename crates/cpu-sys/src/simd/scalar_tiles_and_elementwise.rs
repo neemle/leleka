@@ -1,7 +1,8 @@
 //! Portable SwiGLU, f16 conversion, activation preparation, tile and quantize kernels.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActRef, Q8_0_BYTES, Q8rRef, WEIGHT_BIAS, dot_mxfp4_q8r_scalar, dot_q8_q8r_scalar, f16_to_f32, f32_to_f16, load_u16,
+};
 
 /// The gpt-oss expert activation ("swiglu-oai" in ggml): the gate is clamped from above, the linear
 /// part to `[-limit, limit]`, and `out = gate * sigmoid(alpha * gate) * (linear + 1)`.

@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl State, impl Shared, impl Drop_for_Ticket.
+//! Methods of `State`: `record_latency`, `cancel_queued`, `enqueue`, `release` and 5 more.
+//! Methods of `Shared`: `run`, `wait_for_ticket`, `check_expected_len`, `start` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AlignedBuf, Arc, Duration, Instant, Job, LATENCY_RING, MutexGuard, PAGE, PlannedRead, PleError, Shared, State,
+    Ticket, io, lock, read_full_at, thread,
+};
 
 impl State {
     pub(super) fn record_latency(&mut self, us: f64) {

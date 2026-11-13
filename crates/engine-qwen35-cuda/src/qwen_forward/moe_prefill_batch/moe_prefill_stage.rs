@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl MoePrefillStage.
+//! Methods of `MoePrefillStage`: `transient_bytes`, `route_shared_micro`, `combine_micro`.
+//! Split out of `moe_prefill_batch` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Buffers, CombineInput, CombineOperands, CombineWindow, Error, MIXED, MicroInputs, MoeBf16Profile, MoeMicroProducts,
+    MoePrefillStage, PrefillLoans, Result, WindowOperands, WindowReads, admit, assemble_products, check_combine_window,
+    combine_on_device, device_bytes, driver_error, f32_bytes, route_on_device, validate_micro,
+};
 
 impl MoePrefillStage {
     /// Exact per-window device owners; the genuine caller preflights cache

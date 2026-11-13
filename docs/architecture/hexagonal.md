@@ -156,7 +156,7 @@ chooses by its own logic, and a second family adds a second arm there.
 | purity | L0 to L2 use none of the `forbidden_in_pure` crates | `forbidden_in_pure` |
 | size ratchet | no `.rs` file over 400 lines; a file already over may not grow past its baseline entry; a shrunk file is reported stale | `max_lines`, baseline `oversize` |
 | mechanical file names | no new `.rs` file named by a mechanical split: `impl_*.rs`, `*_fn.rs`, `*_<N>.rs` / `*_<N>_<M>.rs` (a name must say what the module is and what it is for); the baseline lists the existing 964 files (`mechanical_names`) and an entry goes away when the file is renamed; `scripts/dev/rustsplit` now names the modules it creates after what they hold (`foo`, `thing_methods`, `display_for_thing`, `thing_methods_from_<method>`) and disambiguates with a word (`_more`), never a number | `mechanical_names`, baseline `mechanical_names` |
-| source ratchets | per-crate counts of `env-read`, `instant-now`, `path-include`, `process-global`, `dyn-trait` over production code in `src/`; a count may only fall | `source_patterns`, baseline `source` |
+| source ratchets | per-crate counts of `env-read`, `instant-now`, `path-include`, `process-global`, `dyn-trait`, `glob-super-import` (`use super::*;`) and `allow-unused-imports` (`#[allow(unused_imports)]`) over production code in `src/`; a count may only fall | `source_patterns`, baseline `source` |
 | baselined violations | none: the two `leleka-memory` dependencies (`libc`, `windows-sys`) were removed on 2026-11-13 by the `PageLocking` port and the `leleka-memory-os` adapter | baseline `violations` |
 
 Commands: `python scripts/check-architecture.py` (0 errors expected), `--report` (layer graph, oversize census, ratchets), `--update-baseline`
@@ -203,6 +203,8 @@ from S13 the ratchets count production code only, and the `path-include` pattern
 | `process-global` | 303 | 265 |
 | `dyn-trait` | 229 | 219 |
 | `path-include` | 205 | 231 (cause not analysed here) |
+
+Update of 2026-11-13 (`tech-debt.md`, debt register): layer violations 2 -> 0 (`leleka-memory` is pure; `leleka-memory-os` is the adapter), `process-global` 246 after the gate stopped counting names in `use` lists (the explicit imports of the pass would have raised it), `dyn-trait` 202, `env-read` 200, `instant-now` 188, `path-include` 234; two new ratchets, `glob-super-import` 1,136 and `allow-unused-imports` 1,590.
 
 Where the runtime went (oversize files and their lines, from the two baselines, and the ratchets per crate):
 

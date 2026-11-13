@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn staged_input_enabled.
+//! Functions: `staged_input_enabled`.
+//! Split out of `original_prompt` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

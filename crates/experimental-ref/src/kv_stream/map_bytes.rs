@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn map_bytes, fn kv_plan, fn align16, fn qsa_state_bytes, fn
-//! host_copy_bytes, fn check_resolve.
+//! Functions: `map_bytes`, `kv_plan`, `align16`, `qsa_state_bytes` and 2 more. Defines `StateCells`.
+//! Split out of `kv_stream` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CTL_INTS, KV_RESIDENT_MIN, KvFormat, KvPlan, PlanSwitches, QsaShapes, RT, STEP_BYTES, StreamError, StreamFormat,
+    StreamMode, kv_block_bytes, kv_pool_bytes,
+};
 
 
 /// `kv_stream_map_bytes`: five per-slot int arrays plus the control block.

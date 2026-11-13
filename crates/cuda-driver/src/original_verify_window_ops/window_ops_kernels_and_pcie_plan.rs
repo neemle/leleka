@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl WindowOps_for_OriginalVerifyWindowOps.
+//! Methods of `OriginalVerifyWindowOps`: `capture_finite_verdict`, `plan_copy_addresses`, `wait_plan_glue`, `copy_hi...
+//! Implements `WindowOps for OriginalVerifyWindowOps`. Functions: `pcie_fetch_launch`, `pcie_rebase_command`.
 
 #[allow(unused_imports)]
 use super::side_qsa_branches::QsaSideLayer;

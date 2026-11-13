@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeBatchPrefix.
+//! Groups the submodules `combine_stage`, `moe_batch_prefix_router_pack`, `shared_expert_projections`.
+//! Split out of `moe_prefill_batch` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache.
+//! Methods of `MoeWeightCache`: `routed_output_owner`, `uses_mapped_expert_source`, `ephemeral_routed_owner`, `route...
+//! Functions: `triplet_keys`, `adaptive_raw_triplet`.
 
 #[allow(unused_imports)]
 use super::*;

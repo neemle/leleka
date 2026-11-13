@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn parameter_value, fn repair_json, impl Lenient.
+//! Methods of `Lenient`: `peek`, `string`, `escape`, `unicode_escape` and 7 more.
+//! Functions: `parameter_value`, `repair_damaged`, `repair_quoted`, `string_union_keeps_text` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Kinds, Lenient, Map, Notes, Value};
 
 /// `lossy`: also repair what needs a guess (`Options::recovery`).
 pub(super) fn parameter_value(

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpRetainedPrefix, impl OriginalMtpRetainedFullWeights,
-//! impl TailLayout.
+//! Methods of `OriginalMtpRetainedPrefix`: `from_scalar`, `native`, `validate_context`, `check_roles` and 1 more.
+//! Methods of `OriginalMtpRetainedFullWeights`: `retain`, `validate_context`, `metadata_bytes`, `head_rows` and 2 more.
 
 #[allow(unused_imports)]
 use super::*;

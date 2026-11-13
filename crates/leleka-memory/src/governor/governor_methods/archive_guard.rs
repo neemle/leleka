@@ -2,8 +2,10 @@
 //! it), split out of [`Governor::guard_archive_extents`] and [`Governor::residency_tick`].
 #![cfg(all(target_os = "linux", target_pointer_width = "64"))]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Clock, GIB, Governor, Guarded, Instant, LockDecision, LockMode, LockOutcome, LockReport, MIB, Ordering, Policy,
+    Refusal, gib,
+};
 use crate::lock::{FdMapping, Residency, SharedPageLocking, Span, compact_piece, spans_bytes};
 
 /// What every lock report of one `guard_archive_extents` call shares.

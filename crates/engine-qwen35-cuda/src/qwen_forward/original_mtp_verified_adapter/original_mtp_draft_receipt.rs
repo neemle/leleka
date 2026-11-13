@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338.
+//! Methods of `OriginalMtpDraftReceipt`: `ids`, `probabilities`, `count`, `first_position` and 2 more.
+//! Methods of `OriginalVerifiedMtpReceipt`: `new`, `commit_origin_foreign`, `after_target_commit`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, ModelBinding, NativeHeadSelection, OriginalCommittedMtpReceipt, OriginalDraftSession,
+    OriginalMtpDraftReceipt, OriginalVerifiedMtpReceipt, OriginalVerifyWindow, QwenSession, Result, TargetStepOrigin,
+    TargetStepProduct, VerifiedWindow, driver_error,
+};
 
 impl<'ctx> OriginalMtpDraftReceipt<'ctx> {
     pub(in crate::qwen_forward) fn ids(&self) -> &[i32] {

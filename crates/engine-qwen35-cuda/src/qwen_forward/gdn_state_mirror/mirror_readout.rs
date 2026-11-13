@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MirrorReadout, impl Drop_for_MirrorReadout.
+//! Methods of `MirrorReadout`: `test_values`, `into_parts`, `same_owner`, `into_host`.
+//! Implements `Drop for MirrorReadout`.
 
 #[allow(unused_imports)]
 use super::*;

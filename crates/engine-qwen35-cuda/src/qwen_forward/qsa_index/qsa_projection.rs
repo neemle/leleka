@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn dispatch_projection, fn project_input_columns, fn project_input, fn
-//! project_input_numeric, fn project_cached_out, fn project_out_numeric ....
+//! Functions: `dispatch_projection`, `project_input`, `project_input_numeric`, `project_cached_out` and 4 more.
+//! Defines `QsaMatrixLayout`, `QsaLayerProjection`, `ProjectionSources`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bf16ProjectionShape, Cell, Context, DenseFormat, DenseWeightCache, DeviceBuffer, DriverError, Error, ModelBinding,
+    ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, QsaGated, QsaInputLease, QsaMatrixKind,
+    QsaMatrixRole, QsaWeights, Result, allocate, device_peak, download, driver_error, project, validate_values,
+};
 use crate::qwen_forward::gdn::LeaseClaim;
 
 /// The device shape of one QSA projection: the quantization kind of its matrix, the columns it reads and the rows it

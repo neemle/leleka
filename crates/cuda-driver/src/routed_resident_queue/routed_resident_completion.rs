@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RoutedResidentCompletion, impl Context.
+//! Methods of `RoutedResidentCompletion`: `numerical_refusal`, `completed_hidden`, `completed_down`.
+//! Methods of `Context`: `routed_resident_queue`.
 
 #[allow(unused_imports)]
 use super::*;

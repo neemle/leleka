@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl DraftCompletion, impl ServedWindow, impl OriginalServeEngine, impl
-//! OriginalDraftEngine_for_OriginalServeEngine, impl OriginalSpecEngine_for_OriginalServeEngine.
+//! Groups the submodules `original_serve_engine_original_spec_engine`, `serve_engine_draft_commit`.
+//! Split out of `original_serve_engine` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CommittedWindow, DraftCompletion, DraftLimits, DraftPick, DraftStage, Error, FirstStage, MAX_T,
+    OriginalDraftEngine, OriginalServeEngine, OriginalServePort, OriginalSpecEngine, Rc, Result, ServedWindow,
+    TargetSeedRow,
+};
 
 mod original_serve_engine_original_spec_engine;
 mod serve_engine_draft_commit;

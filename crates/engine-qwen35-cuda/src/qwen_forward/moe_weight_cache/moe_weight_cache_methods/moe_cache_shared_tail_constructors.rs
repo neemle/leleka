@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeWeightCache (2).
+//! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail`, `new_native_integer_iq3_mm...
+//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

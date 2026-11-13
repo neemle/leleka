@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn cmd_time.
+//! Methods of `LoadedCase`: `expert_bytes`. Methods of `TimeRun`: `prepare`, `write_report`, `finish`.
+//! Functions: `pin_and_probe`, `load_case`, `host_info`, `llc_for` and 7 more.
 
 #[allow(unused_imports)]
 use super::*;

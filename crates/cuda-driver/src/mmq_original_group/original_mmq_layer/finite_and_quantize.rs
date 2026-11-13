@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMmqLayer.
+//! Methods of `OriginalMmqLayer`: `bank`, `span`, `handle`, `reject_arena_alias` and 10 more.
+//! Split out of `original_mmq_layer` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

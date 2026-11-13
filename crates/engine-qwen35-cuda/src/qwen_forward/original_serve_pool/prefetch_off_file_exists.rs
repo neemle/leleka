@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn prefetch_off_file_exists, fn plan_experts, fn plan_experts_where, fn
-//! output_offset, fn scatter, impl PoolPath ....
+//! Methods of `PoolPath`: `from_env`.
+//! Functions: `prefetch_off_file_exists`, `plan_experts`, `plan_experts_where`, `plan_row` and 7 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    EXPERTS, Error, ExpertJob, HIDDEN, ModelBinding, MoeMatrixRole, MoeRoutedSourceScope, Opened, PoolPath,
+    ResidentExpertBankSpan, Result, TOP_K, binding_error, runtime_error, validate_triplet,
+};
 
 /// A bring-up file (`LELEKA_CPU_PREFETCH_OFF_FILE`, A/B inside one engine): while it exists the page-touch pass is
 /// skipped, whatever the policy says.

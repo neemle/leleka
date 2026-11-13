@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl InputStage, fn trace_ple, fn validate_ids, fn gather_ple.
+//! Methods of `InputStage`: `consume`, `consume_kar`, `consume_kar_deferred`, `ple_rows_ahead` and 3 more.
+//! Functions: `admit_kar_input`, `stage_new_embedding`, `window_ple_row`, `gather_window_rows` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Dimension, EMBEDDING_VALUES, Error, InputBindingError, InputError, InputReady, InputStage, ModelBinding,
+    Position, QwenStepTxn, ResidualStreams, Result, Stage, StagedInput, TokenId, VOCABULARY, binding_error,
+    gather_rows, hash, kar_cache,
+};
 
 /// A prompt token with the position it occupies in the transaction.
 #[derive(Clone, Copy)]

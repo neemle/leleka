@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Transport, impl Status.
+//! Methods of `Transport`: `alive`, `request`, `notify`, `close`. Methods of `Status`: `as_str`.
+//! Split out of `mcp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cancel, Duration, McpError, Status, Transport, Value};
 
 impl Transport {
     pub(super) fn alive(&self) -> bool {

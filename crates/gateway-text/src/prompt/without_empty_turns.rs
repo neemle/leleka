@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn without_empty_turns, fn render_with_images, fn render_via_template.
+//! Functions: `without_empty_turns`, `render_with_images`, `render_via_template`, `template_message` and 1 more.
+//! Split out of `prompt` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChatInput, Effort, Json, Message, Part, Plain, Role, chat_tool, keep_empty_turns, pinned, reference_render,
+    render_native,
+};
 
 /// The typed counterpart of [`without_empty_assistant_turns`].
 pub(super) fn without_empty_turns<'a>(messages: &[Message<'a>]) -> Vec<Message<'a>> {

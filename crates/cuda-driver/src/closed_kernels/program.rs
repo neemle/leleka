@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Program, fn admit_ptx, fn admit, fn s_gemv_entry_index, impl
-//! Slot, fn conforms ....
+//! Methods of `Program`: `name`, `ptx`, `pin`, `source` and 1 more. Methods of `Slot`: `kind`.
+//! Functions: `admit_ptx`, `admit`, `s_gemv_entry_index`, `conforms` and 5 more.
 
 #[allow(unused_imports)]
 use super::*;

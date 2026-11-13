@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MappedExpertBank (3).
+//! Methods of `MappedExpertBank`: `retain_uncertain`, `close`.
+//! Split out of `mapped_expert_bank_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

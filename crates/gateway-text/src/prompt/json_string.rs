@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn json_string, fn write_json, fn tojson, fn keep_empty_turns, fn
-//! content_text, fn content_has_image ....
+//! Functions: `json_string`, `short_escape`, `push_json_char`, `write_json` and 12 more.
+//! Split out of `prompt` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, ErrorKind, Json, Kwargs, State, Value, ValueKind, py_space, python_float};
 
 pub(super) fn json_string(text: &str, ensure_ascii: bool, out: &mut String) {
     out.push('"');

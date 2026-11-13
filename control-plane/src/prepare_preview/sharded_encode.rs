@@ -1,7 +1,10 @@
 //! Tensor-by-tensor encoding of the sharded preview (STRA-338 size-fn).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, File, MAX_TENSOR_ELEMENTS, Path, PreparedTensor, Sha256, SourceTensorRef, StagingDir, checked_offset,
+    decode_source_tensor, derived_mixed, encode_preview_tensor, f32_digest, gguf, open_shard, read_raw_tensor,
+    require_shard_unchanged, tensor_elements,
+};
 
 pub(super) struct ShardedEncoding {
     pub(super) prepared: Vec<PreparedTensor>,

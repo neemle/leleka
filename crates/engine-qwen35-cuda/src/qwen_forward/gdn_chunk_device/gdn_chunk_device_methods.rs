@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnChunkDevice.
+//! Groups the submodules `chunk_device_batch_compute`, `chunk_device_construction`, `chunk_device_finish_cleanup`.
+//! Split out of `chunk_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

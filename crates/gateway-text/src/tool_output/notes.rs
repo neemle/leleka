@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl Notes, impl std_fmt_Display, impl CodeState, fn
-//! stands_outside_code.
+//! Methods of `Notes`: `is_empty`, `absorb`. Methods of `CodeState`: `feed`, `close_line`, `at_opener`.
+//! Implements `Display for Notes`. Functions: `stands_outside_code`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CodeState, Notes};
 
 impl Notes {
     pub fn is_empty(&self) -> bool {

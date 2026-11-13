@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: impl ExpertPool (2), impl Drop_for_ExpertPool.
+//! Methods of `ExpertPool`: `split_headers`, `split_run`, `quantize_single`, `planar_multi_header` and 8 more.
+//! Implements `Drop for ExpertPool`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, ExpertPool, FF, H, Instant, Job, NativeFormat, NativeJobMulti, Ordering, PlanarJobMulti, Result};
 
 impl ExpertPool {
     pub(super) fn split_headers(&mut self, jobs: &[Job]) -> Result<()> {

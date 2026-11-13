@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl KarPleProfile, impl KarPleRowPacket, fn is_unlinked, fn
-//! is_unlinked, impl KarTrust, impl KarStartupRead.
+//! Methods of `KarPleProfile`: `new`, `with_total_rows`, `native_shard_sha256`.
+//! Methods of `KarPleRowPacket`: `payload`, `partition`.
 
 #[allow(unused_imports)]
 use super::*;

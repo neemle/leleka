@@ -4,8 +4,10 @@
 //! sec_uc143_production_orchestrator_rejects_fresh_split_faults_before_profile,
 //! sec_uc143_production_orchestrator_preserves_index_precedence_and_valid_continuation ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, BindingError, GlobalRole, LayerRole, Qwen4ExpArtifact, TensorIndex, TensorRole, TinyOwner,
+    bind_after_identity_error, failure, fixtures, miniature, snapshots, split_probe_owner,
+};
 
 type Inventory = [TensorIndex; 2];
 

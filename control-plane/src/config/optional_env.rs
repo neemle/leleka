@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn optional_env.
+//! Functions: `optional_env`.
+//! Split out of `config` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::env;
 
 pub(super) fn optional_env(name: &str) -> Result<Option<String>, env::VarError> {
     match env::var(name) {

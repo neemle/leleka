@@ -1,4 +1,4 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Unit tests of `rust_iq`.
 
 use super::super::rust_quant::q8_k;
 use super::*;

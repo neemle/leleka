@@ -4,8 +4,10 @@
 //! complete_1224_logical_manifest_matches_all_roles_locations_and_13_formats,
 //! typed_topology_retains_all_frozen_scalar_and_array_values ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeSet, BindingError, LayerRole, Meta, MetadataValue, PINNED_IDENTITIES, Qwen4ExpTopology, TensorRole, TinyOwner,
+    failure, fixtures, role, snapshots, validate,
+};
 
 #[test]
 fn production_identity_bytes_match_the_canonical_verified_shard_digests() {

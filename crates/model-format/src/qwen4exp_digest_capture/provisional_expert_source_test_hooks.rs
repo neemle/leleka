@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl ProvisionalExpertSource.
+//! Methods of `ProvisionalExpertSource`: `test_incremental_cells`, `test_remaining_commitment`, `test_observe_inner`...
+//! Split out of `digest_capture` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(test)]
+use super::{
+    IncrementalCapture, IncrementalTensor, ProvisionalExpertSource, ResidentExpertSourceError, TensorIndex,
+    VerifiedGgufFile, gguf,
+};
 
 #[cfg(test)]
 impl ProvisionalExpertSource {

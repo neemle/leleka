@@ -1,7 +1,6 @@
 //! Decoding ids to bytes and text through the per-id byte table.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{HashMap, Result, Tokenizer};
 
 /// The bytes of every token, flat, for decoding without a hash lookup per character.
 pub(super) struct DecodeTable {

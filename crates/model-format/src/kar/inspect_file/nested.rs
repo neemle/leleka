@@ -1,7 +1,6 @@
 //! The nested (storage class 0) record of the KAR directory: parameters, section layout and coded bits.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{round_up, u16_at, u32_at, u64_at};
 
 /// The group, plane count and padded element count of one nested tensor.
 pub(super) struct Nested {

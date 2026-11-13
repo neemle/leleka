@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGraphKey, impl OriginalGraphRegistry, impl
-//! Drop_for_OriginalGraphRegistry.
+//! Methods of `OriginalGraphKey`: `validate`, `policy`.
+//! Methods of `OriginalGraphRegistry`: `new`, `planned_metadata_bytes`, `metadata_bytes`, `captures` and 7 more.
 
 #[allow(unused_imports)]
 use super::*;

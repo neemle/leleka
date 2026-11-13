@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `execute_read`, `read_outputs`, `residual_bytes`, `allocate_all` and 10 more.
+//! Split out of `qwen_dispatch` to keep its files under the line limit.
 
 use super::*;
 use crate::{Driver, GrReadInputs, GrReadOutputs};

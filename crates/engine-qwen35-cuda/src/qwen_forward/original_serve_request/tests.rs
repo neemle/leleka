@@ -1,4 +1,4 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Unit tests of `original_serve_request`.
 
 use super::super::original_serve_engine::ServeStop;
 use super::*;

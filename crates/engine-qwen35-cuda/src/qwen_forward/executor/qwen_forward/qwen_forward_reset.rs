@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenForward (3).
+//! Methods of `QwenForward`: `reset`.
+//! Split out of `qwen_forward` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

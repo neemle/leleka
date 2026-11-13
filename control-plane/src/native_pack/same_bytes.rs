@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn same_bytes.
+//! Functions: `same_bytes`. Defines `FileRun`.
+//! Split out of `native_pack` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{File, Read, Result, Seek, SeekFrom};
 
 /// A byte run of a file: where it starts and how long it is.
 pub(super) struct FileRun<'a> {

@@ -1,7 +1,7 @@
-//! Moved out of the parent module by STRA-338: EventSender, GenerationStream, StreamError.
+//! Defines `EventSender`, `GenerationStream`, `StreamError`.
+//! EventSender, GenerationStream, StreamError.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, AtomicBool, GenerationEvent, Receiver, Sender, SyncSender};
 
 pub(super) enum EventSender {
     Unbounded(Sender<GenerationEvent>),

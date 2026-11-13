@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaIndexStage.
+//! Methods of `QsaIndexStage`: `prepare`, `prepare_projected`, `prepare_impl`, `prepare_host_rows` and 4 more.
+//! Methods of `QsaPrep`: `layer_projection`, `project`, `project_column`, `key_stage` and 5 more. Defines `QsaPrep`.
 
 #[allow(unused_imports)]
 use super::*;

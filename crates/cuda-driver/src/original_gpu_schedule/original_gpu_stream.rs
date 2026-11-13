@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGpuStream.
+//! Methods of `OriginalGpuStream`: `validate_context`, `is_failed`, `priority`, `query` and 9 more.
+//! Split out of `original_gpu_schedule` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

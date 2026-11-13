@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn float_reference, fn check_blob, fn check_q5_one, fn check_bf16.
+//! Functions: `float_reference`, `reference_shapes_ok`, `swiglu_hidden`, `project_down` and 21 more. Defines `Fail`.
+//! Split out of `rust_bench_frontend` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

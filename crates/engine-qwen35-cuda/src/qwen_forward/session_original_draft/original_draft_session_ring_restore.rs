@@ -1,8 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl OriginalDraftSession (2), impl OriginalDraftPublication, impl
-//! Drop_for_OriginalDraftSession.
+//! Methods of `OriginalDraftSession`: `with_mtp_current_ring`, `check_publication`, `prepare_publication`, `restore_...
+//! Methods of `OriginalDraftPublication`: `publish_validated`. Implements `Drop for OriginalDraftSession`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedDraftKv, DenseWeightCache, Error, ModelBinding, MtpInt8Snapshot, MtpOriginalInt8, OriginalDraftCheckpoint,
+    OriginalDraftPublication, OriginalDraftSession, OriginalPromptTxn, QwenSession, Result, TargetStepOrigin,
+    draft_driver_error, published_first_materialized,
+};
 
 impl<'ctx> OriginalDraftSession<'ctx> {
     /// A completed MTP receipt is valid only for the exact committed target

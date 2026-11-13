@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: impl StreamMap, fn ring_table, fn ring_restore, fn stage_from_host.
+//! Methods of `StreamMap`: `new`, `n_slots`, `reset`, `counters` and 11 more.
+//! Functions: `ring_table`, `ring_restore`, `stage_from_host`, `observed_order` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CTL_INTS, Counters, MissOrder, PoolSet, QsaShapes, RT, ResolveBatch, ResolveReport, RingSpan, StreamError,
+    StreamFormat, StreamMap, stream_runs,
+};
 
 impl StreamMap {
     /// `kv_stream_reset`: every block evicted, every slot free, counters zero.

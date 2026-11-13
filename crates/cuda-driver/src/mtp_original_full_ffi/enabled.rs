@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Methods of `Module`: `metadata_bytes`, `load`, `bind`, `load_entries` and 13 more.
+//! Implements `Drop for Library`, `Drop for Module`.
 
 use super::*;
 use crate::mtp_dense_kv::original_int8::abi::LaunchDims;

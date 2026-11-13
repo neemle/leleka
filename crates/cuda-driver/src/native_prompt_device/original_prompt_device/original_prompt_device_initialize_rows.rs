@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptDevice (2).
+//! Methods of `OriginalPromptDevice`: `initialize_rows`, `upload_initial`, `settle_upload`, `run`.
+//! Functions: `stage_rows`.
 
 #[allow(unused_imports)]
 use super::run_phases::RunBuffers;

@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn build_tables, fn parse_scaled_list, fn strtof_exact, fn parse_dir, fn
-//! parse_mode.
+//! Methods of `Sums`: `new`, `add_file`, `add_tensor`, `steer_layers`. Methods of `Steering`: `new`, `steer`.
+//! Functions: `build_tables`, `layer_bounds`, `single_layer`, `tables_summary` and 4 more. Defines `Sums`, `Steering`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Mode, Options, Tables, VectorFile, VectorTensor, strtol};
 
 /// `load_control_vectors`: `files` are `(label for messages, parsed file, scale)`.
 pub fn build_tables(

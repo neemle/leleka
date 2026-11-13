@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenSession, impl QwenSession.
+//! Methods of `QwenSession`: `note_mtp_failure`, `finish_mtp_device`, `new`, `for_binding` and 11 more.
+//! Functions: `layers_of_kind`.
 
 #[allow(unused_imports)]
 use super::*;

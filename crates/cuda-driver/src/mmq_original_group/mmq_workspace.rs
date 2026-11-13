@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqWorkspace.
+//! Methods of `MmqWorkspace`: `enable_original_expert_groups`, `enable_original_expert_group_arena`, `original_exper...
+//! Methods of `RoutePlan`: `new`.
 
 #[allow(unused_imports)]
 use super::*;

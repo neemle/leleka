@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_GrMicrobatchRead, fn decode.
+//! Implements `Drop for GrMicrobatchRead`. Functions: `decode`.
+//! Split out of `gr_batch_read` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn set_oracle_q8_zero, fn oracle_q8_zero_enabled, fn half, fn
-//! legacy_supported, impl Default_for_PlanarActivation, impl PlanarActivation ....
+//! Methods of `PlanarActivation`: `quantize`, `quantize_oracle`, `quantize_native`.
+//! Implements `Default for PlanarActivation`, `Default for PlanarScratch`.
 
 #[allow(unused_imports)]
 use super::*;

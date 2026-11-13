@@ -1,7 +1,11 @@
-//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (3).
+//! Methods of `QwenChunkTxn`: `verified_prefix_seed`, `verified_rows`, `select_verified_prefix`, `prefix_mismatch` a...
+//! Functions: `copy_streams`, `install_prefix`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkCommit, ChunkRowResidual, Dimension, Error, LayerId, ModelBinding, Position, PrefixState, QwenChunkTxn,
+    QwenSession, Rc, Result, STATE_CAPACITY, Stage, TargetStepProduct, TokenId, VerifiedDraftPublication,
+    VerifiedTargetPrefix, greedy_prefix,
+};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The source step is the target step just before this chunk; returns the seed it predicted.

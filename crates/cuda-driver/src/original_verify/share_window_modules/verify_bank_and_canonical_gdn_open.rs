@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn share_window_modules, fn admission, fn handle, fn admit, fn poison,
-//! fn transport ....
+//! Methods of `Context`: `original_verify_canonical_gdn`, `original_verify_bank`.
+//! Methods of `Canonical`: `upload_layers`, `reseed`, `allocated_bytes`, `validate_context` and 4 more.
 
 #[allow(unused_imports)]
 use super::*;

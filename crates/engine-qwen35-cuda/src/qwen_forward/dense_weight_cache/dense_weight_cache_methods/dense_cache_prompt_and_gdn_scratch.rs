@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DenseWeightCache (2).
+//! Methods of `DenseWeightCache`: `new_original_prompt_capacity`, `load_prompt_owners`, `load_prompt_workspaces`, `l...
+//! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

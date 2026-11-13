@@ -1,8 +1,8 @@
-//! Moved out of the parent module by STRA-338: fn qp, fn pack4, fn small, fn e8_half, fn ue4, fn pack_ue4.
+//! Functions: `qp`, `qp_scale`, `qp_error`, `qp_refine` and 15 more. Defines `Shape`.
+//! Split out of `rust_weight_quant` to keep its files under the line limit.
 
 use super::nearest::Qkx;
-#[allow(unused_imports)]
-use super::*;
+use super::{EPS, Kind, max_signed, nearest, put_h, qkx, qx};
 
 pub(in super::super) fn qp(x: &[f32], nmax: i32, l: &mut [u8], w: &[f32]) -> f32 {
     let mut max = 0.0;

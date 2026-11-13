@@ -1,7 +1,6 @@
 //! The `/metrics` document and the process uptime.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AppState, RECENT_REQUESTS, WorkerState};
 
 /// What one `/metrics` request reads from the process, once, so every block describes the same moment.
 struct Gathered {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Rng, fn f32_bytes, fn upload, fn h, fn download, fn run_all.
+//! Methods of `Rng`: `next`. Functions: `f32_bytes`, `upload`, `h`, `download` and 1 more.
+//! Split out of `gr_gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

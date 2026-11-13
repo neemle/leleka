@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn routed_source_descriptor, fn routed_source_role, impl
-//! MoeRoutedSourceScope, impl ModelBinding.
+//! Methods of `MoeRoutedSourceScope`: `validate_binding`, `descriptor`, `block`, `bank_span` and 2 more.
+//! Methods of `ModelBinding`: `with_moe_routed_source`, `check_members_select`, `open_routed_source`.
 
 #[allow(unused_imports)]
 use super::*;

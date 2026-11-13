@@ -1,7 +1,6 @@
 //! The 256-byte KAR header: its fields, and the bounded checks that run before any table is read.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{HEADER_BYTES, KarSummary, MAX_NAMES, MAX_TENSORS, RECORD_BYTES, crc32, u32_at, u64_at};
 
 /// The header fields `inspect_file` uses once the header checks passed.
 pub(super) struct KarHeader {

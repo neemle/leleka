@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (4).
+//! Methods of `Context`: `qsa_block_topk`, `qsa_attend`, `qsa_gate_f32`, `moe_swiglu_f32` and 15 more.
+//! Split out of `context` to keep its files under the line limit.
 
 use super::fixed_operands::{GdnConvResult, GdnGates, GdnQkv, GdnStepResult, PleConvResult, QsaPackedKv};
 #[allow(unused_imports)]

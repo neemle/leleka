@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Chain.
+//! Methods of `Chain`: `new`, `validate`, `set_verification_pool`, `return_fixed` and 15 more.
+//! Split out of `chain` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

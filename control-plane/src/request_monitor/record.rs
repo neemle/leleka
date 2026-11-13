@@ -1,7 +1,6 @@
 //! The per-request record of the monitor: first token time, output and reasoning text (clipped), usage.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Map, Record, Value, append_clipped, clipped, json, now_unix, seconds};
 
 /// The reasoning text of a delta or message: `reasoning_content`, else `reasoning`.
 fn reasoning_text(holder: &Value) -> Option<&str> {

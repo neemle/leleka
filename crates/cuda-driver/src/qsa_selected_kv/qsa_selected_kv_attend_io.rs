@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_QsaSelectedKvWorkspace, impl QsaSelectedKvProducts, fn
-//! owned_bytes, fn slot_bytes.
+//! Methods of `QsaSelectedKvProducts`: `width`, `generation`, `attend`.
+//! Methods of `QsaSelectedKvWorkspace`: `attend_io`, `check_attend_buffers`, `launch_attend`.
 
 #[allow(unused_imports)]
 use super::*;

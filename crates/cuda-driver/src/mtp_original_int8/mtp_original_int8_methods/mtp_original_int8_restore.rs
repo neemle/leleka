@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpOriginalInt8 (3).
+//! Methods of `MtpOriginalInt8`: `restore`, `begin_restore`, `restore_resident`, `write_host_pages` and 1 more.
+//! Functions: `page_shared`.
 
 #[allow(unused_imports)]
 use super::*;

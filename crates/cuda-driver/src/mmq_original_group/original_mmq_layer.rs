@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMmqLayer.
+//! Groups the submodules `finite_and_quantize`, `group_projection`, `original_mmq_layer_stage_experts`.
+//! Split out of `original_group` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

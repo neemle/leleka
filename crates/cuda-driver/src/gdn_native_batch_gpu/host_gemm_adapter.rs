@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl HostGemm, impl GdnGemm_for_HostGemm, fn upload, fn read, impl
-//! Fixture, fn mismatch.
+//! Methods of `HostGemm`: `run`, `poison_output`, `capture`. Methods of `Fixture`: `new`, `release`.
+//! Implements `GdnGemm for HostGemm`. Functions: `host_gemm`, `upload`, `read`, `mismatch`.
 
 #[allow(unused_imports)]
 use super::*;

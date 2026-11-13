@@ -1,7 +1,9 @@
 //! The route table: which handler serves which path, behind which middleware.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AppState, DefaultBodyLimit, Router, drain, get, health, lifecycle_status, metrics, middleware, post, ready,
+    responses, resume, status,
+};
 use axum::routing::MethodRouter;
 
 type Routes = Router<AppState>;

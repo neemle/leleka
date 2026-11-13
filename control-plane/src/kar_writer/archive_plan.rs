@@ -1,8 +1,10 @@
 //! Layout stage of the KAR writer: the string table, the placement of every
 //! section and the totals the header records.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    HashSet, NestedGeometry, NestedLayout, NestedSlices, Placed, SourceIdentity, Tensor, TensorData, nested_layout,
+    push_cstr, round_up, validate_nested_slices, validate_shape,
+};
 
 pub(super) struct Plan<'a> {
     pub(super) names: Vec<u8>,

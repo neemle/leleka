@@ -1,8 +1,7 @@
 //! The grouping steps of `plan_open` and `dispatch`: which experts the helper takes and how the entries
 //! are laid out per expert.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Dispatch, Group, RemotePlan};
 
 /// The first `slots` ranked experts that the primary does not hold and nobody has claimed, in rank order.
 pub(super) fn pick_unclaimed<F: Fn(i32, i32) -> bool + ?Sized>(

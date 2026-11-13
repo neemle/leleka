@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl NativeAttended, impl NativePromptAttentionBatch.
+//! Methods of `NativeAttended`: `identity`, `values`, `gate`, `validate` and 4 more.
+//! Methods of `NativePromptAttentionBatch`: `complete`, `owner`, `publish_row`, `locate` and 6 more.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::qsa_index::QsaPending;

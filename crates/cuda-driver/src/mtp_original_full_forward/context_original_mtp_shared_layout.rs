@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, impl Context.
+//! Methods of `Context`: `original_mtp_shared_layout`, `admit_layout_charge`, `original_mtp_shared_layout_device_byt...
+//! Functions: `shared_layout_charge`, `layout_setup`, `ring_assets_sealed`.
 
 #[allow(unused_imports)]
 use super::*;

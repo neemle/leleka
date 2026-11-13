@@ -1,8 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn plan_with_per_token, fn cli_pool, impl Plan, fn
-//! engine_resident_estimate.
+//! Methods of `Plan`: `to_text`.
+//! Functions: `over_pool`, `plan_with_per_token`, `cli_pool`, `indexer_layer_bytes` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Costs, EngineResidentEstimate, Geometry, KvFormat, KvShapes, Plan, PlanError, R, add, does_not_close,
+    kv_pool_bytes, mul, vram_pool_bytes,
+};
 
 /// The refusal when the KV and fixed bytes of `max_context` exceed the VRAM pool.
 fn over_pool(max_context: u64, need: u64, pool: u64) -> R<Plan> {

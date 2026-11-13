@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: ENABLE, Rng, Launch.
+//! Defines `Rng`, `Launch`.
+//! ENABLE, Rng, Launch.
 
 #[allow(unused_imports)]
 use super::*;

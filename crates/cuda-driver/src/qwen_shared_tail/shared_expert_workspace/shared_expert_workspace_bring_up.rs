@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SharedExpertWorkspace.
+//! Methods of `SharedExpertWorkspace`: `new`, `init_resources`, `load_kernels`, `allocated_bytes` and 6 more.
+//! Functions: `check_new`, `common_pair`, `projection_pairs`.
 
 #[allow(unused_imports)]
 use super::*;

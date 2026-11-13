@@ -1,7 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn for_each_chunk, fn read_into.
+//! Methods of `Shared`: `new`, `begin`.
+//! Functions: `for_each_chunk`, `span_file_len`, `run_readers`, `open_strategy` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALIGN, Aligned, AtomicU64, File, Instant, Mutex, Plan, Report, Shared, Strategy, evict, io, open_direct, read_full,
+    thread,
+};
 
 /// Read `file[start .. start + len]` in blocks on several threads and hand each block to `sink(absolute_offset,
 /// bytes)`.

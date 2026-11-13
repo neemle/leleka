@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptExecutor.
+//! Methods of `OriginalPromptExecutor`: `launch_committing_mtp`, `admit_launch`, `launch_origin`, `finish_committing...
+//! Split out of `original_mtp_verified_adapter` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AcceptedWindow, CompletedOriginalMtpDraft, DraftLaunch, DraftTarget, Error, ModelBinding, MtpDraftOwners,
+    NativeHeadSelection, OriginalCommittedMtpReceipt, OriginalLaunchedMtpDraft, OriginalMtpDraftReceipt,
+    OriginalPromptExecutor, OriginalVerifyWindow, QwenSession, RepeatRowWindow, Result, SamplerParams,
+    TargetStepOrigin, WindowOrigins, driver_error,
+};
 
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// generate.cpp's order without the host wait between them: the verifier commit of `accepted_row + 1` rows is
