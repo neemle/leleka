@@ -1,6 +1,6 @@
 {
   "name": "rtx3080-16g",
-  "description": "RTX 3080 Laptop class (sm_86, 16 GB VRAM, 24-48 GB RAM, typically WSL2). The KAR archive stays an ordinary read-only file (no 55 GB memfd), routed experts are served from the memory-mapped shards. Context 262144 (the owner's real work; measured natively under the workstation preset), prompt chunk and prefix-cache grid 6144 with prompt-end checkpoints (paired 256k sessions on this laptop, docs/laptop-vs-vanilla.md: prefill 110 -> 176-290 tok/s, TTFT sum 2,100+ s -> 998-1,083 s with the conversation cache and about 5 % more with the prefix cache as shipped, against vanilla's 1,248 s; 6144 changes the rounding order of the prompt path and has no quality gate yet). Experimental (docs/laptop-profile.md): measured on one laptop, no quality claim.",
+  "description": "RTX 3080 Laptop class (sm_86, 16 GB VRAM, 24-48 GB RAM, typically WSL2). The KAR archive stays an ordinary read-only file (no 55 GB memfd), routed experts are served from the memory-mapped shards. Context 262144 (the owner's real work; measured natively under the workstation preset), prompt chunk and prefix-cache grid 6144 with prompt-end checkpoints (paired 256k sessions on this laptop, docs/laptop-vs-vanilla.md: prefill 110 -> 176-290 tok/s, TTFT sum 2,100+ s -> 998-1,083 s with the conversation cache and about 5 % more with the prefix cache as shipped, against vanilla's 1,248 s; 6144 changes the rounding order of the prompt path and has no quality gate yet). Expert tier layout pinned to the global rank fill (engine_env LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=no, which is also the engine default: a pin, not a change). None of the other 5090 defaults is applied here: PCIe share 0.65, tail skip, swap bursts, PLE on chain and the sm_120 kernel switches are measured losses, lossy, unevidenced or inert on sm_86 (docs/laptop-profile.md \"Update 2026-11-13\"); the lossy route tail skip stays an opt-in key (LELEKA_ROUTE_TAIL_SKIP=7 in a copy of this profile). Experimental (docs/laptop-profile.md): measured on one laptop, no quality claim.",
   "select": {"sm_min": 80, "sm_max": 120, "vram_mib_min": 14000, "vram_mib_max": 24000},
   "gpu_budget_bytes": 16106127360,
   "context_tokens": 262144,
@@ -15,6 +15,6 @@
   "wsl_memory_gib": 32,
   "expert_profile": "data/expert-profile.bin",
   "expert_profile_sha256": "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf",
-  "engine_env": {},
+  "engine_env": {"LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER": "no"},
   "memory": {"prefix_cache_mib": "auto", "prefix_cache_tail": "prompt", "prefix_cache_block": 6144, "soft_floor_mib": 4096, "hard_floor_mib": 2048, "reserve_mib": 1024, "lock": "off", "heal": false}
 }

@@ -93,3 +93,30 @@ fn env_file_parser_handles_comments_and_quotes() {
     assert!(!env.contains_key("bad key"));
     assert!(!env.contains_key("export X"));
 }
+
+#[test]
+fn physical_cores_count_each_package_and_core_pair_once() {
+    let smt = |cpu: u32, core: u32| {
+        format!("processor	: {cpu}
+physical id	: 0
+core id		: {core}
+cpu cores	: 8
+
+")
+    };
+    let laptop: String = (0..16).map(|cpu| smt(cpu, cpu / 2)).collect();
+    assert_eq!(count_physical_cores(&laptop), 8, "8 cores, 2 threads each (the i9-11900H under WSL2)");
+    let two_packages = "physical id	: 0
+core id	: 0
+
+physical id	: 1
+core id	: 0
+";
+    assert_eq!(count_physical_cores(two_packages), 2, "the same core id in two packages is two cores");
+    assert_eq!(count_physical_cores("core id	: 3"), 1, "no trailing blank line, no package id");
+    assert_eq!(count_physical_cores("processor	: 0
+model name	: x
+
+"), 0, "no core ids: unknown");
+    assert_eq!(count_physical_cores(""), 0);
+}

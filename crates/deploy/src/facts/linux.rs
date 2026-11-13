@@ -53,6 +53,7 @@ pub fn probe(request: &ProbeRequest) -> Facts {
     facts.wsl = is_wsl(&read("/proc/version"));
     facts.memory = parse_meminfo(&read("/proc/meminfo"));
     facts.cpu_cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
+    facts.cpu_physical_cores = physical_cores_under_wsl(facts.wsl);
     facts.cgroup_memory_max = parse_cgroup_max(&read("/sys/fs/cgroup/memory.max"));
     facts.systemd_system = Path::new("/run/systemd/system").is_dir();
     facts.proc_fd = Path::new("/proc/self/fd").is_dir();
@@ -195,4 +196,10 @@ fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     path.metadata()
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Only under WSL2 (the 8-core laptop on route A) the CPU pool's workers must not outnumber the physical cores, as on
+/// native Windows; other Linux hosts keep their worker counts (the 5090 server is unchanged).
+fn physical_cores_under_wsl(wsl: bool) -> u32 {
+    if wsl { count_physical_cores(&read("/proc/cpuinfo")) } else { 0 }
 }

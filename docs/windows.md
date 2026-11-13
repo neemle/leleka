@@ -388,6 +388,19 @@ had 0.2 GiB available (engine 32 GiB resident): the machine runs at its memory l
 What the start check needs on this laptop: fixed footprint 29.4 GiB (the mapped working set is estimated at MemTotal/2 = 23.9 GiB, pinned K/V 3.1 GiB, pools) plus the floor and reserve
 (4 GiB with the lowered Windows floors). With less than about 34 GiB available the engine refuses to start and says so; close the browser and Docker Desktop first.
 
+### The three open fixes of 2026-10-25: status checked 2026-11-13 (code read, tests run, no GPU)
+
+| open fix | in the tree | where / test |
+| --- | --- | --- |
+| `up --native` said cuBLAS missing while `doctor` found it | done | `facts/windows.rs::probe_libraries` searches `--cublas-dir`, the binary folder, `%LOCALAPPDATA%\leleka\cublasin` (falls back to `%USERPROFILE%\AppData\Local`), `PATH`, System32; `preflight/cuda_libraries.rs` judges `cublas64_12.dll` / `cublasLt64_12.dll` from those facts (test `a_windows_laptop_is_judged_natively_with_dll_names_and_no_systemd_or_memfd`) |
+| greedy page-locked complement of the mapped bank | done | `resources/sizing.rs::plan_windows_mapped`: `resident_budget_gib = (available - desktop reserve - engine fixed) / GiB`, at most 24; 12 GiB reserve (`dedicated`) or 18 GiB (`workstation`); tests in `resources/tests/windows_presets.rs` |
+| `reconfigure` left the engine unusable on a starved host | done | `reconfigure_parts.rs`: `refuse_starved_host` refuses with a message before the old stack is closed; when the reopen and the rollback both fail the engine exits with code 70 two seconds after the reply and the supervisor restarts it (`exit_for_restart`). The exit path itself has no unit test (it ends the process); the refusal text is `starved_host_error` |
+
+One more gap found by the same audit and closed here: under WSL2 (route A) the planner did not know the physical cores, so the `workstation` preset asked for **12** CPU expert workers on the 8-core laptop,
+where native Windows gets 7 (the pool pins to the 7 physical cores left after the host thread and spins the other 5 unpinned, `docs/upstream-port-plan.md` row 2.3). `facts/linux.rs` now reads the
+distinct (`physical id`, `core id`) pairs of `/proc/cpuinfo` when it runs under WSL2 (other Linux hosts are unchanged, the 5090 server keeps its 15); `leleka up --dry-run --preset workstation` in WSL now plans 7
+workers (it said 12). Test `physical_cores_count_each_package_and_core_pair_once`.
+
 ### Workstation preset on Windows (planned, not yet measured)
 
 The laptop is also the owner's work machine (coding agent, IDE, browser), so it runs `--preset workstation`; the 5090 server runs `dedicated`. In the
