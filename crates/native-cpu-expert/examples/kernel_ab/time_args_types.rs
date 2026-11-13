@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: TimeArgs, TIME_FLAGS, Arena, Timed, Slice, Numbered ....
+//! Defines `TimeArgs`, `Arena`, `Timed` and 14 more.
+//! TimeArgs, TIME_FLAGS, Arena, Timed, Slice, Numbered ....
 
 #[allow(unused_imports)]
 use super::*;

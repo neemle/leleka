@@ -204,6 +204,8 @@ from S13 the ratchets count production code only, and the `path-include` pattern
 | `dyn-trait` | 229 | 219 |
 | `path-include` | 205 | 231 (cause not analysed here) |
 
+Update of 2026-11-13 (`tech-debt.md`, debt register): layer violations 2 -> 0 (`leleka-memory` is pure; `leleka-memory-os` is the adapter), `process-global` 246 after the gate stopped counting names in `use` lists (the explicit imports of the pass would have raised it), `dyn-trait` 202, `env-read` 200, `instant-now` 188, `path-include` 234; two new ratchets, `glob-super-import` 1,136 and `allow-unused-imports` 1,590.
+
 Where the runtime went (oversize files and their lines, from the two baselines, and the ratchets per crate):
 
 | Crate | oversize files / lines | `env-read` | `instant-now` | `process-global` | `dyn-trait` | `path-include` |

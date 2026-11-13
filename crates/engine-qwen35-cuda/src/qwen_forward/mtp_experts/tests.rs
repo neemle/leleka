@@ -1,4 +1,4 @@
-//! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
+//! Unit tests of this module (split out of its file; the test ids are unchanged).
 
 use super::*;
 fn fixture(rows: usize, blocks: usize, salt: u8) -> Vec<u8> {

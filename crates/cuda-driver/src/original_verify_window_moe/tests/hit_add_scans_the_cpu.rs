@@ -1,4 +1,4 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): hit_add_scans_the_cpu_and_gpu_hits_of_the_group,
+//! Tests of `tests` by topic: hit_add_scans_the_cpu_and_gpu_hits_of_the_group,
 //! batched_combine_is_one_launch_with_the_token_on_grid_y,
 //! per_row_combine_is_native_combine_per_token_or_the_legacy_kernel,
 //! plan_word_stays_inside_the_plan_span_and_the_two_groups.

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn run_regime, fn f32_bits_sha.
+//! Functions: `warm_up`, `regime_head`, `regime_json`, `run_regime` and 1 more.
+//! Split out of `kernel_ab` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

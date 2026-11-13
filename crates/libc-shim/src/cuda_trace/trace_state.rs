@@ -1,6 +1,6 @@
-//! The shared state of the CUDA launch trace and the Windows driver lookups its interposers use: the `LELEKA_BRINGUP_TRACE`
-//! switch, the event ring (`state`, `lock`), the host-callback completion tracking (`queue_callback`, `set_sync`) and the
-//! `nvcuda.dll` entry lookup with error text.
+//! The shared state of the CUDA launch trace and the Windows driver lookups its interposers use: the
+//! `LELEKA_BRINGUP_TRACE` switch, the event ring (`state`, `lock`), the host-callback completion tracking
+//! (`queue_callback`, `set_sync`) and the `nvcuda.dll` entry lookup with error text.
 
 use super::{
     CALLBACKS, CStr, DONE, Entry, GRAPH_LAUNCHES, GetModuleHandleA, GetProcAddress,

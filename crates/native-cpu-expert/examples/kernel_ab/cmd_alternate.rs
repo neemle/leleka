@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn cmd_alternate, fn usage.
+//! Methods of `AltRun`: `prepare`, `equality_phase`, `equality_for`, `batch_ctx` and 5 more.
+//! Functions: `kab_path`, `alt_paths`, `write_schedule`, `plan_run` and 3 more.
 
 use super::cmd_compare::mismatch_detail;
 #[allow(unused_imports)]

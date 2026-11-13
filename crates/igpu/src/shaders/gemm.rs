@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gemm, fn with_helpers.
+//! Methods of `Unrolled`: `new`, `cell`, `operands_and_scales`, `holes`.
+//! Functions: `gemm`, `store_cell`, `weight_holes`, `row_source_holes` and 3 more. Defines `Unrolled`.
 
 #[allow(unused_imports)]
 use super::*;

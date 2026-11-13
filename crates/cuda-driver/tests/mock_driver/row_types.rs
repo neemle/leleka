@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: Row, SCENARIOS, SCENARIO_FAILURES, WRONG_POP, COPY_POISON,
-//! VECTOR_EXECUTION_FAILURES ....
+//! Defines `Row`, `VectorFixture`.
+//! Row, SCENARIOS, SCENARIO_FAILURES, WRONG_POP, COPY_POISON, VECTOR_EXECUTION_FAILURES ....
 
 #[allow(unused_imports)]
 use super::*;

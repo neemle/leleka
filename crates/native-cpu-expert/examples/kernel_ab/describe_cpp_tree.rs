@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn describe_cpp_tree, fn parse_proc_json, impl Kind, fn side_stat, fn
-//! stat_json, fn tool_json ....
+//! Methods of `Kind`: `slug`.
+//! Functions: `describe_cpp_tree`, `parse_proc_json`, `proc_out`, `check_proc_json` and 13 more.
 
 #[allow(unused_imports)]
 use super::*;

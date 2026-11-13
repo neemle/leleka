@@ -1,5 +1,4 @@
 //! Methods of `OriginalMmqLayer`: `execute_original_copy_ring`, `copy_ring_preflight`, `copy_ring_same_spans`, `stre...
-//! Split out of `original_group` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

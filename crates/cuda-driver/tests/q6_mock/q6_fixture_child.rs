@@ -1,4 +1,4 @@
-//! Tests of q6_mock by topic (moved out of the test file by STRA-338): q6_fixture_child.
+//! Tests of `q6_mock` by topic: q6_fixture_child.
 
 #[allow(unused_imports)]
 use super::*;

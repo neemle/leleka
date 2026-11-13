@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn check_matvec_lengths, fn check_matvec_bad_length, fn
-//! check_matvec_error, fn matvec_poison_refusals, fn release_poisoned_fixture, fn check_poison_trace ....
+//! Functions: `check_matvec_lengths`, `check_matvec_bad_length`, `check_matvec_error`, `matvec_poison_refusals` and ...
+//! Split out of `mock_driver` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

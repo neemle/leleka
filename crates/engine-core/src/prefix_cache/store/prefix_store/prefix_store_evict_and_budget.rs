@@ -2,7 +2,7 @@
 //! Split out of `prefix_store` to keep its files under the line limit.
 
 use super::{ByteSize, Candidate, HashSet, Node, PrefixStore};
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 use super::HashMap;
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {

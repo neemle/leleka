@@ -1,4 +1,4 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): weight_sizes_are_the_original_tensor_shapes,
+//! Tests of `tests` by topic: weight_sizes_are_the_original_tensor_shapes,
 //! construction_refuses_unsupported_geometry_and_policy.
 
 #[allow(unused_imports)]

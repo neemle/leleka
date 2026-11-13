@@ -1,4 +1,4 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): qsa_new_literal_abi_scalar_order_and_geometry,
+//! Tests of `tests` by topic: qsa_new_literal_abi_scalar_order_and_geometry,
 //! qsa_new_position_block_boundaries_and_attention_width_refusals.
 
 #[allow(unused_imports)]

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: IN_MAGIC, OUT_MAGIC, IN_HEADER, OUT_HEADER, H, FF ....
+//! Defines `Refusal`, `Json`, `Parser` and 14 more.
+//! IN_MAGIC, OUT_MAGIC, IN_HEADER, OUT_HEADER, H, FF ....
 
 #[allow(unused_imports)]
 use super::*;

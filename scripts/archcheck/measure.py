@@ -97,7 +97,7 @@ def _after_block(lines, start):
 def count_patterns(packages, patterns):
     """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only
     (test files and modules declared under a test cfg are skipped)."""
-    compiled = [(p["id"], re.compile(p["regex"])) for p in patterns]
+    compiled = [(p["id"], re.compile(p["regex"]), bool(p.get("ignore_imports"))) for p in patterns]
     counts = {}
     for pkg in packages:
         for pid, n in _package_counts(pkg["dir"] / "src", compiled).items():
@@ -183,6 +183,10 @@ def _under_test_module(path, test_files):
     return False
 
 
+# a `use` statement of any length: a name in an import list is not a use of it (patterns with "ignore_imports")
+_USE_STATEMENT = re.compile(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use\b[^;]*;[ \t]*\n?")
+
+
 def _package_counts(src, compiled):
     totals = {}
     if not src.is_dir():
@@ -191,9 +195,11 @@ def _package_counts(src, compiled):
     for path in rust_files(src):
         if is_test_file(path, src) or _under_test_module(path, test_files):
             continue
-        rows = production_lines(_text(path))
-        for pid, rx in compiled:
-            n = sum(len(rx.findall(row)) for row in rows)
+        text = _text(path)
+        rows = production_lines(text)
+        rows_without_imports = production_lines(_USE_STATEMENT.sub("", text))
+        for pid, rx, ignore_imports in compiled:
+            n = sum(len(rx.findall(row)) for row in (rows_without_imports if ignore_imports else rows))
             if n:
                 totals[pid] = totals.get(pid, 0) + n
     return totals

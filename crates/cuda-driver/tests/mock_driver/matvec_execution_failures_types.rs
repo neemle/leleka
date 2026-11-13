@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: MATVEC_EXECUTION_FAILURES, MATVEC_POISON, MATVEC_ERRORS, MatvecFixture.
+//! Defines `MatvecFixture`.
+//! MATVEC_EXECUTION_FAILURES, MATVEC_POISON, MATVEC_ERRORS, MatvecFixture.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Impl, impl Proc, fn procs_for, fn cell_env, fn scrubbed_command, fn
-//! run_cell ....
+//! Methods of `Impl`: `name`. Methods of `Proc`: `name`, `parse`.
+//! Functions: `procs_for`, `cell_env`, `scrubbed_command`, `run_cell` and 11 more.
 
 #[allow(unused_imports)]
 use super::*;

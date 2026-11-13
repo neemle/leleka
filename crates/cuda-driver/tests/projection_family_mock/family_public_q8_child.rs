@@ -1,4 +1,4 @@
-//! Tests of projection_family_mock by topic (moved out of the test file by STRA-338): family_public_q8_child.
+//! Tests of `projection_family_mock` by topic: family_public_q8_child.
 
 #[allow(unused_imports)]
 use super::*;

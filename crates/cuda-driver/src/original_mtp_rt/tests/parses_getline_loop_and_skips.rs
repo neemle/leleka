@@ -1,4 +1,4 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): parses_getline_loop_and_skips_empty_lines,
+//! Tests of `tests` by topic: parses_getline_loop_and_skips_empty_lines,
 //! malformed_index_lines_carry_the_original_message, extent_validation_is_exact_and_bounded,
 //! required_names_are_checked_in_source_order_by_kind ....
 

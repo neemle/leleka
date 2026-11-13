@@ -1,4 +1,4 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): full_s2_bank_extent_and_output_refusals,
+//! Tests of `tests` by topic: full_s2_bank_extent_and_output_refusals,
 //! mtp_new_ninth_output_and_scale_extent_refuse, kar_ple_qualified_receipt_corruption_refuses_before_mutation,
 //! kar_ple_whole_spans_require_all_disjoint_allocations ....
 

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn trace, fn valid_context_trace, fn cuda_errors, fn run_fixture_case,
-//! fn scenario_command, fn scenario_failure ....
+//! Functions: `trace`, `valid_context_trace`, `cuda_errors`, `run_fixture_case` and 10 more.
+//! Split out of `mock_driver` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

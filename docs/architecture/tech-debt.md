@@ -30,7 +30,7 @@ text is built from the same `io::Error`); the page-locking calls are per archive
 (`lock` no longer opts in) and runs under Miri in full. Gate: `forbidden-dep` entries gone from `architecture-baseline.json`; `leleka-memory-os` is in
 `ci-coverage.json` and the product test and Clippy lists.
 
-### (c) Files left by the mechanical splits (@@C_STATE@@)
+### (c) Files left by the mechanical splits (headers 1,111 -> 0, glob imports 1,465 -> 961)
 
 Start of the pass (main `fc79029eb`): 1,111 `.rs` files whose header said "Moved out of the parent module by STRA-338: fn a, fn b ..." and 1,465 files
 carrying the pair `#[allow(unused_imports)] use super::*;` (3,576 `#[allow(unused_imports)]` in all, the other 2,100 or so on the `pub use child::name;`
@@ -52,13 +52,22 @@ What the pass did, by `scripts/dev/explicit_imports.py` (with `scripts/dev/rust_
 * **Safety.** No logic, signature or numeric code is touched: the diff of every file is the header and the `use` lines. The crates were checked with
   `cargo check --all-targets` and the tests of each crate ran; the engine identity pair is in the ledger (`scripts/e2e/codex/prefill/arch-debt/`).
 
-@@C_TABLE@@
+| Crate | "Moved out" headers | `#[allow(unused_imports)] use super::*;` files | What stays a glob |
+|---|---|---|---|
+| `cuda-driver` | 471 -> 0 | 564 -> 564 | all: the compile-and-prune loop reached a state it could not close (glob sources the tool cannot trace, `macro_rules!` and item-defining macro calls, 172 files under cfg-gated names, 17 under platform cfg); two attempts with the failing top-level modules excluded were interrupted by the laptop GPU stretch, so the crate got the doc headers only |
+| `engine-qwen35-cuda` | 343 -> 0 | 407 -> 236 | 127 platform cfg, 105 under cfg-gated names; `open_parts.rs` stays a glob on purpose (it is at the 400-line limit and the explicit list would put it over) |
+| `strata-control` | 66 -> 0 | 113 -> 22 | 5 platform cfg, 17 under cfg-gated names (the `responses` and `messages` trees) |
+| `leleka-model-format` | 54 -> 0 | 77 -> 10 | platform cfg (`bulk_read`, `gguf_resident`, `kar`) |
+| `leleka-native-cpu-expert` | 58 -> 0 | 62 -> 34 | 10 behind an `extern "C"` glob chain, the rest macro-defined names |
+| `leleka-engine-core`, `strata-desktop-core`, `leleka-gateway-text`, `leleka-memory`, `leleka-cuda-model`, `leleka-tokenizer`, `leleka-backend-api`, `leleka-context`, `leleka-serving-policy`, `leleka-obs`, `leleka-runtime-client`, `leleka-harmony`, `leleka-gateway-domain`, `leleka-npu-service`, `leleka-experimental-ref`, `leleka-deploy`, `leleka-libc-shim` | 114 -> 0 | 158 -> 14 | `leleka-context` 1, `leleka-experimental-ref` 5, `leleka-runtime-client` 8 |
+| `leleka-cpu-sys` | 4 -> 0 | 16 -> 13 | opaque glob chain, cfg-gated names |
+| `gptoss`, `igpu`, `gguf`, `gptoss-npu`, `openvino`, `cpu-worker`, `cpu-kernels`, `gpu-npu-worker`, `gptoss-igpu` | none | 74 -> 74 | not touched: the CPU/iGPU/NPU runtime is another stream's code and has no "Moved out" header; the tool works on them unchanged |
 
 Left as a glob, and why (counts above): a module under a `cfg(windows)`, `cfg(target_os = ...)` or `not(...)` platform attribute (the tool compiles on
 Linux only, so it cannot prove the explicit list there: 5 to 20 files a crate); a module whose parent chain declares names under a `cfg` attribute (an
 explicit import would need the same `cfg`); a glob that comes from a crate outside the module tree (`use libc::*` style, `opaque`). Next step for
 each: one author-side pass per crate, adding the cfg on the import or a platform-aware compile (a Windows `cargo check` for the crates that build there:
-`leleka-deploy`, `strata-control`, `leleka-model-format`); estimate half a day for the 170 `cuda-driver` files, an hour for the others.
+`leleka-deploy`, `strata-control`, `leleka-model-format`); estimate one to two days for `cuda-driver` (group by top-level module, bisect the failing group), an hour for each other crate.
 
 What is left of the owner's request in (c): the file names. They are descriptive in most places but still carry the split's function list
 (`governor_admit_and_relieve.rs`, `tokenizer_error_display_error.rs`, `gguf_bpe_methods.rs`); a rename needs a person who knows the responsibility, so it

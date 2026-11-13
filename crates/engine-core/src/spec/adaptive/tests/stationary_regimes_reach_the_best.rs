@@ -1,4 +1,4 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): stationary_regimes_reach_the_best_fixed_width,
+//! Tests of `tests` by topic: stationary_regimes_reach_the_best_fixed_width,
 //! it_widens_when_rows_are_cheap_and_narrows_when_they_are_not, it_follows_a_change_of_content_and_of_cost,
 //! reaction_to_a_switch_takes_tens_of_rounds_not_hundreds ....
 

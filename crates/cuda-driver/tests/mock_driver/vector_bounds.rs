@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn vector_bounds, fn vector_error, fn vector_poison_refusals, fn
-//! vector_expected, fn vector_success, fn vector_second_context ....
+//! Functions: `vector_bounds`, `vector_error`, `vector_poison_refusals`, `vector_expected` and 8 more.
+//! Split out of `mock_driver` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;
