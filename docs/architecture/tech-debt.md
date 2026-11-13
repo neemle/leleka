@@ -50,7 +50,7 @@ What the pass did, by `scripts/dev/explicit_imports.py` (with `scripts/dev/rust_
   only by `#[cfg(test)]` code gets a `#[cfg(test)] use`; a name used only with some cargo features stays under a narrow `#[allow(unused_imports)]` with a
   comment. A compile error reverts the file and every ancestor that still holds a glob, and the pass repeats until the crate compiles.
 * **Safety.** No logic, signature or numeric code is touched: the diff of every file is the header and the `use` lines. The crates were checked with
-  `cargo check --all-targets` and the tests of each crate ran; the engine identity pair is in the ledger (`scripts/e2e/codex/prefill/arch-debt/`).
+  `cargo check --all-targets` and the tests of each crate ran; the two-binary identity run (2057 of 2057 logprob rows and 1036 of 1036 draft lines bitwise identical, at 1 and at 15 CPU workers) is in `docs/experiments/step-ledger.md`.
 
 | Crate | "Moved out" headers | `#[allow(unused_imports)] use super::*;` files | What stays a glob |
 |---|---|---|---|
