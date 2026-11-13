@@ -30,7 +30,8 @@ use crate::qwen_forward::{
     original_serve_stack::{OriginalServeStack, PrefixBudget, PrefixConfig, StackConfig},
 };
 use leleka_memory::census::{Census, Tolerances, check_flat};
-use leleka_memory::{Admission, Governor, Level, RealProc, RequestShape};
+use leleka_memory::{Admission, Governor, Level, RequestShape};
+use leleka_memory_os::HostProc;
 use std::env;
 
 fn required_path(name: &str) -> PathBuf {
@@ -138,7 +139,7 @@ fn serve_one(
 }
 
 fn census(context: &leleka_cuda_driver::Context<'_>) -> Census {
-    let c = Census::take(&RealProc);
+    let c = Census::take(&HostProc::default());
     match context.memory_info() {
         Ok((free, total)) => c.with_device((total - free) as u64, context.allocated_bytes() as u64),
         Err(_) => c,

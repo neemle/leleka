@@ -6,7 +6,7 @@
 //! updates the level and publishes the report; status queries read the published text from [`published_report`].
 
 use crate::census::Census;
-use crate::host::{HostFacts, ProcSource, RealProc};
+use crate::host::{HostFacts, ProcSource};
 use crate::inventory::Inventory;
 use crate::ledger::Ledger;
 use crate::lock::{LockDecision, LockMode, LockOutcome};
@@ -175,6 +175,9 @@ struct Inner {
 #[derive(Clone)]
 pub struct Governor {
     inner: Arc<Inner>,
+    /// The page-locking adapter of the archive guard; `None` where the composition root installed none.
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    pages: Option<crate::lock::SharedPageLocking>,
 }
 
 static GLOBAL: OnceLock<Governor> = OnceLock::new();

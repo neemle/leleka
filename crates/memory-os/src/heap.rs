@@ -6,6 +6,7 @@
 //! is called after an eviction. On other allocators or platforms it does nothing.
 
 /// `LELEKA_MEMORY_NO_TRIM=1` turns `trim` into a no-op (for the A/B of what the trim buys).
+#[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
 fn trim_disabled() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OFF.get_or_init(|| std::env::var("LELEKA_MEMORY_NO_TRIM").is_ok_and(|v| v == "1"))

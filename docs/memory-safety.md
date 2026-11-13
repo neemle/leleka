@@ -292,7 +292,7 @@ cargo test -p leleka-engine-qwen35-cuda --lib original_serve_stack::prefix   # s
 cargo test -p leleka-deploy                              # profiles carry the memory section
 
 # swap A/B under real pressure, fenced into one cgroup (root; WSL2 or a test box)
-cargo build --release -p leleka-memory --example swap_ab
+cargo build --release -p leleka-memory-os --example swap_ab
 sudo ARMS="A B C" HOG_RELEASE=20 SWAP_AB_BIN=target/release/examples/swap_ab scripts/memory/swap_ab.sh \
      --memfd-mib 6144 --hog-mib 5120 --limit-mib 9216 --secs 60 --reader /path/to/a/12GiB/file
 

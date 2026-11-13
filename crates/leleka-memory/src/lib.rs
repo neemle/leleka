@@ -8,7 +8,6 @@
 
 pub mod census;
 pub mod governor;
-pub mod heap;
 pub mod host;
 pub mod inventory;
 pub mod ledger;

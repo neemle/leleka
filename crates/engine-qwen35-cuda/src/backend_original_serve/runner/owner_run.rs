@@ -2,6 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_memory::telemetry;
+use leleka_memory_os::HostProc;
 
 /// Open the stack, answer the load, then serve commands until unload/shutdown. Returns the unload reply
 /// target, as `serve_load` does after its loop.
@@ -15,7 +17,7 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
     let model = RecordedModel { artifact_digest: &loaded.descriptor.artifact_digest, files: &model_files };
     let (stack, mut workers) = open_run_stack(&binding, &context, &options, context_tokens, model)?;
     publish_open(&stack, shared, (&options, &model_files), (context_tokens, workers));
-    let _telemetry = leleka_memory::telemetry::start(gpu_probe(gpu_ordinal), Duration::from_secs(1));
+    let _telemetry = telemetry::start(gpu_probe(gpu_ordinal), Duration::from_secs(1), HostProc::default());
     let mut stack = Some(stack);
     if !announce(shared, reply, &loaded, &mut stack)? {
         drop(stack);

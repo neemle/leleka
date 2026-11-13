@@ -1,0 +1,29 @@
+[package]
+name = "leleka-memory-os"
+version = "0.1.0"
+description = "Operating-system adapters of the memory governor (page locking, glibc heap, Win32 host facts); the pure policy is leleka-memory"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-memory = { path = "../leleka-memory" }
+leleka-obs = { path = "../obs" }
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+libc = "=0.2.190"
+
+# Windows: the memory facts come from Win32 (GlobalMemoryStatusEx, GetProcessMemoryInfo, GetSystemTimes) and are rendered
+# in the /proc text formats the governor already parses (`leleka_memory::winproc`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
+# Unsafe is the point of this crate (system calls on addresses that are never dereferenced); every block carries a SAFETY
+# comment. The pure policy that decides when to call them is in leleka-memory, which denies unsafe code.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"

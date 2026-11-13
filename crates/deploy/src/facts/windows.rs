@@ -1,7 +1,8 @@
 //! Windows probe of the host facts: nvidia-smi, memory, ports and the CUDA libraries on PATH.
 
 use super::*;
-use leleka_memory::{ProcSource, RealProc};
+use leleka_memory::ProcSource;
+use leleka_memory_os::HostProc;
 use std::{net::TcpListener, process::Command};
 
 fn nvidia_smi() -> Option<PathBuf> {
@@ -29,7 +30,7 @@ pub fn probe(request: &ProbeRequest) -> Facts {
     };
     // The memory governor's Win32 view, rendered as /proc/meminfo: available = available physical memory,
     // swap = commit limit - RAM (`leleka-memory/src/winproc.rs`).
-    facts.memory = RealProc
+    facts.memory = HostProc::default()
         .read("/proc/meminfo")
         .map(|text| parse_meminfo(&text))
         .unwrap_or_default();

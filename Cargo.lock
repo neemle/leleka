@@ -1313,6 +1313,7 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "leleka-memory",
+ "leleka-memory-os",
  "leleka-model-format",
  "leleka-obs",
  "rustix",
@@ -1350,6 +1351,7 @@ dependencies = [
  "leleka-engine-core",
  "leleka-experimental-ref",
  "leleka-memory",
+ "leleka-memory-os",
  "leleka-model-format",
  "leleka-native-cpu-expert",
  "leleka-obs",
@@ -1499,9 +1501,18 @@ name = "leleka-memory"
 version = "0.1.0"
 dependencies = [
  "leleka-obs",
- "libc",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "leleka-memory-os"
+version = "0.1.0"
+dependencies = [
+ "leleka-memory",
+ "leleka-obs",
+ "libc",
+ "serde",
  "windows-sys 0.61.2",
 ]
 

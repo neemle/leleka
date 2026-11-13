@@ -121,7 +121,7 @@ impl Mem<'_, '_> {
         self.governor.sample_now();
         let c = self.census();
         let facts = self.governor.probe();
-        let heap = leleka_memory::heap::stats().unwrap_or_default();
+        let heap = leleka_memory_os::heap::stats().unwrap_or_default();
         let prefix = self.stack.prefix_bytes() as u64;
         let row = tsv_row(t, run.req, &c, (&facts, &heap), prefix);
         run.tsv.push_str(&row.map(|v| v.to_string()).join("\t"));
@@ -138,7 +138,7 @@ fn tsv_row(
     t: u64,
     req: usize,
     c: &Census,
-    (facts, heap): (&leleka_memory::HostFacts, &leleka_memory::heap::HeapStats),
+    (facts, heap): (&leleka_memory::HostFacts, &leleka_memory_os::heap::HeapStats),
     prefix: u64,
 ) -> [u64; 21] {
     let mi = &facts.meminfo;
@@ -154,7 +154,7 @@ fn tsv_row(
     row
 }
 /// The point of the series: the request count and the values the slopes are fitted to.
-fn series_point(req: usize, c: &Census, heap: &leleka_memory::heap::HeapStats, prefix: u64) -> [f64; 12] {
+fn series_point(req: usize, c: &Census, heap: &leleka_memory_os::heap::HeapStats, prefix: u64) -> [f64; 12] {
     [
         req as f64,
         c.rss as f64,

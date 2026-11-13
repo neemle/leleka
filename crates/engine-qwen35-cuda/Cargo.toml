@@ -21,6 +21,7 @@ leleka-experimental-ref = { path = "../experimental-ref" }
 leleka-sampler-ref = { path = "../sampler-ref" }
 leleka-context = { path = "../context" }
 leleka-memory = { path = "../leleka-memory" }
+leleka-memory-os = { path = "../memory-os" }
 leleka-obs = { path = "../obs" }
 leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
 

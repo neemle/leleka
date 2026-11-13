@@ -138,41 +138,59 @@ impl Drop for Sampler {
     }
 }
 
-/// Start the once-a-second sampler over the real `/proc`. `gpu_probe` reads the device (NVML); `None` reports no GPU
-/// block.
-pub fn start(gpu_probe: Option<GpuProbe>, period: Duration) -> Sampler {
-    start_with_clock(gpu_probe, period, SystemClock)
+/// Start the once-a-second sampler over `host` (the real `/proc`, or the Win32 renderings on Windows). `gpu_probe`
+/// reads the device (NVML); `None` reports no GPU block.
+pub fn start(gpu_probe: Option<GpuProbe>, period: Duration, host: impl ProcSource + Send + 'static) -> Sampler {
+    start_with_clock(gpu_probe, period, SystemClock, host)
 }
 
 /// [`start`] with the monotonic readings of every tick taken from `clock`.
-pub fn start_with_clock(gpu_probe: Option<GpuProbe>, period: Duration, clock: impl Clock + Send + 'static) -> Sampler {
+pub fn start_with_clock(
+    gpu_probe: Option<GpuProbe>,
+    period: Duration,
+    clock: impl Clock + Send + 'static,
+    host: impl ProcSource + Send + 'static,
+) -> Sampler {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let spawned = std::thread::Builder::new()
         .name("leleka-telemetry".into())
-        .spawn(move || sample_until_stopped(&flag, gpu_probe, period, &clock));
+        .spawn(move || sample_until_stopped(&flag, gpu_probe, period, (&clock, &host)));
     if spawned.is_err() {
         stop.store(true, Ordering::Release);
     }
     Sampler { stop }
 }
 
-fn sample_until_stopped(flag: &AtomicBool, gpu_probe: Option<GpuProbe>, period: Duration, clock: &impl Clock) {
-    let src = RealProc;
+/// Cores worth of CPU and system busy percentage since the previous reading; the new reading replaces it.
+fn cpu_since_previous(
+    previous: &mut Option<(CpuReading, Instant)>,
+    reading: Option<CpuReading>,
+    now: Instant,
+) -> Option<(f64, f64)> {
+    let usage = match (&*previous, &reading) {
+        (Some((before, at)), Some(after)) => Some(cpu_usage(before, after, now.duration_since(*at))),
+        _ => None,
+    };
+    if let Some(reading) = reading {
+        *previous = Some((reading, now));
+    }
+    usage
+}
+
+fn sample_until_stopped(
+    flag: &AtomicBool,
+    gpu_probe: Option<GpuProbe>,
+    period: Duration,
+    (clock, src): (&impl Clock, &impl ProcSource),
+) {
     let began = clock.now();
     let cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
-    let mut previous = read_cpu(&src).map(|reading| (reading, clock.now()));
+    let mut previous = read_cpu(src).map(|reading| (reading, clock.now()));
     while !flag.load(Ordering::Acquire) {
         std::thread::sleep(period);
         let now = clock.now();
-        let reading = read_cpu(&src);
-        let cpu = match (&previous, &reading) {
-            (Some((before, at)), Some(after)) => Some(cpu_usage(before, after, now.duration_since(*at))),
-            _ => None,
-        };
-        if let Some(reading) = reading {
-            previous = Some((reading, now));
-        }
+        let cpu = cpu_since_previous(&mut previous, read_cpu(src), now);
         let measured = Measured {
             at: now,
             now_ms: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),

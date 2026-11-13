@@ -4,8 +4,8 @@
 //! * [`Level::Normal`]: caches grow under their budgets.
 //! * [`Level::Shed`]: the caches stop admitting and give memory back (prefix cache evicted, conversation checkpoints
 //!   dropped); requests are still served.
-//! * [`Level::Reject`]: new requests are refused with 503 `memory_pressure` and `Retry-After`; everything sheddable is
-//! shed.
+//! * [`Level::Reject`]: new requests are refused with 503 `memory_pressure` and `Retry-After`; everything sheddable
+//!   is shed.
 //!
 //! Unknown telemetry never reads as "plenty": a missing `MemAvailable` holds the level at `Shed`.
 
