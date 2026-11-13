@@ -18,6 +18,7 @@
 #   T   D + LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 and _ADAPT_SWAPS=48: the same swap throughput per round in bursts that fit under the draft (placement class)    TP  T + profile
 #   TW  D + LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 (swaps stay 96 per adaptation: twice the swap throughput; the "PW" arm of the 2026-11-12 slots/adapt A/B)    TWP  TW + profile
 #   C   the cumulative candidate: W + T (PLE rows on the chain, adapt every 2 rounds with up to 48 swaps)    CP  C + profile
+#   T1  D + _ADAPT_EVERY=1 + _ADAPT_SWAPS=48: a burst of 48 swaps after every round (twice the throughput of T, the same burst size)    T1P  T1 + profile
 #   DTR D + LELEKA_TRACE_DRAFT=1 (draft ids and probability bits)   WTR  W + the same trace (identity pair)
 set -uo pipefail
 PL=${PF_ROOT:-/data/leleka-e2e/prefill-latency}
@@ -102,6 +103,8 @@ for v in $VARS; do
     TWP) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_SERVE_PROFILE=1;;
     C) export LELEKA_PLE_ON_CHAIN=on LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48;;
     CP) export LELEKA_PLE_ON_CHAIN=on LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48 LELEKA_SERVE_PROFILE=1;;
+    T1) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=1 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48;;
+    T1P) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=1 LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS=48 LELEKA_SERVE_PROFILE=1;;
     DTR) export LELEKA_TRACE_DRAFT=1;;
     WTR) export LELEKA_PLE_ON_CHAIN=on LELEKA_TRACE_DRAFT=1;;
     *) echo "unknown variant $v"; continue;;
@@ -140,7 +143,7 @@ for v in $VARS; do
     D|DT|DP|DC|DCT|DTR) [ "$ONCHAIN" -eq 0 ] || BAD="$BAD ple-on-chain line in a control arm";;
     S|SP) [ "$SWAPOFF" -ge 1 ] || BAD="$BAD no swap-wait line";;
   esac
-  case $vb in T|TP|C|CP) [ "$TIER" = "every 2 rounds, up to 48 swaps" ] || BAD="$BAD tier [$TIER]";; TW|TWP) [ "$TIER" = "every 2 rounds, up to 96 swaps" ] || BAD="$BAD tier [$TIER]";; *) [ -z "$TIER" ] || [ "$TIER" = "every 4 rounds, up to 96 swaps" ] || BAD="$BAD tier [$TIER]";; esac   # releases before the line existed print none
+  case $vb in T|TP|C|CP) [ "$TIER" = "every 2 rounds, up to 48 swaps" ] || BAD="$BAD tier [$TIER]";; T1|T1P) [ "$TIER" = "every 1 rounds, up to 48 swaps" ] || BAD="$BAD tier [$TIER]";; TW|TWP) [ "$TIER" = "every 2 rounds, up to 96 swaps" ] || BAD="$BAD tier [$TIER]";; *) [ -z "$TIER" ] || [ "$TIER" = "every 4 rounds, up to 96 swaps" ] || BAD="$BAD tier [$TIER]";; esac   # releases before the line existed print none
   [ "$MISMATCH" -eq 0 ] || BAD="$BAD MISMATCH lines: $MISMATCH"
   if [ -n "$BAD" ]; then log "variant $v INVALID (arm guard):$BAD"; touch "$D/INVALID"; else log "variant $v arm guard ok: $META on_chain=$ONCHAIN verified=$VERIFIED swapoff=$SWAPOFF"; fi
   stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
