@@ -5,10 +5,7 @@
 //!
 //! The serve loop calls the `record_*` functions (a mutex-guarded struct, no allocation); one sampler thread reads
 //! `/proc` once a second and publishes. Everything that parses or computes is a pure function over fixtures.
-use crate::{
-    host::{ProcSource, RealProc},
-    procfs,
-};
+use crate::{host::ProcSource, procfs};
 use leleka_obs::time::{Clock, SystemClock};
 use serde::Serialize;
 use std::{

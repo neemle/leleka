@@ -4,7 +4,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::lock::{FdMapping, Residency, Span, compact_piece, raise_memlock_soft, spans_bytes};
+use crate::lock::{FdMapping, Residency, SharedPageLocking, Span, compact_piece, spans_bytes};
 
 /// What every lock report of one `guard_archive_extents` call shares.
 pub(super) struct ReportBase {
@@ -34,14 +34,18 @@ pub(super) fn check_extents(extents: Option<&[Span]>, len: u64) -> Result<(), Re
 /// shared mapping that could become writable (EPERM on kernels up to 5.15 when the description is read-write), and a
 /// read-only description can never become writable, so the mapping is allowed everywhere and is immutable by
 /// construction.
-pub(super) fn map_readonly_archive(fd: std::os::fd::BorrowedFd<'_>, len: u64) -> std::io::Result<FdMapping> {
+fn map_readonly_reopen(
+    pages: SharedPageLocking,
+    fd: std::os::fd::BorrowedFd<'_>,
+    len: u64,
+) -> std::io::Result<FdMapping> {
     use std::os::fd::{AsFd as _, AsRawFd as _};
     let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
     let file = std::fs::OpenOptions::new()
         .read(true)
         .open(path)
         .map_err(|e| std::io::Error::new(e.kind(), format!("cannot reopen the descriptor read-only: {e}")))?;
-    FdMapping::map_readonly(file.as_fd(), usize::try_from(len).unwrap_or(usize::MAX))
+    FdMapping::map_readonly(pages, file.as_fd(), usize::try_from(len).unwrap_or(usize::MAX))
 }
 
 /// The refusal of `LELEKA_MEMORY_LOCK=require` when the archive could not be locked.
@@ -78,6 +82,13 @@ impl Guarded {
 }
 
 impl Governor {
+    /// Map the archive descriptor through the installed page-locking adapter (an error when none was installed).
+    pub(super) fn map_readonly_archive(&self, fd: std::os::fd::BorrowedFd<'_>, len: u64) -> std::io::Result<FdMapping> {
+        let pages = self.pages.clone();
+        let pages = pages.ok_or_else(|| std::io::Error::other("no page-locking adapter was installed"))?;
+        map_readonly_reopen(pages, fd, len)
+    }
+
     /// The report of a lock attempt that mapped `mapping_bytes` of the archive.
     pub(super) fn lock_report(
         &self,
@@ -154,7 +165,7 @@ impl Governor {
         len: u64,
     ) -> LockOutcome {
         if let Some(to) = raise_soft_to
-            && let Err(e) = raise_memlock_soft(to)
+            && let Err(e) = mapping.raise_memlock_soft(to)
         {
             self.log(&format!("WARNING: could not raise the soft RLIMIT_MEMLOCK to {} MiB: {e}", to >> 20));
         }

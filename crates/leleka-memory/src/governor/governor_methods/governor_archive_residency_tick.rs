@@ -24,7 +24,7 @@ impl Governor {
         let extent_bytes = extents.map(crate::lock::spans_bytes);
         let base = archive_guard::ReportBase { mode, started, memlock: facts.memlock, extent_bytes };
         let decision = plan_lock(mode, resident, facts.memlock, &facts.status);
-        let mut mapping = match archive_guard::map_readonly_archive(fd, len) {
+        let mut mapping = match self.map_readonly_archive(fd, len) {
             Ok(m) => m,
             Err(e) => return self.unmapped_archive(&base, decision, &e),
         };

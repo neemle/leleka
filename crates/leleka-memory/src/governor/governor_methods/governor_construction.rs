@@ -48,12 +48,22 @@ impl Governor {
 
     /// A governor over any [`MemoryPressure`] and any clock: the composition root, and the way a test scripts both.
     pub fn with_parts(cfg: GovernorConfig, pressure: impl MemoryPressure + 'static, clock: AnyClock) -> Self {
-        Self { inner: Arc::new(Inner::new(cfg, pressure, clock)) }
+        Self {
+            inner: Arc::new(Inner::new(cfg, pressure, clock)),
+            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            pages: None,
+        }
     }
 
-    /// A governor over the real `/proc`.
-    pub fn real(cfg: GovernorConfig) -> Self {
-        Self::new(cfg, Arc::new(RealProc))
+    /// [`Self::with_parts`] plus the adapter that maps, locks and inspects the pages of the sealed archive.
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    pub fn with_page_locking(
+        cfg: GovernorConfig,
+        pressure: impl MemoryPressure + 'static,
+        clock: AnyClock,
+        pages: crate::lock::SharedPageLocking,
+    ) -> Self {
+        Self { pages: Some(pages), ..Self::with_parts(cfg, pressure, clock) }
     }
 
     /// Make this the process-wide governor (the first install wins; later ones are returned unchanged).

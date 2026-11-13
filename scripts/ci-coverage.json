@@ -12,6 +12,7 @@
   "leleka-model-format",
   "leleka-deploy",
   "leleka-memory",
+  "leleka-memory-os",
   "leleka-runtime-client",
   "leleka-gateway-text",
   "leleka-gateway-domain",

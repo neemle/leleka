@@ -15,6 +15,8 @@ use leleka_memory::lock::LockMode;
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 use leleka_memory::{Governor, GovernorConfig, Policy};
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+use leleka_memory_os::real_governor;
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 use std::sync::Arc;
@@ -74,7 +76,7 @@ fn open_governor(lock: LockMode, heal: bool) -> Governor {
     cfg.residency_every_ms = 1000;
     cfg.sample_interval_ms = 500;
     let _ = Policy::for_host(0, false);
-    Governor::real(cfg)
+    real_governor(cfg)
 }
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]

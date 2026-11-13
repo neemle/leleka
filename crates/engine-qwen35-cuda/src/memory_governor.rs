@@ -9,9 +9,10 @@ use crate::settings::{EnvSource, Settings};
 use leleka_backend_api::BackendError;
 use leleka_memory::ledger::{DeviceSample, OpenStage};
 use leleka_memory::{
-    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, RealProc, SamplerGuard,
+    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, SamplerGuard,
     Space, VramFacts, When,
 };
+use leleka_memory_os::{HostProc, real_governor};
 use std::sync::Mutex;
 
 mod page_cache;
@@ -70,14 +71,14 @@ pub(crate) fn install(laptop: bool, settings: &Settings) -> Result<&'static Gove
     if let Some(g) = Governor::global() {
         return Ok(g);
     }
-    let facts = HostFacts::probe(&RealProc);
+    let facts = HostFacts::probe(&HostProc::default());
     let total = facts.effective_total().unwrap_or(0);
     let cfg = GovernorConfig::from_env(total, laptop, &|k| settings.env().get(k)).map_err(|e| BackendError {
         code: leleka_backend_api::ErrorCode::InvalidRequest,
         message: e,
         retryable: false,
     })?;
-    let g = Governor::real(cfg).install();
+    let g = real_governor(cfg).install();
     let mut sampler = SAMPLER.lock().unwrap_or_else(|p| p.into_inner());
     if sampler.is_none() {
         *sampler = Some(g.spawn_sampler());

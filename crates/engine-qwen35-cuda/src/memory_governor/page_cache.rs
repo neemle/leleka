@@ -7,13 +7,13 @@ use super::*;
 /// sealed memfd into swap. Clean pages only, `POSIX_FADV_DONTNEED`; best effort.
 #[cfg(target_os = "linux")]
 pub(crate) fn drop_file_cache(paths: &[&std::path::Path]) {
-    let before = HostFacts::probe(&RealProc).meminfo.cached;
+    let before = HostFacts::probe(&HostProc::default()).meminfo.cached;
     for path in paths {
         if let Ok(file) = std::fs::File::open(path) {
             let _ = rustix::fs::fadvise(&file, 0, None, rustix::fs::Advice::DontNeed);
         }
     }
-    let after = HostFacts::probe(&RealProc).meminfo.cached;
+    let after = HostFacts::probe(&HostProc::default()).meminfo.cached;
     if let (Some(g), Some(b), Some(a)) = (Governor::global(), before, after) {
         g.log(&format!("page cache of the model shards released: {} MiB -> {} MiB cached", b >> 20, a >> 20));
     }

@@ -26,7 +26,7 @@ pub fn available_memory() -> Option<u64> {
     #[cfg(target_os = "windows")]
     {
         use leleka_memory::ProcSource;
-        let text = leleka_memory::RealProc.read("/proc/meminfo").ok()?;
+        let text = leleka_memory_os::HostProc::default().read("/proc/meminfo").ok()?;
         mem_available(text.as_bytes())
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn windows_renders_the_proc_meminfo_text_the_guards_parse() {
         use leleka_memory::ProcSource;
-        let text = leleka_memory::RealProc.read("/proc/meminfo").unwrap();
+        let text = leleka_memory_os::HostProc::default().read("/proc/meminfo").unwrap();
         let available = mem_available(text.as_bytes()).expect("MemAvailable");
         assert!(available > (64 << 20));
     }

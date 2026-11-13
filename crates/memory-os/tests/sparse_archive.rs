@@ -4,6 +4,7 @@
 #![allow(unsafe_code)]
 
 use leleka_memory::{Governor, GovernorConfig, governor::LockReport, lock::LockOutcome};
+use leleka_memory_os::real_governor;
 use std::os::fd::{AsFd, FromRawFd};
 use std::os::unix::fs::{FileExt, MetadataExt};
 
@@ -34,7 +35,7 @@ fn governor() -> Governor {
     cfg.lock_mode = leleka_memory::lock::LockMode::Try;
     cfg.heal = true;
     cfg.log = false;
-    Governor::real(cfg)
+    real_governor(cfg)
 }
 
 fn report(r: &Result<LockReport, leleka_memory::Refusal>) -> &LockReport {

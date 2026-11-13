@@ -61,7 +61,7 @@ fn read_meminfo() -> Result<String> {
     #[cfg(target_os = "windows")]
     {
         use leleka_memory::ProcSource;
-        leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)
+        leleka_memory_os::HostProc::default().read("/proc/meminfo").map_err(|_| Error::InputAllocation)
     }
 }
 fn memory_available() -> Result<u64> {

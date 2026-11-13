@@ -78,11 +78,14 @@ pub struct Residency {
 pub type Span = (u64, u64);
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-pub use sys::{FdMapping, raise_memlock_soft};
+pub use archive_mapping::FdMapping;
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+pub use page_locking::{PageLocking, SharedPageLocking};
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-#[allow(unsafe_code)]
-mod sys;
+mod archive_mapping;
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+mod page_locking;
 
 #[cfg(test)]
 mod tests;

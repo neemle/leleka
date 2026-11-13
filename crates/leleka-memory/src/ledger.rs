@@ -31,7 +31,7 @@ pub struct HostSample {
 }
 
 impl HostSample {
-    pub fn take(src: &dyn ProcSource) -> Self {
+    pub fn take(src: &(impl ProcSource + ?Sized)) -> Self {
         let f = HostFacts::probe(src);
         Self {
             rss: f.status.vm_rss.unwrap_or(0),

@@ -98,7 +98,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         if freed > 0 {
             // the freed blocks sit in the allocator's arenas until they are returned: without this the shed would
             // not move MemAvailable
-            leleka_memory::heap::trim();
+            leleka_memory_os::heap::trim();
         }
         freed
     }

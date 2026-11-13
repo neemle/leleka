@@ -101,7 +101,7 @@ impl Governor {
             return facts;
         }
         self.inner.trim.last_ms.store(now, Ordering::Release);
-        if !crate::winproc::trim_working_set() {
+        if !self.inner.src.trim_working_set() {
             return facts;
         }
         let after = self.probe();

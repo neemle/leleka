@@ -170,7 +170,7 @@ fn mem_available_bytes() -> u64 {
     #[cfg(target_os = "windows")]
     let meminfo = {
         use leleka_memory::ProcSource;
-        leleka_memory::RealProc.read("/proc/meminfo")
+        leleka_memory_os::HostProc::default().read("/proc/meminfo")
     };
     meminfo
         .ok()

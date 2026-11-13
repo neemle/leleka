@@ -6,7 +6,7 @@
 //! single files (`/proc/self/smaps`) through the same object.
 //!
 //! * [`ProcPressure`] is the adapter for production: `/proc` and `/sys` on Linux, the Win32 text renderings of
-//!   `winproc.rs` on Windows, parsed by [`HostFacts::probe`] exactly as before.
+//!   `winproc.rs` served by `leleka-memory-os` on Windows, parsed by [`HostFacts::probe`] exactly as before.
 //! * [`ScriptedPressure`] is the fixture: a list of readings handed out one per probe, the last one repeating, so a
 //!   test can play a rising, falling or flapping host without touching the real one.
 use crate::host::{FakeProc, HostFacts, ProcSource};
@@ -26,6 +26,9 @@ impl<T: ProcSource + ?Sized> ProcSource for std::sync::Arc<T> {
     fn count_entries(&self, path: &str) -> io::Result<usize> {
         (**self).count_entries(path)
     }
+    fn trim_working_set(&self) -> bool {
+        (**self).trim_working_set()
+    }
 }
 
 /// The real host, read through a [`ProcSource`] (`RealProc` in production).
@@ -38,6 +41,9 @@ impl<S: ProcSource> ProcSource for ProcPressure<S> {
     }
     fn count_entries(&self, path: &str) -> io::Result<usize> {
         self.0.count_entries(path)
+    }
+    fn trim_working_set(&self) -> bool {
+        self.0.trim_working_set()
     }
 }
 

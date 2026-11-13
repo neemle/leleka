@@ -12,13 +12,17 @@ pub trait ProcSource {
     fn read(&self, path: &str) -> io::Result<String>;
     /// Number of entries of a directory (`/proc/self/fd`, `/proc/self/task`).
     fn count_entries(&self, path: &str) -> io::Result<usize>;
+    /// Windows only: move the pages of this process's working set to the standby list so the host counts them as
+    /// available again; `true` when that was done. Hosts that read real `/proc` files have nothing to trim.
+    fn trim_working_set(&self) -> bool {
+        false
+    }
 }
 
-/// The real `/proc` and `/sys`.
+/// The real `/proc` and `/sys`, read as files (on Windows the files do not exist; `leleka-memory-os` answers there).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RealProc;
 
-#[cfg(not(windows))]
 impl ProcSource for RealProc {
     fn read(&self, path: &str) -> io::Result<String> {
         use std::io::Read;
@@ -29,17 +33,6 @@ impl ProcSource for RealProc {
     }
     fn count_entries(&self, path: &str) -> io::Result<usize> {
         Ok(std::fs::read_dir(path)?.count())
-    }
-}
-
-/// Windows has no /proc: the paths the governor reads are answered from Win32 in the same text formats (`winproc.rs`).
-#[cfg(windows)]
-impl ProcSource for RealProc {
-    fn read(&self, path: &str) -> io::Result<String> {
-        crate::winproc::read(path).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, path.to_owned()))
-    }
-    fn count_entries(&self, path: &str) -> io::Result<usize> {
-        Err(io::Error::new(io::ErrorKind::NotFound, path.to_owned()))
     }
 }
 
@@ -137,7 +130,7 @@ impl HostFacts {
     pub fn swap_free(&self) -> u64 {
         self.meminfo.swap_free.unwrap_or(0)
     }
-    pub fn probe(src: &dyn ProcSource) -> Self {
+    pub fn probe(src: &(impl ProcSource + ?Sized)) -> Self {
         let text = |p: &str| src.read(p).ok();
         let meminfo = text("/proc/meminfo").map(|t| procfs::parse_meminfo(&t)).unwrap_or_default();
         let status = text("/proc/self/status").map(|t| procfs::parse_status(&t)).unwrap_or_default();
@@ -167,7 +160,7 @@ impl HostFacts {
 
 /// The cgroup levels of this process, innermost first, ending at the root. `None` when cgroup v2 is not mounted or
 /// `/proc/self/cgroup` is not the unified hierarchy.
-fn probe_cgroup(src: &dyn ProcSource) -> Option<CgroupFacts> {
+fn probe_cgroup(src: &(impl ProcSource + ?Sized)) -> Option<CgroupFacts> {
     let text = src.read("/proc/self/cgroup").ok()?;
     // the unified hierarchy first; on a hybrid host (WSL2, older container hosts) the memory controller may still be a
     // v1 hierarchy, which is where the limit lives
@@ -254,7 +247,7 @@ fn level_v1(src: &(impl ProcSource + ?Sized), dir: &str) -> Option<CgroupLevel> 
 
 /// cgroup v1 `memory` controller: `limit_in_bytes` (a value near 2^63 means unlimited), `usage_in_bytes`, `memory.stat`
 /// and the `oom_kill` counter of `memory.oom_control`.
-fn probe_cgroup_v1(src: &dyn ProcSource, proc_cgroup: &str) -> Option<CgroupFacts> {
+fn probe_cgroup_v1(src: &(impl ProcSource + ?Sized), proc_cgroup: &str) -> Option<CgroupFacts> {
     const ROOT: &str = "/sys/fs/cgroup/memory";
     let rel = procfs::parse_cgroup_v1_memory_path(proc_cgroup)?;
     if escapes_root(&rel) {
@@ -288,7 +281,7 @@ fn level_v2(src: &(impl ProcSource + ?Sized), dir: &str) -> Option<CgroupLevel> 
     })
 }
 
-fn probe_cgroup_v2(src: &dyn ProcSource, rel: String) -> Option<CgroupFacts> {
+fn probe_cgroup_v2(src: &(impl ProcSource + ?Sized), rel: String) -> Option<CgroupFacts> {
     if escapes_root(&rel) {
         return None;
     }

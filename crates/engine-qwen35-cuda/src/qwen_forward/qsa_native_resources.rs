@@ -218,7 +218,7 @@ fn read_meminfo() -> Result<String> {
 #[cfg(target_os = "windows")]
 fn read_meminfo() -> Result<String> {
     use leleka_memory::ProcSource;
-    leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)
+    leleka_memory_os::HostProc::default().read("/proc/meminfo").map_err(|_| Error::InputAllocation)
 }
 /// `MemTotal` and `MemAvailable` in bytes; each must appear exactly once.
 fn meminfo_totals(text: &str) -> Result<(u64, u64)> {

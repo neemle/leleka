@@ -11,6 +11,25 @@ Crate names after S22: the sections below that say `leleka-runtime` describe cod
 `backend/` and `settings/` are relative to the new crate, and the ratchet keys read `...:leleka-engine-qwen35-cuda`. The layers, the ports and the
 numbers after S22 are on `docs/architecture/hexagonal.md`; the S19 to S22 section below says what the engine recut moved and what it left.
 
+## Debt register of the architecture rework (owner request 2026-11-13)
+
+The three debts the rework still carried, each with the state it was left in. Numbers are from `scripts/check-architecture.py`.
+
+### (a) Pure layer using OS crates: 2 violations -> 0 (done)
+
+`leleka-memory` (L1) depended on `libc` and `windows-sys`. It now owns the ports and no OS crate: `lock::PageLocking`
+(`mmap`/`mlock`/`mincore`/`madvise`/`munmap`/`setrlimit` over plain integer addresses, `SharedPageLocking` = `Arc<dyn PageLocking>`),
+`ProcSource::trim_working_set` (Windows working-set trim, default `false`) and the pure `winproc` text formatters; `FdMapping` keeps the
+bounds checks and lock bookkeeping, now safe Rust. The adapter is the new L3 crate `crates/memory-os` (`leleka-memory-os`): `LinuxPageLocking`,
+`WindowsProc` (Win32 facts as `/proc` text), `heap` (glibc `mallinfo2`/`malloc_trim`, moved verbatim with its `LELEKA_MEMORY_NO_TRIM` read),
+`HostProc` (the real host of this platform) and `real_governor(cfg)`, which the engine's `memory_governor::install` calls instead of
+`Governor::real` (removed: it had no page-locking adapter). `Governor::with_page_locking` is the composition point; without an adapter the archive
+guard reports `NotAttempted` exactly as a failed `mmap` does. `telemetry::start` takes the host as its third argument. The sparse-archive test and the
+`swap_ab` example moved to `memory-os` with the code they exercise. Behaviour is unchanged: same calls, same order, same messages (the `mlock: ...`
+text is built from the same `io::Error`); the page-locking calls are per archive guard and heal tick, not per token. `leleka-memory` is edge-free of `unsafe`
+(`lock` no longer opts in) and runs under Miri in full. Gate: `forbidden-dep` entries gone from `architecture-baseline.json`; `leleka-memory-os` is in
+`ci-coverage.json` and the product test and Clippy lists.
+
 ## crates/engine-qwen35-cuda `backend/` (formerly leleka-runtime; STRA-338 S5a, S5b)
 
 `backend.rs` (3797 lines) is a parent of 258 lines plus responsibility-named children. `serve_load` is decomposed

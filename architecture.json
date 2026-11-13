@@ -13,7 +13,7 @@
   ],
   "L2": ["leleka-gateway-domain", "leleka-engine-core"],
   "L3": [
-   "leleka-libc-shim", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
+   "leleka-libc-shim", "leleka-memory-os", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
    "leleka-gptoss-igpu", "leleka-gptoss-npu", "leleka-npu-service", "leleka-cpu-worker", "leleka-igpu-worker", "leleka-npu-worker",
    "leleka-gpu-npu-worker", "leleka-offline-tools", "leleka-runtime-client",
    "leleka-engine-fake",
@@ -41,7 +41,8 @@
   ["leleka-offline-tools", "leleka-model-format"],
   ["leleka-engine-qwen35-cuda", "leleka-cuda-driver"],
   ["leleka-engine-qwen35-cuda", "leleka-model-format"],
-  ["leleka-engine-qwen35-cuda", "leleka-native-cpu-expert"]
+  ["leleka-engine-qwen35-cuda", "leleka-native-cpu-expert"],
+  ["leleka-engine-qwen35-cuda", "leleka-memory-os"]
  ],
  "mechanical_names": {
   "why": "a module name must say what it is and what it is for; names left by mechanical splits (impl_*, *_fn, numbered) make the source hard to read",

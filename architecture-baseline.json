@@ -1,9 +1,6 @@
 {
  "_comment": "Debt that exists today. Every number may only fall (scripts/check-architecture.py --update-baseline refuses to raise one). Do not edit by hand; regenerate. Policy: architecture.json.",
- "violations": [
-  "forbidden-dep leleka-memory libc",
-  "forbidden-dep leleka-memory windows-sys"
- ],
+ "violations": [],
  "oversize": {},
  "source": {
   "dyn-trait:leleka-backend-api": 1,
@@ -20,7 +17,7 @@
   "dyn-trait:leleka-gptoss-igpu": 3,
   "dyn-trait:leleka-gptoss-npu": 3,
   "dyn-trait:leleka-gpu-npu-worker": 5,
-  "dyn-trait:leleka-memory": 17,
+  "dyn-trait:leleka-memory": 12,
   "dyn-trait:leleka-model-format": 8,
   "dyn-trait:leleka-tokenizer": 1,
   "dyn-trait:strata-control": 11,
@@ -37,7 +34,8 @@
   "env-read:leleka-gpu-npu-worker": 2,
   "env-read:leleka-igpu": 1,
   "env-read:leleka-libc-shim": 3,
-  "env-read:leleka-memory": 3,
+  "env-read:leleka-memory": 2,
+  "env-read:leleka-memory-os": 1,
   "env-read:leleka-model-format": 5,
   "env-read:leleka-native-cpu-expert": 19,
   "env-read:leleka-native-parity-bench": 1,
@@ -76,7 +74,8 @@
   "process-global:leleka-gateway-text": 5,
   "process-global:leleka-gptoss-npu": 3,
   "process-global:leleka-libc-shim": 13,
-  "process-global:leleka-memory": 10,
+  "process-global:leleka-memory": 8,
+  "process-global:leleka-memory-os": 2,
   "process-global:leleka-model-format": 8,
   "process-global:leleka-native-cpu-expert": 32,
   "process-global:leleka-obs": 7,
