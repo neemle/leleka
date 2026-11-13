@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context.
+//! Methods of `Context`: `original_gdn_prompt_device`, `original_gdn_prompt_device_with`.
+//! Split out of `prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

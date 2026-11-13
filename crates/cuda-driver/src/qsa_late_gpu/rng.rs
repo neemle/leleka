@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338.
+//! Methods of `Rng`: `next`. Functions: `upload`, `download`, `with_gpu`, `handle` and 8 more.
+//! Split out of `gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

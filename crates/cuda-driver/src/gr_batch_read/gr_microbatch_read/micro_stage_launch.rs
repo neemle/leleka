@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrMicrobatchRead (2).
+//! Methods of `GrMicrobatchRead`: `read`, `micro_kernels_guarded`, `micro_enqueue`, `micro_complete` and 6 more.
+//! Defines `MicroKernels`.
 
 #[allow(unused_imports)]
 use super::*;

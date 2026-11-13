@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn words, fn staging, impl GdnFusedT1, impl Drop_for_GdnFusedT1, impl
-//! GdnFusedT1, impl GdnFusedPrefix.
+//! Methods of `GdnFusedT1`: `close_inner`, `release_status`, `release_module`, `replay_state_from_products`.
+//! Methods of `GdnFusedPrefix`: `bind_replay`, `finish_device`. Implements `Drop for GdnFusedT1`.
 
 #[allow(unused_imports)]
 use super::*;

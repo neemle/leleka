@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn cases.
+//! Functions: `cases`, `load_case`, `check_metadata`, `check_geometry`. Defines `Shape`.
+//! Split out of `mmq_numeric_gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

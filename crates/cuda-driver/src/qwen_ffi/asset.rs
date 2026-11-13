@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn asset, impl Arguments, impl Drop_for_Arguments, fn sha256.
+//! Methods of `Arguments`: `new`, `with_layout`, `layout`, `operation` and 2 more. Implements `Drop for Arguments`.
+//! Functions: `asset`, `asset_group_0`, `asset_group_1`, `asset_group_2` and 10 more.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice.
+//! Methods of `OriginalQsaPromptDevice`: `device_bytes`, `new`, `is_failed`, `allocated_bytes` and 2 more.
+//! Split out of `prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::device_phases::{check_assets, index_for};

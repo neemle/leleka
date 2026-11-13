@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifier (4), impl Drop_for_OriginalVerifier.
+//! Methods of `OriginalVerifier`: `read_logit_rows`, `copy_logits`, `window_logprobs`, `window_logprobs_topk` and 7 ...
+//! Implements `Drop for OriginalVerifier`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnBatchPrefix (2).
+//! Methods of `GdnBatchPrefix`: `project_qkv`, `project_z`, `project_alpha_beta`, `push_ab_gemm` and 7 more.
+//! Split out of `gdn_batch_prefix` to keep its files under the line limit.
 
 use super::native_projection::{NativeProjection, ProjectionOperands};
 #[allow(unused_imports)]

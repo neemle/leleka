@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Operation, fn kar_ple_layout, fn bf16_layout, fn inspect_ptx, impl
-//! Asset, fn ple_asset ....
+//! Methods of `Operation`: `has_epsilon`.
+//! Methods of `Asset`: `validate`, `identity_admitted`, `receipt_complete`, `validate_with_memo`.
 
 #[allow(unused_imports)]
 use super::*;

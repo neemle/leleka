@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace, fn launch_label.
+//! Methods of `QsaPromptIndexWorkspace`: `replay_resident_prefix`, `replay_handles`, `upload_steps`, `check_replay` ...
+//! Functions: `replay_steps`, `replay_commands`, `replay_append`, `launch_label` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

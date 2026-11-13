@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalExpertCache.
+//! Implements `Drop for OriginalExpertCache`.
+//! Split out of `original_expert_cache` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

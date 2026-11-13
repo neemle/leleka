@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifier (3).
+//! Methods of `OriginalVerifier`: `pending_commit_event`, `wait_commit`, `complete_pending_commit`, `discard_window`...
+//! Split out of `schedule` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Methods of `Host`: `pattern`. Methods of `Rig`: `allocate`, `old_expected`, `products_step`, `candidate` and 8 more.
+//! Functions: `encode`, `read_pair`, `count_difference`, `allocate_all` and 4 more. Defines `Host`, `Rig`.
 
 use super::*;
 use crate::{Device, Driver, GdnGates, GdnQkv, GdnStepProducts, GdnStepResult};

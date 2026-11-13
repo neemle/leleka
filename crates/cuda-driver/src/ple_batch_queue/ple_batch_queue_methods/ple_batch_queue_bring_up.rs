@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PleBatchQueue.
+//! Methods of `PleBatchQueue`: `new`, `new_capacity`, `init_resources`, `load_modules` and 9 more.
+//! Functions: `batch_sizes`, `check_required`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStagerBatch, impl Drop_for_OriginalStagerBatch, impl
-//! OriginalStagerCompleted, impl OriginalFileExpertBlob, impl OriginalExpertStager, impl OriginalExpertStager.
+//! Methods of `OriginalStagerBatch`: `len`, `is_empty`, `issue`, `issue_target` and 3 more.
+//! Methods of `OriginalStagerCompleted`: `into_parts`. Implements `Drop for OriginalStagerBatch`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn words, fn check_slot_map, fn staging, impl MoePrefillBatch, impl
-//! Drop_for_MoePrefillBatch.
+//! Methods of `MoePrefillBatch`: `close_inner`, `retire_buffer`, `retire_module`.
+//! Implements `Drop for MoePrefillBatch`. Functions: `words`, `check_slot_map`, `staging`.
 
 #[allow(unused_imports)]
 use super::*;

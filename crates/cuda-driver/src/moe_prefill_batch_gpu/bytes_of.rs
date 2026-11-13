@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn bytes_of, fn words_of, fn halves_of, fn f16_bits, fn f16_value, fn
-//! bf_bits ....
+//! Methods of `HostGemm`: `run`, `poison_output`. Implements `GdnGemm for HostGemm`.
+//! Functions: `bytes_of`, `words_of`, `halves_of`, `f16_bits` and 13 more.
 
 #[allow(unused_imports)]
 use super::*;

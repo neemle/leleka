@@ -1,4 +1,4 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Unit tests of `ffi`.
 
 #[test]
 fn checked_subspan_refuses_empty_wrap_and_outside_allocation() {

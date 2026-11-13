@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptAttention (2), impl KernelPlan.
+//! Methods of `QsaPromptAttention`: `attend_kernel`, `ensure_plan`, `validate_stage`, `output_address` and 10 more.
+//! Methods of `KernelPlan`: `of`.
 
 #[allow(unused_imports)]
 use super::*;

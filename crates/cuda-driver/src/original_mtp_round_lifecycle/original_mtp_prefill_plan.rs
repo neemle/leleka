@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpPrefillPlan, fn public_step, impl
-//! Iterator_for_OriginalMtpPrefillActions, impl OriginalMtpResumePlan.
+//! Methods of `OriginalMtpPrefillPlan`: `residual`, `tokens`, `bulk_records`, `metadata_bytes` and 3 more.
+//! Methods of `OriginalMtpPrefillActions`: `group_action`, `bulk_action`, `mapped_action`.
 
 #[allow(unused_imports)]
 use super::*;

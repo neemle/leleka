@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpActor.
+//! Groups the submodules `draft_rounds`, `original_mtp_actor_adopt_loaded`.
+//! Split out of `loaded` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

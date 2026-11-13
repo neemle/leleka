@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (6).
+//! Methods of `GrChain`: `new`.
+//! Methods of `Context`: `gr_read_chain_queued`, `admit_gr_read`, `gr_stage`, `gr_run_chain` and 8 more.
 
 use super::fixed_operands::{GrReadInputs, GrReadOutputs};
 #[allow(unused_imports)]

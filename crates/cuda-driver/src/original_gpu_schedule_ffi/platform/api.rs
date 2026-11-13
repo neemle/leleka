@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api.
+//! Methods of `Api`: `load`, `stream_create`, `warm_callback_thread`, `warm_callback_thread` and 19 more.
+//! Functions: `symbol`.
 
 #[allow(unused_imports)]
 use super::*;

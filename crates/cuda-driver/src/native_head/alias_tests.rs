@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `payload`, `map_payload`, `alias_over`, `read_through_the_first_alias` and 3 more.
+//! Split out of `native_head` to keep its files under the line limit.
 
 use super::*;
 

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Selected, impl Drop_for_Selected.
+//! Methods of `Selected`: `from_prepared`, `provides`, `span`, `locate` and 10 more. Implements `Drop for Selected`.
+//! Functions: `main_span_index`.
 
 use super::cleanup_fns::{close_mapped, release_state};
 #[allow(unused_imports)]

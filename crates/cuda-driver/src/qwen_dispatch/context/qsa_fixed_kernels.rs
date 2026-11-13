@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (3).
+//! Methods of `Context`: `kar_ple_call`, `kar_ple_scatter`, `kar_ple_decode`, `qsa_call` and 11 more.
+//! Split out of `context` to keep its files under the line limit.
 
 use super::fixed_operands::{QsaIndexAppendSource, QsaPooledImage};
 #[allow(unused_imports)]

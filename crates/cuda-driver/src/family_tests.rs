@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Functions: `common_checked_geometry_matches_frozen_native_layouts`, `common_invalid_shapes_have_fixed_errors`, `q...
+//! Defines `QuantizeBuffers`.
 
 use super::*;
 const KINDS: [ProjectionKind; 10] = [

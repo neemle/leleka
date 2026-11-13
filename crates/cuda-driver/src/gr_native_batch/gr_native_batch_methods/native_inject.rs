@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrNativeBatch (3).
+//! Methods of `GrNativeBatch`: `inject`, `check_inject`, `stage_blocks`, `inject_args` and 6 more.
+//! Defines `StatusReset`.
 
 use super::native_command_drain::NativeDrain;
 #[allow(unused_imports)]

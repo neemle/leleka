@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn plan_expert_groups, fn plan_hit_add, fn plan_combine.
+//! Methods of `GroupPlan`: `new`, `launches`, `upstream_layout`, `swiglu_quant` and 4 more.
+//! Functions: `plan_expert_groups`, `group_kernels`, `fused_gate_up_entry`, `plan_hit_add` and 5 more.
 
 use super::super::down;
 #[allow(unused_imports)]

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyQsaJournal (2).
+//! Methods of `OriginalVerifyQsaJournal`: `capture_commit_layer`, `capture_commit_fused`, `fused_layers`, `fused_wor...
+//! Functions: `fused_io`. Defines `AppendPlan`, `LayerRows`, `AppendAddresses`.
 
 use super::original_verify_qsa_journal::{check_armed_window, image_addresses};
 #[allow(unused_imports)]

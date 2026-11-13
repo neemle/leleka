@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyGdnJournal, impl OriginalVerifyResources, impl
-//! resources_Sealed_for, impl OriginalGraphResources_for_OriginalVerifyResources, impl
-//! OriginalVerifyGraphResources_for_OriginalVerifyResources, impl crate_OriginalNativeHeadGraphResources_for ....
+//! Groups the submodules `original_verify_window`, `verify_gdn_fused_step`, `verify_gdn_journal_ladder_logits_scan` ...
+//! Split out of `original_verify` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: ASSETS.
+//! Items of the parent module.
+//! Split out of `symbols` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

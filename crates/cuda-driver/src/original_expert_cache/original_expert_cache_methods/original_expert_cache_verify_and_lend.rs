@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalExpertCache (4).
+//! Methods of `OriginalExpertCache`: `verify_slot`, `check_verify`, `compare_spans`, `completed_slot` and 9 more.
+//! Split out of `original_expert_cache_methods` to keep its files under the line limit.
 
 use super::original_expert_cache_open_and_slots::span_layer;
 #[allow(unused_imports)]

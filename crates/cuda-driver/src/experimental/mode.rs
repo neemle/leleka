@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Mode, impl OptIn, impl Program, impl fmt_Display_for, impl
-//! std_error_Error, impl From_for_ExperimentalError ....
+//! Methods of `Mode`: `name`, `bit`. Methods of `OptIn`: `with`, `is_enabled`, `is_empty`, `modes` and 2 more.
+//! Implements `Display for ExperimentalError`, `Error for ExperimentalError` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

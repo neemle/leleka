@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSampler.
+//! Methods of `OriginalSampler`: `new`, `unloaded`, `check_budget`, `allocate_and_load` and 11 more.
+//! Split out of `original_sampler_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

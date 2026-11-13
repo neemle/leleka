@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl NativeParity (2).
+//! Methods of `NativeParity`: `dequantize_expert_role`, `read_dequantized`, `embed_expert_gate`, `release_expert` an...
+//! Functions: `check_gate_rows`, `gate_embed_command`, `dequant_commands`, `q5_commands` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

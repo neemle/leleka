@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaMappedPrefix, impl OriginalQsaMappedAppend, impl
-//! QsaPromptKv, impl OriginalQsaMappedJournal.
+//! Methods of `OriginalQsaMappedPrefix`: `next_position`, `owner_id`, `validate_retained`.
+//! Methods of `OriginalQsaMappedAppend`: `rows`, `first_position`, `prefix_after`, `final_prefix`.
 
 #[allow(unused_imports)]
 use super::*;

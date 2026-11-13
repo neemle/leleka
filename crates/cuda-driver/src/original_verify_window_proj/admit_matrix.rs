@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn admit_matrix, impl OriginalVerifyProjBinding.
+//! Methods of `OriginalVerifyProjBinding`: `new`, `gdn_addrs`, `qsa_addrs`, `assets`. Functions: `admit_matrix`.
+//! Split out of `proj` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

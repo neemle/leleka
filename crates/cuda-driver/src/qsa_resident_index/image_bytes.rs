@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn image_bytes, impl Drop_for_Saved, impl OriginalQsaIndexCheckpoint,
-//! impl Context.
+//! Methods of `OriginalQsaIndexCheckpoint`: `next_position`, `device_bytes`, `validate_retained`.
+//! Methods of `Context`: `original_qsa_resident_index`. Implements `Drop for Saved`. Functions: `image_bytes`.
 
 #[allow(unused_imports)]
 use super::*;

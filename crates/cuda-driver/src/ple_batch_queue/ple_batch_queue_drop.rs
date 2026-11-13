@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_PleBatchQueue, impl Command, fn push, fn scan, fn staging,
-//! fn float_staging ....
+//! Methods of `Command`: `launch`. Methods of `ScanExtent`: `new`. Implements `Drop for PleBatchQueue`.
+//! Functions: `push`, `scan`, `staging`, `float_staging` and 2 more. Defines `ScanExtent`.
 
 #[allow(unused_imports)]
 use super::*;

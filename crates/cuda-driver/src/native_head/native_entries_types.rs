@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: NATIVE_ENTRIES.
+//! Items of the parent module.
+//! NATIVE_ENTRIES.
 
 #[allow(unused_imports)]
 use super::*;

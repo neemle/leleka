@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Methods of `Module`: `load`, `init`, `launch`, `close` and 1 more. Methods of `Arguments`: `pack`.
+//! Implements `Drop for Library`, `Drop for Module`.
 
 use super::*;
 use libc::{c_int, c_uint, c_void};

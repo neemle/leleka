@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyBank (2), impl OriginalVerifyRow, impl
-//! OriginalVerifyWindow, impl kernels_ArenaMap_for, impl resources_Sealed_for, impl
-//! OriginalGraphResources_for_OriginalVerifyGdnJournal.
+//! Methods of `OriginalVerifyBank`: `read_profile`, `doorbell_sequence`, `publish_empty_plan`, `zero_plan_header` an...
+//! Methods of `OriginalVerifyRow`: `position`, `validate_context`, `residual`.
 
 #[allow(unused_imports)]
 use super::*;

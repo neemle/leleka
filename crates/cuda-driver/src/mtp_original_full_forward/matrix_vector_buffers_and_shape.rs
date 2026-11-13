@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward.
+//! Defines `MatVecBuffers`, `MatVecShape`.
+//! Split out of `full_forward` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

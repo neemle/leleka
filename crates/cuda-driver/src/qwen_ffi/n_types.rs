@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: N, HC, H, Operation, OPERATIONS, QSA_OPERATIONS ....
+//! Defines `Operation`, `Layout`, `Receipt` and 2 more.
+//! N, HC, H, Operation, OPERATIONS, QSA_OPERATIONS ....
 
 #[allow(unused_imports)]
 use super::*;

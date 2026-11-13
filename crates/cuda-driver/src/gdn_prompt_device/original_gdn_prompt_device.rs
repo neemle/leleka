@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGdnPromptDevice.
+//! Groups the submodules `gdn_prompt_run_buffer_binder`, `original_gdn_prompt_device_admit_open`, `original_gdn_prom...
+//! Split out of `prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

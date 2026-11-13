@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrMicrobatchRead.
+//! Groups the submodules `gr_microbatch_read_inject`, `gr_microbatch_read_open`, `micro_stage_launch`.
+//! Split out of `gr_batch_read` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

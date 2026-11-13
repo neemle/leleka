@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn assets, fn cluster_assets, fn daily_assets, fn shared_attributes,
-//! impl OriginalVerifyQsaPolicy, impl QsaRope ....
+//! Methods of `OriginalVerifyQsaPolicy`: `mode17`, `validate`. Methods of `QsaRope`: `new`, `from_rope`, `is_identity`.
+//! Functions: `assets`, `cluster_assets`, `daily_assets`, `shared_attributes` and 4 more.
 
 #[allow(unused_imports)]
 use super::*;

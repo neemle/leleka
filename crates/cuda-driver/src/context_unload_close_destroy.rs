@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (6), impl Drop_for_Context, impl CurrentGuard, impl
-//! Drop_for_CurrentGuard.
+//! Methods of `Context`: `unload_projections`, `unload_projection_slot`, `unload_q5_kernels`, `unload_q6_kernels` an...
+//! Methods of `CurrentGuard`: `finish`, `restore`. Implements `Drop for Context`, `Drop for CurrentGuard`.
 
 #[allow(unused_imports)]
 use super::*;

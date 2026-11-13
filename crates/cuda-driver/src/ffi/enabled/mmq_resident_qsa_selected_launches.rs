@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api (3).
+//! Methods of `Api`: `launch_mmq_original_swiglu`, `load_mmq_resident`, `mmq_resident_function`, `launch_mmq_residen...
+//! Split out of `enabled` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

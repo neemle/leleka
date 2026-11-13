@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPleHistory, impl Drop_for_OriginalPleHistory, fn kernel, fn
-//! scan_ple, fn scan_gr, fn bytes ....
+//! Methods of `OriginalPleHistory`: `device`, `final_values`, `allocated_bytes`, `close` and 1 more.
+//! Methods of `LaunchGeometry`: `new`. Implements `Drop for OriginalPleHistory`.
 
 #[allow(unused_imports)]
 use super::*;

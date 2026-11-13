@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace (2).
+//! Methods of `QsaPromptIndexWorkspace`: `append_select_inner`, `check_select_inputs`, `select_bounds_ok`, `admit_ou...
+//! Functions: `release_outputs`, `select_lengths_ok`. Defines `Outputs`.
 
 #[allow(unused_imports)]
 use super::*;

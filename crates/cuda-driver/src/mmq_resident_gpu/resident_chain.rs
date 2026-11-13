@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn chain, fn witness, impl LivePacketAlias.
+//! Methods of `LivePacketAlias`: `new`, `buffer`.
+//! Functions: `chain_baseline`, `chain`, `chain_hidden_checks`, `chain_slot_checks` and 8 more.
 
 #[allow(unused_imports)]
 use super::*;

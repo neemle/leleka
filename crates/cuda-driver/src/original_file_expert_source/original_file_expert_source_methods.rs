@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalFileExpertSource.
+//! Groups the submodules `build_phases`, `file_expert_source_cache_complement`, `file_expert_source_prefetch` and 3 ...
+//! Split out of `original_file_expert_source` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

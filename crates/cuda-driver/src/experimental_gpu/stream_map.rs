@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl StreamMap, impl Call, fn failure.
+//! Methods of `StreamMap`: `bind`. Methods of `Call`: `pointer`, `ro`, `rw`, `ro_at` and 7 more. Functions: `failure`.
+//! Split out of `experimental_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

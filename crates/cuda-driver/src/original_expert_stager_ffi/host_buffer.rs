@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl HostBuffer, impl CopyJob, impl ExpertFileMap, impl
-//! Drop_for_ExpertFileMap, impl CopyJob.
+//! Methods of `HostBuffer`: `pinned`, `capacity`, `slot`.
+//! Methods of `CopyJob`: `from_slices`, `bytes`, `copy_to`, `copy_segment` and 1 more.
 
 #[allow(unused_imports)]
 use super::*;

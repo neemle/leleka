@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_OriginalResidentOptions, impl OriginalResidentOptions,
-//! fn atoi, fn key, fn vec_filled, impl OriginalFileSourceBlob ....
+//! Methods of `OriginalResidentOptions`: `from_environment`.
+//! Methods of `OriginalFileSourceBlob`: `bytes`, `layer`, `expert`, `source_digest` and 6 more.
 
 #[allow(unused_imports)]
 use super::*;

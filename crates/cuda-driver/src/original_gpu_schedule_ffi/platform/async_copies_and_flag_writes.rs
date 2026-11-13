@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api (2).
+//! Methods of `Api`: `copy_h2d`, `copy_h2d_many`, `copy_h2d_batched`, `can_write_u32` and 3 more.
+//! Split out of `platform` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

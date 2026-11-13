@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_index, fn read_dense, fn expert_bank_bytes, fn
-//! expert_scales_finite, fn stream_experts, fn draft_vocab_path ....
+//! Functions: `read_index`, `read_dense`, `expert_bank_bytes`, `expert_scales_finite` and 10 more.
+//! Split out of `original_mtp_rt` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ContextHandle, impl BufferHandle, fn projection_ptx, fn
-//! validate_projection_ptx, fn projection_available, fn projection_entry ....
+//! Methods of `ContextHandle`: `synthetic`.
+//! Methods of `BufferHandle`: `registered_bank_alias`, `checked_subspan`, `qwen_address`, `validate_extent` and 7 more.
 
 #[allow(unused_imports)]
 use super::*;

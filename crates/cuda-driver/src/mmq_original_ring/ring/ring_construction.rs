@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Ring.
+//! Methods of `Ring`: `new`, `admitted_slots`. Functions: `schedule_serves_ring`.
+//! Split out of `ring` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

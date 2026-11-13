@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SharedExpertWorkspace.
+//! Groups the submodules `shared_expert_workspace_append_close`, `shared_expert_workspace_bring_up`, `shared_expert_...
+//! Split out of `qwen_shared_tail` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

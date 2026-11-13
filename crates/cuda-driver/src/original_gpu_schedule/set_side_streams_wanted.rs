@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn set_side_streams_wanted, fn make_side, fn drop_side, impl
-//! OriginalCapture, impl Drop_for_OriginalCapture, impl OriginalGpuEvent ....
+//! Methods of `OriginalCapture`: `has_side`, `side_fork`, `side_end`, `side_join` and 2 more.
+//! Methods of `OriginalGpuEvent`: `handle`, `validate_context`, `record`, `wait_on` and 6 more.
 
 #[allow(unused_imports)]
 use super::*;

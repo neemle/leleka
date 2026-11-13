@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStagerOptions, impl OriginalStagerJob, impl Source.
+//! Methods of `OriginalStagerOptions`: `from_environment`, `dimensions`.
+//! Methods of `OriginalStagerJob`: `new`, `layer`, `expert`.
 
 #[allow(unused_imports)]
 use super::*;

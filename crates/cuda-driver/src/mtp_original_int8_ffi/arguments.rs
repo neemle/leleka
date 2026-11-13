@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Arguments, impl Module, impl MappedOwner.
+//! Methods of `Arguments`: `metadata_bytes`, `new`. Methods of `Module`: `load`, `launch`, `copy`, `close`.
+//! Split out of `abi` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

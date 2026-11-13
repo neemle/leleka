@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaAttentionInputs, impl Context.
+//! Methods of `QsaAttentionInputs`: `new`.
+//! Methods of `Context`: `qsa_prompt_attention`, `qsa_prompt_attention_for_capacity`.
 
 #[allow(unused_imports)]
 use super::*;

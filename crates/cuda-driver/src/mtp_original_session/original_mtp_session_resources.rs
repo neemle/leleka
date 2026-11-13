@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpSessionResources, fn session_native_asset, fn
-//! session_legacy_asset, impl SessionOwned.
+//! Methods of `OriginalMtpSessionResources`: `retain_primary`, `check_primary`, `check_plan`, `check_tables` and 14 ...
+//! Methods of `SessionOwned`: `check_live`, `validate`. Functions: `session_native_asset`, `session_legacy_asset`.
 
 #[allow(unused_imports)]
 use super::*;

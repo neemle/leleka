@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward.
+//! Methods of `OriginalMtpFullForward`: `prefix_commands`.
+//! Split out of `full_forward_prefix_program` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

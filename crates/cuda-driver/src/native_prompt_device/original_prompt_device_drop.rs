@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalPromptDevice.
+//! Implements `Drop for OriginalPromptDevice`.
+//! Split out of `native_prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

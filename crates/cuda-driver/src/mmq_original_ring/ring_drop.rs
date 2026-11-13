@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_Ring.
+//! Implements `Drop for Ring`.
+//! Split out of `copy_ring` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

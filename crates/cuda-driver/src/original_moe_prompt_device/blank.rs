@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn blank, fn kernel, fn gemm, fn phase, fn common, fn dequant_index ....
+//! Methods of `Context`: `original_moe_prompt_device`. Functions: `blank`, `kernel`, `gemm`, `phase` and 2 more.
+//! Split out of `original_moe_prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

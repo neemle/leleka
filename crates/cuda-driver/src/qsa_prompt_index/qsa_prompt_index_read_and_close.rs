@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace (4), impl Drop_for_QsaPromptIndexWorkspace,
-//! impl QsaPromptIndexPrefix, impl QsaPromptIndexState, impl QsaPromptSelection, impl QsaPromptSelection ....
+//! Methods of `QsaPromptIndexWorkspace`: `read`, `final_state`, `final_state_with`, `read_finite` and 3 more.
+//! Methods of `QsaPromptIndexPrefix`: `end_position`, `pooled`, `tail`, `dead`.
 
 #[allow(unused_imports)]
 use super::*;

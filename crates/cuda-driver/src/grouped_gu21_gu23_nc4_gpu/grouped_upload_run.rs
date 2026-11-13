@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn upload, fn read, fn gu_weights, fn down_weights, fn input, fn
-//! numeric.
+//! Methods of `GuRig`: `new`, `finish`. Methods of `ScalarBuffers`: `new`, `release`, `column`, `down_columns`.
+//! Functions: `upload`, `read`, `gu_weights`, `down_weights` and 7 more.
 
 #[allow(unused_imports)]
 use super::*;

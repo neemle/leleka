@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn native_hidden_q8, impl Drop_for_Alias.
+//! Implements `Drop for Alias`. Functions: `native_hidden_q8`.
+//! Split out of `mmq_native_resident_gpu_tests` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

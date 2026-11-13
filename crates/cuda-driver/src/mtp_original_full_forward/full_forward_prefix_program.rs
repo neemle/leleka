@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward.
+//! Groups the submodules `full_forward_program_alias_checks`, `original_mtp_full_forward`.
+//! Split out of `full_forward` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

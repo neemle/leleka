@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_Library, fn check.
+//! Implements `Drop for Library`. Functions: `check`.
+//! Split out of `enabled` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

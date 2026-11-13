@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Ring (3).
+//! Methods of `Ring`: `gather`, `gather_streamed`, `gather_slot`, `check_gather_destination` and 10 more.
+//! Split out of `ring` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

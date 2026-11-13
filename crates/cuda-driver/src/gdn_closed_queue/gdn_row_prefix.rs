@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnRowPrefix.
+//! Groups the submodules `convolution_stages`, `gdn_row_prefix_fenced_drain`, `recurrence_stages`.
+//! Split out of `gdn_closed_queue` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

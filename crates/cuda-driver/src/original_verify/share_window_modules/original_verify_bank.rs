@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyBank.
+//! Methods of `OriginalVerifyBank`: `new`, `staged_window`, `staged_keep`, `completed_row` and 14 more.
+//! Split out of `share_window_modules` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

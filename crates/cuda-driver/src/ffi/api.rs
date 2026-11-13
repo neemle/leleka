@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api.
+//! Methods of `Api`: `memory_info`, `mmq_capabilities`, `load_mmq`, `mmq_function` and 56 more.
+//! Split out of `ffi` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

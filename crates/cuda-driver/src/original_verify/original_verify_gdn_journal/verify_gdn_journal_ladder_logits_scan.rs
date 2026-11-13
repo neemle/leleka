@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyGdnJournal (3), impl OriginalVerifyResources, impl
-//! resources_Sealed_for, impl OriginalGraphResources_for_OriginalVerifyResources, impl
-//! OriginalVerifyGraphResources_for_OriginalVerifyResources, impl crate_OriginalNativeHeadGraphResources_for ....
+//! Methods of `OriginalVerifyGdnJournal`: `capture_ladder`, `capture_ple_snapshot`, `validate_completed_logits`, `lo...
+//! Methods of `OriginalVerifyResources`: `new`.
 
 #[allow(unused_imports)]
 use super::*;

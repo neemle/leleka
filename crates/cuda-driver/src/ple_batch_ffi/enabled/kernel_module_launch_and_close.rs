@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Blas (2), impl Drop_for_Blas, impl KernelModule, impl
-//! Drop_for_KernelModule.
+//! Methods of `Blas`: `close_inner`.
+//! Methods of `KernelModule`: `load`, `init_functions`, `launch`, `launch_dynamic` and 5 more.
 
 #[allow(unused_imports)]
 use super::*;

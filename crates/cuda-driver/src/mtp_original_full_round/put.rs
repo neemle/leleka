@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn put, impl OriginalMtpFullForward, fn overlap, impl
-//! OriginalMtpFullForward, impl OriginalMtpDraftProgram, impl OriginalMtpFullForward ....
+//! Methods of `OriginalMtpFullForward`: `stage_first_residual`, `check_staging_window`, `check_first_repeat`, `insta...
+//! Methods of `OriginalMtpDraftProgram`: `uses_direct_verifier_window`.
 
 #[allow(unused_imports)]
 use super::*;

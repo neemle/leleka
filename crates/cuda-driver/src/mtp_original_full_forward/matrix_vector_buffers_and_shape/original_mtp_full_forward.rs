@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward. `plan` records the commands of one draft
-//! step in the order of the former single function; the attention block is here, the MoE and the tail blocks are in
-//! `full_forward_moe_block_plan.rs`.
+//! Methods of `OriginalMtpFullForward`: `plan`, `validate_plan`, `slot`, `slots` and 11 more. Defines `PlanBufs`.
+//! `plan` records the commands of one draft step in the order of the former single function; the attention block is ...
 
 #[allow(unused_imports)]
 use super::*;

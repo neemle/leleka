@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalSampler, fn sampler_asset_sealed.
+//! Implements `Drop for OriginalSampler`. Functions: `sampler_asset_sealed`.
+//! Split out of `original_sampler` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

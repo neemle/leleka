@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn a16, impl StateLayout.
+//! Methods of `StateLayout`: `new`, `region_sizes`. Functions: `a16`.
+//! Split out of `ring_state` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

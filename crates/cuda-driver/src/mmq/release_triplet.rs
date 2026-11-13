@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn release_triplet.
+//! Functions: `release_triplet`.
+//! Split out of `mmq` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

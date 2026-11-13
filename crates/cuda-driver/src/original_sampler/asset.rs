@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn asset, impl Launch, impl Context.
+//! Methods of `Launch`: `new`. Methods of `Context`: `original_sampler`. Functions: `asset`.
+//! Split out of `original_sampler` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

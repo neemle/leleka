@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpDrafter (2).
+//! Methods of `OriginalMtpDrafter`: `copy_public_draft_output`.
+//! Split out of `round_lifecycle` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Fixture, fn run_case.
+//! Methods of `Fixture`: `new`, `release`. Methods of `Images`: `new`.
+//! Functions: `blank`, `bf16_matrix`, `run_case`, `run_window` and 1 more. Defines `Window`.
 
 #[allow(unused_imports)]
 use super::*;

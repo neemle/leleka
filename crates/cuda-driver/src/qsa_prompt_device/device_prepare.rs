@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice (2).
+//! Methods of `OriginalQsaPromptDevice`: `project`, `prepare`, `close`.
+//! Split out of `prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::project_phases::{ProjectArgs, Projection};

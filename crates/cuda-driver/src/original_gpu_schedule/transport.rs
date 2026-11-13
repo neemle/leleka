@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn transport, fn poison, fn healthy, fn is_graph_out_of_memory, fn
-//! poisons, fn call ....
+//! Methods of `Stream`: `bump`, `validate`, `run`, `close` and 1 more.
+//! Methods of `Context`: `original_default_gpu_stream`, `original_gpu_stream`, `original_gpu_event`.
 
 #[allow(unused_imports)]
 use super::*;

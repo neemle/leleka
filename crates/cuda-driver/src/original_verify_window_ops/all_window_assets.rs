@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn all_window_assets, fn unsealed_window_assets, fn unsealed_keys,
-//! impl OriginalVerifyExpertLayout, impl OriginalVerifyWindowResources, impl
-//! WindowWeights_for_OriginalVerifyWindowResources ....
+//! Methods of `OriginalVerifyExpertLayout`: `new`, `with_role_bytes`, `blob_bytes`, `role_bytes`.
+//! Methods of `OriginalVerifyWindowResources`: `new`, `rows`, `with_projections`, `with_gr` and 4 more.
 
 #[allow(unused_imports)]
 use super::*;

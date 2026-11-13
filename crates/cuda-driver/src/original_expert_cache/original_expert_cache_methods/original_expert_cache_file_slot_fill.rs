@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalExpertCache (3).
+//! Methods of `OriginalExpertCache`: `fill_file_slot_queued`, `check_file_queue`, `digest_conflict`, `owner_mismatch...
+//! Split out of `original_expert_cache_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

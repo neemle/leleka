@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl FunctionHandle, impl FunctionHandle, impl LaunchArguments, impl
-//! Drop_for_LaunchArguments, impl GrReadGuardArguments, impl Drop_for_GrReadGuardArguments ....
+//! Methods of `FunctionHandle`: `qwen_success`, `synthetic`. Methods of `LaunchArguments`: `new`.
+//! Implements `Drop for LaunchArguments`, `Drop for GrReadGuardArguments` and 3 more.
 
 #[allow(unused_imports)]
 use super::*;

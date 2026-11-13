@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn staging, impl GdnPrefillBatch, impl Drop_for_GdnPrefillBatch.
+//! Methods of `GdnPrefillBatch`: `close_inner`, `release_status`, `release_module`.
+//! Implements `Drop for GdnPrefillBatch`. Functions: `staging`.
 
 #[allow(unused_imports)]
 use super::*;

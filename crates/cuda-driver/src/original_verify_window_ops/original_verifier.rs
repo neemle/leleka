@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifier, fn graph_oom_at.
+//! Methods of `OriginalVerifier`: `record_literal_window`, `record_all`.
+//! Functions: `resolve_cluster_topk`, `resolve_sm120_switches`, `pcie_role_bytes`, `graph_oom_at`.
 
 #[allow(unused_imports)]
 use super::*;

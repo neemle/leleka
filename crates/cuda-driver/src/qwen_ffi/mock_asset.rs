@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn mock_asset, fn q6_batch_preview_ptx, fn gr_batch_preview_ptx.
+//! Functions: `mock_asset`, `q6_batch_preview_ptx`, `gr_batch_preview_ptx`.
+//! Split out of `qwen_ffi` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

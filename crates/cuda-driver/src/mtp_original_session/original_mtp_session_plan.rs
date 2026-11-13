@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpSessionPlan.
+//! Methods of `OriginalMtpSessionPlan`: `from_primary`, `sized`, `max_cells`, `experts_per_token` and 11 more.
+//! Split out of `session_coupling` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

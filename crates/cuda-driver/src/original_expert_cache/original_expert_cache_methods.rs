@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalExpertCache.
+//! Groups the submodules `original_expert_cache_adaptive_swaps`, `original_expert_cache_batched_refill`, `original_e...
+//! Split out of `original_expert_cache` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

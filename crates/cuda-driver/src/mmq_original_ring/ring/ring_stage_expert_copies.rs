@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Ring (2).
+//! Methods of `Ring`: `metadata_bytes`, `enqueue`, `flag`, `stage_one` and 10 more. Functions: `profile_copied`.
+//! Split out of `ring` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

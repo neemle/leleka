@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpScalarPrefill.
+//! Methods of `OriginalMtpScalarPrefill`: `assets_ready`, `planned_device_bytes`, `planned_host_bytes`, `host_metada...
+//! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

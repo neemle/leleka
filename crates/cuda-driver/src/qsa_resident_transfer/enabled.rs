@@ -1,4 +1,5 @@
-//! Moved out of the parent file by STRA-338 (same module path as before).
+//! Methods of `Transfer`: `new`, `can_overlap`, `is_pending`, `begin` and 8 more. Implements `Drop for Transfer`.
+//! Functions: `driver_code`, `poison_failed`, `check_ranges`, `load_side`.
 
 use super::*;
 use std::ffi::c_void;

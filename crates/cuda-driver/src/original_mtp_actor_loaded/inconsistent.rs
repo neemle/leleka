@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn inconsistent, fn mismatch, impl OriginalMtpLoadMeter.
+//! Methods of `OriginalMtpLoadMeter`: `start`, `finish`. Functions: `inconsistent`, `mismatch`.
+//! Split out of `loaded` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Physical, impl Drop_for_Physical.
+//! Methods of `Physical`: `validate`, `span`, `ensure_window_assets`, `select_ready` and 15 more.
+//! Implements `Drop for Physical`. Functions: `group_specs`, `reuse_loaded`. Defines `WindowGroup`, `ReadyModule`.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn plan_hc_read, fn write_row, fn plan_final_write, fn plan_head_mix.
+//! Functions: `plan_hc_read`, `hc_read_of_rows`, `hc_read_rows`, `hc_read_norm` and 9 more.
+//! Split out of `gr` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

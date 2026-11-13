@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn qsa_price, fn qsa_carve, fn session_bytes.
+//! Methods of `PoolSizes`: `new`, `select`, `without_key`, `hybrid`. Methods of `KvSizes`: `new`.
+//! Functions: `qsa_price`, `kv_placement`, `tier_off`, `smaller_tier` and 11 more.
 
 #[allow(unused_imports)]
 use super::*;

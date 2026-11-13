@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl HostStage, impl Drop_for_HostStage.
+//! Methods of `HostStage`: `new`, `stager_sizes`, `unstarted`, `allocate_ring` and 13 more.
+//! Implements `Drop for HostStage`.
 
 #[allow(unused_imports)]
 use super::*;

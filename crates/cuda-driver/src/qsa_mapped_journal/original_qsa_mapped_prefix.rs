@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaMappedPrefix, impl OriginalQsaMappedAppend, impl
-//! QsaPromptKv, impl OriginalQsaMappedJournal, impl OriginalQsaMappedJournal.
+//! Groups the submodules `qsa_mapped_journal_append_and_resolve`, `qsa_mapped_journal_prefix_and_prefetch`.
+//! Split out of `mapped_journal` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

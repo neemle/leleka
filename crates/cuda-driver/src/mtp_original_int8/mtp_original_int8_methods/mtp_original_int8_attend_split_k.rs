@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpOriginalInt8 (5).
+//! Methods of `MtpOriginalInt8`: `attend`, `check_attend`, `admit_query`, `addresses` and 6 more.
+//! Split out of `mtp_original_int8_methods` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

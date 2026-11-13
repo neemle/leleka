@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnRowPrefix (2).
+//! Methods of `GdnRowPrefix`: `qk_l2`, `beta_sigmoid`, `gate_softplus`, `recurrence` and 7 more.
+//! Split out of `gdn_row_prefix` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

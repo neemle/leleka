@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: HEAD_IQ_ENTRIES, BF16_ENTRIES, HEAD_NATIVE, HEAD_IQ, BF16,
-//! NativeWeight ....
+//! Defines `NativeWeight`, `OriginalVerifyNativeMatrix`, `OriginalVerifyGdnProjections` and 4 more.
+//! HEAD_IQ_ENTRIES, BF16_ENTRIES, HEAD_NATIVE, HEAD_IQ, BF16, NativeWeight ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api (5).
+//! Methods of `Api`: `unload`, `launch`, `launch_gr_read_guard`, `launch_matvec` and 8 more.
+//! Split out of `enabled` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalExpertStager, impl Drop_for_OriginalExpertStager.
+//! Methods of `OriginalExpertStager`: `host_charge_bytes`, `metadata_bytes`, `ring`, `pinned_slots` and 11 more.
+//! Implements `Drop for OriginalExpertStager`. Functions: `publish_jobs`.
 
 #[allow(unused_imports)]
 use super::*;

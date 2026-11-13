@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace (3).
+//! Methods of `QsaPromptIndexWorkspace`: `run`, `execute_run`.
+//! Split out of `qsa_prompt_index` to keep its files under the line limit.
 
 use super::run_phases::{HostStaging, RunPlan};
 #[allow(unused_imports)]

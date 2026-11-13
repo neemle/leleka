@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Api (2).
+//! Methods of `Api`: `mmq_original_group_shared_limit`, `load_mmq_original_group`, `mmq_original_group_function`, `l...
+//! Split out of `enabled` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

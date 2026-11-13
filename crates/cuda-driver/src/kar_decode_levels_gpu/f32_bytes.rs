@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn f32_bytes, fn download, fn failure, fn release_all, fn finite_f32.
+//! Functions: `f32_bytes`, `download`, `failure`, `release_all` and 1 more.
+//! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DeviceBuffer, impl Drop_for_DeviceBuffer, fn chain_selects_mtp, fn
-//! chain_selects_mtp, fn set_chain_down_override.
+//! Methods of `DeviceBuffer`: `len`, `is_empty`, `staging`, `copy_from` and 12 more.
+//! Implements `Drop for DeviceBuffer`. Functions: `chain_selects_mtp`, `chain_selects_mtp`, `set_chain_down_override`.
 
 #[allow(unused_imports)]
 use super::*;

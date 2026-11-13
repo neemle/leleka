@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl CompletedOriginalMtpDraft.
+//! Methods of `CompletedOriginalMtpDraft`: `ids`, `probabilities`, `count`, `final_snapshot` and 4 more.
+//! Split out of `full_drafter` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

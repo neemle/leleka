@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaIndexBatch, impl Drop_for_OriginalQsaIndexBatch.
+//! Methods of `OriginalQsaIndexBatch`: `first_position`, `rows`, `commit_prefix`, `publish` and 2 more.
+//! Implements `Drop for OriginalQsaIndexBatch`.
 
 #[allow(unused_imports)]
 use super::*;

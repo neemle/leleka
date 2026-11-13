@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward (2).
+//! Methods of `OriginalMtpFullForward`: `program`, `program_commands`, `program_addrs`, `program_prefix` and 10 more.
+//! Split out of `full_forward_prefix_program` to keep its files under the line limit.
 
 use super::super::mtp_original_check_batch_program::{CheckBatchModules, merge_prefix, merge_tail};
 #[allow(unused_imports)]

@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl StagedSource, impl FullOwned, impl
-//! crate_original_gpu_schedule_resources, impl OriginalGraphResources_for_OriginalMtpDraftProgram, impl
-//! OriginalMtpFullForward, fn mapped_i32 ....
+//! Methods of `StagedSource`: `validate`.
+//! Methods of `FullOwned`: `mapped_window_offset`, `validate_staged`, `validate_staged_ahead`.
 
 use super::super::mtp_original_check_batch_program::merge_prefix;
 #[allow(unused_imports)]

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpInputCompletion, impl Context, impl MtpInputWorkspace.
+//! Methods of `MtpInputCompletion`: `numerical_refusal`, `refusal_stage`, `into_streams`.
+//! Methods of `Context`: `mtp_input_workspace`. Functions: `qwen_functions`, `stage_inputs`.
 
 #[allow(unused_imports)]
 use super::*;

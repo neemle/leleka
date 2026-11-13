@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn max_blocks, fn sizes, impl Context, fn encode.
+//! Methods of `Context`: `qsa_prompt_index_workspace`, `qsa_prompt_index_workspace_for_capacity`.
+//! Functions: `max_blocks`, `sizes`, `encode`.
 
 #[allow(unused_imports)]
 use super::*;

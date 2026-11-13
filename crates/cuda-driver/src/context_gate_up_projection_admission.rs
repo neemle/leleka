@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (4).
+//! Methods of `Context`: `project_routed_gate_up_prepared_weight`, `prepared_scratch`, `gate_up_prepared_shape`, `ga...
+//! Split out of `crate` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

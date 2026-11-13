@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Arena, impl Copy, fn warm, fn copy_parts_record, fn copy_parts_to,
-//! fn worker_stack_bytes ....
+//! Methods of `Arena`: `bytes`, `pin_limit`, `locked`, `lock_offset` and 5 more.
+//! Methods of `Copy`: `into_slice`, `run`.
 
 #[allow(unused_imports)]
 use super::*;

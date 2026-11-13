@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ChunkStream, impl Drop_for_ChunkStream.
+//! Methods of `Stats`: `new`. Methods of `Core`: `new`. Implements `Drop for ChunkStream`. Functions: `env_number`.
+//! Defines `CoreParts`.
 
 #[allow(unused_imports)]
 use super::*;

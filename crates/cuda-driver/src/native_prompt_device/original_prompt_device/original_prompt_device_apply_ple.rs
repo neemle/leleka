@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptDevice (3).
+//! Methods of `OriginalPromptDevice`: `apply_ple`.
+//! Split out of `original_prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::ple_apply_phases::ple_commands;

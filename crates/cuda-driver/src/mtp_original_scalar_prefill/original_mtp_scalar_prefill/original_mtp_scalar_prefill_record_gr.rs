@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpScalarPrefill (3).
+//! Methods of `OriginalMtpScalarPrefill`: `gr`, `gr_chunks`, `gr_chunk_kernel`, `record` and 1 more.
+//! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

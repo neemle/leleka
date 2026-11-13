@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl crate_original_gpu_schedule_resources, impl
-//! OriginalGraphResources_for_OriginalMtpForwardProgram.
+//! Implements `Sealed for OriginalMtpForwardProgram`, `OriginalGraphResources for OriginalMtpForwardProgram`.
+//! Split out of `full_forward` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

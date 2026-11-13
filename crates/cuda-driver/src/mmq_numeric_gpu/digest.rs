@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn digest, fn hex, fn read_regular, impl Receipt, fn field, fn integer
-//! ....
+//! Methods of `Receipt`: `load`, `read`. Functions: `digest`, `hex`, `read_regular`, `parse_manifest` and 7 more.
+//! Defines `Manifest`.
 
 #[allow(unused_imports)]
 use super::*;

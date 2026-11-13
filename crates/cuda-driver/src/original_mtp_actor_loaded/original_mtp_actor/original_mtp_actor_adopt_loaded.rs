@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpActor.
+//! Methods of `OriginalMtpActor`: `adopt`, `admit`, `check_loaded`, `coupled_setup` and 22 more.
+//! Split out of `original_mtp_actor` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

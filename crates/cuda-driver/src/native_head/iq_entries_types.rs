@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: IQ_ENTRIES, SAMPLER_ENTRIES, OriginalNativeHeadGraphResources,
-//! NativeHeadProjectionFlight.
+//! Defines `OriginalNativeHeadGraphResources`, `NativeHeadProjectionFlight`.
+//! IQ_ENTRIES, SAMPLER_ENTRIES, OriginalNativeHeadGraphResources, NativeHeadProjectionFlight.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptDevice (4).
+//! Methods of `OriginalPromptDevice`: `read_gr`, `read_gr_normed`.
+//! Split out of `original_prompt_device` to keep its files under the line limit.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice (3), impl Drop_for_OriginalQsaPromptDevice,
-//! impl OriginalQsaDeviceSelection.
+//! Methods of `OriginalQsaPromptDevice`: `close_inner`.
+//! Methods of `OriginalQsaDeviceSelection`: `rows`, `first_position`, `final_index`, `validate` and 3 more.
 
 #[allow(unused_imports)]
 use super::*;

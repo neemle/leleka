@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalFileExpertSource (3).
+//! Methods of `OriginalFileExpertSource`: `plan`, `claim_stage`, `stage_victim`, `grow_stage` and 13 more.
+//! Functions: `omit_table`.
 
 #[allow(unused_imports)]
 use super::*;

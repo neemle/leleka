@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStreamAllGroupProducer_for_Producer, fn rows_group_span.
+//! Methods of `Producer`: `rejects_context`, `rejects_state`, `check_spans`, `check_formats` and 5 more.
+//! Implements `OriginalStreamAllGroupProducer for Producer`.
 
 #[allow(unused_imports)]
 use super::*;
