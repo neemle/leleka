@@ -381,6 +381,8 @@ class Plan:
         A file whose needs include a conditionally declared name is blocked (kept as a glob)."""
         orig = self.crate
         tokens = {f: tokens_of(strip_code(self.texts[f]), self.texts[f]) for f in orig.by_file}
+        for f in orig.by_file:  # `include!("file.rs")`: the included text is compiled as part of this file
+            tokens[f] |= self.included_tokens(f, set())
         extra = self.extra_requirements()
         req, needs, self.blocked = {}, {}, set()
         for f in sorted(orig.by_file, key=lambda f: -len(f.parts)):
@@ -436,6 +438,28 @@ class Plan:
                 j += 1
             out |= set(re.findall(IDENT, stripped[end:j]))
         self._platform_cache[f] = out
+        return out
+
+    def included_tokens(self, f, seen):
+        out = set()
+        for m in re.finditer(r'include!\(\s*"([^"]+)"\s*\)', self.texts[f]):
+            target = (f.parent / m.group(1)).resolve()
+            if target in seen or not target.is_file():
+                continue
+            seen.add(target)
+            text = target.read_text(encoding="utf-8")
+            out |= tokens_of(strip_code(text), text)
+            out |= self.included_tokens_text(target, text, seen)
+        return out
+
+    def included_tokens_text(self, target, text, seen):
+        out = set()
+        for m in re.finditer(r'include!\(\s*"([^"]+)"\s*\)', text):
+            inner = (target.parent / m.group(1)).resolve()
+            if inner not in seen and inner.is_file():
+                seen.add(inner)
+                body = inner.read_text(encoding="utf-8")
+                out |= tokens_of(strip_code(body), body) | self.included_tokens_text(inner, body, seen)
         return out
 
     def sees_arch_glob(self, mod):
