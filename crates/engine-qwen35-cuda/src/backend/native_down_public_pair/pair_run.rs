@@ -69,7 +69,7 @@ fn pinned_tokenizer(artifact: &Qwen4ExpArtifact) -> (Tokenizer, u32) {
     (tokenizer, eos)
 }
 fn frame_json(case: &Case) -> Value {
-    json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),
+    json!({"renderer_source_sha256":sha(include_bytes!("../../../../gateway-text/src/prompt.rs")),
         "framed_prompt":case.req.prompt,"framed_prompt_sha256":sha(case.req.prompt.as_bytes()),
         "input_token_ids":case.ids,"framed_count":case.ids.len(),"model_digest":MODEL_DIGEST,
         "max_output_tokens":CAP,"temperature_milli":0})

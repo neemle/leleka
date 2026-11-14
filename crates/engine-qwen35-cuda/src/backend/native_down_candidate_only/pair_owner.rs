@@ -105,7 +105,7 @@ fn pinned_tokenizer(artifact: &Qwen4ExpArtifact) -> (Tokenizer, u32) {
     (tokenizer, eos)
 }
 fn renderer_sha() -> String {
-    sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"))
+    sha(include_bytes!("../../../../gateway-text/src/prompt.rs"))
 }
 fn baseline_admission_json() -> Value {
     json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1",

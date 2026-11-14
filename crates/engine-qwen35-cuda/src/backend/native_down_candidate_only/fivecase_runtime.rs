@@ -94,7 +94,7 @@ fn admit_manifest_header(manifest: &Value) -> String {
     assert_eq!(number(manifest, "case_count"), CASE_COUNT as u64);
     assert_eq!(text(manifest, "baseline_frame_sha256"), BASE_FRAME_SHA);
     assert_eq!(text(manifest, "model_digest"), MODEL_DIGEST);
-    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
+    let renderer = sha(include_bytes!("../../../../gateway-text/src/prompt.rs"));
     assert_eq!(text(manifest, "renderer_source_sha256"), renderer);
     renderer
 }

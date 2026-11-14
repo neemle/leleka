@@ -142,7 +142,7 @@ fn write_frame(
 pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
     let (root, uid) = fresh_frames_root();
     let requests = build_requests(inputs);
-    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
+    let renderer = sha(include_bytes!("../../../../gateway-text/src/prompt.rs"));
     check_requests(&requests);
     let entries: Vec<Value> = requests
         .iter()

@@ -2,7 +2,6 @@
 use super::*;
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners as LoadedTarget;
 use std::env;
-#[path = "combined_changed_boundary_proof/rig.rs"]
 pub(super) mod rig;
 use rig::{DEVICE_BUDGET, Owners, bind_pinned, require_opt_in, unwrap_phase};
 

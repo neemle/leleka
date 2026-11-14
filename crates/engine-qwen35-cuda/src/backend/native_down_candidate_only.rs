@@ -10,29 +10,22 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
 };
 // EXACT existing daemon pure renderer, Effort::None. No hand-built ChatML.
-#[path = "../../../../crates/gateway-text/src/prompt.rs"]
-#[allow(dead_code)]
-mod public_renderer;
+use leleka_gateway_text::prompt as public_renderer;
 // Files, request framing and counters shared with the one-load pair (native_down_public_pair.rs).
 #[path = "native_down_pair_io.rs"]
 mod pair_io;
 use pair_io::*;
 // The retained completed Native arm and the checks of the MTP window witnesses.
-#[path = "native_down_pair_checks.rs"]
 mod pair_checks;
 use pair_checks::*;
 // One actual owner generation on a fresh target/draft state.
-#[path = "native_down_pair_arm.rs"]
 mod pair_arm;
 use pair_arm::*;
 // The one loaded owner, its ordered teardown and the run of a proof on it.
-#[path = "native_down_pair_owner.rs"]
 mod pair_owner;
 use pair_owner::*;
-#[path = "native_down_pair_run.rs"]
 mod pair_run;
 use pair_run::*;
-#[path = "native_down_pair_proofs.rs"]
 mod pair_proofs;
 use pair_proofs::*;
 #[test]
@@ -90,7 +83,6 @@ fn pinned_five_public_cases_resident_owners() {
 }
 
 // Private framing only; Root owns the unchanged five-case consumer/caller.
-#[path = "fivecase_frames.rs"]
 mod fivecase_frames;
 impl Inputs<'_, '_, '_> {
     fn prepare_five_public_frames(&self) -> (PathBuf, String) {
@@ -99,7 +91,6 @@ impl Inputs<'_, '_, '_> {
 }
 
 // Private loaded-owner helper; Root supplies sealed genuine tokenizer frames.
-#[path = "fivecase_runtime.rs"]
 mod fivecase_runtime;
 impl Inputs<'_, '_, '_> {
     fn arm_five_public_cases(
@@ -111,5 +102,4 @@ impl Inputs<'_, '_, '_> {
     }
 }
 
-#[path = "native_down_adaptive_candidate_only.rs"]
 mod adaptive_slots;

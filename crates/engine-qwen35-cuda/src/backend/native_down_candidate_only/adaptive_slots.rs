@@ -5,10 +5,8 @@ use super::*;
 use leleka_model_format::qwen4exp::{ProvisionalExpertSource, ResidentExpertSourceReport};
 use std::path::Path;
 
-#[path = "native_down_adaptive_candidate_only/observe.rs"]
 mod observe;
 use observe::*;
-#[path = "native_down_adaptive_candidate_only/cleanup.rs"]
 mod cleanup;
 use cleanup::*;
 
@@ -30,7 +28,7 @@ fn save_public_admission(root: &Path, baseline: &Baseline, tokenizer: &Tokenizer
     let (req, ids, canonical) = request(tokenizer);
     assert_eq!(ids, baseline.input_ids);
     assert_eq!(ids.len(), 202);
-    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
+    let renderer = sha(include_bytes!("../../../../gateway-text/src/prompt.rs"));
     save(
         root,
         "BASELINE-ADMISSION.json",
