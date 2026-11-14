@@ -1,7 +1,6 @@
 //! Methods of `Extent`: `new`, `end`. Methods of `VerifiedPart`: `reads`.
 //! Functions: `extents_bytes`, `normalize_extents`, `extents_cover`, `extents_overlap` and 5 more.
 
-use std::fmt::Write as _;
 use super::{
     DOMAIN, Digest, EXTENT_ALIGN, Extent, HASH_CHUNK, KarError, KarNestedRecord, PLE_ROW_PLANE_BYTES,
     PLE_ROW_SCALE_BYTES, ServeReads, Sha256, VerifiedPart, read_at, round_up,

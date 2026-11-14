@@ -8,43 +8,21 @@ use std::arch::x86_64::*;
 mod tests;
 
 mod u16;
-#[allow(unused_imports)]
 use u16::decode;
-#[allow(unused_imports)]
 use u16::decoded;
-#[allow(unused_imports)]
 pub(super) use u16::dot_multi256;
-#[allow(unused_imports)]
 pub(super) use u16::dot_multi512;
-#[allow(unused_imports)]
-use u16::dot_multi512_tn;
-#[allow(unused_imports)]
 use u16::factor;
-#[allow(unused_imports)]
 pub(super) use u16::format_bytes;
-#[allow(unused_imports)]
 use u16::iq3_half;
-#[allow(unused_imports)]
-use u16::iq3_multi_fast;
-#[allow(unused_imports)]
 use u16::u16;
-#[allow(unused_imports)]
-use u16::u32;
 mod dot_multi512;
-#[allow(unused_imports)]
 use dot_multi512::dot_multi512_impl;
-#[allow(unused_imports)]
 pub(super) use dot_multi512::dot_single;
-#[allow(unused_imports)]
+#[cfg(test)]
 use dot_multi512::dot_single_generic;
-#[allow(unused_imports)]
+#[cfg(test)]
 use dot_multi512::dot_single_iq3;
-#[allow(unused_imports)]
-use dot_multi512::iq3_single_fast;
-#[allow(unused_imports)]
 pub(super) use dot_multi512::iq4nl;
-#[allow(unused_imports)]
-use dot_multi512::iq4xs;
 mod iq4nl_n;
-#[allow(unused_imports)]
 use iq4nl_n::iq4nl_n;

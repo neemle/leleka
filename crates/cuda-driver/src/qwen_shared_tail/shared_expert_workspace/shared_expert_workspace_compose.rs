@@ -1,7 +1,6 @@
 //! Methods of `SharedExpertWorkspace`: `compose`.
 //! Split out of `shared_expert_workspace` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::shared_phases::SharedStaging;
 use super::{DeviceBuffer, Error, Result, SharedExpertWeights, SharedExpertWorkspace, SharedTailCompletion};
 

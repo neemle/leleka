@@ -6,7 +6,6 @@ use super::{
     chunk_stream, combine,
 };
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
 use super::ffi;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 

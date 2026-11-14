@@ -118,15 +118,9 @@ mod shared_expert_workspace;
 mod shared_expert_workspace_drop;
 #[path = "qwen_shared_tail/shared_gu_kind.rs"]
 mod shared_gu_kind;
-#[allow(unused_imports)]
 use shared_expert_workspace_drop::append_finite;
-#[allow(unused_imports)]
 use shared_expert_workspace_drop::append_projection;
-#[allow(unused_imports)]
 use shared_expert_workspace_drop::first_refusal;
-#[allow(unused_imports)]
 use shared_expert_workspace_drop::staging;
-#[allow(unused_imports)]
 use shared_expert_workspace_drop::status_spans;
-#[allow(unused_imports)]
 use shared_expert_workspace_drop::{ProjectionDims, ProjectionScratch};

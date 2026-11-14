@@ -109,8 +109,6 @@ pub struct CvecTables {
 mod tests;
 
 mod cvec_reading_and_errors;
-#[allow(unused_imports)]
 pub use cvec_reading_and_errors::*;
 mod load_control_vectors;
-#[allow(unused_imports)]
 pub use load_control_vectors::*;

@@ -118,37 +118,21 @@ fn assert_totals(report: &Report) {
 
 #[path = "qwen_shared_tail_gpu/read.rs"]
 mod read;
-#[allow(unused_imports)]
 use read::down_payload;
-#[allow(unused_imports)]
 use read::f32_bytes;
-#[allow(unused_imports)]
 use read::finite;
-#[allow(unused_imports)]
 use read::gu_payload;
-#[allow(unused_imports)]
 use read::input;
-#[allow(unused_imports)]
 use read::original_projection;
-#[allow(unused_imports)]
 use read::packet;
-#[allow(unused_imports)]
 use read::read;
-#[allow(unused_imports)]
 use read::scalar_weights;
-#[allow(unused_imports)]
 use read::weights;
 #[path = "qwen_shared_tail_gpu/original.rs"]
 mod original;
-#[allow(unused_imports)]
 use original::compare;
-#[allow(unused_imports)]
 use original::original;
-#[allow(unused_imports)]
 use original::{ComposeCase, ProjectionKinds};
 #[path = "qwen_shared_tail_gpu/guard_probe.rs"]
 mod guard_probe;
-#[allow(unused_imports)]
-use guard_probe::guard_probe;
-#[allow(unused_imports)]
 use guard_probe::run;

@@ -1,7 +1,6 @@
 //! Tests of prefill_stage_gdn_gpu by topic (moved out of the test file by STRA-338):
 //! gdn_stage_kernels_equal_the_originals_bit_for_bit.
 
-#[allow(unused_imports)]
 use super::gdn_recurrence_equals_the_original::{Rig, with_rig};
 use super::*;
 

@@ -259,13 +259,10 @@ mod gpu;
 
 #[path = "gdn_closed_queue/gdn_queue_stage.rs"]
 mod gdn_queue_stage;
-#[allow(unused_imports)]
 use gdn_queue_stage::column_row_offset;
-#[allow(unused_imports)]
 use gdn_queue_stage::decode_statuses;
 #[path = "gdn_closed_queue/gdn_row_prefix.rs"]
 mod gdn_row_prefix;
 #[path = "gdn_closed_queue/gdn_row_queue.rs"]
 mod gdn_row_queue;
-#[allow(unused_imports)]
 use gdn_row_queue::staging;

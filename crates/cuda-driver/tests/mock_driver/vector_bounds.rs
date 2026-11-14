@@ -1,7 +1,6 @@
 //! Functions: `vector_bounds`, `vector_error`, `vector_poison_refusals`, `vector_expected` and 8 more.
 //! Split out of `mock_driver` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::*;
 use leleka_cuda_driver::MatvecDims;
 

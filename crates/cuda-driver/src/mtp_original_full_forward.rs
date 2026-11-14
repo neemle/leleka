@@ -210,7 +210,6 @@ pub use full_round::OriginalMtpDraftProgram;
 #[path = "mtp_original_session.rs"]
 mod session_coupling;
 pub(crate) use session_coupling::session_assets_sealed;
-pub use session_coupling::{OriginalMtpRopeForm, OriginalMtpSessionPlan, OriginalMtpSessionResources};
 
 #[cfg(test)]
 mod role_map_tests {
@@ -336,17 +335,11 @@ mod original_mtp_full_forward;
 mod original_mtp_retained_prefix;
 #[path = "mtp_original_full_forward/validate_scalar_prefix.rs"]
 mod validate_scalar_prefix;
-#[allow(unused_imports)]
 use validate_scalar_prefix::chain_mtp_assets;
-#[allow(unused_imports)]
 use validate_scalar_prefix::daily_mtp;
-#[allow(unused_imports)]
 use validate_scalar_prefix::fixed_entry;
-#[allow(unused_imports)]
 use validate_scalar_prefix::mmvf_block;
-#[allow(unused_imports)]
 use validate_scalar_prefix::push;
-#[allow(unused_imports)]
 use validate_scalar_prefix::validate_scalar_prefix;
 #[path = "mtp_original_full_forward/context_original_mtp_shared_layout.rs"]
 mod context_original_mtp_shared_layout;

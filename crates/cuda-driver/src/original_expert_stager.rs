@@ -124,14 +124,10 @@ mod tests;
 mod original_stager_options;
 mod stager_workers;
 #[cfg(windows)]
-#[allow(unused_imports)]
 use stager_workers::available_memory;
 #[cfg(unix)]
-#[allow(unused_imports)]
 use stager_workers::available_memory;
-#[allow(unused_imports)]
 use stager_workers::metadata;
-#[allow(unused_imports)]
 use stager_workers::worker;
 mod context;
 mod original_expert_stager_lifecycle;

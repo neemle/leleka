@@ -4,16 +4,13 @@
 //! Root must supply the actual QSA mapped-staging/table-builder/registry adapters.
 #[path = "original_session_rope.rs"]
 mod rope;
-pub(crate) use rope::{OriginalRopeScaling, OriginalRopeScalingType, OriginalRopeTable, OriginalRopeUpload};
+pub(crate) use rope::{OriginalRopeScaling, OriginalRopeTable};
 #[allow(dead_code)]
 #[path = "original_conversation_state.rs"]
 mod conversation;
 #[path = "original_session_qsa_init.rs"]
 mod qsa_init;
 use crate::{Context, DeviceBuffer, Error, Result, combine};
-#[allow(unused_imports)]
-pub(crate) use conversation::OriginalConversationAccess;
-#[allow(unused_imports)]
 pub use conversation::{
     OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
     OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
@@ -160,27 +157,15 @@ pub(crate) struct OriginalSessionState<'ctx> {
 }
 
 mod add;
-#[allow(unused_imports)]
 use add::add;
-#[allow(unused_imports)]
 use add::align;
-#[allow(unused_imports)]
 use add::mul;
-#[allow(unused_imports)]
 use add::parts;
-#[allow(unused_imports)]
 use add::product;
-#[allow(unused_imports)]
-use add::q8k;
-#[allow(unused_imports)]
 use add::sum;
-#[allow(unused_imports)]
 use add::sum16;
 mod qsa_price;
-#[allow(unused_imports)]
 use qsa_price::qsa_carve;
-#[allow(unused_imports)]
 use qsa_price::qsa_price;
-#[allow(unused_imports)]
 pub(crate) use qsa_price::session_bytes;
 mod original_session_layout;

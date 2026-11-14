@@ -3,7 +3,6 @@
 
 use super::{Backend, Cache, Error, OPERATIONS, Operation, Result, combine, ffi, qwen_ffi, restore};
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
 use super::{Asset, Cell, Context, FixedKernel};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]

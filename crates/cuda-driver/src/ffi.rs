@@ -155,17 +155,13 @@ pub(crate) mod original_file_source;
 pub(crate) mod deferred_status;
 
 mod context_handle;
-#[allow(unused_imports)]
 pub(crate) use context_handle::projection_available;
-#[allow(unused_imports)]
 use context_handle::projection_entry;
-#[allow(unused_imports)]
 use context_handle::projection_ptx;
 #[cfg(any(
     test,
     all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")
 ))]
-#[allow(unused_imports)]
 use context_handle::validate_projection_ptx;
 mod api;
 mod function_handle;

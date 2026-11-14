@@ -91,19 +91,12 @@ mod resident_transport;
 pub use resident_transport::{OriginalQsaResidentTransport, set_qsa_prefetch_override};
 
 mod offsets;
-#[allow(unused_imports)]
 use offsets::admit;
-#[allow(unused_imports)]
 use offsets::bytes_i32;
-#[allow(unused_imports)]
 pub(crate) use offsets::checked;
-#[allow(unused_imports)]
 use offsets::offsets;
-#[allow(unused_imports)]
 use offsets::resident_runs;
-#[allow(unused_imports)]
 use offsets::stage_runs;
 mod qsa_prompt_kv_drop;
 mod staged_append;
-#[allow(unused_imports)]
 pub(crate) use qsa_prompt_kv_drop::read_range;

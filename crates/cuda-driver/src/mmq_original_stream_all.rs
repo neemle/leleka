@@ -33,7 +33,5 @@ struct Producer<'producer, 'layer, 'ctx> {
 mod group_producer_gather_project;
 #[path = "mmq_original_stream_all/transport.rs"]
 mod transport;
-#[allow(unused_imports)]
-use group_producer_gather_project::rows_group_span;
 #[path = "mmq_original_stream_all/original_mmq_layer.rs"]
 mod original_mmq_layer;

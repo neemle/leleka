@@ -1,6 +1,5 @@
 //! The synthetic model: its tensors, quantized weights and reference layers.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The norm weights: one around 1.

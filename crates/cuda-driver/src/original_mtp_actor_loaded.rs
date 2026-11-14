@@ -77,9 +77,7 @@ pub struct OriginalMtpActor<'ctx> {
 
 #[path = "original_mtp_actor_loaded/inconsistent.rs"]
 mod inconsistent;
-#[allow(unused_imports)]
 use inconsistent::inconsistent;
-#[allow(unused_imports)]
 use inconsistent::mismatch;
 #[path = "original_mtp_actor_loaded/original_mtp_actor.rs"]
 mod original_mtp_actor;

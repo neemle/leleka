@@ -23,97 +23,56 @@ pub use mtp_embedding::OriginalMtpNativeEmbedding;
 mod alias_tests;
 
 mod native_asset;
-#[allow(unused_imports)]
 use native_asset::address;
-#[allow(unused_imports)]
 use native_asset::admission;
-#[allow(unused_imports)]
 use native_asset::admit;
-#[allow(unused_imports)]
 use native_asset::admit_history_prefix;
-#[allow(unused_imports)]
 use native_asset::cmd;
-#[allow(unused_imports)]
 use native_asset::disjoint;
-#[allow(unused_imports)]
 use native_asset::geometry;
-#[allow(unused_imports)]
 use native_asset::greedy_entry;
-#[allow(unused_imports)]
 use native_asset::iq_asset;
-#[allow(unused_imports)]
 use native_asset::native_asset;
-#[allow(unused_imports)]
 pub use native_asset::native_embed_supported;
-#[allow(unused_imports)]
 pub use native_asset::native_head_row_bytes;
-#[allow(unused_imports)]
 pub use native_asset::native_head_supported;
-#[allow(unused_imports)]
 use native_asset::sampler_asset;
-#[allow(unused_imports)]
 use native_asset::transport;
 mod head_owned;
 mod projection_commands;
-#[allow(unused_imports)]
 use projection_commands::projection_commands;
 mod dispatch;
 mod original_native_embed;
 mod original_native_embed_rows_original_graph;
 mod original_native_head_rows;
 mod original_native_head_rows_drop_original_graph;
-#[allow(unused_imports)]
 use dispatch::dispatch;
 mod original_native_head_rows_original_native;
-#[allow(unused_imports)]
 pub(crate) use original_native_head_rows_original_native::head_assets_sealed;
 
 mod native_asset_pin_types;
-#[allow(unused_imports)]
 use native_asset_pin_types::EmbedOwned;
-#[allow(unused_imports)]
 use native_asset_pin_types::HeadOwned;
-#[allow(unused_imports)]
 use native_asset_pin_types::IQ_ASSET_PIN;
-#[allow(unused_imports)]
 use native_asset_pin_types::Kernels;
-#[allow(unused_imports)]
 use native_asset_pin_types::NATIVE_ASSET_PIN;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::NativeEmbedFlight;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::NativeHeadDispatch;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::NativeHeadFlight;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::NativeHeadPayload;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::NativeHeadSampling;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::NativeHeadSelection;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::OriginalNativeEmbed;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::OriginalNativeEmbedRows;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::OriginalNativeHead;
-#[allow(unused_imports)]
 pub use native_asset_pin_types::OriginalNativeHeadRows;
-#[allow(unused_imports)]
 use native_asset_pin_types::RESERVE;
-#[allow(unused_imports)]
 use native_asset_pin_types::SAMPLER_ASSET_PIN;
-#[allow(unused_imports)]
 use native_asset_pin_types::SamplingScratch;
 mod native_entries_types;
-#[allow(unused_imports)]
 use native_entries_types::NATIVE_ENTRIES;
 mod iq_entries_types;
-#[allow(unused_imports)]
 use iq_entries_types::IQ_ENTRIES;
-#[allow(unused_imports)]
 pub use iq_entries_types::NativeHeadProjectionFlight;
-#[allow(unused_imports)]
 pub use iq_entries_types::OriginalNativeHeadGraphResources;
-#[allow(unused_imports)]
 use iq_entries_types::SAMPLER_ENTRIES;

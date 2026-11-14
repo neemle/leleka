@@ -195,11 +195,6 @@ mod pressure_tests;
 mod tests;
 
 mod governor_config;
-#[allow(unused_imports)]
 pub use governor_config::*;
 mod operations;
-#[allow(unused_imports)]
-pub use operations::*;
 mod sampler_guard;
-#[allow(unused_imports)]
-pub use sampler_guard::*;

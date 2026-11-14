@@ -350,51 +350,30 @@ mod tests;
 
 #[path = "original_verify_window_moe/pcie_fast_kernel.rs"]
 mod pcie_fast_kernel;
-#[allow(unused_imports)]
 use pcie_fast_kernel::align256;
-#[allow(unused_imports)]
 pub(crate) use pcie_fast_kernel::assets;
-#[allow(unused_imports)]
 use pcie_fast_kernel::check_rows;
-#[allow(unused_imports)]
+#[cfg(test)]
 use pcie_fast_kernel::d_qk;
-#[allow(unused_imports)]
+#[cfg(test)]
 use pcie_fast_kernel::expert_blob;
-#[allow(unused_imports)]
 use pcie_fast_kernel::f32s;
-#[allow(unused_imports)]
+#[cfg(test)]
 use pcie_fast_kernel::gu_qk;
-#[allow(unused_imports)]
 use pcie_fast_kernel::items;
-#[allow(unused_imports)]
 pub(crate) use pcie_fast_kernel::pcie_fast_kernel;
-#[allow(unused_imports)]
 use pcie_fast_kernel::plan_word;
-#[allow(unused_imports)]
 pub(crate) use pcie_fast_kernel::shared_attributes;
 #[path = "original_verify_window_moe/plan_f32_to_bf16.rs"]
 mod plan_f32_to_bf16;
-#[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16::BatchedRows;
-#[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16::expert_scratch;
-#[allow(unused_imports)]
-use plan_f32_to_bf16::plan_f32_to_bf16;
-#[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16::plan_quantize_expert_input;
-#[allow(unused_imports)]
-use plan_f32_to_bf16::plan_route;
-#[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16::plan_router;
-#[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16::plan_shared_expert;
 #[path = "original_verify_window_moe/plan_expert_groups.rs"]
 mod plan_expert_groups;
-#[allow(unused_imports)]
 pub(crate) use plan_expert_groups::ExpertGroupSite;
-#[allow(unused_imports)]
 pub(crate) use plan_expert_groups::plan_combine;
-#[allow(unused_imports)]
 pub(crate) use plan_expert_groups::plan_expert_groups;
-#[allow(unused_imports)]
 pub(crate) use plan_expert_groups::plan_hit_add;

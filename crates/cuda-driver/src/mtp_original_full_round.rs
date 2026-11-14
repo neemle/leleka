@@ -114,21 +114,15 @@ mod stage_fence_tests {
 
 #[path = "mtp_original_full_round/staged_source.rs"]
 mod staged_source;
-#[allow(unused_imports)]
-use staged_source::mapped_i32;
-#[allow(unused_imports)]
 use staged_source::mtp_select;
 #[path = "mtp_original_full_round/post_select.rs"]
 mod post_select;
-#[allow(unused_imports)]
 use post_select::post_select;
 #[path = "mtp_original_full_round/original_mtp_draft_program.rs"]
 mod original_mtp_draft_program;
 #[path = "mtp_original_full_round/put.rs"]
 mod put;
-#[allow(unused_imports)]
+#[cfg(test)]
 use put::copy_rows_then_fence;
-#[allow(unused_imports)]
 use put::overlap;
-#[allow(unused_imports)]
 use put::put;

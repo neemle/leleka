@@ -48,9 +48,7 @@ pub struct GrNativeBatch<'ctx> {
 
 #[path = "gr_native_batch/context.rs"]
 mod context;
-#[allow(unused_imports)]
 use context::decode;
-#[allow(unused_imports)]
 use context::encode;
 #[path = "gr_native_batch/gr_native_batch_drop.rs"]
 mod gr_native_batch_drop;

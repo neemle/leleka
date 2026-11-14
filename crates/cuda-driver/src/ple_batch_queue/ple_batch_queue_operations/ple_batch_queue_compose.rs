@@ -1,8 +1,6 @@
 //! Methods of `PleBatchQueue`: `compose`.
 //! Split out of `ple_batch_queue_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::compose_phases::BatchHost;
 use super::{NativeBatchWorkspace, PleBatchCompletion, PleBatchQueue, PleBatchSources, PleClosedWeights, Result};
 
 impl<'ctx> PleBatchQueue<'ctx> {

@@ -18,7 +18,6 @@ use super::{
     KarError, KarInspection, KarNestedRecord, KarTensorSource, PLE_ROWS, Sha256, VerifiedPart, read_at, round_up,
 };
 use sha2::Digest;
-use std::fmt::Write as _;
 
 /// Granularity of a sparse copy: the page size of the memfd (and of `mlock`).
 pub const EXTENT_ALIGN: u64 = 4096;
@@ -127,9 +126,6 @@ pub struct ClassTotals {
 
 #[path = "kar_extents/extent.rs"]
 mod extent;
-#[allow(unused_imports)]
 pub use extent::*;
 #[path = "kar_extents/kar_inspection.rs"]
 mod kar_inspection;
-#[allow(unused_imports)]
-pub use kar_inspection::*;

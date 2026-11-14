@@ -2,7 +2,6 @@
 //! yarn_is_observably_different_from_none, strata_plan_cli_output_is_reproduced_exactly,
 //! kv_pool_bytes_match_the_originals_layer_cpp.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

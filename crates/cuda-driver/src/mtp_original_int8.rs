@@ -209,17 +209,12 @@ mod pages_tests {
 
 #[path = "mtp_original_int8/mtp_int8_owner_id.rs"]
 mod mtp_int8_owner_id;
-#[allow(unused_imports)]
 use mtp_int8_owner_id::snapshot_memo;
 #[path = "mtp_original_int8/physical_ring.rs"]
 mod physical_ring;
-#[allow(unused_imports)]
 use physical_ring::checked;
-#[allow(unused_imports)]
 use physical_ring::layout;
-#[allow(unused_imports)]
 use physical_ring::rows_range;
-#[allow(unused_imports)]
 use physical_ring::zero_bytes;
 #[path = "mtp_original_int8/mtp_original_int8_operations.rs"]
 mod mtp_original_int8_operations;

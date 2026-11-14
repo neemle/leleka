@@ -1,7 +1,6 @@
 //! Methods of `OriginalQsaPromptDevice`: `project`, `prepare`, `close`.
 //! Split out of `prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::project_phases::{ProjectArgs, Projection};
 use super::{
     ArenaRows, Error, IndexProgramSpans, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalQsaDeviceSelection,

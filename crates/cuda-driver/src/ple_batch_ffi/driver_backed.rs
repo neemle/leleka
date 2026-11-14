@@ -83,7 +83,6 @@ pub(crate) struct KernelModule {
 
 #[path = "driver_backed/library.rs"]
 mod library;
-#[allow(unused_imports)]
 use library::check;
 #[path = "driver_backed/blas.rs"]
 mod blas;

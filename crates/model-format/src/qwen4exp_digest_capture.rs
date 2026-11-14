@@ -54,21 +54,13 @@ mod incremental_sdet;
 
 #[path = "qwen4exp_digest_capture/capture_admit.rs"]
 mod capture_admit;
-#[allow(unused_imports)]
 pub use capture_admit::*;
 #[path = "qwen4exp_digest_capture/provisional_expert_source.rs"]
 mod provisional_expert_source;
-#[allow(unused_imports)]
 pub use provisional_expert_source::*;
 #[path = "qwen4exp_digest_capture/qwen4_exp_artifact.rs"]
 mod qwen4_exp_artifact;
-#[allow(unused_imports)]
-pub use qwen4_exp_artifact::*;
 #[path = "qwen4exp_digest_capture/provisional_expert_source_incremental.rs"]
 mod provisional_expert_source_incremental;
-#[allow(unused_imports)]
-pub use provisional_expert_source_incremental::*;
 #[path = "qwen4exp_digest_capture/provisional_expert_source_test_hooks.rs"]
 mod provisional_expert_source_test_hooks;
-#[allow(unused_imports)]
-pub use provisional_expert_source_test_hooks::*;

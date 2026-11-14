@@ -227,7 +227,7 @@ pub use gpu_plan::{MAX_PCIE_FETCHES, OriginalVerifyGpuPlan, OriginalVerifyPcieSo
 #[cfg(any(test, feature = "expert-tier-probe"))]
 #[path = "original_verify_expert_probe.rs"]
 mod expert_probe;
-#[cfg(any(test, feature = "expert-tier-probe"))]
+#[cfg(feature = "expert-tier-probe")]
 pub use expert_probe::{OriginalExpertTierProbe, expert_probe_geometry};
 pub use schedule::{
     OriginalVerifier, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyWindowResult,
@@ -257,30 +257,15 @@ pub use window_plan::{PlanLayout, WINDOW_LAYERS};
 pub use window_record::{ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window};
 
 mod share_window_modules;
-#[allow(unused_imports)]
-use share_window_modules::admission;
-#[allow(unused_imports)]
 use share_window_modules::admit;
-#[allow(unused_imports)]
 use share_window_modules::check_canonical_lengths;
-#[allow(unused_imports)]
 use share_window_modules::check_commands;
-#[allow(unused_imports)]
 use share_window_modules::command;
-#[allow(unused_imports)]
 pub(crate) use share_window_modules::gather_rows_module;
-#[allow(unused_imports)]
 use share_window_modules::handle;
-#[allow(unused_imports)]
 use share_window_modules::poison;
-#[allow(unused_imports)]
 use share_window_modules::sealed_asset;
-#[allow(unused_imports)]
-use share_window_modules::share_window_modules;
-#[allow(unused_imports)]
 use share_window_modules::transport;
-#[allow(unused_imports)]
 use share_window_modules::zero;
 mod original_verify_gdn_journal;
-#[allow(unused_imports)]
 pub(crate) use original_verify_gdn_journal::verify_assets_sealed;

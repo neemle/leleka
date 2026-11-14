@@ -272,8 +272,6 @@ pub struct Sampler {
 mod tests;
 
 mod lock;
-#[allow(unused_imports)]
 pub use lock::*;
 mod render;
-#[allow(unused_imports)]
 pub use render::*;

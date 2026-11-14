@@ -11,7 +11,6 @@ use super::{
 
 #[path = "original_stream_all_options/original_stream_all_options_issuer.rs"]
 mod original_stream_all_options_issuer;
-#[allow(unused_imports)]
 pub(super) use original_stream_all_options_issuer::issuer_thread;
 #[path = "original_stream_all_options/original_expert_stager.rs"]
 mod original_expert_stager;

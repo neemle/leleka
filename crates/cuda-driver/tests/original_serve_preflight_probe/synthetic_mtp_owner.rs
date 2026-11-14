@@ -1,7 +1,6 @@
 //! The probe knobs read from the environment and the synthetic MTP owner assembly (`synthetic_mtp`): sizes, layout
 //! options and the owner built over uninitialised, correctly sized weights.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn env_usize(name: &str, default: usize) -> usize {

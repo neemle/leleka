@@ -1,8 +1,6 @@
 //! Defines `Row`, `VectorFixture`.
 //! Row, SCENARIOS, SCENARIO_FAILURES, WRONG_POP, COPY_POISON, VECTOR_EXECUTION_FAILURES ....
 
-#[allow(unused_imports)]
-use super::*;
 
 #[derive(Debug)]
 pub(super) struct Row {

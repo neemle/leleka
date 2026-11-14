@@ -97,5 +97,4 @@ mod mtp_input_completion;
 mod mtp_input_prefix;
 #[path = "mtp_input_workspace/mtp_input_workspace_lifecycle.rs"]
 mod mtp_input_workspace_lifecycle;
-#[allow(unused_imports)]
 use mtp_input_workspace_lifecycle::staging;

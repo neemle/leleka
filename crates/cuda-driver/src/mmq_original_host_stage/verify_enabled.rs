@@ -3,8 +3,6 @@
 
 use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
-use super::{LAYERS, LOW_PRIORITY};
 
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
 /// is released.

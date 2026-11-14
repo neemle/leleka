@@ -1,6 +1,5 @@
 //! Copy-ring execution of an `OriginalMmqLayer`: stage, gather, enqueue, drain (a glob import: at the line limit).
 
-#[allow(unused_imports)]
 use super::*;
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {

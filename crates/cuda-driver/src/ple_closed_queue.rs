@@ -82,11 +82,8 @@ mod compose_phases;
 mod ple_closed_completion;
 #[path = "ple_closed_queue/ple_closed_queue_compose_close.rs"]
 mod ple_closed_queue_compose_close;
-#[allow(unused_imports)]
 use ple_closed_queue_compose_close::float_staging;
-#[allow(unused_imports)]
 use ple_closed_queue_compose_close::staging;
 #[path = "ple_closed_queue/float_owner.rs"]
 mod float_owner;
-#[allow(unused_imports)]
 use float_owner::float_owner;

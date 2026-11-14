@@ -50,7 +50,6 @@ pub struct QsaPromptSelection<'lease, 'ctx> {
 }
 
 mod index_rows;
-#[allow(unused_imports)]
 use index_rows::SelectRequest;
 pub(crate) use index_rows::{ArenaRows, IndexProgramSpans};
 pub use index_rows::{QsaChunkRows, QsaIndexPrior};
@@ -88,11 +87,8 @@ pub use resident_scalar_index::{OriginalQsaResidentScalarIndex, OriginalQsaResid
 pub use resident_index::verification_commit::{OriginalQsaOwners, OriginalVerifyQsaJournal, OriginalVerifyRope};
 
 mod max_blocks;
-#[allow(unused_imports)]
 use max_blocks::encode;
-#[allow(unused_imports)]
 use max_blocks::max_blocks;
-#[allow(unused_imports)]
 use max_blocks::sizes;
 mod append_select;
 mod index_run;

@@ -54,9 +54,7 @@ mod tests;
 
 #[path = "original_verify_gpu_plan/original_verify_gpu_plan_encoding.rs"]
 mod original_verify_gpu_plan_encoding;
-#[allow(unused_imports)]
 use original_verify_gpu_plan_encoding::span_layer;
-#[allow(unused_imports)]
 pub(crate) use original_verify_gpu_plan_encoding::{PlanEntryShape, encode_plan_block};
 #[path = "original_verify_gpu_plan/cpu_sink_publish_gpu_plan.rs"]
 mod cpu_sink_publish_gpu_plan;
@@ -64,9 +62,8 @@ mod cpu_sink_publish_gpu_plan;
 mod plan_phases;
 #[path = "original_verify_gpu_plan/plan_tier_tally.rs"]
 mod plan_tier_tally;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use cpu_sink_publish_gpu_plan::dma_options;
 #[path = "original_verify_gpu_plan/dma_options_for.rs"]
 mod dma_options_for;
-#[allow(unused_imports)]
 use dma_options_for::dma_options_for;

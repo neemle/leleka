@@ -81,15 +81,9 @@ mod tests;
 
 #[path = "mmq_original_host_stage/verify_enabled.rs"]
 mod verify_enabled;
-#[allow(unused_imports)]
-use verify_enabled::apply_priority;
-#[allow(unused_imports)]
-use verify_enabled::block_bytes;
-#[allow(unused_imports)]
 pub(super) use verify_enabled::layer_priority;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(super) use verify_enabled::scales_finite;
-#[allow(unused_imports)]
 use verify_enabled::verify_enabled;
 #[path = "mmq_original_host_stage/host_stage.rs"]
 mod host_stage;

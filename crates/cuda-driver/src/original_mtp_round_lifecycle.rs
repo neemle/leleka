@@ -84,7 +84,6 @@ struct OriginalMtpResumePlan {
 
 #[path = "original_mtp_round_lifecycle/original_mtp_prefill_plan.rs"]
 mod original_mtp_prefill_plan;
-#[allow(unused_imports)]
 use original_mtp_prefill_plan::public_step;
 #[path = "original_mtp_round_lifecycle/original_mtp_drafter.rs"]
 mod original_mtp_drafter;

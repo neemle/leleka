@@ -2,7 +2,6 @@
 //! allocated-bytes and failed queries.
 //! Apart from `routed_resident_queue.rs`, which holds the types and fields.
 
-#[allow(unused_imports)]
 use super::compose_phases::{ComposeHostBuffers, compose_operations, zeroed_staging};
 use super::{
     DeviceBuffer, Error, Q8, Rc, Result, RoutedGateUpQ8, RoutedResidentCompletion, RoutedResidentOutputs,

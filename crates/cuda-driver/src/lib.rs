@@ -263,27 +263,18 @@ mod original_serve_assets;
 mod original_serve_access;
 
 mod bringup_trace_enabled;
-#[allow(unused_imports)]
 use bringup_trace_enabled::combine;
-#[allow(unused_imports)]
 use bringup_trace_enabled::valid_size;
 mod projection_grids_and_bounds;
-#[allow(unused_imports)]
 use projection_grids_and_bounds::projection_ranges;
-#[allow(unused_imports)]
 use projection_grids_and_bounds::projection_shape;
-#[allow(unused_imports)]
+#[cfg(test)]
 use projection_grids_and_bounds::q4_k_native_indices_fit;
-#[allow(unused_imports)]
 use projection_grids_and_bounds::q5_k_shape;
 mod q6_k_shape;
-#[allow(unused_imports)]
 use q6_k_shape::matvec_allocations;
-#[allow(unused_imports)]
 use q6_k_shape::matvec_shape;
-#[allow(unused_imports)]
 use q6_k_shape::q6_k_shape;
-#[allow(unused_imports)]
 use q6_k_shape::vector_shape;
 mod context;
 mod context_gate_up_projection_admission;
@@ -294,24 +285,14 @@ mod context_unload_close_destroy;
 mod device_buffer;
 
 mod prompt_sync_trace_types;
-#[allow(unused_imports)]
 use prompt_sync_trace_types::FixedKernel;
-#[allow(unused_imports)]
 use prompt_sync_trace_types::FixedOperation;
-#[allow(unused_imports)]
 use prompt_sync_trace_types::FixedPairKernels;
-#[allow(unused_imports)]
 pub(crate) use prompt_sync_trace_types::PoisonCell;
-#[allow(unused_imports)]
 use prompt_sync_trace_types::ProjectionKernels;
-#[allow(unused_imports)]
 use prompt_sync_trace_types::ProjectionShape;
 mod q5_kshape_types;
-#[allow(unused_imports)]
 use q5_kshape_types::CurrentGuard;
-#[allow(unused_imports)]
 use q5_kshape_types::MatvecShape;
-#[allow(unused_imports)]
 use q5_kshape_types::Q5KShape;
-#[allow(unused_imports)]
 use q5_kshape_types::Q6KShape;

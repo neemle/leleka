@@ -171,21 +171,10 @@ fn original_first_mmq_adaptive_and_distinct_fixed_profiles_exact() {
 
 #[path = "mmq_numeric_gpu/digest.rs"]
 mod digest;
-#[allow(unused_imports)]
 use digest::compare;
-#[allow(unused_imports)]
-use digest::digest;
-#[allow(unused_imports)]
 use digest::field;
-#[allow(unused_imports)]
 use digest::finite;
-#[allow(unused_imports)]
-use digest::hex;
-#[allow(unused_imports)]
 use digest::integer;
-#[allow(unused_imports)]
-use digest::read_regular;
 #[path = "mmq_numeric_gpu/format_cases.rs"]
 mod format_cases;
-#[allow(unused_imports)]
 use format_cases::cases;

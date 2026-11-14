@@ -332,23 +332,14 @@ mod tests;
 
 #[path = "original_verify_window_gr/assets.rs"]
 mod assets;
-#[allow(unused_imports)]
 pub(crate) use assets::assets;
-#[allow(unused_imports)]
 use assets::check_geometry;
-#[allow(unused_imports)]
 use assets::check_rows;
-#[allow(unused_imports)]
 use assets::chunk_words;
-#[allow(unused_imports)]
 use assets::multi_words;
-#[allow(unused_imports)]
 use assets::refuse;
-#[allow(unused_imports)]
 use assets::row_span;
-#[allow(unused_imports)]
 pub(crate) use assets::shared_attributes;
-#[allow(unused_imports)]
 pub(crate) use assets::tiled_down_geometry;
 #[path = "original_verify_window_gr/fused_down.rs"]
 pub(crate) mod fused_down;
@@ -357,21 +348,15 @@ pub(crate) mod head_chain;
 #[path = "original_verify_window_gr/plan_hc_read.rs"]
 mod plan_hc_read;
 pub(crate) use fused_down::plan_hc_read_launches;
-#[allow(unused_imports)]
 pub(crate) use plan_hc_read::plan_final_write;
-#[allow(unused_imports)]
 pub(crate) use plan_hc_read::plan_hc_read;
-#[allow(unused_imports)]
 pub(crate) use plan_hc_read::plan_head_mix;
-#[allow(unused_imports)]
 use plan_hc_read::write_row;
 #[path = "original_verify_window_gr/plan_head_mix_multi.rs"]
 mod plan_head_mix_multi;
-#[allow(unused_imports)]
 pub(crate) use plan_head_mix_multi::plan_head_mix_multi;
 #[path = "original_verify_window_gr/plan_ple_row.rs"]
 mod plan_ple_row;
-#[allow(unused_imports)]
 pub(crate) use plan_ple_row::plan_ple_layer1;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use plan_ple_row::plan_ple_row;

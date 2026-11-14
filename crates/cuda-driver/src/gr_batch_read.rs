@@ -379,13 +379,10 @@ mod installed {
 }
 #[path = "gr_batch_read/context.rs"]
 mod context;
-#[allow(unused_imports)]
 use context::checked_row;
-#[allow(unused_imports)]
 use context::encode;
 #[path = "gr_batch_read/gr_microbatch_read.rs"]
 mod gr_microbatch_read;
 #[path = "gr_batch_read/gr_microbatch_read_drop.rs"]
 mod gr_microbatch_read_drop;
-#[allow(unused_imports)]
 use gr_microbatch_read_drop::decode;

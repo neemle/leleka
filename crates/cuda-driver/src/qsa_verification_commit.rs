@@ -66,9 +66,7 @@ pub struct OriginalVerifyQsaJournal<'ctx> {
 
 #[path = "qsa_verification_commit/original_verify_rope.rs"]
 mod original_verify_rope;
-#[allow(unused_imports)]
 use original_verify_rope::overlaps;
-#[allow(unused_imports)]
 use original_verify_rope::whole;
 #[path = "qsa_verification_commit/original_verify_qsa_journal.rs"]
 mod original_verify_qsa_journal;

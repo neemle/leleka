@@ -1,7 +1,6 @@
 //! Functions: `trace`, `valid_context_trace`, `cuda_errors`, `run_fixture_case` and 10 more.
 //! Split out of `mock_driver` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn trace() -> Vec<Row> {

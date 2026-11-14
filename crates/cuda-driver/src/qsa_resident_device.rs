@@ -33,7 +33,6 @@ pub struct OriginalQsaResidentPromptDevice<'ctx> {
 
 #[path = "qsa_resident_device/original_qsa_prompt_device.rs"]
 mod original_qsa_prompt_device;
-#[allow(unused_imports)]
 pub(crate) use original_qsa_prompt_device::kv_stage_spans_of;
 #[path = "qsa_resident_device/qsa_prompt_device_resident_bring_up.rs"]
 mod qsa_prompt_device_resident_bring_up;

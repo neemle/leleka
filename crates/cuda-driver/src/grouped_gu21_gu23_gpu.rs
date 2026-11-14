@@ -104,9 +104,7 @@ fn original_first_gu21_gu23_full_products_refusals_reset_and_cleanup() {
 
 #[path = "grouped_gu21_gu23_gpu/grouped_numeric_run.rs"]
 mod grouped_numeric_run;
-#[allow(unused_imports)]
 use grouped_numeric_run::numeric;
 #[path = "grouped_gu21_gu23_gpu/guards.rs"]
 mod guards;
-#[allow(unused_imports)]
 use guards::guards;

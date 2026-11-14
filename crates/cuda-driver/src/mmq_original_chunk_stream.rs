@@ -88,7 +88,6 @@ pub(super) struct ChunkStream {
 
 #[path = "mmq_original_chunk_stream/chunk_issuing.rs"]
 mod chunk_issuing;
-#[allow(unused_imports)]
 pub(crate) use chunk_issuing::prefetch_point;
 #[path = "mmq_original_chunk_stream/chunk_stream.rs"]
 mod chunk_stream;

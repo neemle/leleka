@@ -191,13 +191,8 @@ mod retained_lease_test {
 
 #[path = "gguf_resident/next_source_id.rs"]
 mod next_source_id;
-#[allow(unused_imports)]
 pub use next_source_id::*;
 #[path = "gguf_resident/verified_gguf_file.rs"]
 mod verified_gguf_file;
-#[allow(unused_imports)]
-pub use verified_gguf_file::*;
 #[path = "gguf_resident/verified_gguf_capture_retention.rs"]
 mod verified_gguf_capture_retention;
-#[allow(unused_imports)]
-pub use verified_gguf_capture_retention::*;

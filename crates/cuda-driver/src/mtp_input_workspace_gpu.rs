@@ -69,31 +69,14 @@ fn check_report(report: &Report, allocated: [usize; 3], poisoned: bool) {
 }
 #[path = "mtp_input_workspace_gpu/bytes.rs"]
 mod bytes;
-#[allow(unused_imports)]
 use bytes::bytes;
-#[allow(unused_imports)]
-use bytes::compare;
-#[allow(unused_imports)]
 use bytes::finite_case;
-#[allow(unused_imports)]
-use bytes::full_finite;
-#[allow(unused_imports)]
 use bytes::inputs;
-#[allow(unused_imports)]
 use bytes::original;
-#[allow(unused_imports)]
 use bytes::queue;
-#[allow(unused_imports)]
 use bytes::raw;
-#[allow(unused_imports)]
-use bytes::read;
-#[allow(unused_imports)]
 use bytes::refuse;
-#[allow(unused_imports)]
 use bytes::upload;
 #[path = "mtp_input_workspace_gpu/numeric_case.rs"]
 mod numeric_case;
-#[allow(unused_imports)]
-use numeric_case::numeric_case;
-#[allow(unused_imports)]
 use numeric_case::run;

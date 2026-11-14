@@ -88,8 +88,6 @@ struct Shared<'a, F> {
 mod tests;
 
 mod strategy;
-#[allow(unused_imports)]
 pub use strategy::*;
 mod for_each_chunk;
-#[allow(unused_imports)]
 pub use for_each_chunk::*;

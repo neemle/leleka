@@ -28,8 +28,7 @@ mod original_mtp_scalar_prefill_close;
 mod original_mtp_scalar_prefill_record_gr;
 #[path = "original_mtp_scalar_prefill/record_operands.rs"]
 mod record_operands;
-#[allow(unused_imports)]
 use record_operands::{
-    Cap, ExternalOwners, GrRows, GroupIo, GroupSpan, PagePublication, ScalarCall, ScalarGroupSources, ScalarOperands,
+    Cap, ExternalOwners, GrRows, GroupSpan, PagePublication, ScalarCall, ScalarGroupSources, ScalarOperands,
     ScalarStaged,
 };

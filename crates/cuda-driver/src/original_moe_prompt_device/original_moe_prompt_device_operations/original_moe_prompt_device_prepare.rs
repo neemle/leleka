@@ -1,7 +1,6 @@
 //! Methods of `OriginalMoePromptDevice`: `prepare`, `close`.
 //! Split out of `original_moe_prompt_device_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::prepare_phases::{MOE_NAMES, route_plan};
 use super::{
     DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalMoePromptDevice, OriginalMoePromptLayer,

@@ -75,14 +75,10 @@ pub(crate) struct Api {
 #[path = "platform/library_drop.rs"]
 mod library_drop;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
 use library_drop::callback_warmup_enabled;
-#[allow(unused_imports)]
 use library_drop::check;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
 use library_drop::noop_host_fn;
-#[allow(unused_imports)]
 use library_drop::raise_after_copies;
 #[path = "platform/api.rs"]
 mod api;

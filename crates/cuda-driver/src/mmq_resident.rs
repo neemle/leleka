@@ -85,9 +85,7 @@ mod mmq_native_resident_gpu_tests;
 
 #[path = "mmq_resident/asset.rs"]
 mod asset;
-#[allow(unused_imports)]
 pub(crate) use asset::asset;
-#[allow(unused_imports)]
 use asset::commands;
 #[path = "mmq_resident/mmq_workspace_drop.rs"]
 mod mmq_workspace_drop;

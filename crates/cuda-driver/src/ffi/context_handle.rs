@@ -3,7 +3,6 @@
 
 use super::{BufferHandle, DenseFormat, Error, ProjectionKind, Result, RoutedFormat};
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
 use super::ModuleHandle;
 
 #[cfg(all(

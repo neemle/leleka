@@ -130,7 +130,5 @@ pub(crate) trait OriginalStreamAllGroupProducer<'ctx> {
 
 #[path = "original_stream_all/original_stream_all_options.rs"]
 mod original_stream_all_options;
-#[allow(unused_imports)]
-use original_stream_all_options::issuer_thread;
 #[path = "original_stream_all/original_expert_stager.rs"]
 mod original_expert_stager;

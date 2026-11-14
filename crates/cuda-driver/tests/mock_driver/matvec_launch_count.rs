@@ -1,7 +1,6 @@
 //! Functions: `matvec_launch_count`, `check_matvec_geometry`, `check_matvec_both_cleanup`, `check_launch_sync`.
 //! Split out of `mock_driver` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn matvec_launch_count(case: &str) -> usize {

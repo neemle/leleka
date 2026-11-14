@@ -346,15 +346,11 @@ pub use prompt_device::{GdnPromptOptions, OriginalGdnPromptDevice, OriginalGdnPr
 
 #[path = "gdn_native_batch/pinned.rs"]
 mod pinned;
-#[allow(unused_imports)]
 use pinned::decode_statuses;
-#[allow(unused_imports)]
 pub(crate) use pinned::dequant_asset;
-#[allow(unused_imports)]
 use pinned::linear;
-#[allow(unused_imports)]
+#[cfg(test)]
 use pinned::pinned;
-#[allow(unused_imports)]
 pub(crate) use pinned::prefill_asset;
 #[path = "gdn_native_batch/context.rs"]
 mod context;
@@ -362,5 +358,4 @@ mod context;
 mod gdn_batch_prefix;
 #[path = "gdn_native_batch/staging.rs"]
 mod staging;
-#[allow(unused_imports)]
 use staging::staging;

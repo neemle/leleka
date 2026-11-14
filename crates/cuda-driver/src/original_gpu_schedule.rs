@@ -212,29 +212,19 @@ mod oom_tests {
 }
 
 mod transport;
-#[allow(unused_imports)]
 use transport::call;
-#[allow(unused_imports)]
 use transport::call_unless;
-#[allow(unused_imports)]
 use transport::healthy;
-#[allow(unused_imports)]
 use transport::injected_window_oom;
-#[allow(unused_imports)]
 pub(crate) use transport::is_graph_out_of_memory;
-#[allow(unused_imports)]
 use transport::poison;
-#[allow(unused_imports)]
+#[cfg(test)]
 use transport::poisons;
-#[allow(unused_imports)]
 use transport::transport;
 mod original_gpu_stream;
 mod set_side_streams_wanted;
-#[allow(unused_imports)]
 use set_side_streams_wanted::drop_side;
-#[allow(unused_imports)]
 use set_side_streams_wanted::make_side;
-#[allow(unused_imports)]
 pub(crate) use set_side_streams_wanted::set_side_streams_wanted;
 mod original_gpu_graph;
 mod original_graph_key;

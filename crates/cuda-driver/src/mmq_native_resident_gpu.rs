@@ -305,31 +305,16 @@ fn actual_expert215_native_resident_gu_and_same_source_down_diagnostic() {
 
 #[path = "mmq_native_resident_gpu/digest.rs"]
 mod digest;
-#[allow(unused_imports)]
 use digest::associate;
-#[allow(unused_imports)]
 use digest::digest;
-#[allow(unused_imports)]
 use digest::download;
-#[allow(unused_imports)]
 use digest::fixture;
-#[allow(unused_imports)]
 use digest::floats;
-#[allow(unused_imports)]
-use digest::half_bits;
-#[allow(unused_imports)]
 use digest::measure;
-#[allow(unused_imports)]
-use digest::ordered;
-#[allow(unused_imports)]
 use digest::prefix;
-#[allow(unused_imports)]
 use digest::read;
-#[allow(unused_imports)]
 use digest::upload;
-#[allow(unused_imports)]
 use digest::write_file;
 #[path = "mmq_native_resident_gpu/native_hidden_q8.rs"]
 mod native_hidden_q8;
-#[allow(unused_imports)]
 use native_hidden_q8::native_hidden_q8;

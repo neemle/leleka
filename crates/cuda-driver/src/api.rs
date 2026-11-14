@@ -43,5 +43,4 @@ mod async_api;
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
-#[allow(unused_imports)]
 pub(crate) use async_api::page_size;

@@ -91,5 +91,4 @@ mod page_locking;
 mod tests;
 
 mod lock_mode;
-#[allow(unused_imports)]
 pub use lock_mode::*;

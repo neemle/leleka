@@ -54,5 +54,4 @@ pub use resident_attention::OriginalQsaResidentAttention;
 mod attention_kernel_plan_and_passes;
 mod qsa_attention_inputs;
 mod qsa_prompt_attention_drop;
-#[allow(unused_imports)]
 pub(crate) use qsa_prompt_attention_drop::guard_grid;

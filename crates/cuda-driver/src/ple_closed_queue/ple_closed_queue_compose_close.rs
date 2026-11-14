@@ -1,7 +1,6 @@
 //! Methods of `PleClosedQueue`: `compose`, `close`, `close_inner`. Implements `Drop for PleClosedQueue`.
 //! Functions: `staging`, `float_staging`, `release_buffer`.
 
-#[allow(unused_imports)]
 use super::compose_phases::ComposeHost;
 use super::{
     Context, DeviceBuffer, Error, PleClosedCompletion, PleClosedQueue, PleClosedWeights, Result, combine, ffi,

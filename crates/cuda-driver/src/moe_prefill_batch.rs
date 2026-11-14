@@ -239,15 +239,11 @@ mod gpu;
 
 #[path = "moe_prefill_batch/pinned.rs"]
 mod pinned;
-#[allow(unused_imports)]
 use pinned::decode_statuses;
-#[allow(unused_imports)]
 use pinned::format_index;
-#[allow(unused_imports)]
 use pinned::linear;
-#[allow(unused_imports)]
+#[cfg(test)]
 use pinned::pinned;
-#[allow(unused_imports)]
 pub(crate) use pinned::prefill_asset;
 /// The three caller-lent combine inputs: the route weights `[t][10]`, the shared output `[t][2560]` and the scalar
 /// gate logits `[t]`, all f32.
@@ -264,9 +260,6 @@ mod moe_batch_prefix;
 mod moe_prefill_batch_lifecycle;
 #[path = "moe_prefill_batch/words.rs"]
 mod words;
-#[allow(unused_imports)]
 use words::check_slot_map;
-#[allow(unused_imports)]
 use words::staging;
-#[allow(unused_imports)]
 use words::words;

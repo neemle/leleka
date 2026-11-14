@@ -34,46 +34,22 @@ pub(super) struct SingleScratch {
 mod tests;
 
 mod set_oracle_q8_zero;
-#[allow(unused_imports)]
-use set_oracle_q8_zero::dot32;
-#[allow(unused_imports)]
 pub(super) use set_oracle_q8_zero::half;
-#[allow(unused_imports)]
 pub(super) use set_oracle_q8_zero::legacy_supported;
-#[allow(unused_imports)]
 pub use set_oracle_q8_zero::oracle_q8_zero_enabled;
-#[allow(unused_imports)]
 use set_oracle_q8_zero::row;
-#[allow(unused_imports)]
-use set_oracle_q8_zero::row_oracle;
-#[allow(unused_imports)]
+#[cfg(test)]
 use set_oracle_q8_zero::row256;
-#[allow(unused_imports)]
-use set_oracle_q8_zero::row512;
-#[allow(unused_imports)]
 pub use set_oracle_q8_zero::set_oracle_q8_zero;
-#[allow(unused_imports)]
-use set_oracle_q8_zero::unpack32;
 mod pair_rows;
-#[allow(unused_imports)]
 use pair_rows::{GateUpOut, act_refs, down_row, gate_up_pair};
 mod admit;
-#[allow(unused_imports)]
-use admit::admit;
-#[allow(unused_imports)]
 pub use admit::down_rows;
-#[allow(unused_imports)]
 pub use admit::expert;
-#[allow(unused_imports)]
 pub use admit::expert_quantized;
-#[allow(unused_imports)]
 pub use admit::expert_scalar;
-#[allow(unused_imports)]
 pub use admit::gate_up_rows;
 mod gate_each;
-#[allow(unused_imports)]
 pub(super) use gate_each::down_each;
-#[allow(unused_imports)]
 pub(super) use gate_each::gate_each;
-#[allow(unused_imports)]
 pub(super) use gate_each::whole_single;

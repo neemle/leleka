@@ -80,43 +80,26 @@ fn strata_prefill_moe_program_runs_in_order_refuses_earliest_and_cleans_up() {
 
 #[path = "moe_prefill_batch_gpu/bytes_of.rs"]
 mod bytes_of;
-#[allow(unused_imports)]
 use bytes_of::bf_bits;
-#[allow(unused_imports)]
 use bytes_of::bf_value;
-#[allow(unused_imports)]
 use bytes_of::bytes_of;
-#[allow(unused_imports)]
 use bytes_of::close;
-#[allow(unused_imports)]
 use bytes_of::f16_bits;
-#[allow(unused_imports)]
 use bytes_of::f16_value;
-#[allow(unused_imports)]
 use bytes_of::halves_of;
-#[allow(unused_imports)]
 use bytes_of::mismatch;
-#[allow(unused_imports)]
 use bytes_of::pattern;
-#[allow(unused_imports)]
 use bytes_of::q8_0;
-#[allow(unused_imports)]
 use bytes_of::read;
-#[allow(unused_imports)]
 use bytes_of::sigm;
-#[allow(unused_imports)]
 use bytes_of::upload;
-#[allow(unused_imports)]
 use bytes_of::words_of;
 #[path = "moe_prefill_batch_gpu/fixture.rs"]
 mod fixture;
-#[allow(unused_imports)]
 use fixture::{Window, run_case};
 #[path = "moe_prefill_batch_gpu/program_cases.rs"]
 mod program_cases;
-#[allow(unused_imports)]
 use program_cases::run_program_cases;
 #[path = "moe_prefill_batch_gpu/clean_window_check.rs"]
 mod clean_window_check;
-#[allow(unused_imports)]
 use clean_window_check::check_clean;

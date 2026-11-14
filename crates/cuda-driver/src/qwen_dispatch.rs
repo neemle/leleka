@@ -86,30 +86,20 @@ pub(crate) mod ple_closed_queue;
 pub(crate) mod gr_native_batch;
 
 mod cache;
-#[allow(unused_imports)]
 use cache::execute;
-#[allow(unused_imports)]
 use cache::prepare_pair;
-#[allow(unused_imports)]
 use cache::registered;
-#[allow(unused_imports)]
 use cache::restore;
 mod prepare_gr_read_set;
-#[allow(unused_imports)]
+#[cfg(test)]
 use prepare_gr_read_set::native_span;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
-#[allow(unused_imports)]
 use prepare_gr_read_set::prepare_gr_read_set;
 #[cfg(test)]
-#[allow(unused_imports)]
 use prepare_gr_read_set::ranges;
-#[allow(unused_imports)]
 use prepare_gr_read_set::ranges_layout;
-#[allow(unused_imports)]
 use prepare_gr_read_set::unload;
 mod admission;
-#[allow(unused_imports)]
 use admission::admission;
-#[allow(unused_imports)]
 use admission::owned_mtp_scratch;
 mod context;

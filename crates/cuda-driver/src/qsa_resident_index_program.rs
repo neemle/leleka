@@ -11,8 +11,6 @@ mod arena_plan;
 mod prefix_replay;
 #[path = "qsa_resident_index_program/qsa_prompt_index_workspace.rs"]
 mod qsa_prompt_index_workspace;
-#[allow(unused_imports)]
-use arena_plan::{ArenaCall, ArenaIo, ArenaPlan, LateLaunch, LateQueue};
+use arena_plan::{ArenaCall, ArenaIo, ArenaPlan, LateQueue};
 pub(super) use prefix_replay::ReplayKeySpans;
-#[allow(unused_imports)]
 use prefix_replay::launch_label;

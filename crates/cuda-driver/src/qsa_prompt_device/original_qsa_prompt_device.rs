@@ -1,7 +1,6 @@
 //! Methods of `OriginalQsaPromptDevice`: `device_bytes`, `new`, `is_failed`, `allocated_bytes` and 2 more.
 //! Split out of `prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::device_phases::{check_assets, index_for};
 use super::{
     Context, DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalQsaPromptDevice,

@@ -90,13 +90,10 @@ pub(super) struct NativePool {
 
 mod exec;
 mod native_act_default;
-#[allow(unused_imports)]
 use native_act_default::all_finite;
-#[allow(unused_imports)]
 use native_act_default::allocated;
 mod epoch_scheduling;
 mod stage;
-#[allow(unused_imports)]
 use epoch_scheduling::tasks_per_thread;
 mod native_pool;
 mod trace;

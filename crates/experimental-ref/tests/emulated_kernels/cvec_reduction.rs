@@ -1,6 +1,5 @@
 //! The cvec kernel against its reduction-tree twin.
 
-#[allow(unused_imports)]
 use super::*;
 
 // ------------------------------------------------------------------------------------ control vector

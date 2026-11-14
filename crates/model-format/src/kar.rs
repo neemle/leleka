@@ -269,23 +269,15 @@ mod extents_tests;
 mod row_read_tests;
 
 mod inspection;
-#[allow(unused_imports)]
 pub use inspection::*;
 mod decode_record_range;
-#[allow(unused_imports)]
 pub use decode_record_range::*;
 mod inspect_file;
-#[allow(unused_imports)]
 pub use inspect_file::*;
 mod read_region;
-#[allow(unused_imports)]
 pub use read_region::*;
 mod kar_ple_profile;
-#[allow(unused_imports)]
 pub use kar_ple_profile::*;
 mod verified_kar_ple_artifact;
-#[allow(unused_imports)]
-pub use verified_kar_ple_artifact::*;
 mod independent_handles;
-#[allow(unused_imports)]
 pub use independent_handles::*;

@@ -290,21 +290,13 @@ mod tests;
 
 #[path = "original_verify_window_qsa/assets.rs"]
 mod assets;
-#[allow(unused_imports)]
 pub(crate) use assets::assets;
-#[allow(unused_imports)]
 pub(crate) use assets::cluster_assets;
-#[allow(unused_imports)]
 pub(crate) use assets::daily_assets;
-#[allow(unused_imports)]
 use assets::declared_i32;
-#[allow(unused_imports)]
 use assets::grid_u32;
-#[allow(unused_imports)]
 use assets::max_blocks;
-#[allow(unused_imports)]
 use assets::scratch_floats;
-#[allow(unused_imports)]
 pub(crate) use assets::shared_attributes;
 #[path = "original_verify_window_qsa/fused_prelude.rs"]
 pub(crate) mod fused_prelude;

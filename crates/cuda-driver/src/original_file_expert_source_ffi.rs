@@ -50,17 +50,10 @@ mod tests;
 
 #[path = "original_file_expert_source_ffi/check.rs"]
 mod check;
-#[allow(unused_imports)]
-use check::check;
 #[path = "original_file_expert_source_ffi/arena.rs"]
 mod arena;
-#[allow(unused_imports)]
 pub(crate) use arena::copy_parts_record;
-#[allow(unused_imports)]
 pub(crate) use arena::copy_parts_to;
-#[allow(unused_imports)]
 pub(crate) use arena::partial_pin_cap;
-#[allow(unused_imports)]
 pub(crate) use arena::warm;
-#[allow(unused_imports)]
 pub(crate) use arena::worker_stack_bytes;

@@ -1,6 +1,5 @@
 //! The LCG generator and the writer of the synthetic GGUF file.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Lcg {

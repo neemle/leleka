@@ -67,7 +67,6 @@ mod tests;
 
 #[path = "original_expert_stager_ffi/check.rs"]
 mod check;
-#[allow(unused_imports)]
 use check::check;
 #[path = "original_expert_stager_ffi/api.rs"]
 mod api;

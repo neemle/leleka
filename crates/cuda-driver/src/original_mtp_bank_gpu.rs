@@ -117,7 +117,7 @@ fn bank_budget_refusal(tight: &Context<'_>, dir: &TempDir, experts: &[u8]) {
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn draft_head_gather_matches_a_host_gather_for_each_kernel_width() {
-    use crate::original_mtp_coupled::subset_inverse;
+    
     assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
     let driver = Driver::load().expect("driver");
     let device = driver.device(0).expect("device");

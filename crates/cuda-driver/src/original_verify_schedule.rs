@@ -79,7 +79,6 @@ pub struct OriginalVerifier<'ctx, R: OriginalVerifyGraphResources<'ctx> + Origin
 
 #[path = "original_verify_schedule/commit_sync_forced.rs"]
 mod commit_sync_forced;
-#[allow(unused_imports)]
 use commit_sync_forced::commit_sync_forced;
 #[path = "original_verify_schedule/original_verifier.rs"]
 mod original_verifier;

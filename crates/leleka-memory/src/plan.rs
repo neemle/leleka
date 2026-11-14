@@ -155,8 +155,6 @@ pub struct Refusal {
 mod tests;
 
 mod policy;
-#[allow(unused_imports)]
 pub use policy::*;
 mod auto_prefix_budget;
-#[allow(unused_imports)]
 pub use auto_prefix_budget::*;

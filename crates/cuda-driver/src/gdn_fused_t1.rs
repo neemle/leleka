@@ -316,13 +316,10 @@ mod gpu;
 
 #[path = "gdn_fused_t1/pinned.rs"]
 mod pinned;
-#[allow(unused_imports)]
 use pinned::decode_statuses;
-#[allow(unused_imports)]
 pub(crate) use pinned::fused_asset;
-#[allow(unused_imports)]
 use pinned::linear;
-#[allow(unused_imports)]
+#[cfg(test)]
 use pinned::pinned;
 #[path = "gdn_fused_t1/gdn_fused_prefix.rs"]
 mod gdn_fused_prefix;
@@ -330,7 +327,5 @@ mod gdn_fused_prefix;
 mod gdn_fused_t1_lifecycle;
 #[path = "gdn_fused_t1/words.rs"]
 mod words;
-#[allow(unused_imports)]
 use words::staging;
-#[allow(unused_imports)]
 use words::words;

@@ -77,13 +77,9 @@ pub use resident_device::{
 
 #[path = "qsa_prompt_device/context.rs"]
 mod context;
-#[allow(unused_imports)]
 use context::arena_span;
-#[allow(unused_imports)]
 use context::common;
-#[allow(unused_imports)]
 use context::native_block;
-#[allow(unused_imports)]
 use context::native_entry;
 #[path = "qsa_prompt_device/device_phases.rs"]
 mod device_phases;

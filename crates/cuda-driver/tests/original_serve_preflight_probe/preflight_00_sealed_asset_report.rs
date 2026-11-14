@@ -2,7 +2,6 @@
 //! preflight_00_sealed_asset_report, preflight_01_device_limits, preflight_10_lazy_constructors,
 //! preflight_20_prefill_arena ....
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Which gating assets the build itself reports as unsealed (no GPU needed beyond the process).

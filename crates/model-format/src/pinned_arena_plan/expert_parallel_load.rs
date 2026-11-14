@@ -1,7 +1,6 @@
 //! Methods of `LoadShared`: `fill`.
 //! Functions: `load_experts`, `load_experts_ranges`, `load_failure`, `carve_windows` and 4 more.
 
-use std::fmt::Write as _;
 use super::{ExpertLayout, FNV_SEED, LoadStats, ReadPlan, fnv1a64};
 
 /// `load_experts`: `layers` uniform ranges of `blobs_per_layer * blob_bytes`.

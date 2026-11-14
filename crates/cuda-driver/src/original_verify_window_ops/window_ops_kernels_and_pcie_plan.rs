@@ -1,7 +1,6 @@
 //! Methods of `OriginalVerifyWindowOps`: `capture_finite_verdict`, `plan_copy_addresses`, `wait_plan_glue`, `copy_hi...
 //! Implements `WindowOps for OriginalVerifyWindowOps`. Functions: `pcie_fetch_launch`, `pcie_rebase_command`.
 
-#[allow(unused_imports)]
 use super::side_qsa_branches::QsaSideLayer;
 use super::{
     A, Arg, Command, Error, ExpertTier, HcHalf, Launch, LaunchExtent, OriginalVerifyGraphResources,

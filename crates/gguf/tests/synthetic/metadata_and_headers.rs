@@ -1,6 +1,5 @@
 //! Reading metadata, tensors and geometry; truncated headers; bad magic and versions.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

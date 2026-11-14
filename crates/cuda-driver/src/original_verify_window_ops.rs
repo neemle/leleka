@@ -104,11 +104,10 @@ mod tests;
 
 #[path = "original_verify_window_ops/all_window_assets.rs"]
 mod all_window_assets;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(super) use all_window_assets::all_window_assets;
-#[allow(unused_imports)]
+#[cfg(test)]
 use all_window_assets::unsealed_keys;
-#[allow(unused_imports)]
 pub use all_window_assets::unsealed_window_assets;
 #[path = "original_verify_window_ops/gdn_stages.rs"]
 mod gdn_stages;
@@ -128,5 +127,5 @@ mod side_shared_expert;
 mod window_ops_kernels_and_pcie_plan;
 #[path = "original_verify_window_ops/wait_rows.rs"]
 mod wait_rows;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use original_verifier::graph_oom_at;

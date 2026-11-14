@@ -56,7 +56,6 @@ pub(crate) struct MmqGatherShape {
 
 #[path = "mmq_ffi/owned.rs"]
 mod owned;
-#[allow(unused_imports)]
 use owned::fastdiv;
 #[path = "mmq_ffi/mmq_original_gather_arguments.rs"]
 mod mmq_original_gather_arguments;

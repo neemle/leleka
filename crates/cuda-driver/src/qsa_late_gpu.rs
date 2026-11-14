@@ -115,49 +115,20 @@ fn decode_scores_are_timed_next_to_the_topk() {
 
 #[path = "qsa_late_gpu/rng.rs"]
 mod rng;
-#[allow(unused_imports)]
 use rng::download;
-#[allow(unused_imports)]
 use rng::f32_raw;
-#[allow(unused_imports)]
 use rng::handle;
-#[allow(unused_imports)]
-use rng::scan_flags_match_original;
-#[allow(unused_imports)]
-use rng::scores_with_variant;
-#[allow(unused_imports)]
 use rng::selection_case;
-#[allow(unused_imports)]
-use rng::selection_scores;
-#[allow(unused_imports)]
 use rng::step_bytes;
-#[allow(unused_imports)]
 use rng::topk_args;
-#[allow(unused_imports)]
-use rng::topk_matches_original;
-#[allow(unused_imports)]
 use rng::upload;
-#[allow(unused_imports)]
 use rng::with_gpu;
 #[path = "qsa_late_gpu/scan_both.rs"]
 mod scan_both;
-#[allow(unused_imports)]
 use scan_both::bench_case;
-#[allow(unused_imports)]
 use scan_both::bench_cases;
-#[allow(unused_imports)]
-use scan_both::bench_scores;
-#[allow(unused_imports)]
 use scan_both::decode_inputs;
-#[allow(unused_imports)]
 use scan_both::scan_both;
-#[allow(unused_imports)]
-use scan_both::time_variant;
-#[allow(unused_imports)]
-use scan_both::topk_variants;
 #[path = "qsa_late_gpu/time_scores_and_topk.rs"]
 mod time_scores_and_topk;
-#[allow(unused_imports)]
 use time_scores_and_topk::time_scores_and_topk;
-#[allow(unused_imports)]
-use time_scores_and_topk::time_warm;

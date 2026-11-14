@@ -27,74 +27,34 @@ mod tests;
 
 #[path = "original_verify_window_proj/q8_1_row_bytes.rs"]
 mod q8_1_row_bytes;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::is_iq_kind;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use q8_1_row_bytes::mmvf_block_size;
-#[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes::mmvq_asset;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::mmvq_assets;
-#[allow(unused_imports)]
-use q8_1_row_bytes::multi_entry;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::native_matrix_bytes;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::plan_bf16_gemv;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::plan_mmvq;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::plan_quantize_q8_1;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::plan_window_mmvq;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::plan_window_quantize;
-#[allow(unused_imports)]
-use q8_1_row_bytes::projection_first_row;
-#[allow(unused_imports)]
-use q8_1_row_bytes::projection_shape;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::q8_1_row_bytes;
-#[allow(unused_imports)]
-use q8_1_row_bytes::quant_source_span;
-#[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes::quant_source_width;
-#[allow(unused_imports)]
-use q8_1_row_bytes::single_entry;
-#[allow(unused_imports)]
 pub(crate) use q8_1_row_bytes::{Bf16GemvExtents, MmvqExtents, StridedRows, WindowProjectionSite};
 #[path = "original_verify_window_proj/admit_matrix.rs"]
 mod admit_matrix;
-#[allow(unused_imports)]
-use admit_matrix::admit_matrix;
 
 #[path = "original_verify_window_proj/head_native_entries_types.rs"]
 mod head_native_entries_types;
-#[allow(unused_imports)]
 use head_native_entries_types::HEAD_NATIVE_ENTRIES;
 #[path = "original_verify_window_proj/head_iq_entries_types.rs"]
 mod head_iq_entries_types;
-#[allow(unused_imports)]
 pub(crate) use head_iq_entries_types::BF16;
-#[allow(unused_imports)]
 use head_iq_entries_types::BF16_ENTRIES;
-#[allow(unused_imports)]
 pub(crate) use head_iq_entries_types::GdnProjectionAddrs;
-#[allow(unused_imports)]
 pub(crate) use head_iq_entries_types::HEAD_IQ;
-#[allow(unused_imports)]
-use head_iq_entries_types::HEAD_IQ_ENTRIES;
-#[allow(unused_imports)]
 pub(crate) use head_iq_entries_types::HEAD_NATIVE;
-#[allow(unused_imports)]
 pub(crate) use head_iq_entries_types::NativeWeight;
-#[allow(unused_imports)]
 pub use head_iq_entries_types::OriginalVerifyGdnProjections;
-#[allow(unused_imports)]
 pub use head_iq_entries_types::OriginalVerifyNativeMatrix;
-#[allow(unused_imports)]
 pub use head_iq_entries_types::OriginalVerifyProjBinding;
-#[allow(unused_imports)]
 pub use head_iq_entries_types::OriginalVerifyQsaProjections;
-#[allow(unused_imports)]
 pub(crate) use head_iq_entries_types::QsaProjectionAddrs;

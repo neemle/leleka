@@ -74,13 +74,8 @@ mod context;
 mod expert_mlp;
 mod f32_bytes;
 mod kar_decode_levels;
-#[allow(unused_imports)]
 use f32_bytes::download;
-#[allow(unused_imports)]
 use f32_bytes::f32_bytes;
-#[allow(unused_imports)]
 use f32_bytes::failure;
-#[allow(unused_imports)]
 use f32_bytes::finite_f32;
-#[allow(unused_imports)]
 use f32_bytes::release_all;

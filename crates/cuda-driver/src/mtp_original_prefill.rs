@@ -172,11 +172,8 @@ pub use scalar::{
 
 #[path = "mtp_original_prefill/completed_draft_kv.rs"]
 mod completed_draft_kv;
-#[allow(unused_imports)]
 use completed_draft_kv::aligned;
-#[allow(unused_imports)]
 use completed_draft_kv::fastdiv;
-#[allow(unused_imports)]
 use completed_draft_kv::q8_bytes;
 #[path = "mtp_original_prefill/original_mtp_prefill.rs"]
 mod original_mtp_prefill;

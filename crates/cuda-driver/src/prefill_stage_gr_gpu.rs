@@ -6,24 +6,16 @@ use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 
 #[path = "prefill_stage_gr_gpu/rng.rs"]
 mod rng;
-#[allow(unused_imports)]
 use rng::download;
-#[allow(unused_imports)]
 use rng::f32_bytes;
-#[allow(unused_imports)]
 use rng::h;
-#[allow(unused_imports)]
 use rng::run_all;
-#[allow(unused_imports)]
 use rng::upload;
 
 #[path = "prefill_stage_gr_gpu/enable_types.rs"]
 mod enable_types;
-#[allow(unused_imports)]
 use enable_types::ENABLE;
-#[allow(unused_imports)]
 use enable_types::Launch;
-#[allow(unused_imports)]
 use enable_types::Rng;
 
 #[path = "prefill_stage_gr_gpu/gr_fused_guards_equal.rs"]

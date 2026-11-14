@@ -5,7 +5,6 @@ use super::{
     Context, DeviceBuffer, Error, NativeBatchWorkspace, QsaPromptIndexWorkspace, RESERVE, Result, combine, ffi, sizes,
 };
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
 use super::{DeviceRef, OriginalQsaMappedAppend, OriginalQsaMappedJournal};
 use std::{
     cell::{Cell, RefCell},
@@ -63,7 +62,6 @@ pub(crate) mod verification_commit;
 
 #[path = "qsa_resident_index/image_bytes.rs"]
 mod image_bytes;
-#[allow(unused_imports)]
 use image_bytes::image_bytes;
 #[path = "qsa_resident_index/original_qsa_index_batch.rs"]
 mod original_qsa_index_batch;

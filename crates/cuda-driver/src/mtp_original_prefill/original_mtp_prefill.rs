@@ -24,7 +24,6 @@ mod record_operands;
 mod record_walk;
 #[path = "original_mtp_prefill/run_and_settle.rs"]
 mod run_and_settle;
-#[allow(unused_imports)]
 use record_operands::{
     Admit, AppendBlock, Block, Call, GrBufs, KernelAt, KernelShape, PageRuns, ProjectionAddresses, ProjectionDims,
     Stage, Staged, WEIGHT_EXTENTS,

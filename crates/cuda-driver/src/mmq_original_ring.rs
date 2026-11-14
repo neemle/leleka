@@ -140,11 +140,8 @@ mod skip_expert_dma;
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
-#[allow(unused_imports)]
 pub(crate) use skip_expert_dma::prefetch_point;
-#[allow(unused_imports)]
 use skip_expert_dma::serialize_ring;
-#[allow(unused_imports)]
 use skip_expert_dma::skip_expert_dma;
 #[path = "mmq_original_ring/original_mmq_copy_schedule.rs"]
 mod original_mmq_copy_schedule;
