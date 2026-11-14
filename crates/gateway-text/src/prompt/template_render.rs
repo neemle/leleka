@@ -1,10 +1,11 @@
-//! Functions: `without_empty_turns`, `render_with_images`, `render_via_template`, `template_message` and 1 more.
-//! Split out of `prompt` to keep its files under the line limit.
+//! The Jinja-template route of prompt rendering: the whole conversation through the pinned chat template (the reference
+//! the native renderer is tested against), the same with the sources of the pictures in prompt order, and the typed
+//! drop of completed empty assistant turns that the template must not see.
 
 use super::{
-    ChatInput, Effort, Json, Message, Part, Plain, Role, chat_tool, keep_empty_turns, pinned, reference_render,
-    render_native,
+    ChatInput, Effort, Json, Message, Part, Plain, Role, chat_tool, pinned, render_native,
 };
+use crate::env_settings::{keep_empty_turns, reference_render};
 
 /// The typed counterpart of [`without_empty_assistant_turns`].
 pub(super) fn without_empty_turns<'a>(messages: &[Message<'a>]) -> Vec<Message<'a>> {

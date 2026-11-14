@@ -1,7 +1,9 @@
-//! Functions: `json_string`, `short_escape`, `push_json_char`, `write_json` and 12 more.
-//! Split out of `prompt` to keep its files under the line limit.
+//! JSON text writing as Python's `json.dumps` does it (string escapes, numbers, the template's `tojson` filter), and
+//! the Python rules for an empty assistant turn: the text of a message's content, picture detection and truthiness,
+//! used to drop completed empty assistant turns from the history.
 
 use super::{Error, ErrorKind, Json, Kwargs, State, Value, ValueKind, py_space, python_float};
+use crate::env_settings::keep_empty_turns;
 
 pub(super) fn json_string(text: &str, ensure_ascii: bool, out: &mut String) {
     out.push('"');
@@ -133,11 +135,6 @@ pub(super) fn tojson(_state: &State, value: Value, kwargs: Kwargs) -> Result<Str
     let mut out = String::new();
     write_json(&value, sort_keys, ensure_ascii, &mut out)?;
     Ok(out)
-}
-
-/// `STRATA_KEEP_EMPTY_TURNS=1` renders completed empty assistant turns as before (`ChatTemplate.render`).
-pub(super) fn keep_empty_turns() -> bool {
-    std::env::var_os("STRATA_KEEP_EMPTY_TURNS").is_some_and(|v| v == "1")
 }
 
 /// `serve/frontend.py` `_text_of`, as far as the emptiness test needs it: the text of a message's content, or the

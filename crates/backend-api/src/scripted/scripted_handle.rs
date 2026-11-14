@@ -1,5 +1,6 @@
-//! Methods of `Script`: `new`, `stop_with`, `finishing`, `dying_after` and 2 more.
-//! Methods of `ScriptedEngine`: `new`, `fixture_descriptor`. Functions: `error`, `handle_name`.
+//! What a test writes against the scripted engine: the `Script` builders (deltas, then a stop, a failure, a dead engine
+//! or silence), the engine constructor, and the `ScriptedHandle` that queues scripts, records the requests, loads and
+//! cancels, and restarts or reloads the engine.
 
 use super::{
     Arc, AtomicBool, AtomicU64, BackendError, ErrorCode, FinishReason, GenerationRequest, ModelDescriptor, Mutex,

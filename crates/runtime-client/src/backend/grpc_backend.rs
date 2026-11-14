@@ -1,5 +1,5 @@
-//! Methods of `GrpcBackend`: `new`, `snapshot`. Functions: `log_status`, `error`, `from_status`.
-//! Split out of `backend` to keep its files under the line limit.
+//! The `GrpcBackend` itself: its constructor, the runtime snapshot with its lazy (re)connection, and the mapping of a
+//! failed gRPC call to a backend error and a rate-limited warning that never carries request content.
 
 use super::{Arc, Code, GrpcBackend, Handle, Mutex, RuntimeClient, SocketAddr, api, proto};
 

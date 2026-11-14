@@ -111,12 +111,12 @@ pub struct ScriptedEngine {
 #[cfg(test)]
 mod tests;
 
-mod script;
+mod scripted_handle;
 #[allow(unused_imports)]
-pub use script::*;
-mod scripted_engine_backend;
+pub use scripted_handle::*;
+mod backend_port;
 #[allow(unused_imports)]
-pub use scripted_engine_backend::*;
+pub use backend_port::*;
 mod play;
 #[allow(unused_imports)]
 pub use play::*;

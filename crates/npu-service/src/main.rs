@@ -168,7 +168,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     serve_commands(&mut engine, &mut out);
-    if std::env::var_os("LELEKA_NPU_PROFILE").is_some() {
+    if leleka_npu_service::env_settings::profile_report_requested() {
         eprintln!("leleka-npu-service: {}", engine.profile_report());
     }
     ExitCode::SUCCESS

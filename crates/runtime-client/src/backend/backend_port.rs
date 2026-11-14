@@ -1,5 +1,5 @@
-//! Implements `Backend for GrpcBackend`.
-//! Split out of `backend` to keep its files under the line limit.
+//! The `Backend` contract served by the gRPC adapter: identity, capabilities and reports re-read from the runtime,
+//! attaching to the loaded model (no load or unload RPC), starting a generation, cancel and `reconfigure`.
 
 use super::{ActiveRequest, Arc, Attached, GrpcBackend, api, convert, error, from_status, probe, proto, pump};
 

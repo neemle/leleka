@@ -1,5 +1,7 @@
-//! Methods of `RunState`: `new`, `feed_token`, `on_token`, `segment` and 2 more. Functions: `run`.
-//! Defines `Step`, `RunState`.
+//! The generation loop of `Service.run` with a reasoning budget: the engine produces tokens, the loop counts the
+//! thinking, and when the budget is spent it closes the thinking with the wrap-up sentence and continues from the
+//! longer prompt, or ends with "length" when no room is left to answer. `RunState` carries the loop variables between
+//! stages.
 
 use super::{Finish, ReasoningScan, Run, RunRequest, TokenCodec, TokenEngine, Utf8Stream};
 
@@ -138,7 +140,7 @@ pub fn run<E: TokenEngine, C: TokenCodec>(
     engine: &mut E,
     codec: &C,
     request: &RunRequest<'_>,
-    cancel: &dyn Fn() -> bool,
+    cancel: impl Fn() -> bool,
 ) -> Result<Run, String> {
     let mut state = RunState::new(request);
     loop {

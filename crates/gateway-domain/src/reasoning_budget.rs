@@ -7,7 +7,6 @@
 
 use crate::think_marker;
 use std::collections::HashSet;
-use std::fmt::Write as _;
 
 use serde_json::Value;
 
@@ -37,7 +36,7 @@ pub trait TokenEngine {
         &'a mut self,
         prompt: &[u32],
         max_new: usize,
-    ) -> Box<dyn Iterator<Item = Result<u32, String>> + 'a>;
+    ) -> impl Iterator<Item = Result<u32, String>> + 'a;
 }
 
 /// The tokenizer as the loop sees it.
@@ -82,6 +81,6 @@ mod tests;
 mod budget;
 #[allow(unused_imports)]
 pub use budget::*;
-mod run;
+mod generation_loop;
 #[allow(unused_imports)]
-pub use run::*;
+pub use generation_loop::*;

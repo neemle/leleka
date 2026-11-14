@@ -1,5 +1,6 @@
-//! Functions: `consumer_gone`, `next_frame`, `next_event`, `clear_active` and 1 more.
-//! Split out of `backend` to keep its files under the line limit.
+//! The pump that forwards one generation from the runtime to the consumer: it reads frames, converts them to events,
+//! notices a consumer that dropped its stream, and ends the stream without a terminal event on a transport failure or
+//! a malformed frame.
 
 use super::{ActiveRequest, Arc, Mutex, RuntimeGeneration, api, convert, proto};
 

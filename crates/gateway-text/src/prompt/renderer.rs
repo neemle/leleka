@@ -1,5 +1,6 @@
-//! Methods of `Renderer`: `new`, `render`. Methods of `Role`: `name`.
-//! Functions: `pinned`, `render`, `chat_tool`, `render_with_tools` and 5 more.
+//! The chat template renderer: the `minijinja` environment configured like the Python server's, the compiled pinned
+//! template, the entry points that render a conversation with its tools and effort, and the native path that renders
+//! a text-only history without running the template over it (byte-identical to the template, pictures excepted).
 
 use super::{
     BTreeMap, ChatInput, Effort, Environment, Error, ErrorKind, Json, Message, OnceLock, PINNED_TEMPLATE, Part, Plain,
@@ -145,12 +146,6 @@ pub fn render_with_tools(
     tools: &[Plain],
 ) -> Result<String, String> {
     render_with_images(messages, effort, tools).map(|(prompt, _)| prompt)
-}
-
-/// `STRATA_REFERENCE_RENDER=1` sends every prompt through the Jinja template (no native fast path).
-pub(super) fn reference_render() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("STRATA_REFERENCE_RENDER").is_some_and(|v| v == "1"))
 }
 
 /// The prompt of a text-only conversation without running the Jinja template over the history.

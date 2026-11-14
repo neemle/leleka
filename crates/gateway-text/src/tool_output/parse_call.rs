@@ -1,5 +1,6 @@
-//! Methods of `Wrapping`: `wrapped`, `bare`.
-//! Methods of `CallScan`: `new`, `skip_space`, `step`, `close_function` and 4 more.
+//! Reading one tool call: `parse_call` reads the parameters up to the closing `</function>` (and `</tool_call>`),
+//! resolves the declared tool, and tells whether another call of the same wrapper follows. `Wrapping` says how the call
+//! is framed.
 
 use super::{
     Kinds, Map, Notes, Options, PatchShell, Segment, Value, find_parameter_end, is_declared, is_tool_name, json,

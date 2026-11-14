@@ -1,5 +1,5 @@
-//! Implements `Backend for ScriptedEngine`. Functions: `check_loadable`, `admit`, `claim_slot`, `next_script`.
-//! Split out of `scripted` to keep its files under the line limit.
+//! The `Backend` contract served by the scripted engine: identity and capabilities, load and unload, `reconfigure`,
+//! starting a generation (refusals first, then the one generation slot, then the script that is played) and cancel.
 
 use super::{
     ActiveGeneration, Arc, AtomicBool, Backend, BackendCapabilities, BackendError, BackendIdentity, ErrorCode,

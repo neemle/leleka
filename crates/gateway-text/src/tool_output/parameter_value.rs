@@ -1,5 +1,6 @@
-//! Methods of `Lenient`: `peek`, `string`, `escape`, `unicode_escape` and 7 more.
-//! Functions: `parameter_value`, `repair_damaged`, `repair_quoted`, `string_union_keeps_text` and 2 more.
+//! The typed value of a tool-call parameter: raw text for string parameters, JSON for the others, with repair of the
+//! mechanical slips a model makes in an array or object (the `Lenient` reader) and the rule that a string union keeps
+//! its text.
 
 use super::{Kinds, Lenient, Map, Notes, Value};
 

@@ -1,5 +1,6 @@
-//! Methods of `Weights`: `matrix`. Methods of `Runtime`: `make_slot`, `pair`.
-//! Functions: `ov_error`, `two_mut`, `load`, `io_error` and 2 more.
+//! The weights side of the NPU engine: reading a Q8_0 or MXFP4 matrix (or one expert of a stacked tensor) from the
+//! model file, planning which matrices a product needs, and filling the compiled slot pairs with them, compiling a
+//! graph on first use of a shape.
 
 use super::{
     BUCKETS, Element, Engine, Format, GROUP, Key, Matrix, Pair, Plan, Product, Runtime, Slot, Tensor, TensorType,

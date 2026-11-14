@@ -1,5 +1,6 @@
-//! Methods of `Utf8Stream`: `pending`, `push`. Methods of `ReasoningScan`: `feed`.
-//! Implements `TokenCodec for Tokenizer`.
+//! The budget rules and their token-stream parts: reading `reasoning_budget_tokens` with the Python-compatible 400
+//! message (`python_repr`), the incremental UTF-8 decoder over token bytes, the scan that notices when the thinking
+//! ends, and the real tokenizer as the loop's `TokenCodec`.
 
 use std::fmt::Write as _;
 use super::{REASONING_WRAP_UP, ReasoningScan, TokenCodec, Utf8Stream, Value, think_marker};

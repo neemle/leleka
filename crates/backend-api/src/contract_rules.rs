@@ -1,5 +1,6 @@
-//! Methods of `BackendIdentity`: `supports_current_api`. Methods of `ModelDescriptor`: `validate`.
-//! Implements `Display for ContractError`, `Error for ContractError` and 5 more.
+//! The behavior of the contract types: the API version check, validation of a model descriptor, the rule that a
+//! backend supports only a model it advertises, the error texts, and the bounded generation channel (`GenerationSink`
+//! and `GenerationStream`) that carries events with exactly one terminal.
 
 use super::{
     Arc, AtomicBool, BACKEND_API_VERSION, BackendCapabilities, BackendError, BackendIdentity, ContractError, ErrorCode,
