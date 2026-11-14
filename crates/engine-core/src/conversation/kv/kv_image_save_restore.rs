@@ -159,7 +159,11 @@ fn restore_buffer(
 
 /// Write the image into the layer; refills streamed residency afterwards.
 /// The caller synchronises the device before and after the whole session.
-pub fn kv_restore<M: StateMemory + ?Sized>(image: &ConversationKv, target: KvTarget<'_>, mem: &mut M) -> ConvResult<()> {
+pub fn kv_restore<M: StateMemory + ?Sized>(
+    image: &ConversationKv,
+    target: KvTarget<'_>,
+    mem: &mut M,
+) -> ConvResult<()> {
     let KvTarget { layer, st, g, upto, has_index_rows: index } = target;
     kv_validate(image, st, g, upto, index)?;
     for (buffer, pool) in image.buffers().into_iter().zip(KvPool::ALL) {

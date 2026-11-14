@@ -158,9 +158,6 @@ mod measurement_bookkeeping_proof;
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod combined_prefix_numeric;
-#[cfg(feature = "preview-path")]
-#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-mod prefix_equivalence_gate;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_serve_arms;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -175,6 +172,9 @@ mod original_serve_replay;
 mod original_serve_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_serve_ttft;
+#[cfg(feature = "preview-path")]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod prefix_equivalence_gate;
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod singleload_proof;

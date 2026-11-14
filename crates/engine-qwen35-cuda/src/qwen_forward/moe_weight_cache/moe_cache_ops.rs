@@ -13,12 +13,12 @@ use super::{
 };
 
 mod moe_cache_close_owners;
-mod moe_cache_producer_composition;
+mod moe_cache_lookups;
 mod moe_cache_lru_updates;
 mod moe_cache_main_entry_routed_source;
-mod moe_cache_lookups;
 mod moe_cache_mmq_chunk_admission;
 mod moe_cache_mmq_constructors;
+mod moe_cache_producer_composition;
 mod moe_cache_shared_tail_constructors;
 mod moe_cache_triplet_plan_upload;
 mod moe_cache_validate_prepare_step;

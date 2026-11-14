@@ -256,6 +256,57 @@ Crates: `strata-control`, `strata-desktop-core`, `leleka-deploy`, `leleka-gatewa
 | Windows-only files (`key_init/windows.rs`, `facts/windows.rs`, `winfront/*`, `winservice/*`) | edited by hand (names read from the code); no Windows `cargo check` could run because `leleka-memory` and `leleka-model-format` do not compile for Windows at this commit (`governor/operations.rs`, `qwen4exp_*`: unresolved imports under `cfg(windows)`) | a Windows `cargo check -p leleka-deploy -p strata-control` once those two crates compile there |
 | deploy end-to-end tests `dry_run_*` and `reconfigure_flow::*` | need free VRAM and a quiet GPU (host checks read `nvidia-smi`); they fail on the busy laptop with "GPU memory: ... free but the engine needs ..." | run on the 5090 |
 
+### (c3) Stage 10 pass over the engine crates (owner order 2026-11-14, branch `claude/debt-engine`)
+
+The order: the debt of the engine is brought to zero in the code, or listed as a named exception in `architecture.json`
+(`exceptions`: crate, file, ratchet, reason; an entry that excuses nothing is an error). Crates: `leleka-engine-qwen35-cuda`,
+`leleka-engine-core`, `leleka-engine-fake`, `leleka-runtime`.
+
+| Ratchet (production code) | before | after, in the code | named exceptions |
+|---|---|---|---|
+| `glob-super-import` | 70 (193 files with the glob, tests and GPU proofs included) | 0 | none |
+| `allow-unused-imports` | engine 224, engine-core 18 | 0 | none (re-exports nobody used are deleted, names only the tests need are `#[cfg(test)]`, names only another platform needs sit under their `cfg`) |
+| `path-include` | 100 | 0 (420 files moved to the place their module name gives) | none; five `#[path]` remain in test-only modules: two files of the crate's `tests/` directory, the file two proofs share (`native_down_pair_io.rs`, one copy of its state each) |
+| `env-read` | 1 | 0 | `settings/source.rs`: the one reader of the process environment |
+| `instant-now` | 16 | 0 | 8 files of measurement timers in hot loops (round, miss, kernel; each one a log line or counter); load laps and the resident-RAM log line read `SystemClock` |
+| `dyn-trait` | engine-core 18, engine-fake 1, engine 53 | engine-core 0, engine-fake 0, engine 9 | `Box<dyn Backend>` of the five factory files, `EngineFamily::spawn` and the fake family (process boundary); two stored host callbacks (measurement sink, GPU probe). The 9 left are on the hot branch, see below |
+| `process-global` | 59 | 0 | 37 files, in three groups: reads of the serving context that is fixed at start-up (`serving_cells()`), `Governor::global()` (the S13/S14 injection of a governor handle is not done), and the settings capture, one tuning cache, one trace epoch, four per-instance `OnceCell` fields |
+
+What was done, with the tools that did it (all under `scripts/dev/`, offline aids):
+
+* **Imports.** `unglob_by_errors.py` replaced every `use super::*;` by the names the file uses. It seeds the list from the module
+  tree, builds the crate, adds what rustc says is missing, removes what no build uses, and gives a name only the tests need
+  `#[cfg(test)]`; it also handled the 12 files under a platform `cfg` (the names the other platform needs sit under
+  `#[cfg(not(target_os = "linux"))]`) and the test modules. `drop_allow_unused.py` removed `#[allow(unused_imports)]` and what it hid
+  (about 170 re-exports). The size gate caught three files that the lists pushed over 400 lines; `open_cache_steps.rs` was split off
+  `open_phase_steps.rs` and the other two lost a comment line.
+* **Modules without `#[path]`.** `path_to_modules.py` moved each `#[path]` module to the file its name gives and its children with it (a
+  file loaded through `#[path]` owns its directory like a `mod.rs`, so the children move too); 420 files, no code changed. The GPU proofs
+  now sit beside the code they prove (`backend/native_down_*`), and they compile against `leleka-gateway-text` (a dev-dependency) instead of
+  including its `prompt.rs` as a module, which also stops its 33 tests from running twice. A `cfg(feature = "preview-path")` attribute had been
+  read as a `#[path]` attribute by `rust_modtree.py`, which hid two modules from every earlier tool; fixed there and in the low-level copy.
+  Gates that quote source paths follow: `smoke-groups.json` (directory patterns), the `docs/gpu-bringup.md` table, the oracle pin path, the
+  source scan of `tests/bringup_prints_gated.rs`.
+* **Names.** 50 modules renamed with `rename_module.py` for what they hold: the `*_methods` groups (`moe_cache_ops`, `stack_phases`,
+  `round_steps`, ...), the `*_and_*` files (`dense_cache_teardown`, `chunk_run`, `mirror_compute`, ...), the `*_sdet` test targets
+  (`reset_replay_proof`, `directory_limit_tests`, ...), the `*_types` files and `qwen4exp_input` / `qwen4exp_kar_ple` (`weight_binding`,
+  `kar_ple_source`). The test ids of the renamed test modules changed with their path. Not renamed: 50 more `*_and_*` / repeated-prefix names
+  that six readers proposed (the list is in the commit `claude/debt-docs`); each needs its callers read.
+* **Docs.** 449 generated headers (`Methods of ...`, `Functions: ...`, `Split out of ... to keep its files under the line limit`) are real
+  descriptions of what the file is and why it is separate; six readers wrote them from the code, the diff is comment lines only.
+* **`dyn`.** `&mut dyn StateMemory` / `dyn SessionEngine` of `engine-core` are generics; the `cancel` / `emit` callbacks of the request
+  layer (`RequestOwners`, the stack's prefill and decode entry points) are `impl FnMut`; the prompt composer is generic over its callback and
+  hooks.
+
+Left, with the reason:
+
+| What | Why | Next step |
+|---|---|---|
+| `Governor::global()` (22 sites in 12 files) | the handle has to travel through `StackConfig`, the request environment and `PrefixServe`; each site is cold, but the plumbing touches the load path | one `MemoryHandle` built from what `memory_governor::startup` returns and carried in `StackConfig`; then `memory_governor`'s free functions become its methods |
+| `serving_cells()` (33 sites in 27 files) | the bound is an immutable process constant after start-up; the call sites are position and prompt-length checks on the decode and prefill paths | a `ServingBound` handle on the session and the request, with the identity gate |
+| 9 `dyn` of the hot path: `OriginalServePool` (host), `GdnGemm` (prefill batch), `Drain` (prefill profile) | per-round and per-layer calls; the change is semantics-neutral but touches the decode loop and the prefill ring | branch `claude/debt-hot-engine`, not merged before the laptop identity run |
+| `settings::process()` | leaf code that cannot take a parameter | S13/S14 |
+
 ### (d) Other open items of this file (unchanged by the pass; the owner's order for them)
 
 1. S13/S14 injection: `settings::process()`, `Governor::global()`, `INSTANCE`/`RECONFIGURING` and the clock into the engine stack (sections S13, S14, S19 below). Blocks most of the `process-global` and `instant-now` numbers of (b).

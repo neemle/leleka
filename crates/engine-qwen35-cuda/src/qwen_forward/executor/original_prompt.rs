@@ -126,7 +126,13 @@ pub(in crate::qwen_forward) struct NoPromptHooks;
 /// [`PromptPlan`](crate::backend::original_prompt::PromptPlan) is walked by `drive`; every `Batched` action is one
 /// real `OriginalPromptExecutor::forward` + `publish` transaction on the shared arena/session/draft, so the chunk loop
 /// of `Prefill::run` is the action sequence. This is an unselected source owner: nothing in `backend` constructs it.
-pub(in crate::qwen_forward) struct OriginalPromptComposer<'a, 'arena, 'ctx, C: FnMut() -> bool, H: OriginalPromptHooks + ?Sized> {
+pub(in crate::qwen_forward) struct OriginalPromptComposer<
+    'a,
+    'arena,
+    'ctx,
+    C: FnMut() -> bool,
+    H: OriginalPromptHooks + ?Sized,
+> {
     pub executor: &'a mut OriginalPromptExecutor<'ctx>,
     pub binding: &'a ModelBinding,
     pub dense: &'a DenseWeightCache<'ctx>,

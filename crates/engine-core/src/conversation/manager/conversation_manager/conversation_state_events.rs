@@ -170,7 +170,11 @@ impl ConversationManager {
     /// an incoming image that is still alive during the exchange. Anything
     /// recoverable (nothing to park, no room, no RAM, allocation failure)
     /// skips parking and returns `Ok`; a device failure is fatal.
-    pub(in super::super) fn park_current<E: SessionEngine + ?Sized>(&mut self, engine: &mut E, held: usize) -> ConvResult<()> {
+    pub(in super::super) fn park_current<E: SessionEngine + ?Sized>(
+        &mut self,
+        engine: &mut E,
+        held: usize,
+    ) -> ConvResult<()> {
         if !self.cache.enabled() || !self.live_ok || self.live.is_empty() {
             return Ok(());
         }

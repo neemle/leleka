@@ -358,7 +358,7 @@ use validate_ranked_profile::original_mmq_triplet;
 pub(super) use validate_ranked_profile::room_fits;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use validate_ranked_profile::validate_ranked_profile;
-mod moe_cache_routed_owners;
 mod moe_cache_ops;
+mod moe_cache_routed_owners;
 mod routed_source_health;
 mod routed_workspace_owner;

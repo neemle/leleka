@@ -30,7 +30,11 @@ fn verify_ring<M: StateMemory + ?Sized>(
 /// Diagnostic read-back after a synchronised restore: compares the
 /// authoritative bytes (and the resident draft-ring pages), fingerprinting the
 /// authoritative payload only (FNV-1a 64). Never changes model state.
-pub fn kv_verify<M: StateMemory + ?Sized>(image: &ConversationKv, target: KvTarget<'_>, mem: &mut M) -> ConvResult<u64> {
+pub fn kv_verify<M: StateMemory + ?Sized>(
+    image: &ConversationKv,
+    target: KvTarget<'_>,
+    mem: &mut M,
+) -> ConvResult<u64> {
     let KvTarget { layer, st, g, upto, has_index_rows: index } = target;
     kv_validate(image, st, g, upto, index)?;
     let mut v = Verifier { mem, buffer: vec![0; 65536], hash: 1469598103934665603, error: None };

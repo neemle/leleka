@@ -16,6 +16,6 @@ use super::{
     SpanExport, Stage, StagedInput, TokenId, driver_error, prof, staged_input_enabled,
 };
 
-mod executor_lifecycle;
 mod chunk_run;
+mod executor_lifecycle;
 mod prompt_executor_retire_owners;

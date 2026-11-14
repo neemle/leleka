@@ -280,26 +280,57 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | driver-basic | cuda-driver --test gpu_driver | `installed_driver_fixed_kernels` | device | LELEKA_CUDA_REAL_GPU=1 | - |
 | driver-basic | cuda-driver --test q5_gpu | `installed_driver_q5_numeric_refusals` | device | LELEKA_CUDA_REAL_GPU=1 | - |
 | driver-basic | cuda-driver --test q6_gpu | `installed_driver_q6_numeric_refusals` | device | LELEKA_CUDA_REAL_GPU=1 | - |
-| gdn | cuda-driver lib | `original_fused_t1_gdn_program_runs_in_order_refuses_earliest_and_cleans_up` | device | LELEKA_STRA169_RUN_GDN_FUSED_T1=yes | - |
-| gdn | cuda-driver lib | `strata_prefill_gdn_program_runs_in_order_refuses_earliest_and_cleans_up` | device | LELEKA_STRA169_RUN_GDN_BATCH=yes | - |
-| gdn | cuda-driver lib | `queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up` | device | LELEKA_STRA169_RUN_GDN_ROW_QUEUE=yes | - |
 | gr | cuda-driver lib | `installed_gr_read_guard_matches_all_stage_bits_and_first_nonfinite` | device | LELEKA_STRA169_RUN_GR_DEVICE_GUARD=yes | - |
-| gr | cuda-driver lib | `original_first_t1_t2_t3_gr_batch_injection_overwrite_refusal_and_cleanup` | device | LELEKA_STRA172_RUN_GR_BATCH_INJECT_WORKSPACE=yes | - |
 | gr | cuda-driver lib | `original_first_microbank_read_inject_ffn_all_rows_bits_and_cleanup` | device | LELEKA_STRA169_RUN_GR_MICROBATCH=yes | - |
+| misc-device | cuda-driver lib | `original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup` | device | LELEKA_STRA169_RUN_OWNED_ASYNC_COPY=yes | - |
+| misc-device | cuda-driver lib | `poison_while_pending_retains_registered_owners_and_preserves_the_primary_error` | device | LELEKA_STRA169_RUN_OWNED_ASYNC_COPY=yes | - |
+| misc-device | cuda-driver lib | `deferred_status_equals_the_immediate_evaluation_and_poisons` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
 | misc-device | cuda-driver lib | `a_released_owner_leaves_the_memory_to_the_last_holder` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
 | misc-device | cuda-driver lib | `a_handle_to_a_slab_range_keeps_the_slab_alive_after_the_allocator_released_it` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
+| misc-device | cuda-driver lib | `original_first_complete_greedy_ties_finite_reset_guards_and_cleanup` | device | LELEKA_STRA172_RUN_HEAD_GREEDY=yes | - |
+| misc-device | cuda-driver lib | `original_group_stream_k_stress` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `fixed_down_pack_matches_original_upload_and_refuses_before_copy` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `duplicated_ring_same_attention_reload_append_wrap` | device | LELEKA_STRA169_RUN_MTP_KV_RING_PROOF=yes | - |
 | misc-device | cuda-driver lib | `the_batched_guard_leaves_the_status_words_of_the_separate_launches` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `short_prompts_record_on_the_drafters_own_scalar_owner_not_on_a_standalone_one` | device | LELEKA_MTP_SCALAR_SHORT_GPU=yes | - |
 | misc-device | cuda-driver lib | `mapped_table_alias_reads_the_host_bytes_and_costs_no_device_memory` | device | (ignore only) | - |
 | misc-device | cuda-driver lib | `native_embed_table_alias_reads_the_same_bytes_and_costs_no_device_memory` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `staged_input_equals_the_per_token_kernels_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
+| misc-device | cuda-driver lib | `gr_fused_guards_equal_the_separate_guard_kernels_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
+| misc-device | cuda-driver lib | `gr_kernels_run_near_their_traffic_floor_at_chunk_size` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
+| misc-device | cuda-driver lib | `rt_bank_places_every_tensor_and_the_expert_chunks_exactly` | device | LELEKA_MTP_RT_BANK_GPU=yes | - |
+| misc-device | cuda-driver lib | `draft_head_gather_matches_a_host_gather_for_each_kernel_width` | device | LELEKA_MTP_RT_BANK_GPU=yes | - |
+| misc-device | cuda-driver lib | `pcie_copy_gpu_raw_loop_pageable` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `pcie_copy_gpu_raw_loop_page_locked` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `pcie_copy_gpu_raw_batch_pageable` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `pcie_copy_gpu_raw_batch_page_locked` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `pcie_copy_gpu_raw_batch_mixed` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `pcie_copy_gpu_bandwidth` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `sealed_window_assets_load_on_the_device_and_export_every_named_entry` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
+| misc-device | cuda-driver lib | `the_pcie_span_copy_stages_gate_up_down_like_the_dma_path` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
+| misc-device | cuda-driver lib | `whole_value_matches_original_40_tiles_and_refuses_closed_shapes` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `selection_kernels_equal_the_originals_at_long_positions` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `topk_variants_equal_the_original_and_are_timed` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `decode_scores_are_timed_next_to_the_topk` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `original_first_selected_kv_bytes_attention_reorder_refusals_cleanup` | device | LELEKA_STRA172_RUN_QSA_SELECTED_KV=yes | - |
+| misc-device | cuda-driver lib | `queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up` | device | LELEKA_STRA169_RUN_GDN_ROW_QUEUE=yes | - |
+| misc-device | cuda-driver lib | `original_fused_t1_gdn_program_runs_in_order_refuses_earliest_and_cleans_up` | device | LELEKA_STRA169_RUN_GDN_FUSED_T1=yes | - |
+| misc-device | cuda-driver lib | `strata_prefill_gdn_program_runs_in_order_refuses_earliest_and_cleans_up` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
 | misc-device | cuda-driver lib | `gdn_recurrence_equals_the_original_bit_for_bit` | device | (ignore only) | - |
 | misc-device | cuda-driver lib | `gdn_recurrence_kh_equals_the_original_bit_for_bit` | device | (ignore only) | - |
 | misc-device | cuda-driver lib | `gdn_stage_kernels_equal_the_originals_bit_for_bit` | device | (ignore only) | - |
 | misc-device | cuda-driver lib | `gdn_tensor_core_scan_stays_within_the_gate_of_the_sequential_recurrence` | device | (ignore only) | - |
 | misc-device | cuda-driver lib | `gdn_tensor_core_scan_timing_against_the_kh_recurrence` | device | (ignore only) | - |
-| misc-device | cuda-driver lib | `gr_fused_guards_equal_the_separate_guard_kernels_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
-| misc-device | cuda-driver lib | `gr_kernels_run_near_their_traffic_floor_at_chunk_size` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
-| misc-device | cuda-driver lib | `original_first_selected_kv_bytes_attention_reorder_refusals_cleanup` | device | LELEKA_STRA172_RUN_QSA_SELECTED_KV=yes | - |
+| misc-device | cuda-driver lib | `original_first_t1_t2_t3_gr_batch_injection_overwrite_refusal_and_cleanup` | device | LELEKA_STRA172_RUN_GR_BATCH_INJECT_WORKSPACE=yes | - |
+| misc-device | cuda-driver lib | `strata_prefill_moe_program_runs_in_order_refuses_earliest_and_cleans_up` | device | LELEKA_STRA169_RUN_MOE_PREFILL_BATCH=yes | - |
+| misc-device | cuda-driver lib | `original_first_mtp_input_prefix_products_status_order_and_cleanup` | device | LELEKA_STRA172_RUN_MTP_INPUT_PREFIX=yes | - |
+| misc-device | cuda-driver lib | `original_first_whole_ple_queue_causal_history_status_reset_and_cleanup` | device | LELEKA_STRA169_RUN_PLE_CLOSED_QUEUE=yes | - |
+| misc-device | cuda-driver lib | `original_first_shared_tail_all_products_status_reset_and_cleanup` | device | LELEKA_STRA172_RUN_SHARED_TAIL=yes | - |
 | misc-device | cuda-driver lib | `refill_batch_copy_gpu_slots_equal_per_copy` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `original_first_group_workspace_all_products_active_spans_reset_and_cleanup` | device | LELEKA_STRA172_RUN_ROUTED_COLUMNS_LOAN=yes | - |
+| misc-device | cuda-driver lib | `original_first_columns_loan_gate_up_fresh_order_guards_and_cleanup` | device | LELEKA_STRA172_RUN_ROUTED_COLUMNS_LOAN=yes | - |
+| misc-device | cuda-driver lib | `original_first_routed_resident_pipeline_all_products_refusals_reset_and_cleanup` | device | LELEKA_STRA169_RUN_ROUTED_RESIDENT_QUEUE=yes | - |
+| misc-device | cuda-driver lib | `original_first_complete_routed_finite_stages_reset_and_cleanup` | device | LELEKA_STRA172_RUN_ROUTED_FINITE_GUARD=yes | - |
 | misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_00_sealed_asset_report` | device | (ignore only) | - |
 | misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_01_device_limits` | device | (ignore only) | - |
 | misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_10_lazy_constructors` | device | (ignore only) | - |
@@ -307,16 +338,6 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_30_synthetic_mtp_full_owner` | device | (ignore only) | - |
 | misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_40_synthetic_verifier_record_all` | device | (ignore only) | - |
 | misc-device | deploy lib | `pinned_sources_serve_the_pinned_table` | device | (ignore only) | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_combined_kar_mtp_retained_three_plus_two_matches_full_reference_five` | device | LELEKA_STRA169_RUN_COMBINED_REUSE=yes | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_new_slowpaths_match_completed_public_output` | device | (ignore only) | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_five_public_cases_one_loaded_owner` | device | (ignore only) | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_five_public_cases_retained_qk_qsa_owner` | device | (ignore only) | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_five_public_cases_resident_owners` | device | (ignore only) | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_single_load_public_native_vs_native_down_outer256_pair` | device | (ignore only) | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_single_load_native_resident_mmq_model_numeric` | device | LELEKA_STRA169_RUN_NATIVE_RESIDENT_MMQ_MODEL=yes | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_single_load_resident_mmq_model_numeric` | device | LELEKA_STRA169_RUN_RESIDENT_MMQ_MODEL=yes | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_single_load_capture_two_combined_reuse_and_chunk_numeric` | device | LELEKA_STRA169_RUN_SINGLELOAD_PROOF=yes | - |
-| misc-device | engine-qwen35-cuda lib | `pinned_single_load_grouped_certified_chunk_numeric` | device | LELEKA_STRA169_RUN_GROUPED_CHUNK_PROOF=yes | - |
 | misc-device | engine-qwen35-cuda lib | `scan_against_queue_on_a_full_cache` | device | (ignore only) | - |
 | mock-only | cuda-driver lib | `family_quantizer_transport_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
 | mock-only | cuda-driver --test isolated_cpu_elf_matrix | `isolated_cpu_elf_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
@@ -326,10 +347,17 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | mock-only | cuda-driver --test q5_mock | `q5_fixture_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
 | mock-only | cuda-driver --test isolated_q6_protocol_matrix | `isolated_q6_protocol_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
 | mock-only | cuda-driver --test q6_fixture_child | `q6_fixture_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
-| model-assets | cuda-driver lib | `actual_expert215_native_resident_gu_and_same_source_down_diagnostic` | assets | LELEKA_RUN_REAL_NATIVE_D4=yes | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver lib | `original_three_uploads_first_triplet_exact_padding_refusals_cleanup` | assets | LELEKA_STRA172_RUN_MMQ_TRIPLET=yes | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver lib | `original_first_mmq_adaptive_and_distinct_fixed_profiles_exact` | assets | LELEKA_STRA169_RUN_MMQ_NUMERIC=yes | LELEKA_STRA169_MMQ_REFERENCE_DIR, LELEKA_STRA169_MMQ_REFERENCE_MANIFEST_SHA |
+| model-assets | cuda-driver lib | `original_first_owned_gate_up_bytes_products_refusals_and_cleanup` | assets | LELEKA_STRA172_RUN_OWNED_GATE_UP_UPLOAD=yes | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver lib | `actual_expert215_native_resident_gu_and_same_source_down_diagnostic` | assets | LELEKA_RUN_REAL_NATIVE_D4=yes | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver lib | `original_references_resident_chain_gather_dual_native_and_guards_exact` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver lib | `queued_finite_chain_and_bulk_down_packets_exact` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver lib | `pcie_copy_gpu_production_pageable` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver lib | `pcie_copy_gpu_production_page_locked` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver lib | `pcie_copy_gpu_production_mixed` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver lib | `a_fresh_journal_needs_the_resolver_before_the_window_and_ensure_keeps_the_epoch` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver lib | `parked_pages_and_index_rows_round_trip_through_the_owners` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver --test projection_family_gpu | `installed_driver_public_family_parity` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver --test family_public_q8_child | `family_public_q8_child` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver --test q5_gpu | `installed_driver_q5_native_parity` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q5_EVIDENCE, LELEKA_Q5_NATIVE_ORACLE, LELEKA_Q5_TRUSTED_PTX |
@@ -337,6 +365,15 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | model-assets | cuda-driver --test q6_gpu | `installed_driver_q6_native_parity` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q6_EVIDENCE, LELEKA_Q6_NATIVE_ORACLE, LELEKA_Q6_TRUSTED_PTX |
 | model-assets | cuda-driver --test q6_gpu | `installed_driver_q6_real_tensor_component` | assets | LELEKA_CUDA_REAL_GPU=1 | (fixture files read via a helper; inspect before running) |
 | model-assets | deploy lib | `provisions_the_pinned_table_from_upstream` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_layer0_and_window_boundaries` | assets | LELEKA_STRA169_RUN_COMBINED_BOUNDARIES=yes | LELEKA_STRA169_LAYER0_DIR |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_layer0_native_first_mmq_diagnostic` | assets | LELEKA_STRA169_RUN_LAYER0_MMQ_DIAGNOSTIC=yes | LELEKA_STRA169_LAYER0_DIR |
+| model-assets | engine-qwen35-cuda lib | `pinned_new_slowpaths_match_completed_public_output` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_one_loaded_owner` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_retained_qk_qsa_owner` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_resident_owners` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_strata_adaptive_slots` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_public_native_vs_native_down_outer256_pair` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_native_resident_mmq_model_numeric` | assets | LELEKA_STRA169_RUN_NATIVE_RESIDENT_MMQ_MODEL=yes | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `original_serve_laptop_bench` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `original_serve_memory_smoke` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `memory_archive_guard_probe` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
@@ -347,9 +384,10 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | model-assets | engine-qwen35-cuda lib | `original_serve_conversation_smoke_resume_matches_a_full_read` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `original_serve_conversation_coverage_smoke` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `original_serve_ttft_sweep` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_layer0_and_window_boundaries` | assets | LELEKA_STRA169_RUN_COMBINED_BOUNDARIES=yes | LELEKA_STRA169_LAYER0_DIR |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_layer0_native_first_mmq_diagnostic` | assets | LELEKA_STRA169_RUN_LAYER0_MMQ_DIAGNOSTIC=yes | LELEKA_STRA169_LAYER0_DIR |
-| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_strata_adaptive_slots` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_combined_kar_mtp_retained_three_plus_two_matches_full_reference_five` | assets | LELEKA_STRA169_RUN_COMBINED_REUSE=yes | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_resident_mmq_model_numeric` | assets | LELEKA_STRA169_RUN_RESIDENT_MMQ_MODEL=yes | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_capture_two_combined_reuse_and_chunk_numeric` | assets | LELEKA_STRA169_RUN_SINGLELOAD_PROOF=yes | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_grouped_certified_chunk_numeric` | assets | LELEKA_STRA169_RUN_GROUPED_CHUNK_PROOF=yes | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `pinned_kar_cached_vs_legacy_same_session_reset_replays_all_logits_and_numeric_state` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `pinned_artifact_refuses_missing_output_before_layers_without_state_commit` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `pinned_artifact_two_tokens_finish_all_layers_and_commit_state` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
@@ -360,21 +398,10 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | model-assets | engine-qwen35-cuda --test stra168_full_vocabulary | `prepare_independent_full_vocabulary_fixture` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda --test stra168_full_vocabulary | `installed_driver_full_vocabulary_matches_original_and_literal_words` | assets | LELEKA_CUDA_REAL_GPU=1 | (fixture files read via a helper; inspect before running) |
 | model-assets | model-format --test builder_makes_archives | `write_a_synthetic_archive_for_the_census_example` | assets | (ignore only) | LELEKA_SYNTH_KAR |
-| moe-mmq | cuda-driver lib | `strata_prefill_moe_program_runs_in_order_refuses_earliest_and_cleans_up` | device | LELEKA_STRA169_RUN_MOE_PREFILL_BATCH=yes | - |
 | moe-mmq | cuda-driver lib | `installed_grouped_native_gu18_gu22_matches_actual_scalar_columns` | device | LELEKA_STRA169_RUN_MOE_GROUP=yes | - |
 | moe-mmq | cuda-driver lib | `scalar_first_grouped_swiglu_down_columns_exact_and_closed_guards` | device | LELEKA_STRA169_RUN_GROUPED_DOWN=yes | - |
 | moe-mmq | cuda-driver lib | `original_first_gu21_gu23_full_products_refusals_reset_and_cleanup` | device | LELEKA_STRA172_RUN_GROUPED_GU21_GU23=yes | - |
 | moe-mmq | cuda-driver lib | `original_first_gu21_gu23_nc4_full_products_tails_refusals_reset_and_cleanup` | device | LELEKA_STRA172_RUN_GROUPED_GU21_GU23_NC4=yes | - |
-| moe-mmq | cuda-driver lib | `original_first_columns_loan_gate_up_fresh_order_guards_and_cleanup` | device | LELEKA_STRA172_RUN_ROUTED_COLUMNS_LOAN=yes | - |
-| moe-mmq | cuda-driver lib | `original_first_group_workspace_all_products_active_spans_reset_and_cleanup` | device | LELEKA_STRA172_RUN_ROUTED_GROUP_WORKSPACE=yes | - |
-| moe-mmq | cuda-driver lib | `original_first_routed_resident_pipeline_all_products_refusals_reset_and_cleanup` | device | LELEKA_STRA169_RUN_ROUTED_RESIDENT_QUEUE=yes | - |
-| moe-mmq | cuda-driver lib | `original_first_complete_routed_finite_stages_reset_and_cleanup` | device | LELEKA_STRA172_RUN_ROUTED_FINITE_GUARD=yes | - |
-| moe-mmq | cuda-driver lib | `original_group_stream_k_stress` | device | (ignore only) | - |
-| moe-mmq | cuda-driver lib | `original_first_complete_greedy_ties_finite_reset_guards_and_cleanup` | device | LELEKA_STRA172_RUN_HEAD_GREEDY=yes | - |
-| moe-mmq | cuda-driver lib | `original_first_shared_tail_all_products_status_reset_and_cleanup` | device | LELEKA_STRA172_RUN_SHARED_TAIL=yes | - |
-| mtp | cuda-driver lib | `duplicated_ring_same_attention_reload_append_wrap` | device | LELEKA_STRA169_RUN_MTP_KV_RING_PROOF=yes | - |
-| mtp | cuda-driver lib | `original_first_mtp_input_prefix_products_status_order_and_cleanup` | device | LELEKA_STRA172_RUN_MTP_INPUT_PREFIX=yes | - |
-| mtp | cuda-driver lib | `short_prompts_record_on_the_drafters_own_scalar_owner_not_on_a_standalone_one` | device | LELEKA_MTP_SCALAR_SHORT_GPU=yes | - |
 | new-pins | cuda-driver lib | `experimental_gpu_fwht256_matches_cpu` | device | (ignore only) | - |
 | new-pins | cuda-driver lib | `experimental_gpu_q4_append_and_gather_match_cpu` | device | (ignore only) | - |
 | new-pins | cuda-driver lib | `experimental_gpu_keyless_route_matches_cpu` | device | (ignore only) | - |
@@ -385,26 +412,8 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | new-pins | cuda-driver lib | `closed_gpu_poison_fills_the_nan_pattern_and_nothing_else` | device | (ignore only) | - |
 | new-pins | cuda-driver lib | `closed_gpu_native_flash_attn_matches_the_fp64_specification` | device | (ignore only) | - |
 | new-pins | cuda-driver lib | `closed_gpu_s_gemv_matches_the_shim_executed_golden` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_production_pageable` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_production_page_locked` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_production_mixed` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_raw_loop_pageable` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_raw_loop_page_locked` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_raw_batch_pageable` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_raw_batch_page_locked` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_raw_batch_mixed` | device | (ignore only) | - |
-| pcie-copy | cuda-driver lib | `pcie_copy_gpu_bandwidth` | device | (ignore only) | - |
-| ple | cuda-driver lib | `original_first_whole_ple_queue_causal_history_status_reset_and_cleanup` | device | LELEKA_STRA169_RUN_PLE_CLOSED_QUEUE=yes | - |
-| ple | cuda-driver lib | `whole_value_matches_original_40_tiles_and_refuses_closed_shapes` | device | (ignore only) | - |
-| prefill-stage | cuda-driver lib | `staged_input_equals_the_per_token_kernels_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
-| prefill-stage | cuda-driver lib | `deferred_status_equals_the_immediate_evaluation_and_poisons` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
 | qsa | cuda-driver lib | `int8_kv_append_kernels_match_the_original_host_reference_bit_exactly` | device | (ignore only) | - |
 | qsa | cuda-driver lib | `streamed_attention_equals_fully_resident_attention_with_a_20480_cell_window` | device | (ignore only) | - |
-| qsa | cuda-driver lib | `selection_kernels_equal_the_originals_at_long_positions` | device | (ignore only) | - |
-| qsa | cuda-driver lib | `topk_variants_equal_the_original_and_are_timed` | device | (ignore only) | - |
-| qsa | cuda-driver lib | `decode_scores_are_timed_next_to_the_topk` | device | (ignore only) | - |
-| qsa | cuda-driver lib | `a_fresh_journal_needs_the_resolver_before_the_window_and_ensure_keeps_the_epoch` | device | (ignore only) | - |
-| qsa | cuda-driver lib | `parked_pages_and_index_rows_round_trip_through_the_owners` | device | (ignore only) | - |
 | runtime-gdn | engine-qwen35-cuda lib | `original_first_retained_whole_qk_repeat_tail_reset_guards_cleanup` | device | LELEKA_STRA169_RUN_GDN_QK_SLOT=yes | - |
 | runtime-gdn | engine-qwen35-cuda lib | `retained_gdn_chain_matches_legacy_intermediates_and_fences_products` | device | (ignore only) | - |
 | runtime-gdn | engine-qwen35-cuda lib | `queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up` | device | (ignore only) | - |
@@ -430,20 +439,11 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | runtime-qsa | engine-qwen35-cuda lib | `retained_attention_gate_out_matches_legacy_transfers_and_cleans_refusals` | device | (ignore only) | - |
 | runtime-qsa | engine-qwen35-cuda lib | `resident_index_transport_matches_uncached_at_190k_and_reset` | device | (ignore only) | - |
 | runtime-qsa | engine-qwen35-cuda lib | `one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards` | device | (ignore only) | - |
-| seal-loads | cuda-driver lib | `sealed_window_assets_load_on_the_device_and_export_every_named_entry` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
-| seal-loads | cuda-driver lib | `the_pcie_span_copy_stages_gate_up_down_like_the_dma_path` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
-| seal-loads | cuda-driver lib | `rt_bank_places_every_tensor_and_the_expert_chunks_exactly` | device | LELEKA_MTP_RT_BANK_GPU=yes | - |
-| seal-loads | cuda-driver lib | `draft_head_gather_matches_a_host_gather_for_each_kernel_width` | device | LELEKA_MTP_RT_BANK_GPU=yes | - |
 | serve-probes | cuda-driver --test original_arena_probe | `arena_probe` | device | (ignore only) | - |
 | serve-probes | cuda-driver --test original_executor_probe | `executor_probe` | device | (ignore only) | - |
-| transport | cuda-driver lib | `original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup` | device | LELEKA_STRA169_RUN_OWNED_ASYNC_COPY=yes | - |
-| transport | cuda-driver lib | `poison_while_pending_retains_registered_owners_and_preserves_the_primary_error` | device | LELEKA_STRA169_RUN_OWNED_ASYNC_COPY=yes | - |
-| transport | cuda-driver lib | `original_first_owned_gate_up_bytes_products_refusals_and_cleanup` | device | LELEKA_STRA172_RUN_OWNED_GATE_UP_UPLOAD=yes | - |
 | transport | cuda-driver --test full_matrix_transport_gpu | `complete_selected_matrices_match_legacy_64_row_bits` | device | (ignore only) | - |
-| transport | cuda-driver lib | `fixed_down_pack_matches_original_upload_and_refuses_before_copy` | device | (ignore only) | - |
 | transport | cuda-driver --test prepared_routed_gate_up_gpu | `prepared_routed_gate_up_reuses_exact_native_q8_and_refuses_invalid_owners` | device | (ignore only) | - |
 | transport | cuda-driver --test ple_key_bulk_gpu | `ple_key_full_matrix_matches_160_legacy_tiles_and_exposes_late_nonfinite` | device | (ignore only) | - |
-| transport | cuda-driver lib | `original_three_uploads_first_triplet_exact_padding_refusals_cleanup` | device | LELEKA_STRA172_RUN_MMQ_TRIPLET=yes | - |
 | transport | cuda-driver lib | `owned_readback_original_first_preserves_gdn_extents_and_raw_words` | device | (ignore only) | - |
 | transport | cuda-driver lib | `checked_subspan_real_copy_preserves_untouched_bytes` | device | (ignore only) | - |
 | transport | cuda-driver lib | `device_slab_views_keep_their_bytes_apart_and_charge_only_the_slab` | device | (ignore only) | - |

@@ -128,6 +128,6 @@ mod tests {
 mod original_mtp_request;
 use original_mtp_request::capture_of;
 use original_mtp_request::plan_error;
-mod mtp_full_owner_actor_close;
 mod full_owner_assembly;
+mod mtp_full_owner_actor_close;
 use mtp_full_owner_actor_close::driver_error;

@@ -9,5 +9,5 @@ use super::{
 };
 
 mod original_prompt_txn_begin;
-mod prior_rollback;
 mod original_prompt_txn_publish;
+mod prior_rollback;

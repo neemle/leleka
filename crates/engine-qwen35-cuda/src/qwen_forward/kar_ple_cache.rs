@@ -2,8 +2,8 @@
 //! Cache mappings publish only after synchronized scatter + decode + finite readback.
 #![allow(dead_code)]
 use super::contract::{Error, Result};
-use crate::model_binding::weight_binding::{BindingIdentity, PLE_ROWS};
 use crate::model_binding::kar_ple_source::{KarPleBinding, KarRowPacket, KarRowReader};
+use crate::model_binding::weight_binding::{BindingIdentity, PLE_ROWS};
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
