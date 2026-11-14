@@ -21,9 +21,7 @@ use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, Mode
 type StepCoreResult = (Option<TokenId>, Option<Box<[f32]>>);
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "executor_original_prompt.rs"]
 pub(in crate::qwen_forward) mod original_prompt;
-#[path = "executor_prefill_chunk.rs"]
 mod prefill_chunk;
 pub(crate) use prefill_chunk::PrefillChunkInputs;
 pub(in crate::qwen_forward) use prefill_chunk::mtp_window::{VerificationChunk, VerificationSource, WindowCaches};

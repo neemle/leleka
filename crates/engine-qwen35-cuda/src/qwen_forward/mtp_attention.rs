@@ -84,7 +84,6 @@ pub(super) struct MtpStepOwners<'a, 'd, 'x> {
 type PackedKv = (Box<[u8]>, Box<[u8]>);
 type QGate = (Box<[f32]>, Box<[f32]>);
 #[cfg(test)]
-#[path = "mtp_attention_reuse_gpu.rs"]
 mod reuse_gpu_tests;
 
 #[cfg(test)]

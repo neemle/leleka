@@ -11,9 +11,7 @@ use super::{
 use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::{cell::Cell, rc::Rc};
-#[path = "mtp_expert_workspace.rs"]
 pub(super) mod fixed_workspace;
-#[path = "mtp_expert_transport.rs"]
 mod mtp_expert_transport;
 const N: usize = 2560;
 const FF: usize = 640;

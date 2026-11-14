@@ -3,40 +3,30 @@
 use leleka_model_format::qwen4exp::{GlobalRole, LayerRole, Qwen4ExpArtifact, ResolvedTensor, TensorRole};
 use std::{cell::RefCell, fmt, rc::Rc};
 
-#[path = "qwen4exp_input_decode.rs"]
 mod decode;
 
-#[path = "qwen4exp_gr.rs"]
 mod gr;
 pub(crate) use gr::{GrRole, GrWeights};
 
-#[path = "qwen4exp_output.rs"]
 mod output;
 pub(crate) use output::{OutputBindingError, OutputWeights};
 
-#[path = "qwen4exp_gdn.rs"]
 mod gdn;
 pub(crate) use gdn::{GdnMatrixKind, GdnMatrixRole, GdnWeights};
 
-#[path = "qwen4exp_ple.rs"]
 mod ple;
 pub(crate) use ple::{PleMatrixRole, PleWeights};
 
-#[path = "qwen4exp_mtp.rs"]
 mod mtp;
 pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights, pinned_dense_bytes, rt_dense_name, rt_dense_roles, rt_dense_shape};
 
-#[path = "qwen4exp_ple_reader.rs"]
 mod ple_reader;
 pub(crate) use ple_reader::PlePending;
 
-#[path = "qwen4exp_moe_route.rs"]
 mod moe_route;
 pub(crate) use moe_route::MoeRouteWeights;
 
-#[path = "qwen4exp_moe_expert.rs"]
 mod moe_expert;
-#[path = "qwen4exp_qsa.rs"]
 mod qsa;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use moe_expert::MoeRoutedSourceScope;
@@ -145,15 +135,12 @@ mod tests {
     }
 }
 
-#[path = "qwen4exp_resident_expert_source.rs"]
 mod resident_expert_source;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "qwen4exp_original_file_source.rs"]
 mod original_file_expert_source;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "qwen4exp_native_head.rs"]
 mod native_output;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use native_output::NativeOutputRole;

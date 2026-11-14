@@ -21,10 +21,8 @@ use leleka_cuda_driver::{
     Q6KProjectionShape, RoutedFormat, RoutedGateUpQ8,
 };
 use std::{cell::Cell, rc::Rc};
-#[path = "moe_down.rs"]
 mod moe_down;
 use moe_down::{CompletedCpuRow, DownScope, DownSelection, PackedDown, RetainedDown, TransportBuffer};
-#[path = "moe_group_chunk.rs"]
 mod grouped;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use grouped::LoadedArms;
@@ -66,7 +64,6 @@ struct ActualSlotPacket<'ctx> {
     packet: moe_down::ResidentPackedDown<'ctx>,
 }
 #[cfg(test)]
-#[path = "moe_activation_reuse_gpu.rs"]
 mod moe_activation_reuse_gpu;
 #[cfg(test)]
 mod tests;

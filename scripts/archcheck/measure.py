@@ -190,6 +190,16 @@ def _under_test_module(path, test_files):
 _USE_STATEMENT = re.compile(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use\b[^;]*;[ \t]*\n?")
 
 
+def _file_hits(path, compiled):
+    """{pattern id: hits} of the production code of one file."""
+    text = _text(path)
+    rows = production_lines(text)
+    rows_without_imports = production_lines(_USE_STATEMENT.sub("", text))
+    hits = {pid: sum(len(rx.findall(row)) for row in (rows_without_imports if ignore_imports else rows))
+            for pid, rx, ignore_imports in compiled}
+    return {pid: n for pid, n in hits.items() if n}
+
+
 def _package_counts(src, compiled, skip=frozenset(), crate="", excused=None):
     totals = {}
     if not src.is_dir():
@@ -198,15 +208,11 @@ def _package_counts(src, compiled, skip=frozenset(), crate="", excused=None):
     for path in rust_files(src):
         if is_test_file(path, src) or _under_test_module(path, test_files):
             continue
-        text = _text(path)
-        rows = production_lines(text)
-        rows_without_imports = production_lines(_USE_STATEMENT.sub("", text))
         relative = path.relative_to(src.parent).as_posix()
-        for pid, rx, ignore_imports in compiled:
-            n = sum(len(rx.findall(row)) for row in (rows_without_imports if ignore_imports else rows))
-            if n and (relative, pid) in skip:
+        for pid, n in _file_hits(path, compiled).items():
+            if (relative, pid) in skip:
                 if excused is not None:
                     excused[(crate, relative, pid)] = n
-            elif n:
+            else:
                 totals[pid] = totals.get(pid, 0) + n
     return totals

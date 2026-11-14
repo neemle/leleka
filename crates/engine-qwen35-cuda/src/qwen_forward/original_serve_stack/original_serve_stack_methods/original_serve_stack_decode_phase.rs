@@ -14,9 +14,7 @@ use super::{
     settle_deferred_refill, teardown_decode, vram_note,
 };
 
-#[path = "original_serve_stack_decode_phase/decode_steps.rs"]
 mod decode_steps;
-#[path = "original_serve_stack_decode_phase/decode_view.rs"]
 mod decode_view;
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
