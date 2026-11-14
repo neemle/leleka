@@ -87,8 +87,8 @@ unsafe fn dot_zero(kind: Kind, row: &[u8], v: &[Q8Zero]) -> Result<f32> {
             Kind::Iq4Nl => Ok(iq4nl_dot(row, v)),
             Kind::Q2Zero => Ok(q2_generic(row, v)),
             Kind::Q1Zero => Ok(q1_dot(row, v)),
-            Kind::MxFp4 => Ok(super::super::rust_ggml_extra::mxfp4(row, v)),
-            Kind::NvFp4 => Ok(super::super::rust_ggml_extra::nvfp4(row, v)),
+            Kind::MxFp4 => Ok(super::super::rust_ggml_iq1_ternary_fp4::mxfp4(row, v)),
+            Kind::NvFp4 => Ok(super::super::rust_ggml_iq1_ternary_fp4::nvfp4(row, v)),
             Kind::Q4Zero | Kind::Q5Zero | Kind::Q8Zero => {
                 Ok(super::super::rust_kq::small_dot(kind.original_id(), row, Some(v), None))
             }
@@ -103,8 +103,8 @@ unsafe fn dot_zero(kind: Kind, row: &[u8], v: &[Q8Zero]) -> Result<f32> {
 unsafe fn dot_k(kind: Kind, row: &[u8], v: &[Q8K]) -> Result<f32> {
     unsafe {
         match kind {
-            Kind::Iq1S | Kind::Iq1M => Ok(super::super::rust_ggml_extra::iq1(kind.original_id(), row, v)),
-            Kind::Tq1 | Kind::Tq2 => Ok(super::super::rust_ggml_extra::ternary(kind.original_id(), row, v)),
+            Kind::Iq1S | Kind::Iq1M => Ok(super::super::rust_ggml_iq1_ternary_fp4::iq1(kind.original_id(), row, v)),
+            Kind::Tq1 | Kind::Tq2 => Ok(super::super::rust_ggml_iq1_ternary_fp4::ternary(kind.original_id(), row, v)),
             Kind::Q4K => {
                 let mut out = [0.0];
                 super::super::rust_kq::q4_k_dot(row, &[v], &mut out);
