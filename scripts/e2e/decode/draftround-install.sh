@@ -15,7 +15,7 @@ chmod a-w "$DR/tools"
 BINS="bin-main-ffd9322 $*"
 {
   sha256sum "$DR"/tools/* "$DR"/cupti/lib/libcupti.so.2026.1.2
-  for b in $BINS; do for x in leleka-inference leleka-daemon leleka-cli strata-next; do echo "$(sha256sum "$D/$b/$x" | cut -d' ' -f1)  $D/$b/$x"; done; done
+  for b in $BINS; do for x in leleka-inference leleka-daemon leleka-cli leleka-api; do echo "$(sha256sum "$D/$b/$x" | cut -d' ' -f1)  $D/$b/$x"; done; done
   sha256sum "$D/tools/long-session.py" "$D/scripts/e2e/run-e2e.sh" "$D/scripts/e2e/sample_env.sh" \
     /data/leleka-e2e/decode/assets/expert-profile-upstream.bin /data/leleka-e2e/decode/corpus/MANIFEST.txt
 } >"$DR/MANIFEST.sha256.new"

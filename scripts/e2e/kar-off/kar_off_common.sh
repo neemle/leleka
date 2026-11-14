@@ -32,7 +32,7 @@ ko_guard() {
   local shmem; shmem=$(awk '/^Shmem:/{print int($2/1048576)}' /proc/meminfo)
   [ "$shmem" -lt 8 ] || { echo "Shmem is $shmem GiB: a sealed memfd is still resident"; return 3; }
   if [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; then echo "something uses the GPU"; return 3; fi
-  if pgrep -u "$USER" -x 'leleka-inference|strata-next|leleka-daemon' >/dev/null; then echo "a stack process exists"; return 3; fi
+  if pgrep -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' >/dev/null; then echo "a stack process exists"; return 3; fi
   for p in 18766 18080 8081 8090; do ss -ltn "sport = :$p" 2>/dev/null | grep -q LISTEN && { echo "port $p in use"; return 3; }; done
   export LD_LIBRARY_PATH=$CUBLAS:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 }

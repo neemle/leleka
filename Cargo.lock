@@ -1259,6 +1259,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-control-plane"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cc",
+ "futures-core",
+ "getrandom 0.3.4",
+ "hex",
+ "http-body",
+ "http-body-util",
+ "jsonschema",
+ "leleka-backend-api",
+ "leleka-gateway-domain",
+ "leleka-gateway-text",
+ "leleka-gguf",
+ "leleka-harmony",
+ "leleka-kar-codec",
+ "leleka-memory",
+ "leleka-model-format",
+ "leleka-obs",
+ "leleka-offline-tools",
+ "leleka-quant-core",
+ "leleka-runtime-client",
+ "leleka-sampler-ref",
+ "leleka-serving-policy",
+ "leleka-tokenizer",
+ "leleka-worker-protocol",
+ "libc",
+ "minijinja",
+ "minijinja-contrib",
+ "regex",
+ "regex-syntax",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "tokio",
+ "uuid",
+ "webpki-root-certs",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "leleka-cpu-kernels"
 version = "0.1.0"
 dependencies = [
@@ -1339,6 +1383,43 @@ version = "0.1.0"
 dependencies = [
  "leleka-backend-api",
  "leleka-engine-core",
+]
+
+[[package]]
+name = "leleka-engine-host"
+version = "0.1.0"
+dependencies = [
+ "async-stream",
+ "axum",
+ "futures-util",
+ "hex",
+ "jsonschema",
+ "leleka-backend-api",
+ "leleka-control-plane",
+ "leleka-engine-core",
+ "leleka-engine-fake",
+ "leleka-gateway-text",
+ "leleka-obs",
+ "leleka-runtime",
+ "leleka-runtime-client",
+ "leleka-sampler-ref",
+ "leleka-serving-policy",
+ "prost",
+ "protoc-bin-vendored",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "sysinfo",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+ "tower",
+ "uuid",
 ]
 
 [[package]]
@@ -2840,87 +2921,6 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
-
-[[package]]
-name = "strata-control"
-version = "0.1.0"
-dependencies = [
- "axum",
- "cc",
- "futures-core",
- "getrandom 0.3.4",
- "hex",
- "http-body",
- "http-body-util",
- "jsonschema",
- "leleka-backend-api",
- "leleka-gateway-domain",
- "leleka-gateway-text",
- "leleka-gguf",
- "leleka-harmony",
- "leleka-kar-codec",
- "leleka-memory",
- "leleka-model-format",
- "leleka-obs",
- "leleka-offline-tools",
- "leleka-quant-core",
- "leleka-runtime-client",
- "leleka-sampler-ref",
- "leleka-serving-policy",
- "leleka-tokenizer",
- "leleka-worker-protocol",
- "libc",
- "minijinja",
- "minijinja-contrib",
- "regex",
- "regex-syntax",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "subtle",
- "tokio",
- "uuid",
- "webpki-root-certs",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "strata-desktop-core"
-version = "0.1.0"
-dependencies = [
- "async-stream",
- "axum",
- "futures-util",
- "hex",
- "jsonschema",
- "leleka-backend-api",
- "leleka-engine-core",
- "leleka-engine-fake",
- "leleka-gateway-text",
- "leleka-obs",
- "leleka-runtime",
- "leleka-runtime-client",
- "leleka-sampler-ref",
- "leleka-serving-policy",
- "prost",
- "protoc-bin-vendored",
- "reqwest",
- "rustix",
- "serde",
- "serde_json",
- "sha2",
- "strata-control",
- "subtle",
- "sysinfo",
- "tokio",
- "tokio-stream",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
- "tower",
- "uuid",
-]
 
 [[package]]
 name = "strum"

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""mtp_fetch differential: `strata-next tools mtp-fetch` vs the unmodified tools/mtp_fetch.py, both against the same
+"""mtp_fetch differential: `leleka-api tools mtp-fetch` vs the unmodified tools/mtp_fetch.py, both against the same
 local HTTP mirror of a fake checkpoint (the fixture pattern of tools/test_mtp_fetch.py, here a real socket).
 
 Scenarios: honest fetch + verify; a corrupted install re-fetched; a resumed half tensor; `--only`; a mirror that
 ignores Range (both must refuse and leave no tensor); inventory-only.  After each, the output directories must
 match file for file (inventory json/md, manifest, every tensor, verified.json modulo mtime).
 
-    python scripts/offline/diff_mtp_fetch.py <strata-next>
+    python scripts/offline/diff_mtp_fetch.py <leleka-api>
 """
 import hashlib
 import http.server

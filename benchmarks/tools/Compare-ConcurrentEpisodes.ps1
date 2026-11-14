@@ -4,7 +4,7 @@
   sent at the same time, through the control plane's /v1/responses.
 
 .DESCRIPTION
-  Arm 'single' starts strata-next with leleka-igpu-worker alone; arm 'pool' starts it with leleka-igpu-worker and
+  Arm 'single' starts leleka-api with leleka-igpu-worker alone; arm 'pool' starts it with leleka-igpu-worker and
   leleka-npu-worker in a pool (engine.extra_workers, control-plane/src/pool.rs). In each arm two episodes run at once
   (two runspaces): each is the scripted episode of Compare-PrefillWorkers.ps1 (turn k carries k function_call /
   function_call_output pairs of about -ToolTokens tokens of deterministic pseudo-source), with different outputs and
@@ -12,7 +12,7 @@
   of its episode. Recorded per turn: wall time and usage; per arm: the time until both episodes are done. One untimed
   warm-up request per worker after readiness. Arms alternate in order for -Pairs pairs; only processes this script
   starts are stopped. Results are appended as JSON lines to -Output (outside Git, or sanitize first).
-  Build first: cargo build --release -p strata-control -p leleka-igpu-worker -p leleka-npu-worker -p leleka-npu-service
+  Build first: cargo build --release -p leleka-control-plane -p leleka-igpu-worker -p leleka-npu-worker -p leleka-npu-service
 #>
 param(
   [Parameter(Mandatory)] [string] $Model,
@@ -80,7 +80,7 @@ function Start-Arm([string]$arm, [int]$pair) {
   }
   $config = @{ bind = "127.0.0.1:$Port"; model = 'gpt-oss-20b'; engine = $engine } | ConvertTo-Json -Depth 6
   [IO.File]::WriteAllText((Join-Path $work 'config.json'), $config, (New-Object Text.UTF8Encoding($false)))
-  $server = Start-Process (Join-Path $bin 'strata-next.exe') -ArgumentList @('serve', '--config', (Join-Path $work 'config.json')) `
+  $server = Start-Process (Join-Path $bin 'leleka-api.exe') -ArgumentList @('serve', '--config', (Join-Path $work 'config.json')) `
     -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $work 'out.txt') -RedirectStandardError (Join-Path $work 'err.txt')
   $ready = $false
   foreach ($i in 1..150) {

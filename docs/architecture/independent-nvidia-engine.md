@@ -8,7 +8,7 @@ an upstream source for selected behavior and algorithms, not a build, runtime,
 or deployment dependency. The new implementation repository is the private
 Gitea repository `git@vezha.io:para/leleka.git`; its remote is reachable and was
 empty when checked on 2026-10-05. Keep this architecture record and the existing
-Strata provenance in `strata-next`; implement the replacement in Leleka.
+Strata provenance in `leleka-api`; implement the replacement in Leleka.
 
 ## 1. Options and recommendation
 
@@ -188,7 +188,7 @@ selection and evaluation-data availability remain explicit gates.
    separate port/service with artifact rollback; keep the last accepted
    runtime selectable until the new build passes gates. Only after acceptance
    remove Strata from the Leleka production/release path; retain historical
-   source provenance in `strata-next`.
+   source provenance in `leleka-api`.
 
 No stage claims performance from compilation, synthetic kernels, mock-backend
 tests, source inspection, or model loading alone. Required project profiles

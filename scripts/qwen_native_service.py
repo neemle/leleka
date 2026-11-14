@@ -49,7 +49,7 @@ def ssh_check(host, arguments):
 
 
 def check_config(host, binary, config, working_dir, *, runner=ssh_check):
-    validate(host, 'strata-next.service')
+    validate(host, 'leleka-api.service')
     for path in (binary, config, working_dir):
         if not isinstance(path, str) or not path.startswith('/') or any(ord(c) < 32 or ord(c) == 127 for c in path):
             raise ValueError('preflight paths must be absolute and contain no control characters')
@@ -91,8 +91,8 @@ def validate(host, unit):
     # SSH aliases/DNS names only. Refuse options, user overrides and shell text.
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,252}', host):
         raise ValueError('host must be an SSH alias or DNS name without options or a username')
-    if not re.fullmatch(r'strata-next(?:-[a-z0-9][a-z0-9-]{0,79})?\.service', unit):
-        raise ValueError('unit must be strata-next.service or strata-next-NAME.service')
+    if not re.fullmatch(r'leleka-api(?:-[a-z0-9][a-z0-9-]{0,79})?\.service', unit):
+        raise ValueError('unit must be leleka-api.service or leleka-api-NAME.service')
 
 
 def ssh(host, arguments):
@@ -159,7 +159,7 @@ def main(argv=None, *, default_host='rnr5090'):
     else:
         if any((args.binary, args.config, args.working_dir)):
             parser.error('--binary, --config and --working-dir are only for check-config')
-        result = control(args.action, args.host, args.unit or 'strata-next.service')
+        result = control(args.action, args.host, args.unit or 'leleka-api.service')
     print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False), end='\n')
 
 

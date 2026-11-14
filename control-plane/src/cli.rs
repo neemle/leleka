@@ -1,4 +1,4 @@
-//! Command-line dispatch of `strata-next`: each group of commands owns its own match, in this order.
+//! Command-line dispatch of `leleka-api`: each group of commands owns its own match, in this order.
 
 mod args;
 mod kar_inspect;
@@ -13,7 +13,7 @@ mod operations;
 mod report;
 mod usage;
 
-use strata_control::BoxError;
+use leleka_control_plane::BoxError;
 
 pub async fn run(args: &[String]) -> Result<(), BoxError> {
     if operations::run(args).await?

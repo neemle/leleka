@@ -77,15 +77,15 @@ fn control_only_explicit_scoped_actions() {
 }
 
 fn assert_names_are_scoped() {
-    for name in ["strata-next.service", "strata-next-prod_2.service"] {
+    for name in ["leleka-api.service", "leleka-api-prod_2.service"] {
         assert!(validate_name(name).is_ok());
     }
     for name in [
         "other.service",
-        "strata-next-.service",
-        "strata-next@a.service",
-        "strata-next-../a.service",
-        "strata-next-a
+        "leleka-api-.service",
+        "leleka-api@a.service",
+        "leleka-api-../a.service",
+        "leleka-api-a
 .service",
     ] {
         assert!(validate_name(name).is_err());
@@ -118,7 +118,7 @@ fn arguments_and_scoped_names() {
     let invalid_control =
         ["start", "--config", "/a", "--working-dir", "/b", "--enable"].map(str::to_owned);
     assert!(control_options(&invalid_control).is_err());
-    assert_eq!(options.unit, "strata-next.service");
+    assert_eq!(options.unit, "leleka-api.service");
 }
 
 /// `start-ready` arguments with a complete readiness block (and the bare form refused first).

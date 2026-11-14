@@ -4,7 +4,7 @@ use crate::harness::{Stack, body, scripted_text, sse_events, tool_markup, usage}
 use leleka_backend_api::FinishReason;
 use leleka_backend_api::scripted::Script;
 use serde_json::{Value, json};
-use strata_control::worker::WorkerState;
+use leleka_control_plane::worker::WorkerState;
 
 fn chat_request(stream: bool) -> Value {
     json!({"model": "fixture", "stream": stream, "messages": [{"role": "user", "content": "hi"}]})
@@ -110,7 +110,7 @@ async fn status_metrics_and_unload_reflect_the_attached_runtime() {
     assert_eq!(generation["last_done"]["finish"], "stop");
     // The runtime's lifecycle belongs to its operator: HTTP cannot unload it.
     assert_eq!(
-        strata_control::server_api::unload(&stack.state, None).await,
+        leleka_control_plane::server_api::unload(&stack.state, None).await,
         leleka_serving_policy::idle::Outcome::Unsupported
     );
     assert_eq!(stack.status.read().await.state, WorkerState::Ready);

@@ -6,8 +6,8 @@
 //!
 //! Both ends live here so they cannot drift: [`lines`] writes what a worker prints, [`events`] reads it as the gateway
 //! does, and [`command`] reads what the gateway sends a CPU worker. The gateway's richer `GEN` writer (every sampling
-//! key of the Original, golden tested against the Python server) stays in `strata-control`'s `wire.rs`; this crate
-//! holds the parts both sides share.
+//! key of the Original, golden tested against the Python server) stays in `leleka-control-plane`'s `wire.rs`; this
+//! crate holds the parts both sides share.
 
 pub mod command;
 pub mod events;

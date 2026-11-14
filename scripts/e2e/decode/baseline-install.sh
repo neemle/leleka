@@ -15,9 +15,9 @@ chmod a-w "$BP/tools"
 ENG=$(ls -d /home/para/.local/share/strata/components/engine/*/strata | head -1)
 {
   sha256sum "$BP"/tools/* \
-    "$D/bin-footprint3b/leleka-inference" "$D/bin-footprint3b/leleka-daemon" "$D/bin-footprint3b/leleka-cli" "$D/bin-footprint3b/strata-next" \
-    "$D/bin-cpuservice/leleka-inference" "$D/bin-cpuservice/leleka-daemon" "$D/bin-cpuservice/leleka-cli" "$D/bin-cpuservice/strata-next"  \
-    $(ls "$D"/bin-main-*/leleka-inference "$D"/bin-main-*/leleka-daemon "$D"/bin-main-*/leleka-cli "$D"/bin-main-*/strata-next 2>/dev/null) \
+    "$D/bin-footprint3b/leleka-inference" "$D/bin-footprint3b/leleka-daemon" "$D/bin-footprint3b/leleka-cli" "$D/bin-footprint3b/leleka-api" \
+    "$D/bin-cpuservice/leleka-inference" "$D/bin-cpuservice/leleka-daemon" "$D/bin-cpuservice/leleka-cli" "$D/bin-cpuservice/leleka-api"  \
+    $(ls "$D"/bin-main-*/leleka-inference "$D"/bin-main-*/leleka-daemon "$D"/bin-main-*/leleka-cli "$D"/bin-main-*/leleka-api 2>/dev/null) \
     "$D/tools/long-session.py" "$D/scripts/e2e/run-e2e.sh" "$D/scripts/e2e/sample_env.sh" \
     /data/leleka-e2e/decode/assets/expert-profile-upstream.bin /data/leleka-e2e/decode/corpus/MANIFEST.txt \
     "$HOME/work/vanilla-strata/control/bin/strata" "$ENG" "$HOME/.config/strata/settings.json"

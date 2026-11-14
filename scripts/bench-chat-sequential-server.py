@@ -72,7 +72,7 @@ def arm(name, exe, config, args):
     if name == "candidate":
         cfg["args"] += ["--ple-kar", str(args.kar), "--ple-kar-level", "2"]
     cfg["log"] = str(args.output_dir / f"{name}-engine.log")
-    fd, config_name = tempfile.mkstemp(prefix="strata-next-ab-", suffix=".json", dir=args.tmpfs)
+    fd, config_name = tempfile.mkstemp(prefix="leleka-api-ab-", suffix=".json", dir=args.tmpfs)
     temp_config = Path(config_name)
     process = None
     model_loaded = False

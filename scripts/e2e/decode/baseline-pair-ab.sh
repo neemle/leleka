@@ -83,7 +83,7 @@ ours() {  # $1 tag, $2 run dir, $3 arm (ours | ours45)
     # ours45 = the product default PCIe share 0.45; ours = whatever run-e2e.sh exports (its own default 0.55, the value every earlier harness A/B used)
     if [ "$oarm" = ours45 ]; then export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.45; fi
     echo "pcie_frac_requested=${LELEKA_ORIGINAL_SERVE_PCIE_FRAC:-0.55 (run-e2e.sh default)}" >"$R/pcie-frac.txt"
-    { echo "arm=$oarm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; sha256sum "$UP" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/strata-next
+    { echo "arm=$oarm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; sha256sum "$UP" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/leleka-api
       cat "$E2E_BIN/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
       env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$R/env-arm.txt"
     export E2E_RUN_CMD="bash $BP/tools/ts-wrap.sh $R/client.ts.log python3 -I $D/tools/long-session.py --src $CORPUS $SESSION_ARGS"

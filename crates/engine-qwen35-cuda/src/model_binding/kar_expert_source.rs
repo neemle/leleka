@@ -47,7 +47,7 @@ pub struct KarExpertLevels {
     pub overlay: u8,
 }
 /// Operator-owned immutable inputs. The overlay is the already
-/// provenance-verified output of `strata-next model resolve-kar-overlay`.
+/// provenance-verified output of `leleka-api model resolve-kar-overlay`.
 pub struct KarExpertSourceConfig {
     pub base: KarArchiveRef,
     pub overlay: Option<KarArchiveRef>,

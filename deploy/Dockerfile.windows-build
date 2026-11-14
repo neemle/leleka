@@ -20,10 +20,10 @@ ENV CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --target x86_64-pc-windows-gnu \
-      -p strata-control -p leleka-cpu-worker -p leleka-igpu-worker -p leleka-npu-worker \
+      -p leleka-control-plane -p leleka-cpu-worker -p leleka-igpu-worker -p leleka-npu-worker \
       -p leleka-npu-service -p leleka-gpu-npu-worker \
  && mkdir /out \
- && for b in strata-next leleka-cpu-worker leleka-igpu-worker leleka-npu-worker leleka-npu-service leleka-gpu-npu-worker; do \
+ && for b in leleka-api leleka-cpu-worker leleka-igpu-worker leleka-npu-worker leleka-npu-service leleka-gpu-npu-worker; do \
       cp target/x86_64-pc-windows-gnu/release/$b.exe /out/; done
 
 FROM scratch AS export

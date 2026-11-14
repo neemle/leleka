@@ -3,7 +3,7 @@
   Starts the Leleka gpt-oss runtime on Windows: the control plane (/v1/responses) with a CPU, iGPU or NPU worker.
 
 .DESCRIPTION
-  Writes a configuration for strata-next, starts it, waits until it is ready and keeps it running in the
+  Writes a configuration for leleka-api, starts it, waits until it is ready and keeps it running in the
   foreground (Ctrl+C stops the control plane and its workers). Nothing is installed or downloaded.
 
   Modes (-Mode):
@@ -22,7 +22,7 @@
 .PARAMETER Model
   Path of gpt-oss-20b-MXFP4.gguf (SHA-256 65d06d31...cde53ab is the file this runtime was measured with).
 .PARAMETER BinDir
-  Folder with strata-next.exe and the workers. Default: bin next to this script, else target\release of the repository.
+  Folder with leleka-api.exe and the workers. Default: bin next to this script, else target\release of the repository.
 #>
 [CmdletBinding()]
 param(
@@ -43,9 +43,9 @@ $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Model -PathType Leaf)) { throw "model file not found: $Model" }
 if (-not $BinDir) {
   $candidates = @((Join-Path $PSScriptRoot 'bin'), (Join-Path $PSScriptRoot '..\..\target\release'), (Join-Path $PSScriptRoot '..\..\dist\windows'))
-  $BinDir = $candidates | Where-Object { Test-Path (Join-Path $_ 'strata-next.exe') } | Select-Object -First 1
+  $BinDir = $candidates | Where-Object { Test-Path (Join-Path $_ 'leleka-api.exe') } | Select-Object -First 1
 }
-if (-not $BinDir -or -not (Test-Path (Join-Path $BinDir 'strata-next.exe'))) { throw 'strata-next.exe not found; pass -BinDir' }
+if (-not $BinDir -or -not (Test-Path (Join-Path $BinDir 'leleka-api.exe'))) { throw 'leleka-api.exe not found; pass -BinDir' }
 $BinDir = (Resolve-Path $BinDir).Path
 
 $worker = @{ igpu = 'leleka-igpu-worker'; cpu = 'leleka-cpu-worker'; npu = 'leleka-npu-worker' }[$Mode]
@@ -80,7 +80,7 @@ $configPath = Join-Path $work 'config.json'
 } | ConvertTo-Json -Depth 5 | ForEach-Object { [IO.File]::WriteAllText($configPath, $_, (New-Object Text.UTF8Encoding($false))) }
 
 Write-Host "Leleka: $Mode worker, $Threads threads, context $Context, $CacheSlots cache slots, speculation $(if ($NoSpeculate) {'off'} else {'on'})"
-$server = Start-Process (Join-Path $BinDir 'strata-next.exe') -ArgumentList @('serve', '--config', $configPath) -PassThru -NoNewWindow
+$server = Start-Process (Join-Path $BinDir 'leleka-api.exe') -ArgumentList @('serve', '--config', $configPath) -PassThru -NoNewWindow
 try {
   $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds + 30)
   $ready = $false

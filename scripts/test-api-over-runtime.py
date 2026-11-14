@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Run the repository's scripted-engine HTTP smokes through the Rust runtime stack.
 
-    cargo build -p strata-control --bin strata-next
-    cargo build -p strata-desktop-core --example fake_runtime
-    python3 scripts/test-api-over-runtime.py target/debug/strata-next target/debug/examples/fake_runtime
+    cargo build -p leleka-control-plane --bin leleka-api
+    cargo build -p leleka-engine-host --example fake_runtime
+    python3 scripts/test-api-over-runtime.py target/debug/leleka-api target/debug/examples/fake_runtime
 
 Each smoke keeps its own assertions; only the engine moves. Normally the smoke's scripted `engine.sh` is
-strata-next's child process speaking token ids on stdio. With STRATA_TEST_FAKE_RUNTIME set (done here) the
+leleka-api's child process speaking token ids on stdio. With STRATA_TEST_FAKE_RUNTIME set (done here) the
 smoke starts `fake_runtime` instead: a real `leleka.runtime.v1` gRPC server (`RuntimeServer`) whose engine
-is the same `engine.sh`, and runs `strata-next` with a `runtime` block, so the HTTP API is exercised in
+is the same `engine.sh`, and runs `leleka-api` with a `runtime` block, so the HTTP API is exercised in
 front of text-in/text-out gRPC. Test tooling only; nothing here is part of serving. Not a GPU or model result.
 """
 import os
@@ -24,7 +24,7 @@ SMOKES = [
     'smoke-messages',
     'smoke-tool-policy',           # 216 tool_choice / parallel_tool_calls / allowed_tools cases
     'smoke-input-tokens',
-    'smoke-response-history',       # stored responses, previous_response_id, restart of strata-next
+    'smoke-response-history',       # stored responses, previous_response_id, restart of leleka-api
     'smoke-sse-keepalive',
     'smoke-native-drain',
     'smoke-queue-deadline',

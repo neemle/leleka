@@ -6,7 +6,7 @@
 #
 # Blocks:
 #   meminfo    MemTotal MemFree MemAvailable Cached Shmem AnonPages Mlocked Unevictable AnonHugePages Buffers (GiB)
-#   process    the engine (leleka-inference), the supervisor (leleka), the gateway/daemon (leleka-daemon, strata-next, leleka-cli), the lab holder (python kar_holder*), and the
+#   process    the engine (leleka-inference), the supervisor (leleka), the gateway/daemon (leleka-daemon, leleka-api, leleka-cli), the lab holder (python kar_holder*), and the
 #              caller of this script (the shell that holds a `leleka seal-exec` memfd): Rss, Pss, anon/file/shmem Pss, Locked (smaps_rollup), VmLck. Shared pages (a memfd the
 #              supervisor and the engine both map) are split by Pss, so the sum over processes does not double count them.
 #   memfd      every memfd descriptor of those processes: apparent size and ALLOCATED bytes (st_blocks), so a sparse memfd shows its holes (allocated << apparent)
@@ -38,7 +38,7 @@ report_pid() {  # pid name cmd
   done
 }
 seen=" "
-for name in leleka-inferenc leleka leleka-daemon strata-next leleka-cli python3; do   # comm is truncated to 15 chars: pgrep -x leleka-inference never matches
+for name in leleka-inferenc leleka leleka-daemon leleka-api leleka-cli python3; do   # comm is truncated to 15 chars: pgrep -x leleka-inference never matches
   for pid in $(pgrep -u "$USER" -x "$name" 2>/dev/null); do
     cmd=$(cmdline "$pid")
     if [ "$name" = python3 ]; then case "$cmd" in *kar_holder*|*single-copy-holder*) ;; *) continue ;; esac; fi

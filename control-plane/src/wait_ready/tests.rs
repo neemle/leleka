@@ -32,7 +32,7 @@ async fn stop(server: tokio::task::JoinHandle<()>) {
 /// `/status` of a ready server that reports `reported` as its pid (or none).
 fn status_router(reported: Option<Value>) -> axum::Router {
     let mut body =
-        json!({"service":"strata-control", "model":"fixture", "ready":true, "worker":"ready"});
+        json!({"service":"leleka-control-plane", "model":"fixture", "ready":true, "worker":"ready"});
     if let Some(value) = reported {
         body["server_pid"] = value;
     }
@@ -45,7 +45,7 @@ fn status_router(reported: Option<Value>) -> axum::Router {
 /// `/admin/lifecycle` reports `reported_pid`; `/admin/drain` counts its posts and fails.
 fn admission_router(reported_pid: u32, observed: Arc<AtomicUsize>) -> axum::Router {
     let value = json!({
-        "service": "strata-control", "model": "fixture", "server_pid": reported_pid,
+        "service": "leleka-control-plane", "model": "fixture", "server_pid": reported_pid,
         "shutting_down": false, "draining": false, "drained": false,
         "requests_in_flight": 0, "generation_jobs": 0, "worker": "ready",
     });

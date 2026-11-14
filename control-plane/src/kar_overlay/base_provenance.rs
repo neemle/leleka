@@ -8,8 +8,8 @@ use super::{
 impl BaseProvenance {
     pub(super) fn supported_partition_policy(&self) -> bool {
         match (self.schema.as_str(), self.ple_part_elements) {
-            ("strata-next/sharded-stream-provenance-v4", None) => true,
-            ("strata-next/sharded-stream-provenance-v5", Some(limit)) => {
+            ("leleka-api/sharded-stream-provenance-v4", None) => true,
+            ("leleka-api/sharded-stream-provenance-v5", Some(limit)) => {
                 (32..=crate::kar_shard_plan::MAX_PART_ELEMENTS).contains(&limit)
                     && self
                         .partitioned_tensors

@@ -53,7 +53,7 @@ an I/O failure cannot be retracted.
 The existing path APIs and tensor geometry remain unchanged. Descriptor, tensor
 and tokenizer semantics, memory admission, GPU allocation, readiness and
 real-model parity remain separate work.
-The current `strata-control` still has its legacy GGML/build dependencies;
+The current `leleka-control-plane` still has its legacy GGML/build dependencies;
 extracting this crate does not remove them from that package or its runtime.
 
 ## Standalone checks

@@ -42,7 +42,7 @@ fn require_sharded_tensor_count(identity: &derived_mixed::ShardedIdentity) -> Re
 }
 
 fn sharded_builder(levels: u8) -> String {
-    format!("strata-next/experimental-sharded-derived-f32-topdown-v1:g32:l{levels}:sample-all")
+    format!("leleka-api/experimental-sharded-derived-f32-topdown-v1:g32:l{levels}:sample-all")
 }
 
 fn write_sharded_preview(

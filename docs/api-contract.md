@@ -439,7 +439,7 @@ references; the implementation supports the bounded history subset described her
   obtained the transcript before deletion, and does not cancel generation.
 
 These routes require the newer preview; the preserved user trial is unchanged.
-CPU verification: `python3 scripts/smoke-response-history.py /path/to/strata-next`;
+CPU verification: `python3 scripts/smoke-response-history.py /path/to/leleka-api`;
 add `--durable` for actual process restart, corruption and disk-failure coverage.
 
 ### Input item listing

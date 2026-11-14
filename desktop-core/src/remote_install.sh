@@ -37,9 +37,9 @@ verify() {
     [ "$(digest "$1/worker.json")" = "$strata_profile_hash" ] || fail profile_digest
     "$1/strata-desktop" validate-worker "$1/worker.json" </dev/null >/dev/null 2>&1 || fail profile_validation
 }
-private_dir "$HOME/.strata-next"
-private_dir "$HOME/.strata-next/installations"
-strata_root="$HOME/.strata-next/installations/$strata_slot"
+private_dir "$HOME/.leleka-api"
+private_dir "$HOME/.leleka-api/installations"
+strata_root="$HOME/.leleka-api/installations/$strata_slot"
 private_dir "$strata_root"
 private_dir "$strata_root/releases"
 mkdir "$strata_root/.lock" 2>/dev/null || fail slot_locked

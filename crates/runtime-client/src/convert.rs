@@ -1,5 +1,5 @@
 //! Conversions between the backend contract and the `leleka.runtime.v1` wire messages, shared by
-//! the server (`strata-desktop-core`) and the clients (the daemon gateway and `strata-next`).
+//! the server (`leleka-engine-host`) and the clients (the daemon gateway and `leleka-api`).
 use leleka_backend_api as api;
 use std::net::SocketAddr;
 use tonic::Status;

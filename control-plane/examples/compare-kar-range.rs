@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use strata_control::{ggml_bridge, gguf, kar};
+use leleka_control_plane::{ggml_bridge, gguf, kar};
 
 type Failure = Box<dyn std::error::Error>;
 

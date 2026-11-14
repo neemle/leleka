@@ -4,7 +4,7 @@
 # HOLDER JOB (run on rnr5090 under the holder). Install:
 #   cp scripts/e2e/decode/draftvocab-ab.sh /data/leleka-e2e/decode/dt/jobs/draftvocab-ab.sh
 #   queue stub (~/work/gpu-runs/holder2/jobs/draftvocab-ab.sh):  #!/usr/bin/env bash / exec bash /data/leleka-e2e/decode/dt/jobs/draftvocab-ab.sh   (+ one line in jobs/PRIORITY)
-# Needs dt/bin-draftvocab (claude/draft-vocab release build: leleka-inference leleka-daemon leleka-cli strata-next, see dt/BUILD.md) and the frozen asset
+# Needs dt/bin-draftvocab (claude/draft-vocab release build: leleka-inference leleka-daemon leleka-cli leleka-api, see dt/BUILD.md) and the frozen asset
 # /data/leleka-e2e/decode/assets/draft_vocab_en.bin (this script creates it from the read-only vanilla install copy when missing and REFUSES any file whose sha256 differs).
 # It takes /data/leleka-e2e/gpu.lock per arm (one arm at a time) and skips an arm when something else uses the GPU. ~13 min an arm, 6 arms by default (~80 min).
 #
@@ -75,7 +75,7 @@ ours() {  # $1 tag, $2 arm
         export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=$N ;;
       *) echo "unknown ours arm $arm" >&2; exit 2 ;;
     esac
-    { echo "arm=$arm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; sha256sum "$UP" "$VOCAB_EN" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/strata-next
+    { echo "arm=$arm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; sha256sum "$UP" "$VOCAB_EN" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/leleka-api
       cat "$E2E_BIN/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
       env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"
     export E2E_RUN_CMD="python3 -I $D/tools/long-session.py --src $CORPUS $SESSION_ARGS"

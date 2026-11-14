@@ -15,19 +15,19 @@ import time
 import urllib.request
 
 
-ROOT = Path('/home/para/.cache/strata-next/agent-profiles')
+ROOT = Path('/home/para/.cache/leleka-api/agent-profiles')
 STATE = ROOT / 'state.json'
-CONFIG = Path('/dev/shm/strata-next-agent-profile.json')
+CONFIG = Path('/dev/shm/leleka-api-agent-profile.json')
 SOURCE = Path('/home/para/inference/strata/strata-iq3_s.json')
 SERVER = Path('/home/para/inference/strata/serve/server.py')
 PYTHON = Path('/home/para/inference/strata/.venv/bin/python')
-ARCHIVE = Path('/mnt/microcrm-flash-preflight/microcrm-flash-next-experiment/strata-next/qwen-iq3-s-l2-v4.kar')
-KEYLESS_ROUTING = Path('/home/para/.cache/strata-next/keyless-feasibility/query-routing-distilled-wide.bin')
+ARCHIVE = Path('/mnt/microcrm-flash-preflight/microcrm-flash-next-experiment/leleka-api/qwen-iq3-s-l2-v4.kar')
+KEYLESS_ROUTING = Path('/home/para/.cache/leleka-api/keyless-feasibility/query-routing-distilled-wide.bin')
 EXES = {
-    'strata-next-v-only': Path('/home/para/.cache/strata-next/keyless-runtime-20261003/build/strata'),
-    'strata-next-baseline': Path('/home/para/.cache/strata-next/engine-fork-f80a3e0/build/strata'),
-    'strata-next-kar-ple': Path('/home/para/.cache/strata-next/engine-kar-ple-build/strata'),
-    'strata-next-kar-ple-gpu': Path('/home/para/.cache/strata-next/engine-ple-gpu-36e512a/build/strata'),
+    'leleka-api-v-only': Path('/home/para/.cache/leleka-api/keyless-runtime-20261003/build/strata'),
+    'leleka-api-baseline': Path('/home/para/.cache/leleka-api/engine-fork-f80a3e0/build/strata'),
+    'leleka-api-kar-ple': Path('/home/para/.cache/leleka-api/engine-kar-ple-build/strata'),
+    'leleka-api-kar-ple-gpu': Path('/home/para/.cache/leleka-api/engine-ple-gpu-36e512a/build/strata'),
 }
 HOST = '192.168.1.196'
 PORT = 18081
@@ -66,9 +66,9 @@ def status():
     observed = health() if current else {'ready': False}
     return {'profile': current['profile'] if current else None,
             'pid': current['pid'] if current else None,
-            'kv_mode': 'without-key' if current and current['profile'] == 'strata-next-v-only' else 'with-key',
+            'kv_mode': 'without-key' if current and current['profile'] == 'leleka-api-v-only' else 'with-key',
             'quality_gate': (json.loads(Path(str(KEYLESS_ROUTING) + '.json').read_text()).get('quality_gate', 'not_run')
-                             if current and current['profile'] == 'strata-next-v-only' else None), **observed}
+                             if current and current['profile'] == 'leleka-api-v-only' else None), **observed}
 
 
 def unload(current):
@@ -115,7 +115,7 @@ def prepare(profile):
     if profile not in EXES:
         raise ValueError('unknown experiment profile')
     routing_identity = None
-    if profile == 'strata-next-v-only':
+    if profile == 'leleka-api-v-only':
         routing_report = Path(str(KEYLESS_ROUTING) + '.json')
         if not KEYLESS_ROUTING.is_file() or not routing_report.is_file():
             raise FileNotFoundError(KEYLESS_ROUTING)
@@ -123,12 +123,12 @@ def prepare(profile):
     for path in (SOURCE, SERVER, PYTHON, EXES[profile]):
         if not path.is_file():
             raise FileNotFoundError(path)
-    if profile in {'strata-next-kar-ple', 'strata-next-kar-ple-gpu'} and not ARCHIVE.is_file():
+    if profile in {'leleka-api-kar-ple', 'leleka-api-kar-ple-gpu'} and not ARCHIVE.is_file():
         raise FileNotFoundError(ARCHIVE)
     environment = dict(os.environ)
     environment.pop('STRATA_KEYLESS_ROUTING', None)
     environment.pop('STRATA_KEYLESS_TRACE', None)
-    if profile == 'strata-next-v-only':
+    if profile == 'leleka-api-v-only':
         if not KEYLESS_ROUTING.is_file():
             raise FileNotFoundError(KEYLESS_ROUTING)
         environment['STRATA_KEYLESS_ROUTING'] = str(KEYLESS_ROUTING)
@@ -144,9 +144,9 @@ def prepare(profile):
     cfg = dict(raw)
     cfg['exe'] = str(EXES[profile])
     cfg['args'] = list(args)
-    if profile in {'strata-next-kar-ple', 'strata-next-kar-ple-gpu'}:
+    if profile in {'leleka-api-kar-ple', 'leleka-api-kar-ple-gpu'}:
         cfg['args'] += ['--ple-kar', str(ARCHIVE), '--ple-kar-level', '2']
-    if profile == 'strata-next-kar-ple-gpu':
+    if profile == 'leleka-api-kar-ple-gpu':
         cfg['args'] += ['--ple-kar-gpu-cache-mib', '64']
     return cfg, environment, routing_identity
 

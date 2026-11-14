@@ -113,7 +113,7 @@ class Run:
         if engine_edit:
             strata, inf = engine_edit(strata, inf)
         self.paths = {}
-        for name, body in (("strata-next.log", "\n".join(strata) + "\n"), ("inference.log", "\n".join(inf) + "\n")):
+        for name, body in (("leleka-api.log", "\n".join(strata) + "\n"), ("inference.log", "\n".join(inf) + "\n")):
             self._write(name, body.replace("\n", nl))
         self._write("meta.json", json.dumps(self.meta))
         self._write("replay.json", json.dumps(self.replay))
@@ -132,7 +132,7 @@ class Run:
 
     def argv(self, arm="ours", extra=()):
         return [sys.executable, CAPTURE, "--arm", arm, "--meta", self.paths["meta.json"], "--replay-output", self.paths["replay.json"],
-                "--engine-log", self.paths["strata-next.log"], "--inference-log", self.paths["inference.log"], "--power-series", self.paths["power.csv"],
+                "--engine-log", self.paths["leleka-api.log"], "--inference-log", self.paths["inference.log"], "--power-series", self.paths["power.csv"],
                 "--out", self.out] + list(extra)
 
     def run(self, path_dir=None, extra=(), arm="ours", env_extra=None):

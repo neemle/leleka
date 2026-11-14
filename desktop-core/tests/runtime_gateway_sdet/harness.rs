@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use strata_desktop_core::runtime_gateway::{Config, Member, Registry};
-use strata_desktop_core::runtime_rpc::RuntimeServer;
+use leleka_engine_host::runtime_gateway::{Config, Member, Registry};
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 use tokio::task::JoinHandle;
 
 pub(super) const TOKEN: &str = "synthetic-sdet170-token-0000000000000000";

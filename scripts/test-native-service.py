@@ -47,7 +47,7 @@ class ControlTests(unittest.TestCase):
     def test_idempotent_start_stop_and_readiness_is_not_inferred(self):
         host = FakeHost()
         def call(action):
-            return client.control(action, 'rnr5090', 'strata-next-test.service', runner=host)
+            return client.control(action, 'rnr5090', 'leleka-api-test.service', runner=host)
         self.assertFalse(call('status')['changed'])
         self.assertTrue(call('start')['changed'])
         again = call('start')
@@ -59,14 +59,14 @@ class ControlTests(unittest.TestCase):
         self.assertFalse(call('stop')['changed'])
         mutations = [args for _, args in host.calls if args[2] in {'start', 'stop'}]
         self.assertEqual([args[2] for args in mutations], ['start', 'stop'])
-        self.assertTrue(all(args[-2:] == ['--', 'strata-next-test.service'] for args in mutations))
+        self.assertTrue(all(args[-2:] == ['--', 'leleka-api-test.service'] for args in mutations))
 
     def test_rejected_selectors_never_reach_ssh(self):
         host = FakeHost()
         for bad in ['-oProxyCommand=x', 'host;id', 'host\nother', 'user@host', 'host name']:
             with self.assertRaises(ValueError):
-                client.control('start', bad, 'strata-next.service', runner=host)
-        for bad in ['sshd.service', 'strata-next.service;id', '../strata-next.service', 'strata-next@a.service']:
+                client.control('start', bad, 'leleka-api.service', runner=host)
+        for bad in ['sshd.service', 'leleka-api.service;id', '../leleka-api.service', 'leleka-api@a.service']:
             with self.assertRaises(ValueError):
                 client.control('stop', 'rnr5090', bad, runner=host)
         self.assertEqual(host.calls, [])
@@ -75,19 +75,19 @@ class ControlTests(unittest.TestCase):
         host = FakeHost()
         host.loaded = False
         with self.assertRaisesRegex(RuntimeError, 'provision'):
-            client.control('start', 'rnr5090', 'strata-next.service', runner=host)
+            client.control('start', 'rnr5090', 'leleka-api.service', runner=host)
         self.assertEqual(len(host.calls), 1)
         self.assertEqual(host.calls[0][1][2], 'show')
 
     def test_invalid_status_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, 'invalid'):
-            client.control('start', 'rnr5090', 'strata-next.service',
+            client.control('start', 'rnr5090', 'leleka-api.service',
                            runner=lambda *_: 'LoadState=loaded\nActiveState=active\nMainPID=oops')
 
     def test_logs_are_scoped_and_bounded(self):
         host = FakeHost()
-        self.assertEqual(client.control('logs', 'rnr5090', 'strata-next-test.service', runner=host), 'fixture log\n')
-        self.assertEqual(host.calls[-1][1], ['journalctl', '--user', '--unit=strata-next-test.service',
+        self.assertEqual(client.control('logs', 'rnr5090', 'leleka-api-test.service', runner=host), 'fixture log\n')
+        self.assertEqual(host.calls[-1][1], ['journalctl', '--user', '--unit=leleka-api-test.service',
                                            '--lines=100', '--no-pager', '--output=short-iso'])
 
 
@@ -146,7 +146,7 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(json.loads(output.getvalue()), {'fixture': True})
             check.assert_called_once_with('rnr5090', '/b', '/c', '/d')
         for args in [['check-config'], ['status', '--binary', '/b'],
-                     ['check-config', '--binary', '/b', '--config', '/c', '--working-dir', '/d', '--unit', 'strata-next.service']]:
+                     ['check-config', '--binary', '/b', '--config', '/c', '--working-dir', '/d', '--unit', 'leleka-api.service']]:
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 client.main(args)
 

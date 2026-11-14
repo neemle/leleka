@@ -13,7 +13,7 @@ import stat
 import sys
 from urllib.parse import urlencode, urljoin, urlsplit
 
-PACKAGE_BINARY = 'strata-next-linux-x86_64-musl'
+PACKAGE_BINARY = 'leleka-api-linux-x86_64-musl'
 PACKAGE_ASSETS = {PACKAGE_BINARY, 'PROVENANCE.json'}
 IMAGE_ASSETS = {'runtime-image.tar', 'IMAGE-PROVENANCE.json', 'CUDA-TOOLCHAIN.json', 'CUDA-LICENSES.tar'}
 ASSETS = PACKAGE_ASSETS | IMAGE_ASSETS | {'SHA256SUMS', 'IMAGE-SHA256SUMS'}

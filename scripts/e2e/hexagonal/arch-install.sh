@@ -2,7 +2,7 @@
 # Install the measurement tree of the hexagonal-architecture task (STRA-338) on rnr5090 and freeze it.
 #
 #   bash arch-install.sh BASE_DIR CAND_DIR BASE_RT CAND_RT
-#     BASE_DIR / CAND_DIR  directories that hold leleka-inference leleka-daemon leleka-cli strata-next (main and the branch)
+#     BASE_DIR / CAND_DIR  directories that hold leleka-inference leleka-daemon leleka-cli leleka-api (main and the branch)
 #     BASE_RT / CAND_RT    the release test binaries of leleka-runtime (cargo test --no-run --release --lib, with -p leleka-runtime on a tree before STRA-338 S22 and -p leleka-engine-qwen35-cuda after it)
 #
 # Result under /data/leleka-e2e/hexagonal (the task's own directory; nothing outside it is written):
@@ -36,7 +36,7 @@ install_tools() { # the shared helpers and scripts, installed once
 install_binaries() { # $1 = main or cand
   local kind=$1 dir rt x
   dir=$([ "$kind" = main ] && echo "$BASE" || echo "$CAND"); rt=$([ "$kind" = main ] && echo "$BASE_RT" || echo "$CAND_RT")
-  for x in leleka-inference leleka-daemon leleka-cli strata-next; do place "$dir/$x" "$HX/dt/bin-$kind/$x" 0555; done
+  for x in leleka-inference leleka-daemon leleka-cli leleka-api; do place "$dir/$x" "$HX/dt/bin-$kind/$x" 0555; done
   place "$rt" "$HX/dt/rt-$kind" 0555
 }
 

@@ -14,7 +14,7 @@ match). **No numerical, quality or performance claim is made anywhere here.**
   `MANIFEST.json` (method, rules applied, sm_120 and sm_86 digests, ptxas verdict, what is not built).
 * `crates/cuda-driver/src/sm86_table.rs` is generated: companions sorted by the SHA-256 of the **sealed sm_120 body**,
   each with its own `(length incl. NUL, sha256)` pin.
-* Cargo feature `sm86` (`leleka-cuda-driver`, forwarded by `leleka-runtime` and `strata-desktop-core`), off by
+* Cargo feature `sm86` (`leleka-cuda-driver`, forwarded by `leleka-runtime` and `leleka-engine-host`), off by
   default. With it, the 27 `cuModuleLoadData` sites call `arch_ptx::image(sealed_image)`: on a device with
   8.6 <= cc < 12.0 the companion is looked up by digest and admitted only through `sealed_ptx::pinned`; otherwise (cc 12.x,
   no companion, pin failure, any query error) the sealed image is passed through unchanged. One binary therefore serves both
@@ -138,7 +138,7 @@ placeholders; `device_poison` is already sealed).
 
 Not done here. What it needs, from the repo's own documents:
 
-* Build: `cargo build --release --locked -p strata-desktop-core --features sm86 --bin leleka-inference --bin leleka-daemon`
+* Build: `cargo build --release --locked -p leleka-engine-host --features sm86 --bin leleka-inference --bin leleka-daemon`
   (same for `leleka-cli`), run with `LD_LIBRARY_PATH` containing the libcublas 12 directory. `LELEKA_SM86_TRACE=1` shows the swapped modules.
 * Inputs (`docs/original-serve.md`): the two pinned IQ3_S shards, the compressed KAR archive (the 51.5 GiB level-2 archive is mentioned in
   `docs/model-assets.md`) plus its provenance, the MTP pack and staging dir. Copy them to the WSL ext4 disk first; `/mnt/c` is a 9p mount

@@ -2,11 +2,11 @@
 
 use crate::harness::{OUTPUT, TOKEN, command, profile, remote_finish, req, serve};
 use std::time::Duration;
-use strata_desktop_core::node::proto::*;
-use strata_desktop_core::node::{self};
+use leleka_engine_host::node::proto::*;
+use leleka_engine_host::node::{self};
 use tokio::net::TcpListener;
 
-type Client = strata_desktop_core::node::proto::node_client::NodeClient<tonic::transport::Channel>;
+type Client = leleka_engine_host::node::proto::node_client::NodeClient<tonic::transport::Channel>;
 
 fn spawn_slow_request(mut response_client: Client) -> tokio::task::JoinHandle<Vec<u8>> {
     tokio::spawn(async move {
@@ -88,7 +88,7 @@ impl Drop for FileGuard {
 }
 
 fn write_profile_file(
-    p: &strata_desktop_core::managed_worker::Profile,
+    p: &leleka_engine_host::managed_worker::Profile,
 ) -> (std::path::PathBuf, FileGuard) {
     let path = std::env::temp_dir().join(format!("strata-profile-{}.json", uuid::Uuid::new_v4()));
     let guard = FileGuard(path.clone());

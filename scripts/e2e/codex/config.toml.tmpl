@@ -7,14 +7,14 @@ sandbox_mode = "workspace-write"
 model_reasoning_effort = "@EFFORT@"
 model_context_window = 262144
 model_reasoning_summary = "auto"
-# Codex sends the hosted web_search tool by default; strata-next refuses hosted tools (400), as the existing launcher scripts/install-qwen-native.py also configures
+# Codex sends the hosted web_search tool by default; leleka-api refuses hosted tools (400), as the existing launcher scripts/install-qwen-native.py also configures
 web_search = "disabled"
 
 [sandbox_workspace_write]
 network_access = false
 
 [model_providers.strata]
-name = "strata-next over leleka-inference"
+name = "leleka-api over leleka-inference"
 base_url = "@BASE_URL@/v1"
 env_key = "E2E_API_KEY"
 wire_api = "responses"

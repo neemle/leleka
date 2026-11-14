@@ -69,7 +69,7 @@ mod tests {
         let source = kar_writer::SourceIdentity {
             name: "synthetic",
             architecture: "qwen35",
-            builder: "strata-next-experimental",
+            builder: "leleka-api-experimental",
             digest: Sha256::digest(b"source").into(),
             total_elements: 32,
             bytes: 6,

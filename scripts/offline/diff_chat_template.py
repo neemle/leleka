@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chat-template differential: strata-next's native Jinja renderer (`model render-chat`) vs the Python server's
+"""Chat-template differential: leleka-api's native Jinja renderer (`model render-chat`) vs the Python server's
 `ChatTemplate` (serve/frontend.py, jinja2 ImmutableSandboxedEnvironment) on the same template, over generated
 conversations: every role incl. developer and tool, string / list / null content with image and video parts, reasoning
 content, assistant tool_calls (mapping / string / malformed arguments), tools with nested schemas and non-ASCII text,
@@ -7,7 +7,7 @@ and the template kwargs (enable_thinking, reasoning_effort incl. bad values, pre
 
 Both must either render the same bytes or both refuse; template-raised messages (raise_exception) must match exactly.
 
-    pip install jinja2;  python scripts/offline/diff_chat_template.py <strata-next> [--cases N] [--seed S]
+    pip install jinja2;  python scripts/offline/diff_chat_template.py <leleka-api> [--cases N] [--seed S]
 """
 import json
 import random

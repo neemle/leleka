@@ -2,7 +2,7 @@
 mod support;
 
 use std::time::Duration;
-use strata_desktop_core::node::{self, proto::*};
+use leleka_engine_host::node::{self, proto::*};
 use support::{TOKEN, fake, hello, req, serve_proxy, server, wait_until_no_active_response};
 use tokio::net::TcpListener;
 use tonic::Code;

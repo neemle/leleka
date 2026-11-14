@@ -6,11 +6,11 @@ use leleka_backend_api::{InferenceMode, RuntimeConfig, Usage};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
-use strata_control::app::{AppState, EngineLink, ModelView, router};
-use strata_control::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
-use strata_control::memory_view::MemoryView;
-use strata_control::tokenizer::Tokenizer;
-use strata_control::worker::{Control, GenerationCommand, WorkerState, WorkerStatus};
+use leleka_control_plane::app::{AppState, EngineLink, ModelView, router};
+use leleka_control_plane::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
+use leleka_control_plane::memory_view::MemoryView;
+use leleka_control_plane::tokenizer::Tokenizer;
+use leleka_control_plane::worker::{Control, GenerationCommand, WorkerState, WorkerStatus};
 use tokio::sync::{RwLock, mpsc, watch};
 
 pub(super) struct Stack {
@@ -65,13 +65,13 @@ fn app_state(
     AppState {
         engine: EngineLink {
             worker: status,
-            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            client: Some(leleka_control_plane::adapters::ChannelEngine::shared(requests)),
             control: Some(control),
             ..Default::default()
         },
         model: ModelView {
             name: Some("fixture".into()),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
                 tokenizer,
             ))),
             memory,

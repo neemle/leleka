@@ -148,9 +148,9 @@ cold first request (ms, min over repeats):
 * `prompt::native_render_equals_the_template`: 4,000 random conversations (whitespace of every kind at the edges, empty contents,
   template-looking and special-token text, with and without system messages and tools, every effort) render to the same bytes (or
   the same error) both ways; the ten golden chat cases pass.
-* `strata-control`: all 282 unit tests and every integration test, including the golden HTTP surface and the full-chain
+* `leleka-control-plane`: all 282 unit tests and every integration test, including the golden HTTP surface and the full-chain
   `backend_worker_http` suite (a new test covers the prompt-text pass-through: the text is sent only if the ids decode to it, else
-  the old check runs); `strata-desktop-core` (the full chain with the real `RuntimeServer`), `leleka-runtime-client`,
+  the old check runs); `leleka-engine-host` (the full chain with the real `RuntimeServer`), `leleka-runtime-client`,
   `leleka-backend-api`, `leleka-serving-policy`, and `leleka-runtime --lib` (510) pass.
 * Kill switches: `LELEKA_TOKENIZER_REFERENCE=1` (original tokenizer only), `LELEKA_TOKENIZER_SEGMENT_CACHE_MIB=n` (0 = no cache; default
   64, both engine and control plane), `STRATA_REFERENCE_RENDER=1`.
@@ -159,8 +159,8 @@ cold first request (ms, min over repeats):
 
 ```text
 python3 scripts/cp/synth_session.py TOKENIZER_DIR CAPTURE_DIR LAST_REQ OUT.json [--extend CAPTURE2 LAST2]
-cargo run --release -p strata-control --example cp_replay -- TOKENIZER_DIR OUT.json [--sizes 20000,60000] [--turns 16] [--out r.json]
-cargo run --release -p strata-desktop-core --example cp_replay_grpc -- TOKENIZER_DIR OUT.json      # real gRPC hop
+cargo run --release -p leleka-control-plane --example cp_replay -- TOKENIZER_DIR OUT.json [--sizes 20000,60000] [--turns 16] [--out r.json]
+cargo run --release -p leleka-engine-host --example cp_replay_grpc -- TOKENIZER_DIR OUT.json      # real gRPC hop
 cp_replay TOKENIZER_DIR OUT.json --verify [--verify-step 1]                                          # equivalence
 scripts/cp/run-ab.sh BASE_TREE NEW_TREE TOKENIZER_DIR OUT.json OUT_DIR 5 --turns 16; python3 scripts/cp/summarize.py OUT_DIR
 LELEKA_TOKENIZER_DIR=... LELEKA_TOKENIZER_TEXTS=... cargo test --release -p leleka-tokenizer
@@ -168,8 +168,8 @@ LELEKA_TOKENIZER_DIR=... LELEKA_TOKENIZER_TEXTS=... cargo test --release -p lele
 
 ## 6. Real engine
 
-Job `scripts/e2e/codex/jobs/9f1-cp-live-ab.sh` (queue name `9f1-cp-live-ab`): one model load, the current `strata-next` on :8081 and the
-baseline `strata-next` on :8082 in front of the same engine (the new `leleka-inference`), one synthesized Codex session of about
+Job `scripts/e2e/codex/jobs/9f1-cp-live-ab.sh` (queue name `9f1-cp-live-ab`): one model load, the current `leleka-api` on :8081 and the
+baseline `leleka-api` on :8082 in front of the same engine (the new `leleka-inference`), one synthesized Codex session of about
 100k tokens, 20 consecutive requests (`max_output_tokens` 64) sent alternately through the two so the engine sees the same prompt
 sequence either way. `scripts/cp/live_report.py` joins the client's timings with both servers' stage logs and the engine's
 `generation done` lines: client time to first token = pre-engine host time + engine time + post time. Queued behind the other jobs of `holder2/jobs` (23 pending when submitted); the result is appended here when it ran.

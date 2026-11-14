@@ -2,9 +2,9 @@
 
 use std::net::SocketAddr;
 use std::time::Duration;
-use strata_desktop_core::managed_worker::Profile;
-use strata_desktop_core::node::proto::*;
-use strata_desktop_core::node::{self};
+use leleka_engine_host::managed_worker::Profile;
+use leleka_engine_host::node::proto::*;
+use leleka_engine_host::node::{self};
 use tokio::net::TcpListener;
 
 pub(super) const TOKEN: &str = "synthetic-lifecycle-test-token-32bytes";

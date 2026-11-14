@@ -6,7 +6,7 @@ use axum::{Json, extract::State, response::Response};
 use http_body_util::BodyExt;
 use leleka_sampler_ref::RequestSampling;
 use serde_json::{Value, json};
-use strata_control::{
+use leleka_control_plane::{
     adapters::ChannelEngine,
     app::AppState,
     codec::TextCodec,

@@ -268,7 +268,7 @@ impl PreviewPlan {
 
     fn builder(&self) -> String {
         format!(
-            "strata-next/experimental-{}-topdown-v1:g32:l{}:sample-all",
+            "leleka-api/experimental-{}-topdown-v1:g32:l{}:sample-all",
             builder_label(self.kind),
             self.levels
         )

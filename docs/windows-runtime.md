@@ -6,7 +6,7 @@ serving needs no Python and no CUDA. Linux x64 builds and passes its unit tests 
 
 ## What it is
 
-`strata-next serve` (control plane) exposes `POST /v1/responses` (and `/health`, `/ready`) and supervises one worker
+`leleka-api serve` (control plane) exposes `POST /v1/responses` (and `/health`, `/ready`) and supervises one worker
 process that decodes gpt-oss-20b-MXFP4 on the CPU (AVX-VNNI / AVX2 / portable kernels, chosen at run time).
 
 | worker | long prompts (prefill) | decode | notes |
@@ -32,7 +32,7 @@ Runs `deploy/Dockerfile.windows-build`: a Linux container cross-compiles the six
 `dist\leleka-windows-x64.zip` (about 23 MB: `bin\*.exe`, `Start-Leleka.ps1`, `README.txt`, `SHA256SUMS.txt`). The first
 build downloads the Rust and mingw packages (a few minutes). Docker Desktop's VM takes several GB of RAM while it runs:
 stop it (`docker desktop stop`) before measuring anything. A native build with the MSVC toolchain
-(`cargo build --release -p strata-control -p leleka-cpu-worker ...`) also works where Visual Studio Build Tools exist.
+(`cargo build --release -p leleka-control-plane -p leleka-cpu-worker ...`) also works where Visual Studio Build Tools exist.
 
 ## Run
 

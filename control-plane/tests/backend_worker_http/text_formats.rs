@@ -6,7 +6,7 @@ use crate::harness::{
 use crate::second_worker;
 use leleka_backend_api::scripted::Script;
 use serde_json::{Value, json};
-use strata_control::wire::Generate;
+use leleka_control_plane::wire::Generate;
 
 fn result_schema_format() -> Value {
     json!({"type": "json_schema", "name": "result", "strict": true,

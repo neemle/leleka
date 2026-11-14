@@ -21,7 +21,7 @@ pub(super) async fn lifecycle_status(State(state): State<AppState>) -> Json<serd
             WorkerState::Ready | WorkerState::Unconfigured | WorkerState::Unloaded
         );
     Json(
-        serde_json::json!({"service":"strata-control", "server_pid":std::process::id(), "model":state.model.name,
+        serde_json::json!({"service":"leleka-control-plane", "server_pid":std::process::id(), "model":state.model.name,
         "draining":lifecycle.draining,
         "shutting_down":lifecycle.shutting_down,
         "max_in_flight_requests":lifecycle.max_in_flight_requests,

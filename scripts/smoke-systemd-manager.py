@@ -74,11 +74,11 @@ def root_setup():
     for path in (target, target/'cgroup.procs', target/'cgroup.subtree_control'):
         os.chown(path, UID, UID)
     # Only known staged regular files are normalized. The CLI remains root-owned.
-    for name in (*FILES, 'smoke-systemd-manager.py', 'strata-next'):
+    for name in (*FILES, 'smoke-systemd-manager.py', 'leleka-api'):
         path = Path('/work') / name
         assert path.is_file() and not path.is_symlink()
         os.chown(path, 0, 0)
-        path.chmod(0o755 if name == 'strata-next' else 0o644)
+        path.chmod(0o755 if name == 'leleka-api' else 0o644)
     for path in (Path('/run/systemd/journal'), Path('/run/log/journal')):
         path.mkdir(parents=True, exist_ok=True)
         os.chown(path, UID, UID)
@@ -156,8 +156,8 @@ def user_tests():
         assert str(manager.pid) in Path('/sys/fs/cgroup/init.scope/cgroup.procs').read_text().split()
         print(result.stdout.strip(), flush=True)
         print('Private real manager, bus, journal and cgroup ready; all capabilities zero', flush=True)
-        run('python3', '/work/smoke-service-unit.py', '/work/strata-next', '--lifecycle', timeout=600)
-        run('python3', '/work/smoke-native-switch.py', '/work/strata-next', timeout=300)
+        run('python3', '/work/smoke-service-unit.py', '/work/leleka-api', '--lifecycle', timeout=600)
+        run('python3', '/work/smoke-native-switch.py', '/work/leleka-api', timeout=300)
     except BaseException:
         failed = True
         raise
@@ -193,7 +193,7 @@ def host(binary):
         shutil.copy2(dockerfile, context/'Dockerfile')
         for filename in (*FILES, 'smoke-systemd-manager.py'):
             shutil.copy2(root/'scripts'/filename, stage/filename)
-        shutil.copy2(binary, stage/'strata-next')
+        shutil.copy2(binary, stage/'leleka-api')
         def digest(path):
             checksum = hashlib.sha256()
             with path.open('rb') as source:
@@ -227,7 +227,7 @@ def host(binary):
                               'setup_capabilities': config['CapAdd'],
                               'user_capabilities': 'zero', 'seccomp': 'Docker default'}), flush=True)
             # docker cp works with a remote daemon; runner paths are not bind-mounted.
-            for filename in (*FILES, 'smoke-systemd-manager.py', 'strata-next'):
+            for filename in (*FILES, 'smoke-systemd-manager.py', 'leleka-api'):
                 run('docker', 'cp', str(stage/filename), name + ':/work/' + filename, timeout=60)
             run('docker', 'start', '--attach', name, timeout=1000)
             state = json.loads(subprocess.check_output(['docker', 'inspect', name], text=True))[0]['State']

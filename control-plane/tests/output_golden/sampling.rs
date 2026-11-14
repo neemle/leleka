@@ -6,7 +6,7 @@ use axum::{Json, extract::State};
 use leleka_sampler_ref::RequestSampling;
 use leleka_serving_policy::shared::ConfigSampling;
 use serde_json::{Value, json};
-use strata_control::{responses::create, settings::Settings};
+use leleka_control_plane::{responses::create, settings::Settings};
 
 use crate::{
     ONE_AT_A_TIME,

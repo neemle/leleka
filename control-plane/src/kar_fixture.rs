@@ -101,8 +101,8 @@ fn ple_part<'a>(
 
 fn ple_source<'a>(weights: &[f32], raw: &[u8]) -> kar_writer::SourceIdentity<'a> {
     identity(
-        "strata-next-ple-smoke-f32",
-        "strata-next/ple-smoke-topdown-g32-l2-v1",
+        "leleka-api-ple-smoke-f32",
+        "leleka-api/ple-smoke-topdown-g32-l2-v1",
         weights,
         raw,
     )
@@ -156,8 +156,8 @@ pub fn write(destination: &Path) -> Result<FixtureSummary, String> {
     let planes = plane_slices(&encoded.planes);
     let raw = raw_bytes(&weights);
     let source = identity(
-        "strata-next-smoke-f32",
-        "strata-next/smoke-topdown-g32-l2-v1",
+        "leleka-api-smoke-f32",
+        "leleka-api/smoke-topdown-g32-l2-v1",
         &weights,
         &raw,
     );

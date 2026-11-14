@@ -1,14 +1,14 @@
 # Size split of control-plane and desktop-core (STRA-338, batch GW-1)
 
 The owner order: no `.rs` file over 400 lines, no function over the limits of `docs/architecture/limits-gate.md`. This
-page records how the 19 oversize files of `strata-control` (`control-plane/`) and `strata-desktop-core`
+page records how the 19 oversize files of `leleka-control-plane` (`control-plane/`) and `leleka-engine-host`
 (`desktop-core/`) were split, and how the test ids moved. Every module is named after what it holds, never `_2`/`_3`.
 
 ## Test ids
 
 A test id is `<module path>::<test name>`. A split changes the module path and nothing else:
 
-* 543 tests before and after in the two crates (`cargo test -p strata-control -p strata-desktop-core --all-targets`,
+* 543 tests before and after in the two crates (`cargo test -p leleka-control-plane -p leleka-engine-host --all-targets`,
   Linux): 0 missing, 0 new, 0 outcome changes; 241 ids differ only in the module path (the topic module is inserted).
 * Cargo test targets keep their names: `tests/<name>.rs` became `tests/<name>/main.rs`, which Cargo discovers under the
   same target name.

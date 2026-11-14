@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use strata_control::{BoxError, kar, kar_memory};
+use leleka_control_plane::{BoxError, kar, kar_memory};
 
 use super::args::{Outcome, flags, model_action};
 

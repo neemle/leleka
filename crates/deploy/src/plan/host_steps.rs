@@ -129,7 +129,7 @@ pub(super) fn secrets_step(ctx: &Context, fs: &FsState) -> Step {
     let state = if fs.secrets_present {
         StepState::Done("runtime.env and api-key exist (never rotated)".into())
     } else {
-        StepState::Todo("generate two tokens (0600) and run `strata-next api-key init`".into())
+        StepState::Todo("generate two tokens (0600) and run `leleka-api api-key init`".into())
     };
     step(
         "secrets",
@@ -143,7 +143,7 @@ pub(super) fn secrets_step(ctx: &Context, fs: &FsState) -> Step {
     )
 }
 
-/// The path of the `strata-next` binary as the plan prints it in commands.
+/// The path of the `leleka-api` binary as the plan prints it in commands.
 pub(super) fn strata_next(ctx: &Context) -> String {
-    ctx.paths.bin("strata-next").display().to_string()
+    ctx.paths.bin("leleka-api").display().to_string()
 }

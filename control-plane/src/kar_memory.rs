@@ -294,7 +294,7 @@ fn selected_report(
     let selected_bytes = totals.selected_bytes()?;
     let all_plus_scratch = totals.all_plus_scratch(selected_bytes)?;
     Ok(SelectedReport {
-        schema: "strata-next/selected-kar-gpu-memory-plan-v1",
+        schema: "leleka-api/selected-kar-gpu-memory-plan-v1",
         base_archive_sha256: selection.base_archive_sha256, overlay_archive_sha256: selection.overlay_archive_sha256,
         base_level: sources.base_level, overlay_level: sources.overlay_level, budget_bytes,
         record_count: selection.records.len(), replacement_count: selection.replacement_count,
@@ -347,7 +347,7 @@ pub fn plan(path: &Path, level: u8, budget_bytes: u64) -> Result<Report, String>
         .checked_add(totals.tally.scratch_max)
         .ok_or("KAR all-resident GPU peak overflow")?;
     Ok(Report {
-        schema: "strata-next/kar-gpu-memory-plan-v1",
+        schema: "leleka-api/kar-gpu-memory-plan-v1",
         level,
         budget_bytes,
         record_count: summary.tensor_count as usize,

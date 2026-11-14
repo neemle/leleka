@@ -169,11 +169,11 @@ pub(super) fn apply_stream_policy(
     ple_part_elements: Option<u64>,
 ) {
     value["schema"] = serde_json::json!(if ple_part_elements.is_some() {
-        "strata-next/sharded-stream-provenance-v5"
+        "leleka-api/sharded-stream-provenance-v5"
     } else {
-        "strata-next/sharded-stream-provenance-v4"
+        "leleka-api/sharded-stream-provenance-v4"
     });
-    value["derivation"] = serde_json::json!("strata-next/gguf-shards-to-f32-le-v4:ggml-3cf03257");
+    value["derivation"] = serde_json::json!("leleka-api/gguf-shards-to-f32-le-v4:ggml-3cf03257");
     value["levels"] = serde_json::json!(levels);
     value["sampling"] = serde_json::json!("digest-seeded-65536-normalized-v1");
     value["partitioned_tensors"] = partitioned_provenance(parts);

@@ -138,10 +138,10 @@ Install and run (the holder must be stopped; this is not a holder job):
 
 ```sh
 # laptop, WSL, in the worktree: the four binaries (about 1-4 min incremental)
-wsl -d Ubuntu -- bash -lc ". ~/.cargo/env; cd /mnt/c/Users/pavel/work/leleka/.git/wt/kar-file-source && export CARGO_TARGET_DIR=\$PWD/target && cargo build --release --locked -j 10 -p strata-desktop-core --bin leleka-inference --bin leleka-daemon --bin leleka-cli -p strata-control --bin strata-next"
+wsl -d Ubuntu -- bash -lc ". ~/.cargo/env; cd /mnt/c/Users/pavel/work/leleka/.git/wt/kar-file-source && export CARGO_TARGET_DIR=\$PWD/target && cargo build --release --locked -j 10 -p leleka-engine-host --bin leleka-inference --bin leleka-daemon --bin leleka-cli -p leleka-control-plane --bin leleka-api"
 # server (orchestrator): copy binaries + scripts; ~100 MB total, light I/O
 ssh rnr5090 'mkdir -p /data/leleka-e2e/decode/dt/bin-karfile /data/leleka-e2e/decode/dt/jobs-manual'
-scp target/release/{leleka-inference,leleka-daemon,leleka-cli,strata-next} rnr5090:/data/leleka-e2e/decode/dt/bin-karfile/
+scp target/release/{leleka-inference,leleka-daemon,leleka-cli,leleka-api} rnr5090:/data/leleka-e2e/decode/dt/bin-karfile/
 scp scripts/e2e/run-e2e.sh rnr5090:/data/leleka-e2e/decode/dt/scripts/e2e/run-e2e-karfile.sh
 scp scripts/e2e/decode/kar-file-ab.sh rnr5090:/data/leleka-e2e/decode/dt/jobs-manual/
 # server, once: file mode (voids the old stamps), stop the holder (frees 51.5 GiB and MODEL.lock), then run

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Dequantization parity: `strata-next model export-tensor-f32` (the production visitor: independent Rust decoders
+"""Dequantization parity: `leleka-api model export-tensor-f32` (the production visitor: independent Rust decoders
 for IQ2_S/IQ3_S/IQ3_XXS/IQ4_NL/IQ4_XS/Q2_0/Q4_K/Q5_K/Q6_K/Q8_0, the pinned ggml C bridge for the rest) against
 the gguf-py dequantizer of the pinned llama.cpp commit, bit for bit.
 
 Fixtures are tools/iq_fixture.py's (10 types, seeded) plus the other block types gguf-py can dequantize (Q4_0, Q4_1,
 Q5_0, Q5_1, Q8_0, Q2_K, Q4_K, Q5_K, Q6_K, IQ1_S, MXFP4, NVFP4) and Q8_K (gguf-py has none: d * qs).
 
-    STRATA_GGUF_PY=<llama.cpp>/gguf-py python scripts/offline/diff_dequant.py <strata-next> [--seeds 3]
+    STRATA_GGUF_PY=<llama.cpp>/gguf-py python scripts/offline/diff_dequant.py <leleka-api> [--seeds 3]
 """
 import json
 import struct

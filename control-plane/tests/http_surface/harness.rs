@@ -4,7 +4,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use leleka_serving_policy::{cors::Cors, shared::sampling_defaults_from_config};
 use serde_json::Value;
-use strata_control::{
+use leleka_control_plane::{
     app::{AppState, EngineLink, HttpPolicy, ModelView, Services, router},
     lifecycle::Guard,
     settings::Settings,
@@ -57,7 +57,7 @@ fn build_settings(setup: &Value) -> Settings {
     settings
 }
 
-fn api_key_from(setup: &Value, dir: &std::path::Path) -> Option<Arc<strata_control::auth::ApiKey>> {
+fn api_key_from(setup: &Value, dir: &std::path::Path) -> Option<Arc<leleka_control_plane::auth::ApiKey>> {
     setup["api_key"]
         .as_str()
         .filter(|k| !k.is_empty())
@@ -69,7 +69,7 @@ fn api_key_from(setup: &Value, dir: &std::path::Path) -> Option<Arc<strata_contr
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
             }
-            Arc::new(strata_control::auth::ApiKey::from_file(&path).unwrap())
+            Arc::new(leleka_control_plane::auth::ApiKey::from_file(&path).unwrap())
         })
 }
 
@@ -82,7 +82,7 @@ fn app_state(
     AppState {
         engine: EngineLink {
             worker: status,
-            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            client: Some(leleka_control_plane::adapters::ChannelEngine::shared(requests)),
             control: Some(control),
             ..Default::default()
         },

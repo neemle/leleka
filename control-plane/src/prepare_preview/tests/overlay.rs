@@ -63,7 +63,7 @@ fn write_overlay_policy(directory: &Path, archive_digest: [u8; 32]) -> PathBuf {
     fs::write(
         &policy,
         serde_json::to_vec(&serde_json::json!({
-            "schema": "strata-next/proposed-kar-precision-candidates-v1",
+            "schema": "leleka-api/proposed-kar-precision-candidates-v1",
             "source_archive_sha256": hex::encode(archive_digest),
             "proposed_levels": 3,
             "records": [{"name": "dense", "elements": 256}],

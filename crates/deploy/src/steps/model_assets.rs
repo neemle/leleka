@@ -6,7 +6,7 @@ use super::{
 };
 
 pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
-    let strata = ctx.paths.bin("strata-next");
+    let strata = ctx.paths.bin("leleka-api");
     let log = ctx.paths.logs().join("install.log");
     let model_dir = ctx.paths.model_dir().display().to_string();
     if ctx.opts.fetch {
@@ -32,7 +32,7 @@ pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
     )
 }
 
-/// `strata-next model VERB MANIFEST --output DIR`.
+/// `leleka-api model VERB MANIFEST --output DIR`.
 fn model_args(verb: &str, model_dir: &str) -> Vec<String> {
     vec![
         "model".into(),
@@ -62,7 +62,7 @@ pub async fn ensure_kar(ctx: &Context) -> Result<(), String> {
 
 /// Build the level-2 archive from the shards with the strict re-derivation.
 async fn derive_archive(ctx: &Context) -> Result<(), String> {
-    let strata = ctx.paths.bin("strata-next");
+    let strata = ctx.paths.bin("leleka-api");
     let log = ctx.paths.logs().join("install.log");
     let args: Vec<String> = [
         "model",
@@ -234,7 +234,7 @@ pub async fn extract_tokenizer(ctx: &Context) -> Result<(), String> {
     .collect();
     run_tool(
         "tokenizer extraction",
-        &ctx.paths.bin("strata-next"),
+        &ctx.paths.bin("leleka-api"),
         &args,
         &ctx.paths.logs().join("install.log"),
     )

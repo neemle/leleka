@@ -22,7 +22,7 @@ Origin of the question: upstream issue #4078 (a string argument that quotes a to
 * Not compared: upstream's counters (`unread`, `notes`) and the ids of calls. Text is compared after trimming.
 * A specimen marked `length` ended at the token limit; the test treats it like the others (our code parses the answer whatever the finish reason).
 * The test is strict both ways: a specimen that fails and is not listed in `KNOWN_FAILURES` fails the test, and so does a listed one that
-  passes. Run `TOOL_CORPUS_TABLE=1 cargo test --release -p strata-control --test tool_corpus -- --nocapture` to print the table.
+  passes. Run `TOOL_CORPUS_TABLE=1 cargo test --release -p leleka-control-plane --test tool_corpus -- --nocapture` to print the table.
 * From step 4 on every specimen is read twice, with the default options and with the experimental `tool_call_recovery` on
   (`Options::recovery`); the test lists the failures of each reading separately (`KNOWN_FAILURES`, `KNOWN_FAILURES_WITH_RECOVERY`).
 

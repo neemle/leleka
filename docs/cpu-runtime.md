@@ -42,7 +42,7 @@ every number; see the work results on STRA-214 and STRA-217 for the paired runs)
 
 ## Serving through the control plane
 
-The control plane (`strata-next serve`) serves `/v1/responses` for gpt-oss with this worker. Configuration
+The control plane (`leleka-api serve`) serves `/v1/responses` for gpt-oss with this worker. Configuration
 (JSON file, or `STRATA_GPTOSS_GGUF`):
 
 ```json

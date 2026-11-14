@@ -1,4 +1,4 @@
-//! `strata-next tools <name> ...`: the argument parsing for the ports in this crate. Each subcommand mirrors its
+//! `leleka-api tools <name> ...`: the argument parsing for the ports in this crate. Each subcommand mirrors its
 //! Python tool's flags.
 use std::path::{Path, PathBuf};
 
@@ -109,7 +109,7 @@ fn run_mtp_rt(flags: &Flags) -> Result<String> {
 
 pub fn run(args: &[String]) -> Result<String> {
     let [command, rest @ ..] = args else {
-        return Err(format!("usage: strata-next {USAGE}").into());
+        return Err(format!("usage: leleka-api {USAGE}").into());
     };
     let flags = Flags { args: rest };
     match command.as_str() {
@@ -125,7 +125,7 @@ pub fn run(args: &[String]) -> Result<String> {
         "make-profile" => run_make_profile(&flags, rest),
         "mtp-rt" => run_mtp_rt(&flags),
         other => {
-            Err(format!("unknown tools subcommand {other}; usage: strata-next {USAGE}").into())
+            Err(format!("unknown tools subcommand {other}; usage: leleka-api {USAGE}").into())
         }
     }
 }

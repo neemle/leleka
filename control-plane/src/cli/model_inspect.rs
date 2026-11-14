@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use strata_control::{BoxError, derived_iq3, derived_mixed, gguf, model};
+use leleka_control_plane::{BoxError, derived_iq3, derived_mixed, gguf, model};
 
 use super::args::{Outcome, flags, model_action};
 
@@ -49,7 +49,7 @@ async fn identity_commands(action: &str, rest: &[String]) -> Outcome {
 fn inspect_metadata(path: &str) -> Result<(), BoxError> {
     // Every key/value as one JSON object; non-finite floats are the strings "nan", "inf", "-inf".
     let entries = gguf::metadata_entries(Path::new(path))?;
-    println!("{}", strata_control::gguf_json::metadata_json(entries));
+    println!("{}", leleka_control_plane::gguf_json::metadata_json(entries));
     Ok(())
 }
 
@@ -75,7 +75,7 @@ fn inspect(path: &str) -> Result<(), BoxError> {
 fn derive_iq3_identity(path: &str) -> Result<(), BoxError> {
     let identity = derived_iq3::fingerprint(Path::new(path))?;
     let document = json!({
-        "derivation": "strata-next/iq3_s-to-f32-le-v1",
+        "derivation": "leleka-api/iq3_s-to-f32-le-v1",
         "gguf_sha256": hex::encode(identity.gguf_sha256),
         "derived_f32_sha256": hex::encode(identity.derived_sha256),
         "derived_f32_bytes": identity.derived_bytes,
@@ -106,7 +106,7 @@ fn mixed_tensor_json(tensor: &derived_mixed::TensorIdentity) -> Value {
 fn derive_mixed_identity(path: &str) -> Result<(), BoxError> {
     let identity = derived_mixed::fingerprint(Path::new(path))?;
     let document = json!({
-        "derivation": "strata-next/gguf-mixed-to-f32-le-v1",
+        "derivation": "leleka-api/gguf-mixed-to-f32-le-v1",
         "gguf_sha256": hex::encode(identity.gguf_sha256),
         "derived_f32_sha256": hex::encode(identity.derived_sha256),
         "derived_f32_bytes": identity.derived_bytes,
@@ -120,7 +120,7 @@ async fn derive_sharded_identity(manifest_spec: &str, source_dir: &str) -> Resul
     let manifest = model::Manifest::from_spec(manifest_spec).await?;
     let identity = derived_mixed::fingerprint_shards(&manifest, Path::new(source_dir))?;
     let document = json!({
-        "derivation": "strata-next/gguf-shards-to-f32-le-v1",
+        "derivation": "leleka-api/gguf-shards-to-f32-le-v1",
         "derived_f32_sha256": hex::encode(identity.derived_sha256),
         "derived_f32_bytes": identity.derived_bytes,
         "shards": identity.shards.iter().map(|shard| json!({

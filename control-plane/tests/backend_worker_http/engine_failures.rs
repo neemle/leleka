@@ -5,7 +5,7 @@ use leleka_backend_api::ErrorCode;
 use leleka_backend_api::scripted::{Script, Step};
 use serde_json::{Value, json};
 use std::time::Duration;
-use strata_control::worker::WorkerState;
+use leleka_control_plane::worker::WorkerState;
 
 /// A failure after one piece ends the stream with `response.failed` carrying the engine's message.
 async fn assert_streamed_failure_ends_with_response_failed(stack: &Stack) {

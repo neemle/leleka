@@ -33,7 +33,7 @@ pub fn compare(
     };
     let records = comparer.compare_all(&overlay_sources)?;
     Ok(Comparison {
-        schema: "strata-next/kar-overlay-comparison-v1",
+        schema: "leleka-api/kar-overlay-comparison-v1",
         base_archive_sha256: base.archive_sha256.clone(),
         overlay_archive_sha256: overlay.overlay_archive_sha256.clone(),
         verification: "prior-full-base-verification-assumed; selected-source-digests-and-overlay-verified-now",
@@ -56,7 +56,7 @@ fn check_provenance(
     overlay_archive: &Path,
 ) -> Result<(), String> {
     if !base.supported_partition_policy()
-        || overlay.schema != "strata-next/kar-overlay-provenance-v1"
+        || overlay.schema != "leleka-api/kar-overlay-provenance-v1"
         || overlay.base_archive_sha256 != base.archive_sha256
         || overlay.levels < 2
         || overlay.records.is_empty()

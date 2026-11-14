@@ -115,7 +115,7 @@ fn export_record(
         source_fnv1a64: format!("{source_fnv:016x}"),
         f32_bytes,
         f32_sha256: hex::encode(decoded_hash.finalize()),
-        decoder: "strata-next/gguf-f32-stream:ggml-3cf03257",
+        decoder: "leleka-api/gguf-f32-stream:ggml-3cf03257",
     }
 }
 

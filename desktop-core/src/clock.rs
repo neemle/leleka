@@ -1,4 +1,4 @@
-//! The clock of the asynchronous code of `strata-desktop-core`: the tokio runtime's own, so a test that pauses tokio
+//! The clock of the asynchronous code of `leleka-engine-host`: the tokio runtime's own, so a test that pauses tokio
 //! time (`tokio::time::pause`) moves every deadline and wait here at once.
 //!
 //! A deadline is read as `RuntimeClock.now() + timeout` and handed to `timeout_at` or compared in a poll loop. Code

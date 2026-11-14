@@ -25,7 +25,7 @@ chmod a-w "$WP/tools" "$WP/scripts/e2e" "$WP/scripts"
 {
   sha256sum "$WP"/tools/* "$WP"/scripts/e2e/* "$DRT"/ts-wrap.sh
   for b in "$@"; do
-    for x in leleka-inference leleka-daemon leleka-cli strata-next; do
+    for x in leleka-inference leleka-daemon leleka-cli leleka-api; do
       sha256sum "$D/$b/$x"
     done
   done

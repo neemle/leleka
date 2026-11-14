@@ -53,7 +53,7 @@ if have ss; then
   ports="$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ':(180[0-9][0-9]|8080|11434)$' || true)"
   [ -n "$ports" ] && info "listening on: $(echo "$ports" | tr '\n' ' ')(tunnels/services live here)" || pass "no strata-range listeners"
 fi
-for d in "$HOME/.cache/strata-next" "$HOME/.strata-next" "$HOME/.local/bin"; do [ -e "$d" ] && info "existing, DO NOT TOUCH: $d"; done
+for d in "$HOME/.cache/leleka-api" "$HOME/.leleka-api" "$HOME/.local/bin"; do [ -e "$d" ] && info "existing, DO NOT TOUCH: $d"; done
 
 echo "== disk and memory"
 free_gib="$(df -Pk "$HOME" | awk 'NR==2 {printf "%d", $4/1048576}')"

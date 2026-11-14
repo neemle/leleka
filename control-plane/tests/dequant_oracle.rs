@@ -7,7 +7,7 @@
 //! dequantizer; its reference is `d * qs`.
 use serde_json::Value;
 use std::io::Cursor;
-use strata_control::{gguf, gguf_f32_stream};
+use leleka_control_plane::{gguf, gguf_f32_stream};
 
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len() / 2)

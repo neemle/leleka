@@ -1,4 +1,4 @@
-//! `strata-next serve`: the composition root. It reads the config, builds the adapters behind the gateway ports
+//! `leleka-api serve`: the composition root. It reads the config, builds the adapters behind the gateway ports
 //! (response history, MCP hub, vision encoder, engine channel, workers) and runs the HTTP server until shutdown.
 //!
 //! `serve` is the list of phases in the order they must run. The phases are functions in the children:
@@ -8,7 +8,7 @@ use std::path::Path;
 
 use tokio::{sync::watch, task::JoinHandle};
 
-use strata_control::{BoxError, config::Config, responses::ResponseHistory};
+use leleka_control_plane::{BoxError, config::Config, responses::ResponseHistory};
 
 mod engine;
 mod http;
@@ -20,7 +20,7 @@ use state::{
     apply_prompt_settings, attach_codec, build_state, start_mcp, start_vision, warn_open_cors,
 };
 
-type Vision = strata_control::vision::Vision;
+type Vision = leleka_control_plane::vision::Vision;
 type GrpcBackend = leleka_runtime_client::backend::GrpcBackend;
 
 /// The tasks that must end before the process does.
@@ -52,10 +52,10 @@ async fn boot(
     config_path: Option<&Path>,
 ) -> Result<
     (
-        Option<strata_control::embedded_engine::EmbeddedEngine>,
+        Option<leleka_control_plane::embedded_engine::EmbeddedEngine>,
         Config,
         tokio::net::TcpListener,
-        strata_control::app::AppState,
+        leleka_control_plane::app::AppState,
     ),
     BoxError,
 > {
@@ -84,11 +84,11 @@ async fn load_config(config_path: Option<&Path>) -> Result<(Config, ResponseHist
 /// An `@embedded` worker executable is unpacked; the returned guard keeps it until `serve` ends.
 fn resolve_embedded_engine(
     config: &mut Config,
-) -> Result<Option<strata_control::embedded_engine::EmbeddedEngine>, BoxError> {
+) -> Result<Option<leleka_control_plane::embedded_engine::EmbeddedEngine>, BoxError> {
     let Some(worker) = config.worker.as_mut() else {
         return Ok(None);
     };
-    let embedded = strata_control::embedded_engine::resolve(&worker.executable)?;
+    let embedded = leleka_control_plane::embedded_engine::resolve(&worker.executable)?;
     if let Some(engine) = &embedded {
         worker.executable = engine.executable.clone().into_os_string();
     }

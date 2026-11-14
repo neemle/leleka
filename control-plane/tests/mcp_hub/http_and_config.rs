@@ -4,7 +4,7 @@ use crate::harness::{fake_path, hub, names, python, stdio};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
-use strata_control::mcp::{Hub, Settings, servers_from, settings_from};
+use leleka_control_plane::mcp::{Hub, Settings, servers_from, settings_from};
 
 struct HttpFake(Child);
 
@@ -145,10 +145,10 @@ fn config_accepts_both_spellings_and_checks_every_entry() {
     );
 }
 
-async fn get_mcp(state: strata_control::app::AppState) -> Value {
+async fn get_mcp(state: leleka_control_plane::app::AppState) -> Value {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-    let app = strata_control::app::router(state);
+    let app = leleka_control_plane::app::router(state);
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
@@ -161,7 +161,7 @@ async fn get_mcp(state: strata_control::app::AppState) -> Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn get_mcp_reports_the_hub_or_an_empty_list() {
     use std::sync::Arc;
-    use strata_control::app::{AppState, Services};
+    use leleka_control_plane::app::{AppState, Services};
 
     assert_eq!(
         get_mcp(AppState::default()).await,

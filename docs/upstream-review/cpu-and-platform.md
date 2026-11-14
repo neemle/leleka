@@ -161,7 +161,7 @@ All values are the state of `870aedd9`. "Switch" is the off switch. `STRATA_DEFA
 | 1 | Quoted tool call inside a string argument truncates the argument | `77794e34`, `b72f56e0` | **Present in our parser, silently** (section 8) | A1 + fixtures | P0 |
 | 2 | Call without `</function>`; call inside reasoning; stray `</think>`; damaged JSON array | `d7113273` | Present: `Err` or string argument | A2, A3 (A4 by owner decision) | P0/P1 |
 | 3 | Mangled or namespaced tool names fail the turn | `805ebe17`, `fd8d37e9` | Present as `Err("undeclared function")`; hex-alias scheme for namespaces | A6, owner policy | P1 |
-| 4 | Control-token text in messages becomes real special tokens | `c16f31f8`, `98b7ea94`, `0d613031` (before the pin) | Done (port plan 0.1; `strata-desktop-core` still renders unmarked text, per that row) | finish `desktop-core` | tracked |
+| 4 | Control-token text in messages becomes real special tokens | `c16f31f8`, `98b7ea94`, `0d613031` (before the pin) | Done (port plan 0.1; `leleka-engine-host` still renders unmarked text, per that row) | finish `desktop-core` | tracked |
 | 5 | Checkpoint copy out of memory ends the engine | `f62589fd` | Not traced | B3 | P3 |
 | 6 | PLE reader hangs after a failed read | `ebe3383a` | Not affected (port plan 0.4) | none | - |
 | 7 | Windows direct PLE read -> all-logits NaN (#3602), unexplained upstream | `ebe3383a`, `8dd297d0` | We use the same idea (unbuffered, own handles) on Windows; verify mode exists, no production guard | C5 | P3 |

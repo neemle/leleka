@@ -6,16 +6,16 @@ anything written here; nothing is a performance or quality claim.
 
 ## The two stacks today
 
-| | `strata-next` (`control-plane/`) | `leleka-daemon` (`desktop-core/src/runtime_gateway.rs`) |
+| | `leleka-api` (`control-plane/`) | `leleka-daemon` (`desktop-core/src/runtime_gateway.rs`) |
 | --- | --- | --- |
 | API surface | Responses (JSON+SSE, stored, `previous_response_id`, `input_tokens`), Chat Completions, Messages, tools (function, custom, regex), `text.format`, reasoning, MCP hub, drain, history, metrics | Responses text subset; Codex-shaped bodies get 400; `max_output_tokens` <= 4096; tools off by default |
 | Engine link | child process, stdio lines `GEN <ids>` / `T <id>` / `DONE` (`wire.rs`, `worker.rs`) | gRPC `leleka.runtime.v1` (`runtime.proto`) to `leleka-inference` |
 | Unit of exchange with the engine | **token ids** in, **token ids** out | **text** prompt in (`GenerateRequest.prompt`), **text** deltas out (`TextDelta`) |
-| Where the chat template is rendered | `strata-next` (minijinja, `prompt.rs`) | the daemon (a path-included copy of `prompt.rs`) |
-| Where text is tokenized | `strata-next` (`leleka-tokenizer`, `encode(prompt, parse_special=true)`) | the engine (`backend.rs` `prepare_prompt`: `encode(prompt, true)`, same crate) |
-| Where output is detokenized | `strata-next` (`decode_bytes` per token, incremental UTF-8) | the engine (`TextDelta`, UTF-8 safe) |
-| Stop handling | engine emits the stop token; `strata-next` treats `<|im_end|>`/`<|endoftext|>` ids as the end | engine stops at its single `eos` id and never emits it; no other stop handling |
-| Tool-call parsing | `strata-next` from decoded text (`tool_output.rs`, incremental) | the daemon adapter, from text (`runtime_tools.rs`); `ToolCallDelta` is unused by the engine (`supports_tool_call_streaming` false) |
+| Where the chat template is rendered | `leleka-api` (minijinja, `prompt.rs`) | the daemon (a path-included copy of `prompt.rs`) |
+| Where text is tokenized | `leleka-api` (`leleka-tokenizer`, `encode(prompt, parse_special=true)`) | the engine (`backend.rs` `prepare_prompt`: `encode(prompt, true)`, same crate) |
+| Where output is detokenized | `leleka-api` (`decode_bytes` per token, incremental UTF-8) | the engine (`TextDelta`, UTF-8 safe) |
+| Stop handling | engine emits the stop token; `leleka-api` treats `<|im_end|>`/`<|endoftext|>` ids as the end | engine stops at its single `eos` id and never emits it; no other stop handling |
+| Tool-call parsing | `leleka-api` from decoded text (`tool_output.rs`, incremental) | the daemon adapter, from text (`runtime_tools.rs`); `ToolCallDelta` is unused by the engine (`supports_tool_call_streaming` false) |
 | Reasoning budget, images | token-level wrap-up (`worker.rs`), `GENI` embeddings | absent |
 
 The engine contract (`crates/backend-api`, version 2) is therefore **text-level**: one prompt string, `TextDelta` strings,
@@ -23,9 +23,9 @@ a terminal with usage and a finish reason (`Stop`/`Length`/`ToolCalls`), `cancel
 
 ## Options
 
-### A. A runtime backend for `strata-next` (the whole existing API in front of the Rust engine)
+### A. A runtime backend for `leleka-api` (the whole existing API in front of the Rust engine)
 
-Add a second implementation of the worker seam of `strata-next` (the `GenerationCommand` channel plus `WorkerStatus`/`Control`,
+Add a second implementation of the worker seam of `leleka-api` (the `GenerationCommand` channel plus `WorkerStatus`/`Control`,
 today fed only by the stdio supervisor `worker::run_supervised`). It drives any `leleka_backend_api::Backend`; the production
 `Backend` is a gRPC client of `leleka-inference` (`leleka-runtime-client`, extracted from `desktop-core` so both binaries share
 one proto and one frame validator), and tests drive an in-process scripted engine implementing the same trait.
@@ -51,7 +51,7 @@ Grow `runtime_gateway.rs` until it accepts Codex bodies, stores responses, serve
 
 ### C. A shared API crate used by both binaries
 
-Extract the Responses/Chat/Messages implementation into a library with an `Engine` trait, link it into `strata-next` and
+Extract the Responses/Chat/Messages implementation into a library with an `Engine` trait, link it into `leleka-api` and
 `leleka-daemon`.
 
 * Cleanest end state; also the largest blast radius: `responses.rs` is 5.7k lines wired into axum state, `WorkerStatus`,
@@ -65,7 +65,7 @@ Reasons:
 
 1. It is the only option that gives Codex the complete, already-tested native API on top of the Rust engine without rewriting it
    and without a compatibility bridge or Python.
-2. All existing `strata-next` tests stay valid by construction: the stdio worker is untouched, and the new worker is selected by
+2. All existing `leleka-api` tests stay valid by construction: the stdio worker is untouched, and the new worker is selected by
    an explicit configuration block (`runtime`), mutually exclusive with `engine.executable`.
 3. The engine contract stays the engine's: `crates/backend-api` and `leleka-runtime/src/backend*.rs` are not modified. The
    things the contract cannot express are refused or documented, not papered over (below).
@@ -74,11 +74,11 @@ Reasons:
    runtime across engine restarts (new epoch, model not ready) and reports `not ready` meanwhile.
 
 `leleka-daemon` remains the lifecycle gateway (`/runtime/load|unload|operation`, nodes, tunnels) until its remaining roles
-move into `strata-next`; it is not extended with API surface.
+move into `leleka-api`; it is not extended with API surface.
 
 ## Token-level edge (the part that needs care)
 
-Prompt direction. `strata-next` renders the chat template and encodes the whole prompt with `parse_special=true`; the engine
+Prompt direction. `leleka-api` renders the chat template and encodes the whole prompt with `parse_special=true`; the engine
 encodes the `prompt` string again with `parse_special=true` using the same `leleka-tokenizer` crate. The worker therefore
 decodes the ids back to text and **verifies** `encode(decode(ids), true) == ids` before sending. A prompt that does not survive
 the round trip (for example ids that are not the canonical encoding of any text, or an image-expanded prompt) fails the request
@@ -92,12 +92,12 @@ engine's terminal usage (`output_tokens`), not from the re-encoding; `reasoning_
 the same reason. Passing the engine's ids in `TextDelta` (additive field) is the contract change that removes this
 approximation; it is listed as a follow-up, not done here.
 
-Stop handling. The engine stops at its `eos` id. `strata-next` additionally ends the text at `<|im_end|>` or `<|endoftext|>`.
+Stop handling. The engine stops at its `eos` id. `leleka-api` additionally ends the text at `<|im_end|>` or `<|endoftext|>`.
 The worker scans the delta stream for those two literals (holding back a possible partial prefix across deltas), truncates the
 text, cancels the engine generation and reports `stop`. Consequence: a model that spells one of those literals with ordinary
 byte tokens is cut as well (the engine contract gives no way to tell the special token from its spelling).
 
-Finish reasons. `Stop` -> `stop`, `Length` -> `length`, `ToolCalls` -> `stop` (tool calls are parsed by `strata-next` from the
+Finish reasons. `Stop` -> `stop`, `Length` -> `length`, `ToolCalls` -> `stop` (tool calls are parsed by `leleka-api` from the
 text; an engine `ToolCallDelta` while `supports_tool_call_streaming` is false is a protocol violation and fails the request),
 `Cancelled` after a client disconnect -> cancel, `Failed` -> error, a stream that ends without a terminal event -> failure and
 the worker leaves `ready` until the runtime is attached again. SSE termination is guaranteed by the HTTP layer, which already
@@ -124,19 +124,19 @@ Not expressible over the text contract, refused (fail closed, with an explicit m
 
 | layer | command | what it covers |
 | --- | --- | --- |
-| API + worker over the scripted engine, real HTTP/SSE | `cargo test -p strata-control --test backend_worker_http` (27) | Responses JSON/SSE, Chat, tools (function and custom), `text.format` valid/invalid, finish reasons, stop literals, client disconnect, generation deadline, wedged engine, dying engine, native tool-call delta, refused features, output cap, sampling fixed point, token counting, Codex-shaped two-turn exchange with stateless replay, `tool_choice` / `parallel_tool_calls` |
+| API + worker over the scripted engine, real HTTP/SSE | `cargo test -p leleka-control-plane --test backend_worker_http` (27) | Responses JSON/SSE, Chat, tools (function and custom), `text.format` valid/invalid, finish reasons, stop literals, client disconnect, generation deadline, wedged engine, dying engine, native tool-call delta, refused features, output cap, sampling fixed point, token counting, Codex-shaped two-turn exchange with stateless replay, `tool_choice` / `parallel_tool_calls` |
 | `GrpcBackend` over loopback HTTP/2 | `cargo test -p leleka-runtime-client` (11) | attach checks, no Load RPC, frame mapping, missing terminal, drop/cancel, stale epoch, unreachable runtime |
-| whole chain: router -> worker -> `GrpcBackend` -> gRPC -> real `RuntimeServer` -> scripted engine | `cargo test -p strata-desktop-core --test api_over_runtime` (6) | streaming, finish reasons, tool call, stop marker, disconnect through gRPC, failure and engine death, runtime restart and re-attach, the 256-generation limit |
-| existing HTTP smokes, unchanged assertions, engine moved behind the runtime | `python3 scripts/test-api-over-runtime.py target/debug/strata-next target/debug/examples/fake_runtime` (10 scripts) | replay driver and corrupted-stream rejection, custom tools, Chat, Messages, 216 tool-policy cases, input tokens, stored responses across a restart, keep-alive, drain, queue deadline |
+| whole chain: router -> worker -> `GrpcBackend` -> gRPC -> real `RuntimeServer` -> scripted engine | `cargo test -p leleka-engine-host --test api_over_runtime` (6) | streaming, finish reasons, tool call, stop marker, disconnect through gRPC, failure and engine death, runtime restart and re-attach, the 256-generation limit |
+| existing HTTP smokes, unchanged assertions, engine moved behind the runtime | `python3 scripts/test-api-over-runtime.py target/debug/leleka-api target/debug/examples/fake_runtime` (10 scripts) | replay driver and corrupted-stream rejection, custom tools, Chat, Messages, 216 tool-policy cases, input tokens, stored responses across a restart, keep-alive, drain, queue deadline |
 
-The ten scripts are the ones whose assertions do not depend on `strata-next` owning the engine process. Not moved:
+The ten scripts are the ones whose assertions do not depend on `leleka-api` owning the engine process. Not moved:
 `smoke-worker-cancel.py` (a wedged engine ends the stdio supervisor; the runtime backend re-attaches instead),
 `smoke-signal-drain.py` (expects `QUIT` on the engine's stdin) and `smoke-generation-deadline.py` (the deadline is a
 `runtime.generation_timeout_s` here, covered by `backend_worker_http`).
 
 ### Not covered / known gaps
 
-* **No real engine ran.** Nothing here loads a model or touches CUDA. Tokenizer agreement between `strata-next`'s assets and the
+* **No real engine ran.** Nothing here loads a model or touches CUDA. Tokenizer agreement between `leleka-api`'s assets and the
   engine's GGUF tokenizer is checked per request (prompt round trip) and by the input-token counter comparison (`the engine counted
   N input tokens, the control plane M` on stderr), but never against the real vocabulary.
 * **Output budget.** `RuntimeServer::generate` refuses `max_output_tokens > 4096`; the worker carries that cap

@@ -34,20 +34,20 @@ fn worker_config(tokenizer: Arc<Tokenizer>) -> BackendWorkerConfig {
 
 fn app_state(
     status: &Arc<RwLock<WorkerStatus>>,
-    requests: mpsc::Sender<strata_control::worker::GenerationCommand>,
-    control: mpsc::Sender<strata_control::worker::Control>,
+    requests: mpsc::Sender<leleka_control_plane::worker::GenerationCommand>,
+    control: mpsc::Sender<leleka_control_plane::worker::Control>,
     tokenizer: &Arc<Tokenizer>,
 ) -> AppState {
     AppState {
         engine: EngineLink {
             worker: status.clone(),
-            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            client: Some(leleka_control_plane::adapters::ChannelEngine::shared(requests)),
             control: Some(control),
             ..Default::default()
         },
         model: ModelView {
             name: Some("fixture".into()),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
                 tokenizer.clone(),
             ))),
             ..Default::default()
@@ -82,8 +82,8 @@ async fn await_ready(status: &Arc<RwLock<WorkerStatus>>) {
 
 type SpawnedWorker = (
     watch::Sender<bool>,
-    mpsc::Sender<strata_control::worker::GenerationCommand>,
-    mpsc::Sender<strata_control::worker::Control>,
+    mpsc::Sender<leleka_control_plane::worker::GenerationCommand>,
+    mpsc::Sender<leleka_control_plane::worker::Control>,
     tokio::task::JoinHandle<()>,
 );
 

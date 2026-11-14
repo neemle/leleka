@@ -4,7 +4,7 @@
     fake_runtime ... --engine fake_llm_engine.py --engine-arg TOKENIZER_DIR --engine-arg STRATA_NEXT_BINARY
 
 It speaks the stdio wire protocol (`READY`, `GEN <max> [k=v...] ids`, `T <id>`, `DONE ...`, `STOP`, `QUIT`), decodes the prompt with
-`strata-next model detokenize`, picks a canned reply from the last user turn and streams it token by token. It exists so the e2e
+`leleka-api model detokenize`, picks a canned reply from the last user turn and streams it token by token. It exists so the e2e
 client and the API stack can be exercised without a GPU and so the client's own checks can be tested; it says nothing about the
 real model. Prefix reuse is emulated as the common prefix with the previous prompt.
 """
@@ -75,7 +75,7 @@ def reply(prompt, max_new):
     if "programming languages, comma" in u:
         return pre + "Rust, C, Python, Go, Zig"
     if "Summarize" in u or "Question:" in u:
-        return pre + "The worker lives in control-plane/src/backend_worker.rs in the strata-control crate."
+        return pre + "The worker lives in control-plane/src/backend_worker.rs in the leleka-control-plane crate."
     return pre + "OK"
 
 

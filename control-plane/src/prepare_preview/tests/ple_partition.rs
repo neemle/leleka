@@ -66,7 +66,7 @@ fn assert_ple_record(provenance_path: PathBuf) {
         serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
     assert_eq!(
         provenance["schema"],
-        "strata-next/sharded-stream-provenance-v5"
+        "leleka-api/sharded-stream-provenance-v5"
     );
     assert_eq!(provenance["ple_part_elements"], 128);
     assert_eq!(
@@ -83,7 +83,7 @@ fn write_ple_policy(directory: &Path, archive_digest: [u8; 32]) -> PathBuf {
     fs::write(
         &policy,
         serde_json::to_vec(&serde_json::json!({
-            "schema": "strata-next/proposed-kar-precision-candidates-v1",
+            "schema": "leleka-api/proposed-kar-precision-candidates-v1",
             "source_archive_sha256": hex::encode(archive_digest),
             "proposed_levels": 3,
             "records": [

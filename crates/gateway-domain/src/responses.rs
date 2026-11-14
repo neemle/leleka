@@ -1,6 +1,6 @@
 //! The Responses protocol without its transport: the request type and its validation, the prompt a request renders
 //! to, the output items read back from the model's text, and the response object with its event stream.
-//! Moved from `strata-control` (STRA-338 S21); the HTTP handlers, the history and the streaming loops stay there.
+//! Moved from `leleka-control-plane` (STRA-338 S21); the HTTP handlers, the history and the streaming loops stay there.
 
 pub mod effort;
 pub mod harmony_conversation;

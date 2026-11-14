@@ -1,7 +1,7 @@
 //! The client side of the `leleka.runtime.v1` gRPC contract between a gateway and `leleka-inference`.
 //!
 //! * [`proto`]: the generated wire messages and both service stubs (the server implementation lives in
-//!   `strata-desktop-core`);
+//!   `leleka-engine-host`);
 //! * [`convert`]: backend-contract <-> wire conversions and the credential / loopback rules;
 //! * [`client`]: [`client::RuntimeClient`], one authenticated channel whose every answer is validated
 //!   (epochs, sequence numbers, a terminal frame before end of stream);

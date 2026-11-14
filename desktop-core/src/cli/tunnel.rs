@@ -10,7 +10,7 @@ pub(crate) async fn run(file: &str) -> Result<(), Failure> {
     } else {
         super::read_json(file)?
     };
-    let tunnel = strata_desktop_core::ssh_tunnel::Tunnel::bind(&config).await?;
+    let tunnel = leleka_engine_host::ssh_tunnel::Tunnel::bind(&config).await?;
     let closed = stdio_lifetime.then(super::stdin_closed);
     let endpoint = format!("http://{}", tunnel.address());
     println!(

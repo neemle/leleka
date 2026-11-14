@@ -62,7 +62,7 @@ async fn conditional_admission_rejects_stale_or_ambiguous_pid_before_mutation() 
         let value: serde_json::Value =
             serde_json::from_str(&response.text().await.unwrap()).unwrap();
         assert_eq!(value["server_pid"], std::process::id());
-        assert_eq!(value["service"], "strata-control");
+        assert_eq!(value["service"], "leleka-control-plane");
         assert_eq!(value["draining"], !initial);
     }
     server.abort();

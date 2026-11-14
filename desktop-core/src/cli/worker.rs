@@ -1,5 +1,5 @@
 //! `worker`: one status, start, stop or operation query against a node.
-use strata_desktop_core::node::{self, proto::*};
+use leleka_engine_host::node::{self, proto::*};
 
 type Failure = Box<dyn std::error::Error>;
 type Client = node_client::NodeClient<tonic::transport::Channel>;

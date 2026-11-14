@@ -1,13 +1,13 @@
 [package]
-name = "strata-control"
+name = "leleka-control-plane"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
-default-run = "strata-next"
+default-run = "leleka-api"
 
 [[bin]]
-name = "strata-next"
+name = "leleka-api"
 path = "src/main.rs"
 
 [dependencies]

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use strata_control::{
+use leleka_control_plane::{
     BoxError, app,
     config::Config,
     responses::{HistoryResponseStore, ResponseHistory},
@@ -36,7 +36,7 @@ pub(super) fn services(config: &Config, history: ResponseHistory) -> app::Servic
     app::Services {
         responses: HistoryResponseStore::shared(history),
         settings: Arc::new(build_settings(config)),
-        monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(
+        monitor: Arc::new(leleka_control_plane::request_monitor::RequestMonitor::new(
             config.api_monitor,
         )),
         ..Default::default()
@@ -49,7 +49,7 @@ pub(super) fn build_state(
     history: ResponseHistory,
 ) -> Result<app::AppState, BoxError> {
     Ok(app::AppState {
-        lifecycle: strata_control::lifecycle::Lifecycle::new(config.max_in_flight_requests)?,
+        lifecycle: leleka_control_plane::lifecycle::Lifecycle::new(config.max_in_flight_requests)?,
         engine: app::EngineLink {
             queue_timeout: config.queue_timeout,
             ..Default::default()
@@ -68,7 +68,7 @@ pub(super) fn start_mcp(state: &mut app::AppState, config: &mut Config) {
     if config.mcp_servers.is_empty() {
         return;
     }
-    let hub = Arc::new(strata_control::mcp::Hub::new(
+    let hub = Arc::new(leleka_control_plane::mcp::Hub::new(
         std::mem::take(&mut config.mcp_servers),
         config.mcp_settings.clone(),
     ));
@@ -79,7 +79,7 @@ pub(super) fn start_mcp(state: &mut app::AppState, config: &mut Config) {
 
 pub(super) fn warn_open_cors(config: &Config) {
     if config.cors_origins.iter().any(|o| o == "*") && config.api_key.is_none() {
-        strata_control::elog!(
+        leleka_control_plane::elog!(
             "CORS on /v1/*: WARNING: any web page may use the model (no API key)"
         );
     }
@@ -88,7 +88,7 @@ pub(super) fn warn_open_cors(config: &Config) {
 /// The model family: the Qwen tokenizer assets (with the chat template), or the gpt-oss GGUF.
 pub(super) fn attach_codec(state: &mut app::AppState, config: &Config) -> Result<(), BoxError> {
     if let Some(path) = config.tokenizer_dir.as_deref() {
-        state.model.tokenizer = Some(Arc::new(strata_control::codec::qwen_codec(
+        state.model.tokenizer = Some(Arc::new(leleka_control_plane::codec::qwen_codec(
             tokenizer::Tokenizer::from_assets(path)?,
         )));
         state.model.chat_template = std::fs::read_to_string(path.join("chat_template.jinja"))
@@ -97,7 +97,7 @@ pub(super) fn attach_codec(state: &mut app::AppState, config: &Config) -> Result
     }
     if let Some(path) = config.gptoss_gguf.as_deref() {
         state.model.tokenizer = Some(Arc::new(
-            strata_control::harmony_family::GptOssCodec::from_gguf(path)?,
+            leleka_control_plane::harmony_family::GptOssCodec::from_gguf(path)?,
         ));
     }
     Ok(())
@@ -112,25 +112,25 @@ pub(super) async fn start_vision(
     let Some(vision) = config.vision.take() else {
         return Ok(None);
     };
-    strata_control::elog!("loading the vision encoder ...");
+    leleka_control_plane::elog!("loading the vision encoder ...");
     let process = Vision::start(vision).await?;
     state.model.vision = Some(process.clone());
     Ok(Some(process))
 }
 
 pub(super) fn apply_prompt_settings(config: &Config) {
-    if config.prompt_date != strata_control::responses::PromptDate::Utc {
-        strata_control::elog!(
+    if config.prompt_date != leleka_control_plane::responses::PromptDate::Utc {
+        leleka_control_plane::elog!(
             "prompt date {:?} (the system message's Current date line; experimental unless a fixed date)",
             config.prompt_date
         );
     }
-    strata_control::responses::set_prompt_date(config.prompt_date.clone());
+    leleka_control_plane::responses::set_prompt_date(config.prompt_date.clone());
     if config.tool_call_recovery {
-        strata_control::elog!(
+        leleka_control_plane::elog!(
             "tool_call_recovery is ON (experimental): a declared tool's call written in a drifted form is run as \
              that call; see docs/api-contract.md"
         );
     }
-    strata_control::responses::set_tool_call_recovery(config.tool_call_recovery);
+    leleka_control_plane::responses::set_tool_call_recovery(config.tool_call_recovery);
 }

@@ -48,7 +48,7 @@ def main(image):
     primary_error = None
     try:
         version = docker('run', '--rm', *common, '--network', 'none', image, '--version').stdout
-        assert version.startswith('strata-next '), version
+        assert version.startswith('leleka-api '), version
         license_text = docker('run', '--rm', *common, '--network', 'none', image,
                               '--engine-license').stdout
         assert license_text == (root / 'engine/strata/LICENSE').read_text()

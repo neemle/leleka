@@ -3,10 +3,10 @@
   End-to-end smoke test of the gpt-oss stack: the control plane serving /v1/responses with the CPU worker.
 
 .DESCRIPTION
-  Starts strata-next with leleka-cpu-worker (or, with -Worker leleka-igpu-worker, the GPU-prefill worker) for the given GGUF, waits for readiness, sends four requests
+  Starts leleka-api with leleka-cpu-worker (or, with -Worker leleka-igpu-worker, the GPU-prefill worker) for the given GGUF, waits for readiness, sends four requests
   (a plain question, a function call, a tool-result round trip that must reuse the cached prefix, and a
   streaming request), checks the answers' shape, and stops everything it started. Build first:
-    cargo build --release -p strata-control -p leleka-cpu-worker -p leleka-igpu-worker
+    cargo build --release -p leleka-control-plane -p leleka-cpu-worker -p leleka-igpu-worker
   It is a functional check, not a benchmark. Run it on an otherwise idle machine.
 #>
 param(
@@ -35,7 +35,7 @@ $config = @{
 [IO.File]::WriteAllText((Join-Path $work 'config.json'), $config, (New-Object Text.UTF8Encoding($false)))
 
 function Check($ok, $what) { if (-not $ok) { throw "FAILED: $what" } else { "ok   $what" } }
-$server = Start-Process (Join-Path $bin 'strata-next.exe') -ArgumentList @('serve', '--config', (Join-Path $work 'config.json')) `
+$server = Start-Process (Join-Path $bin 'leleka-api.exe') -ArgumentList @('serve', '--config', (Join-Path $work 'config.json')) `
   -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $work 'out.txt') -RedirectStandardError (Join-Path $work 'err.txt')
 try {
   $ready = $false

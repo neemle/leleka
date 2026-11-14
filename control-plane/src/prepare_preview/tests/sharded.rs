@@ -43,7 +43,7 @@ fn assert_sharded_record(provenance_path: PathBuf) {
         serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
     assert_eq!(
         record["schema"],
-        "strata-next/sharded-preview-provenance-v1"
+        "leleka-api/sharded-preview-provenance-v1"
     );
     assert_eq!(record["shards"][0]["name"], "a-f32.gguf");
     assert_eq!(record["tensors"][1]["derived_offset"], 128);
@@ -95,7 +95,7 @@ fn assert_quality_samples(
 fn assert_streamed_record(provenance_path: PathBuf) {
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
-    assert_eq!(record["schema"], "strata-next/sharded-stream-provenance-v4");
+    assert_eq!(record["schema"], "leleka-api/sharded-stream-provenance-v4");
     assert_eq!(record["partitioned_tensors"], serde_json::json!([]));
     assert_eq!(record["levels"], 2);
 }

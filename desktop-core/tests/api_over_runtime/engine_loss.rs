@@ -4,7 +4,7 @@ use crate::harness::{Runtime, Stack, assert_one_terminal, body, sse_events, text
 use leleka_backend_api::scripted::Script;
 use serde_json::json;
 use std::time::Duration;
-use strata_control::worker::WorkerState;
+use leleka_control_plane::worker::WorkerState;
 
 /// Opens a streaming response and reads until the first text delta arrived.
 async fn stream_until_first_delta(stack: &Stack) -> reqwest::Response {

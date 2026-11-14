@@ -83,8 +83,8 @@ signed-zero and zero-field fixtures preserve the pinned C value policy.
 ```sh
 cargo test --locked -p leleka-quant-core
 cargo clippy --locked -p leleka-quant-core --all-targets -- -D warnings
-cargo test --locked -p strata-control --lib ggml_bridge::tests -- --test-threads=2
-cargo test --locked -p strata-control --lib gguf_f32_stream::tests
+cargo test --locked -p leleka-control-plane --lib ggml_bridge::tests -- --test-threads=2
+cargo test --locked -p leleka-control-plane --lib gguf_f32_stream::tests
 ```
 
 ## Actual results
