@@ -22,7 +22,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from rust_modtree import IDENT, OPAQUE, Crate, _attribute_end, _skip_balanced, cfg_exprs, statements, strip_code  # noqa: E402
+from rust_modtree import IDENT, ITEM_RE, OPAQUE, Crate, _attribute_end, _skip_balanced, cfg_exprs, statements, strip_code  # noqa: E402
 
 # the pair rustsplit leaves, or a plain glob; a glob under another attribute (`#[cfg(test)]`) is not touched
 GLOB_RE = re.compile(r"(?<!\]\n)^(?:#\[allow\(unused_imports\)\]\s*\n)?use super::\*;[ \t]*\n", re.M)
@@ -39,6 +39,36 @@ PLATFORM_CFG = re.compile(
 )
 # the gate every driver module shares: it holds on both build hosts, so it does not make a file platform-specific
 COMMON_GATE = re.compile(r'any\(\s*target_os\s*=\s*"linux"\s*,\s*target_os\s*=\s*"windows"\s*\)')
+
+
+def _cfg_value(expr):
+    """Three-valued value of a cfg expression when `test` is off and every other predicate is unknown: False, True or None."""
+    expr = expr.strip()
+    m = re.match(r"^(all|any|not)\((.*)\)$", expr, re.S)
+    if not m:
+        return False if expr == "test" else None
+    parts, depth, cur = [], 0, ""
+    for c in m.group(2):
+        depth += c == "("
+        depth -= c == ")"
+        if c == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += c
+    if cur.strip():
+        parts.append(cur)
+    values = [_cfg_value(p) for p in parts]
+    if m.group(1) == "not":
+        return None if values[0] is None else not values[0]
+    if m.group(1) == "all":
+        return False if False in values else (None if None in values else True)
+    return True if True in values else (None if None in values else False)
+
+
+def cfg_false_without_test(attrs):
+    """True when a `#[cfg(...)]` among `attrs` is false whenever `test` is off: the module only exists in test builds."""
+    return any(_cfg_value(expr) is False for expr in cfg_exprs(attrs))
 
 
 def is_platform(text):
@@ -331,6 +361,8 @@ class Plan:
 
     def skip_reason(self, f):
         mod = self.crate.by_file[f]
+        if f in self.crate.shared_files:
+            return "declared by several parents"
         decl = mod.parent.decl_attrs.get(mod.name, "")
         if is_platform(decl) or is_platform(self.texts[f]):
             if not self.platform_residual:
@@ -364,7 +396,7 @@ class Plan:
         mod = self.crate.by_file[f]
         while mod is not None:
             decl = mod.parent.decl_attrs.get(mod.name, "") if mod.parent else ""
-            if mod.file.name == "tests.rs" or mod.file.name.endswith("_tests.rs") or "cfg(test)" in decl:
+            if mod.file.name == "tests.rs" or mod.file.name.endswith("_tests.rs") or cfg_false_without_test(decl):
                 return True
             mod = mod.parent
         return False
@@ -413,7 +445,12 @@ class Plan:
         orig = self.crate
         tokens = {f: tokens_of(strip_code(self.texts[f]), self.texts[f]) for f in orig.by_file}
         for f in orig.by_file:  # `include!("file.rs")`: the included text is compiled as part of this file
-            tokens[f] |= self.included_tokens(f, set())
+            included = self.included_tokens(f, set())
+            if included:
+                defined = set()
+                for target in self.included_files(f, set()):
+                    defined |= self.defined_names(target.read_text(encoding="utf-8"))
+                tokens[f] = (tokens[f] | included) - defined
         extra = self.extra_requirements()
         req, needs, self.blocked = {}, {}, set()
         def depth(f):  # the module depth, not the directory depth: `#[path]` puts a child beside its parent
@@ -477,6 +514,29 @@ class Plan:
         self._platform_cache[f] = out
         return out
 
+    def included_files(self, f, seen):
+        """The files `include!`d by `f`, directly or through each other."""
+        out = []
+        text = self.texts[f] if f in self.texts else f.read_text(encoding="utf-8")
+        for m in re.finditer(r'include!\(\s*"([^"]+)"\s*\)', text):
+            target = (f.parent / m.group(1)).resolve()
+            if target not in seen and target.is_file():
+                seen.add(target)
+                out.append(target)
+                out += self.included_files(target, seen)
+        return out
+
+    def defined_names(self, text):
+        """Names the top-level items of `text` define (items, extern fns): the includer must not import them."""
+        names = set()
+        for attrs, head, _, _ in statements(strip_code(text, True)):
+            m = ITEM_RE.match(head)
+            if m:
+                names.add(m.group(3).removeprefix("r#"))
+            for _, _, name in re.findall(rf"(pub(?:\s*\([^)]*\))?\s+)?(?:safe\s+|unsafe\s+)?(fn|static)\s+(?:mut\s+)?({IDENT})", head):
+                names.add(name)
+        return names
+
     def included_tokens(self, f, seen):
         out = set()
         for m in re.finditer(r'include!\(\s*"([^"]+)"\s*\)', self.texts[f]):
@@ -485,7 +545,7 @@ class Plan:
                 continue
             seen.add(target)
             text = target.read_text(encoding="utf-8")
-            out |= tokens_of(strip_code(text), text)
+            out |= tokens_of(strip_code(text), text) - self.defined_names(text)
             out |= self.included_tokens_text(target, text, seen)
         return out
 
@@ -496,7 +556,9 @@ class Plan:
             if inner not in seen and inner.is_file():
                 seen.add(inner)
                 body = inner.read_text(encoding="utf-8")
-                out |= tokens_of(strip_code(body), body) | self.included_tokens_text(inner, body, seen)
+                out |= (tokens_of(strip_code(body), body) - self.defined_names(body)) | self.included_tokens_text(
+                    inner, body, seen
+                )
         return out
 
     def sees_arch_glob(self, mod):
@@ -567,6 +629,8 @@ class Plan:
         """Names the module declares, imports by name, or takes from its own globs other than `use super::*`."""
         items, uses, globs = mod.parsed()
         names = set(items) | {n for n, _, _ in uses} | set(mod.children)
+        for target in self.included_files(mod.file, set()):  # items of an `include!`d file belong to the includer
+            names |= self.defined_names(target.read_text(encoding="utf-8"))
         for path, _ in globs:
             if path == ["super"]:
                 continue

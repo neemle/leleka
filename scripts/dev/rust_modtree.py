@@ -302,6 +302,7 @@ class Crate:
     def __init__(self, root_dir):
         self.root_dir = pathlib.Path(root_dir)
         self.by_file = {}
+        self.shared_files = set()
         self.root = None
         src = self.root_dir / "src"
         for name in ("lib.rs", "main.rs"):
@@ -344,6 +345,7 @@ class Crate:
                 elif target is not None:
                     mod.children[child_name] = self.by_file[target.resolve()]
                     mod.decl_attrs[child_name] = " ".join(attrs)
+                    self.shared_files.add(target.resolve())  # one file declared as a module by several parents
             if t and not t.startswith("//"):
                 attrs = []
         return mod
