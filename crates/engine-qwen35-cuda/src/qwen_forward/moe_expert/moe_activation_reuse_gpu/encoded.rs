@@ -1,5 +1,6 @@
-//! Functions: `block_geometry`, `fill_block`, `encoded`, `exact` and 9 more.
-//! Split out of `moe_activation_reuse_gpu` to keep its files under the line limit.
+//! Deterministic encoded expert-matrix fixtures and the reference MLP of the retained Gate/Up proof (GPU tests only).
+//! Builds quantized blocks for each matrix kind with bounded values, runs the same Down kernel and a download and re-
+//! upload reference chain, and checks the outputs are bit-exact and the uploaded matrices unchanged.
 
 use super::{
     Cell, Context, DenseFormat, DeviceBuffer, DriverError, FF, MatrixDims, MoeMatrixKind, N, ProjectionKind,

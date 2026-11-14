@@ -9,6 +9,7 @@ a moved module are moved the same way (their `#[path]` or their place next to th
 paths of `include_str!`/`include_bytes!` in a moved file are rewritten. Without --apply the plan is printed.
 Offline refactoring aid, not part of the product.
 """
+import collections
 import os
 import pathlib
 import re
@@ -33,6 +34,7 @@ def canonical_base(new_file, keeps_attr):
 
 def plan(crate, every):
     src = crate.root_dir.resolve() / "src"
+    declared_by = collections.Counter(child.file for mod in crate.by_file.values() for child in mod.children.values())
     """(moves {old file: new file}, dropped [(parent file, module name)], problems [str])."""
     moves, dropped, problems = {}, [], []
     new_file = {crate.root.file: crate.root.file}
@@ -51,7 +53,8 @@ def plan(crate, every):
             current = child.file
             is_modrs = current.name == "mod.rs"
             canonical = base / name / "mod.rs" if is_modrs else base / f"{name}.rs"
-            if not current.is_relative_to(src):  # a file of the crate's `tests/` directory stays where it is
+            shared = declared_by[current] > 1  # a file two parents declare (each owns a copy of its state) cannot be moved
+            if shared or not current.is_relative_to(src):  # a file of the crate's `tests/` directory stays where it is
                 new_file[current], keeps[current], changed[current] = current, True, False
                 queue.append(child)
                 continue
@@ -82,7 +85,7 @@ def rewrite_includes(text, old, new):
     """Fix the relative path of include_str!/include_bytes! in a file that moves from `old` to `new`."""
     def fix(m):
         target = (old.parent / m.group(2)).resolve()
-        return f'{m.group(1)}"{pathlib.PurePosixPath(os.path.relpath(target, new.parent)).as_posix()}"'
+        return f'{m.group(1)}"{os.path.relpath(target, new.parent).replace(os.sep, "/")}"'
     return re.sub(r'(include_(?:str|bytes)!\()"([^"]+)"', fix, text)
 
 

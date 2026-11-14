@@ -1,4 +1,4 @@
-//! STRA-338 size: the row-by-row attention blocks of a micro window (device GDN owner or host stages).
+//! The row-by-row attention blocks of a micro window (device GDN owner or host stages).
 
 use super::{
     BoundLayerKind, ChunkAttentionRow, DetachedGrRead, Error, ForwardPhase, GdnChunkDevice, GdnStage,

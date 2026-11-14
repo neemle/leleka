@@ -1,5 +1,5 @@
-//! Methods of `QwenStepTxn`: `qsa_prior`, `initial_qsa_prior`, `validate_qsa_prior`, `stage_qsa` and 8 more.
-//! Functions: `next_ple`, `next_gdn`, `next_qsa`, `check_forward_output` and 1 more.
+//! Completion of a step: QSA priors, layer-completion proofs, the finite-logits (or known-next prefill) finish and
+//! `commit`, which alone publishes the next priors and advances one position, after the executor callback succeeded.
 
 use super::{
     Dimension, Error, FiniteLogits, GdnPending, GdnPrior, GrRole, InjectedResidual, LayerId, PlePending, PlePrior,

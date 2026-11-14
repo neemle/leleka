@@ -1,4 +1,7 @@
-//! Phases of `GdnStage::step_chunk_batch` (STRA-338 size: extract-method only).
+//! The phases of `GdnStage::step_chunk_batch`: check the window, gather its genuine rows, resolve the layer's
+//! resident matrices, run the closed batch program and settle. Edges are minted only after the whole batch drained
+//! finite and the chunk device adopted the final state; a refusal marks the chunk device and, on CUDA failure, the
+//! transport.
 
 use super::{
     BoundLayerKind, Buffers, CHANNELS, ChunkReady, Context, DenseWeightCache, DeviceBuffer, Dimension, Error,

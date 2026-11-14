@@ -1,5 +1,5 @@
-//! Methods of `PromptDeviceRead`: `validate_original_rows`, `validate_row`, `device`, `attention_layer` and 8 more.
-//! Split out of `prompt_device_read` to keep its files under the line limit.
+//! Completion of a PromptDeviceRead: validates the chunk's rows against the phase, runs the GDN, FFN and GR steps
+//! over the same physical arena, and checks the next role. Every current row must pass chronological validation.
 
 use super::super::super::gdn::PromptSource;
 use super::produce_original_gdn::{

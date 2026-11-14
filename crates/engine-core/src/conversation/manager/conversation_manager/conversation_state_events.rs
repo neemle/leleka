@@ -1,5 +1,5 @@
-//! Methods of `ConversationManager`: `new`, `options`, `live`, `live_ok` and 13 more.
-//! Split out of `conversation_manager` to keep its files under the line limit.
+//! The state half of `ConversationManager`: construction, read-only views of the live tokens, checkpoints and cache,
+//! the event log, invalidation, and the parking of the current session (size estimate, making room, capture, store).
 
 use super::{
     CheckpointKey, ConvResult, ConversationCache, ConversationCheckpoint, ConversationKvReuse, ConversationManager,

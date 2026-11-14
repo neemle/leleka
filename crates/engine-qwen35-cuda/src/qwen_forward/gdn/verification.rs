@@ -3,7 +3,12 @@ use super::super::session::{
     TargetStepOrigin,
     chunk::{GdnChunkRow, GdnChunkStart},
 };
-use super::*;
+use super::{
+    BindingIdentity, CHANNELS, Context, DeviceBuffer, Error, GdnPrior, HISTORY_ELEMENTS, LayerId, Result,
+    STATE_ELEMENTS, Stage, TokenLayer, VALUES, allocate, chain, download, driver_error, validate_values,
+};
+#[cfg(test)]
+use super::{CandidatePair, upload};
 use leleka_cuda_driver::GdnStateFiniteGuard;
 use std::{
     cell::{Cell, RefCell},
@@ -74,6 +79,5 @@ pub(super) struct PoolRow<'ctx> {
 mod numeric_gpu;
 
 mod compute_row;
-#[allow(unused_imports)]
 pub(super) use compute_row::compute_row;
 mod workspace;

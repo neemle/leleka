@@ -1,5 +1,7 @@
-//! Methods of `ExpertReady`: `identity`, `output`, `validate_origin`, `from_completed`.
-//! Methods of `StepCuda`: `dispatch`, `dispatch_prepared`.
+//! Entry of one MoE expert step: validates the FFN row, uploads the activation and dispatches the routed experts and
+//! the shared expert (weight cache, KAR archive or uncached diagnostic) into an `ExpertReady` row. All descriptors
+//! and expert ids are admitted before any CUDA work; the activation and the prepared owner are released whatever the
+//! dispatch result, and the dispatch error wins over cleanup errors.
 
 use super::{
     BindingIdentity, BoundExpert, Context, DeviceBuffer, Error, ExpertActivation, ExpertReady, GrRole, K,

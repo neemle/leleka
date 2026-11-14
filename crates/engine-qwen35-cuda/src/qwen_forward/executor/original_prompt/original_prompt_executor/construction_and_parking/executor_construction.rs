@@ -1,5 +1,6 @@
-//! Methods of `OriginalPromptExecutor`: `new`, `new_with_mtp_weights`, `check_construction`, `empty` and 17 more.
-//! Split out of `construction_and_parking` to keep its files under the line limit.
+//! Builds an `OriginalPromptExecutor`: the prompt, GDN, QSA and MTP device owners and the twelve resident QSA layers.
+//! Also the drafter hooks the serve host calls on it (RT bank selection, prompt length, draft limit, idle, KV
+//! restore).
 
 use super::{
     BoundLayerKind, Context, DenseWeightCache, Dimension, DraftAttachmentTables, DraftAttachmentTarget, Error,

@@ -1,5 +1,7 @@
-//! Methods of `PreparedMoeRow`: `validate`, `into_read`.
-//! Methods of `MoeExpertStage`: `prepare_chunk_row`, `prepare_chunk_row_detached`, `execute_chunk`, `execute_chunk_n...
+//! Per-row entry of the chunk MoE stage: prepares a row from its detached GR read and route, and executes the rows of
+//! a chunk layer on the ordinary or the native-prompt path. The chunk transaction validates each row and its micro-
+//! batch size (1 to 64 rows) before experts run; the direct packet path is used when the cache allows it. Also holds
+//! the row-to-expert inverse grouping.
 
 use super::bound_rows::DirectPacketInputs;
 use super::{

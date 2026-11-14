@@ -1,5 +1,5 @@
-//! Methods of `Pools`: `new`, `register`, `image`. Functions: `mark_present`.
-//! Split out of `snapshot_tests` to keep its files under the line limit.
+//! The K/V pool set of a snapshot-test layer: which buffers a format has (fp16, INT8, Q4_0), registering them in host
+//! memory and building the matching image.
 
 use super::{
     ConversationKv, HostMemory, IdxKind, KvLayer, KvPool, ModelGeometry, Pools, QsaDesc, StateRegion, kv_region,

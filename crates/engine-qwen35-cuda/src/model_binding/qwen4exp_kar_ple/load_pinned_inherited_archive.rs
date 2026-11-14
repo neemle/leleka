@@ -1,8 +1,11 @@
 //! Methods of `KarRowPacket`: `payload`, `partition`. Methods of `KarRowReader`: `read_rows`.
 //! Functions: `open_archive_reader`, `load_pinned_inherited_archive`, `log_startup_read`, `load_pinned_inherited_arc...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, File, InheritedKarArchive, InputBindingError, InputResult, KarError, KarPleBinding, KarRowPacket,
+    KarRowReader, LoadPhase, NATIVE_DIGESTS, PINNED_ARCHIVE_BYTES, PLE_ROWS, PROVENANCE_DIGEST, RefCell,
+    VerifiedKarPleArtifact, open_sealed_archive_fd, pinned_profile, reopen_read_only_archive, verify_open_provenance,
+};
 
 /// The read handle of the inherited archive: a read-only reopen of the file, or the sealed memfd itself.
 #[cfg(target_os = "linux")]

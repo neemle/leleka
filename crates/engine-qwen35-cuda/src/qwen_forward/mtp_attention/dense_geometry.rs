@@ -1,5 +1,6 @@
-//! Functions: `geometry`, `validate_window`, `norm_rope_launch`, `norm_rope` and 6 more.
-//! Split out of `mtp_attention` to keep its files under the line limit.
+//! Geometry and launches of the dense draft attention: causal window shape for a position, the budget of its scratch,
+//! norm and rope, K/V packing, query and gate split, the attend launch and the gate application. Windows are half-
+//! precision cells checked against the geometry before any launch.
 
 use super::{
     Context, DenseGeometry, DeviceBuffer, Error, HALF_CELL, KV, NormGamma, PackedKv, Q, QGate, Result, WINDOW,

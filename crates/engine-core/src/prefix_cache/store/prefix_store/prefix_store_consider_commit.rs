@@ -1,5 +1,5 @@
-//! Methods of `PrefixStore`: `consider`, `consider_tail`, `candidate_value`, `commit` and 3 more.
-//! Split out of `prefix_store` to keep its files under the line limit.
+//! Admission decision and commit of prefix-store nodes: `consider` (is a node worth its bytes), the request-end tail
+//! variants, the value estimate of a candidate, and `commit` once the caller has built the payloads.
 
 use super::{ByteSize, Candidate, Consider, HashSet, KeptTail, NodePayload, PrefixStore, Reject};
 

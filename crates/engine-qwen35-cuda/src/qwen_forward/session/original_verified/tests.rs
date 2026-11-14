@@ -1,6 +1,8 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the verified-window publication: a refused one leaves the session untouched, rounds advance the lineage while
+//! the recurrent state lags until the end-of-phase publication closes it, and priors of another owner or layer are
+//! refused.
 
-use super::*;
+use super::{Error, GdnPrior, OriginalVerifiedLineage, PlePrior, QwenSession, STATE_CAPACITY, predecessors_after};
 use crate::model_binding::qwen4exp_input::BindingIdentity;
 
 fn session(gdn: &[usize], ple: bool) -> QwenSession<'static> {

@@ -1,5 +1,6 @@
-//! Methods of `OriginalPromptSample`: `greedy`, `conditioning`, `validate`, `matches_final` and 3 more.
-//! Methods of `FiniteLogits`: `validate_for`.
+//! OriginalPromptSample: the authentic head result of the prompt's final row (greedy next token or the known
+//! conditioning token) tied to one pending final phase, checked again before MTP uses it; and
+//! FiniteLogits::validate_for.
 
 use super::{
     BindingIdentity, Error, FiniteLogits, LogitValues, ModelBinding, OriginalPromptSample, Position, Result, TokenId,

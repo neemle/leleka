@@ -42,41 +42,13 @@ struct S2Tile {
 mod tests;
 
 mod mtp_block;
-#[allow(unused_imports)]
-use mtp_block::admit_input;
-#[allow(unused_imports)]
-use mtp_block::compose_bound;
-#[allow(unused_imports)]
 use mtp_block::moe_driver_error;
-#[allow(unused_imports)]
-use mtp_block::route_mixed;
-#[allow(unused_imports)]
 use mtp_block::validate_route;
 mod routed_and_shared_experts;
-#[allow(unused_imports)]
-use routed_and_shared_experts::combine_uploaded;
-#[allow(unused_imports)]
-use routed_and_shared_experts::compose;
-#[allow(unused_imports)]
+#[cfg(test)]
 use routed_and_shared_experts::down_tile;
-#[allow(unused_imports)]
+#[cfg(test)]
 use routed_and_shared_experts::gate_up_tile;
-#[allow(unused_imports)]
 use routed_and_shared_experts::route;
-#[allow(unused_imports)]
-use routed_and_shared_experts::routed;
-#[allow(unused_imports)]
-use routed_and_shared_experts::routed_down;
-#[allow(unused_imports)]
-use routed_and_shared_experts::routed_hidden;
-#[allow(unused_imports)]
-use routed_and_shared_experts::routed_parts;
-#[allow(unused_imports)]
-use routed_and_shared_experts::scale_shared;
-#[allow(unused_imports)]
-use routed_and_shared_experts::shared;
-#[allow(unused_imports)]
-use routed_and_shared_experts::shared_hidden;
 mod append_row;
-#[allow(unused_imports)]
 use append_row::append_row;

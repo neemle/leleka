@@ -1,5 +1,5 @@
-//! Methods of `QwenChunkTxn`: `row_step`, `check_layer_row`, `layer`, `prepare_layer_batch` and 13 more.
-//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
+//! Batched layer passes of a chunk: the row cursor of the unwindowed layer pass, opening and completing the batch of
+//! a layer, minting `PreparedLayerRow` capabilities and checking batch outputs and FFN rows against their seals.
 
 use super::super::super::super::gdn::chunk_device::ChunkEdge;
 use super::{

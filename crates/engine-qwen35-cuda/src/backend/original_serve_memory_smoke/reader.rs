@@ -1,7 +1,7 @@
 //! The reader scenario: decode speed and the memfd's residency while a competing reader streams a big file
 //! through the page cache (what the Original did when it read the KAR file next to the memfd): phase A without the
 //! reader, B with it, C after.
-use super::*;
+use super::{Mem, NO_STOP, PathBuf, number, print_report, text};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 

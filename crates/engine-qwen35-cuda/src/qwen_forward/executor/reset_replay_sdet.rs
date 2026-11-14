@@ -1,6 +1,11 @@
-//! Cache-reset-replay numerical proof, moved out of `executor.rs` by STRA-338 (size); same module path as before.
+//! GPU test: cached forward and legacy replay agree numerically across an actual reset of the same session (not two
+//! fresh requests), with the cache counters unchanged and only equality and bounded counts reported, never tensor
+//! words.
 
-use super::*;
+use super::{
+    BoundLayerKind, DenseWeightCache, Dimension, KarPleCache, ModelBinding, MoeWeightCache, OutputStage, Position,
+    QwenForward, QwenSession, Result, StepCaches, StepRequest, TokenId, validate_layer_plan,
+};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::{
     dense_weight_cache::DenseCacheCounters, moe_weight_cache::WeightCacheCounters, session::ResetReplaySnapshot,

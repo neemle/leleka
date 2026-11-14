@@ -1,4 +1,4 @@
-//! STRA-338 size: the native prompt QSA attention blocks of a micro window.
+//! The native prompt QSA attention blocks of a micro window.
 
 use super::{
     ChunkAttentionRow, Context, Error, GrMicroAttentionBank, GrStage, MicroBlockRequest, MicroEnv, MicroRows,

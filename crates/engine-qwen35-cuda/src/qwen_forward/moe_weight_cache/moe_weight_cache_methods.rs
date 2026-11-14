@@ -1,5 +1,5 @@
-//! Groups the submodules `moe_cache_close_owners`, `moe_cache_compose_shared_and_mtp`, `moe_cache_lru_updates` and 7...
-//! Split out of `moe_weight_cache` to keep its files under the line limit.
+//! The `impl MoeWeightCache` blocks by responsibility: constructors, lookup, triplet and chunk admission, LRU
+//! updates, shared and MTP composition, routed source fills, validation and teardown. Shared imports live here.
 
 use super::{
     BoundExpert, CachedMoeMatrix, Cell, Context, Dense, DeviceBuffer, DeviceRef, EncodedWeight, Entry, Error,

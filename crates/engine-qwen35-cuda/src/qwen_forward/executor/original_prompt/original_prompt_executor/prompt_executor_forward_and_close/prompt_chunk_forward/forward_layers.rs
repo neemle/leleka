@@ -1,4 +1,4 @@
-//! STRA-338 size: the layer loop of `OriginalPromptExecutor::forward`, one helper per phase of a layer.
+//! The layer loop of `OriginalPromptExecutor::forward`, one helper per phase of a layer.
 
 use super::{
     BoundLayerKind, Carrier, ChunkWork, DenseWeightCache, Error, InputStage, ModelBinding, MoeWeightCache,

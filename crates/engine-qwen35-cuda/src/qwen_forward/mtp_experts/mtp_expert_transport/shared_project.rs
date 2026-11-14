@@ -1,8 +1,17 @@
-//! Methods of `Packed`: `new`, `pack`, `observe_packed`, `combine`.
-//! Functions: `shared_project`, `shared_hidden`, `shared_down`, `shared_scaled` and 6 more.
+//! Shared expert, packing and combine of the MTP expert transport: shared gate, up, hidden, down and scalar scaling,
+//! the routed Downs packed in slot order, and the weighted combine. Entry points `compose` and `compose_observed` run
+//! a whole block; the first failure stops before any later expert runs.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::FixedReference;
+#[cfg(test)]
+use super::ObservedOutput;
+#[cfg(test)]
+use super::download;
+use super::{
+    Cell, Context, DenseFormat, DeviceBuffer, Error, FF, Finite, K, N, Packed, ProjectionKind, ProjectionSpec, Rc,
+    Result, Role, RoutedExpert, Transport, at, moe_driver_error, preflight, routed, validate_route, validate_values,
+};
 
 pub(super) fn shared_project(
     transport: &mut Transport<'_>,

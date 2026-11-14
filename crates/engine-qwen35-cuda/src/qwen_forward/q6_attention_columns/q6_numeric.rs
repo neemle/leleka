@@ -1,5 +1,6 @@
-//! Methods of `Q6Job`: `fence_refusal`, `admit_budget`, `project`, `download` and 1 more.
-//! Functions: `numeric`, `numeric`, `numeric_retained`, `numeric_retained` and 1 more. Defines `Q6Buffers`, `Q6Job`.
+//! The device run of one Q6_K column projection: upload, activation quantization, projection, readback or retention
+//! of the output, and cleanup. Admission and quantization are identical for both ends; every failure marks the
+//! shared fence failed and the first error is returned.
 
 use super::{Cell, Context, DeviceBuffer, Error, Result, download, driver_error};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

@@ -1,5 +1,6 @@
-//! Methods of `RequestSampling`: `new`, `enabled`.
-//! Methods of `OriginalServeHost`: `new`, `from_owners`, `position`, `settle_state` and 10 more.
+//! The state OriginalServeHost carries for one request: sampling setup (`RequestSampling`), construction from the
+//! session owners, the position and token lineage it ends on, and the settle of the recurrent GDN and PLE priors.
+//! Also the A/B switches of the publication (`LELEKA_SERVE_PUBLISH`, `LELEKA_SERVE_ADAPT_DEFER`) and the draft cap.
 
 use super::{
     BoundLayerKind, DraftCompletion, Error, GdnPrior, HostOutcome, HostOwners, OriginalNativeHeadGraphResources,

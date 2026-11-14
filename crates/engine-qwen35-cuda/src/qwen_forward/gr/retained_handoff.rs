@@ -2,7 +2,15 @@
 //! The actual finite host witness remains canonical; only its duplicate H2D
 //! is removed. No device-only host proof or changed arithmetic is introduced.
 use super::read_cached_cuda::borrow_injection;
-use super::*;
+#[cfg(test)]
+use super::{BindingIdentity, inject_cached_cuda, upload_bf16, upload_f32};
+use super::{
+    Cell, Context, DenseWeightCache, DetachedGrRead, DeviceBuffer, Error, GrMicroAttentionBank, GrMicroAttentionBlock,
+    GrPhase, GrRead, GrRole, GrScratch, GrStage, InjectedResidual, LayerId, ModelBinding, QwenStepTxn,
+    READ_DEVICE_BYTES, Rc, ReadCandidate, RefMut, ResidualReady, Result, TokenLayer, admit_budget, batch_chunk,
+    copy_cached_f32, diagnose, download_f32, driver_error, read_cached_cuda, validate_layer, validate_streams,
+    validate_values,
+};
 /// The attention block output an attention residual is injected with, and the token and layer it was computed for.
 #[derive(Clone, Copy)]
 pub(in crate::qwen_forward) struct AttentionBlockOutput<'a> {

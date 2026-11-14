@@ -1,5 +1,6 @@
-//! Methods of `MappedStageShape`: `slots`.
-//! Methods of `EphemeralRoutedOwner`: `new_mapped`, `slot_count`, `uses_mapped`, `mapped_eligible`.
+//! The mapped variant of the ephemeral routed owner: 8 or 16 whole-triplet slots filled by a device copy straight
+//! from the retained expert bank pages, with no host payload read. Owns the slot state machine (idle, pending,
+//! completed, in use), its byte accounting and drain/release. The owner delegates here whenever `mapped` is set.
 
 use super::{
     Buffers, Context, DeviceBuffer, EphemeralRoutedOwner, Error, HOST_LIMIT, MappedExpertCopyScratch, MappedSlot,

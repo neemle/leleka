@@ -1,5 +1,5 @@
-//! Methods of `DenseWeightCache`: `gr_buffers`, `counters`, `chunk_modules`, `close` and 4 more.
-//! Functions: `close_into`.
+//! Buffer access and teardown of the dense weight cache: GR buffers, counters, chunk modules and the consuming close,
+//! which releases scratch, modules, batch workspaces, buffers and slabs and keeps the first error.
 
 use super::{
     Context, DenseCacheCounters, DenseWeightCache, DeviceBuffer, Error, GrResident, ModelBinding, QkScratch, Rc,

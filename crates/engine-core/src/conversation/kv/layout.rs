@@ -1,5 +1,5 @@
-//! Methods of `Layout`: `sizes`.
-//! Functions: `kv_q4_bytes_per_head`, `valid_extent`, `geometry_ok`, `check_layout_inputs` and 12 more.
+//! Byte layout of one layer's K/V image: the snapshot format code, the extent and geometry checks, and the sizes of
+//! keys, values, scales and pooled indexer rows. `kv_bytes` and `kv_capture_bytes` give the sizes a capture needs.
 
 use super::{
     ConvError, ConvResult, ConversationKv, IDX_BLOCK, KV_HYBRID, KV_ROTATED, KvLayer, KvPool, Layout, ModelGeometry,

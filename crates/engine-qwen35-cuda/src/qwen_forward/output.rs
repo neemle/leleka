@@ -88,19 +88,11 @@ mod tests;
 mod original_prompt_sample;
 mod output_stage;
 mod output_stage_test_replay;
-#[allow(unused_imports)]
 use output_stage_test_replay::binding_error;
-#[allow(unused_imports)]
 use output_stage_test_replay::combine;
-#[allow(unused_imports)]
 use output_stage_test_replay::decode_logits;
-#[allow(unused_imports)]
 use output_stage_test_replay::driver_error;
-#[allow(unused_imports)]
 use output_stage_test_replay::encode_activation;
-#[allow(unused_imports)]
 pub(super) use output_stage_test_replay::greedy;
-#[allow(unused_imports)]
 use output_stage_test_replay::selected_token;
-#[allow(unused_imports)]
 use output_stage_test_replay::validate_weight_owner;

@@ -1,5 +1,5 @@
-//! Methods of `MoeWeightCache`: `owners_failed`, `validate_original_owners`, `validate_original_owners`, `validate` ...
-//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
+//! Validation and per-step preparation of the MoE cache: binding, context and owner health checks, the transient MMQ
+//! reserve, the room routine that evicts for a request while protecting lent entries, and plain device upload.
 
 use super::moe_cache_main_entry_routed_source::fill_fns::Room;
 use super::{

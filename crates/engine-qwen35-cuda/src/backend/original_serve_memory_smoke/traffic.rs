@@ -1,6 +1,6 @@
 //! The mixed traffic of the soak and the leak scenarios: sessions that grow by tool turns, big prompts,
 //! unshared prompts, cancels and requests the governor must refuse.
-use super::*;
+use super::{Admission, Mem, RequestShape, ServeError};
 
 /// What the traffic has done so far.
 #[derive(Default)]

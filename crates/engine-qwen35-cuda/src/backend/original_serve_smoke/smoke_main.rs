@@ -1,6 +1,11 @@
 //! The main smoke: greedy twice across a reset, a sampled request, a cancellation, the optional parity corpus
 //! and a short prompt on the scalar draft-KV path.
-use super::*;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::original_serve_arms;
+use super::{
+    OriginalServeStack, PROMPT, PathBuf, ServeError, ServeRequest, StackConfig, Tokenizer, agent_sampler, collect,
+    dbg_el, env, env_or, open_pinned, open_stack, optin, report_timing, request, with_context,
+};
 
 mod corpus;
 

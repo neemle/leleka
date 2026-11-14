@@ -1,5 +1,5 @@
-//! Groups the submodules `model_binding_moe_descriptors`, `moe_expert_block_reads`.
-//! Split out of `moe_expert` to keep its files under the line limit.
+//! Hub of the `ModelBinding` MoE accessors: expert matrix admission and preload descriptors (one child) and the
+//! block reads of selected expert rows from the artifact (the other).
 
 use super::{
     E, EXPERTS, FF, InputResult, LayerRole, Matrix, ModelBinding, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights,

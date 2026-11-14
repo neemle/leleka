@@ -1,5 +1,6 @@
-//! Functions: `project_gated`, `project_attention_out_numeric`.
-//! Split out of `mtp` to keep its files under the line limit.
+//! Output projection of the draft attention: the 6144 gated attention values to 2560 through the Q8_0 matrix.
+//! It reads the retained gated device buffer directly, reserving the same output and quantizer room as the original
+//! upload-based path.
 
 use super::{
     Context, DenseFormat, DeviceBuffer, Error, ProjectionKind, ProjectionSpec, Result, allocate, download,

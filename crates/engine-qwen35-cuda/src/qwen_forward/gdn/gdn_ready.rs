@@ -1,5 +1,5 @@
-//! Methods of `GdnReady`: `identity`, `output`, `validate_origin`, `take_pending`.
-//! Split out of `gdn` to keep its files under the line limit.
+//! Accessors of `GdnReady`, the finished output of one GDN layer step: its identity, origin check and the pending
+//! recurrent candidate, which can be taken once (the session is the only publisher).
 
 use super::{BindingIdentity, Error, GdnPending, GdnReady, Result, TokenLayer};
 

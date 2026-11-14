@@ -1,5 +1,6 @@
-//! Methods of `OriginalPromptExecutor`: `forward`, `arena_holds_window`, `admit_window`, `finish_forward` and 4 more.
-//! Functions: `trace_step`, `arena_serves_chunk`, `trace_error`. Defines `ForwardDone`, `StagedRows`.
+//! `OriginalPromptExecutor::forward`: one batched prompt chunk, from input staging through every layer to the final
+//! row, its sample and the draft KV. An error rolls the transaction and the draft back; success leaves a pending
+//! target to publish.
 
 use super::{
     BoundLayerKind, Carrier, ChunkCaches, ChunkDraft, ChunkInFlight, ChunkRollback, ChunkWork, Context,

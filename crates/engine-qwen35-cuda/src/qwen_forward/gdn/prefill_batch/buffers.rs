@@ -1,5 +1,6 @@
-//! Methods of `Buffers`: `allocated_bytes`, `new`, `pool_sizes`, `from_pool` and 1 more. Methods of `Images`: `take`.
-//! Functions: `next_buffer`, `release_pool`. Defines `PoolIter`, `Images`, `Projections` and 1 more.
+//! The per-call device buffers of one batched GDN prefill step: BF16/FP16 activation images, projection outputs and
+//! rolling histories, sized for `tokens` rows. Allocated as one pool and released together, so a failed allocation
+//! leaves nothing behind.
 
 use super::{
     ALPHA_BETA, Bf16Profile, Buffers, CHANNELS, Context, DeviceBuffer, Error, HISTORY_ELEMENTS, MIXED, Result,

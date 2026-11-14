@@ -1,8 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! a_hit_by_another_session_makes_a_shared_root_outlive_private_leaves,
-//! thinning_a_chain_keeps_the_deepest_node_and_the_blocks_it_needs,
-//! the_budget_is_enforced_again_when_the_real_payload_is_bigger_than_the_estimate,
-//! commit_refuses_blocks_that_are_not_the_candidates ....
+//! Pins the store's sharing and budget behaviour: a hit by another session keeps a shared root alive, chains are
+//! thinned, the budget is enforced again when a payload exceeds its estimate, collisions are never matched, the node
+//! cap evicts by value, and long agent sessions stay inside the budget with a fast lookup.
 
 use super::{
     BLOCK, Consider, G, Payload, PolicyParams, PrefixStore, Reject, STATE, StoreConfig, chain, put, store, tokens,

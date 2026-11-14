@@ -1,10 +1,16 @@
-//! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floo...
-//! Defines `QuartetRoom`.
+//! Preload of the shared-expert quartets (gate, up, down, scalar) into the main tier of a profile with a shared
+//! permanent pool: admission against room and spill, upload, then publication with no fallible step after the first
+//! insert. Also the shared-pool witness that reconciles the traffic counters with actual residency.
 
-#[allow(unused_imports)]
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[cfg(test)]
 use super::profile_build::{ProfileFile, ProfileKind, ProfileRequest};
-use super::*;
+#[cfg(test)]
+use super::{Context, PROFILE_SHA, RankedProfile};
+use super::{
+    DeviceRef, EncodedWeight, Entry, Error, MAIN_LIMIT, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result,
+    WORKING_RESERVE, binding_error, cache_profile, driver_error,
+};
 
 /// The room a shared quartet upload must leave free: the spill allowance and the main pool size once the quartet is
 /// inserted.

@@ -61,24 +61,10 @@ mod continuing_chat_reuses;
 mod random_traffic_resumes_into_exact_prefix_state;
 
 mod hash;
-#[allow(unused_imports)]
-use hash::hash;
-#[allow(unused_imports)]
 use hash::idx;
-#[allow(unused_imports)]
-use hash::pat;
-#[allow(unused_imports)]
-use hash::pattern;
 mod sim_device_session_device;
-#[allow(unused_imports)]
 use sim_device_session_device::ReplayedRequest;
-#[allow(unused_imports)]
 use sim_device_session_device::chat;
-#[allow(unused_imports)]
 use sim_device_session_device::gen_tokens;
-#[allow(unused_imports)]
 use sim_device_session_device::options;
-#[allow(unused_imports)]
-use sim_device_session_device::prompt_options;
-#[allow(unused_imports)]
 use sim_device_session_device::world;

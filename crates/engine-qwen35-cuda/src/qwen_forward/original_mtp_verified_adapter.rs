@@ -90,5 +90,4 @@ pub(in crate::qwen_forward) struct DraftLaunch<'a, 'ctx> {
 mod driver_error;
 mod original_mtp_draft_receipt;
 mod original_prompt_executor;
-#[allow(unused_imports)]
 use driver_error::driver_error;

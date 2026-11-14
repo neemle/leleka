@@ -1,5 +1,5 @@
-//! Functions: `norm`, `upload_gamma`, `release_gamma`, `run_norm` and 15 more. Defines `BlockQuery`.
-//! Split out of `qsa_index` to keep its files under the line limit.
+//! Kernel runners of the QSA index path: norm, RoPE, query/gate split, K/V pack, index-key append, block scoring and
+//! top-k selection, and the index-side projection. Every output is read back and checked finite or in range.
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, KV, ModelBinding, Norm, PackedKv, Q, QGate, QsaLayerProjection,

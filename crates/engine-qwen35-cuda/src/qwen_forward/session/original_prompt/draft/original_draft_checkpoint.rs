@@ -1,5 +1,6 @@
-//! Methods of `OriginalDraftCheckpoint`: `host_bytes`.
-//! Methods of `OriginalDraftSession`: `new`, `from_original_ring`, `validate`, `checkpoint` and 7 more.
+//! The Original MTP draft session: its INT8 ring owner and immutable checkpoint, construction from the shared ring
+//! layout, and lending the ring to the draft producer. Only a matching target origin may borrow it; it never advances
+//! target state.
 
 use super::{
     CompletedOriginalMtpDraft, Context, Error, ModelBinding, MtpInt8Snapshot, MtpOriginalInt8, OriginalDraftCheckpoint,

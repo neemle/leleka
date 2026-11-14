@@ -93,9 +93,8 @@ mod gr_residual_reuse_gpu;
 
 mod batch_chunk;
 pub(in crate::qwen_forward) use batch_chunk::GrBatchRow;
-pub(in crate::qwen_forward) use batch_chunk::GrMicroAttentionBlock as GrMicroBlock;
 pub(in crate::qwen_forward) use batch_chunk::{
-    GrMicroAttention, GrMicroAttentionBank, GrMicroAttentionBlock, GrMicroInput, MicroBlockRequest,
+    GrMicroAttentionBank, GrMicroAttentionBlock, GrMicroInput, MicroBlockRequest,
 };
 
 mod attention_chunk;
@@ -108,42 +107,25 @@ pub(in crate::qwen_forward) use retained_handoff::AttentionBlockOutput;
 mod output_workspace_gpu;
 
 mod diagnose;
-#[allow(unused_imports)]
 use diagnose::diagnose;
-#[allow(unused_imports)]
 use diagnose::diagnose_extrema;
 mod gr_stage;
 mod read_cuda;
 mod residual_ready;
-#[allow(unused_imports)]
 use read_cuda::read_cuda;
 mod read_cached_cuda;
-#[allow(unused_imports)]
 use read_cached_cuda::admit_budget;
-#[allow(unused_imports)]
 use read_cached_cuda::copy_cached_f32;
-#[allow(unused_imports)]
 use read_cached_cuda::inject_cached_cuda;
-#[allow(unused_imports)]
 use read_cached_cuda::read_cached_cuda;
-#[allow(unused_imports)]
 use read_cached_cuda::release_all;
-#[allow(unused_imports)]
 use read_cached_cuda::upload_bf16;
-#[allow(unused_imports)]
 use read_cached_cuda::upload_cached_f32;
-#[allow(unused_imports)]
 use read_cached_cuda::upload_f32;
 mod download_f32;
-#[allow(unused_imports)]
 use download_f32::binding_error;
-#[allow(unused_imports)]
 use download_f32::download_f32;
-#[allow(unused_imports)]
 use download_f32::driver_error;
-#[allow(unused_imports)]
 use download_f32::validate_layer;
-#[allow(unused_imports)]
 use download_f32::validate_streams;
-#[allow(unused_imports)]
 use download_f32::validate_values;

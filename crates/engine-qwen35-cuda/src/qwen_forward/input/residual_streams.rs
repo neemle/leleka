@@ -1,5 +1,5 @@
-//! Methods of `ResidualStreams`: `broadcast`, `values`.
-//! Methods of `InputReady`: `binding_identity`, `token`, `position`, `streams` and 3 more. Implements `From for Error`.
+//! Accessors of the input step: `ResidualStreams` (one embedding broadcast to the four residual streams, checked for
+//! shape and finiteness) and the read-only view of `InputReady` (binding, token, position, streams, PLE rows).
 
 use super::{
     BindingIdentity, EMBEDDING_VALUES, Error, InputError, InputReady, Position, ResidualStreams, Result, StagedInput,

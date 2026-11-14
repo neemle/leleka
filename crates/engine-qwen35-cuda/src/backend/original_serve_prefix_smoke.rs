@@ -33,7 +33,10 @@
 //!
 //! Run: `cargo test -p leleka-engine-qwen35-cuda -- --ignored --exact
 //! backend::original_serve_prefix_smoke::original_serve_prefix_cache_smoke`.
-use super::*;
+use super::{
+    Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, Tokenizer,
+    VerifiedGgufFile,
+};
 use crate::qwen_forward::original_serve_stack::dbg_el;
 use crate::qwen_forward::{
     original_serve_request::{ServeError, ServeRequest},

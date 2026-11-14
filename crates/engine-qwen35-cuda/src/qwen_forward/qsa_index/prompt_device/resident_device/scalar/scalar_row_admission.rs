@@ -1,5 +1,5 @@
-//! Methods of `ScalarHost`: `gather`, `select`.
-//! Methods of `ResidentQsaLayer`: `scalar_guards`, `check_scalar_prior`, `prepare_scalar`.
+//! Admission of one scalar row (target or MTP) on a resident QSA layer: host gather and block selection, the guards
+//! of the step, the lineage and the weights, and `prepare_scalar`, before any device work.
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding, NativeBatchWorkspace,

@@ -1,9 +1,11 @@
-//! Functions: `first_seed_reuse_enabled`, `needed_draft_predictions`, `window_limit`, `window_stage_error`.
-//! Split out of `mtp_decode` to keep its files under the line limit.
+//! Policy and bounds of an MTP decoder window: whether the first draft seed may be reused, how many draft predictions
+//! a window needs, its position limit, and how a cancelled stage maps to a window error. Reuse is on only with the
+//! adaptive expert policy and no numerical observer active. The seed already fills slot zero, so the bounds change
+//! speculative work only; verification and accepted-prefix limits are unchanged.
 
-use super::{Error, MoeWeightCache, MtpWindowError, Result};
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::batch_gpu;
+use super::{Error, MoeWeightCache, MtpWindowError, Result};
 
 // Only the selected adaptive policy, with numerical observer paths unchanged.
 pub(super) fn first_seed_reuse_enabled(cache: &MoeWeightCache<'_>) -> bool {

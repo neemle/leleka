@@ -1,5 +1,5 @@
-//! Groups the submodules `chain_construction_and_buffers`, `chain_projection_convolution`, `chain_readout_and_finish...
-//! Split out of `chain` to keep its files under the line limit.
+//! The step-local `Chain` of GDN stage products, split by phase: construction and buffers, scalar projection and
+//! convolution stages, readout and finish, and the one-drain row queue. All phases share the chain's private slots.
 
 use super::{
     BindingIdentity, CHANNELS, Cell, Chain, Context, DeviceBuffer, DeviceOperand, DeviceProduct, Error, GdnLayerInput,

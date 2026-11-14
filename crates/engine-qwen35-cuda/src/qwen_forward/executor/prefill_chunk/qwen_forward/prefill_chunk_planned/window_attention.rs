@@ -1,7 +1,13 @@
-//! STRA-338 size: the attention reads of one window of a prefill layer.
+//! The attention reads of one window of a prefill layer.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(test)]
+use super::QwenStepTxn;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::window_numeric;
+use super::{
+    ChunkEnv, ChunkRun, Error, GrStage, InjectedResidual, InputStage, LayerEntry, LayerId, MicroBank, QwenChunkTxn,
+    QwenForward, Result, Stage, chunk_diagnostic, prepare_layer_attention_micro, read_layer_attention,
+};
 use crate::qwen_forward::session::chunk::ChunkAttentionRow;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::{

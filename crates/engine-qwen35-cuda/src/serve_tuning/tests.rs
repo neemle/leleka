@@ -1,4 +1,8 @@
-use super::*;
+//! Pins run-time tuning: an empty or unknown document is refused, valid values apply and name the changed members,
+//! invalid values change nothing, the resident K/V window is accepted only at its value in force, the prefix cache
+//! can be switched off and on, and `describe` reports the engine's defaults.
+
+use super::{OriginalServeOptions, PrefixCacheOptions, PrefixTail, Tuning, describe};
 
 fn base() -> (OriginalServeOptions, u32) {
     let options = OriginalServeOptions {

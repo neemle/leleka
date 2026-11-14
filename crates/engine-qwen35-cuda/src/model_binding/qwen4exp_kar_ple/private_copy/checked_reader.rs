@@ -1,8 +1,9 @@
 //! Functions: `checked_reader`, `copy_exact`, `copy_exact_reporting`, `copy_buffer` and 1 more.
 //! Split out of `private_copy` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{COPY_BUFFER, InputBindingError, InputResult, IoPhase, LoadPhase, Read, Write, input_failure, report_io};
+#[cfg(not(target_os = "linux"))]
+use super::{File, Metadata, MetadataExt, OpenOptions, OpenOptionsExt, SOURCE_FLAGS, Seek, inode, phase_error};
 
 #[cfg(target_os = "macos")]
 pub(super) fn checked_reader(own: &OwnedCopy, bytes: u64) -> InputResult<File> {

@@ -1,5 +1,7 @@
-//! Methods of `Role`: `count`. Methods of `Transport`: `new`, `note`, `allocate`, `buffer` and 9 more.
-//! Implements `Drop for Transport`.
+//! The per-invocation `Transport` of the MTP expert stage: allocates, uploads, produces and reads back device buffers
+//! for one invocation, plus the routed expert Down and hidden steps. A product is accepted only with its exact role
+//! and current invocation owner; every buffer is released on close or drop, and the original quantizers run with
+//! their scales inspected before any dot.
 
 use super::{
     Cell, Context, DEVICE_PEAK, DeviceBuffer, Error, FF, Finite, K, N, Rc, Result, Role, Transport, download,

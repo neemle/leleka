@@ -1,5 +1,5 @@
-//! Methods of `GrScratch`: `new`, `new_identity`, `allocate_owned`, `buffer` and 5 more.
-//! Methods of `GrRead`: `ready`, `finish`. Implements `Drop for GrScratch`.
+//! GR scratch and failure diagnostics: the eagerly charged actor-owned scratch slot (11 device owners) that every GR
+//! read overwrites, its lease/finish, and the labelled aggregate diagnostics that reveal no tensor data.
 
 use super::{
     BindingIdentity, Cell, Context, DeviceBuffer, Error, GR_INJECT_BYTES, GR_OUTPUT_BYTES, GR_OWNED_DEVICE_BYTES,

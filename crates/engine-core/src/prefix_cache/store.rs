@@ -201,5 +201,4 @@ mod tests;
 mod decayed;
 mod policy_params_default;
 mod prefix_store;
-#[allow(unused_imports)]
 use decayed::decayed;

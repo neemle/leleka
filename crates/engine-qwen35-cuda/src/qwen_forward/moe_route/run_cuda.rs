@@ -1,5 +1,6 @@
-//! Functions: `logits_to_bytes`, `decode_route`, `release_route_buffers`, `run_cuda` and 1 more.
-//! Split out of `moe_route` to keep its files under the line limit.
+//! The fixed CUDA route operation: the 512 logits go to the device and the top-10 expert ids and weights come back.
+//! Explicit releases are part of success: a cleanup failure withholds the host result. Also maps driver errors to the
+//! closed runtime error categories.
 
 use super::{Context, DriverError, EXPERTS, Error, IDS_BYTES, LOGITS_BYTES, Result, SELECTED, Stage, WEIGHTS_BYTES};
 use leleka_cuda_driver::DeviceBuffer;

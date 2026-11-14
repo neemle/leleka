@@ -97,8 +97,6 @@ mod dense_slab_policy;
 mod workspaces;
 use workspaces::Workspaces;
 mod dense_weight_cache_methods;
-#[allow(unused_imports)]
 use dense_slab_policy::dense_slab_policy;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 use dense_slab_policy::startup_step;

@@ -1,7 +1,6 @@
-//! Tests of snapshot_tests by topic (moved out of the test file by STRA-338):
-//! layer_snapshots_are_byte_exact_across_formats_and_residency_modes, whole_session_snapshots_round_trip_exactly,
-//! validation_rejects_before_any_device_write_and_faults_are_fatal,
-//! checkpoint_save_restore_round_trips_through_host_memory ....
+//! Pins the snapshot contracts: layer and whole-session images are byte exact across formats and residency modes,
+//! validation rejects before any device write, checkpoints round-trip through host memory, and geometry, carve sizes,
+//! layouts and payload hashes match the Original's golden values.
 
 use super::{
     ConversationCheckpoint, ConversationKv, Fixture, HYBRID, HostMemory, IDX_BLOCK, IdxKind, KV_F16, KV_INT8, KV_Q4,

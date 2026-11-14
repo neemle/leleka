@@ -189,8 +189,6 @@ mod tests;
 mod clock_tests;
 
 mod prefix_config;
-#[allow(unused_imports)]
 use prefix_config::admission_reading;
-#[allow(unused_imports)]
 use prefix_config::lcp;
 mod prefix_serve;

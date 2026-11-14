@@ -1,5 +1,6 @@
-//! Methods of `GdnChunkDevice`: `new`, `empty`, `copy_history`, `take_prior_owners` and 16 more.
-//! Split out of `gdn_chunk_device_methods` to keep its files under the line limit.
+//! Construction and admission of a `GdnChunkDevice`: prior-state upload, verification pool, optional row queue.
+//! Validates that rows, batches and micro-windows are exactly the next rows of the chunk from the cursor.
+//! Nothing is mutated until a clean drain completes the step.
 
 use super::{
     BindingIdentity, CHUNK_DEVICE_CHARGE, Cell, ChunkEdge, Context, DenseWeightCache, DeviceBuffer, Error,

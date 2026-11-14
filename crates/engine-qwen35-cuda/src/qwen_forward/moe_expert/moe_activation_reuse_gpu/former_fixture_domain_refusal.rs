@@ -1,5 +1,6 @@
-//! Methods of `DomainFixture`: `build`, `release`.
-//! Functions: `hidden_extrema`, `former_fixture_domain_refusal`, `nonfinite_hidden_refused`, `late_nan_projection_re...
+//! Refusal cases of the retained Gate/Up proof: the fixture of a former domain failure, non-finite hidden values, a
+//! late NaN written by a real projection, a Down shape mismatch, and saturation. Each case must be refused by genuine
+//! native admission before the retained projection owner is published.
 
 use super::{
     Cell, Context, DeviceBuffer, DriverError, Error, FF, MatrixDims, MoeMatrixKind, N, compare_mlp, down_projection,

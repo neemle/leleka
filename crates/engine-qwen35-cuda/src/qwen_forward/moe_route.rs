@@ -93,32 +93,20 @@ mod projection_tests {
 }
 
 mod router_logits;
-#[allow(unused_imports)]
+#[cfg(test)]
 use router_logits::admit_projection_budget;
-#[allow(unused_imports)]
 pub(super) use router_logits::validate_activation;
 mod project_logits;
-#[allow(unused_imports)]
 use project_logits::RouterInput;
-#[allow(unused_imports)]
 use project_logits::binding_error;
-#[allow(unused_imports)]
+#[cfg(test)]
 use project_logits::collect_logits;
-#[allow(unused_imports)]
 use project_logits::project_logits;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 pub(super) use project_logits::route_batch_row;
-#[allow(unused_imports)]
 use project_logits::route_with;
-#[allow(unused_imports)]
-use project_logits::routed_from_raw;
-#[allow(unused_imports)]
 pub(super) use project_logits::validate_logits;
-#[allow(unused_imports)]
 use project_logits::validate_request;
 mod run_cuda;
-#[allow(unused_imports)]
 pub(super) use run_cuda::map_driver_error;
-#[allow(unused_imports)]
 use run_cuda::run_cuda;

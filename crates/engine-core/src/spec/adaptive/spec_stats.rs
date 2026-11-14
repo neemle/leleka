@@ -1,5 +1,5 @@
-//! Methods of `SpecStats`: `record`, `line`.
-//! Split out of `adaptive` to keep its files under the line limit.
+//! Per-round statistics of the adaptive policy (width, accepted rows, flags, milliseconds) and the one-line report
+//! printed from them.
 
 use super::{MAX_T, RoundFlags, SpecStats};
 

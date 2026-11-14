@@ -157,11 +157,9 @@ mod backend_measurement_sdet;
 
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/combined_prefix_numeric.rs"]
 mod combined_prefix_numeric;
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/combined_prefix_numeric_sdet.rs"]
 mod combined_prefix_numeric_sdet;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_serve_arms;
@@ -179,37 +177,30 @@ mod original_serve_smoke;
 mod original_serve_ttft;
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/singleload_proof.rs"]
 mod singleload_proof;
 
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/resident_mmq_model_proof.rs"]
 mod resident_mmq_model_proof;
 
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/native_resident_mmq_model_proof.rs"]
 mod native_resident_mmq_model_proof;
 
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/layer0_native_mmq_proof.rs"]
 mod layer0_native_mmq_proof;
 
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/combined_changed_boundary_proof.rs"]
 mod combined_changed_boundary_proof;
 
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
-#[path = "gpu_proofs/native_down_public_pair.rs"]
 mod native_down_public_pair;
 
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
-#[path = "gpu_proofs/native_down_candidate_only.rs"]
 mod native_down_candidate_only;
 
 #[cfg(test)]

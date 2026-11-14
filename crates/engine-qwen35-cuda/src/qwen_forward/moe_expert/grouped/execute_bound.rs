@@ -1,5 +1,7 @@
-//! Functions: `execute_bound`, `open_bound`, `finish_bound`, `is_extended_group` and 8 more.
-//! Split out of `grouped` to keep its files under the line limit.
+//! Entry of one chunk layer on the bound (cached-weight) path: admit and reserve device room, upload the row
+//! activations, prepare their Q8 owners, run the rows, then close every owner. Decides whether the rows run as sorted
+//! expert groups and opens the step-local Down scope; any failure marks the transport failed and the primary error
+//! wins over cleanup errors.
 
 use super::bound_rows::{BoundRows, DirectPacketInputs};
 use super::{

@@ -52,9 +52,7 @@ pub(in crate::qwen_forward) struct GrBatchRow {
 }
 
 mod gr_micro_input;
-#[allow(unused_imports)]
 pub(super) use gr_micro_input::micro_driver_error;
-#[allow(unused_imports)]
 pub(super) use gr_micro_input::save_micro_values;
 mod batch_inject;
 mod gr_stage;

@@ -1,7 +1,12 @@
-//! STRA-338 size: admission, transaction begin, input rows and output head of one prefill chunk.
+//! Admission, transaction begin, input rows and output head of one prefill chunk.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::window_numeric;
+use super::{
+    ChunkEnv, ChunkMoePolicy, ChunkOpening, Context, DenseWeightCache, Error, InjectedResidual, InputStage,
+    KarPleCache, ModelBinding, MoeWeightCache, OutputStage, PrefillChunkInputs, PrefillChunkPlan, QwenChunkTxn,
+    QwenForward, QwenSession, QwenStepTxn, Result, Stage, chunk_diagnostic,
+};
 
 /// The MMQ actor context, and the contexts of the recurrence and verification GDN owners when they are in use.
 type ChunkContexts<'ctx, 'driver> =

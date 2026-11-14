@@ -90,39 +90,17 @@ mod reuse_gpu_tests;
 mod tests;
 
 mod attention_stage;
-#[allow(unused_imports)]
 pub(super) use attention_stage::produce_kv_cell;
 mod attention_transport;
-#[allow(unused_imports)]
 use attention_transport::attend_retained;
-#[allow(unused_imports)]
 use attention_transport::attend_ring_retained;
-#[allow(unused_imports)]
 use attention_transport::attention_driver_error;
-#[allow(unused_imports)]
 use attention_transport::close_transport;
-#[allow(unused_imports)]
 use attention_transport::gate_retained;
-#[allow(unused_imports)]
-use attention_transport::note_transport;
-#[allow(unused_imports)]
 use attention_transport::release_transport;
-#[allow(unused_imports)]
-use attention_transport::upload_transport;
-#[allow(unused_imports)]
-use attention_transport::upload_transport_f32;
 mod dense_geometry;
-#[allow(unused_imports)]
-use dense_geometry::apply_gate;
-#[allow(unused_imports)]
-use dense_geometry::attend;
-#[allow(unused_imports)]
 use dense_geometry::geometry;
-#[allow(unused_imports)]
 use dense_geometry::norm_rope;
-#[allow(unused_imports)]
 use dense_geometry::pack_kv;
-#[allow(unused_imports)]
 use dense_geometry::split;
-#[allow(unused_imports)]
 use dense_geometry::validate_window;

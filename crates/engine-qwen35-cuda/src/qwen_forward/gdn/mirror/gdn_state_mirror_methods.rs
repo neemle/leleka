@@ -1,5 +1,4 @@
-//! Groups the submodules `state_mirror_compute_and_admit`, `state_mirror_publish_and_close`.
-//! Split out of `mirror` to keep its files under the line limit.
+//! The `GdnStateMirror` methods by phase: construction, admission and compute, then publish, adopt and close.
 
 use super::{
     BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, GdnStateMirror,

@@ -1,5 +1,5 @@
-//! Methods of `ActiveLease`: `validate`, `refuse`. Methods of `VerifiedRow`: `history`, `validate`.
-//! Functions: `compute_row`.
+//! One verified GDN row of MTP verification: the recurrence compute over the workspace buffers, plus the checks
+//! of the active lease and of a saved `VerifiedRow`. A refused lease invalidates every row minted under it.
 
 use super::{
     ActiveLease, BindingIdentity, Context, Error, GdnStateFiniteGuard, HISTORY_ELEMENTS, LayerId, Rc, Result,

@@ -1,5 +1,6 @@
-//! Methods of `AttendBuffers`: `upload`, `launch`.
-//! Functions: `decode_selected_cached`, `attend_selected`, `settle_retained`, `attend_retained` and 8 more.
+//! QSA attention over the selected cells with the retained device cache: upload query, keys and values, launch the
+//! attend kernel, read the output back whole and gate it. The finite boundary stays before gating, so the gate
+//! cannot mask a bad value; a failed launch or cleanup marks the shared fence failed.
 
 use super::{
     Cell, Context, DenseWeightCache, DeviceBuffer, Error, ModelBinding, Q, QsaAttendBuffers, QsaAttended, QsaGated,

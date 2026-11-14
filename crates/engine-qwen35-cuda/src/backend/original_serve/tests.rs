@@ -1,6 +1,8 @@
-//! Unit tests of `original_serve`.
+//! Pins the Original-path selection and options: modes parse and print symmetrically, `Auto` takes the Original path
+//! only when everything is sealed and fed, explicit `Original` never falls back and names what is missing, `Preview`
+//! is never overridden, option bounds, the conversation-cache defaults, and the eight-cell slack of the fit test.
 
-use super::*;
+use super::{ConfigFacts, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PathBuf, choose, context_fits};
 
 fn facts() -> ConfigFacts {
     ConfigFacts {

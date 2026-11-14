@@ -1,5 +1,6 @@
-//! Methods of `RowFactory`: `row`.
-//! Functions: `check_inputs`, `check_row`, `check_successor`, `gdn_matrix_of` and 8 more. Defines `RowFactory`.
+//! Q6_K projection of attention input columns (GDN QKV or a QSA role) for a run of consecutive rows: validates that
+//! every input is a certified attention input of its layer, then projects and returns rows on the host or retained
+//! on the device (GDN QKV only).
 
 use super::{
     Cell, ColumnKey, ColumnTarget, Context, DenseWeightCache, DeviceBuffer, Error, GdnMatrixKind, GdnMatrixRole,

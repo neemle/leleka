@@ -1,6 +1,11 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the draft state rules: first-seed restore keeps the real snapshot and rolls back to the original, a coupled
+//! refusal never re-mints or mutates, ring operations need the exact parent epoch and branch, and a new pending
+//! token, epoch or residual is refused atomically. Metadata and lineage only, not a CUDA or numerical proof.
 
-use super::*;
+use super::{
+    BindingIdentity, Cell, CellPair, DenseKv, Dimension, Error, HALF_ROW, MtpCheckpoint, MtpFrame, MtpSession,
+    Position, Rc, TokenId, Weak, first_seed_retained_charge, validate_half,
+};
 use crate::qwen_forward::session::QwenSession;
 fn draft() -> (MtpSession, MtpFrame) {
     let binding = BindingIdentity::test_identity();

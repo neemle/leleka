@@ -1,5 +1,5 @@
-//! Methods of `ReplayedRequest`: `new`. Methods of `World`: `read_plan`, `request`.
-//! Implements `SessionDevice for SimDevice`.
+//! The simulated world of the manager tests: `SimDevice` as a `SessionDevice`, the small model geometry, the
+//! `World` that replays requests (reading a prompt plan into device state) and the chat and token generators.
 
 use super::{
     ConversationImageKey, ConversationManager, ConversationOptions, DeviceEngine, Fixture, FixtureGeometry, GIB,

@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `with_integer_mmq_triplet`, `triplet_fill`, `triplet_owners`, `triplet_admit` and 16...
-//! Functions: `read_triplet`. Defines `TripletAccounting`, `TripletPlan`.
+//! Triplet access to the MMQ weights: plans a gate/up/down request, fills only what is missing under room and slot
+//! admission, uploads whole triplets and publishes them after driver completion with no fallible step after the
+//! first insert. A full hit allocates and uploads nothing.
 
 use super::{
     BoundExpert, EncodedWeight, Entry, Error, MmqFormat, MmqWeights, ModelBinding, MoeExpertSelection,

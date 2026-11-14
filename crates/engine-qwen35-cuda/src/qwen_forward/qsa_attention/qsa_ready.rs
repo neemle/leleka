@@ -1,5 +1,6 @@
-//! Methods of `QsaReady`: `identity`, `output`, `validate_origin`.
-//! Methods of `QsaAttentionStage`: `decode_native`, `complete_native`, `decode`, `decode_selected` and 4 more.
+//! `QsaReady` (the output of one attention layer step) and the `QsaAttentionStage` decode entry points: native decode
+//! on the device, the selected-cache path and the uncached host path. Only the native completion reaches the pending
+//! journal; the joint transaction still owns publication.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{

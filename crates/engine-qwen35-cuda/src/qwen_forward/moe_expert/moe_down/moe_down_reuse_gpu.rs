@@ -44,17 +44,10 @@ mod pair;
 use down_reuse_refusal_rig::Rig;
 use pair::Env;
 mod exact;
-#[allow(unused_imports)]
 use exact::down_weights;
-#[allow(unused_imports)]
 use exact::exact;
-#[allow(unused_imports)]
 use exact::original_down;
-#[allow(unused_imports)]
 use exact::project;
-#[allow(unused_imports)]
 use exact::refused;
-#[allow(unused_imports)]
 use exact::retained;
-#[allow(unused_imports)]
 use exact::scalar_weights;

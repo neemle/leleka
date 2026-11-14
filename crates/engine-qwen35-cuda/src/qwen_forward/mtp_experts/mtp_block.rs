@@ -1,5 +1,7 @@
-//! Methods of `MtpBlock`: `frame`, `output`. Methods of `MtpExpertStage`: `run`, `run_checked`.
-//! Functions: `admit_input`, `route_mixed`, `compose_bound`, `moe_driver_error` and 1 more.
+//! Entry of the draft MoE block: `MtpExpertStage::run` routes the mixed row and composes the routed and shared
+//! experts into a pending `MtpBlock`. All fixed dense roles are admitted before the first model row or CUDA call. The
+//! composed device products live only in the current frame-bound invocation, so none escapes to a later draft
+//! position or rollback epoch.
 
 use super::mtp_expert_transport::SelectedRoute;
 use super::{

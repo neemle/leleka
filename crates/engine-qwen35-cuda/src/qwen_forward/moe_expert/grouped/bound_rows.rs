@@ -1,5 +1,7 @@
 //! The uploaded rows of one chunk and their ungrouped/grouped execution (STRA-338 size: extract-method only).
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::direct_gpu;
 use super::direct_packets_fns::PacketRun;
 use super::finish_shared_with::RowTail;
 use super::{
@@ -8,8 +10,6 @@ use super::{
     TransportBuffer, adaptive, execute_cuda_cached, finish_shared, grouped_pairs, project_group, prompt_finish,
     use_direct_packets, uses_adaptive,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::direct_gpu;
 
 /// The uploaded rows of one chunk: activations and Q8 owners all alive for the whole execution.
 pub(super) struct BoundRows<'a, 'ctx> {

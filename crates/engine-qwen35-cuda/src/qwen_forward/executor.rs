@@ -77,7 +77,6 @@ pub(crate) struct QwenForward;
 mod tests;
 
 mod prefill_step_product;
-#[allow(unused_imports)]
 use prefill_step_product::diagnose;
 mod qwen_forward;
 mod read_layer_attention;
@@ -85,15 +84,11 @@ mod step_layers;
 mod step_request;
 mod step_residual_capture;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 use read_layer_attention::LayerEntry;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 use read_layer_attention::prepare_layer_attention_micro;
-#[allow(unused_imports)]
 use read_layer_attention::read_layer_attention;
-#[allow(unused_imports)]
+#[cfg(test)]
 use read_layer_attention::validate_descriptors;
-#[allow(unused_imports)]
 use read_layer_attention::validate_layer_plan;
 pub(crate) use step_request::{StepCaches, StepPurpose, StepRequest};

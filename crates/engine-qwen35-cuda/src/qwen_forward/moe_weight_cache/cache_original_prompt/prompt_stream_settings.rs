@@ -1,5 +1,6 @@
-//! Functions: `prompt_stream_settings`, `native_format`, `span_cache_enabled`, `set_span_cache_override`.
-//! Split out of `cache_original_prompt` to keep its files under the line limit.
+//! Settings of the prompt expert stream and span cache: whether a prefill chunk copies every expert of every layer
+//! through an issuer thread or uses the per-layer copy ring, and the per-arm overrides the replay harness sets.
+//! Also maps a descriptor's raw kind to its native format.
 
 use super::{Error, GdnNativeFormat, MoeWeightDescriptor, PREFILL_STREAM_OVERRIDE, Result, SPAN_CACHE_OVERRIDE};
 

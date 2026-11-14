@@ -1,8 +1,15 @@
-//! Methods of `InputReady`: `test_fixture`. Methods of `PleOwner`: `new`, `matches`.
-//! Functions: `gather_rows`, `binding_error`.
+//! The PLE history state of a session: PlePrior (the nine-slot history before a step), PlePending and PleReady (a
+//! step in flight), plus the head-major gather of the sixteen PLE rows of one token.
+//! Kept apart from input_stage so the history types can be checked and advanced without the input stage's callers.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Dimension, EMBEDDING_VALUES, Error, GrRole, InjectedResidual, InputBindingError, InputError,
+    LayerId, ModelBinding, PLE_HC, PLE_HISTORY, PLE_ROW_VALUES, PleMicroBatchReady, PleMicroInput, PleOwner,
+    PlePending, PlePrior, PleReady, PleState, Position, QwenStepTxn, Rc, Result, Stage, TokenLayer, ple_values,
+    ple_zeros,
+};
+#[cfg(test)]
+use super::{InputReady, ResidualStreams, TokenId};
 
 pub(super) fn gather_rows(
     rows: &[u64; 16],

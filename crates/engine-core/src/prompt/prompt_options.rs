@@ -1,5 +1,5 @@
-//! Methods of `PromptOptions`: `original_mode17`.
-//! Methods of `PromptPlan`: `new_in_context`, `new`, `prompt`, `next_segment` and 1 more.
+//! Prompt planning of the Original serve path: the options and capacity choice (auto ladder, cache-slot loan), the
+//! validity checks, the `PromptPlan` iterator that cuts a prompt into segments, and `drive`, which runs a plan.
 
 use super::{
     DriveError, DriveSummary, PlanError, PlanLimits, PromptAction, PromptOptions, PromptPath, PromptPlan, PromptRunner,

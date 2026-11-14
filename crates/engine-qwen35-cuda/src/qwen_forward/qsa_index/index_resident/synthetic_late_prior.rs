@@ -1,8 +1,7 @@
-//! Functions: `synthetic_late_prior`, `synthetic_late_prior_for`.
-//! Split out of `index_resident` to keep its files under the line limit.
+//! Test fixture: a `QsaPrior` of one zeroed KV page at a late position, bound to a given or test identity.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(test)]
+use super::{BindingIdentity, Directory, KvPage, LayerId, PAGE, QsaOwner, QsaPrior, Rc, State};
 
 #[cfg(test)]
 pub(super) fn synthetic_late_prior(position: u64) -> QsaPrior {

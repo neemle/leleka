@@ -1,5 +1,6 @@
-//! Methods of `OriginalMtpFullOwner`: `validate`, `actor_mut`, `actor`, `close` and 1 more.
-//! Implements `Drop for OriginalMtpFullOwner`. Functions: `driver_error`.
+//! Access and teardown of `OriginalMtpFullOwner`: the validated, exclusive loan of its MTP actor, a read-only actor
+//! view, and close. The actor drains its stream and closes the drafter before the retained weights it holds are
+//! released, in the source order. No mutable ring reference escapes the owner, and drop closes best-effort.
 
 use super::{Context, Error, ModelBinding, OriginalMtpActor, OriginalMtpFullOwner, Result, Stage};
 

@@ -1,12 +1,12 @@
 //! The composition of one PLE row: project key and value, gate, normalise, convolve the history and finish the
 //! residual streams. Separate from `ple_transport`, which holds the transport and its row types.
 
+#[cfg(test)]
+use super::ObservedOutput;
 use super::{
     Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PLE_HC, PLE_HISTORY, PleCandidate, PleRows, Rc,
     Result, Role, Transport, admit, at, ple_driver_error, ple_values,
 };
-#[cfg(test)]
-use super::ObservedOutput;
 use leleka_cuda_driver::PleClosedWeights;
 
 pub(super) fn compose_inner(

@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `routed_output_owner`, `uses_mapped_expert_source`, `ephemeral_routed_owner`, `route...
-//! Functions: `triplet_keys`, `adaptive_raw_triplet`.
+//! The routed-expert owners of the MoE cache and the loans through them: output owner, ephemeral owner, resident
+//! queue, CPU miss owner, and the Strata adaptive row observation, window completion and polling. The callbacks lend
+//! whole triplet buffers read-only; no fill, poll or mutable cache access happens while a loan is held.
 
 use super::{
     CachedMoeMatrix, Context, DeviceBuffer, Error, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,

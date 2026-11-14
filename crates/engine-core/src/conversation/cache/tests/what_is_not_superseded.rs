@@ -1,6 +1,5 @@
-//! Tests of `tests` by topic: what_is_not_superseded,
-//! disabled_caches_store_nothing, take_out_of_range_is_none_and_prefix_len_is_generic_over_token_types,
-//! struct_sizes_match_the_64_bit_original_layout.
+//! Pins what the cache must NOT treat as superseded (other conversations sharing only a root, a different steering
+//! mode, entries without checkpoints), plus the disabled-cache, out-of-range `take` and struct-layout edge cases.
 
 use super::{
     A, B, ConversationCache, ConversationCheckpoint, ConversationImageKey, ConversationKv, SavedConversation, cp,

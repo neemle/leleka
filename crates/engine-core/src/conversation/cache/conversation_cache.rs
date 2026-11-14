@@ -1,5 +1,6 @@
-//! Methods of `ConversationCache`: `new`, `enabled`, `budget`, `slots` and 15 more. Functions: `deepest_key`.
-//! Split out of `cache` to keep its files under the line limit.
+//! Behaviour of the parked-conversation cache: byte and slot accounting, the retained K/V reuse buffers, best-prefix
+//! lookup, making room by eviction, removal of superseded copies and `put`.
+//! Pure CPU policy; the types and the `ParkedConversation` trait it works on are in the parent `cache` module.
 
 use super::{
     CheckpointKey, ConversationCache, ConversationImageKey, ConversationKv, ConversationKvReuse, Match,

@@ -1,5 +1,7 @@
-//! Functions: `admit_final_inputs`, `finalize`, `finalize_checked`, `final_matrix` and 7 more.
-//! Defines `FinalStageInputs`.
+//! Final chain of the MTP draft step: the MTP block output and MLP streams are normalized, gated and injected into
+//! the draft's final mixed row (`MtpDraftFinal`). Frame, finiteness and dense-shape admission precede any launch. The
+//! legacy host-transfer chain stays as the numerical baseline that the retained chain is proved against, never as a
+//! fallback.
 
 use super::{
     Cell, Context, Error, FINAL_PEAK, H, ModelBinding, MoeWeightCache, MtpBlock, MtpDraftFinal, MtpFinalMixed, MtpKind,

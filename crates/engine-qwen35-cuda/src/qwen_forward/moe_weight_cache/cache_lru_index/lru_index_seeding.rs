@@ -1,5 +1,6 @@
-//! Methods of `LruIndex`: `seed_existing`, `is_pristine`, `load_seed`, `seed_insert` and 5 more.
-//! Split out of `cache_lru_index` to keep its files under the line limit.
+//! Seeding of an empty `LruIndex` from entries that already exist on the device: used by constructors that fill the
+//! cache before it is published. A refused seed restores the empty state, and `matches_existing` lets a test prove
+//! the index equals the actual owners.
 
 use super::{ABSENT, Error, LruIndex, MAX_KEYS, MoeWeightDescriptor, Node, Result, slot};
 

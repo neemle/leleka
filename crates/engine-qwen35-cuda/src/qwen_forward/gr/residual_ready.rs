@@ -1,5 +1,5 @@
-//! Methods of `ResidualReady`: `oracle_inject`, `validate_origin`, `identity`, `streams` and 1 more.
-//! Methods of `InjectedResidual`: `from_candidates`, `validate_origin`, `identity`, `streams`.
+//! Accessors of the GR capabilities: `ResidualReady` (a read result with mixed values and streams) and
+//! `InjectedResidual` (streams after injection). Each can be checked for binding and role origin.
 
 use super::{BindingIdentity, Error, GrRole, InjectedResidual, ResidualReady, Result, TokenLayer, validate_streams};
 

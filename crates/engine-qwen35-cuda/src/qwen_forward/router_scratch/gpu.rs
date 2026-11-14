@@ -1,9 +1,8 @@
 //! Synthetic numerical storage proof only; no model binding or source product is fabricated.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::{
-    Bf16ProjectionShape, BindingIdentity, Cell, Context, DeviceBuffer, EXTENTS, Error, GrRole, MATRIX_BYTES, RESERVE,
-    ROUTER_BYTES, Rc, RefMut, ResidualReady, Result, RouterBuffers, TokenLayer, map_driver_error, validate_activation,
-    validate_logits,
+    Bf16ProjectionShape, Cell, Context, DeviceBuffer, EXTENTS, Error, MATRIX_BYTES, RESERVE, ROUTER_BYTES, Rc, Result,
+    RouterBuffers, map_driver_error, validate_activation, validate_logits,
 };
 use leleka_cuda_driver::Driver;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -101,32 +100,15 @@ fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
 }
 
 mod report;
-#[allow(unused_imports)]
 use report::activation;
-#[allow(unused_imports)]
 use report::candidate;
-#[allow(unused_imports)]
 use report::close_all;
-#[allow(unused_imports)]
 use report::finish;
-#[allow(unused_imports)]
-use report::float_bytes;
-#[allow(unused_imports)]
 use report::healthy;
-#[allow(unused_imports)]
 use report::matrix_bytes;
-#[allow(unused_imports)]
 use report::original;
-#[allow(unused_imports)]
 use report::original_project;
-#[allow(unused_imports)]
 use report::original_route;
-#[allow(unused_imports)]
 use report::snapshot;
-#[allow(unused_imports)]
-use report::valid_product;
 mod valid_reset;
-#[allow(unused_imports)]
 use valid_reset::numeric;
-#[allow(unused_imports)]
-use valid_reset::valid_reset;
