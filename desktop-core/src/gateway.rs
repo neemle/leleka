@@ -78,12 +78,8 @@ struct Terminal {
     response_id: Option<String>,
 }
 
-mod secret;
-#[allow(unused_imports)]
-pub use secret::*;
+mod pool_gateway;
+use pool_gateway::*;
 mod in_flight;
-#[allow(unused_imports)]
-pub use in_flight::*;
 mod responses;
-#[allow(unused_imports)]
 pub use responses::*;

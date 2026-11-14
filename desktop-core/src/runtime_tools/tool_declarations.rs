@@ -1,5 +1,6 @@
-//! Functions: `fields`, `optional_text`, `local_refs`, `add_identity` and 1 more.
-//! Split out of `runtime_tools` to keep its files under the line limit.
+//! Validation of the tool declarations in a request: only allowed JSON fields, text and boolean field types,
+//! parameter schemas that reference only themselves, and the registration of each function or custom tool under its
+//! flattened name. Kept apart from history replay and policy because it only inspects declarations.
 
 use super::{HashMap, Identity, TOOL_LIMIT, Value, alias};
 

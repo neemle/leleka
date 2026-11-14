@@ -1,5 +1,6 @@
-//! Methods of `Profile`: `validate`, `identity_ok`, `capabilities_ok`, `model_ok` and 4 more.
-//! Methods of `Manager`: `new`, `with_journal`, `durable`, `state` and 2 more. Implements `Drop for Owner`.
+//! The trusted worker `Profile` (validation of its identity, capabilities, model, process and endpoint, and the
+//! gateway configuration derived from it) and the `Manager` that accepts worker commands: it replays them against the
+//! journal, enforces the history capacity, reports the worker state, and aborts the owner task on drop.
 
 use super::{
     Arc, BTreeMap, Child, Duration, Entries, Gateway, History, IpAddr, Journal, Manager, Mutex, Owner, Profile,

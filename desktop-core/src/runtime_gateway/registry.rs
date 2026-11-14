@@ -1,5 +1,5 @@
-//! Methods of `Config`: `read`, `credential`, `validate`, `check_shape` and 2 more.
-//! Methods of `Registry`: `new`, `authorized`, `observe`, `refresh` and 1 more.
+//! The runtime gateway registry and its configuration: reading and validating the member list, reading the bearer
+//! token from the environment, bearer authorization, observing each member's snapshot, and the HTTP router.
 
 use super::{
     Arc, Bytes, Config, ConstantTimeEq, Control, DefaultBodyLimit, HashSet, HeaderMap, Inner, IntoResponse, Json,
@@ -11,7 +11,7 @@ pub(super) fn credential(name: &str) -> Result<String, String> {
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err("invalid_credential_name".into());
     }
-    let token = std::env::var(name).map_err(|_| "missing_credential")?;
+    let token = crate::env_settings::credential(name).ok_or("missing_credential")?;
     if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| (0x21..=0x7e).contains(&b))
     {
         return Err("invalid_credential".into());

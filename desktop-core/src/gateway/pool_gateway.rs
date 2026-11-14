@@ -1,5 +1,6 @@
-//! Methods of `Gateway`: `dispatch`, `ready_catalog`, `new`, `with_token` and 7 more.
-//! Functions: `secret`, `error`, `models`, `status` and 6 more.
+//! The pool `Gateway` itself: building it from a `Config` (bearer token and upstream tokens read from the environment,
+//! checks of limits, endpoints and aliases), bearer authorization, the catalog of ready models, the response-owner
+//! memory, and the `/v1/models` and `/status` handlers.
 
 use super::{
     Arc, Bytes, Config, ConstantTimeEq, DefaultBodyLimit, Duration, Gateway, HashSet, HeaderMap, Inner, IntoResponse,
@@ -11,7 +12,7 @@ pub(super) fn secret(name: &str) -> Result<String, String> {
     if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
         return Err("invalid credential environment name".into());
     }
-    let value = std::env::var(name).map_err(|_| "credential environment variable is missing")?;
+    let value = crate::env_settings::credential(name).ok_or("credential environment variable is missing")?;
     if value.len() < 16 || value.len() > 4096 || value.bytes().any(|c| c.is_ascii_control()) {
         return Err("credential must contain 16..4096 non-control bytes".into());
     }

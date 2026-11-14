@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the runtime RPC server, grouped by topic: authentication, epoch and capacity bounds, the generation
+//! lifecycle (client loss, missing terminal, request ledger), and load deduplication, with their shared fixtures.
 
 mod auth_and_capacity;
 mod fixtures;

@@ -1,5 +1,6 @@
-//! Functions: `buffered_tool_generation`, `next_tool_payload`, `append_tool_text`, `finish_tool_terminal` and 8 more.
-//! Defines `ToolOutcome`, `ToolDispatch`.
+//! The tool-call path of the runtime gateway: a generation is read to its end (text, usage, terminal), validated as
+//! tool calls, retried once when nothing of it was published, and answered as one JSON body or one event stream.
+//! Separate from the text path because tool output must be complete and valid before any of it is shown to the client.
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 

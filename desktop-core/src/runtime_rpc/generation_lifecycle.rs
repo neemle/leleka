@@ -1,5 +1,6 @@
-//! Implements `Drop for LifecycleGuard`, `Drop for AcceptanceGuard` and 2 more.
-//! Functions: `clear_active`, `close_admission`, `refresh_capabilities`, `cancel_detached` and 9 more.
+//! The life of one generation in the runtime RPC server: the guards that release the slot or close admission when a
+//! caller disappears, cancel-and-drain, the settle rule (the slot is released only for a terminal the backend really
+//! sent), and the pump that turns backend events into bounded gRPC frames.
 
 use super::{
     AcceptanceGuard, Arc, Context, FRAME_LIMIT, GenerationResponse, Inner, LifecycleGuard, Message, Pin, Poll, Status,

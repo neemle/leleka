@@ -1,6 +1,8 @@
-//! Methods of `History`: `persist`, `update`.
-//! Methods of `Owner`: `command`, `write_command_status`, `run_worker_command`, `tick`.
+//! The worker process of the managed profile: the restricted command and environment it is launched with, start (wait
+//! until its health endpoint answers) and stop, and the owner task that runs queued start and stop commands, watches
+//! for a child that exited, and writes each command's outcome to the operation history.
 
+use crate::clock::{Clock, RuntimeClock};
 use super::{
     Child, Command, Duration, Gateway, History, Profile, Records, Stdio, WorkerCommand, WorkerOperation, WorkerState,
     healthy, mpsc, state, terminate, watch,
@@ -30,7 +32,7 @@ fn worker_command(profile: &Profile, gateway: &Gateway) -> Command {
     let mut command = Command::new(&profile.executable);
     command.args(&profile.args).env_clear();
     for key in INHERITED_ENVIRONMENT {
-        if let Some(value) = std::env::var_os(key) {
+        if let Some(value) = crate::env_settings::inherited_variable(key) {
             // Even a nonstandard token variable must not leak through the allowlist.
             if !gateway.matches_credential(&value.to_string_lossy()) {
                 command.env(key, value);
@@ -58,8 +60,8 @@ async fn await_ready(
     client: &reqwest::Client,
 ) -> Result<(), &'static str> {
     let OwnedChild { child, pid } = owned;
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(profile.startup_timeout_ms);
-    while tokio::time::Instant::now() < deadline {
+    let deadline = RuntimeClock.now() + Duration::from_millis(profile.startup_timeout_ms);
+    while RuntimeClock.now() < deadline {
         if exited(child.as_mut().unwrap())? {
             *child = None;
             return Err("worker_exited");
@@ -137,9 +139,9 @@ pub(super) async fn stop(
         child.as_ref().and_then(Child::id).unwrap_or(0),
         "",
     );
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(grace as u64);
+    let deadline = RuntimeClock.now() + Duration::from_millis(grace as u64);
     while !gateway.idle() {
-        if tokio::time::Instant::now() >= deadline {
+        if RuntimeClock.now() >= deadline {
             return Err("drain_timeout");
         }
         tokio::time::sleep(Duration::from_millis(25)).await;

@@ -1,5 +1,6 @@
-//! Functions: `load`, `explicit_mode`, `pinned_descriptor`, `load_request` and 15 more. Defines `Owned`.
-//! Split out of `runtime_gateway` to keep its files under the line limit.
+//! The model control endpoints of the runtime gateway (load, unload, operation lookup, model catalog, status) and the
+//! rendering of a Responses request body into a prompt, output cap and sampling for the runtime. Separate from
+//! the response flow because these requests change or report the loaded model rather than generate text.
 
 use super::{
     Bytes, Control, Effort, FixedPoint, HeaderMap, IntoResponse, Json, Message, Registry, Response, Role, State,

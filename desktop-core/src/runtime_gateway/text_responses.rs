@@ -1,5 +1,6 @@
-//! Methods of `Trace`: `beginning`, `interrupted`, `event`, `frame` and 4 more.
-//! Functions: `response_value`, `accepted`, `responses`, `open_generation` and 7 more.
+//! The `/v1/responses` text path of the runtime gateway: opens a generation on the ready member and answers it as a
+//! Responses JSON object or as the event stream (`Trace` numbers the events and keeps the one-terminal rule). Requests
+//! that declare tools are handed to the tool path.
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 

@@ -1,5 +1,6 @@
-//! Functions: `lock`, `uuid`, `backend_status`, `bounded` and 8 more.
-//! Split out of `runtime_rpc` to keep its files under the line limit.
+//! Server state helpers of the runtime RPC: mutex locking that maps poisoning to a status, request checks (uuid, size
+//! bound, epoch fence), mapping of backend errors to gRPC statuses, operation digests, and building and publishing the
+//! state snapshot that watchers receive.
 
 use super::{
     Digest, Inner, Message, Mutex, PROTOCOL_VERSION, Sha256, State, Status, Uuid, api, capabilities_to_proto,

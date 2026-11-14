@@ -1,5 +1,5 @@
-//! Functions: `event_to_proto`, `terminal_to_proto`, `error_code_name`.
-//! Split out of `runtime_rpc` to keep its files under the line limit.
+//! Conversion of backend generation events (text, tool-call deltas, usage, terminal and its error code) into the
+//! protobuf payload of a generation frame sent to the gateway.
 
 use super::{api, proto, usage_to_proto};
 
