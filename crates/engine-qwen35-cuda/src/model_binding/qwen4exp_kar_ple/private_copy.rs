@@ -289,7 +289,7 @@ use inode::diagnostic;
 pub(super) use inode::freeze;
 #[cfg(target_os = "macos")]
 pub(super) use inode::freeze;
-#[cfg(target_os = "macos")]
+#[cfg(any(test, target_os = "macos"))]
 use inode::inode;
 pub(super) use inode::open_regular;
 #[cfg(target_os = "macos")]
