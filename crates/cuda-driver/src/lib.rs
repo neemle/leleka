@@ -91,7 +91,6 @@ pub mod experimental;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub mod experimental_gpu;
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "experimental_gpu_smoke.rs"]
 mod experimental_gpu_smoke;
 pub mod kar_decode_levels;
 // Closed driver programs for native_flash_attn / s_gemv_legacy / device_poison: pins, entry signatures, argument slots
@@ -100,12 +99,10 @@ pub mod closed_kernels;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub mod closed_kernels_gpu;
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "closed_kernels_gpu_smoke.rs"]
 mod closed_kernels_gpu_smoke;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub mod kar_decode_levels_gpu;
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "kar_decode_levels_gpu_smoke.rs"]
 mod kar_decode_levels_gpu_smoke;
 #[cfg(all(
     test,
@@ -117,15 +114,12 @@ mod original_prefill_schedule_crosscheck;
 // Model-free stress of DMA out of a read-only file mapping that is page-locked in place, under working-set trimming
 // (Windows only).
 #[cfg(all(test, windows, feature = "cuda-driver", target_pointer_width = "64"))]
-#[path = "mapped_file_dma_stress_gpu.rs"]
 mod mapped_file_dma_stress_gpu;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "moe_down_pack_gpu.rs"]
 mod moe_down_pack_gpu_tests;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "ple_value_full_gpu.rs"]
 mod ple_value_full_gpu_tests;
 
 #[cfg(test)]
@@ -155,7 +149,6 @@ pub mod q6_layer_preview;
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
-#[path = "grouped_down_columns_gpu.rs"]
 mod grouped_down_columns_gpu;
 
 // Separately selected asynchronous owned-copy adapter; original APIs unchanged.
@@ -166,7 +159,6 @@ mod async_owned_copy;
 mod refill_batch_copy;
 pub use refill_batch_copy::RefillBatchReport;
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "refill_batch_copy_gpu.rs"]
 mod refill_batch_copy_gpu;
 
 // Explicit experimental resident pipeline; original entry bodies remain unchanged.

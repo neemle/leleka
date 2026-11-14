@@ -100,7 +100,6 @@ pub struct OriginalStagerCompleted<'ctx> {
     stream: OriginalGpuStream<'ctx>,
 }
 
-#[path = "original_stream_all.rs"]
 mod stream_all;
 pub use stream_all::{
     OriginalStreamAll, OriginalStreamAllCompleted, OriginalStreamAllForward, OriginalStreamAllOptions,

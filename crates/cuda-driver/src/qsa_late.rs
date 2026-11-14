@@ -141,5 +141,4 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "qsa_late_gpu.rs"]
 mod gpu_tests;

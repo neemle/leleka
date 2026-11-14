@@ -68,7 +68,6 @@ enum Command {
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
-#[path = "routed_resident_queue_gpu.rs"]
 mod gpu;
 
 mod compose_phases;

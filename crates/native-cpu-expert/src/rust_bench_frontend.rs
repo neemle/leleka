@@ -10,9 +10,7 @@ use std::{
     ffi::{CString, c_char, c_int, c_void},
     time::Instant,
 };
-#[path = "rust_bench_gpu.rs"]
 pub mod gpu;
-#[path = "rust_bench_model.rs"]
 mod model;
 use gpu::ParityGpu;
 unsafe extern "C" {

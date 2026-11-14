@@ -77,13 +77,8 @@ fn nested(primary: Error, secondary: Error) -> Error {
     Error::Multiple { primary: Box::new(primary), secondary: Box::new(secondary) }
 }
 
-#[path = "tests/full_s2_bank_extent.rs"]
 mod full_s2_bank_extent;
-#[path = "tests/moe_new_preflight_requires_exact.rs"]
 mod moe_new_preflight_requires_exact;
-#[path = "tests/qsa_new_slots_keep_atomic.rs"]
 mod qsa_new_slots_keep_atomic;
-#[path = "tests/qwen_actual_owner_poison_missing.rs"]
 mod qwen_actual_owner_poison_missing;
-#[path = "tests/qwen_attempted_launch_always_syncs.rs"]
 mod qwen_attempted_launch_always_syncs;

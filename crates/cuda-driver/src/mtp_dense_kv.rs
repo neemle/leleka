@@ -167,11 +167,9 @@ mod tests {
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "mtp_dense_kv_ring_gpu.rs"]
 mod gpu_tests;
 
 // Separate literal Original INT8 drafter; the historical F16 owner stays unchanged.
-#[path = "mtp_original_int8.rs"]
 mod original_int8;
 pub use original_int8::MTP_ORIGINAL_WINDOW;
 pub(crate) use original_int8::session_assets_sealed;

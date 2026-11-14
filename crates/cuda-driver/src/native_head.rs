@@ -1,9 +1,7 @@
 //! Literal Original compressed NativeHead/NativeEmbed and verification head banks.
 //! These are actual numerical owners, never session or accepted-prefix certificates.
-#[path = "native_head_ffi.rs"]
 #[allow(unsafe_code)]
 mod abi;
-#[path = "native_head_mapped.rs"]
 #[allow(unsafe_code)]
 mod mapped;
 use crate::original_gpu_schedule::{OriginalCapture, OriginalGpuStream, OriginalGraphResources, resources};
@@ -15,7 +13,6 @@ use std::{
     rc::Rc,
 };
 
-#[path = "mtp_original_native_embedding.rs"]
 pub(crate) mod mtp_embedding;
 pub use mtp_embedding::OriginalMtpNativeEmbedding;
 

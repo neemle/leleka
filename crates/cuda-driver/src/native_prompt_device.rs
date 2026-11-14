@@ -9,7 +9,6 @@ use crate::{
 };
 use std::ffi::CStr;
 const RESERVE: usize = 128 << 20;
-#[path = "native_prompt_device_stage.rs"]
 mod stage_impl;
 mod stage_phases;
 pub use stage_impl::PromptInputStage;

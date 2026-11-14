@@ -42,10 +42,8 @@ pub struct QsaPromptAttentionCompletion<'loan, 'ctx> {
     t: usize,
 }
 
-#[path = "qsa_prompt_device_attention.rs"]
 mod device_attention;
 
-#[path = "qsa_resident_attention.rs"]
 mod resident_attention;
 
 pub(crate) use resident_attention::OriginalQsaAttendedKv;

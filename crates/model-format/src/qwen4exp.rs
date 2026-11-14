@@ -232,7 +232,6 @@ pub struct RoutedMoeSourceScope<'source> {
     resident_experts: Option<&'source expert_source_bank::ResidentExpertBank>,
 }
 
-#[path = "qwen4exp_expert_source_bank.rs"]
 mod expert_source_bank;
 pub use expert_source_bank::{
     ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan, ResidentExpertSourceError,
@@ -244,7 +243,6 @@ pub(crate) use expert_source_bank::test_resident_source_memory_admission;
 
 pub use expert_source_bank::ProvisionalExpertSource;
 
-#[path = "qwen4exp_file_expert_source.rs"]
 mod file_expert_source;
 pub use file_expert_source::{FileExpertExtent, FileExpertSourceLease};
 

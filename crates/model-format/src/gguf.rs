@@ -163,24 +163,19 @@ pub(crate) struct GgufSourceFence<'source> {
 }
 
 #[cfg(test)]
-#[path = "gguf_owned_read_test.rs"]
 mod owned_read_test;
 
-#[path = "gguf_resident.rs"]
 mod resident;
 pub(crate) use resident::{ResidentLoadError, ResidentTensor};
 
-#[path = "gguf_digest_capture.rs"]
 mod digest_capture;
 pub(crate) use digest_capture::open_expert_capture;
 
 pub(crate) use digest_capture::open_incremental_expert_capture;
 
-#[path = "gguf_expert_file_source.rs"]
 mod expert_file_source;
 pub use expert_file_source::ExpertFileOwner;
 
-#[path = "gguf_native_head.rs"]
 mod native_head_model;
 pub use native_head_model::{NativeHeadGgufModel, NativeHeadTensor};
 

@@ -1,54 +1,32 @@
 //! Original Verifier physical arena, retained GDN operands and accepted-prefix
 //! commit. Numerical owners only: the runtime must bind genuine current session
 //! lineage before each window and publication. No prompt-GEMM fallback.
-#[path = "original_verify_ffi.rs"]
 #[allow(unsafe_code)]
 pub(crate) mod abi;
-#[path = "original_verify_window_chain.rs"]
 pub(crate) mod chain;
-#[path = "original_verify_diag.rs"]
 #[allow(unsafe_code)]
 mod diag;
-#[path = "original_verify/original_verify_window_combine_head.rs"]
 pub(crate) mod combine_head;
-#[path = "original_verify/original_verify_window_down.rs"]
 pub(crate) mod down;
-#[path = "original_verify_window_draft.rs"]
 pub(crate) mod draft;
-#[path = "original_verify/original_verify_window_ffn.rs"]
 pub(crate) mod ffn;
 pub(crate) mod finite_verdict;
-#[path = "original_verify/original_verify_window_gdn_fused.rs"]
 pub(crate) mod gdn_fused;
-#[path = "original_verify_window_gr.rs"]
 pub(crate) mod gr;
-#[path = "original_verify_window_kernels.rs"]
 pub(crate) mod kernels;
-#[path = "original_verify_layout.rs"]
 mod layout;
-#[path = "original_verify_logits.rs"]
 mod logits;
-#[path = "original_verify_mapped.rs"]
 #[allow(unsafe_code)]
 mod mapped;
-#[path = "original_verify_window_moe.rs"]
 pub(crate) mod moe;
-#[path = "original_verify_window_planner.rs"]
 pub(crate) mod planner;
-#[path = "original_verify_profile.rs"]
 mod profile;
-#[path = "original_verify_window_proj.rs"]
 pub(crate) mod proj;
-#[path = "original_verify_window_qsa.rs"]
 pub(crate) mod qsa;
-#[path = "original_verify_window_sm120.rs"]
 pub(crate) mod sm120;
 #[cfg(test)]
-#[path = "original_verify_window_gpu.rs"]
 mod window_gpu;
-#[path = "original_verify_window_plan.rs"]
 pub(crate) mod window_plan;
-#[path = "original_verify_window_record.rs"]
 pub(crate) mod window_record;
 use crate::original_gpu_schedule::{OriginalCapture, OriginalGraphResources, resources};
 use crate::{Context, DeviceBuffer, DeviceRef, Error, Result, combine};
@@ -219,13 +197,10 @@ pub struct OriginalVerifyResources<'ctx> {
     qsa: Rc<crate::OriginalVerifyQsaJournal<'ctx>>,
     head: crate::OriginalNativeHeadRows<'ctx>,
 }
-#[path = "original_verify_gpu_plan.rs"]
 mod gpu_plan;
-#[path = "original_verify_schedule.rs"]
 mod schedule;
 pub use gpu_plan::{MAX_PCIE_FETCHES, OriginalVerifyGpuPlan, OriginalVerifyPcieSource};
 #[cfg(any(test, feature = "expert-tier-probe"))]
-#[path = "original_verify_expert_probe.rs"]
 mod expert_probe;
 #[cfg(feature = "expert-tier-probe")]
 pub use expert_probe::{OriginalExpertTierProbe, expert_probe_geometry};
@@ -236,7 +211,6 @@ pub use schedule::{
 mod original_verify_rearm;
 pub use original_verify_rearm::OriginalVerifyRearm;
 use original_verify_rearm::StagedWindow;
-#[path = "original_verify_window_ops.rs"]
 mod window_ops;
 pub use gr::{
     HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalVerifyGrBinding, PLE_SCRATCH_BYTES, PleBuffers,

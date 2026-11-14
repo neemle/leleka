@@ -2,13 +2,10 @@
 //! Carved spans are offsets in one retained ACTUAL whole arena, never device
 //! allocations, initialized QSA products, current-row or session certificates.
 //! Root must supply the actual QSA mapped-staging/table-builder/registry adapters.
-#[path = "original_session_rope.rs"]
 mod rope;
 pub(crate) use rope::{OriginalRopeScaling, OriginalRopeTable};
 #[allow(dead_code)]
-#[path = "original_conversation_state.rs"]
 mod conversation;
-#[path = "original_session_qsa_init.rs"]
 mod qsa_init;
 use crate::{Context, DeviceBuffer, Error, Result, combine};
 pub use conversation::{

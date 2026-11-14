@@ -352,7 +352,6 @@ mod installed_tests {
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
-#[path = "grouped_gu21_gu23_gpu.rs"]
 mod grouped_gu21_gu23_gpu;
 
 #[cfg(all(
@@ -361,5 +360,4 @@ mod grouped_gu21_gu23_gpu;
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
-#[path = "grouped_gu21_gu23_nc4_gpu.rs"]
 mod grouped_gu21_gu23_nc4_gpu;

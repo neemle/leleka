@@ -264,7 +264,6 @@ pub(crate) use unsupported::{begin, finish, pending, resolve};
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
-#[path = "deferred_status_gpu.rs"]
 mod gpu_tests;
 
 #[cfg(test)]

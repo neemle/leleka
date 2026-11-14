@@ -79,14 +79,11 @@ pub struct QsaPromptStage<'ctx> {
     failed: bool,
 }
 
-#[path = "qsa_prompt_device_kv.rs"]
 mod device_kv;
 
-#[path = "qsa_mapped_journal.rs"]
 mod mapped_journal;
 pub use mapped_journal::{OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix};
 
-#[path = "qsa_resident_transport.rs"]
 mod resident_transport;
 pub use resident_transport::{OriginalQsaResidentTransport, set_qsa_prefetch_override};
 

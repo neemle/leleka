@@ -1,7 +1,6 @@
 //! Original CUDA scheduling owners. Capture resources are real owned/borrowed
 //! producers, retained through every replay and through uncertain retirement.
 //! No public raw stream, graph, event, kernel address or readiness constructor.
-#[path = "original_gpu_schedule_ffi.rs"]
 mod abi;
 use crate::{Context, Error, Result, combine};
 use std::{
@@ -47,7 +46,6 @@ pub trait OriginalGraphResources: resources::Sealed {
     }
 }
 
-#[path = "mtp_original_full_graph.rs"]
 mod mtp_full_graph;
 /// `CUDA_ERROR_OUT_OF_MEMORY` of the driver API. Not sticky: the context is intact after it.
 const CUDA_ERROR_OUT_OF_MEMORY: i32 = 2;
@@ -148,11 +146,9 @@ pub struct OriginalGraphRegistry<'ctx, R: OriginalGraphResources> {
 }
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "original_gpu_head_bridge.rs"]
 mod native_head_bridge;
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "original_gpu_verify_bridge.rs"]
 mod verifier_bridge;
 
 /// Operator timing of `capture_owned` (host ms spent capturing, then instantiating + uploading), summed per thread

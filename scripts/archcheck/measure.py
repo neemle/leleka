@@ -76,14 +76,36 @@ def production_lines(text):
         following = lines[index + 1] if index + 1 < len(lines) else ""
         if line.startswith("#[cfg(test)]") and following.startswith("mod "):
             break
-        opens_test_block = following.startswith("mod ") and following.rstrip().endswith("{")
-        if _is_test_cfg(line) and line.startswith("#[cfg(") and opens_test_block:
-            index = _after_block(lines, index + 1)
+        skipped_to = _test_module_declaration_end(lines, index)
+        if skipped_to is None and _opens_test_block(line, following):
+            skipped_to = _after_block(lines, index + 1)
+        if skipped_to is not None:
+            index = skipped_to
             continue
         if not line.lstrip().startswith("//"):
             kept.append(line)
         index += 1
     return kept
+
+
+def _opens_test_block(line, following):
+    """A test cfg line whose next line opens an inline `mod x {` block."""
+    opens_block = following.startswith("mod ") and following.rstrip().endswith("{")
+    return _is_test_cfg(line) and line.startswith("#[cfg(") and opens_block
+
+
+def _test_module_declaration_end(lines, index):
+    """Index after a `mod x;` declaration that a test cfg line starts and further attributes (`#[path = ...]`) follow;
+    the declaration is test code, the production code after it still counts. None when `index` starts no such one."""
+    following = lines[index + 1] if index + 1 < len(lines) else ""
+    if not (_is_test_cfg(lines[index]) and lines[index].startswith("#[cfg(") and following.startswith("#[")):
+        return None
+    cursor = index + 1
+    while cursor < len(lines) and lines[cursor].startswith("#["):
+        cursor += 1
+    declaration = lines[cursor] if cursor < len(lines) else ""
+    names_a_module = declaration.startswith(("mod ", "pub mod ", "pub(crate) mod "))
+    return cursor + 1 if names_a_module and declaration.rstrip().endswith(";") else None
 
 
 def _after_block(lines, start):
