@@ -50,7 +50,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         };
         // the chunk's expert stream (if any) ended with the last MoE layer; never carried past the layers
         work.moe.end_prompt_stream()?;
-        let final_span = prof::span(PStage::Final, Some(self.context as &dyn prof::Drain));
+        let final_span = prof::span(PStage::Final, Some(self.context));
         trace_step("forward: all layers ok, final row");
         let preview = rows.preview_conditioning(binding, dense, txn);
         let final_row = preview.map_err(|error| trace_error("preview_conditioning", error))?;

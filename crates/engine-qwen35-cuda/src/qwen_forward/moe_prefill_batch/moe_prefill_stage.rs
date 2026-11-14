@@ -3,9 +3,9 @@
 //! recomputes no shared expert; it is single-use per window and fenced against the actual chunk rows and binding.
 
 use super::{
-    Buffers, CombineInput, CombineOperands, CombineWindow, Error, MIXED, MicroInputs, MoeBf16Profile, MoeMicroProducts,
-    MoePrefillStage, PrefillLoans, Result, WindowOperands, WindowReads, admit, assemble_products, check_combine_window,
-    combine_on_device, device_bytes, driver_error, f32_bytes, route_on_device, validate_micro,
+    Buffers, CombineInput, CombineOperands, CombineWindow, Error, GdnGemm, MIXED, MicroInputs, MoeBf16Profile,
+    MoeMicroProducts, MoePrefillStage, PrefillLoans, Result, WindowOperands, WindowReads, admit, assemble_products,
+    check_combine_window, combine_on_device, device_bytes, driver_error, f32_bytes, route_on_device, validate_micro,
 };
 
 impl MoePrefillStage {
@@ -23,10 +23,10 @@ impl MoePrefillStage {
     /// `operands.weights` the layer's shared-expert owners, `loans.gemm` the exclusively loaned shared workspace
     /// adapter (retained through the final drain of this call). With `operands.combine`, the Original
     /// `moe_combine` runs too and its output is part of the products.
-    pub(in crate::qwen_forward) fn route_shared_micro<'ctx>(
+    pub(in crate::qwen_forward) fn route_shared_micro<'ctx, G: GdnGemm>(
         window: WindowReads<'_>,
         operands: WindowOperands<'_, 'ctx>,
-        loans: PrefillLoans<'_, 'ctx>,
+        loans: PrefillLoans<'_, 'ctx, G>,
     ) -> Result<MoeMicroProducts<'ctx>> {
         let WindowReads { binding, layer, reads } = window;
         let PrefillLoans { current, resources, gemm } = loans;
@@ -51,11 +51,11 @@ impl MoePrefillStage {
     /// whole `bo` output is scanned (which also covers every `dm` element) and is stored in `products` only after a
     /// clean complete drain. Single-use: a window whose `route_shared_micro` ran the combine, or that already
     /// combined, is refused.
-    pub(in crate::qwen_forward) fn combine_micro<'ctx>(
+    pub(in crate::qwen_forward) fn combine_micro<'ctx, G: GdnGemm>(
         window: CombineWindow<'_>,
         products: &mut MoeMicroProducts<'ctx>,
         combine: CombineInput<'_, 'ctx>,
-        loans: PrefillLoans<'_, 'ctx>,
+        loans: PrefillLoans<'_, 'ctx, G>,
     ) -> Result<()> {
         let CombineWindow { binding, layer, expected } = window;
         let PrefillLoans { current, resources, gemm } = loans;

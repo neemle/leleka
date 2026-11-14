@@ -210,7 +210,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if cancelled() {
             return Err(Error::Unsupported(Stage::Session));
         }
-        let _span = prof::span(PStage::FinishPreview, Some(self.context as &dyn prof::Drain));
+        let _span = prof::span(PStage::FinishPreview, Some(self.context));
         rows.finish_after_preview(work.weights.binding, work.weights.dense, work.txn, &final_row)
             .map_err(|error| trace_error("finish_after_preview", error))?;
         Ok((final_row, sample, draft_kv))

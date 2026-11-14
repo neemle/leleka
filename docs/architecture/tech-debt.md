@@ -269,7 +269,7 @@ The order: the debt of the engine is brought to zero in the code, or listed as a
 | `path-include` | 100 | 0 (420 files moved to the place their module name gives) | none; five `#[path]` remain in test-only modules: two files of the crate's `tests/` directory, the file two proofs share (`native_down_pair_io.rs`, one copy of its state each) |
 | `env-read` | 1 | 0 | `settings/source.rs`: the one reader of the process environment |
 | `instant-now` | 16 | 0 | 8 files of measurement timers in hot loops (round, miss, kernel; each one a log line or counter); load laps and the resident-RAM log line read `SystemClock` |
-| `dyn-trait` | engine-core 18, engine-fake 1, engine 53 | engine-core 0, engine-fake 0, engine 9 | `Box<dyn Backend>` of the five factory files, `EngineFamily::spawn` and the fake family (process boundary); two stored host callbacks (measurement sink, GPU probe). The 9 left are on the hot branch, see below |
+| `dyn-trait` | engine-core 18, engine-fake 1, engine 53 | engine-core 0, engine-fake 0, engine 9 (3 on the hot branch, see below) | `Box<dyn Backend>` of the five factory files, `EngineFamily::spawn` and the fake family (process boundary); two stored host callbacks (measurement sink, GPU probe). Of the 9 left, the `GdnGemm` loan (2) and the profile `Drain` (4) are generics on `claude/debt-hot-engine` (not merged), `OriginalServePool` (3) is open |
 | `process-global` | 59 | 0 | 37 files, in three groups: reads of the serving context that is fixed at start-up (`serving_cells()`), `Governor::global()` (the S13/S14 injection of a governor handle is not done), and the settings capture, one tuning cache, one trace epoch, four per-instance `OnceCell` fields |
 
 What was done, with the tools that did it (all under `scripts/dev/`, offline aids):
@@ -304,7 +304,7 @@ Left, with the reason:
 |---|---|---|
 | `Governor::global()` (22 sites in 12 files) | the handle has to travel through `StackConfig`, the request environment and `PrefixServe`; each site is cold, but the plumbing touches the load path | one `MemoryHandle` built from what `memory_governor::startup` returns and carried in `StackConfig`; then `memory_governor`'s free functions become its methods |
 | `serving_cells()` (33 sites in 27 files) | the bound is an immutable process constant after start-up; the call sites are position and prompt-length checks on the decode and prefill paths | a `ServingBound` handle on the session and the request, with the identity gate |
-| 9 `dyn` of the hot path: `OriginalServePool` (host), `GdnGemm` (prefill batch), `Drain` (prefill profile) | per-round and per-layer calls; the change is semantics-neutral but touches the decode loop and the prefill ring | branch `claude/debt-hot-engine`, not merged before the laptop identity run |
+| 9 `dyn` of the hot path: `GdnGemm` (prefill batch, 2) and `Drain` (prefill profile, 4) are generic on the branch `claude/debt-hot-engine`, awaiting the laptop identity run; `OriginalServePool` (host and decode steps, 3) | per-layer and per-round calls; the two pool adapters (CPU pool, GPU tier) need an enum that carries four lifetimes through the host | merge the branch after the identity run; the pool enum with the host refactor |
 | `settings::process()` | leaf code that cannot take a parameter | S13/S14 |
 
 ### (d) Other open items of this file (unchanged by the pass; the owner's order for them)

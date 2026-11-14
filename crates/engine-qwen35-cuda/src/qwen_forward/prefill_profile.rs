@@ -6,6 +6,7 @@
 //! `LELEKA_PREFILL_PROFILE_SYNC` also set, the device is drained at the end of every span, so each stage
 //! carries its own GPU time (the drains themselves cost a little; use it for attribution, not for totals).
 //! Disabled, a span is one cached flag test and no clock read.
+use leleka_cuda_driver::Context;
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
@@ -141,24 +142,14 @@ fn sync_enabled() -> bool {
     enabled() && crate::settings::process().diagnostics.prefill_profile_sync
 }
 
-/// Something the span can drain at its end in the synchronized attribution mode.
-pub(crate) trait Drain {
-    fn drain(&self);
-}
-impl Drain for leleka_cuda_driver::Context<'_> {
-    fn drain(&self) {
-        let _ = self.synchronize();
-    }
-}
-
 /// One timed stage; the elapsed time is added when it drops.
 pub(crate) struct Span<'a> {
     stage: Stage,
     start: Option<Instant>,
-    drain: Option<&'a dyn Drain>,
+    drain: Option<&'a Context<'a>>,
 }
 /// A span over `stage`; `drain` is synchronized at its end when `LELEKA_PREFILL_PROFILE_SYNC` is set.
-pub(crate) fn span<'a>(stage: Stage, drain: Option<&'a dyn Drain>) -> Span<'a> {
+pub(crate) fn span<'a>(stage: Stage, drain: Option<&'a Context<'a>>) -> Span<'a> {
     if !enabled() {
         return Span { stage, start: None, drain: None };
     }
@@ -168,7 +159,7 @@ impl Drop for Span<'_> {
     fn drop(&mut self) {
         let Some(start) = self.start else { return };
         if let Some(drain) = self.drain {
-            drain.drain();
+            let _ = drain.synchronize();
         }
         let elapsed = start.elapsed();
         let index = self.stage.index();

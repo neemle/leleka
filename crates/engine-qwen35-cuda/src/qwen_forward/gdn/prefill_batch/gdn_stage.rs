@@ -5,7 +5,7 @@ use super::step_batch::{
     check_gdn_window, gather_gdn_rows, gdn_operands, latch_cuda_failure, prepare_or_refuse, run_gdn_program,
     settle_gdn, window_bytes,
 };
-use super::{ChunkReady, GdnBatchResources, GdnChunkDevice, GdnChunkMicro, GdnStage, GemmRef, PromptLayer, Result};
+use super::{ChunkReady, GdnBatchResources, GdnChunkDevice, GdnChunkMicro, GdnGemm, GdnStage, PromptLayer, Result};
 
 impl GdnStage {
     /// The batched Strata-prefill GDN step over one genuine current causal
@@ -18,12 +18,12 @@ impl GdnStage {
     /// of the Out projection and its genuine journal edge. All edges are minted
     /// only after the whole batch drained finite and the chunk device adopted
     /// the final state.
-    pub(in crate::qwen_forward) fn step_chunk_batch<'ctx>(
+    pub(in crate::qwen_forward) fn step_chunk_batch<'ctx, G: GdnGemm>(
         prompt: PromptLayer<'_, '_, 'ctx>,
         micro: &GdnChunkMicro,
         owner: &mut GdnChunkDevice<'ctx>,
         resources: &mut GdnBatchResources<'ctx>,
-        gemm: GemmRef<'_>,
+        gemm: &G,
     ) -> Result<Vec<ChunkReady>> {
         let PromptLayer { binding, layer, cache, current } = prompt;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

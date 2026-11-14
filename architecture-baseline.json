@@ -4,7 +4,7 @@
  "oversize": {},
  "source": {
   "dyn-trait:leleka-cuda-driver": 45,
-  "dyn-trait:leleka-engine-qwen35-cuda": 9,
+  "dyn-trait:leleka-engine-qwen35-cuda": 3,
   "env-read:strata-control": 3,
   "glob-super-import:leleka-cuda-driver": 2,
   "instant-now:leleka-cuda-driver": 25,

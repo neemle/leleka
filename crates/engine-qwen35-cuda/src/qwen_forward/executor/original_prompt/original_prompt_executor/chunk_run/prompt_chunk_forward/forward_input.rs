@@ -107,7 +107,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     ) -> Result<PromptDeviceRows<'static, 'arena, 'loan, 'ctx>> {
         let weights = chunk.weights;
         let (binding, tokens, txn) = (weights.binding, chunk.window, &*chunk.txn);
-        let drain = Some(self.context as &dyn prof::Drain);
+        let drain = Some(self.context);
         let init_span = prof::span(PStage::Initialize, drain);
         let sources = Self::prompt_sources(binding, self.context, txn, tokens.len())?;
         let upload_span = prof::span(PStage::InitUpload, drain);

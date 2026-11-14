@@ -25,8 +25,6 @@ const ALPHA_BETA: usize = 96;
 const BATCH_RESERVE: usize = 128 * 1024 * 1024;
 const EAGER_TOKENS: usize = 64;
 /// Largest dequantized GDN matrix (attn_qkv, 10240 x 2560) in FP16 bytes.
-/// The shared exclusively loaned GEMM adapter every batched step receives.
-type GemmRef<'a> = &'a dyn GdnGemm;
 
 pub(in crate::qwen_forward) const BATCH_SCRATCH_BYTES: usize = CHANNELS * MIXED * 2;
 

@@ -1,7 +1,7 @@
 //! Validation and device phases of `MoePrefillStage::route_shared_micro`.
 
 use super::{
-    Buffers, CombineInput, DeviceBuffer, Dimension, EXPERTS, Error, GdnNativeFormat, GemmRef, GrRole, LayerId, MIXED,
+    Buffers, CombineInput, DeviceBuffer, Dimension, EXPERTS, Error, GdnGemm, GdnNativeFormat, GrRole, LayerId, MIXED,
     MOE_BATCH_MAX_TOKENS, ModelBinding, MoeMicroProducts, MoePrefillResources, MoeRouteBatch, ResidualReady, Result,
     RouteRow, SELECTED, SharedWeights, TokenLayer, down_format, driver_error, gate_up_format, validate_descriptors,
     validate_route_row,
@@ -137,10 +137,10 @@ fn check_shared(weights: &SharedWeights<'_, '_>, layer: LayerId) -> Result<[GdnN
 /// Upload the mixed rows and run the closed route program; `finish` drains what was admitted and itself returns the
 /// latched admission error only when the drain showed no numerical refusal, so an earlier non-finite stage outranks a
 /// later admission error.
-pub(super) fn route_on_device<'ctx>(
+pub(super) fn route_on_device<'ctx, G: GdnGemm>(
     mut buffers: Buffers<'ctx>,
     resources: &mut MoePrefillResources<'ctx>,
-    gemm: GemmRef<'_>,
+    gemm: &G,
     inputs: &MicroInputs<'_, 'ctx>,
     mixed_bytes: &[u8],
 ) -> Result<(Buffers<'ctx>, MoeRouteBatch)> {
@@ -153,10 +153,10 @@ pub(super) fn route_on_device<'ctx>(
     }
 }
 
-fn launch_route<'ctx>(
+fn launch_route<'ctx, G: GdnGemm>(
     buffers: &mut Buffers<'ctx>,
     resources: &mut MoePrefillResources<'ctx>,
-    gemm: GemmRef<'_>,
+    gemm: &G,
     inputs: &MicroInputs<'_, 'ctx>,
     mixed_bytes: &[u8],
 ) -> Result<MoeRouteBatch> {
@@ -280,11 +280,11 @@ fn check_window_size(binding: &ModelBinding, layer: LayerId, tokens: usize) -> R
 
 /// Run the closed Original-combine program over the window's own drained products. As in `route_shared_micro`,
 /// `finish` alone decides, so an admission error here is reported only when the drain showed no numerical refusal.
-pub(super) fn combine_on_device<'ctx>(
+pub(super) fn combine_on_device<'ctx, G: GdnGemm>(
     resources: &mut MoePrefillResources<'ctx>,
     products: &MoeMicroProducts<'ctx>,
     tokens: usize,
-    gemm: GemmRef<'_>,
+    gemm: &G,
     operands: CombineOperands<'_, 'ctx>,
 ) -> Result<()> {
     let CombineOperands { combine, bo } = operands;

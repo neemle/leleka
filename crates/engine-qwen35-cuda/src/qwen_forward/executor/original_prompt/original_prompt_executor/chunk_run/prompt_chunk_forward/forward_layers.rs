@@ -64,7 +64,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         txn: &OriginalPromptTxn<'_, 'ctx>,
         carrier: Carrier<'w, 'arena, 'loan, 'ctx>,
     ) -> Result<Carrier<'w, 'arena, 'loan, 'ctx>> {
-        let drain = Some(self.context as &dyn prof::Drain);
+        let drain = Some(self.context);
         let Carrier::Plain(mut rows) = carrier else {
             return Err(Error::IdentityMismatch);
         };
@@ -87,7 +87,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         carrier: Carrier<'_, 'arena, 'loan, 'ctx>,
         index: u32,
     ) -> Result<PromptDeviceRead<'static, 'arena, 'loan, 'ctx>> {
-        let drain = Some(self.context as &dyn prof::Drain);
+        let drain = Some(self.context);
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
         match carrier {
             Carrier::Plain(mut rows) => {
@@ -111,7 +111,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         read: PromptDeviceRead<'static, 'arena, 'loan, 'ctx>,
         layer: &BoundLayer,
     ) -> Result<Carrier<'w, 'arena, 'loan, 'ctx>> {
-        let drain = Some(self.context as &dyn prof::Drain);
+        let drain = Some(self.context);
         let mixer_span = prof::span(
             match layer.kind() {
                 BoundLayerKind::Gdn => PStage::Gdn,
@@ -190,7 +190,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         mut ffn: Carrier<'_, 'arena, 'loan, 'ctx>,
         index: u32,
     ) -> Result<PromptDeviceRead<'static, 'arena, 'loan, 'ctx>> {
-        let drain = Some(self.context as &dyn prof::Drain);
+        let drain = Some(self.context);
         validated(|| match &mut ffn {
             Carrier::Plain(rows) => rows.validate_original_rows(binding, dense),
             Carrier::Normed(rows) => rows.validate_original_rows(binding, dense),
@@ -218,7 +218,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         index: u32,
     ) -> Result<Carrier<'w, 'arena, 'loan, 'ctx>> {
         let PromptWeights { binding, dense } = weights;
-        let drain = Some(self.context as &dyn prof::Drain);
+        let drain = Some(self.context);
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
         let moe_span = prof::span(PStage::Moe, drain);
         // Literal fused GR norm is prohibited across PLE and final head.
