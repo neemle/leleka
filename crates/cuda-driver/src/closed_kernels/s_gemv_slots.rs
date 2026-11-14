@@ -1,8 +1,7 @@
 //! Functions: `s_gemv_slots`, `head_slots`.
 //! Split out of `closed_kernels` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Kernel, Plan, Role, SForm, Slot};
 
 /// The kernel arguments of a planned S-form GEMV, in the entry's order. `offset_present` is `offset != nullptr`.
 pub fn s_gemv_slots(plan: &Plan, form: &SForm, n_in: i64, n_out: i64, offset_present: bool) -> Vec<Slot> {

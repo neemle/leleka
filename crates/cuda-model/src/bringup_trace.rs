@@ -5,5 +5,5 @@
 #[inline]
 pub fn bringup_trace_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LELEKA_BRINGUP_TRACE").is_some())
+    *ON.get_or_init(|| crate::settings::var_os("LELEKA_BRINGUP_TRACE").is_some())
 }

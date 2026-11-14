@@ -3,7 +3,10 @@
 //! completion fence. It replaces only the discarded host intermediates of the
 //! scalar chain; arithmetic assets, operand geometry and the causal recurrence
 //! are the existing ones. It is not a certificate of source, role or row.
-use super::*;
+use super::{
+    Admission, Arguments, Context, DeviceBuffer, Error, Operation, Result, admission, combine, ffi, qwen_ffi,
+    ranges_layout, registered,
+};
 
 const SLOTS: usize = 13;
 const STATUS_BYTES: usize = SLOTS * 4;

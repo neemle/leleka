@@ -1,8 +1,11 @@
 //! Methods of `OriginalPromptDevice`: `device_bytes`, `new`, `blank`, `init_resources` and 12 more.
 //! Functions: `check_sealed_assets`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Context, DeviceBuffer, Error, GR_ENTRIES, GR_PTX, GR_SHA, GrNativeProfile, KernelModule,
+    NativeBatchWorkspace, OriginalDeviceResidual, OriginalPromptDevice, OriginalPromptRows, PACK_PTX, PLE_ENTRIES,
+    PLE_PTX, PLE_SHA, PleBf16Mode, RESERVE, Result, S, WeightExtent, combine, encode,
+};
 
 const COMMON_ROLES: [S; 12] = [
     S::R,

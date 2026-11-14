@@ -105,8 +105,8 @@ use sealed_ptx::sealed_ptx;
 #[allow(unused_imports)]
 use sealed_ptx::split;
 mod native_parity_expert;
-mod native_parity_methods;
-mod state;
+mod native_parity_operations;
+mod parity_session;
 #[allow(unused_imports)]
 use native_parity_expert::down_entry;
 #[allow(unused_imports)]

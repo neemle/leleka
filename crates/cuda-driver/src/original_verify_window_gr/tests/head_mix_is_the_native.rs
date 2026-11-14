@@ -3,8 +3,12 @@
 //! ple_row_with_a_bf16_key_follows_ple_block_native_order,
 //! ple_row_with_a_native_key_quantizes_into_the_arena_and_runs_mmvq ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Error, GrVariant, HC_DOWN_BYTES, HC_INJECT_BYTES, HC_NORM_BYTES, HC_UP_BYTES, HeadAddrs, Launch, LayoutMap,
+    PLE_BATCH, PLE_CONV_BYTES, PLE_HISTORY_BYTES, PLE_KEY_BF16_BYTES, PLE_SCRATCH_BYTES, PLE_VALUE_BYTES, PleConfig,
+    PleKey, SCRATCH_CONV, SCRATCH_GATE, SCRATCH_GATED, SCRATCH_NORM, SCRATCH_QUERY, SCRATCH_VALUE, arena, at,
+    native_head_row_bytes, plan_head_mix, plan_ple_layer1, plan_ple_row, ple_addrs, rows, sm120, test_geometry, window,
+};
 
 // ------------------------------------------------------------------------------------ head
 /// The five launches of head row `t`, against the native unfused gr read.

@@ -1,5 +1,5 @@
 //! Unadmitted native IQ3 integer dots + original warp reducer; explicit policy only.
-use super::*;
+use super::{Context, DeviceBuffer, Error, Layout, QueuedCommand, Result, combine, ffi};
 /// 640 rows * 80 actual Q8 groups * 64 tokens * sizeof(i32).
 pub(super) const CHARGE: usize = 13_107_200;
 /// Actual root GPU-hidden NVCC 12.8.93 sm_120 asset; explicit experimental policy.

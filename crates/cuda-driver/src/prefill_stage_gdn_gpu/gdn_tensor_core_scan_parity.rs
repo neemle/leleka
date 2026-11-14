@@ -8,8 +8,7 @@
 //! Every case is run and printed before the verdict, so one run shows all failures (`PREFILL-GDN-TC` lines).
 
 use super::gdn_recurrence_equals_the_original::{Rig, with_rig};
-#[allow(unused_imports)]
-use super::*;
+use super::{A, Context, DeviceBuffer, KernelArguments, KernelModule, Rng, download, f32_bytes, hd, upload, words};
 use crate::gdn_prefill_tc as tc;
 use crate::ple_batch_ffi::LinearLaunch;
 

@@ -1,8 +1,10 @@
 //! Methods of `Operation`: `entry`, `entry_group_0`, `entry_group_1`, `entry_group_2` and 10 more.
 //! Functions: `router_layout`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CStr, H, HC, Layout, N, Operation, QSA_OPERATIONS, bf16_layout, gdn_layout, kar_ple_layout, moe_layout,
+    mtp_dense_layout, mtp_extended_layout, mtp_input_layout, mtp_s2_full_layout, ple_layout, qsa_layout,
+};
 
 impl Operation {
     /// The kernel entry point of an operation, found in the group that holds it.

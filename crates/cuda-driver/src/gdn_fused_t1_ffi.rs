@@ -1,4 +1,4 @@
-// Driver entry points for the Strata T1 fused-GDN module. This file is `include!`d inside `ffi::enabled` (items
+// Driver entry points for the Strata T1 fused-GDN module. This file is `include!`d inside `ffi::driver_backed` (items
 // only, hence no inner attributes) for access to the private symbol table. The PTX image is a privately pinned
 // immutable candidate asset of `gdn_fused_t1`; no caller can supply code or an entry name. Launching reuses
 // `launch_gdn_native` (generic fixed-ABI storage; this program runs on the context's default stream).

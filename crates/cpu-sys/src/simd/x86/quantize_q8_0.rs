@@ -1,7 +1,12 @@
 //! Activation quantization to Q8_0 blocks (AVX2).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m256, __m256i, _MM_FROUND_NO_EXC, _MM_FROUND_TO_NEAREST_INT, _mm_cvtss_f32, _mm_max_ps, _mm_max_ss,
+    _mm_movehdup_ps, _mm_movehl_ps, _mm256_andnot_ps, _mm256_castps256_ps128, _mm256_cvtps_epi32,
+    _mm256_extractf128_ps, _mm256_loadu_ps, _mm256_max_epi8, _mm256_max_ps, _mm256_mul_ps, _mm256_packs_epi16,
+    _mm256_packs_epi32, _mm256_permutevar8x32_epi32, _mm256_round_ps, _mm256_set1_epi8, _mm256_set1_ps,
+    _mm256_setr_epi32, _mm256_storeu_si256, Q8_0_BYTES, cvt_f32_f16,
+};
 
 /// The largest absolute value of the 32 floats in `v0..v3`, reduced in the fixed lane order of the portable code.
 #[inline]

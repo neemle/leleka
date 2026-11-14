@@ -1,7 +1,9 @@
 //! The loaded OpenVINO library and its entry points.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, CStr, CompileFns, CoreFns, DevicesFns, Error, Fns, Library, ModelFns, RawDevices, RawShape, RequestFns,
+    Status, Symbol, TensorFns, c_char, c_void,
+};
 
 /// The loaded library and its entry points.
 pub struct OpenVino {

@@ -1,8 +1,8 @@
 //! Defines `PromptSyncTrace`, `Driver`, `Device` and 8 more.
 //! PromptSyncTrace, Error, Result, Bf16ProjectionShape, Driver, Device ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cell, DeviceBuffer, Rc, RefCell, experimental, ffi, kar_decode_levels, original_verify, qwen_dispatch};
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 
 // The plain error, format and geometry types live in `leleka-cuda-model` (STRA-338 S24); the paths are unchanged.
 pub use leleka_cuda_model::{

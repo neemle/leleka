@@ -1,8 +1,7 @@
 //! Methods of `Region`: `new`, `per_row`, `widths`, `handle` and 1 more. Methods of `Context`: `original_mtp_prefill`.
 //! Split out of `prefill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BufferHandle, Context, Error, OriginalMtpPrefill, Region, Result, aligned, q8_bytes};
 
 impl Region {
     pub(super) fn new(base: BufferHandle, bytes: usize, n: usize, r0: usize) -> Result<Option<Self>> {

@@ -111,7 +111,7 @@ mod imp {
                 v / 1000,
                 v % 1000 / 10,
                 if sm86_build { "yes" } else { "no" },
-                std::env::var("LELEKA_CHAIN").unwrap_or_else(|_| "default".to_owned())
+                crate::settings::var("LELEKA_CHAIN").unwrap_or_else(|_| "default".to_owned())
             ));
             for ordinal in 0..n {
                 let mut dev = 0;

@@ -1,8 +1,10 @@
 //! Methods of `GuRig`: `new`, `finish`. Methods of `ScalarBuffers`: `new`, `release`, `column`, `down_columns`.
 //! Functions: `scalar_products`, `input_unchanged`, `close_owners`, `release_inputs` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Comparison, Context, DeviceBuffer, DownColumns, ProjectionKind, ProjectionSpec, Result, RoutedFormat,
+    RoutedGateUpQ8, down_weights, gu_weights, input, read, upload,
+};
 
 /// The uploaded raw weights shared by every corpus of one gate/up format.
 struct GuRig<'a> {

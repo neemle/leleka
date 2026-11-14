@@ -2,8 +2,10 @@
 //! Implements `Drop for PreparedState`. Functions: `pin_failure`, `enter_poisoning`.
 
 use super::cleanup_fns::{close_mapped, release_state};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, MTP_ORIGINAL_PINNED_HOST_BYTES, MappedOwner, PreparedState, RESERVE, Result,
+    StateLayout, combine, zero_bytes,
+};
 use crate::CurrentGuard;
 
 /// Only actual CUDA pinned allocation/mapping failures choose Original fallback.

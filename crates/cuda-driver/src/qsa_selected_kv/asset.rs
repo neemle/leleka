@@ -1,8 +1,7 @@
 //! Methods of `Context`: `qsa_selected_kv_workspace`. Functions: `asset`.
 //! Split out of `qsa_selected_kv` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, PTX, PTX_BYTES, PTX_SHA, QsaSelectedKvWorkspace, Result, qwen_ffi};
 
 pub(crate) fn asset() -> Result<&'static [u8]> {
     let digest = PTX_SHA.ok_or(Error::UnsupportedQwenOperation)?;

@@ -17,7 +17,7 @@
 //! launch and before any D2H, earliest-stage refusal, completion uncertainty poisons the context and leaks the owners.
 //! The route ids/weights reach the host only after a clean complete drain.
 use super::gdn_native_batch::{GdnGemm, GdnNativeFormat, GdnStream, GemmShape, Kernel as DequantKernel};
-use super::*;
+use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 
 /// Most rows of one window (the closed adapters' micro-window bound).
 pub const MOE_BATCH_MAX_TOKENS: usize = 64;
@@ -260,8 +260,8 @@ pub struct MoeCombineInputs<'lease> {
 
 #[path = "moe_prefill_batch/moe_batch_prefix.rs"]
 mod moe_batch_prefix;
-#[path = "moe_prefill_batch/moe_prefill_batch_methods.rs"]
-mod moe_prefill_batch_methods;
+#[path = "moe_prefill_batch/moe_prefill_batch_lifecycle.rs"]
+mod moe_prefill_batch_lifecycle;
 #[path = "moe_prefill_batch/words.rs"]
 mod words;
 #[allow(unused_imports)]

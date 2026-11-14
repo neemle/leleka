@@ -1,8 +1,9 @@
 //! Functions: `stream_k_off`, `marker_files_present`, `forced_sms`, `chunk_drain` and 10 more.
 //! Split out of `arch_ptx` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::STREAM_K_AVOIDED;
+#[cfg(feature = "sm86")]
+use super::imp;
 
 /// STRA-235: the grouped / MTP / resident MMQ launch one block per tile instead of the stream-K grid of `sms` blocks
 /// (no split of the K loop, no fixup kernel). On by default for an sm_86-class device (latched by
@@ -15,10 +16,10 @@ pub(crate) fn stream_k_off() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
     static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 2]> = std::sync::OnceLock::new();
-    let fixed = *FIXED.get_or_init(|| std::env::var_os("LELEKA_MMQ_NO_STREAMK").is_some_and(|v| v != "0"));
+    let fixed = *FIXED.get_or_init(|| crate::settings::var_os("LELEKA_MMQ_NO_STREAMK").is_some_and(|v| v != "0"));
     let paths = PATHS.get_or_init(|| {
         ["LELEKA_MMQ_NO_STREAMK_FILE", "LELEKA_MMQ_STREAMK_FILE"]
-            .map(|name| std::env::var_os(name).map(std::path::PathBuf::from))
+            .map(|name| crate::settings::var_os(name).map(std::path::PathBuf::from))
     });
     if paths.iter().any(Option::is_some) {
         let [no_streamk, streamk] = marker_files_present(paths);
@@ -55,7 +56,7 @@ fn marker_files_present(paths: &[Option<std::path::PathBuf>; 2]) -> [bool; 2] {
 /// grids (and size their fixup workspaces) for N SMs instead of the device's count, e.g. 48 on a 5090 to run the
 /// laptop's decomposition there.
 pub(crate) fn forced_sms(real: u32) -> u32 {
-    std::env::var("LELEKA_FORCE_SMS")
+    crate::settings::var("LELEKA_FORCE_SMS")
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
         .filter(|n| (1..=4096).contains(n))
@@ -73,11 +74,11 @@ pub(crate) fn chunk_drain() -> bool {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
     static PRESENT: AtomicBool = AtomicBool::new(false);
-    if *FIXED.get_or_init(|| std::env::var_os("LELEKA_CHUNK_DRAIN").is_some_and(|v| v != "0")) {
+    if *FIXED.get_or_init(|| crate::settings::var_os("LELEKA_CHUNK_DRAIN").is_some_and(|v| v != "0")) {
         return true;
     }
     let Some(path) =
-        PATH.get_or_init(|| std::env::var_os("LELEKA_CHUNK_DRAIN_FILE").map(std::path::PathBuf::from)).as_ref()
+        PATH.get_or_init(|| crate::settings::var_os("LELEKA_CHUNK_DRAIN_FILE").map(std::path::PathBuf::from)).as_ref()
     else {
         return false;
     };
@@ -92,7 +93,7 @@ pub(crate) fn chunk_drain() -> bool {
 
 /// Decide the default of [`stream_k_off`] for the device that is current on this thread (needs a current context).
 pub(crate) fn latch_stream_k_policy() {
-    if std::env::var_os("LELEKA_MMQ_STREAMK").is_some_and(|v| v != "0") {
+    if crate::settings::var_os("LELEKA_MMQ_STREAMK").is_some_and(|v| v != "0") {
         return;
     }
     #[cfg(feature = "sm86")]
@@ -158,7 +159,7 @@ pub(crate) fn image(ptx: &[u8]) -> &[u8] {
 /// Reports an image that has no pinned companion (only with `LELEKA_SM86_TRACE`).
 #[cfg(feature = "sm86")]
 fn trace_passed_through(ptx: &[u8]) {
-    if std::env::var_os("LELEKA_SM86_TRACE").is_some() {
+    if crate::settings::var_os("LELEKA_SM86_TRACE").is_some() {
         let end = ptx.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
         let d = crate::qwen_ffi::sha256(&ptx[..end]);
         eprintln!(
@@ -179,7 +180,7 @@ pub(crate) fn companion_for(ptx: &[u8]) -> Option<&'static [u8]> {
     let at = table.binary_search_by(|c| c.key.cmp(&key)).ok()?;
     let c = &table[at];
     let pinned = crate::sealed_ptx::pinned(c.ptx, Some((c.len, c.sha)));
-    if pinned.is_some() && std::env::var_os("LELEKA_SM86_TRACE").is_some() {
+    if pinned.is_some() && crate::settings::var_os("LELEKA_SM86_TRACE").is_some() {
         eprintln!("sm86: companion {} ({} bytes) replaces the sealed sm_120 image", c.name, c.len - 1);
     }
     pinned

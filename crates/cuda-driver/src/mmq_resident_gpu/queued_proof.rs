@@ -1,7 +1,10 @@
 //! Phases of the queued finite chain / bulk Down packet proof, split out of the test entry by STRA-338.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHUNK, Context, DOWN, DOWN_Q8, DeviceBuffer, Error, FiniteMmqOutput, GATE, GROUP, HIDDEN, INPUT, LivePacketAlias,
+    MmqHidden, MmqProfile, MmqRequest, MmqWeights, MmqWorkspace, Receipt, UP, compare, download, encoded, file, finite,
+    floats, integer, same, upload,
+};
 
 const QT: u32 = 4;
 const GU_BYTES: usize = 4 * 2560;

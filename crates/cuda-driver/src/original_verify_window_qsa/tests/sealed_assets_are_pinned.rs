@@ -3,8 +3,11 @@
 //! asset_set_has_distinct_names_and_the_bf16_projection_module,
 //! the_cluster_policy_replaces_only_the_topk_launch_and_keeps_its_arguments ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, CLUSTER, Error, GATE, KV, Launch, LayoutMap, OriginalVerifyQsaPolicy, QsaRope, QsaWindow, RopeAbi,
+    RopeCorrectionRange, RopeRows, W, assert_abi, assets, at, cluster_assets, identity, layer, max_blocks, proj,
+    rope_param_count, rows, setup, shared_attributes, test_geometry, window,
+};
 
 #[test]
 fn sealed_assets_are_pinned_and_export_every_named_entry() {

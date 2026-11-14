@@ -1,8 +1,10 @@
 //! Methods of `PendingMappedExpertCopy`: `destination_bytes`, `new`, `observe`, `settle_observation` and 6 more.
 //! Methods of `Context`: `mapped_expert_copy_scratch`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, MappedExpertBank, MappedExpertCopyCompletion, MappedExpertCopyScratch,
+    PendingMappedExpertCopy, Rc, ResidentExpertBankSpan, Result, api, combine, size_of,
+};
 
 impl Drop for MappedExpertBank<'_> {
     fn drop(&mut self) {

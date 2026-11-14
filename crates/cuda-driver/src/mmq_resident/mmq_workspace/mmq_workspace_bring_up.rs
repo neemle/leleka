@@ -1,8 +1,12 @@
 //! Methods of `MmqWorkspace`: `new`, `check_integer_policy`, `charge`, `bring_up` and 13 more.
 //! Split out of `mmq_workspace` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, MmqWorkspace, QueuedCommand, Result, bytes, combine, ffi, native_activation,
+    native_integer,
+};
+#[cfg(test)]
+use super::commands;
 
 impl<'ctx> MmqWorkspace<'ctx> {
     pub(in super::super) fn new(

@@ -1,8 +1,11 @@
 //! Methods of `QsaNativeBatchWorkspace`: `project`, `project_io`, `launch_project`, `reset_status` and 10 more.
 //! Methods of `ProjectionShape`: `new`, `inputs`. Implements `Drop for QsaNativeBatchWorkspace`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, DeviceBuffer, Error, KernelArguments, KernelModule, NativeBatchWorkspace, QsaGatedAttention, QsaInputWeights,
+    QsaNativeBatchWorkspace, QsaNativeKind, QsaNativePacking, QsaNativeProjections, QsaNativeWeight, Result, combine,
+    ffi,
+};
 use crate::ple_batch_ffi::LinearLaunch;
 use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars};
 

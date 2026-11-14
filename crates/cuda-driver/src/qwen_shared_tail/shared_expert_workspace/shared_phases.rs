@@ -1,7 +1,10 @@
 //! STRA-338 size: the phases of `SharedExpertWorkspace::compose`, extracted in call order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Command, DeviceBuffer, Error, Operation, ProjectionDims, ProjectionScratch, Result, SharedExpertWeights,
+    SharedExpertWorkspace, SharedTailCompletion, append_finite, append_projection, combine, ffi, first_refusal,
+    staging, status_spans,
+};
 use crate::CurrentGuard;
 
 /// The projection shape of the shared gate and up projections.

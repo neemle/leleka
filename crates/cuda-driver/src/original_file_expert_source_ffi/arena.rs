@@ -1,8 +1,7 @@
 //! Methods of `Arena`: `bytes`, `pin_limit`, `locked`, `lock_offset` and 5 more.
 //! Methods of `Copy`: `into_slice`, `run`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arena, Copy, Error, P, Result};
 
 impl Arena {
     pub(crate) fn bytes(&self) -> usize {

@@ -94,7 +94,7 @@ impl Setting {
         }
     }
     pub(crate) fn from_environment() -> Setting {
-        Setting::parse(std::env::var_os(ENV).as_deref())
+        Setting::parse(crate::settings::var_os(ENV).as_deref())
     }
 }
 

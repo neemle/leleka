@@ -1,8 +1,10 @@
 //! Methods of `FullOwned`: `validate`, `validate_original`, `handle`, `original_handle` and 12 more.
 //! Implements `Drop for FullOwned`. Functions: `extra_slot`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, CHUNKS, Context, DeviceBuffer, Error, FM, FullOwned, MtpOriginalInt8, OriginalMtpScalarPrefill, Rc,
+    Result, aligned, checked, combine, physical_layout,
+};
 
 impl FullOwned<'_> {
     pub(super) fn validate(&self, c: &Context<'_>) -> Result<()> {

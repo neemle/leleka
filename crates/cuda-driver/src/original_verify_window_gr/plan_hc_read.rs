@@ -1,8 +1,12 @@
 //! Functions: `plan_hc_read`, `hc_read_of_rows`, `hc_read_rows`, `hc_read_norm` and 9 more.
 //! Split out of `gr` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ArenaMap, Bf16GemvExtents, D, DOWN_BLOCKS, E_NORM, E_SPLIT, E_UP, EPS, Error, GR_FUSED, GR_NORM, GR_POST,
+    GrConfig, GrVariant, GrWindow, HC, HcAddrs, HcHalf, HcReadPlan, HeadAddrs, LR, Launch, LaunchExtent, N,
+    OriginalVerifyGeometry, QUARTER, Result, RowArgs, Rows, STAGED_TILE, StridedRows, THREADS, UP_BLOCKS,
+    check_geometry, check_rows, chunk_words, multi_words, plan_bf16_gemv, refuse, row_span, tiled_down_geometry,
+};
 
 /// `gr_read_group(half, apply, inj_prev, inj_out)` of `pre(l, group)` for the window rows
 /// `[tb, te)`: `fused_gr_read_multi(fa, n, xn_ + tb * HC * N, ...)`.

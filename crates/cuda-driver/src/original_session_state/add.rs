@@ -1,8 +1,7 @@
 //! Methods of `OriginalSessionGeometry`: `original`, `dimensions`, `validate`, `recurrence_bytes` and 14 more.
 //! Methods of `OriginalSessionSpan`: `end`, `at`. Functions: `add`, `mul`, `product`, `align` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cursor, Error, OriginalSessionGeometry, OriginalSessionQsaLayout, OriginalSessionSpan, Result};
 
 pub(super) fn add(a: usize, b: usize) -> Result<usize> {
     a.checked_add(b).ok_or(Error::InvalidSize)

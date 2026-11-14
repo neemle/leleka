@@ -9,8 +9,7 @@
 //! Only the rows kernel (`dec_batch`, always true in mode 17) is folded; the flat copy of a non-`dec_batch` policy
 //! refuses the recording by name instead of silently recording the unfolded pair under the name of the switch.
 use super::ffn::FfnSwitches;
-#[allow(unused_imports)]
-use super::*;
+use super::{A, AssetSpec, Error, Launch, LaunchExtent, OriginalVerifyWindowOps, Result, Rows};
 
 pub(crate) const E_WAIT_COPY_ROWS: &str = "leleka_verify_wait_copy_rows";
 /// Index of flag M (the CPU leg's rows are in the mapped buffer) in the mapped flag bank.

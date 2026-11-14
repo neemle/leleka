@@ -2,8 +2,10 @@
 //! Split out of `gdn_batch_prefix` to keep its files under the line limit.
 
 use super::native_projection::{NativeProjection, ProjectionOperands};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    C, CONV_TILE, Command, DeviceBuffer, F16, F32, GDN_BATCH_EPSILON, GdnBatchPrefix, GdnBatchStage, GdnNativeFormat,
+    GemmShape, HISTORY_WORDS, HV, Kernel, N, Result, Role, Step, ZV, ffi, linear,
+};
 
 impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     /// Native `attn_qkv` projection: dequantize to FP16, `Y[T,10240] = X . W^T`

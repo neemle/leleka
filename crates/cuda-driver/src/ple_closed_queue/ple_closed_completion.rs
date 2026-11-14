@@ -1,8 +1,11 @@
 //! Methods of `PleClosedCompletion`: `numerical_refusal`, `into_parts`. Methods of `Context`: `ple_closed_queue`.
 //! Functions: `check_charge`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admission, Arguments, CHARGE, Command, Context, DeviceBuffer, Error, OPS, OUTPUTS, Operation, PleClosedCompletion,
+    PleClosedParts, PleClosedQueue, PleClosedRefusal, REFUSALS, RESERVE, Result, SIZES, admission, combine, ffi,
+    qwen_ffi, registered,
+};
 
 impl PleClosedCompletion<'_, '_> {
     pub fn numerical_refusal(&self) -> Option<PleClosedRefusal> {

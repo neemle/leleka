@@ -1,8 +1,10 @@
 //! Methods of `Row`: `conv_buffers`, `recurrence_buffers`, `out_norm_buffers`, `new` and 7 more.
 //! Functions: `bytes`, `upload`, `blank`, `read` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHANNELS, Context, DeviceBuffer, EPSILON, GdnConvBuffers, GdnOutNormBuffers, GdnRecurrenceBuffers,
+    GdnRowCompletion, GdnRowPrefix, GdnRowQueue, HISTORY, Poison, Result, Row, STATE, VALUES, combine,
+};
 use crate::{GdnConvResult, GdnGates, GdnOutNormInput, GdnStepProducts, GdnStepResult};
 
 pub(super) fn bytes(values: &[f32]) -> Vec<u8> {

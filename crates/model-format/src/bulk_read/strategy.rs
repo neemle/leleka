@@ -1,8 +1,7 @@
 //! Methods of `Strategy`: `as_str`. Methods of `Plan`: `from_env`, `with_overrides`. Implements `Default for Plan`.
 //! Functions: `open_direct`, `open_direct`, `read_at`, `read_at` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ALIGN, Aligned, File, Ordering, Plan, Report, Shared, Strategy, io};
 
 impl Strategy {
     pub fn as_str(self) -> &'static str {
@@ -19,7 +18,7 @@ impl Plan {
     /// `LELEKA_LOAD_CHUNK_MIB=N`, `LELEKA_LOAD_AHEAD_MIB=N`): the switches that let one binary be measured in each
     /// form.
     pub fn from_env() -> Plan {
-        Plan::with_overrides(Plan::default(), |name| std::env::var(name).ok())
+        Plan::with_overrides(Plan::default(), |name| crate::settings::var(name).ok())
     }
 
     pub fn with_overrides(mut plan: Plan, var: impl Fn(&str) -> Option<String>) -> Plan {

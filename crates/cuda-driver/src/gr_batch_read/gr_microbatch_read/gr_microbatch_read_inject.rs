@@ -1,8 +1,10 @@
 //! Methods of `GrMicrobatchRead`: `inject`, `inject_handles`, `inject_admit`, `inject_arguments` and 11 more.
 //! Split out of `gr_microbatch_read` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arguments, Error, FixedKernel, GrMicrobatchRead, Operation, Result, combine, decode, encode, ffi, qwen_ffi,
+    ranges_layout, registered,
+};
 
 impl<'ctx> GrMicrobatchRead<'ctx> {
     /// Original residual write consumes retained real input and injection banks.

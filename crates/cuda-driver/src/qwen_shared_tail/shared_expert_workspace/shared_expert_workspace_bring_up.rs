@@ -1,8 +1,10 @@
 //! Methods of `SharedExpertWorkspace`: `new`, `init_resources`, `load_kernels`, `allocated_bytes` and 6 more.
 //! Functions: `check_new`, `common_pair`, `projection_pairs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseFormat, DeviceBuffer, Error, Kernels, OPERATIONS, Pair, ProjectionKind, ProjectionStyle, RESERVE,
+    Result, SIZES, SharedExpertWeights, SharedExpertWorkspace, TOTAL, combine, ffi, qwen_ffi, registered,
+};
 
 impl<'ctx> SharedExpertWorkspace<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {

@@ -1,8 +1,12 @@
 //! Methods of `OriginalMtpDrafter`: `launch_inner`, `launch_prepare`, `launch_record`, `launch_enqueue` and 9 more.
 //! Split out of `original_mtp_drafter` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AcceptedWindow, AdmittedRound, Context, DirectVerifierRows, DraftRoundRequest, DraftSampling, DraftTarget, Error,
+    InFlightDraft, MTP_ORIGINAL_MAX_CELLS, MtpInt8Snapshot, MtpOriginalInt8, NativeHeadSelection, OriginalGpuEvent,
+    OriginalGpuStream, OriginalGraphKey, OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpFullForward,
+    OriginalMtpFullPolicy, OriginalMtpScalarPrefill, OriginalVerifyWindow, Rc, Result, RoundMode, SamplerParams,
+};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// Admits the request, records the round graph and enqueues it; the draft is finished by `finish_inner`.

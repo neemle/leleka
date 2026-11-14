@@ -1,8 +1,11 @@
 //! Methods of `Context`: `project_routed_gate_up_prepared_weight`, `prepared_scratch`, `gate_up_prepared_shape`, `ga...
 //! Split out of `crate` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, NativeWeights, ProjectionKind, ProjectionShape, ProjectionSpec, Q5KProjectionShape,
+    Q5KShape, Q6KProjectionShape, Q6KShape, Result, RoutedFormat, RoutedGateUpQ8, combine, ffi, projection_ranges,
+    projection_shape, q5_k_shape, q6_k_shape,
+};
 
 impl Context<'_> {
     pub(super) fn project_routed_gate_up_prepared_weight(

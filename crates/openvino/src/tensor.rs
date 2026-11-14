@@ -1,7 +1,6 @@
 //! Host tensors and the helpers that build their shapes.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, CString, Element, Error, OpenVino, RawShape, c_void};
 
 /// A host tensor.
 pub struct Tensor {

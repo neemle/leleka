@@ -1,8 +1,7 @@
 //! Defines `Q5KShape`, `Q6KShape`, `MatvecShape` and 2 more.
 //! Q5KShape, Q6KShape, MatvecShape, CurrentGuard, DeviceBuffer.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, PhantomData, Rc, ffi};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Q5KShape {

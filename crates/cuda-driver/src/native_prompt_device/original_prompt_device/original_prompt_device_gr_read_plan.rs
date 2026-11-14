@@ -3,7 +3,10 @@
 
 #[allow(unused_imports)]
 use super::gr_read_phases::{GR_READ_NAMES, GR_READ_ORDER, GrReadPlan};
-use super::*;
+use super::{
+    BufferHandle, DeviceBuffer, Error, GrNativeProfile, GrNormRequest, NativeBatchWorkspace, OriginalDeviceGrRead,
+    OriginalDeviceResidual, OriginalPromptDevice, OriginalPromptRows, PhaseGuards, Result, S, WeightExtent,
+};
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
     pub(in super::super) fn read_gr_impl<'arena, 'loan>(

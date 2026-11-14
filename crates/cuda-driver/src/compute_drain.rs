@@ -98,7 +98,7 @@ pub(crate) fn note_alloc(what: &str, bytes: usize) {
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static SEEN: AtomicUsize = AtomicUsize::new(0);
-    if !*ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_ALLOC_TRACE").is_some_and(|v| v == "1")) {
+    if !*ON.get_or_init(|| crate::settings::var_os("LELEKA_PREFILL_ALLOC_TRACE").is_some_and(|v| v == "1")) {
         return;
     }
     if SEEN.fetch_add(1, Ordering::Relaxed) < 64 {
@@ -142,7 +142,7 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
 /// per-call-site histogram of the host-to-device / device-to-host / memset / device-to-device calls
 fn stall_trace() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| crate::settings::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
 }
 /// The driver and runtime frames of a backtrace taken in `timed`, past `timed` itself.
 fn stall_frames(trace: &str) -> String {
@@ -195,7 +195,7 @@ pub(crate) fn zero_memset() -> bool {
         && match ZERO_MEMSET.load(Ordering::Relaxed) {
             0 => false,
             1 => true,
-            _ => *ENV.get_or_init(|| std::env::var_os("LELEKA_PREFILL_ZERO_MEMSET").is_none_or(|v| v != "0")),
+            _ => *ENV.get_or_init(|| crate::settings::var_os("LELEKA_PREFILL_ZERO_MEMSET").is_none_or(|v| v != "0")),
         }
 }
 

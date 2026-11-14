@@ -2,8 +2,7 @@
 //! every hc read become one launch; without it the switch changes nothing.
 
 use super::super::super::chain::{self, ChainFlags};
-#[allow(unused_imports)]
-use super::*;
+use super::{GrConfig, PlanOps, Planner, WindowPolicy, geometry_and_fake, record, record_window, sm120, test_geometry};
 
 const SPLIT: &str = "chain_gr_split";
 const DOWN: &str = "chain_gr_down_t2w8_nb4";

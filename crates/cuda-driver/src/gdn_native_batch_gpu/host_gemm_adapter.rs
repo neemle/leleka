@@ -1,8 +1,11 @@
 //! Methods of `HostGemm`: `run`, `poison_output`, `capture`. Methods of `Fixture`: `new`, `release`.
 //! Implements `GdnGemm for HostGemm`. Functions: `host_gemm`, `upload`, `read`, `mismatch`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    C, Context, DeviceBuffer, Error, Fixture, FixtureInputs, FixtureOutputs, GdnGemm, GdnStream, GemmShape,
+    HISTORY_WORDS, HV, HostGemm, HostInputs, N, Poison, Result, S, STATE_WORDS, ZV, bf_bits, bf_value, bytes_of,
+    combine, f16_value, halves_of, pattern, q8_0, words_of,
+};
 
 impl HostGemm {
     pub(super) fn run(&self, bf16: bool, [x, w, y]: [&DeviceBuffer<'_>; 3], shape: GemmShape) -> Result<()> {

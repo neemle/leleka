@@ -1,5 +1,5 @@
 //! The batched guard leaves the status words of the separate launches, for a non-finite value anywhere.
-use super::model::*;
+use super::test_device_model::*;
 use super::*;
 
 // ------------------------------------------------------------------------------------------------ tests

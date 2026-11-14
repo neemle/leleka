@@ -4,8 +4,10 @@
 //! gdn_fixed_abi_keeps_recurrent_order_and_refuses_prior_output_alias, qwen_fixed_slots_atomic_cache_and_no_quantizer
 //! ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Asset, Backend, Cache, Error, FixedKernel, MOE_OPERATIONS, Mock, OPERATIONS, Operation, arguments, error, execute,
+    ffi, nested, qwen_ffi, ranges, ranges_layout, ready, unload,
+};
 
 #[test]
 fn moe_new_preflight_requires_exact_disjoint_owner_spans() {

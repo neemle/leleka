@@ -1,8 +1,10 @@
 //! Methods of `Command`: `launch`. Implements `Drop for SharedExpertWorkspace`.
 //! Functions: `staging`, `status_spans`, `first_refusal`, `append_finite` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Command, Context, Error, Pair, ProjectionSpec, ProjectionStyle, Result, STAGES, SharedExpertWorkspace,
+    SharedTailRefusal, ffi, projection_ranges, projection_shape,
+};
 
 impl Drop for SharedExpertWorkspace<'_> {
     fn drop(&mut self) {

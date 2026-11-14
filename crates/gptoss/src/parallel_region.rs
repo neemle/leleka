@@ -1,7 +1,9 @@
 //! Running matrix-vector jobs across the pool and quantizing activations.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Act, Arc, BLOCK, Chunk, ChunkCounter, ChunkResults, Dispatch, Kind, MIN_CHUNK_ROWS, MULTI_MAX, MatvecJob, Model,
+    ModelError, Q8_0_BYTES, Q8rRef, fmt, half_to_f32,
+};
 
 /// A region under way: the jobs, their row chunks and the counter the participants claim chunks from.
 struct Region {

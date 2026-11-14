@@ -1,8 +1,11 @@
 //! Methods of `OriginalVerifier`: `pending_commit_event`, `wait_commit`, `complete_pending_commit`, `discard_window`...
 //! Split out of `schedule` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, Duration, Error, Instant, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalVerifier,
+    OriginalVerifyBank, OriginalVerifyDiag, OriginalVerifyGraphResources, OriginalVerifyRow, OriginalVerifyWindow,
+    Result, Write, combine, diag,
+};
 
 impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalVerifier<'ctx, R> {
     /// The pending asynchronous commit's completion event (generate.cpp: what the next work on the commit's stream

@@ -1,8 +1,7 @@
 //! Methods of `Command`: `launch`. Implements `Drop for RoutedResidentQueue`. Functions: `gu_operation`, `scan`.
 //! Split out of `routed_resident_queue` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Command, Context, Error, FixedOperation, Result, RoutedFormat, RoutedResidentQueue, ffi};
 
 impl Drop for RoutedResidentQueue<'_> {
     fn drop(&mut self) {

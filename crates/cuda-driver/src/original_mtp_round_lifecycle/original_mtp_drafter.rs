@@ -1,8 +1,12 @@
 //! Methods of `OriginalMtpDrafter`: `loaded_max_t`, `loaded_coupled`, `idle_public`, `plan_public_prefill` and 12 more.
 //! Functions: `resume_copies`, `fill_public_records`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedOriginalMtpDraft, DraftSettings, Error, FM, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW,
+    MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalRingResources, OriginalDeviceResidual, OriginalMtpDrafter,
+    OriginalMtpPrefillPlan, OriginalMtpPrefillRequest, OriginalMtpPrefillSync, OriginalMtpResumePlan, PAGE_BYTES,
+    PUBLIC_HEADS, PUBLIC_RECORD_WORDS, Rc, Result, combine, public_step,
+};
 use crate::{AcceptedWindow, DraftOutput, DraftSampling, DraftTarget, RepeatRowWindow};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {

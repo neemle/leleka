@@ -2,8 +2,12 @@
 //! Functions: `plan_expert_groups`, `group_kernels`, `fused_gate_up_entry`, `plan_hit_add` and 5 more.
 
 use super::super::down;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ArenaMap, COMBINE, DOWN_ENTRIES, E_ADD_HITS, E_COMBINE, E_MOE_COMBINE, E_QUANTIZE_Q8_1, E_SWIGLU_ENTRIES,
+    EXPERTS, Error, ExpertBlob, ExpertTier, GU_ENTRIES, HEAD_IQ_EXPERT, Launch, LaunchExtent, MoeKnobs,
+    OriginalVerifyExpertFormats, OriginalVerifyGeometry, PlanLayout, Result, Rows, S2_HITS, SHARED, check_rows,
+    expert_scratch, f32s, plan_word, proj,
+};
 
 /// The row arena the planners read, as a trait object (one place names the dyn).
 type Arena<'a> = &'a dyn ArenaMap;

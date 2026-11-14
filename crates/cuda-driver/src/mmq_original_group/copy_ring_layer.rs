@@ -1,4 +1,4 @@
-//! Methods of `OriginalMmqLayer`: `execute_original_copy_ring`, `copy_ring_preflight`, `copy_ring_same_spans`, `stre...
+//! Copy-ring execution of an `OriginalMmqLayer`: stage, gather, enqueue, drain (a glob import: at the line limit).
 
 #[allow(unused_imports)]
 use super::*;

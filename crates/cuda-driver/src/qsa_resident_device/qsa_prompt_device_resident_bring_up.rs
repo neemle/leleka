@@ -1,8 +1,11 @@
 //! Methods of `OriginalQsaPromptDevice`: `new_resident`, `unloaded`, `init_resident`, `allocate_resident` and 2 more.
 //! Functions: `check_sealed`, `resident_sizes`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DECODE_POSTOPS, Error, GATE_PTX, GATE_SHA, INDEX, KernelModule, Module, OriginalQsaPromptDevice,
+    OriginalQsaResidentPromptDevice, POSTOPS, QsaNativePacking, QsaPromptIndexWorkspace, RESERVE, Result, SCRATCH,
+    SELECT, combine, max_blocks, sizes,
+};
 
 /// The sealed kernels must be the pinned ones.
 fn check_sealed() -> Result<()> {

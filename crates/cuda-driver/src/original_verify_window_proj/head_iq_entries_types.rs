@@ -1,8 +1,7 @@
 //! Defines `NativeWeight`, `OriginalVerifyNativeMatrix`, `OriginalVerifyGdnProjections` and 4 more.
 //! HEAD_IQ_ENTRIES, BF16_ENTRIES, HEAD_NATIVE, HEAD_IQ, BF16, NativeWeight ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AssetSpec, DeviceRef, HEAD_NATIVE_ENTRIES};
 
 pub(super) const HEAD_IQ_ENTRIES: &[&str] = &[
     "head_i7_old",

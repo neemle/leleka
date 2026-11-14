@@ -1,6 +1,6 @@
 //! Explicit Original Strata whole-T GR norm/BF16 GEMM/mix/write owner.
 //! No MMVF substitution and no env inference. Root-sealed asset required.
-use super::*;
+use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 use crate::ple_batch_ffi::{BatchArg as A, Blas, KernelArguments, KernelModule};
 use crate::{CurrentGuard, NativeBatchWorkspace};
 use std::ffi::CStr;
@@ -54,5 +54,5 @@ use context::decode;
 use context::encode;
 #[path = "gr_native_batch/gr_native_batch_drop.rs"]
 mod gr_native_batch_drop;
-#[path = "gr_native_batch/gr_native_batch_methods.rs"]
-mod gr_native_batch_methods;
+#[path = "gr_native_batch/gr_native_batch_operations.rs"]
+mod gr_native_batch_operations;

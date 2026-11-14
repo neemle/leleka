@@ -1,8 +1,11 @@
 //! Methods of `OldPath`: `stage`, `product`, `gate`, `up` and 6 more. Methods of `RestoreHandle`: `new`.
 //! Implements `Drop for RestoreHandle`. Functions: `refused`, `chain`, `original`, `compare` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseFormat, DeviceBuffer, Error, Oracle, ProjectionKind, ProjectionSpec, Report, RestoreHandle, Result,
+    SIZES, SharedDownKind, SharedExpertWorkspace, SharedGuKind, SharedTailCompletion, SharedTailRefusal, f32_bytes,
+    ffi, finite, original_projection, read, weights,
+};
 
 /// A stage of the old path refused: why, and at which stage.
 type Stop = Option<(SharedTailRefusal, &'static str)>;

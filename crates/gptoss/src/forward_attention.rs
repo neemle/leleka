@@ -2,8 +2,9 @@
 //! projection.
 
 use super::forward_pass::Pass;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AttentionParts, Bias, ChunkCounter, Dispatch, Layer, MatvecJob, Model, ModelError, QMatrix, RwLock, State, ops,
+};
 
 /// The products of Wq, Wk and Wv for the batch, `[row][token]` each.
 type Qkv = (Vec<f32>, Vec<f32>, Vec<f32>);

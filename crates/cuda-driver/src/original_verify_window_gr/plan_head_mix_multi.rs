@@ -12,8 +12,9 @@
 //! argmax) is unchanged.
 
 use super::plan_hc_read::hc_read_of_rows;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArenaMap, D, Error, GrWindow, HC, HcAddrs, HeadAddrs, LR, Launch, N, Result, RowArgs, check_geometry, refuse,
+};
 
 /// The per-row addresses of head row `t`: no pending write (`bo_prev`, `inj_prev`), no inject output.
 fn head_row(arena: &(impl ArenaMap + ?Sized), mixed_out_base: u64, t: usize) -> Result<RowArgs> {

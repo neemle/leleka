@@ -1,8 +1,11 @@
 //! Methods of `OriginalVerifier`: `run`, `commit`, `commit_after_stage`, `complete_commit_sync`.
 //! Split out of `schedule` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, NativeHeadSampling, OriginalGpuStream, OriginalNativeHeadGraphResources, OriginalVerifier,
+    OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyGraphResources, OriginalVerifyWindowResult,
+    OriginalVerifyWindowTokens, Result, combine, commit_sync_forced,
+};
 
 impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalVerifier<'ctx, R> {
     /// Cached real all-T graph; CPU/GPU split and mapped flag rings match Original.

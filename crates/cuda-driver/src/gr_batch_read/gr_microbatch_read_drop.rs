@@ -1,8 +1,7 @@
 //! Implements `Drop for GrMicrobatchRead`. Functions: `decode`.
 //! Split out of `gr_batch_read` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, Error, GrMicrobatchRead, Result};
 
 impl Drop for GrMicrobatchRead<'_> {
     fn drop(&mut self) {

@@ -1,8 +1,10 @@
 //! Methods of `GrMicrobatchRead`: `read`, `micro_kernels_guarded`, `micro_enqueue`, `micro_complete` and 6 more.
 //! Defines `MicroKernels`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arguments, DeviceBuffer, Error, FixedKernel, GrMicroValues, GrMicrobatchRead, OPS, Result, SIZES, STAGES, combine,
+    decode, ffi, qwen_ffi, registered,
+};
 
 /// The six registered GR kernels and the finite-scan function of one micro-batch launch.
 #[derive(Clone, Copy)]

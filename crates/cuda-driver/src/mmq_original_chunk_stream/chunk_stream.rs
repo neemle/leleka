@@ -1,11 +1,13 @@
 //! Methods of `Stats`: `new`. Methods of `Core`: `new`. Implements `Drop for ChunkStream`. Functions: `env_number`.
 //! Defines `CoreParts`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error, Ordering,
+    Result, Stats,
+};
 
 fn env_number(name: &str) -> Option<usize> {
-    std::env::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok())
+    crate::settings::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok())
 }
 
 /// Everything `Core::new` takes besides the layer bounds, the first layer and the issue depth.
@@ -112,7 +114,7 @@ impl ChunkStream {
     }
     /// Entries outstanding on the copy stream: 0 selects the inline mode.
     fn issue_depth(targets: usize) -> usize {
-        let threaded = std::env::var("LELEKA_PREFILL_ISSUER").map_or(true, |v| v != "inline");
+        let threaded = crate::settings::var("LELEKA_PREFILL_ISSUER").map_or(true, |v| v != "inline");
         if threaded && targets > 1 {
             (match crate::compute_drain::issue_depth_override() {
                 0 => env_number("LELEKA_PREFILL_DEPTH").unwrap_or(2),

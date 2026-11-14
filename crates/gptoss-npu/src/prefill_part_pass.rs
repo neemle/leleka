@@ -1,7 +1,9 @@
 //! The prefill pass over the layers of one chunk, with attention on the CPU.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Dispatch, Instant, LayerCache, LayerView, Layout, ModelError, NpuPrefill, PrefillJob, PrefillSpan, Timings, ops,
+    par,
+};
 use leleka_gptoss::Config;
 
 /// The keys and values of one layer for the positions `0..pos0 + tokens`, half precision, as the decoder holds them.

@@ -1,8 +1,7 @@
 //! Functions: `sealed_ptx`, `message`, `first`, `native_parity_iq_supported` and 9 more.
 //! Split out of `native_parity` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arg, BenchResult, Command, DeviceBuffer, FF, H, Layout, Result, SEALED_PTX_PIN};
 
 pub(super) fn sealed_ptx() -> Option<&'static [u8]> {
     crate::sealed_ptx::pinned(concat!(include_str!("../native_parity.ptx"), "\0").as_bytes(), SEALED_PTX_PIN)

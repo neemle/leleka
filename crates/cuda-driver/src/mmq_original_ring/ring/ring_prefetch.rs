@@ -4,8 +4,7 @@
 //! the same bytes; only the time of its copy changes.
 
 use super::super::ring_prefetch_issue::{PendingPrefetch, PrefetchEntry};
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, OriginalMmqCopySchedule, Rc, ResidentExpertBankSpan, Result, Ring, RingPlan, Slot, ffi};
 use crate::ring_prefetch::{self, ExpertMask, RingRefusal, SlotState, mask_set, match_prefetch};
 
 /// `(address, length)` of the gate, up and down host ranges: the identity of the bytes a copy moved.

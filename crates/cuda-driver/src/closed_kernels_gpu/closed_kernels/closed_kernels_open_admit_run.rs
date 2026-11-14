@@ -1,8 +1,10 @@
 //! Methods of `ClosedKernels`: `open`, `close`, `expect`, `build` and 4 more.
 //! Functions: `resolve_functions`, `reject_aliasing`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admitted, ClosedKernels, Context, DriverResult, Error, Geometry, Launch, Operand, Program, Rc, Result, Role, Slot,
+    admit, combine, conforms, failure, ffi, invalid,
+};
 
 /// Resolves every entry of the program in order; the first failure is returned and nothing is kept.
 fn resolve_functions(

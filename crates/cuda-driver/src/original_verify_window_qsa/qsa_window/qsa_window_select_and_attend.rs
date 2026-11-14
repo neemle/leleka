@@ -1,8 +1,11 @@
 //! Methods of `QsaWindow`: `block_scores_topk`, `scores_launch`, `topk_launch`, `kv_resolve` and 5 more.
 //! Defines `AttnDims`, `AttnSpans`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ATTENTION, ATTN_CHUNK, CLUSTER, CLUSTER_ENTRIES, CLUSTER_MAX_QUERIES, Error, GATE, Launch, LaunchExtent,
+    PAGE_SIZE, QsaLayerAddrs, QsaWindow, RESOLVER, Result, Rows, SCORE_MAX_QUERIES, SCORE_SINGLE, SELECT, Span,
+    declared_i32, grid_u32, max_blocks, scratch_floats,
+};
 
 impl<'a> QsaWindow<'a> {
     /// `qsa_block_scores_topk`: `qsa_block_scores` then `qsa_block_topk` over the window group's queries.

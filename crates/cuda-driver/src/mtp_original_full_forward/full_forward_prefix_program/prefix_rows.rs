@@ -1,8 +1,10 @@
 //! Embedding lookup, per-row and closing commands of `OriginalMtpFullForward::prefix_commands` (STRA-338 size).
 
 use super::prefix_parts::PrefixAddrs;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, BufferHandle, DraftKvPolicy, EmbeddingKind, Error, LaunchShape, MtpOriginalInt8, OriginalMtpEmbedding,
+    OriginalMtpFullForward, OriginalMtpScalarPrefill, Result, ScalarCommand,
+};
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {
     /// Embedding row lookup of the `t` token ids into `emb`, for a device-resident embedding table.

@@ -1,8 +1,10 @@
 //! Buffers of `OriginalGdnPromptDevice::produce` (STRA-338): the admitted handles of a run and the binder that admits
 //! them (owner, extent, alias and role checks) in the order of the former single function.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bindings, Context, DeviceBuffer, Error, NativeBatchWorkspace, OriginalPromptSpan, PrefillPhase, Result, Role,
+    STATUS_BYTES, ffi,
+};
 use crate::OriginalPromptRows;
 
 /// How a span is carved out of the prompt arena: a phase span of the GDN layout or a common span, with its row width.

@@ -2,7 +2,7 @@
 //! native FP16 dequantization module. Every launch owns its own stable Box so
 //! the pointees never move between enqueue and the single final synchronize.
 //! Declared as a child of `ffi` (like `mmq_ffi.rs`) for access to `BufferHandle`.
-use super::*;
+use super::{BufferHandle, Error, Result};
 use std::ffi::c_void;
 
 /// Most parameters any kernel of the two modules takes.

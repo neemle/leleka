@@ -1,6 +1,9 @@
 //! Experimental closed shared FFN/combine queue. Every arithmetic entry is original.
 //! Runtime authenticates model/frame/route provenance; this module owns only transport.
-use super::*;
+use super::{
+    Admission, Arguments, Context, DeviceBuffer, Error, Operation, Result, admission, combine, ffi, qwen_ffi,
+    registered,
+};
 use crate::{DenseFormat, ProjectionKind, ProjectionSpec, projection_ranges, projection_shape};
 
 const SIZES: [usize; 11] = [2560, 2560, 2560, 10240, 4, 10240, 10240, 2880, 720, 48, 40];

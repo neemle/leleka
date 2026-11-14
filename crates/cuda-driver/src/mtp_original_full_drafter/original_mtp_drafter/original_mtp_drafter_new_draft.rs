@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpDrafter`: `new`, `unregistered`, `validate_context`, `metadata_bytes` and 3 more.
 //! Split out of `original_mtp_drafter` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AcceptedWindow, CompletedOriginalMtpDraft, Context, DraftRoundRequest, DraftSampling, DraftTarget, Error,
+    OriginalGpuStream, OriginalGraphRegistry, OriginalMtpDrafter, OriginalMtpFullForward, OriginalMtpScalarPrefill,
+    RepeatRowWindow, Result, combine, validate_scalar_prefix,
+};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     pub fn new(full: OriginalMtpFullForward<'ctx>, mut scalar: OriginalMtpScalarPrefill<'ctx>) -> Result<Self> {

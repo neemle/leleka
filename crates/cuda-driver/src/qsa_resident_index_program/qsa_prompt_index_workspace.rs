@@ -1,8 +1,10 @@
 //! Methods of `QsaPromptIndexWorkspace`: `run_resident_arena`, `run_arena`, `submit_arena`, `arena_steps` and 7 more.
 //! Functions: `late_label`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArenaCall, ArenaIo, ArenaPlan, ArenaRows, CAP, CurrentGuard, Error, IndexProgramSpans, LateQueue,
+    NativeBatchWorkspace, QsaPromptIndexWorkspace, Result, combine, launch_label,
+};
 use crate::ple_batch_ffi::LinearLaunch;
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {

@@ -84,7 +84,7 @@ mod assets;
 #[allow(unused_imports)]
 use assets::assets;
 mod ple_batch_queue_drop;
-mod ple_batch_queue_methods;
+mod ple_batch_queue_operations;
 #[allow(unused_imports)]
 use ple_batch_queue_drop::ScanExtent;
 #[allow(unused_imports)]

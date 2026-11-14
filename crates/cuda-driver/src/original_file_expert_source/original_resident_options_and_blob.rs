@@ -1,8 +1,11 @@
 //! Methods of `OriginalResidentOptions`: `from_environment`.
 //! Methods of `OriginalFileSourceBlob`: `bytes`, `layer`, `expert`, `source_digest` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, EXPERTS, Error, ExpertFileMap, FileExpertSourceLease, GIB, HashMap, LAYERS, LayerRole, N,
+    OriginalFileExpertSource, OriginalFileSourceBlob, OriginalFileSourceCounters, OriginalResidentOptions, Rc, Result,
+    abi, combine,
+};
 
 impl Default for OriginalResidentOptions {
     fn default() -> Self {
@@ -21,8 +24,8 @@ impl OriginalResidentOptions {
     /// the genuine operator policy/profile, not inferred from arbitrary bytes.
     pub fn from_environment() -> Self {
         let mut s = Self::default();
-        s.partial_pin = std::env::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0);
-        s.partial_pin_cap = abi::partial_pin_cap(std::env::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref());
+        s.partial_pin = crate::settings::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0);
+        s.partial_pin_cap = abi::partial_pin_cap(crate::settings::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref());
         s
     }
 }

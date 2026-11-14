@@ -1,8 +1,10 @@
 //! `plan_head_mix_multi` (`LELEKA_SM120_HEAD_MIX_MULTI`): the final mixer of the window as one multi-token hc read over
 //! the head weights, with the addresses the per-token path used.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, GrVariant, HcAddrs, HcHalf, HeadAddrs, Launch, Rows, arena, at, plan_hc_read, plan_head_mix,
+    plan_head_mix_multi, rows, sm120, test_geometry, window, words,
+};
 
 const MIXED_BASE: u64 = 0x9999_0000;
 const HEAD: HeadAddrs = HeadAddrs { norm: 0xA000, down: 0xB000, up: 0xC000 };

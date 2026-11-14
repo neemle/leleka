@@ -1,8 +1,7 @@
 //! Methods of `Command`: `launch`. Methods of `ScanExtent`: `new`. Implements `Drop for PleBatchQueue`.
 //! Functions: `push`, `scan`, `staging`, `float_staging` and 2 more. Defines `ScanExtent`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{A, Blas, BufferHandle, Command, Error, KernelArguments, KernelModule, PleBatchQueue, Result};
 use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
 
 impl Drop for PleBatchQueue<'_> {

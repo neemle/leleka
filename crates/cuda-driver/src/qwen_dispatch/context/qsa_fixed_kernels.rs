@@ -2,8 +2,7 @@
 //! Split out of `context` to keep its files under the line limit.
 
 use super::fixed_operands::{QsaIndexAppendSource, QsaPooledImage};
-#[allow(unused_imports)]
-use super::*;
+use super::{Admission, Arguments, Context, DeviceBuffer, Error, Operation, Result, admission, execute, qwen_ffi};
 
 impl Context<'_> {
     pub(in super::super) fn kar_ple_call(

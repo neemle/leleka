@@ -1,8 +1,9 @@
 //! Functions: `time_scores_and_topk`, `time_warm`.
 //! Split out of `gpu_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, CAP, Context, DeviceBuffer, KernelArguments, KernelModule, Rng, decode_inputs, handle, topk_args, upload,
+};
 use crate::ple_batch_ffi::LinearLaunch;
 
 /// Times the decode scores kernel and the top-k at one `(pos, nq)` shape, 20 warm launches each.

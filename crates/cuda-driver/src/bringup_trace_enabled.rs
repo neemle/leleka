@@ -1,8 +1,9 @@
 //! Methods of `PromptSyncTrace`: `enter`. Methods of `Driver`: `load`, `version`, `device`.
 //! Implements `Drop for PromptSyncTrace`, `Drop for RoutedGateUpQ8`. Functions: `combine`, `valid_size`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, Device, Driver, Error, PoisonCell, PromptSyncTrace, Rc, Result, RoutedGateUpQ8, ffi, qwen_dispatch,
+};
 
 impl PromptSyncTrace {
     pub fn enter() -> Self {
@@ -106,7 +107,7 @@ impl PoisonCell {
         self.0.get()
     }
     pub(crate) fn set(&self, v: bool) {
-        if v && !self.0.get() && std::env::var_os("LELEKA_TRACE_POISON").is_some() {
+        if v && !self.0.get() && crate::settings::var_os("LELEKA_TRACE_POISON").is_some() {
             crate::bringup_trace!(
                 "DBG context poisoned here:
 {}",

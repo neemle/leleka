@@ -1,8 +1,7 @@
 //! Methods of `Api`: `load`, `allocate`, `try_pinned`, `exchange_allocate` and 3 more.
 //! Implements `Drop for Opening`, `Drop for Api`. Functions: `check`, `symbol`. Defines `Opening`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Alias, Alloc, Api, Arc, Arena, ArenaSpan, CStr, DtoH, Error, Free, P, Register, Result};
 
 pub(super) fn check(n: &'static str, c: i32) -> Result<()> {
     if c == 0 { Ok(()) } else { Err(Error::Driver { operation: n, code: c }) }

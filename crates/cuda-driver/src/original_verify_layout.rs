@@ -90,7 +90,7 @@ impl OriginalVerifyLayout {
         let derived = Derived::of(&g)?;
         let mut builder = SpanBuilder::new()?;
         builder.take_tables(&g, &derived)?;
-        if std::env::var_os("LELEKA_TRACE_LADDER").is_some() {
+        if crate::settings::var_os("LELEKA_TRACE_LADDER").is_some() {
             builder.take("dbg_ladder", 96 * g.max_t * g.hc * g.n, 4)?;
         }
         let mapped_bytes = mapped_bytes(&g, derived.plan_i32);

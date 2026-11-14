@@ -1,8 +1,7 @@
 //! Methods of `HostBuffer`: `pinned`, `capacity`, `slot`.
 //! Methods of `CopyJob`: `from_slices`, `bytes`, `copy_to`, `copy_segment` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CopyJob, Error, ExpertFileMap, HostBuffer, Result, WorkerSlot, c_void};
 
 impl HostBuffer {
     pub(crate) fn pinned(&self) -> bool {

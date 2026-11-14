@@ -1,6 +1,6 @@
 //! Closed complete finite witness for the canonical GDN next-state allocation.
 //! Reuses the pinned integer exponent scan; performs no floating-point arithmetic.
-use super::*;
+use super::{Context, DeviceBuffer, Error, Rc, Result, combine, ffi};
 
 const STATE_BYTES: usize = 3_145_728;
 const STATE_WORDS: u32 = 786_432;

@@ -1,8 +1,7 @@
 //! Tests of prefill_stage_gr_gpu by topic (moved out of the test file by STRA-338):
 //! gr_kernels_run_near_their_traffic_floor_at_chunk_size.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{A, Context, DeviceBuffer, ENABLE, KernelArguments, KernelModule, Rng, f32_bytes, h, upload};
 use crate::ple_batch_ffi::LinearLaunch;
 
 /// Timing only (row "256k prefill gap"): the three hyper-connection kernels of the prompt at the real chunk size

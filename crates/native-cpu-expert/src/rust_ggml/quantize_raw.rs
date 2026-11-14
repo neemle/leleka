@@ -1,8 +1,7 @@
 //! Functions: `raw_align`, `quantize_half_raw`, `quantize_raw`, `dot_raw_zero` and 2 more.
 //! Split out of `rust_ggml` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActKind, Kind, Q8K, Q8One, Q8Zero, bf16_bits, float_dot, iq4nl_dot, q1_dot, q2_generic, to_half};
 
 /// Alignment the encoded activation of `kind` is reinterpreted with (F32: bytes, K: `Q8K`, others: `u16`/`Q8*`).
 fn raw_align(kind: Kind) -> usize {
@@ -64,8 +63,8 @@ unsafe fn dot_raw_zero(kind: Kind, row: &[u8], y: &[Q8Zero]) -> f32 {
         match kind {
             Kind::Q2Zero => q2_generic(row, y),
             Kind::Q1Zero => q1_dot(row, y),
-            Kind::MxFp4 => super::super::rust_ggml_extra::mxfp4(row, y),
-            Kind::NvFp4 => super::super::rust_ggml_extra::nvfp4(row, y),
+            Kind::MxFp4 => super::super::rust_ggml_iq1_ternary_fp4::mxfp4(row, y),
+            Kind::NvFp4 => super::super::rust_ggml_iq1_ternary_fp4::nvfp4(row, y),
             Kind::Iq4Nl => iq4nl_dot(row, y),
             _ => super::super::rust_kq::small_dot(kind.original_id(), row, Some(y), None),
         }
@@ -78,8 +77,8 @@ unsafe fn dot_raw_zero(kind: Kind, row: &[u8], y: &[Q8Zero]) -> f32 {
 unsafe fn dot_raw_k(kind: Kind, row: &[u8], y: &[Q8K]) -> f32 {
     unsafe {
         match kind {
-            Kind::Iq1S | Kind::Iq1M => super::super::rust_ggml_extra::iq1(kind.original_id(), row, y),
-            Kind::Tq1 | Kind::Tq2 => super::super::rust_ggml_extra::ternary(kind.original_id(), row, y),
+            Kind::Iq1S | Kind::Iq1M => super::super::rust_ggml_iq1_ternary_fp4::iq1(kind.original_id(), row, y),
+            Kind::Tq1 | Kind::Tq2 => super::super::rust_ggml_iq1_ternary_fp4::ternary(kind.original_id(), row, y),
             Kind::Q4K => {
                 let mut out = [0.0];
                 super::super::rust_kq::q4_k_dot(row, &[y], &mut out);

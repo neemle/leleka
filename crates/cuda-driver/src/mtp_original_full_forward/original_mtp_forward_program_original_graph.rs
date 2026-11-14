@@ -1,8 +1,7 @@
 //! Implements `Sealed for OriginalMtpForwardProgram`, `OriginalGraphResources for OriginalMtpForwardProgram`.
 //! Split out of `full_forward` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, OriginalGraphResources, OriginalMtpForwardProgram, Result, checked};
 
 impl crate::original_gpu_schedule::resources::Sealed for OriginalMtpForwardProgram<'_> {}
 impl OriginalGraphResources for OriginalMtpForwardProgram<'_> {

@@ -141,4 +141,4 @@ use blank::kernel;
 #[allow(unused_imports)]
 use blank::phase;
 mod original_moe_prompt_device_drop;
-mod original_moe_prompt_device_methods;
+mod original_moe_prompt_device_operations;

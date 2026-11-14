@@ -1,8 +1,7 @@
 //! Methods of `QsaPromptAttentionCompletion`: `rows`, `with_output`, `into_values`.
 //! Implements `Drop for QsaPromptAttention`. Functions: `guard_grid`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, Error, QsaPromptAttention, QsaPromptAttentionCompletion, Result};
 
 impl Drop for QsaPromptAttention<'_> {
     fn drop(&mut self) {
@@ -40,6 +39,7 @@ impl QsaPromptAttentionCompletion<'_, '_> {
 /// `LELEKA_PREFILL_GUARD_GRID=64` restores it.
 pub(crate) fn guard_grid(t: usize) -> u32 {
     static FIXED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
-    let fixed = *FIXED.get_or_init(|| std::env::var("LELEKA_PREFILL_GUARD_GRID").ok().and_then(|v| v.parse().ok()));
+    let fixed =
+        *FIXED.get_or_init(|| crate::settings::var("LELEKA_PREFILL_GUARD_GRID").ok().and_then(|v| v.parse().ok()));
     fixed.unwrap_or_else(|| ((t * 6144).div_ceil(256 * 4)).clamp(64, 2048) as u32)
 }

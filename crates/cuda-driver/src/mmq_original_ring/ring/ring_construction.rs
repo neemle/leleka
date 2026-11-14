@@ -1,8 +1,7 @@
 //! Methods of `Ring`: `new`, `admitted_slots`. Functions: `schedule_serves_ring`.
 //! Split out of `ring` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, OriginalMmqCopySchedule, Result, Ring, RingArena, RingExperts, RingPlan, combine};
 
 /// Whether a schedule that owns `schedule_slots` slot events serves an arena ring of `arena_slots` slots. The
 /// schedule is opened once with the full prompt layout's ring (384 slots). A smaller arena of the prompt loan ladder

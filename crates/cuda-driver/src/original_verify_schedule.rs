@@ -1,7 +1,14 @@
 //! Verifier::run/capture/commit host scheduling. Real graph resources contain
 //! the full native layer producers; this controller never substitutes prompt
 //! GEMM arithmetic or per-token forward calls for a verification window.
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, LogitRows, LogprobReadout, MappedAllocation, MappedRouteOperands, OriginalCapture,
+    OriginalVerifyBank, OriginalVerifyDiag, OriginalVerifyGeometry, OriginalVerifyGraphResources,
+    OriginalVerifyProfile, OriginalVerifyRearm, OriginalVerifyRow, OriginalVerifyWindow, Result, RouteRowSpan, combine,
+    diag, handle, logpos_topk_from_environment, poison, transport, window_plan, write_window_logprobs, zero,
+};
+#[cfg(test)]
+use super::{OriginalGraphResources, OriginalVerifyGdnJournal, profile_stamp_words};
 use crate::OriginalNativeHeadGraphResources;
 use crate::{
     NativeHeadSampling, NativeHeadSelection, OriginalCapturePolicy, OriginalEventKind, OriginalGpuEvent,

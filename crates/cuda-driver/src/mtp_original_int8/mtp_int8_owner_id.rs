@@ -1,8 +1,11 @@
 //! Methods of `MtpInt8OwnerId`: `same_owner`. Methods of `Pages`: `empty`, `from_vec`, `with_tail`, `len` and 2 more.
 //! Implements `Clone for MtpOriginalRingResources`. Functions: `snapshot_memo`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedMtpAttention, CompletedMtpKvReplay, Context, DeviceBuffer, Error, MtpInt8OwnerId, MtpInt8Snapshot,
+    MtpOriginalMixed, MtpOriginalQuery, MtpOriginalRingResources, Origin, PAGES_PER_CHUNK, Page, Pages, PhysicalRing,
+    Rc, Result, Snapshot, checked, rows_range,
+};
 
 impl MtpInt8OwnerId {
     pub fn same_owner(&self, other: &Self) -> bool {
@@ -13,7 +16,7 @@ impl MtpInt8OwnerId {
 /// the A/B control).
 pub(super) fn snapshot_memo() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LELEKA_MTP_SNAPSHOT_MEMO").is_ok_and(|v| v == "off" || v == "0"))
+    *ON.get_or_init(|| !crate::settings::var("LELEKA_MTP_SNAPSHOT_MEMO").is_ok_and(|v| v == "off" || v == "0"))
 }
 impl Pages {
     pub(super) fn empty() -> Self {

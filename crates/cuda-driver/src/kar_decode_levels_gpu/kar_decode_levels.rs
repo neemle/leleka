@@ -1,8 +1,11 @@
 //! Methods of `KarDecodeLevels`: `open`, `close`, `admit`, `disjoint` and 15 more. Defines `MultiplyBuffers`.
 //! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admitted, BLOCK_THREADS, Context, DecodeGeometry, DecodeMultiplyBuffers, DeviceBuffer, Error, KarDecodeError,
+    KarDecodeLevels, Launch, MultiplyGeometry, MultiplyOperands, Result, STATUS_BYTES, check_status, download,
+    f32_bytes, ffi, finite_f32, release_all,
+};
 
 impl<'c> KarDecodeLevels<'c> {
     /// Load (once) and return the cached program. Fails closed with

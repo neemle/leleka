@@ -3,8 +3,11 @@
 
 #[allow(unused_imports)]
 use super::side_qsa_branches::QsaSideLayer;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Arg, Command, Error, ExpertTier, HcHalf, Launch, LaunchExtent, OriginalVerifyGraphResources,
+    OriginalVerifyWindowOps, Projection, QuantSource, Result, Rows, WindowOps, chain, command, handle, moe,
+    staging_blobs_per_group,
+};
 
 impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
     fn embed(&mut self) -> Result<()> {

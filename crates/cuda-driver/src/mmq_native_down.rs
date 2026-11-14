@@ -1,6 +1,9 @@
 //! IntegerIQ3 policy only: preserve the original Down20/42 emitted arithmetic.
 //! Reuse actual native Q8_1 already produced from this owned hidden lease.
-use super::*;
+use super::{
+    DOWN, DeviceBuffer, Error, FixedOperation, MmqFormat, MmqWeights, MmqWorkspace, NativeWeights, ProjectionKind,
+    ProjectionSpec, QueuedCommand, Result, RoutedFormat, combine, commands, ffi, projection_shape,
+};
 
 impl MmqWorkspace<'_> {
     pub(super) fn project_native_down(&self, weights: &MmqWeights<'_>, tokens: u32) -> Result<()> {

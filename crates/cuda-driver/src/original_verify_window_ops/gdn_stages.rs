@@ -3,8 +3,7 @@
 //! Original's kernel as before.
 
 use super::gdn_fused::{GdnStages, GdnStep};
-#[allow(unused_imports)]
-use super::*;
+use super::{OriginalVerifyGdnStage, OriginalVerifyWindowOps, Result, Rows};
 
 impl OriginalVerifyWindowOps<'_, '_, '_> {
     fn gdn_stages(&self) -> GdnStages {

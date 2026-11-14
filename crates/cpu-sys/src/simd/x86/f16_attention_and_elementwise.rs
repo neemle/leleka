@@ -1,7 +1,11 @@
 //! Attention over f16 caches, SwiGLU, f16 conversion and the softmax exponent sum.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m128i, _MM_FROUND_TO_NEAREST_INT, _mm_loadu_si128, _mm_storeu_si128, _mm256_add_ps, _mm256_cvtph_ps,
+    _mm256_cvtps_ph, _mm256_div_ps, _mm256_fmadd_ps, _mm256_loadu_ps, _mm256_max_ps, _mm256_min_ps, _mm256_mul_ps,
+    _mm256_set1_ps, _mm256_setzero_ps, _mm256_storeu_ps, _mm256_sub_ps, AttnShape, ScoreSpec, WeightedSum,
+    attn_dot_f16, cvt_f32_f16, exp256, hsum_ps, load_f16x8,
+};
 
 #[target_feature(enable = "avx2,fma,f16c")]
 pub unsafe fn attn_scores_f16_avx2(q: &[f32], keys: &[u16], spec: ScoreSpec, out: &mut [f32]) {

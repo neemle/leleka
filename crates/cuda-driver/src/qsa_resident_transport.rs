@@ -1,6 +1,9 @@
 //! Original prompt KV staging uses actual cache-tail arena spans. Only the
 //! fixed module/status/identity table are owned here; no second full KV bank.
-use super::*;
+use super::{
+    Arguments, Context, DeviceBuffer, Error, LaunchGeometry, Module, NativeBatchWorkspace, RESERVE, Result, admit,
+    bytes_i32, checked, combine,
+};
 pub struct OriginalQsaResidentTransport<'ctx> {
     context: &'ctx Context<'ctx>,
     table: Option<DeviceBuffer<'ctx>>,
@@ -171,7 +174,9 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
             _ => {}
         }
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_QSA_PREFETCH").map_or(QSA_PREFETCH_DEFAULT, |v| v != "0"))
+        *ON.get_or_init(|| {
+            crate::settings::var("LELEKA_PREFILL_QSA_PREFETCH").map_or(QSA_PREFETCH_DEFAULT, |v| v != "0")
+        })
     }
     /// Start the prefix copy of the layer that is about to run (its stage spans and host mirror are known before the
     /// indexer runs). The layer's `copy_prefix` then only orders the compute stream after it. Falls back to nothing

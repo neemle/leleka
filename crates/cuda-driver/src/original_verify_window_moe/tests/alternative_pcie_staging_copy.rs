@@ -3,8 +3,11 @@
 //! expert_asset_is_sealed_and_a_corrupted_copy_still_refuses_to_load,
 //! expert_entries_match_the_cu_source_and_the_original_format_lists ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BatchedRows, COMBINE, DOWN_ENTRIES, ELEMENT, EXPERTS, Error, GU_ENTRIES, HEAD_IQ_EXPERT, Launch, LayoutMap,
+    MoeKnobs, PCIE_FAST, ROUTER, ROUTER_LEGACY, S2_HITS, SHARED, assert_abi, assets, at, d_qk, entries, entry_declared,
+    gu_qk, map, plan_router, plan_shared_expert, proj, rows, shared_attributes, test_geometry, weights,
+};
 
 #[test]
 fn the_alternative_pcie_staging_copy_kernels_are_sealed() {

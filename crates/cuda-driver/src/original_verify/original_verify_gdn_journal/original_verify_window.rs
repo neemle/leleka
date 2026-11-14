@@ -1,8 +1,7 @@
 //! Methods of `OriginalVerifyWindow`: `validate_mtp_geometry`, `retained_residual_address_for_mtp`, `actual_mtp_resi...
 //! Functions: `verify_assets_sealed`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ASSET, ASSET_SHA, Error, OriginalVerifyWindow, QSA_ASSET, QSA_ASSET_SHA, Result, handle, sealed_asset};
 
 impl OriginalVerifyWindow<'_> {
     /// Structural geometry admission, not a numerical/session authority.

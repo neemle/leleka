@@ -1,8 +1,7 @@
 //! Methods of `Layout`: `flat`.
 //! Functions: `mtp_s2_full_layout`, `mtp_extended_layout`, `mtp_gr_geometry`, `mtp_tile_geometry` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Layout, Operation, Result};
 
 /// bytes, align, count, outputs, grid, block of a fixed MTP launch.
 type Geometry = ([usize; 9], [u64; 9], usize, u16, u32, u32);

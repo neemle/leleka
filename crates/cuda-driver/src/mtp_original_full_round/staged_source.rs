@@ -2,8 +2,12 @@
 //! Methods of `FullOwned`: `mapped_window_offset`, `validate_staged`, `validate_staged_ahead`.
 
 use super::super::mtp_original_check_batch_program::merge_prefix;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, F, FullCommand, FullOwned, LaunchShape, MtpOriginalInt8, OriginalGraphResources,
+    OriginalMtpDraftProgram, OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy,
+    OriginalMtpScalarPrefill, PrefixRows, Result, ScalarCommand, ScalarPrefixPlan, SelectionReadback, SelectionSource,
+    SelectionTarget, StagedSource, post_select, push,
+};
 
 impl StagedSource<'_> {
     pub(super) fn validate(&self, c: &Context<'_>) -> Result<()> {

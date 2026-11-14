@@ -1,7 +1,9 @@
 //! Normalization with quantization, SwiGLU, quantize and the expert router passes.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BLOCK, Buf, GpuActivations, GpuError, NormBufs, NormParams, NormShape, Quad, ROUTER_EXPERTS, ROUTER_USED, Recorder,
+    RouterBufs, SwigluBufs, SwigluParams, SwigluUniform, entry, groups_1d,
+};
 
 /// The shapes of an RMSNorm-and-quantize pass over `rows` rows of `e` floats.
 fn check_norm(

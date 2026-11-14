@@ -1,8 +1,7 @@
 //! The re-arm precondition of the journal (ledger row Q7): between two requests the verifier may keep its recorded
 //! graphs only if the QSA journal they hold is quiet.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, OriginalVerifyQsaJournal, Result};
 
 impl OriginalVerifyQsaJournal<'_> {
     /// The journal is valid, no window is armed, and all twelve indices and mapped journals are idle, published and

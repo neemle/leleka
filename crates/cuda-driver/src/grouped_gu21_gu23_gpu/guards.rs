@@ -1,8 +1,9 @@
 //! Methods of `GuardRig`: `new`, `shape_refusals`, `short_refusals`, `foreign_refusal` and 5 more.
 //! Functions: `is_finite_words`, `budget_refusal`, `budget_run`, `guards`. Defines `GuardRig`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Device, DeviceBuffer, Error, Result, RoutedFormat, RoutedGateUpQ8, gu_weights, input, read, upload,
+};
 
 /// One gate/up format: real owners the refusal checks run against.
 struct GuardRig<'a> {

@@ -1,7 +1,10 @@
 //! STRA-338 size: the phases of `OriginalPromptDevice::apply_ple`, extracted in call order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BufferHandle, C, Error, LaunchGeometry, NativeBatchWorkspace, OriginalPleHistory, OriginalPromptDevice,
+    OriginalPromptRows, P, PhaseGuards, PleBf16Mode, PleClosedWeights, Result, S, ScanExtent, WeightExtent, kernel,
+    scan_ple,
+};
 
 const PLE_ORDER: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 const PLE_NAMES: [&str; 10] = [

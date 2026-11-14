@@ -8,8 +8,7 @@
 //! capture stream right after the doorbell and joins before the combine. The launches and their order are the
 //! literal ones: the outputs are bitwise those of the in-line order, only the graph's dependency edges change.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{OriginalVerifyWindowOps, Result, Rows};
 
 impl<'ctx> OriginalVerifyWindowOps<'_, '_, 'ctx> {
     /// The shared expert runs on side stream 0 (not in a split window, as the other side branches).

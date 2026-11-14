@@ -1,8 +1,7 @@
 //! Methods of `GdnPrefillBatch`: `close_inner`, `release_status`, `release_module`.
 //! Implements `Drop for GdnPrefillBatch`. Functions: `staging`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, Error, GdnPrefillBatch, Result, combine, ffi};
 
 pub(super) fn staging(bytes: usize) -> Result<Vec<u8>> {
     let mut result = Vec::new();

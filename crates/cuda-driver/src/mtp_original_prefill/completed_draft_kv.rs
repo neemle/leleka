@@ -1,8 +1,10 @@
 //! Methods of `CompletedDraftKv`: `validate_current`, `first_materialized`, `next_position`, `owner_id` and 3 more.
 //! Methods of `OriginalMtpEmbedding`: `native`, `compressed`, `vocab`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedDraftKv, CompressedEmbedding, DeviceBuffer, DraftKvPolicy, EmbeddingKind, Error, MtpInt8OwnerId,
+    MtpInt8Snapshot, MtpOriginalInt8, OriginalMtpEmbedding, Rc, Result, Snapshot,
+};
 
 impl CompletedDraftKv {
     pub fn validate_current(&self, ring: &MtpOriginalInt8<'_>) -> Result<()> {

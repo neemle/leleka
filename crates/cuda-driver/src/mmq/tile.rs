@@ -1,8 +1,7 @@
 //! Methods of `Tile`: `width`, `index`, `original`.
 //! Methods of `MmqFormat`: `index`, `entry`, `fixup_entry`, `geometry` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CStr, Error, Layout, MmqFormat, MmqProfile, Result, Tile};
 
 /// Original `mul_mat_q` entry symbols by `MmqFormat::index()` row and `Tile::index()` column.
 const MMQ_ENTRIES: [[&CStr; 7]; 6] = [

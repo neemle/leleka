@@ -1,8 +1,10 @@
 //! Methods of `MmqExperiment`: `new`, `enable_original_formats`, `function`, `weights` and 16 more.
 //! Defines `ObservedRun`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, Layout, MmqExperiment, MmqFormat, MmqObservation, MmqProfile, MmqRequest, MmqWeights,
+    Result, Tile, bytes, combine, ffi, finite_f32, original_formats_asset,
+};
 
 /// One observed projection: the weights and output, the layout, the grid (with the stream-k fixup flag) and the
 /// admitted `[weights, input, output]` handles.

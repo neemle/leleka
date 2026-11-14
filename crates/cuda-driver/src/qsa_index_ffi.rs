@@ -249,9 +249,9 @@ impl Launch {
     }
 }
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-mod enabled;
+mod driver_backed;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub(crate) use enabled::{Module, theta};
+pub(crate) use driver_backed::{Module, theta};
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),

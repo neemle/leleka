@@ -2,8 +2,9 @@
 //! Split out of `qsa_prompt_index` to keep its files under the line limit.
 
 use super::run_phases::{HostStaging, RunPlan};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    IndexProgramSpans, NativeBatchWorkspace, QsaPromptIndexWorkspace, Result, SelectRequest, combine, encode, ffi,
+};
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     /// Uploads the prior image and the rows of `request`, runs the index program over them and checks the status

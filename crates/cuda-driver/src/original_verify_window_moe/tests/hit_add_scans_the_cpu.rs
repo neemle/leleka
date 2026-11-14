@@ -3,8 +3,10 @@
 //! per_row_combine_is_native_combine_per_token_or_the_legacy_kernel,
 //! plan_word_stays_inside_the_plan_span_and_the_two_groups.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Error, LayoutMap, MoeKnobs, OriginalVerifyGeometry, assert_abi, at, map, plan_combine, plan_hit_add, plan_word,
+    rows, test_geometry,
+};
 
 // ---- hit add, combine ----------------------------------------------------------------------
 

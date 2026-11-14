@@ -1,8 +1,10 @@
 //! Methods of `QsaPromptKv`: `append_bounded`, `close`, `close_inner`, `close_mapped` and 1 more.
 //! Split out of `staged_append` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedQsaKvAppend, Error, MappedAllocation, NativeBatchWorkspace, QsaKvInputs, QsaPromptKv, Result,
+    StagedAppend, combine,
+};
 
 impl<'ctx> QsaPromptKv<'ctx> {
     /// Appends `inputs` (at most `limit` rows) after `staged.prior` through `staged.stage`.

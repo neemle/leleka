@@ -1,8 +1,7 @@
 //! Defines `Rng`, `Old`.
 //! ENABLE, Rng, Old.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Functions};
 
 pub(super) const ENABLE: &str = "LELEKA_PREFILL_STAGE_GPU";
 

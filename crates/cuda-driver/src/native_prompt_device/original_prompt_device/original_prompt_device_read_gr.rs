@@ -1,8 +1,10 @@
 //! Methods of `OriginalPromptDevice`: `read_gr`, `read_gr_normed`.
 //! Split out of `original_prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, Error, GrNormRequest, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalDeviceNormedResidual,
+    OriginalDeviceResidual, OriginalPromptDevice, Result,
+};
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
     pub fn read_gr<'arena, 'loan>(

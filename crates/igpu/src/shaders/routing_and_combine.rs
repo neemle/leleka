@@ -1,9 +1,5 @@
 //! The expert router and the weighted combine of expert outputs.
 
-#[allow(unused_imports)]
-use super::*;
-
-
 /// Router logits (`h x w^T + bias`), the 4 largest (ties to the lower index) and the softmax over exactly
 /// those, for 32 experts: `ids[t][slot]`, `weights[t][slot]` in descending logit order.
 ///

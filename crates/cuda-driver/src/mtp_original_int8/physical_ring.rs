@@ -1,8 +1,10 @@
 //! Methods of `PhysicalRing`: `validate_context`, `unavailable`, `close_inner`, `close_modules` and 1 more.
 //! Methods of `Context`: `mtp_original_int8`. Implements `Drop for PhysicalRing`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, MtpOriginalInt8, PhysicalRing, Result,
+    SCRATCH_FLOATS, STATUS_WORDS, combine,
+};
 
 impl PhysicalRing<'_> {
     pub(super) fn validate_context(&self, c: &Context<'_>) -> Result<()> {

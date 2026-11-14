@@ -2,8 +2,13 @@
 //! alias checks and weight staging, and the policy claim. The group loop is in `group_loop.rs` and the capture of one
 //! group in `group_capture.rs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, DraftKvOutcome, Error, ExternalOwners, MTP_ORIGINAL_MAX_CELLS, MtpInt8Snapshot, MtpOriginalInt8,
+    NativeBatchWorkspace, OriginalDeviceResidual, OriginalMtpEmbedding, OriginalMtpPrefill,
+    OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpScalarWeights,
+    OriginalPromptRows, OriginalPromptSpan, PrefillRows, Rc, RecordRun, Result, ScalarCall, ScalarDraftKvSources,
+    ScalarOperands, ScalarStaged,
+};
 
 /// Byte extents of the eleven weights: the ten of the MTP prefill and the GR inject matrix.
 const SCALAR_EXTENTS: [usize; 11] = [

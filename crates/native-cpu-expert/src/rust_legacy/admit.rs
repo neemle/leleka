@@ -1,8 +1,10 @@
 //! Functions: `admit`, `gate_up_rows`, `down_rows`, `admit_expert` and 9 more. Defines `RowSpace`.
 //! Split out of `rust_legacy` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActQ, BLOB, D_CODES, D_SCALES, Error, FF, GU_SCALES, GateUpOut, H, MAX_ROWS, PlanarActivation, PlanarScratch,
+    Result, act_refs, down_row, gate_up_pair, half, legacy_supported, oracle_q8_zero_enabled, silu, whole_single,
+};
 
 /// The output width of a legacy row-range entry point and the chunk count its activations must have.
 #[derive(Clone, Copy)]

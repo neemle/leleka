@@ -1,8 +1,10 @@
 //! Methods of `HostStage`: `new`, `stager_sizes`, `unstarted`, `allocate_ring` and 13 more.
 //! Implements `Drop for HostStage`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicU32, AtomicU64, AtomicUsize, Condvar, Error, HostStage, Job, MAX_JOBS, Mutex, NON_FINITE, Ordering,
+    Result, Shared, Wake, api, thread, verify_enabled,
+};
 
 impl HostStage {
     /// `ring` page-locked buffers of `buffer_bytes`, `threads` helpers (prefill.cpp: 4 threads and 16 buffers,
@@ -26,7 +28,7 @@ impl HostStage {
     }
     /// (helper threads, ring buffers) from the environment and the machine.
     fn stager_sizes(files: bool) -> (usize, usize) {
-        let atoi = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<i64>().ok());
+        let atoi = |name: &str| crate::settings::var(name).ok().and_then(|v| v.trim().parse::<i64>().ok());
         let hw = thread::available_parallelism().map_or(1, usize::from);
         let threads = match atoi("STRATA_STAGER_THREADS") {
             Some(t) => t.clamp(1, 32) as usize,

@@ -1,8 +1,7 @@
 //! Methods of `Context`: `gr_microbatch_read`. Functions: `checked_row`, `encode`.
 //! Split out of `gr_batch_read` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, GrMicrobatchRead, Result};
 
 impl Context<'_> {
     pub fn gr_microbatch_read(&self, tokens: usize, streams: &[f32]) -> Result<GrMicrobatchRead<'_>> {

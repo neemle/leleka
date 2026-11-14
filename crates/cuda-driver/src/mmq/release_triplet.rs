@@ -1,8 +1,7 @@
 //! Functions: `release_triplet`.
 //! Split out of `mmq` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Result};
 
 pub(super) fn release_triplet(context: &Context<'_>, buffers: [Option<DeviceBuffer<'_>>; 3]) -> Result<()> {
     let mut first = Ok(());

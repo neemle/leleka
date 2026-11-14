@@ -1,8 +1,7 @@
 //! Methods of `RtError`: `message`, `index_message`, `pack_message`, `limit_message`.
 //! Methods of `OriginalMtpTensorKind`: `parse`, `index_name`, `row_bytes`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DenseIndex, File, MAX_TENSORS, OriginalMtpTensorKind, Path, RtError, RtResult, TensorEntry, fs};
 
 impl RtError {
     /// Original error text where `mtp.cpp` has one, otherwise an `mtp:` text in

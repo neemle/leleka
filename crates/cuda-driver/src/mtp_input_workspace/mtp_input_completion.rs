@@ -1,8 +1,11 @@
 //! Methods of `MtpInputCompletion`: `numerical_refusal`, `refusal_stage`, `into_streams`.
 //! Methods of `Context`: `mtp_input_workspace`. Functions: `qwen_functions`, `stage_inputs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseFormat, DeviceBuffer, Error, Kernels, MtpInputCompletion, MtpInputPrefix, MtpInputRefusal,
+    MtpInputWorkspace, OPERATIONS, ProjectionKind, RESERVE, Result, SIZES, TOTAL, combine, ffi, qwen_ffi, registered,
+    staging,
+};
 
 impl MtpInputCompletion<'_, '_> {
     pub fn numerical_refusal(&self) -> Option<MtpInputRefusal> {

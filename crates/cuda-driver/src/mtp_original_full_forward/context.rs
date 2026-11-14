@@ -1,8 +1,7 @@
 //! Methods of `Context`: `original_mtp_full_forward`.
 //! Split out of `full_forward` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, OriginalMtpFullForward, OriginalMtpRetainedFullWeights, Rc, Result};
 
 impl<'ctx> Context<'ctx> {
     pub fn original_mtp_full_forward(

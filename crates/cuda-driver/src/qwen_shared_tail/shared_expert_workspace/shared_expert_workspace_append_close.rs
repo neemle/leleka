@@ -1,8 +1,10 @@
 //! Methods of `SharedExpertWorkspace`: `append_qwen`, `close`, `close_inner`, `unload_module`.
 //! Functions: `release_buffer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admission, Arguments, Command, Context, DeviceBuffer, Error, Operation, Result, SharedExpertWorkspace, admission,
+    combine, ffi, qwen_ffi,
+};
 
 impl<'ctx> SharedExpertWorkspace<'ctx> {
     pub(in super::super) fn append_qwen(

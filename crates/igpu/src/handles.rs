@@ -1,7 +1,6 @@
 //! Buffers, uploaded matrices and activations that live on the device.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BLOCK, WeightKind};
 
 /// A device-resident array of 32-bit values (floats or words).
 pub struct Buf {

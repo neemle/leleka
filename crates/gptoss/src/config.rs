@@ -1,7 +1,6 @@
 //! The model configuration read from the GGUF metadata.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Gguf, ModelError, ops};
 
 /// Hyper-parameters read from the GGUF metadata.
 #[derive(Clone, Debug)]
@@ -24,7 +23,7 @@ pub struct Config {
 /// EXPERIMENTAL and lossy: `LELEKA_EXPERIMENTAL_EXPERTS_USED=N` routes every token to N experts instead of the
 /// model's own count (fewer expert bytes per decoded token). Off unless set; not covered by any quality gate.
 pub(super) fn experimental_experts_used(model_value: usize) -> usize {
-    let Some(n) = std::env::var("LELEKA_EXPERIMENTAL_EXPERTS_USED")
+    let Some(n) = crate::settings::var("LELEKA_EXPERIMENTAL_EXPERTS_USED")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|n| (1..model_value).contains(n))

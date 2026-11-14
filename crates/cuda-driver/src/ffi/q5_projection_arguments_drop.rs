@@ -1,8 +1,7 @@
 //! Implements `Drop for Q5ProjectionArguments`, `Drop for MatvecArguments`.
 //! Split out of `ffi` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{MatvecArguments, Q5ProjectionArguments};
 
 impl Drop for Q5ProjectionArguments {
     fn drop(&mut self) {

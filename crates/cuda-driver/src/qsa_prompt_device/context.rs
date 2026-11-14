@@ -1,8 +1,10 @@
 //! Methods of `Context`: `original_qsa_prompt_device`.
 //! Functions: `native_block`, `native_entry`, `arena_span`, `common`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, OriginalDeviceGrRead, OriginalQsaPromptDevice, PrefillPhase, QsaNativeKind, QsaNativePacking, Result, S,
+    ffi,
+};
 
 impl<'ctx> Context<'ctx> {
     pub fn original_qsa_prompt_device(

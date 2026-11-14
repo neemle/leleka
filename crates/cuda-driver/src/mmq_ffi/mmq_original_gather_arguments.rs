@@ -1,8 +1,7 @@
 //! Methods of `MmqOriginalGatherArguments`: `new`, `parameters`.
 //! Split out of `mmq_abi` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BufferHandle, MmqOriginalGatherArguments, Owned, c_void};
 
 impl MmqOriginalGatherArguments {
     pub(crate) fn new(

@@ -1,7 +1,11 @@
 //! The INT8 gather, KV streaming (reset, resolve, ring restore), keyless routing and control-vector launches.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    COPY_U4, CTL_INTS, CVEC_APPLY, Call, ControlVector, CvecDims, DeviceBuffer, Experimental, GatherIndex,
+    KEYLESS_ROUTE, KvPair, Launch, Paged, Program, Q8_GATHER_STEP, Q8Pool, RING_TABLE, ResolveDims, ResolveGeometry,
+    ResolveIndex, Result, STEP_BYTES, STREAM_COPY, STREAM_RESET, STREAM_RESOLVE, StreamArrays, StreamDims, StreamMap,
+    experimental, i32_of, i64_of, invalid, stream_runs,
+};
 
 mod q8_gather_and_resolve_launch;
 use q8_gather_and_resolve_launch::Q8Gather;

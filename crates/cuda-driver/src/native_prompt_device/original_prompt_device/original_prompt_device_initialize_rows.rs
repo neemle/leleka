@@ -3,7 +3,10 @@
 
 #[allow(unused_imports)]
 use super::run_phases::RunBuffers;
-use super::*;
+use super::{
+    C, Error, NativeBatchWorkspace, OriginalDeviceResidual, OriginalPromptDevice, OriginalPromptRows, PhaseGuards,
+    Result, S, combine,
+};
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
     /// `initialize` over the rows in place: each row's 10240 residual-stream values and 2560 PLE embedding

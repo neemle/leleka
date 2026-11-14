@@ -218,14 +218,14 @@ pub struct TraceReport {
 #[cfg(test)]
 mod tests;
 
-mod ring_policy_default;
-pub use ring_policy_default::FuseFlags;
+mod ring_policy;
+pub use ring_policy::FuseFlags;
 #[allow(unused_imports)]
-pub use ring_policy_default::chunks;
+pub use ring_policy::chunks;
 #[allow(unused_imports)]
-pub use ring_policy_default::fuse_after_half;
+pub use ring_policy::fuse_after_half;
 #[allow(unused_imports)]
-pub use ring_policy_default::ring_slots;
+pub use ring_policy::ring_slots;
 mod planner;
 #[allow(unused_imports)]
 pub use planner::check_trace;

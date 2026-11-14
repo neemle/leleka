@@ -1,8 +1,10 @@
 //! Methods of `Context`: `poison`, `retain_driver`, `budget_bytes`, `device_ordinal` and 16 more.
 //! Split out of `crate` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, CurrentGuard, DeviceBuffer, Error, FixedOperation, PhantomData, Rc, Result, combine, ffi, valid_size,
+    vector_shape, vram_ledger,
+};
 
 impl Context<'_> {
     /// Private sticky failure primitive shared by native owners.
@@ -79,7 +81,7 @@ impl Context<'_> {
         };
         static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         let limit = *LIMIT.get_or_init(|| {
-            std::env::var("LELEKA_PREFILL_DEFER_FREE_MIB")
+            crate::settings::var("LELEKA_PREFILL_DEFER_FREE_MIB")
                 .ok()
                 .and_then(|v| v.trim().parse::<usize>().ok())
                 .unwrap_or(512)

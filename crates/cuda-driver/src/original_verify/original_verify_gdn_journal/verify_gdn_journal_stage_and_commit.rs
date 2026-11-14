@@ -1,8 +1,10 @@
 //! Methods of `OriginalVerifyGdnJournal`: `capture_layer_stage`, `stage_operands`, `stage_commands`, `stage_conv_com...
 //! Methods of `FusedSpans`: `launch`. Functions: `single_command`. Defines `StageOperands`, `FusedSpans`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, EPS, Error, LAYER_BYTES, OriginalCapture, OriginalGraphResources, OriginalVerifyGdnJournal,
+    OriginalVerifyGdnStage, Result, STATE_WORDS, admit, chain, command, draft, kernels,
+};
 
 impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// Exact batch convolution, BF16 MMVF alpha/beta, and recurrence. Canonical

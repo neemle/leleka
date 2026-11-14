@@ -4,8 +4,11 @@
 use super::mtp_original_check_batch_program::{
     CheckBatchModules, is_tail_batch, launch_prefix_command, launch_tail_batch,
 };
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, FA, FullCommand, FullOwned, MtpOriginalRingResources, OriginalCapture, OriginalGraphResources,
+    OriginalMtpForwardProgram, OriginalMtpNativeGather, OriginalMtpStepOutput, Result, SamplerParams, ScalarCommand,
+    TAIL_FLAGS, abi, combine, full_abi, symbols,
+};
 use abi::LaunchShape;
 
 impl OriginalMtpForwardProgram<'_> {

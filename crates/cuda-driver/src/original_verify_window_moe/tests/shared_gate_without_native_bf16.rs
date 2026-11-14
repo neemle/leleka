@@ -2,8 +2,12 @@
 //! shared_gate_without_native_bf16_extra_reads_the_bf16_activation, shared_expert_covers_every_window_size,
 //! expert_input_is_the_q8_1_row_quantizer_into_nat_xq, expert_blob_layout_matches_native_expert_layout ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BatchedRows, EXPERTS, Error, ExpertGroupSite, ExpertTier, Launch, LaunchExtent, LayoutMap, MoeKnobs,
+    OriginalVerifyExpertFormats, OriginalVerifyGeometry, Rows, WINDOW_LAYERS, assert_abi, at, entries, expert_blob,
+    expert_scratch, formats, map, plan_expert_groups, plan_quantize_expert_input, plan_shared_expert, rows,
+    test_geometry, weights,
+};
 
 /// The VRAM tier's group of `rows` in `layer`.
 fn vram_site(layer: usize, rows: Rows) -> ExpertGroupSite {

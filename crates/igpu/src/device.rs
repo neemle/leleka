@@ -1,7 +1,6 @@
 //! The device, its buffers and pipelines, and construction of both.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Buf, DeviceExt, GpuError, WeightKind, shaders};
 
 /// A device and queue plus the compiled kernels.
 pub struct Gpu {

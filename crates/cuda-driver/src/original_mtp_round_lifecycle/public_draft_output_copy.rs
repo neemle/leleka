@@ -1,8 +1,7 @@
 //! Methods of `OriginalMtpDrafter`: `copy_public_draft_output`.
 //! Split out of `round_lifecycle` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CompletedOriginalMtpDraft, Error, OriginalMtpDrafter, Result};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     pub(super) fn copy_public_draft_output(

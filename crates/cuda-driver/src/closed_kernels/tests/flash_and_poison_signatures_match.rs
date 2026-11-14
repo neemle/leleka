@@ -2,8 +2,11 @@
 //! flash_and_poison_signatures_match_their_cuda_source, s_gemv_signatures_match_their_cuda_source,
 //! index_constants_and_planners_point_at_the_named_entries, every_planned_launch_conforms_to_its_entry ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    FLASH_ENTRIES, FLASH_SHORT, Kernel, MAX_ENTRY_ARGUMENTS, POISON_ENTRIES, POISON_F32, Plan, Program, Role,
+    S_GEMV_ENTRIES, SForm, Slot, arg_kinds, conforms, flash, flash_bytes, flash_slots, kinds_in, macro_kinds,
+    poison_slots, s_gemv_entry_index, s_gemv_slots, s_operand_bytes, sg,
+};
 
 #[test]
 fn flash_and_poison_signatures_match_their_cuda_source() {

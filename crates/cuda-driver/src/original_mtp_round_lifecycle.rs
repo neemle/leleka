@@ -10,7 +10,11 @@
 //! returns early for all-skipped groups, preallocates records to prompt_cap, and
 //! restores/materializes canonical snapshots. This file does not relabel those
 //! differences as literal public prefill parity.
-use super::*;
+use super::{
+    CompletedOriginalMtpDraft, Error, FM, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, MtpInt8Snapshot,
+    MtpOriginalInt8, MtpOriginalRingResources, OriginalDeviceResidual, OriginalMtpDrafter, PAGE_BYTES, Rc, Result,
+    combine,
+};
 use crate::original_mtp_actor::DraftSettings;
 
 const PUBLIC_HEADS: usize = 24;

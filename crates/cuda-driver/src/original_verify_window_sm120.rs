@@ -219,7 +219,7 @@ impl Sm120Switches {
         SideBranches { gdn: self.side_mixer, qsa: self.side_qsa, shared_expert: self.side_shared }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
-        let s = Self::resolve(major, minor, |k| std::env::var(k).ok());
+        let s = Self::resolve(major, minor, |k| crate::settings::var(k).ok());
         Self {
             attn_daily: overridden(&OVERRIDE_ATTN_DAILY, s.attn_daily),
             gu_swiglu: overridden(&OVERRIDE_GU_SWIGLU, s.gu_swiglu),

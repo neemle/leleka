@@ -1,6 +1,9 @@
 //! The token loop of one generation: sampling, output, and exact speculative decoding.
 
-use super::*;
+use super::{
+    Control, DecodeTimes, Decoder, Drafter, Finish, Generate, GenerationError, Instant, Mutex, Ordering, Rng, VecDeque,
+    Write, protocol, sample, write_line,
+};
 
 /// Exact speculative decoding (see `leleka_gptoss::speculate`): drafts are verified as one batch and each emitted
 /// token is still sampled from the real logits, in order, so the output equals plain decoding.

@@ -1,5 +1,5 @@
 // Driver entry points for the Strata-prefill GDN module and the native FP16
-// dequantization module. This file is `include!`d inside `ffi::enabled` (items
+// dequantization module. This file is `include!`d inside `ffi::driver_backed` (items
 // only, hence no inner attributes) for access to the private symbol table.
 // Both PTX images are privately pinned immutable candidate assets of
 // `gdn_native_batch`; no caller can supply code or an entry name.

@@ -1,9 +1,6 @@
 //! Methods of `Api`: `load`, `stream_create`, `stream_destroy`, `stream_sync` and 23 more.
 //! Split out of `abi` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
-
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),

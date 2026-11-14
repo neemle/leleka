@@ -1,8 +1,7 @@
 //! STRA-338 size: the launch builders of `QsaPromptIndexWorkspace::run`, one function per phase.
 
 use super::run_phases::{Commands, RunPlan, push_launch};
-#[allow(unused_imports)]
-use super::*;
+use super::{A, CAP, Launch, QsaPromptIndexWorkspace, Result, ffi, max_blocks};
 
 struct ScoreTile {
     count: usize,

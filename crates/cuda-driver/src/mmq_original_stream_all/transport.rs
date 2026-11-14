@@ -1,8 +1,10 @@
 //! Methods of `Transport`: `new`, `reserve_host`, `check_host_budget`, `check_device_budget` and 5 more.
 //! Implements `Drop for Transport`, `Drop for Producer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, COMMAND_CAP, Command, Context, DeviceBuffer, Error, OriginalGpuStream, Producer, Result, Transport, combine,
+    ffi,
+};
 
 impl<'ctx> Transport<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>, groups: usize, host_allowance: usize) -> Result<Self> {

@@ -1,8 +1,12 @@
 //! Methods of `BatchedRows`: `new`. Methods of `RouterSpans`: `mixed`, `logits`, `ids`, `weights`.
 //! Functions: `plan_f32_to_bf16`, `plan_route`, `plan_router`, `router_batched` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ArenaMap, Bf16GemvExtents, E_NATIVE_SWIGLU, E_QUANTIZE_Q8_1, E_ROUTE, E_ROUTER_TOP10, E_SCALAR_GATE,
+    E_SCALE_ROWS, E_SIGMOID, E_SIGMOID_MULTI, E_TO_BF16, ELEMENT, Error, HEAD_IQ_EXPERT, Launch, LaunchExtent,
+    MmvqExtents, MoeKnobs, MoeLayerAddrs, OriginalVerifyGeometry, ROUTER, ROUTER_LEGACY, Result, Rows, SHARED,
+    StridedRows, align256, check_rows, f32s, items, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1, proj,
+};
 
 /// `f32_to_bf16_bulk(x, y, count)`: `to_bf16_kernel<<<ceil(count/256), 256>>>(x, y, count)`.
 pub(super) fn plan_f32_to_bf16(x: u64, y: u64, count: usize) -> Result<Launch> {

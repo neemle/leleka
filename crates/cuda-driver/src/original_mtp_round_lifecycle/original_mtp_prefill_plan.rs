@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpPrefillPlan`: `residual`, `tokens`, `bulk_records`, `metadata_bytes` and 3 more.
 //! Methods of `OriginalMtpPrefillActions`: `group_action`, `bulk_action`, `mapped_action`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, MTP_ORIGINAL_MAX_CELLS, MtpOriginalInt8, OriginalDeviceResidual, OriginalMtpPrefillAction,
+    OriginalMtpPrefillActions, OriginalMtpPrefillPlan, OriginalMtpPrefillSync, OriginalMtpResumePlan, PUBLIC_HEADS,
+    PUBLIC_RECORD_WORDS, PUBLIC_RESIDUAL_BYTES, Result,
+};
 
 impl<'source, 'arena, 'loan, 'ctx> OriginalMtpPrefillPlan<'source, 'arena, 'loan, 'ctx> {
     pub(crate) fn residual(&self) -> Option<&OriginalDeviceResidual<'arena, 'loan, 'ctx>> {

@@ -45,7 +45,7 @@ pub(crate) fn enabled() -> bool {
         _ => {}
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_QSA_LATE").map_or(true, |v| v != "0"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_QSA_LATE").map_or(true, |v| v != "0"))
 }
 /// Row 2.5: which top-k kernel a prompt tile of `tile_reach` indexer blocks takes. `LELEKA_QSA_TOPK=fast` keeps
 /// `leleka_qsa_topk_fast` (256 threads); `wide` takes the 1,024-thread kernel from `TOPK_WIDE_MIN_BLOCKS` on (Strata
@@ -64,7 +64,7 @@ pub(crate) fn topk_entry(tile_reach: usize) -> (usize, u32) {
     let wide = match TOPK_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => false,
         1 => true,
-        _ => *WIDE.get_or_init(|| match std::env::var("LELEKA_QSA_TOPK").ok().as_deref() {
+        _ => *WIDE.get_or_init(|| match crate::settings::var("LELEKA_QSA_TOPK").ok().as_deref() {
             Some("wide") => true,
             Some(_) => false,
             None => TOPK_DEFAULT_WIDE,
@@ -96,7 +96,8 @@ pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
     {
         let Ok(guard) = context.enter() else { return false };
         let loadable = crate::arch_ptx::loadable(PTX)
-            && (crate::arch_ptx::native_sm120() || std::env::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
+            && (crate::arch_ptx::native_sm120()
+                || crate::settings::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
         return guard.finish().is_ok() && loadable;
     }
     #[cfg(not(feature = "sm86"))]

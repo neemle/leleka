@@ -1,6 +1,10 @@
 //! Literal Original prompt GDN over the physical R/GR arena. No mixed or Block
 //! payload roundtrip and no fabricated DeviceBuffer for a carved span.
-use super::*;
+use super::{
+    Bindings, C, Context, DeviceBuffer, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage, GdnNativeFormat,
+    GdnPrefillBatch, GdnStream, HISTORY_WORDS, HV, Kernel, N, Result, Role, S, SLOTS, STATE_WORDS, STATUS_BYTES, ZV,
+    combine, decode_statuses, ffi, linear, staging,
+};
 use crate::original_prefill_arena::OriginalPromptSpan;
 use crate::original_prefill_layout::PrefillPhase;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};

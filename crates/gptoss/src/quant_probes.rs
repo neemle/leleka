@@ -1,7 +1,6 @@
 //! Fake quantization and KAR round-trip probes applied to weights while loading.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BLOCK, MXFP4_BYTES, ModelError, Q8_0_BYTES, f32_to_half_bits, half_to_f32};
 
 /// EXPERIMENTAL, quality probe only: `LELEKA_EXPERIMENTAL_FAKE_BITS=N` re-rounds the attention and output Q8_0
 /// weights to an N-bit symmetric grid per block of 32 (absmax scale in half precision) while keeping them in Q8_0
@@ -10,7 +9,7 @@ pub(super) fn fake_bits_for(name: &str) -> Option<u32> {
     if !(name.contains("attn_") || name == "output.weight") {
         return None;
     }
-    std::env::var("LELEKA_EXPERIMENTAL_FAKE_BITS")
+    crate::settings::var("LELEKA_EXPERIMENTAL_FAKE_BITS")
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
         .filter(|b| (2..8).contains(b))
@@ -44,13 +43,13 @@ pub(super) fn fake_quantize_q8_0(bytes: &[u8], bits: u32) -> Vec<u8> {
 /// KAR format would cost in quality. Storing in Q8_0 adds at most half an 8-bit step per block. Gives no speed-up.
 pub(super) fn kar_levels_for(name: &str) -> Option<u8> {
     // `LELEKA_EXPERIMENTAL_KAR_TENSORS=a,b`: only the tensors whose name contains one of these (default: all of them)
-    let selected = std::env::var("LELEKA_EXPERIMENTAL_KAR_TENSORS").map_or(true, |list| {
+    let selected = crate::settings::var("LELEKA_EXPERIMENTAL_KAR_TENSORS").map_or(true, |list| {
         list.split(',').any(|part| !part.is_empty() && name.contains(part))
     });
     if !(name.contains("attn_") || name == "output.weight") || !selected {
         return None;
     }
-    std::env::var("LELEKA_EXPERIMENTAL_KAR_LEVELS")
+    crate::settings::var("LELEKA_EXPERIMENTAL_KAR_LEVELS")
         .ok()
         .and_then(|v| v.parse::<u8>().ok())
         .filter(|l| (1..=8).contains(l))
@@ -75,7 +74,7 @@ pub(super) fn kar_expert_levels_for(name: &str) -> Option<u8> {
     if !name.contains("_exps.weight") {
         return None;
     }
-    let (first, last) = std::env::var("LELEKA_EXPERIMENTAL_KAR_EXPERT_LAYERS")
+    let (first, last) = crate::settings::var("LELEKA_EXPERIMENTAL_KAR_EXPERT_LAYERS")
         .ok()
         .and_then(|r| {
             let (a, b) = r.split_once('-')?;
@@ -85,7 +84,7 @@ pub(super) fn kar_expert_levels_for(name: &str) -> Option<u8> {
     if !(first..=last).contains(&layer) {
         return None;
     }
-    std::env::var("LELEKA_EXPERIMENTAL_KAR_EXPERT_LEVELS")
+    crate::settings::var("LELEKA_EXPERIMENTAL_KAR_EXPERT_LEVELS")
         .ok()
         .and_then(|v| v.parse::<u8>().ok())
         .filter(|l| (0..=8).contains(l))

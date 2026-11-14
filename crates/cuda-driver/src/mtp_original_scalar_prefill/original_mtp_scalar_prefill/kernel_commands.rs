@@ -1,8 +1,11 @@
 //! The scratch layout accessors and the kernel command emitters (`kernel`, `finite`, `q8_guard`, `quant`, `project`,
 //! `gr_args`) of `OriginalMtpScalarPrefill` (STRA-338).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Arguments, BufferHandle, DeviceBuffer, Error, ExternalOwners, LaunchShape, MTP_ORIGINAL_PINNED_HOST_BYTES,
+    Module, MtpOriginalInt8, OriginalGpuStream, OriginalMtpScalarPrefill, OriginalPromptSpan, ProjectionBuffers, Rc,
+    Result, SCALAR_FLAGS, ScalarCommand, checked,
+};
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub(in super::super) fn validate(&self) -> Result<()> {

@@ -1,8 +1,11 @@
 //! Methods of `Program`: `name`, `ptx`, `pin`, `source` and 1 more. Methods of `Slot`: `kind`.
 //! Functions: `admit_ptx`, `admit`, `s_gemv_entry_index`, `conforms` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, DEVICE_POISON_PTX, Entry, ExperimentalError, FLASH_ENTRIES, FlashBytes, Kernel, MAX_ENTRY_ARGUMENTS,
+    NATIVE_FLASH_ATTN_PTX, PINS, POISON_ENTRIES, Program, PtxPin, Result, Role, S_GEMV_ENTRIES, S_GEMV_LEGACY_PTX,
+    SBytes, SForm, Slot, flash, invalid, qwen_ffi,
+};
 
 impl Program {
     pub const ALL: [Program; 3] = [Program::NativeFlashAttn, Program::SGemvLegacy, Program::DevicePoison];

@@ -1,8 +1,10 @@
 //! Methods of `Context`: `mapped_expert_bank`, `check_bank_inputs`, `bank_ranges`, `bank_role` and 2 more.
 //! Methods of `MappedExpertBank`: `opened`, `load_banks`. Functions: `aligned_copy_enabled`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BANKS, Context, Error, LayerRole, MappedExpertBank, RegisteredBank, ResidentExpertBankLease,
+    ResidentExpertBankMember, Result, SOURCE_CAP, TensorRole, api, combine, size_of,
+};
 
 impl Context<'_> {
     pub fn mapped_expert_bank<'ctx>(
@@ -157,5 +159,5 @@ impl MappedExpertBank<'_> {
 /// `LELEKA_PREFILL_ALIGNED_COPY=0` turns the page-aligned expert copies off (the A/B switch; default on).
 pub(crate) fn aligned_copy_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_ALIGNED_COPY").map_or(true, |v| v != "0"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_PREFILL_ALIGNED_COPY").map_or(true, |v| v != "0"))
 }

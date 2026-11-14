@@ -1,8 +1,11 @@
 //! Methods of `Producer`: `rejects_context`, `rejects_state`, `check_spans`, `check_formats` and 5 more.
 //! Implements `OriginalStreamAllGroupProducer for Producer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BOUNDS, Command, Context, D, Error, FORMATS, GU, H, HQ, IDENTITY, OriginalGpuStream,
+    OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember, Producer, ROW_IDS, Result,
+    TMP, WD, WG, X, XQ, ffi,
+};
 
 impl<'ctx> OriginalStreamAllGroupProducer<'ctx> for Producer<'_, '_, 'ctx> {
     fn validate(

@@ -1,8 +1,10 @@
 //! Functions: `validate_scalar_prefix`, `push`, `daily_mtp`, `chain_mtp_assets` and 2 more.
 //! Split out of `full_forward` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, F, FA, FullCommand, LaunchShape, OriginalGpuStream, OriginalMtpScalarPrefill, Result, SCALAR_FLAGS, checked,
+    symbols,
+};
 
 // The drafter transfers the EXISTING scalar capture stream into its lifetime
 // owner. Prefix planning uses the same physical resources without requiring a
@@ -41,7 +43,7 @@ pub(super) fn push(
 /// `chain_qsa_decode_merge_n`. sm_120 only.
 pub(super) fn daily_mtp() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_SM120_ATTN_DAILY_MTP").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_SM120_ATTN_DAILY_MTP").is_ok_and(|v| v == "1"))
 }
 /// `LELEKA_CHAIN` selects a group that launches from the chain module inside the MTP draft program.
 pub(super) fn chain_mtp_assets() -> bool {

@@ -72,8 +72,8 @@ impl SelectSwitches {
     }
     pub fn from_environment() -> Self {
         Self::from_values(
-            std::env::var("STRATA_QSA_WARP").ok().as_deref(),
-            std::env::var("STRATA_PROMPT_ATTN_V1").ok().as_deref(),
+            crate::settings::var("STRATA_QSA_WARP").ok().as_deref(),
+            crate::settings::var("STRATA_PROMPT_ATTN_V1").ok().as_deref(),
         )
     }
 }

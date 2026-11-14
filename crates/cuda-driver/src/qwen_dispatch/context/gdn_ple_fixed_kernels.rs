@@ -2,8 +2,7 @@
 //! Split out of `context` to keep its files under the line limit.
 
 use super::fixed_operands::{GdnConvResult, GdnGates, GdnQkv, GdnStepResult, PleConvResult, QsaPackedKv};
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Operation, Result};
 
 impl Context<'_> {
     /// Closed QSA block topk; unqualified assets refuse before mutation.

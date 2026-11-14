@@ -1,7 +1,9 @@
 //! Operands of `OriginalMtpPrefill::record` (STRA-338): the call, the admission and staging results, and the block.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, DraftKvOutcome, DraftKvPolicy, Error, MtpInt8Snapshot, MtpOriginalInt8, OriginalMtpEmbedding,
+    OriginalMtpPrefillWeights, Region, Result,
+};
 
 /// Host copies of the four runs of one 4-cell page.
 pub(in super::super) type PageRuns = [Vec<u8>; 4];

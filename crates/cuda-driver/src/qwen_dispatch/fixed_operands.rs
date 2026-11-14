@@ -1,7 +1,7 @@
 //! Operand groups of the closed fixed-ABI kernels of `Context`: the buffers that one kernel reads together or writes
 //! together, so that a call names them by role instead of by position. The grouping never changes the kernel order.
 
-use super::*;
+use super::DeviceBuffer;
 
 /// The fused GR weights of one MTP layer read: the RMS norm, the down and up projections and the injection
 /// projection.

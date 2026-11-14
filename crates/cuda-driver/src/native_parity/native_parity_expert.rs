@@ -1,8 +1,9 @@
 //! Methods of `NativeParityExpert`: `diagnostics`, `release`, `release_inner`.
 //! Methods of `Temporary`: `new`, `release`, `release_inner`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BenchResult, DeviceBuffer, Error, FF, H, NativeParityExpert, Rc, State, Temporary, bytes_i32, first, message,
+};
 
 impl<'ctx> NativeParityExpert<'ctx> {
     pub(super) fn diagnostics(&self) -> BenchResult<()> {

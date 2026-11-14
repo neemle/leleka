@@ -1,8 +1,14 @@
 //! Methods of `Qwen4ExpArtifact`: `load_resident_expert_source`, `check_expert_layout`, `plan_banks`, `load_banks` a...
 //! Methods of `ResidentExpertBankLease`: `bank_count`, `source_bytes`, `charged_source_bytes`, `file_mapped` and 1 m...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BANKS, Bank, BankDescriptor, BindingError, Cell, FUTURE_HEADROOM, Qwen4ExpArtifact, Rc, ResidentExpertBank,
+    ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertSourceError, ResidentExpertSourceReport,
+    SOURCE_CAP, TensorRole, admit, checked_descriptor, expert_roles, gguf, memory_available, retention_metadata_bytes,
+    size_of, slot,
+};
+#[cfg(any(target_os="linux", windows, not(any(target_os="linux",windows))))]
+#[cfg(target_os="linux")]
 
 /// The memory the admission saw: `MemAvailable` bytes observed and the headroom kept for the future.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

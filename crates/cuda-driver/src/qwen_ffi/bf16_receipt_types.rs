@@ -1,8 +1,7 @@
 //! Items of the parent module.
 //! BF16_RECEIPT, BF16_ASSETS, PLE_RECEIPT, PLE_ASSETS, PLE_VALUE_FULL_RECEIPT, PLE_VALUE_FULL_ASSET ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Asset, H, HC, N, Operation, Receipt, gdn_asset, gr_asset, moe_asset, ple_asset};
 
 // Source-ordered BF16 component admission; model/actual-alpha gates remain separate.
 pub(super) const BF16_RECEIPT: Receipt = Receipt {

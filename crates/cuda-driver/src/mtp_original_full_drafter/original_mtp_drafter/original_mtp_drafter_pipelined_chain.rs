@@ -2,8 +2,10 @@
 //! `original_mtp_drafter_finish_chain.rs` (size).
 
 use super::original_mtp_drafter_finish_chain::{ChainGraphs, chain_key};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, MtpOriginalInt8, OriginalGpuStream, OriginalGraphKey, OriginalMtpDrafter, OriginalMtpFullPolicy,
+    OriginalMtpStepOutput, Result,
+};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// Chain steps 1..limit enqueued back to back behind the round graph (greedy drafts with `min_p` 0: the depth is

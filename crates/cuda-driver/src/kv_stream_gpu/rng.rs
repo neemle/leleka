@@ -1,8 +1,9 @@
 //! Methods of `Rng`: `next`, `unit`, `below`. Functions: `upload`, `addr`, `f32s`, `i32s` and 6 more.
 //! Defines `KernelShape`, `ImageLayout`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Arguments, Context, DeviceBuffer, HD, Module, NativeBatchWorkspace, PAGE, Result, Rng, combine, kv_q8,
+};
 
 impl Rng {
     pub(super) fn next(&mut self) -> u64 {

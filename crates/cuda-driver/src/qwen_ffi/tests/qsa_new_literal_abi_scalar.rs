@@ -1,8 +1,7 @@
 //! Tests of `tests` by topic: qsa_new_literal_abi_scalar_order_and_geometry,
 //! qsa_new_position_block_boundaries_and_attention_width_refusals.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arguments, Error, Layout, OPERATIONS, Operation, QSA_OPERATIONS, asset, ffi, qsa_layout};
 
 /// One independently frozen QSA entry: operation, entry name, ABI sizes, geometry and the scalar parameter index.
 struct QsaCase {

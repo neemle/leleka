@@ -1,6 +1,9 @@
 //! Private Original qsa_state Cursor16 carve + selected MTP main-bank loans.
 //! Addresses derive from whole owned banks; no DeviceBuffer-shaped fake views.
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_PINNED_HOST_BYTES, MTP_ORIGINAL_WINDOW,
+    MappedOwner, PAGE_BYTES, RESERVE, Rc, Result, checked, combine, zero_bytes,
+};
 use crate::ffi::BufferHandle;
 #[derive(Clone)]
 pub(super) struct StateLayout {

@@ -1,6 +1,6 @@
 //! Closed Original prompt K/V/Q and index projections; no decode substitution.
 //! Registration/export and sealed assets are owned by Root integration.
-use super::*;
+use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 use crate::NativeBatchWorkspace;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 

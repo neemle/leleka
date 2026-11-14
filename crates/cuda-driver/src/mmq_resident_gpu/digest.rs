@@ -1,8 +1,10 @@
 //! Methods of `Receipt`: `load`, `check_pinned_contents`, `read`.
 //! Functions: `digest`, `hex`, `read_regular`, `parse_manifest` and 14 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, CASE_FILES, Component, Context, DeviceBuffer, MetadataExt, MmqFormat, OpenOptions, OpenOptionsExt, Path,
+    PathBuf, Pin, Read, Receipt, RoutedFormat, SOURCE_SHA, UPSTREAM, qwen_ffi,
+};
 
 pub(super) fn digest(bytes: &[u8]) -> String {
     use std::fmt::Write;

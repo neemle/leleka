@@ -1,8 +1,7 @@
 //! Defines `Operation`, `Layout`, `Receipt` and 2 more.
 //! N, HC, H, Operation, OPERATIONS, QSA_OPERATIONS ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::OnceLock;
 
 pub(in super::super) const N: usize = 2560;
 pub(in super::super) const HC: usize = 4;

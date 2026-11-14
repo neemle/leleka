@@ -1,6 +1,13 @@
 //! Provisional transport: deliberately no byte accessor, source certificate,
 //! Clone, or model view. Only the genuine model's bank boundary consumes it.
-use super::*;
+use super::{
+    BANKS, Bank, BankDescriptor, BindingError, Cell, FUTURE_HEADROOM, LayerRole, PINNED_IDENTITIES, Qwen4ExpArtifact,
+    Rc, ResidentExpertBank, ResidentExpertSourceError, ResidentExpertSourceReport, ResolvedTensor, SOURCE_CAP,
+    TensorIndex, TensorRole, VerifiedGgufFile, checked_descriptor, expert_roles, gguf, memory_available,
+    retention_metadata_bytes, size_of, slot,
+};
+#[cfg(any(target_os="linux", windows, not(any(target_os="linux",windows))))]
+#[cfg(target_os="linux")]
 use std::{fs::File, path::Path};
 
 const RETAINED_KAR_BYTES: u64 = 55_295_529_472;

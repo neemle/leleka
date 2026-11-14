@@ -2,8 +2,11 @@
 //! Functions: `fetched_history`, `history_words`. Defines `Fenced`.
 
 use super::native_projection::{NativeProjection, ProjectionOperands};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, Drained, Error, F16, F32, GDN_BATCH_EPSILON, GdnBatchCompletion, GdnBatchPrefix, GdnBatchStage,
+    GdnNativeFormat, HISTORY_WORDS, HV, Kernel, N, Result, Role, S, STATE_WORDS, STATUS_BYTES, Step, ZV, combine,
+    decode_statuses, ffi, staging,
+};
 
 impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     /// `gdn_rec_cols_pipe`: the whole-chunk recurrence. `state_in` is the

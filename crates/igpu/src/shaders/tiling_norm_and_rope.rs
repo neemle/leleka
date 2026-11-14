@@ -1,9 +1,5 @@
 //! Tile sizes of the matrix product and the RMSNorm-with-quantization and RoPE kernels.
 
-#[allow(unused_imports)]
-use super::*;
-
-
 /// Outputs per thread along the activation rows (`m`) and the weight rows (`n`); a workgroup is 8 x 8
 /// threads, so it covers `8 * TM` by `8 * TN` outputs. 4 x 4 measured best on the reference iGPU (about
 /// 0.7 TOPS); 8 x 8 needs more registers than a thread has and spills (0.45 TOPS).

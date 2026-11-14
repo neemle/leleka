@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpFullPolicy`: `for_capture`, `capture_key`, `validate_selected`.
 //! Methods of `OriginalMtpDrafter`: `draft_inner`, `launch_from_verifier`, `finish_from_verifier`, `draft_in_flight`...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AcceptedWindow, CompletedOriginalMtpDraft, DraftKvPolicy, DraftRoundRequest, DraftSampling, DraftTarget, Error,
+    MtpInt8Snapshot, MtpOriginalInt8, OriginalGpuEvent, OriginalMtpDrafter, OriginalMtpFullPolicy,
+    OriginalMtpGrVariant, RepeatRowWindow, Result,
+};
 
 impl Drop for OriginalMtpDrafter<'_> {
     fn drop(&mut self) {

@@ -1,8 +1,10 @@
 //! Methods of `MmqWeights`: `allocated_bytes`, `native_buffer`, `native_layout`, `native_spec` and 10 more.
 //! Implements `Drop for MmqExperiment`, `Drop for MmqWeights`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, DownColumns, Error, Layout, MmqExperiment, MmqFormat, MmqWeights, NativeWeights, ProjectionKind,
+    ProjectionSpec, Result, RoutedColumnsLoan, RoutedFormat, RoutedGateUpQ8, RoutedGroupWorkspace,
+};
 
 impl Drop for MmqExperiment<'_> {
     fn drop(&mut self) {

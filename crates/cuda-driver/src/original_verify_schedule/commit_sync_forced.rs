@@ -1,13 +1,16 @@
 //! Methods of `OriginalVerifyCpuSink`: `with_output`.
 //! Methods of `OriginalVerifier`: `new`, `open`, `unopened`, `bank` and 9 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, OriginalCapture, OriginalCapturePolicy, OriginalEventKind, OriginalNativeHeadGraphResources,
+    OriginalStreamKind, OriginalVerifier, OriginalVerifyBank, OriginalVerifyCpuSink, OriginalVerifyGeometry,
+    OriginalVerifyGraphResources, OriginalVerifyProfile, Result, combine, diag, window_plan,
+};
 
 /// `STRATA_COMMIT_SYNC`, read once (it sat on the per-round commit path).
 pub(super) fn commit_sync_forced() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("STRATA_COMMIT_SYNC").is_some())
+    *ON.get_or_init(|| crate::settings::var_os("STRATA_COMMIT_SYNC").is_some())
 }
 impl OriginalVerifyCpuSink<'_, '_> {
     pub fn with_output<R>(&mut self, produce: impl FnOnce(&mut [f32]) -> Result<R>) -> Result<R> {
@@ -32,7 +35,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.bank = Some(context.original_verify_bank(geometry)?);
         // #267 test hook, off unless set: withhold the last layer's flag in the N-th window (1-based).
         self.test_stall =
-            std::env::var("STRATA_TEST_VERIFY_STALL").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0);
+            crate::settings::var("STRATA_TEST_VERIFY_STALL")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .unwrap_or(0);
         self.registration =
             Some(diag::Registration::new(self.bank.as_ref().ok_or(Error::ContextPoisoned)?.host_words()?));
         self.copy = Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);

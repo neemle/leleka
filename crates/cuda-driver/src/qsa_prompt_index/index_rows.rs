@@ -1,7 +1,7 @@
 //! The row sets one QSA index append works on: the host image before it, the host rows it appends, the device rows of
 //! the arena path and the spans the index program writes. They replace long positional argument lists.
 
-use super::*;
+use super::ffi;
 
 /// The host image of the index before a chunk: the pooled block keys, the tail and the spare (`dead`) rows.
 #[derive(Clone, Copy)]

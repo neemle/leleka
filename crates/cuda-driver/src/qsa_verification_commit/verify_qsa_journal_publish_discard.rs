@@ -2,8 +2,10 @@
 //! Split out of `verification_commit` to keep its files under the line limit.
 
 use super::original_verify_qsa_journal::check_armed_window;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Coverage, DeviceBuffer, Error, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifyBank,
+    OriginalVerifyQsaJournal, Rc, Result,
+};
 
 impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     // Called only by the closed graph bridge after its actual commit receipt.

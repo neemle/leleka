@@ -60,6 +60,6 @@ mod tests;
 mod shared_defaults;
 #[allow(unused_imports)]
 pub use shared_defaults::*;
-mod sampling_defaults_from_config;
+mod sampling_defaults;
 #[allow(unused_imports)]
-pub use sampling_defaults_from_config::*;
+pub use sampling_defaults::*;

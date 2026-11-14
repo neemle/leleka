@@ -1,8 +1,11 @@
 //! Methods of `StridedRows`: `new`. Methods of `Bf16GemvExtents`: `new`.
 //! Functions: `q8_1_row_bytes`, `is_iq_kind`, `mmvq_assets`, `mmvq_asset` and 17 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ArenaMap, AssetSpec, BF16, BF16_ENTRIES, Error, GdnProjectionAddrs, HEAD_IQ, HEAD_NATIVE, Launch, LaunchExtent,
+    NativeHeadDispatch, NativeWeight, OriginalVerifyGeometry, Projection, QsaProjectionAddrs, QuantSource, Result,
+    Rows, gdn_index, head_dispatch, native_head_row_bytes, qsa_index,
+};
 
 /// Bytes of one q8_1-quantized activation row of `n_in` elements (`n_in/32` blocks of 36).
 pub(crate) const fn q8_1_row_bytes(n_in: usize) -> usize {

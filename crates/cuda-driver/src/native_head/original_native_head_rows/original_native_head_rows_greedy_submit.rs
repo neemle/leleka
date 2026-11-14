@@ -1,8 +1,12 @@
 //! Methods of `OriginalNativeHeadRows`: `new`, `allocate_buffers`, `set_finite_verdict_in_graph`, `finite_verdict_in...
 //! Functions: `sampling_needed`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Cell, Command, Context, DeviceBuffer, Error, HeadOwned, MappedAllocation, NativeHeadFlight,
+    NativeHeadSampling, NativeHeadSelection, OriginalCapture, OriginalGpuStream, OriginalNativeHead,
+    OriginalNativeHeadRows, Rc, RefCell, Result, SamplerParams, address, admission, admit_history_prefix, combine,
+    disjoint, greedy_entry, projection_commands, transport,
+};
 
 impl<'ctx> OriginalNativeHeadRows<'ctx> {
     pub(in super::super) fn new(head: Rc<HeadOwned<'ctx>>, t: usize) -> Result<Self> {

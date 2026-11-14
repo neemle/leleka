@@ -1,8 +1,9 @@
 //! Methods of `Scratch`: `new`. Methods of `Context`: `original_mtp_scalar_prefill`.
 //! Implements `Sealed for GraphResources`, `OriginalGraphResources for GraphResources`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, GraphResources, OriginalGraphResources, OriginalMtpScalarPrefill, Result, Scratch, aligned, checked,
+};
 
 impl crate::original_gpu_schedule::resources::Sealed for GraphResources<'_> {}
 impl OriginalGraphResources for GraphResources<'_> {

@@ -1,7 +1,6 @@
 //! The bounded reader that parses the bytes of a GGUF file.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{GgufError, Limits, Read, Value};
 
 pub(super) struct Reader<R> {
     pub(super) inner: R,

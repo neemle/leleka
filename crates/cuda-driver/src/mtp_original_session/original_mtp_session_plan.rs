@@ -1,8 +1,7 @@
 //! Methods of `OriginalMtpSessionPlan`: `from_primary`, `sized`, `max_cells`, `experts_per_token` and 11 more.
 //! Split out of `session_coupling` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, OriginalMtpSessionPlan, Result};
 
 impl OriginalMtpSessionPlan {
     /// Pure literal mtp.cpp208–247 geometry; no allocation/canonical certificate.

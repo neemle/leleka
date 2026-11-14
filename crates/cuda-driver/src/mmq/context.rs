@@ -1,8 +1,10 @@
 //! Methods of `Context`: `mmq_weight_triplet`, `allocate_triplet`, `publish_triplet`, `admit_formats` and 12 more.
 //! Functions: `check_weight_blocks`, `buffer_handles`, `check_padded_targets`, `owned_gate_up_layout`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, Layout, MmqFormat, MmqWeights, ProjectionKind, ProjectionSpec, Result, RoutedFormat,
+    bytes, combine, ffi, release_triplet,
+};
 
 impl Context<'_> {
     /// Closed Gate/Up/Down upload. All three immutable owners become usable

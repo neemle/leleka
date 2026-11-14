@@ -5,8 +5,9 @@
 //! recurrence (every command of a run is on one stream; the projections' dequantization wrote it before and the
 //! output projection's rewrites it after), so it costs no device memory and the prefill budget is unchanged.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, KernelArguments, KernelModule, OriginalGdnPromptDevice, Result, SCRATCH, combine};
+#[cfg(test)]
+use super::GdnPromptOptions;
 use crate::gdn_prefill_tc as tc;
 use crate::ple_batch_ffi::LinearLaunch;
 

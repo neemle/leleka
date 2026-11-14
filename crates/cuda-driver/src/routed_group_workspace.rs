@@ -1,5 +1,10 @@
 //! Exclusive fixed grouped-native transport storage; no numerical certificate.
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedKernel, FixedOperation, NativeWeights, ProjectionKind, ProjectionShape,
+    ProjectionSpec, Result, RoutedFormat, RoutedGateUpQ8, combine, ffi, projection_ranges, projection_shape,
+};
+#[cfg(test)]
+use super::{DownColumns, Driver, MmqFormat, MmqWeights, RoutedFiniteStage, RoutedStageFiniteGuard};
 
 const TABLE_BYTES: usize = 64 * 8;
 const Q8_BYTES: usize = 64 * 720;
@@ -42,4 +47,4 @@ pub struct RoutedColumnsLoan<'ws, 'cols, 'activation, 'ctx> {
 mod loan_gpu;
 
 mod context;
-mod routed_group_workspace_methods;
+mod routed_group_down_projection;

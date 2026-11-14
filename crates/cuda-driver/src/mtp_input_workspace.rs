@@ -1,6 +1,9 @@
 //! Closed original MTP input branch. Only admitted stages enter this queue.
 //! The runtime retains genuine frame/role/source checks at their original seams.
-use super::*;
+use super::{
+    Admission, Arguments, Context, DeviceBuffer, Error, Operation, Result, admission, combine, ffi, qwen_ffi,
+    registered,
+};
 use crate::{DenseFormat, ProjectionKind, ProjectionSpec, projection_ranges, projection_shape};
 
 const SIZES: [usize; 9] = [10240, 40960, 10240, 10240, 40960, 40960, 40960, 2880, 52];
@@ -92,7 +95,7 @@ mod gpu;
 mod mtp_input_completion;
 #[path = "mtp_input_workspace/mtp_input_prefix.rs"]
 mod mtp_input_prefix;
-#[path = "mtp_input_workspace/mtp_input_workspace_methods.rs"]
-mod mtp_input_workspace_methods;
+#[path = "mtp_input_workspace/mtp_input_workspace_lifecycle.rs"]
+mod mtp_input_workspace_lifecycle;
 #[allow(unused_imports)]
-use mtp_input_workspace_methods::staging;
+use mtp_input_workspace_lifecycle::staging;

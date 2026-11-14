@@ -2,8 +2,7 @@
 //! moe_fixed_pointer_abi_extents_and_qualified_receipts, qwen_hash_known_vectors_and_padding_boundaries,
 //! qwen_raw_abi_remains_stable_after_moves, qwen_router_has_exact_three_pointer_abi_and_32_by_8_geometry ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arguments, Asset, Error, Layout, MOE_RECEIPT, OPERATIONS, Operation, asset, ffi, sha256};
 
 /// The frozen layout of one MoE entry: ABI sizes, alignments, parameter count, outputs and grid.
 struct MoeExpect {

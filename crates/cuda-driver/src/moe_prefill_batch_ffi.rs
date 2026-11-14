@@ -1,6 +1,6 @@
 // Driver entry points for the Strata-prefill MoE router / shared-expert module. This file is `include!`d inside
-// `ffi::enabled` (items only, hence no inner attributes) for access to the private symbol table. The PTX image is a
-// privately pinned immutable candidate asset of `moe_prefill_batch`; no caller can supply code or an entry name.
+// `ffi::driver_backed` (items only, hence no inner attributes) for access to the private symbol table. The PTX image is
+// a privately pinned immutable candidate asset of `moe_prefill_batch`; no caller can supply code or an entry name.
 // Launching reuses `launch_gdn_native` (generic fixed-ABI storage + adapter stream); the shared-expert dequantizers
 // are the already pinned `gdn_native_batch` module (`load_gdn_native_module(true)`, `gdn_native_function`).
 use crate::qwen_dispatch::moe_prefill_batch::{self as moe, MoeKernel};

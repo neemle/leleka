@@ -1,8 +1,9 @@
 //! Functions: `mock_asset`, `q6_batch_preview_ptx`, `gr_batch_preview_ptx`.
 //! Split out of `qwen_ffi` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Result, inspect_ptx};
+#[cfg(test)]
+use super::{Asset, H, HC, N, Operation, Receipt, sha256};
 
 #[cfg(test)]
 pub(in super::super) fn mock_asset(operation: Operation) -> Asset {

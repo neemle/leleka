@@ -1,8 +1,12 @@
 //! Methods of `OriginalVerifyQsaPolicy`: `mode17`, `validate`. Methods of `QsaRope`: `new`, `from_rope`, `is_identity`.
 //! Functions: `assets`, `cluster_assets`, `daily_assets`, `shared_attributes` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ATTENTION, ATTN_CHUNK, AssetSpec, CLUSTER, CLUSTER_ENTRIES, Context, DECODE_POSTOPS, Error, GATE, KV_APPEND,
+    OriginalVerifyGeometry, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, OriginalVerifyQsaLayerWeights,
+    OriginalVerifyQsaPolicy, QsaRope, QsaWeightAddrs, RESOLVER, Result, RopeCorrectionRange, SELECT, SPLIT, admit,
+    handle, proj,
+};
 
 /// Every module a QSA producer may launch from; the lead preloads them before capture. The cluster module is not in
 /// this list: it is loaded only when the policy asks for the cluster top-k (`cluster_assets`), since a card below sm_90

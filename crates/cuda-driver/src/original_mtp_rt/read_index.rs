@@ -1,8 +1,10 @@
 //! Functions: `read_index`, `read_dense`, `expert_bank_bytes`, `expert_scales_finite` and 10 more.
 //! Split out of `original_mtp_rt` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DENSE_LIMIT, DRAFT_VOCAB_MAX_IDS, DenseIndex, DraftVocab, EXPERT_SCALE_OFFSET, INDEX_LIMIT, Path, PathBuf, Read,
+    RtError, RtResult, StreamError, dv, open_regular, zeroed,
+};
 
 pub(crate) fn read_index(directory: &Path) -> RtResult<DenseIndex> {
     let open = || RtError::CannotOpenIndex { directory: directory.display().to_string() };

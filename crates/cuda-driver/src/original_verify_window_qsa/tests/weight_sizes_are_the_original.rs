@@ -1,8 +1,10 @@
 //! Tests of `tests` by topic: weight_sizes_are_the_original_tensor_shapes,
 //! construction_refuses_unsupported_geometry_and_policy.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    KV, OriginalVerifyQsaBinding, OriginalVerifyQsaPolicy, QsaWindow, identity, max_blocks, scratch_floats, setup,
+    test_geometry,
+};
 
 #[test]
 fn weight_sizes_are_the_original_tensor_shapes() {

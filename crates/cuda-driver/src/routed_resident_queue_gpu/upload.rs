@@ -1,8 +1,10 @@
 //! Functions: `upload`, `read`, `weights`, `activation` and 9 more. Defines `Refusal`.
 //! Split out of `gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, DownColumns, Error, QueueProof, Report, Result, RoutedFormat, RoutedGateUpQ8,
+    RoutedResidentCompletion, RoutedResidentOutputs, RoutedResidentRefusal, RoutedResidentWeights, combine,
+};
 
 pub(super) fn upload<'a>(context: &'a Context<'_>, bytes: &[u8]) -> Result<DeviceBuffer<'a>> {
     let mut buffer = context.allocate(bytes.len())?;

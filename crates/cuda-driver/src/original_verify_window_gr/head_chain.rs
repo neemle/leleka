@@ -19,8 +19,11 @@
 //! The switch is resolved before capture (`resolve`, like `fused_down`) and carried in `GrConfig::head_chain_batch`;
 //! the asset is sm_120 only (`Sm120Switches`: a card below 12.x never takes it) and loaded only when it is on.
 use super::super::sm120::Sm120Switches;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, ArenaMap, AssetSpec, Bf16GemvExtents, D, EPS,
+    GR_POST, GrConfig, HC, HeadAddrs, LR, Launch, LaunchExtent, N, OriginalVerifyGdnJournal, OriginalVerifyGeometry,
+    QUARTER, Result, Rows, StridedRows, THREADS, plan_bf16_gemv,
+};
 
 pub(crate) const E_FINAL_WRITE_ROWS: &str = "leleka_verify_final_write_rows";
 pub(crate) const E_HEAD_NORM_ROWS: &str = "leleka_verify_head_norm_rows";

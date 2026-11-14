@@ -1,7 +1,14 @@
 //! Literal MtpDrafter::record_forward(full=false), groups <= actual max_t.
 //! Private child of Original prefill. K/V, Q8 scratch and mapped host are the
 //! actual MtpOriginalInt8 owner; no half-cache or batch-GEMM substitution.
-use super::*;
+use super::{
+    BufferHandle, CHUNKS, CStr, Context, DeviceBuffer, DraftKvOutcome, DraftKvPolicy, ENTRIES, EmbeddingKind, Error,
+    HOST_OFFSETS, KV_ENTRIES, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_PINNED_HOST_BYTES, MTP_ORIGINAL_WINDOW,
+    MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalRingResources, NativeBatchWorkspace,
+    OriginalDeviceResidual, OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, OriginalPromptRows,
+    OriginalPromptSpan, PAGE_BYTES, Page, PrefillRows, RESERVE_BYTES, Rc, RecordRun, Result, SCRATCH_FLOATS,
+    TAIL_ENTRIES, abi, aligned, checked, combine, ring_state, zero_bytes,
+};
 #[allow(unsafe_code)]
 #[path = "mtp_original_scalar_ffi.rs"]
 mod scalar_abi;

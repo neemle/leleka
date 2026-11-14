@@ -1,8 +1,10 @@
 //! Methods of `GdnQueueStage`: `words`, `slot`. Methods of `Step`: `next`.
 //! Functions: `decode_statuses`, `column_row_offset`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, GdnQueueStage, GdnRowCompletion, GdnRowPrefix, GdnRowQueue, Kernels, MAX_COLUMN_ROWS, OPS,
+    QKV_BYTES, Result, SLOTS, STAGES, STATUS_BYTES, Step, combine, ffi, qwen_ffi, registered,
+};
 
 impl GdnQueueStage {
     /// Exact F32 word count of the whole buffer this stage scans.

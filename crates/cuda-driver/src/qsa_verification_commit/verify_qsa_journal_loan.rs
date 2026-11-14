@@ -8,8 +8,10 @@
 //! replayed.
 
 use super::original_verify_qsa_journal::{check_aligned, image_addresses};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, Error, Live, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifyQsaJournal,
+    OriginalVerifyQsaWindowAddresses, RefCell, Result,
+};
 use crate::owner_loan::LoanError;
 use std::cell::{Ref, RefMut};
 

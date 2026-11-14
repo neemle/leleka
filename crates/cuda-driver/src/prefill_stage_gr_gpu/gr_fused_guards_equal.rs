@@ -1,8 +1,10 @@
 //! Tests of prefill_stage_gr_gpu by topic (moved out of the test file by STRA-338):
 //! gr_fused_guards_equal_the_separate_guard_kernels_bit_for_bit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Context, DeviceBuffer, ENABLE, GR_ENTRIES, GR_PTX, KernelModule, Launch, NativeBatchWorkspace, Rng, download,
+    f32_bytes, h, run_all, upload,
+};
 
 /// Token rows of every case.
 const T: usize = 77;

@@ -3,7 +3,7 @@
 //! its first task, when it finished its last one, how long it computed and how many tasks it took; the host
 //! snapshots the phase when all tasks are done. Times are nanoseconds from the publication of the phase.
 
-use super::*;
+use super::{AtomicU32, AtomicU64, Instant, Ordering};
 
 /// Tasks of one phase never exceed 3 per thread of 16 threads; the table keeps a margin.
 const TASK_TABLE: usize = 256;

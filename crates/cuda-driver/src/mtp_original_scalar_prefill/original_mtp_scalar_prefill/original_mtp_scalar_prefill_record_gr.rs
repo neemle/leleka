@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpScalarPrefill`: `gr`, `gr_chunks`, `gr_chunk_kernel`, `record` and 1 more.
 //! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, DraftKvOutcome, GrRows, LaunchShape, NativeBatchWorkspace, OriginalDeviceResidual,
+    OriginalMtpGrVariant, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, PrefillRows, RecordRun, Result,
+    ScalarCommand, ScalarDraftKvSources, combine,
+};
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub(in super::super) fn gr(

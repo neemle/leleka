@@ -3,7 +3,11 @@
 
 #[allow(unused_imports)]
 use super::project_phases::{ProjectArgs, Projection};
-use super::*;
+use super::{
+    ArenaRows, Error, IndexProgramSpans, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalQsaDeviceSelection,
+    OriginalQsaPromptDevice, OriginalQsaPromptWeights, ProjectionSpans, ProjectionWeight, QsaChunkPrior, QsaIndexPrior,
+    QsaNativePacking, Result,
+};
 
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     /// One native projection of the chunk rows of `read` through `weight` (dequantized to F16 first when quantized).

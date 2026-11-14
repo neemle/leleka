@@ -1,8 +1,10 @@
 //! Functions: `native_owner`, `native_gate_up_owner`, `native_down_owner`, `direct` and 2 more.
 //! Split out of `mmq_resident_gpu_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHUNK, Context, DOWN, DeviceBuffer, DownColumns, Error, GATE, GROUP, INPUT, MmqWeights, MmqWorkspace, Receipt,
+    download, file, finite, floats, integer, raw_format, same, upload,
+};
 
 pub(super) fn native_owner(c: &Context<'_>, dual: &MmqWeights<'_>, raw: &[u8], data: &[u8]) {
     let spec = dual.native_spec();

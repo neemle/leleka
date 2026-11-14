@@ -1,8 +1,13 @@
 //! Methods of `GrVariant`: `from_env_value`. Methods of `GrConfig`: `from_device`, `query`, `down_entry`.
 //! Functions: `assets`, `cap_to_optin`, `shared_attributes`, `tiled_down_geometry` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ARGS_WORDS, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, ATTR_MAX_SHARED_PER_BLOCK,
+    ATTR_MAX_SHARED_PER_BLOCK_OPTIN, ArenaMap, AssetSpec, D, DOWN_BLOCKS, E_DOWN1280, E_DOWN2560, E_STAGED, EPS, Error,
+    GR_FUSED, GR_NORM, GR_POST, GrConfig, GrDeviceAttributes, GrVariant, HC, HcAddrs, HcReadPlan, LR, Launch, MAX_T,
+    MULTI_WORDS, N, NativeHeadDispatch, OriginalVerifyGdnJournal, OriginalVerifyGeometry, PLE_BATCH, PleConfig, Result,
+    RowArgs, Rows, STAGED_TILE, T_WORD, XN_WORD, proj,
+};
 
 /// Every module this family may launch from (the lead preloads them BEFORE capture).
 pub(crate) fn assets() -> Vec<&'static AssetSpec> {

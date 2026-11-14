@@ -34,7 +34,7 @@ pub mod rust_general_pool;
 #[allow(unsafe_code)]
 pub mod rust_ggml;
 #[allow(unsafe_code)]
-mod rust_ggml_extra;
+mod rust_ggml_iq1_ternary_fp4;
 #[allow(unsafe_code)]
 mod rust_ggml_native;
 mod rust_iq1_grid;
@@ -192,3 +192,4 @@ pub mod rust_bench_frontend;
 
 mod cpu_pool;
 mod gate_up_format;
+mod settings;

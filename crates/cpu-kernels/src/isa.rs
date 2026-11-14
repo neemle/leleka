@@ -1,7 +1,6 @@
 //! The kernel levels, their names and CPU support, and the error of choosing one.
 
-#[allow(unused_imports)]
-use super::*;
+use super::fmt;
 
 /// Name of the environment variable that forces a kernel level.
 pub const ISA_ENV: &str = "LELEKA_CPU_ISA";

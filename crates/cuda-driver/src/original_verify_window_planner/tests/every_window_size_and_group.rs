@@ -4,8 +4,9 @@
 //! a_qsa_layer_records_the_kv_chain_between_the_projections, post_records_vram_then_pcie_experts_hit_add_and_combine
 //! ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    PlanOps, Planner, WindowPolicy, geometry_and_fake, names, record, record_window, section, sm120, test_geometry,
+};
 
 #[test]
 fn every_window_size_and_group_split_plans_without_error() {

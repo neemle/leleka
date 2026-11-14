@@ -1,8 +1,7 @@
 //! Methods of `CompletedOriginalMtpDraft`: `ids`, `probabilities`, `count`, `final_snapshot` and 4 more.
 //! Split out of `full_drafter` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CompletedOriginalMtpDraft, Error, MtpInt8Snapshot, MtpOriginalInt8, Rc, Result};
 
 impl CompletedOriginalMtpDraft<'_> {
     pub fn ids(&self) -> &[i32] {

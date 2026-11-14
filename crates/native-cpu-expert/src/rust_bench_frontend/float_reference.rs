@@ -1,8 +1,10 @@
 //! Functions: `float_reference`, `reference_shapes_ok`, `swiglu_hidden`, `project_down` and 21 more. Defines `Fail`.
 //! Split out of `rust_bench_frontend` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CString, Error, FF, H, Kind, NT, NativeFormat, ParityGpu, Q81Owner, Result, bench, bits, cpu, cpu_blob, name,
+    numerical, printf, rel, zeros,
+};
 
 type Fail<T> = std::result::Result<T, String>;
 

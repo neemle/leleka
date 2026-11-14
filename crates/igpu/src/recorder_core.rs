@@ -1,7 +1,8 @@
 //! The command recorder with its dispatch helper and the dense matrix products.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Buf, DeviceExt, Dims, Gpu, GpuActivations, GpuError, GpuMatrix, Operands, ProductOutput, WeightKind, entry,
+};
 
 /// Kernel launches recorded for one submission. Nothing runs until [`Recorder::submit`].
 pub struct Recorder<'g> {

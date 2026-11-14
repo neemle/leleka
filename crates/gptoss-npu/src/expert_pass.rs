@@ -1,8 +1,10 @@
 //! The expert products of one layer through the service and reading their results.
 
 use super::prefill_part_pass::LayerCtx;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Chunk, Dispatch, Instant, LayerView, Layout, MAX_ROWS, ModelError, NpuPrefill, SWIGLU_ALPHA, SWIGLU_LIMIT, Spec,
+    client, fail, halves_of, par, scale_columns,
+};
 
 /// The (token, expert) entries of a batch sorted by expert, cut into runs of at most `MAX_ROWS`.
 struct ExpertPlan {

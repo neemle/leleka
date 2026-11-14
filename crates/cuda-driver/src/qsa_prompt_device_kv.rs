@@ -1,5 +1,5 @@
 //! Actual normalized K/V arena loans; original snapshot/quantize/readback unchanged.
-use super::*;
+use super::{CompletedQsaKvAppend, Error, NativeBatchWorkspace, QsaKvSnapshot, QsaPromptKv, QsaPromptStage, Result};
 impl<'ctx> QsaPromptKv<'ctx> {
     pub(crate) fn append_original_arena(
         &mut self,

@@ -2,8 +2,12 @@
 //! graph capture and enqueue, and the publication of the completed range.
 
 use super::super::graph::GroupSubmission;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Cap, DraftKvOutcome, Error, GroupSpan, MtpOriginalInt8, NativeBatchWorkspace, OriginalGraphKey,
+    OriginalMtpPrefill, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPrefill, OriginalPromptRows,
+    PagePublication, Rc, RecordRun, Result, ScalarCall, ScalarCommand, ScalarGroupSources, ScalarOperands, combine,
+    zero_bytes,
+};
 
 /// Fills the `[tokens n][steps4*n][positions24*n]` records of a prompt.
 fn fill_records(rec: &mut [u8], tokens: &[i32], cell0: usize) {

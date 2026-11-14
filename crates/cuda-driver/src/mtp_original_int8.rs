@@ -221,7 +221,7 @@ use physical_ring::layout;
 use physical_ring::rows_range;
 #[allow(unused_imports)]
 use physical_ring::zero_bytes;
-#[path = "mtp_original_int8/mtp_original_int8_methods.rs"]
-mod mtp_original_int8_methods;
+#[path = "mtp_original_int8/mtp_original_int8_operations.rs"]
+mod mtp_original_int8_operations;
 #[path = "mtp_original_int8/mtp_original_int8_state_adoption.rs"]
 mod mtp_original_int8_state_adoption;

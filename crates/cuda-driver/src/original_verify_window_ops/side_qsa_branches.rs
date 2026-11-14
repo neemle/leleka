@@ -9,8 +9,7 @@
 //! before the decode attention. The launches are the literal ones and run in the same order inside each chain, so the
 //! outputs are bitwise those of the in-line order; only the graph's dependency edges change.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{OriginalVerifyWindowOps, Projection, Result, Rows, qsa_layer};
 
 /// One sparse-attention layer of a window: its index among the QSA layers, the window rows and whether the rows run as
 /// one batched launch.

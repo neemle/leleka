@@ -1,8 +1,7 @@
 //! The domain groups of the public `Experimental` launches (K/V pairs, page-table and step records, gather indexes,
 //! streaming geometry, control-vector and attention operands), so that no facade call takes more than five parameters.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AttnPools, DeviceBuffer, KvShape, Paged, StreamFormat};
 
 /// The K and V counterparts of one kind of operand (pools, current rows, scratch arrays).
 pub struct KvPair<T> {

@@ -1,8 +1,11 @@
 //! The scenarios of the changed GDN row queue proof: clean rows, ordered numerical refusals, retained batched
 //! rows and the admission refusals, all on one queue.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHANNELS, ColumnsCase, ColumnsPoison, Context, DeviceBuffer, EPSILON, Error, GdnQueueStage, GdnRowQueue, Poison,
+    Report, Result, Row, STATUS_BYTES, blank, clean_pair, column_image, columns_pair, combine, refusal_case, refuse,
+    upload,
+};
 
 /// The whole proof on one queue of `context`; `foreign` supplies the buffers of another Context.
 pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>, report: &mut Report) -> Result<()> {

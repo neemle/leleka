@@ -3,8 +3,10 @@
 //! gr_saturation_asset_requires_exact_independent_qualification_and_bytes,
 //! kar_ple_qualified_receipt_matches_frozen_source_and_ptx ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arguments, Asset, Error, GR_RECEIPT, KAR_PLE_RECEIPT, Layout, Operation, asset, ffi, kar_ple_layout,
+    mtp_s2_full_layout, sha256,
+};
 
 #[test]
 fn full_s2_expert_scalar_and_fixed_bank_abi() {

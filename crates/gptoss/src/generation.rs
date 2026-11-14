@@ -1,7 +1,6 @@
 //! Chunk forward, per-position logits and greedy generation.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{MatvecJob, Model, ModelError, State, ops};
 
 impl Model {
     /// Run `tokens` (positions `pos0..`) through all layers as one batch. With `want_logits` the logits

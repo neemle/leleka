@@ -1,7 +1,11 @@
 //! Batched initial staging of an Original prompt chunk (child of `native_prompt_device`, which owns the private
 //! command/arena helpers used here). See `OriginalPromptDevice::initialize_staged`.
 use super::stage_phases::stage_commands;
-use super::*;
+use super::{
+    DeviceBuffer, NativeBatchWorkspace, OriginalDeviceResidual, OriginalPromptDevice, OriginalPromptRows, Result,
+};
+#[cfg(test)]
+use super::{BufferHandle, Context, Error, GR_ENTRIES, GR_PTX, GrNativeProfile, PleBf16Mode, S};
 
 /// The chunk's initial rows in their cheap form: what `initialize_rows` would assemble on the host, as it is
 /// before assembly.

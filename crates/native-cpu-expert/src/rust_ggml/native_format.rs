@@ -1,8 +1,13 @@
 //! Methods of `NativeFormat`: `offsets`, `new`, `validate`.
 //! Functions: `iq4nl_dot`, `dot_zero`, `dot_k`, `dot` and 8 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m256, _mm_loadu_si128, _mm256_add_ps, _mm256_castsi256_ps, _mm256_cvtepi32_ps, _mm256_cvtepu16_epi32,
+    _mm256_cvtph_ps, _mm256_fmadd_ps, _mm256_loadu_ps, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16,
+    _mm256_mul_ps, _mm256_set1_epi8, _mm256_set1_epi16, _mm256_set1_ps, _mm256_setzero_ps, _mm256_slli_epi32,
+    _mm256_sub_epi8, _mm256_xor_si256, Activation, Error, Kind, NativeFormat, Q8K, Q8Zero, Result, Storage, half,
+    hsum_ggml, hsum_original,
+};
 
 impl NativeFormat {
     /// Byte offsets of the up matrix, the down matrix and the whole blob for the given row sizes.
@@ -87,8 +92,8 @@ unsafe fn dot_zero(kind: Kind, row: &[u8], v: &[Q8Zero]) -> Result<f32> {
             Kind::Iq4Nl => Ok(iq4nl_dot(row, v)),
             Kind::Q2Zero => Ok(q2_generic(row, v)),
             Kind::Q1Zero => Ok(q1_dot(row, v)),
-            Kind::MxFp4 => Ok(super::super::rust_ggml_extra::mxfp4(row, v)),
-            Kind::NvFp4 => Ok(super::super::rust_ggml_extra::nvfp4(row, v)),
+            Kind::MxFp4 => Ok(super::super::rust_ggml_iq1_ternary_fp4::mxfp4(row, v)),
+            Kind::NvFp4 => Ok(super::super::rust_ggml_iq1_ternary_fp4::nvfp4(row, v)),
             Kind::Q4Zero | Kind::Q5Zero | Kind::Q8Zero => {
                 Ok(super::super::rust_kq::small_dot(kind.original_id(), row, Some(v), None))
             }
@@ -103,8 +108,8 @@ unsafe fn dot_zero(kind: Kind, row: &[u8], v: &[Q8Zero]) -> Result<f32> {
 unsafe fn dot_k(kind: Kind, row: &[u8], v: &[Q8K]) -> Result<f32> {
     unsafe {
         match kind {
-            Kind::Iq1S | Kind::Iq1M => Ok(super::super::rust_ggml_extra::iq1(kind.original_id(), row, v)),
-            Kind::Tq1 | Kind::Tq2 => Ok(super::super::rust_ggml_extra::ternary(kind.original_id(), row, v)),
+            Kind::Iq1S | Kind::Iq1M => Ok(super::super::rust_ggml_iq1_ternary_fp4::iq1(kind.original_id(), row, v)),
+            Kind::Tq1 | Kind::Tq2 => Ok(super::super::rust_ggml_iq1_ternary_fp4::ternary(kind.original_id(), row, v)),
             Kind::Q4K => {
                 let mut out = [0.0];
                 super::super::rust_kq::q4_k_dot(row, &[v], &mut out);

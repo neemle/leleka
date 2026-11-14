@@ -1,8 +1,7 @@
 //! Methods of `QsaSelectedArguments`: `new`, `parameters`. Methods of `HeadGreedyArguments`: `new`, `parameters`.
 //! Implements `Drop for QsaSelectedArguments`, `Drop for HeadGreedyArguments`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BufferHandle, HeadGreedyArguments, HeadGreedyStorage, QsaSelectedArguments, QsaSelectedStorage};
 
 impl QsaSelectedArguments {
     pub(crate) fn new(handles: [BufferHandle; 5], layer: u32, count: u32) -> Self {

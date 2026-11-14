@@ -1,8 +1,11 @@
 //! Methods of `MmqResidentArguments`: `native_resident_d4`, `zero`, `finite`, `gather` and 1 more.
 //! Methods of `Iq3NativeIntegerArguments`: `dot`, `reduce`, `new`, `parameters`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Iq3NativeIntegerArguments, Layout, MmqArguments, MmqFixupArguments, MmqGatherShape, MmqGroupBuffers,
+    MmqGroupRouting, MmqGroupShape, MmqOriginalSwigluArguments, MmqQuantArguments, MmqResidentArguments, Owned, c_void,
+    fastdiv,
+};
 
 impl MmqResidentArguments {
     pub(crate) fn native_resident_d4(

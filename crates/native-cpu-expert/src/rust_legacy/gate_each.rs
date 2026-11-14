@@ -1,8 +1,10 @@
 //! Implements `Default for SingleScratch`. Functions: `gate_each`, `down_each`, `whole_single`.
 //! Split out of `rust_legacy` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActQ, FF, GateUpOut, MAX_ROWS, PlanarActivation, SingleScratch, act_refs, down_row, gate_up_pair,
+    oracle_q8_zero_enabled, silu,
+};
 
 // Disjoint row cells are written by the pool callback; it never creates an
 // overlapping mutable whole-row slice while another worker owns another range.

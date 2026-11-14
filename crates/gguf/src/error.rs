@@ -1,7 +1,6 @@
 //! The error of reading a GGUF file.
 
-#[allow(unused_imports)]
-use super::*;
+use super::fmt;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GgufError {

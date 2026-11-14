@@ -1,8 +1,7 @@
 //! Functions: `cases`, `load_case`, `check_metadata`, `check_geometry`. Defines `Shape`.
 //! Split out of `mmq_numeric_gpu_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Case, Receipt, field, finite, integer};
 
 /// (kind, rows, columns, raw weight bytes, zero tail bytes) of one format.
 type Shape = (u32, usize, usize, usize, usize);

@@ -77,6 +77,6 @@ mod asset;
 #[allow(unused_imports)]
 use asset::asset;
 mod original_sampler_drop;
-mod original_sampler_methods;
+mod original_sampler_operations;
 #[allow(unused_imports)]
 pub(crate) use original_sampler_drop::sampler_asset_sealed;

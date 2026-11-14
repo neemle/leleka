@@ -2,8 +2,10 @@
 //! Functions: `dense_admission`, `dense_clear`, `ring_active`. Defines `DensePlan`.
 
 use super::fixed_operands::{MtpDenseKv, MtpRingWindow};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admission, Arguments, Asset, Backend, Context, DeviceBuffer, Error, Operation, Result, admission, combine, execute,
+    ffi, owned_mtp_scratch, prepare_pair, qwen_ffi, ranges_layout,
+};
 
 /// The layouts and sealed assets of the dense MTP attention pair.
 struct DensePlan {

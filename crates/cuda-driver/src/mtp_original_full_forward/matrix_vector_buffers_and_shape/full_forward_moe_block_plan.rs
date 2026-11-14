@@ -1,8 +1,10 @@
 //! The MoE and tail blocks of `OriginalMtpFullForward::plan` (STRA-338), recorded in the order of the former single
 //! function: router, experts, shared expert and combine; then the final GR, the head and the sampler.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, Result, SamplerParams, fixed_entry, head_dispatch, push, symbols,
+};
 
 /// What the coupled sampler needs besides the logits.
 struct Coupled {

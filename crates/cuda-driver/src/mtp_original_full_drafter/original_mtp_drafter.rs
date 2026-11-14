@@ -1,8 +1,14 @@
 //! Groups the submodules `original_mtp_drafter_chain_gate`, `original_mtp_drafter_finish_chain`, `original_mtp_draft...
 //! Split out of `full_drafter` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AcceptedWindow, AdmittedRound, CompletedOriginalMtpDraft, Context, DirectVerifierRows, DraftKvOutcome,
+    DraftRoundRequest, DraftSampling, DraftTarget, Error, InFlightDraft, MTP_ORIGINAL_MAX_CELLS, MtpInt8Snapshot,
+    MtpOriginalInt8, NativeHeadSelection, OriginalGpuEvent, OriginalGpuStream, OriginalGraphKey, OriginalGraphRegistry,
+    OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpFullForward, OriginalMtpFullPolicy,
+    OriginalMtpScalarPrefill, OriginalMtpStepOutput, OriginalVerifyWindow, PrefillRows, Rc, RecordRun, RepeatRowWindow,
+    Result, RoundMode, SamplerParams, ScalarDraftKvSources, combine, validate_scalar_prefix,
+};
 
 #[path = "original_mtp_drafter/original_mtp_drafter_chain_gate.rs"]
 mod original_mtp_drafter_chain_gate;

@@ -1,8 +1,10 @@
 //! Methods of `MmqWorkspace`: `enable_original_expert_groups`, `enable_original_expert_group_arena`, `original_exper...
 //! Methods of `RoutePlan`: `new`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BOUNDS, Error, GroupArena, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots, ROW_IDS,
+    Result, X, XQ, bytes, combine, ffi,
+};
 
 impl<'ctx> MmqWorkspace<'ctx> {
     /// Explicit eager selected-factory admission; never silently replaces a bank.

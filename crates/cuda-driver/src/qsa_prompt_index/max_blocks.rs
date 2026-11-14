@@ -1,8 +1,7 @@
 //! Methods of `Context`: `qsa_prompt_index_workspace`, `qsa_prompt_index_workspace_for_capacity`.
 //! Functions: `max_blocks`, `sizes`, `encode`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, QsaPromptIndexWorkspace, Result};
 
 /// Score row stride (blocks plus tail and spare) of the configured serving context: `65538` at 262144 cells.
 pub(super) fn max_blocks() -> usize {

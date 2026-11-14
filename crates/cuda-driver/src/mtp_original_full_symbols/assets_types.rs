@@ -1,8 +1,7 @@
 //! Items of the parent module.
 //! Split out of `symbols` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::CStr;
 
 pub(in super::super) const ASSETS: &[(&[u8], &[&CStr])] = &[
     (

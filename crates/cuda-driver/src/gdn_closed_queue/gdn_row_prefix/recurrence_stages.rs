@@ -1,8 +1,11 @@
 //! Methods of `GdnRowPrefix`: `qk_l2`, `beta_sigmoid`, `gate_softplus`, `recurrence` and 7 more.
 //! Split out of `gdn_row_prefix` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admission, Arguments, BETA, Command, DeviceBuffer, Error, GATE, GdnOutNormBuffers, GdnQueueStage,
+    GdnRecurrenceBuffers, GdnRowCompletion, GdnRowPrefix, HISTORY_BYTES, OUT_NORM, Operation, QK, QK_BYTES, Result,
+    STATE_BYTES, STATUS_BYTES, STEP, Step, admission, ffi, qwen_ffi, ranges_layout,
+};
 
 impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     /// Original Q/K L2 kernel into the whole 10,240-word slot; the scan covers

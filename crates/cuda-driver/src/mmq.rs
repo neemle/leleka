@@ -1,5 +1,10 @@
 //! Isolated, unadmitted upstream MMQ experiment. No serving dispatcher selects it.
-use super::*;
+use super::{
+    Context, DeviceBuffer, DownColumns, Error, FixedOperation, NativeWeights, ProjectionKind, ProjectionSpec, Result,
+    RoutedColumnsLoan, RoutedFormat, RoutedGateUpQ8, RoutedGroupWorkspace, combine, ffi, projection_shape,
+};
+#[cfg(test)]
+use super::{DenseFormat, Device, Driver, qwen_ffi};
 #[path = "mmq_original_weights.rs"]
 mod original_weights;
 use std::ffi::CStr;
@@ -270,7 +275,7 @@ mod triplet_upload_installed {
     #[test]
     #[ignore = "Root-only closed triplet upload transport proof"]
     fn original_three_uploads_first_triplet_exact_padding_refusals_cleanup() {
-        assert_eq!(std::env::var("LELEKA_STRA172_RUN_MMQ_TRIPLET").as_deref(), Ok("yes"));
+        assert_eq!(crate::settings::var("LELEKA_STRA172_RUN_MMQ_TRIPLET").as_deref(), Ok("yes"));
         let driver = Driver::load().expect("installed driver");
         let device = driver.device(0).expect("device0");
         let context = device.create_context(16 * 1024 * 1024).expect("bounded context");

@@ -1,8 +1,10 @@
 //! Tests of prefill_stage_gdn_gpu by topic (moved out of the test file by STRA-338):
 //! gdn_recurrence_equals_the_original_bit_for_bit, gdn_recurrence_kh_equals_the_original_bit_for_bit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Context, DeviceBuffer, ENABLE, Kernel, KernelArguments, KernelModule, Old, Rng, download, f32_bytes, ffi, hd,
+    upload, words,
+};
 use crate::ple_batch_ffi::LinearLaunch;
 
 /// The device, the original kernels' launcher and the staged-kernel module shared by the GDN proofs.

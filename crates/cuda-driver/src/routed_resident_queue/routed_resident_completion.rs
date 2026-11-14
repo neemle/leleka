@@ -1,8 +1,10 @@
 //! Methods of `RoutedResidentCompletion`: `numerical_refusal`, `completed_hidden`, `completed_down`.
 //! Methods of `Context`: `routed_resident_queue`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHARGE, Context, DeviceBuffer, Error, FixedOperation, Q8, RESERVE, Result, RoutedResidentCompletion,
+    RoutedResidentQueue, RoutedResidentRefusal, STATUS, TABLE, combine,
+};
 
 impl<'loan, 'buffer, 'ctx> RoutedResidentCompletion<'loan, 'buffer, 'ctx> {
     pub fn numerical_refusal(&self) -> Option<RoutedResidentRefusal> {

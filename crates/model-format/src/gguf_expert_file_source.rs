@@ -1,5 +1,5 @@
 //! Retained actual admitted file, not a caller pointer or an immutable-file claim.
-use super::*;
+use super::{File, Result, VerifiedGgufFile};
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 pub struct ExpertFileOwner {

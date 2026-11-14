@@ -15,7 +15,12 @@
 //!
 //! The verifier side (`park`, `rearm`, its preconditions and counters) is
 //! `original_verify_schedule/verifier_park_rearm.rs`.
-use super::*;
+use super::{
+    DeviceBuffer, Error, OriginalVerifyBank, OriginalVerifyLayout, Physical, Result, check_canonical_lengths, combine,
+    handle, poison, transport,
+};
+#[cfg(test)]
+use super::{kernels, profile_stamp_words};
 
 /// The PLE history image: nine rows of `10240` f32 (the commit graph's `hist_snap` row).
 const PLE_HISTORY_WORDS: usize = 9 * 10240;

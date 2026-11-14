@@ -1,8 +1,7 @@
 //! Methods of `GdnRowQueue`: `close_inner`, `release_status`, `release_module`. Methods of `Command`: `launch`.
 //! Implements `Drop for GdnRowQueue`. Functions: `staging`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Command, Context, DeviceBuffer, Error, GdnRowQueue, Result, combine, ffi};
 
 impl GdnRowQueue<'_> {
     pub(super) fn close_inner(&mut self) -> Result<()> {

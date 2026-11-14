@@ -1,8 +1,10 @@
 //! Defines `NativeHeadSampling`, `NativeHeadPayload`, `NativeHeadDispatch` and 11 more.
 //! NATIVE_ASSET_PIN, IQ_ASSET_PIN, SAMPLER_ASSET_PIN, RESERVE, NativeHeadSampling, NativeHeadDispatch ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Command, Context, DeviceBuffer, MappedAllocation, Module, OriginalGpuStream, Rc, RefCell, SamplerParams,
+    SamplerPath,
+};
 
 // Only integration's pinned compiled Original assets can replace these None values.
 pub(super) const NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = Some((

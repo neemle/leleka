@@ -1,9 +1,6 @@
 //! Functions: `dma_options_for`.
 //! Split out of `gpu_plan` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
-
 /// `dma_options` for a platform and an environment: `wsl` (WSL2 passthrough) makes the batch copy and the stream
 /// write opt-in, `windows` (native) the batch copy only.
 pub(super) fn dma_options_for(wsl: bool, windows: bool, env: impl Fn(&str) -> String) -> (bool, bool, bool) {

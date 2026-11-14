@@ -1,13 +1,16 @@
 //! Methods of `Context`: `original_verify_canonical_gdn`, `original_verify_bank`.
 //! Methods of `Canonical`: `upload_layers`, `reseed`, `allocated_bytes`, `validate_context` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ASSET, ASSET_SHA, Arg, CANONICAL_BYTES, Canonical, Cell, Command, Context, DeviceBuffer, ENTRIES, Error,
+    HISTORY_WORDS, LAYER_BYTES, Module, OriginalVerifyBank, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry,
+    RESERVE, Rc, Result, STATE_WORDS, combine,
+};
 
 /// `LELEKA_WINDOW_MODULE_CACHE=off`: every verifier bank loads its window modules again (A/B control).
 pub(in super::super) fn share_window_modules() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LELEKA_WINDOW_MODULE_CACHE").is_ok_and(|v| v == "off" || v == "0"))
+    *ON.get_or_init(|| !crate::settings::var("LELEKA_WINDOW_MODULE_CACHE").is_ok_and(|v| v == "off" || v == "0"))
 }
 pub(in super::super) fn admission(c: &Context<'_>, n: usize) -> Result<()> {
     let need = n.checked_add(RESERVE).ok_or(Error::InvalidSize)?;

@@ -122,17 +122,17 @@ pub struct OriginalFileExpertBlob<'ctx> {
 mod tests;
 
 mod original_stager_options;
-mod shared;
+mod stager_workers;
 #[cfg(windows)]
 #[allow(unused_imports)]
-use shared::available_memory;
+use stager_workers::available_memory;
 #[cfg(unix)]
 #[allow(unused_imports)]
-use shared::available_memory;
+use stager_workers::available_memory;
 #[allow(unused_imports)]
-use shared::metadata;
+use stager_workers::metadata;
 #[allow(unused_imports)]
-use shared::worker;
+use stager_workers::worker;
 mod context;
-mod original_expert_stager_methods;
+mod original_expert_stager_lifecycle;
 mod original_stager_batch;

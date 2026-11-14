@@ -1,8 +1,11 @@
 //! Functions: `refused`, `probe_inputs`, `probe_weights`, `probe_alias` and 12 more.
 //! Split out of `shared_tail_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ComposeCase, Context, DOWN, DeviceBuffer, Error, GU, Oracle, ProjectionKinds, Report, RestoreHandle, Result,
+    SharedDownKind, SharedExpertWeights, SharedExpertWorkspace, SharedGuKind, TOTAL, combine, compare, down_payload,
+    f32_bytes, gu_payload, input, original, packet, read, scalar_weights, weights,
+};
 
 /// 1 when `result` is the expected refusal, else 0.
 fn refused<T>(result: Result<T>, expected: Error) -> usize {

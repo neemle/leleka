@@ -1,6 +1,9 @@
 //! Same literal index program over real resident image; no prior upload,
 //! host final image, raw FP16 round, or selected-ID payload readback.
-use super::*;
+use super::{
+    A, ArenaRows, Arguments, CAP, CurrentGuard, DeviceBuffer, Error, IndexProgramSpans, Launch, NativeBatchWorkspace,
+    QsaPromptIndexWorkspace, Result, combine, ffi, max_blocks,
+};
 
 #[path = "qsa_resident_index_program/arena_plan.rs"]
 mod arena_plan;

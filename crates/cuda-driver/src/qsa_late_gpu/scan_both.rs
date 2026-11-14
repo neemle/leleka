@@ -1,8 +1,10 @@
 //! Functions: `scan_both`, `bench_cases`, `bench_scores`, `topk_variants` and 4 more.
 //! Split out of `gpu_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BenchRig, CAP, Context, DeviceBuffer, KernelArguments, Rng, Run, SCORE_SCAN_FAST, SelectionRig, TOPK_FAST,
+    TOPK_SAMPLE, TOPK_WIDE, TOPK_WIDE_FAILED, download, f32_raw, handle, step_bytes, topk_args, upload,
+};
 use crate::ple_batch_ffi::{ClusterShape, LinearLaunch};
 
 /// The Original's score scan and the late fast scan over the same scores; returns both status buffers.

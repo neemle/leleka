@@ -1,7 +1,6 @@
 //! Reading buffers back to the host and writing words into them.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Buf, Gpu, GpuActivations, GpuError};
 
 impl Gpu {
     pub(super) fn read_bytes(&self, buffer: &wgpu::Buffer, offset: usize, bytes: usize) -> Result<Vec<u8>, GpuError> {

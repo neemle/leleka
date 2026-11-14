@@ -1,5 +1,7 @@
 //! Unqualified isolated layer bounded Q6_K column seam. No production asset admission.
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, Error, FixedOperation, Q6KShape, Rc, Result, combine, ffi, q6_k_shape, valid_size,
+};
 fn shape(rows: usize, columns: usize, tokens: usize) -> Result<(Q6KShape, usize, usize, usize)> {
     if !(1..=64).contains(&tokens) {
         return Err(Error::InvalidQ6KProjectionShape);

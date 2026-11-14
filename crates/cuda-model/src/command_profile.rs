@@ -10,7 +10,9 @@ static TOTALS: Mutex<Vec<(&'static str, usize, &'static str, Duration, u32)>> = 
 #[inline]
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::bringup_trace_enabled() && std::env::var_os("LELEKA_PREFILL_PROFILE_SYNC").is_some())
+    *ON.get_or_init(|| {
+        crate::bringup_trace_enabled() && crate::settings::var_os("LELEKA_PREFILL_PROFILE_SYNC").is_some()
+    })
 }
 pub fn add(producer: &'static str, index: usize, label: &'static str, elapsed: Duration) {
     if let Ok(mut totals) = TOTALS.lock() {

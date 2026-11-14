@@ -1,8 +1,10 @@
 //! Functions: `bytes`, `upload`, `read`, `full_finite` and 13 more. Defines `Step`.
 //! Split out of `gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseFormat, DeviceBuffer, Error, MtpInputCompletion, MtpInputRefusal, MtpInputWorkspace, Numeric,
+    Observed, ProjectionKind, ProjectionSpec, Report, Result, STAGES, combine,
+};
 
 pub(super) fn bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()

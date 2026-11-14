@@ -1,8 +1,10 @@
 //! Methods of `OriginalMmqLayer`: `enqueue_global_group`, `enqueue_zeroes`, `enqueue_hidden_checks`, `enqueue_hidden...
 //! Split out of `stream_all_mmq` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Command, D, Error, GU, H, HQ, MmqFormat, OriginalGpuStream, OriginalGroupBank, OriginalMmqLayer,
+    OriginalStreamAllLayer, Producer, ProjectSlots, ProjectSpec, Result, Transport, WD, WG, XQ, combine, ffi, layout,
+};
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     pub(super) fn enqueue_global_group(

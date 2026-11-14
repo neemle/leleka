@@ -63,7 +63,7 @@ fn the_window_and_journal_modules_never_clone_a_handle() {
     let window_ops = [
         include_str!("../original_verify_window_ops.rs"),
         include_str!("../original_verify_window_ops/gdn_stages.rs"),
-        include_str!("../original_verify_window_ops/original_verify_window_ops_methods.rs"),
+        include_str!("../original_verify_window_ops/window_launches.rs"),
         include_str!("../original_verify_window_ops/qsa_prelude_ops.rs"),
         include_str!("../original_verify_window_ops/side_qsa_branches.rs"),
         include_str!("../original_verify_window_ops/side_shared_expert.rs"),

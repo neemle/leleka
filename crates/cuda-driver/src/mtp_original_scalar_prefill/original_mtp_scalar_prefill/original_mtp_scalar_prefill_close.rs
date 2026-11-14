@@ -1,8 +1,7 @@
 //! Methods of `OriginalMtpScalarPrefill`: `close`, `close_inner`, `finish_host`, `close_stream` and 3 more.
 //! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Error, Module, OriginalGpuStream, OriginalMtpScalarPrefill, Rc, Result, combine};
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub fn close(mut self) -> Result<()> {

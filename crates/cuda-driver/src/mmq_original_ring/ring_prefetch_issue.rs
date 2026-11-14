@@ -5,8 +5,10 @@
 //! from the engine's settings; nothing here reads the environment.
 
 use super::ring::{RingPlan, profile_prefetch};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, FORMATS, GroupArena, MmqFormat, OriginalGpuStream, OriginalMmqCopySchedule, Rc, ResidentExpertBankSpan,
+    Result, Ring, TMP, ffi, skip_expert_dma,
+};
 use crate::ring_prefetch::{MissHistory, RingPrefetchPolicy};
 
 /// One expert copied ahead into a stage slot.

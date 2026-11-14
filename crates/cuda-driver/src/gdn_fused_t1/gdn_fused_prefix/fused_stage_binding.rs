@@ -1,8 +1,10 @@
 //! Methods of `GdnFusedPrefix`: `ready`, `latch`, `bind`, `push` and 10 more.
 //! Split out of `gdn_fused_prefix` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    C, Command, DeviceBuffer, Error, F16, F32, FusedKernel, GDN_FUSED_T1_STATE_BYTES, GdnAbBuffers, GdnFusedPrefix,
+    GdnFusedStage, HV, N_EMBD, Result, Role, S, STATE_WORDS, STATUS_BYTES, Step, ffi, linear,
+};
 
 impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     pub(in super::super) fn ready(&self, step: Step) -> Result<()> {

@@ -1,8 +1,11 @@
 //! Methods of `OriginalDeviceBlock`: `lease_identity`.
 //! Methods of `Context`: `original_prompt_device`, `original_ple_history`, `check_history_budget`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, GrNativeProfile, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceResidual,
+    OriginalPleHistory, OriginalPromptDevice, OriginalPromptRows, PleBf16Mode, RESERVE, Result, S, bytes, combine,
+    encode,
+};
 
 impl OriginalDeviceBlock<'_, '_, '_> {
     pub fn lease_identity(&self) -> crate::OriginalPromptLeaseIdentity {

@@ -1,7 +1,6 @@
 //! The quantized weight matrices, biases and per-layer views of the loaded model.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, BLOCK, MXFP4_BYTES, ModelBytes, Q8_0_BYTES};
 
 /// Block format of a weight matrix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

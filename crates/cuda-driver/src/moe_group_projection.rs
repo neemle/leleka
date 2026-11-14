@@ -1,5 +1,27 @@
 //! Closed genuine grouped-column GU18/GU22 and experimental GU21/GU23 projections; scalar arithmetic unchanged.
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedOperation, NativeWeights, ProjectionKind, ProjectionSpec, Result, RoutedFormat,
+    RoutedGateUpQ8, combine, ffi, projection_shape,
+};
+// used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
+#[allow(unused_imports)]
+#[cfg(test)]
+use super::{
+    Bf16ProjectionShape, Cell, DenseFormat, Device, DownColumns, Driver, KV_RESIDENT_DEFAULT_CELLS,
+    KV_RESIDENT_MIN_CELLS, MAX_CONTEXT_CELLS, OriginalGraphResources, OriginalHostKv, OriginalMtpCapture,
+    OriginalMtpCoupledPlan, OriginalMtpKvFormat, OriginalMtpKvMode, OriginalMtpKvPlan, OriginalMtpKvStartup,
+    OriginalMtpLoadPlan, OriginalMtpPlanError, OriginalMtpWeightBankPlan, OriginalSessionBytes, OriginalSessionControl,
+    PhantomData, Q5KProjectionShape, Q6KProjectionShape, Rc, RefCell, ServingContext, TRAINED_CONTEXT_CELLS,
+    bringup_trace_enabled, context,
+};
+// used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
+#[allow(unused_imports)]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
+use super::{GdnGemm, GrBatchModule};
+// used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
+#[allow(unused_imports)]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use super::{OriginalNativeHeadGraphResources, OriginalVerifyGraphResources, OriginalVerifyWindowOps};
 impl Context<'_> {
     pub fn project_routed_gate_up_columns(
         &self,
@@ -316,7 +338,7 @@ mod installed_tests {
     #[test]
     #[ignore = "root-only installed CUDA grouped projection gate"]
     fn installed_grouped_native_gu18_gu22_matches_actual_scalar_columns() {
-        assert_eq!(std::env::var("LELEKA_STRA169_RUN_MOE_GROUP").unwrap(), "yes");
+        assert_eq!(crate::settings::var("LELEKA_STRA169_RUN_MOE_GROUP").unwrap(), "yes");
         let driver = Driver::load().unwrap();
         let context = driver.device(0).unwrap().create_context(8 * 1024 * 1024).unwrap();
         let mut words = 0;

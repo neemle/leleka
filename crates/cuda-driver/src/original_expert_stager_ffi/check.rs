@@ -1,8 +1,7 @@
 //! Implements `Drop for Api`. Functions: `check`.
 //! Split out of `original_stager` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Api, Error, Handle, Result};
 
 pub(super) fn check(name: &'static str, code: i32) -> Result<()> {
     if code == 0 { Ok(()) } else { Err(Error::Driver { operation: name, code }) }

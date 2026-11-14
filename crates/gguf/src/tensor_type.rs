@@ -1,8 +1,5 @@
 //! The tensor types of GGUF with their codes, names and block geometry.
 
-#[allow(unused_imports)]
-use super::*;
-
 /// Tensor element types, with the numeric codes of ggml (`enum ggml_type`).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum TensorType {

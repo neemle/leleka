@@ -1,7 +1,12 @@
 //! Literal MTP round/step capture ordering from core/mtp.cpp629–676.
 //! The mapped R window is a real owned SessionState-style staging allocation.
 //! VerifyWindow's device alias is never relabelled as mapped memory.
-use super::*;
+use super::{
+    Context, Error, F, FA, FullCommand, FullOwned, LaunchShape, MTP_ORIGINAL_MAX_CELLS, MtpOriginalInt8,
+    OriginalCapture, OriginalGraphResources, OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy,
+    OriginalMtpNativeGather, OriginalMtpScalarPrefill, OriginalMtpStepOutput, PrefixRows, Rc, Result, SamplerParams,
+    ScalarCommand, ScalarPrefixPlan, combine, full_mapped, push,
+};
 use crate::{NativeHeadSelection, OriginalVerifyWindow};
 
 pub(super) struct StagedSource<'ctx> {

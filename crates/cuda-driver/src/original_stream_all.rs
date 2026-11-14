@@ -2,7 +2,11 @@
 //! experts, even unused ones, advance in layer/expert order. This actor is
 //! private to a synchronous scope: a caller cannot forget an asynchronous
 //! guard and reuse/free the borrowed actual arena while its issuer is running.
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicUsize, Error, HEADROOM, JoinHandle, MAX_JOBS, META_CAP, Mutex, Ordering,
+    OriginalExpertStager, OriginalGpuStream, Result, SOURCE_CAP, Shared, Source, WORKER_STACK, abi, available_memory,
+    combine, size_of, thread,
+};
 use crate::{OriginalPromptRows, ffi::BufferHandle};
 const GPU_RING_MAX: usize = 512;
 #[derive(Clone, Copy)]

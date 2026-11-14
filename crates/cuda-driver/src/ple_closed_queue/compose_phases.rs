@@ -1,7 +1,9 @@
 //! STRA-338 size: the phases of `PleClosedQueue::compose`, extracted in command order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Command, Error, Operation, PleClosedCompletion, PleClosedQueue, PleClosedWeights, Result, combine, ffi,
+    float_owner, float_staging, qwen_ffi, staging,
+};
 
 /// Host buffers one compose stages its uploads in and reads its results back into.
 pub(super) struct ComposeHost {

@@ -1,8 +1,11 @@
 //! Methods of `MoeBatchPrefix`: `combine_from`, `combine_body`, `combine_inputs`, `upload_slot_map` and 8 more.
 //! Methods of `DrainStaging`: `new`. Defines `DrainStaging`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Drained, EXPERTS, Error, F32, MoeBatchCompletion, MoeBatchPrefix, MoeBatchStage,
+    MoeCombineInputs, MoeKernel, MoeRouteBatch, N, Result, Role, SELECTED, SLOT_BYTES, STATUS_BYTES, Step,
+    check_slot_map, combine, decode_statuses, ffi, linear, staging, words,
+};
 
 impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
     /// The combine-only program's single step (`begin_combine`): the same `moe_combine` over the caller-lent

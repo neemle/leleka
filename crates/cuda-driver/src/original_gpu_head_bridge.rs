@@ -1,6 +1,6 @@
 //! Closed mutable head access ONLY after real graph launch and same-stream drain.
 //! Child of original_gpu_schedule; uses its actual private graph/stream owners.
-use super::*;
+use super::{Error, OriginalGpuGraph, OriginalGpuStream, Rc, Result};
 use crate::{
     DeviceBuffer, NativeHeadSampling, NativeHeadSelection, OriginalNativeHead, OriginalNativeHeadGraphResources,
 };

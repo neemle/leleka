@@ -2,8 +2,7 @@
 //! experts.
 
 use super::prefill_part_pass::{KvBuffers, LayerCtx};
-#[allow(unused_imports)]
-use super::*;
+use super::{Dispatch, Instant, ModelError, NpuPrefill, ProductRegions, ServiceTensor, halves_of, ops, par};
 
 /// Add a bias row to every `width`-wide row of `data`.
 fn add_bias(data: &mut [f32], width: usize, bias: &[f32]) {

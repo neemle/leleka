@@ -1,8 +1,11 @@
 //! Methods of `NativeHeadFlight`: `finish`.
 //! Methods of `NativeHeadSelection`: `ids`, `position`, `vocabulary`, `into_ids`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, EmbedOwned, Error, IQ_ENTRIES, MappedAllocation, Module, NativeHeadFlight,
+    NativeHeadSampling, NativeHeadSelection, OriginalGraphResources, OriginalNativeEmbed, OriginalNativeHeadRows, Rc,
+    Result, address, admission, combine, geometry, iq_asset, native_embed_supported, native_head_row_bytes, resources,
+};
 
 impl Drop for OriginalNativeHeadRows<'_> {
     fn drop(&mut self) {

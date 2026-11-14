@@ -1,8 +1,10 @@
 //! Methods of `OriginalMtpPrefill`: `project`, `project_launch`, `project_tile`, `project_grid` and 6 more.
 //! Split out of `original_mtp_prefill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Cmd, Error, KernelAt, KernelShape, OriginalMtpPrefill, ProjectionAddresses, ProjectionDims, Region, Result,
+    WIDTHS, fastdiv, q8_bytes,
+};
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub(in super::super) fn project(

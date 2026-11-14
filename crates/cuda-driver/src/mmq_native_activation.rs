@@ -1,5 +1,5 @@
 //! Explicit native-activation policy; original D4 producer remains unchanged.
-use super::*;
+use super::{Context, DeviceBuffer, Error, FixedOperation, Layout, QueuedCommand, Result, combine, ffi};
 pub(super) const CHARGE: usize = 184320;
 pub(crate) fn asset() -> Result<&'static [u8]> {
     let b = include_bytes!("mmq_native_resident_d4.ptx");

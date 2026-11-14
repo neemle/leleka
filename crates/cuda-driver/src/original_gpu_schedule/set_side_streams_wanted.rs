@@ -1,8 +1,10 @@
 //! Methods of `OriginalCapture`: `has_side`, `side_fork`, `side_end`, `side_join` and 2 more.
 //! Methods of `OriginalGpuEvent`: `handle`, `validate_context`, `record`, `wait_on` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, OriginalCapture, OriginalEventKind, OriginalGpuEvent, OriginalGpuStream, Rc, Result,
+    SIDE_STREAMS_WANTED, SideStreams, abi, call, combine, healthy,
+};
 
 /// The next `VerifierWindow` capture creates the two side streams (SIDE_MIXER). Set by the window recorder around one
 /// recording.

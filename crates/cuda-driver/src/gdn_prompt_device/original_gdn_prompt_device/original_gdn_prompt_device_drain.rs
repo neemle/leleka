@@ -2,8 +2,10 @@
 //! status words and the final history back, and decides whether the run was clean. A failed drain retains the command
 //! and host buffers, because driver work may still reference them.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceCommand, Error, GdnBatchStage, GdnStream, HISTORY, HISTORY_WORDS, Handles, KernelModule,
+    NativeBatchWorkspace, OriginalGdnPromptDevice, Result, SLOTS, STATUS_BYTES, combine, decode_statuses, ffi, staging,
+};
 use crate::CurrentGuard;
 use crate::ple_batch_ffi::{GdnGemmLayout, GemmDims, GemmOperands, LinearLaunch};
 

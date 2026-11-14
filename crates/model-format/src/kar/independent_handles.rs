@@ -1,8 +1,9 @@
 //! Methods of `KarPleRowReader`: `read_rows`.
 //! Functions: `independent_handles`, `reopen_independent`, `reopen_independent`, `read_rows_parallel` and 11 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    COLD_SKIP, COLD_SKIP_CALLS, File, KarError, KarPleRowPacket, KarPleRowReader, PLE_ROWS, VerifiedPart, WARM_ROW_NS,
+};
 
 /// `n` handles on `file` that can serve reads at the same time; the file itself when no more can be had.
 pub(super) fn independent_handles(file: &File, n: usize) -> Vec<File> {
@@ -168,7 +169,7 @@ pub(super) fn identity_recheck_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
         !matches!(
-            std::env::var("LELEKA_KAR_IDENTITY_RECHECK").as_deref().map(str::trim),
+            crate::settings::var("LELEKA_KAR_IDENTITY_RECHECK").as_deref().map(str::trim),
             Ok("off" | "0" | "no" | "false")
         )
     })

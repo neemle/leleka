@@ -1,8 +1,7 @@
 //! The retained index image of a layer as the fused indexer launch binds it (`LELEKA_SM120_FUSED_QSA_PRELUDE`).
 
 use super::original_verify_qsa_journal::image_addresses;
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, OriginalVerifyGdnJournal, OriginalVerifyQsaJournal, OriginalVerifyRope, Result, whole};
 use crate::original_verify::qsa::fused_prelude::{IndexImage, IndexRope};
 
 impl<'ctx> OriginalVerifyQsaJournal<'ctx> {

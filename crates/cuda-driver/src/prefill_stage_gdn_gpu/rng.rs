@@ -1,8 +1,7 @@
 //! Methods of `Rng`: `next`, `f`, `f16`. Methods of `Old`: `run`.
 //! Functions: `f32_bytes`, `upload`, `hd`, `download` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{A, Context, DeviceBuffer, GdnStream, Kernel, KernelArguments, KernelModule, Old, Rng, ffi};
 use crate::ple_batch_ffi::LinearLaunch;
 
 impl Rng {

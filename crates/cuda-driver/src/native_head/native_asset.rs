@@ -1,8 +1,10 @@
 //! Methods of `NativeHeadDispatch`: `from_original_environment`.
 //! Methods of `Kernels`: `load`, `load_modules`, `module`, `close`. Implements `Default for NativeHeadDispatch`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, Context, DeviceBuffer, Error, IQ_ASSET_PIN, IQ_ENTRIES, Kernels, Module, NATIVE_ASSET_PIN,
+    NATIVE_ENTRIES, NativeHeadDispatch, RESERVE, Result, SAMPLER_ASSET_PIN, SAMPLER_ENTRIES, combine,
+};
 
 pub(super) fn native_asset() -> Option<&'static [u8]> {
     crate::sealed_ptx::pinned(concat!(include_str!("../native_head_native.ptx"), "\0").as_bytes(), NATIVE_ASSET_PIN)
@@ -22,13 +24,13 @@ impl NativeHeadDispatch {
     /// Original's read-once old IQ switch. Multi-exact remains its true default.
     pub fn from_original_environment() -> Self {
         #[cfg(unix)]
-        let old_iq = std::env::var_os("STRATA_OLD_IQ_MMVQ").is_some_and(|v| {
+        let old_iq = crate::settings::var_os("STRATA_OLD_IQ_MMVQ").is_some_and(|v| {
             use std::os::unix::ffi::OsStrExt;
             let b = v.as_bytes();
             !b.is_empty() && b[0] != b'0'
         });
         #[cfg(not(unix))]
-        let old_iq = std::env::var_os("STRATA_OLD_IQ_MMVQ").is_some_and(|v| {
+        let old_iq = crate::settings::var_os("STRATA_OLD_IQ_MMVQ").is_some_and(|v| {
             let b = v.to_string_lossy();
             !b.is_empty() && !b.starts_with('0')
         });

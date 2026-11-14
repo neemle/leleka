@@ -1,8 +1,7 @@
 //! Functions: `dispatch`, `head_launch_shape`, `iq_columns`, `kind_geometry` and 3 more.
 //! Split out of `native_head` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, NativeHeadDispatch, Result};
 pub(super) fn dispatch(
     kind: u32,
     n: usize,

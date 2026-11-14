@@ -1,4 +1,4 @@
-use super::*;
+use super::CStr;
 
 #[path = "mtp_original_full_symbols/assets_types.rs"]
 mod assets_types;

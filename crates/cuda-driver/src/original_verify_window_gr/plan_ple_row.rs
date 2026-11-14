@@ -1,8 +1,16 @@
 //! Methods of `PleScratch`: `at`.
 //! Methods of `OriginalVerifyGrBinding`: `new`, `half`, `half_addrs`, `head_addrs` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ArenaMap, Bf16GemvExtents, Context, D, DeviceBuffer, Error, GrWindow, HC, HC_DOWN_BYTES, HC_INJECT_BYTES,
+    HC_NORM_BYTES, HC_UP_BYTES, HcAddrs, HcHalf, HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, HeadAddrs, LAYERS,
+    Launch, LaunchExtent, MmvqExtents, N, NativeWeight, OriginalVerifyGeometry, OriginalVerifyGrBinding, PLE_BATCH,
+    PLE_CONV_BYTES, PLE_HISTORY_BYTES, PLE_KEY_BF16_BYTES, PLE_NORM_BYTES, PLE_SCRATCH_BYTES, PLE_VALUE_BYTES,
+    PleAddrs, PleBuffers, PleConfig, PleKey, PleKeyBuffer, Result, Rows, SCRATCH_CONV, SCRATCH_GATE, SCRATCH_GATED,
+    SCRATCH_KEY, SCRATCH_NORM, SCRATCH_QUERY, SCRATCH_VALUE, StridedRows, THREADS, admit, check_geometry, check_rows,
+    handle, native_head_row_bytes, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1, q8_1_row_bytes, refuse, row_span,
+    write_row,
+};
 
 // ------------------------------------------------------------------------------------------------
 // ple_layer1

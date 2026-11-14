@@ -1,8 +1,11 @@
 //! Methods of `MtpInputPrefix`: `weight`, `ready`, `latch`, `status` and 14 more. Methods of `DrainStaging`: `new`.
 //! Functions: `first_refusal`, `queue_qwen`, `square_shape`. Defines `DrainStaging`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admission, Arguments, Command, Context, DenseFormat, DeviceBuffer, Drained, Error, MtpInputCompletion,
+    MtpInputPrefix, MtpInputRefusal, MtpInputWorkspace, OPERATIONS, ProjectionKind, ProjectionSpec, QUANT, Result,
+    SIZES, STAGES, admission, combine, ffi, projection_ranges, projection_shape, qwen_ffi, staging,
+};
 
 impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
     pub(super) fn weight(&self, weight: &DeviceBuffer<'_>, bytes: usize) -> Result<ffi::BufferHandle> {

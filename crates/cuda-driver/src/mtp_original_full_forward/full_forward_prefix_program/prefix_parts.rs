@@ -1,8 +1,12 @@
 //! Phases of `OriginalMtpFullForward::prefix_commands`, split out by STRA-338 (size). Each helper keeps the
 //! original statement order, so the command list and the error precedence are unchanged.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, BufferHandle, DeviceBuffer, DraftKvPolicy, Error, LaunchShape, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW,
+    MtpOriginalInt8, OriginalMtpEmbedding, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpNativeGather,
+    OriginalMtpRetainedPrefix, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, PrefixEmbedding, ProjectionBuffers,
+    Rc, Result, ScalarCommand, checked, validate_scalar_prefix,
+};
 
 /// Device addresses of the scratch regions and step records that one prefix build touches.
 pub(super) struct PrefixAddrs {

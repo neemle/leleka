@@ -1,8 +1,7 @@
 //! Methods of `Context`: `gr_gate_mean_layer_fused_f32`, `gr_gate_mean_final_unfused_f32`, `gr_inject_residual_f32`,...
 //! Split out of `context` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Operation, Result};
 
 impl Context<'_> {
     /// Layer GR: separate products and ascending stream fused accumulation.

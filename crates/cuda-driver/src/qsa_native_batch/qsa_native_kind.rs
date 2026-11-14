@@ -1,8 +1,10 @@
 //! Methods of `QsaNativeKind`: `entry`, `block`.
 //! Methods of `Context`: `qsa_native_batch_workspace`, `qsa_native_batch_workspace_for_prompt`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DEQUANT_PTX, DeviceBuffer, Error, KernelModule, NativeBatchWorkspace, PTX, QsaNativeBatchWorkspace,
+    QsaNativeKind, QsaNativePacking, RESERVE, Result, SIZES, combine, ffi,
+};
 
 impl QsaNativeKind {
     pub(super) fn entry(self) -> usize {

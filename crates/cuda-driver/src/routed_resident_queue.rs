@@ -1,6 +1,11 @@
 //! Closed routed resident pipeline, using only the original grouped kernels.
 //! Completion is a drained real-buffer loan, never a session/row certificate.
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedOperation, ProjectionKind, ProjectionSpec, Rc, Result, RoutedFormat,
+    RoutedGateUpQ8, combine, ffi, projection_shape,
+};
+#[cfg(test)]
+use super::DownColumns;
 
 const TABLE: usize = 512;
 const Q8: usize = 46_080;
@@ -69,7 +74,7 @@ mod gpu;
 mod compose_phases;
 mod routed_resident_completion;
 mod routed_resident_queue_drop;
-mod routed_resident_queue_methods;
+mod routed_resident_queue_operations;
 #[allow(unused_imports)]
 use routed_resident_queue_drop::gu_operation;
 #[allow(unused_imports)]

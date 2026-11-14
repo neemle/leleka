@@ -1,6 +1,6 @@
 //! Child of original_gpu_schedule: consume a real post-window drain without an
 //! extra compute fence. Capture-only graphs never authorize head readback.
-use super::*;
+use super::{Error, OriginalGpuGraph, OriginalGpuStream, OriginalStreamDrained, Rc, Result};
 use crate::original_verify::OriginalVerifyGraphResources;
 use crate::{NativeHeadSampling, NativeHeadSelection, OriginalNativeHeadGraphResources};
 impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalGpuGraph<'ctx, R> {

@@ -1,8 +1,7 @@
 //! Methods of `Context`: `gr_native_batch`, `gr_native_prompt_batch`. Functions: `encode`, `decode`.
 //! Split out of `gr_native_batch` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Error, GrNativeBatch, GrNativeProfile, Result};
 
 impl Context<'_> {
     pub fn gr_native_batch(

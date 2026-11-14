@@ -1,8 +1,10 @@
 //! Methods of `OriginalMmqLayer`: `bank`, `span`, `handle`, `reject_arena_alias` and 10 more.
 //! Split out of `original_mmq_layer` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    D, DeviceBuffer, Error, FORMATS, FiniteScan, H, MmqFormat, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,
+    QueuedCommand, ROW_IDS, Result, STATUS, TMP, WD, WG, XQ, commands, ffi, layout,
+};
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     pub(in super::super) fn bank(&self) -> Result<&OriginalGroupBank<'ctx>> {

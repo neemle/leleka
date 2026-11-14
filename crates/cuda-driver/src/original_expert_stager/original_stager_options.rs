@@ -1,8 +1,10 @@
 //! Methods of `OriginalStagerOptions`: `from_environment`, `dimensions`.
 //! Methods of `OriginalStagerJob`: `new`, `layer`, `expert`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, FileSource, LayerRole, OriginalStagerJob, OriginalStagerOptions, ResidentExpertBankLease,
+    ResidentExpertBankMember, ResidentExpertBankSpan, Result, Source, TensorRole, abi, thread,
+};
 
 impl OriginalStagerOptions {
     pub fn from_environment() -> Self {
@@ -19,8 +21,8 @@ impl OriginalStagerOptions {
             if negative { value.saturating_neg() } else { value }
         }
         Self {
-            ring_override: std::env::var("STRATA_STAGER_RING").ok().as_deref().map(atoi),
-            thread_override: std::env::var("STRATA_STAGER_THREADS").ok().as_deref().map(atoi),
+            ring_override: crate::settings::var("STRATA_STAGER_RING").ok().as_deref().map(atoi),
+            thread_override: crate::settings::var("STRATA_STAGER_THREADS").ok().as_deref().map(atoi),
         }
     }
     pub(super) fn dimensions(self) -> (usize, usize) {

@@ -35,7 +35,7 @@ only moves the wait.
   (`cuStreamWaitEvent`). The copies therefore still start only after everything queued there before them. `sync_queued`
   already waits for both streams, and it stays the fence (`settle_refill`, `lend_prefill_tail`, close).
 * **Binding.** `api::AsyncApi` resolves `cuMemcpyBatchAsync_v2` and `cuStreamWaitEvent` as optional symbols
-  (`api/enabled/batch_copy.rs`). If either is missing, the batch is unavailable and the refill is issued per copy. The
+  (`api/driver_backed/batch_copy.rs`). If either is missing, the batch is unavailable and the refill is issued per copy. The
   prototype is the CUDA 13 `_v2` form without `failIdx`: dsts, srcs, sizes, count, attrs, attrsIdxs, numAttrs, stream.
   `CUmemcpyAttributes` is 24 bytes, and a compile-time assertion checks that size. These are the prototype and layout
   that `original_gpu_schedule_ffi` already uses for the verify window's PCIe DMA. The stub for non-CUDA builds answers

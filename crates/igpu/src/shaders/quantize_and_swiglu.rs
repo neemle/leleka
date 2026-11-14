@@ -1,9 +1,5 @@
 //! The activation quantization and the SwiGLU-with-quantization kernels.
 
-#[allow(unused_imports)]
-use super::*;
-
-
 /// Quantize `rows` rows of `e` floats to Q8_0 (the quantizer of [`RMSNORM_QUANT`] without the norm).
 ///
 /// Bindings: 0 params `{rows, e, nb, pad}`; 1 input; 2 quantized words; 3 block scales (half-rounded f32).

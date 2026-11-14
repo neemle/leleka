@@ -1,7 +1,6 @@
 //! The table of kernel entry points for one level, and the checked calls through it.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AttnShape, DispatchError, ISA_ENV, Isa, KernelError, Q8rRef, ScoreSpec, fmt};
 
 pub(super) type DotI8 = fn(&[i8], &[i8]) -> Result<i32, KernelError>;
 pub(super) type DotI4 = fn(&[u8], &[i8]) -> Result<i32, KernelError>;

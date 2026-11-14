@@ -184,7 +184,7 @@ fn state() -> &'static Mutex<Ledger> {
 /// `LELEKA_VRAM_LEDGER=1`.
 pub fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LELEKA_VRAM_LEDGER").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| crate::settings::var_os("LELEKA_VRAM_LEDGER").is_some_and(|v| v == "1"))
 }
 
 pub(crate) fn note_alloc(address: u64, bytes: usize) {

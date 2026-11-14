@@ -1,14 +1,16 @@
 //! Methods of `Shared`: `claim`, `finished`, `work`, `await_jobs` and 4 more.
 //! Functions: `verify_enabled`, `layer_priority`, `apply_priority`, `block_bytes` and 1 more.
 
+use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
+// used only with some cargo features or targets of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{LAYERS, LOW_PRIORITY};
 
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
 /// is released.
 pub(super) fn verify_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::bringup_trace_enabled() && std::env::var_os("LELEKA_STAGE_VERIFY").is_some())
+    *ON.get_or_init(|| crate::bringup_trace_enabled() && crate::settings::var_os("LELEKA_STAGE_VERIFY").is_some())
 }
 
 /// Memory priority for the page-cache pages of the experts a layer's helpers read (Windows only,
@@ -28,7 +30,7 @@ pub(in super::super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> 
     {
         use std::sync::OnceLock;
         static MODE: OnceLock<Option<Option<u64>>> = OnceLock::new();
-        let mode = *MODE.get_or_init(|| match std::env::var("LELEKA_STAGE_PRIORITY").ok().as_deref() {
+        let mode = *MODE.get_or_init(|| match crate::settings::var("LELEKA_STAGE_PRIORITY").ok().as_deref() {
             Some("on") | Some("auto") | Some("1") => Some(None),
             Some(other) => {
                 other.parse::<f64>().ok().filter(|g| *g > 0.0).map(|g| Some((g * (1u64 << 30) as f64) as u64))

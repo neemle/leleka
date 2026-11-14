@@ -1,8 +1,10 @@
 //! Methods of `OriginalFileExpertSource`: `reserve_exchanges`, `admit_exchanges`, `replace_exchange`, `stage_swaps` ...
 //! Implements `Drop for OriginalFileExpertSource`. Functions: `available_memory`. Defines `Candidate`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    EXPERTS, Error, Exchange, N, NONE, OriginalExpertCache, OriginalFileExpertSource, OriginalSourceSwap, Result, abi,
+    combine, key, vec_filled,
+};
 
 impl Drop for OriginalFileExpertSource<'_> {
     fn drop(&mut self) {

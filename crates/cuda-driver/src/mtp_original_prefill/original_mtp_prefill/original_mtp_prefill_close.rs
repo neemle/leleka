@@ -1,8 +1,7 @@
 //! Methods of `OriginalMtpPrefill`: `close`, `close_inner`, `close_module`, `release_buffer`.
 //! Split out of `original_mtp_prefill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Error, Mod, OriginalMtpPrefill, Result, combine};
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub fn close(mut self) -> Result<()> {

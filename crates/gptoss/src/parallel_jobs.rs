@@ -1,7 +1,6 @@
 //! The activation, matvec job and chunk types of the parallel regions.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, Bias, ModelError, QMatrix};
 
 /// A quantized activation row in both layouts the kernels use: ggml Q8_0 blocks (for Q8_0 weights) and
 /// the "q8r" layout, f32 scales converted once plus contiguous int8 quants (for the MXFP4 experts).

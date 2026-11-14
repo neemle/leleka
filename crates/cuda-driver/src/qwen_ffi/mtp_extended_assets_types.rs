@@ -1,8 +1,7 @@
 //! Defines `Storage`, `Arguments`.
 //! MTP_EXTENDED_ASSETS, MTP_S2_FULL_RECEIPT, MTP_S2_FULL_ASSETS, Storage, Arguments.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Asset, Layout, MTP_GR_RECEIPT, MTP_S2_RECEIPT, NonNull, Operation, Receipt, c_void};
 
 pub(super) const MTP_EXTENDED_ASSETS: [Asset; 9] = [
     Asset {

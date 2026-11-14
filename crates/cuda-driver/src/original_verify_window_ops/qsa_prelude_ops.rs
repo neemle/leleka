@@ -6,8 +6,7 @@
 //! inside the indexer chain on the side stream with `SIDE_QSA`), and the snapshot that precedes the first row in the
 //! literal order is its first step, so the order the side branches rely on is unchanged.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{OriginalVerifyWindowOps, Result, Rows, qsa};
 use qsa::fused_prelude::IndexImage;
 
 impl<'ctx> OriginalVerifyWindowOps<'_, '_, 'ctx> {

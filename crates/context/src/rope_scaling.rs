@@ -168,9 +168,9 @@ mod tests;
 mod rope_scaling_type;
 #[allow(unused_imports)]
 pub use rope_scaling_type::*;
-mod fill_rope_table;
+mod rope_table;
 #[allow(unused_imports)]
-pub use fill_rope_table::*;
+pub use rope_table::*;
 mod setup_rope_error_and_resolve;
 #[allow(unused_imports)]
 pub use setup_rope_error_and_resolve::*;

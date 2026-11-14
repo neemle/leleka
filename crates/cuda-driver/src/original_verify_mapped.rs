@@ -53,7 +53,7 @@ mod enabled {
     /// critical path. `LELEKA_SINK_SCAN=legacy` (A/B arm) keeps the element-wise `any` scan.
     pub(crate) fn all_finite(rows: &[f32]) -> bool {
         static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *LEGACY.get_or_init(|| std::env::var("LELEKA_SINK_SCAN").as_deref() == Ok("legacy")) {
+        if *LEGACY.get_or_init(|| crate::settings::var("LELEKA_SINK_SCAN").as_deref() == Ok("legacy")) {
             return !rows.iter().any(|v| !v.is_finite());
         }
         let mut bad = 0u32;

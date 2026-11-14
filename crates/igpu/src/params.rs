@@ -1,7 +1,6 @@
 //! Uniform parameter blocks of the kernels, the attention shape and the MoE plan.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Buf, GpuActivations, GpuMatrix};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]

@@ -1,6 +1,9 @@
 //! Private child of scalar producer. Genuine Rc whole-buffer retention, never a
 //! claim that caller bytes are valid model weights or source/finite authority.
-use super::*;
+use super::{
+    Context, DeviceBuffer, EmbeddingKind, Error, OriginalMtpEmbedding, OriginalMtpPrefillWeights,
+    OriginalMtpScalarWeights, Rc, Result, checked, combine,
+};
 /// Root's binding-authenticated adapter supplies the actual eleven model owners
 /// and actual retained whole embedding owner, in Original record_forward order.
 /// Captured graphs retain this bank; temporary MtpMatrixRef is insufficient.

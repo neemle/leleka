@@ -20,7 +20,7 @@ pub mod command_profile;
 pub mod device_arena;
 pub mod draft_check_batch;
 mod error;
-mod error_display;
+mod error_messages;
 pub mod host_profile;
 pub mod mmq_original_prefill_misc;
 pub mod native_flash_attn;
@@ -33,6 +33,7 @@ pub mod ring_prefetch;
 pub mod s_gemv_legacy;
 pub mod serving_context;
 mod shapes;
+mod settings;
 
 pub use bringup_trace::bringup_trace_enabled;
 pub use error::{Error, Result};

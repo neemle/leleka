@@ -1,8 +1,11 @@
 //! Methods of `OriginalGdnPromptDevice`: `produce`, `admit`, `admit_handles`, `admit_state` and 4 more.
 //! `produce` admits the buffers, records the command list (`prompt_command_list.rs`) and drains it (`original_gdn_pr...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Binder, Bindings, C, Carve, Carved, DeviceBuffer, Error, HISTORY, HISTORY_WORDS, HV, Handles, N,
+    NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalGdnPromptDevice, OriginalGdnPromptState,
+    OriginalGdnPromptWeights, OriginalPromptSpan, Phase, Result, Role, S, SCRATCH, STATE_WORDS, ZV, ffi,
+};
 use crate::OriginalPromptRows;
 
 impl<'ctx> OriginalGdnPromptDevice<'ctx> {

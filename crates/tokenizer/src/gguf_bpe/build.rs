@@ -1,6 +1,9 @@
 //! The stages of `GgufBpe::from_parts`, each checking one part of the vocabulary.
 
-use super::*;
+use super::{
+    AhoCorasickBuilder, GPT4O_PATTERN, Gguf, HashMap, MatchKind, Matcher, Regex, TYPE_CONTROL, TYPE_USER_DEFINED,
+    TokenizerError, Value, byte_chars,
+};
 
 /// Token text to id; a repeated token is an error.
 pub(super) fn token_ids(tokens: &[&str]) -> Result<HashMap<String, u32>, TokenizerError> {

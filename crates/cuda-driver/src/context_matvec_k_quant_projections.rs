@@ -1,8 +1,10 @@
 //! Methods of `Context`: `matvec_f32`, `q5_k_q8_1`, `q5_k_operation`, `q6_k_q8_1` and 4 more. Defines `MatvecDims`.
 //! Split out of `crate` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedOperation, NativeWeights, ProjectionSpec, Q5KProjectionShape, Q5KShape,
+    Q6KProjectionShape, Q6KShape, Result, combine, ffi,
+};
 
 /// The row and column counts of a matrix-vector product.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

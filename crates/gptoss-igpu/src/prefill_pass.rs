@@ -1,8 +1,7 @@
 //! The prefill pass over the layers on the iGPU and the packing of half-precision words.
 
 use super::prefill_run::{PrefillRun, upload_inputs};
-#[allow(unused_imports)]
-use super::*;
+use super::{GpuPrefill, Instant, Model, ModelError, PrefillJob, PrefillSpan, State, Timings};
 
 impl GpuPrefill {
     /// As the [`PrefillAccelerator`] implementation, but returns the hidden states of every token

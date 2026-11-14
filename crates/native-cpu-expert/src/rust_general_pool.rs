@@ -119,7 +119,7 @@ use job_default::cells;
 pub use job_default::install_release_gpu_waits;
 #[allow(unused_imports)]
 use job_default::now_ms;
+mod epoch_scheduling;
 mod expert_pool;
 mod expert_pool_split_multi_run;
-mod shared;
 mod shared_wait_done_and_quantize_lanes;

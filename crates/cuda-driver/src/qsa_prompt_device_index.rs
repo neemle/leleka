@@ -1,6 +1,9 @@
 //! Private real-arena continuation of the exact old prompt program.
 use super::run_phases::HostStaging;
-use super::*;
+use super::{
+    ArenaRows, IndexProgramSpans, NativeBatchWorkspace, QsaIndexPrior, QsaPromptIndexState, QsaPromptIndexWorkspace,
+    Result, ffi,
+};
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     /// Runs the prompt (non-decode) index program over device rows that are already in the arena.
     pub(super) fn run_original_arena(

@@ -1,7 +1,6 @@
 //! The drafter's side of a kept verifier bank (`LELEKA_DECODE_GRAPH_REUSE`, docs/experiments/decode-graph-reuse.md).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, OriginalMtpDrafter, Result};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// End of a request over a verifier bank that STAYS (`LELEKA_DECODE_GRAPH_REUSE`,

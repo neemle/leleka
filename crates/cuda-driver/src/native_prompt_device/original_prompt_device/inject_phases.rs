@@ -1,7 +1,9 @@
 //! STRA-338 size: the phases of `OriginalPromptDevice::{inject_gr, inject_gr_fused}`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BufferHandle, C, Error, GrNativeProfile, LaunchGeometry, NativeBatchWorkspace, OriginalPromptDevice,
+    OriginalPromptRows, PhaseGuards, Result, S, ScanExtent, fused_scans, kernel, scan_gr,
+};
 
 pub(super) const INJECT_NAMES: [&str; 8] =
     ["unused", "unused", "unused", "unused", "unused", "unused", "unused", "GR native candidate"];

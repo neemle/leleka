@@ -2,8 +2,13 @@
 //! Methods of `Context`: `gr_read_chain_queued`, `admit_gr_read`, `gr_stage`, `gr_run_chain` and 8 more.
 
 use super::fixed_operands::{GrReadInputs, GrReadOutputs};
+use super::{
+    Admission, Asset, Context, DeviceBuffer, Error, Operation, Result, admission, ffi, prepare_gr_read_set, qwen_ffi,
+};
+// used only with some cargo features or targets of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{Arguments, FixedKernel, combine};
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 
 /// One admitted stage of the GR read chain: its sealed asset, layout and operand handles.
 type GrStage<'a> = (&'a Asset, qwen_ffi::Layout, [ffi::BufferHandle; 9]);

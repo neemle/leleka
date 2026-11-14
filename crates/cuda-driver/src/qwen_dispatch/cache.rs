@@ -1,8 +1,7 @@
 //! Methods of `Cache`: `new`. Implements `Backend for Context`.
 //! Functions: `restore`, `registered`, `execute`, `prepare_pair` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arguments, Asset, Backend, Cache, Cell, Context, Error, FixedKernel, Operation, Rc, Result, combine, ffi};
 
 impl Cache {
     pub(in super::super) fn new() -> Self {

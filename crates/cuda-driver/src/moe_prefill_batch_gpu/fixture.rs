@@ -1,8 +1,11 @@
 //! Methods of `Fixture`: `new`, `release`. Methods of `Images`: `new`.
 //! Functions: `blank`, `bf16_matrix`, `run_case`, `run_window` and 1 more. Defines `Window`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Captured, Cell, Context, DeviceBuffer, EXPERTS, Error, Experts, FF, Fixture, GdnNativeFormat, HostGemm, Images,
+    MOE_BATCH_SCRATCH_BYTES, MoeBatchPrefix, MoeBatchStage, MoePrefillBatch, N, Poison, Products, RefCell, Result,
+    Routing, SELECTED, bf_bits, bytes_of, check_clean, combine, mismatch, pattern, q8_0, upload,
+};
 
 fn blank<'a>(context: &'a Context<'_>, bytes: usize) -> Result<DeviceBuffer<'a>> {
     upload(context, &vec![0; bytes])

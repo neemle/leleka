@@ -12,8 +12,9 @@
 #[path = "hits_combine/plan_hits_combine.rs"]
 mod plan_hits_combine;
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AssetSpec, Launch, OriginalVerifyWindowOps, Planner, Result, Rows, ffn};
+#[cfg(test)]
+use super::{A, Error};
 pub(crate) use plan_hits_combine::{E_COMBINE_HITS, HITS_COMBINE};
 use plan_hits_combine::{HitsCombineSite, plan_hits_combine};
 

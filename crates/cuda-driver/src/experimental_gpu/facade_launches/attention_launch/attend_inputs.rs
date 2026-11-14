@@ -1,7 +1,9 @@
 //! The inputs and derived sizes shared by the chunk and merge launches of `Experimental::attend`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ATTN_CHUNK_M2, ATTN_CHUNK_M3, ATTN_CHUNK_M4, ATTN_MERGE, AttnPools, Call, DeviceBuffer, Experimental, Paged,
+    Result, STEP_BYTES, attn, experimental, i32_of, i64_of,
+};
 
 /// The inputs and the derived sizes of one `attend`.
 pub(super) struct Attend<'a, 'b> {

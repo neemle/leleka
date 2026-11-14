@@ -1,8 +1,10 @@
 //! Methods of `OriginalQsaIndexCheckpoint`: `next_position`, `device_bytes`, `validate_retained`.
 //! Methods of `Context`: `original_qsa_resident_index`. Implements `Drop for Saved`. Functions: `image_bytes`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHECKPOINT_BYTES, Context, DeviceBuffer, Error, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, POOLED,
+    Result, Saved, sizes,
+};
 
 pub(super) fn image_bytes() -> usize {
     sizes()[0] + 1536 + 512 + 4

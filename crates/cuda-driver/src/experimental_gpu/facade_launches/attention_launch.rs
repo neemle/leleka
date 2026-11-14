@@ -1,7 +1,10 @@
 //! The attention launch of the experimental KV modes: the chunk kernel of the pool mode, then the merge.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ATTN_CHUNK_M2, ATTN_CHUNK_M3, ATTN_CHUNK_M4, ATTN_MERGE, AttendDestination, AttendKv, AttnPools, Call,
+    CellSelection, DeviceBuffer, Experimental, Paged, Program, QueryBatch, Result, STEP_BYTES, attn, experimental,
+    i32_of, i64_of,
+};
 
 mod attend_inputs;
 use attend_inputs::Attend;

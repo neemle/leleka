@@ -115,6 +115,6 @@ fn flush_run<T>(
 }
 
 #[cfg(test)]
-mod model;
+mod test_device_model;
 #[cfg(test)]
 mod tests;

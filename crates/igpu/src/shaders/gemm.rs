@@ -1,8 +1,7 @@
 //! Methods of `Unrolled`: `new`, `cell`, `operands_and_scales`, `holes`.
 //! Functions: `gemm`, `store_cell`, `weight_holes`, `row_source_holes` and 3 more. Defines `Unrolled`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{F16_ROUND, WeightKind};
 use super::gemm_template::TEMPLATE;
 
 /// `C[m][n] = sum over blocks of f32(sum of int8 products) * act_scale * weight_scale`.

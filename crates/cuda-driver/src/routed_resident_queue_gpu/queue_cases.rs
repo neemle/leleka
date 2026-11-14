@@ -1,8 +1,11 @@
 //! Methods of `CaseRig`: `allocate`, `run`, `pair_over_inputs`, `refusal_pass` and 3 more.
 //! Functions: `with_columns`, `block_width`, `case`, `refusal_step` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, Report, Result, RoutedFormat, RoutedGateUpQ8, RoutedResidentOutputs,
+    RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights, activation, combine, pair, read, upload, view,
+    weights,
+};
 
 /// The weights, products and inputs of one case.
 struct CaseRig<'a> {

@@ -1,5 +1,8 @@
 //! STRA-338 size: the phases of `OriginalPromptDevice::initialize_staged`, extracted in call order.
-use super::*;
+use super::{
+    A, BufferHandle, C, Error, LaunchGeometry, NativeBatchWorkspace, OriginalPromptDevice, OriginalPromptRows,
+    PhaseGuards, PromptInputStage, Result, S, ScanExtent, bytes, combine, kernel, scan_gr,
+};
 
 const STAGE_ORDER: [usize; 3] = [5, 6, 7];
 const STAGE_NAMES: [&str; 8] = [

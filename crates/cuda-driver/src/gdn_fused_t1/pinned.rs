@@ -1,8 +1,10 @@
 //! Methods of `FusedKernel`: `entry`, `index`. Methods of `GdnFusedStage`: `slot`, `elements`, `bytes`.
 //! Functions: `pinned`, `fused_asset`, `linear`, `decode_statuses`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bindings, C, Context, Error, F32, FUSED_PTX_LEN, FUSED_PTX_SHA256, FusedKernel, GdnFusedStage, GdnFusedT1,
+    HISTORY_WORDS, HV, ROLES, Result, Role, SLOTS, STATE_WORDS, STATUS_BYTES, Step, VALUES, ffi,
+};
 
 pub(super) fn pinned(ptx: &'static [u8], len: usize, digest: [u8; 32]) -> Result<&'static [u8]> {
     if ptx.last() != Some(&0) || !ptx[..ptx.len() - 1].is_ascii() || ptx[..ptx.len() - 1].contains(&0) {

@@ -1,7 +1,7 @@
 //! Defines `Handle`, `Library`, `StreamCreate` and 21 more.
 //! Split out of `abi` to keep its files under the line limit.
 
-use super::*;
+use super::{Error, Result};
 use std::ffi::{CStr, c_void};
 type Handle = *mut c_void;
 struct Library(Handle);

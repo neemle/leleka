@@ -1,8 +1,11 @@
 //! Methods of `OriginalMmqLayer`: `project`, `project_plan`, `project_kernels`, `project_grid` and 11 more.
 //! Defines `ProjectPlan`, `ProjectHandles`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BOUNDS, D, Error, FiniteScan, GU, H, HQ, IDENTITY, Layout, MmqFormat, OriginalGroupBank, OriginalMmqLayer,
+    OriginalMmqOutput, ProjectSlots, ProjectSpec, QuantizeSlots, QueuedCommand, Result, STATUS, TMP, WD, WG, WIDTHS,
+    XQ, commands, ffi, format_index, layout,
+};
 
 /// What `project` decided before touching any buffer.
 pub(crate) struct ProjectPlan {

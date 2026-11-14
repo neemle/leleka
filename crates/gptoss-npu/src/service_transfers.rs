@@ -1,7 +1,9 @@
 //! Fetching and putting data in the shared regions and the service matrix product.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Client, Dispatch, Instant, ModelError, NpuPrefill, ProductRegions, Region, ServiceTensor, fail, half, halves_of,
+    par, scale_columns,
+};
 
 impl NpuPrefill {
     /// `rows` half floats from `region` as floats.

@@ -1,6 +1,6 @@
 //! Literal FileExpertSource GGUF role directory. No payload copy, finite or
 //! pinning authority. The immutable directory retains the actual admitted FD.
-use super::*;
+use super::{BindingError, LayerRole, Qwen4ExpArtifact, ResolvedTensor, TensorRole, gguf, plan_stream_rows};
 use std::mem::size_of;
 #[derive(Clone, Copy)]
 pub struct FileExpertExtent {

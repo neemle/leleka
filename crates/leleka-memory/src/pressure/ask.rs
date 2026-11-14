@@ -1,7 +1,7 @@
 //! The level a sample asks for: one step per signal (available memory, PSI, cgroup events, swap-out rate), each
 //! raising the asked level and the level that still holds once the hysteresis margin is added.
 
-use super::*;
+use super::{Level, Monitor, Policy, Psi, Sample};
 
 /// The level a sample asks for, why, and the level that still holds with the hysteresis margin added to every
 /// threshold (to decide a step down).

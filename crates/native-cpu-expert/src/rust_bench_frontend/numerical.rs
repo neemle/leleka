@@ -1,8 +1,7 @@
 //! Functions: `numerical`, `zeros`, `refs`, `outputs` and 11 more.
 //! Split out of `rust_bench_frontend` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CString, Error, FF, H, Instant, Kind, NAMES, NT, NativeActivation, NativeFormat, Result, bench, cpu};
 
 pub(super) fn numerical<T>(r: Result<T>) -> std::result::Result<T, String> {
     r.map_err(|e| format!("CPU benchmark: {e:?}"))

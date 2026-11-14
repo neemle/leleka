@@ -1,7 +1,6 @@
 //! The forward pass of one token through every layer.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Model, ModelError, State, dequantize_q8_0_row};
 
 /// What one forward pass threads through its layers: the batch shape, the RoPE rotations of every token,
 /// the scratch row for normalised activations and the lap timer behind the phase profile.

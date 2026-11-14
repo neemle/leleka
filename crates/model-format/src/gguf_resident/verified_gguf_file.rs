@@ -1,8 +1,10 @@
 //! Methods of `VerifiedGgufFile`: `load_resident_tensor`, `resident_extent`, `load_huge`, `load_heap` and 7 more.
 //! Methods of `GgufSourceFence`: `copy_resident_tensor`. Functions: `mapping_granularity`, `mapping_granularity`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    FileSpan, GgufSourceFence, ResidentLoadError, ResidentStorage, ResidentTensor, Result, VerifiedGgufFile,
+    next_source_id,
+};
 
 type LoadResult<T> = std::result::Result<T, ResidentLoadError>;
 

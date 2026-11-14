@@ -1,7 +1,6 @@
 //! Carve helpers of the prefill layout, split out by STRA-338 size pass 2.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Alloc, D, Error, N, Result, add, mul};
 
 pub(super) fn take_kv_q4(a: &mut Alloc, rows: usize, head_dim: usize) -> Result<()> {
     if head_dim == 0 || !head_dim.is_multiple_of(32) {

@@ -1,0 +1,38 @@
+//! Methods of `OriginalMoePromptDevice`: `prepare`, `close`.
+//! Split out of `original_moe_prompt_device_methods` to keep its files under the line limit.
+
+#[allow(unused_imports)]
+use super::prepare_phases::{MOE_NAMES, route_plan};
+use super::{
+    DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalMoePromptDevice, OriginalMoePromptLayer,
+    Result, SharedExpertLayout,
+};
+
+impl<'ctx> OriginalMoePromptDevice<'ctx> {
+    /// Weights are the actual router, shared scalar gate, shared gate/up/down.
+    /// Runtime authenticates their binding/role; driver admits their whole owners.
+    pub fn prepare<'program, 'arena, 'loan>(
+        &'program mut self,
+        read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        weights: [&DeviceBuffer<'_>; 5],
+        layout: SharedExpertLayout,
+    ) -> Result<OriginalMoePromptLayer<'program, 'arena, 'loan, 'ctx>> {
+        let SharedExpertLayout { formats, has_low_half: low } = layout;
+        if !read.context_matches(self.context) || read.rows() == 0 || read.rows() > self.capacity {
+            return Err(Error::ContextMismatch);
+        }
+        let rows = read.lease();
+        let t = rows.rows();
+        workspace.validate_context(self.context)?;
+        let (sp, mw) = self.moe_inputs(rows, workspace, weights, (formats, low))?;
+        let commands = self.moe_commands((&sp, &mw), formats, t)?;
+        self.run(workspace, commands, &MOE_NAMES)?;
+        let raw = self.read_route_ids(sp.ids, t)?;
+        let plan = route_plan(&raw, t)?;
+        Ok(OriginalMoePromptLayer::new(self, read, plan))
+    }
+    pub fn close(mut self) -> Result<()> {
+        self.close_inner()
+    }
+}

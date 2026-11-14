@@ -1,7 +1,17 @@
 //! Literal tail of MtpDrafter::record_forward(full=true), T==1. Private child
 //! of scalar prefill: only that genuine prefix can create its capture input.
 //! No public raw span, readiness bit, or host float array authorizes this chain.
-use super::*;
+use super::{
+    Arg, Arguments, BufferHandle, CHUNKS, CStr, Context, DeviceBuffer, DraftKvOutcome, DraftKvPolicy, EmbeddingKind,
+    Error, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, Module, MtpInt8OwnerId, MtpInt8Snapshot,
+    MtpOriginalInt8, MtpOriginalRingResources, OriginalDeviceResidual, OriginalGpuStream, OriginalGraphResources,
+    OriginalLayoutSetup, OriginalMtpEmbedding, OriginalMtpGrVariant, OriginalMtpRetainedScalarWeights,
+    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, PAGE_BYTES, PrefillRows, ProjectionBuffers, RESERVE_BYTES, Rc,
+    RecordRun, RefCell, Result, SCALAR_FLAGS, SCRATCH_FLOATS, ScalarCommand, ScalarDraftKvSources, Scratch, abi,
+    aligned, checked, combine, mapped_records, physical_layout, ring_state,
+};
+#[cfg(test)]
+use super::TAIL_ENTRIES;
 #[allow(unsafe_code)]
 #[path = "mtp_original_full_ffi.rs"]
 mod full_abi;

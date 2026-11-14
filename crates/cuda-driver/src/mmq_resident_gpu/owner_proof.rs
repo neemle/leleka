@@ -1,7 +1,9 @@
 //! Phases of the resident chain/gather/dual-native proof, split out of the test entry by STRA-338.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BUDGET, CHUNK, Context, Driver, Error, GATE, MmqFormat, MmqWeights, MmqWorkspace, PathBuf, ROOT_REFERENCE_SHA,
+    Receipt, chain, direct, download, file, floats, gather, native_owner, same, witness,
+};
 
 pub(super) type ProofFormats = [(u32, MmqFormat, u32); 4];
 
