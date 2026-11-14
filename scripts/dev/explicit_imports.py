@@ -117,7 +117,7 @@ def run_cargo(wt, args, out_name):
     else:
         with open(out, "w", encoding="utf-8") as handle:
             subprocess.run(["cargo"] + check, cwd=wt, check=False, stdout=handle, stderr=subprocess.DEVNULL)
-    messages = []
+    messages, pending = [], []
     for line in out.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.startswith("{"):
             continue
@@ -126,8 +126,14 @@ def run_cargo(wt, args, out_name):
         except ValueError:
             continue
         if record.get("reason") == "compiler-message":
-            messages.append(record["message"])
-    return messages
+            pending.append(record["message"])
+        elif record.get("reason") == "compiler-artifact":
+            # the messages of a unit come before its artifact; the profile says whether it was built with cfg(test)
+            for message in pending:
+                message["_test_unit"] = bool(record.get("profile", {}).get("test"))
+            messages += pending
+            pending = []
+    return messages + pending
 
 
 def span_name(span):
@@ -140,10 +146,14 @@ def span_name(span):
     return m.group(1) if m else None
 
 
-def flagged(messages, kind):
-    """{file: {name}} of the unused imports; errors as {file: count} when kind == 'errors'."""
+def flagged(messages, kind, test_units_only=False):
+    """{file: {name}} of the unused imports; errors as {file: count} when kind == 'errors'. With `test_units_only` the
+    warnings of units that were not built with cfg(test) (the library built as a dependency of an integration test) are
+    ignored: a name that only the tests use is unused there."""
     out = collections.defaultdict(set)
     for m in messages:
+        if test_units_only and kind != "errors" and not m.get("_test_unit"):
+            continue
         if kind == "errors":
             if m["level"] == "error":
                 for s in m["spans"]:
@@ -718,7 +728,7 @@ def check_round(wt, package, configs):
             for k, v in flagged(ms, "errors").items():
                 errors[k] |= v
         a_flags.append(flagged(a, "unused"))
-        b_flags.append(flagged(b, "unused"))
+        b_flags.append(flagged(b, "unused", test_units_only=True))
     return errors, a_flags, b_flags
 
 
