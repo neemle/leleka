@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of KV layouts: per-cell byte figures per format, pool arrays summing to them, 16-byte alignment, array
+//! order, block bytes, uint4 copy run lengths, and the format selection rules of the Original.
 
 use super::*;
 

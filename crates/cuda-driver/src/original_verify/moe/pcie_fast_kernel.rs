@@ -1,5 +1,5 @@
-//! Methods of `MoeKnobs`: `mode17`. Methods of `ExpertBlob`: `words`.
-//! Functions: `pcie_fast_kernel`, `pcie_kernel_name`, `pcie_grid`, `assets` and 13 more.
+//! MoE family setup: assets, knobs and PCIe staging copy kernel choice, the expert blob formats a window supports,
+//! the MoE buffer binding with its address checks, and the small arena helpers shared by the MoE planners.
 
 use super::{
     ArenaMap, AssetSpec, COMBINE, Context, DeviceBuffer, ELEMENT, EXPERTS, Error, ExpertBlob, HEAD_IQ_EXPERT, MoeKnobs,

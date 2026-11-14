@@ -1,5 +1,5 @@
-//! Functions: `admission`, `check_owned`, `admitted_layout`, `buffer_handles` and 1 more.
-//! Split out of `qwen_dispatch` to keep its files under the line limit.
+//! Request admission of the Qwen closed-kernel dispatch: checks that every operand belongs to the context and is live,
+//! validates operand count, epsilon and layout against the sealed asset, and allocates the owned MTP scratch buffers.
 
 use super::{
     Admission, Asset, Backend, Context, DeviceBuffer, Error, Operation, Result, combine, ffi, qwen_ffi, ranges_layout,

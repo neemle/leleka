@@ -1,5 +1,5 @@
-//! Methods of `Context`: `poison`, `retain_driver`, `budget_bytes`, `device_ordinal` and 16 more.
-//! Split out of `crate` to keep its files under the line limit.
+//! Core of Context, the owner of one CUDA context: budget and allocation accounting, the sticky poison flag, entering
+//! the context (CurrentGuard), allocate / deferred frees, synchronize, and the MoE-down pack and vector-add launches.
 
 use super::{
     Context, CurrentGuard, DeviceBuffer, Error, FixedOperation, PhantomData, Rc, Result, combine, ffi, valid_size,

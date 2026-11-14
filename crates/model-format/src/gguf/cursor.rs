@@ -1,5 +1,5 @@
-//! Methods of `Cursor`: `new`, `with_test_capacity`, `position`, `skip` and 23 more.
-//! Split out of `gguf` to keep its files under the line limit.
+//! Cursor: the bounded, buffered GGUF header reader. Reads little-endian scalars, strings, arrays and metadata values
+//! with truncation, overflow and duplicate-key checks, and skips values without reading them.
 
 use super::{
     BufRead, BufReader, Cursor, HashSet, MetadataValue, Read, Result, STREAM_BUFFER_BYTES, Seek, SeekFrom, value_width,

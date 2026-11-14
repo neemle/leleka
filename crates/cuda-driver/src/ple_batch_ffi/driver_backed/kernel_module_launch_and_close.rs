@@ -1,5 +1,5 @@
-//! Methods of `Blas`: `close_inner`.
-//! Methods of `KernelModule`: `load`, `init_functions`, `launch`, `launch_dynamic` and 5 more.
+//! Closing of the cuBLAS wrapper, and the KernelModule that loads a PTX image and launches its entries (plain, dynamic
+//! shared memory, cluster), reports the device geometry, and closes.
 
 use super::{
     BatchArg, Blas, CStr, ClusterShape, Destroy, Error, FuncSetAttribute, KernelArguments, KernelModule, Launch,

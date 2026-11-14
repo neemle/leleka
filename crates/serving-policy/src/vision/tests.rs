@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the host-side image path: M-RoPE positions for text and images, failure wording, image sources,
+//! image markers after vision start only, native formats passing through, and lenient base64 decoding.
 
 use super::*;
 use serde_json::json;

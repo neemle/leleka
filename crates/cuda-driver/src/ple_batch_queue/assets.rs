@@ -1,5 +1,6 @@
-//! Methods of `PleBatchCompletion`: `rows`, `numerical_refusal`, `take_row`.
-//! Methods of `PleBatchQueue`: `read_row`, `settle_row`. Functions: `assets`, `check_ptx`.
+//! Sealed PTX assets and row read-back of the PLE batch queue: verifies pinned PTX digest and length, and reads
+//! one completed row (streams and history) to the host, poisoning the context if the drain is uncertain.
+//! Also holds the Context constructors of the queue and the completion that reports numerical refusals.
 
 use super::{
     BufferHandle, Context, Error, PACK_PTX, PACK_PTX_BYTES, PACK_PTX_SHA256, PTX, PTX_BYTES, PTX_SHA256,

@@ -1,5 +1,5 @@
-//! Methods of `Iq3Out`: `store`, `finish`. Functions: `iq3`, `iq3_block`, `iq2_s`, `iq2_s_finish` and 3 more.
-//! Defines `Iq3Out`, `BlockFit`.
+//! IQ3 (XXS/S) and IQ2_S quantizers sharing the Iq3Out packer, plus the value/index pair sort helpers (pairs,
+//! compare_pair) used by the sorted-split searches.
 
 use super::alloc::{Block, Trial, fix_groups, flip, search_scale, sum_sq, vmax, weights};
 use super::{Grid, Kind, Pair, Result, nearest, put_h, qsort};

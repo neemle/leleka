@@ -1,5 +1,5 @@
-//! Methods of `Cursor`: `take`, `u32`, `u64`, `string`. Implements `Default for Options`.
-//! Functions: `value`, `skip_array`, `parse_gguf`, `read_header` and 4 more. Defines `Info`.
+//! Reads control-vector GGUF files: the byte Cursor, header, metadata and tensor-info parsing (v2/v3, little endian),
+//! f32 tensor values, the default Options, and the C strtol helper the engine parses numbers with.
 
 use super::{Cursor, Mode, Options, VectorFile, VectorTensor};
 

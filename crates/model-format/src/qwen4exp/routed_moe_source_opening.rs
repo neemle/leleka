@@ -1,5 +1,5 @@
-//! Methods of `Qwen4ExpArtifact`: `begin_routed_moe_source`.
-//! Split out of `qwen4exp` to keep its files under the line limit.
+//! Opens a scoped source loan (RoutedMoeSourceScope) for one routed expert of one layer, taken from shard 0
+//! with its source fence, so the expert matrices can be read under a single fence.
 
 use super::{BindingError, LayerRole, Qwen4ExpArtifact, RoutedMoeSourceScope, TensorRole};
 

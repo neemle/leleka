@@ -1,5 +1,5 @@
-//! Groups the submodules `convolution_stages`, `gdn_row_prefix_fenced_drain`, `recurrence_stages`.
-//! Split out of `gdn_closed_queue` to keep its files under the line limit.
+//! The GDN row prefix: an owned, ordered program of kernel launches and finite scans for one GDN row, built from
+//! convolution/recurrence stages and executed by the fenced drain; the submodules split it by program phase.
 
 use super::{
     Admission, Arguments, BETA, CONV, Command, DeviceBuffer, Drained, Error, GATE, GdnConvBuffers, GdnOutNormBuffers,

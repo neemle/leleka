@@ -1,5 +1,5 @@
-//! Functions: `numeric_case`, `run`, `run_cases`, `upload_corpus` and 5 more.
-//! Split out of `gpu` to keep its files under the line limit.
+//! Numeric and refusal cases of the MTP input GPU test: non-finite inputs must refuse at the same stage as the
+//! original sequence, malformed sources and weights are refused, and the prefix stays drainable.
 
 use super::{
     Context, DeviceBuffer, Error, MtpInputRefusal, MtpInputWorkspace, Numeric, Report, Result, STAGES, TOTAL, bytes,

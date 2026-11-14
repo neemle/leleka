@@ -1,5 +1,4 @@
-//! Groups the submodules `ring_construction`, `ring_gather_and_finish`, `ring_init` and 2 more.
-//! Split out of `copy_ring` to keep its files under the line limit.
+//! Module root of the copy Ring: shared imports of its construction, init, prefetch, stage and gather files.
 
 use super::{
     Api, COMMAND_CAP, Command, Context, DeviceBuffer, Drain, Error, FORMATS, GatherDest, GroupArena, HostStage, Job,

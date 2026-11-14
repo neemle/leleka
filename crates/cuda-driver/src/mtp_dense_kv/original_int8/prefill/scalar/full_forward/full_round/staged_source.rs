@@ -1,5 +1,5 @@
-//! Methods of `StagedSource`: `validate`.
-//! Methods of `FullOwned`: `mapped_window_offset`, `validate_staged`, `validate_staged_ahead`.
+//! Round and chain-step preparation of the MTP draft program (prepare_round, prepare_step, prepare_chain_step): the
+//! before/after command lists, the selection kernel launch, staged-source validation and the graph-resource impl.
 
 use super::super::mtp_original_check_batch_program::merge_prefix;
 use super::{

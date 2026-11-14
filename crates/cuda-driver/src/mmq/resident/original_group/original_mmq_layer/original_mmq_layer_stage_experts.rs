@@ -1,5 +1,5 @@
-//! Methods of `OriginalMmqLayer`: `stage_raw`, `stage_slots`, `raw_amount`, `check_raw_handles` and 4 more.
-//! Split out of `original_mmq_layer` to keep its files under the line limit.
+//! Expert staging into OriginalMmqLayer: picks the next gate/up and down slots, proves raw sources disjoint, and
+//! stages an expert from retained registered slices or from a completed prompt-cache prefix.
 
 use super::{
     Error, MmqFormat, OriginalGroupBank, OriginalMmqLayer, QueuedCommand, Result, WD, WG, commands, ffi, kind,

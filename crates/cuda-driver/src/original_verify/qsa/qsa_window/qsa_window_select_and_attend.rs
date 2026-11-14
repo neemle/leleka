@@ -1,5 +1,5 @@
-//! Methods of `QsaWindow`: `block_scores_topk`, `scores_launch`, `topk_launch`, `kv_resolve` and 5 more.
-//! Defines `AttnDims`, `AttnSpans`.
+//! QsaWindow launch planners for block selection and attention: block scores and top-k, KV streaming resolve,
+//! split decode attention (chunk and merge) and the output gate.
 
 use super::{
     A, ATTENTION, ATTN_CHUNK, CLUSTER, CLUSTER_ENTRIES, CLUSTER_MAX_QUERIES, Error, GATE, Launch, LaunchExtent,

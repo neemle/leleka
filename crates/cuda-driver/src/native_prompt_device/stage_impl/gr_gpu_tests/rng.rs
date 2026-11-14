@@ -1,5 +1,5 @@
-//! Methods of `Rng`: `next`. Functions: `f32_bytes`, `upload`, `h`, `download` and 1 more.
-//! Split out of `gr_gpu_tests` to keep its files under the line limit.
+//! Test helpers of the GR GPU proofs: the xorshift step of Rng, f32 byte encoding, buffer upload/download wrappers,
+//! and run_all, which launches kernels in order on the workspace stream and drains it.
 
 use super::{BufferHandle, Context, DeviceBuffer, KernelArguments, Launch, NativeBatchWorkspace, Rng};
 use crate::ple_batch_ffi::LinearLaunch;

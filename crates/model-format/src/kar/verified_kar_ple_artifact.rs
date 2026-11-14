@@ -1,5 +1,5 @@
-//! Methods of `VerifiedKarPleArtifact`: `verify`, `verify_sparse`, `verify_with`, `serve_extents` and 14 more.
-//! Split out of `kar` to keep its files under the line limit.
+//! VerifiedKarPleArtifact: an archive verified against its pins (full pass or sparse extents) that serves PLE row
+//! reads (16-row, batched or via an owned reader) and exposes digests, extents and startup-read accounting.
 
 use super::{
     ArchiveView, Extent, FanOut, File, KarError, KarImmutableSource, KarInspection, KarPlePartProvenance,

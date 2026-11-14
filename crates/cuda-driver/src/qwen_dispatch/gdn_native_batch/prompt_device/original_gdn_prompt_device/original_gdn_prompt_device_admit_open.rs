@@ -1,5 +1,5 @@
-//! Methods of `OriginalGdnPromptDevice`: `device_bytes`, `new`, `admit_budget`, `open` and 2 more.
-//! Split out of `original_gdn_prompt_device` to keep its files under the line limit.
+//! Construction of the original GDN prompt device: device-byte sizing, budget and free-memory admission, and opening
+//! the batch owner, scratch and the two history buffers.
 
 use super::{
     Context, DeviceBuffer, Error, GdnPrefillBatch, GdnPromptOptions, HISTORY, OriginalGdnPromptDevice, RESERVE, Result,

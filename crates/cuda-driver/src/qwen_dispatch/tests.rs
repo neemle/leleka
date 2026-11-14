@@ -1,4 +1,5 @@
-//! Unit tests of `qwen_dispatch`.
+//! Host-only tests of the Qwen dispatch layer on a mock backend that records driver calls and injects faults.
+//! Submodules pin the cache and slot publication, poison handling, atomic registration and that a launch always syncs.
 
 use super::*;
 use std::cell::RefCell;

@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpPrefillPlan`: `residual`, `tokens`, `bulk_records`, `metadata_bytes` and 3 more.
-//! Methods of `OriginalMtpPrefillActions`: `group_action`, `bulk_action`, `mapped_action`.
+//! The public prefill plan of the MTP drafter: read access to its residual, tokens and bulk records, the per-row
+//! step words, and OriginalMtpPrefillActions, the iterator that yields the device actions in order.
 
 use super::{
     Error, MTP_ORIGINAL_MAX_CELLS, MtpOriginalInt8, OriginalDeviceResidual, OriginalMtpPrefillAction,

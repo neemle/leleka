@@ -1,5 +1,5 @@
-//! Methods of `Context`: `experimental_program`, `unload_failed`. Functions: `resolve_entries`, `i32_of`, `i64_of`.
-//! Split out of `experimental_gpu` to keep its files under the line limit.
+//! Loads an experimental Program into a Context: opt-in and pin gates, module load, entry resolution and caching
+//! (nothing is published until every entry resolves), plus unload of a failed load and the i32 / i64 argument casts.
 
 use super::{
     Context, DriverResult, Error, LoadedProgram, OptIn, Program, Rc, Result, admit, combine, failure, ffi, invalid,

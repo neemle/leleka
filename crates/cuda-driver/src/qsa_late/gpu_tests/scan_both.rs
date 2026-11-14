@@ -1,5 +1,5 @@
-//! Functions: `scan_both`, `bench_cases`, `bench_scores`, `topk_variants` and 4 more.
-//! Split out of `gpu_tests` to keep its files under the line limit.
+//! GPU test helpers that run the Original score scan and the late fast scan on the same scores, the benchmark case
+//! table with its synthetic score generator, and the top-k variants (ref, fast, wide, sample, cluster) that are timed.
 
 use super::{
     A, BenchRig, CAP, Context, DeviceBuffer, KernelArguments, Rng, Run, SCORE_SCAN_FAST, SelectionRig, TOPK_FAST,

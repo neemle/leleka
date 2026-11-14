@@ -1,5 +1,5 @@
-//! Defines `NativeWeight`, `OriginalVerifyNativeMatrix`, `OriginalVerifyGdnProjections` and 4 more.
-//! HEAD_IQ_ENTRIES, BF16_ENTRIES, HEAD_NATIVE, HEAD_IQ, BF16, NativeWeight ....
+//! Sealed PTX asset specs of the projection family (native MMVQ, IQ-type MMVQ, BF16 GEMV) with their entry-name tables,
+//! and the native weight, projection matrix and address types shared by the projection planners.
 
 use super::{AssetSpec, DeviceRef, HEAD_NATIVE_ENTRIES};
 

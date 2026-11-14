@@ -1,5 +1,5 @@
-//! Methods of `Selection`: `window_error`, `resident_prefix_bytes`, `window`, `rows` and 1 more.
-//! Methods of `GpuWindow`: `new`, `staged_source_bytes`, `scratch`.
+//! Selection methods and GPU plan sizes of KAR level selection: resident prefix bytes, element windows, row and
+//! expert matrices, per-plan scratch bytes, the ScratchBudget, and the routed-expert tensor name.
 
 use super::{
     ArchiveSlot, EXPERT_ROLES, GpuRows, GpuWindow, KarError, KarInspection, KarLevelSelector, KarLevelsError,

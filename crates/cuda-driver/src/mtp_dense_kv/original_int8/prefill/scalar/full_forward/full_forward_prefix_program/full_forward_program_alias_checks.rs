@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpFullForward`: `program`, `program_commands`, `program_addrs`, `program_prefix` and 10 more.
-//! Split out of `full_forward_prefix_program` to keep its files under the line limit.
+//! Builds the OriginalMtpForwardProgram of one draft step (prefix, tail commands, addresses, owners) and refuses any
+//! device buffer of the full-forward scratch that aliases a weight, scalar or ring buffer it must not overlap.
 
 use super::super::mtp_original_check_batch_program::{CheckBatchModules, merge_prefix, merge_tail};
 use super::{

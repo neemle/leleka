@@ -1,5 +1,5 @@
-//! Implements `Default for Job`, `Default for Split` and 3 more.
-//! Functions: `alloc_with`, `cells`, `install_release_gpu_waits`, `now_ms`.
+//! Defaults of the pool's raw job and scratch types, the Send/Sync claim for Shared with its safety argument,
+//! and small helpers: fallible zeroed allocation, the GPU-wait release hook and a process-relative millisecond clock.
 
 use super::{
     Error, FF, Instant, Job, OnceLock, PlanarActivation, RELEASE_GPU_WAITS, Result, Shared, SingleSplit, Split,

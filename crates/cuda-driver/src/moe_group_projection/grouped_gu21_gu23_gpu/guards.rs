@@ -1,5 +1,5 @@
-//! Methods of `GuardRig`: `new`, `shape_refusals`, `short_refusals`, `foreign_refusal` and 5 more.
-//! Functions: `is_finite_words`, `budget_refusal`, `budget_run`, `guards`. Defines `GuardRig`.
+//! Refusal checks of the grouped gate/up GPU proof: wrong shape, short or foreign buffers, malformed (NaN/Inf)
+//! weights, bad activations and an exhausted table budget must fail without publishing a usable product.
 
 use super::{
     Context, Device, DeviceBuffer, Error, Result, RoutedFormat, RoutedGateUpQ8, gu_weights, input, read, upload,

@@ -1,5 +1,5 @@
-//! Functions: `failure`.
-//! Split out of `closed_kernels_gpu` to keep its files under the line limit.
+//! Folds a primary driver failure and the outcome of the mandatory context restore into one ExperimentalError,
+//! so no restore error is lost behind the first one.
 
 use super::{DriverResult, Error, ExperimentalError, combine};
 

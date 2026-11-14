@@ -1,5 +1,5 @@
-//! Groups the submodules `finite_and_quantize`, `group_projection`, `original_mmq_layer_stage_experts`.
-//! Split out of `original_group` to keep its files under the line limit.
+//! Module root of OriginalMmqLayer, one layer of the original grouped MMQ path: its buffer checks, grouped
+//! projection and expert staging live in the three files below.
 
 use super::{
     BOUNDS, D, DeviceBuffer, Error, FORMATS, FiniteScan, GU, H, HQ, IDENTITY, Layout, MmqFormat, OriginalGroupBank,

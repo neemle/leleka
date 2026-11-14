@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpPrefill`: `new`, `sealed_assets`, `open`, `load_modules` and 10 more.
-//! Split out of `original_mtp_prefill` to keep its files under the line limit.
+//! Bring-up and kernel-command plumbing of OriginalMtpPrefill: loads the five sealed PTX assets, allocates scratch and
+//! status words, and offers the kernel/finite command builders plus the weight and scratch alias checks.
 
 use super::{
     A, Args, BufferHandle, Cmd, Context, DeviceBuffer, ENTRIES, Error, FLAG_WORDS, KernelAt, KernelShape, Mod,

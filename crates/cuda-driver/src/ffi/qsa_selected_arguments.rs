@@ -1,5 +1,5 @@
-//! Methods of `QsaSelectedArguments`: `new`, `parameters`. Methods of `HeadGreedyArguments`: `new`, `parameters`.
-//! Implements `Drop for QsaSelectedArguments`, `Drop for HeadGreedyArguments`.
+//! Parameter blocks of two small kernels, QSA selected (five buffers, layer, count) and head greedy (source,
+//! output): boxed, self-referential pointer arrays freed once by Drop unless completion was uncertain.
 
 use super::{BufferHandle, HeadGreedyArguments, HeadGreedyStorage, QsaSelectedArguments, QsaSelectedStorage};
 

@@ -1,5 +1,5 @@
-//! Methods of `SharedExpertWorkspace`: `compose`.
-//! Split out of `shared_expert_workspace` to keep its files under the line limit.
+//! Entry point of one shared-expert tail run: admits the inputs, drains the queue under the context guard.
+//! Numeric flags are arbitrated after the final drain, so the workspace stays a bounded queue, not an operator API.
 
 use super::shared_phases::SharedStaging;
 use super::{DeviceBuffer, Error, Result, SharedExpertWeights, SharedExpertWorkspace, SharedTailCompletion};

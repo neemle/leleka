@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests that pin the prefill schedule: the traces, PLE read-ahead and fuse rule match golden values from the original;
+//! ring slot sizing and chunk hand-off follow its rules, and the checker rejects unsafe or malformed schedules.
 
 use super::*;
 use serde_json::Value;

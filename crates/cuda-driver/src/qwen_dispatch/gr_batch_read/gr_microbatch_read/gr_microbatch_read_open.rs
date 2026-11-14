@@ -1,5 +1,5 @@
-//! Methods of `GrMicrobatchRead`: `new`, `admit_inputs`, `open`, `load_finite` and 10 more.
-//! Split out of `gr_microbatch_read` to keep its files under the line limit.
+//! Opening the GR micro-batch read: input and budget admission, bank allocation, finite-scan helper loading,
+//! accessors, alias checks against the weights, and the per-row kernel argument assembly.
 
 use super::{
     Arguments, Context, DeviceBuffer, Error, GrMicrobatchRead, OPS, Operation, RESERVE, Result, SIZES, checked_row,

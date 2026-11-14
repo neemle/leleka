@@ -1,5 +1,5 @@
-//! Methods of `Region`: `new`, `per_row`, `widths`, `handle` and 1 more. Methods of `Context`: `original_mtp_prefill`.
-//! Split out of `prefill` to keep its files under the line limit.
+//! The scratch Region of the MTP prefill: carves one device buffer into 20 aligned per-row roles for a row batch
+//! and hands out bounds-checked sub-handles; also the Context entry point original_mtp_prefill.
 
 use super::{BufferHandle, Context, Error, OriginalMtpPrefill, Region, Result, aligned, q8_bytes};
 

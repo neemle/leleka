@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaMappedJournal`: `append_resident_decode`, `completed_kv_handles`, `admit_append`, `reject_...
-//! Defines `AppendPlan`.
+//! Resident append of the Original QSA mapped K/V journal for decode: admits new cells, guards, quantizes and writes
+//! them to the resident pools and host copy; also the prefix-cache export/import of whole host pages.
 
 use super::{
     Arg, Arguments, Cell, Context, Coverage, Error, LaunchGeometry, NativeBatchWorkspace, OriginalQsaMappedAppend,

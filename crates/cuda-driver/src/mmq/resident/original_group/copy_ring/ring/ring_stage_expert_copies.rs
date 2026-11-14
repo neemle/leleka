@@ -1,5 +1,5 @@
-//! Methods of `Ring`: `metadata_bytes`, `enqueue`, `flag`, `stage_one` and 10 more. Functions: `profile_copied`.
-//! Split out of `ring` to keep its files under the line limit.
+//! Staging side of the copy Ring: copies one expert (gate, up, down) into a ring slot from a registered bank or
+//! the host stage, as page-aligned supersets or exact pieces, and records its copied event and PCIe profile.
 
 use super::{
     Api, COMMAND_CAP, Command, Drain, Error, MmqFormat, OriginalGpuEvent, OriginalGpuStream, ResidentExpertBankSpan,

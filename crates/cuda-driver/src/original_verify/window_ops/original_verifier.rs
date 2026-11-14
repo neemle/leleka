@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifier`: `record_literal_window`, `record_all`.
-//! Functions: `resolve_cluster_topk`, `resolve_sm120_switches`, `pcie_role_bytes`, `graph_oom_at`.
+//! Recording of all verify window graphs (T = 1..max_t) and the commit graph by OriginalVerifier, with the
+//! per-recording resolution of cluster top-k and sm_120 switches, PCIe role bytes, and graph out-of-memory naming.
 
 use super::{
     Error, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyWindowOps, OriginalVerifyWindowResources,

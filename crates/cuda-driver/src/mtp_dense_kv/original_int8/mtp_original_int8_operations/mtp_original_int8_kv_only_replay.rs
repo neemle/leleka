@@ -1,5 +1,5 @@
-//! Methods of `MtpOriginalInt8`: `record_kv_only`, `kv_only_admit`, `kv_only_stage`, `kv_only_run` and 13 more.
-//! Split out of `mtp_original_int8_methods` to keep its files under the line limit.
+//! KV-only replay of the original MTP int8 ring (record_forward(false) attention tail): quantize, K/V projections,
+//! K norm, rope and the per-row int8 append, with finite guards, alias checks and the resulting snapshot.
 
 use super::{
     Arg, Command, CompletedMtpKvReplay, DeviceBuffer, Error, LaunchDims, MtpInt8Snapshot, MtpOriginalInt8,

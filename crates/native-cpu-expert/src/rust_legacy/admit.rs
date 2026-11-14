@@ -1,5 +1,5 @@
-//! Functions: `admit`, `gate_up_rows`, `down_rows`, `admit_expert` and 9 more. Defines `RowSpace`.
-//! Split out of `rust_legacy` to keep its files under the line limit.
+//! Legacy planar expert entry points: row-range gate/up and down passes, the whole multi-token expert call, and
+//! the scalar benchmark; each first admits blob size, row bounds, activation chunk count and CPU support.
 
 use super::{
     ActQ, BLOB, D_CODES, D_SCALES, Error, FF, GU_SCALES, GateUpOut, H, MAX_ROWS, PlanarActivation, PlanarScratch,

@@ -1,5 +1,5 @@
-//! Methods of `Qwen4ExpArtifact`: `load_resident_expert_source`, `check_expert_layout`, `plan_banks`, `load_banks` a...
-//! Methods of `ResidentExpertBankLease`: `bank_count`, `source_bytes`, `charged_source_bytes`, `file_mapped` and 1 m...
+//! Loading the resident expert source onto Qwen4ExpArtifact: layout check, bank plan, memory-admitted reads of all
+//! 144 expert banks, report and publish, plus the low-RAM variant mapping banks read-only from shard 0.
 
 use super::{
     BANKS, Bank, BankDescriptor, BindingError, Cell, FUTURE_HEADROOM, Qwen4ExpArtifact, Rc, ResidentExpertBank,

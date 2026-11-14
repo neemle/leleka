@@ -1,5 +1,5 @@
-//! Functions: `payload`, `map_payload`, `alias_over`, `read_through_the_first_alias` and 3 more.
-//! Split out of `native_head` to keep its files under the line limit.
+//! Tests that a device alias of a mapped host table reads the host bytes, costs no device memory, is not freed when
+//! dropped, and works for both the mapped table and the native embed table.
 
 use super::*;
 

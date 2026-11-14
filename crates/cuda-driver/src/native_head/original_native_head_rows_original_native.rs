@@ -1,5 +1,5 @@
-//! Methods of `NativeHeadProjectionFlight`: `wait`.
-//! Implements `OriginalNativeHeadGraphResources for OriginalNativeHeadRows`, `Drop for NativeHeadProjectionFlight`.
+//! Graph-resource access to the head rows (OriginalNativeHeadGraphResources), NativeHeadProjectionFlight wait/drop
+//! that poison the head on a failed drain, and a probe of whether the three native head PTX assets are sealed.
 
 use super::{
     NativeHeadProjectionFlight, OriginalNativeHeadGraphResources, OriginalNativeHeadRows, Result, iq_asset,

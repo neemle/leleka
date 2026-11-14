@@ -1,5 +1,5 @@
-//! Methods of `PoolPresence`: `int8`, `fp16`, `hybrid_k8v4`, `q4`. `impl Shapes`.
-//! Functions: `align_up`, `smem_bytes`, `smem2_bytes`, `pools_admitted` and 9 more.
+//! Kernel selection of the QSA prompt attention: which K/V pools are present, admission of pools and shapes,
+//! the port of the original decision tree for CUDA, shared-memory sizes, launch slicing and an FP64 reference.
 
 use super::{
     CH, CH2, CStr, DEFAULT_SHARED_LIMIT, DeviceCaps, ENTRY_FP16, ENTRY_K8V4, ENTRY_V1_INT8, ENTRY_V2_INT8, G, HD,

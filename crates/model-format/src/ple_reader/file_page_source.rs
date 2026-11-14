@@ -1,5 +1,5 @@
-//! Methods of `PleReaderConfig`: `new`. Methods of `ReaderStats`: `percentile`.
-//! Implements `PageSource for File`, `Display for PleError` and 1 more.
+//! Plumbing of the PLE row reader: the File page source, error display, config and statistics helpers, the row
+//! cache, read planning (cache hits and out-of-range rows resolved, the rest grouped by page), aligned buffers.
 
 use super::{
     AlignedBuf, EMPTY, File, HashMap, Mutex, MutexGuard, PAGE, PageSource, PlannedRead, PleError, PleReaderConfig,

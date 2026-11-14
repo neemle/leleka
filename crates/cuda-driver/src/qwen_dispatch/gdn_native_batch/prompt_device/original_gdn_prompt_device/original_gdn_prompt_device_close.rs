@@ -1,5 +1,5 @@
-//! Methods of `OriginalGdnPromptDevice`: `close`, `close_inner`, `release_stage`, `release_batch`.
-//! Functions: `release_buffer`.
+//! Teardown of the original GDN prompt device: releases history, scratch, stage module, tensor-core state and batch
+//! owner; on a poisoned context buffers are leaked instead of freed, and a failed close poisons the context.
 
 use super::{Context, DeviceBuffer, Error, GdnPrefillBatch, KernelModule, OriginalGdnPromptDevice, Result, combine};
 

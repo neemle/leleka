@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaMappedJournal`: `append_resident_arena`, `arena_plan`, `stage_arena`, `stage_prefix_from_h...
-//! Split out of `original_qsa_mapped_prefix` to keep its files under the line limit.
+//! Arena-chunk side of the mapped K/V journal: prompt append with the host-to-stage prefix copy, the streamed-KV
+//! resolver (reset, resolve, window addresses) and alias checks.
 
 use super::super::original_qsa_mapped_journal::AppendPlan;
 use super::{

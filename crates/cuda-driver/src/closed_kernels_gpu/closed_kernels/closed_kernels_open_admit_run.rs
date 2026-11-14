@@ -1,5 +1,5 @@
-//! Methods of `ClosedKernels`: `open`, `close`, `expect`, `build` and 4 more.
-//! Functions: `resolve_functions`, `reject_aliasing`.
+//! Lifecycle and launch plumbing of ClosedKernels: open (pin gate, module load, entry resolution), close, and the
+//! per-launch checks (signature, geometry, operand admission, alias rejection) that turn slots into a Launch.
 
 use super::{
     Admitted, ClosedKernels, Context, DriverResult, Error, Geometry, Launch, Operand, Program, Rc, Result, Role, Slot,

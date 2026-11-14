@@ -1,5 +1,5 @@
-//! Methods of `FullOwned`: `validate`, `validate_original`, `handle`, `original_handle` and 12 more.
-//! Implements `Drop for FullOwned`. Functions: `extra_slot`.
+//! Resource ownership of FullOwned, the scratch bank of the full forward: validation, role handles and addresses
+//! inside the shared or private arena, ordered close of modules, mapped memory, scratch and extra banks, and Drop.
 
 use super::{
     BufferHandle, CHUNKS, Context, DeviceBuffer, Error, FM, FullOwned, MtpOriginalInt8, OriginalMtpScalarPrefill, Rc,

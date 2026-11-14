@@ -1,5 +1,5 @@
-//! Methods of `MtpOriginalInt8`: `attend`, `check_attend`, `admit_query`, `addresses` and 6 more.
-//! Split out of `mtp_original_int8_methods` to keep its files under the line limit.
+//! Dense-window INT8 split-K attention of the original MTP ring: admits the query, enqueues the chunk reset,
+//! split-K partials and merge launches with a finite check, and the close of the ring.
 
 use super::{
     Arg, CHUNKS, Command, CompletedMtpAttention, Error, LaunchDims, MTP_ORIGINAL_WINDOW, MtpInt8Snapshot,

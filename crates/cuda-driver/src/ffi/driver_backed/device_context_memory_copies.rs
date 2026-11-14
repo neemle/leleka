@@ -1,5 +1,5 @@
-//! Methods of `Api`: `device`, `create`, `destroy`, `push` and 11 more.
-//! Split out of `enabled` to keep its files under the line limit.
+//! Driver Api calls for devices, contexts and memory: cuDeviceGet, context create / destroy / push / pop,
+//! synchronize, allocate / free, host-device copies, zeroing and the device-to-device weight and MoE down copies.
 
 use super::{Api, BufferHandle, ContextHandle, CuContext, Error, Result, c_void, check};
 

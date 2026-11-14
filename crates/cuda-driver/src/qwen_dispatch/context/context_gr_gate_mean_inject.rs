@@ -1,5 +1,5 @@
-//! Methods of `Context`: `gr_gate_mean_layer_fused_f32`, `gr_gate_mean_final_unfused_f32`, `gr_inject_residual_f32`,...
-//! Split out of `context` to keep its files under the line limit.
+//! Context entry points for the GR gate-mean (layer fused, final unfused) and residual-inject Qwen kernels; each
+//! validates its F32 operands and dispatches through qwen_call.
 
 use super::{Context, DeviceBuffer, Operation, Result};
 

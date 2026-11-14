@@ -1,5 +1,5 @@
-//! Functions: `validate_role_inventory`, `index_actual`, `resolve_tensor`, `check_tensor_geometry` and 8 more.
-//! Defines `IndexedTensors`.
+//! Matches the indexed tensors of both shards to the expected role inventory (shape, kind, byte size, file range,
+//! no overlap) and plans exact single-row and row-tile byte spans inside a resolved tensor.
 
 use super::{
     BTreeMap, BTreeSet, BindingError, ExpectedTensor, LogicalShardView, ResolvedTensor, TensorRole, expected_inventory,

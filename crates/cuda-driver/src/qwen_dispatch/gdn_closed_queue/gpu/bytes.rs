@@ -1,5 +1,5 @@
-//! Methods of `Row`: `conv_buffers`, `recurrence_buffers`, `out_norm_buffers`, `new` and 7 more.
-//! Functions: `bytes`, `upload`, `blank`, `read` and 6 more.
+//! GPU test fixtures of the GDN row queue: a Row of whole device owners with deterministic (optionally NaN-tailed)
+//! inputs, the scalar reference sequence, the queued programs (own or retained QKV row) and upload/readback helpers.
 
 use super::{
     CHANNELS, Context, DeviceBuffer, EPSILON, GdnConvBuffers, GdnOutNormBuffers, GdnRecurrenceBuffers,

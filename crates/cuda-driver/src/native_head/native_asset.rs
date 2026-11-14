@@ -1,5 +1,5 @@
-//! Methods of `NativeHeadDispatch`: `from_original_environment`.
-//! Methods of `Kernels`: `load`, `load_modules`, `module`, `close`. Implements `Default for NativeHeadDispatch`.
+//! Sealed PTX loading of the native head (pinned native, IQ and sampler images), the Kernels loader, supported kinds,
+//! row sizes, geometry and admission checks, and the NativeHeadDispatch defaults with its environment switch.
 
 use super::{
     Arg, Command, Context, DeviceBuffer, Error, IQ_ASSET_PIN, IQ_ENTRIES, Kernels, Module, NATIVE_ASSET_PIN,

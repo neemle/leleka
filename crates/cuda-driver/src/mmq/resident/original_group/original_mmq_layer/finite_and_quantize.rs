@@ -1,5 +1,5 @@
-//! Methods of `OriginalMmqLayer`: `bank`, `span`, `handle`, `reject_arena_alias` and 10 more.
-//! Split out of `original_mmq_layer` to keep its files under the line limit.
+//! OriginalMmqLayer buffer access and safety checks: bank spans and handles, arena alias refusal, the finite-scan
+//! status decoding, the activation quantizer lookup, and staging of one expert with source overlap proofs.
 
 use super::{
     D, DeviceBuffer, Error, FORMATS, FiniteScan, H, MmqFormat, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots,

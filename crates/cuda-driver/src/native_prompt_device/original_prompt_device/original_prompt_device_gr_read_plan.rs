@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptDevice`: `read_gr_impl`, `gr_read_plan`, `gr_read_spans`.
-//! Split out of `original_prompt_device` to keep its files under the line limit.
+//! GR read phase of the prompt device: validates the epsilon and weights, builds the plan of spans and weight extents,
+//! and runs it under the finite guards, turning a residual into a GR-read lease.
 
 use super::gr_read_phases::{GR_READ_NAMES, GR_READ_ORDER, GrReadPlan};
 use super::{

@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaIndexCheckpoint`: `next_position`, `device_bytes`, `validate_retained`.
-//! Methods of `Context`: `original_qsa_resident_index`. Implements `Drop for Saved`. Functions: `image_bytes`.
+//! Checkpoint side of the resident QSA index: the byte size of an index image, the pooled checkpoint buffer that
+//! returns to its pool on drop, checkpoint accessors and validation, and the Context constructor of the index.
 
 use super::{
     CHECKPOINT_BYTES, Context, DeviceBuffer, Error, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, POOLED,

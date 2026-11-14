@@ -1,5 +1,5 @@
-//! Methods of `Arena`: `bytes`, `pin_limit`, `locked`, `lock_offset` and 5 more.
-//! Methods of `Copy`: `into_slice`, `run`.
+//! Host arena of the file expert source: a malloc / pinned block with partial mlock, checked writes, reads and
+//! aliases of byte ranges, the three-part parallel Copy of expert pieces, page warm-up and worker stack sizing.
 
 use super::{Arena, Copy, Error, P, Result};
 

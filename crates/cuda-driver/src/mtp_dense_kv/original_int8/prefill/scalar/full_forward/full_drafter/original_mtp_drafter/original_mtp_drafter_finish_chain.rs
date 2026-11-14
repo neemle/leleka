@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpDrafter`: `finish_inner`, `finish_chain`, `fail_if_poisoned`, `finish_first_step` and 10 m...
-//! Functions: `chain_key`. Defines `ChainPlan`, `ChainStepAt`, `ChainGraphs`.
+//! Finishing half of an MTP draft: reads back the first round graph, runs the chain steps that follow while the host
+//! works, closes the ring mutation, and releases verifier bindings, records the scalar prefill and closes the drafter.
 
 use super::{
     CompletedOriginalMtpDraft, Context, DraftKvOutcome, Error, InFlightDraft, MTP_ORIGINAL_MAX_CELLS, MtpInt8Snapshot,

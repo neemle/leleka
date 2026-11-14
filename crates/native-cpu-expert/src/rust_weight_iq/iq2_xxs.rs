@@ -1,5 +1,5 @@
-//! Functions: `iq2_xxs`, `iq2_xxs_finish`, `iq2_xxs_block`, `iq2_xxs_search` and 3 more.
-//! Split out of `rust_weight_iq` to keep its files under the line limit.
+//! IQ2_XXS and IQ2_XS quantizers: per-block scale search over candidate scales with sign bytes, then packing of
+//! the scale levels and grid indices into the super-block.
 
 use super::alloc::{Block, Trial, fix_groups, flip, search_scale, sum_sq, vmax, weights};
 use super::{CandidateStep, Grid, QuantTarget, Result, nearest, put_h, qp, quant_candidates, totals};

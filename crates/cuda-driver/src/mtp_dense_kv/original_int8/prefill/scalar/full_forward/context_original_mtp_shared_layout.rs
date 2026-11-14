@@ -1,5 +1,5 @@
-//! Methods of `Context`: `original_mtp_shared_layout`, `admit_layout_charge`, `original_mtp_shared_layout_device_byt...
-//! Functions: `shared_layout_charge`, `layout_setup`, `ring_assets_sealed`.
+//! Context constructors for the shared Original MTP layout: one device arena used by the scalar prefill and the
+//! full forward, with its budget charge, admission and sealed-PTX checks; _with_ring also builds the ring state.
 
 use super::{
     Context, Error, MtpOriginalInt8, OriginalLayoutSetup, OriginalMtpFullForward, OriginalMtpRetainedFullWeights,

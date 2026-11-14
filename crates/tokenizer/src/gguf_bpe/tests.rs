@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the GGUF BPE tokenizer: GPT-2 byte map, merges in rank order, special tokens on request, byte round trip,
+//! o200k-style pre-tokenizer splitting, long pieces, the UTF-8 streaming decoder and refusal of bad vocabularies.
 
 use super::*;
 

@@ -1,5 +1,4 @@
-//! Implements `Drop for LivePacketAlias`.
-//! Split out of `mmq_resident_gpu_tests` to keep its files under the line limit.
+//! Drop of LivePacketAlias: puts back the original buffer handle that the alias test view had swapped out.
 
 use super::LivePacketAlias;
 

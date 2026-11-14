@@ -1,5 +1,5 @@
-//! Methods of `StateLayout`: `new`, `region_sizes`. Functions: `a16`.
-//! Split out of `ring_state` to keep its files under the line limit.
+//! Layout of the Original ring state buffer: StateLayout sizes and offsets the 12 regions (resident or windowed)
+//! for a draft width, with the 16-byte alignment helper a16 and the total byte size.
 
 use super::{Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, Result, StateLayout};
 

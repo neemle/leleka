@@ -1,5 +1,5 @@
-//! Methods of `HostBuffer`: `pinned`, `capacity`, `slot`.
-//! Methods of `CopyJob`: `from_slices`, `bytes`, `copy_to`, `copy_segment` and 1 more.
+//! Host side of expert staging: pinned HostBuffer slots, CopyJob (three source slices copied into a slot) and the
+//! read-only mmap of the expert file (ExpertFileMap) from which expert byte ranges are read.
 
 use super::{CopyJob, Error, ExpertFileMap, HostBuffer, Result, WorkerSlot, c_void};
 

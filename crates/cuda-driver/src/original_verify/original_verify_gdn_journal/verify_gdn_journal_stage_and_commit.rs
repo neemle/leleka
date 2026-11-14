@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyGdnJournal`: `capture_layer_stage`, `stage_operands`, `stage_commands`, `stage_conv_com...
-//! Methods of `FusedSpans`: `launch`. Functions: `single_command`. Defines `StageOperands`, `FusedSpans`.
+//! GDN layer stage (convolution, alpha/beta, recurrence) and the commit graph of the journal: per-layer commit and
+//! the fused 36-layer commit launch, with the affine-span checks the fused form relies on.
 
 use super::{
     Arg, Command, EPS, Error, LAYER_BYTES, OriginalCapture, OriginalGraphResources, OriginalVerifyGdnJournal,

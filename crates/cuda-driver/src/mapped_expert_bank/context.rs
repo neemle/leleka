@@ -1,5 +1,5 @@
-//! Methods of `Context`: `mapped_expert_bank`, `check_bank_inputs`, `bank_ranges`, `bank_role` and 2 more.
-//! Methods of `MappedExpertBank`: `opened`, `load_banks`. Functions: `aligned_copy_enabled`.
+//! Opening a MappedExpertBank on a Context: checks the lease and member banks, plans page ranges and the budget
+//! charge, loads the mapped driver ABI and registers each bank for a device alias; also the aligned-copy A/B switch.
 
 use super::{
     BANKS, Context, Error, LayerRole, MappedExpertBank, RegisteredBank, ResidentExpertBankLease,

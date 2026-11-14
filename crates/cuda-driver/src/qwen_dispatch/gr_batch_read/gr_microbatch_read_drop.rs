@@ -1,5 +1,4 @@
-//! Implements `Drop for GrMicrobatchRead`. Functions: `decode`.
-//! Split out of `gr_batch_read` to keep its files under the line limit.
+//! Drop of the GR micro-batch read (closes it) and the decoding of a device buffer to finite canonical f32 values.
 
 use super::{DeviceBuffer, Error, GrMicrobatchRead, Result};
 

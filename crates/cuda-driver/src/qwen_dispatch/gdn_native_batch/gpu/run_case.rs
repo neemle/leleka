@@ -1,5 +1,5 @@
-//! Functions: `run_case`, `check_case`, `push_program`, `inputs_untouched` and 8 more.
-//! Split out of `gpu` to keep its files under the line limit.
+//! Runs one complete GDN prefill program over the fixture and checks the completion, untouched inputs, the GEMM call
+//! sequence, exact dequantization, image packing and every device output against the host reference.
 
 use super::{
     C, Captured, Cell, Context, Error, Fixture, GdnBatchPrefix, GdnBatchStage, GdnNativeFormat, GdnPrefillBatch, HV,

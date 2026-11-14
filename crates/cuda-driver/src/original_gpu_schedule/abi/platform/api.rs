@@ -1,5 +1,5 @@
-//! Methods of `Api`: `load`, `stream_create`, `warm_callback_thread`, `warm_callback_thread` and 19 more.
-//! Functions: `symbol`.
+//! Driver table of the GPU schedule: dlopen of the CUDA driver and binding of every symbol (plus the optional batch
+//! copy and stream-write ones), then the stream, event, graph capture and launch calls and callback-thread warm-up.
 
 use super::{
     Api, Begin, CStr, CopyBatch, CopyH2d, End, Error, EventCall, EventCreate, EventElapsed, EventRecord, GraphCall,

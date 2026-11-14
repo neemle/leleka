@@ -1,4 +1,5 @@
-//! Unit tests of `crate`.
+//! Tests of the CUDA driver crate root: GPU-only owned read-back (original first, raw words kept), checked subspans,
+//! size and error composition, vector and matvec shape boundaries, and refusals that need no CUDA.
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn readback_source(size: usize, round: u32) -> Vec<u8> {

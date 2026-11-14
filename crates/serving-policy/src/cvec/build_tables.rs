@@ -1,5 +1,5 @@
-//! Methods of `Sums`: `new`, `add_file`, `add_tensor`, `steer_layers`. Methods of `Steering`: `new`, `steer`.
-//! Functions: `build_tables`, `layer_bounds`, `single_layer`, `tables_summary` and 4 more. Defines `Sums`, `Steering`.
+//! Builds the control-vector direction and scale tables from parsed vector files (summing scaled directions per
+//! layer, project or add mode, single-layer source) and parses the control-vector command-line values.
 
 use super::{Mode, Options, Tables, VectorFile, VectorTensor, strtol};
 

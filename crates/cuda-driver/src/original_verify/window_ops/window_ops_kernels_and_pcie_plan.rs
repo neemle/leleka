@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyWindowOps`: `capture_finite_verdict`, `plan_copy_addresses`, `wait_plan_glue`, `copy_hi...
-//! Implements `WindowOps for OriginalVerifyWindowOps`. Functions: `pcie_fetch_launch`, `pcie_rebase_command`.
+//! The WindowOps implementation that turns each window step (embed, GR, projections, GDN, QSA, router, experts, PCIe
+//! staging, combine, head) into recorded launches, plus the finite-verdict capture and PCIe fetch helpers.
 
 use super::side_qsa_branches::QsaSideLayer;
 use super::{

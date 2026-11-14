@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaMappedPrefix`: `next_position`, `owner_id`, `validate_retained`.
-//! Methods of `OriginalQsaMappedAppend`: `rows`, `first_position`, `prefix_after`, `final_prefix`.
+//! Prefix lineage of the mapped K/V journal: prefix and append receipts, rollback, accept, reset, window publication,
+//! conversion from QsaPromptKv, close, and the side-stream prefetch of the layer prefix copy.
 
 use super::{
     Cell, Context, Coverage, Error, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalQsaMappedAppend,

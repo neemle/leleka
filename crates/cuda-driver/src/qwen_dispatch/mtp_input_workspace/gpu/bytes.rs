@@ -1,5 +1,5 @@
-//! Functions: `bytes`, `upload`, `read`, `full_finite` and 13 more. Defines `Step`.
-//! Split out of `gpu` to keep its files under the line limit.
+//! Fixtures and the original reference of the MTP input GPU test: byte helpers, inputs, comparison and refusal
+//! checks, the independent scalar sequence of norms, projections and broadcast, and the queued candidate readback.
 
 use super::{
     Context, DenseFormat, DeviceBuffer, Error, MtpInputCompletion, MtpInputRefusal, MtpInputWorkspace, Numeric,

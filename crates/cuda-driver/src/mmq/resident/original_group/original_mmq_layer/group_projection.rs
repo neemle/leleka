@@ -1,5 +1,5 @@
-//! Methods of `OriginalMmqLayer`: `project`, `project_plan`, `project_kernels`, `project_grid` and 11 more.
-//! Defines `ProjectPlan`, `ProjectHandles`.
+//! Grouped projection of OriginalMmqLayer: plans the gate/up and down launches (kernels, stream-k grid, fixup),
+//! builds their arguments, runs the group (projection, SwiGLU, hidden quantize) and arbitrates finite status.
 
 use super::{
     BOUNDS, D, Error, FiniteScan, GU, H, HQ, IDENTITY, Layout, MmqFormat, OriginalGroupBank, OriginalMmqLayer,

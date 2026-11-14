@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the bulk reader: every strategy returns identical bytes for aligned and ragged spans, blocks cover the span
+//! exactly once, bad spans and sink errors fail, a short file is UnexpectedEof, and env overrides apply.
 
 use super::*;
 use std::io::Write;

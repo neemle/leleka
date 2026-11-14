@@ -1,5 +1,5 @@
-//! Groups the submodules `mmq_workspace_bring_up`, `mmq_workspace_gate_up_chunk_close`, `projection_plan`.
-//! Split out of `resident` to keep its files under the line limit.
+//! Module root of the resident MmqWorkspace: shared imports for its bring-up, gate/up chunk and projection-plan
+//! files, each of which owns one phase of the workspace lifecycle.
 
 use super::{
     CHUNK, Context, DOWN, DeviceBuffer, Error, GATE, GROUP, HIDDEN, INPUT, Layout, MmqChunkActivation, MmqExperiment,

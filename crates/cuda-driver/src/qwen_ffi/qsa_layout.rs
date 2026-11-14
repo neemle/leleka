@@ -1,5 +1,5 @@
-//! Functions: `qsa_layout`, `check_qsa_value`, `qsa_geometry`, `qsa_plain_geometry` and 5 more. Defines `QsaGeometry`.
-//! Split out of `qwen_ffi` to keep its files under the line limit.
+//! Fixed launch layouts of the QSA kernels (extents set by position or selected width) and of the PLE, MoE, GDN ones.
+//! Every size and grid is a closed constant or a bounded function of one scalar, never a caller-supplied geometry.
 
 use super::{Error, Layout, Operation, QSA_OPERATIONS, Result};
 

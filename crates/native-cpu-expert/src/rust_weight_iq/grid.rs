@@ -1,5 +1,5 @@
-//! Methods of `Grid`: `resolve_one`, `best_neighbor`.
-//! Functions: `point_error`, `abs_max`, `split_levels`, `flip_levels` and 8 more. Defines `Iq1Fit`.
+//! IQ1_S block quantizer (split search over sorted values, scale refit, packed scales and group heads) with the
+//! Grid point resolution (resolve_one, best_neighbor) and the level helpers it shares with IQ1_M.
 
 use super::alloc::{sum_sq, weights};
 use super::{Error, Grid, Pair, Result, XM, XP, nearest, pairs, put_h};

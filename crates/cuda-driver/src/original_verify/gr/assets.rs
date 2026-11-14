@@ -1,5 +1,5 @@
-//! Methods of `GrVariant`: `from_env_value`. Methods of `GrConfig`: `from_device`, `query`, `down_entry`.
-//! Functions: `assets`, `cap_to_optin`, `shared_attributes`, `tiled_down_geometry` and 6 more.
+//! Assets and per-device configuration of the GR (hyper-connection read/write) kernel family: variant choice from the
+//! environment, shared-memory attributes, tiled down geometry, row checks and the argument-word helpers.
 
 use super::{
     ARGS_WORDS, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, ATTR_MAX_SHARED_PER_BLOCK,

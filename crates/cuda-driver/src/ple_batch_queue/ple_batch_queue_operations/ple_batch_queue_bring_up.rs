@@ -1,5 +1,6 @@
-//! Methods of `PleBatchQueue`: `new`, `new_capacity`, `init_resources`, `load_modules` and 9 more.
-//! Functions: `batch_sizes`, `check_required`.
+//! Bring-up and invariants of the PLE batch queue: sizes its 15 device buffers for a row capacity, checks the memory
+//! budget, loads the pack and batch kernel modules, and validates that buffers and weights belong to the context, have
+//! the right size and do not overlap.
 
 use super::{
     BufferHandle, Context, DeviceBuffer, ENTRIES, Error, KernelModule, PACK_ENTRIES, PLE_BATCH_QUEUE_BYTES,

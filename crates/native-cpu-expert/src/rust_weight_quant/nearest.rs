@@ -1,5 +1,5 @@
-//! Methods of `Search`: `new`, `record`, `factors`, `steps`. `impl Qkx`.
-//! Functions: `nearest`, `put_h`, `h`, `sum_sq` and 15 more. Defines `Search`, `QxStart`, `Qkx` and 2 more.
+//! Shared numeric core of the K-quant searches: round-to-nearest, half-float store/load, the per-block Search
+//! record, and the least-squares scale searches qx, q3 and qkx (with its parameter set) used by all quantizers.
 
 use super::{EPS, half, half_rn};
 

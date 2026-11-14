@@ -1,5 +1,5 @@
-//! Methods of `Context`: `gr_native_batch`, `gr_native_prompt_batch`. Functions: `encode`, `decode`.
-//! Split out of `gr_native_batch` to keep its files under the line limit.
+//! Context constructors of the native GR batch (decode and prompt-sized variants) and the f32 byte encode and
+//! finite-checked decode helpers.
 
 use super::{Context, DeviceBuffer, Error, GrNativeBatch, GrNativeProfile, Result};
 

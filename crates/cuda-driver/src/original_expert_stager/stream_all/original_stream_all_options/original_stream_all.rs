@@ -1,5 +1,5 @@
-//! Methods of `OriginalStreamAll`: `issue_inline`, `healthy`, `give_back`, `release_unused` and 5 more.
-//! Implements `Drop for OriginalStreamAll`.
+//! The live stream-all scope: inline or threaded issue of copy jobs, health checks, releasing unused experts to the
+//! copy/used event ring, consume_layer for producers, issuer join, cleanup, and a Drop that retains owners on failure.
 
 use super::{
     BufferHandle, Entry, Error, ORIGINAL_MMQ_GROUP, Ordering, OriginalGpuStream, OriginalStreamAll,

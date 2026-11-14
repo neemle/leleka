@@ -1,5 +1,5 @@
-//! Methods of `SharedGuKind`: `index`, `weight_bytes`. Methods of `SharedDownKind`: `index`, `weight_bytes`.
-//! Split out of `qwen_shared_tail` to keep its files under the line limit.
+//! Per-kind constants of the shared-expert weights (index and byte size of each gate/up and down format),
+//! the accessors of a finished shared-tail run, and the context method that creates the workspace.
 
 use super::{
     Context, Result, SharedDownKind, SharedExpertWorkspace, SharedGuKind, SharedTailCompletion, SharedTailRefusal,

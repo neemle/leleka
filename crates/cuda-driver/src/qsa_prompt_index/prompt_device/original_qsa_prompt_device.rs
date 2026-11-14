@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaPromptDevice`: `device_bytes`, `new`, `is_failed`, `allocated_bytes` and 2 more.
-//! Split out of `prompt_device` to keep its files under the line limit.
+//! Construction and admission of the Original QSA prompt device: device byte budget for a capacity, resource
+//! allocation, ownership checks of weight buffers, and the admission that all spans are disjoint.
 
 use super::device_phases::{check_assets, index_for};
 use super::{

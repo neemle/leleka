@@ -1,5 +1,5 @@
-//! Functions: `bytes_of`, `words_of`, `halves_of`, `f16_bits` and 15 more. Defines `Projections`.
-//! Split out of `gpu` to keep its files under the line limit.
+//! Host-side numerics of the GDN prefill GPU smoke test: byte/word/half conversions, FP16/BF16 rounding, Q8_0 blocks,
+//! deterministic input patterns, and the host reference of every original kernel (gates, conv, L2, recurrence, norm).
 
 use super::{C, EPS, HISTORY_WORDS, HV, HostInputs, Q8_0_BLOCK, Reference, S, ZV};
 

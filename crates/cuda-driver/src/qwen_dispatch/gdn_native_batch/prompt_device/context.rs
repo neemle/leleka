@@ -1,5 +1,4 @@
-//! Methods of `Context`: `original_gdn_prompt_device`, `original_gdn_prompt_device_with`.
-//! Split out of `prompt_device` to keep its files under the line limit.
+//! Context constructors of the original GDN prompt device: default options or operator-supplied GdnPromptOptions.
 
 use super::{Context, GdnPromptOptions, OriginalGdnPromptDevice, Result};
 

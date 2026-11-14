@@ -1,5 +1,5 @@
-//! Functions: `plan_hc_read`, `hc_read_of_rows`, `hc_read_rows`, `hc_read_norm` and 9 more.
-//! Split out of `gr` to keep its files under the line limit.
+//! Planner of the GR read launches (norm, down, up) per window half, the final residual write of the last layer
+//! and the per-token head mix. Picks tiled, buffered or fused down kernels by card limits.
 
 use super::{
     A, ArenaMap, Bf16GemvExtents, D, DOWN_BLOCKS, E_NORM, E_SPLIT, E_UP, EPS, Error, GR_FUSED, GR_NORM, GR_POST,

@@ -1,5 +1,5 @@
-//! Methods of `Context`: `unload_projections`, `unload_projection_slot`, `unload_q5_kernels`, `unload_q6_kernels` an...
-//! Methods of `CurrentGuard`: `finish`, `restore`. Implements `Drop for Context`, `Drop for CurrentGuard`.
+//! Teardown of Context: unloading every cached kernel module in a fixed order, close / destroy of the CUDA context,
+//! and the Drop impls of Context and CurrentGuard that restore the previously current context.
 
 use super::{Context, CurrentGuard, Error, FixedOperation, ProjectionKernels, Rc, Result, combine};
 

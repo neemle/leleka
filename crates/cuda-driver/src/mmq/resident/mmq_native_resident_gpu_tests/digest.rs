@@ -1,5 +1,5 @@
-//! Functions: `digest`, `read`, `parse_pins`, `read_pinned` and 10 more.
-//! Split out of `mmq_native_resident_gpu_tests` to keep its files under the line limit.
+//! Fixture and measurement helpers of the native resident MMQ GPU tests: reads the pinned fixture files by
+//! manifest size and sha256, moves buffers to and from the device, and reports error metrics between two outputs.
 
 use super::{
     BTreeMap, Context, DeviceBuffer, MetadataExt, OpenOptions, OpenOptionsExt, Path, PathBuf, Read, Write, finite_f32,

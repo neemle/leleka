@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaResidentIndex`: `restore_private`, `checkpoint_ranges`, `placed`, `reset` and 16 more.
-//! Implements `Drop for Placement`, `Drop for OriginalQsaResidentIndex`. Defines `Placement`.
+//! Restore, reset and close of the resident QSA index, the window-state read/write used to undo a verifier window,
+//! and the prefix-cache export/import of pooled key rows plus a checkpoint tail (Placement swaps in the image).
 
 use super::original_qsa_resident_index::poison_unless_host_allocation;
 use super::{

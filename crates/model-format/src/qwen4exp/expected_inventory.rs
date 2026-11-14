@@ -1,5 +1,5 @@
-//! Functions: `expert_roles`, `expected_tensor`, `expected_inventory`, `push_layer`. Defines `LayerEntry`.
-//! Split out of `qwen4exp` to keep its files under the line limit.
+//! The closed inventory of tensors a Qwen4Exp artifact must hold: per-layer common, full-attention, linear-attention
+//! and layer-1 PLE tensors with their names, dimensions and pinned GGUF kinds, plus the routed-expert roles.
 
 use super::{ExpectedTensor, GlobalRole, LayerRole, TensorRole};
 

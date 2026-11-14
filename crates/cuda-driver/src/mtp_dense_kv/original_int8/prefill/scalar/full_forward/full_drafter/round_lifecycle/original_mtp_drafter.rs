@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpDrafter`: `loaded_max_t`, `loaded_coupled`, `idle_public`, `plan_public_prefill` and 12 more.
-//! Functions: `resume_copies`, `fill_public_records`.
+//! Public (crate-level) lifecycle of a loaded OriginalMtpDrafter: idle, public prefill planning, KV resume copies
+//! from the host pools, and the array-based draft_public / draft_first_public adapters over the graph executor.
 
 use super::{
     CompletedOriginalMtpDraft, DraftSettings, Error, FM, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW,

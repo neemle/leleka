@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the KV cache CPU twin: Q4 round trip within half a step in the rotated domain, the streaming write rule
+//! (host always, VRAM only when resident), K8V4 composition, and refusal of fp16 and bad geometry.
 
 use super::*;
 use crate::fwht;

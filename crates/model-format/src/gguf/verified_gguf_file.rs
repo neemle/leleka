@@ -1,5 +1,5 @@
-//! Methods of `VerifiedGgufFile`: `open`, `index`, `duplicate_descriptor`, `artifact_sha256` and 10 more.
-//! Functions: `verify_digest`, `record_stamp`.
+//! VerifiedGgufFile: opens a GGUF against its expected sha256 (with a verification stamp shortcut), keeps the
+//! descriptor and strict index, and serves metadata snapshots, bounded tensor streams, owned reads and tensor hashes.
 
 use super::{
     Digest, File, MetadataSnapshot, Path, QWEN4EXP_BINDING_KEYS, Result, Sha256, TensorIndex, TokenizerMetadata,

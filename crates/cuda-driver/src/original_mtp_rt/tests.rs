@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the MTP runtime pack readers: index parsing, extent and finiteness checks, expert streaming error order,
+//! and refusal of symlinked files; submodules hold the cases.
 
 use super::fixtures::*;
 use super::*;

@@ -1,5 +1,5 @@
-//! Methods of `Context`: `gdn_step_from_products_f32`, `admit_gdn_step`, `gdn_out_norm_f32`, `qwen_route_top10` and ...
-//! Split out of `context` to keep its files under the line limit.
+//! Context entry points for the fixed GDN step, GDN output norm, top-10 expert router and BF16 projection kernels.
+//! Also holds the shared qwen_call admission-and-launch helper and the unload of the Qwen kernel set.
 
 use super::fixed_operands::{GdnGates, GdnOutNormInput, GdnStepProducts, GdnStepResult};
 use super::{

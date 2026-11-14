@@ -1,4 +1,4 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the window recorder call order with a logging WindowOps: layer sequences, rings, flags and split windows.
 
 use super::*;
 

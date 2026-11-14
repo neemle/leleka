@@ -1,5 +1,5 @@
-//! Methods of `Context`: `project_routed_gate_up_prepared_weight`, `prepared_scratch`, `gate_up_prepared_shape`, `ga...
-//! Split out of `crate` to keep its files under the line limit.
+//! Admission of projection launches on a Context: owner, shape, alias and temporary-budget checks for the prepared
+//! routed gate/up Q8 path, the native-weight projections and the Q5_K / Q6_K matvec before any native mutation.
 
 use super::{
     Context, DeviceBuffer, Error, NativeWeights, ProjectionKind, ProjectionShape, ProjectionSpec, Q5KProjectionShape,

@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpFullForward`: `prefix_commands`.
-//! Split out of `full_forward_prefix_program` to keep its files under the line limit.
+//! Builds the full=true T1 prefix command list of the draft step from the retained model roles; it only records
+//! commands and launches nothing. Its row, part and embedding helpers are the prefix_parts and prefix_rows submodules.
 
 use super::{
     Arg, BufferHandle, DeviceBuffer, DraftKvPolicy, EmbeddingKind, Error, LaunchShape, MTP_ORIGINAL_MAX_CELLS,

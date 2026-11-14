@@ -1,5 +1,5 @@
-//! Functions: `stream_k_off`, `marker_files_present`, `forced_sms`, `chunk_drain` and 10 more.
-//! Split out of `arch_ptx` to keep its files under the line limit.
+//! Run-time policy of the per-architecture PTX layer: the stream-K on/off switch (env vars and marker files), the
+//! forced SM count and chunk-drain diagnostics, the compute-capability gates, and the sm_86 companion image lookup.
 
 use super::STREAM_K_AVOIDED;
 #[cfg(feature = "sm86")]

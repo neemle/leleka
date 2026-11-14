@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpPrefill`: `record`, `record_call`, `admit`, `fallback_for` and 16 more.
-//! Functions: `weight_refs`.
+//! Entry point of the original MTP prefill: records the draft KV of a row range into the draft ring, admitting the
+//! call, staging weights with disjointness proofs, walking the blocks, and reading back the changed pages.
 
 use super::{
     Admit, AppendBlock, Block, BufferHandle, Call, CompletedDraftKv, DeviceBuffer, DraftKvFallback, DraftKvOutcome,

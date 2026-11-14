@@ -1,5 +1,5 @@
-//! Methods of `OriginalMoePromptLayer`: `experts`, `counts`, `metadata_bytes`, `execute_original_copy_ring` and 8 more.
-//! Implements `Drop for OriginalMoePromptDevice`. Functions: `source_in_layer`.
+//! Per-layer MoE prompt execution (OriginalMoePromptLayer): route order and counts, the copy-ring, MMQ and stream-all
+//! expert executions, the slot-table upload and weighted combine finish; also Drop for OriginalMoePromptDevice.
 
 use super::{
     A, BufferHandle, Command, Error, ExpertStreamLayer, MappedExpertBank, MmqWorkspace, NativeBatchWorkspace,

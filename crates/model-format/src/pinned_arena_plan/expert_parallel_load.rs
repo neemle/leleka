@@ -1,5 +1,5 @@
-//! Methods of `LoadShared`: `fill`.
-//! Functions: `load_experts`, `load_experts_ranges`, `load_failure`, `carve_windows` and 4 more.
+//! Parallel expert load into a destination buffer: disjoint per-layer windows carved from the caller's ranges,
+//! worker threads reading chunks by positional reads, and a per-layer FNV-1a checksum; a short read is an error.
 
 use super::{ExpertLayout, FNV_SEED, LoadStats, ReadPlan, fnv1a64};
 

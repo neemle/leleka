@@ -1,5 +1,5 @@
-//! Methods of `OriginalExpertCache`: `fill_file_slot_queued`, `check_file_queue`, `digest_conflict`, `owner_mismatch...
-//! Split out of `original_expert_cache_methods` to keep its files under the line limit.
+//! Expert cache: fills of a slot from a file-backed expert blob, queued or blocking, with the source-digest and
+//! owner checks, host-byte accounting of pending fills, read-back verification of a slot and the queue sync.
 
 use super::{
     Error, MappedExpertBank, OriginalExpertCache, Rc, ResidentExpertBankSpan, Result, RetainedFill, State, api,

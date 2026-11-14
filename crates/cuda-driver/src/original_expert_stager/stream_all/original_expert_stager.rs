@@ -1,5 +1,5 @@
-//! Methods of `OriginalExpertStager`: `run_stream_all_forward`, `admit_forward`, `check_forward_caps`.
-//! Methods of `OriginalStreamAllForward`: `settle`, `validate_rows`, `with_compute`, `consume_layer` and 1 more.
+//! Forward variant of the stream-all transport: run_stream_all_forward admits host and cache costs for layers
+//! first..end, gives a consumer the forward scope and settles its rows; also consume_layer and its grouped form.
 
 use super::{
     BufferHandle, Entry, Error, GPU_RING_MAX, HEADROOM, Issuer, JoinHandle, MAX_JOBS, META_CAP, OriginalExpertStager,

@@ -1,5 +1,5 @@
-//! Functions: `direction_layer`, `add_scaled`, `add_file`, `steer_row` and 13 more. Defines `CvecRows`.
-//! Split out of `cvec` to keep its files under the line limit.
+//! Control-vector loading and application: sums the scaled per-layer directions of GGUF files into project/add tables,
+//! and a literal twin of the cvec_apply kernel on the residual rows (warp butterfly sums, pending FFN write, steering).
 
 use super::{CvecError, CvecMode, CvecOptions, CvecTables, MAXK, THREADS, parse_gguf};
 

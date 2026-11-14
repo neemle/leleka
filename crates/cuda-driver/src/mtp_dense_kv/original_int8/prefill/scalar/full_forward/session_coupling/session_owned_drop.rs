@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpSessionRopePlan`: `capture`.
-//! Implements `Drop for SessionOwned`, `Sealed for OriginalMtpSessionRopePlan` and 1 more.
+//! Teardown and graph capture of the session rope: Drop of SessionOwned (module close, leak on poison), and the capture
+//! of OriginalMtpSessionRopePlan into a graph, with the sealed-asset probe.
 
 use super::{
     Context, Error, LaunchShape, OriginalCapture, OriginalGraphResources, OriginalMtpRopeForm,

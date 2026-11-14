@@ -1,5 +1,5 @@
-//! Methods of `CpuPool`: `new`, `workers`, `charged_bytes`, `admit` and 1 more. Methods of `PendingBatch`: `join`.
-//! Implements `Drop for PendingBatch`, `Drop for CpuPool`. Functions: `actor_main`, `serve`.
+//! CpuPool: a single actor thread that owns the native expert pool and serves one batch of prepared jobs at a time
+//! over channels; PendingBatch joins the result, and either type's drop drains or stops the native workers safely.
 
 use super::{
     CompletedJob, CpuPool, Error, MAX_BATCH_BYTES, MAX_JOBS, PendingBatch, PhantomData, PreparedJob, Result, ffi, mpsc,

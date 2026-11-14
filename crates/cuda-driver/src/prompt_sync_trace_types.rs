@@ -1,5 +1,5 @@
-//! Defines `PromptSyncTrace`, `Driver`, `Device` and 8 more.
-//! PromptSyncTrace, Error, Result, Bf16ProjectionShape, Driver, Device ....
+//! Core handle types of the CUDA driver crate: Driver, Device, Context (budget, poison flag, per-context kernel slots),
+//! the fixed-kernel selectors, the projection shape record and the PromptSyncTrace bring-up guard.
 
 use super::{Cell, DeviceBuffer, Rc, RefCell, experimental, ffi, kar_decode_levels, original_verify, qwen_dispatch};
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]

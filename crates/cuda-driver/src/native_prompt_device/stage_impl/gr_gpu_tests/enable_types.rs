@@ -1,5 +1,5 @@
-//! Defines `Rng`, `Launch`.
-//! ENABLE, Rng, Launch.
+//! Shared test types of the GR GPU proofs: the LELEKA_PREFILL_STAGE_GPU switch that enables them, the xorshift
+//! random generator (Rng) that makes their inputs reproducible, and the Launch tuple describing one kernel launch.
 
 use super::{A, KernelModule};
 

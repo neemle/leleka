@@ -1,5 +1,5 @@
-//! Functions: `q4_k_native_indices_fit`, `q4_k_last_signed_byte_offset`, `bounded_projection_size`, `check_projectio...
-//! Split out of `crate` to keep its files under the line limit.
+//! Host-side shape admission of dense Q4_K and generic projections and of Q5_K: byte sizes, quantizer and projection
+//! grids, the signed 32-bit offset limit of the Q4_K PTX, and the alias/extent checks of the three buffers.
 
 use super::{DenseFormat, Error, ProjectionKind, ProjectionShape, ProjectionSpec, Q5KShape, Result, ffi, valid_size};
 

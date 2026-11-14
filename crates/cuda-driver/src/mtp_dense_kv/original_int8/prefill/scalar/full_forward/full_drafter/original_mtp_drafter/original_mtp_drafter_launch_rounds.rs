@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpDrafter`: `launch_inner`, `launch_prepare`, `launch_record`, `launch_enqueue` and 9 more.
-//! Split out of `original_mtp_drafter` to keep its files under the line limit.
+//! Launching half of an MTP draft: admits the request against the ring and prior state, stages the first residual,
+//! records the round graph once and enqueues it on the draft stream; launch_inner leaves the draft in flight.
 
 use super::{
     AcceptedWindow, AdmittedRound, Context, DirectVerifierRows, DraftRoundRequest, DraftSampling, DraftTarget, Error,

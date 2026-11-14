@@ -1,5 +1,5 @@
-//! Methods of `GrMicrobatchRead`: `read`, `micro_kernels_guarded`, `micro_enqueue`, `micro_complete` and 6 more.
-//! Defines `MicroKernels`.
+//! The read of the GR micro-batch: per row the six GR kernels each followed by a finite scan, enqueued, fenced and
+//! settled so an earlier numerical refusal wins over a later enqueue failure; products are decoded on success.
 
 use super::{
     Arguments, DeviceBuffer, Error, FixedKernel, GrMicroValues, GrMicrobatchRead, OPS, Result, SIZES, STAGES, combine,

@@ -1,5 +1,5 @@
-//! Functions: `block`, `q2k`, `q3k`, `q45k` and 4 more.
-//! the K-quant and ternary block formats.
+//! Scalar block dequantizers of the K-quant (Q2_K to Q6_K) and ternary (TQ1, TQ2) formats, used as the exact
+//! float oracle of the benchmark; each follows the pinned GGML to_float code, apart from quantized dot accumulation.
 use super::{h, k4, six};
 use crate::rust_ggml::Kind;
 pub(super) fn block(kind: Kind, x: &[u8], y: &mut [f32]) {

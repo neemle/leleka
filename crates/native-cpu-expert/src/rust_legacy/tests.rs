@@ -1,4 +1,5 @@
-//! Unit tests of `rust_legacy`.
+//! Pins the legacy row leaves: rows longer than the 40-block activation are refused before any load, and the
+//! row256 correction is one fused multiply-add, as in the pinned C++ reference.
 
 use super::*;
 use std::panic::{AssertUnwindSafe, catch_unwind};

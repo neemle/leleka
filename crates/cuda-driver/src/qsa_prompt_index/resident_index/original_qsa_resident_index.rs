@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaResidentIndex`: `device_bytes`, `new`, `empty`, `init_image` and 19 more.
-//! Functions: `poison_unless_host_allocation`.
+//! The OriginalQsaResidentIndex owner: allocates and zero-fills its device image, validates context and checkpoints,
+//! takes checkpoints (also several fenced at once) from a pooled buffer, and restores one.
 
 use super::{
     CHECKPOINT_BYTES, Cell, Context, Coverage, DeviceBuffer, Error, NativeBatchWorkspace, Origin,

@@ -1,5 +1,5 @@
-//! Methods of `RoutedMoeSourceScope`: `retarget`, `role`, `tensor`, `validate_descriptor` and 4 more.
-//! Functions: `matrix_shape`, `layer_matrix_shape`, `global_matrix_shape`, `plan_stream_rows` and 1 more.
+//! Whole-matrix streaming plan: a span of more than 64 rows is admitted only as one complete, known matrix
+//! shape (table of role shapes), plus the byte-span arithmetic; also the scoped routed-MoE source loan for one expert.
 
 use super::{
     BindingError, GlobalRole, LayerRole, ResidentExpertBankSpan, ResolvedTensor, RoutedMoeSourceScope, TensorRole, io,

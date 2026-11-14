@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpFullForward`: `gr_weight`, `final_gr`, `final_gr_native`, `final_gr_native_tail` and 4 more.
-//! Split out of `matrix_vector_buffers_and_shape` to keep its files under the line limit.
+//! Command recording for the final GR block of the MTP draft step: the native fused path, or the staged path of
+//! norm, 320-column projection, 1280-column projection and 4-way reduction kernels.
 
 use super::{
     Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape, OriginalMtpFullForward,

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of control vectors: GGUF parsing (layer 0 and layers past the model ignored), project and add modes, single-
+//! layer sources, rejections, steering of the residual streams, the pending FFN write and the warp reduction tree.
 
 use super::*;
 

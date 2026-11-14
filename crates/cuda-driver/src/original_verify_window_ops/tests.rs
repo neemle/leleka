@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the window asset and layout bookkeeping: graph out-of-memory naming, sealed and unique window assets,
+//! and the expert layout bounds.
 
 use super::*;
 

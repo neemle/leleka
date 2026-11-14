@@ -1,5 +1,5 @@
-//! Methods of `Ring`: `gather`, `gather_streamed`, `gather_slot`, `check_gather_destination` and 10 more.
-//! Split out of `ring` to keep its files under the line limit.
+//! Gather and finish side of the copy Ring: gathers a staged expert slot into the group bank on the compute stream,
+//! records the slot as used, releases a layer stream entry, and copies status words after both streams drain.
 
 use super::{Command, DeviceBuffer, Error, GatherDest, MmqFormat, OriginalGpuStream, Result, Ring, combine, ffi};
 use crate::ring_prefetch::RingRefusal;

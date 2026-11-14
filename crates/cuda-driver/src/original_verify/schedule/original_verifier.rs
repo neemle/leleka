@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifier`: `run`, `commit`, `commit_after_stage`, `complete_commit_sync`.
-//! Split out of `schedule` to keep its files under the line limit.
+//! Run and commit entry points of OriginalVerifier: run executes the cached window graph with the CPU/GPU split,
+//! commit stages the accepted rows and launches the commit graph, asynchronously or drained.
 
 use super::{
     Error, NativeHeadSampling, OriginalGpuStream, OriginalNativeHeadGraphResources, OriginalVerifier,

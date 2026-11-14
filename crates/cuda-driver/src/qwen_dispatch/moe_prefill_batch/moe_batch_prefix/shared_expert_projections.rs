@@ -1,5 +1,5 @@
-//! Methods of `MoeBatchPrefix`: `project_native`, `push_dequant`, `shared_gate`, `shared_up` and 4 more.
-//! Defines `NativeProjection`, `ProjectionOperands`.
+//! Shared-expert stages of the MoE batch prefix: native dequantize-then-GEMM projections (gate, up, down), the SwiGLU
+//! pair, the shared scalar gate, and the optional combine kernel, each followed by its finite scan.
 
 use super::{
     Command, DeviceBuffer, Error, F16, F32, FF, GdnNativeFormat, GemmShape, MoeBatchPrefix, MoeBatchStage, MoeKernel,

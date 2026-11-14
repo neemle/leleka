@@ -1,5 +1,5 @@
-//! Methods of `Api`: `copy_h2d`, `copy_h2d_many`, `copy_h2d_batched`, `can_write_u32` and 3 more.
-//! Split out of `platform` to keep its files under the line limit.
+//! Asynchronous host-to-device copies of the GPU schedule (single, grouped or one cuMemcpyBatchAsync) and the stream
+//! writes or host callbacks that raise a ring flag after the copies, with fallback once the driver refuses a call.
 
 use super::{Api, BatchAttributes, CopyBatch, Error, Handle, Raise, Result, check, raise_after_copies};
 

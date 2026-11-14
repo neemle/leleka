@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptKv`: `append_bounded`, `close`, `close_inner`, `close_mapped` and 1 more.
-//! Split out of `staged_append` to keep its files under the line limit.
+//! Bounded append of QSA K/V through a stage, and the close of the owner including the pinned host mapping, which is
+//! retained instead of freed when a poisoned context cannot prove DMA completion.
 
 use super::{
     CompletedQsaKvAppend, Error, MappedAllocation, NativeBatchWorkspace, QsaKvInputs, QsaPromptKv, Result,

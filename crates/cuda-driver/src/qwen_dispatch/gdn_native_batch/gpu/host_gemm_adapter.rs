@@ -1,5 +1,5 @@
-//! Methods of `HostGemm`: `run`, `poison_output`, `capture`. Methods of `Fixture`: `new`, `release`.
-//! Implements `GdnGemm for HostGemm`. Functions: `host_gemm`, `upload`, `read`, `mismatch`.
+//! Host stand-in for the closed cuBLAS GEMM adapter in the GDN prefill GPU smoke test (it records every call and can
+//! poison an output word), plus the Fixture of uploaded inputs and blank outputs and the buffer upload/read helpers.
 
 use super::{
     C, Context, DeviceBuffer, Error, Fixture, FixtureInputs, FixtureOutputs, GdnGemm, GdnStream, GemmShape,

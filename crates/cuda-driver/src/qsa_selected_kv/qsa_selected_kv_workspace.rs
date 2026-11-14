@@ -1,5 +1,5 @@
-//! Methods of `QsaSelectedKvWorkspace`: `new`, `admit_new`, `load`, `load_modules` and 12 more.
-//! Functions: `check_shapes`, `check_finite`, `release_buffer`, `unload_module`. Defines `SelectedLaunch`.
+//! The QsaSelectedKvWorkspace owner: sealed asset admission, buffers and modules, validation of miss and selection
+//! slots, the prepare step that scatters missed rows into cells and gathers the selection, and close.
 
 use super::{
     CELL, CELLS, Cell, Context, DeviceBuffer, Error, LAYERS, MAP, Operation, PACKED, QsaKvMisses,

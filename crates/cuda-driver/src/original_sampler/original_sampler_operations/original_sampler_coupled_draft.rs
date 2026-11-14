@@ -1,5 +1,5 @@
-//! Methods of `OriginalSampler`: `set_subset`, `stage_coupled_round`, `write_round_staging`, `launch_stage` and 11 m...
-//! Split out of `original_sampler_methods` to keep its files under the line limit.
+//! Coupled draft sampling of the Original sampler: installs the draft-head vocabulary subset, stages a round's
+//! parameters and history, and runs penalties, widest split and coupled merge for one draft logits row.
 
 use super::{Arg, DRAFTS, DeviceBuffer, Error, HIST, Launch, OriginalSampler, Result, SamplerParams, combine};
 

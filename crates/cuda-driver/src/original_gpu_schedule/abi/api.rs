@@ -1,5 +1,5 @@
-//! Methods of `Api`: `load`, `stream_create`, `stream_destroy`, `stream_sync` and 23 more.
-//! Split out of `abi` to keep its files under the line limit.
+//! Api stand-in for platforms without the CUDA driver (feature off, or not 64-bit Linux/Windows): every
+//! call returns UnsupportedPlatform, so the GPU schedule compiles everywhere and fails cleanly at load.
 
 #[cfg(not(all(
     feature = "cuda-driver",

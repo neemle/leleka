@@ -1,5 +1,5 @@
-//! Defines `Q5KShape`, `Q6KShape`, `MatvecShape` and 2 more.
-//! Q5KShape, Q6KShape, MatvecShape, CurrentGuard, DeviceBuffer.
+//! Plain records shared by the projection code: Q5_K, Q6_K and matvec shapes (byte sizes and launch grids), the
+//! CurrentGuard push/pop context guard and DeviceBuffer, the exact byte allocation borrowed from a Context.
 
 use super::{Context, PhantomData, Rc, ffi};
 

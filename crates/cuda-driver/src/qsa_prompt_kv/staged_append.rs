@@ -1,5 +1,5 @@
-//! Defines `StagedAppend`.
-//! Split out of `qsa_prompt_kv` to keep its files under the line limit.
+//! Small carrier type of an append: the stage one bounded K/V append runs on and the prior snapshot it extends;
+//! the append logic is in the submodules.
 
 use super::{
     Arg, Arguments, CompletedQsaKvAppend, Context, DeviceBuffer, Error, LaunchGeometry, MappedAllocation,

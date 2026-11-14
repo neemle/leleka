@@ -1,5 +1,5 @@
-//! Methods of `MappedExpertBank`: `retain_uncertain`, `close`.
-//! Split out of `mapped_expert_bank_methods` to keep its files under the line limit.
+//! Closing a MappedExpertBank: close() and retain_uncertain(), which poisons the context and leaks the bank's
+//! ABI and registrations when completion is uncertain, since the device may still read them.
 
 use super::{MappedExpertBank, Result};
 

@@ -1,5 +1,5 @@
-//! Methods of `MmqWorkspace`: `enable_original_expert_groups`, `enable_original_expert_group_arena`, `original_exper...
-//! Methods of `RoutePlan`: `new`.
+//! Original expert grouping API of MmqWorkspace: enables the group bank or arena-only mode, and prepares a layer by
+//! uploading routes (host or device), validating expert counts, and quantizing the Mixed rows into indexed Q8.
 
 use super::{
     BOUNDS, Error, GroupArena, IDENTITY, MmqWorkspace, OriginalGroupBank, OriginalMmqLayer, QuantizeSlots, ROW_IDS,

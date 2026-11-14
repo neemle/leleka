@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests that pin the MTP load plan: the shipped profile gives the retained ring layout byte for byte,
+//! profiles outside the closed set are refused with a reason, and bank, reserve, coupled plan, staging match.
 
 use super::*;
 

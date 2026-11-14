@@ -1,5 +1,5 @@
-//! Methods of `OriginalMmqOutput`: `copy_group_down_to_prompt`, `check_arena_destination`, `copy_expert_down_columns...
-//! Methods of `OriginalMmqLayer`: `group_down_spans`, `down_column_handles`, `check_down_destination`, `reject_down_...
+//! Output side of an original grouped MMQ layer: copies the finite Down group, or single expert columns, into the
+//! prompt Dm arena or Down slots, after proving shapes, owners, extents and non-overlap.
 
 use super::{
     Context, D, DeviceBuffer, Error, OriginalGroupBank, OriginalMmqLayer, OriginalMmqOutput, Result, combine, ffi,

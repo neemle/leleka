@@ -1,5 +1,5 @@
-//! Groups the submodules `verify_bank_and_canonical_gdn_open`, `original_verify_bank`, `physical` and 1 more.
-//! Split out of `original_verify` to keep its files under the line limit.
+//! Parent of the verify bank files: opening the bank and canonical GDN, the bank staging, its physical resources and
+//! the plan and window row accessors, with the imports they share.
 
 use super::{
     ASSET, ASSET_SHA, Arg, CANONICAL_BYTES, Canonical, Cell, Command, Context, DeviceBuffer, DeviceRef, ENTRIES, Error,

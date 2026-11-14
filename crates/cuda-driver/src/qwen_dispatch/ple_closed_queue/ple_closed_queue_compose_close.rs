@@ -1,5 +1,5 @@
-//! Methods of `PleClosedQueue`: `compose`, `close`, `close_inner`. Implements `Drop for PleClosedQueue`.
-//! Functions: `staging`, `float_staging`, `release_buffer`.
+//! Runs one closed PLE composition: checks inputs, drains the queued kernels, reads results back under the guard.
+//! Also owns closing the queue: frees the buffers and unloads the kernel module, or leaks them on a poisoned context.
 
 use super::compose_phases::ComposeHost;
 use super::{

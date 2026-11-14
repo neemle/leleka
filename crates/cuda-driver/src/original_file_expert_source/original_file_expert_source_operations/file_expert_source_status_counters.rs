@@ -1,5 +1,5 @@
-//! Methods of `OriginalFileExpertSource`: `live`, `validate_context`, `parts`, `source_digest` and 15 more.
-//! Split out of `original_file_expert_source_methods` to keep its files under the line limit.
+//! File expert source status and accounting: liveness and context checks, expert part views from the mapped file,
+//! residency and pinned-byte counters, per-layer begin, and the host metadata charge and admission of extra bytes.
 
 use super::{
     Context, Error, Exchange, GIB, LAYERS, LayerRole, META_CAP, NONE, OriginalFileExpertSource,

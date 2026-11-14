@@ -1,5 +1,5 @@
-//! Methods of `KernelPlan`: `entry`. Defines `KernelPlan`, `KernelEntry`, `AttnPasses` and 1 more.
-//! Split out of `qsa_prompt_attention` to keep its files under the line limit.
+//! Plain types that describe one QSA prompt attention launch: the kernel plan (module, entries, shared bytes), the
+//! launch target, the device addresses the three passes use, and the Runner signature; the logic lives in submodules.
 
 use super::{
     Arg, Arguments, Context, DeviceBuffer, DeviceCaps, Error, LaunchGeometry, Module, NativeBatchWorkspace,

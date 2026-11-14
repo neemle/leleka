@@ -1,5 +1,5 @@
-//! Methods of `OriginalNativeHeadRows`: `new`, `allocate_buffers`, `set_finite_verdict_in_graph`, `finite_verdict_in...
-//! Functions: `sampling_needed`.
+//! Construction and execution of OriginalNativeHeadRows (the per-T head of the verifier): buffer allocation, finite-
+//! logit verdict word, projection and greedy command build, graph capture, stream submit and selection read-back.
 
 use super::{
     Arg, Cell, Command, Context, DeviceBuffer, Error, HeadOwned, MappedAllocation, NativeHeadFlight,

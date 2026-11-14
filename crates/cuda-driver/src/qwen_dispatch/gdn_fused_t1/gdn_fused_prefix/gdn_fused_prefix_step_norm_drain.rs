@@ -1,5 +1,5 @@
-//! Methods of `GdnFusedPrefix`: `step_norm`, `step_norm_handles`, `push_step_norm`, `fetch_candidate` and 8 more.
-//! Functions: `fetched_candidate`, `candidate_words`. Defines `DrainBuffers`, `Fenced`.
+//! Second half of the fused GDN T1 program: the step-norm kernel, the request for the candidate state/history, and
+//! finish, which drains the whole prefix in one fence (statuses and candidate read back, failures poison the context).
 
 use super::{
     DeviceBuffer, Drained, Error, F32, FusedKernel, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion, GdnFusedPrefix,

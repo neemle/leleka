@@ -1,5 +1,5 @@
-//! Methods of `Arguments`: `metadata_bytes`, `new`. Methods of `Module`: `load`, `launch`, `copy`, `close`.
-//! Split out of `abi` to keep its files under the line limit.
+//! Kernel argument list (Arguments, with its metadata byte count) of the fixed-symbol MTP ABI, plus the Module stubs
+//! that refuse with UnsupportedPlatform when the CUDA driver is not built in.
 
 use super::{Arg, Arguments, Error, Result, c_void};
 

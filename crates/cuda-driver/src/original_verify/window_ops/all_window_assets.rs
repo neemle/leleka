@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyExpertLayout`: `new`, `with_role_bytes`, `blob_bytes`, `role_bytes`.
-//! Methods of `OriginalVerifyWindowResources`: `new`, `rows`, `with_projections`, `with_gr` and 4 more.
+//! Resources of a recorded verify window: the list of every sealed kernel asset, the expert layout, and the window
+//! resource bundle that attaches projections, GR, QSA and MoE bindings, loads assets before capture and serves weights.
 
 use super::{
     AssetSpec, Context, Error, GdnProjectionAddrs, GrConfig, HcHalf, MoeLayerAddrs, OriginalGraphResources,

@@ -1,5 +1,5 @@
-//! Groups the submodules `block_commands`, `kernel_commands`, `original_mtp_prefill_close` and 4 more.
-//! Split out of `prefill` to keep its files under the line limit.
+//! Root of the MTP prefill recorder: declares the submodules that record block, kernel and projection commands,
+//! walk the operands, run and settle the command list, and close the prefill.
 
 use super::{
     A, Args, BufferHandle, Cmd, CompletedDraftKv, Context, DeviceBuffer, DraftKvFallback, DraftKvOutcome,

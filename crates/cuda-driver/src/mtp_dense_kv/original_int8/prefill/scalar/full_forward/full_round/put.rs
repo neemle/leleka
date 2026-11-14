@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpFullForward`: `stage_first_residual`, `check_staging_window`, `check_first_repeat`, `insta...
-//! Methods of `OriginalMtpDraftProgram`: `uses_direct_verifier_window`.
+//! Staging of the first-round residual and verifier window for the MTP draft program: writes the mapped cell records,
+//! repeats or direct-copies the completed residual rows (cross-stream fence) and rebinds a round to the verifier bank.
 
 use super::{
     DirectVerifierRows, Error, F, LaunchShape, MTP_ORIGINAL_MAX_CELLS, MtpOriginalInt8, NativeHeadSelection,

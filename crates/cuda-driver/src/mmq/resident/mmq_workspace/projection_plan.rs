@@ -1,5 +1,5 @@
-//! Methods of `MmqWorkspace`: `finish_finite`, `finite`, `quantize`, `quantize_with_operator` and 15 more.
-//! Functions: `finite_extent`, `finite_verdict`, `finite_output_name`. Defines `StreamKLaunch`, `ProjectPlan`.
+//! Projection planning of the resident MmqWorkspace: finite-output proofs, activation quantize, plan and alias
+//! validation, the native integer and stream-k projection launches, and the gate/up chunk preparation.
 
 use super::{
     DOWN, Error, GATE, GROUP, HIDDEN, Layout, MmqChunkActivation, MmqExperiment, MmqFormat, MmqProfile, MmqWeights,

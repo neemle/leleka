@@ -1,5 +1,4 @@
-//! Items of the parent module.
-//! NATIVE_ENTRIES.
+//! NATIVE_ENTRIES: kernel entry names of the native head PTX module, in module index order.
 
 pub(super) const NATIVE_ENTRIES: &[&str] = &[
     "head_quant",

@@ -1,5 +1,5 @@
-//! Defines `Operation`, `Layout`, `Receipt` and 2 more.
-//! N, HC, H, Operation, OPERATIONS, QSA_OPERATIONS ....
+//! Core types of the Qwen FFI layer: model dimensions N, HC and H, the Operation enum with its lists,
+//! the launch Layout, the producer Receipt, the PTX Asset and PTX proof memo, and the router receipt and asset.
 
 use super::OnceLock;
 

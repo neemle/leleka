@@ -1,5 +1,5 @@
-//! Methods of `Api`: `memory_info`, `mmq_capabilities`, `load_mmq`, `mmq_function` and 56 more.
-//! Split out of `ffi` to keep its files under the line limit.
+//! Stub of the whole ffi Api (module loads, launches, memory, contexts) for builds without a usable CUDA driver:
+//! every method returns UnsupportedPlatform; the real implementation is in driver_backed.
 
 #[cfg(not(all(
     feature = "cuda-driver",

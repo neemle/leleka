@@ -1,5 +1,5 @@
-//! Methods of `Level`: `as_str`, `parse`. Methods of `Settings`: `from_env`.
-//! Implements `From for V`, `From for V` and 8 more.
+//! Log levels and settings (LELEKA_LOG_* environment), conversion of values into log fields, and the pure line
+//! formatter: redaction and capping of fields, then one JSON or text event line.
 
 use std::fmt::Write as _;
 use super::{

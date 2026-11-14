@@ -1,5 +1,5 @@
-//! Methods of `Ring`: `new`, `admitted_slots`. Functions: `schedule_serves_ring`.
-//! Split out of `ring` to keep its files under the line limit.
+//! Construction of the copy Ring: the rule that a schedule with enough slot events serves a (smaller) arena ring,
+//! with its unit tests, and the admission of the arena stage slot count.
 
 use super::{Context, Error, OriginalMmqCopySchedule, Result, Ring, RingArena, RingExperts, RingPlan, combine};
 

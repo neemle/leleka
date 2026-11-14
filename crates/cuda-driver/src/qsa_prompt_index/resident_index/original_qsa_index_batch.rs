@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaIndexBatch`: `first_position`, `rows`, `commit_prefix`, `publish` and 2 more.
-//! Implements `Drop for OriginalQsaIndexBatch`.
+//! One in-flight batch of the resident QSA index: after a verification run, commit_prefix publishes the accepted rows
+//! (restoring the start checkpoint and replaying the prefix when only some are accepted) or aborts the batch.
 
 use super::{
     Error, NativeBatchWorkspace, OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, QsaPromptIndexWorkspace, Result,

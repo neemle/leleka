@@ -1,5 +1,5 @@
-//! Methods of `ChunkStream`: `entry`, `next_layer_is`, `entry_matches`, `acquire` and 3 more.
-//! Methods of `Drain`: `index`. Implements `RingArena for OriginalDeviceGrRead`.
+//! Diagnostic switches of the copy ring (skip expert DMA, serialize ring), non-CUDA stubs of ChunkStream, the
+//! RingArena view of OriginalDeviceGrRead, and Context::original_mmq_copy_schedule, which opens its streams and events.
 
 use super::{
     Api, Context, Drain, Error, Events, OriginalEventKind, OriginalMmqCopySchedule, OriginalStreamKind, Rc, Result,

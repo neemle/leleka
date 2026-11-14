@@ -1,5 +1,5 @@
-//! Items of the parent module.
-//! Split out of `symbols` to keep its files under the line limit.
+//! The ASSETS table of the MTP full forward: each sealed PTX image of the crate with the kernel entry names it exports,
+//! indexed by the asset constants (the chain and sm120 daily modules sit last, loaded only when selected).
 
 use super::CStr;
 

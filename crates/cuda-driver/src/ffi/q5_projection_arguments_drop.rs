@@ -1,5 +1,5 @@
-//! Implements `Drop for Q5ProjectionArguments`, `Drop for MatvecArguments`.
-//! Split out of `ffi` to keep its files under the line limit.
+//! Drop of the Q5 projection and matvec argument blocks: the boxed storage is freed once, and only when the
+//! launch never started or completed; after an uncertain sync the owner is forgotten and the block leaks on purpose.
 
 use super::{MatvecArguments, Q5ProjectionArguments};
 

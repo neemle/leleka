@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the pinned/host arena boundary: write, part and overwrite stay inside the block, copy records refuse
+//! overlap, empty, null or oversize pieces, and the partial-pin cap parses a positive prefix or falls back to 24 GiB.
 
 use super::*;
 

@@ -1,5 +1,5 @@
-//! Methods of `Context`: `routed_group_workspace`.
-//! Methods of `RoutedGroupWorkspace`: `allocated_bytes`, `is_failed`, `validate`, `disjoint` and 12 more.
+//! Routed grouped-projection workspace: creation under the context budget, ownership and validation of its table,
+//! Q8 and status buffers, the gate/up and down column projections with their admission checks, and release.
 
 use super::{
     ALLOCATED_BYTES, Context, DeviceBuffer, Error, FixedKernel, FixedOperation, NativeWeights, ProjectionKind,

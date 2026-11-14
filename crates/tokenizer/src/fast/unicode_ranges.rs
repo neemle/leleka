@@ -1,5 +1,5 @@
-//! Methods of `Classes`: `new`, `flags_of`, `at`, `letters_end` and 4 more.
-//! Methods of `PairTable`: `with_capacity`, `slot`, `insert`, `get`.
+//! Character classes of the fast pre-tokenizer: Unicode letter, mark, number and space ranges flattened into an ASCII
+//! table plus sorted boundaries, the pre-token splitting rules built on them, and the open-addressing merge-pair table.
 
 use super::{Class, Classes, EMPTY, HirKind, LETTER, LETTER_OR_MARK, MARK, NUMBER, PairTable, ParserBuilder, SPACE};
 

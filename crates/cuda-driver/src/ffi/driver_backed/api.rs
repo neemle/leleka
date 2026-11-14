@@ -1,5 +1,5 @@
-//! Methods of `Api`: `memory_info`, `mmq_capabilities`, `load_mmq`, `mmq_function` and 9 more.
-//! Split out of `enabled` to keep its files under the line limit.
+//! Api calls of the real driver for the fixed-function kernels of the MMQ family: memory info, MMQ capability and
+//! shared-memory limit, IQ3 native integer, resident d4 and head-greedy module loads and launches.
 
 use super::{
     Api, CuDevice, CuResult, Error, FunctionHandle, HeadGreedyArguments, Iq3NativeIntegerArguments, MemGetInfoV2,

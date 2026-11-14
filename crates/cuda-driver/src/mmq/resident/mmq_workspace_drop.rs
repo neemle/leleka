@@ -1,5 +1,5 @@
-//! Methods of `MmqChunkActivation`: `gather_gate_up`, `gather_group`, `upload_gather_ids`, `gather_handles`.
-//! Methods of `MmqGroupActivation`: `admits`, `gate_up`, `project_swiglu`, `swiglu_hidden` and 1 more.
+//! Grouped activation flow of the resident MmqWorkspace: gather of expert rows, gate/up with SwiGLU, down
+//! projection and bounded copies of finite Down columns into ten-slot packets. Also the Drop of the workspace.
 
 use super::{
     CHUNK, DOWN, DOWN_Q8, DeviceBuffer, DownCopyHandles, Error, FiniteMmqOutput, FixedOperation, GATE, GROUP, HIDDEN,

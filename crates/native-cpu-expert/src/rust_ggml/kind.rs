@@ -1,5 +1,5 @@
-//! Methods of `Kind`: `from_original`, `original_id`, `block`, `row_bytes` and 3 more. Methods of `ActKind`: `bytes`.
-//! Functions: `alloc`, `store_f16`, `bf16_bits`, `store_bf16` and 1 more.
+//! Quantization kinds of the GGML-compatible CPU path: ids, block geometry and row sizes of each Kind, its activation
+//! encoding, and the owned f32/f16/bf16 activation storage built from float input by Activation::quantize.
 
 use super::{ActKind, Activation, Error, Kind, Result, Storage, to_half};
 

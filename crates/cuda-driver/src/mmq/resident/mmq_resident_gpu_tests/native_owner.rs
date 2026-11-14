@@ -1,5 +1,5 @@
-//! Functions: `native_owner`, `native_gate_up_owner`, `native_down_owner`, `direct` and 2 more.
-//! Split out of `mmq_resident_gpu_tests` to keep its files under the line limit.
+//! Owner-equivalence checks of the resident MMQ tests: the native dual weights (gate/up prepared and grouped,
+//! down columns) must produce the same bytes as the raw routed projections; plus the direct and gather checks.
 
 use super::{
     CHUNK, Context, DOWN, DeviceBuffer, DownColumns, Error, GATE, GROUP, INPUT, MmqWeights, MmqWorkspace, Receipt,
