@@ -1,4 +1,5 @@
-//! Moved out of kar_decode_levels.rs by the STRA-338 size pass: the single-token routed expert FFN.
+//! Single-token routed expert FFN on the GPU from KAR-packed matrices: buffer allocation and admission, the
+//! gate / up / SwiGLU / down launch sequence and the host read-back of the checked output (expert_mlp_to_host).
 
 use super::{
     Admitted, BLOCK_THREADS, Context, DeviceBuffer, ExpertShape, KarDecodeError, KarDecodeLevels, KarMatrix, Launch,

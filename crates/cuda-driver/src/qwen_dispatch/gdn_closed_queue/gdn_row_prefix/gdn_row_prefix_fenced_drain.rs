@@ -1,5 +1,5 @@
-//! Methods of `GdnRowPrefix`: `drain`, `drain_buffers`, `decoded_refusal`, `fenced` and 2 more.
-//! Functions: `fetched_history`, `history_words`. Defines `Fenced`.
+//! Final drain of a GDN row program: reset the status words, launch every queued command, read statuses and optional
+//! next history back and synchronize in one fence; failures latch the queue and poison the context.
 
 use super::{
     Drained, Error, GdnQueueStage, GdnRowPrefix, HISTORY_BYTES, Result, SLOTS, STATUS_BYTES, combine, decode_statuses,

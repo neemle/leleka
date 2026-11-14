@@ -1,5 +1,5 @@
-//! Methods of `QueuedCommand`: `launch`, `launch_projection`.
-//! Methods of `Context`: `mmq_workspace`, `native_mmq_workspace`, `native_integer_iq3_mmq_workspace`, `native_intege...
+//! The sealed PTX helper artifact of the resident MMQ path (length and sha256 checked), the queued launch commands
+//! built from it, and the Context constructors of the MMQ workspace variants (native and original formats).
 
 use super::{Context, Error, MmqWorkspace, QueuedCommand, Result, combine, original_formats_asset};
 

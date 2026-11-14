@@ -1,5 +1,5 @@
-//! Functions: `typed_bytes`, `typed`, `kq_dot`, `kq256_enabled` and 16 more.
-//! Defines `EncodedRow`, `DotRoute`, `DotPolicy` and 2 more.
+//! Kernel routing of a native expert row against up to eight activations (K-quant 256-bit env policy, IQ multi-token,
+//! IQ4_NL, generic dot) plus the explicit kq_rows, iq_rows and iq_gu_rows benchmark entries and their admission checks.
 
 use super::{Error, Kind, NativeActivation, NativeFormat, Q8K, Q8One, Q8Zero, Result, gu_multi_route};
 

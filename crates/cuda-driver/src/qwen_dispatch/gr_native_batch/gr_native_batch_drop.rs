@@ -1,5 +1,4 @@
-//! Implements `Drop for GrNativeBatch`.
-//! Split out of `gr_native_batch` to keep its files under the line limit.
+//! Drop of the native GR batch: closes it and ignores the result.
 
 use super::GrNativeBatch;
 

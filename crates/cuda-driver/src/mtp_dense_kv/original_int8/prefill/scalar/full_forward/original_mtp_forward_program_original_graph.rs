@@ -1,5 +1,4 @@
-//! Implements `Sealed for OriginalMtpForwardProgram`, `OriginalGraphResources for OriginalMtpForwardProgram`.
-//! Split out of `full_forward` to keep its files under the line limit.
+//! Marks OriginalMtpForwardProgram as a graph resource: validates its context, tail, ring, buffers and mapped owner.
 
 use super::{Context, Error, OriginalGraphResources, OriginalMtpForwardProgram, Result, checked};
 

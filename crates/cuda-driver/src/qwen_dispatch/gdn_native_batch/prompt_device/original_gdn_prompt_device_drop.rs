@@ -1,5 +1,4 @@
-//! Implements `Drop for OriginalGdnPromptDevice`.
-//! Split out of `prompt_device` to keep its files under the line limit.
+//! Drop of the original GDN prompt device: closes it and ignores the result.
 
 use super::OriginalGdnPromptDevice;
 

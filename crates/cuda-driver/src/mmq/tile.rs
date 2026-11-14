@@ -1,5 +1,5 @@
-//! Methods of `Tile`: `width`, `index`, `original`.
-//! Methods of `MmqFormat`: `index`, `entry`, `fixup_entry`, `geometry` and 2 more.
+//! Tile widths (J8..J64) and MmqFormat tables of the MMQ path: the original mul_mat_q and stream-k fixup kernel
+//! entry symbols per format and tile, format geometry, and the (adaptive) Layout of a projection for a token count.
 
 use super::{CStr, Error, Layout, MmqFormat, MmqProfile, Result, Tile};
 

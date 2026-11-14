@@ -1,5 +1,4 @@
-//! Implements `OriginalGraphResources for OriginalNativeEmbedRows`.
-//! Split out of `native_head` to keep its files under the line limit.
+//! Marks OriginalNativeEmbedRows as a graph resource by delegating context validation to it.
 
 use super::{Context, OriginalGraphResources, OriginalNativeEmbedRows, Result};
 

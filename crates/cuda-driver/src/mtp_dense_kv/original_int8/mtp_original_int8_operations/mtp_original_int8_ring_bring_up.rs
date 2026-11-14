@@ -1,5 +1,5 @@
-//! Methods of `MtpOriginalInt8`: `planned_device_bytes`, `pinned_host_bytes`, `max_snapshot_payload_bytes`, `max_sna...
-//! Functions: `kv_assets_sealed`.
+//! Bring-up of the original MTP int8 ring: byte budgets, the sealed PTX check, module loading, host mapping,
+//! pool initialisation, and the retained physical resources and status queries of an open ring.
 
 use super::{
     ATTN_ENTRIES, Cell, Context, DeviceBuffer, Error, KV_ENTRIES, MTP_ORIGINAL_PINNED_HOST_BYTES,

@@ -1,5 +1,5 @@
-//! Implements `Default for SingleScratch`. Functions: `gate_each`, `down_each`, `whole_single`.
-//! Split out of `rust_legacy` to keep its files under the line limit.
+//! Per-row callbacks of the legacy planar path (gate_each, down_each) that hand each result to a pool writer, plus
+//! whole_single, the one-token whole-expert fallback with its scratch.
 
 use super::{
     ActQ, FF, GateUpOut, MAX_ROWS, PlanarActivation, SingleScratch, act_refs, down_row, gate_up_pair,

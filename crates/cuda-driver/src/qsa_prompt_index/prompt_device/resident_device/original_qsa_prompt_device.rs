@@ -1,5 +1,5 @@
-//! Methods of `ResidentJob`: `run_index`.
-//! Methods of `OriginalQsaPromptDevice`: `prepare_resident`, `resident_bounds`, `check_resident_idle`, `admit_budget...
+//! Resident-mode prepare of the Original QSA prompt device: admits a chunk, projects it, runs the index program in the
+//! private resident image and rolls it back to the checkpoint on failure; also the resident selection accessors.
 
 use super::{
     ArenaRows, CAP, Context, DeviceBuffer, Error, IndexProgramSpans, NativeBatchWorkspace, OriginalDeviceGrRead,

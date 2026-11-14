@@ -1,5 +1,5 @@
-//! Methods of `Api`: `launch_qwen`, `load`, `resolve`, `load_q6_batch_preview` and 4 more.
-//! Functions: `is_projection_family`.
+//! Loads libcuda.so.1 and resolves the sixteen fixed driver symbols into the Api (dlopen, no CUDA toolkit needed),
+//! plus the fixed-operation and Q6 batch module loads, function lookup and the launch_qwen entry point.
 
 use super::{
     Api, COMMON_QUANTIZER_PTX, ContextCreateV2, ContextDestroyV2, ContextPopCurrentV2, ContextPushCurrentV2,

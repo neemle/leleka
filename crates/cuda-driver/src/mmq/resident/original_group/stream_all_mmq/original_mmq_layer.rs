@@ -1,5 +1,5 @@
-//! Methods of `OriginalMmqLayer`: `enqueue_global_group`, `enqueue_zeroes`, `enqueue_hidden_checks`, `enqueue_hidden...
-//! Split out of `stream_all_mmq` to keep its files under the line limit.
+//! Stream-all execution on OriginalMmqLayer: enqueues the per-group zeroing, gate/up, SwiGLU, hidden quantize and
+//! down launches with finite scans, then drains the stream and arbitrates the four status words per group.
 
 use super::{
     Command, D, Error, GU, H, HQ, MmqFormat, OriginalGpuStream, OriginalGroupBank, OriginalMmqLayer,

@@ -1,5 +1,5 @@
-//! Methods of `Qwen4ExpArtifact`: `resident_expert_bank_lease`, `resident_expert_bank_member`.
-//! Methods of `ResidentExpertBankSpan`: `bytes`, `offset`, `expert`, `role` and 3 more. Functions: `bank_directory_ok`.
+//! Read-only lease on the resident expert banks: Qwen4ExpArtifact hands out a ResidentExpertBankLease or member
+//! after rechecking the catalog and source, and ResidentExpertBankSpan exposes one expert's bytes and role.
 
 use super::{
     BANKS, BindingError, LayerRole, Qwen4ExpArtifact, Rc, ResidentExpertBank, ResidentExpertBankLease,

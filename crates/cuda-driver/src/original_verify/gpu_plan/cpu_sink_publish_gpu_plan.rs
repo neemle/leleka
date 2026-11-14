@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyCpuSink`: `plan_capacity`, `staging_capacity`, `copies_landed`, `group_ids` and 1 more.
-//! Functions: `dma_options`.
+//! Publishing of a group's GPU plan from the CPU sink: capacity and group-id accessors, publish_gpu_plan (flag A, PCIe
+//! share staged by DMA, flag B), and the DMA option switches with their platform defaults.
 
 use super::{
     Error, OriginalExpertCache, OriginalGpuStream, OriginalVerifyGpuPlan, OriginalVerifyPcieSource, Result,

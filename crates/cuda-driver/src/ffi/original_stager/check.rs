@@ -1,5 +1,5 @@
-//! Implements `Drop for Api`. Functions: `check`.
-//! Split out of `original_stager` to keep its files under the line limit.
+//! Result-code check of the stager's driver calls, and the Drop of its Api that dlcloses libcuda only after the
+//! last worker holding an Arc of it is gone.
 
 use super::{Api, Error, Handle, Result};
 

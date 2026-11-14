@@ -1,5 +1,5 @@
-//! Methods of `PleScratch`: `at`.
-//! Methods of `OriginalVerifyGrBinding`: `new`, `half`, `half_addrs`, `head_addrs` and 4 more.
+//! Planner of the layer-1 PLE (per-layer embedding) block, one launch list per window row, and the GR binding that
+//! validates and hands out the device addresses of the hyper-connection halves, the head and the PLE buffers.
 
 use super::{
     A, ArenaMap, Bf16GemvExtents, Context, D, DeviceBuffer, Error, GrWindow, HC, HC_DOWN_BYTES, HC_INJECT_BYTES,

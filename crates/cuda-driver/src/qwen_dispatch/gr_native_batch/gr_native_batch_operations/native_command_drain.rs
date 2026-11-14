@@ -1,5 +1,5 @@
-//! Methods of `GrNativeBatch`: `finish`, `native_status`, `native_settle`, `native_fail` and 13 more.
-//! Defines `NativeDrain`.
+//! Native GR read: builds the kernel arguments and command list in the literal Original order, drains the vendor
+//! stream, reads the finite status words back and settles them (a failed drain or pop poisons the context).
 
 use super::native_gemm_launch::GemmRoles;
 use super::{

@@ -1,5 +1,5 @@
-//! Methods of `ResidentTensor`: `charged_bytes`, `len`, `file_mapped`, `backing`.
-//! Methods of `ResidentStorage`: `backing`, `as_slice`, `len`.
+//! Backing storage of a resident tensor (owned heap, mapped file span, huge pages): the unique source-id counter,
+//! ResidentTensor accessors, and FileSpan, the read-only file mapping that unmaps itself on drop.
 
 use super::{FileSpan, NEXT_SOURCE_ID, Ordering, ResidentStorage, ResidentTensor, Result};
 

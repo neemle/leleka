@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of telemetry: /proc parsing, the NaN guard counters, the per-request engine line, tier shares, folding
+//! of requests into rates, cache and context, in-flight progress, and nulls for unmeasured rates.
 
 use super::*;
 

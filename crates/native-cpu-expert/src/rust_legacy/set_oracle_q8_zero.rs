@@ -1,5 +1,5 @@
-//! Methods of `PlanarActivation`: `quantize`, `quantize_oracle`, `quantize_native`.
-//! Implements `Default for PlanarActivation`, `Default for PlanarScratch`.
+//! Legacy planar CPU kernels: the oracle Q8 switch, CPUID/XCR0 admission, half-float decode, PlanarActivation
+//! quantization and the AVX2/AVX-512 VNNI row dot leaves (row256, row512, oracle) over ternary expert rows.
 
 use super::{
     __cpuid, __cpuid_count, __m256, __m256i, __m512, _mm_add_epi32, _mm_cvtsi128_si32, _mm_hadd_epi32, _mm_loadl_epi64,

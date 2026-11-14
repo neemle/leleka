@@ -1,5 +1,5 @@
-//! Methods of `ExpertPool`: `new`, `assemble`, `worker_count`, `new_shared` and 14 more.
-//! Split out of `rust_general_pool` to keep its files under the line limit.
+//! Construction and bookkeeping of the general expert pool: CPU topology and worker count, shared state, worker threads
+//! with optional core pinning, byte and timing diagnostics, the phase barrier, and whole-expert and planar run entries.
 
 use super::{
     Arc, AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Batch, Condvar, CpuTopology, Diagnostic, Duration,

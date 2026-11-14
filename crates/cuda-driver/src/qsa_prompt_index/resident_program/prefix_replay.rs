@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptIndexWorkspace`: `replay_resident_prefix`, `replay_handles`, `upload_steps`, `check_replay` ...
-//! Functions: `replay_steps`, `replay_commands`, `replay_append`, `launch_label` and 1 more.
+//! Accepted-prefix replay of the resident QSA index: after a verifier window keeps only some rows, re-appends them
+//! from the raw keys to the resident image with the decode-append kernel and finite scans, and labels the launches.
 
 use super::{
     A, Arguments, CAP, DeviceBuffer, Error, Launch, NativeBatchWorkspace, QsaPromptIndexWorkspace, Result, combine, ffi,

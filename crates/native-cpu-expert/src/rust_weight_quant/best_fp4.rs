@@ -1,5 +1,5 @@
-//! Functions: `best_fp4`, `fp4`, `ternary`, `tq2_levels` and 15 more.
-//! Split out of `rust_weight_quant` to keep its files under the line limit.
+//! Scalar quantizers for the 4-bit float, ternary (TQ1/TQ2), Q2_K and Q3_K formats, with the packing and
+//! unpacking of their 3-bit and 4-bit block scales.
 
 use super::nearest::{Qkx, Search, sum_sq};
 use super::{FP4, Kind, e8_half, h, max_signed, nearest, pack_ue4, put_h, q3, qkx, qp, qx, ue4};

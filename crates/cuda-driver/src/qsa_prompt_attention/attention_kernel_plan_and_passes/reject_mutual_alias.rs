@@ -1,5 +1,5 @@
-//! Functions: `reject_mutual_alias`, `admit_budget`.
-//! Split out of `attention_kernel_plan_and_passes` to keep its files under the line limit.
+//! Admission checks of QSA prompt attention: no two input buffers may overlap, and the output bank plus status word
+//! and a 128 MiB reserve must fit the context budget and the free device memory.
 
 use super::{Context, DeviceBuffer, Error, Result};
 

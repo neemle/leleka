@@ -1,5 +1,5 @@
-//! Methods of `MappedExpertBank`: `page_locked`, `locked_experts`, `resident_bytes`, `pcie_alias` and 13 more.
-//! Functions: `bank_index`, `expert_role_offset`.
+//! Device-side use of a MappedExpertBank: PCIe alias lookup, eligibility checks, and copy_triplet, which launches the
+//! mapped-copy kernel for one expert's three tensors into device buffers and tracks it as a pending copy.
 
 use super::{
     DeviceBuffer, Error, LayerRole, MappedExpertBank, MappedExpertCopyScratch, PendingMappedExpertCopy, Rc,

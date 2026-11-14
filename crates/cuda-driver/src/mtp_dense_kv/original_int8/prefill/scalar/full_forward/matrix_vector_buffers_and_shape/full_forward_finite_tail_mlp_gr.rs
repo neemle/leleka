@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpFullForward`: `finite_tail`, `q8_tail`, `quant`, `mmvq` and 3 more.
-//! Functions: `second_mlp_entry`.
+//! Small command builders of the draft step tail: finiteness and Q8 flag checks, input quantization, the
+//! quantized and float matrix-vector launches, and the fused MLP GR kernel launch with its 114 by-value words.
 
 use super::{
     Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape, NativeHeadDispatch,

@@ -1,5 +1,5 @@
-//! Methods of `KarDecodeLevels`: `open`, `close`, `admit`, `disjoint` and 15 more. Defines `MultiplyBuffers`.
-//! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
+//! The KarDecodeLevels owner: opens the module on a context, admits buffers and builds decode / multiply launches,
+//! runs them under one drain, and offers decode_to_host / decode_multiply_to_host with status and finite checks.
 
 use super::{
     Admitted, BLOCK_THREADS, Context, DecodeGeometry, DecodeMultiplyBuffers, DeviceBuffer, Error, KarDecodeError,

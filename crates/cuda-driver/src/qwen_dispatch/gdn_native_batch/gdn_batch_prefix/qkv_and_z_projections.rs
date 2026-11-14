@@ -1,5 +1,5 @@
-//! Methods of `GdnBatchPrefix`: `project_qkv`, `project_z`, `project_alpha_beta`, `push_ab_gemm` and 7 more.
-//! Split out of `gdn_batch_prefix` to keep its files under the line limit.
+//! Early stages of the batched GDN prefill program: the QKV, Z and alpha/beta projections, the gates kernel,
+//! the causal convolution plus SiLU (serial or tiled by chunk length) and the Q/K L2 normalization.
 
 use super::native_projection::{NativeProjection, ProjectionOperands};
 use super::{

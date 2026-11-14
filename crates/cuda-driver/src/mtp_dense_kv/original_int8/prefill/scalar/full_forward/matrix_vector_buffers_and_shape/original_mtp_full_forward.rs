@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpFullForward`: `plan`, `validate_plan`, `slot`, `slots` and 11 more. Defines `PlanBufs`.
-//! `plan` records the commands of one draft step in the order of the former single function; the attention block is ...
+//! Plans the commands of one draft step of OriginalMtpFullForward in the order of the former single function:
+//! validation, then the attention block (Q, RoPE, windowed attention, gate, residual); MoE and tail are a sibling.
 
 use super::{
     CHUNKS, DraftKvPolicy, Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape,

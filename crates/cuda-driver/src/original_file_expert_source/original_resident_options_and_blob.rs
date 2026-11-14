@@ -1,5 +1,5 @@
-//! Methods of `OriginalResidentOptions`: `from_environment`.
-//! Methods of `OriginalFileSourceBlob`: `bytes`, `layer`, `expert`, `source_digest` and 6 more.
+//! Resident-source options (defaults, STRATA_PARTIAL_PIN settings), accessors of a file source blob (bytes, parts,
+//! role sizes, pinned state, device alias), and the Context constructor that assembles a file expert source.
 
 use super::{
     Cell, Context, EXPERTS, Error, ExpertFileMap, FileExpertSourceLease, GIB, HashMap, LAYERS, LayerRole, N,

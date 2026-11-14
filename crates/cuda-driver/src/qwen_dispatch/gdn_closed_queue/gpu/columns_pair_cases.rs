@@ -1,5 +1,5 @@
-//! Functions: `columns_pair`, `poisoned_image`, `compare_columns`, `note_qkv_refusal` and 4 more.
-//! Defines `ColumnsCase`, `ColumnsPoison`, `RetainedColumns`.
+//! GPU test cases of the GDN row queue: queued results must match the scalar sequence bit for bit, including retained
+//! batched QKV rows (non-finite words in other rows are ignored, in the used row they refuse at the first stage).
 
 use super::{
     CHANNELS, Context, DeviceBuffer, Error, GdnQueueStage, GdnRowCompletion, GdnRowQueue, Poison, Report, Result, Row,

@@ -1,5 +1,5 @@
-//! Methods of `Context`: `original_qsa_prompt_device`.
-//! Functions: `native_block`, `native_entry`, `arena_span`, `common`.
+//! Context entry point of the Original QSA prompt device, plus lookup of native weight block sizes and entries per
+//! quantization kind and of the arena and common spans a chunk read exposes.
 
 use super::{
     Context, OriginalDeviceGrRead, OriginalQsaPromptDevice, PrefillPhase, QsaNativeKind, QsaNativePacking, Result, S,

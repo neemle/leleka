@@ -1,5 +1,5 @@
-//! Groups the submodules `combine_stage`, `moe_batch_prefix_router_pack`, `shared_expert_projections`.
-//! Split out of `moe_prefill_batch` to keep its files under the line limit.
+//! The MoE batch prefix: an owned program of router, shared-expert and optional combine stages over a token window;
+//! the submodules split it into router/binding base, shared-expert projections, and the combine plus drain.
 
 use super::{
     Command, Context, DeviceBuffer, Drained, EXPERTS, Error, F16, F32, FF, GdnNativeFormat, GemmShape,

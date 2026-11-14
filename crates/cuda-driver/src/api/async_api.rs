@@ -1,5 +1,5 @@
-//! Methods of `AsyncApi`: `load`, `create_stream`, `create_event`, `register` and 12 more.
-//! Methods of `MappedApi`: `load`, `register_bank`, `bank_alias`, `unregister_bank` and 12 more.
+//! Stub implementations of AsyncApi and MappedApi for builds without a usable CUDA driver (no cuda-driver feature,
+//! non-Linux/Windows or non-64-bit target): every method fails with UnsupportedPlatform, so callers compile unchanged.
 
 #[cfg(not(all(
     feature = "cuda-driver",

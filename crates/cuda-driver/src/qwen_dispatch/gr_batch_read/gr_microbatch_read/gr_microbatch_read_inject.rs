@@ -1,5 +1,5 @@
-//! Methods of `GrMicrobatchRead`: `inject`, `inject_handles`, `inject_admit`, `inject_arguments` and 11 more.
-//! Split out of `gr_microbatch_read` to keep its files under the line limit.
+//! Residual inject of the GR micro-batch read: uploads the blocks, runs the inject kernel and finite scan per row,
+//! publishes the candidate as the next input bank, and closes the owner (buffers and helper module).
 
 use super::{
     Arguments, Error, FixedKernel, GrMicrobatchRead, Operation, Result, combine, decode, encode, ffi, qwen_ffi,

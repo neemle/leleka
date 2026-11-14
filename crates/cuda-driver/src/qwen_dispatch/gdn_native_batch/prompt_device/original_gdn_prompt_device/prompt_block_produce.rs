@@ -1,5 +1,5 @@
-//! Methods of `OriginalGdnPromptDevice`: `produce`, `admit`, `admit_handles`, `admit_state` and 4 more.
-//! `produce` admits the buffers, records the command list (`prompt_command_list.rs`) and drains it (`original_gdn_pr...
+//! Entry point of the prompt GDN block: produce admits the GR read, workspace, weights and prior state (owners,
+//! aliases, shapes, finite history), builds the command list and drains it, returning the completed block and history.
 
 use super::{
     Binder, Bindings, C, Carve, Carved, DeviceBuffer, Error, HISTORY, HISTORY_WORDS, HV, Handles, N,

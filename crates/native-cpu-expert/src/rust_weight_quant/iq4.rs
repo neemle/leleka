@@ -1,5 +1,5 @@
-//! Functions: `iq4`, `iq4_search`, `iq4_block`, `iq4_sums` and 5 more.
-//! Split out of `rust_weight_quant` to keep its files under the line limit.
+//! IQ4_XS and IQ4_NL quantizers (nonlinear 4-bit codebook, per-block scale search, packed 6-bit scales), and the
+//! row driver that quantizes every non-IQ-grid kind, leaving the grid kinds to rust_weight_iq.
 
 use super::nearest::sum_sq;
 use super::{

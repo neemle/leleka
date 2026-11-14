@@ -1,5 +1,5 @@
-//! Groups the submodules `reductions_and_int_dots`, `mxfp4_q8_dots`, `q8_dots_and_mxfp4_tiles` and 4 more.
-//! Split out of `simd` to keep its files under the line limit.
+//! x86-64 kernel set: holds the register-tiled macros and the shared safety contract, and declares the kernel groups
+//! (int dots, MXFP4 and Q8 dots, tiles, attention and f16 elementwise, Q8_0 quantizer) at AVX2 and AVX-VNNI level.
 
 //! AVX2 (+FMA +F16C) and AVX-VNNI kernels. Every function is `unsafe`: the caller must have
 //! verified the CPU features named in its `target_feature` attribute and that all slices have the

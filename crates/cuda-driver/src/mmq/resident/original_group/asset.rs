@@ -1,5 +1,5 @@
-//! Methods of `OriginalGroupBank`: `new`, `admit_charge`, `init`, `load_guarded` and 9 more.
-//! Implements `Drop for OriginalGroupBank`. Functions: `asset`, `sizes`, `original_mmq_group_bank_bytes`.
+//! The OriginalGroupBank: sealed PTX per kernel kind, the eager device-budget charge, module and kernel loading,
+//! buffer allocation and bounds-checked buffer/handle access for the original prompt expert groups; Drop frees them.
 
 use super::{
     Context, DeviceBuffer, Error, FORMATS, MmqFormat, OriginalGroupBank, Result, SEALED, TMP, WIDTHS, combine, ffi,

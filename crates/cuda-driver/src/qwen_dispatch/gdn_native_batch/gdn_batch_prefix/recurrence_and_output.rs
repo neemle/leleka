@@ -1,5 +1,5 @@
-//! Methods of `GdnBatchPrefix`: `recurrence`, `recurrence_arguments`, `out_norm`, `project_out` and 7 more.
-//! Functions: `fetched_history`, `history_words`. Defines `Fenced`.
+//! Late stages of the batched GDN prefill program: the whole-chunk recurrence, output norm and output projection,
+//! then finish, which drains the program in one fence (status words and history read back; failures poison it).
 
 use super::native_projection::{NativeProjection, ProjectionOperands};
 use super::{

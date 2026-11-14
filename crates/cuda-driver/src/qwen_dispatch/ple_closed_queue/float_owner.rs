@@ -1,5 +1,5 @@
-//! Methods of `Command`: `launch`. Functions: `float_owner`.
-//! Split out of `ple_closed_queue` to keep its files under the line limit.
+//! Host f32 allocation helper and the launch of one queued PLE command (a Qwen operator or a finite-guard kernel).
+//! Kept apart so the queue files share one place that turns a command into a driver launch.
 
 use super::{Command, Context, Error, Result};
 

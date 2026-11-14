@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests that pin the legacy S-GEMV model: golden cases match the shim-executed kernels bit for bit,
+//! pack/unpack and FP16 round-trips, kernel entry names against the CUDA source, and launch plans with refusals.
 
 use super::*;
 use serde_json::Value;

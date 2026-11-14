@@ -1,5 +1,5 @@
-//! Functions: `execute_read`, `read_outputs`, `residual_bytes`, `allocate_all` and 10 more.
-//! Split out of `qwen_dispatch` to keep its files under the line limit.
+//! GPU-only ignored test: runs the original GR read chain and the queued single-completion chain on the same inputs.
+//! It requires identical output words, the injected-guard refusals and a clean status reset, with all buffers freed.
 
 use super::*;
 use crate::{Driver, GrReadInputs, GrReadOutputs};

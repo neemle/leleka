@@ -1,5 +1,5 @@
-//! Methods of `Launch`: `new`. Methods of `Context`: `original_sampler`. Functions: `asset`.
-//! Split out of `original_sampler` to keep its files under the line limit.
+//! Loads the sealed PTX asset of the Original sampler, builds a kernel Launch description, and opens the sampler
+//! from a Context.
 
 use super::{ASSET_PIN, Arg, Command, Context, Launch, OriginalSampler, Result};
 

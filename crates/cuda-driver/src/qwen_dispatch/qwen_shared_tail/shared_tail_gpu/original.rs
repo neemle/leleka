@@ -1,5 +1,5 @@
-//! Methods of `OldPath`: `stage`, `product`, `gate`, `up` and 6 more. Methods of `RestoreHandle`: `new`.
-//! Implements `Drop for RestoreHandle`. Functions: `refused`, `chain`, `original`, `compare` and 1 more.
+//! Shared-tail GPU test oracle: replays the old multi-call path stage by stage for the expected products and refusal.
+//! It then composes the same case on the workspace and compares every product, status and refusal word by word.
 
 use super::{
     Context, DenseFormat, DeviceBuffer, Error, Oracle, ProjectionKind, ProjectionSpec, Report, RestoreHandle, Result,

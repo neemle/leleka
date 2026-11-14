@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpScalarPrefill`: `gr`, `gr_chunks`, `gr_chunk_kernel`, `record` and 1 more.
-//! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
+//! Records the GR kernels of the scalar prefill (norm, chunked projection, reduction) per prompt rows, and the public
+//! record entry that adds the draft K/V of the rows and drains any pending graphs.
 
 use super::{
     BufferHandle, DraftKvOutcome, GrRows, LaunchShape, NativeBatchWorkspace, OriginalDeviceResidual,

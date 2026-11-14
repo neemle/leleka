@@ -1,5 +1,5 @@
-//! Methods of `PhysicalRing`: `validate_context`, `unavailable`, `close_inner`, `close_modules` and 1 more.
-//! Methods of `Context`: `mtp_original_int8`. Implements `Drop for PhysicalRing`.
+//! Physical storage of the original MTP int8 ring: context validation, ordered close of modules and host mapping,
+//! the pool layout and row-range checks, and the Context::mtp_original_int8 entry point; Drop of PhysicalRing.
 
 use super::{
     Context, DeviceBuffer, Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, MtpOriginalInt8, PhysicalRing, Result,

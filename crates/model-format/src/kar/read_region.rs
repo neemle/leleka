@@ -1,5 +1,5 @@
-//! Methods of `SectionCrc`: `new`, `feed`. Functions: `read_region`, `u16_at`, `u32_at`, `u64_at` and 9 more.
-//! Defines `SectionCrc`, `ChunkReceiver`.
+//! Low-level KAR reads and integrity: bounded region reads, little-endian field readers, CRC-32, the per-section
+//! SectionCrc, and the pipelined and reference SHA-256 plus CRC verification of a whole archive.
 
 use super::{CRC32_SLICES, CRC32_TABLE, Digest, File, KarError, Read, Section, Seek, SeekFrom, Sha256};
 

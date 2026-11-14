@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpPrefill`: `run`, `checked_status`, `mark_run_failed`, `run_error` and 4 more.
-//! Methods of `RunJob`: `new`. Functions: `status_word`. Defines `StatusRead`, `RunJob`, `Settled`.
+//! Executes one recorded MTP prefill command list on the device and settles it: uploads staging data, launches every
+//! kernel/copy/GEMM, waits on stream and device, reads back the status words and poisons the prefill on failure.
 
 use super::{
     BufferHandle, Cmd, Error, FLAG_WORDS, NativeBatchWorkspace, OriginalMtpPrefill, OriginalPromptRows,

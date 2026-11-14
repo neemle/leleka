@@ -1,5 +1,5 @@
-//! Methods of `GdnFusedT1`: `close_inner`, `release_status`, `release_module`, `replay_state_from_products`.
-//! Methods of `GdnFusedPrefix`: `bind_replay`, `finish_device`. Implements `Drop for GdnFusedT1`.
+//! Teardown of the fused GDN T1 owner (status buffer and module release, Drop), host word/staging conversion, and the
+//! device-only replay of the state update from completed journal products.
 
 use super::{
     C, DeviceBuffer, Error, F32, FusedKernel, GdnFusedPrefix, GdnFusedStage, GdnFusedT1, GdnReplayBuffers, HV, Result,

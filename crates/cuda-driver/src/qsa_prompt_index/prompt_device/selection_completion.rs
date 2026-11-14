@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaPromptDevice`: `close_inner`.
-//! Methods of `OriginalQsaDeviceSelection`: `rows`, `first_position`, `final_index`, `validate` and 3 more.
+//! The pending selection of the Original QSA prompt device and its completion (INT8 KV append, attention, gate and
+//! native Out projection), plus the Drop of the device.
 
 use super::{
     CAP, CompletedQsaKvAppend, Context, Error, NativeBatchWorkspace, OriginalDeviceBlock, OriginalQsaDeviceSelection,

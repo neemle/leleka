@@ -1,5 +1,5 @@
-//! Methods of `Qwen4ExpArtifact`: `open_shard0_with_expert_capture`, `adopt_resident_expert_capture`, `check_capture...
-//! Methods of `ProvisionalExpertSource`: `test_cells`, `test_bytes`, `test_discarded`, `test_memory` and 1 more.
+//! Artifact-side capture: open shard 0 with expert capture, revalidate every descriptor and adopt the capture as
+//! retained resident banks at the bank boundary; also IncrementalCapture chunk appends and test-only helpers.
 
 use super::{
     BANKS, Bank, BindingError, CapturedTensor, Cell, FUTURE_HEADROOM, FUTURE_OWNERS, File, IncrementalCapture,

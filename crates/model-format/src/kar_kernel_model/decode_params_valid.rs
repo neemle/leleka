@@ -1,5 +1,5 @@
-//! Methods of `MultiplyDims`: `new`.
-//! Functions: `decode_params_valid`, `level_and_count_ok`, `group_ok`, `layout_ok` and 12 more. Defines `MultiplyDims`.
+//! Host model of the KAR CUDA kernels: the decode argument guard, bit-literal models of the decode, multiply and
+//! SwiGLU kernels (MultiplyDims is the multiply launch shape), and the reference stager that fills a packet.
 
 use super::{
     BLOCK_THREADS, BOOK_REGION_BYTES, DecodeParams, MAX_COLUMNS, MAX_LEVEL, MAX_RANGE_ELEMENTS, MAX_SWIGLU_VALUES,

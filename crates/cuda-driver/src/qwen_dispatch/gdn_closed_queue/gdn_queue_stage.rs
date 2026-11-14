@@ -1,5 +1,5 @@
-//! Methods of `GdnQueueStage`: `words`, `slot`. Methods of `Step`: `next`.
-//! Functions: `decode_statuses`, `column_row_offset`.
+//! Vocabulary and lifecycle of the GDN row queue: finite-scan stage sizes, program step order, status-word decoding,
+//! batched QKV row offsets, the completion result, and opening the queue (status buffer, six kernels).
 
 use super::{
     Context, Error, GdnQueueStage, GdnRowCompletion, GdnRowPrefix, GdnRowQueue, Kernels, MAX_COLUMN_ROWS, OPS,

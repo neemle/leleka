@@ -1,5 +1,5 @@
-//! Methods of `Mode`: `name`, `bit`. Methods of `OptIn`: `with`, `is_enabled`, `is_empty`, `modes` and 2 more.
-//! Implements `Display for ExperimentalError`, `Error for ExperimentalError` and 1 more.
+//! The opt-in model of the experimental kernels: Mode and the OptIn set (all off by default), the Program
+//! catalogue and the modes each needs, the pin / seal admission gates (fail closed), ExperimentalError, grid helpers.
 
 use super::{
     CVEC_ENTRIES, CVEC_PTX, Entry, Error, ExperimentalError, KEYLESS_ENTRIES, KEYLESS_PTX, KV_Q4_ENTRIES, KV_Q4_PTX,

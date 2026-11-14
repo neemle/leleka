@@ -1,5 +1,5 @@
-//! Methods of `SharedExpertWorkspace`: `append_qwen`, `close`, `close_inner`, `unload_module`.
-//! Functions: `release_buffer`.
+//! Shared-expert workspace: validated queuing of one Qwen operator, and teardown.
+//! Teardown frees every buffer and unloads the kernel module under the guard, or leaks them on a poisoned context.
 
 use super::{
     Admission, Arguments, Command, Context, DeviceBuffer, Error, Operation, Result, SharedExpertWorkspace, admission,

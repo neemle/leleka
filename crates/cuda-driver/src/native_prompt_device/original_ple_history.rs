@@ -1,5 +1,5 @@
-//! Methods of `OriginalPleHistory`: `device`, `final_values`, `allocated_bytes`, `close` and 1 more.
-//! Methods of `LaunchGeometry`: `new`. Implements `Drop for OriginalPleHistory`.
+//! Device-resident PLE history buffer (read-back at commit, close/Drop) plus the small launch and guard value types
+//! (LaunchGeometry, ScanExtent, PhaseGuards, WeightExtent) and kernel/scan helpers shared by the prompt-device phases.
 
 use super::{A, BufferHandle, C, DeviceBuffer, Error, KernelArguments, OriginalPleHistory, Result};
 

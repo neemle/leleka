@@ -1,5 +1,5 @@
-//! Methods of `Unrolled`: `new`, `cell`, `operands_and_scales`, `holes`.
-//! Functions: `gemm`, `store_cell`, `weight_holes`, `row_source_holes` and 3 more. Defines `Unrolled`.
+//! WGSL source generator for the tiled Q8_0 / MXFP4 integer GEMM (plain and mixture-of-experts row source): fills the
+//! shared template with tile sizes, unrolled accumulators, weight-format and row-source parts.
 
 use super::{F16_ROUND, WeightKind};
 use super::gemm_template::TEMPLATE;

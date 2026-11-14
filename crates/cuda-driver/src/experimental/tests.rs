@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the experimental kernel programs: entry signatures match their CUDA source, sealed PTX matches its pin,
+//! modes are off by default with ordered admission, and KV grids, byte sizes and stream guards equal the Original's.
 
 use super::*;
 

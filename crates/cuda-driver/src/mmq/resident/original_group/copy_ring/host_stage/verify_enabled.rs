@@ -1,5 +1,5 @@
-//! Methods of `Shared`: `claim`, `finished`, `work`, `await_jobs` and 4 more.
-//! Functions: `verify_enabled`, `layer_priority`, `apply_priority`, `block_bytes` and 1 more.
+//! Helper-thread side of HostStage: the shared job claim and copy loop, the finite FP16 block-scale check of copied
+//! experts, the LELEKA_STAGE_VERIFY switch and the optional Windows page-cache priority for the layers read first.
 
 use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
 // used only with some cargo features or targets of this crate

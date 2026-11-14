@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpPrefill`: `close`, `close_inner`, `close_module`, `release_buffer`.
-//! Split out of `original_mtp_prefill` to keep its files under the line limit.
+//! Close of OriginalMtpPrefill: unloads the kernel modules and releases the status and scratch buffers, keeping the
+//! first error.
 
 use super::{Context, DeviceBuffer, Error, Mod, OriginalMtpPrefill, Result, combine};
 

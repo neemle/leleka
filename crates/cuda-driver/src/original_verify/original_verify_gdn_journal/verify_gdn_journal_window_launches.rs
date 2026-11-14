@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyGdnJournal`: `ple_buffer`, `submit`, `submit_qsa`, `submit_with` and 16 more.
-//! Functions: `launch_commands`, `admit_window_launches`, `window_module`.
+//! Launch plumbing of the GDN journal: admits and submits window commands and launches on the capture stream, loads
+//! window assets, and records the graph inputs, profile stamps and the group doorbell.
 
 use super::{
     Arg, Command, Context, DeviceBuffer, Error, Module, OriginalCapture, OriginalVerifyGdnJournal, Rc, Result, chain,

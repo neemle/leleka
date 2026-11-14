@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpScalarPrefill`: `assets_ready`, `planned_device_bytes`, `planned_host_bytes`, `host_metada...
-//! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
+//! Construction of OriginalMtpScalarPrefill: byte planning, shape and sealed-asset admission against the budget, then
+//! allocation of scratch, records, status, stream, modules and mapped memory (private or shared layout).
 
 use super::{
     Context, ENTRIES, Error, GR_ENTRIES, KV_ENTRIES, MAX_PROMPT, MTP_ORIGINAL_MAX_CELLS, Module, OriginalGraphRegistry,

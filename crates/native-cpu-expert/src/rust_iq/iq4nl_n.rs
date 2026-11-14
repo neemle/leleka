@@ -1,5 +1,5 @@
-//! Functions: `iq4nl_values`, `iq4nl_block`, `iq4nl_alternating`, `iq4nl_n`.
-//! Split out of `rust_iq` to keep its files under the line limit.
+//! AVX2 IQ4_NL row kernel for one to N tokens: decodes each block's codebook values once and accumulates per token,
+//! in the exact GGML single-token or the original multi-token order, so results match the reference bit for bit.
 
 use super::{
     __m128i, __m256, __m256i, _mm_and_si128, _mm_loadu_si128, _mm_set1_epi8, _mm_shuffle_epi8, _mm_srli_epi16,

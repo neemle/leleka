@@ -1,5 +1,5 @@
-//! Methods of `Policy`: `apply_env_floors`, `apply_env_psi`.
-//! Methods of `GovernorConfig`: `new`, `apply_env_runtime`, `from_env`. Implements `EnvLookup for F`.
+//! Governor configuration: GovernorConfig defaults, the LELEKA_MEMORY_* environment overrides (validated, a typo is an
+//! error rather than a silent default) and the Policy floors/PSI overrides; also the published report and lock helpers.
 
 use super::{GIB, GovernorConfig, LockMode, MIB, Mutex, MutexGuard, PUBLISHED, Policy};
 

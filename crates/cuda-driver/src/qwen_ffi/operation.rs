@@ -1,5 +1,5 @@
-//! Methods of `Operation`: `entry`, `entry_group_0`, `entry_group_1`, `entry_group_2` and 10 more.
-//! Functions: `router_layout`.
+//! Per-operation data of the Qwen kernels: the entry point name and the launch Layout of each Operation.
+//! Layout selection delegates to the MTP, dense, KAR, QSA, MoE, PLE, GDN, router and elementwise families.
 
 use super::{
     CStr, H, HC, Layout, N, Operation, QSA_OPERATIONS, bf16_layout, gdn_layout, kar_ple_layout, moe_layout,

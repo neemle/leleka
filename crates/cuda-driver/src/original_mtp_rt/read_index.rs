@@ -1,5 +1,5 @@
-//! Functions: `read_index`, `read_dense`, `expert_bank_bytes`, `expert_scales_finite` and 10 more.
-//! Split out of `original_mtp_rt` to keep its files under the line limit.
+//! File readers of the MTP runtime pack: dense.txt index, dense blob, experts.bin chunk streaming with the Inf/NaN
+//! scale scan, and the draft vocabulary selection. Each mirrors the Original mtp.cpp read semantics and size limits.
 
 use super::{
     DENSE_LIMIT, DRAFT_VOCAB_MAX_IDS, DenseIndex, DraftVocab, EXPERT_SCALE_OFFSET, INDEX_LIMIT, Path, PathBuf, Read,

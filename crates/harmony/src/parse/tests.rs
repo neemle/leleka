@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the Harmony stream parser: analysis, final and return turns, tool calls with the recipient in the channel
+//! or the start header, several calls in one generation, dropped unknown channels, and a cut-off call closed at finish.
 
 use super::*;
 use Piece::{Special as S, Text as T};

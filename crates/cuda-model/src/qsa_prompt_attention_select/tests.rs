@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests that pin the prompt attention selection: smem sizes match the compiled structs, the decision tree per
+//! architecture, pool and geometry, env switches, launch slicing, page-table rows, the entry table and FP16 rounding.
 
 use super::*;
 

@@ -1,5 +1,5 @@
-//! Methods of `KarInspection`: `payload_offset`, `serve_reads`, `census`. Methods of `RecordClass`: `label`.
-//! Functions: `census_record`, `gib`, `pct`.
+//! Read-only reports on a KAR archive directory: what the serve path reads (serve_reads), and the census that
+//! classifies every record, totals the read and unread bytes and renders the text report.
 
 use std::fmt::Write as _;
 use super::{

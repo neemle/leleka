@@ -1,5 +1,5 @@
-//! Methods of `GdnRowPrefix`: `ready`, `latch`, `handle_of`, `same` and 11 more.
-//! Split out of `gdn_row_prefix` to keep its files under the line limit.
+//! First stages of the GDN row program: step-order and operand-identity checks, the push_stage/push_scan helpers,
+//! the QKV, alpha and raw-beta scans, and the convolution plus SiLU (own QKV row or a row of a retained columns owner).
 
 use super::{
     Admission, Arguments, CONV, Command, DeviceBuffer, Error, GdnConvBuffers, GdnQueueStage, GdnRowPrefix, OPS,

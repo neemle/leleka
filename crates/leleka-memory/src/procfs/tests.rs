@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the procfs parsers: meminfo, status (pinned, locked, swap), memlock limit, PSI, cgroup files and smaps,
+//! including refusal of malformed, duplicated or trailing-field input.
 
 use super::*;
 

@@ -1,5 +1,5 @@
-//! Methods of `OriginalDeviceBlock`: `lease_identity`.
-//! Methods of `Context`: `original_prompt_device`, `original_ple_history`, `check_history_budget`.
+//! Handles that carry prompt rows on the device between stages: the residual, the GR-read lease and the finished
+//! block, with final-row readback and finite checks; plus Context entry points for the prompt device and PLE history.
 
 use super::{
     Context, Error, GrNativeProfile, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceResidual,

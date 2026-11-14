@@ -1,5 +1,5 @@
-//! Methods of `State`: `fold_prefill`, `fold_decode`.
-//! Functions: `lock`, `with_state`, `published_telemetry`, `set_settings` and 20 more.
+//! Recording side of telemetry: the global state and published document behind locks, entry points the engine calls
+//! as a request starts, delivers tokens, finishes or hits the NaN guard, and the /proc CPU readers and rate helpers.
 
 use super::{
     Clock, CpuReading, Duration, EMA_ALPHA, Instant, LastRequest, Mutex, MutexGuard, PUBLISHED, Phase, ProcSource,

@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyProjBinding`: `new`, `gdn_addrs`, `qsa_addrs`, `assets`. Functions: `admit_matrix`.
-//! Split out of `proj` to keep its files under the line limit.
+//! Binding of the native projection matrices of the verifier window: admits each GDN and QSA matrix by exact byte size
+//! and hands out per-layer device addresses and the sealed assets those weight types need.
 
 use super::{
     AssetSpec, Context, Error, GdnProjectionAddrs, HEAD_IQ, HEAD_NATIVE, NativeWeight, OriginalVerifyGdnProjections,

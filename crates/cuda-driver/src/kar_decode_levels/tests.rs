@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the KAR level-decode kernel contract: DecodeGeometry window layouts and bounds, multiply and expert
+//! shapes, fail-closed status word, the sealed PTX against its pin, and the Rust constants against the CUDA source.
 
 use super::*;
 

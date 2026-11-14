@@ -1,5 +1,4 @@
-//! Methods of `Context`: `gr_microbatch_read`. Functions: `checked_row`, `encode`.
-//! Split out of `gr_batch_read` to keep its files under the line limit.
+//! Context constructor of the GR micro-batch read, with the row-range check and the f32 byte encoding it uses.
 
 use super::{Context, Error, GrMicrobatchRead, Result};
 

@@ -1,5 +1,5 @@
-//! Methods of `Command`: `launch`. Implements `Drop for SharedExpertWorkspace`.
-//! Functions: `staging`, `status_spans`, `first_refusal`, `append_finite` and 3 more.
+//! Drop of the shared-expert workspace plus the helpers that queue its work: status-word spans, finite guards,
+//! quantize-and-project commands and the stage arbitration that maps a status word to a refusal.
 
 use super::{
     Command, Context, Error, Pair, ProjectionSpec, ProjectionStyle, Result, STAGES, SharedExpertWorkspace,

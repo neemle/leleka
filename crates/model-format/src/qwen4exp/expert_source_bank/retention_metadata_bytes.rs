@@ -1,5 +1,5 @@
-//! Methods of `ResidentExpertBank`: `note_copy`, `report`, `tensor`.
-//! Implements `Display for ResidentExpertSourceError`, `Error for ResidentExpertSourceError`.
+//! Support for resident expert banks: retention metadata size, error Display, checked bank descriptors and expert
+//! shape/stride checks, the MemAvailable reading and admission, and the ResidentExpertBank report and tensor access.
 
 use super::{
     BANKS, Bank, BankDescriptor, BindingError, Error, FUTURE_HEADROOM, File, LayerRole, Read, ResidentExpertBank,

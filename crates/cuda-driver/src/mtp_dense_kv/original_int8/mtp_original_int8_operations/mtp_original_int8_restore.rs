@@ -1,5 +1,5 @@
-//! Methods of `MtpOriginalInt8`: `restore`, `begin_restore`, `restore_resident`, `write_host_pages` and 1 more.
-//! Functions: `page_shared`.
+//! Snapshot restore of the original MTP int8 ring: invalidates the current witness, writes the host pages the
+//! previous witness lacked and rebuilds the modulo ring blocks on the device from the mapped pages.
 
 use super::{
     Command, Error, HOST_OFFSETS, MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, PAGE_BYTES, Page, Rc, Result,

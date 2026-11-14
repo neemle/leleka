@@ -1,5 +1,5 @@
-//! Methods of `Context`: `native_integer_iq3_mmq_original_grouped_workspace`.
-//! Implements `GroupArena for OriginalDeviceGrRead`. Functions: `kind`, `shared`, `format_index`, `layout` and 1 more.
+//! Format tables of the original grouped MMQ path (kernel kind, shared memory, format index, layout), the Context
+//! constructor of the grouped workspace, and the GroupArena span view of the prompt arena.
 
 use super::{
     BOUNDS, Context, D, Error, FORMATS, GU, GroupArena, H, HQ, IDENTITY, Layout, MmqFormat, MmqWorkspace,

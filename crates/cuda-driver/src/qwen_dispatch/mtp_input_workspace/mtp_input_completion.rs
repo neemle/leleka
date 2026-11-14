@@ -1,5 +1,5 @@
-//! Methods of `MtpInputCompletion`: `numerical_refusal`, `refusal_stage`, `into_streams`.
-//! Methods of `Context`: `mtp_input_workspace`. Functions: `qwen_functions`, `stage_inputs`.
+//! The MTP input workspace owner and its completion: Context constructor, admission, bring-up (kernels and nine
+//! private owners), begin, close, and the completion that reports a numerical refusal or hands out the streams.
 
 use super::{
     Context, DenseFormat, DeviceBuffer, Error, Kernels, MtpInputCompletion, MtpInputPrefix, MtpInputRefusal,

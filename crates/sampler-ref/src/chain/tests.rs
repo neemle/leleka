@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the sampler chain: top-k rules, repeat penalty on negative and positive logits, greedy and ordering ties
+//! by lowest id, penalty window and history, shape checks, per-row counters, temperature zero and min-p.
 
 use super::*;
 

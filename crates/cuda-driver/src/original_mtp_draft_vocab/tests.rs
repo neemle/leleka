@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the draft-vocabulary selection: setting spellings, the recorded digest table, refusal of wrong digests,
+//! malformed files and symlinks, and the round trip from draft tokens to full vocabulary ids.
 
 use super::*;
 use crate::original_mtp_coupled::subset_inverse;

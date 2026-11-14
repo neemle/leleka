@@ -1,5 +1,5 @@
-//! Methods of `Rng`: `next`, `f`, `f16`. Methods of `Old`: `run`.
-//! Functions: `f32_bytes`, `upload`, `hd`, `download` and 2 more.
+//! Helpers of the stage GPU proofs: a deterministic xorshift generator (finite f32/f16 values), buffer upload/download
+//! helpers, and Old, which launches the existing GDN kernels on a stream as the reference side.
 
 use super::{A, Context, DeviceBuffer, GdnStream, Kernel, KernelArguments, KernelModule, Old, Rng, ffi};
 use crate::ple_batch_ffi::LinearLaunch;

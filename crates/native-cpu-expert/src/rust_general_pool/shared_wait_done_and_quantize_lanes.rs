@@ -1,5 +1,5 @@
-//! Methods of `Shared`: `wait_done`, `quantize_lanes`. Functions: `quantize_native_lane`.
-//! Split out of `rust_general_pool` to keep its files under the line limit.
+//! Shared pool state helpers: a spin wait for workers to finish (with a stall report after 60 s) and the requantization
+//! of every lane's gate/up output into the down-phase activation, for native and planar formats.
 
 use super::{Duration, Instant, Job, NativeFormat, Ordering, Result, Shared, Split};
 

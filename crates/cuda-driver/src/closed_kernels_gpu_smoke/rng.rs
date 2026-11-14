@@ -1,5 +1,5 @@
-//! Methods of `Rng`: `next`, `normal`. Functions: `f16_bits`, `upload`, `download`, `f32s` and 4 more.
-//! Split out of `closed_kernels_gpu_smoke` to keep its files under the line limit.
+//! Helpers of the closed-kernel GPU smoke tests: a small deterministic Rng (uniform and normal-ish), f32 to f16 bits,
+//! device upload / download, opening a program, zeroed KV buffers and JSON-to-vector readers for the reference cases.
 
 use super::{ClosedKernels, Context, DeviceBuffer, Program, Rng};
 

@@ -1,5 +1,5 @@
-//! Methods of `VerifiedGgufFile`: `capture_source_identity`, `admit_captured_tensor`, `validate_capture_identity`, `...
-//! Methods of `ResidentTensor`: `into_retained`, `retained_bytes`, `retention_metadata_bytes`.
+//! Source identity and admission of captured tensors: VerifiedGgufFile hands out a resident source id, checks that
+//! captured or retained bytes match the indexed tensor, and ResidentTensor is retained (Rc) with its metadata size.
 
 use super::{ResidentStorage, ResidentTensor, Result, VerifiedGgufFile, next_source_id};
 

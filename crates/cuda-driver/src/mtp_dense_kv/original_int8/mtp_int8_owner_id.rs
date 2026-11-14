@@ -1,5 +1,5 @@
-//! Methods of `MtpInt8OwnerId`: `same_owner`. Methods of `Pages`: `empty`, `from_vec`, `with_tail`, `len` and 2 more.
-//! Implements `Clone for MtpOriginalRingResources`. Functions: `snapshot_memo`.
+//! Snapshot bookkeeping of the original MTP int8 KV: owner identity, the copy-on-write Pages list shared by
+//! snapshots, snapshot size and position accessors, the completed replay rows, and the snapshot memo switch.
 
 use super::{
     CompletedMtpAttention, CompletedMtpKvReplay, Context, DeviceBuffer, Error, MtpInt8OwnerId, MtpInt8Snapshot,

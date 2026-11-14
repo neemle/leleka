@@ -1,5 +1,5 @@
-//! Methods of `OriginalExpertCache`: `validate_file_source_context`, `completed_file_source_member`, `open`, `unopen...
-//! Functions: `span_layer`, `check_total`, `queue_span_copies`. Defines `SwapPlan`, `SlotRegion`.
+//! Expert cache opening and slot bookkeeping: the free-VRAM and budget check before the single arena allocation,
+//! zeroing, slot/owner/layer-range queries and counters, and the planning and copy of queued slot swaps.
 
 use super::{
     Context, Error, MappedExpertBank, OriginalExpertCache, OriginalExpertSlots, Rc, ResidentExpertBankSpan, Result,

@@ -1,5 +1,5 @@
-//! Functions: `inspect_file`, `read_tables`, `check_directory_digest`.
-//! Split out of `kar` to keep its files under the line limit.
+//! Metadata inspection of a KAR file: parses the header, reads the name table and directory, checks their digest
+//! against the header, and scans every record into the sections, sources and summary of a Parsed archive.
 
 use super::{
     Digest, File, HEADER_BYTES, HashSet, KarSummary, KarTensorSource, MAX_NAMES, MAX_TENSORS, Parsed, RECORD_BYTES,

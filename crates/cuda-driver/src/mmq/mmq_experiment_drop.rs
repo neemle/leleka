@@ -1,5 +1,5 @@
-//! Methods of `MmqWeights`: `allocated_bytes`, `native_buffer`, `native_layout`, `native_spec` and 10 more.
-//! Implements `Drop for MmqExperiment`, `Drop for MmqWeights`.
+//! Native-path entry points of MmqWeights (Q8_1 quantize, gate/up and down column projections) and the close/Drop
+//! implementations of MmqExperiment and MmqWeights, which release the loaded modules and device weight buffers.
 
 use super::{
     DeviceBuffer, DownColumns, Error, Layout, MmqExperiment, MmqFormat, MmqWeights, NativeWeights, ProjectionKind,

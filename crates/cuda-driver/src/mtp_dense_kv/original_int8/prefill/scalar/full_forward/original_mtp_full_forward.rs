@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpFullForward`: `planned_device_bytes`, `new`, `new_internal`, `allocated_bytes` and 4 more.
-//! Split out of `full_forward` to keep its files under the line limit.
+//! Construction and lifecycle of OriginalMtpFullForward, the tail (head, sampler) half of the MTP draft: device-byte
+//! planning, new (private or shared Original layout), size accounting, context validation and close.
 
 use super::mtp_original_full_init::FullGeometry;
 use super::{

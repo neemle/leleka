@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaResidentSelection`: `abort`, `complete`, `complete_inner`, `reject_weight_overlap` and 3 m...
-//! Methods of `Context`: `original_qsa_resident_prompt_device`.
+//! Public face of the resident Original QSA prompt device: the pending resident selection (abort, complete with KV
+//! append, attention, Qf gate and native Out projection), the Out weight overlap check, and device byte accounting.
 
 use super::original_qsa_prompt_device::lap;
 use super::{

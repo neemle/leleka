@@ -1,5 +1,5 @@
-//! Methods of `RoutedResidentCompletion`: `numerical_refusal`, `completed_hidden`, `completed_down`.
-//! Methods of `Context`: `routed_resident_queue`.
+//! Completion view of a routed resident queue run (which stage refused, the usable hidden and down products)
+//! and bring-up of the queue: budget check, buffer allocation and warming of the grouped and finite kernels.
 
 use super::{
     CHARGE, Context, DeviceBuffer, Error, FixedOperation, Q8, RESERVE, Result, RoutedResidentCompletion,

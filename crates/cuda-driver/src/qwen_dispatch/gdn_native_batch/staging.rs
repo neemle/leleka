@@ -1,5 +1,5 @@
-//! Methods of `GdnPrefillBatch`: `close_inner`, `release_status`, `release_module`.
-//! Implements `Drop for GdnPrefillBatch`. Functions: `staging`.
+//! Teardown of the batched GDN prefill owner: releasing the status buffer and kernel modules (poisoning the context
+//! on failure), Drop, and the host staging buffer allocation.
 
 use super::{DeviceBuffer, Error, GdnPrefillBatch, Result, combine, ffi};
 

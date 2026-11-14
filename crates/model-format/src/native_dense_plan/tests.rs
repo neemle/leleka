@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the native dense plan: weight bytes follow the Original tables, tensor eligibility by name and type, the
+//! two-shard upload plan, the Original's refusal messages, and that an unquantized PLE key is skipped, not refused.
 
 use super::*;
 

@@ -1,5 +1,5 @@
-//! Methods of `BatchedRows`: `new`. Methods of `RouterSpans`: `mixed`, `logits`, `ids`, `weights`.
-//! Functions: `plan_f32_to_bf16`, `plan_route`, `plan_router`, `router_batched` and 5 more.
+//! Planner of the MoE front end: f32 to bf16 conversion, router logits with top-10 selection (batched or per row),
+//! and the shared expert (conversion, projections, SwiGLU, gate scalar).
 
 use super::{
     A, ArenaMap, Bf16GemvExtents, E_NATIVE_SWIGLU, E_QUANTIZE_Q8_1, E_ROUTE, E_ROUTER_TOP10, E_SCALAR_GATE,

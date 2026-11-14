@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyQsaJournal`: `capture_commit_layer`, `capture_commit_fused`, `fused_layers`, `fused_wor...
-//! Functions: `fused_io`. Defines `AppendPlan`, `LayerRows`, `AppendAddresses`.
+//! Capture of the QSA index appends of a verifier window (row by row, or fused over the twelve layers for the commit)
+//! and the host-side publish of mapped K/V prefixes from the append receipts.
 
 use super::original_verify_qsa_journal::{check_armed_window, image_addresses};
 use super::{

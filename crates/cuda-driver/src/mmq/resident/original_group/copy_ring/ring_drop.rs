@@ -1,5 +1,4 @@
-//! Implements `Drop for Ring`.
-//! Split out of `copy_ring` to keep its files under the line limit.
+//! Drop of the copy Ring: runs the ordered close so the ring slots, events and host stage are released.
 
 use super::Ring;
 

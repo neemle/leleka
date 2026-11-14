@@ -1,5 +1,5 @@
-//! Methods of `Api`: `record`, `wait`, `copy_slot`, `load` and 13 more. Implements `Drop for Opening`.
-//! Functions: `symbol`. Defines `Opening`.
+//! Driver Api of the expert stager: dlopen of libcuda, pinned host buffers, events (record / wait / timing /
+//! query), async slot copies and the worker context enter / leave that let staging threads issue DMA safely.
 
 use super::{
     Api, BufferHandle, CStr, ContextHandle, Copy, Elapsed, Error, EventCreate, EventRecord, Handle, HandleCall,

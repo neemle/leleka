@@ -1,5 +1,5 @@
-//! Methods of `PleBatchQueue`: `compose`.
-//! Split out of `ple_batch_queue_methods` to keep its files under the line limit.
+//! The public compose entry of the PLE batch queue: stages a batch, uploads, launches the kernels and GEMMs, reads
+//! the numerical statuses back and settles the result; the phase helpers it calls live in compose_phases.
 
 use super::{NativeBatchWorkspace, PleBatchCompletion, PleBatchQueue, PleBatchSources, PleClosedWeights, Result};
 

@@ -1,5 +1,4 @@
-//! Implements `Drop for OriginalPromptDevice`.
-//! Split out of `native_prompt_device` to keep its files under the line limit.
+//! Drop for OriginalPromptDevice: closes the device's modules and buffers if the owner did not call close.
 
 use super::OriginalPromptDevice;
 

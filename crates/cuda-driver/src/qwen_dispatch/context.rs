@@ -1,5 +1,5 @@
-//! Groups the submodules `context_gr_gate_mean_inject`, `gdn_ple_fixed_kernels`, `gdn_step_kernels` and 4 more.
-//! Split out of `qwen_dispatch` to keep its files under the line limit.
+//! The Context side of qwen_dispatch: groups the fixed-kernel call families (GDN/PLE, GDN step, GR read chain,
+//! MTP dense attention, MTP fixed kernels, QSA kernels) and re-uses the dispatch types of the parent.
 
 use super::{
     Admission, Arguments, Asset, Backend, Context, DeviceBuffer, Error, FixedKernel, Operation, Result, admission,

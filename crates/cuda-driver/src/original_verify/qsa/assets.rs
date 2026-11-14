@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyQsaPolicy`: `mode17`, `validate`. Methods of `QsaRope`: `new`, `from_rope`, `is_identity`.
-//! Functions: `assets`, `cluster_assets`, `daily_assets`, `shared_attributes` and 4 more.
+//! QSA (quantized sparse attention) setup of the verifier window: sealed assets and shared-memory attributes, the
+//! mode17 policy and its validation, RoPE constants, and the KV and weight bindings with their admission checks.
 
 use super::{
     ATTENTION, ATTN_CHUNK, AssetSpec, CLUSTER, CLUSTER_ENTRIES, Context, DECODE_POSTOPS, Error, GATE, KV_APPEND,

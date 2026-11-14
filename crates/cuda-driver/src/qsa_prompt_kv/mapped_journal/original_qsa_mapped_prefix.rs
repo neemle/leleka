@@ -1,5 +1,5 @@
-//! Groups the submodules `qsa_mapped_journal_append_and_resolve`, `qsa_mapped_journal_prefix_and_prefetch`.
-//! Split out of `mapped_journal` to keep its files under the line limit.
+//! Module root of the mapped K/V journal pieces that deal with arena appends and with prefix tracking; it only
+//! imports the shared names and declares the two submodules.
 
 use super::{
     Cell, Context, Coverage, DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalQsaMappedAppend,

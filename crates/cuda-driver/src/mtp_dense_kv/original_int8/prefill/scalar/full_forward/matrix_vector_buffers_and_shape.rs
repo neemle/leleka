@@ -1,5 +1,5 @@
-//! Defines `MatVecBuffers`, `MatVecShape`.
-//! Split out of `full_forward` to keep its files under the line limit.
+//! Root of the matrix-vector planning helpers of the full forward: the MatVecBuffers and MatVecShape descriptors
+//! shared by the final-GR, finite-tail and MoE block planners in its submodules.
 
 use super::{
     CHUNKS, DeviceBuffer, DraftKvPolicy, Error, F, ForwardPrefix, FullCommand, LaunchShape, NativeHeadDispatch,

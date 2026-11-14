@@ -1,5 +1,5 @@
-//! Methods of `HeadOwned`: `validate`, `close`, `is_released`, `leak_all` and 4 more.
-//! Methods of `Context`: `original_native_head`. Implements `Drop for HeadOwned`.
+//! HeadOwned, the owner of the native head weights, scalar Q8 scratch and kernels: validation, upload, ordered release
+//! or leak on an uncertain context, plus the Context entry point original_native_head and the OriginalNativeHead API.
 
 use super::{
     Cell, Command, Context, DeviceBuffer, Error, HeadOwned, Kernels, NativeHeadDispatch, NativeHeadPayload,

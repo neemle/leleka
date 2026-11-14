@@ -1,5 +1,5 @@
-//! Methods of `Rng`: `next`. Functions: `upload`, `download`, `with_gpu`, `handle` and 8 more.
-//! Split out of `gpu_tests` to keep its files under the line limit.
+//! Shared fixtures of the QSA late-kernel GPU tests: a xorshift Rng, device upload/download, with_gpu setup,
+//! synthetic block scores and step words, and the checks of the fast top-k and score scan against the Original kernels.
 
 use super::{A, CAP, Context, DeviceBuffer, Driver, ENABLE, KernelArguments, Rng, SelectionRig, TOPK_FAST, scan_both};
 use crate::ple_batch_ffi::LinearLaunch;

@@ -1,5 +1,5 @@
-//! Methods of `Api`: `mmq_original_group_shared_limit`, `load_mmq_original_group`, `mmq_original_group_function`, `l...
-//! Split out of `enabled` to keep its files under the line limit.
+//! Real-driver loads and launches of the Original's grouped MMQ path: shared-memory limit query, group module and
+//! function lookup, the gather and group-helper launches.
 
 use super::{
     Api, CuDevice, CuResult, Error, FunctionHandle, MMQ_ORIGINAL_GROUP_SYMBOLS, MmqOriginalGatherArguments,

@@ -1,5 +1,5 @@
-//! Groups the submodules `gr_microbatch_read_inject`, `gr_microbatch_read_open`, `micro_stage_launch`.
-//! Split out of `gr_batch_read` to keep its files under the line limit.
+//! The GR micro-batch read: retained row banks and a program of GR kernels with finite scans; the submodules split
+//! it into opening, the per-row read launch and the residual inject.
 
 use super::{
     Arguments, Context, DeviceBuffer, Error, FixedKernel, GrMicroValues, GrMicrobatchRead, OPS, Operation, RESERVE,

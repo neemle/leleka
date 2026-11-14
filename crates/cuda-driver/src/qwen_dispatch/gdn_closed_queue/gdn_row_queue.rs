@@ -1,5 +1,5 @@
-//! Methods of `GdnRowQueue`: `close_inner`, `release_status`, `release_module`. Methods of `Command`: `launch`.
-//! Implements `Drop for GdnRowQueue`. Functions: `staging`.
+//! Teardown and plumbing of the GDN row queue: closing it releases the status buffer and helper module (poisoning the
+//! context on failure), Drop closes it, plus host staging allocation and the launch of one queued command.
 
 use super::{Command, Context, DeviceBuffer, Error, GdnRowQueue, Result, combine, ffi};
 

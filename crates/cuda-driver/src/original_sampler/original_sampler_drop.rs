@@ -1,5 +1,4 @@
-//! Implements `Drop for OriginalSampler`. Functions: `sampler_asset_sealed`.
-//! Split out of `original_sampler` to keep its files under the line limit.
+//! Drop glue of the Original sampler (closes its device resources) and the probe for a sealed PTX asset.
 
 use super::{OriginalSampler, asset};
 

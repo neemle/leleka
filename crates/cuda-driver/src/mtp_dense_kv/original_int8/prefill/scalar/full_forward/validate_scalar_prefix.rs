@@ -1,5 +1,5 @@
-//! Functions: `validate_scalar_prefix`, `push`, `daily_mtp`, `chain_mtp_assets` and 2 more.
-//! Split out of `full_forward` to keep its files under the line limit.
+//! Shared helpers of the draft step builders: validation of the scalar prefix owner, the command-push helper, and the
+//! switches that select the sm120 daily or chain attention assets and the fixed kernel entries.
 
 use super::{
     Error, F, FA, FullCommand, LaunchShape, OriginalGpuStream, OriginalMtpScalarPrefill, Result, SCALAR_FLAGS, checked,

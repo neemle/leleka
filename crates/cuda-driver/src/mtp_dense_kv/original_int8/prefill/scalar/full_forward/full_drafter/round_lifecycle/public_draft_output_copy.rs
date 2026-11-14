@@ -1,5 +1,4 @@
-//! Methods of `OriginalMtpDrafter`: `copy_public_draft_output`.
-//! Split out of `round_lifecycle` to keep its files under the line limit.
+//! Copies a completed draft into the caller public arrays (ids and optional probabilities), zeroing the unused tail.
 
 use super::{CompletedOriginalMtpDraft, Error, OriginalMtpDrafter, Result};
 

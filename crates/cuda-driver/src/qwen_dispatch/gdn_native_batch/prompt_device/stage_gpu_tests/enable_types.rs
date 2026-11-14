@@ -1,5 +1,4 @@
-//! Defines `Rng`, `Old`.
-//! ENABLE, Rng, Old.
+//! Shared test types of the stage GPU proofs: the environment switch, a xorshift Rng and the Old launcher context.
 
 use super::{Context, Functions};
 

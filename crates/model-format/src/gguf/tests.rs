@@ -1,4 +1,5 @@
-//! Unit tests of `gguf`.
+//! Shared fixture of the gguf tests: OwnedFixture writes a tiny two-tensor GGUF in a temp directory (with its
+//! sha256 digest and field offsets) and removes it on drop; the test cases live in the tests/ submodules.
 
 use super::*;
 

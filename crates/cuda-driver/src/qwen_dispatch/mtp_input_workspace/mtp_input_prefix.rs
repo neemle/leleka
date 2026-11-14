@@ -1,5 +1,5 @@
-//! Methods of `MtpInputPrefix`: `weight`, `ready`, `latch`, `status` and 14 more. Methods of `DrainStaging`: `new`.
-//! Functions: `first_refusal`, `queue_qwen`, `square_shape`. Defines `DrainStaging`.
+//! Builder of the MTP input prefix: queues the embedding norm, projections and broadcast one admitted phase at a time.
+//! Its drain uploads inputs, runs the queue, reads the status words and turns the first nonzero one into a refusal.
 
 use super::{
     Admission, Arguments, Command, Context, DenseFormat, DeviceBuffer, Drained, Error, MtpInputCompletion,

@@ -1,5 +1,5 @@
-//! Methods of `GrNativeBatch`: `prompt_device_bytes`, `new`, `new_bounded`, `check_new_inputs` and 15 more.
-//! Defines `GemmRoles`.
+//! Construction and plumbing of the native GR batch: sizing, admission, buffer and module setup, alias checks,
+//! kernel argument helpers, and the Original GEMM over the high (and low) image.
 
 use super::{
     A, BYTES, Blas, Context, DeviceBuffer, ENTRIES, Error, GrNativeBatch, GrNativeProfile, KernelArguments,

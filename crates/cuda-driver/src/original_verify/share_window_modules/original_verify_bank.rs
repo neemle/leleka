@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyBank`: `new`, `staged_window`, `staged_keep`, `completed_row` and 14 more.
-//! Split out of `share_window_modules` to keep its files under the line limit.
+//! Host-side staging of OriginalVerifyBank: creation, staging of tokens, positions, PLE values and the commit keep
+//! count into the mapped words, completed-row access, and the release of the GPU waits.
 
 use super::{
     ASSET, ASSET_SHA, Context, Error, OriginalVerifyBank, OriginalVerifyGeometry, OriginalVerifyLayout,

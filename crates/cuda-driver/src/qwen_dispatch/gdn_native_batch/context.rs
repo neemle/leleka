@@ -1,5 +1,5 @@
-//! Methods of `Context`: `gdn_prefill_batch`, `gdn_prefill_batch_for_prompt`.
-//! Methods of `GdnPrefillBatch`: `new`, `new_capacity`, `open`, `load_functions` and 6 more. Functions: `reserved`.
+//! Opening and running the batched native GDN prefill: Context constructors, the GdnPrefillBatch owner (status buffer,
+//! prefill and dequantization kernels), starting a prefix on a GEMM adapter, launching commands, the completion result.
 
 use super::{
     Bindings, Command, Context, Error, Functions, GDN_BATCH_MAX_TOKENS, GdnBatchCompletion, GdnBatchPrefix,

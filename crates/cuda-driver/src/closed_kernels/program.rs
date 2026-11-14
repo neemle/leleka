@@ -1,5 +1,5 @@
-//! Methods of `Program`: `name`, `ptx`, `pin`, `source` and 1 more. Methods of `Slot`: `kind`.
-//! Functions: `admit_ptx`, `admit`, `s_gemv_entry_index`, `conforms` and 5 more.
+//! Program catalogue of the closed kernels: name, sealed PTX, pin and CUDA source of each Program, fail-closed
+//! PTX admission against its digest pin, and the slot lists and operand sizes of flash, poison and S-GEMV launches.
 
 use super::{
     Arg, DEVICE_POISON_PTX, Entry, ExperimentalError, FLASH_ENTRIES, FlashBytes, Kernel, MAX_ENTRY_ARGUMENTS,

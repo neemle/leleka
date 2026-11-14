@@ -1,5 +1,5 @@
-//! Methods of `PleClosedCompletion`: `numerical_refusal`, `into_parts`. Methods of `Context`: `ple_closed_queue`.
-//! Functions: `check_charge`.
+//! Result of a completed closed PLE queue (numeric refusal or the final streams) and construction of the queue.
+//! Construction validates the operator assets and checks the charge plus reserve against budget and free memory.
 
 use super::{
     Admission, Arguments, CHARGE, Command, Context, DeviceBuffer, Error, OPS, OUTPUTS, Operation, PleClosedCompletion,

@@ -1,5 +1,5 @@
-//! Methods of `Fixture`: `new`, `release`. Methods of `Images`: `new`.
-//! Functions: `blank`, `bf16_matrix`, `run_case`, `run_window` and 1 more. Defines `Window`.
+//! Fixture of the MoE prefill GPU smoke test: uploaded inputs and blank outputs (images, routing, experts,
+//! products), the Window describing one program run, and run_case/run_window which enqueue the full program.
 
 use super::{
     Captured, Cell, Context, DeviceBuffer, EXPERTS, Error, Experts, FF, Fixture, GdnNativeFormat, HostGemm, Images,

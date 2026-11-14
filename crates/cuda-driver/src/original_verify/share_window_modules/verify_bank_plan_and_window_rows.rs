@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyBank`: `read_profile`, `doorbell_sequence`, `publish_empty_plan`, `zero_plan_header` an...
-//! Methods of `OriginalVerifyRow`: `position`, `validate_context`, `residual`.
+//! Bank-side plan and journal access: profile read, doorbell sequence, empty plan publication, PCIe source retention,
+//! GDN journal construction with operand checks, and the accessors of completed rows and windows.
 
 use super::{
     Context, DeviceBuffer, DeviceRef, Error, MappedAllocation, OriginalGraphResources, OriginalVerifyBank,

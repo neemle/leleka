@@ -1,5 +1,5 @@
-//! Methods of `PreparedState`: `attempt`, `budgeted_layout`, `build`, `pin_hosts` and 6 more.
-//! Implements `Drop for PreparedState`. Functions: `pin_failure`, `enter_poisoning`.
+//! Preparation of the ring state (PreparedState): budgeted layout, device and pinned host allocation, identity table,
+//! zeroing and rollback on failure; pin_failure tells pinned-allocation failures (which allow fallback) from others.
 
 use super::cleanup_fns::{close_mapped, release_state};
 use super::{

@@ -1,5 +1,5 @@
-//! Functions: `qp`, `qp_scale`, `qp_error`, `qp_refine` and 15 more. Defines `Shape`.
-//! Split out of `rust_weight_quant` to keep its files under the line limit.
+//! Weighted scale search (qp) and the small-block formats of 32 or fewer values per block (F32/F16/BF16, Q1, Q2, Q4/Q5
+//! with and without minimum, Q8), plus the e8/ue4 scale helpers and nibble packing they use.
 
 use super::nearest::Qkx;
 use super::{EPS, Kind, max_signed, nearest, put_h, qkx, qx};

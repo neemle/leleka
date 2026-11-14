@@ -1,5 +1,5 @@
-//! Methods of `QsaNativeKind`: `entry`, `block`.
-//! Methods of `Context`: `qsa_native_batch_workspace`, `qsa_native_batch_workspace_for_prompt`.
+//! Construction and buffer handling of the QSA native batch workspace: weight format table (Q4_K, Q5_K, Q6_K,
+//! IQ4_XS), capacity and budget admission, module loading, span checks, host upload and readback, Context hooks.
 
 use super::{
     Context, DEQUANT_PTX, DeviceBuffer, Error, KernelModule, NativeBatchWorkspace, PTX, QsaNativeBatchWorkspace,

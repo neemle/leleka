@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptIndexWorkspace`: `run_resident_arena`, `run_arena`, `submit_arena`, `arena_steps` and 7 more.
-//! Functions: `late_label`.
+//! Resident-arena run of the QSA prompt index program: uploads step words and positions, submits the recorded plan
+//! (with the late kernels when due) on the batch stream, and checks the status words.
 
 use super::{
     ArenaCall, ArenaIo, ArenaPlan, ArenaRows, CAP, CurrentGuard, Error, IndexProgramSpans, LateQueue,

@@ -1,5 +1,5 @@
-//! Methods of `Context`: `qsa_selected_kv_workspace`. Functions: `asset`.
-//! Split out of `qsa_selected_kv` to keep its files under the line limit.
+//! Sealed PTX asset check of the QSA selected-K/V workspace (pinned length, digest, NUL-terminated ASCII) and the
+//! Context constructor of the workspace.
 
 use super::{Context, Error, PTX, PTX_BYTES, PTX_SHA, QsaSelectedKvWorkspace, Result, qwen_ffi};
 

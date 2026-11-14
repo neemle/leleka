@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpPrefill`: `project`, `project_launch`, `project_tile`, `project_grid` and 6 more.
-//! Split out of `original_mtp_prefill` to keep its files under the line limit.
+//! Projection command builder of OriginalMtpPrefill: picks the tile width and stream-k grid, quantizes and scans the
+//! activations, and enqueues the projection kernel and, when needed, the fixup kernel.
 
 use super::{
     A, Cmd, Error, KernelAt, KernelShape, OriginalMtpPrefill, ProjectionAddresses, ProjectionDims, Region, Result,

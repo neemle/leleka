@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyQsaJournal`: `complete_commit`, `check_all_in_flight`, `publish_window_indices`, `publi...
-//! Split out of `verification_commit` to keep its files under the line limit.
+//! End of a verifier window for the QSA journal: complete_commit publishes the K/V and index halves together,
+//! discard_window undoes a refused window from the begin snapshots (index images, PLE history), and ownership return.
 
 use super::original_verify_qsa_journal::check_armed_window;
 use super::{

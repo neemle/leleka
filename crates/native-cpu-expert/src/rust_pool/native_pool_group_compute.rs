@@ -1,5 +1,5 @@
-//! Methods of `NativePool`: `validate_group`, `group_shape`, `check_expert`, `claim_row` and 2 more.
-//! Implements `Drop for NativePool`.
+//! NativePool::compute_borrowed: runs a whole borrowed expert group straight into the caller's output rows after
+//! validating shapes, extents and distinct output rows, and checking outputs finite; also stops workers on Drop.
 
 use super::{Error, H, Instant, MAX_JOBS, MAX_ROWS, NativeFmt, NativePool, Ordering, Result, all_finite};
 

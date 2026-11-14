@@ -1,5 +1,5 @@
-//! Implements `Drop for Library`. Functions: `check`, `raise_after_copies`, `noop_host_fn`, `callback_warmup_enabled`.
-//! Split out of `platform` to keep its files under the line limit.
+//! Small helpers of the driver table: dlclose on Drop, mapping a driver return code to an error, the host function
+//! that raises a flag word, and the no-op callback and LELEKA_CB_WARMUP switch used to warm the callback thread.
 
 use super::{Error, Library, Raise, Result, c_void};
 

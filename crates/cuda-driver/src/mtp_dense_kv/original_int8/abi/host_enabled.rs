@@ -1,5 +1,5 @@
-//! Methods of `MappedOwner`: `new`, `new_sized`, `new_for_state`, `new_inner` and 9 more.
-//! Implements `Drop for Library`, `Drop for MappedOwner`. Functions: `check`, `host_alloc`.
+//! MappedOwner of the MTP ABI: a host-allocated block mapped to a device address, zeroed on creation, with bounded
+//! write, read and state-zero access. Loads the driver library symbols; Drop frees the block and the library.
 
 use super::{Error, HOST_BYTES, Result};
 use std::ffi::c_void;
