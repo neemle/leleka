@@ -1,7 +1,10 @@
 //! Model-lifetime immutable MTP allocations. Cached CUDA graphs own real Rc
 //! allocations, so a per-call matrix borrow can never outlive its weight bank.
 use super::super::output_native::OriginalMtpNativeHead;
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, Dense, DeviceBuffer, Error, ModelBinding, MoeWeightCache, MtpKind, MtpRole, Rc,
+    Result, binding_error, driver_error,
+};
 use crate::model_binding::qwen4exp_input::{pinned_dense_bytes, rt_dense_name, rt_dense_roles, rt_dense_shape};
 #[derive(Clone)]
 struct RetainedDense<'ctx> {

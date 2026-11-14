@@ -3,7 +3,12 @@ use super::adaptive_packets::PacketWave;
 use super::packet_run_project_group_direct::{DirectGroup, DirectRun, DownProjection, RefusalReplay};
 use super::project_group_shared_fns::{down_format, gate_up_format, packet_targets};
 use super::project_group_source_consumers::{SourceTail, check_source_members};
-use super::*;
+use super::{
+    CachedMoeMatrix, DeviceBuffer, DownSelection, Error, FF, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind,
+    MoeMatrixRole, MoeWeightCache, PacketGroupMembers, Pair, Rc, Result, RoutedFormat, RoutedGateUpQ8, Stage,
+    binding_error, download_f32, driver_error, ordered_down_refusal, use_direct_packets, uses_adaptive,
+    validate_packet_pairs,
+};
 use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
 use crate::qwen_forward::moe_weight_cache::{RoutedResidentOwner, RoutedSourceHealth, TripletLoanRequest};
 use leleka_cuda_driver::{RoutedResidentOutputs, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights};

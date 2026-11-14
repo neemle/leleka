@@ -1,6 +1,11 @@
 //! New retained attention transport proof; no model/provider capability fixture.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::*;
+use super::{
+    Cell, Context, DenseGeometry, DenseKv, DeviceBuffer, Error, KvWindow, ModelBinding, MoeWeightCache,
+    MtpAttentionRead, MtpFrame, MtpKind, MtpRole, MtpSession, Q, QwenSession, Rc, Result, RetainedAttended,
+    RetainedGated, Stage, allocate, attend, attend_retained, download, gate_retained, geometry, release, upload,
+    upload_bytes,
+};
 use leleka_cuda_driver::{DenseFormat, Driver, ProjectionKind, ProjectionSpec};
 
 fn exact(left: &[f32], right: &[f32]) {

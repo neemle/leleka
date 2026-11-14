@@ -171,6 +171,6 @@ pub use rope_scaling_type::*;
 mod rope_table;
 #[allow(unused_imports)]
 pub use rope_table::*;
-mod rope_setup;
+mod setup_rope_error_and_resolve;
 #[allow(unused_imports)]
-pub use rope_setup::*;
+pub use setup_rope_error_and_resolve::*;

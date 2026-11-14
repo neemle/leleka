@@ -1,5 +1,8 @@
 //! The closed one-drain queued chunk row of the GDN producer.
-use super::*;
+use super::{
+    CandidatePair, ChunkReady, DenseWeightCache, DeviceChunkRow, GdnLayerInput, GdnMatrixRole, GdnRowQueue,
+    ProjectedQkvSource, QwenStepTxn, Result, RetainedRow, RowEnv, chain, chunk_device, settle_row, validate_values,
+};
 
 // Same row contract as `step_chain`; the twelve intermediate host readbacks and
 // the separate launch/guard fences collapse into ONE queue drain. Alpha, raw

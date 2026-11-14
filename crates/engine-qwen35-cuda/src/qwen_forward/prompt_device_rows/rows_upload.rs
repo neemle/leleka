@@ -1,5 +1,5 @@
 //! What device initialization of the prompt rows uploads from.
-use super::*;
+use super::OriginalPromptRows;
 
 /// The arena lease the rows of a chunk live in and the optional chunk-wide staged input (embedding rows and PLE
 /// updates) they are initialized from; `None` means the per-token host rows are uploaded instead.

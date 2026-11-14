@@ -1,6 +1,6 @@
 //! Pure current-age bootstrap policy proof; no binding/device/weight certificate.
 use super::super::cache_lru_index::LruIndex;
-use super::*;
+use super::{MoeWeightDescriptor, learned_main_slot_bound};
 
 fn key(layer: u32, expert: u32, role: u8) -> MoeWeightDescriptor {
     MoeWeightDescriptor { layer, expert: Some(expert), role, raw_kind: 18, columns: 2560, rows: 640, bytes: 627_200 }

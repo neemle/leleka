@@ -1,8 +1,7 @@
 //! Functions: `validate_values`, `upload_bytes`, `upload_f32`, `download_f32` and 2 more.
 //! Split out of `moe_expert` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, DriverError, Error, InputBindingError, Result, Stage};
 
 pub(super) fn validate_values(values: &[f32], expected: usize) -> Result<()> {
     if values.len() != expected {

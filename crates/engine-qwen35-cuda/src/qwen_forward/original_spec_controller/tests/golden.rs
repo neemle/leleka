@@ -8,7 +8,7 @@
 //! golden` and review the diff.
 
 use super::super::super::original_spec_adaptive::AdaptiveConfig;
-use super::*;
+use super::{Fake, OriginalSpecController, SpecConfig, SpecWindow, VOCAB, drive, next, prompt};
 use std::path::PathBuf;
 
 fn golden_path(name: &str) -> PathBuf {

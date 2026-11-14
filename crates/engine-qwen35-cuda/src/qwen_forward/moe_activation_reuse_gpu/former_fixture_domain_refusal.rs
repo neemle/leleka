@@ -1,8 +1,11 @@
 //! Methods of `DomainFixture`: `build`, `release`.
 //! Functions: `hidden_extrema`, `former_fixture_domain_refusal`, `nonfinite_hidden_refused`, `late_nan_projection_re...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, DriverError, Error, FF, MatrixDims, MoeMatrixKind, N, compare_mlp, down_projection,
+    download_f32, encoded, finish_cached_mlp, launch_projection, project_retained_gate_up, raw, upload_bytes,
+    upload_f32,
+};
 
 struct DomainFixture<'ctx> {
     x: DeviceBuffer<'ctx>,

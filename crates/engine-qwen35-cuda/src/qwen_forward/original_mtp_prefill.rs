@@ -3,7 +3,11 @@
 //! prompt token; preceding next-IDs come from the same pending input owners.
 //! The final prompt seed and sampled ID belong to the separate Verifier path.
 use super::super::moe_weight_cache::MoeWeightCache;
-use super::*;
+use super::{
+    BindingIdentity, DenseWeightCache, Dimension, Error, GrRole, ModelBinding, OriginalPromptPhase, OriginalPromptTxn,
+    PromptDeviceFinal, PromptDeviceRows, PromptWeights, Rc, Result, ScalarDraftKvRequest, ScalarPromptSources,
+    SourceInput, TokenId, micro_driver_error,
+};
 use crate::model_binding::qwen4exp_input::{MtpKind, MtpRole};
 use leleka_cuda_driver::{
     CompletedDraftKv, DraftKvOutcome, DraftKvPolicy, DraftKvSources, MtpInt8Snapshot, MtpOriginalInt8,

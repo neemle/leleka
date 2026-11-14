@@ -1,8 +1,10 @@
 //! Methods of `MtpSession`: `new`, `frame`, `prior`, `validate_frame` and 17 more. Functions: `seed_frame_foreign`.
 //! Split out of `state` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, DenseKv, Dimension, Error, ModelBinding, MtpCheckpoint, MtpFrame, MtpSession, Position, Rc, Result,
+    RetainedFirstSeed, TargetStepOrigin, TokenId, WINDOW, first_seed_retained_charge,
+};
 
 impl MtpSession {
     pub(in crate::qwen_forward) fn new(binding: &ModelBinding) -> Result<Self> {

@@ -1,5 +1,9 @@
 //! Actual immutable GR producer retained across attention projection columns.
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, Error, GrRead, GrRole, GrStage, InjectedResidual, ModelBinding, QwenStepTxn, Rc,
+    ResidualReady, Result, TokenLayer, admit_budget, download_f32, driver_error, upload_cached_f32, validate_streams,
+    validate_values,
+};
 pub(in crate::qwen_forward) struct DetachedGrRead {
     ready: ResidualReady,
     injected: Cell<bool>,

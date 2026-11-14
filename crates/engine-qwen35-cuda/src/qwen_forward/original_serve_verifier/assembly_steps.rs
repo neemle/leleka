@@ -1,5 +1,5 @@
-//! Steps of `assemble`, moved out of it by STRA-338 (size): each helper does one step of the assembly in the order
-//! `assemble` ran it, with the same profile spans and the same failure ownership.
+//! The steps of `assemble` for the Original verifier: split the owners, build the aggregates and the window records.
+//! Each step keeps the profile spans and the failure ownership of the whole assembly.
 
 use super::{
     AssembleFailure, AssembleInputs, Context, Error, ExpertBlobSizes, ModelBinding, OriginalNativeOutput,

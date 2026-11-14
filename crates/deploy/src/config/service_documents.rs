@@ -1,6 +1,6 @@
 //! The JSON documents the service writes for the daemon and the gateway.
 
-use super::*;
+use super::{GATEWAY_TOKEN_ENV, RUNTIME_TOKEN_ENV, RunConfig, Value, json};
 
 impl RunConfig {
     pub fn daemon_json(&self) -> Value {

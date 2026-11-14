@@ -3,8 +3,8 @@
 
 use super::{
     Manifest, PartLimits, Path, PreviewSummary, StreamedEncoding, StreamedRun, StreamedTensor, apply_stream_policy,
-    derived_mixed, fs, hash_file, kar, kar_writer, minimum_part_payload_bytes, model, nested_file_data,
-    provenance_path, require_architecture, require_levels, sharded_provenance_value, staging_dir, stream_parts,
+    derived_mixed, fs, hash_file, kar, kar_shard_plan, kar_writer, minimum_part_payload_bytes, model, nested_file_data,
+    provenance_path, require_architecture, require_levels, sharded_provenance_value, staging_dir,
     write_sibling_provenance,
 };
 
@@ -49,16 +49,16 @@ fn plan_stream_parts(
     identity: &derived_mixed::ShardedIdentity,
     source_dir: &Path,
     limits: PartLimits,
-) -> Result<Vec<Vec<stream_parts::PartIdentity>>, String> {
+) -> Result<Vec<Vec<kar_shard_plan::PartIdentity>>, String> {
     if let Some(limit) = limits.ple_part_elements {
-        stream_parts::plan_shards_with_ple_limit(identity, source_dir, limit)
+        kar_shard_plan::plan_shards_with_ple_limit(identity, source_dir, limit)
     } else {
-        stream_parts::plan_shards_with_limit(identity, source_dir, limits.max_part_elements)
+        kar_shard_plan::plan_shards_with_limit(identity, source_dir, limits.max_part_elements)
     }
 }
 
 fn require_stream_budget(
-    archive_parts: &[Vec<stream_parts::PartIdentity>],
+    archive_parts: &[Vec<kar_shard_plan::PartIdentity>],
     archive_tensor_count: usize,
     destination: &Path,
     levels: u8,

@@ -1,6 +1,5 @@
-//! Phases of `OriginalServeStack::decode_phase`, moved out of it by STRA-338 (size): each helper takes the stack
-//! fields it
-//! touches, so the destructured borrows of `decode_phase` stay as they were and the order of operations is unchanged.
+//! The steps of `OriginalServeStack::decode_phase`: owner hand-over, PCIe mode, tier resources and refill queueing.
+//! Each takes only the stack fields it touches, so the destructured borrows of `decode_phase` stay as they were.
 
 use super::{
     AssembleFailure, AssembleInputs, CpuExpertPool, DecodeResources, DenseWeightCache, Error, ExpertBlobSizes,

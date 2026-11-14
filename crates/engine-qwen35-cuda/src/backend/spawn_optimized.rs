@@ -1,5 +1,9 @@
 //! Factories of the optimized windowed256 experiments (queued owners .. adaptive slots).
-use super::*;
+use super::{
+    Backend, BackendError, EvaluationExecution, EvaluationObserver, NativeBackendConfig, OptimizedBackendConfig,
+    OptimizedOwnerPolicy, OwnerExecution, RANKED_EXPERT_PROFILE_SHA, RankedExpertProfileSource, invalid,
+    spawn_backend_configured, unsupported,
+};
 
 /// Separately selected optimized experiment. Default and earlier experiment
 /// factories remain unchanged; this selection certifies neither speed nor quality.

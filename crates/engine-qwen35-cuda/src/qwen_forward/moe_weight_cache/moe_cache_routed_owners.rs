@@ -1,8 +1,11 @@
 //! Methods of `MoeWeightCache`: `routed_output_owner`, `uses_mapped_expert_source`, `ephemeral_routed_owner`, `route...
 //! Functions: `triplet_keys`, `adaptive_raw_triplet`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CachedMoeMatrix, Context, DeviceBuffer, Error, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
+    MoeWeightCache, MoeWeightDescriptor, Rc, RefCell, Result, RoutedResidentOwner, RoutedSourceHealth, binding_error,
+    cache_ephemeral_routed, cache_routed_outputs, cache_strata_adaptive,
+};
 
 /// The Gate/Up/Down descriptors of one group member, in role order.
 fn triplet_keys(

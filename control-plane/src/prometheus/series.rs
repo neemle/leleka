@@ -1,6 +1,6 @@
 //! The series table: every Prometheus metric the control plane exposes and where its value comes from.
 
-use super::*;
+use super::{Series, counter, gauge, labelled, labelled_counter};
 
 pub(super) const SERIES: &[Series] = &[
     counter(

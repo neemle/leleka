@@ -1,8 +1,12 @@
 //! Methods of `Workspace`: `new`, `empty`, `reserve_slot_tables`, `allocate_owners` and 15 more.
 //! Split out of `compute_row` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActiveLease, BindingIdentity, COUNTS, Cell, Context, DEVICE_BYTES, DeviceBuffer, Error, GdnChunkRow, GdnChunkStart,
+    GdnPrior, GdnStateFiniteGuard, HISTORY_ELEMENTS, LayerId, LayerStorage, PoolRow, RESERVE, Rc, RefCell, Result,
+    SLOTS, STATE_ELEMENTS, TargetStepOrigin, VALUES, VerifiedRow, Weak, Workspace, allocate, driver_error,
+    validate_values,
+};
 
 impl<'ctx> Workspace<'ctx> {
     pub(in crate::qwen_forward) fn new(

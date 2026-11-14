@@ -1,7 +1,10 @@
 //! STRA-338 size: the layer loop of `OriginalPromptExecutor::forward`, one helper per phase of a layer.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, Carrier, ChunkWork, DenseWeightCache, Error, InputStage, ModelBinding, MoeWeightCache,
+    OriginalPromptExecutor, OriginalPromptTxn, PStage, PromptDeviceNormedRows, PromptDeviceRows, PromptWeights,
+    QsaLayerDevices, Result, prof,
+};
 use crate::model_binding::qwen4exp_input::BoundLayer;
 use crate::qwen_forward::gr::GrRole;
 use crate::qwen_forward::prompt_device_rows::PromptDeviceRead;

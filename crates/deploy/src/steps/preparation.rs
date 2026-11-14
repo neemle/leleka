@@ -1,6 +1,10 @@
 //! Preparing and re-planning the steps of `up`.
 
-use super::*;
+use super::{
+    Changes, Context, Instant, RunConfig, Step, StepState, ensure_kar, extract_tokenizer, fetch_and_verify_model,
+    gather_fs, import_mtp_pack, init_api_key, install_binaries, install_cublas, kar_runs_tool, make_dirs, plan_steps,
+    provision_expert_profile, say, write_configs, write_secrets_and_env,
+};
 
 pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
     let mut changes = Changes::default();

@@ -3,8 +3,10 @@
 
 use super::super::routed_source_descriptor::validate_rows_finite;
 use super::super::routed_source_descriptor::{check_matrix_tensor, check_moe_metadata, selected_expert};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    E, EXPERTS, FF, InputResult, LayerRole, Matrix, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
+    MoeWeightDescriptor, N, SELECTED, TensorRole, descriptor, index, routed_source_role, validate_selected,
+};
 use leleka_model_format::qwen4exp::{Qwen4ExpArtifact, RowRange};
 
 /// One expert matrix of a layer, admitted against its expected kind, shape and extent.

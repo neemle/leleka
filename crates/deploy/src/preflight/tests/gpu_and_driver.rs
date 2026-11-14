@@ -1,6 +1,6 @@
 //! The GPU, driver, binaries and CUDA library checks of a healthy and an unhealthy server.
 
-use super::*;
+use super::{ExpertProfileState, Level, Profile, evaluate, level_of, needs, server_facts};
 
 #[test]
 fn the_expert_tier_is_always_reported_on_or_off() {

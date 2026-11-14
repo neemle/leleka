@@ -158,7 +158,7 @@ mod native_output;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use native_output::NativeOutputRole;
 
-mod input_binding_error_display_error;
+mod binding_identity_and_input_binding_error;
 mod model_binding;
 #[allow(unused_imports)]
 use model_binding::bind_expert_counts;

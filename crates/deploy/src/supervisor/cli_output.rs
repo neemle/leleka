@@ -1,6 +1,6 @@
 //! Parsers of what `leleka-cli` and the gateway print (runtime status, operation records, log tails, token rule).
 
-use super::*;
+use super::{File, Path};
 
 /// `model_ready` of the runtime `id` in `leleka-cli status` output; `connected` is the second value.
 pub fn parse_runtime_status(text: &str, id: &str) -> Option<(bool, bool)> {

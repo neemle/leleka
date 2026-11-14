@@ -3,8 +3,10 @@
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::{gdn::chunk_device::ChunkEdge, gr::DetachedGrRead};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkAttentionRow, Context, Error, GdnChunkMicro, GdnChunkRow, GdnChunkStart, GrRole, LayerId, PreparedLayerRow,
+    QwenChunkTxn, QwenStepTxn, Rc, Result, Stage, TokenLayer,
+};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The device attention edge is genuine, but independent FFN GR reads may

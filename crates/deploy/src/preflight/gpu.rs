@@ -1,6 +1,6 @@
 //! The GPU checks: presence, driver version, architecture and memory.
 
-use super::*;
+use super::{Check, Facts, Gpu, Level, Needs, Profile, check, gib, pass};
 
 /// Pushes the GPU check and, when the GPU is there, the driver, architecture and memory checks.
 pub(super) fn check_gpu(facts: &Facts, profile: &Profile, needs: &Needs, checks: &mut Vec<Check>) {

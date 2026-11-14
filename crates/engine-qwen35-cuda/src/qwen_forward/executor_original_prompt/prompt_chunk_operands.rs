@@ -1,5 +1,9 @@
 //! The operand groups one batched prompt chunk passes between the phases of `OriginalPromptExecutor::forward`.
-use super::*;
+use super::{
+    KarPleCache, MoeWeightCache, OriginalDraftCheckpoint, OriginalDraftSession, OriginalMtpScalarPolicy,
+    OriginalPrefillArena, OriginalPromptEmbedding, OriginalPromptInput, OriginalPromptTxn, OriginalSessionCheckpoint,
+    PromptWeights, QwenSession, TokenId,
+};
 
 /// The next `count` tokens of the prompt source that one chunk consumes.
 #[derive(Clone, Copy)]

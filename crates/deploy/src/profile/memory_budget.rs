@@ -1,6 +1,6 @@
 //! The memory budget of a profile: validation, engine arguments, environment and the prefix-cache cap.
 
-use super::*;
+use super::{BTreeMap, MemoryBudget};
 
 const SHARE_ENV: &str = "LELEKA_MEMORY_CACHE_SHARE_PERCENT";
 const RETENTION_ENV: &str = "LELEKA_PREFIX_RETENTION_S";

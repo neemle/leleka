@@ -1,7 +1,9 @@
 //! Phases of `GrStage::inject_batch` (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DenseWeightCache, DeviceBuffer, Error, GrBatchRow, GrBatchScope, GrRole, InjectedResidual, LayerId,
+    ModelBinding, Result, admit_budget, download_f32, driver_error, upload_f32, validate_streams, validate_values,
+};
 
 /// The packed streams, attention blocks and inject scalars of the validated consecutive rows.
 pub(super) struct BatchOperands {

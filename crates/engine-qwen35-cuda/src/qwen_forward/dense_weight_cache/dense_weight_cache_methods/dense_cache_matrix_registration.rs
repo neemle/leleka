@@ -1,8 +1,11 @@
 //! Methods of `DenseWeightCache`: `add`, `add_f32`, `add_bf16`, `add_gr` and 13 more. Defines `ExpectedPleMatrix`.
 //! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, DeviceRef, Error, GrBatchInjectWorkspace, GrResident, GrRole, GrScratch, ModelBinding,
+    PleMatrixRole, PleResident, PleWeights, RESERVE, Rc, RefMut, Result, RouterLease, RouterScratch, binding_error,
+    driver_error,
+};
 
 /// The role, row count and byte size a retained PLE matrix must have; any other matrix is refused.
 struct ExpectedPleMatrix {

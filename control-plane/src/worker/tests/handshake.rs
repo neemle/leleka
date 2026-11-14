@@ -1,6 +1,8 @@
 //! The READY handshake, shutdown and readiness revocation.
 
-use super::*;
+use super::{
+    Arc, Duration, RwLock, WorkerState, WorkerStatus, fixture_config, parse_ready, run, timeout, wait_for, watch,
+};
 
 #[tokio::test]
 async fn ready_requires_handshake_and_shutdown_sends_quit() {

@@ -1,8 +1,11 @@
 //! Functions: `admit_final_inputs`, `finalize`, `finalize_checked`, `final_matrix` and 7 more.
 //! Defines `FinalStageInputs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, Error, FINAL_PEAK, H, ModelBinding, MoeWeightCache, MtpBlock, MtpDraftFinal, MtpFinalMixed, MtpKind,
+    MtpMlpReady, MtpRole, N, QwenSession, Rc, Result, STREAMS, admit_role, allocate, download, driver_error,
+    f32_weights, mtp_final_transport, preflight, project, release, upload, validate_values,
+};
 
 /// Frame, finiteness and dense-shape admission shared by the retained and the legacy final chain.
 fn admit_final_inputs(

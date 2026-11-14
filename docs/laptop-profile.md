@@ -283,7 +283,7 @@ Basis: the 5090 profile `rtx5090-32g.json` `engine_env` (25 keys), the laptop pr
 The CPU expert kernel fixes (AVX-512 rows, adaptive page-touch pass) are engine defaults and apply as they are. The three Windows-native open fixes of the 2026-10-25 run are all in the tree:
 `probe_libraries` (`facts/windows.rs`) finds `%LOCALAPPDATA%\leleka\cublas\bin` for `up --native` as `doctor` does; `plan_windows_mapped` (`resources/sizing.rs`) sets
 `resident_budget_gib` from the available RAM minus the desktop reserve and the engine's fixed footprint (never the greedy auto value); `reconfigure` refuses up front on a starved host
-(`refuse_starved_host`, HTTP 409, nothing changed) and exits the engine (code 70, the supervisor restarts it) when the reopen and the rollback both fail (`reconfigure_parts.rs`).
+(`refuse_starved_host`, HTTP 409, nothing changed) and exits the engine (code 70, the supervisor restarts it) when the reopen and the rollback both fail (`reconfigure_command.rs`).
 
 ### 2. Fixes (code, no GPU)
 

@@ -1,7 +1,9 @@
 //! The groups of values a GDN layer step passes between its phases (STRA-338: one parameter group per meaning
 //! instead of long argument lists). All of them are plain stack values or borrows; none allocates.
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Context, DenseWeightCache, GdnInputLease, GdnMatrixKind, GdnPrior, GdnStateMirror, GdnWeights,
+    LayerId, ModelBinding, QwenStepTxn, ResidualReady, TokenLayer, chunk_device, mirror,
+};
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;
 use std::{cell::Cell, rc::Rc};
 

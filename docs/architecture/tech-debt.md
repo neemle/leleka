@@ -54,8 +54,8 @@ What the pass did, by `scripts/dev/explicit_imports.py` (with `scripts/dev/rust_
 
 | Crate | "Moved out" headers | `#[allow(unused_imports)] use super::*;` files | What stays a glob |
 |---|---|---|---|
-| `cuda-driver` | 471 -> 0 | 564 -> 564 in the first pass; 571 -> 3 production globs in the second pass (below) |
-| `engine-qwen35-cuda` | 343 -> 0 | 407 -> 236 | 127 platform cfg, 105 under cfg-gated names; `open_parts.rs` stays a glob on purpose (it is at the 400-line limit and the explicit list would put it over) |
+| `cuda-driver` | 471 -> 0 | 564 -> 564 | all: the compile-and-prune loop reached a state it could not close (glob sources the tool cannot trace, `macro_rules!` and item-defining macro calls, 172 files under cfg-gated names, 17 under platform cfg); two attempts with the failing top-level modules excluded were interrupted by the laptop GPU stretch, so the crate got the doc headers only; second pass: 571 -> 3 production globs, see below |
+| `engine-qwen35-cuda` | 343 -> 0 | 407 -> 236 | 127 platform cfg, 105 under cfg-gated names; `open_phase_steps.rs` (was `open_parts.rs`) stays a glob on purpose (it is at the 400-line limit and the explicit list would put it over) |
 | `strata-control` | 66 -> 0 | 113 -> 22 | 5 platform cfg, 17 under cfg-gated names (the `responses` and `messages` trees) |
 | `leleka-model-format` | 54 -> 0 | 77 -> 10 | platform cfg (`bulk_read`, `gguf_resident`, `kar`) |
 | `leleka-native-cpu-expert` | 58 -> 0 | 62 -> 34 | 10 behind an `extern "C"` glob chain, the rest macro-defined names |
@@ -92,7 +92,7 @@ mechanical splits, and the cheap ratchets. Counts are production code, from `scr
 | `gptoss-npu`, `gptoss-igpu`, `openvino`, `gguf`, `cpu-kernels`, `gpu-npu-worker` | 24 -> 0 | 36 -> 0 |
 | `cpu-worker`, `tokenizer`, `leleka-memory` | 3 -> 0 | 0 |
 
-**Imports.** `scripts/dev/explicit_imports.py` now converges on `cuda-driver`. What it learned, each from a failure of the first pass:
+**Imports.** `scripts/dev/explicit_imports_lowlevel.py` (with `rust_modtree_lowlevel.py`; the other branch grew `explicit_imports.py` and `rust_modtree.py` in parallel, and the two cfg models were not merged: use the `_lowlevel` pair for `cuda-driver` and the crates below it) now converges on `cuda-driver`. What it learned, each from a failure of the first pass:
 
 * *Names behind a cfg.* A name that exists only under a `cfg` (the `cuda-driver` feature gate of the root exports) is imported without an attribute when the
   module itself sits under the same gate, and with `#[cfg(<the declaration's cfg>)] use super::..;` otherwise. It no longer treats every CamelCase or
@@ -121,7 +121,7 @@ Left, with the next step:
 | `crates/libc-shim` | Windows only, nothing to expand | none |
 
 **Names.** 61 modules were renamed with `git mv` (the file, its directory, the `mod` line and the `#[path]` of its parent, the paths that name it, the doc
-comment), by `scripts/dev/rename_module.py` and a mapping written by hand from what each file holds. Examples: `leleka-memory`
+comment), by `scripts/dev/rename_module_map.py` and a mapping written by hand from what each file holds. Examples: `leleka-memory`
 `governor/governor_methods/governor_admit_and_relieve.rs` -> `governor/operations/admission.rs` (with `setup`, `status_report`, `archive_guard`,
 `archive_residency_tick`); `cuda-driver` `api/enabled.rs` and five more `enabled.rs` -> `driver_backed.rs`; the `*_methods.rs` files of `cuda-driver` ->
 `*_lifecycle.rs`, `*_operations.rs` (a group of files that implement one type) or `window_launches.rs`; `native_parity/state.rs` -> `parity_session.rs`;
@@ -162,6 +162,48 @@ of the `heap` module, counted there now). What the census shows (production code
 
 No source ratchet was raised. `leleka-memory`: `dyn-trait` 17 -> 12 (`HostFacts::probe` and its cgroup helpers, `Census::take` and `HostSample::take` are generic over
 `ProcSource` now), `env-read` 3 -> 2 and `process-global` 10 -> 8 (the trim switch and its cache moved to `leleka-memory-os`, which counts `env-read` 1 and `process-global` 2).
+
+### (c2) Second pass over the engine, gateway and deploy side (owner order 2026-11-14, branch `claude/arch-names-high`)
+
+**Tools** (`scripts/dev/`, offline aids, Python allowed): `explicit_imports.py` now (1) reads the crate-wide gate `cfg(all(any(target_os = "linux",
+target_os = "windows"), target_arch = "x86_64"))` as always true (it made 127 engine files look platform-specific and blocked most of the 105
+"cfg-gated names" files), (2) also expands the bare `use super::*;` that has no `#[allow(unused_imports)]` above it (what `deploy` and part of the
+engine carry), and (3) carries the `cfg` of a name declared in the parent onto the import (`#[cfg(feature = "preview-path")] use super::{..};`), so a file
+that needs a feature-gated name no longer stays a glob. `rename_module.py` renames a module file to what it holds (`git mv`, the `mod` line, the
+`#[path]` string, the path uses in the parent's subtree; `--any-ident` and `--crate-wide` for a name that is imported in lists). `set_header.py` replaces
+the generated doc block by the real sentence. `wsl-cargo.sh` limits `CARGO_BUILD_JOBS` (default 4).
+
+**Numbers** (`architecture-baseline.json`, before -> after this pass): `glob-super-import` engine 328 -> 70, `leleka-deploy` 79 -> 15,
+`strata-control` 37 -> 9, `strata-desktop-core` 16 -> 0 (its `leleka-inference` binary has its own crate root: `ROOT_FILE=src/bin/leleka-inference/main.rs`),
+`leleka-gateway-domain` 2 -> 0; `allow-unused-imports` engine 396 -> 224, `strata-control` 63 -> 48; `env-read` `strata-control` 19 -> 14 (the run
+configuration reads `STRATA_*` only in `config/process_env.rs`), `strata-desktop-core` 15 -> 13 (one `node_credential`). The two engine files that sit at the
+400-line limit (`cache_profile_fill/profile_build.rs`, `original_serve_stack_methods/open_phase_steps.rs`) stay globs on purpose. Checks: `cargo check
+--workspace --all-targets` clean, tests of `leleka-deploy`, `strata-control`, `strata-desktop-core`, `leleka-gateway-domain`, `leleka-engine-core`,
+`leleka-context`, `leleka-experimental-ref`, `leleka-engine-qwen35-cuda`: 1759 passed, 2 failed (the two known `mtp::backing` NTFS tests, red on base too).
+The tool also had two defects that this pass fixed and that explain why the first pass stopped at 236 files: a file given back its glob was not
+rewritten (the explicit list stayed on disk and kept failing), and a test-only import was never pruned.
+
+**Names.** Files that said "part of a function" (`*_parts.rs`, `*_inner.rs`, `*_support.rs`, `*_glue.rs`, `shared.rs`, `preview_common.rs`, `stream_parts.rs`,
+`chunk_modules.rs`, `*_display_error.rs`, truncated test names) are renamed to the responsibility, with a doc comment that says what the file is and why it is
+separate (the generated "split for the size limit" line is gone from them): `tile_parts` -> `prefill_tiles_and_windows`, `reconfigure_parts` ->
+`reconfigure_command`, `open_parts` -> `slot_sizing_and_open_retry` / `open_phase_steps`, `decode_parts` -> `decode_phase_steps`, `assemble_parts` ->
+`assembly_steps`, `finish_parts` / `commit_parts` / `verify_parts` -> `finish_round_steps` / `commit_round_steps` / `verify_round_steps`, `stream_parts` ->
+`kar_shard_plan`, `intake/parts.rs` -> `intake_stages.rs`, `original_serve_engine_original_spec_engine` -> `spec_engine_for_serve_engine`, and the others in
+`git log --follow`. Left as they are, on purpose: the `*_sdet.rs` and `tests/*_sdet.rs` names (the established name of the deterministic test targets that
+CI and the docs call by name), `qwen4exp_*` (the model family name, shared with `model-format`), the `*_methods` group modules (they say what they group;
+their doc comment now says by which phase), `ConversationManager` (a domain type of `engine-core`; renaming it is an API change of its own).
+
+**Left, with the next step.**
+
+| What | Why it stays | Next step |
+|---|---|---|
+| globs in the engine that the compile-guided loop gave back (about 100 files: GPU-proof and `cfg(test)` names such as `BindingIdentity::test_identity`, `super::session` of the proof modules) and 9 behind mixed cfg | the tool imports a name once; a name that exists only under an inner cfg of the file needs the cfg on that name | read the compiler's "consider importing" help instead of the module tree for these files, or move the proofs to their own `tests/` crate |
+| globs in files under a platform cfg (engine 12, `deploy` 12, `strata-control` 6) | the tool compiles on Linux only | a Windows `cargo check` pass for `leleka-deploy` and `strata-control`; for the engine files (`mtp::backing`, `kar_ple`) edit by hand with the cfg on the import |
+| `Governor::global()` and `serving_cells()` (engine `process-global` 59) | the S13/S14 injection: a governor handle and the context bound through the engine stack | the S13/S14 step in (d); not a cheap change |
+| `Instant::now()` in `strata-control` (22), `desktop-core` (14), `deploy` (28) | the gateway `Clock` port is tokio's `Instant`, the views and the engine use `std::time::Instant`; most sites are deadlines of `tokio::time` | one `Clock` per crate with the instant type of its runtime; half a day per crate with the time-paused tests |
+| env reads of `deploy` (41), `desktop-core` (evaluation and seal-exec hooks), the one-line reads of `strata-control` | the CLI and the child environment are the product; the others are test hooks | per-crate `settings` module that is the only reader |
+| `path-include` (engine 100, `desktop-core` 2) | not in the owner's list for this pass | `mod x;` through the directory layout with `git mv`, one directory at a time |
+| generated doc headers (`Methods of ...`, `Functions: ...`) in about 430 files of these crates | the sentence on why the file is separate needs the author's knowledge | by directory, together with the next feature that touches it |
 
 ### (d) Other open items of this file (unchanged by the pass; the owner's order for them)
 
@@ -600,7 +642,7 @@ was kept on purpose. What it did not do:
 | Left | Why | Removes it |
 |---|---|---|
 | `HarmonyDecoder` writes Qwen-style markup that the shared cut and parse read | reading the channels directly changes a `</think>` inside the analysis text and the calls-without-tools quirk; both are pinned by the golden | an owner decision, then one `Bytes` arm that emits events |
-| `intake/parts.rs` `render_prompt` still matches `Family`; `qwen()` for pictures, the reasoning budget and the runtime backend | input side of the codec | a prompt-rendering port |
+| `intake/intake_stages.rs` `render_prompt` still matches `Family`; `qwen()` for pictures, the reasoning budget and the runtime backend | input side of the codec | a prompt-rendering port |
 | `GptOssCodec` lives in `strata-control` | it holds the BPE loaded from a GGUF file (`std::fs`), which the pure domain may not read | none needed; the decoder it hands out is in the domain |
 
 ## strata-control `responses/` (STRA-338 S6, rest)

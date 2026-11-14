@@ -2,8 +2,11 @@
 //! Functions: `admit_input`, `route_mixed`, `compose_bound`, `moe_driver_error` and 1 more.
 
 use super::mtp_expert_transport::SelectedRoute;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bound, Cell, Context, DEVICE_PEAK, DeviceBuffer, Error, ExpertWeights, FF, K, ModelBinding, MoeWeightCache,
+    MtpBlock, MtpExpertStage, MtpFrame, MtpKind, MtpMlpReady, MtpRole, N, QwenSession, Rc, Result, Stage,
+    binding_error, driver_error, mtp_expert_transport, preflight, project, route, validate_values,
+};
 
 impl MtpBlock {
     pub(in super::super) fn frame(&self) -> &MtpFrame {

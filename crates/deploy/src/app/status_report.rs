@@ -1,6 +1,6 @@
 //! `leleka status`: the installed scope, the supervisor document and its human rendering.
 
-use super::*;
+use super::{PathBuf, UnitScopeTag, UpOptions, Value, json, render_machine, steps, supervisor};
 
 /// Which systemd unit of this deployment exists (system first), judged by the unit file.
 pub(super) fn installed_scope(paths: &crate::layout::Paths) -> Option<UnitScopeTag> {

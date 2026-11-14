@@ -1,8 +1,12 @@
 //! Methods of `MtpAttentionRead`: `frame`, `streams`, `mixed`, `inject`.
 //! Methods of `MtpMlpReady`: `frame`, `streams`, `mixed`, `inject`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Candidate, Context, Error, FUSED_PEAK, H, ModelBinding, MoeWeightCache, MtpAttentionRead, MtpAttentionReady,
+    MtpDraftFinal, MtpFinalMixed, MtpFrame, MtpInput, MtpKind, MtpMlpReady, MtpRole, N, QwenSession, Read, Result,
+    STREAMS, Stage, allocate, binding_error, download, preflight, release, reserve, shared_driver_error, upload,
+    validate_values,
+};
 
 pub(super) fn driver_error(error: leleka_cuda_driver::Error) -> Error {
     if crate::driver_errors_traced() {

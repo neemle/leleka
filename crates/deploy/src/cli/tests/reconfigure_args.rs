@@ -1,6 +1,6 @@
 //! The `reconfigure` arguments: settings, budget, preset and persist taken out of the `up` flags.
 
-use super::*;
+use super::{Command, parse_as};
 
 #[test]
 fn reconfigure_collects_the_settings_and_locates_the_service_with_the_up_flags() {

@@ -1,6 +1,8 @@
 //! The plan steps that prepare the host: checks, directories, binaries, cuBLAS and the secrets.
 
-use super::*;
+use super::{
+    BINARIES, CUBLAS_BYTES, CUBLAS_SHA256, CUBLAS_URL, CUBLAS_VERSION, Context, FsState, Step, StepState, step,
+};
 
 pub(super) fn preflight_step(ctx: &Context) -> Step {
     let state = match &ctx.report {

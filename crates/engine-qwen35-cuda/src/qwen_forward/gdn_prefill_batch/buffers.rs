@@ -1,8 +1,10 @@
 //! Methods of `Buffers`: `allocated_bytes`, `new`, `pool_sizes`, `from_pool` and 1 more. Methods of `Images`: `take`.
 //! Functions: `next_buffer`, `release_pool`. Defines `PoolIter`, `Images`, `Projections` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALPHA_BETA, Bf16Profile, Buffers, CHANNELS, Context, DeviceBuffer, Error, HISTORY_ELEMENTS, MIXED, Result,
+    VALUE_HEADS, VALUES, driver_error,
+};
 
 impl<'ctx> Buffers<'ctx> {
     pub(super) fn allocated_bytes(&self) -> usize {

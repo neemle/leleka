@@ -1,6 +1,9 @@
 //! The resident-owners execution option.
 
-use super::*;
+use super::{
+    INTEGER_WINDOWED_FLAG, OPTIMIZED_FLAG, QUEUED_OWNERS_FLAG, RESIDENT_OWNERS_FLAG, RETAINED_SCRATCH_FLAG,
+    STREAMED_SPILL_FLAG, select_execution_flag,
+};
 
 pub(super) fn operator_resident_owners_execution(
     args: &[String],

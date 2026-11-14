@@ -1,8 +1,11 @@
 //! Methods of `PromptChunk`: `run`. Methods of `OriginalServeStack`: `prefix_resume`, `prefix_begin`.
 //! Implements `ResumeDevice for OriginalServeStack`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkCaches, ChunkDraft, Context, DBG_T0, Error, OriginalPrefillArena, OriginalServeStack, PrefixServe,
+    PromptChunk, PromptChunkSource, PromptChunkTarget, PromptWeights, RequestOwners, Result, ResumeDevice,
+    ServeFailure, ServeRequest, SpecError, StackBlock, StackPoint, StackState, prefix, profile,
+};
 
 impl<'ctx> PromptChunk<'_, 'ctx> {
     pub(super) fn run(

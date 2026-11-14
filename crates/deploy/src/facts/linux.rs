@@ -1,6 +1,11 @@
 //! Linux probe of the host facts: /proc, nvidia-smi, ports and the CUDA libraries in the loader path.
 
-use super::*;
+use super::{
+    DirFact, Facts, Path, PathBuf, ProbeRequest, count_physical_cores, find_library, fs_type_for, is_wsl,
+    parse_cgroup_max, parse_meminfo, parse_nvidia_smi,
+};
+#[cfg(target_os = "linux")]
+use super::lab_holder_running;
 use std::{net::TcpListener, process::Command};
 
 fn read(path: &str) -> String {

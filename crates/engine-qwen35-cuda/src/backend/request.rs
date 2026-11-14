@@ -1,5 +1,7 @@
 //! Request preparation: sampler plan, prompt tokens, positions.
-use super::*;
+use super::{BackendError, GenerationRequest, Tokenizer, exhausted, invalid, validate_request};
+#[cfg(feature = "preview-path")]
+use super::{Dimension, InputConstants, Position};
 
 pub(super) fn request_sampler(
     request: &GenerationRequest,

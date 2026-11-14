@@ -1,8 +1,11 @@
 //! Methods of `MoeWeightCache`: `matrix`, `shared_scalar`, `admit_mtp_input_workspace`, `mtp_input_workspace_support...
 //! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CachedMoeMatrix, Context, DeviceBuffer, Error, MTP_INPUT_WORKSPACE_BYTES, ModelBinding, MoeExpertSelection,
+    MoeExpertWeights, MoeMatrixRole, MoeWeightCache, MtpInputWorkspaceOwner, MtpKind, MtpRole, Rc, Result,
+    WeightCacheCounters, binding_error,
+};
 
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super::super) fn matrix(

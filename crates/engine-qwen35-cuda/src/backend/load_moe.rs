@@ -1,5 +1,10 @@
 //! The MoE weight cache of a native Load: which constructor each execution selects.
-use super::*;
+use super::{
+    BackendError, Bound, EvaluationExecution, LoadEnv, LoadPhase, ModelBinding, PolicyFlags, adaptive_moe, exhausted,
+    learned_main_moe,
+};
+#[cfg(feature = "preview-path")]
+use super::{DenseWeightCache, MoeWeightCache, load_forward_failure};
 use crate::qwen_forward::contract::Error as ForwardError;
 use leleka_cuda_driver::Context;
 

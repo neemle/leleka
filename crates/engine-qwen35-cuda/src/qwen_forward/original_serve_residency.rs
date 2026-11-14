@@ -307,7 +307,7 @@ mod swap_tie_order;
 pub(in crate::qwen_forward) use swap_tie_order::TieOrder;
 mod strata_pcie_auto;
 use strata_pcie_auto::StrataPcieAuto;
-mod strata_pcie_auto_glue;
+mod pcie_auto_on_window_pool;
 #[cfg(test)]
 mod strata_pcie_auto_tests;
 mod span_cache_and_pcie_lag;

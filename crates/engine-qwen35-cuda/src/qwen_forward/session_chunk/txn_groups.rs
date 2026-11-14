@@ -1,8 +1,7 @@
 //! Groups of cohesive fields of `QwenChunkTxn`, moved out of it by STRA-338 (size): the fields keep their declaration
 //! order inside the transaction, so the drop order is unchanged.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActiveMicroWindow, AttentionSource, LayerId, Rc};
 
 /// The layer whose batched rows are staged, the rows' identity tokens and how many are completed.
 #[derive(Default)]

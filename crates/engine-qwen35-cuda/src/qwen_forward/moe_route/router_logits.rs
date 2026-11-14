@@ -1,8 +1,12 @@
 //! Methods of `RouterLogits`: `from_preceding`, `fixture`.
 //! Methods of `RoutedExperts`: `new`, `identity`, `experts`, `weights` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, COLUMNS, Context, DenseWeightCache, EXPERTS, Error, ExpertId, FiniteF32, GrRole, LayerId,
+    ModelBinding, MoeRouteStage, MoeRouteWeights, PROJECTION_BYTES, Position, QwenStepTxn, ResidualReady, Result,
+    RoutedExperts, RouterInput, RouterLogits, SELECTED, TokenId, TokenLayer, binding_error, project_logits, route_with,
+    run_cuda, validate_logits, validate_request,
+};
 
 impl RouterLogits {
     /// Called only by the preceding router-logit producer after it has computed

@@ -1,6 +1,8 @@
 //! A budget change or a preset is planned against the host and keeps everything else.
 
-use super::*;
+use super::{
+    CPU_WORKERS_ENV, GIB, KarSource, Preset, RunConfig, gpu, host, json, plan, plan_on_big_host, request, server_config,
+};
 
 #[test]
 fn a_budget_change_is_planned_against_the_host_and_keeps_everything_else() {

@@ -1,6 +1,6 @@
 //! Message content and picture parts of a chat request.
 
-use super::*;
+use super::{Content, Invalid, Value, json};
 
 pub(crate) fn invalid(param: &'static str, message: &'static str) -> Invalid {
     (param, message)

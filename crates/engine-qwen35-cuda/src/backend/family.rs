@@ -1,6 +1,8 @@
 //! The Qwen3.5 CUDA engine as an [`EngineFamily`] of the composition root (STRA-338 S20). Starting it is the existing
 //! `spawn_backend*` code; this file only gives the choice between its two product entry points a single typed door.
-use super::*;
+use super::{
+    Backend, BackendError, NativeBackendConfig, OriginalServeOptions, spawn_backend, spawn_backend_original_serve,
+};
 use leleka_engine_core::family::EngineFamily;
 
 /// The product engine: Qwen3.5 on the CUDA owner thread.

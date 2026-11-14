@@ -1,7 +1,7 @@
 //! Per-part sampling of the original GGUF payload against the KAR reconstruction.
 
 use super::{
-    File, RecordError, SampleWindow, VerifiedRangeDecoder, gguf, gguf_f32_stream, sample_windows, stream_parts,
+    File, RecordError, SampleWindow, VerifiedRangeDecoder, gguf, gguf_f32_stream, kar_shard_plan, sample_windows,
 };
 
 /// Open source shard and archive decoder used while sampling the parts of one shard.
@@ -39,7 +39,7 @@ impl Sums {
 
 fn window_offset(
     tensor_start: Option<u64>,
-    part: &stream_parts::PartIdentity,
+    part: &kar_shard_plan::PartIdentity,
     window: &SampleWindow,
     block: (u64, u64),
 ) -> Result<u64, String> {
@@ -52,7 +52,7 @@ fn window_offset(
 impl Sampler<'_> {
     fn original(
         &mut self,
-        part: &stream_parts::PartIdentity,
+        part: &kar_shard_plan::PartIdentity,
         window: &SampleWindow,
         absolute: u64,
         source_bytes: u64,
@@ -82,7 +82,7 @@ impl Sampler<'_> {
 
     fn reconstructed(
         &mut self,
-        part: &stream_parts::PartIdentity,
+        part: &kar_shard_plan::PartIdentity,
         window: &SampleWindow,
         expected_len: usize,
     ) -> Result<Vec<f32>, String> {
@@ -101,7 +101,7 @@ impl Sampler<'_> {
     fn window(
         &mut self,
         tensor_start: Option<u64>,
-        part: &stream_parts::PartIdentity,
+        part: &kar_shard_plan::PartIdentity,
         window: &SampleWindow,
         block: (u64, u64),
     ) -> Result<(Vec<f32>, Vec<f32>), String> {
@@ -116,7 +116,7 @@ impl Sampler<'_> {
     pub(super) fn shard(
         &mut self,
         index: &gguf::TensorIndex,
-        parts: &[Vec<stream_parts::PartIdentity>],
+        parts: &[Vec<kar_shard_plan::PartIdentity>],
         records: &mut Vec<RecordError>,
     ) -> Result<(), String> {
         for (number, tensor) in index.tensors.iter().enumerate() {
@@ -133,7 +133,7 @@ impl Sampler<'_> {
     pub(super) fn record(
         &mut self,
         tensor_start: Option<u64>,
-        part: &stream_parts::PartIdentity,
+        part: &kar_shard_plan::PartIdentity,
     ) -> Result<RecordError, String> {
         let block = gguf::block_geometry(part.source_kind).ok_or("unsupported GGUF source kind")?;
         let elements = part.derived_bytes / 4;

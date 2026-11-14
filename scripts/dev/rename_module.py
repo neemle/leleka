@@ -1,165 +1,104 @@
-"""Rename Rust modules to what they hold, with `git mv`, and update the `mod` declaration, the `#[path]` attribute, the paths
-that name the module and the doc comment of the file (STRA-338 debt (c), names).
+"""Rename a Rust module file to what it contains (STRA-338 debt (c), names), keeping history and every path in order.
 
-Usage: python scripts/dev/rename_module.py WORKTREE CRATE_DIR MAPPING.tsv [--dry-run]
+Usage: python scripts/dev/rename_module.py CRATE_DIR OLD_FILE NEW_NAME [--apply]
 
-MAPPING.tsv: one module per line, tab separated: the module path from the crate root (`governor/governor_methods`, the names of
-the `mod` declarations) or the file path below the crate directory (`src/governor/governor_methods.rs`), the new module name (one identifier), and the new doc lines of the file (`//!` text, lines separated by
-` || `; replaced only while the file still has the generated header). Modules are renamed in the listed order; list a child
-before its parent when both change. Compile the crate afterwards: a path that the rewrite missed shows up as an error.
-Offline refactoring aid; not part of the product.
+  CRATE_DIR  the crate directory (holds src/)
+  OLD_FILE   the module file to rename, as a path (`src/a/b/old_name.rs`) relative to CRATE_DIR or absolute
+  NEW_NAME   the new module name (no `.rs`)
+
+Without --apply the plan is printed. With --apply the tool
+
+  * `git mv`s the file (and the directory `old_name/` that holds its children, when one exists),
+  * rewrites the `mod old_name;` declaration of the parent (and the file name of its `#[path = "..."]`),
+  * replaces the identifier `old_name` by `NEW_NAME` in the parent file and every `.rs` file below the parent's directory (all of the crate
+    with --crate-wide; every whole-word use of the name with --any-ident) that names it as a path segment
+    (`old_name::x`, `::old_name`, `use ..{old_name, ..}`, `mod old_name`), and the old file name inside `#[path]` strings.
+
+It never touches a file outside CRATE_DIR; docs that quote the old name are listed so they can be updated by hand.
+Offline refactoring aid, not part of the product. Compile afterwards (`cargo check --workspace --all-targets`).
 """
+import os
 import pathlib
 import re
 import subprocess
 import sys
-import textwrap
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from rust_modtree import Crate  # noqa: E402
 
-GENERATED = re.compile(
-    r"Split out of|Moved out of|Groups the submodules|Methods of `|Defines `|Implements `|Functions: `|Items of the parent"
-)
-MOD_LINE = re.compile(r"^(?:pub(?:\([^)]*\))? )?mod ([A-Za-z_][A-Za-z0-9_]*);$")
 
-
-def write(path, text):
-    with open(path, "w", encoding="utf-8", newline=chr(10)) as handle:
-        handle.write(text)
-
-
-def sort_mod_blocks(text):
-    """Sort each run of consecutive plain `mod x;` lines (no attributes between them) by name, as rustfmt does."""
-    lines, out, i = text.split(chr(10)), [], 0
-    while i < len(lines):
-        j = i
-        while j < len(lines) and MOD_LINE.match(lines[j]):
-            j += 1
-        if j - i > 1:
-            out += sorted(lines[i:j], key=lambda ln: MOD_LINE.match(ln).group(1))
-            i = j
-        else:
-            out.append(lines[i])
-            i += 1
-    return chr(10).join(out)
-
-
-def git_mv(wt, src, dst):
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "mv", str(src.relative_to(wt)), str(dst.relative_to(wt))], cwd=wt, check=True)
-
-
-def new_doc(text, doc_lines):
-    """The file text with its leading `//!` block replaced by `doc_lines`, when that block is the generated one."""
-    lines = text.split(chr(10))
-    end = 0
-    while end < len(lines) and lines[end].startswith("//!"):
-        end += 1
-    if end and not GENERATED.search(chr(10).join(lines[:end])):
-        return text  # a person wrote it: keep
-    wrapped = [part for ln in doc_lines for part in textwrap.wrap(ln, 116)]
-    return chr(10).join(["//! " + ln for ln in wrapped] + lines[end:])
-
-
-def rewrite_references(files, old, new):
-    """Rewrite the paths that name module `old` in `files`: `old::x`, `a::old`, `mod old`, `use old`, names in `use` lists,
-    and `#[path = "dir/old/child.rs"]` strings below the renamed directory."""
-    word = r"(?<![A-Za-z0-9_])"
-    ref = [
-        (re.compile(rf"{word}{old}::(?!<)"), f"{new}::"),
-        (re.compile(rf"::{old}(?![A-Za-z0-9_:])(?!\s*\()"), f"::{new}"),
-        (re.compile(rf"{word}mod\s+{old}(?![A-Za-z0-9_])"), f"mod {new}"),
-        (re.compile(rf"{word}use\s+{old}(?![A-Za-z0-9_])"), f"use {new}"),
-    ]
-    use_stmt = re.compile(r"(?ms)^\s*(?:pub(?:\([^)]*\))?\s+)?use\s[^;]*;")
-    # a function or type of the same name as the module: names inside `use` lists are not safe to rewrite blindly
-    clash = re.compile(rf"{word}(?:fn|struct|enum|trait|const|static|type)\s+{old}(?![A-Za-z0-9_])")
-    fn_clash = any(clash.search(f.read_text(encoding="utf-8")) for f in files)
-    in_list = re.compile(rf"[{{,\s]{old}(?![A-Za-z0-9_])")
-    bare = re.compile(rf"(?<![A-Za-z0-9_:]){old}(?![A-Za-z0-9_:(])")
-    changed = []
-    if fn_clash:
-        ref = [ref[0], ref[2], ref[3]]
-        print(f"    `{old}` is also a function or type name: only `{old}::` paths and `mod`/`use` heads are rewritten; fix the rest by hand")
-    for f in files:
-        text = f.read_text(encoding="utf-8")
-        out = text
-        for rx, repl in ref:
-            out = rx.sub(repl, out)
-        out = re.sub(rf'(#\[path\s*=\s*"(?:[^"]*/)?){old}/', rf"\g<1>{new}/", out)
-        if not fn_clash:
-            out = use_stmt.sub(lambda m: bare.sub(new, m.group(0)) if in_list.search(m.group(0)) else m.group(0), out)
-        if out != text:
-            write(f, out)
-            changed.append(f)
-    return changed
-
-
-def rename_one(wt, crate_dir, rel, new, doc_lines, dry):
-    tree = Crate(crate_dir)
-    mod = tree.root
-    if rel.endswith(".rs"):  # a file path below the crate directory instead of a module path
-        mod = tree.by_file.get((crate_dir / rel).resolve())
-        if mod is None:
-            raise SystemExit(f"file `{rel}` is not in the module tree")
-    else:
-        for seg in rel.split("/"):
-            if seg not in mod.children:
-                raise SystemExit(f"module `{seg}` of `{rel}` not found")
-            mod = mod.children[seg]
-    old, f, parent_mod = mod.name, mod.file, mod.parent
-    parent = parent_mod.file
-    parent_text = parent.read_text(encoding="utf-8")
-    decl = re.search(rf"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+{old}\s*;", parent_text)
-    if not decl:
-        raise SystemExit(f"no `mod {old};` in {parent}")
-    new_file = f if f.name == "mod.rs" else f.with_name(new + ".rs")
-    owned = f.parent / f.stem if f.name != "mod.rs" else f.parent
-    print(f"  {f.relative_to(wt).as_posix()} -> {new_file.relative_to(wt).as_posix()}")
-    if dry:
-        return []
-    if f.name != "mod.rs":
-        git_mv(wt, f, new_file)
-    if owned.is_dir():
-        git_mv(wt, owned, owned.with_name(new))
-        if f.name == "mod.rs":
-            new_file = owned.with_name(new) / "mod.rs"
-    # the declaration, and a `#[path = "..."]` attribute among the attributes just above it
-    head = parent_text[: decl.start()]
-    tail = parent_text[decl.start() :]
-    window_start = max(0, len(head) - 700)
-    window = head[window_start:]
-    path_attr = None
-    for m in re.finditer(r'#\[path\s*=\s*"([^"]+)"\]', window):
-        path_attr = m
-    if path_attr and (parent.parent / path_attr.group(1)).resolve() == f.resolve():
-        new_path = re.sub(rf"{re.escape(f.name)}$", new_file.name, path_attr.group(1))
-        window = window[: path_attr.start(1)] + new_path + window[path_attr.end(1) :]
-    head = head[:window_start] + window
-    tail = re.sub(rf"mod\s+{old}\s*;", f"mod {new};", tail, count=1)
-    write(parent, sort_mod_blocks(head + tail))
-    if doc_lines:
-        write(new_file, new_doc(new_file.read_text(encoding="utf-8"), doc_lines))
-    files = [p for p in crate_dir.rglob("*.rs") if "target" not in p.parts]
-    declared = sum(len(re.findall(rf"(?<![A-Za-z0-9_])mod\s+{old}\s*;", p.read_text(encoding="utf-8"))) for p in files)
-    if declared:
-        # the name is also used by other modules: rewrite only the parent and the files of the renamed module itself
-        inside = new_file.parent / new if new_file.name != "mod.rs" else new_file.parent
-        files = [parent, new_file] + (list(inside.rglob("*.rs")) if inside.is_dir() else [])
-        print(f"    `{old}` is still declared elsewhere: rewriting {len(files)} files only")
-    return rewrite_references(files, old, new)
+def git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True)
 
 
 def main():
-    wt, crate_dir, mapping = (pathlib.Path(a).resolve() for a in sys.argv[1:4])
-    dry = "--dry-run" in sys.argv
-    for line in mapping.read_text(encoding="utf-8").splitlines():
-        if not line.strip() or line.startswith("#"):
+    crate_dir = pathlib.Path(sys.argv[1]).resolve()
+    old_file = pathlib.Path(sys.argv[2])
+    old_file = (old_file if old_file.is_absolute() else crate_dir / old_file).resolve()
+    new_name = sys.argv[3]
+    apply = "--apply" in sys.argv
+    old_name = old_file.stem
+    crate = Crate(crate_dir)
+    mod = crate.by_file.get(old_file)
+    if mod is None or mod.parent is None:
+        sys.exit(f"{old_file} is not a module file of {crate_dir}")
+    if old_file.name in ("mod.rs", "lib.rs", "main.rs"):
+        sys.exit("a mod.rs / lib.rs / main.rs file is named by its directory")
+    new_file = old_file.with_name(new_name + ".rs")
+    old_dir, new_dir = old_file.with_suffix(""), new_file.with_suffix("")
+    if new_file.exists():
+        sys.exit(f"{new_file} exists")
+    name = re.escape(old_name)
+    # only the uses of the name as a module: `old::x`, `mod old`, `super::old;` (not a function, method or field `old`)
+    ident = re.compile(
+        rf"(?<![A-Za-z0-9_.]){name}(?=::)|(?<=mod ){name}(?![A-Za-z0-9_])|(?<=super::){name}(?![A-Za-z0-9_(])"
+    )
+    if "--any-ident" in sys.argv:  # the name is unique enough: every whole-word use (also inside `use a::{b, name}`)
+        ident = re.compile(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])")
+    path_name = re.compile(rf'(#\[path\s*=\s*"[^"]*?){re.escape(old_name)}(\.rs")')
+    path_dir = re.compile(rf'(#\[path\s*=\s*"[^"]*?){re.escape(old_name)}(/[^"]*")')
+    print(f"{old_file.relative_to(crate_dir)} -> {new_file.name} (module `{old_name}` of {mod.parent.file.name})")
+    touched = []
+    parent_file = mod.parent.file
+    scope_dir = parent_file.parent if parent_file.name in ("mod.rs", "lib.rs", "main.rs") else parent_file.with_suffix("")
+    scope = [parent_file] + (sorted(scope_dir.rglob("*.rs")) if scope_dir.is_dir() else [])
+    if "--crate-wide" in sys.argv:
+        scope = sorted(crate_dir.rglob("*.rs"))
+    for file in dict.fromkeys(scope):
+        if "target" in file.parts:
             continue
-        rel, new, *doc = line.split("\t")
-        doc_lines = [d.strip() for d in doc[0].split(" || ")] if doc and doc[0].strip() else []
-        rename_one(wt, crate_dir, rel, new, doc_lines, dry)
+        text = file.read_text(encoding="utf-8")
+        if old_name not in text:
+            continue
+        new_text = path_name.sub(rf"\g<1>{new_name}\g<2>", text)
+        new_text = path_dir.sub(rf"\g<1>{new_name}\g<2>", new_text)
+        new_text = ident.sub(new_name, new_text)
+        if new_text != text:
+            touched.append((file, text, new_text))
+    for file, text, new_text in touched:
+        hits = len(ident.findall(text)) + len(path_name.findall(text)) + len(path_dir.findall(text))
+        print(f"  rewrite {file.relative_to(crate_dir)}: {hits} occurrence(s)")
+    if not apply:
+        return
+    root = subprocess.run(
+        ["git", "-C", str(crate_dir), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    git(root, "mv", str(old_file), str(new_file))
+    if old_dir.is_dir():
+        git(root, "mv", str(old_dir), str(new_dir))
+    for file, text, new_text in touched:
+        if file == old_file:
+            file = new_file
+        elif old_dir in file.parents:
+            file = new_dir / file.relative_to(old_dir)
+        with open(file, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(new_text)
+    docs = subprocess.run(
+        ["git", "-C", root, "grep", "-l", "-F", old_name + ".rs", "--", "docs", "scripts", "*.md", "*.json"],
+        capture_output=True, text=True,
+    ).stdout.split()
+    if docs:
+        print("files that still quote the old file name:", *docs, sep="\n  ")
 
 
 if __name__ == "__main__":

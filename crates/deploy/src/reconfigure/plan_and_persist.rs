@@ -1,6 +1,9 @@
 //! Planning a reconfigure against the host, persisting it and the request and answer files.
 
-use super::*;
+use super::{
+    CPU_WORKERS_ENV, Facts, GIB, Gpu, MIB, Map, Outcome, Paths, Planned, Preset, Profile, Request, ResourcePlan,
+    RunConfig, Serialize, Value, apply_settings, gpu_of, resources, to_file_text,
+};
 
 /// The new configuration for `request`, or why the host cannot take it.
 ///

@@ -1,8 +1,11 @@
 //! Methods of `Env`: `reset`, `project_refused`, `route_refused`, `project_refused_late`. Methods of `Held`: `release`.
 //! Functions: `valid_reset`, `stage_buffers`, `install_workspace`, `open_proof` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, EXTENTS, Error, MATRIX_BYTES, ROUTER_BYTES, Rc, Report, Result, RouterBuffers,
+    activation, candidate, close_all, finish, healthy, map_driver_error, matrix_bytes, original, original_project,
+    original_route, snapshot,
+};
 
 pub(super) fn valid_reset(
     workspace: &mut RouterBuffers<'_>,

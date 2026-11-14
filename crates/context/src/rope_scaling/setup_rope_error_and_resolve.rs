@@ -1,5 +1,5 @@
-//! Resolving the RoPE configuration at setup (`setup_resolve_rope`) and the text of `SetupRopeError`.
-//! Apart from `rope_table`, which only fills the table once the configuration is chosen.
+//! `SetupRopeError` (`Display`, `Error`) and `setup_resolve_rope`, the setup's resolution of the rope scaling.
+//! Separate from `rope_scaling` so the error and its one producer read together.
 
 use super::{RopeScalingType, SetupRopeError, derived_factor, fmt};
 

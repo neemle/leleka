@@ -1,6 +1,8 @@
 //! Downloads, local files and wrong files: verified, installed or refused, never deleted.
 
-use super::*;
+use super::{FIXTURE, Outcome, Path, RefCell, Request, fixture_digest, provision, temp};
+#[cfg(test)]
+use super::with_suffix;
 
 #[test]
 fn a_download_is_verified_then_installed_and_a_present_file_is_left_alone() {

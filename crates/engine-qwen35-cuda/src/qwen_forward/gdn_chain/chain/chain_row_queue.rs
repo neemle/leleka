@@ -1,8 +1,10 @@
 //! Methods of `Chain`: `run_row_queue`, `reserve_row_slots`, `drain_row_queue`, `row_input_buffers` and 12 more.
 //! Functions: `check_distinct_slots`. Defines `RowSlots`, `RowInputBuffers`, `RowOutputBuffers`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Chain, DeviceBuffer, DeviceOperand, Error, GdnLayerInput, GdnRowQueue, Product, QkvInput, QueueInputs, QueuedRow,
+    Rc, RecurrenceBorrow, Result, Role, ScalarRecurrenceBorrow, driver_error, validate_values,
+};
 use leleka_cuda_driver::{GdnConvBuffers, GdnOutNormBuffers, GdnRecurrenceBuffers, GdnRowCompletion, GdnRowPrefix};
 
 fn check_distinct_slots(slots: &[usize; 4]) -> Result<()> {

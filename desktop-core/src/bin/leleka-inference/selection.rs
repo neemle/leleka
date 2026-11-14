@@ -1,6 +1,11 @@
 //! Which execution the operator selected: the experimental flags, the public output and the ranked profile.
 
-use super::*;
+use super::{
+    Failure, OriginalServeMode, PathBuf, RankedExpertProfileSource, operator_adaptive_slots_execution,
+    operator_execution, operator_optimized_execution, operator_public_evaluation_output,
+    operator_queued_owners_execution, operator_resident_owners_execution, operator_retained_scratch_execution,
+    operator_streamed_spill_execution,
+};
 
 /// The execution flags found in the command line; at most one family may be selected.
 pub(super) struct Selection {

@@ -1,8 +1,7 @@
 //! Functions: `prepare_q6_layer_columns`, `q6_inputs`, `q6_roles`, `q6_project` and 1 more.
 //! Split out of `prefill_chunk` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BoundLayerKind, DenseWeightCache, Error, LayerId, ModelBinding, QwenChunkTxn, Result};
 use crate::model_binding::qwen4exp_input::{GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole};
 use crate::qwen_forward::gr::ResidualReady;
 use crate::qwen_forward::prompt_device_rows::PromptWeights;

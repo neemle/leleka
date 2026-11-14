@@ -1,6 +1,10 @@
 //! The start-up arguments: verification flags, the fixed 14-item base, the endpoint and the engine config.
 
-use super::*;
+use super::{
+    Failure, InheritedKarArchive, NativeBackendConfig, OperatorSources, OriginalServeMode, OriginalServeOptions,
+    PathBuf, Selection, SocketAddr, operator_original_serve, operator_sources_with_inherited, parse_sha256,
+    select_execution, set_archive_attested, set_verify_stamps, take_option,
+};
 
 /// The operator's whole command line, parsed and checked; nothing is started yet.
 pub(super) struct Operator {

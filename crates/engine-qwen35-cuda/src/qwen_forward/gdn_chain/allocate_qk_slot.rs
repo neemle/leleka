@@ -1,8 +1,11 @@
 //! Methods of `QkScratch`: `test_slot_bytes`, `new`, `validate`, `take` and 2 more. Methods of `Role`: `count`.
 //! Functions: `allocate_qk_slot`, `normalize_retained_qk`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, CHANNELS, Cell, Context, DeviceBuffer, Error, HISTORY_ELEMENTS, MirrorAuthority, Product,
+    QK_BYTES, QK_RESERVE, QkScratch, Rc, RecurrenceBorrow, RecurrenceParts, RefCell, Result, Role,
+    ScalarRecurrenceBorrow, TokenLayer, VALUES, allocate, download, driver_error,
+};
 
 pub(super) fn allocate_qk_slot<'ctx>(context: &'ctx Context<'ctx>) -> Result<DeviceBuffer<'ctx>> {
     let required = QK_BYTES.checked_add(QK_RESERVE).ok_or(Error::Overflow)?;

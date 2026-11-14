@@ -1,6 +1,9 @@
 //! The expert-profile step: its place in the plan, its states and the digest that decides a download.
 
-use super::*;
+use super::{
+    Context, ExpertProfileState, FsState, Mode, Profile, StepState, context, expert_profile_state, expert_step, gather,
+    options, plan_steps, state_of,
+};
 
 #[test]
 fn the_expert_profile_is_planned_before_the_big_downloads() {

@@ -1,5 +1,5 @@
-//! `Command::Reconfigure` of the Original owner loop, moved out of `owner_run_steps` by STRA-338 (size): close the
-//! old stack, open one with the new settings, or reopen the previous ones.
+//! `Command::Reconfigure` of the Original owner loop: close the old stack, open one with the new settings, or reopen
+//! the previous ones when that fails. Separate from `runner` because it is one command with its own roll-back.
 
 use super::{
     BackendError, Clock, Duration, ErrorCode, ModelBinding, Ordering, OriginalServeOptions, OriginalServeStack,

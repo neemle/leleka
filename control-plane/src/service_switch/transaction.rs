@@ -1,7 +1,10 @@
 //! The unix body of `service-switch`: one transaction between two installed native user services (STRA-338).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, Catalog, Digest, Path, Profile, Sha256, Value, discover, inactive, json, pid, prepare, storage,
+    validate_auto,
+};
+#[cfg(unix)]
 use crate::wait_ready::Waiter;
 use storage::{Journal, digest, read};
 

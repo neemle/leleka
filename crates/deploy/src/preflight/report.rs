@@ -1,6 +1,6 @@
 //! The preflight report: its text rendering and the constructors of a check.
 
-use super::*;
+use super::{Check, GIB, Level, Report};
 
 impl Report {
     pub fn failed(&self) -> bool {

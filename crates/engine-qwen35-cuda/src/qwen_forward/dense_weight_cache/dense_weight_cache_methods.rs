@@ -1,8 +1,16 @@
 //! Groups the submodules `dense_cache_buffers_and_close`, `dense_cache_eager_layer_load`, `dense_cache_gdn_qsa_works...
 //! Split out of `dense_weight_cache` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALL_MIRROR_BYTES, BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, DeviceBuffer, DeviceRef,
+    Error, GdnInputLease, GdnInputScratch, GdnMatrixKind, GdnMatrixRole, GdnResident, GdnStateMirror,
+    GdnVerificationWorkspace, GrBatchInjectWorkspace, GrResident, GrRole, GrScratch, ModelBinding,
+    OriginalVerifyGdnProjections, OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyNativeMatrix,
+    OriginalVerifyProjBinding, OriginalVerifyQsaProjections, PleMatrixRole, PleResident, PleWeights, QkScratch,
+    QsaAttentionScratch, QsaIndexKeyCache, QsaInputLease, QsaInputScratch, QsaMatrixKind, QsaMatrixRole, QsaResident,
+    QsaSelectedCache, QsaSelectionRequest, RESERVE, Rc, RefCell, RefMut, Result, RouterLease, RouterScratch,
+    SlabAllocator, SlabPolicy, Workspaces, binding_error, dense_slab_policy, driver_error, startup_step,
+};
 
 mod dense_cache_buffers_and_close;
 mod dense_cache_eager_layer_load;

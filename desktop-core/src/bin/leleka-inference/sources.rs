@@ -1,6 +1,8 @@
 //! The operator source pairs (KAR archive, MTP pack) and their inherited forms.
 
-use super::*;
+use super::PathBuf;
+#[cfg(test)]
+use super::{parse_sha256, take_option};
 
 pub(super) type OperatorSource = Option<(PathBuf, PathBuf)>;
 

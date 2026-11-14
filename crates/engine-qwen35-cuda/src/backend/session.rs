@@ -1,5 +1,7 @@
 //! The resident numeric prefix kept between generations.
-use super::*;
+use super::LoadedModel;
+#[cfg(feature = "preview-path")]
+use super::{MtpDecoder, QwenSession, TargetStepProduct};
 
 /// One actual successful resident numeric prefix. Actor/model lifetime is
 /// the lifecycle fence; LoadedModel adds handle/mode/config identity.

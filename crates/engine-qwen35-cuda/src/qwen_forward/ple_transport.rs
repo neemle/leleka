@@ -58,12 +58,12 @@ use role::admit;
 use role::at;
 #[allow(unused_imports)]
 pub(super) use role::compose;
-#[path = "ple_transport/compose_inner.rs"]
-mod compose_inner;
+#[path = "ple_transport/ple_inner_composition.rs"]
+mod ple_inner_composition;
 #[allow(unused_imports)]
-use compose_inner::compose_inner;
+use ple_inner_composition::compose_inner;
 #[cfg(test)]
 #[allow(unused_imports)]
-use compose_inner::compose_observed;
+use ple_inner_composition::compose_observed;
 #[allow(unused_imports)]
-pub(super) use compose_inner::compose_queued;
+pub(super) use ple_inner_composition::compose_queued;

@@ -1,6 +1,8 @@
 //! Which commands run natively and which are routed to WSL.
 
-use super::*;
+use super::{
+    Bridge, BridgeState, PathBuf, Route, Session, doctor, list_distros, pick_distro, translate_args, wsl_exe, wsl_route,
+};
 
 /// Remove `--wsl` / `--native` from `args`; the flag wins over `LELEKA_ROUTE`.
 pub fn split_route(

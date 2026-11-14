@@ -105,9 +105,9 @@ mod archive_plan;
 mod write_archive;
 #[allow(unused_imports)]
 pub use write_archive::*;
-mod write_archive_inner;
+mod archive_write_steps;
 #[allow(unused_imports)]
-pub use write_archive_inner::*;
+pub use archive_write_steps::*;
 mod write_nested_section;
 #[allow(unused_imports)]
 pub use write_nested_section::*;

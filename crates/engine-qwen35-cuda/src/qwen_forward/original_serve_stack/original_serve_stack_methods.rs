@@ -1,5 +1,5 @@
-//! Groups the submodules `decode_parts`, `decode_teardown`, `executor_opening` and 8 more.
-//! Split out of `original_serve_stack` to keep its files under the line limit.
+//! The methods of `OriginalServeStack`, grouped by phase: open, prefill, decode, the serve step, teardown and metrics.
+//! Separate from `original_serve_stack`, which holds the type and its fields.
 
 use super::{
     AssembleFailure, AssembleInputs, Began, ChunkOutcome, Clock, Context, CpuExpertPool, DecodeGraphKey,
@@ -22,8 +22,8 @@ use super::{
     serve_request, tier_for, vram_note,
 };
 
-mod decode_parts;
-use decode_parts::{
+mod decode_phase_steps;
+use decode_phase_steps::{
     QsaOwnerHome, QsaOwners, RefillOwners, TierResources, assemble_decode, decode_pcie_mode, gpu_expert_pool,
     narrow_window_policy, resolve_assembled, return_owners, settle_deferred_refill,
 };
@@ -31,13 +31,13 @@ mod decode_teardown;
 use decode_teardown::{Ending, retire_kept, teardown_decode};
 mod executor_opening;
 use executor_opening::ExecutorOpening;
-mod open_parts;
-use open_parts::{
+mod open_phase_steps;
+use open_phase_steps::{
     Policies, Weights, check_open, load_weights, loan_ladder, log_open_inventory, open_executor, open_expert_cache,
     open_prefix, serve_policies, share_rt_dense_roles,
 };
-mod serve_parts;
-use serve_parts::{ServeEnv, serve_over_host};
+mod serve_request_step;
+use serve_request_step::{ServeEnv, serve_over_host};
 mod original_serve_stack_decode_phase;
 mod original_serve_stack_memory_classes;
 mod original_serve_stack_metrics_close;

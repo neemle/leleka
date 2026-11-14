@@ -1,5 +1,8 @@
 //! Chronological row scan that stages one warming chunk of a `MtpKvPrefill` into a `ReadyMtpKvPrefill`.
-use super::*;
+use super::{
+    CellPair, ChunkDraftPublication, DenseKv, Error, ModelBinding, MoeWeightCache, MtpFrame, MtpInput, MtpKvPrefill,
+    MtpSession, QwenChunkTxn, Rc, ReadyMtpKvPrefill, Result, Stage, TokenId, VecDeque, WINDOW, Weak, mtp,
+};
 use crate::qwen_forward::session::chunk::ChunkRowResidual;
 
 /// The mutable coverage a chunk scan accumulates before it is certified.

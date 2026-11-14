@@ -1,8 +1,7 @@
 //! Methods of `GdnReady`: `identity`, `output`, `validate_origin`, `take_pending`.
 //! Split out of `gdn` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BindingIdentity, Error, GdnPending, GdnReady, Result, TokenLayer};
 
 impl GdnReady {
     pub(in super::super) fn identity(&self) -> TokenLayer {

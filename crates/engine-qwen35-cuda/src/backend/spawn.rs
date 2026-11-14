@@ -1,6 +1,10 @@
 //! The common owner-thread spawn of every backend (Original serve and preview alike). The preview factories
 //! (Native and evaluation-only backends) live in `spawn_preview.rs`, behind the `preview-path` feature.
-use super::*;
+use super::{
+    Arc, AtomicBool, Backend, BackendError, Command, ErrorCode, EvaluationExecution, EvaluationObserver, INSTANCE,
+    MODE_DIGEST, Mutex, NativeBackendConfig, Ordering, OwnerExecution, OwnerGuard, OwnerThread, PolicyFlags, Proxy,
+    QUEUE, RecentIds, Shared, SyncSender, invalid, kar_expert_mode_digest, mpsc, thread, unavailable,
+};
 
 /// The configuration limits every native spawn checks before any thread or CUDA owner exists.
 fn admit_native_resources(config: &NativeBackendConfig) -> Result<(), BackendError> {

@@ -1,8 +1,8 @@
 //! The stages of `Config::load_with_path` that check one part of the file against the engine section, in the order
 //! the single function used to run them. Each fails with the same message as before.
 
-use super::load_parts::{EngineSide, Identity, Surface};
-use super::{Config, FileConfig, Path, PathBuf, WorkerConfig, env, fs, optional_env};
+use super::config_assembly::{EngineSide, Identity, Surface};
+use super::{Config, FileConfig, Path, PathBuf, WorkerConfig, fs, optional_env, optional_env_os};
 
 /// The file named by the CLI path or the environment, parsed, with its asset bundles and native model validated.
 pub(super) fn read_checked_file(
@@ -20,7 +20,7 @@ pub(super) fn read_checked_file(
 fn read_file(path: Option<&Path>) -> Result<(Option<PathBuf>, FileConfig), crate::BoxError> {
     let config_path = path
         .map(|p| p.as_os_str().to_owned())
-        .or_else(|| env::var_os("STRATA_CONFIG"))
+        .or_else(|| optional_env_os("STRATA_CONFIG"))
         .map(PathBuf::from);
     let file = match &config_path {
         Some(path) => serde_json::from_str::<FileConfig>(&fs::read_to_string(path)?)?,
@@ -39,7 +39,7 @@ fn tokenizer_setting(
     file: &FileConfig,
     worker: Option<&WorkerConfig>,
 ) -> Result<Option<PathBuf>, crate::BoxError> {
-    let mut tokenizer_dir = env::var_os("STRATA_TOKENIZER_DIR")
+    let mut tokenizer_dir = optional_env_os("STRATA_TOKENIZER_DIR")
         .map(PathBuf::from)
         .or_else(|| {
             file.engine
@@ -96,7 +96,7 @@ fn gptoss_setting(
     worker: Option<&WorkerConfig>,
     tokenizer_dir: Option<&PathBuf>,
 ) -> Result<Option<PathBuf>, crate::BoxError> {
-    let gptoss_gguf = env::var_os("STRATA_GPTOSS_GGUF")
+    let gptoss_gguf = optional_env_os("STRATA_GPTOSS_GGUF")
         .map(PathBuf::from)
         .or_else(|| {
             file.engine
@@ -176,7 +176,7 @@ fn model_id(from_file: Option<String>) -> Result<Option<String>, crate::BoxError
 fn api_key_setting(
     from_file: Option<PathBuf>,
 ) -> Result<Option<std::sync::Arc<crate::auth::ApiKey>>, crate::BoxError> {
-    let key = env::var_os("STRATA_API_KEY_FILE")
+    let key = optional_env_os("STRATA_API_KEY_FILE")
         .map(PathBuf::from)
         .or(from_file)
         .map(|path| crate::auth::ApiKey::from_file(&path).map(std::sync::Arc::new))
@@ -186,7 +186,7 @@ fn api_key_setting(
 
 /// `STRATA_RESPONSE_HISTORY_DIR` or the file's: absolute, not the root, no `..`.
 fn history_dir_setting(from_file: Option<PathBuf>) -> Result<Option<PathBuf>, crate::BoxError> {
-    let dir = env::var_os("STRATA_RESPONSE_HISTORY_DIR")
+    let dir = optional_env_os("STRATA_RESPONSE_HISTORY_DIR")
         .map(PathBuf::from)
         .or(from_file);
     if dir.as_ref().is_some_and(|p| {

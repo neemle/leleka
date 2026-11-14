@@ -1,6 +1,6 @@
 //! The built-in profiles parse, validate and differ only where their form says so.
 
-use super::*;
+use super::{ARCHIVE_BYTES, BUILTIN, ExpertSource, KarSource, Profile, gpu, resolve};
 
 /// The field `$($field).+` of both profiles is the same.
 macro_rules! assert_same {

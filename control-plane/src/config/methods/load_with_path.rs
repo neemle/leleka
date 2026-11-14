@@ -1,7 +1,7 @@
 //! `Config::load_with_path`: the file, the environment, and the cross-checks between the sections.
 
 use super::load_checks as check;
-use super::load_parts::CheckedSections;
+use super::config_assembly::CheckedSections;
 use super::{Config, Path};
 
 impl Config {

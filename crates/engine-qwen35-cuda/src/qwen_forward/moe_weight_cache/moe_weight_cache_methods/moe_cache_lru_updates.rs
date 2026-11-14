@@ -1,8 +1,11 @@
 //! Methods of `MoeWeightCache`: `prepare_lru_updates`, `spill_updates`, `pinned_updates_allowed`, `commit_lru_update...
 //! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, EncodedWeight, Entry, Error, HashMap, LruIndex, ModelBinding, MoeExpertSelection,
+    MoeExpertWeights, MoeMatrixRole, MoeWeightCache, MoeWeightDescriptor, PreparedUpdates, Result,
+    SharedWeightsRequest, binding_error, oldest_weight,
+};
 
 #[path = "moe_cache_lru_updates/shared_keys.rs"]
 pub(super) mod shared_keys;

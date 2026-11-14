@@ -7,7 +7,7 @@ use super::{
     window_stage_error,
 };
 
-use super::batched_support::*;
+use super::batched_window_plan::*;
 use crate::qwen_forward::mtp::RetainedFirstSeed;
 
 impl MtpDecoder {

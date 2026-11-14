@@ -1,6 +1,5 @@
-//! Phases of `OriginalSpecController::verify_commit`, moved out of it by STRA-338 (size): each helper does one step of
-//! the
-//! round in the order `verify_commit` did it, with the same checks, restores and log lines.
+//! The verify half of `OriginalSpecController::verify_commit`: plan the window (adaptive or suffix), admit its outputs
+//! and run it, with the same checks, restores and log lines. The commit half is `commit_round_steps`.
 
 use super::{
     AdaptivePolicy, Choice, DraftPolicy, Error, MAX_T, NanGuard, Offer, Origin, OriginalSpecController,

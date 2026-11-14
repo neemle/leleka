@@ -1,6 +1,11 @@
 //! The retained-scratch execution option.
 
-use super::*;
+use super::{
+    INTEGER_WINDOWED_FLAG, OPTIMIZED_FLAG, QUEUED_OWNERS_FLAG, RETAINED_SCRATCH_FLAG, STREAMED_SPILL_FLAG,
+    select_execution_flag,
+};
+#[cfg(test)]
+use super::{operator_optimized_execution, operator_queued_owners_execution, operator_streamed_spill_execution};
 
 pub(super) fn operator_retained_scratch_execution(
     args: &[String],

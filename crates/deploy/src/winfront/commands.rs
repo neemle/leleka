@@ -1,6 +1,9 @@
 //! The Windows front's `status`, `reconfigure` and `down`.
 
-use super::*;
+use super::{
+    Bridge, Duration, PathBuf, Session, StatusReport, Value, fetch_status_with_key, forward, linux_to_unc, note,
+    open_session, print_status, probe_ready_with_key, send_reconfigure, split_reconfigure,
+};
 
 pub(super) async fn status(args: &[String]) -> i32 {
     let session = match open_session(args, false) {

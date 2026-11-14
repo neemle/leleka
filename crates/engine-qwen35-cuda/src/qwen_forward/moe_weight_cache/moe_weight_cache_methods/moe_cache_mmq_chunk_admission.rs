@@ -1,8 +1,11 @@
 //! Methods of `MoeWeightCache`: `note_test_mmq_dispatch`, `mmq_context`, `weight_layout`, `has_original_prompt_mmq` ...
 //! Functions: `admit_triplets`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundExpert, Context, Error, MmqChunkAdmission, MmqChunkRequest, MmqFormat, MmqRoutingPolicy, MmqWeights,
+    MmqWorkspace, ModelBinding, MoeMatrixRole, MoeWeightCache, MoeWeightDescriptor, Rc, Result, binding_error,
+    driver_error, dual_layout, integer_iq3_triplet, original_dual_layout, original_mmq_triplet,
+};
 
 /// Every triplet of the window passes the policy's kind admission; the first refused one declines the whole chunk.
 fn admit_triplets(triplets: &[[MoeWeightDescriptor; 3]], rows: usize, original_prompt: bool) -> Result<bool> {

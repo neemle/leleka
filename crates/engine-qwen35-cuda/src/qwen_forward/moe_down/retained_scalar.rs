@@ -1,8 +1,10 @@
 //! Methods of `RetainedScalar`: `close`. Methods of `TransportBuffer`: `buffer`, `buffer_mut`, `close`, `release`.
 //! Implements `Drop for TransportBuffer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, DownScope, DownSelection, Error, K, N, PackedDown, Rc, Result, RetainedDown, RetainedScalar,
+    ScaledDown, TransportBuffer, download_f32, driver_error, validate_values,
+};
 
 impl RetainedScalar<'_> {
     pub(in super::super) fn close(self) -> Result<()> {

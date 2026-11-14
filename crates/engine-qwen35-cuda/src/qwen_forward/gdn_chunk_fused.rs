@@ -3,7 +3,11 @@
 use super::super::session::chunk::GdnChunkRow;
 use super::chain::FusedInputs;
 use super::chunk_producer::{ChunkReady, RowEnv, check_gdn_layer, check_input_origin, settle_row};
-use super::*;
+use super::{
+    CandidatePair, Context, DenseWeightCache, DeviceBuffer, DeviceChunkRow, Error, GdnLayerInput, GdnMatrixKind,
+    GdnMatrixRole, GdnStage, GrRole, LayerId, ModelBinding, ProjectedQkvSource, QwenStepTxn, ResidualReady, Result,
+    Stage, chain, chunk_device, driver_error, preflight_budget, validate_values,
+};
 use leleka_cuda_driver::GdnFusedT1;
 use std::{cell::RefCell, rc::Rc};
 

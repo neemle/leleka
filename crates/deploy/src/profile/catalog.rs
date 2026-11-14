@@ -1,6 +1,6 @@
 //! The built-in profiles, loading a profile file and picking the profile that fits a GPU.
 
-use super::*;
+use super::{BUILTIN, Gpu, Path, Profile};
 
 impl Profile {
     pub fn builtin(name: &str) -> Option<Profile> {

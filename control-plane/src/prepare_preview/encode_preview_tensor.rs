@@ -2,9 +2,9 @@
 //! Functions: `relative_l2_error`, `prepared_tensor`, `encode_preview_tensor`, `verify_iq3` and 5 more.
 
 use super::{
-    Manifest, PartLimits, Path, PreparedTensor, PreviewKind, StreamPolicy, derived_mixed, kar, kar_codec, kar_writer,
-    plan_verified_parts, require_sharded_header, require_sharded_provenance, require_sharded_sources, stream_parts,
-    verify_derived,
+    Manifest, PartLimits, Path, PreparedTensor, PreviewKind, StreamPolicy, derived_mixed, kar, kar_codec,
+    kar_shard_plan, kar_writer, plan_verified_parts, require_sharded_header, require_sharded_provenance,
+    require_sharded_sources, verify_derived,
 };
 
 /// The calibrated planes of one tensor, before they are written as a section.
@@ -145,7 +145,7 @@ pub fn verify_sharded(
     archive_path: &Path,
 ) -> Result<kar::Summary, String> {
     let limits = PartLimits {
-        max_part_elements: stream_parts::MAX_PART_ELEMENTS,
+        max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS,
         ple_part_elements: None,
     };
     verify_sharded_inner(manifest, source_dir, archive_path, None, limits)
@@ -161,7 +161,7 @@ pub fn verify_sharded_streamed(
         return Err("streamed sharded verification requires 1..=8 KAR levels".into());
     }
     let limits = PartLimits {
-        max_part_elements: stream_parts::MAX_PART_ELEMENTS,
+        max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS,
         ple_part_elements: None,
     };
     verify_sharded_inner(manifest, source_dir, archive_path, Some(levels), limits)
@@ -174,12 +174,12 @@ pub fn verify_sharded_streamed_ple(
     levels: u8,
     ple_part_elements: u64,
 ) -> Result<kar::Summary, String> {
-    stream_parts::validate_ple_limit(ple_part_elements)?;
+    kar_shard_plan::validate_ple_limit(ple_part_elements)?;
     if !(1..=8).contains(&levels) {
         return Err("streamed sharded verification requires 1..=8 KAR levels".into());
     }
     let limits = PartLimits {
-        max_part_elements: stream_parts::MAX_PART_ELEMENTS,
+        max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS,
         ple_part_elements: Some(ple_part_elements),
     };
     verify_sharded_inner(manifest, source_dir, archive_path, Some(levels), limits)

@@ -1,5 +1,5 @@
-//! Tests of manager_tests by topic (moved out of the test file by STRA-338):
-//! random_conversation_traffic_always_resumes_into_the_exact_prefix_state.
+//! Property test of the conversation manager: random conversation traffic always resumes into the exact prefix state.
+//! Its own file because it carries the generators of the random world and the traffic.
 
 use super::{MAX_CELLS, ReplayedRequest, RequestStart, Rng, TURN, World, chat, gen_tokens, options, world};
 

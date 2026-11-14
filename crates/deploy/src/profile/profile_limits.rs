@@ -1,6 +1,6 @@
 //! What a profile needs from the host: the sealed-archive size, the free RAM floor and its validation.
 
-use super::*;
+use super::{ARCHIVE_BYTES, KarSource, MemfdExtents, PREFILL_CAPACITIES, Profile, SPARSE_MEMFD_BYTES_ESTIMATE};
 
 impl Profile {
     /// Host RAM the sealed memfd holds for the life of the service (0 for a file-backed archive).

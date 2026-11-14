@@ -1,6 +1,6 @@
 //! Memory, disk, ports, WSL and systemd checks.
 
-use super::*;
+use super::{Facts, GIB, Gpu, Level, Memory, Profile, evaluate, level_of, needs, server_facts};
 
 fn wsl_laptop_with_12_gib() -> Facts {
     let mut facts = server_facts();

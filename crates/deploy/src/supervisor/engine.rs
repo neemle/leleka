@@ -1,6 +1,9 @@
 //! Starting the engine, waiting for its port, the `leleka-cli` calls and recovering a dead engine.
 
-use super::*;
+use super::{
+    BTreeMap, Child, ChildSpec, Command, Duration, Failure, File, FileIdentity, Flow, Instant, KarArg, KarSource,
+    Phase, ServiceSupervisor, SocketAddr, Stdio, archive_sha256, fail, timeout, unix_now,
+};
 
 impl ServiceSupervisor {
     /// Engine process -> port -> gateway connected -> typed load -> model_ready.

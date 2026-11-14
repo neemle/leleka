@@ -1,5 +1,5 @@
-//! Functions: `write_archive_inner`, `check_request`, `temporary_path`, `publish`.
-//! Split out of `kar_writer` to keep its files under the line limit.
+//! `write_archive_inner`: check the request, write the archive to a `.part` file, verify it and publish it with a hard
+//! link that never replaces an existing destination. Separate from `kar_writer` so that order reads on its own.
 
 #[allow(unused_imports)]
 use super::archive_file::write_archive_file;

@@ -19,93 +19,24 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from rust_modtree import IDENT, ITEM_RE, OPAQUE, Crate, _attribute_end, _skip_balanced, cfg_exprs, statements, strip_code  # noqa: E402
+from rust_modtree import IDENT, MIXED_CFG, OPAQUE, Crate, normalize_cfg, statements, strip_code  # noqa: E402
 
-# the pair rustsplit leaves, or a plain glob; a glob under another attribute (`#[cfg(test)]`) is not touched
-GLOB_RE = re.compile(r"(?<!\]\n)^(?:#\[allow\(unused_imports\)\]\s*\n)?use super::\*;[ \t]*\n", re.M)
-INTRINSIC = re.compile(
-    r"^(?:_mm|_MM_|_CMP_|_SIDD_|_XCR|__m(?:128|256|512)|__cpuid|CpuidResult|_pdep|_pext|_mulx|_tzcnt|_lzcnt|_popcnt"
-    r"|_bzhi|_bextr|_blsr|_blsi|_blsmsk|_xgetbv|_rdtsc|_cvt|_addcarry|_subborrow|_andn)"
-)
-PAIR_RE = re.compile(r"^#\[allow\(unused_imports\)\]\s*\nuse super::\*;", re.M)
-USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features[^\n]*\n(?:#\[cfg\([^\n]*\)\]\n)?#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\(test\)\]\n)?use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
+GLOB_RE = re.compile(r"^(?:#\[allow\(unused_imports\)\]\s*\n)?use super::\*;[ \t]*\n", re.M)
+USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features of this crate\n#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\([^\n]*\)\]\n)*use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
 HEADER_RE = re.compile(r"\A((?://![^\n]*\n)+)")
 PLATFORM_CFG = re.compile(
     r"cfg\([^\n]*(windows|macos|miri|target_feature|not\((?:target_|windows|unix|miri)"
     r"|target_os\s*=\s*\"(?!linux)|target_arch\s*=\s*\"(?!x86_64))"
 )
-# the gate every driver module shares: it holds on both build hosts, so it does not make a file platform-specific
-COMMON_GATE = re.compile(r'any\(\s*target_os\s*=\s*"linux"\s*,\s*target_os\s*=\s*"windows"\s*\)')
-
-
-def _cfg_value(expr):
-    """Three-valued value of a cfg expression when `test` is off and every other predicate is unknown: False, True or None."""
-    expr = expr.strip()
-    m = re.match(r"^(all|any|not)\((.*)\)$", expr, re.S)
-    if not m:
-        return False if expr == "test" else None
-    parts, depth, cur = [], 0, ""
-    for c in m.group(2):
-        depth += c == "("
-        depth -= c == ")"
-        if c == "," and depth == 0:
-            parts.append(cur)
-            cur = ""
-        else:
-            cur += c
-    if cur.strip():
-        parts.append(cur)
-    values = [_cfg_value(p) for p in parts]
-    if m.group(1) == "not":
-        return None if values[0] is None else not values[0]
-    if m.group(1) == "all":
-        return False if False in values else (None if None in values else True)
-    return True if True in values else (None if None in values else False)
-
-
-def cfg_false_without_test(attrs):
-    """True when a `#[cfg(...)]` among `attrs` is false whenever `test` is off: the module only exists in test builds."""
-    return any(_cfg_value(expr) is False for expr in cfg_exprs(attrs))
-
-
-def is_platform(text):
-    """True when `text` has a cfg that differs between Linux and Windows or between CPU architectures."""
-    return bool(PLATFORM_CFG.search(COMMON_GATE.sub("", text)))
-
-
 WIDTH = 120
 RUSTFMT = shutil.which("rustfmt") or "rustfmt"
 WORK = pathlib.Path(tempfile.gettempdir()) / "explicit-imports"
 
 
-def wait_for_gpu_idle(wt):
-    """The laptop is also the GPU test machine: no build starts while its wanted flag or run lock exists."""
-    common = subprocess.run(
-        ["git", "rev-parse", "--git-common-dir"], cwd=wt, capture_output=True, text=True, check=False
-    ).stdout.strip()
-    git_dir = (pathlib.Path(wt) / common).resolve()
-    names = ("laptop-gpu-wanted.flag", "laptop-gpu-run.lock")
-    while any((git_dir / n).exists() for n in names):
-        print("  GPU stretch wanted or running: build paused", flush=True)
-        time.sleep(60)
-    if sys.platform == "win32":  # little free RAM on the laptop: give the other builds up to two minutes
-        for _ in range(4):
-            free = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"],
-                capture_output=True, text=True, check=False,
-            ).stdout.strip()
-            if not free.isdigit() or int(free) / 1048576 >= 2.5:
-                break
-            print(f"  free RAM {int(free) / 1048576:.1f} GB < 2.5 GB: waiting", flush=True)
-            time.sleep(30)
-
-
 def run_cargo(wt, args, out_name):
     """Messages of `cargo check --message-format=json ARGS` run in `wt`; the log is kept in WORK."""
-    wait_for_gpu_idle(wt)
     WORK.mkdir(parents=True, exist_ok=True)
     out = WORK / (pathlib.Path(wt).resolve().name + "-" + out_name)
     check = ["check", "--message-format=json"] + args.split()
@@ -117,7 +48,7 @@ def run_cargo(wt, args, out_name):
     else:
         with open(out, "w", encoding="utf-8") as handle:
             subprocess.run(["cargo"] + check, cwd=wt, check=False, stdout=handle, stderr=subprocess.DEVNULL)
-    messages, pending = [], []
+    messages = []
     for line in out.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.startswith("{"):
             continue
@@ -126,14 +57,8 @@ def run_cargo(wt, args, out_name):
         except ValueError:
             continue
         if record.get("reason") == "compiler-message":
-            pending.append(record["message"])
-        elif record.get("reason") == "compiler-artifact":
-            # the messages of a unit come before its artifact; the profile says whether it was built with cfg(test)
-            for message in pending:
-                message["_test_unit"] = bool(record.get("profile", {}).get("test"))
-            messages += pending
-            pending = []
-    return messages + pending
+            messages.append(record["message"])
+    return messages
 
 
 def span_name(span):
@@ -146,14 +71,10 @@ def span_name(span):
     return m.group(1) if m else None
 
 
-def flagged(messages, kind, test_units_only=False):
-    """{file: {name}} of the unused imports; errors as {file: count} when kind == 'errors'. With `test_units_only` the
-    warnings of units that were not built with cfg(test) (the library built as a dependency of an integration test) are
-    ignored: a name that only the tests use is unused there."""
+def flagged(messages, kind):
+    """{file: {name}} of the unused imports; errors as {file: count} when kind == 'errors'."""
     out = collections.defaultdict(set)
     for m in messages:
-        if test_units_only and kind != "errors" and not m.get("_test_unit"):
-            continue
         if kind == "errors":
             if m["level"] == "error":
                 for s in m["spans"]:
@@ -335,15 +256,9 @@ def new_header(text, stripped, parent_name, is_tests):
 INLINE_ARG = re.compile(r"\{(" + IDENT + r")(?::[^}]*)?\}")
 
 
-KEYWORDS = frozenset(
-    "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut "
-    "pub ref return self Self static struct super trait true type unsafe use where while".split()
-)
-
-
 def tokens_of(stripped, raw=""):
     """Identifiers in the stripped code, plus the `{name}` inline arguments of format strings (blanked in `stripped`)."""
-    return (set(re.findall(IDENT, stripped)) | set(INLINE_ARG.findall(raw))) - KEYWORDS
+    return set(re.findall(IDENT, stripped)) | set(INLINE_ARG.findall(raw))
 
 
 class Plan:
@@ -354,51 +269,21 @@ class Plan:
         self.skipped = {}
         self._macro_cache = {}
         self.imports = {}  # file -> {name: 'normal' | 'test'}
-        self.platform_files = set()  # platform-cfg files expanded anyway (--platform-residual): unused names stay
-        self.platform_residual = False
-        self._cond_index = None
-        self._platform_cache = {}
-        self._test_token_cache = {}
-        self._test_files = None
-        self.cfg_names = collections.defaultdict(dict)  # file -> {name: cfg expression its import needs}
+        self.cfgs = {}  # file -> {name: cfg attribute text the name is declared under in the parent}
 
     def candidates(self):
-        src = (pathlib.Path(self.crate.root_dir) / "src").resolve()
-        return [
-            f
-            for f, t in self.texts.items()
-            if GLOB_RE.search(t) and self.crate.by_file[f].parent is not None and src in f.parents
-        ]
+        return [f for f, t in self.texts.items() if GLOB_RE.search(t) and self.crate.by_file[f].parent is not None]
 
     def skip_reason(self, f):
         mod = self.crate.by_file[f]
-        if f in self.crate.shared_files:
-            return "declared by several parents"
         decl = mod.parent.decl_attrs.get(mod.name, "")
-        if is_platform(decl) or is_platform(self.texts[f]):
-            if not self.platform_residual:
-                return "platform cfg"
-            self.platform_files.add(f)
+        if PLATFORM_CFG.search(normalize_cfg(decl)) or PLATFORM_CFG.search(normalize_cfg(self.texts[f])):
+            return "platform cfg"
         if f.name == "tests.rs" or f.name.endswith("_tests.rs"):
-            return "test module"
-        if not PAIR_RE.search(self.texts[f]) and (self.is_test_only(f) or not self.counts_as_production(f)):
             return "test module"
         if self.crate.names(mod.parent, True) is OPAQUE:
             return "opaque glob in the parent chain"
         return None
-
-    def counts_as_production(self, f):
-        """Whether the architecture gate counts `f` as production code (it skips test files and test-only modules)."""
-        if self._test_files is None:
-            sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-            from archcheck import measure
-
-            self._measure = measure
-            self._src = (self.wt / self.crate.root_dir / "src").resolve() if not self.crate.root_dir.is_absolute() else self.crate.root_dir / "src"
-            self._test_files = measure.test_only_modules(self._src)
-        return not (
-            self._measure.is_test_file(f, self._src) or self._measure._under_test_module(f, self._test_files)
-        )
 
     def is_test_only(self, f):
         """A file that only the test build compiles: `tests.rs`, `*_tests.rs`, or declared under `#[cfg(test)]`."""
@@ -407,13 +292,13 @@ class Plan:
         mod = self.crate.by_file[f]
         while mod is not None:
             decl = mod.parent.decl_attrs.get(mod.name, "") if mod.parent else ""
-            if mod.file.name == "tests.rs" or mod.file.name.endswith("_tests.rs") or cfg_false_without_test(decl):
+            if mod.file.name == "tests.rs" or mod.file.name.endswith("_tests.rs") or "cfg(test)" in decl:
                 return True
             mod = mod.parent
         return False
 
     def blocked_reason(self, f):
-        return "cfg-gated names in the parent chain" if f in self.blocked else None
+        return "names under mixed or platform cfg in the parent chain" if f in self.blocked else None
 
     def extra_requirements(self):
         """{module file: names other files import from it by path (`super::X`, `crate::a::X`, `a::X`)}."""
@@ -455,22 +340,9 @@ class Plan:
         A file whose needs include a conditionally declared name is blocked (kept as a glob)."""
         orig = self.crate
         tokens = {f: tokens_of(strip_code(self.texts[f]), self.texts[f]) for f in orig.by_file}
-        for f in orig.by_file:  # `include!("file.rs")`: the included text is compiled as part of this file
-            included = self.included_tokens(f, set())
-            if included:
-                defined = set()
-                for target in self.included_files(f, set()):
-                    defined |= self.defined_names(target.read_text(encoding="utf-8"))
-                tokens[f] = (tokens[f] | included) - defined
         extra = self.extra_requirements()
         req, needs, self.blocked = {}, {}, set()
-        def depth(f):  # the module depth, not the directory depth: `#[path]` puts a child beside its parent
-            mod, n = orig.by_file[f], 0
-            while mod.parent is not None:
-                mod, n = mod.parent, n + 1
-            return n
-
-        for f in sorted(orig.by_file, key=lambda f: -depth(f)):
+        for f in sorted(orig.by_file, key=lambda f: -len(f.parts)):
             mod = orig.by_file[f]
             wanted = set(tokens[f]) | extra.get(f, set()) | self.inherited_macro_idents(mod)
             for child in mod.children.values():
@@ -484,167 +356,13 @@ class Plan:
                 continue
             wanted |= {n for n, (may_be_trait, _) in parent_names.items() if may_be_trait}
             needs[f] = {n for n in wanted if n in parent_names and n not in self._own_names(mod)}
-            if self.sees_arch_glob(mod):
-                needs[f] |= {n for n in wanted if INTRINSIC.match(n) and n not in self._own_names(mod)}
-            for n in sorted(needs[f]):
-                if n in parent_names and parent_names[n][1] and not self.cond_implied(mod, n):
-                    expr = self.cond_expression(n)
-                    if expr is None:
-                        self.blocked.add(f)
-                    else:
-                        self.cfg_names[f][n] = expr
+            conditional = {n: parent_names[n][1] for n in needs[f] if parent_names[n][1]}
+            if any(c == MIXED_CFG or PLATFORM_CFG.search(c) for c in conditional.values()):
+                self.blocked.add(f)
+            elif conditional:
+                self.cfgs[f] = conditional
             needs[f] |= {"@anon:" + p for p in orig.anon_paths(mod.parent, True) if p not in self._own_anon(mod)}
         return needs
-
-    def platform_tokens(self, f):
-        """Identifiers of the items of `f` that sit under a platform cfg (all of them when the module itself does):
-        the names that only code of another target uses."""
-        if f in self._platform_cache:
-            return self._platform_cache[f]
-        mod = self.crate.by_file[f]
-        decl = mod.parent.decl_attrs.get(mod.name, "") if mod.parent else ""
-        stripped = strip_code(self.texts[f], True)
-        out = set()
-        if is_platform(decl):
-            out = set(re.findall(IDENT, stripped))
-        for m in re.finditer(r"#\[cfg\(", stripped):
-            end = _attribute_end(stripped, m.start())
-            if not is_platform(stripped[m.start() : end]):
-                continue
-            j = end
-            while j < len(stripped):
-                c = stripped[j]
-                if c == "{":
-                    j = _skip_balanced(stripped, j, "{", "}")
-                    break
-                if c == ";":
-                    j += 1
-                    break
-                j += 1
-            out |= set(re.findall(IDENT, stripped[end:j]))
-        self._platform_cache[f] = out
-        return out
-
-    def test_tokens(self, f):
-        """Identifiers of the items of `f` that exist only in test builds (`#[cfg(test)] mod tests { .. }`, `#[test]` fns)."""
-        if f not in self._test_token_cache:
-            out = set()
-            for attrs, head, start, end in statements(strip_code(self.texts[f], True)):
-                if cfg_false_without_test(attrs) or re.search(r"#\[test\]", attrs):
-                    out |= set(re.findall(IDENT, head))
-            # a test-only child module that globs its parent takes what it needs from the imports of this file
-            stack = [self.crate.by_file[f]]
-            while stack:
-                for child in stack.pop().children.values():
-                    if self.is_test_only(child.file) and child.file != f:
-                        out |= tokens_of(strip_code(self.texts.get(child.file, child.file.read_text(encoding="utf-8"))))
-                        stack.append(child)
-            self._test_token_cache[f] = out
-        return self._test_token_cache[f]
-
-    def included_files(self, f, seen):
-        """The files `include!`d by `f`, directly or through each other."""
-        out = []
-        text = self.texts[f] if f in self.texts else f.read_text(encoding="utf-8")
-        for m in re.finditer(r'include!\(\s*"([^"]+)"\s*\)', text):
-            target = (f.parent / m.group(1)).resolve()
-            if target not in seen and target.is_file():
-                seen.add(target)
-                out.append(target)
-                out += self.included_files(target, seen)
-        return out
-
-    def defined_names(self, text):
-        """Names the top-level items of `text` define (items, extern fns): the includer must not import them."""
-        names = set()
-        for attrs, head, _, _ in statements(strip_code(text, True)):
-            m = ITEM_RE.match(head)
-            if m:
-                names.add(m.group(3).removeprefix("r#"))
-            for _, _, name in re.findall(rf"(pub(?:\s*\([^)]*\))?\s+)?(?:safe\s+|unsafe\s+)?(fn|static)\s+(?:mut\s+)?({IDENT})", head):
-                names.add(name)
-        return names
-
-    def included_tokens(self, f, seen):
-        out = set()
-        for m in re.finditer(r'include!\(\s*"([^"]+)"\s*\)', self.texts[f]):
-            target = (f.parent / m.group(1)).resolve()
-            if target in seen or not target.is_file():
-                continue
-            seen.add(target)
-            text = target.read_text(encoding="utf-8")
-            out |= tokens_of(strip_code(text), text) - self.defined_names(text)
-            out |= self.included_tokens_text(target, text, seen)
-        return out
-
-    def included_tokens_text(self, target, text, seen):
-        out = set()
-        for m in re.finditer(r'include!\(\s*"([^"]+)"\s*\)', text):
-            inner = (target.parent / m.group(1)).resolve()
-            if inner not in seen and inner.is_file():
-                seen.add(inner)
-                body = inner.read_text(encoding="utf-8")
-                out |= (tokens_of(strip_code(body), body) - self.defined_names(body)) | self.included_tokens_text(
-                    inner, body, seen
-                )
-        return out
-
-    def sees_arch_glob(self, mod):
-        """Whether a `use std::arch::x86_64::*;` sits on the module's parent chain (its intrinsics come through `super`)."""
-        ancestor = mod.parent
-        while ancestor is not None:
-            self.crate.names(ancestor, True)
-            if ancestor.arch_glob:
-                return True
-            ancestor = ancestor.parent
-        return False
-
-    def cond_declarations(self, name):
-        """[set of cfg expressions] of every conditional declaration of `name` in the crate."""
-        if self._cond_index is None:
-            self._cond_index = collections.defaultdict(list)
-            for mod in self.crate.by_file.values():
-                mod.parsed()
-                for n, decls in mod.cond_cfgs.items():
-                    self._cond_index[n] += decls
-        return self._cond_index.get(name, [])
-
-    def cond_expression(self, name):
-        """The cfg expression under which `name` exists in the parent: its declaration's attributes (all of them),
-        or `any(...)` of several declarations; None when unknown."""
-        decls = self.cond_declarations(name)
-        if not decls:
-            return None
-        parts = []
-        for decl in decls:
-            expr = "all(" + ", ".join(sorted(decl)) + ")" if len(decl) > 1 else next(iter(decl)) if decl else None
-            if expr is None:
-                return None
-            if expr not in parts:
-                parts.append(expr)
-        return parts[0] if len(parts) == 1 else "any(" + ", ".join(parts) + ")"
-
-    def chain_cfgs(self, mod):
-        """The cfg expressions of the `mod x;` declarations from the crate root down to `mod`."""
-        out = set()
-        while mod is not None and mod.parent is not None:
-            out |= cfg_exprs(mod.parent.decl_attrs.get(mod.name, ""))
-            mod = mod.parent
-        return out
-
-    def cond_implied(self, mod, name):
-        """True when a module compiled only under the cfg of one declaration of `name` may import it without a cfg:
-        every cfg expression of that declaration is on the module's declaration chain (or, when it names cargo
-        features, every feature of it is: the platform terms of a feature gate are shared by the whole tree)."""
-        chain = self.chain_cfgs(mod)
-        chain_features = set(re.findall(r'feature="([^"]+)"', " ".join(chain)))
-        for decl in self.cond_declarations(name):
-            if decl <= chain:
-                return True
-            features = set(re.findall(r'feature="([^"]+)"', " ".join(decl)))
-            if features and features <= chain_features and "not(" not in " ".join(decl):
-                return True
-        return False
 
     def _globs_super(self, f):
         return bool(re.search(r"^\s*use super::\*;", self.texts[f], re.M))
@@ -654,20 +372,8 @@ class Plan:
         return {p for p, _ in mod.anon}
 
     def _own_names(self, mod):
-        """Names the module declares, imports by name, or takes from its own globs other than `use super::*`."""
-        items, uses, globs = mod.parsed()
-        names = set(items) | {n for n, _, _ in uses} | set(mod.children)
-        for target in self.included_files(mod.file, set()):  # items of an `include!`d file belong to the includer
-            names |= self.defined_names(target.read_text(encoding="utf-8"))
-        for path, _ in globs:
-            if path == ["super"]:
-                continue
-            target = self.crate.resolve_module(mod, path)
-            if target is not None:
-                inner = self.crate.names(target, self.crate.is_ancestor(target, mod))
-                if inner is not OPAQUE:
-                    names |= set(inner)
-        return names
+        items, uses, _ = mod.parsed()
+        return set(items) | {n for n, _, _ in uses} | set(mod.children)
 
     def apply(self, files, needs):
         done = []
@@ -676,6 +382,22 @@ class Plan:
             self.imports[f] = {n: "normal" for n in sorted(names)}
             done.append(f)
         return done
+
+    @staticmethod
+    def grouped_use(names, cfgs, cfg_test):
+        """`use super::{..};` statements for `names`, one per cfg attribute the names are declared under."""
+        groups = {}
+        for name in names:
+            groups.setdefault(cfgs.get(name, ""), []).append(name)
+        out = ""
+        for cfg in sorted(groups):
+            statement = pack_use_fixed(groups[cfg], cfg_test)
+            if cfg:
+                # the cfg attributes of the declaration go first; `#[cfg(test)]` (added by pack_use) stays beside them
+                out += cfg + chr(10) + statement
+            else:
+                out += statement
+        return out
 
     def render(self, f):
         text = self.texts[f]
@@ -688,25 +410,13 @@ class Plan:
             anon_test = [n for n in test if n.startswith("@anon:")]
             normal = [n for n in normal if not n.startswith("@anon:")]
             test = [n for n in test if not n.startswith("@anon:")]
+            cfgs = self.cfgs.get(f, {})
             block = "".join(f"use {n[6:]} as _;" + chr(10) for n in anon_normal)
             block += "".join("#[cfg(test)]" + chr(10) + f"use {n[6:]} as _;" + chr(10) for n in anon_test)
-            gated = self.cfg_names.get(f, {})
-            plain = lambda names: [n for n in names if n not in gated]
-            block += (pack_use_fixed(plain(normal)) if plain(normal) else "") + (
-                pack_use_fixed(plain(test), True) if plain(test) else ""
-            )
-            for expr in sorted(set(gated.values())):
-                for names, prefix in ((normal, f"#[cfg({expr})]"), (test, f"#[cfg(all(test, {expr}))]")):
-                    group = [n for n in names if gated.get(n) == expr]
-                    if group:
-                        block += prefix + chr(10) + pack_use_fixed(group)
+            block += self.grouped_use(normal, cfgs, False) + self.grouped_use(test, cfgs, True)
             if residual:
-                note = "// used only with some cargo features or targets of this crate" + chr(10)
-                block += note + "#[allow(unused_imports)]" + chr(10) + pack_use_fixed(plain(residual))
-                for expr in sorted(set(gated.values())):
-                    group = [n for n in residual if gated.get(n) == expr]
-                    if group:
-                        block += note + f"#[cfg({expr})]" + chr(10) + "#[allow(unused_imports)]" + chr(10) + pack_use_fixed(group)
+                note = "// used only with some cargo features of this crate" + chr(10)
+                block += note + "#[allow(unused_imports)]" + chr(10) + self.grouped_use(residual, cfgs, False)
             if getattr(self, "prune", False):
                 matches = list(USE_SUPER_RE.finditer(text))
                 for index in reversed(range(len(matches))):
@@ -714,9 +424,6 @@ class Plan:
                     text = text[: m.start()] + (block if index == 0 else "") + text[m.end() :]
             else:
                 text = GLOB_RE.sub(lambda _: block, text, count=1)
-            if not block:
-                # nothing left to import: drop the blank line the removed pair leaves behind as well
-                text = re.sub(chr(10) * 3 + "+", chr(10) * 2, text, count=1)
         mod = self.crate.by_file[f]
         parent = mod.parent.name if mod.parent else "crate"
         stripped = strip_code(text)
@@ -725,7 +432,8 @@ class Plan:
     def write(self):
         for f in self.texts:
             text = self.render(f)
-            if text != self.texts[f]:
+            # compare with what is on disk: a file given back its glob must overwrite the explicit list written before
+            if text != open(f, encoding="utf-8", newline="").read():
                 with open(f, "w", encoding="utf-8", newline=chr(10)) as handle:
                     handle.write(text)
 
@@ -739,7 +447,7 @@ def check_round(wt, package, configs):
     errors = collections.defaultdict(set)
     a_flags, b_flags = [], []
     for i, feat in enumerate(configs):
-        base = f"-p {package} {feat}" if isinstance(feat, str) else f"-p {package}" + (" --all-features" if feat else "")
+        base = f"-p {package}" + (" --all-features" if feat else "")
         a = run_cargo(wt, f"{base} --lib --bins", f"a{i}.json")
         b = run_cargo(wt, f"{base} --tests", f"b{i}.json")
         for ms in (a, b):
@@ -755,7 +463,6 @@ def main():
     features = "--features-all" in sys.argv
     dry = "--dry-run" in sys.argv
     plan = Plan(wt, crate_dir)
-    plan.platform_residual = "--platform-residual" in sys.argv
     if "--headers-only" in sys.argv:
         plan.write()
         print(f"{package}: headers rewritten, imports untouched", flush=True)
@@ -763,21 +470,19 @@ def main():
     todo, skipped = [], {}
     if "--prune" in sys.argv:
         plan.prune = True
-        prune_src = (pathlib.Path(crate_dir) / "src").resolve()
         for f, text in plan.texts.items():
-            if prune_src not in f.parents:
-                continue
             names = {}
-            top = f.relative_to(prune_src).parts[0].removesuffix(".rs")
-            if top in {n for n in os.environ.get("EXCLUDE", "").split(",") if n} or re.search(
-                r"(?m)^use super::\{[^}]*[ ]as[ ]", text
-            ):
-                continue  # left as it is: excluded by hand, or an import with an alias
             for m in USE_SUPER_RE.finditer(text):
                 text0 = m.group(0)
-                kind = "residual" if text0.startswith("// used only") else "test" if "#[cfg(test)]" in text0 else "normal"
+                cfg_lines = [ln for ln in text0.splitlines() if ln.startswith("#[cfg(")]
+                kind = "residual" if text0.startswith("// used only") else "normal"
+                cfg = "\n".join(cfg_lines)
+                if cfg == "#[cfg(test)]":
+                    kind, cfg = ("test" if kind == "normal" else kind), ""
                 for name in re.findall(IDENT, m.group(0).split("use super::", 1)[1]):
                     names[name] = kind
+                    if cfg:
+                        plan.cfgs.setdefault(f, {})[name] = cfg
             if names:
                 plan.imports[f] = names
                 todo.append(f)
@@ -785,15 +490,11 @@ def main():
     else:
         cands = plan.candidates()
         excluded = {n for n in os.environ.get("EXCLUDE", "").split(",") if n}
-        only = {n for n in os.environ.get("ONLY", "").split(",") if n}  # top-level modules to expand; the rest keep their globs
         src = pathlib.Path(crate_dir).resolve() / "src"
         for f in cands:
             reason = plan.skip_reason(f)
-            top = f.relative_to(src).parts[0].removesuffix(".rs")
-            if not reason and top in excluded:
+            if not reason and f.relative_to(src).parts[0].removesuffix(".rs") in excluded:
                 reason = "excluded by hand (a glob source the tool cannot trace)"
-            if not reason and only and top not in only:
-                reason = "not in this batch (ONLY)"
             (skipped.__setitem__(f, reason) if reason else todo.append(f))
         needs = plan.compute_needs(todo)
         for f in list(todo):
@@ -834,10 +535,7 @@ def main():
                 src = pathlib.Path(crate_dir).resolve() / "src"
 
                 def top_level(path):
-                    try:
-                        parts = path.resolve().relative_to(src).parts
-                    except ValueError:
-                        return ""
+                    parts = path.resolve().relative_to(src).parts
                     return parts[0].removesuffix(".rs") if parts else ""
 
                 tops = {top_level(by_rel[r]) for r in errors if r in by_rel}
@@ -860,38 +558,21 @@ def main():
             imp = plan.imports.get(f, {})
             r = rel(f)
             for name in list(imp):
-                kind = imp[name]
-                if kind == "residual":
-                    continue
                 test_only = plan.is_test_only(f)
-                a_unused = all(name in fl.get(r, ()) for fl in a_flags)
+                a_unused = test_only or all(name in fl.get(r, ()) for fl in a_flags)
                 b_unused = all(name in fl.get(r, ()) for fl in b_flags)
-                # The build without cfg(test) tells which names the non-test code uses. The build with cfg(test) cannot be
-                # trusted for a file that both builds compile: cargo prints a warning that two units share only once.
-                if test_only:
-                    drop = b_unused
-                elif kind == "normal":
-                    tests = plan.test_tokens(f)
-                    # a trait is used by method calls that never write its name: keep it for the test build to judge
-                    drop = a_unused and name not in tests and not (tests and name[:1].isupper())
-                    if a_unused and not drop:
-                        imp[name] = "test"  # only the test code of the file uses it
-                        changed = True
-                        continue
-                else:
-                    drop = b_unused
-                if drop:
-                    if f in plan.platform_files and name in plan.platform_tokens(f) and name[:1].isupper():
-                        imp[name] = "residual"  # probably used by code of another target: keep, under a narrow allow
-                    else:
-                        del imp[name]
+                test_cfg = re.search(r"\btest\b", plan.cfgs.get(f, {}).get(name, "")) is not None
+                if (a_unused or imp[name] == "test" or test_cfg) and b_unused:  # compiled by the test build only
+                    del imp[name]
+                    changed = True
+                elif a_unused and not test_only and imp[name] == "normal":
+                    imp[name] = "test"
                     changed = True
         plan.write()
         if not changed:
             break
     if features:
-        # the smallest feature set that builds (BASE_CONFIG, for example `--features cuda-driver`), else the default one
-        default_errors, a_default, b_default = check_round(wt, package, [os.environ.get("BASE_CONFIG") or False])
+        default_errors, a_default, b_default = check_round(wt, package, [False])
         if default_errors:
             print("WARNING: errors in the default feature set:", dict(list(default_errors.items())[:5]), flush=True)
         moved = 0
@@ -903,10 +584,6 @@ def main():
                     moved += 1
         plan.write()
         print(f"{moved} imports used only with some features kept under a narrow allow", flush=True)
-    for f in plan.platform_files:
-        low = sorted(n for n in plan.platform_tokens(f) if n in plan.crate.by_file[f].parsed()[0] or n in plan.crate.by_file[f].children)
-        if low:
-            print("  REVIEW platform-cfg file", rel(f))
     left = {f: r for f, r in skipped.items()}
     print(json.dumps({rel(f): r for f, r in left.items()}, indent=0)[:3000])
     WORK.mkdir(parents=True, exist_ok=True)

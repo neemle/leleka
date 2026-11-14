@@ -1,7 +1,10 @@
 //! Helpers shared by the resident, direct and source Down groups (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActualSlotPacket, CachedMoeMatrix, ChunkFfnRow, Context, DeviceBuffer, DownColumns, DownScope, DriverError, Error,
+    FF, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, Pair, Result, RoutedFormat,
+    RoutedGateUpQ8, Stage, TransportBuffer, binding_error, driver_error, dual_routed_format,
+};
 
 /// All three native matrix descriptors must match across the group's pairs.
 pub(super) fn check_group_descriptors(

@@ -3,7 +3,13 @@
 
 #[allow(unused_imports)]
 use super::resident_qsa_layer::rehome;
-use super::*;
+use super::{
+    Context, DenseWeightCache, DeviceBuffer, Error, LayerId, ModelBinding, NativeBatchWorkspace, OriginalDeviceBlock,
+    OriginalQsaMappedJournal, OriginalQsaResidentAppendTarget, OriginalQsaResidentIndex, ParkedLayerSpan, ParkedPrefix,
+    QsaMatrixRole, QsaNativeKind, QsaNativeWeight, QsaResident, QwenSession, Rc, ResidentCompleteDevices,
+    ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaPublication,
+    ResidentQsaRow, ResidentQsaSeal, ResidentQsaSelection, Result, SpanExport, TokenLayer, device_error, native,
+};
 
 impl<'ctx> ResidentQsaLayer<'ctx> {
     /// Bytes of the cells `first..first + tokens` of this layer as a prefix-cache span (host K/V pages and pooled index

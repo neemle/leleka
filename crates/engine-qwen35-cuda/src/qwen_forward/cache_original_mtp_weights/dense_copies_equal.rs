@@ -1,8 +1,10 @@
 //! Methods of `MoeWeightCache`: `share_rt_mtp_dense`, `share_entry`, `device_copies_equal`, `adopt_rt_buffer` and 2 ...
 //! Functions: `dense_copies_equal`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, Dense, Error, ModelBinding, MoeWeightCache, MtpDenseShare, MtpKind, MtpRole, Rc, Result,
+    RetainedDense, RetainedOriginalMtpWeights, WeightSource, binding_error, driver_error, pinned_dense_bytes,
+};
 
 /// Two copies of a dense role may be merged only when kind, shape, length and every byte agree.
 pub(super) fn dense_copies_equal(a: (MtpKind, usize, usize, &[u8]), b: (MtpKind, usize, usize, &[u8])) -> bool {

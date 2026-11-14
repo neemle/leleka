@@ -1,6 +1,6 @@
 //! Unit scope and run mode: how the mode follows from the options and the host.
 
-use super::*;
+use super::{Facts, Mode, ModeChoice, UnitScope, UnitScopeTag};
 
 impl UnitScopeTag {
     pub fn scope(self) -> UnitScope {

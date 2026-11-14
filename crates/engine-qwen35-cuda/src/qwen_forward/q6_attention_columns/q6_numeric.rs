@@ -1,8 +1,7 @@
 //! Methods of `Q6Job`: `fence_refusal`, `admit_budget`, `project`, `download` and 1 more.
 //! Functions: `numeric`, `numeric`, `numeric_retained`, `numeric_retained` and 1 more. Defines `Q6Buffers`, `Q6Job`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cell, Context, DeviceBuffer, Error, Result, download, driver_error};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::q6_layer_preview::{Batch, Prepared};
 
@@ -129,7 +128,7 @@ impl<'ctx> Q6Job<'_, 'ctx> {
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn numeric<'ctx>(
     job: Q6Job<'_, 'ctx>,
-    modules: &super::super::chunk_modules::ChunkModules<'ctx>,
+    modules: &super::super::chunk_module_owners::ChunkModules<'ctx>,
 ) -> Result<Box<[f32]>> {
     let failed = modules.failure_flag();
     if failed.get() {
@@ -148,7 +147,7 @@ pub(super) fn numeric<'ctx>(
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) fn numeric<'ctx>(
     job: Q6Job<'_, 'ctx>,
-    modules: &super::super::chunk_modules::ChunkModules<'ctx>,
+    modules: &super::super::chunk_module_owners::ChunkModules<'ctx>,
 ) -> Result<Box<[f32]>> {
     let _ = (job, modules);
     Err(Error::Unsupported(Stage::Executor))
@@ -161,7 +160,7 @@ pub(super) fn numeric<'ctx>(
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn numeric_retained<'ctx>(
     job: Q6Job<'_, 'ctx>,
-    modules: &super::super::chunk_modules::ChunkModules<'ctx>,
+    modules: &super::super::chunk_module_owners::ChunkModules<'ctx>,
 ) -> Result<DeviceBuffer<'ctx>> {
     let failed = modules.failure_flag();
     if failed.get() {
@@ -180,7 +179,7 @@ pub(super) fn numeric_retained<'ctx>(
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) fn numeric_retained<'ctx>(
     job: Q6Job<'_, 'ctx>,
-    modules: &super::super::chunk_modules::ChunkModules<'ctx>,
+    modules: &super::super::chunk_module_owners::ChunkModules<'ctx>,
 ) -> Result<DeviceBuffer<'ctx>> {
     let _ = (job, modules);
     Err(Error::Unsupported(Stage::Executor))

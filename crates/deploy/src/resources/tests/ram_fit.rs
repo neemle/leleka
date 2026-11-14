@@ -1,6 +1,10 @@
 //! How the archive form is charged to the RAM footprint and what a small or low-RAM host falls back to.
 
-use super::*;
+use super::{
+    ARCHIVE_BYTES, BTreeMap, ENGINE_FIXED_RESIDENT_BYTES, ExpertSource, GIB, KarSource, Preset, Profile,
+    SPARSE_MEMFD_BYTES_ESTIMATE, apply, compute, gpu, host, server, server_plan, with_resident_archive,
+    with_resident_bytes,
+};
 
 #[test]
 fn a_sparse_memfd_fits_a_host_the_full_copy_does_not_and_a_resident_one_is_credited_by_its_own_size()

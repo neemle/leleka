@@ -1,5 +1,7 @@
 //! Pure metadata proof. Literal descriptors convey no model, weight or device authority.
-use super::*;
+use super::{LruIndex, MAX_KEYS, MoeWeightDescriptor, PER_LAYER, slot};
+#[cfg(any(test))]
+use super::HOST_LIMIT;
 use std::collections::HashMap;
 
 type Oracle = HashMap<MoeWeightDescriptor, u64>;

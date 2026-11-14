@@ -3,8 +3,10 @@
 
 use super::super::super::shared_expert_workspace::{SharedTailInputs, SharedTailKeys, WorkspaceOwner};
 use super::moe_cache_lru_updates::shared_keys::{raw_shared_buffers, shared_descriptors};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, Error, FixedMtpWeights, MmqWorkspace, ModelBinding, MoeWeightCache, MtpExpertPicks,
+    MtpKvClaim, MtpRole, MtpStepSite, PendingMtpKv, Rc, Result, SharedTailRow, room_fits,
+};
 use crate::qwen_forward::mtp_experts::fixed_workspace::{ExpertInputs, FrameAnchor, WorkspaceClaim};
 
 impl<'ctx> MoeWeightCache<'ctx> {

@@ -1,6 +1,5 @@
-//! The text of `CvecError` and the bounded cursor that reads a GGUF control-vector file (`need`, `take`, integers,
-//! strings, arrays).
-//! Apart from `load_control_vectors`, which turns the parsed tensors into steering rows.
+//! The reading side of control vectors: `Cursor` over the file bytes, `GgufTensor::elements` and the `Display` and
+//! `Error` impls of `CvecError`. Separate from `cvec`, which applies the vectors.
 
 use super::{Cursor, CvecError, CvecMode, CvecOptions, CvecTables, GgufFile, GgufTensor, Meta};
 

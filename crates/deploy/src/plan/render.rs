@@ -1,6 +1,6 @@
 //! The text of a plan for `--dry-run` and `preflight`.
 
-use super::*;
+use super::{Context, KarArg, KarSource, RunConfig, Step, StepState};
 
 /// A human rendering of the plan, with the engine command the service will run.
 pub fn render_plan(ctx: &Context, steps: &[Step]) -> String {

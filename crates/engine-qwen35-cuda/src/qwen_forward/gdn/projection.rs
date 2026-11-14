@@ -2,8 +2,12 @@
 //! Functions: `project`, `project_leased`, `project_uploaded`, `upload_matrix_block` and 10 more.
 
 use super::gates::{release_with_owned, upload_unless_resident};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bf16ProjectionShape, CHANNELS, CandidatePair, Context, DenseFormat, DenseWeightCache, DeviceBuffer, DriverError,
+    Error, GdnInputLease, GdnMatrixKind, GdnMatrixLayout, GdnMatrixRole, GdnWeights, HISTORY_ELEMENTS, LeaseClaim,
+    ModelBinding, ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result, allocate,
+    binding_error, download, driver_error, release, upload, validate_values, zeros,
+};
 
 pub(super) fn project(
     context: &Context<'_>,

@@ -5,8 +5,10 @@
 use super::direct_packets_fns::PacketRun;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::packet_run_project_group_direct::{DirectGroup, DirectRun};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkFfnRow, Error, MoeExpertSelection, MoeExpertWeights, MoeWeightCache, PacketGroupMembers, Pair, Result,
+    binding_error, project_group_source_consumers, validate_packet_pairs,
+};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn source_members<'a>(rows: &'a [ChunkFfnRow], pairs: &[Pair]) -> Result<Vec<(&'a MoeExpertWeights, usize)>> {

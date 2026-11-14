@@ -1,4 +1,5 @@
-//! Two bounded actor-local module owners; no request or recurrent state.
+//! The two CUDA modules of the chunked prefill (the Q6 layer columns and the GR batch), each created on first use
+//! and released together. Actor-local; no request or recurrent state.
 use super::contract::{Error, Result};
 use super::qsa_index::driver_error;
 use leleka_cuda_driver::Context;

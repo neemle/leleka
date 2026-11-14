@@ -1,8 +1,10 @@
 //! Methods of `DenseWeightCache`: `gr_buffers`, `counters`, `chunk_modules`, `close` and 4 more.
 //! Functions: `close_into`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseCacheCounters, DenseWeightCache, DeviceBuffer, Error, GrResident, ModelBinding, QkScratch, Rc,
+    Result, driver_error,
+};
 
 impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super::super) fn gr_buffers(&self, entry: &GrResident) -> Result<[Option<&DeviceBuffer<'ctx>>; 4]> {
@@ -23,7 +25,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         &self,
         binding: &ModelBinding,
         context: &Context<'_>,
-    ) -> Result<&super::super::super::chunk_modules::ChunkModules<'ctx>> {
+    ) -> Result<&super::super::super::chunk_module_owners::ChunkModules<'ctx>> {
         self.retained_context(binding, context)?;
         self.modules.as_ref().ok_or(Error::IdentityMismatch)
     }

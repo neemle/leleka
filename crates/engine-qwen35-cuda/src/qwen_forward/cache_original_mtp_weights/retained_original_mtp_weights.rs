@@ -1,8 +1,11 @@
 //! Methods of `RetainedOriginalMtpWeights`: `from_rt_bank`, `rt_dense`, `rt_extras`, `dense_file_bytes` and 11 more.
 //! Functions: `rt_kind`. Defines `HeadBinding`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FULL_FORWARD_ROLES, ModelBinding, MtpHeadSources, MtpKind, MtpRole,
+    OriginalMtpNativeHead, Rc, Result, RetainedDense, RetainedOriginalMtpWeights, WeightSource, binding_error,
+    driver_error, rt_dense_name, rt_dense_roles, rt_dense_shape,
+};
 
 use leleka_cuda_driver::FullForwardHead;
 use leleka_cuda_driver::OriginalMtpRetainedFullWeights as FullWeights;
