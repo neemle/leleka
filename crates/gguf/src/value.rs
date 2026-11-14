@@ -1,8 +1,5 @@
 //! A metadata value of a GGUF file.
 
-#[allow(unused_imports)]
-use super::*;
-
 /// A metadata value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {

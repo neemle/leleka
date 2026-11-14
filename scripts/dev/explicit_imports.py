@@ -11,6 +11,7 @@ crate takes minutes per round. Offline refactoring aid (STRA-338 debt (c)); not 
 """
 import collections
 import json
+import os
 import pathlib
 import posixpath
 import re
@@ -20,10 +21,10 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from rust_modtree import IDENT, OPAQUE, Crate, statements, strip_code  # noqa: E402
+from rust_modtree import IDENT, OPAQUE, Crate, _attribute_end, _skip_balanced, cfg_exprs, statements, strip_code  # noqa: E402
 
 GLOB_RE = re.compile(r"^#\[allow\(unused_imports\)\]\s*\nuse super::\*;[ \t]*\n", re.M)
-USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features of this crate\n#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\(test\)\]\n)?use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
+USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features[^\n]*\n(?:#\[cfg\([^\n]*\)\]\n)?#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\(test\)\]\n)?use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
 HEADER_RE = re.compile(r"\A((?://![^\n]*\n)+)")
 PLATFORM_CFG = re.compile(
     r"cfg\([^\n]*(windows|macos|miri|target_feature|not\((?:target_|windows|unix|miri)"
@@ -268,6 +269,11 @@ class Plan:
         self.skipped = {}
         self._macro_cache = {}
         self.imports = {}  # file -> {name: 'normal' | 'test'}
+        self.platform_files = set()  # platform-cfg files expanded anyway (--platform-residual): unused names stay
+        self.platform_residual = False
+        self._cond_index = None
+        self._platform_cache = {}
+        self.cfg_names = collections.defaultdict(dict)  # file -> {name: cfg expression its import needs}
 
     def candidates(self):
         return [f for f, t in self.texts.items() if GLOB_RE.search(t) and self.crate.by_file[f].parent is not None]
@@ -276,7 +282,9 @@ class Plan:
         mod = self.crate.by_file[f]
         decl = mod.parent.decl_attrs.get(mod.name, "")
         if PLATFORM_CFG.search(decl) or PLATFORM_CFG.search(self.texts[f]):
-            return "platform cfg"
+            if not self.platform_residual:
+                return "platform cfg"
+            self.platform_files.add(f)
         if f.name == "tests.rs" or f.name.endswith("_tests.rs"):
             return "test module"
         if self.crate.names(mod.parent, True) is OPAQUE:
@@ -354,10 +362,91 @@ class Plan:
                 continue
             wanted |= {n for n, (may_be_trait, _) in parent_names.items() if may_be_trait}
             needs[f] = {n for n in wanted if n in parent_names and n not in self._own_names(mod)}
-            if any(parent_names[n][1] for n in needs[f]):
-                self.blocked.add(f)
+            for n in sorted(needs[f]):
+                if parent_names[n][1] and not self.cond_implied(mod, n):
+                    expr = self.cond_expression(n)
+                    if expr is None:
+                        self.blocked.add(f)
+                    else:
+                        self.cfg_names[f][n] = expr
             needs[f] |= {"@anon:" + p for p in orig.anon_paths(mod.parent, True) if p not in self._own_anon(mod)}
         return needs
+
+    def platform_tokens(self, f):
+        """Identifiers of the items of `f` that sit under a platform cfg (all of them when the module itself does):
+        the names that only code of another target uses."""
+        if f in self._platform_cache:
+            return self._platform_cache[f]
+        mod = self.crate.by_file[f]
+        decl = mod.parent.decl_attrs.get(mod.name, "") if mod.parent else ""
+        stripped = strip_code(self.texts[f], True)
+        out = set()
+        if PLATFORM_CFG.search(decl):
+            out = set(re.findall(IDENT, stripped))
+        for m in re.finditer(r"#\[cfg\(", stripped):
+            end = _attribute_end(stripped, m.start())
+            if not PLATFORM_CFG.search(stripped[m.start() : end]):
+                continue
+            j = end
+            while j < len(stripped):
+                c = stripped[j]
+                if c == "{":
+                    j = _skip_balanced(stripped, j, "{", "}")
+                    break
+                if c == ";":
+                    j += 1
+                    break
+                j += 1
+            out |= set(re.findall(IDENT, stripped[end:j]))
+        self._platform_cache[f] = out
+        return out
+
+    def cond_declarations(self, name):
+        """[set of cfg expressions] of every conditional declaration of `name` in the crate."""
+        if self._cond_index is None:
+            self._cond_index = collections.defaultdict(list)
+            for mod in self.crate.by_file.values():
+                mod.parsed()
+                for n, decls in mod.cond_cfgs.items():
+                    self._cond_index[n] += decls
+        return self._cond_index.get(name, [])
+
+    def cond_expression(self, name):
+        """The cfg expression under which `name` exists in the parent: its declaration's attributes (all of them),
+        or `any(...)` of several declarations; None when unknown."""
+        decls = self.cond_declarations(name)
+        if not decls:
+            return None
+        parts = []
+        for decl in decls:
+            expr = "all(" + ", ".join(sorted(decl)) + ")" if len(decl) > 1 else next(iter(decl)) if decl else None
+            if expr is None:
+                return None
+            if expr not in parts:
+                parts.append(expr)
+        return parts[0] if len(parts) == 1 else "any(" + ", ".join(parts) + ")"
+
+    def chain_cfgs(self, mod):
+        """The cfg expressions of the `mod x;` declarations from the crate root down to `mod`."""
+        out = set()
+        while mod is not None and mod.parent is not None:
+            out |= cfg_exprs(mod.parent.decl_attrs.get(mod.name, ""))
+            mod = mod.parent
+        return out
+
+    def cond_implied(self, mod, name):
+        """True when a module compiled only under the cfg of one declaration of `name` may import it without a cfg:
+        every cfg expression of that declaration is on the module's declaration chain (or, when it names cargo
+        features, every feature of it is: the platform terms of a feature gate are shared by the whole tree)."""
+        chain = self.chain_cfgs(mod)
+        chain_features = set(re.findall(r'feature="([^"]+)"', " ".join(chain)))
+        for decl in self.cond_declarations(name):
+            if decl <= chain:
+                return True
+            features = set(re.findall(r'feature="([^"]+)"', " ".join(decl)))
+            if features and features <= chain_features and "not(" not in " ".join(decl):
+                return True
+        return False
 
     def _globs_super(self, f):
         return bool(re.search(r"^\s*use super::\*;", self.texts[f], re.M))
@@ -391,10 +480,23 @@ class Plan:
             test = [n for n in test if not n.startswith("@anon:")]
             block = "".join(f"use {n[6:]} as _;" + chr(10) for n in anon_normal)
             block += "".join("#[cfg(test)]" + chr(10) + f"use {n[6:]} as _;" + chr(10) for n in anon_test)
-            block += (pack_use_fixed(normal) if normal else "") + (pack_use_fixed(test, True) if test else "")
+            gated = self.cfg_names.get(f, {})
+            plain = lambda names: [n for n in names if n not in gated]
+            block += (pack_use_fixed(plain(normal)) if plain(normal) else "") + (
+                pack_use_fixed(plain(test), True) if plain(test) else ""
+            )
+            for expr in sorted(set(gated.values())):
+                for names, prefix in ((normal, f"#[cfg({expr})]"), (test, f"#[cfg(all(test, {expr}))]")):
+                    group = [n for n in names if gated.get(n) == expr]
+                    if group:
+                        block += prefix + chr(10) + pack_use_fixed(group)
             if residual:
-                note = "// used only with some cargo features of this crate" + chr(10)
-                block += note + "#[allow(unused_imports)]" + chr(10) + pack_use_fixed(residual)
+                note = "// used only with some cargo features or targets of this crate" + chr(10)
+                block += note + "#[allow(unused_imports)]" + chr(10) + pack_use_fixed(plain(residual))
+                for expr in sorted(set(gated.values())):
+                    group = [n for n in residual if gated.get(n) == expr]
+                    if group:
+                        block += note + f"#[cfg({expr})]" + chr(10) + "#[allow(unused_imports)]" + chr(10) + pack_use_fixed(group)
             if getattr(self, "prune", False):
                 matches = list(USE_SUPER_RE.finditer(text))
                 for index in reversed(range(len(matches))):
@@ -402,6 +504,9 @@ class Plan:
                     text = text[: m.start()] + (block if index == 0 else "") + text[m.end() :]
             else:
                 text = GLOB_RE.sub(lambda _: block, text, count=1)
+            if not block:
+                # nothing left to import: drop the blank line the removed pair leaves behind as well
+                text = re.sub(chr(10) * 3 + "+", chr(10) * 2, text, count=1)
         mod = self.crate.by_file[f]
         parent = mod.parent.name if mod.parent else "crate"
         stripped = strip_code(text)
@@ -440,6 +545,7 @@ def main():
     features = "--features-all" in sys.argv
     dry = "--dry-run" in sys.argv
     plan = Plan(wt, crate_dir)
+    plan.platform_residual = "--platform-residual" in sys.argv
     if "--headers-only" in sys.argv:
         plan.write()
         print(f"{package}: headers rewritten, imports untouched", flush=True)
@@ -532,7 +638,10 @@ def main():
                 test_only = plan.is_test_only(f)
                 a_unused = test_only or all(name in fl.get(r, ()) for fl in a_flags)
                 b_unused = all(name in fl.get(r, ()) for fl in b_flags)
-                if a_unused and b_unused:
+                if a_unused and b_unused and f in plan.platform_files and imp[name] != "residual" and name in plan.platform_tokens(f) and name[:1].isupper():
+                    imp[name] = "residual"  # probably used by code of another target: keep, under a narrow allow
+                    changed = True
+                elif a_unused and b_unused and imp[name] != "residual":
                     del imp[name]
                     changed = True
                 elif a_unused and not test_only and imp[name] == "normal":
@@ -554,6 +663,10 @@ def main():
                     moved += 1
         plan.write()
         print(f"{moved} imports used only with some features kept under a narrow allow", flush=True)
+    for f in plan.platform_files:
+        low = sorted(n for n in plan.platform_tokens(f) if n in plan.crate.by_file[f].parsed()[0] or n in plan.crate.by_file[f].children)
+        if low:
+            print("  REVIEW platform-cfg file", rel(f))
     left = {f: r for f, r in skipped.items()}
     print(json.dumps({rel(f): r for f, r in left.items()}, indent=0)[:3000])
     WORK.mkdir(parents=True, exist_ok=True)

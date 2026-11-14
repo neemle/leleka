@@ -1,7 +1,6 @@
 //! The parsed GGUF file: header, metadata, tensor table and the reading of them.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DEFAULT_ALIGNMENT, GgufError, HashSet, Limits, Read, Reader, TensorInfo, TensorType, Value};
 
 /// A validated GGUF header.
 #[derive(Clone, Debug)]
