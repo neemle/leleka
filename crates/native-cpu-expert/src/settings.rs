@@ -1,5 +1,5 @@
 //! The only place of this crate that reads the process environment (`env-read` ratchet of `architecture.json`).
-//! The reads keep their call sites and their parsing; a later step replaces these two functions by a parsed settings value.
+//! The reads keep their call sites and their parsing; a later step replaces these functions by a parsed settings value.
 
 use std::env::{self, VarError};
 use std::ffi::{OsStr, OsString};

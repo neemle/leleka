@@ -161,7 +161,7 @@ pub use s2_gemv_planners::plan_s2_gemv_fast;
 #[allow(unused_imports)]
 pub use s2_gemv_planners::plan_s2_gemv_q8;
 #[allow(unused_imports)]
-pub use s2_gemv_planners::s2_gemv_planners;
+pub use s2_gemv_planners::plan_s2_gemv_quads;
 #[allow(unused_imports)]
 pub use s2_gemv_planners::q8_0_dequant;
 #[allow(unused_imports)]
