@@ -71,7 +71,7 @@ pub(super) fn read_file_span_into(file: &mut File, absolute: u64, bytes: &mut [u
     // cursor alone, and every caller seeks before it reads. `LELEKA_LOAD_READ=legacy` keeps the sequential loop below.
     #[cfg(target_os = "linux")]
     if bytes.len() as u64 >= crate::bulk_read::MIN_PARALLEL_BYTES
-        && std::env::var("LELEKA_LOAD_READ").as_deref() != Ok("legacy")
+        && crate::settings::var("LELEKA_LOAD_READ").as_deref() != Ok("legacy")
     {
         crate::bulk_read::read_into(file, absolute, bytes, crate::bulk_read::Plan::from_env())?;
         return Ok(());

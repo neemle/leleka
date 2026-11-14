@@ -29,7 +29,7 @@ impl NativePool {
     pub fn new(workers: i32) -> Result<Self> {
         let (stack, cores, n) = Self::plan(workers)?;
         // LELEKA_POOL_TIMING: `1` the host's stage times, `layers` those and the per-thread times of every phase
-        let mode = std::env::var("LELEKA_POOL_TIMING").unwrap_or_default();
+        let mode = crate::settings::var("LELEKA_POOL_TIMING").unwrap_or_default();
         let shared = Self::new_shared(n, mode == "layers")?;
         let timing = (mode == "1" || mode == "layers").then_some([0.0; TIMING_STAGES]);
         let mut out = Self { shared, workers: Vec::new(), timing, phases: Vec::new() };
@@ -41,7 +41,7 @@ impl NativePool {
         Ok(out)
     }
     fn new_shared(n: usize, traced: bool) -> Result<Arc<Shared>> {
-        let spin = std::env::var("STRATA_POOL_SPIN_US")
+        let spin = crate::settings::var("STRATA_POOL_SPIN_US")
             .map(|s| Duration::from_micros(super::super::rust_simd::atoi(&s).max(0) as u64))
             .unwrap_or(Duration::from_millis(20));
         Ok(Arc::new(Shared {

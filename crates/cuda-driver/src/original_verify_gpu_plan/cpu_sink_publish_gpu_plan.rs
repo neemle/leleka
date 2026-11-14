@@ -73,6 +73,6 @@ pub(crate) fn dma_options() -> (bool, bool, bool) {
     *OPTIONS.get_or_init(|| {
         let wsl = std::fs::read_to_string("/proc/sys/kernel/osrelease")
             .is_ok_and(|v| v.to_ascii_lowercase().contains("microsoft"));
-        dma_options_for(wsl, cfg!(windows), |name| std::env::var(name).unwrap_or_default())
+        dma_options_for(wsl, cfg!(windows), |name| crate::settings::var(name).unwrap_or_default())
     })
 }

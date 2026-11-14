@@ -19,7 +19,7 @@ impl Plan {
     /// `LELEKA_LOAD_CHUNK_MIB=N`, `LELEKA_LOAD_AHEAD_MIB=N`): the switches that let one binary be measured in each
     /// form.
     pub fn from_env() -> Plan {
-        Plan::with_overrides(Plan::default(), |name| std::env::var(name).ok())
+        Plan::with_overrides(Plan::default(), |name| crate::settings::var(name).ok())
     }
 
     pub fn with_overrides(mut plan: Plan, var: impl Fn(&str) -> Option<String>) -> Plan {

@@ -133,7 +133,7 @@ impl Shared {
 pub(super) fn tasks_per_thread() -> usize {
     static V: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *V.get_or_init(|| {
-        std::env::var("LELEKA_POOL_TASKS_PER_THREAD")
+        crate::settings::var("LELEKA_POOL_TASKS_PER_THREAD")
             .ok()
             .and_then(|v| v.parse().ok())
             .filter(|v| (1..=16).contains(v))

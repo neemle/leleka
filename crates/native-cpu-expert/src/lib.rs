@@ -192,3 +192,4 @@ pub mod rust_bench_frontend;
 
 mod cpu_pool;
 mod gate_up_format;
+mod settings;

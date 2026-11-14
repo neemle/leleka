@@ -26,7 +26,7 @@ impl HostStage {
     }
     /// (helper threads, ring buffers) from the environment and the machine.
     fn stager_sizes(files: bool) -> (usize, usize) {
-        let atoi = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<i64>().ok());
+        let atoi = |name: &str| crate::settings::var(name).ok().and_then(|v| v.trim().parse::<i64>().ok());
         let hw = thread::available_parallelism().map_or(1, usize::from);
         let threads = match atoi("STRATA_STAGER_THREADS") {
             Some(t) => t.clamp(1, 32) as usize,

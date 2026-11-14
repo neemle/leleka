@@ -8,7 +8,7 @@ use super::*;
 /// is released.
 pub(super) fn verify_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::bringup_trace_enabled() && std::env::var_os("LELEKA_STAGE_VERIFY").is_some())
+    *ON.get_or_init(|| crate::bringup_trace_enabled() && crate::settings::var_os("LELEKA_STAGE_VERIFY").is_some())
 }
 
 /// Memory priority for the page-cache pages of the experts a layer's helpers read (Windows only,
@@ -28,7 +28,7 @@ pub(in super::super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> 
     {
         use std::sync::OnceLock;
         static MODE: OnceLock<Option<Option<u64>>> = OnceLock::new();
-        let mode = *MODE.get_or_init(|| match std::env::var("LELEKA_STAGE_PRIORITY").ok().as_deref() {
+        let mode = *MODE.get_or_init(|| match crate::settings::var("LELEKA_STAGE_PRIORITY").ok().as_deref() {
             Some("on") | Some("auto") | Some("1") => Some(None),
             Some(other) => {
                 other.parse::<f64>().ok().filter(|g| *g > 0.0).map(|g| Some((g * (1u64 << 30) as f64) as u64))

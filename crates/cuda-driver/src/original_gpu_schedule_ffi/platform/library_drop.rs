@@ -35,5 +35,5 @@ pub(super) unsafe extern "C" fn noop_host_fn(_: *mut c_void) {}
 #[cfg(target_os = "linux")]
 pub(super) fn callback_warmup_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !matches!(std::env::var("LELEKA_CB_WARMUP").as_deref(), Ok("off" | "0" | "no")))
+    *ON.get_or_init(|| !matches!(crate::settings::var("LELEKA_CB_WARMUP").as_deref(), Ok("off" | "0" | "no")))
 }

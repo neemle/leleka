@@ -42,7 +42,7 @@ pub(crate) const GDN_REC_KH: usize = 17;
 pub(crate) const GDN_OUT_NORM_Y16: usize = 18;
 
 fn switch(name: &'static str, cell: &'static std::sync::OnceLock<bool>) -> bool {
-    *cell.get_or_init(|| std::env::var(name).map_or(true, |v| v != "0"))
+    *cell.get_or_init(|| crate::settings::var(name).map_or(true, |v| v != "0"))
 }
 /// `LELEKA_PREFILL_FUSED_SCANS=0`: the separate finite-guard kernels of the GR read/inject and the GDN chain (A/B arm).
 pub(crate) fn fused_scans() -> bool {
@@ -58,7 +58,7 @@ pub(crate) fn fast_rec() -> bool {
         _ => {}
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_FAST_REC").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_PREFILL_FAST_REC").is_ok_and(|v| v == "1"))
 }
 /// Per-arm override of the prompt recurrence for paired A/B passes in one process (-1: none, 0: the sealed Original
 /// kernel, 1: the kh kernel, 2: the two-barrier kernel).
@@ -76,7 +76,7 @@ pub(crate) fn gdn_nostore() -> bool {
         _ => {}
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_NOSTORE").map_or(GDN_NOSTORE_DEFAULT, |v| v != "0"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_PREFILL_GDN_NOSTORE").map_or(GDN_NOSTORE_DEFAULT, |v| v != "0"))
 }
 /// Default of `LELEKA_PREFILL_GDN_NOSTORE` (flipped after its identity gate).
 pub(crate) const GDN_NOSTORE_DEFAULT: bool = true;
@@ -96,7 +96,7 @@ pub(crate) fn gdn_kh_requested() -> bool {
         _ => {}
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| match std::env::var("LELEKA_PREFILL_GDN_KH").ok().as_deref() {
+    *ON.get_or_init(|| match crate::settings::var("LELEKA_PREFILL_GDN_KH").ok().as_deref() {
         Some("1") => true,
         Some(_) => false,
         None => GDN_KH_DEFAULT,

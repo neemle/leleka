@@ -128,7 +128,7 @@ impl DirectCpuPool {
     pub fn new(workers: i32) -> Result<Self> {
         let native = ffi::NativePool::new(workers)?;
         let workers = native.workers()?;
-        let pin_host = std::env::var("LELEKA_CPU_POOL_PIN_HOST").as_deref() != Ok("off");
+        let pin_host = crate::settings::var("LELEKA_CPU_POOL_PIN_HOST").as_deref() != Ok("off");
         Ok(Self { native, workers, failed: false, pin_host, host_mask: None, _actor: PhantomData })
     }
     pub(super) fn pin_caller(&mut self) {

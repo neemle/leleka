@@ -21,8 +21,8 @@ impl OriginalResidentOptions {
     /// the genuine operator policy/profile, not inferred from arbitrary bytes.
     pub fn from_environment() -> Self {
         let mut s = Self::default();
-        s.partial_pin = std::env::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0);
-        s.partial_pin_cap = abi::partial_pin_cap(std::env::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref());
+        s.partial_pin = crate::settings::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0);
+        s.partial_pin_cap = abi::partial_pin_cap(crate::settings::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref());
         s
     }
 }

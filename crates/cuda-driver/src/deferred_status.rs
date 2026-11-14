@@ -60,7 +60,7 @@ fn refuse_if_set(row: &[u8], stage: usize, labels: &[&'static str]) -> Result<()
 /// Read once: the switch. Off by default (experimental mode).
 pub(crate) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_DEFER_GUARDS").map_or(true, |v| v != "0"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_PREFILL_DEFER_GUARDS").map_or(true, |v| v != "0"))
 }
 
 /// One deferred check: the status words (`bytes` of them at `status`), their `stride`, the streams to order after the

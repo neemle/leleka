@@ -316,7 +316,7 @@ mod installed_tests {
     #[test]
     #[ignore = "root-only installed CUDA grouped projection gate"]
     fn installed_grouped_native_gu18_gu22_matches_actual_scalar_columns() {
-        assert_eq!(std::env::var("LELEKA_STRA169_RUN_MOE_GROUP").unwrap(), "yes");
+        assert_eq!(crate::settings::var("LELEKA_STRA169_RUN_MOE_GROUP").unwrap(), "yes");
         let driver = Driver::load().unwrap();
         let context = driver.device(0).unwrap().create_context(8 * 1024 * 1024).unwrap();
         let mut words = 0;

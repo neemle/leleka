@@ -19,11 +19,11 @@ impl OriginalStreamAllOptions {
             if negative { n.saturating_neg() } else { n }
         }
         Self {
-            minimum_rows: std::env::var("STRATA_PREFILL_STREAM_MIN")
+            minimum_rows: crate::settings::var("STRATA_PREFILL_STREAM_MIN")
                 .ok()
                 .as_deref()
                 .map_or(1024, |s| atoi(s).max(0) as usize),
-            issuer: std::env::var("STRATA_PREFILL_ISSUER").ok().as_deref().is_none_or(|s| atoi(s) != 0),
+            issuer: crate::settings::var("STRATA_PREFILL_ISSUER").ok().as_deref().is_none_or(|s| atoi(s) != 0),
         }
     }
     pub fn eligible(self, actual_rows: usize, actual_ring: usize) -> bool {

@@ -168,7 +168,7 @@ pub(super) fn identity_recheck_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
         !matches!(
-            std::env::var("LELEKA_KAR_IDENTITY_RECHECK").as_deref().map(str::trim),
+            crate::settings::var("LELEKA_KAR_IDENTITY_RECHECK").as_deref().map(str::trim),
             Ok("off" | "0" | "no" | "false")
         )
     })

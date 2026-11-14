@@ -62,7 +62,7 @@ pub(super) fn injected_window_oom(policy: OriginalCapturePolicy) -> bool {
         return false;
     }
     let at = *AT.get_or_init(|| {
-        std::env::var("LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+        crate::settings::var("LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
     });
     at != 0 && SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1 == at
 }

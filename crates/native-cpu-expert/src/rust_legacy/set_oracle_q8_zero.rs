@@ -253,7 +253,7 @@ pub(super) fn row(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut [f32], ora
             }
         } else {
             static ZMM: OnceLock<bool> = OnceLock::new();
-            if *ZMM.get_or_init(|| std::env::var_os("STRATA_CPU_YMM").is_none()) {
+            if *ZMM.get_or_init(|| crate::settings::var_os("STRATA_CPU_YMM").is_none()) {
                 row512(codes, scales, a, out);
             } else {
                 row256(codes, scales, a, out);

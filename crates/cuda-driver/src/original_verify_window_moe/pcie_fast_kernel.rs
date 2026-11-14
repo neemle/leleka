@@ -10,8 +10,8 @@ use super::*;
 pub(crate) fn pcie_fast_kernel() -> Option<(&'static str, [u32; 3], [u32; 3])> {
     static CHOICE: std::sync::OnceLock<Option<(&'static str, [u32; 3], [u32; 3])>> = std::sync::OnceLock::new();
     *CHOICE.get_or_init(|| {
-        let name = pcie_kernel_name(std::env::var("LELEKA_PCIE_KERNEL").ok()?.as_str())?;
-        let (blocks, threads) = pcie_grid(std::env::var("LELEKA_PCIE_GRID").ok());
+        let name = pcie_kernel_name(crate::settings::var("LELEKA_PCIE_KERNEL").ok()?.as_str())?;
+        let (blocks, threads) = pcie_grid(crate::settings::var("LELEKA_PCIE_GRID").ok());
         Some((name, [blocks, 1, 1], [threads, 1, 1]))
     })
 }

@@ -66,3 +66,4 @@ mod forward_pass;
 mod generation;
 mod parallel_region;
 mod prefill;
+mod settings;

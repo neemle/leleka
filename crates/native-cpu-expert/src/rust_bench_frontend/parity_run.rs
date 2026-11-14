@@ -40,7 +40,7 @@ pub unsafe fn run<G: ParityGpu>(args: &[String], create_gpu: impl FnOnce() -> st
 unsafe fn default_iq_mt_min() -> bool {
     // SAFETY: NUL-terminated literals; the caller guarantees no other thread exists yet. rust_bench_cuda::main sets
     // the variable first, so the branch is dead there (see its SAFETY note).
-    let absent = std::env::var_os("STRATA_IQ_MT_MIN").is_none();
+    let absent = crate::settings::var_os("STRATA_IQ_MT_MIN").is_none();
     if absent && unsafe { setenv(c"STRATA_IQ_MT_MIN".as_ptr(), c"1".as_ptr(), 1) } != 0 {
         eprintln!("native_expert_parity: setenv failed");
         return false;

@@ -176,7 +176,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     }
 
     pub(super) fn prefill_topup() -> usize {
-        std::env::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48)
+        crate::settings::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48)
     }
 
     /// Destroys the raw events of a stream that failed to start (best effort).
@@ -216,7 +216,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     pub(super) fn stream_make_events(&self, api: &crate::ffi::original_stager::Api, ring: usize) -> Result<Vec<usize>> {
         let guard = self.context.enter()?;
         let mut events = Vec::new();
-        let stats = std::env::var_os("LELEKA_PREFILL_COPY_STATS").is_some_and(|v| v == "1");
+        let stats = crate::settings::var_os("LELEKA_PREFILL_COPY_STATS").is_some_and(|v| v == "1");
         let per_slot = if stats { 3 } else { 2 };
         let created = Self::create_events(api, &mut events, (per_slot * ring, ring, stats));
         let pop = guard.finish();

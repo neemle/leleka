@@ -26,7 +26,7 @@ pub fn requested(default_on: bool) -> bool {
     match OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => false,
         1 => true,
-        _ => std::env::var("LELEKA_QSA_CLUSTER").map_or(default_on, |v| v == "1"),
+        _ => crate::settings::var("LELEKA_QSA_CLUSTER").map_or(default_on, |v| v == "1"),
     }
 }
 /// Frozen by `scripts/gpu-bringup/reseal_own.py` after `compile_assets.py` (extra-seal-plan.json, group qsa-cluster).

@@ -52,7 +52,7 @@ impl ExpertPool {
         }
     }
     fn new_shared(n: usize) -> Result<Arc<Shared>> {
-        let spin = std::env::var("STRATA_POOL_SPIN_US")
+        let spin = crate::settings::var("STRATA_POOL_SPIN_US")
             .map(|s| Duration::from_micros(super::super::rust_simd::atoi(&s).max(0) as u64))
             .unwrap_or(Duration::from_millis(20));
         let mut jobs = Vec::new();

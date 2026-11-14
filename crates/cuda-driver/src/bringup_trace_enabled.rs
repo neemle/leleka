@@ -106,7 +106,7 @@ impl PoisonCell {
         self.0.get()
     }
     pub(crate) fn set(&self, v: bool) {
-        if v && !self.0.get() && std::env::var_os("LELEKA_TRACE_POISON").is_some() {
+        if v && !self.0.get() && crate::settings::var_os("LELEKA_TRACE_POISON").is_some() {
             crate::bringup_trace!(
                 "DBG context poisoned here:
 {}",

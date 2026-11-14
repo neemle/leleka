@@ -33,6 +33,7 @@ pub mod ring_prefetch;
 pub mod s_gemv_legacy;
 pub mod serving_context;
 mod shapes;
+mod settings;
 
 pub use bringup_trace::bringup_trace_enabled;
 pub use error::{Error, Result};

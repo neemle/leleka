@@ -8,7 +8,7 @@ use super::*;
 /// expert copies, so a profile shows the ring's compute alone. Never set in serving.
 pub(super) fn skip_expert_dma() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| crate::settings::var_os("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").is_some_and(|v| v == "1"))
 }
 #[cfg(not(all(
     feature = "cuda-driver",
@@ -65,12 +65,12 @@ pub(super) fn serialize_ring(which: Drain) -> bool {
     static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 3]> = std::sync::OnceLock::new();
     static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
     static PRESENT: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
-    if *FIXED.get_or_init(|| std::env::var_os("LELEKA_RING_SERIALIZE").is_some_and(|v| v != "0")) {
+    if *FIXED.get_or_init(|| crate::settings::var_os("LELEKA_RING_SERIALIZE").is_some_and(|v| v != "0")) {
         return true;
     }
     let paths = PATHS.get_or_init(|| {
         ["LELEKA_RING_SERIALIZE_FILE", "LELEKA_RING_SERIALIZE_COPY_FILE", "LELEKA_RING_SERIALIZE_CMD_FILE"]
-            .map(|name| std::env::var_os(name).map(std::path::PathBuf::from))
+            .map(|name| crate::settings::var_os(name).map(std::path::PathBuf::from))
     });
     if paths.iter().all(Option::is_none) {
         return false;

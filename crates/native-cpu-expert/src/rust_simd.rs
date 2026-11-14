@@ -52,12 +52,12 @@ pub(super) fn dispatch() -> &'static Dispatch {
     D.get_or_init(|| {
         let avx512 = avx512_ok();
         Dispatch {
-            iq512: avx512 && std::env::var_os("STRATA_NO_IQ512").is_none(),
-            iq256: std::env::var_os("STRATA_NO_IQ256").is_none(),
-            iq4nl: std::env::var_os("STRATA_NO_IQ4NL").is_none(),
-            mt_min: std::env::var("STRATA_IQ_MT_MIN").map(|s| atoi(&s)).unwrap_or(2),
-            gather: std::env::var_os("STRATA_IQ_GATHER").is_some(),
-            prefetch: std::env::var("STRATA_IQ_PREFETCH").map(|s| atoi(&s)).unwrap_or(2048),
+            iq512: avx512 && crate::settings::var_os("STRATA_NO_IQ512").is_none(),
+            iq256: crate::settings::var_os("STRATA_NO_IQ256").is_none(),
+            iq4nl: crate::settings::var_os("STRATA_NO_IQ4NL").is_none(),
+            mt_min: crate::settings::var("STRATA_IQ_MT_MIN").map(|s| atoi(&s)).unwrap_or(2),
+            gather: crate::settings::var_os("STRATA_IQ_GATHER").is_some(),
+            prefetch: crate::settings::var("STRATA_IQ_PREFETCH").map(|s| atoi(&s)).unwrap_or(2048),
             avx512,
         }
     })
@@ -84,7 +84,7 @@ pub(super) fn avx512_ok() -> bool {
     *VALUE.get_or_init(probe_avx512)
 }
 fn probe_avx512() -> bool {
-    if std::env::var("STRATA_FORCE_AVX2").is_ok_and(|v| v.as_bytes().first() == Some(&b'1')) {
+    if crate::settings::var("STRATA_FORCE_AVX2").is_ok_and(|v| v.as_bytes().first() == Some(&b'1')) {
         return false;
     }
     // SAFETY: same Original CPUID/OSXSAVE/XCR0 gate, plus wrapper's DQ refusal.

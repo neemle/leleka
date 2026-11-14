@@ -270,7 +270,7 @@ mod triplet_upload_installed {
     #[test]
     #[ignore = "Root-only closed triplet upload transport proof"]
     fn original_three_uploads_first_triplet_exact_padding_refusals_cleanup() {
-        assert_eq!(std::env::var("LELEKA_STRA172_RUN_MMQ_TRIPLET").as_deref(), Ok("yes"));
+        assert_eq!(crate::settings::var("LELEKA_STRA172_RUN_MMQ_TRIPLET").as_deref(), Ok("yes"));
         let driver = Driver::load().expect("installed driver");
         let device = driver.device(0).expect("device0");
         let context = device.create_context(16 * 1024 * 1024).expect("bounded context");

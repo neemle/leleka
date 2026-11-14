@@ -19,8 +19,8 @@ impl OriginalStagerOptions {
             if negative { value.saturating_neg() } else { value }
         }
         Self {
-            ring_override: std::env::var("STRATA_STAGER_RING").ok().as_deref().map(atoi),
-            thread_override: std::env::var("STRATA_STAGER_THREADS").ok().as_deref().map(atoi),
+            ring_override: crate::settings::var("STRATA_STAGER_RING").ok().as_deref().map(atoi),
+            thread_override: crate::settings::var("STRATA_STAGER_THREADS").ok().as_deref().map(atoi),
         }
     }
     pub(super) fn dimensions(self) -> (usize, usize) {

@@ -41,6 +41,9 @@ use leleka_cuda_model::{original_expert_slots, original_mtp_loader, serving_cont
 mod root_exports;
 pub use root_exports::*;
 
+// STRA-338: the only reader of the process environment (`env-read` ratchet).
+mod settings;
+
 pub mod compute_drain;
 mod deferred_status;
 mod device_ref;

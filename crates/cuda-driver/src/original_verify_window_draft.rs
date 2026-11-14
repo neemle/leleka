@@ -40,7 +40,7 @@ pub(crate) static DRAFT_COMMIT_QSA: AssetSpec = AssetSpec {
 /// decides which kernels the commit graph records).
 pub(crate) fn fused_commit() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| fused_commit_from(std::env::var("LELEKA_DRAFT_FUSED_COMMIT").ok().as_deref()))
+    *ON.get_or_init(|| fused_commit_from(crate::settings::var("LELEKA_DRAFT_FUSED_COMMIT").ok().as_deref()))
 }
 pub(crate) fn fused_commit_from(value: Option<&str>) -> bool {
     value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "on" | "1" | "yes" | "true"))

@@ -7,7 +7,7 @@ use super::*;
 /// `LELEKA_WINDOW_MODULE_CACHE=off`: every verifier bank loads its window modules again (A/B control).
 pub(in super::super) fn share_window_modules() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LELEKA_WINDOW_MODULE_CACHE").is_ok_and(|v| v == "off" || v == "0"))
+    *ON.get_or_init(|| !crate::settings::var("LELEKA_WINDOW_MODULE_CACHE").is_ok_and(|v| v == "off" || v == "0"))
 }
 pub(in super::super) fn admission(c: &Context<'_>, n: usize) -> Result<()> {
     let need = n.checked_add(RESERVE).ok_or(Error::InvalidSize)?;

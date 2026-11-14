@@ -79,7 +79,7 @@ impl Context<'_> {
         };
         static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         let limit = *LIMIT.get_or_init(|| {
-            std::env::var("LELEKA_PREFILL_DEFER_FREE_MIB")
+            crate::settings::var("LELEKA_PREFILL_DEFER_FREE_MIB")
                 .ok()
                 .and_then(|v| v.trim().parse::<usize>().ok())
                 .unwrap_or(512)

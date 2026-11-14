@@ -6,7 +6,7 @@ use std::io::Write;
 
 /// STRATA_LOGPOS_TOPK: clamp(0, 256); unset or unparsable is 0 (off).
 pub fn logpos_topk_from_environment() -> usize {
-    parse_topk(std::env::var("STRATA_LOGPOS_TOPK").ok().as_deref())
+    parse_topk(crate::settings::var("STRATA_LOGPOS_TOPK").ok().as_deref())
 }
 pub(crate) fn parse_topk(value: Option<&str>) -> usize {
     // atoi: leading whitespace, optional sign, digits; anything else is 0.

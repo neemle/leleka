@@ -277,7 +277,7 @@ impl<'ctx> Physical<'ctx> {
     /// STRATA_VERIFY_PROFILE: the device stamp words (Verifier::init `prof_`); a failed allocation just turns the
     /// profile off.
     fn allocate_profile(&mut self) {
-        if std::env::var_os("STRATA_VERIFY_PROFILE").is_none() {
+        if crate::settings::var_os("STRATA_VERIFY_PROFILE").is_none() {
             return;
         }
         let context = self.context;

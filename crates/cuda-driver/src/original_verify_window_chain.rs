@@ -115,7 +115,7 @@ pub(crate) fn flags() -> ChainFlags {
         return f;
     }
     static FLAGS: std::sync::OnceLock<ChainFlags> = std::sync::OnceLock::new();
-    *FLAGS.get_or_init(|| ChainFlags::parse(|k| std::env::var(k).ok()))
+    *FLAGS.get_or_init(|| ChainFlags::parse(|k| crate::settings::var(k).ok()))
 }
 
 #[cfg(test)]
@@ -135,7 +135,7 @@ pub(crate) fn with_flags<R>(flags: ChainFlags, f: impl FnOnce() -> R) -> R {
 /// columns and 8.9 us for the Original's, job 9c1); `LELEKA_CHAIN_UP8=0` selects the 16-column shape.
 pub(crate) fn up8() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_CHAIN_UP8").map_or(true, |v| v != "0"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_CHAIN_UP8").map_or(true, |v| v != "0"))
 }
 
 /// The hyper-connection down projection tiled over rows AND tokens (8 rows x 2 tokens per block, `ceil(T / 2)` x 41
@@ -149,7 +149,7 @@ pub(crate) fn down_tiled() -> bool {
         _ => {}
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_CHAIN_DOWN").map_or(true, |v| v != "w8"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_CHAIN_DOWN").map_or(true, |v| v != "w8"))
 }
 
 /// Per-arm override of the down-projection shape for paired A/B arms inside one process (-1: none, 0: the 8-row x

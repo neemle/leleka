@@ -220,7 +220,7 @@ pub(in super::super) unsafe fn dot_multi512(t: i32, row: &[u8], ys: &[&[Q8K]], o
 /// halves in registers; the default keeps the stack arrays.
 pub(super) fn iq3_multi_fast() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_IQ_MULTI").as_deref() == Ok("register"))
+    *ON.get_or_init(|| crate::settings::var("LELEKA_IQ_MULTI").as_deref() == Ok("register"))
 }
 /// One 32-weight half of an IQ3_S (21) / IQ3_XXS (18) block in a register: the eight grid words (lane l = word l,
 /// `decode`'s bytes 4l..4l+4), the sign word `decode` returns and its (uniform) 16-bit scale.
