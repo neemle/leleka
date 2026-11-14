@@ -220,6 +220,22 @@ class Measurement(unittest.TestCase):
             counts = measure.count_patterns([package], [{"id": "e", "regex": r"env::var\("}])
             self.assertEqual(counts, {"e:p": 4})
 
+    def test_a_listed_exception_is_not_counted_and_an_unused_one_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            src.mkdir()
+            (src / "lib.rs").write_text('let a = env::var("A");\nmod clock;\n')
+            (src / "clock.rs").write_text('let b = env::var("B");\n')
+            package = dict(pkg("p"), dir=pathlib.Path(tmp))
+            patterns = [{"id": "e", "regex": r"env::var\("}]
+            listed = {"crate": "p", "file": "src/clock.rs", "ratchet": "e", "reason": "the clock adapter"}
+            excused = {}
+            counts = measure.count_patterns([package], patterns, [listed], excused)
+            self.assertEqual((counts, excused), ({"e:p": 1}, {("p", "src/clock.rs", "e"): 1}))
+            self.assertEqual(rules.exception_findings([listed], excused, {"e"}), [])
+            unused = dict(listed, file="src/lib.rs", ratchet="x")
+            self.assertEqual(len(rules.exception_findings([unused, dict(listed, reason="")], excused, {"e"})), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

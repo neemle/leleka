@@ -66,9 +66,11 @@ def main(argv, default_root):
     old = bl.load(baseline_path)
     packages = measure.load_metadata(root)
     sizes = measure.file_lines(root, packages)
-    counts = measure.count_patterns(packages, config["source_patterns"])
+    exceptions, excused = config.get("exceptions", []), {}
+    counts = measure.count_patterns(packages, config["source_patterns"], exceptions, excused)
+    exception_errors = rules.exception_findings(exceptions, excused, {p["id"] for p in config["source_patterns"]})
     names = measure.mechanical_names(root, packages, config.get("mechanical_names", {}))
-    found = rules.evaluate(packages, config, old, rules.Measured(sizes, counts, names))
+    found = rules.evaluate(packages, config, old, rules.Measured(sizes, counts, names, tuple(exception_errors)))
     if args.report:
         report(packages, config, sizes, counts)
         return 0
