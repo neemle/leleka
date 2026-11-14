@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the MoE window planner against a fake arena: launch ABI against the PTX entries, plus the PCIe staging copy
+//! kernel, down sub16 plan, hit add and shared gate cases in the submodules.
 
 use super::super::kernels::{LayoutMap, test_geometry};
 use super::*;
@@ -68,11 +69,7 @@ fn assert_abi(launches: &[Launch]) {
     }
 }
 
-#[path = "tests/alternative_pcie_staging_copy.rs"]
 mod alternative_pcie_staging_copy;
-#[path = "tests/down_sub16_plan.rs"]
 mod down_sub16_plan;
-#[path = "tests/hit_add_scans_the_cpu.rs"]
 mod hit_add_scans_the_cpu;
-#[path = "tests/shared_gate_without_native_bf16.rs"]
 mod shared_gate_without_native_bf16;

@@ -1,5 +1,5 @@
-//! Methods of `OriginalCapture`: `has_side`, `side_fork`, `side_end`, `side_join` and 2 more.
-//! Methods of `OriginalGpuEvent`: `handle`, `validate_context`, `record`, `wait_on` and 6 more.
+//! Side streams and events of the GPU schedule: the switch for a verifier-window capture to fork two side streams,
+//! their creation/teardown, fork/end/join in a capture, and the OriginalGpuEvent record, wait, query, timing and close.
 
 use super::{
     Context, Error, OriginalCapture, OriginalEventKind, OriginalGpuEvent, OriginalGpuStream, Rc, Result,

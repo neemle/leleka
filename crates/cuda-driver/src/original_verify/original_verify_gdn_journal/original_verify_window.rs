@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyWindow`: `validate_mtp_geometry`, `retained_residual_address_for_mtp`, `actual_mtp_resi...
-//! Functions: `verify_assets_sealed`.
+//! Geometry admission and residual-bank access of OriginalVerifyWindow for the MTP drafter, plus the probe that tells
+//! whether the two verifier PTX assets are sealed.
 
 use super::{ASSET, ASSET_SHA, Error, OriginalVerifyWindow, QSA_ASSET, QSA_ASSET_SHA, Result, handle, sealed_asset};
 

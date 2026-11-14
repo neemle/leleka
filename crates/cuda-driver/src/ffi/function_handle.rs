@@ -1,5 +1,5 @@
-//! Methods of `FunctionHandle`: `qwen_success`, `synthetic`. Methods of `LaunchArguments`: `new`.
-//! Implements `Drop for LaunchArguments`, `Drop for GrReadGuardArguments` and 3 more.
+//! FunctionHandle constructors and the heap-pinned kernel-argument blocks (LaunchArguments, matvec, Q8 quantize,
+//! Q5 / Q6 / dense projection, GR read guard): self-referential parameter arrays built once and freed by Drop.
 
 use super::{
     ArgumentStorage, BufferHandle, GrReadGuardArguments, GrReadGuardStorage, LaunchArguments, MatvecArguments,
@@ -7,7 +7,6 @@ use super::{
     Q6ProjectionArguments, Q6ProjectionStorage, Q8QuantizeArguments, Q8QuantizeStorage,
 };
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
 use super::{Error, FunctionHandle, Result};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 

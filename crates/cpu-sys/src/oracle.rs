@@ -1,5 +1,5 @@
-//! Functions: `block_bytes`, `aligned`, `unaligned`, `dequantize_mxfp4` and 3 more.
-//! Split out of `crate` to keep its files under the line limit.
+//! Safe wrappers over the pinned ggml MXFP4 and Q8_0 quantize/dequantize routines (compiled C), used as the oracle
+//! that the Rust kernels are compared against; copies buffers to 8-byte aligned storage for ggml structs.
 
 use super::{BLOCK_ELEMS, MXFP4_BLOCK_BYTES, Q8_0_BLOCK_BYTES};
 

@@ -1,7 +1,6 @@
 //! The synthetic verifier probe: window graphs and the commit graph recorded over uninitialised weights, then
 //! replayed request by request over the same MTP drafter.
 
-#[allow(unused_imports)]
 use super::*;
 use std::rc::Rc;
 use weights::Weights;

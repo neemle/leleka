@@ -1,5 +1,5 @@
-//! Functions: `block`, `q1_zero`, `q2_zero`, `q458` and 3 more.
-//! the legacy, 4/5/8-bit and FP4 block formats.
+//! Scalar block dequantizers of the plain formats (F32, F16, BF16, the 1/2/4/5/8-bit legacy blocks and MXFP4/NVFP4),
+//! used as the exact float oracle of the benchmark; each follows the pinned GGML to_float code.
 use super::{FP4, e8_half, h, u16at, u32at, ue4};
 use crate::rust_ggml::Kind;
 pub(super) fn block(kind: Kind, x: &[u8], y: &mut [f32]) {

@@ -1,6 +1,5 @@
 //! Engine failure, quit, a broken output pipe, and speculative decoding with rollback.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

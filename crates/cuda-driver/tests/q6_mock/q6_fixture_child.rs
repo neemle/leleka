@@ -1,6 +1,5 @@
 //! Tests of `q6_mock` by topic: q6_fixture_child.
 
-#[allow(unused_imports)]
 use super::*;
 use leleka_cuda_driver::{Context, Device, DeviceBuffer};
 

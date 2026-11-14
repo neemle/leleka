@@ -1,5 +1,5 @@
-//! Functions: `admit_iq4nl`, `iq4nl_rows`, `native_experts_available`, `kq_supported` and 10 more.
-//! Split out of `rust_native_general` to keep its files under the line limit.
+//! Explicit row-range entry points for the IQ4_NL, K-quant gate/up and Q2 formats, the kind-support predicates and
+//! the shape/CPU admission each performs before dispatching to the 256-bit or 512-bit leaves.
 
 use super::{
     Error, Kind, NativeActivation, NativeFormat, Q8Zero, Result, check_gu, check_rows, check_weights, kq_dot, store,

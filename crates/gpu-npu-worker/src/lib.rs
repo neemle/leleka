@@ -126,6 +126,7 @@ impl LayerCache for SecondPart<'_> {
         self.cache.capacity()
     }
     fn prefix(&self, layer: usize, to: usize) -> Result<(Vec<u16>, Vec<u16>), ModelError> {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         self.handoff.wait_for(layer)?;
         self.waited_ns
@@ -221,7 +222,7 @@ impl GpuNpuPrefill {
     fn run(
         &mut self,
         job: PrefillJob,
-        mut progress: &mut dyn FnMut(f64) -> bool,
+        mut progress: &mut (impl FnMut(f64) -> bool + ?Sized),
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let PrefillJob { model, cache, span, all_hidden } = job;
         let PrefillSpan { tokens, pos0 } = span;
@@ -286,6 +287,7 @@ impl GpuNpuPrefill {
 }
 
 mod split_run;
+pub mod settings;
 use split_run::{SplitJob, join_hidden, run_parts};
 
 impl PrefillAccelerator for GpuNpuPrefill {
@@ -298,7 +300,7 @@ impl PrefillAccelerator for GpuNpuPrefill {
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let job = PrefillJob { model, cache: state, span, all_hidden: false };
         let out = self.run(job, progress);
-        if std::env::var_os("LELEKA_SPLIT_LOG").is_some() {
+        if settings::split_log_enabled() {
             eprintln!("leleka-gpu-npu: {}", self.timings.report());
         }
         out

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the memory plan: auto and explicit cache sizing, refusals with numbers and advice (also WSL), blind
+//! hosts without telemetry, VRAM fit, enforcement off, and caps that never grow while auto budgets do.
 
 use super::*;
 use crate::host::FakeProc;

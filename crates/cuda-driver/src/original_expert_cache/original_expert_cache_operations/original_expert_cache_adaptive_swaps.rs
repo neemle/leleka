@@ -1,5 +1,5 @@
-//! Methods of `OriginalExpertCache`: `arm_swaps`, `record_swap_event`, `swaps_pending`, `swap_copies_running` and 15...
-//! Split out of `original_expert_cache_methods` to keep its files under the line limit.
+//! Expert cache: the adaptive swap batch (arm event, poll/wait, publish swapped slots) and the queued fills from a
+//! mapped bank or probe bytes, with admission checks, the copy stream choice and the liveness guard.
 
 use super::original_expert_cache_open_and_slots::{check_total, span_layer};
 use super::{

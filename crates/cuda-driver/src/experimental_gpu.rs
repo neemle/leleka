@@ -110,12 +110,9 @@ struct Call<'g, 'c> {
 
 mod context;
 mod operands;
-#[allow(unused_imports)]
 use context::i32_of;
-#[allow(unused_imports)]
 use context::i64_of;
 pub use operands::*;
 mod facade_launches;
 mod stream_map;
-#[allow(unused_imports)]
 use stream_map::failure;

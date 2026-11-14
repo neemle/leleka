@@ -131,9 +131,6 @@ fn flaky_reader(threads: Option<usize>, panic: bool) -> Arc<PleReader> {
     Arc::new(PleReader::open(source, c).unwrap())
 }
 
-#[path = "tests/max_inflight_bounds_concurrent_reads.rs"]
 mod max_inflight_bounds_concurrent_reads;
-#[path = "tests/prefetched_keys_are_matched.rs"]
 mod prefetched_keys_are_matched;
-#[path = "tests/rows_match_the_oracle_including.rs"]
 mod rows_match_the_oracle_including;

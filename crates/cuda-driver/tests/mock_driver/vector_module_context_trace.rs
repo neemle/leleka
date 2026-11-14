@@ -1,7 +1,6 @@
 //! Functions: `vector_module_context_trace`, `f32_bytes`, `rounded_product`, `rounded_add` and 11 more.
 //! Split out of `mock_driver` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::*;
 use leleka_cuda_driver::MatvecDims;
 

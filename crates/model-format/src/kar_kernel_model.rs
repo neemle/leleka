@@ -115,8 +115,6 @@ pub const MAX_SWIGLU_VALUES: u64 = 1 << 20;
 mod tests;
 
 mod window_plan;
-#[allow(unused_imports)]
 pub use window_plan::*;
 mod decode_params_valid;
-#[allow(unused_imports)]
 pub use decode_params_valid::*;

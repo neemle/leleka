@@ -3,7 +3,6 @@ use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 #[cfg(test)]
 use super::Driver;
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
 use super::{FixedOperation, Rc};
 const BYTES: [usize; 5] = [40960, 1280, 1280, 40960, 40960];
 fn shape(bytes: [usize; 5]) -> Result<()> {

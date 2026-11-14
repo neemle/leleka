@@ -148,22 +148,33 @@ fn drift_of(name: &'static str, values: &[f64], tolerance: u64) -> Option<Drift>
     })
 }
 
+/// The drift of one measured quantity (`get` reads it from a census) over the post-warm-up samples.
+fn series_drift(
+    tail: &[Census],
+    name: &'static str,
+    get: impl Fn(&Census) -> Option<f64>,
+    tolerance: u64,
+) -> Option<Drift> {
+    let values: Vec<f64> = tail.iter().filter_map(get).collect();
+    drift_of(name, &values, tolerance)
+}
+
 /// Judge a series of censuses taken between requests. Fewer than 8 post-warm-up samples is not a judgement: not ok.
 pub fn check_flat(series: &[Census], warmup: usize, tol: &Tolerances) -> FlatReport {
     let tail = series.get(warmup..).unwrap_or(&[]);
-    let mut drifts = Vec::new();
-    let mut add = |name: &'static str, get: &dyn Fn(&Census) -> Option<f64>, tolerance: u64| {
-        let values: Vec<f64> = tail.iter().filter_map(get).collect();
-        drifts.extend(drift_of(name, &values, tolerance));
-    };
-    add("rss", &|c| Some(c.rss as f64), tol.rss);
-    add("swap", &|c| Some(c.swap as f64), tol.swap);
-    add("pinned", &|c| Some(c.pinned as f64), tol.pinned);
-    add("locked", &|c| Some(c.locked as f64), tol.locked);
-    add("threads", &|c| Some(c.threads as f64), tol.threads);
-    add("fds", &|c| Some(c.fds as f64), tol.fds);
-    add("device", &|c| c.device_used.map(|v| v as f64), tol.device);
-    add("device_acct", &|c| c.device_accounted.map(|v| v as f64), tol.device);
+    let drifts: Vec<Drift> = [
+        series_drift(tail, "rss", |c| Some(c.rss as f64), tol.rss),
+        series_drift(tail, "swap", |c| Some(c.swap as f64), tol.swap),
+        series_drift(tail, "pinned", |c| Some(c.pinned as f64), tol.pinned),
+        series_drift(tail, "locked", |c| Some(c.locked as f64), tol.locked),
+        series_drift(tail, "threads", |c| Some(c.threads as f64), tol.threads),
+        series_drift(tail, "fds", |c| Some(c.fds as f64), tol.fds),
+        series_drift(tail, "device", |c| c.device_used.map(|v| v as f64), tol.device),
+        series_drift(tail, "device_acct", |c| c.device_accounted.map(|v| v as f64), tol.device),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let ok = drifts.iter().all(|d| d.ok);
     FlatReport { samples: series.len(), warmup, drifts, ok }
 }

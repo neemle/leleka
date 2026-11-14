@@ -221,6 +221,7 @@ fn generate<D: Decoder, W: Write>(
     output: &Mutex<W>,
 ) -> Result<(), GenerationError> {
     check_budget(decoder, request)?;
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let started = Instant::now();
     let reused = prefill_prompt(decoder, request, control, output)?;
     let prompt_ms = started.elapsed().as_secs_f64() * 1000.0;

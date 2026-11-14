@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of keyless V-only QSA: query routing, output-major routing matrix, position handling, key reconstruction
+//! of the first 64 dims, the routing artifact round trip with each admission failure, and block geometry.
 
 use super::*;
 

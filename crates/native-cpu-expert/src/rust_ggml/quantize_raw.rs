@@ -1,5 +1,5 @@
-//! Functions: `raw_align`, `quantize_half_raw`, `quantize_raw`, `dot_raw_zero` and 2 more.
-//! Split out of `rust_ggml` to keep its files under the line limit.
+//! Raw-buffer entry points of the GGML CPU path: quantize a float row into a caller-provided encoded activation
+//! buffer, and compute a weight-row dot against an already encoded one, with the alignment and extent checks.
 
 use super::{ActKind, Kind, Q8K, Q8One, Q8Zero, bf16_bits, float_dot, iq4nl_dot, q1_dot, q2_generic, to_half};
 

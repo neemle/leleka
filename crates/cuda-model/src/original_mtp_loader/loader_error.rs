@@ -1,5 +1,5 @@
-//! Methods of `LoaderError`: `message`. Methods of `WeightBankPlan`: `new`, `expert_reads`.
-//! Implements `Iterator for ExpertReads`. Functions: `add`, `mul`, `ceil`, `aligned` and 10 more. Defines `Placement`.
+//! Sizing arithmetic of the original MTP draft loader: loader error messages, overflow-checked helpers,
+//! weight-bank expert read ranges, the draft K/V placement and byte plan, the coupled-sampler plan, the bind reserve.
 
 use super::{
     BindInputs, COUPLED_HISTORY, CoupledPlan, EXPERT_BLOB_BYTES, EXPERT_READ_BYTES, ExpertReads, KvFormat, KvInputs,

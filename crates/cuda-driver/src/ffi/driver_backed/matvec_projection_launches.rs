@@ -1,5 +1,5 @@
-//! Methods of `Api`: `unload`, `launch`, `launch_gr_read_guard`, `launch_matvec` and 8 more.
-//! Split out of `enabled` to keep its files under the line limit.
+//! Real-driver kernel launches of the dense path: module unload, generic launch, matvec, Q8 quantize, Q5 / Q6 and
+//! dense / grouped projections, grouped SwiGLU and the GR read guard, each with its grid and arguments checked.
 
 use super::{
     Api, FunctionHandle, GrReadGuardArguments, LaunchArguments, MatvecArguments, ModuleHandle, ProjectionArguments,

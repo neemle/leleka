@@ -9,7 +9,6 @@ use crate::{
 };
 use std::ffi::CStr;
 const RESERVE: usize = 128 << 20;
-#[path = "native_prompt_device_stage.rs"]
 mod stage_impl;
 mod stage_phases;
 pub use stage_impl::PromptInputStage;
@@ -102,25 +101,15 @@ use crate::prefill_stage::fused_scans;
 
 mod original_device_block;
 mod original_ple_history;
-#[allow(unused_imports)]
 use original_ple_history::GrNormRequest;
-#[allow(unused_imports)]
 use original_ple_history::LaunchGeometry;
-#[allow(unused_imports)]
 use original_ple_history::PhaseGuards;
-#[allow(unused_imports)]
 use original_ple_history::ScanExtent;
-#[allow(unused_imports)]
 use original_ple_history::WeightExtent;
-#[allow(unused_imports)]
 use original_ple_history::bytes;
-#[allow(unused_imports)]
 use original_ple_history::encode;
-#[allow(unused_imports)]
 use original_ple_history::kernel;
-#[allow(unused_imports)]
 use original_ple_history::scan_gr;
-#[allow(unused_imports)]
 use original_ple_history::scan_ple;
 mod original_prompt_device;
 mod original_prompt_device_drop;

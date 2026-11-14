@@ -1,5 +1,5 @@
-//! Methods of `OriginalStagerBatch`: `len`, `is_empty`, `issue`, `issue_target` and 3 more.
-//! Methods of `OriginalStagerCompleted`: `into_parts`. Implements `Drop for OriginalStagerBatch`.
+//! One in-flight batch of the expert stager: ordered issue of staged jobs to device destinations, finish and Drop of
+//! the batch, the assembled file blob accessors, and the stager's file-source blob and job construction.
 
 use super::{
     Context, DeviceBuffer, Error, FileExpertSourceLease, HEADROOM, LayerRole, Ordering, OriginalExpertStager,

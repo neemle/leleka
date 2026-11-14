@@ -1,5 +1,5 @@
-//! Methods of `Planner`: `new`, `push`, `issue_until`, `plan_chunk` and 5 more.
-//! Functions: `is_stream_all`, `check_config`, `chunk_sequence`, `staging_jobs` and 5 more.
+//! Planner of the original prefill expert streaming: builds the per-chunk schedule of copies, waits and computes
+//! for the stream_all and staged walks, and a ring/event checker that rejects unsafe slot reuse in a planned trace.
 
 use super::{
     ChunkStreaming, CopySource, IssueState, JobKind, PlanError, Planner, RING_MAX, STAGE, SchedOp, Slot, SourceView,

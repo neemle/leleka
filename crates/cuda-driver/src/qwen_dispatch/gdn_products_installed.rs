@@ -1,5 +1,5 @@
-//! Methods of `Host`: `pattern`. Methods of `Rig`: `allocate`, `old_expected`, `products_step`, `candidate` and 8 more.
-//! Functions: `encode`, `read_pair`, `count_difference`, `allocate_all` and 4 more. Defines `Host`, `Rig`.
+//! Root-only GPU test of the whole-product GDN step boundary: the candidate step over whole Q/K/H/gate/beta
+//! owners must equal the old marshalled step bit for bit, keep unused tails intact and refuse bad shapes and aliases.
 
 use super::*;
 use crate::{Device, Driver, GdnGates, GdnQkv, GdnStepProducts, GdnStepResult};

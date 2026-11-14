@@ -1,5 +1,5 @@
-//! Methods of `Shared`: `new`, `begin`.
-//! Functions: `for_each_chunk`, `span_file_len`, `run_readers`, `open_strategy` and 2 more.
+//! Public entry points of the cold bulk read: for_each_chunk (reader threads over aligned blocks, first error stops
+//! all, sink gets each block) and read_into (fills a buffer); also strategy opening and the shared reader state.
 
 use super::{
     ALIGN, Aligned, AtomicU64, File, Instant, Mutex, Plan, Report, Shared, Strategy, evict, io, open_direct, read_full,
@@ -14,6 +14,7 @@ pub fn for_each_chunk<F>(file: &File, start: u64, len: u64, plan: Plan, sink: F)
 where
     F: Fn(u64, &[u8]) -> io::Result<()> + Sync,
 {
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let began = Instant::now();
     let file_len = span_file_len(file, start, len)?;
     let chunk = (plan.chunk.max(ALIGN) / ALIGN * ALIGN) as u64;

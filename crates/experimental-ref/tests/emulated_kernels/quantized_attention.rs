@@ -1,6 +1,5 @@
 //! The quantized attention kernels against the double-precision reference.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The inputs shared by the three modes: the page table, the cells' keys and values, the queries and the cell

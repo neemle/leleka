@@ -174,6 +174,7 @@ pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
     let stop_tokens = stop_tokens_of(&tokenizer)?;
     let mapping = Mapping::open(options.model).map_err(|e| format!("cannot map the model: {e}"))?;
     if options.warm {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         let checksum = mapping.touch_pages();
         eprintln!(
@@ -225,7 +226,7 @@ impl GptOssEngine {
             max_slots: 1,
             active: 0,
             clock: 0,
-            log_slots: std::env::var_os("LELEKA_SLOT_LOG").is_some(),
+            log_slots: crate::settings::slot_log_enabled(),
             context,
             accelerator: None,
             accelerate_from: usize::MAX,

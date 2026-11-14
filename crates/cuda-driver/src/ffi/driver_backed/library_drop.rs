@@ -1,5 +1,5 @@
-//! Implements `Drop for Library`. Functions: `check`.
-//! Split out of `enabled` to keep its files under the line limit.
+//! Ownership of the dlopen'ed driver library (dlclose on Drop) and check(), which maps a non-zero CUDA result
+//! code to Error::Driver; kept apart as the two primitives every driver-backed call depends on.
 
 use super::{CuResult, Error, Library, Result};
 

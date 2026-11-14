@@ -1,7 +1,6 @@
 //! The decoder against the f64 reference, every instruction-set level, the sliding window, overflow, and chunked
 //! prefill.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

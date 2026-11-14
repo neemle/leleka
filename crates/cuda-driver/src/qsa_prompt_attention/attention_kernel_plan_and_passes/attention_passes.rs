@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptAttention`: `attend_kernel`, `ensure_plan`, `validate_stage`, `output_address` and 10 more.
-//! Methods of `KernelPlan`: `of`.
+//! The launch sequence of QSA prompt attention: chooses the kernel plan, admits the Q/IDs/steps inputs (exact sizes, no
+//! aliasing with the stage, workspace or own buffers), then runs guard scan, attention and output scan; also closes it.
 
 use super::{
     Arg, Arguments, AttnPasses, DeviceBuffer, Error, KernelPlan, LaunchGeometry, Module, NativeBatchWorkspace,

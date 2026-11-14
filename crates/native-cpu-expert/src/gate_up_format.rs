@@ -1,5 +1,5 @@
-//! Methods of `GateUpFormat`: `kind`, `matrix_bytes`, `block`.
-//! Methods of `DownFormat`: `kind`, `matrix_bytes`, `block`. Implements `Drop for DirectCpuPool`.
+//! Expert job data for the CPU pool: gate/up and down format codes with block sizes, input and header checks, the
+//! concatenated G|U|D blob in PreparedJob, and DirectCpuPool, which computes or prefetches a group of experts directly.
 
 use super::{
     BorrowedExpert, BorrowedGroup, CompletedJob, DirectCpuPool, DownFormat, Error, ExpertBytes, ExpertFormats, FF,

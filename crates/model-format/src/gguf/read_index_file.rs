@@ -1,5 +1,5 @@
-//! Functions: `read_index_file`, `block_geometry`.
-//! Split out of `gguf` to keep its files under the line limit.
+//! Strict tensor-index read of a GGUF file (count limits, no wide alignment) and the table of values-per-block and
+//! bytes-per-block of each tensor kind (block_geometry), kept in step with the pinned Strata reader.
 
 use super::{Cursor, File, IndexRules, Result, Seek, SeekFrom, TensorIndex, parse_index};
 

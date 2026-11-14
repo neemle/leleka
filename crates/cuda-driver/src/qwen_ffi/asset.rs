@@ -1,5 +1,5 @@
-//! Methods of `Arguments`: `new`, `with_layout`, `layout`, `operation` and 2 more. Implements `Drop for Arguments`.
-//! Functions: `asset`, `asset_group_0`, `asset_group_1`, `asset_group_2` and 10 more.
+//! Sealed PTX asset lookup per Qwen operation, the launch-argument block handed to the driver, and a SHA-256.
+//! Arguments owns heap storage whose parameter array points at its own fields; the digest pins the PTX in receipts.
 
 use super::{
     Arguments, Asset, BF16_ASSETS, GDN_ASSETS, GR_ASSETS, KAR_PLE_ASSETS, Layout, MOE_ASSETS, MTP_DENSE_ASSETS,

@@ -1,5 +1,5 @@
-//! Methods of `Context`: `original_verify_canonical_gdn`, `original_verify_bank`.
-//! Methods of `Canonical`: `upload_layers`, `reseed`, `allocated_bytes`, `validate_context` and 4 more.
+//! Entry points that open a verify bank and the canonical GDN image on a Context, the checked helpers shared by the
+//! bank files (admit, poison, sealed asset), and the canonical state upload, reseed, read and close.
 
 use super::{
     ASSET, ASSET_SHA, Arg, CANONICAL_BYTES, Canonical, Cell, Command, Context, DeviceBuffer, ENTRIES, Error,

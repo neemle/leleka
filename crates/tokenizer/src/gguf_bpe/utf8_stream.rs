@@ -1,5 +1,5 @@
-//! Methods of `Utf8Stream`: `push`, `finish`.
-//! Split out of `gguf_bpe` to keep its files under the line limit.
+//! Streaming UTF-8 decoder for token bytes: returns the longest valid text so far (bad bytes become U+FFFD) and holds
+//! back an incomplete trailing character until the next push, so a character is never split across tokens.
 
 use super::Utf8Stream;
 

@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptStage`: `new`, `allocate_all`, `allocated_bytes`, `is_failed` and 11 more.
-//! Implements `Drop for QsaPromptKv`, `Drop for QsaPromptStage`. Functions: `read_range`.
+//! The QsaPromptStage owner: pools, status word and page table of the staging area, snapshot restore, kernel runs on
+//! the workspace stream and close; also the Drop of the QSA K/V owner and its range readback.
 
 use super::{
     Arguments, Context, DeviceBuffer, Error, LaunchGeometry, NativeBatchWorkspace, PAGE, Pools, QsaKvSnapshot,

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of KV streaming: plan modes, resolve guards, map consistency and counters after eviction, slots used by
+//! the call never being victims, miss-order effects, refusal of too many blocks, ring table and state size.
 
 use super::*;
 

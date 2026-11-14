@@ -1,5 +1,5 @@
-//! Methods of `KarPleRowReader`: `read_rows`.
-//! Functions: `independent_handles`, `reopen_independent`, `reopen_independent`, `read_rows_parallel` and 11 more.
+//! Parallel positional reads of PLE rows: independent file handles, fan-out over threads with a warm-cache probe,
+//! the per-read guard that refuses an archive changed since verification, and the three reads of one row.
 
 use super::{
     COLD_SKIP, COLD_SKIP_CALLS, File, KarError, KarPleRowPacket, KarPleRowReader, PLE_ROWS, VerifiedPart, WARM_ROW_NS,
@@ -101,6 +101,7 @@ fn read_warm(
         COLD_SKIP.fetch_sub(1, Ordering::Relaxed);
         return Ok(false);
     }
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let started = std::time::Instant::now();
     read_rows_chunk(first, parts, &rows[..1], &mut packets[..1])?;
     if started.elapsed().as_nanos() <= WARM_ROW_NS {
@@ -167,12 +168,7 @@ pub(super) fn check_archive_state(
 /// keep `ctime` stable, for example). Read once; the default is on.
 pub(super) fn identity_recheck_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        !matches!(
-            crate::settings::var("LELEKA_KAR_IDENTITY_RECHECK").as_deref().map(str::trim),
-            Ok("off" | "0" | "no" | "false")
-        )
-    })
+    *ENABLED.get_or_init(|| !crate::settings::kar_identity_recheck_disabled())
 }
 
 pub(super) fn read_rows_chunk(

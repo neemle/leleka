@@ -1,5 +1,5 @@
-//! Methods of `KarPleProfile`: `new`, `with_total_rows`, `native_shard_sha256`.
-//! Methods of `KarPleRowPacket`: `payload`, `partition`.
+//! KarPleProfile construction and validation (unique contiguous partitions with row counts and source digests),
+//! plus small accessors: row packet payload, trust labels, startup-read total, and the unlinked-file check.
 
 use super::{
     File, HashSet, KarError, KarPlePartProvenance, KarPleProfile, KarPleProfileSpec, KarPleRowPacket, KarStartupRead,

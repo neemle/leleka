@@ -1,5 +1,5 @@
-//! Methods of `ExpertPool`: `split_headers`, `split_run`, `quantize_single`, `planar_multi_header` and 8 more.
-//! Implements `Drop for ExpertPool`.
+//! Two-phase split runs of the general expert pool: gate/up, requantize, then down, for single- and multi-token
+//! planar and native-format experts, built from validated job headers; also stops and joins the workers on drop.
 
 use super::{Error, ExpertPool, FF, H, Instant, Job, NativeFormat, NativeJobMulti, Ordering, PlanarJobMulti, Result};
 

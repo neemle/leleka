@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the memory plan arithmetic: real geometry constants, per-cell bytes, INT8 generic versus literal,
+//! pool derivation quirks, does-not-close messages, overflow reporting, Q4 versus INT8 closing, FP32 indexer store.
 
 use super::*;
 

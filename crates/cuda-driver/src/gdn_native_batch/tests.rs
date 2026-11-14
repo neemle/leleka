@@ -1,4 +1,5 @@
-//! Unit tests of `gdn_native_batch`.
+//! Tests of the native GDN batch program: stage slots and sizes, the fixed step order, earliest-status refusal,
+//! witness errors, native format geometry, closed kernel table, 256-block launches, bindings, and artifact pin checks.
 
 use super::*;
 

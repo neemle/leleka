@@ -1,5 +1,5 @@
-//! Methods of `OriginalFileExpertSource`: `reserve_exchanges`, `admit_exchanges`, `replace_exchange`, `stage_swaps` ...
-//! Implements `Drop for OriginalFileExpertSource`. Functions: `available_memory`. Defines `Candidate`.
+//! File expert source exchange arena: reserving it, staging swaps by copying outgoing cache slots into exchange
+//! entries, and committing them once the cache fills are complete; also Drop and the Windows available_memory.
 
 use super::{
     EXPERTS, Error, Exchange, N, NONE, OriginalExpertCache, OriginalFileExpertSource, OriginalSourceSwap, Result, abi,

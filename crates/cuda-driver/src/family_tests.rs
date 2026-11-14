@@ -1,5 +1,5 @@
-//! Functions: `common_checked_geometry_matches_frozen_native_layouts`, `common_invalid_shapes_have_fixed_errors`, `q...
-//! Defines `QuantizeBuffers`.
+//! Tests of the common projection family: geometry and launch grids equal the frozen native layouts, invalid shapes
+//! give fixed errors, misaligned ranges are refused, and quantizer launch / sync / restore errors keep their order.
 
 use super::*;
 const KINDS: [ProjectionKind; 10] = [

@@ -1,7 +1,6 @@
-//! Methods of `OriginalPromptDevice`: `initialize_rows`, `upload_initial`, `settle_upload`, `run`.
-//! Functions: `stage_rows`.
+//! Uploads the initial prompt rows (residual-stream and PLE embedding values) to the device in one staged pass,
+//! and the shared run helper that executes a phase command list under finite guards and settles the result.
 
-#[allow(unused_imports)]
 use super::run_phases::RunBuffers;
 use super::{
     C, Error, NativeBatchWorkspace, OriginalDeviceResidual, OriginalPromptDevice, OriginalPromptRows, PhaseGuards,

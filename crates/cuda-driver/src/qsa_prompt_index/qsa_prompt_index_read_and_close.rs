@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptIndexWorkspace`: `read`, `final_state`, `final_state_with`, `read_finite` and 3 more.
-//! Methods of `QsaPromptIndexPrefix`: `end_position`, `pooled`, `tail`, `dead`.
+//! Result side of the QSA prompt index workspace: device-to-host readback of the final index state (pooled, tail,
+//! dead rows, finite-checked), the accessors of states, prefixes and selections, and the close/Drop paths.
 
 use super::{
     Context, DeviceBuffer, Error, QsaPromptIndexPrefix, QsaPromptIndexState, QsaPromptIndexWorkspace,

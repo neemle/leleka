@@ -1,5 +1,5 @@
-//! Methods of `SnapshotBuilder`: `read_entry`, `try_architecture`, `try_split`, `try_tokenizer` and 4 more.
-//! Functions: `read_metadata_snapshot_with_architecture`, `validate_tokenizer_metadata`, `check_tokenizer_shape`, `c...
+//! Metadata snapshot reader: walks the GGUF key/value entries and keeps only the wanted groups (architecture, split,
+//! profile, tokenizer), validates tokenizer shape and merges; also inspect, tensor_index and tensor_sha256.
 
 use super::{
     BTreeMap, Cursor, Digest, File, HashSet, MetadataSnapshot, MetadataValue, Path, Read, Result, Seek, SeekFrom,

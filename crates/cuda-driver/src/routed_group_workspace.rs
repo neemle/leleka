@@ -30,7 +30,6 @@ pub struct RoutedGroupWorkspace<'ctx> {
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
-#[path = "routed_group_workspace_gpu.rs"]
 mod gpu;
 
 // Additive closed column loan: all preceding workspace methods are byte-exact.
@@ -43,7 +42,6 @@ pub struct RoutedColumnsLoan<'ws, 'cols, 'activation, 'ctx> {
 }
 
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "routed_columns_loan_gpu.rs"]
 mod loan_gpu;
 
 mod context;

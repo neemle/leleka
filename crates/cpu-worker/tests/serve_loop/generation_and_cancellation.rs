@@ -1,6 +1,5 @@
 //! Streaming a generation to its stop token or budget, prefix reuse, cancellation by stop, and reported errors.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

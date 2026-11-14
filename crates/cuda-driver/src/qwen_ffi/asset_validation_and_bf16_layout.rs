@@ -1,5 +1,5 @@
-//! Methods of `Operation`: `has_epsilon`.
-//! Methods of `Asset`: `validate`, `identity_admitted`, `receipt_complete`, `validate_with_memo`.
+//! Admission checks of a PTX asset (identity, pin equals receipt, complete provenance, memoized content digest)
+//! and the launch layouts of the KAR PLE and BF16 projection kernels, plus the constructors of pinned assets.
 
 use super::{
     Asset, Error, GDN_RECEIPT, GR_RECEIPT, H, HC, Layout, MOE_RECEIPT, N, OnceLock, Operation, PLE_RECEIPT, PTX_PROOFS,

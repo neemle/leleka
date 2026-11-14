@@ -151,7 +151,7 @@ required = {
     ),
 }
 
-symbols = (Path.cwd() / 'crates/cuda-driver/src/mtp_original_full_symbols.rs').read_text(encoding='utf-8')
+symbols = (Path.cwd() / 'crates/cuda-driver/src/mtp_dense_kv/original_int8/prefill/scalar/full_forward/symbols.rs').read_text(encoding='utf-8')
 for asset, exports in __import__('re').findall(r'include_bytes!\(\"([^\"]+\.ptx)\"\).*?&\[(.*?)\]\)', symbols, __import__('re').S):
     required[asset] = tuple(__import__('re').findall(r'c\"([^\"]+)\"', exports))
 

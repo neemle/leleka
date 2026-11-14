@@ -1,5 +1,5 @@
-//! Methods of `Grid`: `new`, `index_points`, `neighbor_counts`, `distances` and 4 more.
-//! Functions: `alloc`, `grid_kind`, `grid`, `init` and 6 more. Defines `QuantTarget`, `CandidateStep`.
+//! Codebook Grid of the IQ quantizers: builds each grid's point table and nearest-neighbour lists for off-grid codes,
+//! caches one Grid per quant kind (init/free), and holds the sign-split and candidate-resolve helpers they share.
 
 use super::{
     Arc, CACHE, Error, Grid, KGRID_1BIT_2048, KGRID_2BIT_256, KGRID_2BIT_512, KGRID_2BIT_1024, KGRID_256, KGRID_512,

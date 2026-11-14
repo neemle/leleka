@@ -1,5 +1,5 @@
-//! Methods of `MmqExperiment`: `new`, `enable_original_formats`, `function`, `weights` and 16 more.
-//! Defines `ObservedRun`.
+//! The MMQ experiment owner: loads the MMQ kernel modules and runs one observed projection (quantize, MMA, fixup)
+//! with full finite readbacks, so the numeric gate tests can compare each stage with the recorded reference.
 
 use super::{
     Context, DeviceBuffer, Error, Layout, MmqExperiment, MmqFormat, MmqObservation, MmqProfile, MmqRequest, MmqWeights,

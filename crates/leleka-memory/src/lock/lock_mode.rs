@@ -1,5 +1,5 @@
-//! Methods of `LockMode`: `parse`. Methods of `LockOutcome`: `locked_bytes`.
-//! Functions: `memlock_advice`, `plan_lock`, `residency_from_smaps`, `spans_bytes` and 2 more.
+//! Memory-lock policy for the model archive: parsing of the lock mode, the pure decision whether RLIMIT_MEMLOCK and
+//! capabilities allow locking, with operator advice, and span helpers (checks, compact space walk, smaps residency).
 
 use super::{CAP_IPC_LOCK_BIT, LockDecision, LockMode, LockOutcome, PAGE, ProcStatus, Residency, Span, procfs};
 

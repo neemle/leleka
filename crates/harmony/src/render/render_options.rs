@@ -1,5 +1,5 @@
-//! Methods of `RenderOptions`: `new`. Functions: `err`, `truthy`, `to_json`, `write_json_string` and 13 more.
-//! Split out of `render` to keep its files under the line limit.
+//! Render options and Jinja-compatible helpers of the Harmony chat template: truthiness, tojson output, string
+//! concatenation, and rendering of JSON-schema types and required names as TypeScript-like text.
 
 use super::{HarmonyError, Map, NESTED_INDENT, ONE_OF_DEFAULT_INDENT, RenderOptions, Value};
 

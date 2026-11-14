@@ -1,5 +1,5 @@
-//! Methods of `Policy`: `admit_floor`, `for_host`. Methods of `FixedItem`: `new`.
-//! Implements `Display for Refusal`, `Error for Refusal`.
+//! Plan policy defaults and errors: host-scaled floors, reserve and cache shares (Policy::for_host), the admit
+//! floor, FixedItem constructor, the Refusal error type and its text, and the memory plan itself (plan, VRAM check).
 
 use super::{
     CacheWish, FixedItem, GIB, KarForm, MIB, Plan, PlanInput, Policy, Refusal, Space, VramFacts, VramPlan, wsl_advice,

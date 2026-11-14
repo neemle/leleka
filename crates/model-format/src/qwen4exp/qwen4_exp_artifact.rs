@@ -1,5 +1,5 @@
-//! Methods of `Qwen4ExpArtifact`: `bind`, `bind_after_identity`, `topology`, `tokenizer` and 9 more.
-//! Functions: `check_owner_split`, `read_profile_snapshots`.
+//! Binding of the two pinned GGUF shards into a Qwen4ExpArtifact (identity, split and metadata checks), and its
+//! read API: tensor lookup and streaming of rows, expert rows, whole matrices and the token embedding table.
 
 use super::{
     BindingError, GlobalRole, LogicalShardView, MetadataSnapshot, PINNED_IDENTITIES, Qwen4ExpArtifact,

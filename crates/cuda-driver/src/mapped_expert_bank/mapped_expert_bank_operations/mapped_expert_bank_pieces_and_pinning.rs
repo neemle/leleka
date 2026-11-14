@@ -1,5 +1,5 @@
-//! Methods of `MappedExpertBank`: `cache_context_matches`, `cache_source`, `cache_source_aligned`, `retained_span_ha...
-//! Split out of `mapped_expert_bank_methods` to keep its files under the line limit.
+//! Host-side views of a MappedExpertBank: cache sources and page-aligned pieces of an expert, and pin_resident,
+//! which page-locks the ranked hot experts within a byte budget (round, merge, register) and unwinds on failure.
 
 use super::{
     Context, Error, LayerRole, MappedExpertBank, PAGE, RegisteredBank, ResidentExpertBankSpan, Result, TensorRole, api,

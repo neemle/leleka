@@ -1,5 +1,5 @@
-//! Methods of `PleReaderConfig`: `new`. Methods of `ReaderStats`: `percentile`.
-//! Implements `PageSource for File`, `Display for PleError` and 1 more.
+//! Plumbing of the PLE row reader: the File page source, error display, config and statistics helpers, the row
+//! cache, read planning (cache hits and out-of-range rows resolved, the rest grouped by page), aligned buffers.
 
 use super::{
     AlignedBuf, EMPTY, File, HashMap, Mutex, MutexGuard, PAGE, PageSource, PlannedRead, PleError, PleReaderConfig,
@@ -220,13 +220,13 @@ impl AlignedBuf {
 /// Whether `source` serves one page-aligned page read at the page holding
 /// `offset`, through a 4 KiB-aligned buffer. Used to accept an unbuffered
 /// (O_DIRECT) handle only once it demonstrably works on this filesystem.
-pub fn probe_aligned_read(source: &dyn PageSource, offset: u64) -> bool {
+pub fn probe_aligned_read(source: &(impl PageSource + ?Sized), offset: u64) -> bool {
     let mut buf = AlignedBuf::new(PAGE);
     let page = offset / PAGE as u64 * PAGE as u64;
     matches!(read_full_at(source, buf.window(PAGE), page), Ok(n) if n > 0)
 }
 
-pub(super) fn read_full_at(source: &dyn PageSource, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+pub(super) fn read_full_at(source: &(impl PageSource + ?Sized), buf: &mut [u8], offset: u64) -> io::Result<usize> {
     let mut total = 0;
     while total < buf.len() {
         match source.read_at(&mut buf[total..], offset + total as u64) {

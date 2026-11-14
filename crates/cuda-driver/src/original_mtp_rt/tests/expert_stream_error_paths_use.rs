@@ -2,7 +2,6 @@
 //! expert_stream_error_paths_use_original_order_and_text, expert_scale_scan_handles_chunk_boundaries_inside_blobs,
 //! draft_vocab_follows_the_original_size_filter.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

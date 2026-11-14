@@ -1,5 +1,5 @@
-//! Methods of `Policy`: `apply_env_floors`, `apply_env_psi`.
-//! Methods of `GovernorConfig`: `new`, `apply_env_runtime`, `from_env`. Implements `EnvLookup for F`.
+//! Governor configuration: GovernorConfig defaults, the LELEKA_MEMORY_* environment overrides (validated, a typo is an
+//! error rather than a silent default) and the Policy floors/PSI overrides; also the published report and lock helpers.
 
 use super::{GIB, GovernorConfig, LockMode, MIB, Mutex, MutexGuard, PUBLISHED, Policy};
 
@@ -124,7 +124,11 @@ impl GovernorConfig {
 
     /// Defaults for the host, then the `LELEKA_MEMORY_*` overrides. An unparsable override is an error naming the
     /// variable (a typo must not silently keep the default of a safety setting).
-    pub fn from_env(mem_total: u64, laptop: bool, env: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+    pub fn from_env(
+        mem_total: u64,
+        laptop: bool,
+        env: &(impl Fn(&str) -> Option<String> + ?Sized),
+    ) -> Result<Self, String> {
         let mut cfg = Self::new(Policy::for_host(mem_total, laptop));
         cfg.policy.apply_env_floors(env)?;
         cfg.policy.apply_env_psi(env)?;

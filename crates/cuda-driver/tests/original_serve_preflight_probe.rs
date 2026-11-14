@@ -55,21 +55,12 @@ mod preflight_00_sealed_asset_report;
 
 #[path = "original_serve_preflight_probe/synthetic_mtp_owner.rs"]
 mod synthetic_mtp_owner;
-#[allow(unused_imports)]
 use synthetic_mtp_owner::budget;
-#[allow(unused_imports)]
-use synthetic_mtp_owner::embed_row_bytes;
-#[allow(unused_imports)]
 use synthetic_mtp_owner::env_list;
-#[allow(unused_imports)]
 use synthetic_mtp_owner::env_usize;
-#[allow(unused_imports)]
 use synthetic_mtp_owner::geometry;
-#[allow(unused_imports)]
 use synthetic_mtp_owner::layout_options;
-#[allow(unused_imports)]
 use synthetic_mtp_owner::{MtpShape, synthetic_mtp};
 #[path = "original_serve_preflight_probe/synthetic_verifier.rs"]
 mod synthetic_verifier;
-#[allow(unused_imports)]
-use synthetic_verifier::{Drafting, Sizes, synthetic_verifier};
+use synthetic_verifier::{Sizes, synthetic_verifier};

@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptKv`: `new`, `init_resources`, `map_host`, `empty_snapshot` and 16 more.
-//! Functions: `check_host_memory`.
+//! Bring-up of the QsaPromptKv owner: host memory check, pinned mapped host area, snapshot validation and restore,
+//! selection admission and the append entries.
 
 use super::{
     CompletedQsaKvAppend, Context, DeviceBuffer, Error, MappedAllocation, NativeBatchWorkspace, Origin, PAGE,

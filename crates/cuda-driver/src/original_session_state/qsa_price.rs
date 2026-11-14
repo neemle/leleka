@@ -1,5 +1,5 @@
-//! Methods of `PoolSizes`: `new`, `select`, `without_key`, `hybrid`. Methods of `KvSizes`: `new`.
-//! Functions: `qsa_price`, `kv_placement`, `tier_off`, `smaller_tier` and 11 more.
+//! Pricing and carving of QSA session state: K/V placement tier (drafter ring, clock-resident, full), pool and table
+//! sizes, the region-by-region carve of one state, and the pure total session_bytes of the Original sequence.
 
 use super::{
     ALIGN, Cursor, Error, OriginalSessionGeometry, OriginalSessionKvPolicy, OriginalSessionQsaLayout,

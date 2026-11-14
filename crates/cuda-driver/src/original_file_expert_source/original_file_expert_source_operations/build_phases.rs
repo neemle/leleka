@@ -1,6 +1,5 @@
 //! STRA-338 size: the phases of `OriginalFileExpertSource::build_cache_complement`, extracted in call order.
 
-#[allow(unused_imports)]
 use super::fill_workers::{run_fill_workers, straddling_cut};
 use super::{
     Context, EXPERTS, Error, GIB, LAYERS, META_CAP, N, NONE, OriginalExpertCache, OriginalFileExpertSource,

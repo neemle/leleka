@@ -1,5 +1,5 @@
-//! Functions: `dispatch`, `head_launch_shape`, `iq_columns`, `kind_geometry` and 3 more.
-//! Split out of `native_head` to keep its files under the line limit.
+//! Kernel dispatch of the native head projection: from the weight kind, token count and dispatch options picks the
+//! kernel name, grid and block shape of the plain or IQ head kernels (column counts, rows divisor, mode).
 
 use super::{Error, NativeHeadDispatch, Result};
 pub(super) fn dispatch(

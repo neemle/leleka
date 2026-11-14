@@ -3,7 +3,7 @@
 //! used to drop completed empty assistant turns from the history.
 
 use super::{Error, ErrorKind, Json, Kwargs, State, Value, ValueKind, py_space, python_float};
-use crate::env_settings::keep_empty_turns;
+use super::env_settings::keep_empty_turns;
 
 pub(super) fn json_string(text: &str, ensure_ascii: bool, out: &mut String) {
     out.push('"');

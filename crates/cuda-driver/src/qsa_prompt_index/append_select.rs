@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptIndexWorkspace`: `append_select_inner`, `check_select_inputs`, `select_bounds_ok`, `admit_ou...
-//! Functions: `release_outputs`, `select_lengths_ok`. Defines `Outputs`.
+//! Append-and-select entry of the QSA prompt index workspace: validates the prior image and row inputs, allocates and
+//! alias-checks the five per-call output buffers, runs the index program and reads back the selection state.
 
 use super::{
     CAP, DeviceBuffer, Error, IndexProgramSpans, NativeBatchWorkspace, QsaPromptIndexWorkspace, QsaPromptSelection,

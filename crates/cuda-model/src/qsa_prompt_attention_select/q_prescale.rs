@@ -1,5 +1,5 @@
-//! Functions: `q_prescale`, `pow2f`, `f16_hi_lo`, `f16_round` and 4 more.
-//! Split out of `qsa_prompt_attention_select` to keep its files under the line limit.
+//! Host model of the q pre-scale and FP16 hi/lo split the prompt attention kernels apply, with exact
+//! binary16 rounding and conversion helpers (round to nearest even), so tests can reproduce the kernel numerics.
 
 
 /// The q pre-scale the kernels apply before the hi/lo FP16 split (exact, power of two): returns `(qe, qup,

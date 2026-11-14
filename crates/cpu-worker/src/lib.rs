@@ -4,4 +4,5 @@
 pub mod engine;
 pub mod protocol;
 pub mod serve;
+mod settings;
 pub mod slots;

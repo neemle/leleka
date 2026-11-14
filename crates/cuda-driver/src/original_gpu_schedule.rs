@@ -1,7 +1,6 @@
 //! Original CUDA scheduling owners. Capture resources are real owned/borrowed
 //! producers, retained through every replay and through uncertain retirement.
 //! No public raw stream, graph, event, kernel address or readiness constructor.
-#[path = "original_gpu_schedule_ffi.rs"]
 mod abi;
 use crate::{Context, Error, Result, combine};
 use std::{
@@ -47,7 +46,6 @@ pub trait OriginalGraphResources: resources::Sealed {
     }
 }
 
-#[path = "mtp_original_full_graph.rs"]
 mod mtp_full_graph;
 /// `CUDA_ERROR_OUT_OF_MEMORY` of the driver API. Not sticky: the context is intact after it.
 const CUDA_ERROR_OUT_OF_MEMORY: i32 = 2;
@@ -148,11 +146,9 @@ pub struct OriginalGraphRegistry<'ctx, R: OriginalGraphResources> {
 }
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "original_gpu_head_bridge.rs"]
 mod native_head_bridge;
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "original_gpu_verify_bridge.rs"]
 mod verifier_bridge;
 
 /// Operator timing of `capture_owned` (host ms spent capturing, then instantiating + uploading), summed per thread
@@ -212,29 +208,19 @@ mod oom_tests {
 }
 
 mod transport;
-#[allow(unused_imports)]
 use transport::call;
-#[allow(unused_imports)]
 use transport::call_unless;
-#[allow(unused_imports)]
 use transport::healthy;
-#[allow(unused_imports)]
 use transport::injected_window_oom;
-#[allow(unused_imports)]
 pub(crate) use transport::is_graph_out_of_memory;
-#[allow(unused_imports)]
 use transport::poison;
-#[allow(unused_imports)]
+#[cfg(test)]
 use transport::poisons;
-#[allow(unused_imports)]
 use transport::transport;
 mod original_gpu_stream;
 mod set_side_streams_wanted;
-#[allow(unused_imports)]
 use set_side_streams_wanted::drop_side;
-#[allow(unused_imports)]
 use set_side_streams_wanted::make_side;
-#[allow(unused_imports)]
 pub(crate) use set_side_streams_wanted::set_side_streams_wanted;
 mod original_gpu_graph;
 mod original_graph_key;

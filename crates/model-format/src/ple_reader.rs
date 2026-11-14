@@ -203,14 +203,7 @@ pub struct PleReader {
 mod tests;
 
 mod file_page_source;
-#[allow(unused_imports)]
 pub use file_page_source::*;
 mod read_queue;
-#[allow(unused_imports)]
-pub use read_queue::*;
 mod row_reading;
-#[allow(unused_imports)]
-pub use row_reading::*;
 mod ple_reader_debug_drop;
-#[allow(unused_imports)]
-pub use ple_reader_debug_drop::*;

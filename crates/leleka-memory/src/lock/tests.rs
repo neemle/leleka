@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the lock decision and span helpers: limit and capability cases with operator advice, off mode, pages
+//! already locked, span validation and compact-space walking, and residency read from the smaps mapping.
 
 use super::*;
 

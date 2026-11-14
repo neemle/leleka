@@ -240,11 +240,9 @@ const WARM_ROW_NS: u128 = 20_000;
 const COLD_SKIP_CALLS: u32 = 256;
 static COLD_SKIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-#[path = "kar_nested.rs"]
 mod nested;
 pub use nested::{KarNestedRecord, NESTING_TOPDOWN};
 
-#[path = "kar_extents.rs"]
 mod extents;
 pub use extents::{
     CensusRecord, EXTENT_ALIGN, Extent, KarCensus, PLE_EXTENTS_SHA256, PLE_PART_NAMES, PLE_PLANES, PLE_ROW_PLANE_BYTES,
@@ -269,23 +267,15 @@ mod extents_tests;
 mod row_read_tests;
 
 mod inspection;
-#[allow(unused_imports)]
 pub use inspection::*;
 mod decode_record_range;
-#[allow(unused_imports)]
 pub use decode_record_range::*;
 mod inspect_file;
-#[allow(unused_imports)]
 pub use inspect_file::*;
 mod read_region;
-#[allow(unused_imports)]
 pub use read_region::*;
 mod kar_ple_profile;
-#[allow(unused_imports)]
 pub use kar_ple_profile::*;
 mod verified_kar_ple_artifact;
-#[allow(unused_imports)]
-pub use verified_kar_ple_artifact::*;
 mod independent_handles;
-#[allow(unused_imports)]
 pub use independent_handles::*;

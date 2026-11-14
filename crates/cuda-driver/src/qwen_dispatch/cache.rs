@@ -1,5 +1,5 @@
-//! Methods of `Cache`: `new`. Implements `Backend for Context`.
-//! Functions: `restore`, `registered`, `execute`, `prepare_pair` and 3 more.
+//! The kernel cache of the Qwen dispatch and its Backend implementation for Context: lazy load and resolve of fixed
+//! kernels, single and paired registration with unload on failure, and execution under the context guard.
 
 use super::{Arguments, Asset, Backend, Cache, Cell, Context, Error, FixedKernel, Operation, Rc, Result, combine, ffi};
 

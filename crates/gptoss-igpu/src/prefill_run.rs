@@ -123,6 +123,7 @@ impl<'a> PrefillRun<'a> {
             let (tx, rx) = std::sync::mpsc::sync_channel::<Result<GpuLayer, ModelError>>(0);
             scope.spawn(move || upload_layers(gpu, model, tx));
             for l in 0..blocks {
+                // Measurement timer, not decision logic (instant-now exception in architecture.json).
                 let t0 = Instant::now();
                 let lw = next_layer(&rx)?;
                 self.load_prefix(cache, l)?;

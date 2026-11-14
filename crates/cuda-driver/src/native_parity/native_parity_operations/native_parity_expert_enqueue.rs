@@ -1,5 +1,5 @@
-//! Methods of `NativeParity`: `new`, `idle`, `expert`, `old_kernels` and 9 more.
-//! Functions: `expert_head_args`, `old_iq_mmvq`, `scratch_slots`, `gate_up_args` and 1 more.
+//! Setup and run of one parity expert: harness construction (sealed PTX, stream, module), staging weights and routing,
+//! launching the gate/up and down kernels (old or split IQ MMVQ variant) and reading the f32 result back.
 
 use super::{
     Api, Arg, BenchResult, Cell, Command, Context, DeviceBuffer, H, Layout, NT, NativeParity, NativeParityExpert, Rc,

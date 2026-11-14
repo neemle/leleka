@@ -111,13 +111,9 @@ pub struct ExpertPool {
 
 mod exec;
 mod job_default;
-#[allow(unused_imports)]
 use job_default::alloc_with;
-#[allow(unused_imports)]
 use job_default::cells;
-#[allow(unused_imports)]
 pub use job_default::install_release_gpu_waits;
-#[allow(unused_imports)]
 use job_default::now_ms;
 mod epoch_scheduling;
 mod expert_pool;

@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptDevice`: `read_gr`, `read_gr_normed`.
-//! Split out of `original_prompt_device` to keep its files under the line limit.
+//! Public entry points of the GR read phase for a plain residual and for an already normed one; they check the
+//! gamma/epsilon pairing and delegate to read_gr_impl, which owns the plan and launch.
 
 use super::{
     DeviceBuffer, Error, GrNormRequest, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalDeviceNormedResidual,

@@ -9,10 +9,7 @@ pub(super) fn fake_bits_for(name: &str) -> Option<u32> {
     if !(name.contains("attn_") || name == "output.weight") {
         return None;
     }
-    crate::settings::var("LELEKA_EXPERIMENTAL_FAKE_BITS")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .filter(|b| (2..8).contains(b))
+    crate::settings::fake_bits().filter(|b| (2..8).contains(b))
 }
 
 pub(super) fn fake_quantize_q8_0(bytes: &[u8], bits: u32) -> Vec<u8> {
@@ -43,16 +40,13 @@ pub(super) fn fake_quantize_q8_0(bytes: &[u8], bits: u32) -> Vec<u8> {
 /// KAR format would cost in quality. Storing in Q8_0 adds at most half an 8-bit step per block. Gives no speed-up.
 pub(super) fn kar_levels_for(name: &str) -> Option<u8> {
     // `LELEKA_EXPERIMENTAL_KAR_TENSORS=a,b`: only the tensors whose name contains one of these (default: all of them)
-    let selected = crate::settings::var("LELEKA_EXPERIMENTAL_KAR_TENSORS").map_or(true, |list| {
+    let selected = crate::settings::kar_tensor_fragments().map_or(true, |list| {
         list.split(',').any(|part| !part.is_empty() && name.contains(part))
     });
     if !(name.contains("attn_") || name == "output.weight") || !selected {
         return None;
     }
-    crate::settings::var("LELEKA_EXPERIMENTAL_KAR_LEVELS")
-        .ok()
-        .and_then(|v| v.parse::<u8>().ok())
-        .filter(|l| (1..=8).contains(l))
+    crate::settings::kar_levels().filter(|l| (1..=8).contains(l))
 }
 
 /// Groups of 32 sampled evenly across a tensor to fit its codebook (65,536 values, as the KAR preparer uses).
@@ -74,20 +68,11 @@ pub(super) fn kar_expert_levels_for(name: &str) -> Option<u8> {
     if !name.contains("_exps.weight") {
         return None;
     }
-    let (first, last) = crate::settings::var("LELEKA_EXPERIMENTAL_KAR_EXPERT_LAYERS")
-        .ok()
-        .and_then(|r| {
-            let (a, b) = r.split_once('-')?;
-            Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
-        })
-        .unwrap_or((0, usize::MAX));
+    let (first, last) = crate::settings::kar_expert_layers().unwrap_or((0, usize::MAX));
     if !(first..=last).contains(&layer) {
         return None;
     }
-    crate::settings::var("LELEKA_EXPERIMENTAL_KAR_EXPERT_LEVELS")
-        .ok()
-        .and_then(|v| v.parse::<u8>().ok())
-        .filter(|l| (0..=8).contains(l))
+    crate::settings::kar_expert_levels().filter(|l| (0..=8).contains(l))
 }
 
 pub(super) fn kar_roundtrip_mxfp4(bytes: &[u8], levels: u8, name: &str) -> Result<Vec<u8>, ModelError> {

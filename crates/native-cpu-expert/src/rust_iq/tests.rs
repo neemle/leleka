@@ -1,4 +1,5 @@
-//! Unit tests of `rust_iq`.
+//! Tests that pin the IQ kernels: IQ3 single- and multi-token summation trees are bitwise equal, the AVX2 IQ4_XS
+//! multi-token kernel matches a scalar model of the original row_dot bit for bit, plus a timing bench for IQ3.
 
 use super::super::rust_quant::q8_k;
 use super::*;

@@ -60,9 +60,9 @@ mod tests;
 mod downloads;
 mod model_assets;
 mod preparation;
-mod probes_and_tools;
+mod host_actions;
 mod service_unit;
-mod stamps_and_state;
+mod state_records;
 pub use downloads::{
     init_api_key, install_cublas, provision_expert_profile, write_secrets_and_env,
 };
@@ -72,7 +72,7 @@ pub use model_assets::{
     ensure_kar, extract_tokenizer, fetch_and_verify_model, import_mtp_pack, write_configs,
 };
 pub use preparation::{config_of, prepare, replan};
-pub use probes_and_tools::{
+pub use host_actions::{
     fetch_status, fetch_status_with_key, install_binaries, make_dirs, probe_ready_at,
     probe_ready_with_key, run_tool, unit_text,
 };
@@ -80,11 +80,11 @@ use service_unit::kar_runs_tool;
 #[cfg(unix)]
 pub use service_unit::{chown_tree, ensure_service_user, hand_over_to_service_user};
 pub use service_unit::{install_unit, start_unit, wait_ready};
-pub use stamps_and_state::{
+pub use state_records::{
     binaries_state, cublas_lib_dirs, desired_ld_library_path, file_stamp, gather_fs, probe_ready,
     render_configs, say, sha256_file, stamp_current, stamp_path,
 };
-use stamps_and_state::{mtp_complete, write_stamp};
+use state_records::{mtp_complete, write_stamp};
 
 #[cfg(test)]
 use downloads::download_small;

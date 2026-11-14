@@ -1,6 +1,5 @@
 //! The independent f64 reference forward pass (quantization, matrix product, norm, RoPE).
 
-#[allow(unused_imports)]
 use super::*;
 
 /// YaRN rotation of one head at `pos`, written from the definition with no recurrence.

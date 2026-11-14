@@ -1,5 +1,5 @@
-//! Implements `Debug for PleReader`, `Drop for PleReader`.
-//! Split out of `ple_reader` to keep its files under the line limit.
+//! Debug output and shutdown of PleReader: Debug shows rows and worker count, and Drop closes the reader
+//! (stops its workers).
 
 use super::{PleReader, fmt};
 

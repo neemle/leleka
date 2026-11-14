@@ -1,7 +1,6 @@
-//! Methods of `OriginalMoePromptDevice`: `prepare`, `close`.
-//! Split out of `original_moe_prompt_device_methods` to keep its files under the line limit.
+//! MoE prepare phase: validates the GR-read rows against the device, runs the router and grouping commands and builds
+//! the per-layer route plan (expert order and counts) that the layer then executes; also the explicit close.
 
-#[allow(unused_imports)]
 use super::prepare_phases::{MOE_NAMES, route_plan};
 use super::{
     DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalMoePromptDevice, OriginalMoePromptLayer,

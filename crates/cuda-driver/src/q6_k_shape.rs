@@ -1,5 +1,5 @@
-//! Functions: `q6_k_shape`, `q6_abi_extents`, `q6_checked_bytes`, `q6_grids` and 4 more.
-//! Split out of `crate` to keep its files under the line limit.
+//! Shape admission for Q6_K projections, the f32 matvec and the vector add: checked byte sizes, ABI extents and launch
+//! grids, plus the allocation checks that keep the matvec output from aliasing its inputs.
 
 use super::{Error, MatvecShape, Q6KShape, Result, ffi, valid_size};
 

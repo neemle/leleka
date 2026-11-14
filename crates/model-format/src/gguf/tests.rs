@@ -1,4 +1,5 @@
-//! Unit tests of `gguf`.
+//! Shared fixture of the gguf tests: OwnedFixture writes a tiny two-tensor GGUF in a temp directory (with its
+//! sha256 digest and field offsets) and removes it on drop; the test cases live in the tests/ submodules.
 
 use super::*;
 
@@ -77,11 +78,7 @@ impl Drop for OwnedFixture {
     }
 }
 
-#[path = "tests/admits_flash_metadata_and_rejects.rs"]
 mod admits_flash_metadata_and_rejects;
-#[path = "tests/buffered_cursor_preserves_offsets_parsin.rs"]
 mod buffered_cursor_preserves_offsets_parsin;
-#[path = "tests/empty_owned_tensor_validation_preserves.rs"]
 mod empty_owned_tensor_validation_preserves;
-#[path = "tests/original_first_source_fence_retains.rs"]
 mod original_first_source_fence_retains;

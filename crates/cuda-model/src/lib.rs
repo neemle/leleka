@@ -19,6 +19,7 @@ mod bringup_trace;
 pub mod command_profile;
 pub mod device_arena;
 pub mod draft_check_batch;
+pub mod env_switch;
 mod error;
 mod error_messages;
 pub mod host_profile;
@@ -33,7 +34,6 @@ pub mod ring_prefetch;
 pub mod s_gemv_legacy;
 pub mod serving_context;
 mod shapes;
-mod settings;
 
 pub use bringup_trace::bringup_trace_enabled;
 pub use error::{Error, Result};

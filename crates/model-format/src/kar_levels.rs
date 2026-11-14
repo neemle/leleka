@@ -175,11 +175,7 @@ pub trait RangeSource {
 use crate::kar::KarError;
 
 mod class_levels;
-#[allow(unused_imports)]
-pub use class_levels::*;
 mod selection;
-#[allow(unused_imports)]
 pub use selection::*;
 mod expert_scratch;
-#[allow(unused_imports)]
 pub use expert_scratch::*;

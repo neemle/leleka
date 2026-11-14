@@ -1,5 +1,5 @@
-//! Methods of `Context`: `mmq_weight_triplet`, `allocate_triplet`, `publish_triplet`, `admit_formats` and 12 more.
-//! Functions: `check_weight_blocks`, `buffer_handles`, `check_padded_targets`, `owned_gate_up_layout`.
+//! MMQ weight upload on a Context: format and charge admission, then repacking host or device raw weights into
+//! padded MMQ layouts (single, gate/up/down triplet, owned gate-up) with checks that block counts and targets fit.
 
 use super::{
     Context, DeviceBuffer, Error, Layout, MmqFormat, MmqWeights, ProjectionKind, ProjectionSpec, Result, RoutedFormat,

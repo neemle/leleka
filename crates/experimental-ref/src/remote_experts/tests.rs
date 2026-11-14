@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the second-GPU expert tier: device meta layout, expert selection and open failures, slot rounding,
+//! dispatch grouping and validation, the meta image with scatter, and the device buffer budget.
 
 use super::*;
 

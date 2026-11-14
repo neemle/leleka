@@ -1,5 +1,5 @@
-//! Methods of `KernelArguments`: `new`. Methods of `Blas`: `load`, `stream`, `gemm_bf16`, `gemm_f16` and 4 more.
-//! Split out of `ple_batch_ffi` to keep its files under the line limit.
+//! Argument pack for PLE batch kernel launches, plus the stub Blas and KernelModule used on builds without a 64-bit
+//! Linux/Windows CUDA driver: every operation there answers Error::UnsupportedPlatform.
 
 use super::{BatchArg, KernelArguments};
 
