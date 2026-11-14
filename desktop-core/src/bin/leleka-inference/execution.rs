@@ -1,6 +1,11 @@
 //! The queued-owner and optimized execution options.
 
-use super::*;
+use super::{
+    INTEGER_WINDOWED_FLAG, OPTIMIZED_FLAG, QUEUED_OWNERS_FLAG, RankedExpertProfileSource, select_execution_flag,
+    source_tuple,
+};
+#[cfg(test)]
+use super::{PathBuf, operator_sources_with_inherited};
 
 /// Closed adapter reuses the existing optimized profile parser. Only an actual
 /// standalone new flag selects it; tuple operands remain opaque. The legacy

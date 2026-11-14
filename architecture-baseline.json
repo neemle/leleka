@@ -85,7 +85,6 @@
   "glob-super-import:leleka-openvino": 5,
   "glob-super-import:leleka-tokenizer": 1,
   "glob-super-import:strata-control": 9,
-  "glob-super-import:strata-desktop-core": 12,
   "instant-now:leleka-backend-api": 2,
   "instant-now:leleka-cpu-worker": 9,
   "instant-now:leleka-cuda-driver": 25,

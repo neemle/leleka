@@ -1,6 +1,9 @@
 //! The adaptive-slots execution option.
 
-use super::*;
+use super::{
+    ADAPTIVE_SLOTS_FLAG, INTEGER_WINDOWED_FLAG, OPTIMIZED_FLAG, QUEUED_OWNERS_FLAG, RESIDENT_OWNERS_FLAG,
+    RETAINED_SCRATCH_FLAG, STREAMED_SPILL_FLAG, select_execution_flag,
+};
 
 pub(super) fn operator_adaptive_slots_execution(
     args: &[String],

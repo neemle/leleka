@@ -1,6 +1,8 @@
 //! The streamed-spill execution option.
 
-use super::*;
+use super::{INTEGER_WINDOWED_FLAG, OPTIMIZED_FLAG, QUEUED_OWNERS_FLAG, STREAMED_SPILL_FLAG, select_execution_flag};
+#[cfg(test)]
+use super::{operator_optimized_execution, operator_queued_owners_execution};
 
 /// New option is consumed only at tuple boundaries. Values are never scanned.
 pub(super) fn operator_streamed_spill_execution(

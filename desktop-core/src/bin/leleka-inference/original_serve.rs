@@ -1,6 +1,8 @@
 //! The Original-serve options.
 
-use super::*;
+use super::{OriginalServeMode, OriginalServeOptions, OriginalServeParser};
+#[cfg(test)]
+use super::{BACKEND_MODE_FLAG, OPTIMIZED_FLAG, PUBLIC_EVALUATION_OUTPUT_FLAG, PathBuf};
 
 pub(super) type Fault = &'static str;
 
