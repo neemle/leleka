@@ -115,7 +115,7 @@ mod window_launches;
 mod qsa_prelude_ops;
 mod side_qsa_branches;
 mod side_shared_expert;
-mod window_ops_kernels_and_pcie_plan;
+mod window_step_recording;
 mod wait_rows;
 #[cfg(test)]
 pub(crate) use original_verifier::graph_oom_at;

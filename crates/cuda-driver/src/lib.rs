@@ -257,12 +257,12 @@ mod original_serve_access;
 mod bringup_trace_enabled;
 use bringup_trace_enabled::combine;
 use bringup_trace_enabled::valid_size;
-mod projection_grids_and_bounds;
-use projection_grids_and_bounds::projection_ranges;
-use projection_grids_and_bounds::projection_shape;
+mod projection_geometry;
+use projection_geometry::projection_ranges;
+use projection_geometry::projection_shape;
 #[cfg(test)]
-use projection_grids_and_bounds::q4_k_native_indices_fit;
-use projection_grids_and_bounds::q5_k_shape;
+use projection_geometry::q4_k_native_indices_fit;
+use projection_geometry::q5_k_shape;
 mod q6_k_shape;
 use q6_k_shape::matvec_allocations;
 use q6_k_shape::matvec_shape;
@@ -272,7 +272,7 @@ mod context;
 mod context_gate_up_projection_admission;
 mod context_matvec_k_quant_projections;
 mod context_projection_kernel_slots;
-mod context_q8_1_and_gate_up_projection;
+mod context_routed_gate_up_projection;
 mod context_unload_close_destroy;
 mod device_buffer;
 

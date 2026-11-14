@@ -37,8 +37,8 @@ const DEFAULT_PREFILL_CHUNK: usize = 64;
 #[cfg(test)]
 mod tests;
 
-mod bytes_and_errors;
-pub use bytes_and_errors::{ModelBytes, ModelError};
+mod model_bytes;
+pub use model_bytes::{ModelBytes, ModelError};
 mod config;
 pub use config::Config;
 mod weights;
@@ -54,8 +54,8 @@ mod model;
 pub use model::Model;
 mod profile;
 pub use profile::Profile;
-mod state_and_cache;
-pub use state_and_cache::{LayerCache, PrefillAccelerator, PrefillJob, PrefillOffload, PrefillSpan, Reuse, State};
+mod decode_state;
+pub use decode_state::{LayerCache, PrefillAccelerator, PrefillJob, PrefillOffload, PrefillSpan, Reuse, State};
 mod scalar_numerics;
 use scalar_numerics::{argmax, dequantize_q8_0_row, f32_to_half_bits, half_to_f32};
 mod parallel_jobs;
