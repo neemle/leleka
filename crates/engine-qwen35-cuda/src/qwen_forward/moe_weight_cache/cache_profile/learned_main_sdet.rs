@@ -1,4 +1,5 @@
-//! Pure current-age bootstrap policy proof; no binding/device/weight certificate.
+//! Pins the learned-main bootstrap: a seeded LRU index equals the scan over the actual ages, refused seeds restore
+//! the empty owner, and `learned_main_slot_bound` equals the expanded multiset count. Pure policy, no device.
 use super::super::cache_lru_index::LruIndex;
 use super::{MoeWeightDescriptor, learned_main_slot_bound};
 

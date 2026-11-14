@@ -1,5 +1,6 @@
-//! Methods of `AdaptivePolicy`: `new`, `template_charges`, `initial_slots_for`, `measure_metadata` and 13 more.
-//! Functions: `reserve`, `cell`, `blob_key_identity_ok`, `blob_key_shape_ok` and 2 more. Defines `InitialSlots`.
+//! `AdaptivePolicy`, the pure frequency policy of the Strata adaptive cache: usage counters, the resident map and the
+//! initial slots of the ranked prefix, then swap selection per verified window (candidates used twice or more
+//! against the coldest residents). Holds metadata only; the adapter owns the buffers and confirms every transfer.
 
 use super::{
     ADAPT_EVERY, ADAPT_SWAPS, AdaptivePolicy, CELLS, EXPERTS, Error, HOST_CAP, LAYERS, MoeWeightDescriptor, PrefixPlan,

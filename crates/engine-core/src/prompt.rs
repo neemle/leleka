@@ -139,9 +139,6 @@ mod grid_tests;
 
 #[path = "prompt/prompt_options.rs"]
 mod prompt_options;
-#[allow(unused_imports)]
 pub use prompt_options::choose_auto_capacity;
-#[allow(unused_imports)]
 pub use prompt_options::drive;
-#[allow(unused_imports)]
 pub use prompt_options::request_capacity;

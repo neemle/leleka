@@ -1,5 +1,7 @@
-//! Methods of `MtpFinalMixed`: `from_native_mixer`, `frame`, `values`.
-//! Functions: `step`, `warm_step`, `warm_chunk_row`, `run_blocks` and 12 more. Defines `MtpBlocks`.
+//! One MTP draft step: attention read, draft attention, MLP read, experts, final mix, optional greedy head, then
+//! commit of the draft state; also the norm and projection helpers the draft stages share. The known-next warm path
+//! and the chunk-row path run it without a head; a chunk row commits only a private draft. Block products live until
+//! the step is committed and synchronized; a teardown ambiguity stays sticky.
 
 use super::{
     Bf16ProjectionShape, Cell, Context, DenseFormat, DeviceBuffer, Error, ModelBinding, MoeWeightCache, MtpChunkStage,

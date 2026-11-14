@@ -1,5 +1,5 @@
-//! Methods of `ChunkEdge`: `into_parts`, `into_row`. Methods of `ChunkReadout`: `into_parts`, `same_owner`.
-//! Implements `Drop for ChunkReadout`. Functions: `mirror_reuse_enabled`, `micro_rows`.
+//! Edge and readout handles of a GDN chunk row, and the `prefill_gdn_mirror` switch for reusing the resident mirror.
+//! A `ChunkReadout` frees its device buffer on drop; it can be consumed only by the chain that owns its scope.
 
 use super::{
     Cell, ChunkEdge, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkMicro, GdnChunkRow, Rc, Result, VALUES,

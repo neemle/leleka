@@ -1,5 +1,6 @@
-//! Methods of `Env`: `reset`, `project_refused`, `route_refused`, `project_refused_late`. Methods of `Held`: `release`.
-//! Functions: `valid_reset`, `stage_buffers`, `install_workspace`, `open_proof` and 1 more.
+//! Proof that the retained router scratch resets after valid, repeated and refused calls (GPU tests only).
+//! Runs the original products first and the candidate over the repeat and reset order; refused inputs (non-finite,
+//! wrong dimension, late NaN, foreign matrix, over budget) must leave every retained slot byte untouched.
 
 use super::{
     Cell, Context, DeviceBuffer, EXTENTS, Error, MATRIX_BYTES, ROUTER_BYTES, Rc, Report, Result, RouterBuffers,

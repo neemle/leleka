@@ -1,5 +1,5 @@
-//! Methods of `Chain`: `upload_values`, `note`, `note_err`, `free` and 10 more.
-//! Split out of `chain` to keep its files under the line limit.
+//! The scalar (host-readback) stages of the GDN chain: upload, projection, convolution, q/k normalisation, gates.
+//! Each producer runs its own kernel and its own finite readback; callers never hand in a separate numeric proof.
 
 use super::{
     CHANNELS, Chain, DeviceBuffer, Error, GdnMatrixKind, GdnMatrixLayout, HISTORY_ELEMENTS, Product, QkReturn,

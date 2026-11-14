@@ -1,5 +1,6 @@
-//! Functions: `read_layer_attention`, `read_layer_one`, `prepare_layer_attention_micro`, `prepare_layer_one_micro` a...
-//! Defines `LayerEntry`.
+//! The GR attention read of one layer of a step: layer 0 applies, layer 1 consumes the PLE producer first, later
+//! layers read from the previous residual. Also the micro-window variants and the layer-plan and descriptor
+//! validation.
 
 use super::{
     BoundLayerKind, DenseWeightCache, Dimension, Error, ForwardPhase, GrRead, GrStage, InjectedResidual, InputStage,

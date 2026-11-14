@@ -1,5 +1,6 @@
-//! Methods of `Workspace`: `replay`, `replayed_prior`, `replay_row`, `settle_replay` and 9 more.
-//! Methods of `ReplaySeal`: `validate_prior`. Implements `Drop for Workspace`, `Drop for PoolRow`.
+//! Replay of the accepted prefix on the verification workspace: after a verify round, re-run only the accepted rows
+//! from the untouched device prior and return the resulting `GdnPrior`. Checks cancellation between rows.
+//! Also cleanup and Drop of the workspace and of pooled rows.
 
 use super::{
     ActiveLease, COUNTS, DeviceBuffer, Error, GdnPrior, GdnStateFiniteGuard, HISTORY_ELEMENTS, PoolRow, Rc, ReplaySeal,

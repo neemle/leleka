@@ -1,5 +1,6 @@
-//! Methods of `AttendBuffers`: `upload_window`, `attend`, `attend_ring`. Methods of `GateBuffers`: `apply`.
-//! Functions: `release_transport`, `close_transport`, `note_transport`, `upload_transport` and 7 more.
+//! Device transport of the draft attention: window upload, attend (with or without the actor's K/V ring), gate and
+//! the release of every step-local buffer. Each buffer is released explicitly whatever failed; a failed launch or
+//! release withholds the readback and flags the step transport as failed.
 
 use super::{
     Cell, Context, DenseGeometry, DeviceBuffer, Error, KvWindow, Q, Rc, Result, RetainedAttended, RetainedGated,

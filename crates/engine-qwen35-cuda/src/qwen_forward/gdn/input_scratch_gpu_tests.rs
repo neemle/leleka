@@ -1,6 +1,9 @@
 //! New per-layer input lease parity; synthetic component, never ModelBinding.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::*;
+use super::{
+    BindingIdentity, Context, DeviceBuffer, Error, GdnInputLease, GdnInputScratch, GdnMatrixKind, GdnMatrixLayout,
+    GdnMatrixRole, LeaseClaim, allocate, dispatch_projection, download, input_scratch, project_retained, upload,
+};
 use input_scratch::INPUT_BYTES;
 use leleka_cuda_driver::Driver;
 use std::{

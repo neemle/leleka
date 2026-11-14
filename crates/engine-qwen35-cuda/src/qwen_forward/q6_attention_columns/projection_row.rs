@@ -1,5 +1,6 @@
-//! Methods of `Role`: `rows`, `qsa`. Methods of `RetainedColumns`: `buffer`. Implements `Drop for RetainedColumns`.
-//! Functions: `project`, `project_retained`.
+//! The row types of the Q6 attention-column adapter: `ProjectionRow` (host row, taken once), `RetainedRow` and
+//! `RetainedColumns` (device output shared by the rows of a batch). Each is checked against the binding, session
+//! and input; a host row cannot be converted into a retained one or back.
 
 use super::{
     ColumnKey, ColumnTarget, Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding,

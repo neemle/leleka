@@ -1,5 +1,5 @@
-//! Methods of `NativeOutRow`: `take`.
-//! Functions: `concat_mixed`, `check_batches`, `check_shapes`, `retained_matrices` and 6 more.
+//! The Out projection of the native QSA prompt batch: gather the attended rows and gates, project them together
+//! and hand each row its slice, with the batch shapes, finite checks and retained matrices checked on the way.
 
 use super::{
     AttendedRows, BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, LayerId, ModelBinding,

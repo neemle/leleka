@@ -1,9 +1,12 @@
-//! Methods of `Ids`: `new`, `position`.
-//! Methods of `Rig`: `snapshot`, `prefill`, `step_final`, `prefill_chunk` and 7 more.
+//! GPU test phase on the loaded target: a genuine four-row prefill chunk must reproduce the scalar known-next path
+//! exactly (logits, greedy token, residual, state, draft), and a cancelled chunk must leave the committed target and
+//! draft untouched.
 #![cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, Dimension, Error, KarPleCache, ModelBinding, MoeWeightCache, OutputStage, Position,
+    PrefillChunkInputs, QwenForward, QwenSession, Result, Stage, TokenId,
+};
 use crate::qwen_forward::executor::{PrefillStepProduct, StepCaches, StepRequest, TargetStepProduct};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp::KnownNext;

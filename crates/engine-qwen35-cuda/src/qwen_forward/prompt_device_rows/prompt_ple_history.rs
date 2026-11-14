@@ -1,5 +1,5 @@
-//! Methods of `PromptPleHistory`: `from_prior`, `into_completed`, `close`.
-//! Functions: `micro_driver_error`, `run_transfer`.
+//! PromptPleHistory: the device copy of the PLE history a prefill chunk advances, seeded from the session's prior and
+//! returned as the completed history; plus the transfer helper and GR driver error mapping of the PLE micro path.
 
 use super::{
     BindingIdentity, Context, Error, ModelBinding, OriginalPleHistory, OriginalPromptDevice, PlePrior,

@@ -3,7 +3,7 @@
 //! and the chunk adoption in `gdn_chunk_numeric_gpu.rs`; the full model step
 //! needs a bound `ModelBinding`, a loaded `DenseWeightCache` and a real
 //! adapter, so its qualification is Root's Original17 prefill gate.
-use super::*;
+use super::{BATCH_SCRATCH_BYTES, Bf16Profile, EAGER_TOKENS, GdnBatchResources, batch_device_bytes};
 use leleka_cuda_driver::Driver;
 
 #[test]

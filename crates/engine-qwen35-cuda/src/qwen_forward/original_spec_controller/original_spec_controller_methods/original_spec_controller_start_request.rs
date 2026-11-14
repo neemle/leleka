@@ -1,5 +1,6 @@
-//! Methods of `OriginalSpecController`: `planned_host_bytes`, `new`, `set_final_draft`, `begin_request` and 11 more.
-//! Split out of `original_spec_controller_methods` to keep its files under the line limit.
+//! Start of a request for OriginalSpecController: construction and host byte accounting, `begin_request` (precharge
+//! of all append capacity, reset of the suffix state per request), read-only views, round stats and `abort`. Window
+//! policy and the adaptive cadence survive across requests; the prompt history does not.
 
 use super::{
     AdaptivePolicy, DraftBatch, DraftPolicy, Error, MAX_T, OriginalSpecController, OriginalSpecEngine, PrefixMemo, Rc,

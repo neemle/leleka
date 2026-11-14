@@ -1,6 +1,9 @@
 //! Private CPU-only framing on the caller's already admitted tokenizer.
 //! No model load, generation, expected outputs or state/capability publication.
-use super::*;
+use super::{
+    CAP, GenerationRequest, Inputs, MODEL_DIGEST, OpenOptions, OpenOptionsExt, PathBuf, Read, Tokenizer, Value, env,
+    json, path, prepare_prompt, public_renderer, request, save, sha,
+};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 const BASE_FRAME_SHA: &str = "9512d4883fca31282206c3a03c8d4d3f3085b5c1dfedd998c8957061e01514e4";
@@ -142,7 +145,7 @@ fn write_frame(
 pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
     let (root, uid) = fresh_frames_root();
     let requests = build_requests(inputs);
-    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
+    let renderer = sha(include_bytes!("../../../../gateway-text/src/prompt.rs"));
     check_requests(&requests);
     let entries: Vec<Value> = requests
         .iter()

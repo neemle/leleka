@@ -1,7 +1,7 @@
-//! Methods of `ResidentQsaCompleted`: `first`, `rows`, `layer`, `validate_rows` and 7 more.
-//! Defines `ResidentSealOwners`.
+//! `ResidentQsaCompleted`: the rows a resident QSA layer completed in one prompt window, before they are sealed.
+//! Checks the rows against the inputs and the session, finds a transaction's row, then seals the accepted prefix
+//! (index and mapped K/V commit) or aborts. `ResidentSealOwners` names the owners a seal commits through.
 
-#[allow(unused_imports)]
 use super::resident_qsa_layer::mint;
 use super::{
     Context, DenseWeightCache, Error, InputReady, LayerId, ModelBinding, NativeBatchWorkspace,

@@ -1,5 +1,5 @@
-//! Methods of `OriginalSpecController`: `verify_commit`.
-//! Split out of `original_spec_controller_methods` to keep its files under the line limit.
+//! `OriginalSpecController::verify_commit`: one round entry point, the verify half then the commit half, with the
+//! steps in `verify_round_steps` and `commit_round_steps`.
 
 use super::{CommittedRound, Error, OriginalSpecController, OriginalSpecEngine, Round, SpecResult, window_inputs};
 

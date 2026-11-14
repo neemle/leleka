@@ -1,8 +1,11 @@
-//! Methods of `Probe`: `run`, `fill_sentinels`, `split_and_pack_old`, `copy_direct` and 7 more.
-//! Functions: `transport_probe`, `output_differences`, `same_outputs`.
+//! Byte-level transport probe: the old split-and-pack of a grouped Down result against the direct whole-group copy.
+//! Both packets start from sentinels so untouched slots are compared too. Also pins the refusals: an invalid slot or
+//! column in the all-copy preflight mutates nothing, an alien scope is refused, and a non-finite source is refused.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DownScope, DownSelection, DriverError, Error, ExpertReady, K, N, Probe, Rc, Result, SLOTS,
+    corrupted_bytes, download_f32, driver_error, preflight_copy, probe_payload, refuse_alien_scope, validate_values,
+};
 
 impl<'ctx> Probe<'_, 'ctx> {
     pub(super) fn run(&mut self) -> Result<bool> {

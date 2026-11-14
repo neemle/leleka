@@ -1,5 +1,5 @@
-//! Functions: `verify_ring`, `kv_verify`.
-//! Split out of `kv` to keep its files under the line limit.
+//! Read-back check of a restored K/V layer: the saved bytes and the drafter ring's resident pages are compared with
+//! the device and the authoritative payload is fingerprinted. Diagnostic only; it never changes model state.
 
 use super::{
     ConvResult, ConversationKv, KvLayer, KvPool, KvTarget, QsaDesc, StateMemory, Verifier, kv_validate, region,

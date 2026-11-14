@@ -1,5 +1,5 @@
-//! Functions: `validate_ids`, `validate_half`, `validate_values`, `reserve` and 10 more.
-//! Split out of `qsa_index` to keep its files under the line limit.
+//! Checks and device helpers shared by the QSA index path: finite and range checks of ids, halfwords and values,
+//! bounded allocation, upload and download of device buffers, and driver/binding error mapping.
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, DriverError, Error, InputBindingError, ModelBinding, QsaMatrixKind,

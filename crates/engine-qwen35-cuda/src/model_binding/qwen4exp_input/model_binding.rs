@@ -1,5 +1,5 @@
-//! Methods of `ModelBinding`: `bind`, `from_artifact`, `from_artifact_with_kar_ple`, `with_kar_expert_source` and 22...
-//! Functions: `bind_expert_counts`.
+//! The `ModelBinding` over a verified Qwen4Exp artifact: its constructors (plain, with KAR PLE, KAR expert source or
+//! MTP pack), layer and expert counts, the embedding and PLE row reads, and expert-count validation.
 
 use super::{
     BindingError, BindingIdentity, BoundLayer, EMBEDDING_VALUES, GlobalRole, InputBindingError, InputConstants,

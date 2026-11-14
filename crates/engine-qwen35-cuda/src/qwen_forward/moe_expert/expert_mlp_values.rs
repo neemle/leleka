@@ -1,5 +1,7 @@
-//! Functions: `expert_mlp`, `cached_expert_mlp`, `uncached_hidden`, `project_cached_gate_up` and 3 more.
-//! Split out of `moe_expert` to keep its files under the line limit.
+//! One expert MLP (Gate and Up, SwiGLU, Down) returning host values, on the uncached diagnostic path or on cached
+//! weights. The uncached path keeps its original download and re-upload chain; the cached path keeps Gate/Up on the
+//! device. Release of every owned buffer is attempted after the last use and a cleanup failure withholds a finished
+//! candidate.
 
 use super::expert_matrix_projection::{gate_up_dims, gate_up_prepared_format};
 use super::{

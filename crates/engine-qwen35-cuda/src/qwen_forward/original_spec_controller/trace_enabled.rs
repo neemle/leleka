@@ -1,5 +1,5 @@
-//! Methods of `NanGuard`: `off`, `with_retries`, `with_injection`, `parse_switch` and 5 more.
-//! Methods of `SpecConfig`: `new`, `with_nan_guard`, `with_adaptive`. Implements `From for SpecError`.
+//! Settings of the speculative controller: NanGuard (non-finite window retry policy and its injection), SpecConfig
+//! (window, context, suffix and adaptive options), the round accessors, and the `LELEKA_SPEC_TRACE/STATS` switches.
 
 use super::{AdaptiveConfig, CommittedRound, Error, MAX_T, NanGuard, Result, SpecConfig, SpecError, SpecWindow};
 

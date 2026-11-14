@@ -1,5 +1,4 @@
-//! Methods of `Workspace`: `bind_native_fused`.
-//! Split out of `verification` to keep its files under the line limit.
+//! Binds the closed fused T1 program to the verification `Workspace`, so fused rows reuse its owners and lease.
 
 use super::{ActiveLease, Error, Rc, RefCell, Result, Workspace, driver_error};
 

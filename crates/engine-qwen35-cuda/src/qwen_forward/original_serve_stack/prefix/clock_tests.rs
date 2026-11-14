@@ -1,7 +1,7 @@
 //! The retention clock of the prefix cache on a manual clock (STRA-338 S14).
 
 use super::tests::{Fake, G, cfg, request};
-use super::*;
+use super::{AnyClock, PrefixServe};
 use leleka_obs::time::ManualClock;
 
 /// The retention clock is the one the cache was built with (STRA-338 S14): a session survives exactly its retention.

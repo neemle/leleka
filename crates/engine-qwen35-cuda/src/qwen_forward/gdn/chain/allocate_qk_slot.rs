@@ -1,5 +1,6 @@
-//! Methods of `QkScratch`: `test_slot_bytes`, `new`, `validate`, `take` and 2 more. Methods of `Role`: `count`.
-//! Functions: `allocate_qk_slot`, `normalize_retained_qk`.
+//! The retained whole-QK scratch slot of the GDN chain and the q/k normalisation that writes into it.
+//! One slot is lent to a chain at a time and must come back as the same allocation; a failed return forbids every
+//! later take. Also gives each chain `Role` its element count and the products and borrows their accessors.
 
 use super::{
     BindingIdentity, CHANNELS, Cell, Context, DeviceBuffer, Error, HISTORY_ELEMENTS, MirrorAuthority, Product,

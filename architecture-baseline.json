@@ -3,8 +3,6 @@
  "violations": [],
  "oversize": {},
  "source": {
-  "allow-unused-imports:leleka-engine-core": 18,
-  "allow-unused-imports:leleka-engine-qwen35-cuda": 166,
   "dyn-trait:leleka-cuda-driver": 45,
   "dyn-trait:leleka-engine-core": 18,
   "dyn-trait:leleka-engine-fake": 1,
@@ -12,7 +10,6 @@
   "env-read:leleka-engine-qwen35-cuda": 1,
   "env-read:strata-control": 3,
   "glob-super-import:leleka-cuda-driver": 2,
-  "glob-super-import:leleka-engine-qwen35-cuda": 70,
   "instant-now:leleka-cuda-driver": 25,
   "instant-now:leleka-engine-qwen35-cuda": 16,
   "instant-now:leleka-native-cpu-expert": 27,

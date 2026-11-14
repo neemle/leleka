@@ -1,8 +1,14 @@
-//! Methods of `Observation`: `begin`, `take`. Methods of `DirectDownReport`: `assert_after_teardown`.
-//! Implements `Drop for Observation`. Functions: `policy`, `copy_completed`, `observe_packet`, `compare` and 7 more.
+//! Observation hooks and the report of the direct-Down proof: whether an arm uses the old split-and-pack or the
+//! direct copy, recording of the copied packets, and their comparison. Also builds the chunk inputs of an arm. The
+//! report is asserted only after the caller closed every cache, session and Context; it is not a full-target commit
+//! proof.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CANCELLED_ON_COPY, COPIED, ChunkAttentionRow, ChunkFfnRow, DenseWeightCache, DetachedGrRead, DeviceBuffer,
+    Dimension, DirectDownReport, Error, GdnStage, GrStage, InputStage, K, KarPleCache, LayerId, ModelBinding,
+    MoeExpertStage, MoeRouteStage, N, OLD, Observation, PACKETS, PreparedMoeRow, QwenChunkTxn, QwenStepTxn, Result,
+    TokenId, download_f32, validate_values,
+};
 use crate::qwen_forward::gdn::GdnLayerInput;
 
 pub(in super::super) fn policy(actual: bool) -> bool {

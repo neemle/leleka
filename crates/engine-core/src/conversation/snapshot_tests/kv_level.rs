@@ -1,5 +1,5 @@
-//! Methods of `Level`: `save`, `restore`, `reject_hybrid_streaming`, `reject_bad_extents` and 5 more.
-//! Functions: `kv_level`. Defines `Level`.
+//! The per-layer K/V scenario of the snapshot tests: for one format and residency mode, save, restore, verify, and
+//! reject hybrid-streaming and bad extents, over one fixture layer in host memory.
 
 use super::{
     ConversationKv, Fixture, HYBRID, HostMemory, KV_INT8, KV_Q4, KV_VALUE_INT8, KvLayer, KvPool, KvTarget, equal,

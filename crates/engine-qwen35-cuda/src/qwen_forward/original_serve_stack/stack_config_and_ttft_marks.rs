@@ -1,5 +1,5 @@
-//! Methods of `TtftMarks`: `start`, `since`, `note_first_round`, `as_array`.
-//! Methods of `StackConfig`: `new`, `kv_footprint`, `capacity_invalid`, `context_invalid` and 1 more.
+//! StackConfig (defaults, KV footprint, capacity and context validation), TtftMarks (the time-to-first-token marks of
+//! a request), the prefill loan ladder helpers and the byte sizes of parked stack state and blocks.
 
 use super::{
     ADMITTED_CAPACITIES, AnyClock, ByteSize, CPU_WORKERS, Clock, ConversationConfig, DEFAULT_CAPACITY, Error,

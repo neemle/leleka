@@ -152,9 +152,7 @@ mod tests;
 mod finish_round_steps;
 use finish_round_steps::{RoundFacts, combine_round};
 mod trace_enabled;
-#[allow(unused_imports)]
 pub(crate) use trace_enabled::stats_enabled;
-#[allow(unused_imports)]
 pub(crate) use trace_enabled::trace_enabled;
 mod original_spec_controller_finish;
 mod original_spec_controller_methods;

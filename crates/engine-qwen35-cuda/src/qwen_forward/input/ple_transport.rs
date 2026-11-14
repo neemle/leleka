@@ -50,17 +50,11 @@ struct Transport<'ctx> {
 mod ple_key_retained_gpu;
 
 mod role;
-#[allow(unused_imports)]
 use role::admit;
-#[allow(unused_imports)]
 use role::at;
-#[allow(unused_imports)]
 pub(super) use role::compose;
 mod ple_inner_composition;
-#[allow(unused_imports)]
 use ple_inner_composition::compose_inner;
 #[cfg(test)]
-#[allow(unused_imports)]
 use ple_inner_composition::compose_observed;
-#[allow(unused_imports)]
 pub(super) use ple_inner_composition::compose_queued;

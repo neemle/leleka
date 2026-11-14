@@ -1,5 +1,5 @@
-//! Methods of `AdaptivePolicy`: `new`, `config`, `rounds`, `begin_request` and 7 more.
-//! Split out of `adaptive` to keep its files under the line limit.
+//! State and calibration of the adaptive window policy: per-request reset, the acceptance rate of an MTP draft or a
+//! suffix row, the per-width cost mean and its fit, and the candidate widths offered to the decision.
 
 use super::{
     AdaptiveConfig, AdaptivePolicy, Cand, Cell, M_BUCKETS, MAX_T, N0_BUCKET, N0_DEPTH, N0_SUFFIX, Offer, Origin,

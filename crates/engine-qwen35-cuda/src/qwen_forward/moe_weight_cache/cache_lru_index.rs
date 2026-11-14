@@ -33,7 +33,6 @@ pub(super) struct PreparedUpdates {
 mod tests;
 
 mod slot;
-#[allow(unused_imports)]
 use slot::slot;
 mod lru_index;
 mod lru_index_seeding;

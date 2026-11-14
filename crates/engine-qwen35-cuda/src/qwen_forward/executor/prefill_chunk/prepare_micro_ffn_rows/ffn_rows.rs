@@ -1,4 +1,4 @@
-//! STRA-338 size: the routing of the FFN reads of a micro window.
+//! The routing of the FFN reads of a micro window.
 
 use super::{
     ChunkFfnRow, Context, DetachedGrRead, Error, ForwardPhase, GrStage, MicroEnv, MoeExpertStage, MoeMicroProducts,

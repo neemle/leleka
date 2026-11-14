@@ -1,5 +1,6 @@
-//! Methods of `NativeProjectionRow`: `validate`, `same_row`, `check_values`, `validate_fresh` and 7 more.
-//! Functions: `native_error`, `native`, `project`, `chunk_owners` and 4 more.
+//! One row of the native QSA prompt projections: the five projections (K, V, Q, index K, index Q) of a whole
+//! micro-batch, split into per-row capabilities. Every row is checked as the chunk's own attention row, finite,
+//! at consecutive positions.
 
 use super::{
     AttentionRow, ChunkAttentionSlot, Context, DenseWeightCache, Error, GrRole, LayerId, ModelBinding,

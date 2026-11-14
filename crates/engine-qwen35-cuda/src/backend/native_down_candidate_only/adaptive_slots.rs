@@ -1,14 +1,19 @@
 //! Configured five PUBLIC cases on one actual Strata adaptive cache owner.
 //! No Native inference replay; original paired quality/timing remains separately required.
 use super::super::combined_changed_boundary_proof::rig::close_context_flags;
-use super::*;
+use super::{
+    AssertUnwindSafe, AtomicBool, BASELINE_SHA, Baseline, CAP, DEVICE_BUDGET, Driver, InheritedKarArchive, Inputs,
+    KAR_MTP_PROFILE, MODEL_DIGEST, ModelBinding, Mutex, OpenOptions, OpenOptionsExt, PathBuf, Qwen4ExpArtifact, Rc,
+    Read, SHARD0, SHARD1, Shared, Tokenizer, Value, VerifiedGgufFile, baseline, catch_unwind, env, fivecase_runtime,
+    json, metadata, path, request, resume_unwind, save, sha, token_ids,
+};
+#[cfg(feature = "preview-path")]
+use super::{DenseWeightCache, Instant, KarPleCache, MoeWeightCache, OutputStage};
 use leleka_model_format::qwen4exp::{ProvisionalExpertSource, ResidentExpertSourceReport};
 use std::path::Path;
 
-#[path = "native_down_adaptive_candidate_only/observe.rs"]
 mod observe;
 use observe::*;
-#[path = "native_down_adaptive_candidate_only/cleanup.rs"]
 mod cleanup;
 use cleanup::*;
 
@@ -30,7 +35,7 @@ fn save_public_admission(root: &Path, baseline: &Baseline, tokenizer: &Tokenizer
     let (req, ids, canonical) = request(tokenizer);
     assert_eq!(ids, baseline.input_ids);
     assert_eq!(ids.len(), 202);
-    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
+    let renderer = sha(include_bytes!("../../../../gateway-text/src/prompt.rs"));
     save(
         root,
         "BASELINE-ADMISSION.json",

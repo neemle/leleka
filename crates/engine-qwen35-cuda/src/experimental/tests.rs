@@ -1,6 +1,11 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the experimental-mode admission: the default is off and changes nothing, each mode selects the Original's
+//! format and programs, exclusions follow its rules, pool sizes match, the digest binds modes, values and files,
+//! an enabled mode is refused until the forward pass consumes it, and control-vector files are validated at load.
 
-use super::*;
+use super::{
+    ExperimentalConfig, ExperimentalError, KvFormat, Mode, OptIn, PathBuf, Program, ensure_consumed,
+    load_control_vector_tables, mode_digest, plan, pool_bytes,
+};
 
 fn cfg(modes: &[Mode], resident: i64) -> ExperimentalConfig {
     let mut opt_in = OptIn::default();

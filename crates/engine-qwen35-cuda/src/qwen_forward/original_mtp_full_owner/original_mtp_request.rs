@@ -1,5 +1,6 @@
-//! Methods of `OriginalMtpRequest`: `ring_int8`.
-//! Implements `From for OriginalMtpLoadError`, `From for OriginalMtpLoadError`. Functions: `plan_error`, `capture_of`.
+//! The load request of the Original MTP drafter (`OriginalMtpRequest`, with the Original defaults of window 32768 and
+//! the INT8 window-ring draft state) and the mapping of plan, driver and engine failures onto `OriginalMtpLoadError`.
+//! Also builds the load capture (device, expert count, cells of the primary QSA state) the plan is checked against.
 
 use super::{
     Context, Error, ModelBinding, OriginalMtpCapture, OriginalMtpKvStartup, OriginalMtpLoadError,

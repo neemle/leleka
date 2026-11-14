@@ -1,5 +1,5 @@
-//! Methods of `ConversationCheckpoint`: `bytes`. Methods of `ConversationKv`: `bytes`, `buffers`, `buffers_mut`.
-//! Implements `Default for SavedConversation`, `ParkedConversation for SavedConversation`.
+//! Byte accounting of a saved checkpoint and of a layer's K/V buffers, the reuse bookkeeping for retained K/V, and
+//! the `ParkedConversation` view of a host-memory `SavedConversation` (live and checkpoint keys, steering, size).
 
 use super::{
     CheckpointKey, ConversationBuffer, ConversationCheckpoint, ConversationImageKey, ConversationKv,

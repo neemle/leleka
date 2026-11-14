@@ -1,4 +1,4 @@
-//! STRA-338 size: the final row of `OriginalPromptExecutor::forward` (conditioning preview, sample, R trace).
+//! The final row of `OriginalPromptExecutor::forward` (conditioning preview, sample, R trace).
 
 use super::{
     Carrier, ChunkWork, DenseWeightCache, Error, ModelBinding, OriginalPromptExecutor, OriginalPromptSample,

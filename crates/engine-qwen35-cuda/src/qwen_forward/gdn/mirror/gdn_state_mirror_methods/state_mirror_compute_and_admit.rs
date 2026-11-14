@@ -1,5 +1,6 @@
-//! Methods of `GdnStateMirror`: `new`, `allocate_mirror`, `compute`, `compute_retained` and 13 more.
-//! Split out of `gdn_state_mirror_methods` to keep its files under the line limit.
+//! Admission and compute half of `GdnStateMirror`: allocate the resident state buffer at load, check that a prior is
+//! exactly the state the mirror holds, upload it on a miss, run the step and mint the candidate.
+//! Nothing here changes the mirror's identity; only `publish` does.
 
 use super::{
     BindingIdentity, Cell, Context, DeviceBuffer, Error, GdnPrior, GdnStateMirror, MIRROR_BYTES, MirrorNext,

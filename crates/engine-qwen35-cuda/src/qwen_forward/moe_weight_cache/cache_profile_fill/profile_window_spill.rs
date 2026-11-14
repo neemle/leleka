@@ -1,5 +1,6 @@
-//! Functions: `profile_window_spill`, `profile_window_spill_with_floor`.
-//! Split out of `cache_profile_fill` to keep its files under the line limit.
+//! The device bytes the prefill MoE micro-window keeps live next to the pinned pool (the live prefill owners and the
+//! GDN chunk charge), optionally raised by a reusable spill floor. The profile planners reserve this much beyond the
+//! pinned prefix.
 
 use super::{Error, Result};
 

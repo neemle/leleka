@@ -1,5 +1,5 @@
-//! Methods of `SpanCache`: `key`, `get`, `contains`, `insert`.
-//! Methods of `PcieLag`: `from_environment`, `pcie_num`, `measure`, `round`. Implements `Debug for SpanCache`.
+//! Small stateful helpers of the VRAM expert tier: the span cache of bank spans per (layer, expert), the PCIe share
+//! controllers (`PcieLag` from copy lateness, `PcieAuto`) and ResidencyState (usage counts, round marks).
 
 use super::{
     EXPERTS, ExpertTierConfig, GpuExpertPool, LAYERS, PcieAuto, PcieLag, ResidencyState, ResidencyStats,

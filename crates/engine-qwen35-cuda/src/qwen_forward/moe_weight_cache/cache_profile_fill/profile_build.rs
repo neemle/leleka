@@ -1,9 +1,10 @@
-//! The shared-permanent profile build behind the fixed-prefix and learned-main constructors (STRA-338 size:
-//! extract-method only).
+//! The shared-permanent profile build behind the fixed-prefix and learned-main constructors.
 
-// Stays a glob on purpose: the file is at the 400-line limit and the explicit list would put it over.
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Entry, Error, HOST_CAP, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole, MoeWeightCache,
+    MoeWeightDescriptor, PinnedPool, PrefixPlan, ProfileLimits, RankedProfile, Result, WORKING_RESERVE,
+    WeightCacheCounters, binding_error, cache_profile, driver_error, profile_window_spill_with_floor,
+};
 
 /// Which sizing and seeding the profile build uses.
 #[allow(dead_code)]

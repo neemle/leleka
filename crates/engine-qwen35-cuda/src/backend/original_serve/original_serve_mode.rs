@@ -1,5 +1,5 @@
-//! Methods of `OriginalServeMode`: `parse`, `as_str`. Methods of `ExpertSource`: `parse`, `as_str`.
-//! Implements `Default for OriginalServeOptions`.
+//! Parsing and printing of the Original-path choices (`OriginalServeMode`, `ExpertSource`, `PrefixTail`), the
+//! published prefix-cache pool summary, and the default and run-time validation of `OriginalServeOptions`.
 
 use super::{
     BackendError, ConfigFacts, ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions,

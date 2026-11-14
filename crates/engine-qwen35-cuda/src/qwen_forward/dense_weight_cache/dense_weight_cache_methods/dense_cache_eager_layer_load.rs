@@ -1,5 +1,5 @@
-//! Methods of `DenseWeightCache`: `new_with_selected`, `unloaded`, `load_eager`, `reserve_layer_tables` and 6 more.
-//! Functions: `reserve_table`.
+//! Eager load of the dense weights at construction: reserves the layer tables, loads the router, GDN and QSA layers
+//! of a binding into the slab allocator and adds the scratch owners.
 
 use super::{
     ALL_MIRROR_BYTES, BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, Error, GdnInputScratch,

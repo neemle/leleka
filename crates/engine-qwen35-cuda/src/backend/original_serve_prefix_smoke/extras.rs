@@ -1,7 +1,7 @@
 //! What the prefix-cache smoke does around the served requests: the per-request accounting, the verification
 //! against a full read, the summary, the pool protocol on the live cache and the cancellation checks.
 use super::run::Pfx;
-use super::*;
+use super::{CancelAt, ServeError, Served, env, filler, ids, mem_available_mib, rss_mib, serve_one};
 
 /// What the served requests added up to.
 #[derive(Default)]

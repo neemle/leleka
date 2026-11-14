@@ -1,13 +1,12 @@
-//! Methods of `Matrices`: `new`, `aux`, `unchanged`, `close`.
-//! Methods of `Chain`: `key_value`, `norms`, `gate`, `gated` and 2 more.
+//! Test support for the retained-PLE proof: synthetic BF16 PLE matrices and the legacy chain (one key projection and
+//! forty ephemeral value tiles) that the whole-matrix retained path must reproduce bit for bit.
 
-use super::{
-    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Driver, Error, Finite, Matrices, PLE_HC, PLE_HISTORY,
-    PleCandidate, PleClosedWeights, Rc, Result, Role, Transport, at, ple_download, ple_driver_error, ple_upload,
-    ple_upload_f32,
-};
 #[cfg(test)]
 use super::Observations;
+use super::{
+    Bf16ProjectionShape, Context, DeviceBuffer, Finite, Matrices, Role, Transport, at, ple_download, ple_driver_error,
+    ple_upload, ple_upload_f32,
+};
 
 pub(super) fn bf16(rows: usize, columns: usize, seed: usize) -> Vec<u8> {
     (0..rows)

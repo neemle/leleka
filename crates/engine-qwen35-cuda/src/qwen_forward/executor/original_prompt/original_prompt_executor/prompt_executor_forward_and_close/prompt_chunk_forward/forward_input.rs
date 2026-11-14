@@ -1,4 +1,4 @@
-//! STRA-338 size: the input phase of `OriginalPromptExecutor::forward` (staging, row upload, PLE read-ahead).
+//! The input phase of `OriginalPromptExecutor::forward` (staging, row upload, PLE read-ahead).
 
 use super::{
     ChunkInFlight, Context, DenseWeightCache, Error, InputStage, KarPleCache, ModelBinding, OriginalPrefillArena,

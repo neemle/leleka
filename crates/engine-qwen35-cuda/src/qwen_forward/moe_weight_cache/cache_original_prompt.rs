@@ -16,13 +16,10 @@ pub static PREFILL_STREAM_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::ato
 static SPAN_CACHE_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 
 mod prompt_stream_settings;
-#[allow(unused_imports)]
 use prompt_stream_settings::native_format;
-#[allow(unused_imports)]
 use prompt_stream_settings::prompt_stream_settings;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use prompt_stream_settings::set_span_cache_override;
-#[allow(unused_imports)]
 pub(crate) use prompt_stream_settings::span_cache_enabled;
 mod moe_weight_cache;
 mod moe_weights_original_prompt;

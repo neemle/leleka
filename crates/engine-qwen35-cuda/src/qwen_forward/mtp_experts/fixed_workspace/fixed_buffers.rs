@@ -1,5 +1,6 @@
-//! Methods of `FixedBuffers`: `new`, `check`, `take`, `put` and 1 more.
-//! Methods of `MtpExpertWorkspace`: `new`, `compose`, `close`. Implements `Drop for FixedBuffers`.
+//! Pre-allocated device buffers of the fixed-ABI draft MoE workspace (`FixedBuffers`) and its public owner
+//! `MtpExpertWorkspace`. Buffers are taken for an invocation and put back after it; a failed context or a missing
+//! buffer is refused, and every buffer is released on close or drop.
 
 use super::{
     ALLOCATED_BYTES, BindingIdentity, CHARGES, Cell, Context, DEVICE_PEAK, DeviceBuffer, Error, ExpertInputs,

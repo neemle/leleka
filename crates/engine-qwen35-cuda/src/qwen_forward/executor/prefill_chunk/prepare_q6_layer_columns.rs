@@ -1,5 +1,5 @@
-//! Functions: `prepare_q6_layer_columns`, `q6_inputs`, `q6_roles`, `q6_project` and 1 more.
-//! Split out of `prefill_chunk` to keep its files under the line limit.
+//! Q6K projection of the attention rows of a layer: the validated residual input of each row goes through the layer's
+//! Q6K matrices (GDN or QSA roles), giving the projected columns per row for the retained GR bank.
 
 use super::{BoundLayerKind, DenseWeightCache, Error, LayerId, ModelBinding, QwenChunkTxn, Result};
 use crate::model_binding::qwen4exp_input::{GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole};

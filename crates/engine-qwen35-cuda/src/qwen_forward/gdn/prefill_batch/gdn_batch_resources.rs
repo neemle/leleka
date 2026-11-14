@@ -1,5 +1,6 @@
-//! Methods of `GdnBatchResources`: `new`, `new_for_prompt`, `new_capacity`, `admit_capacity` and 8 more.
-//! Implements `Drop for GdnBatchResources`.
+//! The persistent owner of the batched GDN prefill program: closed driver program, dequantization scratch and the
+//! per-call buffers, charged once per context before the routed prefix plan is admitted.
+//! Buffers grow to a prompt's token count; closing releases scratch, program and buffers (also on Drop).
 
 use super::{
     ALPHA_BETA, BATCH_RESERVE, BATCH_SCRATCH_BYTES, Bf16Profile, Buffers, CHANNELS, Context, DeviceBuffer,

@@ -1,8 +1,12 @@
 //! Private sole new changed-path model gate; actual source identity/load preserved.
-use super::*;
+#[cfg(feature = "preview-path")]
+use super::{DenseWeightCache, KarPleCache, MoeWeightCache, OutputStage, QwenForward, QwenSession};
+use super::{
+    Driver, EvaluationExecution, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1,
+    Tokenizer, VerifiedGgufFile,
+};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners as LoadedTarget;
 use std::env;
-#[path = "combined_changed_boundary_proof/rig.rs"]
 pub(super) mod rig;
 use rig::{DEVICE_BUDGET, Owners, bind_pinned, require_opt_in, unwrap_phase};
 

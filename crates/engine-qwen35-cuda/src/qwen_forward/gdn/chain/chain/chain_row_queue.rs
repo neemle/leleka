@@ -1,5 +1,6 @@
-//! Methods of `Chain`: `run_row_queue`, `reserve_row_slots`, `drain_row_queue`, `row_input_buffers` and 12 more.
-//! Functions: `check_distinct_slots`. Defines `RowSlots`, `RowInputBuffers`, `RowOutputBuffers`.
+//! The queued row of the GDN chain: conv, q/k norm, beta sigmoid, gates, recurrence and out-norm in ONE driver drain.
+//! The scalar chain's intermediate host readbacks and fences are gone; every stage output is still scanned for finite
+//! values and nothing is published unless the whole drain was clean. Also lends recurrence inputs to the caller.
 
 use super::{
     Chain, DeviceBuffer, DeviceOperand, Error, GdnLayerInput, GdnRowQueue, Product, QkvInput, QueueInputs, QueuedRow,

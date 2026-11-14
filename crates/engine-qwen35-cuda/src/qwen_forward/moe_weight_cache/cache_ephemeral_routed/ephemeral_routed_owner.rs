@@ -1,5 +1,5 @@
-//! Groups the submodules `ephemeral_owner_allocation`, `ephemeral_owner_loans_and_drain`, `ephemeral_owner_stage_tra...
-//! Split out of `cache_ephemeral_routed` to keep its files under the line limit.
+//! The non-mapped half of `EphemeralRoutedOwner`, split by phase: allocation and key checks, staging and transfer,
+//! loans and drain. Each phase file is an `impl` block of the one owner; the slot state machine stays in the parent.
 
 use super::{
     Buffers, CLOSED_MAXIMUM, Cell, Context, DeviceBuffer, EphemeralRoutedOwner, Error, HOST_LIMIT, MappedStage,

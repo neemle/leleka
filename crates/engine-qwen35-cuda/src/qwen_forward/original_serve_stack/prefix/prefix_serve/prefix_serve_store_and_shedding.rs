@@ -1,5 +1,5 @@
-//! Methods of `PrefixServe`: `new`, `new_store`, `with_clock`, `wall_ms` and 23 more. Defines `ImportPlan`.
-//! Split out of `prefix_serve` to keep its files under the line limit.
+//! The store side of PrefixServe: construction over a namespace and clock, shedding to the memory governor's
+//! directive, bypass mode, and read-only accessors (bytes, budget, nodes, blocks, summary, `prefix_match`).
 
 use super::{
     AnyClock, ByteSize, Clock, Error, PrefixConfig, PrefixDevice, PrefixMatch, PrefixServe, PrefixStore, PrefixSummary,

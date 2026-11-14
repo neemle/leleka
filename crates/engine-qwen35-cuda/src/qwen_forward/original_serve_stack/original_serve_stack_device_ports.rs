@@ -1,5 +1,5 @@
-//! Methods of `OriginalServeStack`: `settle_lent_refills`, `report_tier_request`, `pcie_num_for_report`, `report_req...
-//! Implements `PrefixDevice for OriginalServeStack`, `RequestOwners for OriginalServeStack` and 1 more.
+//! The ports OriginalServeStack implements for its callers: the prefix cache's device side (`PrefixDevice`), the
+//! request flow (`RequestOwners`) and the serve device (`ServeDevice`), plus lent-slot refill and tier reports.
 
 use super::{
     Clock, Error, OriginalServeStack, PARKED_BYTES_PER_TOKEN, PARKED_STATE_ESTIMATE, ParkedBlock, PrefixDevice,

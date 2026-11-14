@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `new_original_prompt_arena`, `retained_bank_mapping`, `arena_workspace`, `attach_are...
-//! Functions: `arena_driver_error`, `shared_descriptors`, `shared_bytes`. Defines `ArenaPlan`, `ExpertBankMapping`.
+//! Bring-up of the original prefill arena on `MoeWeightCache`: carves the arena from the prefill options, maps the
+//! retained expert bank, builds the MMQ workspace with its expert group arena, and attaches the copy schedule and
+//! prompt device. Also the prompt-routing capture, the end of a prompt expert stream and the per-expert span lookups.
 
 use super::{
     Context, Error, LayerId, MmqRoutingPolicy, MmqWorkspace, ModelBinding, MoeExpertSelection, MoeExpertWeights,

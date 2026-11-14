@@ -39,40 +39,14 @@ pub(super) struct NativeOutRow<'ctx> {
 mod projection_operands;
 pub(super) use projection_operands::{AttendedRows, AttentionRow, ChunkAttentionSlot, NativeQsaDevices};
 mod native_projection_row;
-#[allow(unused_imports)]
 use native_projection_row::check_batch;
-#[allow(unused_imports)]
-use native_projection_row::check_input;
-#[allow(unused_imports)]
-use native_projection_row::check_inputs;
-#[allow(unused_imports)]
-use native_projection_row::chunk_owners;
-#[allow(unused_imports)]
 use native_projection_row::native;
-#[allow(unused_imports)]
 use native_projection_row::native_error;
-#[allow(unused_imports)]
 pub(super) use native_projection_row::project;
-#[allow(unused_imports)]
-use native_projection_row::project_batches;
 mod projection_rows;
-#[allow(unused_imports)]
 use projection_rows::check_batches;
-#[allow(unused_imports)]
 use projection_rows::check_shapes;
-#[allow(unused_imports)]
 use projection_rows::concat_mixed;
-#[allow(unused_imports)]
-use projection_rows::gather_rows;
-#[allow(unused_imports)]
 pub(super) use projection_rows::project_out;
-#[allow(unused_imports)]
-use projection_rows::project_rows;
-#[allow(unused_imports)]
-use projection_rows::ready_rows;
-#[allow(unused_imports)]
 use projection_rows::retained_matrices;
-#[allow(unused_imports)]
-use projection_rows::row_values;
-#[allow(unused_imports)]
 use projection_rows::split_rows;

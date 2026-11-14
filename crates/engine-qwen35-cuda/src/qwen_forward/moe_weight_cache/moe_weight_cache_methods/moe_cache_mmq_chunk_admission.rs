@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `note_test_mmq_dispatch`, `mmq_context`, `weight_layout`, `has_original_prompt_mmq` ...
-//! Functions: `admit_triplets`.
+//! MMQ chunk admission and workspace access of the MoE cache: checks every triplet of a chunk against the kind
+//! admission policy before quantization, cache fill or a gate/up kernel runs, and lends the MMQ workspace and the
+//! three whole weights of a triplet. A refused triplet declines the whole chunk.
 
 use super::{
     BoundExpert, Context, Error, MmqChunkAdmission, MmqChunkRequest, MmqFormat, MmqRoutingPolicy, MmqWeights,

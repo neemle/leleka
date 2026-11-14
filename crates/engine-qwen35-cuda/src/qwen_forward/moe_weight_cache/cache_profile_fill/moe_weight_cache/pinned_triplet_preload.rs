@@ -1,8 +1,15 @@
-//! Methods of `MoeWeightCache`: `preload_pinned_triplet`, `admit_pinned_triplet`, `pinned_layouts`, `check_pinned_ro...
-//! Defines `PinnedLayouts`, `PinnedSource`, `PinnedAdmission`.
+//! Preload of one pinned routed expert triplet of the ranked profile: admit it against room and spill reserve, read
+//! its three raw blocks from the binding, upload them (dual or mixed layout) and commit them as pinned main entries
+//! with the traffic counters. Also the profile witness that reads those counters back for tests.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(test)]
+use super::PinnedPool;
+#[cfg(test)]
+use super::ProfileWitness;
+use super::{
+    DeviceRef, EncodedWeight, Entry, Error, MAIN_LIMIT, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result,
+    WORKING_RESERVE, binding_error, driver_error,
+};
 
 /// Layouts, charges and the checked next counters of one pinned triplet upload.
 #[derive(Clone, Copy)]

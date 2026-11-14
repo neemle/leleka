@@ -1,5 +1,7 @@
-//! Functions: `activation_bytes`, `upload_router_matrix`, `finish_logits`, `project_logits` and 9 more.
-//! Defines `RouterInput`.
+//! Router projection and route validation: the 512 router logits of one mixed residual, then the raw top-10 turned
+//! into `RoutedExperts` only through the same checks, for a per-row and for a batch route. Validates request shape,
+//! binding and finite logits; the router matrix is uploaded here only on the uncached diagnostic path, and every
+//! owner is released explicitly.
 
 use super::{
     Bf16ProjectionShape, BindingIdentity, COLUMNS, Context, DenseWeightCache, Dimension, EXPERTS, Error, ExpertId,

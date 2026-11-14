@@ -1,5 +1,6 @@
-//! Methods of `RouterLogits`: `from_preceding`, `fixture`.
-//! Methods of `RoutedExperts`: `new`, `identity`, `experts`, `weights` and 2 more.
+//! Producer-owned router products and the route entry points of `MoeRouteStage`.
+//! `RouterLogits` and `RoutedExperts` can be made only by the router producer for one token, layer and binding; the
+//! stage routes from the typed FFN read, through the retained router scratch or the closed CUDA operation.
 
 use super::{
     BindingIdentity, COLUMNS, Context, DenseWeightCache, EXPERTS, Error, ExpertId, FiniteF32, GrRole, LayerId,

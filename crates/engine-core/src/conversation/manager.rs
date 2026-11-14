@@ -113,10 +113,7 @@ pub struct ConversationManager {
 }
 
 mod conversation_options_default;
-#[allow(unused_imports)]
 pub use conversation_options_default::images_below;
-#[allow(unused_imports)]
 use conversation_options_default::is_allocation;
-#[allow(unused_imports)]
 pub use conversation_options_default::starts_with;
 mod conversation_manager;

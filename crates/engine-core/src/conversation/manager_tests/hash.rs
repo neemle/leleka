@@ -1,5 +1,5 @@
-//! Methods of `SimDevice`: `per`, `row_bytes`, `write_cell`, `mirror_ring` and 7 more.
-//! Implements `StateMemory for SimDevice`. Functions: `hash`, `pat`, `pattern`, `idx`.
+//! The simulated device memory of the manager tests: token-prefix hashing and patterns, the `SimDevice` byte regions
+//! (running state, K/V pools, indexer rows, drafter ring) and its `StateMemory` implementation.
 
 use super::{
     IdxKind, KvLayer, KvPool, PAGE, RingBlocks, SLOTS, SimDevice, StateMemory, StateRegion, kv_region, state_sizes,

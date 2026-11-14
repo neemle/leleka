@@ -1,7 +1,10 @@
 //! Implements `Write for BrokenSink`.
 //! Functions: `diagnostic_cases`, `assert_kar_diagnostic_redacts`, `assert_input_diagnostic_survives_broken_sink`, `...
 
-use super::*;
+use super::{
+    InputBindingError, KarError, LoadPhase, NATIVE_DIGESTS, PLE_ROWS, error, input_diagnostic, kar_diagnostic,
+    pinned_profile, pinned_profile_spec,
+};
 
 #[cfg(not(target_os = "windows"))]
 struct BrokenSink;

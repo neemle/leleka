@@ -1,5 +1,5 @@
-//! Methods of `GdnStage`: `step_chunk_selected`, `step`, `step_projected`, `step_impl` and 4 more.
-//! Split out of `gdn` to keep its files under the line limit.
+//! The `GdnStage` step entry points of one token: pick the fused native owner, the cached chain or the uncached path.
+//! Validates binding, layer, input origin and prior before any device work, then returns a `GdnReady` candidate.
 
 use super::{
     BoundLayerKind, CandidatePair, Context, DenseWeightCache, DeviceChunkRow, Dimension, Error, GateHostOperands,

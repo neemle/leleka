@@ -1,5 +1,5 @@
-//! Functions: `append_row`.
-//! Split out of `mtp_experts` to keep its files under the line limit.
+//! Splits one Q2_0 expert row into the separate scale and code planes of an `S2Tile`, byte for byte.
+//! Each 18-byte block is a half-precision scale plus 16 code bytes; a non-finite scale is refused.
 
 use super::{Error, Result, S2Tile};
 

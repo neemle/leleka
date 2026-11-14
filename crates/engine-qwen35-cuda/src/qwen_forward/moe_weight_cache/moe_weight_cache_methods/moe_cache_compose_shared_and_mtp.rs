@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `compose_target_shared_tail`, `compose_shared`, `compose_fixed_mtp_experts`, `admit_...
-//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
+//! Composition of the closed device producers over cache-owned weights: target shared tail, the fixed MTP experts,
+//! the MTP KV ring (prepare and attend) and MMQ assembly. Descriptors are admitted before any fill and every weight
+//! stays borrowed until the producer's completion readback has consumed the result.
 
 use super::super::super::shared_expert_workspace::{SharedTailInputs, SharedTailKeys, WorkspaceOwner};
 use super::moe_cache_lru_updates::shared_keys::{raw_shared_buffers, shared_descriptors};

@@ -1,7 +1,7 @@
-//! Methods of `MoeWeightCache`: `new_profile_shared_permanent_learned_main_lru`, `learned_main_totals`, `check_learn...
-//! Split out of `cache_profile_fill` to keep its files under the line limit.
+//! Constructor of the MoE cache whose routed main tier is a learned LRU over the shared permanent pool: the preload
+//! bytes are kept, routed residency is then learned from traffic. Also the witness and totals that check the actual
+//! main entries against the byte limit and the slot bound.
 
-#[allow(unused_imports)]
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::profile_build::{ProfileFile, ProfileKind, ProfileRequest};
 use super::{

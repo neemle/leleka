@@ -1,5 +1,6 @@
-//! Methods of `QwenChunkTxn`: `native_prefill_host_charge`, `begin`, `begin_windowed256`, `begin_bounded` and 9 more.
-//! Functions: `prompt_origin`, `prompt_end`, `check_vocab`, `admit_prompt_host` and 1 more. Defines `PromptAdmission`.
+//! Admission and start of a prefill chunk transaction: vocabulary, host-byte and device-budget checks, the rows with
+//! their two predecessor tokens, and the phase queries. Normal serving caps a chunk at 64 rows; the windowed 256 form
+//! is private.
 
 use super::{
     AttentionProgress, BatchProgress, ChunkRowResidual, Dimension, Error, MicroProgress, ModelBinding, Position,

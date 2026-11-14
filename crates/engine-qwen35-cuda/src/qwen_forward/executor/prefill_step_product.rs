@@ -1,5 +1,6 @@
-//! Methods of `PrefillStepProduct`: `mtp_source`.
-//! Methods of `TargetStepProduct`: `test_prefix_residual`, `mtp_source`, `predicted`, `position` and 1 more.
+//! `mtp_source` of a finished step: the validated product (token, position, ten residual streams, origin) an MTP
+//! draft starts from, for a known-next prefill step and for a full target step. A stale origin or a non-finite stream
+//! is refused.
 
 use super::{
     Error, ForwardPhase, ModelBinding, Position, PrefillStepProduct, QwenSession, Result, TargetStepOrigin,

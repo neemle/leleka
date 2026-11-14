@@ -1,5 +1,6 @@
-//! Methods of `QwenForward`: `prefill_chunk_native_integer_iq3_windowed256_retained_gr_joint`, `prepare_prefill_chun...
-//! Split out of `qwen_forward` to keep its files under the line limit.
+//! Entry point of `QwenForward` for the native IntegerIQ3 prefill chunk: outer256 layers run in windows of at most 64
+//! rows over the retained-GR transport; the draft is warmed and published with the target only after all 48 layers
+//! completed.
 
 use super::{
     AllocationTrace, ChunkMoePolicy, Error, MoeWeightCache, PrefillChunkInputs, PrefillChunkPlan, QwenChunkTxn,

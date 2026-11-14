@@ -2,7 +2,11 @@
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::session::chunk::GdnChunkMicro;
 use super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
-use super::*;
+use super::{
+    BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, GdnPrior, HISTORY_ELEMENTS, ModelBinding, Result,
+    STATE_ELEMENTS, TokenLayer, VALUES, allocate, download, download_unchecked, driver_error, pool_enabled,
+    preflight_budget, upload, validate_values,
+};
 use leleka_cuda_driver::{GdnRowQueue, GdnStateFiniteGuard};
 use std::{cell::Cell, rc::Rc};
 pub(in crate::qwen_forward) const CHUNK_DEVICE_CHARGE: usize = 2 * STATE_ELEMENTS * 4 + 4;
@@ -54,9 +58,7 @@ pub(in crate::qwen_forward) mod numeric_gpu;
 
 mod mirror_reuse_enabled;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 use mirror_reuse_enabled::micro_rows;
-#[allow(unused_imports)]
 use mirror_reuse_enabled::mirror_reuse_enabled;
 mod gdn_chunk_device_methods;
 mod native_fused_step;

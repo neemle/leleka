@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `share_rt_mtp_dense`, `share_entry`, `device_copies_equal`, `adopt_rt_buffer` and 2 ...
-//! Functions: `dense_copies_equal`.
+//! Merges the two device copies of the MTP dense roles on the RT-directory path: when both are read back and prove
+//! byte-equal, the cache adopts the RT bank allocation and frees its own, so the model holds one copy. Also builds
+//! the retained original MTP weights from the cache.
 
 use super::{
     Cell, Context, Dense, Error, ModelBinding, MoeWeightCache, MtpDenseShare, MtpKind, MtpRole, Rc, Result,

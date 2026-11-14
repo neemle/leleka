@@ -126,7 +126,5 @@ mod learned_main_sdet;
 
 mod ranked_profile;
 mod shared_permanent_pool;
-#[allow(unused_imports)]
 pub(super) use shared_permanent_pool::learned_main_slot_bound;
-#[allow(unused_imports)]
 pub(super) use shared_permanent_pool::remaining_shared_main;

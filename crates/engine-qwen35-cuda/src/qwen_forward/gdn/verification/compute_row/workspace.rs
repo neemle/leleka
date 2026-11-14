@@ -1,5 +1,5 @@
-//! Methods of `Workspace`: `new`, `empty`, `reserve_slot_tables`, `allocate_owners` and 15 more.
-//! Split out of `compute_row` to keep its files under the line limit.
+//! The verification `Workspace`: fixed device owners (three state buffers, readout, finite guard, per-row operands)
+//! for one verify round. Admits a lease, lends layers and rows out, takes them back and records verified rows.
 
 use super::{
     ActiveLease, BindingIdentity, COUNTS, Cell, Context, DEVICE_BYTES, DeviceBuffer, Error, GdnChunkRow, GdnChunkStart,

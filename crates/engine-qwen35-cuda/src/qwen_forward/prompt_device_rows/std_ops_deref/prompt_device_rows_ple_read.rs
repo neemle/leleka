@@ -1,5 +1,5 @@
-//! Methods of `PromptDeviceRows`: `apply_ple`, `check_ple`, `ple_weights`, `read` and 1 more.
-//! Split out of `std_ops_deref` to keep its files under the line limit.
+//! PromptDeviceRows PLE and read: applies the per-layer PLE step to the staged rows, checks and resolves the PLE
+//! weights of the binding, and reads the rows to the device for a GR role.
 
 use super::{
     Context, DenseWeightCache, Error, GrRole, ModelBinding, OriginalDeviceGrRead, OriginalDeviceResidual,

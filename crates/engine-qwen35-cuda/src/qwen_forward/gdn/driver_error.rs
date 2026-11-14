@@ -1,8 +1,11 @@
-//! Functions: `driver_error`, `validate_candidates`, `state_index`, `key_head`.
-//! Split out of `gdn` to keep its files under the line limit.
+//! Maps CUDA driver errors to the GDN `Error` and holds the GDN state addressing checks (`state_index`, `key_head`).
+//! The state address is the exact native layout, never a head-major reinterpretation.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(test)]
+use super::CandidateFixture;
+use super::{DriverError, Error, KEY_HEADS, Result, Stage, VALUE_HEADS, WIDTH};
+#[cfg(test)]
+use super::{HISTORY_ELEMENTS, STATE_ELEMENTS, TokenLayer, validate_values};
 
 pub(in super::super) fn driver_error(error: DriverError) -> Error {
     if crate::driver_errors_traced() {

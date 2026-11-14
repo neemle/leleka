@@ -94,43 +94,27 @@ mod capture_tests {
 }
 
 mod stack_config_and_reports;
-#[allow(unused_imports)]
 use stack_config_and_reports::CapturedIds;
-#[allow(unused_imports)]
 use stack_config_and_reports::PhaseDurations;
-#[allow(unused_imports)]
 use stack_config_and_reports::admission_error;
-#[allow(unused_imports)]
 use stack_config_and_reports::capture_request;
-#[allow(unused_imports)]
 use stack_config_and_reports::gpu_probe;
-#[allow(unused_imports)]
 use stack_config_and_reports::log_request_end;
-#[allow(unused_imports)]
 use stack_config_and_reports::meta_facts;
-#[allow(unused_imports)]
 use stack_config_and_reports::open_error;
-#[allow(unused_imports)]
 use stack_config_and_reports::publish_prefix_summary;
-#[allow(unused_imports)]
 use stack_config_and_reports::stack_config;
 mod request_generation;
-#[allow(unused_imports)]
 pub(in super::super) use request_generation::generate;
-#[allow(unused_imports)]
 pub(in super::super) use request_generation::{ClientLink, RequestToServe, TokenVocabulary};
 mod owner_run_steps;
-#[allow(unused_imports)]
 use owner_run_steps::{
     GenerateEnv, RecordedModel, abandon_stack, close_context, close_stack, open_run_stack, publish_open,
     serve_generate, sweep_idle,
 };
 mod command_loop;
-#[allow(unused_imports)]
 use command_loop::{LoopCtx, announce, answer_unload, command_loop};
 mod reconfigure_command;
-#[allow(unused_imports)]
 use reconfigure_command::{Live, ReopenEnv, reconfigure};
 mod owner_run;
-#[allow(unused_imports)]
 pub(in super::super) use owner_run::run;

@@ -1,5 +1,5 @@
-//! Methods of `PrefixServe`: `after_chunk`, `plan_chunk`, `park_chunk`, `park_missing` and 16 more. Defines `Point`.
-//! Split out of `prefix_serve` to keep its files under the line limit.
+//! The checkpoint side of PrefixServe: after a published chunk, at the end of prefill and of decode (or deferred
+//! until after the response) it plans, parks and admits a checkpoint; a failure costs the cache, never the request.
 
 use super::{
     ByteSize, ChunkOutcome, Clock, Consider, Error, PendingTail, PrefixDevice, PrefixServe, PrefixStore, TailMode,

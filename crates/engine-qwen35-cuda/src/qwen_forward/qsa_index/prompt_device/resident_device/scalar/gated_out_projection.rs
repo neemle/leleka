@@ -1,5 +1,5 @@
-//! Functions: `out_matrix`, `project_gated_out`, `release_gate_buffers`, `gate_and_out`.
-//! Split out of `scalar` to keep its files under the line limit.
+//! The gate and Out projection of the scalar QSA continuation: the attended tensor is gated, then projected by the
+//! layer's quantized Out matrix. Both the attended and the gated tensors are checked finite before Out runs.
 
 use super::{
     BoundDense, Context, DenseWeightCache, DeviceBuffer, Error, GateBuffers, GateDevices, GateRows, ModelBinding,

@@ -1,5 +1,8 @@
 //! The cleanup documents of the adaptive proof and the assertions made once every teardown attempt was done.
-use super::*;
+use super::{
+    AdaptiveClosed, AssertUnwindSafe, Baseline, InheritedKarArchive, KAR_MTP_PROFILE, MODEL_DIGEST, ModelBinding, Path,
+    Value, bank_copies_json, catch_unwind, fivecase_runtime, json, resume_unwind, save, token_ids,
+};
 
 /// The owner wall profile as the artifacts record it.
 pub(super) struct OwnerWall {

@@ -9,8 +9,8 @@ use crate::settings::{EnvSource, Settings};
 use leleka_backend_api::BackendError;
 use leleka_memory::ledger::{DeviceSample, OpenStage};
 use leleka_memory::{
-    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, SamplerGuard,
-    Space, VramFacts, When,
+    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, SamplerGuard, Space,
+    VramFacts, When,
 };
 use leleka_memory_os::{HostProc, real_governor};
 use std::sync::Mutex;

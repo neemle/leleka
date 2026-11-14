@@ -1,5 +1,6 @@
-//! Methods of `Lap`: `new`, `off`, `at`. Methods of `GdnLayer`: `enter`, `compute`, `leave`.
-//! Functions: `produce_original_gdn`, `produce_original_qsa`, `normed_gamma`, `produce_block` and 1 more.
+//! Producers of one prompt layer on the device: the full GDN layer (state in, compute, state out) and the resident
+//! QSA layer (setup, projections, indexer, attention, seal), plus the layer lap timing of the command profile.
+//! End state enters the journal only from the completed whole-layer producer.
 
 use super::{
     Context, DenseWeightCache, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalDeviceBlock,

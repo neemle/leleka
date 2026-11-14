@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptExecutor`: `take_qsa_owners`, `adopt_qsa_owners`, `rebuild_qsa_layers`, `checkpoint_ses...
-//! Defines `QsaOwners`.
+//! Session handoff of the executor: the resident QSA owners lent to the native verifier for a decode phase and taken
+//! back, and the checkpoint, park, import and restore of the session point (prefix cache, request reset).
 
 use super::{
     DenseWeightCache, Error, ModelBinding, OriginalPromptExecutor, OriginalSessionCheckpoint, ParkedBlock,

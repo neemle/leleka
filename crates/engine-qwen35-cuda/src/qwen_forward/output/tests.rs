@@ -1,6 +1,10 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the output head's rules: weights refused across bindings before extents, greedy ties take the lowest id, a
+//! late strictly greater logit wins, incomplete or non-finite vectors are refused and cleanup errors take precedence.
 
-use super::*;
+use super::{
+    BindingIdentity, Dimension, Error, FiniteF32, FiniteLogits, LOGIT_BYTES, LogitValues, OutputWeights, Position,
+    TokenId, VOCABULARY, combine, decode_logits, greedy, validate_weight_owner,
+};
 
 fn finite_values(fill: f32) -> Vec<FiniteF32> {
     vec![FiniteF32::new(fill).expect("finite fixture"); VOCABULARY]

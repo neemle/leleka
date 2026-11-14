@@ -1,9 +1,13 @@
-//! STRA-338 size: one layer of the prefill chunk, its GDN device owner and its windows.
+//! One layer of the prefill chunk, its GDN device owner and its windows.
 
 use super::window_experts::ExpertRun;
 use super::window_ffn::WindowOwners;
-#[allow(unused_imports)]
-use super::*;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::window_numeric;
+use super::{
+    BoundLayerKind, ChunkEnv, ChunkRun, Context, Dimension, Error, GdnPlan, InjectedResidual, LayerId, MoeWeightCache,
+    NativeMoe, QwenChunkTxn, QwenForward, Result,
+};
 use crate::qwen_forward::gdn::chunk_device::GdnChunkDevice;
 use crate::qwen_forward::moe_expert::ChunkFfnLayer;
 use crate::qwen_forward::session::chunk::{ChunkFfnRow, ChunkMicroWindow};

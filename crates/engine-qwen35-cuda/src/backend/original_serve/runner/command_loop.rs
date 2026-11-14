@@ -1,5 +1,5 @@
-//! The command loop of the Original owner, moved out of `run` by STRA-338 (size): receive, sweep the idle sessions,
-//! and answer each command in the order `run` did.
+//! The command loop of the Original owner: publish readiness, then receive commands, sweep idle sessions while none
+//! arrives, and answer Load (refused), Reconfigure, Unload and Generate until unload or shutdown.
 
 use super::{
     BackendError, Command, Duration, GenerateEnv, IdleSweep, Live, LoadPhase, LoadedModel, Ordering,

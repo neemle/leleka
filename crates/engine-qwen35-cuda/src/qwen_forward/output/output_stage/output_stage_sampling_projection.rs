@@ -1,5 +1,6 @@
-//! Methods of `OutputStage`: `sampler_wants`, `sample_complete`, `check_projection`, `with_projected` and 8 more.
-//! Split out of `output_stage` to keep its files under the line limit.
+//! OutputStage projection and sampling: uploads the mixed residual, projects it through the Q6_K head into a
+//! candidate logit buffer, selects greedily on the device or reads the full vector, and applies the armed request
+//! sampler. Short-lived buffers are accounted before the result is published; the first error stays primary.
 
 use super::{
     ACTIVATION_BYTES, BindingIdentity, Context, DeviceBuffer, Dimension, EMBEDDING, Error, FiniteF32, FiniteLogits,

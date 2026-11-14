@@ -1,6 +1,11 @@
 //! Lossless selected-cell residency. The immutable host pages remain canonical.
 //! A lookup address is only an index: every hit also proves a live identical Rc page.
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, KV, KvPage, QsaOwner, QsaPrepared, QsaPrior, Rc, Result,
+    device_peak, driver_error, reserve, validate_half, validate_ids,
+};
+#[cfg(test)]
+use super::{LayerId, Position, QsaPending, TokenLayer};
 use leleka_cuda_driver::QsaSelectedKvWorkspace;
 use std::{collections::HashMap, rc::Weak};
 

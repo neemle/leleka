@@ -1,6 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! retained_buffers_count_against_bytes_but_not_slots, a_b_a_recovery_and_slot_eviction,
-//! checkpoints_steering_and_boundary_rules, image_identity_is_part_of_the_prefix ....
+//! Pins the cache accounting and eviction rules: retained K/V buffers cost bytes but no slot, A-B-A recovery, slot
+//! and byte eviction oldest first, checkpoint, steering and boundary matching, image identity as part of the prefix,
+//! and superseded copies of one conversation never pushing another out.
 
 use super::{A, B, ConversationCache, ConversationImageKey, ConversationKv, cp, exact_kv_layers, image, size_of, with};
 

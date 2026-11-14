@@ -1,5 +1,6 @@
-//! Methods of `RoutedWorkspaceOwner`: `new`, `matches_context`, `is_failed`, `with_workspace` and 1 more.
-//! Methods of `RoutedResidentOwner`: `new`, `matches_context`, `is_failed`, `with_queue` and 1 more.
+//! The small device owners the routed expert path leases from the MoE cache: the routed group workspace, the resident
+//! queue and the MTP input workspace. Each is created once per context, lent to one synchronous callback at a time,
+//! marked failed on any execution error and released on close or drop.
 
 use super::{
     BindingIdentity, Cell, Context, Error, MTP_INPUT_WORKSPACE_BYTES, MtpInputWorkspace, MtpInputWorkspaceOwner,

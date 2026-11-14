@@ -1,15 +1,7 @@
-//! Functions: `fresh_read`, `release_reverse`, `fresh_read_launch`, `queue_fresh_read` and 5 more.
-//! Split out of `output_workspace_gpu` to keep its files under the line limit.
+//! GPU-test reference of the output workspace proof: fresh-allocation GR read and inject with the original
+//! allocation boundary, plus the pattern inputs and the NaN poison that proves every retained byte is overwritten.
 
 use super::{Context, DeviceBuffer, Error, GR_OUTPUT_BYTES, GrScratch, Result, download_f32, driver_error, upload_f32};
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AttentionBlockOutput, BindingIdentity, Cell, DenseWeightCache, DetachedGrRead, Dimension, Driver, DriverError,
-    GrBatchRow, GrMicroAttention, GrMicroAttentionBank, GrMicroAttentionBlock, GrMicroBlock, GrMicroInput, GrRole,
-    GrWeights, InputBindingError, LayerId, MicroBlockRequest, ModelBinding, PleReady, QwenStepTxn, Rc, RefCell, RefMut,
-    Stage, TokenLayer,
-};
 
 pub(super) fn fresh_read(
     context: &Context<'_>,

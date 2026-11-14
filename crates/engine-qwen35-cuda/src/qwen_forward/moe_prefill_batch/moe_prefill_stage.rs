@@ -1,5 +1,6 @@
-//! Methods of `MoePrefillStage`: `transient_bytes`, `route_shared_micro`, `combine_micro`.
-//! Split out of `moe_prefill_batch` to keep its files under the line limit.
+//! Entry points of the batched prefill MoE stage over one micro-window: the router and shared expert, and the later
+//! separate combine. The combine consumes only the products' own device outputs, so it re-routes nothing and
+//! recomputes no shared expert; it is single-use per window and fenced against the actual chunk rows and binding.
 
 use super::{
     Buffers, CombineInput, CombineOperands, CombineWindow, Error, MIXED, MicroInputs, MoeBf16Profile, MoeMicroProducts,

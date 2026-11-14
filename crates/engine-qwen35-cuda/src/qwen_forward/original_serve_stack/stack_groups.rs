@@ -1,5 +1,5 @@
-//! Groups of cohesive plain-data fields of `OriginalServeStack`, moved out of it by STRA-338 (size). None owns a
-//! device resource; each is declared at the position of its first member, so the stack's drop order is unchanged.
+//! Groups of cohesive plain-data fields of `OriginalServeStack`. None owns a device resource; each is declared at
+//! the position of its first member, so the stack's drop order is unchanged.
 
 use super::{
     Error, ExpertBlobSizes, LoanTier, OriginalMtpFullPolicy, OriginalMtpScalarPolicy, OriginalServeSettings,

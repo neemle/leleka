@@ -1,5 +1,5 @@
-//! Methods of `RoutedSourceHealth`: `validate`.
-//! Methods of `MoeWeightCache`: `note_permanent_lookup`, `note_permanent_hit`, `note_permanent_fill`, `note_permanen...
+//! Health check of the routed source (failed flag, poisoned context, binding identity) and the cache hooks that count
+//! lookups, hits, fills and evictions of permanent-pool entries in the active pool (pinned or adaptive shared).
 
 use super::{Context, Error, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result, RoutedSourceHealth};
 

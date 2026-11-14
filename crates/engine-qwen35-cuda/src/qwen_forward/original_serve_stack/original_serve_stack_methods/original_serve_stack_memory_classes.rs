@@ -1,5 +1,5 @@
-//! Methods of `OriginalServeStack`: `health`, `serve`, `apply_memory_directive`, `note_memory` and 23 more.
-//! Split out of `original_serve_stack_methods` to keep its files under the line limit.
+//! Request-level surface of OriginalServeStack: stack health, `serve`, following the memory governor between
+//! requests, registering allocation classes with the memory inventory, and the speculative window arms.
 
 use super::{
     Error, ExpertTierConfig, OriginalServeStack, PLE_HISTORY_BYTES, PLE_SCRATCH_BYTES, PrefixMatch, PrefixSummary,

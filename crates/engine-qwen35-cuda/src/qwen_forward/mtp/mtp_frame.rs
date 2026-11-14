@@ -1,5 +1,7 @@
-//! Methods of `MtpFrame`: `within_bounds`, `validate`, `token`, `position` and 1 more.
-//! Methods of `MtpInput`: `from_previous`, `frame`, `streams`, `from_target` and 5 more.
+//! The frame of one draft token and the input of a draft step: `MtpFrame` (which target position, token and depth a
+//! draft branch stands on) and `MtpInput`, the pre-FC norms and the two Q8_0 matrices that turn the source residual
+//! and the next-token embedding into the draft step input. Frames are valid only for the current target session and
+//! epoch, so a reset or rewind invalidates every older one. No CPU forward arithmetic happens here.
 
 use super::{
     Context, DeviceBuffer, Dimension, Error, KnownNext, ModelBinding, MoeWeightCache, MtpFrame, MtpInput, MtpKind,

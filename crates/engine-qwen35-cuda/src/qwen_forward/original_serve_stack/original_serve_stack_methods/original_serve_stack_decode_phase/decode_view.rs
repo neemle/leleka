@@ -1,4 +1,4 @@
-//! The stack's fields a decode works on, borrowed one by one and grouped by who reads or writes them (STRA-338 size4).
+//! The stack's fields a decode works on, borrowed one by one and grouped by who reads or writes them.
 //! The stack's own layout is flat and the verifier window resources of an assembly borrow its caches for the whole
 //! phase, so the phases cannot be `&mut self` methods of the stack; each phase is a method of this view instead.
 

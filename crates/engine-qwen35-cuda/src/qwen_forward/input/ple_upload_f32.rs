@@ -1,5 +1,5 @@
-//! Methods of `InputStage`: `prepare_original_prompt_history`, `finish_original_prompt_history`, `prepare_prompt_dev...
-//! Functions: `ple_upload_f32`, `ple_upload_u16`, `ple_download`, `ple_driver_error`.
+//! Host-device transfer helpers of the PLE path (f32 and u16 uploads, readback, driver error mapping) and the
+//! preparation of the prompt PLE history on the device: seeding it from the prior, closing it after a prefill chunk.
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, DriverError, Error, GrRole, InputReady, InputStage, ModelBinding,

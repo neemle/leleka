@@ -1,8 +1,13 @@
-//! Methods of `GdnChunkDevice`: `finish_batch`, `history`, `step_source`, `read_checked` and 13 more.
-//! Split out of `gdn_chunk_device_methods` to keep its files under the line limit.
+//! Per-row and per-batch recurrence compute of a `GdnChunkDevice`: upload or borrow the inputs, run the step,
+//! read the readout back and mint the row edges. The earliest full-state refusal precedes the readout and any user.
+//! Also adopts the final state of a batch that drained clean.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(test)]
+use super::upload;
+use super::{
+    ChunkEdge, ChunkReadout, DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, HISTORY_ELEMENTS, Rc, ReadoutDownload,
+    Result, VALUES, allocate, download, driver_error, preflight_budget, validate_values,
+};
 
 impl<'ctx> GdnChunkDevice<'ctx> {
     /// Adopt the final state of a batch that drained clean: the separate `next`

@@ -1,5 +1,5 @@
-//! Functions: `published_first_materialized`, `draft_driver_error`.
-//! Split out of `draft` to keep its files under the line limit.
+//! Ring bookkeeping after a prompt chunk: the lower bound of the cells the draft ring has materialized (a chunk that
+//! continues the range keeps the earlier bound), and the mapping of driver errors of the draft.
 
 use super::{Error, Stage};
 

@@ -1,3 +1,6 @@
+//! Pins the persistent `Directory` at its 65536-entry limit: successors share their retained roots and payloads
+//! (Rc identity), and iteration, replacement and fork of any earlier version leave the other versions unchanged.
+
 use super::{Directory, Error, MAX_ENTRIES};
 use std::rc::Rc;
 

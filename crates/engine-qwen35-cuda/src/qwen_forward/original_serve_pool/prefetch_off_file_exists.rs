@@ -1,5 +1,6 @@
-//! Methods of `PoolPath`: `from_env`.
-//! Functions: `prefetch_off_file_exists`, `plan_experts`, `plan_experts_where`, `plan_row` and 7 more.
+//! Planning of a CPU expert group and the per-job source checks: router ids grouped by expert in first-use order,
+//! scatter of one expert's rows into the group output, and open/admit of an expert's matrices (`open_job`).
+//! Also the `LELEKA_CPU_PREFETCH_OFF_FILE` bring-up switch that skips the page-touch pass.
 
 use super::{
     EXPERTS, Error, ExpertJob, HIDDEN, ModelBinding, MoeMatrixRole, MoeRoutedSourceScope, Opened, PoolPath,

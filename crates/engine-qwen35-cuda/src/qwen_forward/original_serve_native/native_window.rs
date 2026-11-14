@@ -1,5 +1,6 @@
-//! Methods of `NativeWindow`: `generation`.
-//! Methods of `NativeServePort`: `new`, `verifier`, `verifier_mut`, `host` and 13 more.
+//! NativeServePort's window life cycle: commit wait and publication of the accepted prefix to the session, receipt
+//! admission, and the overlapped or serialized draft launched behind the commit event.
+//! Also the bring-up traces of windows and drafts and the `LELEKA_SERVE_OVERLAP` A/B switch.
 
 use super::{
     DraftCompletion, DraftLimits, Error, NativeCommittedWindow, NativeServeHost, NativeServePort, NativeWindow,

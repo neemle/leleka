@@ -1,5 +1,6 @@
-//! Functions: `healthy_cancel`, `observe_cancel`, `combine`, `close_buffers` and 2 more.
-//! Split out of `cache_ephemeral_routed` to keep its files under the line limit.
+//! Cancellation and cleanup helpers shared by the ephemeral routed owner and its mapped stage: the rule that only an
+//! observed executor cancel on a healthy owner keeps the owner alive, and the buffer and slot release functions that
+//! keep the first error while still closing every buffer.
 
 use super::{Buffers, Cell, Error, Result, Slot, Stage, driver_error};
 
