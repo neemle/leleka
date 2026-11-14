@@ -124,7 +124,7 @@ use original_resident_options_and_blob::key;
 #[allow(unused_imports)]
 use original_resident_options_and_blob::vec_filled;
 mod file_expert_source_swap_exchanges;
-mod original_file_expert_source_methods;
+mod original_file_expert_source_operations;
 #[cfg(windows)]
 #[allow(unused_imports)]
 use file_expert_source_swap_exchanges::available_memory;

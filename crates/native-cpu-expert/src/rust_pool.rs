@@ -94,10 +94,10 @@ mod native_act_default;
 use native_act_default::all_finite;
 #[allow(unused_imports)]
 use native_act_default::allocated;
-mod shared;
+mod epoch_scheduling;
 mod stage;
 #[allow(unused_imports)]
-use shared::tasks_per_thread;
+use epoch_scheduling::tasks_per_thread;
 mod native_pool;
 mod trace;
 pub use trace::{PhaseTrace, ThreadTrace};

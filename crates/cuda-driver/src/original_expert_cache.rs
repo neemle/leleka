@@ -60,5 +60,5 @@ pub struct OriginalExpertCache<'ctx> {
 
 mod original_cache_prefix;
 mod original_expert_cache_drop;
-mod original_expert_cache_methods;
-pub use original_expert_cache_methods::RefillBatchOptions;
+mod original_expert_cache_operations;
+pub use original_expert_cache_operations::RefillBatchOptions;

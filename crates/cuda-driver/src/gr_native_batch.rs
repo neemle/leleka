@@ -54,5 +54,5 @@ use context::decode;
 use context::encode;
 #[path = "gr_native_batch/gr_native_batch_drop.rs"]
 mod gr_native_batch_drop;
-#[path = "gr_native_batch/gr_native_batch_methods.rs"]
-mod gr_native_batch_methods;
+#[path = "gr_native_batch/gr_native_batch_operations.rs"]
+mod gr_native_batch_operations;

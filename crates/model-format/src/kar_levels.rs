@@ -174,9 +174,9 @@ pub trait RangeSource {
 }
 use crate::kar::KarError;
 
-mod kar_levels_error_display_error;
+mod class_levels;
 #[allow(unused_imports)]
-pub use kar_levels_error_display_error::*;
+pub use class_levels::*;
 mod selection;
 #[allow(unused_imports)]
 pub use selection::*;

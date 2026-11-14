@@ -20,51 +20,51 @@ pub use recent_ids::{DEFAULT_RECENT_IDS, RecentIds};
 #[cfg(test)]
 mod tests;
 
-mod max_output_tokens_types;
+mod backend_contract;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::BACKEND_API_VERSION;
+pub use backend_contract::BACKEND_API_VERSION;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::Backend;
+pub use backend_contract::Backend;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::BackendCapabilities;
+pub use backend_contract::BackendCapabilities;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::BackendError;
+pub use backend_contract::BackendError;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::BackendIdentity;
+pub use backend_contract::BackendIdentity;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::ContractError;
+pub use backend_contract::ContractError;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::ErrorCode;
+pub use backend_contract::ErrorCode;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::FinishReason;
+pub use backend_contract::FinishReason;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::GenerationEvent;
+pub use backend_contract::GenerationEvent;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::GenerationRequest;
+pub use backend_contract::GenerationRequest;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::GenerationSink;
+pub use backend_contract::GenerationSink;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::GenerationTerminal;
+pub use backend_contract::GenerationTerminal;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::LoadedModel;
+pub use backend_contract::LoadedModel;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::MAX_OUTPUT_TOKENS;
+pub use backend_contract::MAX_OUTPUT_TOKENS;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::ModelDescriptor;
+pub use backend_contract::ModelDescriptor;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::RuntimeConfig;
+pub use backend_contract::RuntimeConfig;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::SamplingOptions;
+pub use backend_contract::SamplingOptions;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::SupportedModelTuple;
+pub use backend_contract::SupportedModelTuple;
 #[allow(unused_imports)]
-pub use max_output_tokens_types::Usage;
-mod event_sender_types;
+pub use backend_contract::Usage;
+mod generation_stream;
 #[allow(unused_imports)]
-use event_sender_types::EventSender;
+use generation_stream::EventSender;
 #[allow(unused_imports)]
-pub use event_sender_types::GenerationStream;
+pub use generation_stream::GenerationStream;
 #[allow(unused_imports)]
-pub use event_sender_types::StreamError;
+pub use generation_stream::StreamError;
 
 mod backend_identity;

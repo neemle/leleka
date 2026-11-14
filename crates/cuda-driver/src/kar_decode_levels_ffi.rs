@@ -1,4 +1,4 @@
-// Included into `ffi::enabled` (see ffi.rs) so it sees `Api`'s private fields
+// Included into `ffi::driver_backed` (see ffi.rs) so it sees `Api`'s private fields
 // and the module-level imports. Linux 64-bit with the `cuda-driver` feature
 // only. Closed ABI for the KAR level-decode program: the PTX is a pinned,
 // compiled-in asset, entry names are fixed constants, and a caller can only

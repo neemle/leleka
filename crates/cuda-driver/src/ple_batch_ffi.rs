@@ -87,9 +87,9 @@ impl ClusterShape {
 }
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-mod enabled;
+mod driver_backed;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub(crate) use enabled::{Blas, KernelModule};
+pub(crate) use driver_backed::{Blas, KernelModule};
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),

@@ -114,8 +114,8 @@ mod gdn_stages;
 mod hits_combine;
 #[path = "original_verify_window_ops/original_verifier.rs"]
 mod original_verifier;
-#[path = "original_verify_window_ops/original_verify_window_ops_methods.rs"]
-mod original_verify_window_ops_methods;
+#[path = "original_verify_window_ops/window_launches.rs"]
+mod window_launches;
 #[path = "original_verify_window_ops/qsa_prelude_ops.rs"]
 mod qsa_prelude_ops;
 #[path = "original_verify_window_ops/side_qsa_branches.rs"]

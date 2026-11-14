@@ -268,9 +268,9 @@ mod extents_tests;
 #[path = "kar/row_read_tests.rs"]
 mod row_read_tests;
 
-mod kar_error_display_error;
+mod inspection;
 #[allow(unused_imports)]
-pub use kar_error_display_error::*;
+pub use inspection::*;
 mod decode_record_range;
 #[allow(unused_imports)]
 pub use decode_record_range::*;

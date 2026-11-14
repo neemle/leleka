@@ -197,9 +197,9 @@ mod tests;
 mod governor_config;
 #[allow(unused_imports)]
 pub use governor_config::*;
-mod governor_methods;
+mod operations;
 #[allow(unused_imports)]
-pub use governor_methods::*;
-mod sampler_guard_drop;
+pub use operations::*;
+mod sampler_guard;
 #[allow(unused_imports)]
-pub use sampler_guard_drop::*;
+pub use sampler_guard::*;

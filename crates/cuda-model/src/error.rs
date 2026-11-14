@@ -1,4 +1,4 @@
-//! The error type of the CUDA driver crate. Its messages live in `error_display.rs`.
+//! The error type of the CUDA driver crate. Its messages live in `error_messages.rs`.
 
 /// Errors retain CUDA operation names/codes and any subsequent cleanup errors.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -98,10 +98,10 @@ impl Copy2D {
     }
 }
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "mtp_original_full_ffi/enabled.rs"]
-mod enabled;
+#[path = "mtp_original_full_ffi/driver_backed.rs"]
+mod driver_backed;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub(crate) use enabled::Module;
+pub(crate) use driver_backed::Module;
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),

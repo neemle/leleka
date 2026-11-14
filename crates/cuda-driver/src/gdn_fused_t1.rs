@@ -326,8 +326,8 @@ use pinned::linear;
 use pinned::pinned;
 #[path = "gdn_fused_t1/gdn_fused_prefix.rs"]
 mod gdn_fused_prefix;
-#[path = "gdn_fused_t1/gdn_fused_t1_methods.rs"]
-mod gdn_fused_t1_methods;
+#[path = "gdn_fused_t1/gdn_fused_t1_lifecycle.rs"]
+mod gdn_fused_t1_lifecycle;
 #[path = "gdn_fused_t1/words.rs"]
 mod words;
 #[allow(unused_imports)]

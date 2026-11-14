@@ -86,10 +86,10 @@ pub(super) struct ChunkStream {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-#[path = "mmq_original_chunk_stream/core.rs"]
-mod core;
+#[path = "mmq_original_chunk_stream/chunk_issuing.rs"]
+mod chunk_issuing;
 #[allow(unused_imports)]
-pub(crate) use core::prefetch_point;
+pub(crate) use chunk_issuing::prefetch_point;
 #[path = "mmq_original_chunk_stream/chunk_stream.rs"]
 mod chunk_stream;
 pub(crate) use chunk_stream::CoreParts;

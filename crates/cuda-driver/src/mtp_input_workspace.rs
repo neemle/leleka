@@ -92,7 +92,7 @@ mod gpu;
 mod mtp_input_completion;
 #[path = "mtp_input_workspace/mtp_input_prefix.rs"]
 mod mtp_input_prefix;
-#[path = "mtp_input_workspace/mtp_input_workspace_methods.rs"]
-mod mtp_input_workspace_methods;
+#[path = "mtp_input_workspace/mtp_input_workspace_lifecycle.rs"]
+mod mtp_input_workspace_lifecycle;
 #[allow(unused_imports)]
-use mtp_input_workspace_methods::staging;
+use mtp_input_workspace_lifecycle::staging;

@@ -248,9 +248,9 @@ pub use expert_source_bank::ProvisionalExpertSource;
 mod file_expert_source;
 pub use file_expert_source::{FileExpertExtent, FileExpertSourceLease};
 
-mod binding_error_display_error;
+mod binding_topology;
 #[allow(unused_imports)]
-pub use binding_error_display_error::*;
+pub use binding_topology::*;
 mod qwen4_exp_artifact;
 #[allow(unused_imports)]
 pub use qwen4_exp_artifact::*;

@@ -30,21 +30,21 @@ use u16::iq3_multi_fast;
 use u16::u16;
 #[allow(unused_imports)]
 use u16::u32;
-mod dot_multi512_impl;
+mod dot_multi512;
 #[allow(unused_imports)]
-use dot_multi512_impl::dot_multi512_impl;
+use dot_multi512::dot_multi512_impl;
 #[allow(unused_imports)]
-pub(super) use dot_multi512_impl::dot_single;
+pub(super) use dot_multi512::dot_single;
 #[allow(unused_imports)]
-use dot_multi512_impl::dot_single_generic;
+use dot_multi512::dot_single_generic;
 #[allow(unused_imports)]
-use dot_multi512_impl::dot_single_iq3;
+use dot_multi512::dot_single_iq3;
 #[allow(unused_imports)]
-use dot_multi512_impl::iq3_single_fast;
+use dot_multi512::iq3_single_fast;
 #[allow(unused_imports)]
-pub(super) use dot_multi512_impl::iq4nl;
+pub(super) use dot_multi512::iq4nl;
 #[allow(unused_imports)]
-use dot_multi512_impl::iq4xs;
+use dot_multi512::iq4xs;
 mod iq4nl_n;
 #[allow(unused_imports)]
 use iq4nl_n::iq4nl_n;

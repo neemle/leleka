@@ -52,12 +52,12 @@ mod pcie_copy_smoke;
 #[path = "original_verify_gpu_plan/tests.rs"]
 mod tests;
 
-#[path = "original_verify_gpu_plan/original_verify_gpu_plan_methods.rs"]
-mod original_verify_gpu_plan_methods;
+#[path = "original_verify_gpu_plan/original_verify_gpu_plan_encoding.rs"]
+mod original_verify_gpu_plan_encoding;
 #[allow(unused_imports)]
-use original_verify_gpu_plan_methods::span_layer;
+use original_verify_gpu_plan_encoding::span_layer;
 #[allow(unused_imports)]
-pub(crate) use original_verify_gpu_plan_methods::{PlanEntryShape, encode_plan_block};
+pub(crate) use original_verify_gpu_plan_encoding::{PlanEntryShape, encode_plan_block};
 #[path = "original_verify_gpu_plan/cpu_sink_publish_gpu_plan.rs"]
 mod cpu_sink_publish_gpu_plan;
 #[path = "original_verify_gpu_plan/plan_phases.rs"]

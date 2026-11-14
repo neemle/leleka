@@ -109,9 +109,9 @@ mod gdn_native_abi;
 pub(crate) use gdn_native_abi::{GdnPrefillArguments, KernelArg};
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-mod enabled;
+mod driver_backed;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub(crate) use enabled::{Api, KarArgument, KarLevelsArgs};
+pub(crate) use driver_backed::{Api, KarArgument, KarLevelsArgs};
 
 #[cfg(not(all(
     feature = "cuda-driver",

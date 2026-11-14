@@ -20,7 +20,7 @@ pub mod command_profile;
 pub mod device_arena;
 pub mod draft_check_batch;
 mod error;
-mod error_display;
+mod error_messages;
 pub mod host_profile;
 pub mod mmq_original_prefill_misc;
 pub mod native_flash_attn;

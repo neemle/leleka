@@ -108,9 +108,9 @@ pub struct CvecTables {
 #[cfg(test)]
 mod tests;
 
-mod cvec_error_display_error;
+mod gguf_cursor;
 #[allow(unused_imports)]
-pub use cvec_error_display_error::*;
+pub use gguf_cursor::*;
 mod load_control_vectors;
 #[allow(unused_imports)]
 pub use load_control_vectors::*;

@@ -114,9 +114,9 @@ pub const MAX_SWIGLU_VALUES: u64 = 1 << 20;
 #[path = "../tests/kar_kernel_model/mod.rs"]
 mod tests;
 
-mod kernel_model_error_display_error;
+mod window_plan;
 #[allow(unused_imports)]
-pub use kernel_model_error_display_error::*;
+pub use window_plan::*;
 mod decode_params_valid;
 #[allow(unused_imports)]
 pub use decode_params_valid::*;

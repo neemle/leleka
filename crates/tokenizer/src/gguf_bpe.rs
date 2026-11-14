@@ -75,12 +75,12 @@ pub struct Utf8Stream {
 mod tests;
 
 mod build;
-mod tokenizer_error_display_error;
+mod error_messages;
 #[allow(unused_imports)]
-pub use tokenizer_error_display_error::*;
-mod gguf_bpe_methods;
+pub use error_messages::*;
+mod codec;
 #[allow(unused_imports)]
-pub use gguf_bpe_methods::*;
+pub use codec::*;
 mod symbols;
 mod utf8_stream;
 #[allow(unused_imports)]

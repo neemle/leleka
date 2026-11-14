@@ -260,8 +260,8 @@ pub struct MoeCombineInputs<'lease> {
 
 #[path = "moe_prefill_batch/moe_batch_prefix.rs"]
 mod moe_batch_prefix;
-#[path = "moe_prefill_batch/moe_prefill_batch_methods.rs"]
-mod moe_prefill_batch_methods;
+#[path = "moe_prefill_batch/moe_prefill_batch_lifecycle.rs"]
+mod moe_prefill_batch_lifecycle;
 #[path = "moe_prefill_batch/words.rs"]
 mod words;
 #[allow(unused_imports)]
