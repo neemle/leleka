@@ -30,6 +30,15 @@ PLATFORM_CFG = re.compile(
     r"cfg\([^\n]*(windows|macos|miri|target_feature|not\((?:target_|windows|unix|miri)"
     r"|target_os\s*=\s*\"(?!linux)|target_arch\s*=\s*\"(?!x86_64))"
 )
+# the gate every driver module shares: it holds on both build hosts, so it does not make a file platform-specific
+COMMON_GATE = re.compile(r'any\(\s*target_os\s*=\s*"linux"\s*,\s*target_os\s*=\s*"windows"\s*\)')
+
+
+def is_platform(text):
+    """True when `text` has a cfg that differs between Linux and Windows or between CPU architectures."""
+    return bool(PLATFORM_CFG.search(COMMON_GATE.sub("", text)))
+
+
 WIDTH = 120
 RUSTFMT = shutil.which("rustfmt") or "rustfmt"
 WORK = pathlib.Path(tempfile.gettempdir()) / "explicit-imports"
@@ -281,7 +290,7 @@ class Plan:
     def skip_reason(self, f):
         mod = self.crate.by_file[f]
         decl = mod.parent.decl_attrs.get(mod.name, "")
-        if PLATFORM_CFG.search(decl) or PLATFORM_CFG.search(self.texts[f]):
+        if is_platform(decl) or is_platform(self.texts[f]):
             if not self.platform_residual:
                 return "platform cfg"
             self.platform_files.add(f)
@@ -381,11 +390,11 @@ class Plan:
         decl = mod.parent.decl_attrs.get(mod.name, "") if mod.parent else ""
         stripped = strip_code(self.texts[f], True)
         out = set()
-        if PLATFORM_CFG.search(decl):
+        if is_platform(decl):
             out = set(re.findall(IDENT, stripped))
         for m in re.finditer(r"#\[cfg\(", stripped):
             end = _attribute_end(stripped, m.start())
-            if not PLATFORM_CFG.search(stripped[m.start() : end]):
+            if not is_platform(stripped[m.start() : end]):
                 continue
             j = end
             while j < len(stripped):
