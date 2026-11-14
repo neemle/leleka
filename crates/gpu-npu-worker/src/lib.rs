@@ -126,6 +126,7 @@ impl LayerCache for SecondPart<'_> {
         self.cache.capacity()
     }
     fn prefix(&self, layer: usize, to: usize) -> Result<(Vec<u16>, Vec<u16>), ModelError> {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         self.handoff.wait_for(layer)?;
         self.waited_ns
@@ -221,7 +222,7 @@ impl GpuNpuPrefill {
     fn run(
         &mut self,
         job: PrefillJob,
-        mut progress: &mut dyn FnMut(f64) -> bool,
+        mut progress: &mut (impl FnMut(f64) -> bool + ?Sized),
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let PrefillJob { model, cache, span, all_hidden } = job;
         let PrefillSpan { tokens, pos0 } = span;

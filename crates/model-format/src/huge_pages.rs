@@ -326,6 +326,7 @@ mod linux {
         let mut text = line("after fill", &before);
         let aligned: u64 = thp_ranges().iter().map(|r| r.1 as u64).sum();
         if before.thp_bytes < aligned {
+            // Measurement timer, not decision logic (instant-now exception in architecture.json).
             let t = std::time::Instant::now();
             let (failed, last_error) = collapse(&thp_ranges());
             let after = coverage().unwrap_or(before);

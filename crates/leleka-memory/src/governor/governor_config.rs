@@ -124,7 +124,11 @@ impl GovernorConfig {
 
     /// Defaults for the host, then the `LELEKA_MEMORY_*` overrides. An unparsable override is an error naming the
     /// variable (a typo must not silently keep the default of a safety setting).
-    pub fn from_env(mem_total: u64, laptop: bool, env: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+    pub fn from_env(
+        mem_total: u64,
+        laptop: bool,
+        env: &(impl Fn(&str) -> Option<String> + ?Sized),
+    ) -> Result<Self, String> {
         let mut cfg = Self::new(Policy::for_host(mem_total, laptop));
         cfg.policy.apply_env_floors(env)?;
         cfg.policy.apply_env_psi(env)?;

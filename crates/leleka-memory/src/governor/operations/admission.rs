@@ -3,7 +3,7 @@
 //! A file of its own: the per-request half of the governor, apart from its setup and its report.
 
 use super::{
-    Admission, Governor, HostFacts, Level, LockReport, NONE, OnceLock, Ordering, ProcSource, Refusal, Refuse,
+    Admission, Governor, HostFacts, Level, LockReport, NONE, Ordering, ProcSource, Refusal, Refuse,
     RequestShape, ShedDirective, WORKING_SET_TRIM_EVERY, gib, lock,
 };
 
@@ -84,11 +84,7 @@ impl Governor {
 
     /// A/B inside one engine (bring-up): no trim while the file named by LELEKA_NO_TRIM_FILE exists.
     fn trim_disabled() -> bool {
-        static NO_TRIM_FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
-        NO_TRIM_FILE
-            .get_or_init(crate::settings::no_trim_file)
-            .as_ref()
-            .is_some_and(|f| f.exists())
+        crate::settings::no_trim_file().is_some_and(|f| f.exists())
     }
 
     pub(in super::super) fn relieve_working_set_below(&self, facts: HostFacts, threshold: u64) -> HostFacts {

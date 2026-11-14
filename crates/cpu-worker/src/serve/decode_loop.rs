@@ -54,6 +54,7 @@ impl Speculation {
             self.abandon_pending(decoder, times);
         }
         self.logits = None;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let lap = Instant::now();
         let mut drafts = self.drafter.draft(&self.history);
         times.draft += lap.elapsed();

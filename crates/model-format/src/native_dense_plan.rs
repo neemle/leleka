@@ -315,7 +315,7 @@ fn matrix_compatible(tensor: &TensorRow, reference: &Canonical) -> bool {
 /// Everything `NativeDense::load` does before its first `cudaMalloc`, in the Original's order and with its messages.
 pub fn plan_load(
     shards: &[ShardInfo],
-    canonical: &dyn Fn(&str) -> Option<Canonical>,
+    canonical: &(impl Fn(&str) -> Option<Canonical> + ?Sized),
     include_ple_key: bool,
 ) -> Result<DensePlan, String> {
     if shards.is_empty() {

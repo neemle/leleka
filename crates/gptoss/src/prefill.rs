@@ -50,7 +50,7 @@ impl Model {
         &self,
         state: &mut State,
         prompt: &[u32],
-        progress: &mut dyn FnMut(usize, usize) -> bool,
+        progress: &mut (impl FnMut(usize, usize) -> bool + ?Sized),
     ) -> Result<Option<Reuse>, ModelError> {
         let reused = Self::reusable_prefix(state, prompt)?;
         state.truncate(reused);
@@ -81,7 +81,7 @@ impl Model {
         state: &mut State,
         prompt: &[u32],
         accelerate: PrefillOffload<A>,
-        progress: &mut dyn FnMut(usize, usize) -> bool,
+        progress: &mut (impl FnMut(usize, usize) -> bool + ?Sized),
     ) -> Result<Option<Reuse>, ModelError> {
         let PrefillOffload { accelerator, min_tokens } = accelerate;
         let reused = Self::reusable_prefix(state, prompt)?;

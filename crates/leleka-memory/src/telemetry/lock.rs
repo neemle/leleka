@@ -244,7 +244,7 @@ pub fn parse_stat_cpu(text: &str) -> Option<(u64, u64)> {
     Some((total.saturating_sub(idle), total))
 }
 
-pub fn read_cpu(src: &dyn ProcSource) -> Option<CpuReading> {
+pub fn read_cpu(src: &(impl ProcSource + ?Sized)) -> Option<CpuReading> {
     let process_ticks = parse_self_stat_ticks(&src.read("/proc/self/stat").ok()?)?;
     let (system_busy, system_total) = parse_stat_cpu(&src.read("/proc/stat").ok()?)?;
     Some(CpuReading { process_ticks, system_busy, system_total })

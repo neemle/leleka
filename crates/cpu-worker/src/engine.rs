@@ -174,6 +174,7 @@ pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
     let stop_tokens = stop_tokens_of(&tokenizer)?;
     let mapping = Mapping::open(options.model).map_err(|e| format!("cannot map the model: {e}"))?;
     if options.warm {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         let checksum = mapping.touch_pages();
         eprintln!(
@@ -242,7 +243,7 @@ impl Decoder for GptOssEngine {
     fn prefill(
         &mut self,
         prompt: &[u32],
-        progress: &mut dyn FnMut(usize, usize) -> bool,
+        progress: &mut (impl FnMut(usize, usize) -> bool + ?Sized),
     ) -> Result<Option<usize>, String> {
         self.select_slot(prompt);
         let state = &mut self.slots[self.active].state;

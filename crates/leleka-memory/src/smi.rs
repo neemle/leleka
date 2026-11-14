@@ -97,7 +97,7 @@ fn spawn_query(binary: &std::path::Path, index: u32) -> Option<std::process::Chi
 pub fn query(binary: &std::path::Path, index: u32) -> Option<GpuSample> {
     let mut child = spawn_query(binary, index)?;
     let mut stdout = child.stdout.take()?;
-    let started = Instant::now();
+    let started = SystemClock.now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {

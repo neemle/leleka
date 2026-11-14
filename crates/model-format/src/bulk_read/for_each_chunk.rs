@@ -14,6 +14,7 @@ pub fn for_each_chunk<F>(file: &File, start: u64, len: u64, plan: Plan, sink: F)
 where
     F: Fn(u64, &[u8]) -> io::Result<()> + Sync,
 {
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let began = Instant::now();
     let file_len = span_file_len(file, start, len)?;
     let chunk = (plan.chunk.max(ALIGN) / ALIGN * ALIGN) as u64;

@@ -101,6 +101,7 @@ fn read_warm(
         COLD_SKIP.fetch_sub(1, Ordering::Relaxed);
         return Ok(false);
     }
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let started = std::time::Instant::now();
     read_rows_chunk(first, parts, &rows[..1], &mut packets[..1])?;
     if started.elapsed().as_nanos() <= WARM_ROW_NS {
