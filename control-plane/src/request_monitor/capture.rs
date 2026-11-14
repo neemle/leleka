@@ -1,7 +1,8 @@
 //! The request monitor: ring of records, the response tap that fills a record, and capture of a request.
 
+use leleka_obs::time::{Clock as _, SystemClock};
 use super::{
-    Arc, BODY_LIMIT, Body, Bytes, Context, HeaderValue, Instant, IntoResponse, LINE_LIMIT, Mutex, Next, Pin, Poll,
+    Arc, BODY_LIMIT, Body, Bytes, Context, HeaderValue, IntoResponse, LINE_LIMIT, Mutex, Next, Pin, Poll,
     RESPONSE_LIMIT, RETENTION, Record, Request, RequestMonitor, Response, Shared, State, StatusCode, Stream, Tap,
     Value, VecDeque, clipped, header, json, now_unix,
 };
@@ -50,7 +51,7 @@ fn queued_record(path: &str, request: &Value, (input, input_truncated): (String,
         response_truncated: false,
         wallclock_s: None,
         finished_at: None,
-        clock: Instant::now(),
+        clock: SystemClock.now(),
     }
 }
 

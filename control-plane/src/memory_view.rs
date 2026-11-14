@@ -8,6 +8,7 @@
 
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use leleka_obs::time::{AnyClock, Clock};
 use std::time::{Duration, Instant};
 
 use axum::{
@@ -50,6 +51,7 @@ pub struct MemoryView {
     /// A minute of the headline telemetry series (`GET /metrics` `history`).
     series: crate::hardware_view::Series,
     gated: AtomicU64,
+    clock: AnyClock,
 }
 
 impl MemoryView {
@@ -59,7 +61,7 @@ impl MemoryView {
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
             .filter(Value::is_object);
         if let Ok(mut latest) = self.latest.write() {
-            *latest = value.map(|value| (value, Instant::now()));
+            *latest = value.map(|value| (value, self.clock.now()));
         }
     }
 
@@ -72,7 +74,7 @@ impl MemoryView {
             self.series.push(&crate::hardware_view::hardware_now(value));
         }
         if let Ok(mut latest) = self.telemetry.write() {
-            *latest = value.map(|value| (value, Instant::now()));
+            *latest = value.map(|value| (value, self.clock.now()));
         }
     }
 
@@ -95,13 +97,13 @@ impl MemoryView {
     pub fn brief(&self) -> Option<Brief> {
         let telemetry = self.telemetry.read().ok()?;
         let (document, at) = telemetry.as_ref()?;
-        if at.elapsed() > FRESH_FOR {
+        if self.clock.since(*at) > FRESH_FOR {
             return None;
         }
         let gate = self.latest.read().ok().and_then(|latest| {
             latest
                 .as_ref()
-                .filter(|(_, at)| at.elapsed() <= FRESH_FOR)
+                .filter(|(_, at)| self.clock.since(*at) <= FRESH_FOR)
                 .and_then(|(report, _)| report["gate"]["level"].as_str().map(str::to_owned))
         });
         Some(Brief {
@@ -120,9 +122,9 @@ impl MemoryView {
             return Value::Null;
         };
         match latest.as_ref() {
-            Some((value, at)) if at.elapsed() <= FRESH_FOR => {
+            Some((value, at)) if self.clock.since(*at) <= FRESH_FOR => {
                 let mut value = value.clone();
-                value["age_ms"] = json!(at.elapsed().as_millis() as u64);
+                value["age_ms"] = json!(self.clock.since(*at).as_millis() as u64);
                 value
             }
             _ => Value::Null,
@@ -137,7 +139,7 @@ impl MemoryView {
         match latest.as_ref() {
             Some((value, at)) => {
                 let mut value = value.clone();
-                value["age_ms"] = json!(at.elapsed().as_millis() as u64);
+                value["age_ms"] = json!(self.clock.since(*at).as_millis() as u64);
                 value["gate_rejections"] = json!(self.gated.load(Ordering::Relaxed));
                 value
             }
@@ -149,7 +151,7 @@ impl MemoryView {
     pub fn closed(&self) -> Option<Closed> {
         let latest = self.latest.read().ok()?;
         let (report, at) = latest.as_ref()?;
-        if at.elapsed() > FRESH_FOR || report["gate"]["level"] != "reject" {
+        if self.clock.since(*at) > FRESH_FOR || report["gate"]["level"] != "reject" {
             return None;
         }
         self.gated.fetch_add(1, Ordering::Relaxed);

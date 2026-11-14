@@ -2,6 +2,7 @@
 //! refused reconfigure) and the gate before a reload; also the methods of `GenerationResult` and the defaults of
 //! `WorkerStatus` and `WorkerConfig`.
 
+use crate::{adapters::SystemClock, ports::Clock};
 use super::{
     Arc, BeforeLoad, Command, Control, Duration, Event, GenerationCommand, GenerationResult, LoadError, LoadReply,
     OsString, RwLock, Stdio, Wake, WorkerConfig, WorkerState, WorkerStatus, mpsc, oneshot, run_supervised, timeout,
@@ -182,10 +183,10 @@ async fn run_before_load(before: &BeforeLoad) {
 
 /// The free-VRAM gate: memory another process just gave back can take a moment.
 async fn check_free_vram(config: &WorkerConfig) -> Result<(), LoadError> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let deadline = SystemClock.now() + Duration::from_secs(15);
     let mut free = crate::cuda_memory::free_mib(config.cuda_memory.as_ref()).await;
     while free.is_some_and(|f| f < config.min_free_vram_mib)
-        && tokio::time::Instant::now() < deadline
+        && SystemClock.now() < deadline
     {
         tokio::time::sleep(Duration::from_millis(500)).await;
         free = crate::cuda_memory::free_mib(config.cuda_memory.as_ref()).await;

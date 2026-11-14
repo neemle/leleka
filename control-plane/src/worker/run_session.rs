@@ -1,5 +1,6 @@
 //! One engine process from spawn to exit: start, wait for READY, then serve requests and control messages.
 
+use crate::{adapters::SystemClock, ports::Clock};
 use super::engine_io::{EngineLines, EnginePipes, generate_within_deadline, spawn_engine};
 use super::{
     AsyncBufReadExt, BufReader, Child, ChildStdin, Control, Duration, GenerationCommand, LoadReply, RwLock,
@@ -193,7 +194,7 @@ impl Session<'_> {
             return Err(self.startup_failed().await);
         };
         update(self.status, WorkerState::Ready, Some(max_context)).await;
-        self.status.write().await.last_activity = Some(tokio::time::Instant::now());
+        self.status.write().await.last_activity = Some(SystemClock.now());
         for reply in self.waiting.drain(..) {
             let _ = reply.send(Ok(()));
         }
@@ -360,7 +361,7 @@ impl Session<'_> {
             }
             return Some(SessionExit::RuntimeFailed);
         }
-        self.status.write().await.last_activity = Some(tokio::time::Instant::now());
+        self.status.write().await.last_activity = Some(SystemClock.now());
         None
     }
 }

@@ -5,6 +5,7 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+use leleka_obs::time::{Clock as _, SystemClock};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -255,7 +256,7 @@ impl GenerationMetrics {
 
     pub fn start(&mut self) {
         self.started = self.started.saturating_add(1);
-        self.active_since = Some(Instant::now());
+        self.active_since = Some(SystemClock.now());
         self.started_wall = Some(SystemTime::now());
     }
 

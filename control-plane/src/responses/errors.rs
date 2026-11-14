@@ -72,6 +72,5 @@ pub(super) fn log_generation_failure(message: &str) {
 }
 
 pub(super) fn debug_failed_output() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("STRATA_DEBUG_FAILED_OUTPUT").is_some_and(|v| v == "1"))
+    crate::env_settings::debug_failed_output()
 }
