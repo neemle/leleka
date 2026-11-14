@@ -216,7 +216,7 @@ context growth, prefill cost against context, slowest requests with causes, idea
 replay are private: `rnr5090:~/work/codex-e2e/capture/{943b-codex-ttt,945-codex-crm}/`.
 
 **Replay.** Both sessions were captured by the engine (`LELEKA_CAPTURE_DIR`: prompt ids and generated ids of every completed request, plus sampling fields) and are replayable offline by the ignored test
-`original_serve_replay_smoke` (`crates/engine-qwen35-cuda/src/backend_original_serve_replay.rs`; greedy, recorded output length as the budget, one stack, requests in order, so the conversation or prefix cache
+`original_serve_replay_smoke` (`crates/engine-qwen35-cuda/src/backend/original_serve_replay.rs`; greedy, recorded output length as the budget, one stack, requests in order, so the conversation or prefix cache
 behaves as in the live session). Job `947-e2e-replay.sh` (template `scripts/e2e/codex/jobs/`) replays 943b with the conversation cache and 945 with `LELEKA_REPLAY_PREFIX_MIB=auto`; its logs go to
 `rnr5090:~/work/leleka-e2e/runs/947-replay/{ttt,crm}.log` (`REPLAY #n ...` per request, `REPLAY SUMMARY weighted_decode_tok_s=...`). **It had not run when this was written**: the serial queue was held by a long
 ledger job (9003, running more than three hours), so there is no replay number in this report; the live numbers above are the baseline to compare it with. The adaptive-spec and decode-parity agents were told

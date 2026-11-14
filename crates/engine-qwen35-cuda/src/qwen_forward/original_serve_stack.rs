@@ -75,12 +75,10 @@ macro_rules! staged {
     }};
 }
 
-#[path = "original_serve_conversation.rs"]
 mod conversation;
 pub(crate) use conversation::{ConversationConfig, TURN_TOKEN};
 use conversation::{ResumeDevice, ServeConversation};
 
-#[path = "original_serve_prefix.rs"]
 mod prefix;
 use crate::prefix_cache::{ByteSize, PrefixMatch, PrefixSummary};
 use leleka_obs::time::{AnyClock, Clock};

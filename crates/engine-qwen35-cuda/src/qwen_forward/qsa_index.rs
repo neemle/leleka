@@ -13,16 +13,12 @@ use leleka_cuda_driver::{
     Q5KProjectionShape, Q6KProjectionShape,
 };
 use std::{cell::Cell, rc::Rc};
-#[path = "qsa_index_resident.rs"]
 mod index_resident;
 pub(super) use index_resident::QsaIndexKeyCache;
-#[path = "qsa_selected_cache.rs"]
 mod selected_cache;
 pub(super) use selected_cache::{QsaAttendBuffers, QsaSelectedCache};
-#[path = "qsa_input_scratch.rs"]
 mod input_scratch;
 pub(super) use input_scratch::{QsaInputLease, QsaInputScratch};
-#[path = "qsa_directory.rs"]
 mod directory;
 use directory::Directory;
 const Q: usize = 6144;
@@ -87,7 +83,6 @@ enum Norm {
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "qsa_input_reuse_gpu.rs"]
 mod input_reuse_gpu_tests;
 #[cfg(test)]
 mod tests {
@@ -246,12 +241,10 @@ pub(crate) mod combined_qsa_observer {
 
 // Selected mode17 canonical INT8 state; default halfword state stays separate.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "qsa_native_state.rs"]
 mod native_state;
 
 // Genuine device prompt producer; old scalar/default/reference paths unchanged.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "qsa_prompt_device.rs"]
 pub(in crate::qwen_forward) mod prompt_device;
 
 mod context;

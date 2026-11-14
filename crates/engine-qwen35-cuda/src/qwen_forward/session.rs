@@ -16,20 +16,16 @@ use std::{rc::Rc, thread::ThreadId};
 
 const STATE_CAPACITY: usize = 48;
 
-#[path = "session_checkpoint.rs"]
 mod checkpoint;
 pub(in crate::qwen_forward) use checkpoint::TargetStepOrigin;
 
-#[path = "session_chunk.rs"]
 pub(in crate::qwen_forward) mod chunk;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "session_original_prompt.rs"]
 pub(in crate::qwen_forward) mod original_prompt;
 
 // Publication of a verified Original window (the native verifier's accepted-prefix commit).
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "session_original_verified.rs"]
 pub(in crate::qwen_forward) mod original_verified;
 
 /// A transaction exclusively borrows its session. Dropping it is rollback:

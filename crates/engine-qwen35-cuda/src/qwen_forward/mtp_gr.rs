@@ -16,7 +16,6 @@ use super::{
 use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::Context;
 use std::{cell::Cell, rc::Rc};
-#[path = "mtp_final_transport.rs"]
 mod mtp_final_transport;
 
 const N: usize = 2560;

@@ -10,9 +10,7 @@ use super::{
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec};
 use std::{cell::Cell, rc::Rc};
-#[path = "mtp_kv_only.rs"]
 mod kv_only;
-#[path = "mtp_state.rs"]
 mod state;
 pub(super) use kv_only::produce_chunk_kv_only;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

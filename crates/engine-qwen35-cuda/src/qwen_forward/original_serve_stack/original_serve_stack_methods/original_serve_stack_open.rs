@@ -13,7 +13,6 @@ use super::{
     prefill_layout_options, report_kernel_selection, serve_policies, share_rt_dense_roles, vram_note,
 };
 
-#[path = "original_serve_stack_open/open_phases.rs"]
 mod open_phases;
 use open_phases::{OpenCtx, load_buffers, load_core, open_tier};
 mod assemble;

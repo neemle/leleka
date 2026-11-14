@@ -274,7 +274,6 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | cpu-probes | native-cpu-expert --test cpu_pool_probe | `cpu_pool_runs_every_expert_format_pair` | device | (ignore only) | - |
 | cpu-probes | native-cpu-expert --test cpu_service_bench | `cpu_service_bench` | device | (ignore only) | - |
 | cpu-probes | engine-core lib | `twelve_sessions_growing_to_180k_tokens_stay_inside_the_budget_and_the_lookup_stays_fast` | device | (ignore only) | - |
-| cpu-probes | engine-qwen35-cuda lib | `scan_against_queue_on_a_full_cache` | device | (ignore only) | - |
 | cpu-probes | engine-qwen35-cuda lib | `choose_swaps_timing` | device | (ignore only) | - |
 | dispatch | cuda-driver lib | `original_first_gdn_full_products_exact_and_whole_owner_guards` | device | LELEKA_STRA169_RUN_GDN_PRODUCTS=yes | - |
 | dispatch | cuda-driver lib | `original_first_queued_gr_read_exact_and_status_reset` | device | LELEKA_STRA169_RUN_QUEUED_GR=yes | - |
@@ -287,59 +286,80 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | gr | cuda-driver lib | `installed_gr_read_guard_matches_all_stage_bits_and_first_nonfinite` | device | LELEKA_STRA169_RUN_GR_DEVICE_GUARD=yes | - |
 | gr | cuda-driver lib | `original_first_t1_t2_t3_gr_batch_injection_overwrite_refusal_and_cleanup` | device | LELEKA_STRA172_RUN_GR_BATCH_INJECT_WORKSPACE=yes | - |
 | gr | cuda-driver lib | `original_first_microbank_read_inject_ffn_all_rows_bits_and_cleanup` | device | LELEKA_STRA169_RUN_GR_MICROBATCH=yes | - |
+| misc-device | cuda-driver lib | `a_released_owner_leaves_the_memory_to_the_last_holder` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
+| misc-device | cuda-driver lib | `a_handle_to_a_slab_range_keeps_the_slab_alive_after_the_allocator_released_it` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
+| misc-device | cuda-driver lib | `the_batched_guard_leaves_the_status_words_of_the_separate_launches` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `mapped_table_alias_reads_the_host_bytes_and_costs_no_device_memory` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `native_embed_table_alias_reads_the_same_bytes_and_costs_no_device_memory` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `gdn_recurrence_equals_the_original_bit_for_bit` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `gdn_recurrence_kh_equals_the_original_bit_for_bit` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `gdn_stage_kernels_equal_the_originals_bit_for_bit` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `gdn_tensor_core_scan_stays_within_the_gate_of_the_sequential_recurrence` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `gdn_tensor_core_scan_timing_against_the_kh_recurrence` | device | (ignore only) | - |
+| misc-device | cuda-driver lib | `gr_fused_guards_equal_the_separate_guard_kernels_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
+| misc-device | cuda-driver lib | `gr_kernels_run_near_their_traffic_floor_at_chunk_size` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
+| misc-device | cuda-driver lib | `original_first_selected_kv_bytes_attention_reorder_refusals_cleanup` | device | LELEKA_STRA172_RUN_QSA_SELECTED_KV=yes | - |
+| misc-device | cuda-driver lib | `refill_batch_copy_gpu_slots_equal_per_copy` | device | (ignore only) | - |
+| misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_00_sealed_asset_report` | device | (ignore only) | - |
+| misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_01_device_limits` | device | (ignore only) | - |
+| misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_10_lazy_constructors` | device | (ignore only) | - |
+| misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_20_prefill_arena` | device | (ignore only) | - |
+| misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_30_synthetic_mtp_full_owner` | device | (ignore only) | - |
+| misc-device | cuda-driver --test preflight_00_sealed_asset_report | `preflight_40_synthetic_verifier_record_all` | device | (ignore only) | - |
+| misc-device | deploy lib | `pinned_sources_serve_the_pinned_table` | device | (ignore only) | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_combined_kar_mtp_retained_three_plus_two_matches_full_reference_five` | device | LELEKA_STRA169_RUN_COMBINED_REUSE=yes | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_new_slowpaths_match_completed_public_output` | device | (ignore only) | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_five_public_cases_one_loaded_owner` | device | (ignore only) | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_five_public_cases_retained_qk_qsa_owner` | device | (ignore only) | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_five_public_cases_resident_owners` | device | (ignore only) | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_single_load_public_native_vs_native_down_outer256_pair` | device | (ignore only) | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_single_load_native_resident_mmq_model_numeric` | device | LELEKA_STRA169_RUN_NATIVE_RESIDENT_MMQ_MODEL=yes | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_single_load_resident_mmq_model_numeric` | device | LELEKA_STRA169_RUN_RESIDENT_MMQ_MODEL=yes | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_single_load_capture_two_combined_reuse_and_chunk_numeric` | device | LELEKA_STRA169_RUN_SINGLELOAD_PROOF=yes | - |
+| misc-device | engine-qwen35-cuda lib | `pinned_single_load_grouped_certified_chunk_numeric` | device | LELEKA_STRA169_RUN_GROUPED_CHUNK_PROOF=yes | - |
+| misc-device | engine-qwen35-cuda lib | `scan_against_queue_on_a_full_cache` | device | (ignore only) | - |
 | mock-only | cuda-driver lib | `family_quantizer_transport_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
-| mock-only | cuda-driver --test mock_driver | `isolated_cpu_elf_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
-| mock-only | cuda-driver --test mock_driver | `fixture_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
-| mock-only | cuda-driver --test projection_family_mock | `common_protocol_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 LELEKA_FAMILY_Q8_ENABLED=1 LELEKA_FAMILY_Q4K_ENABLED=1 LELEKA_FAMILY_IQ3XXS_ENABLED=1 LELEKA_FAMILY_IQ3S_ENABLED=1 LELEKA_FAMILY_IQ2S_ENABLED=1 LELEKA_FAMILY_IQ4NL_ENABLED=1 LELEKA_FAMILY_IQ4XS_ENABLED=1 LELEKA_FAMILY_Q2_ENABLED=1 | LELEKA_FAMILY_ROOT |
-| mock-only | cuda-driver --test projection_family_mock | `family_public_q8_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 LELEKA_FAMILY_Q8_ENABLED=1 LELEKA_FAMILY_Q2_ENABLED=1 | - |
+| mock-only | cuda-driver --test isolated_cpu_elf_matrix | `isolated_cpu_elf_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
+| mock-only | cuda-driver --test isolated_cpu_elf_matrix | `fixture_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
+| mock-only | cuda-driver --test common_protocol_matrix | `common_protocol_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | LELEKA_FAMILY_ROOT |
 | mock-only | cuda-driver --test q5_mock | `isolated_q5_protocol_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
 | mock-only | cuda-driver --test q5_mock | `q5_fixture_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
-| mock-only | cuda-driver --test q6_mock | `isolated_q6_protocol_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
-| mock-only | cuda-driver --test q6_mock | `q6_fixture_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
+| mock-only | cuda-driver --test isolated_q6_protocol_matrix | `isolated_q6_protocol_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
+| mock-only | cuda-driver --test q6_fixture_child | `q6_fixture_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
 | model-assets | cuda-driver lib | `actual_expert215_native_resident_gu_and_same_source_down_diagnostic` | assets | LELEKA_RUN_REAL_NATIVE_D4=yes | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver lib | `original_first_mmq_adaptive_and_distinct_fixed_profiles_exact` | assets | LELEKA_STRA169_RUN_MMQ_NUMERIC=yes | LELEKA_STRA169_MMQ_REFERENCE_DIR, LELEKA_STRA169_MMQ_REFERENCE_MANIFEST_SHA |
-| model-assets | cuda-driver lib | `original_references_resident_chain_gather_dual_native_and_guards_exact` | assets | LELEKA_STRA169_RUN_MMQ_NUMERIC=yes | LELEKA_STRA169_MMQ_REFERENCE_MANIFEST_SHA, LELEKA_STRA169_MMQ_REFERENCE_DIR |
-| model-assets | cuda-driver lib | `queued_finite_chain_and_bulk_down_packets_exact` | assets | LELEKA_STRA169_RUN_MMQ_NUMERIC=yes | LELEKA_STRA169_MMQ_REFERENCE_MANIFEST_SHA, LELEKA_STRA169_MMQ_REFERENCE_DIR |
-| model-assets | cuda-driver --test projection_family_gpu | `installed_driver_public_family_parity` | assets | LELEKA_FAMILY_REAL_GPU=1 LELEKA_CUDA_MOCK_HARNESS=yes LELEKA_FAMILY_GPU_ROOT=yes | LELEKA_FAMILY_NATIVE, LELEKA_FAMILY_QUANTIZER_PTX, LELEKA_FAMILY_MODES |
+| model-assets | cuda-driver lib | `original_references_resident_chain_gather_dual_native_and_guards_exact` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver lib | `queued_finite_chain_and_bulk_down_packets_exact` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver --test projection_family_gpu | `installed_driver_public_family_parity` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver --test family_public_q8_child | `family_public_q8_child` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver --test q5_gpu | `installed_driver_q5_native_parity` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q5_EVIDENCE, LELEKA_Q5_NATIVE_ORACLE, LELEKA_Q5_TRUSTED_PTX |
-| model-assets | cuda-driver --test q5_gpu | `installed_driver_q5_real_tensor_component` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q5_EVIDENCE, LELEKA_Q5_REAL_INPUT, LELEKA_Q5_NATIVE_ORACLE, LELEKA_Q5_TRUSTED_PTX |
+| model-assets | cuda-driver --test q5_gpu | `installed_driver_q5_real_tensor_component` | assets | LELEKA_CUDA_REAL_GPU=1 | (fixture files read via a helper; inspect before running) |
 | model-assets | cuda-driver --test q6_gpu | `installed_driver_q6_native_parity` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q6_EVIDENCE, LELEKA_Q6_NATIVE_ORACLE, LELEKA_Q6_TRUSTED_PTX |
-| model-assets | cuda-driver --test q6_gpu | `installed_driver_q6_real_tensor_component` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q6_EVIDENCE, LELEKA_Q6_REAL_INPUT, LELEKA_Q6_NATIVE_ORACLE, LELEKA_Q6_TRUSTED_PTX |
-| model-assets | deploy lib | `pinned_sources_serve_the_pinned_table` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | cuda-driver --test q6_gpu | `installed_driver_q6_real_tensor_component` | assets | LELEKA_CUDA_REAL_GPU=1 | (fixture files read via a helper; inspect before running) |
 | model-assets | deploy lib | `provisions_the_pinned_table_from_upstream` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
-| model-assets | engine-qwen35-cuda lib | `original_serve_replay_smoke` | assets | (ignore only) | LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_KAR_PROVENANCE |
-| model-assets | engine-qwen35-cuda lib | `original_serve_laptop_bench` | assets | (ignore only) | LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `original_serve_memory_smoke` | assets | LELEKA_MEM_SMOKE=yes | LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `memory_archive_guard_probe` | assets | LELEKA_MEM_SMOKE=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_KAR_PROVENANCE |
-| model-assets | engine-qwen35-cuda lib | `original_serve_prefix_cache_smoke` | assets | LELEKA_PFX_SMOKE=yes | LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample` | assets | LELEKA_ORIGINAL_SERVE_SMOKE=yes LELEKA_SMOKE_MAX_CONTEXT=yes LELEKA_SMOKE_PROMPT_CACHE=yes LELEKA_SMOKE_PROMPTS=yes LELEKA_SMOKE_MAX_NEW=yes LELEKA_SMOKE_REPEAT=yes LELEKA_SMOKE_ARMS=yes LELEKA_SMOKE_PROMPT_IDS=yes LELEKA_SMOKE_ORDER=yes LELEKA_SMOKE_MIN_P=yes LELEKA_SMOKE_CHAT=1 LELEKA_SMOKE_FORCE_DIR=yes LELEKA_SMOKE_FORCE_PASSES=yes LELEKA_SMOKE_SAMPLED=1 | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `original_serve_long_context_streamed_kv_smoke` | assets | LELEKA_ORIGINAL_SERVE_LONG_SMOKE=yes LELEKA_SMOKE_MIN_P=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `original_serve_conversation_smoke_resume_matches_a_full_read` | assets | LELEKA_ORIGINAL_SERVE_SMOKE=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
+| model-assets | engine-qwen35-cuda lib | `original_serve_laptop_bench` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `original_serve_memory_smoke` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `memory_archive_guard_probe` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `original_serve_prefix_cache_smoke` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `original_serve_replay_smoke` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `original_serve_long_context_streamed_kv_smoke` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `original_serve_conversation_smoke_resume_matches_a_full_read` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `original_serve_conversation_coverage_smoke` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
-| model-assets | engine-qwen35-cuda lib | `original_serve_ttft_sweep` | assets | (ignore only) | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_layer0_and_window_boundaries` | assets | LELEKA_STRA169_RUN_COMBINED_BOUNDARIES=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_LAYER0_DIR |
-| model-assets | engine-qwen35-cuda lib | `pinned_combined_kar_mtp_retained_three_plus_two_matches_full_reference_five` | assets | LELEKA_STRA169_RUN_COMBINED_REUSE=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_layer0_native_first_mmq_diagnostic` | assets | LELEKA_STRA169_RUN_LAYER0_MMQ_DIAGNOSTIC=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_LAYER0_DIR |
-| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_strata_adaptive_slots` | assets | LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY=yes | LELEKA_STRA169_PAIR_OUTPUT, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_EXPERT_PROFILE |
-| model-assets | engine-qwen35-cuda lib | `pinned_new_slowpaths_match_completed_public_output` | assets | LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY=yes | LELEKA_STRA169_PAIR_OUTPUT, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_EXPERT_PROFILE |
-| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_one_loaded_owner` | assets | LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY=yes | LELEKA_STRA169_PAIR_OUTPUT, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_EXPERT_PROFILE |
-| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_retained_qk_qsa_owner` | assets | LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY=yes | LELEKA_STRA169_PAIR_OUTPUT, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_EXPERT_PROFILE |
-| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_resident_owners` | assets | LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY=yes | LELEKA_STRA169_PAIR_OUTPUT, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_EXPERT_PROFILE |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_public_native_vs_native_down_outer256_pair` | assets | LELEKA_STRA169_RUN_PUBLIC_NATIVE_DOWN_PAIR=yes | LELEKA_STRA169_PAIR_OUTPUT, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_native_resident_mmq_model_numeric` | assets | LELEKA_STRA169_RUN_NATIVE_RESIDENT_MMQ_MODEL=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_resident_mmq_model_numeric` | assets | LELEKA_STRA169_RUN_RESIDENT_MMQ_MODEL=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_capture_two_combined_reuse_and_chunk_numeric` | assets | LELEKA_STRA169_RUN_SINGLELOAD_PROOF=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_CAPTURE_DIR |
-| model-assets | engine-qwen35-cuda lib | `pinned_single_load_grouped_certified_chunk_numeric` | assets | LELEKA_STRA169_RUN_GROUPED_CHUNK_PROOF=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `pinned_kar_cached_vs_legacy_same_session_reset_replays_all_logits_and_numeric_state` | assets | (ignore only) | LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_ARCHIVE, LELEKA_STRA169_KAR_STAGING |
-| model-assets | engine-qwen35-cuda lib | `pinned_artifact_refuses_missing_output_before_layers_without_state_commit` | assets | (ignore only) | LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1 |
-| model-assets | engine-qwen35-cuda lib | `pinned_artifact_two_tokens_finish_all_layers_and_commit_state` | assets | (ignore only) | LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1 |
+| model-assets | engine-qwen35-cuda lib | `original_serve_ttft_sweep` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_layer0_and_window_boundaries` | assets | LELEKA_STRA169_RUN_COMBINED_BOUNDARIES=yes | LELEKA_STRA169_LAYER0_DIR |
+| model-assets | engine-qwen35-cuda lib | `pinned_single_load_layer0_native_first_mmq_diagnostic` | assets | LELEKA_STRA169_RUN_LAYER0_MMQ_DIAGNOSTIC=yes | LELEKA_STRA169_LAYER0_DIR |
+| model-assets | engine-qwen35-cuda lib | `pinned_five_public_cases_strata_adaptive_slots` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_kar_cached_vs_legacy_same_session_reset_replays_all_logits_and_numeric_state` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_artifact_refuses_missing_output_before_layers_without_state_commit` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_artifact_two_tokens_finish_all_layers_and_commit_state` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda lib | `dump_decoded_rows_for_original_comparison` | assets | (ignore only) | LELEKA_PLE_PROBE_ARCHIVE, LELEKA_PLE_PROBE_ROWS |
 | model-assets | engine-qwen35-cuda lib | `batch_read_equals_the_sixteen_row_reads` | assets | (ignore only) | LELEKA_PLE_PROBE_ARCHIVE |
-| model-assets | engine-qwen35-cuda lib | `authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup` | assets | LELEKA_STRA169_RUN_MTP_BATCH_NUMERIC=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
-| model-assets | engine-qwen35-cuda lib | `pinned_candidate_full_forward_capture_two_public_tokens` | assets | (ignore only) | LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_FD, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_KAR_ARCHIVE, LELEKA_STRA169_KAR_STAGING |
+| model-assets | engine-qwen35-cuda lib | `authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup` | assets | LELEKA_STRA169_RUN_MTP_BATCH_NUMERIC=yes | (fixture files read via a helper; inspect before running) |
+| model-assets | engine-qwen35-cuda lib | `pinned_candidate_full_forward_capture_two_public_tokens` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
 | model-assets | engine-qwen35-cuda --test stra168_full_vocabulary | `prepare_independent_full_vocabulary_fixture` | assets | (ignore only) | (fixture files read via a helper; inspect before running) |
-| model-assets | engine-qwen35-cuda --test stra168_full_vocabulary | `installed_driver_full_vocabulary_matches_original_and_literal_words` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_HEAD_NATIVE_ORACLE, LELEKA_Q6_TRUSTED_PTX, LELEKA_HEAD_NATIVE_SHA256 |
-| model-assets | model-format --test kar_extents | `write_a_synthetic_archive_for_the_census_example` | assets | (ignore only) | LELEKA_SYNTH_KAR |
+| model-assets | engine-qwen35-cuda --test stra168_full_vocabulary | `installed_driver_full_vocabulary_matches_original_and_literal_words` | assets | LELEKA_CUDA_REAL_GPU=1 | (fixture files read via a helper; inspect before running) |
+| model-assets | model-format --test builder_makes_archives | `write_a_synthetic_archive_for_the_census_example` | assets | (ignore only) | LELEKA_SYNTH_KAR |
 | moe-mmq | cuda-driver lib | `strata_prefill_moe_program_runs_in_order_refuses_earliest_and_cleans_up` | device | LELEKA_STRA169_RUN_MOE_PREFILL_BATCH=yes | - |
 | moe-mmq | cuda-driver lib | `installed_grouped_native_gu18_gu22_matches_actual_scalar_columns` | device | LELEKA_STRA169_RUN_MOE_GROUP=yes | - |
 | moe-mmq | cuda-driver lib | `scalar_first_grouped_swiglu_down_columns_exact_and_closed_guards` | device | LELEKA_STRA169_RUN_GROUPED_DOWN=yes | - |
@@ -376,44 +396,38 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | pcie-copy | cuda-driver lib | `pcie_copy_gpu_bandwidth` | device | (ignore only) | - |
 | ple | cuda-driver lib | `original_first_whole_ple_queue_causal_history_status_reset_and_cleanup` | device | LELEKA_STRA169_RUN_PLE_CLOSED_QUEUE=yes | - |
 | ple | cuda-driver lib | `whole_value_matches_original_40_tiles_and_refuses_closed_shapes` | device | (ignore only) | - |
-| prefill-stage | cuda-driver lib | `gdn_stage_kernels_equal_the_originals_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
-| prefill-stage | cuda-driver lib | `gdn_recurrence_equals_the_original_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
-| prefill-stage | cuda-driver lib | `gdn_recurrence_kh_equals_the_original_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
 | prefill-stage | cuda-driver lib | `staged_input_equals_the_per_token_kernels_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
-| prefill-stage | cuda-driver lib | `gr_fused_guards_equal_the_separate_guard_kernels_bit_for_bit` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
-| prefill-stage | cuda-driver lib | `gr_kernels_run_near_their_traffic_floor_at_chunk_size` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
 | prefill-stage | cuda-driver lib | `deferred_status_equals_the_immediate_evaluation_and_poisons` | device | LELEKA_PREFILL_STAGE_GPU=yes | - |
-| qsa | cuda-driver lib | `original_first_selected_kv_bytes_attention_reorder_refusals_cleanup` | device | LELEKA_STRA172_RUN_QSA_SELECTED_KV=yes | - |
 | qsa | cuda-driver lib | `int8_kv_append_kernels_match_the_original_host_reference_bit_exactly` | device | (ignore only) | - |
 | qsa | cuda-driver lib | `streamed_attention_equals_fully_resident_attention_with_a_20480_cell_window` | device | (ignore only) | - |
-| qsa | cuda-driver lib | `selection_kernels_equal_the_originals_at_long_positions` | device | LELEKA_QSA_LATE_GPU=yes | - |
-| qsa | cuda-driver lib | `topk_variants_equal_the_original_and_are_timed` | device | LELEKA_QSA_LATE_GPU=yes | - |
-| qsa | cuda-driver lib | `decode_scores_are_timed_next_to_the_topk` | device | LELEKA_QSA_LATE_GPU=yes | - |
+| qsa | cuda-driver lib | `selection_kernels_equal_the_originals_at_long_positions` | device | (ignore only) | - |
+| qsa | cuda-driver lib | `topk_variants_equal_the_original_and_are_timed` | device | (ignore only) | - |
+| qsa | cuda-driver lib | `decode_scores_are_timed_next_to_the_topk` | device | (ignore only) | - |
 | qsa | cuda-driver lib | `a_fresh_journal_needs_the_resolver_before_the_window_and_ensure_keeps_the_epoch` | device | (ignore only) | - |
 | qsa | cuda-driver lib | `parked_pages_and_index_rows_round_trip_through_the_owners` | device | (ignore only) | - |
 | runtime-gdn | engine-qwen35-cuda lib | `original_first_retained_whole_qk_repeat_tail_reset_guards_cleanup` | device | LELEKA_STRA169_RUN_GDN_QK_SLOT=yes | - |
 | runtime-gdn | engine-qwen35-cuda lib | `retained_gdn_chain_matches_legacy_intermediates_and_fences_products` | device | (ignore only) | - |
+| runtime-gdn | engine-qwen35-cuda lib | `queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up` | device | (ignore only) | - |
 | runtime-gdn | engine-qwen35-cuda lib | `sixty_five_actual_recurrences_finite_and_local_abort_match_same_ptx_reference` | device | LELEKA_STRA169_RUN_GDN_CHUNK_COMPONENT=yes | - |
 | runtime-gdn | engine-qwen35-cuda lib | `batch_adoption_is_consecutive_atomic_and_swaps_the_final_state_once` | device | LELEKA_STRA169_RUN_GDN_CHUNK_COMPONENT=yes | - |
 | runtime-gdn | engine-qwen35-cuda lib | `one_input_upload_matches_four_legacy_projections_and_preserves_lease_guards` | device | (ignore only) | - |
-| runtime-gdn | engine-qwen35-cuda lib | `batch_resources_charge_exactly_scratch_and_status_and_release_everything` | device | LELEKA_STRA169_RUN_GDN_BATCH_RESOURCES=yes | - |
-| runtime-gdn | engine-qwen35-cuda lib | `queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up` | device | (ignore only) | - |
 | runtime-gdn | engine-qwen35-cuda lib | `mirror_matches_uncached_steps_and_exact_rollback_reset_identity` | device | (ignore only) | - |
+| runtime-gdn | engine-qwen35-cuda lib | `batch_resources_charge_exactly_scratch_and_status_and_release_everything` | device | LELEKA_STRA169_RUN_GDN_BATCH_RESOURCES=yes | - |
 | runtime-gdn | engine-qwen35-cuda lib | `original_first_three_rows_and_each_accepted_replay_full_state_finite_abort_cleanup` | device | LELEKA_STRA169_RUN_GDN_MTP_JOURNAL=yes | - |
-| runtime-gr | engine-qwen35-cuda lib | `original_first_fixed_outputs_repeat_overwrite_abort_and_cleanup` | device | LELEKA_STRA169_RUN_GR_OUTPUT_WORKSPACE=yes | - |
 | runtime-gr | engine-qwen35-cuda lib | `retained_residual_matches_original_read_inject_and_fences_abort_sticky_failure` | device | (ignore only) | - |
+| runtime-gr | engine-qwen35-cuda lib | `original_first_fixed_outputs_repeat_overwrite_abort_and_cleanup` | device | LELEKA_STRA169_RUN_GR_OUTPUT_WORKSPACE=yes | - |
 | runtime-gr | engine-qwen35-cuda lib | `retained_attention_injection_to_ffn_gr_matches_original_host_roundtrip` | device | LELEKA_STRA169_RUN_GR_HANDOFF=yes | - |
+| runtime-moe | engine-qwen35-cuda lib | `the_vram_tier_computes_the_resident_experts_and_leaves_the_misses_bit_identical` | device | LELEKA_EXPERT_TIER_GPU=yes | - |
 | runtime-moe | engine-qwen35-cuda lib | `retained_gate_up_matches_legacy_chain_and_closes_failed_candidates` | device | (ignore only) | - |
 | runtime-moe | engine-qwen35-cuda lib | `retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort` | device | (ignore only) | - |
-| runtime-moe | engine-qwen35-cuda lib | `original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup` | device | LELEKA_STRA169_RUN_ROUTER_SCRATCH=yes | - |
-| runtime-moe | engine-qwen35-cuda lib | `retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort` | device | (ignore only) | - |
 | runtime-moe | engine-qwen35-cuda lib | `original_first_fixed_draft_moe_repeat_abort_and_cleanup` | device | LELEKA_STRA169_RUN_FIXED_DRAFT_MOE=yes | - |
-| runtime-moe | engine-qwen35-cuda lib | `the_vram_tier_computes_the_resident_experts_and_leaves_the_misses_bit_identical` | device | LELEKA_EXPERT_TIER_GPU=yes | - |
+| runtime-moe | engine-qwen35-cuda lib | `retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort` | device | (ignore only) | - |
+| runtime-moe | engine-qwen35-cuda lib | `original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup` | device | LELEKA_STRA169_RUN_ROUTER_SCRATCH=yes | - |
 | runtime-mtp | engine-qwen35-cuda lib | `retained_mtp_attention_gate_out_matches_legacy_transfers_and_cleans_refusals` | device | (ignore only) | - |
 | runtime-mtp | engine-qwen35-cuda lib | `retained_final_matches_original_reuploads_and_fences_invocation_abort` | device | (ignore only) | - |
 | runtime-ple | engine-qwen35-cuda lib | `retained_key_and_whole_value_match_original_40_tiles_and_fence_abort` | device | (ignore only) | - |
-| runtime-qsa | engine-qwen35-cuda lib | `retained_attention_gate_out_matches_legacy_transfers_and_cleans_refusals` | device | (ignore only) | - |
 | runtime-qsa | engine-qwen35-cuda lib | `original_first_five_role_qsa_scratch_repeat_finite_refusal_and_cleanup` | device | LELEKA_STRA169_RUN_QSA_ATTENTION_SCRATCH=yes | - |
+| runtime-qsa | engine-qwen35-cuda lib | `retained_attention_gate_out_matches_legacy_transfers_and_cleans_refusals` | device | (ignore only) | - |
 | runtime-qsa | engine-qwen35-cuda lib | `resident_index_transport_matches_uncached_at_190k_and_reset` | device | (ignore only) | - |
 | runtime-qsa | engine-qwen35-cuda lib | `one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards` | device | (ignore only) | - |
 | seal-loads | cuda-driver lib | `sealed_window_assets_load_on_the_device_and_export_every_named_entry` | device | LELEKA_VERIFY_WINDOW_GPU=yes | - |
@@ -422,12 +436,6 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | seal-loads | cuda-driver lib | `draft_head_gather_matches_a_host_gather_for_each_kernel_width` | device | LELEKA_MTP_RT_BANK_GPU=yes | - |
 | serve-probes | cuda-driver --test original_arena_probe | `arena_probe` | device | (ignore only) | - |
 | serve-probes | cuda-driver --test original_executor_probe | `executor_probe` | device | (ignore only) | - |
-| serve-probes | cuda-driver --test original_serve_preflight_probe | `preflight_00_sealed_asset_report` | device | (ignore only) | - |
-| serve-probes | cuda-driver --test original_serve_preflight_probe | `preflight_01_device_limits` | device | (ignore only) | - |
-| serve-probes | cuda-driver --test original_serve_preflight_probe | `preflight_10_lazy_constructors` | device | (ignore only) | - |
-| serve-probes | cuda-driver --test original_serve_preflight_probe | `preflight_20_prefill_arena` | device | (ignore only) | - |
-| serve-probes | cuda-driver --test original_serve_preflight_probe | `preflight_30_synthetic_mtp_full_owner` | device | (ignore only) | - |
-| serve-probes | cuda-driver --test original_serve_preflight_probe | `preflight_40_synthetic_verifier_record_all` | device | (ignore only) | - |
 | transport | cuda-driver lib | `original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup` | device | LELEKA_STRA169_RUN_OWNED_ASYNC_COPY=yes | - |
 | transport | cuda-driver lib | `poison_while_pending_retains_registered_owners_and_preserves_the_primary_error` | device | LELEKA_STRA169_RUN_OWNED_ASYNC_COPY=yes | - |
 | transport | cuda-driver lib | `original_first_owned_gate_up_bytes_products_refusals_and_cleanup` | device | LELEKA_STRA172_RUN_OWNED_GATE_UP_UPLOAD=yes | - |
@@ -440,8 +448,6 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | transport | cuda-driver lib | `checked_subspan_real_copy_preserves_untouched_bytes` | device | (ignore only) | - |
 | transport | cuda-driver lib | `device_slab_views_keep_their_bytes_apart_and_charge_only_the_slab` | device | (ignore only) | - |
 | transport | cuda-driver lib | `mapped_file_dma_under_working_set_trimming_is_exact` | device | (ignore only) | - |
-| transport | cuda-driver lib | `mapped_table_alias_reads_the_host_bytes_and_costs_no_device_memory` | device | (ignore only) | - |
-| transport | cuda-driver lib | `native_embed_table_alias_reads_the_same_bytes_and_costs_no_device_memory` | device | (ignore only) | - |
 <!-- smoke-table:end -->
 
 Group order and dependencies (`run_gpu_smokes.sh --list`): `driver-basic` first (libcuda, device 0, the fixed kernels);

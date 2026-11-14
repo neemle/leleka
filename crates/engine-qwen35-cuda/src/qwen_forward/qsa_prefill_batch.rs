@@ -36,7 +36,6 @@ pub(super) struct NativeOutRow<'ctx> {
     values: Box<[f32]>,
 }
 
-#[path = "qsa_prefill_batch/projection_operands.rs"]
 mod projection_operands;
 pub(super) use projection_operands::{AttendedRows, AttentionRow, ChunkAttentionSlot, NativeQsaDevices};
 mod native_projection_row;

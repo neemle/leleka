@@ -352,7 +352,5 @@ fn recording_emit<'a>(
     }
 }
 
-#[path = "tests/constructor_validates_dimensions.rs"]
 mod constructor_validates_dimensions;
-#[path = "tests/restore_attempts_do_not_depend.rs"]
 mod restore_attempts_do_not_depend;

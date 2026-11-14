@@ -1,7 +1,6 @@
 //! Native and explicitly selected experimental CUDA owner actor.
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 pub(crate) use leleka_engine_core::prompt as original_prompt;
-#[path = "backend_original_serve.rs"]
 mod original_serve;
 use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
@@ -10,7 +9,6 @@ pub use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
 pub use original_serve::{
     ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PrefixCacheOptions, PrefixTail,
 };
-#[path = "backend_measurement.rs"]
 mod measurement;
 use crate::model_binding::qwen4exp_input::{InputBindingError, ModelBinding};
 // What only the preview serve path (generation loop, weight caches, resident conversations) works with.
@@ -155,7 +153,6 @@ mod lifecycle_tests;
 mod tests;
 
 #[cfg(test)]
-#[path = "gpu_proofs/backend_measurement_sdet.rs"]
 mod backend_measurement_sdet;
 
 #[cfg(feature = "preview-path")]
@@ -167,25 +164,18 @@ mod combined_prefix_numeric;
 #[path = "gpu_proofs/combined_prefix_numeric_sdet.rs"]
 mod combined_prefix_numeric_sdet;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/backend_original_serve_arms.rs"]
 mod original_serve_arms;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/backend_original_serve_laptop.rs"]
 mod original_serve_laptop;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/backend_original_serve_memory_smoke.rs"]
 mod original_serve_memory_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/backend_original_serve_prefix_smoke.rs"]
 mod original_serve_prefix_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "backend_original_serve_replay.rs"]
 mod original_serve_replay;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/backend_original_serve_smoke.rs"]
 mod original_serve_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gpu_proofs/backend_original_serve_ttft.rs"]
 mod original_serve_ttft;
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
