@@ -13,43 +13,33 @@ set -uo pipefail
 label="$1"; arm="$2"; first_tokens="$3"; followups="${4:-3}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; wt="$(cd "$here/../.." && pwd)"
 bin="$wt/target/release/leleka"; res="$wt/target/results/$label"
-lock=/mnt/c/Users/pavel/work/leleka/.git/laptop-gpu-run.lock
 state="$HOME/.local/state/leleka"; elog="$state/logs/engine.log"
 cublas="$HOME/cublas-12.9.1.4/x/libcublas-linux-x86_64-12.9.1.4-archive/lib"
 agent="${LAP_AGENT:-laptop-3080-live}"; budget_s="${LAP_BUDGET_S:-720}"   # GPU-busy budget, counted from the engine being ready: the load (cold page cache: 4-10 min) keeps the GPU idle at P8
 mkdir -p "$res"; stamp="$wt/target/results/last_gpu_stretch"
 
-busy_builds() {
-  pgrep -x cargo >/dev/null || pgrep -x rustc >/dev/null || pgrep -x ld >/dev/null || pgrep -x cc1plus >/dev/null && return 0
-  [ "$(powershell.exe -NoProfile -Command 'Get-Process cargo,rustc,link,lld-link -ErrorAction SilentlyContinue | Measure-Object | % Count' | tr -d '\r')" != 0 ]
-}
-# Windows "available" physical memory (free + standby): the figure the protocol's 10 GB rule is about. The WSL VM's page cache is held by
-# vmmemWSL and is not available to Windows, so a stretch on a busy host waits.
-windows_free_gb() {
-  powershell.exe -NoProfile -Command 'Add-Type -AssemblyName Microsoft.VisualBasic; [math]::Floor((New-Object Microsoft.VisualBasic.Devices.ComputerInfo).AvailablePhysicalMemory/1GB)' | tr -dc '0-9'
-}
-limit_w() { nvidia-smi -q -d POWER | awk -F: '/Current Power Limit/ && $2 !~ /N\/A/ {gsub(/[ W]/, "", $2); printf "%d", $2; exit}'; }
-
-# 1. wait for the builds to finish, then take the lock atomically
-until ! busy_builds && [ "$(windows_free_gb)" -ge 10 ] && (set -C; echo "$agent $(date -u +%FT%TZ) $label" > "$lock") 2>/dev/null; do sleep 20; done
+source "$here/lap_lib.sh"
+lap_wait_and_lock "$label"   # polls every 2 min, then holds the lock
 start=$(date +%s)
+mine=0   # set once this script has verified that no other Leleka service runs; only then does cleanup stop one
 cleanup() {
   touch "$res/guard.tsv.done"
-  "$bin" down > "$res/down.log" 2>&1 || true
+  [ "$mine" = 1 ] && { "$bin" down > "$res/down.log" 2>&1 || true; }
   for kv in ${LAP_ENV:-}; do systemctl --user unset-environment "${kv%%=*}"; done
-  date +%s > "$stamp"; rm -f "$lock"; echo "lock released $(date -u +%FT%TZ)"
+  date +%s > "$stamp"; lap_done; echo "lock released $(date -u +%FT%TZ)"
 }
 trap cleanup EXIT
 
 # 2. cool-down and preflight
 last=$(cat "$stamp" 2>/dev/null || echo 0); wait_s=$((120 - ($(date +%s) - last)))
 [ "$wait_s" -gt 0 ] && { echo "cool-down $wait_s s"; sleep "$wait_s"; }
-lim=$(limit_w); q=$(nvidia-smi -q -d PERFORMANCE,POWER); avail=$(awk '$1=="MemAvailable:" {printf "%d", $2/1048576}' /proc/meminfo); wfree=$(windows_free_gb)
-echo "preflight: limit=${lim:-?} W $(nvidia-smi --query-gpu=pstate,temperature.gpu,clocks.sm --format=csv,noheader) wsl_avail=${avail} GB win_avail=${wfree} GB" | tee "$res/preflight.txt"
-{ [ "${lim:-0}" -ge 100 ] && ! grep -E "SW Power Cap|SW Thermal Slowdown" <<< "$q" | grep -q ": Active" \
-  && ! grep "Performance State" <<< "$q" | grep -q P5 && [ "$avail" -ge 10 ] && [ "${wfree:-0}" -ge 10 ]; } || { echo "REFUSED"; exit 4; }
-turbo=$(bash "$here/turbo_status.sh"); echo "turbo watchdog: $turbo" | tee -a "$res/preflight.txt"
-[ "${turbo%% *}" = BAD ] && { echo "REFUSED (turbo watchdog)"; exit 4; }
+lap_preflight "$res" || { echo "REFUSED"; exit 4; }
+# The user service and its state directory are shared with other agents and the owner: a service that is already up (or restarting) is theirs and is
+# left alone. (2026-11-14: a replay of this script ran against somebody else's engine, and its cleanup stopped that engine.)
+if systemctl --user is-active --quiet leleka.service || pgrep -f bin/leleka-inference > /dev/null; then
+  echo "REFUSED: a Leleka service is already running or starting (not started by this script); it is left alone"; exit 6
+fi
+mine=1
 nvidia-smi -q -d PERFORMANCE,POWER > "$res/gpu_before.txt"
 
 # 3. engine up (the guard runs from here on)
@@ -71,8 +61,8 @@ tail -c +$((size0 + 1)) "$elog" > "$res/engine.log" 2>/dev/null
 # 4. the replay, bounded by what is left of the 15 minutes
 left=$(( budget_s - ($(date +%s) - ready_ts) - 60 ))
 if curl -fs -o /dev/null -H "Authorization: Bearer $(cat "$state/api-key")" http://127.0.0.1:8081/v1/models && [ "$left" -gt 60 ]; then
-  timeout -s TERM "$left" python3 "$here/lap_replay.py" --label "$label" --first-tokens "$first_tokens" --followups "$followups" \
-    --key-file "$state/api-key" --out "$res/replay.jsonl" > "$res/replay.out" 2>&1; echo "replay exit=$? (budget ${left} s)"
+  shape=(--first-tokens "$first_tokens" --followups "$followups"); [ -n "${LAP_LADDER:-}" ] && shape=(--ladder "$LAP_LADDER" --max-output 16)   # LAP_LADDER=4096,8192,...: cold prompts of growing size
+  timeout -s TERM "$left" python3 "$here/lap_replay.py" --label "$label" "${shape[@]}" --key-file "$state/api-key" --out "$res/replay.jsonl" > "$res/replay.out" 2>&1; echo "replay exit=$? (budget ${left} s)"
 else echo "engine not ready or no time left ($left s)"; fi
 tail -c +$((size0 + 1)) "$elog" > "$res/engine.log" 2>/dev/null
 cp "$state/leleka.json" "$res/leleka.json" 2>/dev/null
