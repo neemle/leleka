@@ -59,8 +59,24 @@ def one_turn(args, base, key, model, items):
     return info, reply
 
 
+def ladder(args, base, key, model, files):
+    """Cold prompts of growing size (--ladder 4096,8192,...), each on its own part of the corpus so that no prefix is shared; stops at the first failure."""
+    position, results = 0, []
+    for rung, tokens in enumerate(int(t) for t in args.ladder.split(",")):
+        chunk, position = ls.take(files, position, int(tokens * CHARS_PER_TOKEN))
+        items = [{"role": "user", "content": [{"type": "input_text", "text": chunk + "\n\n" + ls.QUESTIONS[rung % len(ls.QUESTIONS)]}]}]
+        info, _ = one_turn(args, base, key, model, items)
+        info.update(label=args.label, rung=rung, target_tokens=tokens)
+        print(json.dumps(info), flush=True)
+        results.append(info)
+        if "error" in info or info.get("status") not in ("completed", "incomplete"):
+            break
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--ladder", help="comma separated prompt sizes: cold prompts of growing size instead of one conversation")
     parser.add_argument("--label", required=True)
     parser.add_argument("--src", default=str(pathlib.Path(__file__).resolve().parents[2] / "crates"))
     parser.add_argument("--first-tokens", type=int, default=30000)
@@ -77,6 +93,11 @@ def main():
     if not files:
         print("lap_replay: no .rs file under " + args.src, file=sys.stderr)
         return 2
+    if args.ladder:
+        results = ladder(args, base, key, model, files)
+        with open(args.out, "a", encoding="utf-8") as out:
+            out.writelines(json.dumps(r) + "\n" for r in results)
+        return 0 if all(r.get("status") in ("completed", "incomplete") for r in results) else 1
     header = {"label": args.label, "corpus_sha256": corpus_digest(files, args.src), "files": len(files), "model": model}
     items, failed = [], False
     with open(args.out, "a", encoding="utf-8") as out:
