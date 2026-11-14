@@ -9,7 +9,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
-use strata_desktop_core::gateway::Gateway;
+use leleka_engine_host::gateway::Gateway;
 
 fn spawn_text(r: reqwest::RequestBuilder) -> tokio::task::JoinHandle<String> {
     tokio::spawn(async move { r.send().await.unwrap().text().await.unwrap() })

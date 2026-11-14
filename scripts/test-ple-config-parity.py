@@ -33,7 +33,7 @@ class ParityTests(unittest.TestCase):
             '--spec', '4', '--spec-min-p', '0.5', '--expert-cache', 'auto',
             '--prefill', 'auto', '--vram-reserve-mib', '700', '--mtp', '/models/mtp-v1',
         ]
-        self.candidate_executable = '/runtime/strata-next'
+        self.candidate_executable = '/runtime/leleka-api'
         self.ple = ['--ple-kar', str(self.archive), '--ple-kar-level', '2',
                     '--ple-kar-gpu-cache-mib', '64']
         self.legacy = {'exe': '/legacy/strata', 'args': list(self.legacy_args),

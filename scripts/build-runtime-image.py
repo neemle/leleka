@@ -14,7 +14,7 @@ import tempfile
 import uuid
 
 REPO = Path(__file__).resolve().parents[1]
-NAME = 'strata-next-linux-x86_64-musl'
+NAME = 'leleka-api-linux-x86_64-musl'
 FILES = {NAME, 'PROVENANCE.json', 'SHA256SUMS'}
 # Official Ubuntu 26.04 linux/amd64 manifest, observed 2026-10-04; glibc is probed.
 BASE = 'ubuntu@sha256:88a381d5b5eeb2b35d3ad70925a362c37ce569daf43ede89ff818ec20e4d3794'
@@ -52,7 +52,7 @@ def freeze(package, stage, receipt_sha, cpu_fixture):
         raise ValueError('pinned receipt SHA256 mismatch')
     hashes = {}
     for line in (stage / 'SHA256SUMS').read_text().splitlines():
-        match = re.fullmatch(r'([0-9a-f]{64})  (strata-next-linux-x86_64-musl|PROVENANCE.json)', line)
+        match = re.fullmatch(r'([0-9a-f]{64})  (leleka-api-linux-x86_64-musl|PROVENANCE.json)', line)
         if not match or match[2] in hashes:
             raise ValueError('invalid or duplicate receipt entry')
         hashes[match[2]] = match[1]

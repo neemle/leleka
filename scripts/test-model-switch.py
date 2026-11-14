@@ -93,7 +93,7 @@ class PreparationTests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('agent',Path(__file__).with_name('strata-agent-profile.py'))
         agent=importlib.util.module_from_spec(spec);spec.loader.exec_module(agent)
         with patch.object(agent,'prepare',side_effect=FileNotFoundError('missing')), patch.object(agent,'state') as state, patch.object(agent,'unload') as unload:
-            with self.assertRaises(FileNotFoundError):agent.start('strata-next-kar-ple-gpu')
+            with self.assertRaises(FileNotFoundError):agent.start('leleka-api-kar-ple-gpu')
             state.assert_not_called();unload.assert_not_called()
 
     def test_gpu_release_waits_without_killing(self):
@@ -104,7 +104,7 @@ class PreparationTests(unittest.TestCase):
 
 class DeploymentTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='strata-controller-')
+        self.tmp = tempfile.TemporaryDirectory(prefix='leleka-control-planeler-')
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         self.value = dict(schema_version=1, **{key: str(self.root/key) for key in
@@ -195,7 +195,7 @@ class DeploymentTests(unittest.TestCase):
         host=self.host(); key=self.root/'key';key.write_text('fixture-token');key.chmod(0o600)
         self.value['key_file']=str(key)
         response=Mock(status=200)
-        response.read.return_value=json.dumps(dict(service='strata-control',model='fixture',ready=True)).encode()
+        response.read.return_value=json.dumps(dict(service='leleka-control-plane',model='fixture',ready=True)).encode()
         conn=Mock();conn.getresponse.return_value=response
         with patch.object(m.http.client,'HTTPConnection',return_value=conn):
             self.assertTrue(host.ready(OLD))

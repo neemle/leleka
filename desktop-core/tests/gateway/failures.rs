@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use futures_util::StreamExt;
 use serde_json::json;
 use std::time::Duration;
-use strata_desktop_core::gateway::Gateway;
+use leleka_engine_host::gateway::Gateway;
 
 async fn refuses_missing_token_and_unsupported_input(client: &reqwest::Client, g: &Server) {
     assert_eq!(

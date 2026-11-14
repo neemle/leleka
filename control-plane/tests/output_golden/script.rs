@@ -4,7 +4,7 @@
 //! token of the vocabulary (see `vocab::EXTRA`), anything else is text as byte-level tokens.
 
 use serde_json::Value;
-use strata_control::wire::{Done, Event, Finish};
+use leleka_control_plane::wire::{Done, Event, Finish};
 
 use crate::vocab::Codecs;
 

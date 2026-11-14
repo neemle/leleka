@@ -7,7 +7,7 @@
 //! `scripts/offline/diff_gguf_header.py`.
 use serde_json::Value;
 use std::{fs, path::PathBuf};
-use strata_control::{gguf, gguf_json};
+use leleka_control_plane::{gguf, gguf_json};
 
 fn golden() -> Value {
     serde_json::from_str(include_str!("fixtures/offline/gguf_headers.json")).unwrap()

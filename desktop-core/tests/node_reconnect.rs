@@ -1,5 +1,5 @@
 use std::{net::SocketAddr, process::Stdio, time::Duration};
-use strata_desktop_core::node_connection::{Connection, Phase, Timing};
+use leleka_engine_host::node_connection::{Connection, Phase, Timing};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::{Child, Command},

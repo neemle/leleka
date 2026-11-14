@@ -75,7 +75,7 @@ if [ "$KIND" = ours ]; then
   if [ "$V" = V3 ]; then export LELEKA_ROUTE_TAIL_SKIP=7; EXPECT=on; else EXPECT=off; fi
   write_stack_json
   { echo "variant=$V tag=$TAG"; date -u +%FT%TZ; free -g | sed -n 2p; uptime
-    sha256sum "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/strata-next "$A/data/expert-profile.bin"
+    sha256sum "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/leleka-api "$A/data/expert-profile.bin"
     cat "$ROOT/bin-main/COMMIT.txt" 2>/dev/null
     env | grep -E '^(LELEKA_|STRATA_|E2E_)' | grep -v -E 'TOKEN|KEY' | sort; } >"$STACK/env-arm.txt"
   export CLD_CODEX=$CODEX

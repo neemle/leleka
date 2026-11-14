@@ -61,7 +61,7 @@ for arm in $ARMS; do
       pa-notrace) unset LELEKA_BRINGUP_TRACE LELEKA_PREFIX_TRACE ;;
       pa-dres100) export LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=100 ;;
       pa-gather) export STRATA_IQ_GATHER=1 ;;
-      pa-lto) : "${LTO_BIN:?pa-lto needs LTO_BIN=<dir with leleka-inference leleka-daemon leleka-cli strata-next>}"; export E2E_BIN=$LTO_BIN ;;
+      pa-lto) : "${LTO_BIN:?pa-lto needs LTO_BIN=<dir with leleka-inference leleka-daemon leleka-cli leleka-api>}"; export E2E_BIN=$LTO_BIN ;;
       *) echo "unknown arm $arm" >&2; exit 2 ;;
     esac
     { echo "arm=$arm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; sha256sum "$UP" "$E2E_BIN/leleka-inference"; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt

@@ -42,7 +42,7 @@ class ControlTests(unittest.TestCase):
             worker = replies.pop(0)
             if worker is None:
                 raise client.NativeConnectionError('offline')
-            return {'service': 'strata-control', 'ready': worker == 'ready', 'worker': worker}
+            return {'service': 'leleka-control-plane', 'ready': worker == 'ready', 'worker': worker}
         result = client.control('wait-ready', dict(TARGET, key_file='private'), lambda _: token,
                                 wait=1, transport=transport, clock=lambda: now[0],
                                 sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
@@ -51,7 +51,7 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(calls, [('GET', '/status', token, n) for n in [1, .75, .5, .25]])
 
     def test_wait_ready_single_check_and_deadline_includes_initial_request(self):
-        ready = {'service': 'strata-control', 'ready': True, 'worker': 'ready'}
+        ready = {'service': 'leleka-control-plane', 'ready': True, 'worker': 'ready'}
         self.assertEqual(client.control('wait-ready', TARGET, None,
                          transport=lambda *a, **k: ready)['runtime'], ready)
         for response in [dict(ready, ready=False), None]:
@@ -81,11 +81,11 @@ class ControlTests(unittest.TestCase):
                 calls = []
                 def transport(*args, **kwargs):
                     calls.append(args)
-                    return {'service': 'strata-control', 'ready': ready, 'worker': worker}
+                    return {'service': 'leleka-control-plane', 'ready': ready, 'worker': worker}
                 with self.assertRaises(RuntimeError):
                     client.control('wait-ready', TARGET, None, wait=5, transport=transport)
                 self.assertEqual(len(calls), 1)
-        for bad in [{'service': 'other', 'ready': True}, {'service': 'strata-control', 'ready': 1}]:
+        for bad in [{'service': 'other', 'ready': True}, {'service': 'leleka-control-plane', 'ready': 1}]:
             with self.assertRaisesRegex(RuntimeError, 'not a native'):
                 client.control('wait-ready', TARGET, None, wait=1, transport=lambda *a, **k: bad)
         calls = []
@@ -100,7 +100,7 @@ class ControlTests(unittest.TestCase):
         calls = []
         def transport(url, method, path, token):
             calls.append((method, path))
-            return {'service': 'strata-control', 'ready': False} if path == '/status' else state()
+            return {'service': 'leleka-control-plane', 'ready': False} if path == '/status' else state()
         result = client.control('resume', TARGET, None, transport=transport)
         self.assertFalse(result['connection_changed'])
         self.assertEqual(calls, [('GET', '/status'), ('POST', '/admin/resume')])
@@ -141,7 +141,7 @@ class ControlTests(unittest.TestCase):
                 def transport(url, method, path, token, **kwargs):
                     calls.append((method, path))
                     if path == '/status':
-                        return {'service': 'strata-control', 'ready': True}
+                        return {'service': 'leleka-control-plane', 'ready': True}
                     if path == '/admin/drain' or ending == 'timeout':
                         return state(True, 1)
                     return state(ending == 'complete')
@@ -162,7 +162,7 @@ class ControlTests(unittest.TestCase):
                 client.lifecycle(invalid)
         with self.assertRaisesRegex(RuntimeError, 'metrics'):
             client.control('metrics', TARGET, None, transport=lambda u, m, p, t:
-                           {'service': 'strata-control', 'ready': True} if p == '/status' else {'schema_version': 2})
+                           {'service': 'leleka-control-plane', 'ready': True} if p == '/status' else {'schema_version': 2})
 
     def test_cli_auth_is_not_inherited_for_url_overrides(self):
         def unexpected(*args):
@@ -189,7 +189,7 @@ class HttpTests(unittest.TestCase):
             def do_GET(self):
                 seen.append((self.path, self.headers.get('Authorization')))
                 ready = len(seen) > 1
-                body = json.dumps({'service': 'strata-control', 'ready': ready,
+                body = json.dumps({'service': 'leleka-control-plane', 'ready': ready,
                                    'worker': 'ready' if ready else 'starting'}).encode()
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')

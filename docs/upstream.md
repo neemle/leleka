@@ -17,7 +17,7 @@ OLD pin plus the old local patches; the new subtree is not that reference (see "
 | Local repository path | `engine/strata/` |
 | Update date | 2026-10-25 |
 | Update method | documented tree replacement: 3-way `git merge-tree` of the old subtree against the new upstream, base = the old pin (see "How this update was made") |
-| Hosted project repository URL | https://github.com/paveldhq/strata-next (private) |
+| Hosted project repository URL | https://github.com/paveldhq/leleka-api (private) |
 | Engine build instructions | `scripts/build-cpu.sh` for source checks (needs network once: it fetches llama.cpp `3cf03257f` through CMake FetchContent); CUDA builds: see `deploy/README.md` and `docs/build-validation.md`. Upstream's `packaging/build_cuda_linux.sh` and `packaging/build_dsv41_cuda.sh` are the reference recipes and have not been run here |
 
 ## Pin history

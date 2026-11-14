@@ -86,7 +86,7 @@ impl ServiceSupervisor {
             "--config".to_owned(),
             self.paths.strata_config().display().to_string(),
         ];
-        let program = self.paths.bin("strata-next");
+        let program = self.paths.bin("leleka-api");
         *api = self.spawn("api", ChildSpec::plain(&program, &args))?;
         self.pids[2] = api.id();
         self.wait_api_ready(api).await

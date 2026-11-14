@@ -88,7 +88,7 @@ fn check_probe_identity(
     model: &str,
     expected_pid: Option<u32>,
 ) -> Result<(), String> {
-    if value.get("service").and_then(Value::as_str) != Some("strata-control")
+    if value.get("service").and_then(Value::as_str) != Some("leleka-control-plane")
         || value.get("model").and_then(Value::as_str) != Some(model)
     {
         return Err("readiness service or model does not match the requested deployment".into());
@@ -194,7 +194,7 @@ impl Waiter {
     }
 
     fn lifecycle_identity(&self, value: &Value, pid: u32) -> Result<(), String> {
-        if value["service"] != "strata-control"
+        if value["service"] != "leleka-control-plane"
             || value["model"] != self.options.model
             || value["server_pid"].as_u64() != Some(u64::from(pid))
         {
@@ -268,7 +268,7 @@ impl Waiter {
 
 fn ready_result(model: &str, attempts: u64, expected_pid: Option<u32>) -> Value {
     let mut result =
-        json!({"ready":true, "service":"strata-control", "model":model, "attempts":attempts});
+        json!({"ready":true, "service":"leleka-control-plane", "model":model, "attempts":attempts});
     if let Some(pid) = expected_pid {
         result["server_pid"] = json!(pid);
     }

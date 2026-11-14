@@ -2,7 +2,7 @@
 //!
 //! The server here is a stand-in: it answers snapshots, replays the frames a test gives it and counts
 //! cancels. The full chain with the real `RuntimeServer` and a scripted engine behind it is exercised
-//! in `strata-desktop-core` (`tests/api_over_runtime.rs`). Nothing here loads a model.
+//! in `leleka-engine-host` (`tests/api_over_runtime.rs`). Nothing here loads a model.
 
 use std::{
     net::SocketAddr,

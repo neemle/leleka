@@ -154,7 +154,7 @@ function Invoke-Install {
     $commit = (& git -C $src rev-parse HEAD).Trim()
     $corpusCommit = (& git -C $src rev-parse $CorpusCommit).Trim()
     if (-not $OursBinSrc) { $OursBinSrc = Join-Path $src 'dist\bin' }
-    foreach ($n in 'leleka.exe', 'strata-next.exe', 'leleka-inference.exe', 'leleka-daemon.exe', 'leleka-cli.exe') {
+    foreach ($n in 'leleka.exe', 'leleka-api.exe', 'leleka-inference.exe', 'leleka-daemon.exe', 'leleka-cli.exe') {
         if (-not (Test-Path -LiteralPath (Join-Path $OursBinSrc $n))) { Say ('REFUSED: ' + $n + ' missing in ' + $OursBinSrc + ' (scripts\windows\build-release.ps1)'); return 3 }
     }
     if (-not $Python) { Say 'REFUSED: no python on PATH (Python 3.9 stdlib is enough); pass -Python'; return 3 }
@@ -164,9 +164,9 @@ function Invoke-Install {
         @{ From = 'scripts\laptop\win\guard.ps1' }, @{ From = 'scripts\laptop\win\watchdog.ps1' }, @{ From = 'scripts\laptop\win\state.ps1' },
         @{ From = 'docs\experiments\laptop-pair-3080.thresholds.json' })
     foreach ($t in $toolFiles) { Copy-Item -LiteralPath (Join-Path $src $t.From) -Destination $Tools }
-    foreach ($n in 'leleka.exe', 'strata-next.exe', 'leleka-inference.exe', 'leleka-daemon.exe', 'leleka-cli.exe') { Copy-Item -LiteralPath (Join-Path $OursBinSrc $n) -Destination $OursBin }
+    foreach ($n in 'leleka.exe', 'leleka-api.exe', 'leleka-inference.exe', 'leleka-daemon.exe', 'leleka-cli.exe') { Copy-Item -LiteralPath (Join-Path $OursBinSrc $n) -Destination $OursBin }
     $rustc = (& rustc --version) -join ' '
-    Write-Text (Join-Path $OursBin 'BUILD.txt') ("tree_commit=" + $commit + "`nsource=" + $OursBinSrc + "`nbuild=scripts\windows\build-release.ps1 (cargo build --release --locked, strata-desktop-core --features sm86)`nrustc=" + $rustc + "`n")
+    Write-Text (Join-Path $OursBin 'BUILD.txt') ("tree_commit=" + $commit + "`nsource=" + $OursBinSrc + "`nbuild=scripts\windows\build-release.ps1 (cargo build --release --locked, leleka-engine-host --features sm86)`nrustc=" + $rustc + "`n")
     # corpus: git archive of crates/ at the corpus commit (LF, deterministic), piped into the Windows tar (no intermediate file)
     $corpus = Join-Path $Inputs 'corpus'
     [void](New-Item -ItemType Directory -Force -Path $corpus)
@@ -391,8 +391,8 @@ function Invoke-SelfTest {
 function Stop-Tree([int]$ProcId) { if ($ProcId -gt 0) { & taskkill.exe /PID $ProcId /T /F 2>&1 | Out-Null } }
 
 function Get-EngineProcs([string]$Kind) {
-    if ($Kind -eq 'ours') { return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'leleka*' -or $_.ProcessName -eq 'strata-next' }) }
-    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'strata*' -and $_.ProcessName -ne 'strata-next' })
+    if ($Kind -eq 'ours') { return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'leleka*' -or $_.ProcessName -eq 'leleka-api' }) }
+    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'strata*' -and $_.ProcessName -ne 'leleka-api' })
 }
 
 function Invoke-Arm {

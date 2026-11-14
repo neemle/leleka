@@ -8,7 +8,7 @@ use std::{
 };
 
 use leleka_backend_api as api;
-use strata_control::{
+use leleka_control_plane::{
     reasoning_budget::Utf8Stream,
     tokenizer::Tokenizer,
     wire::{self, Event, Finish},

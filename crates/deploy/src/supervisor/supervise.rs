@@ -132,7 +132,7 @@ impl ServiceSupervisor {
     }
 
     fn spawn_api(&self) -> Result<Child, Flow> {
-        let program = self.paths.bin("strata-next");
+        let program = self.paths.bin("leleka-api");
         self.spawn("api", ChildSpec::plain(&program, &self.api_args()))
     }
 

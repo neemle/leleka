@@ -1,7 +1,7 @@
 //! Where everything lives: install prefix, private state, model volume.
 //!
 //! ```text
-//! PREFIX/bin/{leleka,strata-next,leleka-inference,leleka-daemon,leleka-cli,leleka-seal-exec}
+//! PREFIX/bin/{leleka,leleka-api,leleka-inference,leleka-daemon,leleka-cli,leleka-seal-exec}
 //! PREFIX/lib/cublas/            CUDA 12 cuBLAS (only when the host has none)
 //! STATE/leleka.json             run configuration (no secrets)      0600
 //! STATE/runtime.env             tokens + LD_LIBRARY_PATH            0600
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 pub const BINARIES: [&str; 6] = [
     "leleka",
-    "strata-next",
+    "leleka-api",
     "leleka-inference",
     "leleka-daemon",
     "leleka-cli",
@@ -26,7 +26,7 @@ pub const BINARIES: [&str; 6] = [
 #[cfg(windows)]
 pub const BINARIES: [&str; 5] = [
     "leleka.exe",
-    "strata-next.exe",
+    "leleka-api.exe",
     "leleka-inference.exe",
     "leleka-daemon.exe",
     "leleka-cli.exe",

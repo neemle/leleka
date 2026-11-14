@@ -10,7 +10,7 @@ use std::{
 };
 
 const USAGE: &str =
-    "usage: strata-next service-switch --catalog FILE [--from ID] --to ID --state-dir ABSOLUTE_DIR";
+    "usage: leleka-api service-switch --catalog FILE [--from ID] --to ID --state-dir ABSOLUTE_DIR";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

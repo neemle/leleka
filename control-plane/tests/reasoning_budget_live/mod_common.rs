@@ -3,8 +3,8 @@
 use super::*;
 use crate::common::{scratch, tokenizer};
 use serde_json::json;
-use strata_control::app::{AppState, EngineLink, ModelView, router};
-use strata_control::tokenizer::Tokenizer;
+use leleka_control_plane::app::{AppState, EngineLink, ModelView, router};
+use leleka_control_plane::tokenizer::Tokenizer;
 
 fn ids(text: &str) -> String {
     text.bytes()
@@ -21,12 +21,12 @@ fn app_state(
     AppState {
         engine: EngineLink {
             worker: status,
-            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            client: Some(leleka_control_plane::adapters::ChannelEngine::shared(requests)),
             ..Default::default()
         },
         model: ModelView {
             name: Some("strata-test".into()),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
                 tokenizer,
             ))),
             ..Default::default()

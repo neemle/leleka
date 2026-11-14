@@ -1,4 +1,4 @@
-# Rust crates linked into the six shipped binaries (normal dependencies of leleka-deploy, strata-control, strata-desktop-core; x86_64-unknown-linux-gnu; default features)
+# Rust crates linked into the six shipped binaries (normal dependencies of leleka-deploy, leleka-control-plane, leleka-engine-host; x86_64-unknown-linux-gnu; default features)
 # Cargo.lock sha256 (LF-normalised) 84b74b1d6a56c3245104dbb8f3bd78671991a55e4aed4cceae1bbfcc03218ade ; generated offline with cargo metadata --locked --offline on 2026-11-03, base 4cbbd2729
 # name	version	SPDX licence expression (as declared by the crate)	repository
 ahash	0.8.12	MIT OR Apache-2.0	https://github.com/tkaitchuck/ahash

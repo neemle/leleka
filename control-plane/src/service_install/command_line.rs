@@ -28,7 +28,7 @@ pub(super) fn parse(args: &[String]) -> Result<Options, String> {
     let unit = values
         .get("--unit")
         .map(|s| s.as_str())
-        .unwrap_or("strata-next.service");
+        .unwrap_or("leleka-api.service");
     validate_name(unit)?;
     options_from(&values, unit, start, enable)
 }
@@ -52,7 +52,7 @@ fn options_from(
 
 pub(super) fn validate_name(name: &str) -> Result<(), String> {
     let suffix = name
-        .strip_prefix("strata-next")
+        .strip_prefix("leleka-api")
         .and_then(|s| s.strip_suffix(".service"));
     if name.len() <= 120
         && suffix.is_some_and(|s| {
@@ -67,7 +67,7 @@ pub(super) fn validate_name(name: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(concat!(
-            "unit must be strata-next.service or strata-next-NAME.service ",
+            "unit must be leleka-api.service or leleka-api-NAME.service ",
             "(ASCII letters, digits, dash, underscore)"
         )
         .into())

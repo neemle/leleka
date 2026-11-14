@@ -135,7 +135,7 @@ nvidia-smi --query-gpu=name,compute_cap,memory.total,memory.used --format=csv,no
 item companions python3 -B scripts/gpu-bringup/sm86_assets.py check
 item unit-driver cargo test --locked --release -p leleka-cuda-driver --features cuda-driver,sm86 --lib
 item unit-runtime cargo test --locked --release -p leleka-engine-qwen35-cuda --features sm86 --lib
-item build-binaries cargo build --locked --release -p strata-desktop-core --features sm86 --bins
+item build-binaries cargo build --locked --release -p leleka-engine-host --features sm86 --bins
 
 # smoke groups: one run of the repo's runner (it orders groups by dependency), reported per group
 run_smokes=1

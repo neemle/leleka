@@ -7,7 +7,7 @@ name: Product
 #   - scripts/check-ci-coverage.py: fails when a workspace member (or default-member) has no entry in scripts/ci-coverage.json
 #   - scripts/check-architecture.py: dependency direction between layers, adapter edges, no new .rs over 400 lines, source ratchets
 #     (architecture.json is the policy, architecture-baseline.json the debt that may only fall; self-tests in check_architecture_test.py)
-#   - cargo build --locked (every default-member) and the release build of leleka, strata-next, leleka-inference, leleka-daemon,
+#   - cargo build --locked (every default-member) and the release build of leleka, leleka-api, leleka-inference, leleka-daemon,
 #     leleka-cli, leleka-seal-exec (docs/deploy.md section 8)
 #   - cargo check of the CUDA-feature crates (leleka-cuda-driver --features cuda-driver, leleka-runtime)
 #   - cargo test of the product crates; the deploy end-to-end tests run against scripts/ci/nvidia-smi, a hermetic stand-in
@@ -44,5 +44,5 @@ jobs:
       - name: Release binaries (digests; publishing stays with scripts/package-release.py)
         run: |
           cd target/release
-          sha256sum leleka strata-next leleka-inference leleka-daemon leleka-cli leleka-seal-exec
+          sha256sum leleka leleka-api leleka-inference leleka-daemon leleka-cli leleka-seal-exec
           ./leleka --help | head -5

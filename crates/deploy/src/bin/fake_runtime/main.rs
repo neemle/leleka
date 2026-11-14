@@ -1,5 +1,5 @@
 //! Test double for the six runtime programs, selected by the name it is invoked as (symlinks named
-//! `leleka-inference`, `leleka-daemon`, `leleka-cli`, `strata-next`). Used only by the integration tests of
+//! `leleka-inference`, `leleka-daemon`, `leleka-cli`, `leleka-api`). Used only by the integration tests of
 //! `leleka-deploy` (`--features test-fakes`); it speaks just enough of each program's command line and of the
 //! HTTP readiness contract to exercise the supervisor and the `up` flow without a GPU or a model.
 //!
@@ -30,7 +30,7 @@ fn main() {
         "leleka-inference" => engine(&fake, &args),
         "leleka-daemon" => daemon(&args),
         "leleka-cli" => cli(&fake, &args),
-        "strata-next" => strata(&fake, &args),
+        "leleka-api" => strata(&fake, &args),
         other => {
             eprintln!("fake runtime invoked as {other:?}");
             std::process::exit(64);

@@ -8,7 +8,7 @@ use leleka_backend_api::Usage;
 use leleka_backend_api::scripted::Script;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use strata_control::wire::Generate;
+use leleka_control_plane::wire::Generate;
 
 #[rustfmt::skip]
 fn shell_tool() -> Value {

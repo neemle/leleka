@@ -23,7 +23,7 @@ pub(super) fn strata(fake: &Path, args: &[String]) {
         ["model", "extract-tokenizer", _, "--output", dir] => extract_tokenizer(dir),
         ["serve", "--config", config] => api(fake, config),
         other => {
-            eprintln!("fake strata-next: unsupported {other:?}");
+            eprintln!("fake leleka-api: unsupported {other:?}");
             std::process::exit(2);
         }
     }
@@ -171,12 +171,12 @@ fn ready_answer(ready: bool) -> (&'static str, String) {
     if ready {
         (
             "200 OK",
-            "{\"service\":\"strata-control\",\"ready\":true}".to_owned(),
+            "{\"service\":\"leleka-control-plane\",\"ready\":true}".to_owned(),
         )
     } else {
         (
             "503 Service Unavailable",
-            "{\"service\":\"strata-control\",\"ready\":false}".to_owned(),
+            "{\"service\":\"leleka-control-plane\",\"ready\":false}".to_owned(),
         )
     }
 }

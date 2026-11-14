@@ -1,7 +1,7 @@
 use std::{env, fs, process::ExitCode};
 
 use serde::Deserialize;
-use strata_control::responses::{
+use leleka_control_plane::responses::{
     CreateRequest, OutputItem, ResponseIdentity, ResponseTrace, Usage,
 };
 

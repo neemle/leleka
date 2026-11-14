@@ -1,6 +1,6 @@
 //! `node`: serves a node agent on a loopback address.
 use std::io::Write;
-use strata_desktop_core::{gateway, managed_worker::Profile, node};
+use leleka_engine_host::{gateway, managed_worker::Profile, node};
 
 type Failure = Box<dyn std::error::Error>;
 

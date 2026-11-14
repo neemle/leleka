@@ -6,7 +6,7 @@ Branch `claude/windows`. Two routes, both started by the same `leleka.exe`:
   `leleka.exe` is the Windows front end: it starts the Linux `leleka` through `wsl.exe`, translates paths, checks
   `%UserProfile%\.wslconfig`, and reads status / sends `reconfigure` / stops the service from Windows over the loopback HTTP
   that WSL2 forwards.
-* **Route B, the native engine.** No WSL: `leleka-inference.exe` (engine), `leleka-daemon.exe` (gateway) and `strata-next.exe`
+* **Route B, the native engine.** No WSL: `leleka-inference.exe` (engine), `leleka-daemon.exe` (gateway) and `leleka-api.exe`
   (API) run as Windows processes under `leleka.exe run`. The Windows primitives replace the Linux ones: `nvcuda.dll` for
   `libcuda.so.1`, read-only file mappings for `mmap`, `VirtualLock` for `mlock`, `GlobalMemoryStatusEx` / `GetProcessMemoryInfo`
   for `/proc`, Ctrl-C and a stop file for signals.
@@ -19,7 +19,7 @@ No performance claim is made anywhere in this document; nothing here has a quali
 | --- | --- | --- |
 | A. WSL2 bridge, real | **Works with the model** (2026-10-25): `up` to ready, one request, `status`, `reconfigure --prefix-cache-tail prompt`, a second request, `down` | section "Measured on this laptop" |
 | B. native engine, real | **Works with the model** (2026-10-25): staged volume, pins verified, `up --native --foreground` to ready (engine load 80-128 s), requests answered, `status`, `reconfigure`, `down`. Needed two fixes (MTP ranged reads, child shutdown), both committed | section "Measured on this laptop" |
-| Whole tree builds and tests natively | `leleka-deploy` 116 unit + 2 Windows end-to-end + 5 recipe tests, control-plane, `leleka-runtime`, `strata-desktop-core`, `leleka-memory`, `leleka-model-format` and the rest of the workspace pass. Failures, also on Linux: `arch_ptx` (`chain_window.ptx` has no sm_86 record). `experimental-ref` `literal_port` (4 tests, kernel sources moved with the upstream sync) passes again since the 2026-11-03 re-sync | `cargo test --workspace` on Windows; Linux `cargo check --release --workspace --tests` and `cargo test -p leleka-deploy --features test-fakes` in WSL |
+| Whole tree builds and tests natively | `leleka-deploy` 116 unit + 2 Windows end-to-end + 5 recipe tests, control-plane, `leleka-runtime`, `leleka-engine-host`, `leleka-memory`, `leleka-model-format` and the rest of the workspace pass. Failures, also on Linux: `arch_ptx` (`chain_window.ptx` has no sm_86 record). `experimental-ref` `literal_port` (4 tests, kernel sources moved with the upstream sync) passes again since the 2026-11-03 re-sync | `cargo test --workspace` on Windows; Linux `cargo check --release --workspace --tests` and `cargo test -p leleka-deploy --features test-fakes` in WSL |
 | native supervisor, test doubles | start, readiness, `status`, `reconfigure` (HTTP and engine restart), Ctrl-Break drain, stop-file shutdown | `crates/deploy/tests/e2e_windows.rs` |
 | `leleka service` (Task Scheduler / user unit) | Task XML generated, unit-tested and **reviewed from `service install --dry-run`** on this machine; **never registered** (not authorized) | `service.rs` tests |
 | `stage-model.ps1`, `fetch-cublas.ps1` | **Both run for real**: the cuBLAS download (524 MiB, 18 s) matched the SHA-256 pin; the staging copied 138 GB in 614 s; the refusal path of `fetch-cublas.ps1` was also verified with wrong archives | measured section |
@@ -27,7 +27,7 @@ No performance claim is made anywhere in this document; nothing here has a quali
 
 Known limits (all of them apply to route B unless stated):
 
-* **Model volume is not built or downloaded on Windows.** `strata-next model fetch` / archive preparation / `service-install` are
+* **Model volume is not built or downloaded on Windows.** `leleka-api model fetch` / archive preparation / `service-install` are
   Unix-only. Prepare the shards, the KAR archive, the MTP pack and the expert profile on the WSL disk (or copy a finished volume),
   then copy them to a Windows disk (section "Model files").
 * **Only the file-backed form**: the profile must be `rtx3080-16g` (`kar_source=file`, `expert_source=mapped`). The sealed-memfd form
@@ -53,7 +53,7 @@ Known limits (all of them apply to route B unless stated):
 * Windows 11, NVIDIA driver >= 595 (this laptop: 617.42). Nothing else from NVIDIA is needed for route A; no CUDA toolkit and no `nvcc`
   for either route (every PTX image is sealed in the repository).
 * Rust 1.99 for `x86_64-pc-windows-msvc` (the repository pins it in `rust-toolchain.toml`) and the Visual Studio Build Tools
-  (MSVC linker and `cl.exe`; `strata-next` compiles a small C bridge).
+  (MSVC linker and `cl.exe`; `leleka-api` compiles a small C bridge).
 * Route A: WSL2 with an Ubuntu distribution that has Rust 1.99 and a C toolchain (`gcc`), the NVIDIA Windows driver (WSL2 gets the GPU
   from it), `%UserProfile%\.wslconfig` with `memory=40GB` and `swap=8GB` (what this laptop has; `leleka doctor` judges it).
 * Route B: the two CUDA 12 cuBLAS DLLs (below).
@@ -69,7 +69,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\build-release.ps1      
 cargo build --release --locked -p leleka-deploy --bin leleka                         # -> target\release\leleka.exe
 ```
 
-`dist\bin` gets `leleka.exe`, `strata-next.exe`, `leleka-inference.exe`, `leleka-daemon.exe`, `leleka-cli.exe` and a stub
+`dist\bin` gets `leleka.exe`, `leleka-api.exe`, `leleka-inference.exe`, `leleka-daemon.exe`, `leleka-cli.exe` and a stub
 `leleka-seal-exec.exe` (prints "requires Linux"; nothing runs it). The first full release build takes a while (`leleka-inference.exe` is ~140 MB).
 
 ### Linux binaries for route A (inside WSL)
@@ -79,7 +79,7 @@ The Linux `leleka` needs its five sibling programs next to it; build them in WSL
 
 ```powershell
 wsl -d Ubuntu -- bash -lc "mkdir -p ~/leleka-src && cd /mnt/c/Users/pavel/work/leleka-windows && git ls-files -co --exclude-standard -z | tar --null -T - -cf - | tar -xf - -C ~/leleka-src"
-wsl -d Ubuntu -- bash -lc "cd ~/leleka-src && source ~/.cargo/env && cargo build --release --locked -p strata-desktop-core --features sm86 --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec && cargo build --release --locked -p strata-control --bin strata-next && cargo build --release --locked -p leleka-deploy --bin leleka"
+wsl -d Ubuntu -- bash -lc "cd ~/leleka-src && source ~/.cargo/env && cargo build --release --locked -p leleka-engine-host --features sm86 --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec && cargo build --release --locked -p leleka-control-plane --bin leleka-api && cargo build --release --locked -p leleka-deploy --bin leleka"
 ```
 
 The result is `~/leleka-src/target/release/` (six programs). `leleka.exe` finds `leleka` there (it also looks in
@@ -103,7 +103,7 @@ ASSETS\tokenizer-assets\                                               (made by 
 
 **Route A: the volume must be on the WSL ext4 disk** (not `/mnt/c`: 9p is far too slow for mapped reads; `leleka.exe` refuses
 `--assets` under `/mnt/<drive>/`). This laptop's existing `~/laptop` volume has the archive inside `model/`, and the tools want real regular files
-at the leleka layout: `strata-next model fetch` refuses symlinks ("refusing symlink") and the engine admits only a regular, single-link archive,
+at the leleka layout: `leleka-api model fetch` refuses symlinks ("refusing symlink") and the engine admits only a regular, single-link archive,
 so neither a symlink nor a hard link is a substitute. What was done (nothing in `~/laptop` was touched; needs 140 GB free on the WSL disk, 578 GB were):
 
 ```powershell
@@ -198,7 +198,7 @@ It needs steps 1 and 2 first. It was run for real (138 GB, 614 s, layout checks 
 
 What `up --native` does: preflight with Windows facts (`nvidia-smi.exe`, `GlobalMemoryStatusEx`, `GetDiskFreeSpaceEx`, DLL search for
 `nvcuda.dll` / `cublas64_12.dll`), checks that the two shards and the archive are on the volume with their pinned sizes (it never downloads or
-builds), installs the five `.exe` files into `%LOCALAPPDATA%\leleka\bin`, generates the tokens and the API key (`strata-next api-key init`),
+builds), installs the five `.exe` files into `%LOCALAPPDATA%\leleka\bin`, generates the tokens and the API key (`leleka-api api-key init`),
 extracts the tokenizer from shard 1, writes `leleka.json` / `daemon.json` / `strata.json` / `runtime.env` in `%LOCALAPPDATA%\leleka\state`,
 and runs the supervisor (`leleka.exe run`): gateway, engine, typed `load-mtp`, API, `/ready`. Logs are in `...\state\logs\{leleka,engine,gateway,api}.log`.
 The cuBLAS directory reaches the engine through `LELEKA_DLL_DIRS` (the loader flags used by the engine do not search `PATH`).
@@ -231,8 +231,8 @@ on the supervisor). Highest GPU temperature seen: 57 C; no throttling, no P5 und
 
 | | Route A (WSL2 bridge, Linux engine) | Route B (native Windows engine) |
 | --- | --- | --- |
-| volume | `~/leleka-assets` on ext4: shards and archive **copied** (`cp`, 83 GB + 55 GB; symlinks are refused by `strata-next model fetch`: "refusing symlink"), MTP pack copied, expert profile copied. `~/laptop` untouched | `C:\leleka\assets`, 138 GB copied by `stage-model.ps1` in **614 s** (about 0.22 GB/s over the 9p share), layout checks passed |
-| pinned digests | `leleka up --mode none --trust-archive` (installs, verifies both shards with `strata-next model verify`): **600 s** cold | `leleka.exe verify --native`: both shards and the archive hashed in parallel in **46 s** (the files had just been written, so partly cached) |
+| volume | `~/leleka-assets` on ext4: shards and archive **copied** (`cp`, 83 GB + 55 GB; symlinks are refused by `leleka-api model fetch`: "refusing symlink"), MTP pack copied, expert profile copied. `~/laptop` untouched | `C:\leleka\assets`, 138 GB copied by `stage-model.ps1` in **614 s** (about 0.22 GB/s over the 9p share), layout checks passed |
+| pinned digests | `leleka up --mode none --trust-archive` (installs, verifies both shards with `leleka-api model verify`): **600 s** cold | `leleka.exe verify --native`: both shards and the archive hashed in parallel in **46 s** (the files had just been written, so partly cached) |
 | start to ready | `leleka.exe up` (user unit, stamps current): **266 s** wall (engine load not printed separately) | `leleka.exe up --native --foreground`: engine load **127.7 s** (first start), **79.9 s** (second start, warm file cache); `model loaded` in 82 s |
 | request 1 | 59 in / 31 out (22 reasoning): **47.8 s** (first request after start) | 59 in / 48 out (all reasoning, hit the cap): **18.4 s**; run 3: **17.1 s** |
 | `reconfigure --prefix-cache-tail prompt` | worked; settings echo shows `tail prompt` | worked, **17.1 s** to reopen the serve stack |
@@ -247,7 +247,7 @@ What broke on the way and what was done (each is a commit on `claude/windows` wi
    `qwen4exp_mtp.rs`) had only a Unix `read_exact_at`; the Windows arm returned `UnsupportedKind`. Fixed with `seek_read` (`53a7666`). Everything after it loaded: the mapped 83 GB shards
    (file mappings), the 55 GB archive read through `seek_read`, `nvcuda.dll`, the sm_86 PTX companions, the expert tier (13,162 VRAM slots + profile fill), the MTP draft, the serve stack.
 2. **`leleka down --native` took 94 s**: the supervisor stopped its children with SIGINT, which does not exist on Windows (`interrupt()` was a no-op), so each of the API, the gateway and the
-   engine was killed after its 30 s grace. Now the children run in their own process groups and are stopped in order with Ctrl-Break; `leleka-inference`, `leleka-daemon` and `strata-next`
+   engine was killed after its 30 s grace. Now the children run in their own process groups and are stopped in order with Ctrl-Break; `leleka-inference`, `leleka-daemon` and `leleka-api`
    handle Ctrl-Break like Ctrl-C (`tokio::signal::windows::ctrl_break`). `down` takes 6 s with the real engine; the Windows end-to-end test now asserts it finishes in under 25 s.
 3. `leleka up --mode none` printed the "reachable from Windows" summary although nothing was started: fixed.
 4. `stage-model.ps1`: with the output redirected, robocopy wrote a line per percent point (thousands of lines): it adds `/NP` then.
@@ -347,8 +347,8 @@ All flags: `--context-tokens 1..262144`, `--prefill-capacity 256..8192`, `--kv-r
 | `step kar is blocked ... must already be on the model volume` (native) | `scripts\windows\stage-model.ps1 -Dest ...` (puts the archive and its `.provenance.json` at the root of the volume); `leleka doctor --assets DIR` names each missing file |
 | `status` says `ready: false` and the distribution is stopped | start the service again with `leleka up`; keep a `wsl` window open |
 | native `up` fails the preflight with `memory: 0.0 GiB available` / below 10 GiB | WSL2 still holds the RAM (`vmmemWSL`): `wsl --shutdown`, or wait a few seconds after a big copy, then rerun |
-| `strata-next model fetch`: `refusing symlink` (WSL volume) | the shards must be real files in `model/`; copy them (`cp`), do not link them |
-| `strata-next doctor` fails on Windows ("requires Linux") | expected: that check is Linux-only |
+| `leleka-api model fetch`: `refusing symlink` (WSL volume) | the shards must be real files in `model/`; copy them (`cp`), do not link them |
+| `leleka-api doctor` fails on Windows ("requires Linux") | expected: that check is Linux-only |
 | the API refuses with `max_output_tokens` | fixed on this branch: `strata.json` now uses `min(32768, context-1)` (8191 on the laptop); rerun `up` to rewrite the config |
 
 ## Where the code is

@@ -7,7 +7,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-use strata_control::{
+use leleka_control_plane::{
     BoxError, app, backend_worker::BackendWorkerConfig, config::Config,
     runtime_config::RuntimeBackend, tokenizer, worker,
 };
@@ -90,12 +90,12 @@ pub(super) async fn start_runtime_worker(
     state.engine.control = Some(control_sender);
     state.engine.worker.write().await.known_max_context = Some(worker_config.max_context);
     Ok(Some(tokio::spawn(
-        strata_control::backend_worker::run_backend_worker(
+        leleka_control_plane::backend_worker::run_backend_worker(
             Box::new(backend),
             worker_config,
             state.engine.worker.clone(),
             shutdown.clone(),
-            strata_control::backend_worker::WorkerInbox {
+            leleka_control_plane::backend_worker::WorkerInbox {
                 requests: receiver,
                 control: control_receiver,
             },
@@ -157,10 +157,10 @@ pub(super) fn start_pool(
             shutdown.clone(),
             received,
         )));
-        members.push(strata_control::pool::Member { requests, status });
+        members.push(leleka_control_plane::pool::Member { requests, status });
     }
-    strata_control::elog!("{} workers in a pool", members.len());
-    tasks.dispatcher = Some(tokio::spawn(strata_control::pool::dispatch(
+    leleka_control_plane::elog!("{} workers in a pool", members.len());
+    tasks.dispatcher = Some(tokio::spawn(leleka_control_plane::pool::dispatch(
         receiver, members,
     )));
 }
@@ -169,14 +169,14 @@ pub(super) fn start_idle_unload(state: &app::AppState, config: &Config) {
     let (Some(idle), true) = (config.idle_unload, state.engine.control.is_some()) else {
         return;
     };
-    strata_control::elog!(
+    leleka_control_plane::elog!(
         "the model unloads after {} s without requests",
         idle.as_secs_f64()
     );
     let poll = Duration::from_secs_f64(leleka_serving_policy::idle::poll_interval_s(
         idle.as_secs_f64(),
     ));
-    tokio::spawn(strata_control::server_api::idle_unload_loop(
+    tokio::spawn(leleka_control_plane::server_api::idle_unload_loop(
         state.clone(),
         idle,
         poll,

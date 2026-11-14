@@ -1,4 +1,4 @@
-//! The only place `strata-control` reads the process environment, and what each variable is parsed into.
+//! The only place `leleka-control-plane` reads the process environment, and what each variable is parsed into.
 //!
 //! One reader means the operator's surface is one list and a test can see where the environment enters. The readers
 //! are live (each call asks the process, nothing is snapshotted at start), which keeps the order of the checks and

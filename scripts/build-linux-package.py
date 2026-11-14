@@ -20,7 +20,7 @@ import uuid
 
 REPO = Path(__file__).resolve().parents[1]
 TARGET = 'x86_64-unknown-linux-musl'
-NAME = 'strata-next-linux-x86_64-musl'
+NAME = 'leleka-api-linux-x86_64-musl'
 LIMIT = 1024 ** 3
 
 
@@ -233,12 +233,12 @@ def assemble(args):
                        CARGO_TARGET_DIR=str(target_dir), CUDA_VISIBLE_DEVICES='')
             env.pop('LD_LIBRARY_PATH', None)
             subprocess.run(['cargo', 'build', '--manifest-path', str(REPO / 'control-plane/Cargo.toml'),
-                            '--locked', '--release', '--target', TARGET, '--bin', 'strata-next'],
+                            '--locked', '--release', '--target', TARGET, '--bin', 'leleka-api'],
                            env=env, check=True)
             published = stage / 'package'
             published.mkdir(mode=0o700)
             binary = published / NAME
-            shutil.copyfile(target_dir / TARGET / 'release/strata-next', binary)
+            shutil.copyfile(target_dir / TARGET / 'release/leleka-api', binary)
             binary.chmod(0o700)
             outer = static_outer(binary)
             probe_env = {'PATH': os.defpath, 'CUDA_VISIBLE_DEVICES': ''}

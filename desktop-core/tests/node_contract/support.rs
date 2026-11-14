@@ -2,7 +2,7 @@
 
 use axum::{Router, body::Body, routing::post};
 use std::{collections::BTreeMap, time::Duration};
-use strata_desktop_core::{
+use leleka_engine_host::{
     gateway,
     node::{self, proto::*},
 };
@@ -98,7 +98,7 @@ pub async fn fake(body: &'static str, delay: bool) -> (Server, gateway::Gateway)
 
 /// An HTTP proxy in front of `node`, speaking gRPC to it with the test credential.
 pub async fn serve_proxy(node: &Server) -> Server {
-    let proxy = strata_desktop_core::node_proxy::Proxy::connect(node.address, TOKEN.into())
+    let proxy = leleka_engine_host::node_proxy::Proxy::connect(node.address, TOKEN.into())
         .await
         .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

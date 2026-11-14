@@ -7,7 +7,7 @@ use std::{fs, path::PathBuf, sync::Arc};
 
 use leleka_tokenizer::gguf_bpe::SpecialIds;
 use serde_json::{Map, json};
-use strata_control::{
+use leleka_control_plane::{
     codec::{QwenCodec, qwen_codec},
     harmony_family::GptOssCodec,
     tokenizer::{Tokenizer, byte_alphabet},

@@ -43,8 +43,8 @@ import), and the **static musl CLI did not compile** (`MADV_COLLAPSE`). Both are
 | Shipped artifact (docs/deploy.md section 8) | Built by CI before | Tested by CI before | Now |
 | --- | --- | --- | --- |
 | `leleka` (leleka-deploy: 126 unit, 18 end-to-end, 6 recipe tests) | no | no | release build and tests in `check-local.sh --product` / `product.yml` |
-| `strata-next` (strata-control) | musl release build (`linux-static-cli`, `release-cli`), debug in `verify` | `cargo test` via `--manifest-path control-plane` (416 tests) and 29 smoke scripts | unchanged, plus release glibc build and `-p strata-control` tests in the product job |
-| `leleka-inference`, `leleka-daemon`, `leleka-cli`, `leleka-seal-exec` (strata-desktop-core, `--features sm86`) | debug build inside `desktop.yml` only (not `sm86`, not release) | desktop-core tests (161) | release build with `--features sm86` of exactly those four binaries |
+| `leleka-api` (leleka-control-plane) | musl release build (`linux-static-cli`, `release-cli`), debug in `verify` | `cargo test` via `--manifest-path control-plane` (416 tests) and 29 smoke scripts | unchanged, plus release glibc build and `-p leleka-control-plane` tests in the product job |
+| `leleka-inference`, `leleka-daemon`, `leleka-cli`, `leleka-seal-exec` (leleka-engine-host, `--features sm86`) | debug build inside `desktop.yml` only (not `sm86`, not release) | desktop-core tests (161) | release build with `--features sm86` of exactly those four binaries |
 | leleka-runtime (the engine) | `cargo check` only | no (631 tests, 60 ignored) | `cargo check --all-targets` and `cargo test` |
 | leleka-cuda-driver | `cargo check --features cuda-driver`; **`cargo test` without the feature, which does not compile** | no | tests with `--features cuda-driver` |
 | leleka-memory, leleka-runtime-client | built as dependencies only | no | tests, Clippy and (runtime-client) rustfmt as hard gates |
@@ -71,14 +71,14 @@ two builds sharing the CPU.
 | `cargo build --locked` (all 30 default-members) | Win | PASS 198 s | |
 | `cargo build --locked` | WSL | PASS 835 s (crate download + `/mnt/c`) | |
 | `cargo build --locked --release -p leleka-deploy` (`leleka`) | Win / WSL | PASS 39 s / 45 s | `target/release/leleka(.exe)` produced |
-| release set of `docs/deploy.md` §8 (`strata-next` + 4 desktop-core binaries, `--features sm86`) | Win / WSL | PASS 287 s / 330 s | all six binaries present |
+| release set of `docs/deploy.md` §8 (`leleka-api` + 4 desktop-core binaries, `--features sm86`) | Win / WSL | PASS 287 s / 330 s | all six binaries present |
 | `check-local.sh --fast` | Win / WSL | **FAIL** 1 s / 3 s | rustfmt diff in "strict" crates `leleka-backend-api` (3 hunks) and `leleka-context` (5); behind it, Clippy `type_complexity` in `leleka-tokenizer`, and `literal_port` in `leleka-experimental-ref` |
 | `check-local.sh --port`, `--full` (also with `STRICT_DEBT=1`) | WSL | **FAIL** 2 to 3 s | stop at the same fast-path failure (`set -e`) |
 | `cargo test -p leleka-cuda-driver` (the `--full` line) | Win / WSL | **FAIL** 8 s / 17 s | 32 compile errors: modules such as `original_expert_stager` and `native_head` exist only with feature `cuda-driver`; `leleka-runtime` always enables it, so nothing noticed |
 | `cargo test -p leleka-cuda-driver --features cuda-driver` | Win / WSL | PASS 71 s / 86 s | |
 | `cargo test -p leleka-memory` / `-p leleka-runtime-client` | Win, WSL | PASS | 80 / 84 and 12 tests |
-| `cargo test -p strata-control` | Win / WSL | PASS 189 s / 475 s | 359 / 416 tests |
-| `cargo test -p strata-desktop-core` | Win / WSL | PASS 148 s / 341 s | 152 / 161 tests |
+| `cargo test -p leleka-control-plane` | Win / WSL | PASS 189 s / 475 s | 359 / 416 tests |
+| `cargo test -p leleka-engine-host` | Win / WSL | PASS 148 s / 341 s | 152 / 161 tests |
 | `cargo test -p leleka-runtime` | Win | PASS 113 s | 592 tests |
 | `cargo test -p leleka-runtime` | WSL | FAIL-ENV 143 s | 2 tests (`failed_cleanup_or_replaced_inode_never_deletes_unowned_file`, `frozen_same_fd_hash_owner_and_source_independence`): fixtures under `../../target/` on 9p. PASS in WSL-ns, 631 tests |
 | `cargo test -p leleka-native-cpu-expert` | WSL | PASS 122 s | |
@@ -91,7 +91,7 @@ two builds sharing the CPU.
 | `control-plane` Clippy (`--full`, no `--no-deps`) | WSL | FAIL | it lints path dependency `leleka-model-format` (known debt) |
 | `desktop.yml`: Format / Lints / Hardware smoke | Win, WSL | FAIL / FAIL / FAIL | 22 hunks; same path-dependency Clippy failure; `cargo run` "could not determine which binary" (six binaries, no `default-run`) |
 | `desktop.yml`: Tests | WSL | PASS | 161 tests |
-| `smoke-*.py` of `linux-static-cli` against the glibc `strata-next` | WSL | mostly FAIL-ENV | 9p lacks `chmod` (key-file mode checks), numpy missing, one script hangs without a timeout (`smoke-wait-ready`, killed after 21 min) |
+| `smoke-*.py` of `linux-static-cli` against the glibc `leleka-api` | WSL | mostly FAIL-ENV | 9p lacks `chmod` (key-file mode checks), numpy missing, one script hangs without a timeout (`smoke-wait-ready`, killed after 21 min) |
 | python `test-*.py` of `--full` | WSL | 8 FAIL-ENV, 1 numpy | `chmod`, FIFO, symlink on 9p; `numpy` missing for `test-keyless-routing`; all PASS in WSL-ns except numpy |
 
 ### 3.2 After this branch, on the `f9003b7ce` base
@@ -112,7 +112,7 @@ two builds sharing the CPU.
 | `desktop.yml`: Format / Tests / Lints (`--no-deps`) / Hardware smoke (`--bin strata-desktop`) | WSL-ns | PASS / PASS (161) / PASS / PASS | |
 | `desktop.yml`: `dotnet restore/build`, `--self-check`, `reconnect.py`, `lifecycle.py` | | SKIPPED | .NET SDK 9.0.320 only; the project targets `net10.0` and the tests drive the dotnet app |
 | `linux-static-cli`: musl build | WSL | SKIPPED | `aws-lc-sys` needs a musl C compiler (`x86_64-linux-musl-gcc`, package `musl-tools`); the musl target itself was added in a worktree-local copy of the toolchain and works. Everything else in the job was run against the glibc build, next row |
-| `linux-static-cli`: 29 `smoke-*.py` against the glibc `strata-next` | WSL-ns | 23 PASS, 5 FAIL-ENV, **1 FAIL** | FAIL-ENV: `smoke-native-pack`, `smoke-native-bootstrap`, `smoke-mtp-pack`, `smoke-runtime-profile` (numpy), `smoke-systemd-manager` (builds a Docker image). FAIL: `smoke-messages.py` (finding 3) |
+| `linux-static-cli`: 29 `smoke-*.py` against the glibc `leleka-api` | WSL-ns | 23 PASS, 5 FAIL-ENV, **1 FAIL** | FAIL-ENV: `smoke-native-pack`, `smoke-native-bootstrap`, `smoke-mtp-pack`, `smoke-runtime-profile` (numpy), `smoke-systemd-manager` (builds a Docker image). FAIL: `smoke-messages.py` (finding 3) |
 | `linux-static-cli`: combined-package fixture, runtime image, `linux-cli-container` | | SKIPPED | need `musl-gcc` and Docker |
 | `keyless-cuda`, `static-cuda-package`, `hosted-cuda-package` (manual dispatch) | | SKIPPED | self-hosted GPU runner / CUDA toolkit download / Docker |
 | `port.yml`: port-fast, port-typecheck, port-oracles (shim), port-linux-tests | | PASS / PASS / PASS (live differentials SKIPPED) / absent script, stays green | |
@@ -152,7 +152,7 @@ Nothing was installed on Windows or in the Ubuntu WSL distro. Logs: `artifacts/c
 | `scripts/test-cuda-driver-bootstrap.sh` | **FAIL** (stale), now debt in `--full` | builds a synthetic workspace of `crates/cuda-driver` alone; the crate gained path dependencies (`leleka-context`, `-model-format`, `-experimental-ref`) so `cargo metadata` fails, and the script also runs `cargo fmt --check` and Clippy `-D warnings` on the crate (finding 9). The same mock-ELF gates run on the real tree in the next row |
 | `scripts/linux-tests/run.sh` (the `port-linux-tests` job) | **PASS** 441 s | `leleka-cuda-driver` 437 passed / 104 ignored, `leleka-runtime` 631 / 60, `leleka-native-cpu-expert` 30 / 4; 0 failed |
 | `scripts/linux-tests/run.sh --mocks` (fake `libcuda.so.1` protocol gates) | **FAIL, fixed, PASS** | the fake lacked `cuStreamSynchronize`, which `Driver::load` now resolves eagerly (load-only stub added to `mock_cuda.c`); `port.yml` now runs the gates |
-| musl static CLI build (`control-plane`, `--release --target x86_64-unknown-linux-musl`) | **FAIL, fixed, PASS** 353 s | `leleka-model-format` used `libc::MADV_COLLAPSE`, which libc 0.2.190 does not define for musl; spelled out locally (25, glibc's value). ELF: no `INTERP`, no `NEEDED`; `strata-next 0.1.0`, sha256 `f6d6cb85ad1a26d8cec804e3dd8eb1ad0b20f8c4b1d422bc366b7583c838d875` |
+| musl static CLI build (`control-plane`, `--release --target x86_64-unknown-linux-musl`) | **FAIL, fixed, PASS** 353 s | `leleka-model-format` used `libc::MADV_COLLAPSE`, which libc 0.2.190 does not define for musl; spelled out locally (25, glibc's value). ELF: no `INTERP`, no `NEEDED`; `leleka-api 0.1.0`, sha256 `f6d6cb85ad1a26d8cec804e3dd8eb1ad0b20f8c4b1d422bc366b7583c838d875` |
 | `linux-static-cli`: 29 `smoke-*.py` against that binary | 26 PASS, **3 FAIL** | `smoke-messages` (finding 3, now confirmed on a clean filesystem); `smoke-mtp-pack` (finding 14); `smoke-systemd-manager` (finding 15). `smoke-service-unit` needs `systemd-analyze`, added to that job's apt list |
 | `linux-static-cli`: embedded CPU worker packaging, controller deployment, runtime image build and probe | **PASS** | `build-linux-package.py --cpu-fixture`, `smoke-embedded-engine`, `smoke-controller-deployment`, `build-runtime-image.py --cpu-fixture`, `smoke-runtime-image`; the owned fixture image is removed. Needs BuildKit: Ubuntu's `docker.io` has no `buildx`, and `COPY --chmod` fails on the legacy builder, so `docker-buildx` is added to that job's apt list |
 | `linux-cli-container` (`deploy/Dockerfile.static-cli` build, `smoke-cli-container.py`) | **FAIL, fixed, PASS** 118 s | the Dockerfile added the musl target before copying `rust-toolchain.toml`; the floating `rust:1.99` tag is 1.99.1 and the pin is 1.99.0, so the target went to the wrong toolchain ("can't find crate for `core`"). Now after the COPY. "CLI OCI passed: actual image, exact upstream license, no embedded engine/model, non-root read-only health200/ready503, graceful stop" |
@@ -173,10 +173,10 @@ Nothing was installed on Windows or in the Ubuntu WSL distro. Logs: `artifacts/c
 2. **`main` was red in the gates that exist**: rustfmt in two "strict" crates, a Clippy lint in `leleka-tokenizer`, the
    `cargo test -p leleka-cuda-driver` line that cannot compile, control-plane and desktop-core format, the Clippy lines that
    lint dependencies' debt, the desktop hardware smoke, a stale `8192` assertion. Fixed (section 5), except the debt below.
-3. **`smoke-messages.py` fails against the current `strata-next`, and the cause may be a prompt change.** For a Messages
+3. **`smoke-messages.py` fails against the current `leleka-api`, and the cause may be a prompt change.** For a Messages
    `tool_result` with `is_error: true`, the control plane builds `json!({"is_error":true,"content":text})` (`control-plane/src/messages.rs:268`).
    Since 2026-10-27 `leleka-harmony` enables `serde_json/preserve_order` (commit `3bedec610`), which feature unification applies to the
-   `strata-next` build, so the object is now serialized `is_error` first; before, `serde_json` sorted the keys (`content` first). The
+   `leleka-api` build, so the object is now serialized `is_error` first; before, `serde_json` sorted the keys (`content` first). The
    Rust unit test (`messages.rs:643`) expects the new order, the Python smoke expects the old one and also expects the Messages
    path to match the Responses path byte for byte. Either the smoke is stale or the prompt text of error results changed for
    Claude Code clients. This is an owner decision (tool-call integrity, AGENTS.md priority 2); I did not change it.
@@ -201,7 +201,7 @@ Nothing was installed on Windows or in the Ubuntu WSL distro. Logs: `artifacts/c
 9. **Format and Clippy debt, by crate** (reported by `debt`; `STRICT_DEBT=1` makes it fatal). rustfmt hunks before this branch:
    `leleka-runtime` 2833, `leleka-cuda-driver` 1970, `leleka-native-cpu-expert` 396, `leleka-deploy` 281,
    `leleka-experimental-ref` 226, `leleka-memory` 224, `leleka-model-format` 143, `leleka-libc-shim` 34; now clean:
-   `strata-control` (290), `strata-desktop-core` (22), `leleka-runtime-client` (8), `leleka-backend-api`, `leleka-context`.
+   `leleka-control-plane` (290), `leleka-engine-host` (22), `leleka-runtime-client` (8), `leleka-backend-api`, `leleka-context`.
    Clippy errors on Linux (`-D warnings`, lib target): `leleka-cuda-driver` 372, `leleka-runtime` 196, `leleka-model-format` 4.
    `leleka-memory` also has 3 Windows-only Clippy errors (unused imports, dead code) and `leleka-deploy` 2 (`layout.rs`, `winsys.rs`);
    the Linux gate does not see them. Other agents own those sources, so they were not mass-reformatted.
@@ -220,7 +220,7 @@ Nothing was installed on Windows or in the Ubuntu WSL distro. Logs: `artifacts/c
     `engine/strata/src/core/mtp.cpp`; in engine 0.1.50 that file lists them in a `required[]` array and reads them through `wq(...)`, so
     `self_attn.q_proj.weight` is not generated and `assert bad_index != good_index` fails. **Fixed on `claude/offline-diff`**: the nine Q8_0
     names are now read from `required[]` and `wq("...")` (all 26 names resolve in the pinned manifest; an assertion fails if the count changes).
-    Not run end to end there (the smoke needs a Linux `strata-next`, a POSIX shell worker and Python 3.11).
+    Not run end to end there (the smoke needs a Linux `leleka-api`, a POSIX shell worker and Python 3.11).
 15. **`deploy/Dockerfile.systemd-smoke` pins apt package versions that no longer exist** (`systemd=255.4-1ubuntu8.17`,
     `ca-certificates=20260601~24.04.1`; apt answers "Version ... was not found"), so `smoke-systemd-manager.py` cannot build its image. Version pins
     rot against a rolling archive. **Fixed on `claude/offline-diff`**: the version pins are gone, the base-image digest stays. The image build was
@@ -272,7 +272,7 @@ Nothing was installed on Windows or in the Ubuntu WSL distro. Logs: `artifacts/c
 Commit "ci: build and test what ships ..." (CI and repairs):
 
 * `.github/workflows/product.yml` (new, Gitea conventions of `linux.yml`): runs `scripts/check-local.sh --product` on `ubuntu-latest`.
-* `scripts/check-local.sh --product`: coverage gate; PTX LF check; `cargo build --locked`; release build of `leleka`, `strata-next`
+* `scripts/check-local.sh --product`: coverage gate; PTX LF check; `cargo build --locked`; release build of `leleka`, `leleka-api`
   and the four desktop-core binaries with `--features sm86`, and a check that all six exist; `cargo check --all-targets` of
   `leleka-cuda-driver --features cuda-driver` and `leleka-runtime`; tests of all the crates that ship (and of the 17 CPU/iGPU/NPU
   default-members); rustfmt and Clippy as hard gates where clean, `debt` where not. A failing step is recorded and the rest still
@@ -289,11 +289,11 @@ Commit "ci: build and test what ships ..." (CI and repairs):
 
 Commit "ci: cover leleka-obs": `leleka-obs` added to `scripts/ci-coverage.json` and the product test list.
 
-Commit "style: cargo fmt on strata-control ..." (separable): `cargo fmt` on `strata-control`, `strata-desktop-core`, `leleka-runtime-client` (37 files), the
+Commit "style: cargo fmt on leleka-control-plane ..." (separable): `cargo fmt` on `leleka-control-plane`, `leleka-engine-host`, `leleka-runtime-client` (37 files), the
 four Clippy lints in them (`tool_output.rs`, a test `mut`, a collapsible `if` in `leleka-inference.rs`, `allow(dead_code)` on
 `observer_adaptive_slots`), the `log_failure_sse` fix and the `facts.rs` reorder of section 3.3. An earlier version of this commit
 conflicted with the observability merge, which is why it was redone on top of it; if more branches land in these crates first, drop it
-and re-run `cargo fmt -p strata-control -p strata-desktop-core -p leleka-runtime-client`.
+and re-run `cargo fmt -p leleka-control-plane -p leleka-engine-host -p leleka-runtime-client`.
 
 Nothing in this branch touches a kernel, `.cu`/`.ptx`, an engine numeric path, or runtime behaviour. The edits to compiled code
 are formatting, a type alias, a function moved above a test module, a test-only `eprintln!` replaced by `write_fmt`, `then` to `then_some` of a struct holding borrows, `% 2 == 0` to `is_multiple_of(2)`, a removed

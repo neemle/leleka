@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential for the small offline tools: strata-next `tools ...` vs the unmodified Python originals.
+"""Differential for the small offline tools: leleka-api `tools ...` vs the unmodified Python originals.
 
     embd_bf16_pack.py   ->  tools embd-bf16-pack     (synthetic safetensors checkpoint, BF16 table)
     ple_fp8_pack.py     ->  tools ple-fp8-pack       (3 shards of F8_E4M3 + BF16 scale)
@@ -8,7 +8,7 @@
     mtp_rt.py           ->  tools mtp-rt             (Q2_0 experts at the real H/FF geometry, 2 experts)
 
 Every output file must be byte-identical.  Needs numpy, regex (draft_vocab imports the tokenizer) and the pinned
-gguf-py (mtp_rt imports it):  STRATA_GGUF_PY=<llama.cpp>/gguf-py  python scripts/offline/diff_tools.py <strata-next>
+gguf-py (mtp_rt imports it):  STRATA_GGUF_PY=<llama.cpp>/gguf-py  python scripts/offline/diff_tools.py <leleka-api>
 """
 import contextlib
 import io

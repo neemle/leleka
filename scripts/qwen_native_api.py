@@ -90,7 +90,7 @@ def wait_ready(url, token, wait, transport, clock, sleep):
         except NativeConnectionError:
             result = None
         if result is not None:
-            if (not isinstance(result, dict) or result.get('service') != 'strata-control'
+            if (not isinstance(result, dict) or result.get('service') != 'leleka-control-plane'
                     or type(result.get('ready')) is not bool):
                 raise RuntimeError('Endpoint is not a native Strata control plane')
             worker = result.get('worker')
@@ -123,7 +123,7 @@ def control(action, target, read_key, *, wait=0, transport=request, clock=time.m
         result = wait_ready(url, token, wait, transport, clock, sleep)
         return {'action': action, 'url': url, 'connection_changed': False, 'runtime': result}
     observed = transport(url, 'GET', '/status', token)
-    if observed.get('service') != 'strata-control' or type(observed.get('ready')) is not bool:
+    if observed.get('service') != 'leleka-control-plane' or type(observed.get('ready')) is not bool:
         raise RuntimeError('Endpoint is not a native Strata control plane')
     if action == 'status':
         result = observed

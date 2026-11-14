@@ -43,8 +43,8 @@ use leleka_runtime::backend::{
     spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots, verify_sources_only,
 };
 use std::{net::SocketAddr, path::PathBuf};
-use strata_desktop_core::runtime_rpc::RuntimeServer;
-use strata_desktop_core::evaluation_measurement;
+use leleka_engine_host::runtime_rpc::RuntimeServer;
+use leleka_engine_host::evaluation_measurement;
 
 const PUBLIC_EVALUATION_OUTPUT_FLAG: &str = "--public-evaluation-output";
 const INTEGER_WINDOWED_FLAG: &str = "--experimental-native-integer-iq3-windowed256-retained-gr";

@@ -3,7 +3,7 @@
 //! engine that returns a canned reply the moment it has the prompt. Everything this prints is therefore the cost of the
 //! control plane outside the engine, per stage; it says nothing about the engine.
 //!
-//! ```text cargo run --release -p strata-control --example cp_replay -- TOKENIZER_DIR SESSION.json \ [--sizes
+//! ```text cargo run --release -p leleka-control-plane --example cp_replay -- TOKENIZER_DIR SESSION.json \ [--sizes
 //! 20000,60000,120000,180000] [--turns 24] [--out results.json] [--json-response] [--verify]
 //! ```
 //!
@@ -44,7 +44,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use strata_control::app::{EngineLink, ModelView};
+use leleka_control_plane::app::{EngineLink, ModelView};
 
 use leleka_backend_api::{
     Backend, BackendCapabilities, BackendError, BackendIdentity, FinishReason, GenerationEvent,
@@ -52,7 +52,7 @@ use leleka_backend_api::{
     SupportedModelTuple, Usage,
 };
 use serde_json::{Value, json};
-use strata_control::{
+use leleka_control_plane::{
     app::{AppState, router},
     backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker},
     stage_trace,

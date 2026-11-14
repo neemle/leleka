@@ -934,7 +934,7 @@ class RemoteSyncScript(unittest.TestCase):
         p = self.run_sync("build", "--jobs", "4")
         self.assertEqual(p.returncode, 0, p.stderr)
         script = Path(str(self.log) + ".script").read_text()
-        self.assertIn("cargo build --release --locked -j 4 -p strata-desktop-core --bin leleka-cli --bin leleka-daemon --bin leleka-inference", script)
+        self.assertIn("cargo build --release --locked -j 4 -p leleka-engine-host --bin leleka-cli --bin leleka-daemon --bin leleka-inference", script)
         self.assertIn("cargo test --no-run --locked -j 4  -p leleka-cuda-driver --features cuda-driver", script)
         self.assertIn("-p leleka-engine-qwen35-cuda", script)
         self.assertIn("nice -n 10", script)

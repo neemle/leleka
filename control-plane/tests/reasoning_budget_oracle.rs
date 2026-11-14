@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_json::Value;
-use strata_control::reasoning_budget::{
+use leleka_control_plane::reasoning_budget::{
     Finish, REASONING_WRAP_UP, RunRequest, TokenCodec, TokenEngine, reasoning_budget, run,
 };
 

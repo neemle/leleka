@@ -6,7 +6,7 @@
 //! prompt) and 25 conversations the template refuses, with the exact `raise_exception` message.
 //! `scripts/offline/diff_chat_template.py` runs the same generator live over thousands of cases.
 use serde::Deserialize;
-use strata_control::prompt::{ChatInput, Json, pinned};
+use leleka_control_plane::prompt::{ChatInput, Json, pinned};
 
 #[derive(Deserialize)]
 struct Case {

@@ -2,7 +2,7 @@
 
 use crate::harness::{call, function, request};
 use serde_json::{Value, json};
-use strata_desktop_core::runtime_tools::{ValidatedSegment, prepare};
+use leleka_engine_host::runtime_tools::{ValidatedSegment, prepare};
 
 #[test]
 fn no_tool_prompt_retains_literal_template_bytes() {
@@ -116,7 +116,7 @@ fn allowed_subset_and_parallel_false_are_enforced_after_whole_parse() {
     assert!(plan.policy.parse_output(&format!("{one}\n{one}")).is_err());
 }
 
-fn assert_nullable_path_values(plan: &strata_desktop_core::runtime_tools::ToolPlan) {
+fn assert_nullable_path_values(plan: &leleka_engine_host::runtime_tools::ToolPlan) {
     for (raw, expected) in [("null", Value::Null), ("123", json!("123"))] {
         let parsed = plan
             .policy

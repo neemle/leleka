@@ -1,6 +1,6 @@
 //! Output shared by the KAR preparation commands.
 
-use strata_control::prepare_preview;
+use leleka_control_plane::prepare_preview;
 
 pub(super) fn print_top_tensor_distortions(distortions: &[prepare_preview::TensorDistortion]) {
     let mut ranked = distortions.iter().collect::<Vec<_>>();

@@ -19,7 +19,7 @@ pub(super) fn mtime_ns(metadata: &fs::Metadata) -> i128 {
         .map_or(0, |d| d.as_nanos() as i128)
 }
 
-/// `strata-next tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR] [--repo URL] [--sha256-file FILE]`.
+/// `leleka-api tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR] [--repo URL] [--sha256-file FILE]`.
 /// `--repo` points both the read and the pinned revision at a local mirror and `--sha256-file` (a JSON object of
 /// name -> hex) replaces the pinned table; both exist for mirrors and for the differential harness. Returns the
 /// process exit code.

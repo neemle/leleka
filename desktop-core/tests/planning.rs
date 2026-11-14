@@ -1,4 +1,4 @@
-use strata_desktop_core::{
+use leleka_engine_host::{
     hardware::{Accelerator, Hardware, Memory, MemoryKind},
     planner::{Requirements, plan},
 };

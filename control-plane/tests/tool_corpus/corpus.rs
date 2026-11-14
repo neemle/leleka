@@ -1,7 +1,7 @@
 //! Every ported Qwen specimen is read as listed, whole and streamed.
 
 use serde_json::Value;
-use strata_control::{
+use leleka_control_plane::{
     tool_output::{Incremental, Options, Segment, parse_with},
     wire::Finish,
 };

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cupti_trigger.sh SECONDS LABEL [TRIGGER_FILE] : ask the injected CUPTI tracer (tools/cupti-trace, claude/ledger) of the running
 # leleka-inference to record SECONDS (max 120) of kernels/copies/syncs. Atomic write; logs the unix ms of the request to
-# $(dirname TRIGGER)/windows.log so the window can be joined with strata-next.log. The tracer writes <out>.lct/ and <out>.done.
+# $(dirname TRIGGER)/windows.log so the window can be joined with leleka-api.log. The tracer writes <out>.lct/ and <out>.done.
 sec=${1:?seconds}; label=${2:?label}
 trigger=${3:-$HOME/work/codex-e2e/cupti/cupti.trigger}
 dir=$(dirname "$trigger"); mkdir -p "$dir"

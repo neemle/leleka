@@ -21,7 +21,7 @@ pub fn resolve_verified(base_archive: &Path, overlay_archive: &Path) -> Result<R
     let replacements = overlay_replacements(&overlay, &overlay_sources)?;
     let records = resolve_records(&base_sources, &overlay_sources, &replacements)?;
     Ok(Resolution {
-        schema: "strata-next/verified-kar-overlay-selection-v1",
+        schema: "leleka-api/verified-kar-overlay-selection-v1",
         base_archive_sha256: base.archive_sha256,
         overlay_archive_sha256: overlay.overlay_archive_sha256,
         replacement_count: replacements.len(),
@@ -56,7 +56,7 @@ fn check_base_directory(
 
 fn policy_differs(base: &BaseProvenance, overlay: &OverlayProvenance) -> bool {
     !base.supported_partition_policy()
-        || overlay.schema != "strata-next/kar-overlay-provenance-v1"
+        || overlay.schema != "leleka-api/kar-overlay-provenance-v1"
         || overlay.base_archive_sha256 != base.archive_sha256
         || overlay.levels < 2
         || overlay.levels > 8

@@ -38,12 +38,12 @@ def tokenizer(root):
 
 def runtime_stack(env, root):
     """Test-only. With STRATA_TEST_FAKE_RUNTIME=<path of the fake_runtime example> in the environment, run
-    this script's scripted stdio engine behind the Rust runtime stack instead of as strata-next's own
-    child: strata-next (runtime backend) -> gRPC -> fake_runtime -> the same engine.sh. The fake runtime
+    this script's scripted stdio engine behind the Rust runtime stack instead of as leleka-api's own
+    child: leleka-api (runtime backend) -> gRPC -> fake_runtime -> the same engine.sh. The fake runtime
     ends when this process does (it exits when its stdin closes). Without the variable `env` is returned
     unchanged, so every script that calls this keeps its original meaning.
 
-    Used by the smokes whose assertions do not depend on strata-next owning the engine process:
+    Used by the smokes whose assertions do not depend on leleka-api owning the engine process:
     test-live-responses-replay, smoke-{custom-tools,chat-completions,messages,tool-policy,input-tokens,
     response-history,sse-keepalive,native-drain,queue-deadline}. Not by smoke-worker-cancel (a wedged engine
     ends the stdio supervisor; the runtime backend re-attaches instead), smoke-signal-drain (expects QUIT

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use strata_control::{BoxError, kar_fixture, model};
+use leleka_control_plane::{BoxError, kar_fixture, model};
 
 use super::args::{Outcome, flags, model_action};
 
@@ -55,8 +55,8 @@ async fn manifest_commands(action: &str, rest: &[String]) -> Outcome {
 /// The options after `--output` of `prepare-native-pack`.
 fn native_pack_options(
     options: &[String],
-) -> Result<strata_control::native_pack::Options, BoxError> {
-    let mut pack = strata_control::native_pack::Options::default();
+) -> Result<leleka_control_plane::native_pack::Options, BoxError> {
+    let mut pack = leleka_control_plane::native_pack::Options::default();
     let mut options = options.iter();
     while let Some(flag) = options.next() {
         match flag.as_str() {
@@ -82,11 +82,11 @@ async fn prepare_native_pack(
     output: &str,
     options: &[String],
 ) -> Result<(), BoxError> {
-    let manifest = strata_control::model::Manifest::from_spec(spec).await?;
+    let manifest = leleka_control_plane::model::Manifest::from_spec(spec).await?;
     let pack = native_pack_options(options)?;
     println!(
         "{}",
-        strata_control::native_pack::prepare_with(
+        leleka_control_plane::native_pack::prepare_with(
             &manifest,
             Path::new(source),
             Path::new(output),
@@ -99,7 +99,7 @@ async fn prepare_native_pack(
 
 fn export_tensor_f32(source: &str, tensor: &str, output: &str) -> Result<(), BoxError> {
     let report =
-        strata_control::tensor_export::export(Path::new(source), tensor, Path::new(output))?;
+        leleka_control_plane::tensor_export::export(Path::new(source), tensor, Path::new(output))?;
     println!("{}", serde_json::to_string(&report)?);
     Ok(())
 }

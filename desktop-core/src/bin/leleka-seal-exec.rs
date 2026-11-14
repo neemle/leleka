@@ -319,7 +319,7 @@ mod linux {
         #[test]
         #[ignore]
         fn launch_child() {
-            let Some((path, script)) = strata_desktop_core::env_settings::seal_exec_test_hook() else {
+            let Some((path, script)) = leleka_engine_host::env_settings::seal_exec_test_hook() else {
                 return;
             };
             let args = strings(&["--file", &path, "--", "sh", "-c", &script]);

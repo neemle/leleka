@@ -4,7 +4,7 @@
     analyze_session.py RUN_DIR [--csv trace.csv] [--top 10]
 
 Reads from RUN_DIR (written by run-e2e.sh / run-codex.sh):
-  strata-next.log      `generation start:` / `generation done:` lines (t_unix_ms, prompt/reused/generated tokens, prompt_ms = time to first text, decode_ms)
+  leleka-api.log      `generation start:` / `generation done:` lines (t_unix_ms, prompt/reused/generated tokens, prompt_ms = time to first text, decode_ms)
   inference.log        engine stderr with LELEKA_SERVE_PROFILE=1 and LELEKA_BRINGUP_TRACE=1: `prefill_phase start n= resume=`, PREFILL-PROFILE,
                        `DBG window`, `leleka-serve request outcome=`, expert-tier counters, `prefix request:` lines
   codex-events.jsonl   Codex `--json` events stamped with t_unix_ms by ts_lines.py (optional)
@@ -12,7 +12,7 @@ Reads from RUN_DIR (written by run-e2e.sh / run-codex.sh):
 and writes one CSV row per generation plus a text report: time shares (prefill / decode / idle waiting for the agent and its tools),
 context growth, prefill cost against context, reuse effectiveness, decode speed against context, the slowest requests with causes,
 and what the prefill would have cost had every turn re-read only its new suffix (the ideal of a perfect prefix cache).
-Requests of strata-next and prefill phases of the engine are joined by order; the prompt token counts are compared as a check.
+Requests of leleka-api and prefill phases of the engine are joined by order; the prompt token counts are compared as a check.
 """
 import argparse
 import csv
@@ -48,11 +48,11 @@ def pct(xs, p):
     return round(xs[min(len(xs) - 1, int(p * len(xs)))], 2) if xs else None
 
 
-# ---- strata-next ----------------------------------------------------------------------------------------------------------
+# ---- leleka-api ----------------------------------------------------------------------------------------------------------
 start_re = re.compile(r"generation start: t_unix_ms=(\d+) prompt_tokens=(\d+) max_new=(\d+)")
 done_re = re.compile(r"generation done: (?:t_unix_ms=(\d+) )?finish=(\w+) prompt_tokens=(\d+) reused=(\d+) generated=(\d+) prompt_ms=([\d.]+) decode_ms=([\d.]+) disconnected=(\w+)")
 starts, reqs, failures = [], [], []
-for l in lines("strata-next.log"):
+for l in lines("leleka-api.log"):
     m = start_re.search(l)
     if m:
         starts.append(int(m[1]))
@@ -198,7 +198,7 @@ if args.csv:
         w.writerows(rows)
 
 # ---- report ---------------------------------------------------------------------------------------------------------------------------
-print(f"== Session {os.path.basename(os.path.abspath(RUN))}: {n} generations in strata-next.log, {len(blocks)} prefill phases in inference.log, {sum(1 for r in reqs if not r['join_ok'])} join mismatches")
+print(f"== Session {os.path.basename(os.path.abspath(RUN))}: {n} generations in leleka-api.log, {len(blocks)} prefill phases in inference.log, {sum(1 for r in reqs if not r['join_ok'])} join mismatches")
 if failures:
     print(f"   {len(failures)} failed generations:")
     for at, m in failures[:8]:
@@ -216,7 +216,7 @@ print("\n== Time shares (first request start to last request end" + (f" = {wall:
 den = wall or (ttft_s + dec_s + idle_s)
 for name, v in (("time to first text (prefill + first token)", ttft_s), ("decode after the first token", dec_s), ("between requests (agent + tools)", idle_s), ("  of which command execution seen in Codex events", tool_s)):
     print(f"   {name:52s} {v:9.1f} s  {100 * v / den:5.1f} %")
-print("   queue wait: 0 by construction (one client, one generation at a time; strata-next /metrics queue_used was 0)")
+print("   queue wait: 0 by construction (one client, one generation at a time; leleka-api /metrics queue_used was 0)")
 
 gen_tot = sum(max(r["gen"] - 1, 0) for r in reqs if r["decode_ms"] > 0)
 dec_tot = sum(r["decode_ms"] for r in reqs if r["decode_ms"] > 0) / 1000

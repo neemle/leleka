@@ -61,7 +61,7 @@ pub(super) fn sample_records(
 ) -> Result<Report, String> {
     let records = sample_all(source, &mut decoder, levels)?;
     Ok(Report {
-        schema: "strata-next/kar-sampled-distortion-v1",
+        schema: "leleka-api/kar-sampled-distortion-v1",
         archive_sha256,
         derived_f32_sha256: hex::encode(source.identity.derived_sha256),
         levels,

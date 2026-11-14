@@ -45,9 +45,9 @@ Container: [section 7](#7-container-image). Build your own release: [section 8](
 | 3 | binaries | copy `bin/*` to `PREFIX/bin`, SHA-256 checked against `MANIFEST.json` | skipped when identical; replaced by rename (safe for a running binary) |
 | 3b | expert profile | the ranked VRAM expert tier's table `ASSETS/data/expert-profile.bin` (192 KiB, upstream Strata at the pinned commit): the upstream bytes are embedded in the `leleka` binary (`crates/deploy/data/expert-profile.bin`, MIT notice beside it) and written there on first start, so no network is needed; `--expert-profile-file PATH` installs your copy instead, and an https download from the pinned commit is only the fallback; SHA-256 `8f59b4aa...388975baf` is checked, the file is installed by rename, any other digest fails closed (a wrong file already there is moved aside, never deleted); `--no-expert-tier` is the explicit opt-out. Planned before the large downloads. `status`, `verify`, the ready summary and the supervisor log say `expert tier ON (sha256 ...)` or `WARNING expert tier OFF: reason` | skipped when the file has the pinned digest |
 | 4 | cuBLAS 12 | uses what the host has; otherwise downloads the pinned NVIDIA 12.9.1.4 redistributable (SHA-256 pinned, resumable) into `PREFIX/lib/cublas` | skipped when `libcublas.so.12` and `libcublasLt.so.12` are found |
-| 5 | secrets | two service tokens into `STATE/runtime.env` (0600), API key through `strata-next api-key init` | never rotated; only missing/invalid ones are created |
-| 6 | model | `strata-next model fetch qwen-iq3-s` then `model verify` (resumable `.part` files, SHA-256) | stamped with size+mtime: skipped on re-runs unless `--reverify` |
-| 7 | KAR archive | `strata-next model ensure-sharded-streamed qwen-iq3-s --levels 2` (level 2, the pinned 55,295,529,472-byte archive + provenance) | stamped; also checks the length the engine admits |
+| 5 | secrets | two service tokens into `STATE/runtime.env` (0600), API key through `leleka-api api-key init` | never rotated; only missing/invalid ones are created |
+| 6 | model | `leleka-api model fetch qwen-iq3-s` then `model verify` (resumable `.part` files, SHA-256) | stamped with size+mtime: skipped on re-runs unless `--reverify` |
+| 7 | KAR archive | `leleka-api model ensure-sharded-streamed qwen-iq3-s --levels 2` (level 2, the pinned 55,295,529,472-byte archive + provenance) | stamped; also checks the length the engine admits |
 | 8 | MTP pack | `ASSETS/data/mtp-rt` must exist; `--mtp-pack` imports it from a directory or tarball | skipped when present |
 | 9 | tokenizer | `model extract-tokenizer` from shard 1 | skipped when present |
 | 10 | config | `leleka.json`, `daemon.json`, `strata.json`, `profile.json`, `runtime.env` | rewritten only when the content changes |
@@ -69,11 +69,11 @@ leleka run (supervisor, the systemd ExecStart or your terminal)
   |- leleka-daemon      gateway for the typed lifecycle, 127.0.0.1:18080
   |- leleka-inference   engine, gRPC 127.0.0.1:18766   (started through `leleka exec-inherit`, which passes the sealed fd)
   |- leleka-cli load-mtp qwen-iq3 qwen4exp-kar-ple-mtp-v1  -> wait for model_ready (the engine verifies shards + archive here)
-  `- strata-next serve  public API (Responses, Chat, Messages, tools, ...), 127.0.0.1:8081, bearer key
+  `- leleka-api serve  public API (Responses, Chat, Messages, tools, ...), 127.0.0.1:8081, bearer key
 ```
 
 ```text
-PREFIX/bin/{leleka,strata-next,leleka-inference,leleka-daemon,leleka-cli,leleka-seal-exec}   PREFIX/lib/cublas/
+PREFIX/bin/{leleka,leleka-api,leleka-inference,leleka-daemon,leleka-cli,leleka-seal-exec}   PREFIX/lib/cublas/
 STATE/{leleka.json,daemon.json,strata.json,profile.json,runtime.env,api-key}   STATE/{logs,run/status.json,stamps,mtp-staging}
 ASSETS/model/*.gguf  ASSETS/qwen-iq3-s-l2-v4.kar(.provenance.json)  ASSETS/data/mtp-rt/  ASSETS/tokenizer-assets/
 ```
@@ -324,9 +324,9 @@ profile allows `memfd_create`. Build is not run in CI; see section 10 for what w
 On Linux/WSL, from a tree with the toolchain pinned by `rust-toolchain.toml` (no CUDA toolkit is needed; the PTX is checked in):
 
 ```sh
-cargo build --release --locked -p strata-desktop-core --features sm86 \
+cargo build --release --locked -p leleka-engine-host --features sm86 \
   --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec
-cargo build --release --locked -p strata-control --bin strata-next
+cargo build --release --locked -p leleka-control-plane --bin leleka-api
 cargo build --release --locked -p leleka-deploy --bin leleka
 
 # provenance is made where git exists (an exported tree has no .git); the tree must be clean or --allow-dirty marks it
@@ -396,7 +396,7 @@ All of this is bring-up evidence, not a performance or quality result: no paired
   an engine that cannot start; a refused load fails fast; weak tokens are exit code 2; `up` is idempotent, resumable after a deleted archive, never rotates secrets, `--trust-archive`, wrong-size archive refused;
   `--dry-run` creates nothing; a failing preflight changes nothing), `tests/recipe.rs` (the Containerfile is non-root, has a health check, copies no model or secret; the cuBLAS pin agrees in three places; `install.sh` verifies before it runs).
   `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` are clean.
-* `cargo test -p strata-desktop-core --bin leleka-inference` (14 argument-parsing tests, including `--kar-archive-file` and `--expert-source`).
+* `cargo test -p leleka-engine-host --bin leleka-inference` (14 argument-parsing tests, including `--kar-archive-file` and `--expert-source`).
 * Linux only for the process tests; the portable parts also run on Windows (`cargo test -p leleka-deploy`), where the POSIX-path tests are not meaningful.
 
 ### Not done / open

@@ -1,7 +1,7 @@
 //! Quoted call values stay exact; prose between calls ends the first.
 
 use serde_json::{Value, json};
-use strata_control::tool_output::{Incremental, Options, Segment, parse_complete, parse_with};
+use leleka_control_plane::tool_output::{Incremental, Options, Segment, parse_complete, parse_with};
 
 // ---- serve/test_quoted_call_values.py -----------------------------------------------------------------------------
 

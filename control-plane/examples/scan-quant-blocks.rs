@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, env, fs::File, path::Path};
 
 use sha2::{Digest, Sha256};
-use strata_control::{gguf, gguf_f32_stream};
+use leleka_control_plane::{gguf, gguf_f32_stream};
 
 type Failure = Box<dyn std::error::Error>;
 

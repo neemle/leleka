@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use strata_control::{BoxError, model, prepare_preview};
+use leleka_control_plane::{BoxError, model, prepare_preview};
 
 use super::args::{Outcome, flags, model_action, sharded_source_bytes};
 use super::report::print_top_tensor_distortions;

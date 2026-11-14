@@ -19,7 +19,7 @@ all = "warn"
 # 16 codegen units, panic=unwind, no RUSTFLAGS and no target-cpu (the last on purpose: the CPU kernels select their GGML
 # arithmetic branches with cfg!(target_feature), see crates/native-cpu-expert/src/rust_ggml_native.rs, so target-cpu would change bits).
 # `release-lto` changes inlining and layout only; Rust has no fast-math, so the output is expected to be bit-identical, but that is
-# unmeasured. Build: cargo build --profile release-lto --locked -p strata-desktop-core --bin leleka-inference (target/release-lto/).
+# unmeasured. Build: cargo build --profile release-lto --locked -p leleka-engine-host --bin leleka-inference (target/release-lto/).
 # It is NOT the default and must not become one before a paired A/B on the same workload.
 [profile.release-lto]
 inherits = "release"

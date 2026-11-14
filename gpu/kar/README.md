@@ -87,7 +87,7 @@ the median over the requested repeats. The first native gather may incur
 storage page faults, while KAR opening already scanned the archive; compare
 the warm medians and report first-run times separately.
 
-For a model-free reader check, run `strata-next model ple-smoke-fixture --output
+For a model-free reader check, run `leleka-api model ple-smoke-fixture --output
 /tmp/ple-smoke.kar`, then `strata_next_kar_ple_probe /tmp/ple-smoke.kar 2
 --expected-rows 4 0 1 2 3`. The four checksums must match those printed by
 the Rust fixture command. Remove the temporary archive afterward.
@@ -97,13 +97,13 @@ the Rust fixture command. Remove the temporary archive afterward.
 On Linux with CUDA 13 and a supported NVIDIA GPU, create a model-free fixture and compare its CPU and GPU decode checksums:
 
 ```sh
-strata-next model smoke-fixture --output /tmp/strata-smoke.kar
+leleka-api model smoke-fixture --output /tmp/strata-smoke.kar
 cmake -S gpu/kar -B artifacts/kar-gpu-build -G Ninja -DCMAKE_CUDA_ARCHITECTURES=120
 cmake --build artifacts/kar-gpu-build --target strata-kar-gpu-smoke
 artifacts/kar-gpu-build/strata-kar-gpu-smoke /tmp/strata-smoke.kar smoke.expert 2 30
-strata-next model checksum-kar-preview /tmp/strata-smoke.kar smoke.expert 2
+leleka-api model checksum-kar-preview /tmp/strata-smoke.kar smoke.expert 2
 artifacts/kar-gpu-build/strata-kar-gpu-smoke /tmp/strata-smoke.kar smoke.expert 2 30 --row 0
-strata-next model checksum-kar-row /tmp/strata-smoke.kar smoke.expert 2 --row 0
+leleka-api model checksum-kar-row /tmp/strata-smoke.kar smoke.expert 2 --row 0
 ```
 
 An optional fifth argument is an overlay archive. The smoke target opens both
@@ -112,7 +112,7 @@ and every replacement's name, shape, source dtype, source digest, and source
 offset, then reserves and decodes
 the requested tensor from the overlay when it is present there. It prints
 `source=base` or `source=overlay`. For a real overlay, first run
-`strata-next model resolve-kar-overlay --base BASE.kar --overlay OVERLAY.kar`:
+`leleka-api model resolve-kar-overlay --base BASE.kar --overlay OVERLAY.kar`:
 that Rust verifier additionally checks complete archive SHA-256 values and
 provenance. Keep both files unchanged between resolution and this smoke run.
 The smoke target alone does not authenticate the archive files against

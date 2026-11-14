@@ -1,10 +1,10 @@
 # Deployment
 
-Linux CI builds a statically linked musl CLI/control-plane preview and publishes it as a prerelease artifact on version tags. This is not yet a complete GPU runtime: the C++/CUDA engine is not linked into that executable. The host must have a compatible NVIDIA driver already installed (CUDA 13.0 GA baseline: 580.65.06 or newer). The `strata-next doctor` command checks the installed version. Model weights belong on an external volume. A complete GPU deployment image has not been built yet.
+Linux CI builds a statically linked musl CLI/control-plane preview and publishes it as a prerelease artifact on version tags. This is not yet a complete GPU runtime: the C++/CUDA engine is not linked into that executable. The host must have a compatible NVIDIA driver already installed (CUDA 13.0 GA baseline: 580.65.06 or newer). The `leleka-api doctor` command checks the installed version. Model weights belong on an external volume. A complete GPU deployment image has not been built yet.
 
 For a local static CLI image smoke test, build `deploy/Dockerfile.static-cli` with a Linux/musl target. The final image is `scratch` plus the CLI binary. It is a packaging test, not the deployment image for inference.
 
-The Rust engine pair (`leleka-inference` behind `leleka-daemon`) is a separate runtime from `strata-next` plus the C++ engine described below: its run recipe, example configuration and systemd templates are in [`docs/rust-runtime-run.md`](../docs/rust-runtime-run.md) and [`deploy/rust-runtime/`](rust-runtime/), and the open delivery items are in [`docs/delivery-gap-audit.md`](../docs/delivery-gap-audit.md). It needs CUDA 12 `libcublas.so.12` (not the `.so.13` named below) and a driver of 595 or newer.
+The Rust engine pair (`leleka-inference` behind `leleka-daemon`) is a separate runtime from `leleka-api` plus the C++ engine described below: its run recipe, example configuration and systemd templates are in [`docs/rust-runtime-run.md`](../docs/rust-runtime-run.md) and [`deploy/rust-runtime/`](rust-runtime/), and the open delivery items are in [`docs/delivery-gap-audit.md`](../docs/delivery-gap-audit.md). It needs CUDA 12 `libcublas.so.12` (not the `.so.13` named below) and a driver of 595 or newer.
 
 ## Worker recovery
 
@@ -64,7 +64,7 @@ For an authenticated deployment, initialize its credential using the executable:
 
 ```sh
 mkdir -m 700 /absolute/private/config
-/absolute/path/strata-next api-key init --file /absolute/private/config/api.key
+/absolute/path/leleka-api api-key init --file /absolute/private/config/api.key
 ```
 
 Set `api_key_file` in the serving config (or `STRATA_API_KEY_FILE`) to this path;
@@ -79,12 +79,12 @@ service; retain the key outside Git and container images.
 The native executable can install and operate its per-user service directly:
 
 ```sh
-/absolute/path/strata-next service-install \
+/absolute/path/leleka-api service-install \
   --config /absolute/path/config.json --working-dir /absolute/path/workdir \
-  --unit strata-next-prod.service --start
-/absolute/path/strata-next service-control status \
+  --unit leleka-api-prod.service --start
+/absolute/path/leleka-api service-control status \
   --config /absolute/path/config.json --working-dir /absolute/path/workdir \
-  --unit strata-next-prod.service
+  --unit leleka-api-prod.service
 ```
 
 `service-control` accepts `status`, `start`, `stop`, `restart`, `enable`, `disable`,
@@ -104,9 +104,9 @@ for actual model readiness. No journal or environment contents are returned.
 For a managed start that also verifies model readiness, use:
 
 ```sh
-/absolute/path/strata-next service-control start-ready \
+/absolute/path/leleka-api service-control start-ready \
   --config /absolute/path/config.json --working-dir /absolute/path/workdir \
-  --unit strata-next-prod.service \
+  --unit leleka-api-prod.service \
   --ready-url http://127.0.0.1:18082 --ready-model MODEL_ID \
   --ready-key-file /absolute/path/api.key --ready-timeout-s 120
 ```
@@ -171,7 +171,7 @@ Save a private (mode 600), owned catalog, for example:
   "provision_timeout_s": 3600,
   "profiles": {
     "alpha": {
-      "unit": "strata-next-alpha.service",
+      "unit": "leleka-api-alpha.service",
       "config": "/home/operator/strata/alpha/config.json",
       "working_dir": "/home/operator/strata/alpha",
       "url": "http://127.0.0.1:18082",
@@ -180,7 +180,7 @@ Save a private (mode 600), owned catalog, for example:
       "timeout_s": 300
     },
     "beta": {
-      "unit": "strata-next-beta.service",
+      "unit": "leleka-api-beta.service",
       "config": "/home/operator/strata/beta/config.json",
       "working_dir": "/home/operator/strata/beta",
       "url": "http://127.0.0.1:18082",
@@ -193,7 +193,7 @@ Save a private (mode 600), owned catalog, for example:
 ```
 
 ```sh
-strata-next service-switch --catalog /home/operator/strata/catalog.json \
+leleka-api service-switch --catalog /home/operator/strata/catalog.json \
   --from alpha --to beta --state-dir /home/operator/strata/switch-state
 ```
 
@@ -253,7 +253,7 @@ out, its process is killed/reaped; the manager job may still be pending. Inspect
 status before retrying. A moved executable or changed unit/config identity
 requires explicit reconciliation; control does not guess which service to use.
 
-For manual installation or unit inspection, `strata-next service-unit` renders a **systemd user unit** to stdout. It does
+For manual installation or unit inspection, `leleka-api service-unit` renders a **systemd user unit** to stdout. It does
 not install, start, enable or replace a service. Provision the native executable,
 engine, tokenizer and private JSON configuration first; all supplied paths must
 be absolute and exist. Systemd disallows quotes and backslashes in the executable
@@ -263,16 +263,16 @@ on the Linux host:
 ```sh
 umask 077
 mkdir -p "$HOME/.config/systemd/user"
-/absolute/path/strata-next service-unit \
+/absolute/path/leleka-api service-unit \
   --config /absolute/path/config.json \
   --working-dir /absolute/path/engine-workdir \
-  --env-file /absolute/path/runtime.env > "$HOME/strata-next.service"
-systemd-analyze --user verify "$HOME/strata-next.service"
+  --env-file /absolute/path/runtime.env > "$HOME/leleka-api.service"
+systemd-analyze --user verify "$HOME/leleka-api.service"
 # Review the generated unit before installing. Do not overwrite a live unit.
-systemctl --user link "$HOME/strata-next.service"
-systemctl --user start strata-next.service
-systemctl --user status strata-next.service
-journalctl --user -u strata-next.service -n 100
+systemctl --user link "$HOME/leleka-api.service"
+systemctl --user start leleka-api.service
+systemctl --user status leleka-api.service
+journalctl --user -u leleka-api.service -n 100
 ```
 
 Omit `--env-file` if unnecessary. The file uses systemd EnvironmentFile syntax,
@@ -295,8 +295,8 @@ retention is managed by the host; model and capture paths should remain private.
 To stop and remove an explicitly installed service:
 
 ```sh
-systemctl --user stop strata-next.service
-systemctl --user disable strata-next.service
+systemctl --user stop leleka-api.service
+systemctl --user disable leleka-api.service
 systemctl --user daemon-reload
 ```
 
@@ -314,16 +314,16 @@ launcher integration (the installer preserves the selected connection):
 ```sh
 python3 scripts/install-qwen-native.py
 python3 scripts/install-qwen-native-service.py
-qwen-codex-ctl native-service status --host rnr5090 --unit strata-next.service
-qwen-codex-ctl native-service start --host rnr5090 --unit strata-next.service
-qwen-codex-ctl native-service logs --host rnr5090 --unit strata-next.service
-qwen-codex-ctl native-service stop --host rnr5090 --unit strata-next.service
+qwen-codex-ctl native-service status --host rnr5090 --unit leleka-api.service
+qwen-codex-ctl native-service start --host rnr5090 --unit leleka-api.service
+qwen-codex-ctl native-service logs --host rnr5090 --unit leleka-api.service
+qwen-codex-ctl native-service stop --host rnr5090 --unit leleka-api.service
 ```
 
 These operate on an **already provisioned** systemd user unit through SSH;
 they never install, enable, migrate or switch a model. The host defaults to the
-launcher's configured SSH alias, and the unit to `strata-next.service`. Optional
-unit names must follow `strata-next-NAME.service`. Start/stop are idempotent;
+launcher's configured SSH alias, and the unit to `leleka-api.service`. Optional
+unit names must follow `leleka-api-NAME.service`. Start/stop are idempotent;
 SSH calls time out after 90 seconds. Logs show the selected unit's last 100
 entries. No service credentials are copied or stored by this helper.
 
@@ -424,7 +424,7 @@ part of the existing laptop harness; native production serving remains Rust.
 Verification without GPU inference:
 
 ```sh
-python3 scripts/smoke-service-unit.py /absolute/path/strata-next --lifecycle
+python3 scripts/smoke-service-unit.py /absolute/path/leleka-api --lifecycle
 ```
 
 This creates and removes an isolated CPU-only service on an unused loopback
@@ -473,7 +473,7 @@ explicitly choose to stop, accepting interruption, using the service manager.
 
 Optional signal grace: set top-level `shutdown_grace_s` in the native JSON config
 or `STRATA_SHUTDOWN_GRACE_S` in its environment (integer 0–20 seconds, default 0).
-`strata-next check-config` reports the effective setting. A positive value lets
+`leleka-api check-config` reports the effective setting. A positive value lets
 admitted requests finish after SIGTERM/SIGINT, until the grace expires. During
 that interval lifecycle reports `shutting_down: true`, readiness is false, new
 inference is rejected, and resume cannot reopen admission. Worker shutdown
@@ -492,7 +492,7 @@ long-running user workloads require separate qualification.
 
 ## Optional embedded engine preview
 
-A private build can carry a pinned Linux engine executable inside `strata-next`:
+A private build can carry a pinned Linux engine executable inside `leleka-api`:
 
 ```sh
 export STRATA_EMBED_ENGINE_PATH=/absolute/path/to/verified/strata
@@ -511,10 +511,10 @@ Normal builds without these variables remain control-plane-only builds. The
 copy/hash stage uses a fixed buffer; Rust compilation/linking still process the
 full payload and require memory and disk space proportional to its size.
 
-`strata-next engine-info` reports payload identity without executing it.
-`strata-next engine-help` materializes the embedded worker and runs its `--help`
+`leleka-api engine-info` reports payload identity without executing it.
+`leleka-api engine-help` materializes the embedded worker and runs its `--help`
 with no GPU visible; this checks loading and help output, not model readiness.
-`strata-next --engine-license` prints the imported Strata MIT license. The
+`leleka-api --engine-license` prints the imported Strata MIT license. The
 upstream record in `docs/upstream.md` remains authoritative and unchanged.
 Select the embedded worker explicitly in the usual configuration:
 
@@ -555,7 +555,7 @@ clean-node, real-model and license/distribution gates.
 ## Validate configuration before switching a service
 
 ```sh
-strata-next check-config --config /absolute/path/to/native.json
+leleka-api check-config --config /absolute/path/to/native.json
 ```
 
 This native command reads the same configuration, environment overrides, key file
@@ -571,7 +571,7 @@ updated helper:
 ```sh
 python3 scripts/install-qwen-native-service.py
 qwen-codex-ctl native-service check-config --host rnr5090 \
-  --binary /absolute/path/to/candidate/strata-next \
+  --binary /absolute/path/to/candidate/leleka-api \
   --config /absolute/path/to/native.json \
   --working-dir /absolute/path/to/engine-workdir
 ```
@@ -681,7 +681,7 @@ The example requires a Linux executable built with an embedded engine.
 To acquire/verify the assets separately without starting the service:
 
 ```sh
-strata-next provision --config /absolute/runtime.json
+leleka-api provision --config /absolute/runtime.json
 ```
 
 Paths must be absolute, without `..`; bundle destinations cannot overlap.
@@ -719,7 +719,7 @@ The native CLI can now build a Qwen `qwen4exp` serving pack from locally present
 manifest-pinned GGUF shards:
 
 ```sh
-strata-next model prepare-native-pack /absolute/shards.json \
+leleka-api model prepare-native-pack /absolute/shards.json \
   --source-dir /absolute/models --output /absolute/packs/model-v1
 ```
 
@@ -895,7 +895,7 @@ readiness**. It neither converts a raw MTP GGUF nor quantizes new weights. The
 existing offline `mtp_rt.py` conversion remains separate; its dense Q8 conversion
 must not be described as lossless. MTP activation stays explicit and real-model
 qualification is still required. CPU verification:
-`python3 scripts/smoke-mtp-pack.py /path/to/strata-next` (synthetic sparse layout).
+`python3 scripts/smoke-mtp-pack.py /path/to/leleka-api` (synthetic sparse layout).
 
 
 `scripts/smoke-native-bootstrap.py` verifies real HTTP acquisition, exact pack
@@ -980,7 +980,7 @@ CUDA initialization. This is not a sandbox for arbitrary executables.
 `engine_probe_checked: false`. A successful help exit checks only that loader
 path, not lazy-loaded libraries, CUDA kernels, VRAM, MTP or real-model quality.
 A loader failure reports the stage and exit status without echoing child output;
-use the engine's explicit `--help` (`strata-next engine-help` for embedded payloads)
+use the engine's explicit `--help` (`leleka-api engine-help` for embedded payloads)
 for detailed local loader diagnostics. Full clean-node inference remains a
 separate qualification step.
 
@@ -1092,7 +1092,7 @@ the switch rollback procedure.
 Omit `--from` to select the target from the same installed native catalog:
 
 ```sh
-strata-next service-switch --catalog /home/operator/strata/catalog.json \
+leleka-api service-switch --catalog /home/operator/strata/catalog.json \
   --to next --state-dir /home/operator/strata/switch-state
 ```
 
@@ -1112,8 +1112,8 @@ import other inference backends.
 ### Install and wait for model readiness in one command
 
 ```sh
-strata-next service-install --config /home/operator/strata/runtime.json \
-  --working-dir /home/operator/strata --unit strata-next-main.service \
+leleka-api service-install --config /home/operator/strata/runtime.json \
+  --working-dir /home/operator/strata --unit leleka-api-main.service \
   --start-ready --ready-url http://127.0.0.1:8080 --ready-model MODEL_ID \
   --ready-key-file /home/operator/strata/api.key --ready-timeout-s 600
 ```
@@ -1138,7 +1138,7 @@ any lifecycle command:
 
 ```sh
 sha256sum /home/operator/strata/switch-state/transaction.json
-strata-next service-switch reconcile --catalog /home/operator/strata/catalog.json \
+leleka-api service-switch reconcile --catalog /home/operator/strata/catalog.json \
   --state-dir /home/operator/strata/switch-state --expected-journal-sha SHA256_FROM_ABOVE
 ```
 

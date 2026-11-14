@@ -4,7 +4,7 @@ use crate::harness::{Runtime, Stack, body, ready, usage};
 use leleka_backend_api::scripted::Script;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use strata_control::worker::WorkerState;
+use leleka_control_plane::worker::WorkerState;
 
 /// The runtime used to remember every accepted request identity for the life of an epoch and refuse new work
 /// after 256, so a long agent session ended with `generation_capacity` (found by the e2e run on the 5090 design

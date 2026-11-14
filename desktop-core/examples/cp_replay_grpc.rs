@@ -4,7 +4,7 @@
 //! server-side handling, not the engine.
 //!
 //! ```text
-//! cargo run --release -p strata-desktop-core --example cp_replay_grpc -- TOKENIZER_DIR SESSION.json [same options]
+//! cargo run --release -p leleka-engine-host --example cp_replay_grpc -- TOKENIZER_DIR SESSION.json [same options]
 //! ```
 #[path = "../../control-plane/examples/cp_replay/main.rs"]
 #[allow(dead_code)]
@@ -20,7 +20,7 @@ use leleka_runtime_client::{
     proto,
 };
 use replay::{EngineMarks, InstantBackend};
-use strata_desktop_core::runtime_rpc::RuntimeServer;
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 
 /// What `leleka-cli load` does: one Load RPC for the current epoch, then wait for readiness.
 async fn load_the_model(address: std::net::SocketAddr, token: String) {

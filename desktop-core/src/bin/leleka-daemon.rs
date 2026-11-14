@@ -1,6 +1,6 @@
 //! Local OpenAI gateway for an explicit set of authenticated gRPC runtimes.
 use std::path::Path;
-use strata_desktop_core::runtime_gateway::{Config, Registry};
+use leleka_engine_host::runtime_gateway::{Config, Registry};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

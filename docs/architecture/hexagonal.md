@@ -17,10 +17,10 @@ Inside L3 a crate may use another L3 crate only through an edge listed in `adapt
 | L1 leaf libraries | pure or std-only libraries | `leleka-obs` (`Clock`), `leleka-memory` (`MemoryPressure`), `leleka-context`, `leleka-sampler-ref`, `leleka-quant-core`, `leleka-serving-policy`, `leleka-harmony`, `leleka-tokenizer`, `leleka-gguf`, `leleka-kar-codec`, `leleka-experimental-ref`, `leleka-cpu-sys`, `leleka-cpu-kernels`, `leleka-shm`, `leleka-openvino`, `leleka-gateway-text`, `leleka-cuda-model` (the pure host-side models peeled out of `leleka-cuda-driver`: `Error`, projection formats and geometries, serving context, schedules and kernel specifications) |
 | L2 domain | pure domain of one side | `leleka-engine-core` (prefix cache, conversation policy, prompt plan, speculative-decoding policies, request lifecycle, `EngineFamily`), `leleka-gateway-domain` (sampling, reasoning budget, codec, `OutputEvent` and the output decoders, Responses and Messages protocol) |
 | L3 adapters | OS, device, process and file access | engine: `leleka-engine-qwen35-cuda`, `leleka-engine-fake`, `leleka-cuda-driver`, `leleka-model-format` (`WeightSource`), `leleka-native-cpu-expert`, `leleka-libc-shim`, `leleka-memory-os` (page locking, glibc heap and Win32 host facts for the memory governor); gpt-oss workers: `leleka-gptoss`, `leleka-gptoss-igpu`, `leleka-gptoss-npu`, `leleka-cpu-worker`, `leleka-igpu-worker`, `leleka-npu-worker`, `leleka-gpu-npu-worker`, `leleka-npu-service`, `leleka-igpu`; also `leleka-offline-tools`, `leleka-runtime-client` (gRPC client) |
-| L4 hosts | composition roots and facades | `leleka-runtime` (facade), `strata-desktop-core` (the `leleka-inference` binary), `strata-control` (gateway, binary `strata-next`), `leleka-deploy` (the `leleka` binary), `leleka-native-parity-bench` |
+| L4 hosts | composition roots and facades | `leleka-runtime` (facade), `leleka-engine-host` (the `leleka-inference` binary), `leleka-control-plane` (gateway, binary `leleka-api`), `leleka-deploy` (the `leleka` binary), `leleka-native-parity-bench` |
 
 `leleka-runtime` is one line, `pub use leleka_engine_qwen35_cuda::*;` (S22), so the binaries keep importing `leleka_runtime::...`.
-`leleka-engine-fake` is a dev-dependency of `strata-desktop-core` only; no production crate depends on it.
+`leleka-engine-fake` is a dev-dependency of `leleka-engine-host` only; no production crate depends on it.
 
 `leleka-engine-qwen35-cuda` has a default-on cargo feature `preview-path` (S25) for the legacy Rust-native "preview" decoder chain
 (`docs/original-serve.md`): its spawn tier, `Qwen35CudaStart::Native` and the native serve loop. Off, the crate serves the Original path only
@@ -33,8 +33,8 @@ Selected edges of `python scripts/check-architecture.py --report`; every arrow p
 ```mermaid
 flowchart TB
   subgraph L4[L4 hosts]
-    ctl[strata-control<br/>gateway root]
-    dcore[strata-desktop-core<br/>engine process root]
+    ctl[leleka-control-plane<br/>gateway root]
+    dcore[leleka-engine-host<br/>engine process root]
     rt[leleka-runtime<br/>facade]
   end
   subgraph L3[L3 adapters]
@@ -80,7 +80,7 @@ flowchart TB
 ```
 
 `engine-qwen35-cuda` reaches `cuda-driver`, `model-format` and `native-cpu-expert` through three declared adapter edges. `engine-core`
-depends on `leleka-backend-api` and `serde` only. `strata-desktop-core` is the composition root of the engine process; `strata-control`
+depends on `leleka-backend-api` and `serde` only. `leleka-engine-host` is the composition root of the engine process; `leleka-control-plane`
 is the composition root of the gateway process (`serve()` in `control-plane/src/serve.rs`).
 
 ## Ports and seams
@@ -217,7 +217,7 @@ Where the runtime went (oversize files and their lines, from the two baselines, 
 | `leleka-engine-fake` | 0 / 0 | 0 | 0 | 0 | 1 | 0 |
 | `leleka-gateway-domain` | 1 / 405 | 0 | 0 | 3 | 5 | 0 |
 | `leleka-cuda-driver`, S1 to now | 97 / 91,850 to 30 / 19,617 | 126 to 76 | 44 to 31 | 108 to 110 | 51 to 48 | 102 to 115 |
-| `strata-control`, S1 to now | 40 / 42,971 to 10 / 10,764 | 21 to 19 | 37 to 23 | 16 to 11 | 29 to 16 | 0 |
+| `leleka-control-plane`, S1 to now | 40 / 42,971 to 10 / 10,764 | 21 to 19 | 37 to 23 | 16 to 11 | 29 to 16 | 0 |
 
 Size of the new crates (all `.rs` under `src/`, tests included): `engine-core` 11,245 lines, `engine-qwen35-cuda` 113,374, `engine-fake` 92.
 `engine-core` has no environment, clock or global in its code, which the zero counts reflect. The largest oversize file of the workspace is

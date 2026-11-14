@@ -347,10 +347,10 @@ jobs:
         run: |
           scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
       - name: Build static CLI
-        run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin strata-next
+        run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin leleka-api
       - name: Verify ELF and checksum
         run: |
-          binary=control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+          binary=control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
           if readelf -l "$binary" | grep -q INTERP; then
             echo 'ELF has a dynamic interpreter' >&2
             exit 1
@@ -361,7 +361,7 @@ jobs:
           fi
           "$binary" --version
           mkdir -p dist
-          cp "$binary" dist/strata-next-linux-x86_64-musl
+          cp "$binary" dist/leleka-api-linux-x86_64-musl
           {
             echo "Commit: $GITHUB_SHA"
             echo "Workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -376,66 +376,66 @@ jobs:
             readelf -d "$binary"
           } > dist/ELF-AUDIT.txt
           cd dist
-          sha256sum strata-next-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
+          sha256sum leleka-api-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
       - name: Static CLI model smoke
-        run: python3 scripts/smoke-static-cli.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-static-cli.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Engine loader probe before model acquisition
-        run: python3 scripts/smoke-engine-probe.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-engine-probe.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Explicit GPU profile driver policy without GPU
-        run: python3 scripts/smoke-gpu-requirement.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-gpu-requirement.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Declared GPU memory admission and child UUID pin without GPU
-        run: python3 scripts/smoke-cuda-memory.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-cuda-memory.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Atomic pinned assets before native serving
-        run: python3 scripts/smoke-asset-bootstrap.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-asset-bootstrap.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native GGUF pack preparation against upstream oracle
-        run: python3 scripts/smoke-native-pack.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-native-pack.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native fetch prepare serve and verified offline reuse
-        run: python3 scripts/smoke-native-bootstrap.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-native-bootstrap.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Pinned MTP structural preflight and native bootstrap
-        run: python3 scripts/smoke-mtp-pack.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-mtp-pack.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native runtime profile metadata admission
-        run: python3 scripts/smoke-runtime-profile.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-runtime-profile.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native systemd unit syntax and path safety
-        run: python3 scripts/smoke-service-unit.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-service-unit.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native installer with actual isolated systemd user service
         run: |
-          python3 scripts/smoke-systemd-manager.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+          python3 scripts/smoke-systemd-manager.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native deployment configuration without worker launch
-        run: python3 scripts/smoke-config-check.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-config-check.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native deployment readiness deadline without GPU
-        run: python3 scripts/smoke-wait-ready.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-wait-ready.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native API authentication without GPU
-        run: python3 scripts/smoke-native-auth.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-native-auth.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native custom text and regex tools without GPU
-        run: python3 scripts/smoke-custom-tools.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-custom-tools.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native auto/none/required/forced tool policy without GPU
-        run: python3 scripts/smoke-tool-policy.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-tool-policy.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Live Responses replay and corrupt SSE evidence without GPU
-        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-live-responses-replay.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-live-responses-replay.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Input token count exact GEN wire parity without inference
-        run: python3 scripts/smoke-input-tokens.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-input-tokens.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Chat Completions live protocol and wire parity
-        run: python3 scripts/smoke-chat-completions.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-chat-completions.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Messages named SSE and tool protocol without GPU
-        run: python3 scripts/smoke-messages.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-messages.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: SSE idle keep-alive, terminal parity and disconnect without GPU
-        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke-sse-keepalive.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke-sse-keepalive.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Stored Responses retrieval and deletion without GPU
-        run: python3 scripts/smoke-response-history.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-response-history.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Durable Responses restart and disk failure gate
-        run: python3 scripts/smoke-response-history.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next --durable
+        run: python3 scripts/smoke-response-history.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api --durable
       - name: Native drain and resume without GPU
-        run: python3 scripts/smoke-native-drain.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-native-drain.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native signal shutdown grace without GPU
-        run: python3 scripts/smoke-signal-drain.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-signal-drain.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native generation deadline and recovery without GPU
-        run: python3 scripts/smoke-generation-deadline.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-generation-deadline.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Native queue deadline without expiring active work
-        run: python3 scripts/smoke-queue-deadline.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-queue-deadline.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Static CLI HTTP cancellation failure isolation
-        run: python3 scripts/smoke-worker-cancel.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+        run: python3 scripts/smoke-worker-cancel.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
       - name: Static CLI HTTP crash recovery without request replay
-        run: python3 scripts/smoke-worker-cancel.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next --restart
+        run: python3 scripts/smoke-worker-cancel.py control-plane/target/x86_64-unknown-linux-musl/release/leleka-api --restart
       - name: Embedded CPU worker packaging without GPU
         run: |
           musl-gcc -O2 -static scripts/fixtures/embedded-worker.c -o "$RUNNER_TEMP/embedded-worker"
@@ -445,8 +445,8 @@ jobs:
           cd "$RUNNER_TEMP/combined-fixture"
           sha256sum -c SHA256SUMS
           cd "$GITHUB_WORKSPACE"
-          python3 scripts/smoke-embedded-engine.py "$RUNNER_TEMP/combined-fixture/strata-next-linux-x86_64-musl" "$RUNNER_TEMP/embedded-worker"
-          python3 scripts/smoke-controller-deployment.py "$RUNNER_TEMP/combined-fixture/strata-next-linux-x86_64-musl"
+          python3 scripts/smoke-embedded-engine.py "$RUNNER_TEMP/combined-fixture/leleka-api-linux-x86_64-musl" "$RUNNER_TEMP/embedded-worker"
+          python3 scripts/smoke-controller-deployment.py "$RUNNER_TEMP/combined-fixture/leleka-api-linux-x86_64-musl"
           python3 scripts/build-runtime-image.py --cpu-fixture --package "$RUNNER_TEMP/combined-fixture" \
             --receipt-sha256 "$(sha256sum "$RUNNER_TEMP/combined-fixture/SHA256SUMS" | cut -d ' ' -f 1)" \
             > "$RUNNER_TEMP/combined-image.json"
@@ -537,10 +537,10 @@ jobs:
       - name: Install pinned Rust and target
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
       - name: Rebuild static CLI at the exact gated tag
-        run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin strata-next
+        run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin leleka-api
       - name: Verify ELF and checksum
         run: |
-          binary=control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+          binary=control-plane/target/x86_64-unknown-linux-musl/release/leleka-api
           if readelf -l "$binary" | grep -q INTERP; then
             echo 'ELF has a dynamic interpreter' >&2
             exit 1
@@ -551,7 +551,7 @@ jobs:
           fi
           "$binary" --version
           mkdir -p dist
-          cp "$binary" dist/strata-next-linux-x86_64-musl
+          cp "$binary" dist/leleka-api-linux-x86_64-musl
           {
             echo "Commit: $GITHUB_SHA"
             echo "Workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -566,7 +566,7 @@ jobs:
             readelf -d "$binary"
           } > dist/ELF-AUDIT.txt
           cd dist
-          sha256sum strata-next-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
+          sha256sum leleka-api-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
       - name: Publish verified tagged CLI preview through Gitea
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}

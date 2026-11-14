@@ -4,7 +4,7 @@ use leleka_backend_api::{
     ContractError, InferenceMode, LoadedModel, ModelDescriptor, RuntimeConfig,
 };
 use prost::Message;
-use strata_desktop_core::runtime_rpc::{
+use leleka_engine_host::runtime_rpc::{
     config_from_proto, config_to_proto, descriptor_to_proto, loaded_to_proto, mode_to_proto, proto,
 };
 

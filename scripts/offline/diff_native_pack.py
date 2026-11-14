@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Exhaustive native-pack differential: `strata-next model prepare-native-pack` vs the UNMODIFIED tools/iq_pack.py.
+"""Exhaustive native-pack differential: `leleka-api model prepare-native-pack` vs the UNMODIFIED tools/iq_pack.py.
 
 Every FORM tensor name (bare and under `blk.N.`) x every source type/value class x {default, --compat-bf16}, plus
 shard topologies (1/2/4 shards, layers and roles split anywhere, multi-layer) and malformed inputs.  For each case
 both sides must make the same accept/reject decision and, when they accept, write byte-identical dense.bin, equal
 index.txt rows, an equal native_experts.txt, equal conversions.json fields and an equal compat-bf16.json.
 
-    STRATA_GGUF_PY=<pinned llama.cpp>/gguf-py  python scripts/offline/diff_native_pack.py <strata-next> [--quick]
+    STRATA_GGUF_PY=<pinned llama.cpp>/gguf-py  python scripts/offline/diff_native_pack.py <leleka-api> [--quick]
 
 Needs numpy and the pinned gguf-py (quantized sources).  Offline, CPU only, synthetic data.
 """
@@ -386,7 +386,7 @@ def topology_cases(h, rng):
 
 
 def full_pack_cases(h, rng):
-    """Whole-CLI comparison: tools/iq_pack.py as a subprocess (tokenizer, experts.bin, --base) vs strata-next."""
+    """Whole-CLI comparison: tools/iq_pack.py as a subprocess (tokenizer, experts.bin, --base) vs leleka-api."""
     py = sys.executable
     tool = str(REPO / 'engine/strata/tools/iq_pack.py')
 

@@ -146,7 +146,7 @@ class PackageTests(unittest.TestCase):
         workspace_lock = self.root / 'Cargo.lock'
         workspace_lock.write_text('version = 4\n')
         target = self.root / 'target'
-        binary = target / pkg.TARGET / 'release/strata-next'
+        binary = target / pkg.TARGET / 'release/leleka-api'
         binary.parent.mkdir(parents=True)
         binary.write_bytes(b'outer executable fixture')
         args = SimpleNamespace(engine=engine, sha256=pkg.sha256(engine), revision='a' * 40,

@@ -2,7 +2,7 @@
 //! real clock and no MCP server. Each test names the port it covers.
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
-use strata_control::app::Services;
+use leleka_control_plane::app::Services;
 
 use axum::{
     Json,
@@ -12,7 +12,7 @@ use axum::{
     response::Response,
 };
 use serde_json::{Value, json};
-use strata_control::{
+use leleka_control_plane::{
     app::{AppState, metrics_document},
     mcp::{Hub, Settings},
     ports::{
@@ -36,7 +36,7 @@ async fn state_with_tokenizer(name: &str) -> AppState {
     let tokenizer = common::tokenizer(&dir);
     let mut state = AppState::default();
     state.engine.worker.write().await.state = WorkerState::Ready;
-    state.model.tokenizer = Some(Arc::new(strata_control::codec::qwen_codec_shared(
+    state.model.tokenizer = Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
         tokenizer,
     )));
     state

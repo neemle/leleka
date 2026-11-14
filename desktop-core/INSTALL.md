@@ -1,7 +1,7 @@
 # Private SSH installation (STRA-52)
 
 `remote-install CONFIG.json` transfers a trusted operator-pinned local Rust helper
-and a worker profile into `$HOME/.strata-next/installations/SLOT` over authenticated
+and a worker profile into `$HOME/.leleka-api/installations/SLOT` over authenticated
 OpenSSH. The profile names a backend already installed on the target. No backend,
 model, driver or service is implicitly downloaded or started.
 
@@ -53,7 +53,7 @@ For activation, retain only `schema_version`, `target`, `runtime_sha256`, and
 `profile_sha256` (the latter two from the install receipt). Activation can select
 any previously installed matching bundle, including the previous version.
 The selected helper/profile live under
-`$HOME/.strata-next/installations/SLOT/releases/RELEASE/`. `current` contains
+`$HOME/.leleka-api/installations/SLOT/releases/RELEASE/`. `current` contains
 RELEASE. Installation receipts must be retained outside Git.
 
 The real SSH integration uses private fixture keys and a random test slot, tests

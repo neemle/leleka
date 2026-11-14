@@ -137,8 +137,8 @@ pub(super) fn provenance_value(
 
 fn iq3_provenance(identity: &derived_iq3::Identity, archive_digest: [u8; 32]) -> serde_json::Value {
     serde_json::json!({
-        "schema": "strata-next/iq3-preview-provenance-v1",
-        "derivation": "strata-next/iq3_s-to-f32-le-v1",
+        "schema": "leleka-api/iq3-preview-provenance-v1",
+        "derivation": "leleka-api/iq3_s-to-f32-le-v1",
         "original_gguf_sha256": hex::encode(identity.gguf_sha256),
         "derived_f32_sha256": hex::encode(identity.derived_sha256),
         "derived_f32_bytes": identity.derived_bytes,
@@ -158,8 +158,8 @@ fn mixed_provenance(
     archive_digest: [u8; 32],
 ) -> serde_json::Value {
     serde_json::json!({
-        "schema": "strata-next/mixed-preview-provenance-v1",
-        "derivation": "strata-next/gguf-mixed-to-f32-le-v1",
+        "schema": "leleka-api/mixed-preview-provenance-v1",
+        "derivation": "leleka-api/gguf-mixed-to-f32-le-v1",
         "original_gguf_sha256": hex::encode(identity.gguf_sha256),
         "derived_f32_sha256": hex::encode(identity.derived_sha256),
         "derived_f32_bytes": identity.derived_bytes,
@@ -180,8 +180,8 @@ pub(super) fn sharded_provenance_value(
     archive_digest: [u8; 32],
 ) -> serde_json::Value {
     serde_json::json!({
-        "schema": "strata-next/sharded-preview-provenance-v1",
-        "derivation": "strata-next/gguf-shards-to-f32-le-v1",
+        "schema": "leleka-api/sharded-preview-provenance-v1",
+        "derivation": "leleka-api/gguf-shards-to-f32-le-v1",
         "derived_f32_sha256": hex::encode(identity.derived_sha256),
         "derived_f32_bytes": identity.derived_bytes,
         "archive_sha256": hex::encode(archive_digest),

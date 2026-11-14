@@ -15,7 +15,7 @@ leleka-serving-policy = { path = "../serving-policy" }
 leleka-tokenizer = { path = "../tokenizer" }
 leleka-worker-protocol = { path = "../worker-protocol" }
 serde = { version = "1", features = ["derive"] }
-# `preserve_order` and `float_roundtrip` as in leleka-gateway-text and strata-control: tool-call arguments and schemas keep
+# `preserve_order` and `float_roundtrip` as in leleka-gateway-text and leleka-control-plane: tool-call arguments and schemas keep
 # the order the client wrote them (json_order.rs builds the sorted forms explicitly).
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 

@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde_json::{Map, json};
-use strata_control::tokenizer::Tokenizer;
+use leleka_control_plane::tokenizer::Tokenizer;
 
 pub const SPECIALS: [&str; 7] = [
     "<|im_start|>",
@@ -33,7 +33,7 @@ pub fn scratch(name: &str) -> PathBuf {
 
 fn write_vocabulary(root: &Path) {
     let mut vocabulary = Map::new();
-    for (id, ch) in strata_control::tokenizer::byte_alphabet()
+    for (id, ch) in leleka_control_plane::tokenizer::byte_alphabet()
         .0
         .iter()
         .enumerate()

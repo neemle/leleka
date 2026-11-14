@@ -46,7 +46,7 @@ pub(super) fn status_body(
     model: Option<String>,
 ) -> StatusResponse {
     StatusResponse {
-        service: "strata-control",
+        service: "leleka-control-plane",
         server_pid: std::process::id(),
         model,
         version: env!("CARGO_PKG_VERSION"),

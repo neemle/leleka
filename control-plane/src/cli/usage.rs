@@ -1,14 +1,14 @@
 //! The text printed for an unknown command line.
 
-pub const USAGE: &str = "usage: strata-next [service-switch --catalog FILE [--from ID] --to ID --state-dir \
+pub const USAGE: &str = "usage: leleka-api [service-switch --catalog FILE [--from ID] --to ID --state-dir \
     ABSOLUTE_DIR|service-switch reconcile --catalog FILE --state-dir DIR --expected-journal-sha SHA256|api-key init \
     --file ABSOLUTE_PATH|serve [--config FILE]|provision --config FILE [--defer-memory-check]|check-config [--config \
     FILE]|wait-ready --url LOOPBACK_ORIGIN --model ID [--key-file FILE] [--timeout-s N]|service-control \
     status|start|stop|restart|enable|disable|start-ready|restart-ready|drain-stop|resume --config ABSOLUTE_FILE \
-    --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--ready-url \
+    --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit leleka-api[-NAME].service] [--ready-url \
     LOOPBACK_ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|service-unit --config \
     ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE]|service-install --config ABSOLUTE_FILE \
-    --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--enable] \
+    --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit leleka-api[-NAME].service] [--enable] \
     [--start|--start-ready --ready-url ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s \
     N]]|doctor|engine-info|engine-help|--ggml-license|model prepare-native-pack MANIFEST --source-dir DIR --output DIR \
     [--compat-bf16] [--experts-bin] [--base BASE_PACK_DIR]|model smoke-fixture --output FILE.kar|model fetch MANIFEST \

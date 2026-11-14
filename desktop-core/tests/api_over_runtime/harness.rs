@@ -9,11 +9,11 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use strata_control::app::{AppState, EngineLink, ModelView, router};
-use strata_control::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
-use strata_control::tokenizer::Tokenizer;
-use strata_control::worker::{WorkerState, WorkerStatus};
-use strata_desktop_core::runtime_rpc::RuntimeServer;
+use leleka_control_plane::app::{AppState, EngineLink, ModelView, router};
+use leleka_control_plane::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
+use leleka_control_plane::tokenizer::Tokenizer;
+use leleka_control_plane::worker::{WorkerState, WorkerStatus};
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 use tokio::sync::{RwLock, mpsc, watch};
 
 pub(super) const TOKEN: &str = "synthetic-api-over-runtime-token-0000";
@@ -57,7 +57,7 @@ pub(super) fn tokenizer(name: &str) -> Arc<Tokenizer> {
 
 fn write_byte_vocabulary(root: &std::path::Path) {
     let mut vocabulary = serde_json::Map::new();
-    for (id, ch) in strata_control::tokenizer::byte_alphabet()
+    for (id, ch) in leleka_control_plane::tokenizer::byte_alphabet()
         .0
         .iter()
         .enumerate()
@@ -75,7 +75,7 @@ fn write_byte_vocabulary(root: &std::path::Path) {
 }
 
 pub(super) fn leleka_tokenizer_pattern() -> &'static str {
-    strata_control::tokenizer::QWEN35_PATTERN
+    leleka_control_plane::tokenizer::QWEN35_PATTERN
 }
 
 pub(super) fn runtime_config() -> RuntimeConfig {
@@ -164,7 +164,7 @@ pub(super) struct Stack {
 impl Stack {
     pub(super) async fn start(name: &str, address: SocketAddr) -> Self {
         let tokenizer = tokenizer(name);
-        let prefix_view = Arc::new(strata_control::prefix_view::PrefixView::default());
+        let prefix_view = Arc::new(leleka_control_plane::prefix_view::PrefixView::default());
         let config = worker_config(tokenizer.clone(), prefix_view.clone());
         let status = Arc::new(RwLock::new(WorkerStatus::default()));
         let (stop, stop_rx) = watch::channel(false);
@@ -223,7 +223,7 @@ impl Stack {
 
 fn worker_config(
     tokenizer: Arc<Tokenizer>,
-    prefix_view: Arc<strata_control::prefix_view::PrefixView>,
+    prefix_view: Arc<leleka_control_plane::prefix_view::PrefixView>,
 ) -> BackendWorkerConfig {
     BackendWorkerConfig {
         tokenizer,
@@ -243,21 +243,21 @@ fn worker_config(
 
 fn app_state(
     status: &Arc<RwLock<WorkerStatus>>,
-    requests: mpsc::Sender<strata_control::worker::GenerationCommand>,
-    control: mpsc::Sender<strata_control::worker::Control>,
+    requests: mpsc::Sender<leleka_control_plane::worker::GenerationCommand>,
+    control: mpsc::Sender<leleka_control_plane::worker::Control>,
     tokenizer: Arc<Tokenizer>,
-    prefix_view: Arc<strata_control::prefix_view::PrefixView>,
+    prefix_view: Arc<leleka_control_plane::prefix_view::PrefixView>,
 ) -> AppState {
     AppState {
         engine: EngineLink {
             worker: status.clone(),
-            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            client: Some(leleka_control_plane::adapters::ChannelEngine::shared(requests)),
             control: Some(control),
             ..Default::default()
         },
         model: ModelView {
             name: Some("fixture".into()),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
                 tokenizer,
             ))),
             prefix_cache: prefix_view,

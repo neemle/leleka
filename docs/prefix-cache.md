@@ -358,7 +358,7 @@ tokens average do not fit in 13 GB: the cache keeps the sessions it can and reje
 * GPU, model-free (`cargo test -p leleka-cuda-driver --features cuda-driver --lib -- --ignored parked_tests`, RTX 3080 Laptop
   sm86 build, 2026-10-17): parked K/V pages and index rows written back come out byte for byte, in pieces and as sub-ranges,
   the tail round-trips through the image, malformed spans are refused.
-* HTTP/gRPC (`cargo test -p strata-desktop-core --test api_over_runtime`, `-p strata-control --test prefix_match_http`): the summary
+* HTTP/gRPC (`cargo test -p leleka-engine-host --test api_over_runtime`, `-p leleka-control-plane --test prefix_match_http`): the summary
   travels engine -> runtime gRPC snapshot -> worker -> `/v1/status` and answers `/v1/prefix_match`.
 * Real model: `backend::original_serve_prefix_smoke::original_serve_prefix_cache_smoke` (jobs 921-92x).
 

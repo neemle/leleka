@@ -6,7 +6,7 @@ never in Git.
 
 CLI v1 (fixed by the leaf):
 
-  capture.py --arm ours --meta META.json --replay-output REPLAY.json --engine-log strata-next.log --inference-log inference.log
+  capture.py --arm ours --meta META.json --replay-output REPLAY.json --engine-log leleka-api.log --inference-log inference.log
              --power-series POWER.csv --out REC.json  [--analyze-session PATH]
 
 Exit codes
@@ -20,14 +20,14 @@ Exit codes
 How the pieces are obtained
   analyze_session.py is a flat script (argparse and the whole report at module level, no main guard), so it is NEVER imported: it is wrapped
   by SUBPROCESS and its `--csv` output is parsed (STRA-251 round-5 re-cut). The two logs are staged under their fixed names
-  (strata-next.log, inference.log) in a private temporary directory, with CRLF folded to LF (raw bytes are never stored; comparisons are on
+  (leleka-api.log, inference.log) in a private temporary directory, with CRLF folded to LF (raw bytes are never stored; comparisons are on
   the normalised text), because the script reads a RUN directory.
   --meta (written by the runner, STRA-257): arm, series_id, block, pair_id, position, predecessor, schedule_hash, h0_id, machine (a real series writes laptop|server: validity.py requires
   hardware.machine_role == the declared machine, STRA-326) and
   ours_build_id (an object commit / target_triple / cargo_features / profile_value_sha256 = the FROZEN build id, STRA-304/322). Optional:
   owner_attestation {present, identifier, time_utc}, foreign_load {samples}, synthetic, long_session_argv, source_snapshot_sha256.
   --replay-output: the run JSON of replay_session.py (STRA-308); status must be "ok".
-  Engine logs (inference.log first, then strata-next.log; CRLF tolerated, a trailing CR is stripped):
+  Engine logs (inference.log first, then leleka-api.log; CRLF tolerated, a trailing CR is stripped):
     `leleka-serve cpu: ...` and `leleka-serve gpu: ...` lines are copied VERBATIM, with the prefix, into kernel_lines (cpu lines required).
     `leleka-serve gpu N: <name>, cc ...` gives gpu_name, `leleka-serve cpu: logical ...: <brand>; ...` gives cpu_model,
     `leleka-serve gpu: CUDA driver X.Y ...` gives cuda_version.
@@ -226,7 +226,7 @@ def run_analyze(analyze_path, strata_lines, inference_lines):
     with tempfile.TemporaryDirectory(prefix="leleka-capture-") as tmp:
         run_dir = os.path.join(tmp, "run")
         os.mkdir(run_dir)
-        for name, lines in (("strata-next.log", strata_lines), ("inference.log", inference_lines)):
+        for name, lines in (("leleka-api.log", strata_lines), ("inference.log", inference_lines)):
             with open(os.path.join(run_dir, name), "w", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(lines))
         csv_path = os.path.join(tmp, "trace.csv")
@@ -247,7 +247,7 @@ def run_analyze(analyze_path, strata_lines, inference_lines):
             rows = list(reader)
             columns = reader.fieldnames or []
     if not rows:
-        raise fail_input("engine logs: no `generation done:` lines for analyze_session.py (is --engine-log strata-next.log?)")
+        raise fail_input("engine logs: no `generation done:` lines for analyze_session.py (is --engine-log leleka-api.log?)")
     missing = [c for c in CSV_COLUMNS if c not in columns]
     if missing:
         raise Fail(EXIT_ANALYZE, "analyze_session.py --csv columns drifted, missing: %s" % ", ".join(missing))
@@ -650,7 +650,7 @@ def main(argv=None):
     ap.add_argument("--arm", required=True)
     ap.add_argument("--meta", required=True)
     ap.add_argument("--replay-output", required=True)
-    ap.add_argument("--engine-log", required=True, help="strata-next.log")
+    ap.add_argument("--engine-log", required=True, help="leleka-api.log")
     ap.add_argument("--inference-log", required=True, help="inference.log")
     ap.add_argument("--power-series", required=True)
     ap.add_argument("--out", required=True)

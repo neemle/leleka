@@ -23,7 +23,7 @@ mod common;
 
 use serde::Deserialize;
 use serde_json::Value;
-use strata_control::{
+use leleka_control_plane::{
     reasoning_budget::{Utf8Stream, reasoning_budget},
     wire::{Event, Finish, Generate, ReasoningPlan},
     worker::{

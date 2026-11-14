@@ -14,7 +14,7 @@ minijinja = { version = "=2.24.0", default-features = false, features = ["builti
 minijinja-contrib = { version = "=2.24.0", default-features = false, features = ["pycompat"] }
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: tool-call arguments and schemas reach the model in the order the client wrote them (see prompt.rs).
-# `float_roundtrip` is what both consumers already get through leleka-runtime / strata-control.
+# `float_roundtrip` is what both consumers already get through leleka-runtime / leleka-control-plane.
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.11"
 

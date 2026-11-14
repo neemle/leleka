@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""GGUF header differential: strata-next (`model inspect`, `model inspect-metadata`, `model index`) vs the
+"""GGUF header differential: leleka-api (`model inspect`, `model inspect-metadata`, `model index`) vs the
 unmodified tools/gguf_reader.py on randomized synthetic GGUF v3 files, plus geometry-table parity and the
 "Rust is stricter by design" rejection list.
 
-    python scripts/offline/diff_gguf_header.py <strata-next> [--cases N] [--seed S]
+    python scripts/offline/diff_gguf_header.py <leleka-api> [--cases N] [--seed S]
 
 Random files cover all 13 metadata value types, arrays of every element type, unicode strings, `general.alignment`,
 split keys and 1-4 dimensional tensors of every block geometry both sides know.  Pure stdlib + the oracle.

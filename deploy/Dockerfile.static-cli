@@ -17,9 +17,9 @@ COPY control-plane/ ./control-plane/
 COPY engine/strata/LICENSE ./engine/strata/LICENSE
 COPY engine/strata/serve/chat_template.jinja ./engine/strata/serve/chat_template.jinja
 RUN cargo build --manifest-path control-plane/Cargo.toml --locked --release \
-    --target "${RUST_TARGET}" --bin strata-next
+    --target "${RUST_TARGET}" --bin leleka-api
 
 FROM scratch
 ARG RUST_TARGET=x86_64-unknown-linux-musl
-COPY --from=build /src/control-plane/target/${RUST_TARGET}/release/strata-next /strata-next
-ENTRYPOINT ["/strata-next"]
+COPY --from=build /src/control-plane/target/${RUST_TARGET}/release/leleka-api /leleka-api
+ENTRYPOINT ["/leleka-api"]

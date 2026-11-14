@@ -150,7 +150,7 @@ fn runtime_credential(name: &str) -> Result<String, Failure> {
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err("invalid_token_environment_name".into());
     }
-    let token = strata_desktop_core::env_settings::credential(name).ok_or("missing_runtime_credential")?;
+    let token = leleka_engine_host::env_settings::credential(name).ok_or("missing_runtime_credential")?;
     if !(32..=4096).contains(&token.len()) || !token.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
         return Err("invalid_runtime_credential".into());
     }

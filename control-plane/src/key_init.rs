@@ -1,7 +1,7 @@
 //! Explicit Linux credential provisioning. Never return the secret or rotate a key.
 use std::path::Path;
 
-const USAGE: &str = "usage: strata-next api-key init --file ABSOLUTE_PATH";
+const USAGE: &str = "usage: leleka-api api-key init --file ABSOLUTE_PATH";
 
 fn parse(args: &[String]) -> Result<&Path, String> {
     let [action, flag, file] = args else {

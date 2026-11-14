@@ -27,8 +27,8 @@ use leleka_runtime_client::{
     convert::{config_to_proto, descriptor_to_proto},
     proto,
 };
-use strata_control::{reasoning_budget::Utf8Stream, tokenizer::Tokenizer, wire::Generate};
-use strata_desktop_core::runtime_rpc::RuntimeServer;
+use leleka_control_plane::{reasoning_budget::Utf8Stream, tokenizer::Tokenizer, wire::Generate};
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 
 #[path = "fake_runtime/pump.rs"]
 mod pump;

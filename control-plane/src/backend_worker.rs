@@ -1,4 +1,4 @@
-//! The worker for a text-level engine: the whole `strata-next` API in front of anything that
+//! The worker for a text-level engine: the whole `leleka-api` API in front of anything that
 //! implements [`leleka_backend_api::Backend`] (the Rust engine over gRPC, or a scripted engine in
 //! tests).
 //!

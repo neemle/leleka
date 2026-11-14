@@ -2,14 +2,14 @@
 # Start the whole production stack on the GPU server and run the e2e client against it, then stop it and check for leaks.
 #
 #   leleka-inference (Original serve backend, sealed KAR memfd inherited from the holder)
-#   leleka-daemon + leleka-cli load-mtp   (explicit load; strata-next only attaches)
-#   strata-next serve (runtime block)     <- scripts/e2e/e2e_client.py
+#   leleka-daemon + leleka-cli load-mtp   (explicit load; leleka-api only attaches)
+#   leleka-api serve (runtime block)     <- scripts/e2e/e2e_client.py
 #
 # MUST run inside a holder job (it needs LELEKA_STRA169_KAR_FD, a sealed memfd). It refuses to start otherwise: the model process
 # is never started outside the holder (MODEL.lock rules). Never builds anything.
 #
 # Environment (all optional except where noted):
-#   E2E_BIN        directory with leleka-inference leleka-daemon leleka-cli strata-next      (default ~/work/leleka-e2e/bin-sm120)
+#   E2E_BIN        directory with leleka-inference leleka-daemon leleka-cli leleka-api      (default ~/work/leleka-e2e/bin-sm120)
 #   E2E_OUT        output directory for logs and results.json                                 (default ~/work/leleka-e2e/runs/<utc>)
 #   E2E_CLIENT     scripts/e2e/e2e_client.py                                                  (default next to this script)
 #   E2E_CONTEXT    directory whose .rs/.md files make the long prompt                         (default ~/work/leleka-e2e/context)
@@ -52,9 +52,9 @@ CLOSE_FD=; [ -n "$FD" ] && CLOSE_FD="$FD>&-"
 KAR_ARG="--kar-archive-fd $FD"; [ -n "$KARFILE" ] && KAR_ARG="--kar-archive-file \"$KARFILE\""
 
 [ -d "$G/MODEL.lock" ] || { echo "refusing to start: $G/MODEL.lock is not held" >&2; exit 3; }
-for b in leleka-inference leleka-daemon leleka-cli strata-next; do [ -x "$BIN/$b" ] || { echo "missing $BIN/$b" >&2; exit 3; }; done
-if pgrep -u "$USER" -x 'leleka-inference|strata-next|leleka-daemon' >/dev/null; then
-  echo "refusing to start: a stack process of this user is already running" >&2; pgrep -a -u "$USER" -x 'leleka-inference|strata-next|leleka-daemon' >&2; exit 3
+for b in leleka-inference leleka-daemon leleka-cli leleka-api; do [ -x "$BIN/$b" ] || { echo "missing $BIN/$b" >&2; exit 3; }; done
+if pgrep -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' >/dev/null; then
+  echo "refusing to start: a stack process of this user is already running" >&2; pgrep -a -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' >&2; exit 3
 fi
 if [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; then
   echo "refusing to start: something else already uses the GPU" >&2; nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader >&2; exit 3
@@ -73,7 +73,7 @@ mkrand() { head -c 36 /dev/urandom | base64 | tr -d '\n'; }
 export LELEKA_RUNTIME_TOKEN=$(mkrand) LELEKA_GATEWAY_TOKEN=$(mkrand)
 KEYFILE=$STATE/api-key
 rm -f "$KEYFILE"
-"$BIN/strata-next" api-key init --file "$KEYFILE" >/dev/null 2>"$OUT/api-key-init.err" || { log "api-key init failed"; cat "$OUT/api-key-init.err"; exit 4; }
+"$BIN/leleka-api" api-key init --file "$KEYFILE" >/dev/null 2>"$OUT/api-key-init.err" || { log "api-key init failed"; cat "$OUT/api-key-init.err"; exit 4; }
 chmod 600 "$KEYFILE"
 
 # engine tuning exactly as the 98x bring-up jobs (VRAM expert tier, placeholder profile); serve profile prints one line per request
@@ -133,12 +133,12 @@ stop_one() { # name pid grace
 }
 cleanup() {
   log "shutting down"
-  stop_one strata-next "$PID_STR" 30
+  stop_one leleka-api "$PID_STR" 30
   stop_one leleka-daemon "$PID_DAE" 30
   stop_one leleka-inference "$PID_INF" 120
   sleep 2
   log "left over processes of this stack (expect none):"
-  pgrep -a -u "$USER" -x 'leleka-inference|strata-next|leleka-daemon' || echo "  none"
+  pgrep -a -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' || echo "  none"
   log "GPU compute apps (expect none):"
   nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader || true
   nvidia-smi --query-gpu=memory.used --format=csv,noheader || true
@@ -149,7 +149,7 @@ trap cleanup EXIT
 # ---- tokenizer assets (offline, CPU) ------------------------------------------------------------------------------
 if [ ! -d "$TOK/tokenizer" ]; then
   log "extracting tokenizer assets"
-  "$BIN/strata-next" model extract-tokenizer "$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf" --output "$TOK" >"$OUT/extract-tokenizer.log" 2>&1 || { log "extract-tokenizer failed"; tail -5 "$OUT/extract-tokenizer.log"; exit 4; }
+  "$BIN/leleka-api" model extract-tokenizer "$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf" --output "$TOK" >"$OUT/extract-tokenizer.log" 2>&1 || { log "extract-tokenizer failed"; tail -5 "$OUT/extract-tokenizer.log"; exit 4; }
 fi
 ls "$TOK" "$TOK/tokenizer" 2>&1 | head -5
 
@@ -196,15 +196,15 @@ log "model ready after ${LOAD_S}s"
 echo "load_seconds=$LOAD_S" >"$OUT/load.txt"
 
 # ---- API ---------------------------------------------------------------------------------------------------------
-eval "\"$BIN/strata-next\" serve --config \"$STATE/strata.json\" $CLOSE_FD >\"$OUT/strata-next.log\" 2>&1 &"
+eval "\"$BIN/leleka-api\" serve --config \"$STATE/strata.json\" $CLOSE_FD >\"$OUT/leleka-api.log\" 2>&1 &"
 PID_STR=$!
-if ! "$BIN/strata-next" wait-ready --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$KEYFILE" --timeout-s 180 >"$OUT/wait-ready.log" 2>&1; then
-  log "strata-next never became ready"; tail -20 "$OUT/wait-ready.log"; tail -30 "$OUT/strata-next.log"; exit 6
+if ! "$BIN/leleka-api" wait-ready --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$KEYFILE" --timeout-s 180 >"$OUT/wait-ready.log" 2>&1; then
+  log "leleka-api never became ready"; tail -20 "$OUT/wait-ready.log"; tail -30 "$OUT/leleka-api.log"; exit 6
 fi
-log "strata-next ready"
+log "leleka-api ready"
 echo "pids inference=$PID_INF daemon=$PID_DAE strata=$PID_STR"
 rss() { awk '/VmRSS/{print int($2/1024)" MiB"}' /proc/$1/status; }
-log "rss after load: inference $(rss "$PID_INF"), strata-next $(rss "$PID_STR"), gpu $(nvidia-smi --query-gpu=memory.used --format=csv,noheader)"
+log "rss after load: inference $(rss "$PID_INF"), leleka-api $(rss "$PID_STR"), gpu $(nvidia-smi --query-gpu=memory.used --format=csv,noheader)"
 
 # ---- client ------------------------------------------------------------------------------------------------------
 if [ -n "${E2E_STATUS_FILE:-}" ]; then bash "$HERE/status_writer.sh" "$OUT" "$E2E_STATUS_FILE" "${E2E_STATUS_S:-60}" >/dev/null 2>&1 & PID_STATUS=$!; fi
@@ -224,7 +224,7 @@ kill "$PID_SAMPLER" ${PID_STATUS:-} 2>/dev/null
 log "client exit status $RC"
 log "engine stderr tail (request outcome lines):"
 grep -E 'leleka-serve request|panicked|ERROR|error' "$OUT/inference.log" | tail -n 15 | cut -c1-300
-log "strata-next stderr (non-empty lines, head):"
-grep -v '^$' "$OUT/strata-next.log" | head -n 15 | cut -c1-300
+log "leleka-api stderr (non-empty lines, head):"
+grep -v '^$' "$OUT/leleka-api.log" | head -n 15 | cut -c1-300
 echo "$RC" >"$OUT/client.rc"
 exit "$RC"

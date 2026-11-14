@@ -156,8 +156,8 @@ Census at the commit that introduced the gate (production / test; functions are 
 | `leleka-tokenizer` | 13 / 10 | 7 / 1 | 0 / 0 | 21 / 10 |
 | `leleka-worker-protocol` | 3 / 1 | 3 / 0 | 0 / 0 | 0 / 0 |
 | `python` | 0 / 0 | 1 / 0 | 0 / 0 | 2 / 1 |
-| `strata-control` | 187 / 214 | 135 / 17 | 17 / 30 | 199 / 133 |
-| `strata-desktop-core` | 81 / 65 | 59 / 3 | 6 / 3 | 54 / 30 |
+| `leleka-control-plane` | 187 / 214 | 135 / 17 | 17 / 30 | 199 / 133 |
+| `leleka-engine-host` | 81 / 65 | 59 / 3 | 6 / 3 | 54 / 30 |
 | **total** | **1980 / 930** | **1818 / 132** | **139 / 70** | **6869 / 1273** |
 
 The numbers come from `scripts/check-limits.py --report` and are the content of `limits-baseline.json`. The Clippy side, measured on Linux with the opt-in script, is in `clippy-limits-baseline.json` (3675 warnings in 36 crates: `too_many_lines` 2441, `cognitive_complexity` 730, `too_many_arguments` 504); Clippy skips blank and comment lines and counts arguments, so its numbers differ from the table.
@@ -181,8 +181,8 @@ Ubuntu, Clippy 0.1.99); a Windows run differs by the `cfg(windows)` code.
 Clippy 0.1.99 keys: `too-many-lines-threshold`, `cognitive-complexity-threshold`, `too-many-arguments-threshold`.
 The root `clippy.toml` sets the first two to 30 and 10; they belong to allow-by-default lints, so they change nothing for
 the existing `-D warnings` gates. The third (5) lives in `scripts/limits/clippy/clippy.toml`, which the script passes as
-`CLIPPY_CONF_DIR`: `too_many_arguments` is **on by default**, and a root threshold of 5 makes `strata-control` and
-`strata-desktop-core` (functions with 6 and 7 arguments) fail the hard Clippy gates of `check-local.sh --product`.
+`CLIPPY_CONF_DIR`: `too_many_arguments` is **on by default**, and a root threshold of 5 makes `leleka-control-plane` and
+`leleka-engine-host` (functions with 6 and 7 arguments) fail the hard Clippy gates of `check-local.sh --product`.
 A self-test keeps the two files in step. Crates that carry `#![allow(clippy::too_many_arguments)]` are not counted.
 
 `rustfmt.toml` with `max_width = 120` is deliberately absent: it would reformat the workspace and conflict with every

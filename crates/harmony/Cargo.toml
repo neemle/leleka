@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # `preserve_order` is part of this crate's contract: the renderer prints tool schemas and call arguments in the order the client
 # wrote them (as llama.cpp's minja does), and `tests/render_oracle.rs` fails without it. Cargo unifies features, so it also
-# reaches every crate built next to this one; those that rely on it (strata-control, strata-desktop-core) declare it themselves.
+# reaches every crate built next to this one; those that rely on it (leleka-control-plane, leleka-engine-host) declare it themselves.
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [lints]

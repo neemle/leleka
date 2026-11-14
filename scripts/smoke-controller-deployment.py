@@ -36,7 +36,7 @@ BAD = {'backend':'agent','profile':'failed-cpu-fixture'}
 def main():
     binary = str(Path(sys.argv[1]).resolve())
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix='strata-controller-smoke-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='leleka-control-planeler-smoke-') as tmp:
         root = Path(tmp).resolve()
         with socket.socket() as probe:
             probe.bind(('127.0.0.1',0)); port=probe.getsockname()[1]

@@ -18,7 +18,7 @@ import time
 def main():
     binary = Path(sys.argv[1]).resolve()
     key = 'fixture-only-wait-ready-key-00001'
-    ready = {'service': 'strata-control', 'model': 'fixture', 'worker': 'ready', 'ready': True}
+    ready = {'service': 'leleka-control-plane', 'model': 'fixture', 'worker': 'ready', 'ready': True}
     state = {'mode': 'ready', 'calls': 0, 'paths': [], 'auth': []}
     stopped = threading.Event()
 
@@ -117,7 +117,7 @@ def main():
                 result, _ = run()
                 assert result.returncode == 0, result.stderr
                 data = json.loads(result.stdout)
-                assert data == {**{'service': 'strata-control', 'model': 'fixture', 'ready': True}, 'attempts': state['calls']}
+                assert data == {**{'service': 'leleka-control-plane', 'model': 'fixture', 'ready': True}, 'attempts': state['calls']}
                 assert state['calls'] == (1 if mode == 'ready' else 3)
                 assert all(state['auth']) and set(state['paths']) == {'/status'}
             for mode, message in [('wrong_model', 'does not match'), ('wrong_service', 'does not match'),
