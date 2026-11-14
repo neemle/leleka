@@ -8,5 +8,5 @@ use super::{
 };
 
 mod mapped_expert_bank_close;
-mod mapped_expert_bank_pcie_and_triplets;
-mod mapped_expert_bank_pieces_and_pinning;
+mod mapped_expert_bank_device_copies;
+mod mapped_expert_bank_host_views;

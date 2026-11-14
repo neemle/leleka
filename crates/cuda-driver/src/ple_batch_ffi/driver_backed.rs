@@ -84,4 +84,4 @@ pub(crate) struct KernelModule {
 mod library;
 use library::check;
 mod blas;
-mod kernel_module_launch_and_close;
+mod kernel_module;

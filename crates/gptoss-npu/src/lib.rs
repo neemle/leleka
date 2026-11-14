@@ -110,7 +110,7 @@ fn fail(e: impl std::fmt::Display) -> ModelError {
 #[cfg(test)]
 mod tests;
 
-mod construction_and_estimates;
+mod npu_prefill_setup;
 mod service_transfers;
 mod prefill_batch;
 mod prefill_part_pass;

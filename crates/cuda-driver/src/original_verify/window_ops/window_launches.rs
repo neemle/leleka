@@ -1,6 +1,6 @@
 //! The launches and plan words of `OriginalVerifyWindowOps`: the GDN side stream, embedding, the plan and its group
 //! offsets, the journal and submit.
-//! Apart from `window_ops_kernels_and_pcie_plan.rs`, which implements the `WindowOps` kernels.
+//! Apart from `window_step_recording.rs`, which implements the `WindowOps` kernels.
 
 use super::{
     Arg, Command, Error, Launch, OriginalVerifyGdnJournal, OriginalVerifyGeometry, OriginalVerifyWindowOps, PlanLayout,

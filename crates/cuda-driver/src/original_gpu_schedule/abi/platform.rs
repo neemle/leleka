@@ -80,4 +80,4 @@ use library_drop::check;
 use library_drop::noop_host_fn;
 use library_drop::raise_after_copies;
 mod api;
-mod async_copies_and_flag_writes;
+mod async_copy_flags;

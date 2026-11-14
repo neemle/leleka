@@ -8,5 +8,5 @@ use super::{
 };
 
 mod native_projection;
-mod qkv_and_z_projections;
-mod recurrence_and_output;
+mod gdn_batch_input_stages;
+mod gdn_batch_recurrence_stages;

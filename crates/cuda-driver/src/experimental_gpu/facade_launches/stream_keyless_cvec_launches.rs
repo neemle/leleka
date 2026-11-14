@@ -7,8 +7,8 @@ use super::{
     experimental, i32_of, i64_of, invalid, stream_runs,
 };
 
-mod q8_gather_and_resolve_launch;
-use q8_gather_and_resolve_launch::Q8Gather;
+mod q8_gather_launch;
+use q8_gather_launch::Q8Gather;
 
 impl<'c> Experimental<'c> {
     /// `kv_gather_q8_step`: dequantize the selected cells into fp16 scratch (K and V of the same pool).

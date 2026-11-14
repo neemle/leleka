@@ -86,7 +86,7 @@ use max_blocks::max_blocks;
 use max_blocks::sizes;
 mod append_select;
 mod index_run;
-mod qsa_prompt_index_read_and_close;
+mod qsa_prompt_index_results;
 mod qsa_prompt_index_workspace;
 mod run_launches;
 mod run_phases;

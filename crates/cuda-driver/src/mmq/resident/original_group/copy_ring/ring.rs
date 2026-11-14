@@ -8,7 +8,7 @@ use super::{
 };
 
 mod ring_construction;
-mod ring_gather_and_finish;
+mod ring_gather;
 mod ring_init;
 mod ring_prefetch;
 pub(super) use ring_prefetch::profile_prefetch;

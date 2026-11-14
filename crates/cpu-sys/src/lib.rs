@@ -127,22 +127,22 @@ pub use portable::{
     dot_q8_0_q8_0_scalar, dot_q8_0_q8r_multi_scalar, f32_to_f16_bits_scalar, mxfp4_q8_0_isums_scalar,
     q8_0_q8_0_isums_scalar, quantize_q8_0_scalar,
 };
-mod avx2_and_avxvnni;
+mod x86_dot_kernels;
 #[cfg(target_arch = "x86_64")]
-pub use avx2_and_avxvnni::{
+pub use x86_dot_kernels::{
     dot_i4i8_avx2, dot_i4i8_avxvnni, dot_i8i8_avx2, dot_i8i8_avxvnni, dot_mxfp4_q8_0_avx2, dot_mxfp4_q8_0_avxvnni,
     dot_mxfp4_q8r_avx2, dot_mxfp4_q8r4_avx2, dot_mxfp4_q8r4_avxvnni, dot_mxfp4_q8r4_multi_avx2,
     dot_mxfp4_q8r4_multi_avxvnni, dot_q8_0_q8_0_avx2, dot_q8_0_q8_0_avxvnni, dot_q8_0_q8r_multi_avx2,
     dot_q8_0_q8r_multi_avxvnni, f32_to_f16_bits_f16c, mxfp4_q8_0_isums_avx2, mxfp4_q8_0_isums_avxvnni,
     q8_0_q8_0_isums_avx2, q8_0_q8_0_isums_avxvnni, quantize_q8_0_avx2,
 };
-mod attention_and_elementwise;
+mod checked_attention_kernels;
 #[cfg(target_arch = "x86_64")]
-pub use attention_and_elementwise::{
+pub use checked_attention_kernels::{
     attn_scores_avx2, attn_scores_f16_avx2, attn_weighted_sum_avx2, attn_weighted_sum_f16_avx2, exp_shift_sum_avx2,
     f16_to_f32_slice_avx2, f32_to_f16_slice_avx2, swiglu_oai_avx2,
 };
-pub use attention_and_elementwise::{
+pub use checked_attention_kernels::{
     attn_scores_f16_scalar, attn_scores_scalar, attn_weighted_sum_f16_scalar, attn_weighted_sum_scalar,
     exp_shift_sum_scalar, f16_to_f32_slice_scalar, f32_to_f16_slice_scalar, swiglu_oai_scalar,
 };

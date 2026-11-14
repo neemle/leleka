@@ -16,7 +16,7 @@ mod original_mtp_prefill_close;
 mod projection_commands;
 mod record_operands;
 mod record_walk;
-mod run_and_settle;
+mod command_list_execution;
 use record_operands::{
     Admit, AppendBlock, Block, Call, GrBufs, KernelAt, KernelShape, PageRuns, ProjectionAddresses, ProjectionDims,
     Stage, Staged, WEIGHT_EXTENTS,

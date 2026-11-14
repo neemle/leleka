@@ -7,6 +7,6 @@ use super::{
     STATUS, TMP, WD, WG, WIDTHS, XQ, commands, ffi, format_index, kind, layout,
 };
 
-mod finite_and_quantize;
+mod layer_buffer_checks;
 mod group_projection;
 mod original_mmq_layer_stage_experts;
