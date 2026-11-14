@@ -5,7 +5,7 @@ import sys
 
 name = sys.argv[1]
 ptx = f"crates/cuda-driver/src/{name}.ptx"
-rs = "crates/cuda-driver/src/original_verify_window_sm120.rs"
+rs = "crates/cuda-driver/src/original_verify/sm120.rs"
 with open(ptx, "w", newline="\n") as f:
     f.write(f"// UNSEALED placeholder: {name}.ptx (compile_assets.py / seal_pins.py install the real PTX)\n")
 s = open(rs, newline="").read()
