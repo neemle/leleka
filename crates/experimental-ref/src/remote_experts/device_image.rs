@@ -9,7 +9,7 @@ use super::{
 pub struct RemoteMeta;
 
 impl RemoteMeta {
-    pub fn to_bytes(d: &Dispatch, device_slot: &dyn Fn(i32) -> u64) -> [u8; META_BYTES] {
+    pub fn to_bytes(d: &Dispatch, device_slot: &(impl Fn(i32) -> u64 + ?Sized)) -> [u8; META_BYTES] {
         let mut b = [0u8; META_BYTES];
         for (g, grp) in d.groups.iter().enumerate() {
             b[META_PTR_OFFSET + g * 8..][..8].copy_from_slice(&device_slot(grp.slot).to_le_bytes());

@@ -22,7 +22,6 @@
 //! state. This is not a numerical, serving or device-completion certificate.
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "original_mtp_actor_loaded.rs"]
 mod loaded;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use loaded::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter, OriginalMtpLoadedParts};

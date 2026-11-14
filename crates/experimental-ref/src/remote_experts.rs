@@ -349,7 +349,6 @@ pub fn dispatch(
 }
 
 mod device_image;
-#[allow(unused_imports)]
 pub use device_image::*;
 mod dispatch_groups;
 use dispatch_groups::{assign_groups, pack_groups, pick_unclaimed};

@@ -117,18 +117,12 @@ pub(crate) enum OriginalFileStreamSource<'source, 'ctx> {
 }
 
 mod original_resident_options_and_blob;
-#[allow(unused_imports)]
-use original_resident_options_and_blob::atoi;
-#[allow(unused_imports)]
 use original_resident_options_and_blob::key;
-#[allow(unused_imports)]
 use original_resident_options_and_blob::vec_filled;
 mod file_expert_source_swap_exchanges;
 mod original_file_expert_source_operations;
 #[cfg(windows)]
-#[allow(unused_imports)]
 use file_expert_source_swap_exchanges::available_memory;
 mod available_memory;
 #[cfg(unix)]
-#[allow(unused_imports)]
 use available_memory::available_memory;

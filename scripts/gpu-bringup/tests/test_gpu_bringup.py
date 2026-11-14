@@ -334,7 +334,7 @@ class RustPinForms(unittest.TestCase):
                 self.assertTrue(R.read_field(t, s, V), (name, s))
 
     def test_already_sealed_consumers_are_recognised_as_resealable(self):
-        t = (REPO / "crates/cuda-driver/src/gdn_fused_t1.rs").read_text()
+        t = (REPO / "crates/cuda-driver/src/qwen_dispatch/gdn_fused_t1.rs").read_text()
         t2 = R.apply_field(R.apply_field(t, "FUSED_PTX_LEN", V), "FUSED_PTX_SHA256", V)
         self.assertEqual(R.read_plain(t2, "FUSED_PTX_LEN"), 1234)
         self.assertNotEqual(t, t2)
@@ -611,7 +611,7 @@ class RealTreeFakeSeal(unittest.TestCase):
             queue = (scratch / "crates/cuda-driver/src/ple_batch_queue.rs").read_text()
             self.assertEqual(R.read_plain(queue, "PTX_BYTES"), ple["raw_bytes"])
             self.assertEqual(R.read_plain(queue, "PTX_SHA256"), bytes.fromhex(ple["raw_sha256"]))
-            gr = (scratch / "crates/cuda-driver/src/original_verify_window_gr.rs").read_text()
+            gr = (scratch / "crates/cuda-driver/src/original_verify/gr.rs").read_text()
             self.assertEqual(len(R.find_decimal_pins(gr, bytes.fromhex(ple["raw_sha256"]))), 1)
             # idempotent on the second run of identical output
             code, _, err = run_quiet(S.main, ["--ptx-dir", str(out), "--root", str(scratch), "--allow-fake", "--write",

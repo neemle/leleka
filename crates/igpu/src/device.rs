@@ -47,13 +47,7 @@ pub(super) const STORAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
 
 /// Experiment hook: `LELEKA_IGPU_MOE_TILE=TMxTN` sets the expert kernel's tile, else it is `tm` x `tn`.
 fn moe_tile_from_env(tm: u32, tn: u32) -> (u32, u32) {
-    std::env::var("LELEKA_IGPU_MOE_TILE")
-        .ok()
-        .and_then(|s| {
-            let (a, b) = s.split_once('x')?;
-            Some((a.parse().ok()?, b.parse().ok()?))
-        })
-        .unwrap_or((tm, tn))
+    crate::settings::moe_tile().unwrap_or((tm, tn))
 }
 
 /// The stand-in binding for a product without bias.

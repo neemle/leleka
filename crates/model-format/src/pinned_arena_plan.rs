@@ -8,8 +8,6 @@
 //! trusts the caller); reads use positional I/O (`read_exact_at`) instead of one `FILE*` per thread, which has the same
 //! effect (no shared seek position) and reaches the disk with the requested chunk size.
 
-use std::fmt::Write as _;
-
 /// Seed constant exactly as written in pinned.cu (`1469598103934665603`, one digit short of the textbook FNV offset).
 pub const FNV_SEED: u64 = 1_469_598_103_934_665_603;
 const FNV_PRIME: u64 = 1_099_511_628_211;
@@ -105,36 +103,19 @@ pub struct LoadStats {
 mod tests;
 
 mod fnv1a64;
-#[allow(unused_imports)]
 pub use fnv1a64::arena_lock_enabled;
-#[allow(unused_imports)]
 pub use fnv1a64::arena_pin_cap_gib;
-#[allow(unused_imports)]
-use fnv1a64::atoi;
-#[allow(unused_imports)]
 pub use fnv1a64::decide_pin;
-#[allow(unused_imports)]
 pub use fnv1a64::fnv1a64;
 #[cfg(unix)]
-#[allow(unused_imports)]
 pub use fnv1a64::open_shared_arena_file;
-#[allow(unused_imports)]
 pub use fnv1a64::pin_sliced;
-#[allow(unused_imports)]
 pub use fnv1a64::plan_shared_file;
-#[allow(unused_imports)]
 pub use fnv1a64::shared_mapping_note;
-#[allow(unused_imports)]
 pub use fnv1a64::sliced_note;
-#[allow(unused_imports)]
 pub use fnv1a64::uniform_bounds;
 mod expert_parallel_load;
 #[cfg(unix)]
-#[allow(unused_imports)]
 pub use expert_parallel_load::load_experts;
 #[cfg(unix)]
-#[allow(unused_imports)]
 pub use expert_parallel_load::load_experts_ranges;
-#[cfg(unix)]
-#[allow(unused_imports)]
-use expert_parallel_load::read_up_to;

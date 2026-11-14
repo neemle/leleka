@@ -5,7 +5,6 @@ use super::{
 };
 #[cfg(test)]
 use super::{DenseFormat, Device, Driver, qwen_ffi};
-#[path = "mmq_original_weights.rs"]
 mod original_weights;
 use std::ffi::CStr;
 
@@ -100,10 +99,8 @@ pub struct MmqWeights<'ctx> {
 }
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
-#[path = "mmq_numeric_gpu.rs"]
 mod mmq_numeric_gpu_tests;
 
-#[path = "mmq_resident.rs"]
 pub(crate) mod resident;
 
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -294,22 +291,16 @@ mod triplet_upload_installed {
 }
 
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "owned_gate_up_upload_gpu.rs"]
 mod owned_gate_up_upload_gpu;
 
 mod asset;
 mod tile;
-#[allow(unused_imports)]
 pub(crate) use asset::asset;
-#[allow(unused_imports)]
 use asset::bytes;
-#[allow(unused_imports)]
 use asset::finite_f32;
-#[allow(unused_imports)]
 use asset::original_formats_asset;
 mod context;
 mod release_triplet;
-#[allow(unused_imports)]
 use release_triplet::release_triplet;
 mod experiment_load;
 mod mmq_experiment;

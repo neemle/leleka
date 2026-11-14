@@ -64,7 +64,5 @@ fn arg_kinds(entry: &Entry) -> Vec<&'static str> {
         .collect()
 }
 
-#[path = "tests/flash_and_poison_signatures_match.rs"]
 mod flash_and_poison_signatures_match;
-#[path = "tests/sealed_assets_match_their_pins.rs"]
 mod sealed_assets_match_their_pins;

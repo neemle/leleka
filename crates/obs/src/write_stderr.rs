@@ -50,7 +50,7 @@ impl FileSink {
 
 pub(super) fn request_sink() -> Option<&'static FileSink> {
     static SINK: OnceLock<Option<FileSink>> = OnceLock::new();
-    SINK.get_or_init(|| std::env::var_os("LELEKA_REQUEST_LOG").filter(|p| !p.is_empty()).map(FileSink::new)).as_ref()
+    SINK.get_or_init(|| crate::level::request_log_path().map(FileSink::new)).as_ref()
 }
 
 /// Log an event, rate limited per `comp:ev`. Below the configured level nothing happens.

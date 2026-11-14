@@ -171,6 +171,7 @@ impl Shared {
     /// Take the next job (marking it in flight) or `None` when there is none.
     pub(super) fn start(&self, st: &mut State) -> Option<(Job, Instant, Duration)> {
         let job = st.queue.pop_front()?;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let now = Instant::now();
         st.inflight += 1;
         st.keep.last_read = Some(now);

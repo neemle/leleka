@@ -1,6 +1,5 @@
 //! The int8 value-only and K8V4 append and gather kernels against the reference.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The twelve cells every section appends, the page table and the cells it gathers.

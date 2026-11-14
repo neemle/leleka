@@ -9,6 +9,7 @@
 //! aligned for 32-bit access, so quants and scales go to separate word arrays (see [`shaders::gemm`]).
 
 pub mod shaders;
+mod settings;
 
 use std::fmt;
 use wgpu::util::DeviceExt;

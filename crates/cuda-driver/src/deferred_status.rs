@@ -226,8 +226,9 @@ mod device {
     }
 }
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[allow(unused_imports)]
-pub(crate) use device::{begin, finish, pending, resolve};
+pub(crate) use device::{begin, finish, resolve};
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+pub(crate) use device::pending;
 
 #[cfg(not(all(
     feature = "cuda-driver",
@@ -263,7 +264,6 @@ pub(crate) use unsupported::{begin, finish, pending, resolve};
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
-#[path = "deferred_status_gpu.rs"]
 mod gpu_tests;
 
 #[cfg(test)]

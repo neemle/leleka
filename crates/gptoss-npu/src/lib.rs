@@ -13,6 +13,7 @@
 pub mod client;
 mod half;
 mod par;
+mod settings;
 
 use client::{Client, ProductRegions, Layout, Region, ServiceConfig, Spec, ServiceTensor};
 use leleka_cpu_kernels::Dispatch;

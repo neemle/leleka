@@ -51,6 +51,7 @@ impl Engine {
     }
 
     pub(super) fn run_at(&mut self, list: &[Product], i: usize) -> Result<Done, String> {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         let Self {
             runtime,

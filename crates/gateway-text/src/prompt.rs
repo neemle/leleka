@@ -109,6 +109,8 @@ pub enum Effort {
 #[path = "prompt/tests.rs"]
 mod tests;
 
+#[path = "prompt/env_settings.rs"]
+mod env_settings;
 #[path = "prompt/json.rs"]
 mod json;
 pub use json::*;

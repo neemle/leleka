@@ -49,11 +49,8 @@ pub struct QsaSelectedKvProducts<'lease, 'ctx> {
 mod selected_kv_installed;
 
 mod asset;
-#[allow(unused_imports)]
 pub(crate) use asset::asset;
 mod qsa_selected_kv_attend_io;
 mod qsa_selected_kv_workspace;
-#[allow(unused_imports)]
 use qsa_selected_kv_attend_io::owned_bytes;
-#[allow(unused_imports)]
 use qsa_selected_kv_attend_io::slot_bytes;

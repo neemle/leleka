@@ -62,9 +62,6 @@ fn rope_param_count() -> usize {
     }
 }
 
-#[path = "tests/q_path_per_token_splits.rs"]
 mod q_path_per_token_splits;
-#[path = "tests/sealed_assets_are_pinned.rs"]
 mod sealed_assets_are_pinned;
-#[path = "tests/weight_sizes_are_the_original.rs"]
 mod weight_sizes_are_the_original;

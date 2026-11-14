@@ -10,7 +10,6 @@
 )))]
 use super::full_s2_bank_extent::{platform_context, synthetic_buffer};
 use super::{Backend, Cache, Error, Mock, Operation, ffi, prepare_pair, qwen_ffi, ranges_layout, ready};
-use crate::MtpDenseKv;
 
 #[cfg(not(all(
     feature = "cuda-driver",

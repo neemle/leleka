@@ -364,5 +364,4 @@ fn standard_profile(bytes: &[u8]) -> KarPleProfile {
     KarPleProfile::with_total_rows(spec, 1777).unwrap()
 }
 
-#[path = "kar_extents/builder_makes_archives.rs"]
 mod builder_makes_archives;

@@ -81,21 +81,13 @@ enum Command {
 }
 
 mod assets;
-#[allow(unused_imports)]
 use assets::assets;
 mod ple_batch_queue_drop;
 mod ple_batch_queue_operations;
-#[allow(unused_imports)]
 use ple_batch_queue_drop::ScanExtent;
-#[allow(unused_imports)]
 use ple_batch_queue_drop::decode;
-#[allow(unused_imports)]
 use ple_batch_queue_drop::float_owner;
-#[allow(unused_imports)]
 use ple_batch_queue_drop::float_staging;
-#[allow(unused_imports)]
 use ple_batch_queue_drop::push;
-#[allow(unused_imports)]
 use ple_batch_queue_drop::scan;
-#[allow(unused_imports)]
 use ple_batch_queue_drop::staging;

@@ -1,6 +1,5 @@
 //! Tests of `mock_driver` by topic: isolated_cpu_elf_matrix, fixture_child.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

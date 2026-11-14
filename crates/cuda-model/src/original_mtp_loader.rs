@@ -250,20 +250,8 @@ pub struct OriginalMtpLoadPlan {
 mod tests;
 
 mod loader_error;
-#[allow(unused_imports)]
-use loader_error::add;
-#[allow(unused_imports)]
-use loader_error::aligned;
-#[allow(unused_imports)]
 pub use loader_error::bind_bytes;
-#[allow(unused_imports)]
-use loader_error::ceil;
-#[allow(unused_imports)]
 pub use loader_error::coupled_plan;
-#[allow(unused_imports)]
 pub use loader_error::mapped_staging;
-#[allow(unused_imports)]
-use loader_error::mul;
-#[allow(unused_imports)]
 pub use loader_error::original_mtp_bind_reserve;
 mod original_mtp_load_plan;

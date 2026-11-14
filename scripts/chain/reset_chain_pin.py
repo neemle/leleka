@@ -4,7 +4,7 @@ import re
 import sys
 
 ptx = "crates/cuda-driver/src/chain_window.ptx"
-rs = "crates/cuda-driver/src/original_verify_window_chain.rs"
+rs = "crates/cuda-driver/src/original_verify/chain.rs"
 with open(ptx, "w", newline="\n") as f:
     f.write("// UNSEALED placeholder: chain_window.ptx (compile_assets.py / seal_pins.py install the real PTX)\n")
 s = open(rs, newline="").read()

@@ -1,6 +1,5 @@
 //! Custom alignment, enforced limits and the tensor inventory.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

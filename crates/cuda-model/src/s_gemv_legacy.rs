@@ -121,54 +121,25 @@ pub struct Weights<'a> {
 mod tests;
 
 mod s_form_planners;
-#[allow(unused_imports)]
-use s_form_planners::bits_u8;
-#[allow(unused_imports)]
-use s_form_planners::ceil_div;
-#[allow(unused_imports)]
 use s_form_planners::check_tpr;
-#[allow(unused_imports)]
 use s_form_planners::grid_for;
-#[allow(unused_imports)]
-use s_form_planners::group_shift_of;
-#[allow(unused_imports)]
 pub use s_form_planners::plan_s_gemv;
-#[allow(unused_imports)]
 pub use s_form_planners::plan_s_gemv_q8_0_split;
-#[allow(unused_imports)]
 pub use s_form_planners::plan_s_gemv_q8k;
-#[allow(unused_imports)]
 pub use s_form_planners::plan_s_gemv_q8k_split;
-#[allow(unused_imports)]
 pub use s_form_planners::plan_s_gemv_split;
-#[allow(unused_imports)]
 pub use s_form_planners::plan_s2_gemv;
-#[allow(unused_imports)]
-use s_form_planners::q8_form_ok;
 mod s2_gemv_planners;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::code_at;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::decode;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::f16_to_f32;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::naive_f32;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::pack_codes;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::plan_s2_gemv_fast;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::plan_s2_gemv_q8;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::plan_s2_gemv_quads;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::q8_0_dequant;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::q8_split_f32;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::q8k_dequant;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::reference_f64;
-#[allow(unused_imports)]
 pub use s2_gemv_planners::split_f32;

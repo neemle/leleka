@@ -204,7 +204,7 @@ fn marks_of(tokens: &[String], types: &[u32]) -> Result<LiteralMarks> {
 /// Kill switch for an operator who suspects the fast path: `LELEKA_TOKENIZER_REFERENCE=1` runs the original
 /// implementation only.
 fn fast_path(vocab: &HashMap<String, u32>, merges: &[String], byte_chars: &[char; 256]) -> Option<fast::Fast> {
-    if std::env::var_os("LELEKA_TOKENIZER_REFERENCE").is_some_and(|v| v == "1") {
+    if crate::settings::reference_only() {
         return None;
     }
     let pairs: Vec<(String, String)> = merges
@@ -217,8 +217,5 @@ fn fast_path(vocab: &HashMap<String, u32>, merges: &[String], byte_chars: &[char
 
 /// `LELEKA_TOKENIZER_SEGMENT_CACHE_MIB=n` sizes the segment cache (0 turns it off).
 fn segment_cache_budget() -> usize {
-    std::env::var("LELEKA_TOKENIZER_SEGMENT_CACHE_MIB")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .map_or(cache::DEFAULT_BUDGET, |mib| mib << 20)
+    crate::settings::segment_cache_mib().map_or(cache::DEFAULT_BUDGET, |mib| mib << 20)
 }

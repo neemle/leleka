@@ -58,8 +58,6 @@ pub struct MergedDefaults {
 mod tests;
 
 mod shared_defaults;
-#[allow(unused_imports)]
 pub use shared_defaults::*;
 mod sampling_defaults;
-#[allow(unused_imports)]
 pub use sampling_defaults::*;

@@ -2,6 +2,7 @@
 //! producers (each command drained on its own; attribution only, the drains slow the run). The runtime's
 //! `PREFILL-PROFILE` takes and prints the totals once per chunk.
 use std::sync::Mutex;
+use crate::env_switch::{EnvSwitch, rules};
 use std::time::Duration;
 
 static TOTALS: Mutex<Vec<(&'static str, usize, &'static str, Duration, u32)>> = Mutex::new(Vec::new());
@@ -9,10 +10,8 @@ static TOTALS: Mutex<Vec<(&'static str, usize, &'static str, Duration, u32)>> = 
 /// Whether per-command timing is on (both switches set).
 #[inline]
 pub fn enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        crate::bringup_trace_enabled() && crate::settings::var_os("LELEKA_PREFILL_PROFILE_SYNC").is_some()
-    })
+    static PROFILE_SYNC: EnvSwitch = EnvSwitch::new("LELEKA_PREFILL_PROFILE_SYNC", rules::is_set);
+    crate::bringup_trace_enabled() && PROFILE_SYNC.get()
 }
 pub fn add(producer: &'static str, index: usize, label: &'static str, elapsed: Duration) {
     if let Ok(mut totals) = TOTALS.lock() {

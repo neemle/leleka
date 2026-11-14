@@ -305,48 +305,25 @@ pub(crate) struct LoadedProgram {
 mod tests;
 
 mod mode;
-#[allow(unused_imports)]
 pub use mode::admit;
-#[allow(unused_imports)]
 pub use mode::admit_ptx;
-#[allow(unused_imports)]
 use mode::grid_x;
-#[allow(unused_imports)]
 use mode::grid_yz;
-#[allow(unused_imports)]
 pub(crate) use mode::invalid;
-#[allow(unused_imports)]
 pub use mode::source_is_sealed;
 mod kv_shape;
-#[allow(unused_imports)]
 pub use kv_shape::attn_chunk_grid;
-#[allow(unused_imports)]
 pub use kv_shape::attn_merge_grid;
-#[allow(unused_imports)]
 pub use kv_shape::attn_scratch_floats;
-#[allow(unused_imports)]
 pub use kv_shape::check_stream_resolve;
-#[allow(unused_imports)]
 pub use kv_shape::copy_u4_grid;
-#[allow(unused_imports)]
 pub use kv_shape::cvec_grid;
-#[allow(unused_imports)]
 pub use kv_shape::fwht_bytes;
-#[allow(unused_imports)]
 pub use kv_shape::fwht_grid;
-#[allow(unused_imports)]
 pub use kv_shape::keyless_grid;
-#[allow(unused_imports)]
 pub use kv_shape::keyless_matrices_bytes;
-#[allow(unused_imports)]
 pub use kv_shape::q4_batch_grid;
-#[allow(unused_imports)]
 pub use kv_shape::q4_gather_grid;
-#[allow(unused_imports)]
 pub use kv_shape::q4_step_grid;
-#[allow(unused_imports)]
 pub use kv_shape::q8_gather_grid;
-#[allow(unused_imports)]
 pub use kv_shape::q8_step_grid;
-#[allow(unused_imports)]
-use kv_shape::stream_error_text;

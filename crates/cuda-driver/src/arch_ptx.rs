@@ -230,32 +230,21 @@ mod tests {
 }
 
 mod stream_k_off;
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::cc_major_ok;
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::chunk_drain;
-#[allow(unused_imports)]
+#[cfg(all(test, feature = "sm86"))]
 pub(crate) use stream_k_off::companion_cc;
-#[cfg(feature = "sm86")]
-#[allow(unused_imports)]
+#[cfg(all(test, feature = "sm86"))]
 pub(crate) use stream_k_off::companion_for;
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::forced_sms;
 #[cfg(not(feature = "sm86"))]
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::image;
 #[cfg(feature = "sm86")]
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::image;
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::latch_stream_k_policy;
 #[cfg(feature = "sm86")]
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::loadable;
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::mmq_cc_ok;
 #[cfg(feature = "sm86")]
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::native_sm120;
-#[allow(unused_imports)]
 pub(crate) use stream_k_off::stream_k_off;

@@ -19,8 +19,7 @@ pub mod time;
 pub use redact::{KeyClass, classify_key, register_secret};
 pub use time::{format_utc_ms, now_ms, parse_duration_ms, parse_utc_ms};
 
-use std::fmt::Write as _;
-use std::io::{IsTerminal, Write as _};
+use std::io::IsTerminal;
 use std::sync::{Mutex, OnceLock};
 
 /// Longest string value in a line; longer ones are cut and end in `~`.
@@ -267,48 +266,18 @@ mod tests {
 }
 
 mod level;
-#[allow(unused_imports)]
-use level::clean_key;
-#[allow(unused_imports)]
-use level::clean_key_dash;
-#[allow(unused_imports)]
-use level::json_line;
-#[allow(unused_imports)]
-use level::json_string;
-#[allow(unused_imports)]
-use level::render_fields;
-#[allow(unused_imports)]
 pub use level::settings;
-#[allow(unused_imports)]
-use level::text_line;
-#[allow(unused_imports)]
 pub use level::{EventHead, format_line};
 mod write_stderr;
-#[allow(unused_imports)]
 pub use write_stderr::debug;
-#[allow(unused_imports)]
 pub use write_stderr::emit;
-#[allow(unused_imports)]
 pub use write_stderr::emit_always;
-#[allow(unused_imports)]
 pub use write_stderr::emit_keyed;
-#[allow(unused_imports)]
 pub use write_stderr::emit_msg;
-#[allow(unused_imports)]
 pub use write_stderr::error;
-#[allow(unused_imports)]
 pub use write_stderr::info;
-#[allow(unused_imports)]
 pub use write_stderr::legacy_line;
-#[allow(unused_imports)]
 pub use write_stderr::new_request_id;
-#[allow(unused_imports)]
 pub use write_stderr::record;
-#[allow(unused_imports)]
-use write_stderr::request_sink;
-#[allow(unused_imports)]
 pub use write_stderr::trace_msg;
-#[allow(unused_imports)]
 pub use write_stderr::warn;
-#[allow(unused_imports)]
-use write_stderr::write_stderr;

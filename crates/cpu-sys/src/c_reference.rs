@@ -84,92 +84,55 @@ mod ffi {
 }
 
 mod abi_version;
-#[allow(unused_imports)]
 pub use abi_version::abi_version;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use abi_version::avxvnni_available;
-#[allow(unused_imports)]
 use abi_version::check_i4;
-#[allow(unused_imports)]
 use abi_version::check_i8;
-#[allow(unused_imports)]
-use abi_version::check_mx;
-#[allow(unused_imports)]
 use abi_version::check_mx_out;
-#[allow(unused_imports)]
 use abi_version::check_q8;
-#[allow(unused_imports)]
-use abi_version::check_q8r;
-#[allow(unused_imports)]
 use abi_version::check_quantize;
-#[allow(unused_imports)]
 pub use abi_version::dot_i4i8_scalar;
-#[allow(unused_imports)]
 pub use abi_version::dot_i8i8_scalar;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use abi_version::dot_mxfp4_q8_0_avx2;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use abi_version::dot_mxfp4_q8_0_avxvnni;
-#[allow(unused_imports)]
 pub use abi_version::dot_mxfp4_q8_0_scalar;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use abi_version::dot_mxfp4_q8r_avx2;
-#[allow(unused_imports)]
 pub use abi_version::dot_mxfp4_q8r_scalar;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use abi_version::dot_mxfp4_q8r4_avx2;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use abi_version::dot_mxfp4_q8r4_avxvnni;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use abi_version::mxfp4_q8_0_isums_avx2;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use abi_version::mxfp4_q8_0_isums_avxvnni;
-#[allow(unused_imports)]
 pub use abi_version::mxfp4_q8_0_isums_scalar;
 mod quantize_q8_0_scalar;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::dot_i4i8_avx2;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::dot_i4i8_avxvnni;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::dot_i8i8_avx2;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::dot_i8i8_avxvnni;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::dot_q8_0_q8_0_avx2;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::dot_q8_0_q8_0_avxvnni;
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::dot_q8_0_q8_0_scalar;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::f32_to_f16_bits_f16c;
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::f32_to_f16_bits_scalar;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::q8_0_q8_0_isums_avx2;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::q8_0_q8_0_isums_avxvnni;
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::q8_0_q8_0_isums_scalar;
 #[cfg(target_arch = "x86_64")]
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::quantize_q8_0_avx2;
-#[allow(unused_imports)]
 pub use quantize_q8_0_scalar::quantize_q8_0_scalar;

@@ -184,6 +184,7 @@ impl Gpu {
             rec.submit()
         };
         run(1)?;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let start = std::time::Instant::now();
         run(iterations)?;
         Ok(start.elapsed().as_secs_f64() / iterations as f64)

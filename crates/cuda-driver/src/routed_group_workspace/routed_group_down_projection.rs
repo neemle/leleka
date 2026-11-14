@@ -2,7 +2,6 @@
 //! quantization and the column launches.
 //! Apart from `routed_group_workspace.rs`, which holds the types and the gate/up side.
 
-#[allow(unused_imports)]
 use super::context::{check_table, reserve_pointers};
 use super::{
     Context, DeviceBuffer, Error, FixedKernel, FixedOperation, NativeWeights, ProjectionKind, ProjectionShape,

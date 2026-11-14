@@ -1,8 +1,6 @@
 //! Defines `MatvecFixture`.
 //! MATVEC_EXECUTION_FAILURES, MATVEC_POISON, MATVEC_ERRORS, MatvecFixture.
 
-#[allow(unused_imports)]
-use super::*;
 
 pub(super) const MATVEC_EXECUTION_FAILURES: &[&str] = &[
     "matvec_load",

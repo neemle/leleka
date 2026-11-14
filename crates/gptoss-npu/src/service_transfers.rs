@@ -36,6 +36,7 @@ impl NpuPrefill {
         io: ProductRegions,
     ) -> Result<(), ModelError> {
         let ProductRegions { input, out } = io;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         let shifts = self.client.product(tensor, rows, n, io).map_err(fail)?;
         match shifts {

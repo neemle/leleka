@@ -1,6 +1,5 @@
 //! Tests of `q6_mock` by topic: isolated_q6_protocol_matrix.
 
-#[allow(unused_imports)]
 use super::*;
 use std::path::Path;
 
