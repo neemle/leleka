@@ -23,7 +23,9 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from rust_modtree import IDENT, OPAQUE, Crate, _attribute_end, _skip_balanced, cfg_exprs, statements, strip_code  # noqa: E402
 
-GLOB_RE = re.compile(r"^#\[allow\(unused_imports\)\]\s*\nuse super::\*;[ \t]*\n", re.M)
+# the pair rustsplit leaves, or a plain glob; a glob under another attribute (`#[cfg(test)]`) is not touched
+GLOB_RE = re.compile(r"(?<!\]\n)^(?:#\[allow\(unused_imports\)\]\s*\n)?use super::\*;[ \t]*\n", re.M)
+PAIR_RE = re.compile(r"^#\[allow\(unused_imports\)\]\s*\nuse super::\*;", re.M)
 USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features[^\n]*\n(?:#\[cfg\([^\n]*\)\]\n)?#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\(test\)\]\n)?use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
 HEADER_RE = re.compile(r"\A((?://![^\n]*\n)+)")
 PLATFORM_CFG = re.compile(
@@ -282,10 +284,16 @@ class Plan:
         self.platform_residual = False
         self._cond_index = None
         self._platform_cache = {}
+        self._test_files = None
         self.cfg_names = collections.defaultdict(dict)  # file -> {name: cfg expression its import needs}
 
     def candidates(self):
-        return [f for f, t in self.texts.items() if GLOB_RE.search(t) and self.crate.by_file[f].parent is not None]
+        src = (pathlib.Path(self.crate.root_dir) / "src").resolve()
+        return [
+            f
+            for f, t in self.texts.items()
+            if GLOB_RE.search(t) and self.crate.by_file[f].parent is not None and src in f.parents
+        ]
 
     def skip_reason(self, f):
         mod = self.crate.by_file[f]
@@ -296,9 +304,24 @@ class Plan:
             self.platform_files.add(f)
         if f.name == "tests.rs" or f.name.endswith("_tests.rs"):
             return "test module"
+        if not PAIR_RE.search(self.texts[f]) and (self.is_test_only(f) or not self.counts_as_production(f)):
+            return "test module"
         if self.crate.names(mod.parent, True) is OPAQUE:
             return "opaque glob in the parent chain"
         return None
+
+    def counts_as_production(self, f):
+        """Whether the architecture gate counts `f` as production code (it skips test files and test-only modules)."""
+        if self._test_files is None:
+            sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+            from archcheck import measure
+
+            self._measure = measure
+            self._src = (self.wt / self.crate.root_dir / "src").resolve() if not self.crate.root_dir.is_absolute() else self.crate.root_dir / "src"
+            self._test_files = measure.test_only_modules(self._src)
+        return not (
+            self._measure.is_test_file(f, self._src) or self._measure._under_test_module(f, self._test_files)
+        )
 
     def is_test_only(self, f):
         """A file that only the test build compiles: `tests.rs`, `*_tests.rs`, or declared under `#[cfg(test)]`."""
