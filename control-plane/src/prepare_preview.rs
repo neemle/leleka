@@ -100,8 +100,8 @@ pub use tensor_encoding::*;
 mod derived_verification;
 #[allow(unused_imports)]
 pub use derived_verification::*;
-mod staging_and_raw_tensor_reads;
-use staging_and_raw_tensor_reads::*;
+mod preview_tensor_io;
+use preview_tensor_io::*;
 mod sharded_encode;
 use sharded_encode::*;
 mod streamed_encode;

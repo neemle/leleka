@@ -180,8 +180,8 @@ pub struct Summary {
     pub provenance_path: PathBuf,
 }
 
-mod sidecar_and_tensor_locations;
-use sidecar_and_tensor_locations::*;
+mod overlay_source_reading;
+use overlay_source_reading::*;
 mod base_provenance;
 use base_provenance::*;
 mod verified_source_resolution;
