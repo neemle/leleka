@@ -1,8 +1,14 @@
 //! Methods of `MtpFinalMixed`: `from_native_mixer`, `frame`, `values`.
 //! Functions: `step`, `warm_step`, `warm_chunk_row`, `run_blocks` and 12 more. Defines `MtpBlocks`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bf16ProjectionShape, Cell, Context, DenseFormat, DeviceBuffer, Error, ModelBinding, MoeWeightCache, MtpChunkStage,
+    MtpFinalMixed, MtpFrame, MtpInput, MtpKind, MtpRole, MtpSession, MtpStepProduct, ProjectionKind, ProjectionSpec,
+    QwenSession, Rc, Result, Stage, StepSessions, allocate, download, driver_error, project_attention_out_numeric,
+    release, upload, validate_values,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::{MtpChunkNumericSnapshot, PrefixDraftSnapshot};
 
 pub(in super::super) fn step(
     binding: &ModelBinding,

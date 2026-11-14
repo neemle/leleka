@@ -1,8 +1,7 @@
 //! Methods of `Q6Job`: `fence_refusal`, `admit_budget`, `project`, `download` and 1 more.
 //! Functions: `numeric`, `numeric`, `numeric_retained`, `numeric_retained` and 1 more. Defines `Q6Buffers`, `Q6Job`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Cell, Context, DeviceBuffer, Error, Result, download, driver_error};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::q6_layer_preview::{Batch, Prepared};
 

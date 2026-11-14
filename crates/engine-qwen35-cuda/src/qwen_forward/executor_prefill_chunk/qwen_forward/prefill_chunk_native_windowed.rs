@@ -1,8 +1,10 @@
 //! Methods of `QwenForward`: `prefill_chunk_native_integer_iq3_windowed256_retained_gr_joint`, `prepare_prefill_chun...
 //! Split out of `qwen_forward` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AllocationTrace, ChunkMoePolicy, Error, MoeWeightCache, PrefillChunkInputs, PrefillChunkPlan, QwenChunkTxn,
+    QwenForward, QwenSession, Result, TargetStepProduct,
+};
 
 impl QwenForward {
     /// Explicit private composition using the owned IntegerIQ3 cache. Each

@@ -1,8 +1,15 @@
 //! Methods of `ExpertReady`: `identity`, `output`, `validate_origin`, `from_completed`.
 //! Methods of `StepCuda`: `dispatch`, `dispatch_prepared`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, BoundExpert, Context, DeviceBuffer, Error, ExpertActivation, ExpertReady, GrRole, K,
+    KarExpertSource, KarSourceError, LayerId, ModelBinding, MoeExpertSelection, MoeExpertStage, MoeExpertWeights,
+    MoeWeightCache, N, QwenStepTxn, ResidualReady, Result, RoutedExperts, RoutedGateUpQ8, Stage, TokenLayer,
+    admit_budget, binding_error, driver_error, execute_cuda_cached, expert_mlp, finish_with_parts, upload_f32,
+    validate_values,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 
 impl ExpertReady {
     pub(in super::super) fn identity(&self) -> TokenLayer {

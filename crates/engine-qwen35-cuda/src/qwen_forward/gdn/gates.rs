@@ -1,8 +1,10 @@
 //! Methods of `RecurHost`: `validate`, `upload_all`.
 //! Functions: `gates`, `upload_gate_inputs`, `run_gate_kernels`, `release_owned` and 16 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CandidatePair, Context, DeviceBuffer, Error, InputBindingError, POOL_OVERRIDE, RecurrenceOperands, Result,
+    STATE_ELEMENTS, Stage, VALUES, driver_error,
+};
 
 /// The device copies one `gates` call owns: alpha and beta always, dt and a only when no resident copy is lent.
 struct GateUploads<'a> {

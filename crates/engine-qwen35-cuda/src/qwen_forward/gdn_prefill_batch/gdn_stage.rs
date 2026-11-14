@@ -6,7 +6,7 @@ use super::step_batch::{
     check_gdn_window, gather_gdn_rows, gdn_operands, latch_cuda_failure, prepare_or_refuse, run_gdn_program,
     settle_gdn, window_bytes,
 };
-use super::*;
+use super::{ChunkReady, GdnBatchResources, GdnChunkDevice, GdnChunkMicro, GdnStage, GemmRef, PromptLayer, Result};
 
 impl GdnStage {
     /// The batched Strata-prefill GDN step over one genuine current causal

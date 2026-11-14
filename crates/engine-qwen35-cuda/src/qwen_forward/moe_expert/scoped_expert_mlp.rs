@@ -2,8 +2,14 @@
 //! Split out of `moe_expert` to keep its files under the line limit.
 
 use super::expert_matrix_projection::{MatrixDims, gate_up_dims, gate_up_prepared_format};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActualDown, BoundExpert, CachedMoeMatrix, Context, DeclaredMatrix, DownOrigin, DownScope, DownSelection, Error,
+    ExpertActivation, ExpertMatrix, FF, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
+    MoeWeightCache, N, Rc, Result, RetainedDown, TransportBuffer, binding_error, download_f32, driver_error,
+    launch_cached_prepared, launch_cached_projection,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 
 fn check_origin(origin: &DownOrigin, binding: &ModelBinding, weights: &MoeExpertWeights) -> Result<()> {
     if !origin.binding.matches(&binding.identity())

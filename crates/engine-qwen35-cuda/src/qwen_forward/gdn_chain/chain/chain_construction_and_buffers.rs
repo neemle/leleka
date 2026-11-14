@@ -1,8 +1,11 @@
 //! Methods of `Chain`: `new`, `validate`, `set_verification_pool`, `return_fixed` and 15 more.
 //! Split out of `chain` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Cell, Chain, Context, DeviceBuffer, DeviceOperand, DeviceProduct, Error, GdnMatrixKind,
+    GdnMatrixLayout, Product, QkReturn, QkScratch, Rc, RefCell, Result, Role, TokenLayer, VALUES, allocate,
+    dispatch_projection, download, driver_error, validate_values,
+};
 
 impl<'ctx> Chain<'ctx> {
     pub(in super::super::super) fn new(

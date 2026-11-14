@@ -2,8 +2,10 @@
 //! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
 use super::moe_cache_main_entry_routed_source::fill_fns::Room;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CachedMoeMatrix, Context, DeviceBuffer, Error, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result,
+    WORKING_RESERVE, driver_error, room_fits,
+};
 
 impl<'ctx> MoeWeightCache<'ctx> {
     fn owners_failed(&self) -> bool {

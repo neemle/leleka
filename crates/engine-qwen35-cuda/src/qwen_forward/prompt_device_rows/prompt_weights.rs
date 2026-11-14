@@ -1,5 +1,5 @@
 //! The two model-wide owners every prompt row phase is validated against.
-use super::*;
+use super::{DenseWeightCache, ModelBinding};
 
 /// The model binding and the dense weight cache a prompt phase validates its rows against and reads its weights
 /// from; they always travel together, so a phase takes this one value instead of two parameters.

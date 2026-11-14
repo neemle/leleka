@@ -1,5 +1,5 @@
 //! The end of a loaded native model: the weights and the context are closed and the Unload caller is answered.
-use super::*;
+use super::{BackendError, Conversations, Ordering, Rc, Reply, Shared, Weights, unavailable};
 use leleka_cuda_driver::Context;
 
 /// What closing the weights left to settle with the context.

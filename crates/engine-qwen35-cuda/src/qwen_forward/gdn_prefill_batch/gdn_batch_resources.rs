@@ -1,8 +1,11 @@
 //! Methods of `GdnBatchResources`: `new`, `new_for_prompt`, `new_capacity`, `admit_capacity` and 8 more.
 //! Implements `Drop for GdnBatchResources`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALPHA_BETA, BATCH_RESERVE, BATCH_SCRATCH_BYTES, Bf16Profile, Buffers, CHANNELS, Context, DeviceBuffer,
+    EAGER_TOKENS, Error, GDN_BATCH_MAX_TOKENS, GdnBatchResources, GdnMatrixKind, GdnNativeFormat, GdnPrefillBatch,
+    HISTORY_ELEMENTS, MIXED, Result, Stage, VALUE_HEADS, VALUES, driver_error,
+};
 
 impl<'ctx> GdnBatchResources<'ctx> {
     pub(in crate::qwen_forward) fn new(context: &'ctx Context<'ctx>, profile: Bf16Profile) -> Result<Self> {

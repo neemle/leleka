@@ -1,6 +1,8 @@
 //! Witness gates of the adaptive-slots and the learned-main MoE caches (CUDA platforms only): a cache is accepted
 //! only when its witness shows the state a fresh load must have; otherwise it is closed and refused.
-use super::*;
+use super::ModelBinding;
+#[cfg(feature = "preview-path")]
+use super::MoeWeightCache;
 use crate::qwen_forward::contract::Error as ForwardError;
 use crate::qwen_forward::moe_weight_cache::{AdaptiveWitness, LearnedMainWitness, SharedPermanentWitness};
 use leleka_cuda_driver::Context;

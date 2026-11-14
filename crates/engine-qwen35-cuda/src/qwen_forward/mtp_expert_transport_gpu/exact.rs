@@ -1,8 +1,13 @@
 //! Methods of `Env`: `compare_observed`. Functions: `exact`, `bytes`, `fill_blob_part`, `bank_fixture` and 12 more.
 //! Defines `SharedStage`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BANK_BYTES, BLOB_BYTES, Cell, Context, DenseFormat, DeviceBuffer, Env, Error, ExpertWeights, FF, IDS, N, Original,
+    ProjectionKind, ProjectionSpec, ROUTE, Result, Role, SelectedRoute, allocate, download, download_bytes, release,
+    upload,
+};
+#[cfg(test)]
+use super::compose_observed;
 
 pub(super) fn exact(a: &[f32], b: &[f32]) {
     assert_eq!(a.len(), b.len());

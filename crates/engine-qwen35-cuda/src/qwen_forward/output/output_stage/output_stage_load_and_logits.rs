@@ -1,8 +1,12 @@
 //! Methods of `OutputStage`: `logits_original_prompt`, `finite_final_mix`, `certify_prompt_logits`, `load` and 13 more.
 //! Split out of `output_stage` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Context, Dimension, EMBEDDING, Error, FiniteLogits, GrStage, HEAD_GREEDY_WORKSPACE_BYTES,
+    InjectedResidual, LayerId, LogitValues, LogitsRow, ModelBinding, OUTPUT_STAGE_BUDGET, OUTPUT_WEIGHT_BYTES,
+    OutputStage, Position, QwenStepTxn, ResidualAtLayer, Result, Stage, TokenId, binding_error, combine, driver_error,
+    greedy, validate_weight_owner,
+};
 
 impl<'context, 'driver> OutputStage<'context, 'driver> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

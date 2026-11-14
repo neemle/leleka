@@ -1,7 +1,11 @@
 //! Phases of `GdnStage::step_chunk_batch` (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, Buffers, CHANNELS, ChunkReady, Context, DenseWeightCache, DeviceBuffer, Dimension, Error,
+    GDN_BATCH_EPSILON, GdnBatchResources, GdnChunkDevice, GdnChunkMicro, GdnMatrixKind, GdnMatrixRole, GdnNativeFormat,
+    GemmRef, LayerId, MIXED, ModelBinding, Result, Stage, TokenLayer, VALUE_HEADS, VALUES, download, driver_error,
+    f32_bytes, native_format, validate_values,
+};
 use crate::qwen_forward::dense_weight_cache::GdnResident;
 use leleka_cuda_driver::GdnBatchPrefix;
 use std::cell::Cell;

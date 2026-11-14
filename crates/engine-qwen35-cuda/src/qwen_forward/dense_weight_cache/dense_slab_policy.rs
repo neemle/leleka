@@ -1,8 +1,7 @@
 //! Functions: `dense_slab_policy`, `startup_step`.
 //! Split out of `dense_weight_cache` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::SlabPolicy;
 
 /// `LELEKA_DENSE_SLAB=0` keeps one allocation per weight (the A/B arm and the rollback); otherwise the dense weights
 /// are packed into 64 MiB slabs. Both place the same bytes: only buffer addresses move.

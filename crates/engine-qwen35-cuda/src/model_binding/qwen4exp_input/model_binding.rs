@@ -1,8 +1,11 @@
 //! Methods of `ModelBinding`: `bind`, `from_artifact`, `from_artifact_with_kar_ple`, `with_kar_expert_source` and 22...
 //! Functions: `bind_expert_counts`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingError, BindingIdentity, BoundLayer, EMBEDDING_VALUES, GlobalRole, InputBindingError, InputConstants,
+    InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, Rc, RefCell, TensorRole,
+    VOCABULARY, bind_layers, decode, mtp, validate_ple_descriptor,
+};
 
 impl ModelBinding {
     pub(crate) fn bind() -> Result<Self, BindingError> {

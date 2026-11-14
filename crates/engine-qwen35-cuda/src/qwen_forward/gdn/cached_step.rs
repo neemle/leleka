@@ -1,8 +1,13 @@
 //! Methods of `CachedGdn`: `project`, `run`, `leading_products`, `recurrence` and 3 more.
 //! Functions: `step_cached`, `open_chain`, `settle_cached`, `chain_output_role` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CandidatePair, Context, DEVICE_PEAK, DenseWeightCache, DeviceBuffer, Error, GdnInputLease, GdnLayerInput,
+    GdnMatrixKind, GdnMatrixRole, GdnPrior, GdnReady, GdnStateMirror, GdnWeights, LeaseClaim, LeasedProjection,
+    MirrorStep, ModelBinding, ProjectedQkvSource, QwenStepTxn, ResidualReady, Result, chain, mirror, validate_values,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::four_borrow_gpu;
 use crate::qwen_forward::dense_weight_cache::GdnResident;
 use std::{cell::Cell, rc::Rc};
 

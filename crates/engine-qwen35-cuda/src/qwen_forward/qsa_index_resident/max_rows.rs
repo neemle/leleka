@@ -1,8 +1,13 @@
 //! Methods of `QsaIndexKeyCache`: `layer_bytes`, `new`, `with_eager`, `admit_mirror` and 9 more.
 //! Functions: `max_rows`, `update`, `append_rows`, `capacity` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, BlockQuery, Cell, Context, Entry, Error, QsaIndexKeyCache, QsaPrior, QsaSelectionRequest,
+    ROW_BYTES, Rc, Result, Update, admit_budget, context, device_peak, driver_error, reserve, select_with_keys,
+    validate_values,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::combined_qsa_observer;
 
 /// Pooled key rows of the serving context (`65537` at 262144 cells).
 pub(super) fn max_rows() -> usize {

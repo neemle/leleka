@@ -2,7 +2,12 @@
 use super::super::dense_weight_cache::GdnResident;
 use super::super::q6_attention_columns::RetainedRow;
 use super::super::session::chunk::GdnChunkRow;
-use super::*;
+use super::{
+    BindingIdentity, BoundLayerKind, CandidatePair, Context, DenseWeightCache, DeviceBuffer, DeviceChunkRow, Dimension,
+    Error, GdnInputLease, GdnLayerInput, GdnMatrixRole, GdnStage, GdnWeights, GrRole, LayerId, LeaseClaim,
+    LeasedProjection, ModelBinding, ProjectedQkvSource, QwenStepTxn, ResidualReady, Result, TokenLayer, chain,
+    chunk_device, preflight_budget, project_chain_input, validate_values,
+};
 use leleka_cuda_driver::GdnRowQueue;
 use std::{cell::Cell, rc::Rc};
 pub(in crate::qwen_forward) struct ChunkReady {

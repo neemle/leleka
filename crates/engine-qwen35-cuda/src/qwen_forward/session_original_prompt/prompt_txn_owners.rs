@@ -1,7 +1,6 @@
 //! The owners and inputs a prompt transaction is published, aborted or imported with, grouped by meaning.
 
 use super::draft::{OriginalDraftCheckpoint, OriginalDraftSession};
-use super::*;
 
 /// The draft session of a prompt transaction and the checkpoint a failed prompt restores it to.
 pub(in crate::qwen_forward) struct DraftRollback<'a, 'driver> {

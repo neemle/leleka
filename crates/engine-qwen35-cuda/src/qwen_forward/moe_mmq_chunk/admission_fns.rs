@@ -1,7 +1,11 @@
 //! Support and descriptor admission of one MMQ chunk (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkFfnRow, Error, K, LayerId, ModelBinding, MoeExpertSelection, MoeMatrixKind, MoeMatrixRole, QwenChunkTxn,
+    Result, binding_error,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
 
 /// Whether every routed slot of every row has an MMQ-capable Gate/Up/Down kind. `supported` is the starting verdict.

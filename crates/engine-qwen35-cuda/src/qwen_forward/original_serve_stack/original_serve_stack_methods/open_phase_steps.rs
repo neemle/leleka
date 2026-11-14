@@ -1,6 +1,7 @@
 //! The steps of `OriginalServeStack::open`: check the model shape, resolve the policies, load the weights (KAR,
 //! embedding), in the order `open` runs them. Each step keeps its stage marks, notes and error context.
 
+// Stays a glob on purpose: the file is at the 400-line limit and the explicit list would put it over.
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::session::original_prompt::draft::OriginalDraftSession;

@@ -1,6 +1,10 @@
 //! Private child of genuine original_mtp_prefill runtime adapter. Same Final
 //! phase, shifted actual IDs and current ring receipt, literal scalar producer.
-use super::*;
+use super::{
+    Error, FinalPromptPhase, GrRole, ModelBinding, MtpKind, MtpRole, OriginalPromptDraftOutcome, OriginalPromptPhase,
+    OriginalPromptTxn, PromptDeviceFinal, PromptDeviceRows, PromptWeights, Rc, Result, ScalarDraftKvRequest,
+    ScalarPromptSources, check_vocabulary, micro_driver_error,
+};
 use crate::qwen_forward::moe_weight_cache::RetainedOriginalMtpWeights;
 use leleka_cuda_driver::{OriginalMtpActor, OriginalMtpRetainedScalarWeights, PrefillRows, RecordRun};
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {

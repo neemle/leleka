@@ -11,7 +11,11 @@
 //! clean complete drain). Nothing about the prompt/chunk path changes.
 use super::chain::{FusedInputs, Role};
 use super::chunk_producer::RowEnv;
-use super::*;
+use super::{
+    BoundLayerKind, DenseWeightCache, DeviceBuffer, Dimension, Error, GdnLayerInput, GdnMatrixKind, GdnMatrixRole,
+    GdnPrior, GdnReady, GdnStage, GrRole, LayerId, MirrorStep, ModelBinding, ProjectedQkvSource, QwenStepTxn,
+    ResidualReady, Result, Stage, chain, preflight_budget, validate_values,
+};
 use leleka_cuda_driver::GdnFusedT1;
 
 impl GdnStage {

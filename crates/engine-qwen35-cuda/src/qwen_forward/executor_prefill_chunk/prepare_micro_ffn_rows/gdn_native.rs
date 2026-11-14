@@ -1,7 +1,9 @@
 //! STRA-338 size: the native prompt GDN attention blocks of a micro window.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkAttentionRow, Context, DetachedGrRead, Error, GdnChunkDevice, GdnStage, GrMicroAttentionBank,
+    GrMicroAttentionBlock, GrStage, MicroBlockRequest, MicroEnv, MicroRows, QwenChunkTxn, QwenStepTxn, Result, Stage,
+};
 use crate::qwen_forward::gdn::PromptLayer;
 use crate::qwen_forward::gdn::chunk_device::ChunkEdge;
 use crate::qwen_forward::gdn::chunk_producer::ChunkReady;

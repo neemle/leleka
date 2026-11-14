@@ -1,6 +1,11 @@
 //! Independent original re-upload chain versus invocation-local final transport.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::*;
+use super::{
+    Bf16ProjectionShape, Candidate, Cell, Context, DeviceBuffer, Error, FINAL_PEAK, Finite, Inputs, Rc, Result, Role,
+    Transport, at, compose, download, driver_error,
+};
+#[cfg(test)]
+use super::{Observations, compose_observed};
 use crate::qwen_forward::qsa_index::{upload, upload_bytes};
 use leleka_cuda_driver::{Device, Driver};
 

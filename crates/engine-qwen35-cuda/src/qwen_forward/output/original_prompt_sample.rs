@@ -1,8 +1,10 @@
 //! Methods of `OriginalPromptSample`: `greedy`, `conditioning`, `validate`, `matches_final` and 3 more.
 //! Methods of `FiniteLogits`: `validate_for`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Error, FiniteLogits, LogitValues, ModelBinding, OriginalPromptSample, Position, Result, TokenId,
+    VOCABULARY, greedy, selected_token,
+};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl OriginalPromptSample {

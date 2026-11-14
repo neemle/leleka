@@ -1,8 +1,12 @@
 //! Methods of `InputStage`: `prepare_ple_micro_input`, `apply_ple_micro_cached`, `apply_ple`, `apply_ple_cached`.
 //! Functions: `check_micro_origin`, `check_micro_source`, `copy_ple_values`, `check_micro_admission` and 12 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, Dimension, Error, GrRole, InjectedResidual, InputReady, InputStage, LayerId,
+    ModelBinding, PLE_HC, PLE_HISTORY, PleCandidate, PleMicroBatchReady, PleMicroInput, PlePending, PlePrior, PleReady,
+    PleResident, PleWeights, QwenStepTxn, Rc, Result, TokenLayer, binding_error, ple_budget, ple_cuda,
+    ple_driver_error, ple_transport, ple_values,
+};
 
 impl InputStage {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

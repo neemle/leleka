@@ -1,8 +1,9 @@
 //! Functions: `profile_window_spill`, `profile_window_spill_with_floor`.
 //! Split out of `cache_profile_fill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Result};
+#[cfg(test)]
+use super::ProfileWitness;
 
 // Complete simultaneously live prefill owners; reserve is additive.
 pub(super) fn profile_window_spill() -> Result<usize> {

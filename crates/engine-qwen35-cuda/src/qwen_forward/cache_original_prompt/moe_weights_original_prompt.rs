@@ -3,7 +3,11 @@
 
 #[allow(unused_imports)]
 use super::prompt_layer_fns::{PromptIo, PromptParts, PromptWeightOwners, SpanScan, run_prompt_layer};
-use super::*;
+use super::{
+    DenseWeightCache, DeviceBuffer, EncodedWeight, Entry, Error, GdnNativeFormat, HashMap, LayerId, ModelBinding,
+    MoeWeightCache, MoeWeightDescriptor, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, Rc, Result,
+    driver_error, native_format, span_cache_enabled,
+};
 
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Genuine device FFN read -> router/shared -> ascending groups of16 ->

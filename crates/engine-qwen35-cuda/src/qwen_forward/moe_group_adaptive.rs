@@ -1,6 +1,12 @@
 //! Separate whole-expert resident GPU / owned native CPU miss producer.
 //! Only genuine completed rows reach the original ascending-slot combine.
-use super::*;
+use super::{
+    ActualDown, ChunkFfnRow, CompletedCpuRow, Context, DownOrigin, DownScope, DownSelection, Error, ExpertGroup, K,
+    ModelBinding, MoeExpertSelection, MoeMatrixRole, MoeWeightCache, N, Pair, QwenChunkTxn, Rc, Result, RoutedGateUpQ8,
+    Stage, binding_error, project_group,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 #[path = "moe_group_adaptive/adaptive_wave.rs"]
 mod adaptive_wave;
 use crate::model_binding::qwen4exp_input::{MoeRoutedSourceScope, MoeWeightDescriptor};

@@ -1,6 +1,11 @@
 //! New retained attention transport proof; no model/provider capability fixture.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::*;
+use super::{
+    BindingIdentity, Cell, ChunkLayer, Context, DenseWeightCache, DeviceBuffer, Error, LayerId, ModelBinding,
+    PromptDevices, ProvenRow, Q, QsaAttendBuffers, QsaAttended, QsaGated, QsaMatrixRole, QsaPrepared, QsaSelectedCache,
+    QwenStepTxn, Rc, Result, SelectedKvBytes, Stage, TokenLayer, allocate, attend_retained, download, gate_retained,
+    release, upload, upload_bytes,
+};
 use crate::model_binding::qwen4exp_input::QsaMatrixKind;
 use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
 

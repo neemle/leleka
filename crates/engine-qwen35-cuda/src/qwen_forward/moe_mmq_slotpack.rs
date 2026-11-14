@@ -1,7 +1,13 @@
 //! Closed real chunk route -> finite producer copy -> original ordered combine.
 //! No constructors are exported outside the private resident FFN stage.
 use super::super::moe_down::ResidentPackedDown;
-use super::*;
+use super::{
+    ChunkFfnRow, Context, DeviceBuffer, DownOrigin, DownScope, Error, ExpertReady, K, LayerId, ModelBinding,
+    MoeWeightCache, Pair, QwenChunkTxn, Rc, Result, RowTail, Stage, finish_shared_queued, finish_shared_with,
+    use_shared_tail,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 
 pub(super) struct GroupOrigin {
     owner: Rc<()>,

@@ -1,6 +1,11 @@
 //! Golden values of every identity digest on fixed inputs, taken from the code as it was before the digest functions
 //! were unified (STRA-338 S5a). A change here is a change of the `mode_identity_digest` a running service publishes.
-use super::*;
+use super::{
+    KAR_MTP_PROFILE, RANKED_EXPERT_PROFILE_SHA, adaptive_slots_execution_digest, execution_mode_digest,
+    kar_expert_mode_digest, kar_mode_digest, mtp_mode_digest, optimized_execution_digest,
+    original_serve_execution_digest, queued_owners_execution_digest, resident_owners_execution_digest,
+    retained_scratch_execution_digest, streamed_spill_execution_digest,
+};
 
 const BOUND: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

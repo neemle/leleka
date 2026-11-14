@@ -2,8 +2,10 @@
 
 #[allow(unused_imports)]
 use super::pair::{Env, le_bytes};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, DownScope, DownSelection, Error, K, N, PackedDown, Rc, RetainedScalar, ScaledDown,
+    down_weights, project, refused, retained, scalar_weights, upload_bytes, upload_f32,
+};
 
 /// Scopes, inputs and the half-packed owner shared by the refusal phases.
 pub(super) struct Rig<'c> {

@@ -2,8 +2,12 @@
 
 use super::super::direct_packets_fns::PacketRun;
 use super::packet_wave::PacketWave;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActualSlotPacket, ChunkFfnRow, Error, ModelBinding, MoeExpertSelection, MoeWeightCache, PacketGroupMembers, Pair,
+    QwenChunkTxn, Result, binding_error, validate_packet_pairs,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 /// The expert groups of one wave split into resident GPU groups, CPU miss batches and the GPU miss queue.
 pub(super) struct PacketPlan<'g> {
     pub(super) residents: Vec<&'g [Pair]>,

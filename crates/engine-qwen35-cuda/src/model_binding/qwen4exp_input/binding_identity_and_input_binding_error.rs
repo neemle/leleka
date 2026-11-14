@@ -1,8 +1,10 @@
 //! Methods of `BindingIdentity` and `BoundLayer`, and the `Display` and `Error` impls of `InputBindingError`: what a
 //! binding says about itself and how its failures read.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, BoundLayer, BoundLayerKind, InputBindingError, InputConstants, InputResult, PLE_ROWS,
+    Qwen4ExpArtifact, Rc, fmt,
+};
 
 impl fmt::Display for InputBindingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

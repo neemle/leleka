@@ -3,8 +3,14 @@
 
 #[allow(unused_imports)]
 use super::moe_down::{RetainedScalar, ScaledDown};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActualDown, ActualSlotPacket, BoundExpert, Cell, Context, DeviceBuffer, DownOrigin, DownProvenance, DownScope,
+    Error, ExpertActivation, K, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeWeightCache, N, PackedDown, Rc,
+    Result, RetainedDown, RoutedExperts, RoutedGateUpQ8, StepCuda, TokenLayer, TransportBuffer, binding_error,
+    cached_mlp_down, download_f32, driver_error, expert_mlp, upload_bytes, upload_f32, validate_values,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 
 /// Shared scalar gate of the shared expert: the scalar buffer plus the uncached path's owned weight upload.
 fn shared_scalar_buffers<'ctx>(

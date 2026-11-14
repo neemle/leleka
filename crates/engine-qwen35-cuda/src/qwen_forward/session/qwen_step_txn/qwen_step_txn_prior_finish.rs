@@ -1,8 +1,10 @@
 //! Methods of `QwenStepTxn`: `qsa_prior`, `initial_qsa_prior`, `validate_qsa_prior`, `stage_qsa` and 8 more.
 //! Functions: `next_ple`, `next_gdn`, `next_qsa`, `check_forward_output` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Dimension, Error, FiniteLogits, GdnPending, GdnPrior, GrRole, InjectedResidual, LayerId, PlePending, PlePrior,
+    QsaIndexPrior, QsaPending, QwenSession, QwenStepTxn, Result, STATE_CAPACITY, Stage, TokenId, TokenLayer, greedy,
+};
 
 impl<'driver> QwenStepTxn<'_, 'driver> {
     pub(in super::super::super) fn qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {

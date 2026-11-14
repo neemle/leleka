@@ -1,5 +1,10 @@
 //! The command loop of a loaded native model: Load and Reconfigure are refused, Unload ends the loop, Generate runs.
-use super::*;
+use super::{
+    BackendError, Bound, Command, Duration, Job, LoadEnv, LoadedModel, Ordering, PrefixSession, Rc, Reply, Weights,
+    exhausted, handle_generate, invalid, mpsc, unsupported,
+};
+#[cfg(feature = "preview-path")]
+use super::{ResidentConversations, ResidentPolicy};
 use leleka_cuda_driver::Context;
 
 /// The resident conversations of one loaded model: the live continuation plus (operator opt-in) parked ones.

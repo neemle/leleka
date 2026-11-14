@@ -1,7 +1,10 @@
 //! STRA-338 size: the final row of `OriginalPromptExecutor::forward` (conditioning preview, sample, R trace).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Carrier, ChunkWork, DenseWeightCache, Error, ModelBinding, OriginalPromptExecutor, OriginalPromptSample,
+    OriginalPromptTxn, PStage, PromptDeviceFinal, PromptDeviceRows, PromptWeights, Result, driver_error, prof,
+    trace_error, trace_step,
+};
 use leleka_cuda_driver::OriginalDeviceResidual;
 
 const FNV_OFFSET: u64 = 0xcbf29ce484222325;

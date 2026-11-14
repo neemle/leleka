@@ -1,8 +1,10 @@
 //! Functions: `exact`, `down_weights`, `scalar_weights`, `project` and 3 more.
 //! Split out of `moe_down_reuse_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DenseFormat, DeviceBuffer, DownScope, DownSelection, Error, N, ProjectionKind, ProjectionSpec,
+    Result, RetainedDown, download_f32, driver_error, upload_bytes, upload_f32,
+};
 
 pub(super) fn exact(a: &[f32], b: &[f32]) {
     assert_eq!(a.len(), b.len());

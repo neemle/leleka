@@ -1,5 +1,10 @@
 //! Closed prepared producer for the actual chunk FFN injection.
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, DenseWeightCache, DetachedGrRead, DeviceBuffer, Dimension, DriverError, Error,
+    GrRead, GrRole, GrStage, InjectedResidual, LayerId, ModelBinding, PleReady, QwenStepTxn, Rc, ResidualReady, Result,
+    TokenLayer, admit_budget, download_f32, driver_error, upload_f32, validate_layer, validate_streams,
+    validate_values,
+};
 #[path = "gr_batch_chunk/gr_batch_operands.rs"]
 mod gr_batch_operands;
 pub(in crate::qwen_forward) use gr_batch_operands::{GrBatchScope, MicroBlockRequest};

@@ -1,8 +1,11 @@
 //! Methods of `RowFactory`: `row`.
 //! Functions: `check_inputs`, `check_row`, `check_successor`, `gdn_matrix_of` and 8 more. Defines `RowFactory`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, ColumnKey, ColumnTarget, Context, DenseWeightCache, DeviceBuffer, Error, GdnMatrixKind, GdnMatrixRole,
+    GrRole, LayerId, ModelBinding, ProjectionRow, Provider, Q6Job, QsaMatrixKind, QwenChunkTxn, Rc, ResidualReady,
+    Result, RetainedColumns, Role, Stage, TargetStepOrigin, numeric, numeric_retained, validate_values,
+};
 
 /// The rows of one projection: everything but the source and the values.
 struct RowFactory<'b, 'ctx> {

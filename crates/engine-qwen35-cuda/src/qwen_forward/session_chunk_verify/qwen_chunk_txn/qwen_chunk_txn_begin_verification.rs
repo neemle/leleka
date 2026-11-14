@@ -1,8 +1,11 @@
 //! Methods of `QwenChunkTxn`: `validate_verification_source`, `preflight_mtp_verification`, `begin_mtp_verification`...
 //! Functions: `verification_total_charge`. Defines `ReplayInputs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Dimension, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position,
+    PrefixState, QwenChunkTxn, QwenSession, Rc, Result, Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId,
+    TokenLayer, VerificationJournal, VerifiedTargetPrefix, host_charge_bounded, verification_extra_charge,
+};
 
 /// The device lease and the verification workspace a replay runs on.
 type ReplayInputs<'ctx> = (

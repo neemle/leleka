@@ -1,6 +1,9 @@
 //! Canonical mode17 state is the real completed INT8 owner, never decoded FP16.
 //! Chronological candidates are published by the existing genuine session journal.
-use super::*;
+use super::{
+    BindingIdentity, Directory, Error, LayerId, QsaOwner, QsaPending, QsaPrior, Rc, Result, State, TokenLayer, context,
+    driver_error, validate_values,
+};
 use leleka_cuda_driver::{QsaKvSnapshot, QsaPromptIndexPrefix, QsaPromptKv};
 impl QsaPrior {
     pub(in crate::qwen_forward) fn empty_native(

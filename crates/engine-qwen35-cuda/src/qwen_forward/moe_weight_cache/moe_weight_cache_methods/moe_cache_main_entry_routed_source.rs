@@ -1,8 +1,11 @@
 //! Methods of `MoeWeightCache`: `main_entry`, `main_entry_owned_gate_up`, `with_matrix_routed_source`, `source_healt...
 //! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CachedMoeMatrix, DeviceRef, EncodedWeight, Entry, Error, MmqFormat, MmqWeights, ModelBinding, MoeMatrixRole,
+    MoeWeightCache, MoeWeightDescriptor, PreparedUpdates, Result, RoutedSourceHealth, SourceMatrix, binding_error,
+    driver_error,
+};
 
 #[path = "moe_cache_main_entry_routed_source/fill_fns.rs"]
 pub(super) mod fill_fns;

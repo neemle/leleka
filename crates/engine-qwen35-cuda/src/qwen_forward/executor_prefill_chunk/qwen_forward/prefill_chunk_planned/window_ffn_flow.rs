@@ -1,7 +1,10 @@
 //! STRA-338 size: the host stages of one prefill row (GDN or QSA attention, GR injection, FFN read, routing).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AttentionHandoff, BoundLayerKind, ChunkEnv, ChunkMoePolicy, ForwardPhase, GrStage, InjectedResidual, LayerId,
+    MoeExpertStage, MoeRouteStage, Position, QwenForward, QwenStepTxn, Result, TokenId, diagnose,
+    read_chunk_attention_ffn,
+};
 use crate::qwen_forward::contract::TokenLayer;
 use crate::qwen_forward::gr::{DetachedGrRead, GrRead};
 use crate::qwen_forward::moe_expert::PreparedMoeRow;

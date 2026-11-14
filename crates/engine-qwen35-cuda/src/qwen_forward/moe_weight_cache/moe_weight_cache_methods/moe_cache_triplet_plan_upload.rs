@@ -1,8 +1,11 @@
 //! Methods of `MoeWeightCache`: `with_integer_mmq_triplet`, `triplet_fill`, `triplet_owners`, `triplet_admit` and 16...
 //! Functions: `read_triplet`. Defines `TripletAccounting`, `TripletPlan`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundExpert, EncodedWeight, Entry, Error, MmqFormat, MmqWeights, ModelBinding, MoeExpertSelection,
+    MoeExpertWeights, MoeMatrixRole, MoeWeightCache, MoeWeightDescriptor, Result, WORKING_RESERVE, binding_error,
+    driver_error, integer_iq3_triplet, original_mmq_triplet, room_fits,
+};
 
 const TRIPLET_ROLES: [MoeMatrixRole; 3] = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
 

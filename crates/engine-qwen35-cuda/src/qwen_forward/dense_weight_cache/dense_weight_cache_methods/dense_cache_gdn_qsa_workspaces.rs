@@ -1,8 +1,11 @@
 //! Methods of `DenseWeightCache`: `gdn_batch_resources`, `qsa_native_workspace`, `test_record_gr_batch_completed`, `...
 //! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DenseWeightCache, DeviceBuffer, DeviceRef, Error, GdnInputLease, GdnInputScratch, GdnResident,
+    GdnStateMirror, GrResident, GrRole, ModelBinding, QkScratch, QsaInputLease, QsaInputScratch, QsaResident,
+    QsaSelectedCache, QsaSelectionRequest, Rc, RefMut, Result,
+};
 
 impl<'ctx> DenseWeightCache<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

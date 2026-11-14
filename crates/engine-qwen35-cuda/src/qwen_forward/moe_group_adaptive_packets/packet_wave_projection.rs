@@ -5,8 +5,9 @@ use super::super::direct_packets_fns::PacketRun;
 use super::super::packet_run_project_group_direct::DirectRun;
 use super::packet_plan::PacketPlan;
 use super::packet_wave::{GpuWave, PacketWave};
-#[allow(unused_imports)]
-use super::*;
+use super::{ChunkFfnRow, Context, Error, ModelBinding, MoeWeightCache, Result};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 
 /// Classify the groups, stage the GPU misses, run the CPU miss batches and finish the GPU queue.
 pub(super) fn project_inner<'ctx>(

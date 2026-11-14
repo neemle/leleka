@@ -1,8 +1,15 @@
 //! Methods of `GpuExpertPool`: `admit_group`, `note_usage`, `split_group`, `current_pcie_num` and 7 more.
 //! Implements `OriginalServePool for GpuExpertPool`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CpuExpertPool, EXPERTS, Error, GpuExpertPool, GroupSplit, LAYERS, MappedExpertBank, ModelBinding, MoeWeightCache,
+    OriginalGpuStream, OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyPcieSource,
+    PcieAuto, PcieLag, PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result, RoutedGroup, SpanCache, StrataPcieAuto,
+    Swap, SwapSources, TOP_K, TieOrder, adapt_tuning, choose_swaps_by, driver_error, span_cache_enabled,
+    split_group_pcie,
+};
+#[cfg(test)]
+use super::split_group;
 
 /// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
 /// tier's admission (or the binding's own scan on the legacy path) and remembered.

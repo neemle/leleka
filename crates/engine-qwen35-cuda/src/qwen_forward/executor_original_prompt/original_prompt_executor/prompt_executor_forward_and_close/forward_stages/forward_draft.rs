@@ -1,7 +1,11 @@
 //! STRA-338 size: the draft-KV phase of `OriginalPromptExecutor::forward`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkDraft, Context, Error, MoeWeightCache, OriginalDraftKvPending, OriginalMtpPrefill,
+    OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalPromptDraftOutcome, OriginalPromptEmbedding,
+    OriginalPromptExecutor, OriginalPromptSample, OriginalPromptTxn, PStage, PromptDeviceFinal, PromptDeviceRows,
+    PromptWeights, Result, RetainedOriginalMtpWeights, Stage, prof, trace_error, trace_step,
+};
 use crate::qwen_forward::prompt_device_rows::{
     DraftKvRequest, FinalPromptSources, ScalarDraftKvRequest, ScalarPromptSources,
 };

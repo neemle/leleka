@@ -1,6 +1,7 @@
 //! The shared-permanent profile build behind the fixed-prefix and learned-main constructors (STRA-338 size:
 //! extract-method only).
 
+// Stays a glob on purpose: the file is at the 400-line limit and the explicit list would put it over.
 #[allow(unused_imports)]
 use super::*;
 

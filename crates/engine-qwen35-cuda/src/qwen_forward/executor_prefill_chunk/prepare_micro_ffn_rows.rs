@@ -2,8 +2,10 @@
 //! Defines `MicroEnv`, `MicroSources`, `MicroBlockSources` and 2 more.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, DenseWeightCache, Error, ForwardPhase, GdnStage, GrStage, LayerId, ModelBinding, MoeExpertStage,
+    MoeRouteStage, MoeWeightCache, Position, QwenChunkTxn, QwenForward, QwenStepTxn, Result, Stage, TokenId, diagnose,
+};
 use crate::qwen_forward::gdn::chunk_device::GdnChunkDevice;
 use crate::qwen_forward::gr::{DetachedGrRead, GrMicroAttentionBank, GrMicroAttentionBlock, MicroBlockRequest};
 use crate::qwen_forward::moe_prefill_batch::MoeMicroProducts;

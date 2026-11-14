@@ -1,8 +1,11 @@
 //! Methods of `QwenChunkTxn`: `qsa_prior_mismatch`, `validate_prompt_qsa_prior`, `original_session`, `rows` and 16 m...
 //! Split out of `qwen_chunk_txn` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkRowResidual, Error, GdnChunkAnchor, GdnChunkJournal, GdnChunkSeal, GdnChunkStart, GdnPrior, LayerId,
+    ModelBinding, Position, QsaIndexPrior, QwenChunkTxn, QwenSession, Rc, Result, Row, STATE_CAPACITY, Stage,
+    TargetStepOrigin, TokenId,
+};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The attention phase of this layer is open at the first row and the retained QSA prior is the one asked for.

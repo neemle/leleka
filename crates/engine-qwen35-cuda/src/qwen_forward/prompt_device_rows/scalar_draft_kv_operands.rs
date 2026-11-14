@@ -1,5 +1,5 @@
 //! The operands of the scalar draft-KV recording, the fallback of the batched producer.
-use super::*;
+use super::{DenseWeightCache, ModelBinding, OriginalPromptTxn, PromptDeviceFinal, TokenId};
 use crate::qwen_forward::moe_weight_cache::RetainedOriginalMtpWeights;
 use leleka_cuda_driver::ScalarDraftKvSources;
 

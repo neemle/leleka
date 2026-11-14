@@ -1,5 +1,5 @@
 //! Sanitized pure metadata proof, without model/profile files or device owners.
-use super::*;
+use super::{Digest, Error, HOST_CAP, PrefixPlan, ProfileLimits, RankedProfile, Sha256};
 
 const BASE_BYTES: usize = 24 + 24_576 * 4;
 

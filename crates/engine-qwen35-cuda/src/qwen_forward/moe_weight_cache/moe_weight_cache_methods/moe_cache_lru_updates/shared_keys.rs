@@ -1,8 +1,10 @@
 //! The four shared-expert descriptors, their fill and their raw buffers: common to the native shared-weights loan and
 //! the target shared tail.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, EncodedWeight, Entry, Error, HashMap, ModelBinding, MoeExpertSelection, MoeExpertWeights,
+    MoeMatrixRole, MoeWeightCache, MoeWeightDescriptor, Result, binding_error,
+};
 
 const SHARED_ROLES: [MoeMatrixRole; 3] = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
 

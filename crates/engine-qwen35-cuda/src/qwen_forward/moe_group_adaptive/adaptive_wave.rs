@@ -1,7 +1,11 @@
 //! The adaptive wave: resident GPU groups beside owned CPU miss batches (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActualDown, ChunkFfnRow, Context, DownOrigin, DownScope, Error, ExpertGroup, K, ModelBinding, MoeWeightCache, Pair,
+    QwenChunkTxn, Rc, Result, RoutedGateUpQ8, Stage, miss_batch_end, prepare_cpu_jobs, project_group,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace, runtime_error};
 
 /// The shared inputs of one adaptive wave: resident groups on the GPU, misses on the owned CPU pool.

@@ -1,8 +1,7 @@
 //! Methods of `ResidualReady`: `oracle_inject`, `validate_origin`, `identity`, `streams` and 1 more.
 //! Methods of `InjectedResidual`: `from_candidates`, `validate_origin`, `identity`, `streams`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BindingIdentity, Error, GrRole, InjectedResidual, ResidualReady, Result, TokenLayer, validate_streams};
 
 impl ResidualReady {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

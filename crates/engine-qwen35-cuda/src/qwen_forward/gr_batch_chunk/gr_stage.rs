@@ -3,7 +3,12 @@
 
 #[allow(unused_imports)]
 use super::super::super::dense_weight_cache::GrResident;
-use super::*;
+use super::{
+    Cell, Context, DenseWeightCache, DetachedGrRead, DeviceBuffer, Dimension, Error, GrBatchScope, GrMicroAttention,
+    GrMicroAttentionBank, GrMicroAttentionBlock, GrMicroDevice, GrMicroInput, GrRole, GrStage, InjectedResidual,
+    LayerId, MicroBlockRequest, ModelBinding, PleReady, QwenStepTxn, Rc, ResidualReady, Result, TokenLayer,
+    micro_driver_error, save_micro_values, validate_layer, validate_values,
+};
 
 impl GrStage {
     pub(super) fn mint_micro_input(

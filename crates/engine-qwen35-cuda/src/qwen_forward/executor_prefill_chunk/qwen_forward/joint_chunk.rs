@@ -1,7 +1,11 @@
 //! STRA-338 size: the inputs and the joint target+draft publication shared by the prefill chunk entry points.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkMoePolicy, DenseWeightCache, Error, KarPleCache, ModelBinding, MoeWeightCache, OutputStage, QwenForward,
+    QwenSession, Result, Stage, TargetStepProduct, TokenId,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::window_numeric;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 use leleka_cuda_driver::Context;
 

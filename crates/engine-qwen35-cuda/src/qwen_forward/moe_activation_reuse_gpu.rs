@@ -1,6 +1,10 @@
 //! New retained Gate/Up lifecycle proof through actual projection/SwiGLU/Down.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::*;
+use super::{
+    Context, DenseFormat, DeviceBuffer, DriverError, Error, FF, MatrixDims, MoeMatrixKind, N, ProjectionKind,
+    ProjectionSpec, Result, RoutedFormat, download_f32, driver_error, finish_cached_mlp, launch_projection,
+    project_retained_gate_up, upload_bytes, upload_f32,
+};
 use leleka_cuda_driver::Driver;
 use std::cell::Cell;
 

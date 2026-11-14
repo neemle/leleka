@@ -1,5 +1,5 @@
 //! How a request ends other than by completing: client cancel, deadline, device error (STRA-338 S15).
-use super::*;
+use super::{Ended, ErrorCode, HOUR_MS, NO_EOS, Ordering, Rig, Script, expect, failed, prompt};
 
 const SERVE_FAILED: &str = "Original serve request failed";
 const DEADLINE: &str = "generation deadline exceeded";

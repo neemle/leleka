@@ -1,8 +1,13 @@
 //! Methods of `Matrices`: `new`, `aux`, `unchanged`, `close`.
 //! Methods of `Chain`: `key_value`, `norms`, `gate`, `gated` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Driver, Error, Finite, Matrices, PLE_HC, PLE_HISTORY,
+    PleCandidate, PleClosedWeights, Rc, Result, Role, Transport, at, ple_download, ple_driver_error, ple_upload,
+    ple_upload_f32,
+};
+#[cfg(test)]
+use super::Observations;
 
 pub(super) fn bf16(rows: usize, columns: usize, seed: usize) -> Vec<u8> {
     (0..rows)

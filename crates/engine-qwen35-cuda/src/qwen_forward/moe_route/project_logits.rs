@@ -1,8 +1,11 @@
 //! Functions: `activation_bytes`, `upload_router_matrix`, `finish_logits`, `project_logits` and 9 more.
 //! Defines `RouterInput`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bf16ProjectionShape, BindingIdentity, COLUMNS, Context, DenseWeightCache, Dimension, EXPERTS, Error, ExpertId,
+    FiniteF32, InputBindingError, LayerId, ModelBinding, MoeRouteWeights, QwenStepTxn, Result, RoutedExperts,
+    RouterLogits, SELECTED, Stage, TILE_ROWS, TokenId, TokenLayer, map_driver_error,
+};
 use leleka_cuda_driver::DeviceBuffer;
 
 fn activation_bytes(activation: &[f32]) -> [u8; COLUMNS * 4] {

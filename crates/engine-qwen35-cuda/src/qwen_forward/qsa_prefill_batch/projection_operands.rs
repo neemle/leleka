@@ -1,5 +1,5 @@
 //! The operand groups of the native QSA prompt projections.
-use super::*;
+use super::{LayerId, NativeBatchWorkspace, QsaNativeBatchWorkspace, ResidualReady};
 
 /// One attention-layer input row: the layer and the ready residual it was produced for.
 #[derive(Clone, Copy)]

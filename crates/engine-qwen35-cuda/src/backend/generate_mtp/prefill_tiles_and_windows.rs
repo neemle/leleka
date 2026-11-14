@@ -1,8 +1,12 @@
 //! The steps the MTP generate loop repeats: start the decoder, prefill the prompt tile by tile, then run, observe and
 //! commit each verified window. Kept apart from `generate_mtp` so that loop reads as a sequence of these steps.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Clock, EvaluationExecution, GENERATION_TIMEOUT, Generation, GenerationEvent, GenerationFailure, MtpContinuation,
+    Ordering, PrefillTile, Utf8Pending, append_compatible, invalid, unavailable,
+};
+#[cfg(feature = "preview-path")]
+use super::{Instant, MtpDecoder, MtpWindowError, MtpWindowSpec, TargetStepProduct, TokenId};
 use crate::qwen_forward::mtp_decode::{MtpVerifiedWindow, MtpWindowRequest, WindowOwners};
 
 /// The decoder to continue with, the product of the retained prefix, the tokens reused and the committed tokens so far.

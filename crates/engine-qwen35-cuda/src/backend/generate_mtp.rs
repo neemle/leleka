@@ -1,5 +1,12 @@
 //! The MTP speculative generation loop.
-use super::*;
+use super::{
+    Clock, EvaluationExecution, FinishReason, GENERATION_TIMEOUT, Generation, GenerationEvent, GenerationFailure,
+    MtpContinuation, Ordering, PrefillTile, Usage, Utf8Pending, append_compatible, exhausted, invalid, unavailable,
+};
+#[cfg(feature = "preview-path")]
+use super::{
+    Dimension, Instant, MtpDecoder, MtpWindowError, MtpWindowSpec, TargetStepProduct, TokenId, native_position,
+};
 use crate::qwen_forward::mtp::KnownNext;
 mod prefill_tiles_and_windows;
 use prefill_tiles_and_windows::{begin_decoder, commit_window, emit_token_text, prefill_tiles, verified_window};

@@ -1,8 +1,7 @@
 //! Methods of `MoeWeightCache`: `close_original_owners`, `close_original_owners`, `close_shared_owners`, `close_work...
 //! Functions: `close_shared`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MoeWeightCache, Rc, Result};
 
 /// A shared owner closes only when this cache holds its last reference; any other holder counts as a failed close.
 fn close_shared<T>(owner: Rc<T>, close: impl FnOnce(T) -> bool) -> bool {

@@ -1,5 +1,5 @@
 //! Explicit admission on an unpublished selected binding. Raw source bytes only.
-use super::*;
+use super::{InputBindingError, InputResult, LayerRole, ModelBinding};
 use leleka_model_format::qwen4exp::{ResidentExpertSourceError, ResidentExpertSourceReport};
 
 /// EXPERIMENTAL `LELEKA_ORIGINAL_SERVE_GGUF_PLE=1` (profile `rtx5090-32g-gguf-ple`): a binding without a KAR archive

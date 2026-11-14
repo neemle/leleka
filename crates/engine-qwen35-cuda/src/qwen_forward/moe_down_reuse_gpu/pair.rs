@@ -1,7 +1,9 @@
 //! The two finite pair cases of the retained Down proof (one body per phase, STRA-338).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, DownScope, DownSelection, Error, K, N, PackedDown, Rc, RetainedScalar, ScaledDown,
+    download_f32, exact, original_down, refused, retained, scalar_weights, upload_bytes, upload_f32,
+};
 
 /// Shared state of the proof: one context, the shared failure bit, the refusal counter and the routing weights.
 pub(super) struct Env<'c> {

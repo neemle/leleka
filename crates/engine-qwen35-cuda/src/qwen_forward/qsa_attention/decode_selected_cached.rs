@@ -1,8 +1,11 @@
 //! Methods of `AttendBuffers`: `upload`, `launch`.
 //! Functions: `decode_selected_cached`, `attend_selected`, `settle_retained`, `attend_retained` and 8 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DenseWeightCache, DeviceBuffer, Error, ModelBinding, Q, QsaAttendBuffers, QsaAttended, QsaGated,
+    QsaPrepared, QsaReady, QsaSelectedCache, Rc, Result, Stage, allocate, download, driver_error, project_cached_out,
+    validate_values,
+};
 
 pub(super) fn decode_selected_cached(
     binding: &ModelBinding,

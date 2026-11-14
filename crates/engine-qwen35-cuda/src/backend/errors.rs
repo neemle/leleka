@@ -1,5 +1,5 @@
 //! Constructors of the fixed `BackendError` refusals.
-use super::*;
+use super::{BackendError, ErrorCode};
 
 pub(super) fn error(code: ErrorCode, message: &'static str) -> BackendError {
     BackendError { code, message: message.into(), retryable: false }

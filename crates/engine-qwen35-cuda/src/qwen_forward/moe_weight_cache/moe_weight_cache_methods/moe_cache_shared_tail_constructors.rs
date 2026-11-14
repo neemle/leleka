@@ -1,8 +1,10 @@
 //! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail`, `new_native_integer_iq3_mm...
 //! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, LruIndex, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Rc, RefCell, Result,
+    RoutedFiniteOwner, RoutedWorkspaceOwner,
+};
 
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Explicit candidate-only target tail. The fixed owner is admitted while

@@ -1,8 +1,11 @@
 //! Methods of `QwenChunkTxn`: `native_prefill_host_charge`, `begin`, `begin_windowed256`, `begin_bounded` and 9 more.
 //! Functions: `prompt_origin`, `prompt_end`, `check_vocab`, `admit_prompt_host` and 1 more. Defines `PromptAdmission`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AttentionProgress, BatchProgress, ChunkRowResidual, Dimension, Error, MicroProgress, ModelBinding, Position,
+    PromptInit, QwenChunkTxn, QwenSession, Rc, Result, Row, Stage, TargetStepOrigin, TokenId, host_charge,
+    host_charge_bounded,
+};
 
 /// How a prompt chunk is admitted: the host bytes left for it and whether it takes the private windowed path.
 #[derive(Clone, Copy)]

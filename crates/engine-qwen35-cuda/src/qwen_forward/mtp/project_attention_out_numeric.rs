@@ -1,8 +1,12 @@
 //! Functions: `project_gated`, `project_attention_out_numeric`.
 //! Split out of `mtp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseFormat, DeviceBuffer, Error, ProjectionKind, ProjectionSpec, Result, allocate, download,
+    driver_error, preflight,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::{MtpChunkNumericSnapshot, PrefixDraftSnapshot};
 
 const ROWS: usize = 2560;
 const COLUMNS: usize = 6144;

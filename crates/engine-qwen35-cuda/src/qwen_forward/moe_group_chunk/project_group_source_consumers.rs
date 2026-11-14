@@ -10,8 +10,13 @@ use super::project_group_shared_fns::{
     GateUpColumns, close_group_buffers, down_kind_format, down_outcome, gate_up_format, hidden_buffer,
     launch_down_in_workspace, packet_targets, prepared_refs, swiglu_into_hidden,
 };
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CachedMoeMatrix, DeviceBuffer, DownColumns, DownSelection, Error, FF, MoeMatrixRole, MoeWeightCache,
+    PacketGroupMembers, Result, RoutedFormat, RoutedGateUpQ8, SourceMatrix, Stage, TransportBuffer, binding_error,
+    download_f32, driver_error, dual_routed_format, ordered_down_refusal, validate_packet_pairs,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::{LoadedArms, direct_gpu};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

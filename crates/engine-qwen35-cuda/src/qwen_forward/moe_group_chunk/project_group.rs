@@ -7,7 +7,14 @@ use super::project_group_shared_fns::{
     GateUpColumns, check_group_descriptors, close_group_buffers, down_kind_format, down_outcome, gate_up_format,
     gate_up_plain, hidden_buffer, launch_down_in_workspace, launch_down_plain, prepared_refs, swiglu_into_hidden,
 };
-use super::*;
+use super::{
+    ActualDown, CachedMoeMatrix, ChunkFfnRow, Context, DeviceBuffer, DownColumns, DownOrigin, DownScope, DownSelection,
+    Error, FF, K, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeWeightCache,
+    Pair, Rc, Result, RetainedDown, RoutedFormat, RoutedGateUpQ8, Stage, TransportBuffer, download_f32, driver_error,
+    dual_routed_format, ordered_down_refusal, use_direct_packets, uses_adaptive,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::LoadedArms;
 
 /// One expert's row/slot pairs against the chunk rows, the Down scope and the Down origin of every row.
 #[derive(Clone, Copy)]

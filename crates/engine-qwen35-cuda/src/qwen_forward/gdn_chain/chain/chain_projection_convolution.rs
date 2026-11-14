@@ -1,8 +1,11 @@
 //! Methods of `Chain`: `upload_values`, `note`, `note_err`, `free` and 10 more.
 //! Split out of `chain` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHANNELS, Chain, DeviceBuffer, Error, GdnMatrixKind, GdnMatrixLayout, HISTORY_ELEMENTS, Product, QkReturn,
+    QkScratch, Rc, ReadoutClaim, Result, Role, VALUES, allocate, dispatch_projection, download, driver_error,
+    normalize_retained_qk, validate_values,
+};
 
 impl<'ctx> Chain<'ctx> {
     pub(in super::super) fn upload_values(&mut self, role: Role, values: &[f32]) -> Result<Product> {

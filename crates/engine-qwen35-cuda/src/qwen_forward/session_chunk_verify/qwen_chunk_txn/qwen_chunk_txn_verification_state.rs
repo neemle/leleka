@@ -1,8 +1,12 @@
 //! Methods of `QwenChunkTxn`: `record_gdn_prior`, `record_qsa_prior`, `record_verification_prior`, `validate_state_g...
 //! Functions: `journal_state`, `journal_state_mut`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkRowResidual, Dimension, Error, GrRole, InjectedResidual, LayerId, Position, PrefixState, QwenChunkTxn,
+    QwenStepTxn, Rc, Result, Row, STATE_CAPACITY, Stage, TokenId, TokenLayer, VerificationJournal,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::ResetReplaySnapshot;
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Journal the consumed GDN prior of `index` once; it must validate at the row end.

@@ -1,7 +1,9 @@
 //! STRA-338 size: the native prompt QSA attention blocks of a micro window.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkAttentionRow, Context, Error, GrMicroAttentionBank, GrStage, MicroBlockRequest, MicroEnv, MicroRows,
+    PreparedLayerRow, QwenChunkTxn, Result, Stage,
+};
 use crate::qwen_forward::gr::ResidualReady;
 use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use crate::qwen_forward::qsa_attention::QsaReady;

@@ -1,8 +1,12 @@
 //! The plan, the context and the head of one batched MTP window. Separate from `batched_window`, which runs the
 //! window, so that what a window is made of reads apart from how it runs.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, Error, ModelBinding, MoeWeightCache, MtpInput, MtpWindowError, MtpWindowRequest, MtpWindowSpec,
+    OutputStage, Result, TargetStepProduct, TokenId, mtp,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::batch_gpu;
 
 use crate::qwen_forward::mtp::{MtpCheckpoint, RetainedFirstSeed};
 

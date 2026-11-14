@@ -1,8 +1,7 @@
 //! Methods of `Workspace`: `bind_native_fused`.
 //! Split out of `verification` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActiveLease, Error, Rc, RefCell, Result, Workspace, driver_error};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> Workspace<'ctx> {

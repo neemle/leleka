@@ -1,5 +1,5 @@
 //! The operand groups the construction of `OriginalPromptExecutor` takes.
-use super::*;
+use super::{Context, PromptWeights, QwenSession};
 
 /// The target model weights, the target session and the device context a prompt executor is built over.
 pub(in crate::qwen_forward) struct ExecutorTarget<'a, 'ctx> {
