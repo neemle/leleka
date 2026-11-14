@@ -1,5 +1,6 @@
-//! Methods of `ResetReplaySnapshot`: `has_prefix`, `numeric_eq`, `same_shape`, `retained_bytes`.
-//! Methods of `QwenSession`: `oracle_capture_committed`, `validate_reset_states`, `validate_reset_ple`, `validate_re...
+//! `ResetReplaySnapshot`, the retained numerical copy of a session used by the reset-replay proofs, with its
+//! comparison, and the session's oracle capture of the committed state and validation of the retained priors after a
+//! reset.
 
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::ResetReplaySnapshot;

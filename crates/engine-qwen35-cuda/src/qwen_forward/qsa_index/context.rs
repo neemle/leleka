@@ -1,5 +1,6 @@
-//! Methods of `QsaOwner`: `new`, `matches`.
-//! Methods of `QsaPrior`: `oracle_capture_parts`, `test_reset_replay_numeric_eq`, `same_native_kv`, `same_pages` and...
+//! The immutable QSA state handles: `QsaOwner` (identity of one session's QSA state family) and `QsaPrior` (one
+//! layer's KV pages, pooled index keys and tail at a position), with their equality, extent and gather checks.
+//! Also the serving context size and the device headroom a QSA step requires.
 
 use super::{
     BindingIdentity, Directory, Error, KV, LayerId, PackedKv, Position, QsaOwner, QsaPrior, Rc, Result, Stage, State,

@@ -1,5 +1,6 @@
-//! Methods of `QwenChunkTxn`: `prepare_attention_device_gdn`, `gdn_micro_cursors_off`, `gdn_micro_start`, `build_gdn...
-//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
+//! GDN micro windows of a prefill layer: the whole prompt GDN window completes before any row edge advances, then its
+//! per-row products enter the journal; also the check and enlisting of prepared attention-output rows against their
+//! causal proofs.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::{gdn::chunk_device::ChunkEdge, gr::DetachedGrRead};

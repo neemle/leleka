@@ -1,4 +1,4 @@
-//! STRA-338 size: the inputs and the joint target+draft publication shared by the prefill chunk entry points.
+//! The inputs and the joint target+draft publication shared by the prefill chunk entry points.
 
 use super::{
     ChunkMoePolicy, DenseWeightCache, Error, KarPleCache, ModelBinding, MoeWeightCache, OutputStage, QwenForward,

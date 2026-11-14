@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the MTP expert adapter: gate/up and down tiles keep every byte label (signed-zero and subnormal scales
+//! included), a bad shape or non-finite scale is refused, and a route with duplicate, out-of-range or bad weights is
+//! refused.
 
 use super::{Error, K, down_tile, gate_up_tile, validate_route};
 fn fixture(rows: usize, blocks: usize, salt: u8) -> Vec<u8> {

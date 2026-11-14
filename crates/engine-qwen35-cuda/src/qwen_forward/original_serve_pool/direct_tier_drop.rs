@@ -1,5 +1,5 @@
-//! Implements `Drop for DirectTier`. Functions: `admit_eager`, `sink_result`, `native_cpu_error`, `selection`.
-//! Split out of `original_serve_pool` to keep its files under the line limit.
+//! Closing of the direct tier (its Drop) and the small helpers of the direct path: the `LELEKA_CPU_ADMIT_EAGER`
+//! switch, sink-write result mapping, native CPU error mapping and the per-row top-k selection check.
 
 use super::{DirectTier, Error, Result, TOP_K};
 

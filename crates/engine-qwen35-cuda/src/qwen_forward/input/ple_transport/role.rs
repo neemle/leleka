@@ -1,5 +1,6 @@
-//! Methods of `Role`: `count`. Methods of `Transport`: `new`, `note`, `allocate`, `buffer` and 8 more.
-//! Implements `Drop for Transport`. Functions: `at`, `compose`, `admit`.
+//! Impls of the PLE transport: the device buffers of one invocation, the certificates (`Finite`) a full readback
+//! mints for each role (key, value, norms, gate, conv, history, streams), and the entry points `compose` and `admit`.
+//! Any CUDA failure latches the invocation as failed, so nothing it produced can be published.
 
 use super::{
     Cell, Context, DeviceBuffer, Error, Finite, PLE_HC, PLE_HISTORY, PleCandidate, PleRows, Rc, Result, Role,

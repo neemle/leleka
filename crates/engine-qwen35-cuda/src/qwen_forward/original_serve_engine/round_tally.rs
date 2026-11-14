@@ -1,5 +1,5 @@
-//! Defines `RoundTally`.
-//! Split out of `original_serve_engine` to keep its files under the line limit.
+//! RoundTally, the produced-token and round counters of one served request and why it stopped, with the submodules
+//! that run the request: settings, the round loop and the first-draft stage.
 
 use super::{
     ADAPTIVE_DEFAULT, AdaptiveConfig, CommittedWindow, DraftCompletion, DraftLimits, DraftPick, DraftStage, EnvSource,

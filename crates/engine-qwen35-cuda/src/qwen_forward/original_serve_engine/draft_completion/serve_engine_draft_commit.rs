@@ -1,5 +1,6 @@
-//! Methods of `DraftCompletion`: `validate`. Methods of `ServedWindow`: `rows`, `committed_rows`.
-//! Implements `OriginalDraftEngine for OriginalServeEngine`.
+//! OriginalServeEngine: constructor, window admission and checks, and the one-shot MTP draft (replay, seed, chain)
+//! cached for the controller's callbacks, with commit enqueued before any draft reads the branch.
+//! The engine only keeps the protocol discipline; every number comes from the `OriginalServePort` owners behind it.
 
 use super::{
     CommittedWindow, DraftCompletion, DraftLimits, DraftPick, DraftStage, Error, FirstStage, MAX_T,

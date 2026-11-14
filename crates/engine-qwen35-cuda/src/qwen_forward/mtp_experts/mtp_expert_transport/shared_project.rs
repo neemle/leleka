@@ -1,5 +1,6 @@
-//! Methods of `Packed`: `new`, `pack`, `observe_packed`, `combine`.
-//! Functions: `shared_project`, `shared_hidden`, `shared_down`, `shared_scaled` and 6 more.
+//! Shared expert, packing and combine of the MTP expert transport: shared gate, up, hidden, down and scalar scaling,
+//! the routed Downs packed in slot order, and the weighted combine. Entry points `compose` and `compose_observed` run
+//! a whole block; the first failure stops before any later expert runs.
 
 use super::{
     Cell, Context, DenseFormat, DeviceBuffer, Error, FF, Finite, K, N, Packed, ProjectionKind, ProjectionSpec, Rc,

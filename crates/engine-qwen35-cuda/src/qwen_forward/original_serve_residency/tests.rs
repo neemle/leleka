@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the expert tier rules: reserves and decode headroom, the selection-based swap ranking, the window split
+//! (residents, PCIe share, tail skip, invalid ids), the lag controller, the PCIe mode and the off-by-default config.
 
 use super::{
     EXPERTS, ExpertTierConfig, GroupSplit, LAYERS, PcieLag, PcieMode, PcieSplitPolicy, ResidencyState, RoutedGroup,

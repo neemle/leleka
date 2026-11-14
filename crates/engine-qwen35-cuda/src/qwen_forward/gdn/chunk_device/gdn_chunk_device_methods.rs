@@ -1,5 +1,4 @@
-//! Groups the submodules `chunk_device_batch_compute`, `chunk_device_construction`, `chunk_device_finish_cleanup`.
-//! Split out of `chunk_device` to keep its files under the line limit.
+//! The `GdnChunkDevice` methods by phase: construction and admission, per-row and batch compute, finish and cleanup.
 
 use super::{
     BindingIdentity, CHUNK_DEVICE_CHARGE, Cell, ChunkEdge, ChunkReadout, Context, DenseWeightCache, DeviceBuffer, Error,

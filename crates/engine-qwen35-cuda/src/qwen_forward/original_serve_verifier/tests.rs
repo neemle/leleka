@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the verifier assembly fallback: a graph out-of-memory names the widest window worth recording, assembly is
+//! retried with narrower windows until one fits, any other failure stops at once, and the PLE image has nine slots.
 
 use super::{
     Error, PLE_HISTORY_BYTES, PLE_HISTORY_VALUES, ServeFailure, Stage, assemble_with_window_fallback, window_cap_after,

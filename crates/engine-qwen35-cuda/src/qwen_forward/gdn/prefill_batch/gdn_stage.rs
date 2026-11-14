@@ -1,5 +1,5 @@
-//! Methods of `GdnStage`: `step_chunk_batch`.
-//! Split out of `prefill_batch` to keep its files under the line limit.
+//! Entry point `GdnStage::step_chunk_batch`: the batched Strata-prefill GDN step over one causal micro-window.
+//! Rows and cursor come only from the validated micro; every row edge is minted after the whole batch drained finite.
 
 use super::step_batch::{
     check_gdn_window, gather_gdn_rows, gdn_operands, latch_cuda_failure, prepare_or_refuse, run_gdn_program,

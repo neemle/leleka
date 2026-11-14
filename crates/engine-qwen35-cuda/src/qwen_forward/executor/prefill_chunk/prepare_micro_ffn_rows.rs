@@ -1,5 +1,5 @@
-//! Methods of `MicroRows`: `reserve`, `push`, `collect`, `inject`. Functions: `prepare_micro_ffn_rows`.
-//! Defines `MicroEnv`, `MicroSources`, `MicroBlockSources` and 2 more.
+//! FFN preparation of a micro window of a prefill layer: the attention blocks of the window, one whole retained-GR
+//! FFN read over them, then the per-row proofs. The block kinds and the FFN routing are the child modules.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 
 use super::{

@@ -1,5 +1,4 @@
-//! Methods of `Candidate`: `key`, `blocks`. Implements `Default for PolicyParams`.
-//! Split out of `store` to keep its files under the line limit.
+//! The operator-facing default values of `PolicyParams`, and the accessors of an admission `Candidate`.
 
 use super::{Candidate, PolicyParams};
 

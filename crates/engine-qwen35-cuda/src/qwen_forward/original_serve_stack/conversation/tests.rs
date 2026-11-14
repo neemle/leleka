@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the serve conversation policy over a fake stack: a continuing request resumes at its last turn, a settled
+//! session continues live, cancel and failure keep or drop checkpoints, the chain is bounded and reread mode works.
 
 use super::{ConversationConfig, Error, PromptOptions, RequestStart, ResumeDevice, ServeConversation, TURN_TOKEN};
 use crate::backend::original_prompt::{PlanLimits, PromptPath, PromptPlan, ResumePoint};

@@ -1,5 +1,4 @@
-//! Groups the submodules `original_prompt_txn_begin`, `original_prompt_txn_prior_and_abort`, `original_prompt_txn_pu...
-//! Split out of `original_prompt` to keep its files under the line limit.
+//! The `OriginalPromptTxn` impl family: begin and queries, prior staging and abort, publication.
 
 use super::{
     Cell, Context, DenseWeightCache, DevicePhase, Dimension, DraftRollback, Error, GdnPrior, GrRole, InputReady,

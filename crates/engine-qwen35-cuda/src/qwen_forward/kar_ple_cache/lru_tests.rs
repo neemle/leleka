@@ -1,5 +1,6 @@
-//! Methods of `Rng`: `next`, `row`. Methods of `Scan`: `new`, `victim`, `plan`, `gather`.
-//! Functions: `token`, `gather_equals_the_full_scan_on_random_sequences`, `chunks_and_gathers_interleaved_keep_every...
+//! Pins the resident-row LRU of the KAR PLE cache: gather planning equals a full-scan reference on random
+//! sequences, chunks and gathers interleaved keep every row in its own slot, and eviction examines a handful of
+//! queue items, not the whole cache.
 
 use super::{Lookup, Residents, SLOTS, assign_slots, lookup_rows, plan_gather, publish_gather};
 use std::collections::HashMap;

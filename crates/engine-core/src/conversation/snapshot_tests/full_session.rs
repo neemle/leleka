@@ -1,5 +1,5 @@
-//! Methods of `Session`: `new`, `spare`, `fill`, `save_checkpoint` and 9 more.
-//! Functions: `session_geometry`, `put_session_regions`, `session_spec`, `full_session`. Defines `Session`.
+//! The whole-session scenario of the snapshot tests: a main and a draft layer with running state and checkpoints in
+//! one host memory, saved and restored, with the observations compared against the golden values.
 
 use super::{
     ConversationCheckpoint, ConversationImageKey, ConversationKv, ConversationKvReuse, Fixture, HYBRID, HostMemory,

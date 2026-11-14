@@ -1,5 +1,5 @@
-//! Methods of `QwenChunkTxn`: `qsa_prior_mismatch`, `validate_prompt_qsa_prior`, `original_session`, `rows` and 16 m...
-//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
+//! Row ids, positions and residual witnesses of a chunk transaction (what an MTP draft reads), the begin and finish
+//! of a GDN chunk, and the stage view of one row.
 
 use super::{
     ChunkRowResidual, Error, GdnChunkAnchor, GdnChunkJournal, GdnChunkSeal, GdnChunkStart, GdnPrior, LayerId,

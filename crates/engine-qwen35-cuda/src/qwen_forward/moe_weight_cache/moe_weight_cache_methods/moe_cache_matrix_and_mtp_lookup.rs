@@ -1,5 +1,5 @@
-//! Methods of `MoeWeightCache`: `matrix`, `shared_scalar`, `admit_mtp_input_workspace`, `mtp_input_workspace_support...
-//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
+//! Read-side lookups of the MoE cache: a routed or shared matrix, the shared scalar, the MTP bank, matrix and F32
+//! rows, and the MTP input workspace admission and completion count. Lookups never fill or evict.
 
 use super::{
     CachedMoeMatrix, Context, DeviceBuffer, Error, MTP_INPUT_WORKSPACE_BYTES, ModelBinding, MoeExpertSelection,

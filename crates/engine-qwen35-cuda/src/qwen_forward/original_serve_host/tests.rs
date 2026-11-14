@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the host's request setup: a greedy request without penalties keeps the plain argmax head, invalid sampler
+//! parameters are refused before any window, and the host outcome carries the four things the stack decides on.
 
 use super::{HostOutcome, RequestSampling, SamplerParams, SamplerPath};
 

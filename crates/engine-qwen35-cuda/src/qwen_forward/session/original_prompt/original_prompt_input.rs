@@ -1,5 +1,5 @@
-//! Groups the submodules `original_prompt_input_qsa_seed`, `qwen_session`.
-//! Split out of `original_prompt` to keep its files under the line limit.
+//! The request input of an Original prompt and the session's checkpoint, park and restore over the resident QSA
+//! layers.
 
 use super::{
     DenseWeightCache, Dimension, Error, GdnPrior, LayerId, ModelBinding, OriginalPromptInput,

@@ -1,5 +1,6 @@
-//! Methods of `AdaptiveCache`: `preload`, `unpublished`, `validate`, `revalidate_keys` and 19 more.
-//! Defines `StagedPairs`, `Staged`, `UploadReserve` and 1 more.
+//! The adaptive expert cache of the Strata policy: the device slots that hold whole expert triplets and the transfer
+//! queue of the current round. It observes every routed row, serves hits, stages the due swaps after each verified
+//! window, polls the copies and publishes a swap only after its transfer completed.
 
 use super::{
     ADAPT_EVERY, ADAPT_SWAPS, AdaptiveCache, AdaptivePolicy, AdaptiveSizing, AdaptiveWitness, CachedMoeMatrix, Context,

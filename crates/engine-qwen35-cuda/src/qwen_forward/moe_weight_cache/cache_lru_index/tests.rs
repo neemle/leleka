@@ -1,4 +1,6 @@
-//! Pure metadata proof. Literal descriptors convey no model, weight or device authority.
+//! Pins the bounded LRU index against a scan oracle: oldest-first order with protected keys, atomic batch refusals,
+//! descriptor collisions, a full index and long deterministic churn. Literal descriptors carry no model or device
+//! authority, so these tests run without a GPU.
 use super::{LruIndex, MAX_KEYS, MoeWeightDescriptor, PER_LAYER, slot};
 #[cfg(any(test))]
 use super::HOST_LIMIT;

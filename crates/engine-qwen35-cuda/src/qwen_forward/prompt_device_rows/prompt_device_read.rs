@@ -1,5 +1,5 @@
-//! Groups the submodules `produce_original_gdn`, `read_completion`.
-//! Split out of `prompt_device_rows` to keep its files under the line limit.
+//! PromptDeviceRead: a read of the prompt chunk's device rows at one GR role, split into producing the Original GDN
+//! and QSA layers (`produce_original_gdn`) and validating and completing the read (`read_completion`).
 
 use super::{
     Context, DenseWeightCache, Dimension, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalDeviceBlock,

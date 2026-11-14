@@ -1,5 +1,5 @@
-//! Methods of `GpuExpertPool`: `admit_group`, `note_usage`, `split_group`, `current_pcie_num` and 7 more.
-//! Implements `OriginalServePool for GpuExpertPool`.
+//! GpuExpertPool as an `OriginalServePool`: runs a window group (split into VRAM, PCIe and CPU shares, plan published
+//! before the CPU starts), applies and begins the adaptive swaps, and fetches the source spans of PCIe experts.
 
 use super::{
     CpuExpertPool, EXPERTS, Error, GpuExpertPool, GroupSplit, LAYERS, MappedExpertBank, ModelBinding, MoeWeightCache,

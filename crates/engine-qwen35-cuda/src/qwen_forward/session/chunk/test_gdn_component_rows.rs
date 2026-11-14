@@ -1,5 +1,5 @@
-//! Methods of `TestGdnComponentRows`: `new`, `start`, `row`, `seal`.
-//! Split out of `chunk` to keep its files under the line limit.
+//! Test-only GDN chunk journal of 65 fabricated rows over a given prior, so the chunk capabilities (start, row, seal)
+//! can be exercised without a real chunk transaction.
 
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::TestGdnComponentRows;

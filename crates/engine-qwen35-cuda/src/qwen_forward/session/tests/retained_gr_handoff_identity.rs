@@ -1,8 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! retained_gr_handoff_identity_is_lazy_and_refuses_same_position_rebegin,
-//! headfree_prefill_refuses_metadata_completion_without_actual_final_producer,
-//! headfree_prefill_refuses_zero_layer_fixture_and_preserves_history,
-//! qsa_session_prior_is_private_and_required_state_cannot_be_skipped ....
+//! Pins prior identity in the session: the retained GR handoff is lazy and refuses a same-position rebegin, head-free
+//! prefill needs a real final producer, priors are private, a late failure discards candidates and a reset fences old
+//! generations.
 
 use super::{
     BindingIdentity, Dimension, Error, GdnOwner, GdnPending, GdnPrior, InputReady, LayerId, PleOwner, PlePending,

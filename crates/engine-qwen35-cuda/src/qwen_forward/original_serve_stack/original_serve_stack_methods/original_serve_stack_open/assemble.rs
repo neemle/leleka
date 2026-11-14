@@ -1,5 +1,5 @@
-//! The start and the end of `OriginalServeStack::open`, moved out of it by STRA-338 (size): the config-derived values
-//! computed before any allocation and the final assembly of the stack from the opened parts.
+//! The two ends of `OriginalServeStack::open`: the config-derived values computed before any allocation and the
+//! final assembly of the stack from the opened parts.
 
 use super::open_phases::{Buffers, Core, TierParts};
 use super::{

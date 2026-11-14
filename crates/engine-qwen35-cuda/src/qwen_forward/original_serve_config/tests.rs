@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the Mode17 values derived for the Original serve path: pack expert bank and footprint switches, blob sizes,
+//! rope theta scale, MTP policies, sampler path flags, request parameter mapping and the geometry and prefill carve.
 
 use super::{
     Error, ExpertBlobSizes, OriginalMtpGrVariant, RopeConstants, SamplerPath, driver_sampler_params, greedy_params,

@@ -1,5 +1,7 @@
-//! Methods of `ResidentGroup`: `run`, `project_gate_up`, `project_gate_up_role`, `finish_gate_up` and 7 more.
-//! Methods of `DownArgs`: `refusal_values`. Functions: `project_group`.
+//! Resident (or adaptive workspace) path that projects one expert group: Gate and Up, SwiGLU, then grouped Down
+//! stored into the Down cells of the group's rows. Each Gate/Up role keeps the original finite stage boundary; a
+//! numerical refusal of a later column is replayed in row order so it cannot overtake an earlier column's NonFinite.
+//! Destination cells must still be empty.
 
 use super::packet_run_project_group_direct::{DownProjection, GroupBuffers, RefusalReplay};
 use super::project_group_shared_fns::{

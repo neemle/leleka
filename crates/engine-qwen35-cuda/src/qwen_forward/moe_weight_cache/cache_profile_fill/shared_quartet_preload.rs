@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floo...
-//! Defines `QuartetRoom`.
+//! Preload of the shared-expert quartets (gate, up, down, scalar) into the main tier of a profile with a shared
+//! permanent pool: admission against room and spill, upload, then publication with no fallible step after the first
+//! insert. Also the shared-pool witness that reconciles the traffic counters with actual residency.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[cfg(test)]

@@ -1,5 +1,6 @@
-//! Methods of `LruIndex`: `new`, `with_capacity`, `metadata_bytes`, `len` and 15 more.
-//! Split out of `cache_lru_index` to keep its files under the line limit.
+//! The bounded min-heap behind the per-matrix expert LRU: ages by descriptor slot, atomic batch update (prepare then
+//! commit), removal, and the oldest-key search that skips the protected keys of the current round. It is the only
+//! eviction order of the MoE cache, so the slot count and the heap/position coherence are checked here.
 
 use super::{
     ABSENT, Error, HOST_LIMIT, LruIndex, MAX_KEYS, MAX_PROTECTED, MoeWeightDescriptor, Node, PER_LAYER,

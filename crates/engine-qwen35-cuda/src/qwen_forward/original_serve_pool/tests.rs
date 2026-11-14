@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the expert group plan: every (row, slot) pair planned once with experts in first-use order, masked GPU
+//! entries left out but still validated, bad router output refused, and scatter offsets of each output slot.
 
 use super::{Error, ExpertJob, HIDDEN, TOP_K, output_offset, plan_experts_where, scatter, selection};
 #[cfg(test)]

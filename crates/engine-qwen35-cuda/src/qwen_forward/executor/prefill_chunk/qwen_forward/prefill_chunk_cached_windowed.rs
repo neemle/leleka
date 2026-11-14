@@ -1,5 +1,5 @@
-//! Methods of `QwenForward`: `test_chunk_on_loaded`, `prefill_chunk_mmq_joint`, `prefill_chunk_cached_joint`, `prepa...
-//! Split out of `qwen_forward` to keep its files under the line limit.
+//! Entry points of `QwenForward` for the cached prefill chunk: MMQ joint, cached joint and the private outer256
+//! windowed experiments (plain and retained-GR transport). Normal serving stays on outer64 with the host transport.
 
 use super::{
     ChunkMoePolicy, MoeWeightCache, PrefillChunkInputs, PrefillChunkPlan, QwenChunkTxn, QwenForward, QwenSession,

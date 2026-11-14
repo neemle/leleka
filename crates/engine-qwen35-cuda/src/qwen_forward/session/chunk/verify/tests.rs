@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the greedy accept rule (stops at the first rejection or EOS), the 512 MiB refusal of the verification journal
+//! charge and that the PLE journal admits only the current layer-one GDN attention phase.
 
 use super::{
     Dimension, Error, GdnChunkAnchor, GdnChunkStart, HOST_LIMIT, LayerId, PlePrior, Position, PrefixState, PromptInit,

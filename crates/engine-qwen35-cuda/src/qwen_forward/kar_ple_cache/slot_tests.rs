@@ -1,5 +1,6 @@
-//! Functions: `apply`, `the_scatter_staging_buffers_match_the_update_records`, `chunk`, `consistent` and 9 more.
-//! Defines `Given`.
+//! Pins the slot assignment of the KAR PLE cache: fresh rows get distinct free slots, hits keep their slots and
+//! refresh age, a full cache evicts the oldest untouched rows, rows match by id not position, and a chunk that needs
+//! more slots than the untouched rows hold is refused. Also the scatter staging sizes.
 
 use super::{Error, Lookup, MAX_MISSES, Residents, UPDATE_RECORD_BYTES, assign_slots, lookup_rows, scratch_bytes};
 

@@ -1,7 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! config_rejects_out_of_range_and_mtp_zero_means_max_t, host_budget_is_checked_and_grows_with_the_request,
-//! begin_request_validates_tokens_and_rejects_a_live_request,
-//! the_adaptive_window_emits_the_same_text_as_a_fixed_one_under_any_drafter ....
+//! Pins the controller's admission rules: out-of-range config refused (mtp zero means max T), host budget checked and
+//! growing with the request, request tokens validated, and adaptive output equal to a fixed window's under any
+//! drafter.
 
 use super::{
     AdaptiveConfig, EndRunSetup, Error, Fake, NanGuard, OriginalSpecController, SpecConfig, SpecWindow, VOCAB, begin, config, drive,

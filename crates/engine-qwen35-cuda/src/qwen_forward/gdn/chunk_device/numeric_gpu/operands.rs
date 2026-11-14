@@ -1,5 +1,5 @@
-//! Methods of `Operands`: `recurrence`.
-//! Functions: `operands`, `convolution_input`, `convolution_weights`, `difference` and 3 more.
+//! Deterministic row inputs, convolution data and the reference recurrence of the chunk-device GPU proof, plus the
+//! component owner that holds real buffers without a model binding.
 
 use super::{
     CHUNK_DEVICE_CHARGE, Cell, Context, Error, GdnChunkDevice, GdnChunkStart, GdnPrior, Operands, ROWS, Rc,

@@ -1,5 +1,6 @@
-//! Methods of `InputReady`: `test_fixture`. Methods of `PleOwner`: `new`, `matches`.
-//! Functions: `gather_rows`, `binding_error`.
+//! The PLE history state of a session: PlePrior (the nine-slot history before a step), PlePending and PleReady (a
+//! step in flight), plus the head-major gather of the sixteen PLE rows of one token.
+//! Kept apart from input_stage so the history types can be checked and advanced without the input stage's callers.
 
 use super::{
     BindingIdentity, Dimension, EMBEDDING_VALUES, Error, GrRole, InjectedResidual, InputBindingError, InputError,

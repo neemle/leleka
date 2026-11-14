@@ -1,5 +1,4 @@
-//! Functions: `decayed`.
-//! Split out of `store` to keep its files under the line limit.
+//! Half-life decay of a hit mass or prior with age, shared by the store's value estimate.
 
 
 pub(super) fn decayed(value: f64, age: u64, half_life: f64) -> f64 {

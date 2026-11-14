@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the MTP pack binding: exact receipts and runtime index, the RT contract's roles and shapes, malformed
+//! descriptors never becoming an index, bounded rows and lossless Q2 planes keeping signed zeros, non-finite weights
+//! refused, and an identity that cannot be recreated from metadata.
 
 use super::{
     BindingIdentity, DESCRIPTORS, INDEX_LIMIT, InputBindingError, MtpIndex, MtpKind, MtpRole, interleave_q2, row_range,

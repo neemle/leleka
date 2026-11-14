@@ -1,5 +1,6 @@
-//! Methods of `Report`: `guard`, `compare`.
-//! Functions: `valid_product`, `float_bytes`, `close_all`, `finish` and 12 more.
+//! Original reference chain and result tally of the router scratch proof (GPU tests only).
+//! Runs the original per-call projection and route with independent transport owners, snapshots the retained slots,
+//! and records guards and comparisons in a `Report`.
 
 use super::{
     Bf16ProjectionShape, Context, DeviceBuffer, Error, MATRIX_BYTES, Report, Result, RouterBuffers, map_driver_error,

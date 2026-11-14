@@ -1,5 +1,5 @@
-//! Groups the submodules `pinned_triplet_preload`, `profile_ranked_fill_and_pool`.
-//! Split out of `cache_profile_fill` to keep its files under the line limit.
+//! The `MoeWeightCache` constructors of the profile fill: the ranked fill with its pinned pool and the pinned triplet
+//! preload.
 
 use super::{
     Context, DeviceRef, EncodedWeight, Entry, Error, HOST_CAP, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole,

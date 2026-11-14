@@ -1,5 +1,4 @@
-//! Methods of `OriginalPromptExecutor`: `close`.
-//! Split out of `prompt_executor_forward_and_close` to keep its files under the line limit.
+//! Consuming `close` of the executor; the retirement of the owners itself is `close_inner`.
 
 use super::{OriginalPromptExecutor, Result};
 

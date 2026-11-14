@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the single-step session: commit advances every owner once, failure leaves the committed state untouched, and
+//! the PLE, GDN and QSA priors keep their exact identity (child modules); the helpers build tokens and positions.
 
 use super::{
     Error, GdnOwner, GdnPending, GdnPrior, InputReady, LayerId, PleOwner, PlePending, PlePrior, Position, QsaIndexPrior,

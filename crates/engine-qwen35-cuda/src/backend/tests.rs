@@ -1,3 +1,7 @@
+//! Backend-level tests of the Native path: the queued-owner identity digest, explicit KAR selection and context
+//! admission, request caps and sampling plans, incremental UTF-8 publication, cancel with a full control queue,
+//! control-token encoding, and a request arriving during the deferred tail.
+
 use super::{
     Active, ActiveGuard, Arc, AtomicBool, Backend, BackendError, Command, DeferredTail, Digest, ErrorCode,
     EvaluationExecution, FRAME_LIMIT, GenerationRequest, InferenceMode, KAR_LOAD_REPLY_TIMEOUT, KAR_PROFILE,

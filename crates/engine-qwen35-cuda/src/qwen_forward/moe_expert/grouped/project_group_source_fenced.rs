@@ -1,5 +1,6 @@
-//! Methods of `PacketRun`: `direct_group`, `project_group_fenced`. Functions: `source_members`.
-//! Split out of `grouped` to keep its files under the line limit.
+//! Fenced entry of the source-backed direct group: opens the source scope around the consumers of one expert group.
+//! The mandatory source finish is attempted even after a failure and runtime primary errors are preserved; the cache
+//! is rechecked after the matrix and source loans ended.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::direct_packets_fns::PacketRun;

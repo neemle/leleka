@@ -1,5 +1,6 @@
-//! Methods of `PromptDeviceRows`: `final_point`, `preview_conditioning`, `preview_final`, `with_final_residual` and ...
-//! Split out of `std_ops_deref` to keep its files under the line limit.
+//! PromptDeviceRows: initial staging of the chunk's rows to the device, the final point of the phase, and the
+//! conditioning and final previews that keep the all-row residual for the shifted MTP input.
+//! Only the final-phase owner can lend the retained residual to the MTP producer.
 
 use super::{
     Context, DenseWeightCache, Error, FinalProduct, GrRole, ModelBinding, OriginalDeviceResidual, OriginalPromptDevice,

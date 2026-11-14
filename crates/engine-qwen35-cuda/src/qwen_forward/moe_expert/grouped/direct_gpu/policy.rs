@@ -1,5 +1,7 @@
-//! Methods of `Observation`: `begin`, `take`. Methods of `DirectDownReport`: `assert_after_teardown`.
-//! Implements `Drop for Observation`. Functions: `policy`, `copy_completed`, `observe_packet`, `compare` and 7 more.
+//! Observation hooks and the report of the direct-Down proof: whether an arm uses the old split-and-pack or the
+//! direct copy, recording of the copied packets, and their comparison. Also builds the chunk inputs of an arm. The
+//! report is asserted only after the caller closed every cache, session and Context; it is not a full-target commit
+//! proof.
 
 use super::{
     CANCELLED_ON_COPY, COPIED, ChunkAttentionRow, ChunkFfnRow, DenseWeightCache, DetachedGrRead, DeviceBuffer,

@@ -1,5 +1,6 @@
-//! Methods of `ChunkEnv`: `new`, `with_boundary`, `native_prompt`. Methods of `ChunkRun`: `window`.
-//! Defines `MicroBank`, `MicroBank`, `NativeMoe` and 6 more.
+//! The planned prefill chunk: admission, the `ChunkEnv` every phase reads, the `ChunkRun` of the rows a run covers
+//! and the layer loop that ends in the output head. The phases are the child modules (setup, layer, window attention,
+//! FFN, experts).
 
 use super::{
     AttentionHandoff, BoundLayerKind, ChunkMoePolicy, DenseWeightCache, Dimension, Error, ForwardPhase, GdnStage,

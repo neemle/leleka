@@ -1,5 +1,5 @@
-//! Functions: `read_cached_cuda`, `borrow_read_outputs`, `borrow_read_inject`, `cached_read_body` and 12 more.
-//! Split out of `gr` to keep its files under the line limit.
+//! The cached GR read and inject on the actor-owned scratch: queued read kernels, the finite mask naming the first
+//! failing stage, and the upload/copy/budget helpers. No result is cached: every active byte is rewritten per call.
 
 use super::{
     Cell, Context, DeviceBuffer, Error, GR_OUTPUT_BYTES, GrPhase, GrScratch, ReadCandidate, RefCell, Result, diagnose,

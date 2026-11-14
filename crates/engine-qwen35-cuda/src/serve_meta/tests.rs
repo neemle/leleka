@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the start-up meta lines: they match the golden sample byte for byte, each is one section of single-blank
+//! separated key=value tokens, an unset profile prints as `none`, values cannot split a token, the values hash
+//! follows only the values, model files are statted and never read, and formatting is deterministic.
 
 use super::{
     BuildInfo, CacheFacts, ConfigFacts, MODEL_DIGEST_MAPPING, ModelFile, ModelInfo, Path, ProfileInfo, cache_line,

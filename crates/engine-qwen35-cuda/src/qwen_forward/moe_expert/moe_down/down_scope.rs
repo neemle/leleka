@@ -1,5 +1,6 @@
-//! Methods of `DownScope`: `new`, `with_routed_finite`, `with_routed_workspace`, `with_workspace` and 15 more.
-//! Functions: `check_grouped_selections`, `completed_row_source`. Defines `GroupedColumn`, `GroupedHandoff`.
+//! The step-local scope every Down output of one expert step is minted under: its epoch, failure flag and workspaces.
+//! A CUDA failure recorded in the scope poisons it, so no later consumer can use a Down output of a failed step. Also
+//! splits a grouped Down allocation into per-slot Down owners once its producer readback is finite.
 
 use super::{
     Cell, CompletedCpuRow, Context, DeviceBuffer, DownScope, DownSelection, Error, K, N, Rc, Result, RetainedDown,

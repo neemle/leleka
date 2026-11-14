@@ -1,5 +1,7 @@
-//! Functions: `ordered_down_refusal`, `replay_selection`, `use_direct_packets`, `validate_packet_pairs` and 5 more.
-//! Defines `PacketGroupMembers`.
+//! Refusal and finish rules shared by the direct packet groups: replay of a numerical Q8 refusal in original row
+//! order, packet and pair validation against the row origins, and the shared-expert finish. A later column's
+//! quantizer refusal must not overtake an earlier column's Down NonFinite, so the refusal is replayed ascending;
+//! every packet is closed whatever the first failure was.
 
 use super::finish_shared_with::RowTail;
 use super::packet_run_project_group_direct::{DownProjection, RefusalReplay};

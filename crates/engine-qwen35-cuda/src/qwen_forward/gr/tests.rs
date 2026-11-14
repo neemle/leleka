@@ -1,4 +1,5 @@
-//! Unit tests of `gr`.
+//! Pins GR refusals: shape and numeric failures leave inputs unchanged, a late NaN publishes no streams, norm and
+//! post-op overflow are detected, not masked, and an injected capability from another model or stage is refused.
 
 use super::{
     BindingIdentity, Dimension, Error, GrRole, InjectedResidual, LayerId, TokenLayer, validate_layer, validate_streams,

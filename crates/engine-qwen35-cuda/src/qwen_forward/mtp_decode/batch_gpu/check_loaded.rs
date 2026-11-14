@@ -1,5 +1,5 @@
-//! Defines `Shared`, `Refs`, `Chain` and 2 more.
-//! Split out of `batch_gpu` to keep its files under the line limit.
+//! State types of the loaded batched-MTP proof: the loan of the loaded stages, the reference tokens and snapshots,
+//! the scalar chain and prefix, and the flow every phase runs on (GPU tests only).
 
 use super::{
     Collection, DenseWeightCache, Dimension, Error, Expected, KarPleCache, ModelBinding, MoeWeightCache, MtpDecoder,

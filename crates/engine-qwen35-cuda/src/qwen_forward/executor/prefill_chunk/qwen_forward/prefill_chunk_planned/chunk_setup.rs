@@ -1,4 +1,4 @@
-//! STRA-338 size: admission, transaction begin, input rows and output head of one prefill chunk.
+//! Admission, transaction begin, input rows and output head of one prefill chunk.
 
 use super::{
     ChunkEnv, ChunkMoePolicy, ChunkOpening, Context, DenseWeightCache, Error, InjectedResidual, InputStage,

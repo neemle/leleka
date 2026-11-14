@@ -1,7 +1,5 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! restore_attempts_do_not_depend_on_engine_health_and_reset_draft_state,
-//! a_refused_window_is_taken_back_only_after_it_drained_and_a_failed_take_back_poisons,
-//! first_draft_path_is_cached_and_drains, controller_over_the_engine_emits_the_greedy_continuation ....
+//! Pins restore and draft behaviour: restore attempts independent of engine health, a refused window taken back only
+//! after it drained (a failed take-back poisons), the cached first-draft path and the greedy end-to-end continuation.
 
 use super::{
     ADAPTIVE_DEFAULT, AdaptiveConfig, DraftPreparation, DraftSampling, Error, Fake, OriginalDraftEngine,

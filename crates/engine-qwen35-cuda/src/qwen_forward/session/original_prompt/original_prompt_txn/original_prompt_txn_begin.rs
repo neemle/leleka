@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptTxn`: `begin`, `check`, `original_session`, `origin` and 14 more.
-//! Methods of `OriginalPromptPhase`: `start`.
+//! Start of an Original prompt transaction: checks of the session, window and vocabulary, its queries (origin,
+//! positions, full prompt length, row keys) and the staging of input rows with the true token predecessors.
 
 use super::{
     Cell, Context, DevicePhase, Dimension, Error, GrRole, InputReady, LayerId, ModelBinding, OriginalPromptInput,

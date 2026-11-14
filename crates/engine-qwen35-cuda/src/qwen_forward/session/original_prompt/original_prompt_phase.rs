@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptPhase`: `validate_role`, `initialize`, `read`, `prepare_read` and 5 more.
-//! Methods of `OriginalPromptRowKey`: `validate_initial`, `validate`, `phase`, `ordinal`.
+//! The phase journal of an Original prompt window (which GR role may be read, injected or sealed next) and the row
+//! keys that bind a source row to it. Shared only by authentic source rows and their producers.
 
 use super::{
     BindingIdentity, DevicePhase, Dimension, Error, GrRole, InputReady, LayerId, OriginalPromptPhase,

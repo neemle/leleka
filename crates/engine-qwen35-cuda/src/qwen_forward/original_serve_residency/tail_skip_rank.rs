@@ -1,5 +1,5 @@
-//! Methods of `PcieMode`: `graph_mode`.
-//! Methods of `ExpertTierConfig`: `decode_headroom_mib`, `off`, `enabled`, `effective_slots` and 14 more.
+//! Configuration of the VRAM expert tier: ExpertTierConfig (slots, reserves, PCIe share and mode, adaptation, seed;
+//! defaults, validation, `LELEKA_ORIGINAL_SERVE_*` switches) and the route tail-skip rank of a decode phase.
 
 use super::{
     AtomicU32, EXPERTS, EnvSource, Error, ExpertTierConfig, GroupSplit, LAYERS, Ordering, OriginalExpertCache, PathBuf,

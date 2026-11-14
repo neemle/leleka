@@ -1,5 +1,5 @@
-//! Groups the submodules `joint_chunk`, `prefill_chunk_cached_windowed`, `prefill_chunk_native_windowed` and 1 more.
-//! Split out of `prefill_chunk` to keep its files under the line limit.
+//! Chunk entry points of `QwenForward`: the joint target+draft prefill chunk in its cached, MMQ and native windowed
+//! forms, and the planned layer loop they share.
 
 use super::{
     AttentionHandoff, BoundLayerKind, ChunkMoePolicy, DenseWeightCache, Dimension, Error, ForwardPhase, GdnStage,

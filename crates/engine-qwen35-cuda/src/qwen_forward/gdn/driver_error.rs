@@ -1,5 +1,5 @@
-//! Functions: `driver_error`, `validate_candidates`, `state_index`, `key_head`.
-//! Split out of `gdn` to keep its files under the line limit.
+//! Maps CUDA driver errors to the GDN `Error` and holds the GDN state addressing checks (`state_index`, `key_head`).
+//! The state address is the exact native layout, never a head-major reinterpretation.
 
 use super::{DriverError, Error, KEY_HEADS, Result, Stage, VALUE_HEADS, WIDTH};
 #[cfg(test)]

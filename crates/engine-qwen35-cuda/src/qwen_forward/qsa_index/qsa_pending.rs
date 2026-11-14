@@ -1,5 +1,5 @@
-//! Methods of `QsaPending`: `new`, `next_pooled`, `admit`, `next_page` and 5 more.
-//! Methods of `QsaPrepared`: `identity`, `validate_for`, `validate_binding`, `validate_origin` and 7 more.
+//! The QSA successor candidate: `QsaPending` builds the next `QsaPrior` (one more KV cell, pooled key, tail) from a
+//! prior; `QsaPrepared` carries the query, gate, selected ids and pending state to attention, with origin checks.
 
 use super::{
     BindingIdentity, Directory, Error, KV, KvPage, LayerId, PAGE, PackedKv, Position, QsaPending, QsaPrepared,

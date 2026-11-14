@@ -1,5 +1,5 @@
-//! Functions: `required_path`.
-//! Split out of `original_serve_replay` to keep its files under the line limit.
+//! Reads an operator-owned input path from an environment variable for the replay and the GPU proofs; a missing
+//! variable panics with its name, so a proof never runs against a guessed file.
 
 use super::{PathBuf, env};
 

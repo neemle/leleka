@@ -1,3 +1,7 @@
+//! Pins the router contract against an independent reference: typed results keep tie order and weights, wrong
+//! binding, token or layer identity and bad topology or logits are refused before dispatch, malformed or non-finite
+//! routes are never published, driver failures return no partial route, and rank weights never grow.
+
 use super::{
     BindingIdentity, DriverError, EXPERTS, Error, ExpertId, LOGITS_BYTES, LayerId, Result, RoutedExperts, RouterLogits,
     SELECTED, Stage, TokenId, TokenLayer, map_driver_error, route_with,

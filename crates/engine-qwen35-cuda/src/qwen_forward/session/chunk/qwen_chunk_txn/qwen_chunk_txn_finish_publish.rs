@@ -1,5 +1,6 @@
-//! Methods of `QwenChunkTxn`: `finish`, `check_finishable`, `witness_for`, `run_head` and 7 more.
-//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
+//! End of a prefill chunk: every layer of every row must be complete, then the output head (or the known next token),
+//! one finite residual witness per row, state slots valid at the end position and the joint target and draft
+//! publication.
 
 use super::{
     ChunkCommit, ChunkDraftPublication, ChunkRowResidual, Dimension, Error, GrRole, InjectedResidual, LayerId,

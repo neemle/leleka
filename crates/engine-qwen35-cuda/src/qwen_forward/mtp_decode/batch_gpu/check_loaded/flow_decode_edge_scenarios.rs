@@ -1,5 +1,6 @@
-//! Methods of `Flow`: `eos_prefix`, `max_one`, `idle_window`, `no_advance`. Functions: `check_loaded`.
-//! Split out of `check_loaded` to keep its files under the line limit.
+//! Edge scenarios of the loaded batched-MTP proof and its entry point: an accepted prefix ending in EOS, a window
+//! limited to one token (which exercises rewind and head-free catch-up), and windows with nothing to advance. A
+//! window with zero remaining or an authoritative EOS must do no draft work and publish nothing (GPU tests only).
 
 use super::{
     Chain, Collection, Expected, Flow, MoeWeightCache, MtpDecoder, MtpWindowSpec, QwenForward, Rc, Refs, Report,

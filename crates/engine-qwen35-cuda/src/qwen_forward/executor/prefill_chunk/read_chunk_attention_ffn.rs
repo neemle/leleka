@@ -1,5 +1,6 @@
-//! Methods of `AttentionHandoff`: `new`.
-//! Methods of `QwenForward`: `test_layer0_pair_on_loaded`, `run_layer0_diagnostic`.
+//! The FFN read of a chunk attention row: the detached attention residual and the block output (`AttentionHandoff`)
+//! go to the retained GR bank. Also the layer-0 pair diagnostic, whose four-row chunk must refuse with the executor
+//! error.
 
 use super::{DenseWeightCache, ForwardPhase, GrStage, ModelBinding, Result, diagnose};
 #[cfg(test)]

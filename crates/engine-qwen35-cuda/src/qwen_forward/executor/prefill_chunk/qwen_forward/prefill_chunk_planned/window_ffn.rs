@@ -1,4 +1,4 @@
-//! STRA-338 size: the projected columns and the prepared FFN rows of one window of a prefill layer.
+//! The projected columns and the prepared FFN rows of one window of a prefill layer.
 
 use super::{
     AttentionHandoff, BoundLayerKind, ChunkEnv, ChunkRun, Error, ForwardPhase, GdnStage, InjectedResidual, LayerId,

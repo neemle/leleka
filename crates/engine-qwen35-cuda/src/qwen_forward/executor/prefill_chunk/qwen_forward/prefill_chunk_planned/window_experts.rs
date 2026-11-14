@@ -1,4 +1,4 @@
-//! STRA-338 size: the expert execution and the batched FFN injection of one window of a prefill layer.
+//! The expert execution and the batched FFN injection of one window of a prefill layer.
 
 use super::{
     ChunkEnv, ChunkMoePolicy, ChunkRun, Error, GrStage, InjectedResidual, LayerId, MoeExpertStage, MoeWeightCache,

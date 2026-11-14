@@ -1,3 +1,7 @@
+//! The input stage of a model step: the types of what a token step consumes (InputReady with its residual streams and
+//! PLE rows, the chunk-wide StagedInput) and of the PLE history it advances (owner, prior, pending, ready).
+//! The behaviour lives in the submodules; this file holds the data and the constants of the PLE layout.
+
 #![allow(dead_code)]
 
 use super::contract::{Dimension, Error, Position, Result, Stage, TokenId};

@@ -1,5 +1,5 @@
-//! Defines `MtpIndex`, `MtpRows`, `MtpWeights`.
-//! DENSE_BYTES, EXPERT_BYTES, EXPERT_BLOB, INDEX_BYTES, MAX_ROWS, MAX_READ ....
+//! The pinned MTP pack: byte sizes, read limits and file digests of `dense.txt`, `dense.bin` and `experts.bin`, and
+//! the `MtpWeights`, `MtpRows` and `MtpIndex` owners that hold its files and rows.
 
 use super::{BindingIdentity, File, MtpKind};
 

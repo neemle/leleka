@@ -1,5 +1,6 @@
-//! Methods of `OriginalSpecController`: `finish_round`, `finish_request`.
-//! Split out of `original_spec_controller` to keep its files under the line limit.
+//! The end of a speculative round and of a request: `finish_round` runs after the committed tokens were emitted
+//! (drafts the next window, joins adaptive work, drains the verified owner) and `finish_request` waits the last
+//! commit. EOS and length skip drafting; a later draft error never un-commits what was already emitted.
 
 use super::{
     CommittedRound, DraftBatch, Error, OriginalSpecController, OriginalSpecEngine, Result, RoundFacts, SpecResult,

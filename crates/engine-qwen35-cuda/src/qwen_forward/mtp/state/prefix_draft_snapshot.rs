@@ -1,5 +1,6 @@
-//! Methods of `PrefixDraftSnapshot`: `has_prefix`, `numeric_eq`, `retained_bytes`.
-//! Methods of `MtpSession`: `test_prefix_snapshot`, `admit_snapshot_owner`, `admit_snapshot_frame`.
+//! Test-only snapshot of the draft state after a target prefix, with its numeric comparison and retained size, and
+//! the admission checks of its owner and frame. Also keeps the live-checkpoint count honest: dropping an
+//! `MtpCheckpoint` releases its slot against the cap.
 
 use super::{CellPair, Error, HALF_ROW, MtpCheckpoint, MtpFrame, Rc, Result};
 #[cfg(all(test, target_arch = "x86_64"))]

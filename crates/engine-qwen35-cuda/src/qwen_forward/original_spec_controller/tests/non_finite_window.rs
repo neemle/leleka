@@ -1,7 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! a_non_finite_window_is_run_again_from_its_checkpoint_and_the_request_completes,
-//! the_guard_costs_nothing_when_nothing_is_wrong, a_window_that_stays_non_finite_fails_the_request_after_the_retries,
-//! only_a_non_finite_failure_is_retried_and_a_guard_that_is_off_retries_nothing ....
+//! Pins the non-finite window guard: a bad window is run again from its checkpoint and the request completes, the
+//! guard costs nothing when nothing is wrong, a persistent failure fails the request, and only a non-finite one is
+//! retried.
 
 use super::{
     Error, Fake, NanGuard, OriginalSpecController, OriginalSpecEngine, SpecError, VOCAB, begin, config, drive,

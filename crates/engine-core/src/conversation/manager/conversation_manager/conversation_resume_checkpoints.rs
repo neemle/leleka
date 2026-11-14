@@ -1,5 +1,6 @@
-//! Methods of `ConversationManager`: `pick_resume`, `take_incoming`, `restore_parked`, `align_to_request` and 10 more.
-//! Split out of `conversation_manager` to keep its files under the line limit.
+//! The request path of `ConversationManager`: choose what a request resumes from (live session, checkpoint or parked
+//! conversation), restore and position the device, then keep the checkpoint chain through the prompt and at the end.
+//! Mirrors the resume choice and `checkpoint_at` of the Original's `generate.cpp`.
 
 use super::{
     ConvError, ConvResult, ConversationCheckpoint, ConversationImageKey, ConversationManager, PromptAction, PromptPath,

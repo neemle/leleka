@@ -1,5 +1,5 @@
-//! Methods of `Fx`: `new`, `unchanged`, `restore`, `reject` and 13 more.
-//! Functions: `fixture_geometry`, `fixture_session`, `fixture_checkpoint`, `fixture_image` and 3 more.
+//! The fixture of the snapshot tests: a small model with a first, a last and a drafter layer registered in host
+//! memory, a complete saved image, and the checks `Fx` runs on it (sizes, save, restore, rejection before any write).
 
 use super::{
     ConversationCheckpoint, ConversationImageKey, ConversationKvReuse, ConversationView, HostMemory, IDX_BLOCK,

@@ -1,5 +1,5 @@
-//! Methods of `QwenSession`: `note_mtp_failure`, `finish_mtp_device`, `new`, `for_binding` and 11 more.
-//! Functions: `layers_of_kind`.
+//! `QwenSession` itself: the constructors (unbound, on a device), `begin` of a step transaction, the single commit
+//! path `transact`, reset after CUDA completion and the MTP failure notes.
 
 use super::{
     BindingIdentity, BoundLayerKind, Context, Error, GdnOwner, ModelBinding, PleOwner, Position, QsaOwner, QwenSession,

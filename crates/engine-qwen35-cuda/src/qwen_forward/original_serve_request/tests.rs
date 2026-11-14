@@ -1,4 +1,5 @@
-//! Unit tests of `original_serve_request`.
+//! Pins the request flow of the serve layer: the stop set, reset and resume rules for fresh, used and resumed
+//! stacks, admission as in generate.cpp, untouched owners on refusal, error classes and emit failure handling.
 
 use super::super::original_serve_engine::ServeStop;
 use super::{

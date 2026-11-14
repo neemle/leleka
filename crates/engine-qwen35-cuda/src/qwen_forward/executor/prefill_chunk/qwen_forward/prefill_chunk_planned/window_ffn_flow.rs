@@ -1,4 +1,4 @@
-//! STRA-338 size: the host stages of one prefill row (GDN or QSA attention, GR injection, FFN read, routing).
+//! The host stages of one prefill row (GDN or QSA attention, GR injection, FFN read, routing).
 
 use super::{
     AttentionHandoff, BoundLayerKind, ChunkEnv, ChunkMoePolicy, ForwardPhase, GrStage, InjectedResidual, LayerId,

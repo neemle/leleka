@@ -1,5 +1,6 @@
-//! Functions: `batch_adoption`, `adoption_rows`, `adoption_phase`, `batch_operand_guards` and 6 more.
-//! Split out of `numeric_gpu` to keep its files under the line limit.
+//! GPU-test proof of batch adoption on a `GdnChunkDevice`: only the next consecutive rows form a batch, a refused
+//! batch mutates nothing, an accepted one advances the cursor and swaps the final state into place once.
+//! Pure ownership and identity: no kernel runs, the final state is a recognisable pattern.
 
 use super::{
     BindingIdentity, Context, Dimension, Error, GdnChunkDevice, GdnChunkRow, GdnPrior, HISTORY_ELEMENTS, LayerId,

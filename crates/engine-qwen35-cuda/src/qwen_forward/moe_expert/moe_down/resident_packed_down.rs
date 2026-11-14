@@ -1,5 +1,6 @@
-//! Methods of `ResidentPackedDown`: `new`, `validate`, `complete`, `with_completed` and 7 more.
-//! Split out of `moe_down` to keep its files under the line limit.
+//! Destination of the K routed Down outputs of one resident chunk row, filled by one closed producer copy.
+//! Coverage is published only after the copy and the origin and cancellation postchecks succeeded; partial coverage
+//! is never visible, and the window can be lent out only once every slot is covered.
 
 use super::{DeviceBuffer, DownScope, Error, K, N, Rc, ResidentPackedDown, Result, ScaledDown};
 

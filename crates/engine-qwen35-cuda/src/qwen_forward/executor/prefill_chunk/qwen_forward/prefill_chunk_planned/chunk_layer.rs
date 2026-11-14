@@ -1,4 +1,4 @@
-//! STRA-338 size: one layer of the prefill chunk, its GDN device owner and its windows.
+//! One layer of the prefill chunk, its GDN device owner and its windows.
 
 use super::window_experts::ExpertRun;
 use super::window_ffn::WindowOwners;

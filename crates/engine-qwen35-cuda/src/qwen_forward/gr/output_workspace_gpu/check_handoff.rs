@@ -1,5 +1,5 @@
-//! Functions: `check_handoff`, `handoff_reference`, `residual_differences`, `ffn_differences`.
-//! Split out of `output_workspace_gpu` to keep its files under the line limit.
+//! GPU-test check of the attention to FFN handoff: the swapped producer feeds the FFN read without a host residual
+//! upload, and residual and FFN outputs are compared against fresh-allocation references.
 
 use super::{
     BindingIdentity, Context, DeviceBuffer, Error, GR_OUTPUT_DEVICE_BYTES, GrScratch, ReadCandidate, Result, block,

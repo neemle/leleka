@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the GDN weight binding: the epsilon is the Original's exact layer operand, the projection kinds and
+//! containers are the closed set, and shapes and row bounds are checked before any read.
 
 use super::{E, NATIVE_EPSILON, TensorSignature, block_range, descriptor, exact_bf16, kind};
 #[test]

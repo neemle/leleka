@@ -1,5 +1,5 @@
-//! Methods of `ResidentQsaScalar`: `validate`, `check_identity`, `attend`, `gate_out` and 3 more.
-//! Methods of `ResidentQsaScalarReady`: `into_parts`, `check_identity`.
+//! Run of one scalar row on a resident QSA layer: append, attend over the selected blocks, gate and Out project,
+//! then seal or abort. `ResidentQsaScalarReady` is consumed once, after an identity check.
 
 use super::{
     BoundDense, Cell, Context, DenseWeightCache, Error, GateBuffers, GateDevices, GateRows, GrRole, LayerId,

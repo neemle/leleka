@@ -1,5 +1,4 @@
-//! Functions: `run_proof`, `compare_outputs`, `release_owners`, `original_first_fixed_outputs_repeat_overwrite_abort...
-//! Defines `Tally`.
+//! GPU test that the fixed GR output workspace is overwritten on every repeat read, survives an abort and is cleaned.
 
 use super::{
     BindingIdentity, Cell, Context, DeviceBuffer, Error, GR_OUTPUT_BYTES, GR_OUTPUT_DEVICE_BYTES, GrScratch, Rc,

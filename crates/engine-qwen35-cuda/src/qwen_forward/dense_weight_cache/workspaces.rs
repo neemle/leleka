@@ -1,5 +1,6 @@
-//! The lazily created workspaces of the dense weight cache, moved out of it by STRA-338 (size): consecutive owners,
-//! declared in the order the cache dropped them, so the drop order is unchanged.
+//! The lazily created workspaces of the dense weight cache (GDN, QSA, GR and router scratch, idle guards and pooled
+//! GDN state buffers), all empty at construction and filled on first use. The fields are declared in the order the
+//! cache drops them, so the drop order is unchanged.
 
 use super::{
     DeviceBuffer, GdnInputScratch, GrBatchInjectWorkspace, GrScratch, QkScratch, QsaAttentionScratch, QsaIndexKeyCache,

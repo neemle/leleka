@@ -1,4 +1,6 @@
-//! Cache-reset-replay numerical proof, moved out of `executor.rs` by STRA-338 (size); same module path as before.
+//! GPU test: cached forward and legacy replay agree numerically across an actual reset of the same session (not two
+//! fresh requests), with the cache counters unchanged and only equality and bounded counts reported, never tensor
+//! words.
 
 use super::{
     BoundLayerKind, DenseWeightCache, Dimension, KarPleCache, ModelBinding, MoeWeightCache, OutputStage, Position,

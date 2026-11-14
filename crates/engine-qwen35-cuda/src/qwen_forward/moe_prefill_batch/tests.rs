@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the prefill MoE contract: a route row needs distinct in-range ids and finite, ordered unit weights, the
+//! shared formats are the six native kinds, device byte counts follow the prompt-path buffer set, and f32 staging is
+//! little-endian.
 
 use super::{
     EXPERTS, Error, FF, GdnNativeFormat, MIXED, MoeBf16Profile, MoeWeightDescriptor, SELECTED, device_bytes,

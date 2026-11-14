@@ -1,5 +1,5 @@
-//! Methods of `MoeWeightCache`: `close_original_owners`, `close_original_owners`, `close_shared_owners`, `close_work...
-//! Functions: `close_shared`.
+//! Consuming teardown of the MoE cache: closes the Original owners, shared owners, workspaces and every encoded
+//! weight in a fixed order, keeps the first error and counts an owner still held elsewhere as a failed close.
 
 use super::{Error, MoeWeightCache, Rc, Result};
 

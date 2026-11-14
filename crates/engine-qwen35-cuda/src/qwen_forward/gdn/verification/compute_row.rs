@@ -1,5 +1,5 @@
-//! Groups the submodules `verified_row_compute_and_lease`, `workspace`, `workspace_replay`.
-//! Split out of `verification` to keep its files under the line limit.
+//! Row compute of MTP verification, split by owner: the verified row, the `Workspace` it runs in, and accepted-prefix
+//! replay on that workspace.
 
 use super::{
     ActiveLease, BindingIdentity, COUNTS, Cell, Context, DEVICE_BYTES, DeviceBuffer, Error, GdnChunkRow, GdnChunkStart,

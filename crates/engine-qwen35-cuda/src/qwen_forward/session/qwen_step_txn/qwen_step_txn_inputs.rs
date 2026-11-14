@@ -1,5 +1,5 @@
-//! Methods of `QwenStepTxn`: `token`, `position`, `residual_handoff_owner`, `validate_projection_branch` and 18 more.
-//! Split out of `qwen_step_txn` to keep its files under the line limit.
+//! Inputs and priors of one step transaction: token, position, binding checks, the staged input, and the PLE, GDN and
+//! QSA priors with their staging. Nothing here updates committed history.
 
 use super::{
     BindingIdentity, Context, Dimension, Error, GdnPending, GdnPrior, InputReady, LayerId, PlePending, PlePrior,

@@ -1,5 +1,5 @@
-//! Groups the submodules `original_serve_engine_original_spec_engine`, `serve_engine_draft_commit`.
-//! Split out of `original_serve_engine` to keep its files under the line limit.
+//! The draft half of OriginalServeEngine: the commit-before-draft protocol (`serve_engine_draft_commit`) and the
+//! OriginalSpecEngine face the speculative controller drives (`spec_engine_for_serve_engine`).
 
 use super::{
     CommittedWindow, DraftCompletion, DraftLimits, DraftPick, DraftStage, Error, FirstStage, MAX_T,

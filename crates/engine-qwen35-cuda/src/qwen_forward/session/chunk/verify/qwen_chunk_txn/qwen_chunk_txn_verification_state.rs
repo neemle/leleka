@@ -1,5 +1,5 @@
-//! Methods of `QwenChunkTxn`: `record_gdn_prior`, `record_qsa_prior`, `record_verification_prior`, `validate_state_g...
-//! Functions: `journal_state`, `journal_state_mut`.
+//! Journal of the complete per-row states of a verification window (GDN, QSA, PLE priors at each row end), their
+//! validation, and the window finish: the head on the actual row state and one residual witness per row.
 
 use super::{
     ChunkRowResidual, Dimension, Error, GrRole, InjectedResidual, LayerId, Position, PrefixState, QwenChunkTxn,

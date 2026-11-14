@@ -1,5 +1,5 @@
-//! Functions: `fresh_read`, `release_reverse`, `fresh_read_launch`, `queue_fresh_read` and 5 more.
-//! Split out of `output_workspace_gpu` to keep its files under the line limit.
+//! GPU-test reference of the output workspace proof: fresh-allocation GR read and inject with the original
+//! allocation boundary, plus the pattern inputs and the NaN poison that proves every retained byte is overwritten.
 
 use super::{Context, DeviceBuffer, Error, GR_OUTPUT_BYTES, GrScratch, Result, download_f32, driver_error, upload_f32};
 

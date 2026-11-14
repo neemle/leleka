@@ -1,5 +1,5 @@
-//! Methods of `MoeExpertWeights`: `matches`, `matrix`, `shape`, `kind`.
-//! Methods of `MoeExpertBlock`: `kind`, `columns`, `rows`, `bytes` and 1 more.
+//! Accessors of the admitted `MoeExpertWeights` and `MoeExpertBlock`, and the decoding of raw tensor kinds into
+//! `MoeMatrixKind` for routed and shared matrices, with the selection and row-range checks.
 
 use super::{
     BindingIdentity, E, EXPERTS, FF, InputResult, Matrix, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights,

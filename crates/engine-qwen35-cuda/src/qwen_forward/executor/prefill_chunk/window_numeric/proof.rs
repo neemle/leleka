@@ -1,4 +1,5 @@
-//! The proof phases of the window boundary observer (STRA-338 size: extract-method only).
+//! The phases of the window boundary observer: the unchanged Native4 baseline measured first, the windowed candidate
+//! under the retained-GR policy compared with it, and the cancellation phase.
 
 use super::{
     BoundaryPlan, Cell, ChunkMoePolicy, DenseWeightCache, Dimension, Error, KarPleCache, ModelBinding, MoeWeightCache,

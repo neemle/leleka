@@ -1,6 +1,5 @@
-//! The phases of `OriginalServeStack::decode_phase` (STRA-338 size4): the request's start, the assembly of the verifier
-//! window, the settlement of its outcome and the serve step. The order of the operations, the error paths and the
-//! log lines are those of the single function they were taken from.
+//! The phases of `OriginalServeStack::decode_phase`: the request's start, the assembly of the verifier window, the
+//! settlement of its outcome and the serve step. Operation order, error paths and log lines are the decode's own.
 
 use super::decode_view::{Book, DecodeView, Extra, Ids, Owners, Policy, Reads, Refill, Tier};
 use super::{

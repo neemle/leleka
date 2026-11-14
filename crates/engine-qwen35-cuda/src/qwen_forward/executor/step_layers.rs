@@ -1,4 +1,5 @@
-//! Phases of `QwenForward::step_core` (STRA-338 size: extract-method only, same order of operations).
+//! The layer phases of `QwenForward::step_core`: cache preparation, the input row, the layer loop (attention half
+//! with GDN or QSA, FFN half with routing and experts) and the step finish. The order of the stages is the contract.
 
 use super::{
     BoundLayerKind, DenseWeightCache, Dimension, Error, ForwardPhase, GdnStage, GrRead, GrStage, InjectedResidual,

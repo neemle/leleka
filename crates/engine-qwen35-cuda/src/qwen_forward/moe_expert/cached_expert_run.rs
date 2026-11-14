@@ -1,5 +1,6 @@
-//! Methods of `ActualSlotPacket`: `validate`. Methods of `ActualDown`: `take`.
-//! Functions: `shared_scalar_buffers`, `release_shared_inputs`, `scaled_shared`, `finish_with_parts` and 1 more.
+//! Cached-weights execution of one expert row: routed Down packets, the scalar-gated shared expert and the combine.
+//! Owns the partial buffers of a run and closes every one of them whatever failed, so a failure never leaks device
+//! memory. Also holds the origin checks that tie a Down packet to the binding and layer that minted it.
 
 use super::moe_down::{RetainedScalar, ScaledDown};
 use super::{

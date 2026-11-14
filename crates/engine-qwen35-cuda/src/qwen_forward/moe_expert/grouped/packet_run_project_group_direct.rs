@@ -1,5 +1,7 @@
-//! Methods of `PacketRun`: `project_group_direct`.
-//! Methods of `DirectGroup`: `check_descriptors`, `run`, `project_gate_up`, `project_gate_up_role` and 6 more.
+//! Plain device path (no source fence) that projects one expert group into its row slot packets: Gate and Up, SwiGLU,
+//! grouped Down, then copy of the Down columns into each row's packet. Defines the group and run descriptors the
+//! direct and source paths share. Origins of all rows are validated before any packet is mutably loaned, and every
+//! group buffer is closed whatever the outcome.
 
 use super::direct_packets_fns::PacketRun;
 use super::project_group_shared_fns::*;

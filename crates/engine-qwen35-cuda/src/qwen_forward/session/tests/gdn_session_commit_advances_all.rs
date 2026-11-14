@@ -1,8 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! gdn_session_commit_advances_all_state_once_and_failed_reset_preserves_owner,
-//! full_forward_guard_refuses_skipped_layers_missing_logits_and_wrong_callback_token,
-//! context_seam_missing_owner_refuses_after_identity_checks, context_seam_wrong_thread_refuses_before_backend_access
-//! ....
+//! Pins session commit semantics: a commit advances all GDN state once, a failed reset keeps the owner, the
+//! full-forward guard and the context seam refuse skipped layers, wrong tokens, threads and CUDA failures, and
+//! predecessors advance oldest first.
 
 use super::{
     BindingIdentity, Dimension, Error, GdnPending, InputReady, LayerId, QwenSession, Rc, Stage, TokenId, TokenLayer,

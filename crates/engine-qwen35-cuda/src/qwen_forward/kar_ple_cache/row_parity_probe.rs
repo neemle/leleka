@@ -1,5 +1,6 @@
-//! Functions: `fnv`, `probe_binding`, `probe_rows`, `dump_decoded_rows_for_original_comparison` and 2 more.
-//! Split out of `kar_ple_cache` to keep its files under the line limit.
+//! Ignored probes against the real KAR archive and a GPU: dump the decoded PLE rows as FNV hashes for comparison
+//! with the Original, and check that the batch read equals the sixteen-row reads. They admit a plain file path
+//! through the same verification as production.
 
 use super::{BindingIdentity, KarPleBinding, KarPleCache, PLE_ROWS};
 use crate::model_binding::qwen4exp_kar_ple::pinned_profile;

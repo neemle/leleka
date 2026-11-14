@@ -1,5 +1,5 @@
-//! Pure source-policy oracle only. No fabricated BindingIdentity, device slot,
-//! event completion, CPU expert output, or model acceptance certificate.
+//! Pins the adaptive policy to its Strata original: frequency threshold, same-layer slots, pending transition,
+//! decay and refusals of bad observations. A pure oracle; no binding identity, device slot or completion is faked.
 use super::{AdaptivePolicy, EXPERTS, Error, LAYERS, MoeWeightDescriptor, ProfileLimits, RankedProfile, Swap};
 use sha2::{Digest, Sha256};
 

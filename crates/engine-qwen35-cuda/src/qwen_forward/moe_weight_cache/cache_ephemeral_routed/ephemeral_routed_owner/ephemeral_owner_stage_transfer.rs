@@ -1,5 +1,6 @@
-//! Methods of `EphemeralRoutedOwner`: `stage_inner`, `fixed_preparation`, `admit_stage`, `install_idle_buffers` and ...
-//! Functions: `check_block_matches`. Defines `DetachedPayloads`.
+//! Staging side of the ephemeral routed owner: admit a triplet against the host and device limits, read its three
+//! blocks from the routed source, detach the host payloads and enqueue one owned copy into an idle slot. Also polls
+//! and waits for that copy and installs the finished buffers, so a slot is Completed only once all roles landed.
 
 use super::{
     Buffers, Cell, DeviceBuffer, EphemeralRoutedOwner, Error, HOST_LIMIT, ModelBinding, MoeExpertBlock,

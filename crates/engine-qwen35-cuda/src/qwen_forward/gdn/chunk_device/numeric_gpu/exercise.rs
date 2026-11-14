@@ -1,5 +1,6 @@
-//! Methods of `Fixture`: `new`, `row_guards`, `run_rows`, `compute_row` and 12 more.
-//! Functions: `require_rejected_clean`, `exercise`, `run_gdn_chunk_numeric`. Defines `Fixture`, `ComputedRow`.
+//! GPU-test driver of the chunk-device recurrence proof: 65 rows, the seal, finite guards and abort/replay.
+//! Compares every readout and interior state against a same-PTX reference and checks that wrong rows, rival seals and
+//! non-finite sources are refused without moving the owner.
 
 use super::{
     BUDGET, BindingIdentity, CHUNK_DEVICE_CHARGE, ChunkReadout, Context, Counts, DeviceBuffer, Dimension, Driver,

@@ -1,5 +1,6 @@
-//! Methods of `SharedPermanentPool`: `new`, `contains`, `quartet`, `descriptor_count` and 7 more.
-//! Functions: `remaining_shared_main`, `learned_main_slot_bound`.
+//! The permanent pool of shared-expert quartets (gate, up, down, scalar) of all 48 layers, pinned for the model
+//! lifetime, with per-role hit, fill and eviction counters. Also the two sizing rules that leave the rest of the main
+//! tier to the learned LRU: what remains after the shared bytes and the upper bound of routed slots. No device state.
 
 use super::{Error, LAYERS, MoeWeightDescriptor, Result, RoleTraffic, SHARED_MAX_BYTES, SharedPermanentPool};
 

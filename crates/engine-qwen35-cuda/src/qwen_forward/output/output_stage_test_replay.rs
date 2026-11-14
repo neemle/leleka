@@ -1,5 +1,5 @@
-//! Methods of `OutputStage`: `test_prefix_begin_target`, `test_reset_replay_record`, `test_reset_replay_capture`, `s...
-//! Functions: `greedy`, `selected_token`, `validate_weight_owner`, `encode_activation` and 4 more.
+//! Test-only replay hooks of OutputStage (record logits of a reset or prefix replay, count compact completions) and
+//! the shared helpers of the stage: greedy pick, activation and logit encoding, weight-owner check and error mapping.
 
 use super::{
     ACTIVATION_BYTES, BindingIdentity, Dimension, EMBEDDING, Error, FiniteF32, FiniteLogits, HeadGreedySelection,

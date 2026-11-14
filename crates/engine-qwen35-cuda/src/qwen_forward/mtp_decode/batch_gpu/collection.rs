@@ -1,5 +1,6 @@
-//! Methods of `Collection`: `begin`, `finish`. Methods of `PostcommitCancellation`: `arm`, `cancelled`.
-//! Implements `Drop for Collection`, `Drop for PostcommitCancellation`.
+//! Row observation of the batched-MTP proof: a collector that records the head words, residual and state of up to
+//! three rows while a window runs, and a post-commit cancellation trigger. Both are armed for one scope and cleared
+//! on drop. Heads and state stay private; the report holds counts and predicates only (GPU tests only).
 
 use super::{
     COLLECTOR, Collection, Collector, Dimension, Error, Expected, ModelBinding, OutputStage, POSTCOMMIT_CANCEL,

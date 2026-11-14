@@ -1,5 +1,6 @@
-//! Methods of `Flow`: `step`, `warm`, `observe`, `matches_state` and 8 more. Defines `CancelledWindow`.
-//! Split out of `check_loaded` to keep its files under the line limit.
+//! Phases of the loaded batched-MTP proof: the scalar references, the candidate seed, refused windows and the
+//! cancelled T3 publication. Each phase compares the batched window with the scalar reference on the same loaded
+//! model and requires a cancelled window to leave the session state unchanged (GPU tests only).
 
 use super::{
     Chain, Collection, Error, Expected, Flow, MoeWeightCache, MtpDecoder, MtpWindowError, MtpWindowSpec,

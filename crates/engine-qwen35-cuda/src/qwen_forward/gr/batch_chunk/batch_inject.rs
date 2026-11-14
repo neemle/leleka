@@ -1,4 +1,6 @@
-//! Phases of `GrStage::inject_batch` (STRA-338 size: extract-method only).
+//! The phases of `GrStage::inject_batch`: gather the consecutive rows, run the queued T1/T2/T3 workspace path or the
+//! generic device path, and publish one `InjectedResidual` per row. The exclusive scratch lease ends before any host
+//! finite validation or publication of a row capability.
 
 use super::{
     Cell, Context, DenseWeightCache, DeviceBuffer, Error, GrBatchRow, GrBatchScope, GrRole, InjectedResidual, LayerId,

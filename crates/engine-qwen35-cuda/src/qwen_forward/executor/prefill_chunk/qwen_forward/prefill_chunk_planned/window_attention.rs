@@ -1,4 +1,4 @@
-//! STRA-338 size: the attention reads of one window of a prefill layer.
+//! The attention reads of one window of a prefill layer.
 
 use super::{
     ChunkEnv, ChunkRun, Error, GrStage, InjectedResidual, InputStage, LayerEntry, LayerId, MicroBank, QwenChunkTxn,

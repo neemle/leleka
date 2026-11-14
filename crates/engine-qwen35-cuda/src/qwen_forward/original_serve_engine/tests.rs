@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Test world of the serve engine: a scripted port (`Fake`) with an event log and a deterministic model, and the
+//! helpers that drive a request through the engine and the controller. The scenarios sit in the submodules.
 
 use super::super::original_spec_controller::{NanGuard, OriginalSpecController, SpecConfig, SpecError, SpecWindow};
 use super::super::original_spec_draft::{DraftPreparation, DraftSampling, VerifiedWindow};

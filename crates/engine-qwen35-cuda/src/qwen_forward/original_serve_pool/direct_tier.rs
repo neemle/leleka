@@ -1,5 +1,6 @@
-//! Methods of `DirectTier`: `admit_all`, `start_lookahead`, `layer_layout`, `index` and 7 more.
-//! Methods of `CpuExpertPool`: `new`, `with_path`. Implements `OriginalServePool for CpuExpertPool`.
+//! DirectTier: the direct CPU path's expert admission, i.e. opening a layer group's experts under one source fence,
+//! checking their gate/up/down spans and caching them so later groups pay nothing; and the pool constructors.
+//! Eager admission at stack open takes the first-use cost out of the first decode.
 
 use super::{
     ComputeSample, CpuExpertPool, CpuMissWorkspace, CrosscheckCounts, DirectCpuPool, DirectTier, EXPERTS, Error,

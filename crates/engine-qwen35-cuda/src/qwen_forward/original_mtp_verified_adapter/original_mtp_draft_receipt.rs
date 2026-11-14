@@ -1,5 +1,7 @@
-//! Methods of `OriginalMtpDraftReceipt`: `ids`, `probabilities`, `count`, `first_position` and 2 more.
-//! Methods of `OriginalVerifiedMtpReceipt`: `new`, `commit_origin_foreign`, `after_target_commit`.
+//! Receipts that carry a verifier window into an MTP draft: the draft receipt (ids, probabilities, first position and
+//! accepted row), the verified-window receipt before the target commit, and the published-window variant. A draft is
+//! valid only while the real target prefix still equals the commit that produced it; skipped, extra or cross-branch
+//! publication is refused before MTP capture.
 
 use super::{
     Context, Error, ModelBinding, NativeHeadSelection, OriginalCommittedMtpReceipt, OriginalDraftSession,

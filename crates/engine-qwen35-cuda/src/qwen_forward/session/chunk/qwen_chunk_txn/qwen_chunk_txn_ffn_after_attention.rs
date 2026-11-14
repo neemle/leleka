@@ -1,5 +1,5 @@
-//! Methods of `QwenChunkTxn`: `ffn_after_attention_step`, `prepare_ffn_after_attention`, `check_edge_step`, `check_e...
-//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
+//! The FFN step after an attention row: validates the row's batch proof, rolls the pending PLE, GDN and QSA history
+//! into the next priors (or the device GDN edge) and prepares the FFN injection.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::{gr::DetachedGrRead, moe_expert::PreparedMoeRow};

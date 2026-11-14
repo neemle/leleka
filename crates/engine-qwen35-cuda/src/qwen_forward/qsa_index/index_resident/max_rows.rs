@@ -1,5 +1,6 @@
-//! Methods of `QsaIndexKeyCache`: `layer_bytes`, `new`, `with_eager`, `admit_mirror` and 9 more.
-//! Functions: `max_rows`, `update`, `append_rows`, `capacity` and 2 more.
+//! Legacy device mirror of the pooled index keys (`QsaIndexKeyCache`, one entry per attention layer) and the plan
+//! that brings it from one `QsaPrior` to its successor: reload, append one pooled row, or change only the spare row.
+//! Reset, replay and speculative branches are misses. A layer's mirror is allocated on its first selection.
 
 use super::{
     BindingIdentity, BlockQuery, Cell, Context, Entry, Error, QsaIndexKeyCache, QsaPrior, QsaSelectionRequest,

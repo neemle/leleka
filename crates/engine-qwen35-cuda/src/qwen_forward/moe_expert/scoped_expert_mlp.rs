@@ -1,5 +1,6 @@
-//! Functions: `check_origin`, `swiglu_hidden`, `project_down`, `close_down_parts` and 4 more. Defines `DownProvenance`.
-//! Split out of `moe_expert` to keep its files under the line limit.
+//! Expert MLP on cached weights whose Down output is minted inside a step-local `DownScope` (Gate, Up, SwiGLU, Down).
+//! Gate, Up and hidden stay on the device as scope-owned buffers; the Down result is recorded under the scope's
+//! origin and every owner is closed after use, the primary failure winning over cleanup failures.
 
 use super::expert_matrix_projection::{MatrixDims, gate_up_dims, gate_up_prepared_format};
 use super::{

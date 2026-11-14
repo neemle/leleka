@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the expert-row collection and finite checks: completed tiles keep all rows, a late failure withholds the
+//! candidate, and a non-finite last expert output is refused while a signed zero is retained.
 
 use super::{DEVICE_PEAK, Error, FF, N, admit_budget};
 #[cfg(test)]

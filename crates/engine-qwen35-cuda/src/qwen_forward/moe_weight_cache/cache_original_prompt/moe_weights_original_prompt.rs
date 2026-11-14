@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `original_prompt_moe`, `original_prompt_parts`, `original_prompt_precheck`.
-//! Functions: `raw_weight`, `shared_formats`, `shared_weights`.
+//! Entry point of one original-prompt MoE layer on the cache: borrows the disjoint owners the layer drives (shared
+//! weights, copy ring, span state), prechecks binding and dense cache, and loads the router and shared weights raw.
+//! The layer body itself is in `prompt_layer_fns`.
 
 use super::prompt_layer_fns::{PromptIo, PromptParts, PromptWeightOwners, SpanScan, run_prompt_layer};
 use super::{

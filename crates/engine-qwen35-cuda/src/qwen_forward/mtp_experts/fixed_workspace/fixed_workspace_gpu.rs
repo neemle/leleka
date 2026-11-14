@@ -1,4 +1,6 @@
-//! GPU proof of the fixed-ABI draft MoE workspace (moved out of mtp_expert_workspace.rs; test builds only).
+//! GPU proof of the fixed-ABI draft MoE workspace (test builds only): repeated invocations over the leased buffers
+//! match the reference bit for bit, and an abort, a late non-finite value, bad input or a failed flag is refused
+//! cleanly.
 
 use super::super::mtp_expert_transport::{ExpertWeights, FixedReference, SelectedRoute, fixed_reference};
 use super::{

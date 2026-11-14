@@ -1,5 +1,6 @@
-//! Methods of `GdnChunkStart`: `prior`, `count`, `binding`, `validate_binding` and 2 more.
-//! Methods of `GdnChunkRow`: `ordinal`, `identity`, `readout_key`, `matches_readout` and 1 more.
+//! Accessors and validation of the capabilities a prefill chunk mints around the rolling GDN state: the chunk anchor,
+//! its rows, micro windows and seal, and their construction from an Original prompt transaction. Each is checked
+//! against the binding, layer extent and row cursor before the chunk accepts it.
 
 use super::{
     BindingIdentity, ChunkAttentionRow, ChunkCommit, ChunkFfnRow, Error, GdnChunkAnchor, GdnChunkMicro, GdnChunkRow,

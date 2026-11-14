@@ -1,5 +1,5 @@
-//! Functions: `exact`, `down_weights`, `scalar_weights`, `project` and 3 more.
-//! Split out of `moe_down_reuse_gpu` to keep its files under the line limit.
+//! Fixtures and exact-comparison helpers of the retained Down proof: seeded Down and scalar weight bytes, the
+//! original Down projection, retained Down outputs, and a check that an expected refusal is counted.
 
 use super::{
     Cell, Context, DenseFormat, DeviceBuffer, DownScope, DownSelection, Error, N, ProjectionKind, ProjectionSpec,

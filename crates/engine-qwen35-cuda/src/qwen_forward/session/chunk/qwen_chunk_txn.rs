@@ -1,5 +1,6 @@
-//! Groups the submodules `qwen_chunk_txn_attention_sources`, `qwen_chunk_txn_begin`, `qwen_chunk_txn_ffn_after_atten...
-//! Split out of `chunk` to keep its files under the line limit.
+//! The `QwenChunkTxn` impl family, split by phase: begin, attention sources, layer batch, micro windows and inputs,
+//! GDN micro windows, FFN after attention, rows and witnesses, finish and publish. The children share this import
+//! list.
 
 use super::{
     ActiveMicroWindow, AttentionProgress, AttentionSource, BatchProgress, ChunkAttentionRow, ChunkCommit,

@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the resident-conversation store: a disabled policy keeps the single continuation, an identical prompt may
+//! reuse the live session but not a parked one, A-B-A swaps pick the longest prefix (ties to the newest), slots and
+//! bytes bound the parked set oldest first, unusable candidates are dropped, and operator settings parse strictly.
 
 use super::{ResidentConversations, ResidentPolicy, ResumeSource};
 

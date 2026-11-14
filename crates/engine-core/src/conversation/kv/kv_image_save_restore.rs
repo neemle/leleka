@@ -1,5 +1,6 @@
-//! Methods of `Verifier`: `compare`, `failure`.
-//! Functions: `set_geometry`, `reusable_prefix`, `capture_buffer`, `capture_layer` and 5 more.
+//! Capture, validation and restore of one layer's K/V image against device memory. Capture keeps the unchanged prefix
+//! of buffers retained from an earlier restore and copies only the rest; restore refills streamed residency.
+//! Also the `Verifier` that compares device bytes with the image for the read-back check.
 
 use super::{
     ConvError, ConvResult, ConversationKv, IDX_BLOCK, KvLayer, KvPool, KvTarget, Layout, ModelGeometry, PAGE_SIZE,

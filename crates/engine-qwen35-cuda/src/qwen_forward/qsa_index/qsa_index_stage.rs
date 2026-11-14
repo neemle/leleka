@@ -1,5 +1,6 @@
-//! Methods of `QsaIndexStage`: `prepare`, `prepare_projected`, `prepare_impl`, `prepare_host_rows` and 4 more.
-//! Methods of `QsaPrep`: `layer_projection`, `project`, `project_column`, `key_stage` and 5 more. Defines `QsaPrep`.
+//! `QsaIndexStage::prepare`: the QSA preparation of one token step (query, gate, KV append, selected block ids).
+//! Projects the host rows or the native prompt row, then builds the next prior as a pending candidate that is
+//! published only at token commit. Admission checks the binding, layer, position and residual input first.
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding, Norm, Position, ProjectionSources,

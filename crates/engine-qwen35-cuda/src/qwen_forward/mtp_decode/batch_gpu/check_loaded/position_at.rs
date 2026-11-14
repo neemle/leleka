@@ -1,5 +1,5 @@
-//! Methods of `Shared`: `step`, `window`. Methods of `Flow`: `open`. Functions: `position_at`, `admit_binding`.
-//! Split out of `check_loaded` to keep its files under the line limit.
+//! Shared loan of the loaded stages for the batched-MTP proof: scalar steps, window preparation and opening a flow.
+//! Also the position helper and the host cap check for the snapshots and draft copies (GPU tests only).
 
 use super::{
     Dimension, Flow, ModelBinding, MoeWeightCache, MtpDecoder, MtpVerifiedWindow, MtpWindowError, MtpWindowSpec,
