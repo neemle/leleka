@@ -7,7 +7,6 @@ use crate::model_binding::qwen4exp_input::{
     BindingIdentity, EMBEDDING_VALUES, InputBindingError, ModelBinding, PLE_ROW_VALUES, VOCABULARY,
 };
 
-#[path = "input_hash.rs"]
 mod hash;
 use super::kar_ple_cache as kar_cache;
 
@@ -130,7 +129,6 @@ use super::gr::InjectedResidual;
 use crate::model_binding::qwen4exp_input::{GrRole, PleMatrixRole, PleWeights};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DeviceBuffer, Error as DriverError};
 use std::rc::Rc;
-#[path = "ple_transport.rs"]
 mod ple_transport;
 const PLE_HC: usize = 10240;
 const PLE_HISTORY: usize = 9 * PLE_HC;

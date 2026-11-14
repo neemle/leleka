@@ -167,7 +167,8 @@
       ],
       "desc": "leleka-engine-qwen35-cuda GR proofs",
       "match": [
-        "engine-qwen35-cuda/src/qwen_forward/gr[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/gr[a-z_]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/gr/[a-z_/]*\\.rs::"
       ]
     },
     {
@@ -178,7 +179,8 @@
       ],
       "desc": "leleka-engine-qwen35-cuda GDN proofs",
       "match": [
-        "engine-qwen35-cuda/src/qwen_forward/gdn_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/gdn_[a-z_]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/gdn/[a-z_/]*\\.rs::"
       ]
     },
     {
@@ -192,7 +194,10 @@
         "engine-qwen35-cuda/src/qwen_forward/moe_[a-z_]*\\.rs::",
         "engine-qwen35-cuda/src/qwen_forward/router_scratch_gpu\\.rs::",
         "engine-qwen35-cuda/src/qwen_forward/mtp_expert_[a-z_]*\\.rs::",
-        "engine-qwen35-cuda/src/qwen_forward/original_serve_residency_gpu\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/original_serve_residency_gpu\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/moe_[a-z_]*/[a-z_/]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/mtp_experts/[a-z_/]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/router_scratch/[a-z_/]*\\.rs::"
       ]
     },
     {
@@ -203,7 +208,8 @@
       ],
       "desc": "leleka-engine-qwen35-cuda QSA proofs",
       "match": [
-        "engine-qwen35-cuda/src/qwen_forward/qsa_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/qsa_[a-z_]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/qsa_[a-z_]*/[a-z_/]*\\.rs::"
       ]
     },
     {
@@ -214,7 +220,8 @@
       ],
       "desc": "leleka-engine-qwen35-cuda PLE proofs",
       "match": [
-        "engine-qwen35-cuda/src/qwen_forward/ple_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/ple_[a-z_]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/input/ple_transport/[a-z_/]*\\.rs::"
       ]
     },
     {
@@ -225,7 +232,8 @@
       ],
       "desc": "leleka-engine-qwen35-cuda MTP proofs",
       "match": [
-        "engine-qwen35-cuda/src/qwen_forward/mtp_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/mtp_[a-z_]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/mtp_[a-z_]*/[a-z_/]*\\.rs::"
       ]
     },
     {

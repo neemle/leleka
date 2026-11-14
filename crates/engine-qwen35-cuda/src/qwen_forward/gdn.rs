@@ -12,34 +12,24 @@ use leleka_cuda_driver::{
     Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind, ProjectionSpec,
     Q5KProjectionShape, Q6KProjectionShape,
 };
-#[path = "gdn_state.rs"]
 mod state;
 use state::GdnStateKey;
 pub(super) use state::{GdnOwner, GdnPending, GdnPrior};
-#[path = "gdn_state_mirror.rs"]
 mod mirror;
 pub(super) use mirror::{ALL_MIRROR_BYTES, GdnStateMirror};
-#[path = "gdn_input_scratch.rs"]
 mod input_scratch;
 pub(super) use input_scratch::{GdnInputLease, GdnInputScratch};
-#[path = "gdn_chain.rs"]
 mod chain;
 pub(in crate::qwen_forward) use chain::QkScratch;
 // Original default fused T1 step (STRA-169): runtime entry of the closed `GdnFusedT1` driver program.
-#[path = "gdn_chunk_device.rs"]
 pub(in crate::qwen_forward) mod chunk_device;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gdn_chunk_fused.rs"]
 mod chunk_fused;
-#[path = "gdn_chunk_producer.rs"]
 pub(in crate::qwen_forward) mod chunk_producer;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gdn_fused_t1_step.rs"]
 mod fused_t1_step;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gdn_prefill_batch.rs"]
 pub(in crate::qwen_forward) mod prefill_batch;
-#[path = "gdn_verification.rs"]
 pub(in crate::qwen_forward) mod verification;
 const WIDTH: usize = 128;
 const KEY_HEADS: usize = 16;
@@ -62,7 +52,6 @@ pub(super) struct GdnReady {
 pub(crate) struct GdnStage;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gdn_input_scratch_gpu.rs"]
 mod input_scratch_gpu_tests;
 static POOL_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 #[cfg(test)]
@@ -211,12 +200,10 @@ mod tests {
 pub(crate) use chunk_device::numeric_gpu::run_gdn_chunk_numeric;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gdn_four_borrow_gpu.rs"]
 mod four_borrow_gpu;
 
 // Physical Original prompt output retains the same affine arena lease.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gdn_prompt_device.rs"]
 mod prompt_device;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use prompt_device::{PromptLayer, PromptProgram, PromptSource};

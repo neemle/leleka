@@ -40,7 +40,6 @@ struct SparseArchive {
 mod win_archive;
 
 #[cfg(all(test, target_os = "linux"))]
-#[path = "qwen4exp_inherited_kar_gpu.rs"]
 mod inherited_kar_tests;
 
 #[derive(Clone, Copy)]

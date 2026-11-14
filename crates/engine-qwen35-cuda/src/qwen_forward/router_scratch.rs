@@ -255,5 +255,4 @@ impl RouterLease<'_, '_> {
 }
 
 #[cfg(test)]
-#[path = "router_scratch_gpu.rs"]
 mod gpu;

@@ -6,9 +6,6 @@ use super::{
     Stage, StepCaches, StepCoreResult, StepPurpose, StepRequest, TargetStepProduct, TokenId,
 };
 
-#[path = "qwen_forward/qwen_forward_reset.rs"]
 mod qwen_forward_reset;
-#[path = "qwen_forward/forward_step_body.rs"]
 mod forward_step_body;
-#[path = "qwen_forward/step_entries.rs"]
 mod step_entries;

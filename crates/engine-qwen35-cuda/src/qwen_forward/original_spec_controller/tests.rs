@@ -267,9 +267,6 @@ fn guarded(guard: NanGuard, max_new: usize) -> (Fake, OriginalSpecController, Ve
     (e, c, p)
 }
 
-#[path = "tests/adaptation_join_failure_is_reported.rs"]
 mod adaptation_join_failure_is_reported;
-#[path = "tests/config_rejects_out_of_range.rs"]
 mod config_rejects_out_of_range;
-#[path = "tests/non_finite_window.rs"]
 mod non_finite_window;
