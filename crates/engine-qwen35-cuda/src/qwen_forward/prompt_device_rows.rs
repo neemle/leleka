@@ -72,7 +72,6 @@ pub(in crate::qwen_forward) struct PromptPleHistory<'ctx> {
     completed_rows: Option<usize>,
 }
 
-#[path = "original_mtp_prefill.rs"]
 mod mtp_prefill;
 pub(in crate::qwen_forward) use mtp_prefill::{
     DraftKvRequest, FinalPromptSources, OriginalDraftKvPending, OriginalPromptDraftOutcome,

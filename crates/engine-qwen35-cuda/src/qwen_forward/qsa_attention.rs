@@ -70,11 +70,9 @@ mod tests {
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "qsa_attention_reuse_gpu.rs"]
 mod retained_gpu_tests;
 
 // Separately selected factory/decoder; original None/default bodies stay exact.
-#[path = "qsa_attention_scratch.rs"]
 pub(in crate::qwen_forward) mod attention_scratch;
 
 // Native prompt products originate only in the whole completed index/KV/MMA

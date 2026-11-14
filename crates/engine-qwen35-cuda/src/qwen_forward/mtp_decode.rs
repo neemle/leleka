@@ -39,7 +39,6 @@ pub(crate) struct MtpDecoder {
     kv_prefill: Option<mtp::MtpKvPrefill>,
     kv_prefill_host_charge: usize,
 }
-#[path = "mtp_decode_chunk.rs"]
 mod chunk;
 pub(in crate::qwen_forward) use chunk::ReadyMtpChunk;
 
@@ -177,7 +176,6 @@ mod batched_caller_tests {
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "mtp_decoder_batch_gpu.rs"]
 pub(in crate::qwen_forward) mod batch_gpu;
 
 mod mtp_window_spec;

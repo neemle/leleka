@@ -7,7 +7,6 @@ use super::{
     SharedWeightsRequest, binding_error, oldest_weight,
 };
 
-#[path = "moe_cache_lru_updates/shared_keys.rs"]
 pub(super) mod shared_keys;
 use shared_keys::{raw_shared_buffers, shared_descriptors};
 

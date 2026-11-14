@@ -8,7 +8,6 @@ use leleka_cuda_driver::{
     OriginalNativeHeadRows,
 };
 use std::rc::Rc;
-#[path = "output_native_history.rs"]
 mod history;
 pub(in crate::qwen_forward) use history::{HeadSamplerChoice, OriginalNativePenaltyHistory, SamplingWindow};
 /// The exact `NativeHead::weights()` allocation borrowed by the original MTP

@@ -7,7 +7,6 @@ use super::{
     driver_error,
 };
 
-#[path = "moe_cache_main_entry_routed_source/fill_fns.rs"]
 pub(super) mod fill_fns;
 use fill_fns::Room;
 

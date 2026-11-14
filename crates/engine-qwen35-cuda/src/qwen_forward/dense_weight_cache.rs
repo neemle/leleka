@@ -29,7 +29,6 @@ use std::{
 const RESERVE: usize = 128 * 1024 * 1024;
 // Verifier-window GR/PLE and QSA weight bindings over this cache's own allocations.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "dense_original_verify.rs"]
 mod original_verify_weights;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct DenseCacheCounters {

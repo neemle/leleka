@@ -89,10 +89,8 @@ pub(crate) struct GrStage;
 mod tests;
 
 #[cfg(test)]
-#[path = "gr_residual_reuse_gpu.rs"]
 mod gr_residual_reuse_gpu;
 
-#[path = "gr_batch_chunk.rs"]
 mod batch_chunk;
 pub(in crate::qwen_forward) use batch_chunk::GrBatchRow;
 pub(in crate::qwen_forward) use batch_chunk::GrMicroAttentionBlock as GrMicroBlock;
@@ -100,11 +98,9 @@ pub(in crate::qwen_forward) use batch_chunk::{
     GrMicroAttention, GrMicroAttentionBank, GrMicroAttentionBlock, GrMicroInput, MicroBlockRequest,
 };
 
-#[path = "gr_attention_chunk.rs"]
 mod attention_chunk;
 pub(in crate::qwen_forward) use attention_chunk::DetachedGrRead;
 
-#[path = "gr_retained_handoff.rs"]
 mod retained_handoff;
 pub(in crate::qwen_forward) use retained_handoff::AttentionBlockOutput;
 
