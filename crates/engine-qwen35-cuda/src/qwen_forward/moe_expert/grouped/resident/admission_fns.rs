@@ -1,4 +1,4 @@
-//! Support and descriptor admission of one MMQ chunk (STRA-338 size: extract-method only).
+//! Support and descriptor admission of one MMQ chunk.
 
 use super::{
     ChunkFfnRow, Error, K, LayerId, ModelBinding, MoeExpertSelection, MoeMatrixKind, MoeMatrixRole, QwenChunkTxn,

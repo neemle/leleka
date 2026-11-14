@@ -1,5 +1,5 @@
-//! Functions: `checked_reader`, `copy_exact`, `copy_exact_reporting`, `copy_buffer` and 1 more.
-//! Split out of `private_copy` to keep its files under the line limit.
+//! Reading side of the private copy: a checked reader over the frozen inode and `copy_exact`, which copies exactly the
+//! pinned byte count and refuses a source that holds more.
 
 use super::{COPY_BUFFER, InputBindingError, InputResult, IoPhase, LoadPhase, Read, Write, input_failure, report_io};
 #[cfg(not(target_os = "linux"))]

@@ -1,5 +1,5 @@
-//! Implements `Write for BrokenSink`.
-//! Functions: `diagnostic_cases`, `assert_kar_diagnostic_redacts`, `assert_input_diagnostic_survives_broken_sink`, `...
+//! Pins the PLE profile: its numbers match the independent conversion receipts, the partitions cover the rows exactly,
+//! and load diagnostics redact their causes yet keep the typed failure even when the diagnostic sink is broken.
 
 use super::{
     InputBindingError, KarError, LoadPhase, NATIVE_DIGESTS, PLE_ROWS, error, input_diagnostic, kar_diagnostic,

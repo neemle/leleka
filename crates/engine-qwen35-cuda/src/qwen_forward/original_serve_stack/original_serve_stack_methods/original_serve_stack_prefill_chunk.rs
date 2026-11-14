@@ -15,7 +15,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         &mut self,
         source: &Rc<OriginalPromptInput>,
         count: usize,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         let mut chunk = PromptChunk {
             binding: self.binding,

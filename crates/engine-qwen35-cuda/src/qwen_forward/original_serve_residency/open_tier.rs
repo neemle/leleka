@@ -140,7 +140,7 @@ pub(super) fn pin_resident_complement(
     let room = crate::memory_governor::complement_room(available);
     let budget = ((budget_gib * GIB) as u64).min(room);
     let ranked = ranked_complement(cache, profile);
-    let started = std::time::Instant::now();
+    let started = leleka_obs::time::Clock::now(&leleka_obs::time::SystemClock);
     match bank.pin_resident(&ranked, budget) {
         Ok((held, bytes)) => eprintln!(
             "leleka-serve: resident RAM budget {:.2} GiB (asked {budget_gib:.2}, {:.2} GiB available): \

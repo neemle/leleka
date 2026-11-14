@@ -1,4 +1,4 @@
-//! The adaptive prompt layer walk over staged and resident experts (STRA-338 size: extract-method only).
+//! The adaptive prompt layer walk over staged and resident experts.
 
 use super::{
     ChunkFfnRow, Context, DeviceBuffer, Error, LayerId, ModelBinding, MoeExpertSelection, MoeMatrixRole,

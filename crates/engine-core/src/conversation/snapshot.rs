@@ -241,11 +241,11 @@ fn begin_capture(
 }
 
 /// Capture the K/V of every layer, then the draft's; returns the bytes the retained storage let it skip.
-fn capture_kv(
+fn capture_kv<M: StateMemory + ?Sized>(
     captured: &mut SavedConversation,
     view: &ConversationView<'_>,
     session: SnapshotSession<'_>,
-    mem: &mut dyn StateMemory,
+    mem: &mut M,
     unchanged: i64,
 ) -> ConvResult<usize> {
     let SnapshotSession { ss, g, draft } = session;
@@ -270,10 +270,10 @@ fn capture_kv(
 /// Builds into a new object so a failure cannot publish a partial snapshot.
 /// `reuse` is consumed, including on failure. The caller admits the estimate
 /// first; the active session is never modified by capture.
-pub fn snapshot_save(
+pub fn snapshot_save<M: StateMemory + ?Sized>(
     view: &ConversationView<'_>,
     session: SnapshotSession<'_>,
-    mem: &mut dyn StateMemory,
+    mem: &mut M,
     reuse: ConversationKvReuse,
     reused_bytes: Option<&mut usize>,
 ) -> ConvResult<SavedConversation> {
@@ -335,12 +335,12 @@ pub fn snapshot_validate(
 
 // Restore a whole image. Invalid images are rejected before any device
 /// write; a transfer failure may leave partial state.
-pub fn snapshot_restore(
+pub fn snapshot_restore<M: StateMemory + ?Sized>(
     image: &SavedConversation,
     ss: &SessionSpec,
     g: &ModelGeometry,
     draft: &QsaDesc,
-    mem: &mut dyn StateMemory,
+    mem: &mut M,
 ) -> RestoreOutcome {
     if let Err(e) = snapshot_validate(image, ss, g, draft) {
         return RestoreOutcome::Invalid(e.0);
@@ -349,7 +349,7 @@ pub fn snapshot_restore(
         return RestoreOutcome::TransferFailed(e.0);
     }
     let upto = image.live.ids.len() as i64;
-    let restore = |mem: &mut dyn StateMemory| -> ConvResult<()> {
+    let restore = |mem: &mut M| -> ConvResult<()> {
         for j in 0..ss.owned_qsa() {
             let st = ss.owned(j).ok_or_else(|| ConvError("conversation snapshot: missing QSA state".into()))?;
             kv_restore(&image.kv[j], KvTarget { layer: KvLayer::Main(j), st, g, upto, has_index_rows: true }, mem)?;

@@ -93,14 +93,14 @@ pub(in crate::qwen_forward) trait RequestOwners {
         &mut self,
         request: &ServeRequest,
         resume: usize,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> Result<(), SpecError>;
     /// Run the verified-window decode of the request; `emit` receives each committed round.
     fn decode(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<(), Error>,
-        cancel: &mut dyn FnMut() -> bool,
+        emit: &mut impl FnMut(&[i32]) -> Result<(), Error>,
+        cancel: &mut impl FnMut() -> bool,
     ) -> Result<ServeOutcome, SpecError>;
     /// The request that `resume` placed is over (`Ok`, or how it ended); the conversation bookkeeping for the
     /// next one.
@@ -186,8 +186,8 @@ pub(in crate::qwen_forward) fn run_request<O: RequestOwners>(
     owners: &mut O,
     request: &ServeRequest,
     max_context: i64,
-    emit: &mut dyn FnMut(&[i32]) -> Result<(), Error>,
-    cancel: &mut dyn FnMut() -> bool,
+    emit: &mut impl FnMut(&[i32]) -> Result<(), Error>,
+    cancel: &mut impl FnMut() -> bool,
 ) -> Result<ServeOutcome, ServeError> {
     // sized closures over the caller's trait objects: the core is generic, so no trait object is added to the lifecycle
     let mut emit = |tokens: &[i32]| emit(tokens);

@@ -1,5 +1,5 @@
-//! Methods of `KarRowPacket`: `payload`, `partition`. Methods of `KarRowReader`: `read_rows`.
-//! Functions: `open_archive_reader`, `load_pinned_inherited_archive`, `log_startup_read`, `load_pinned_inherited_arc...
+//! Loads the verified PLE artifact from the inherited archive: the read handle, the startup log line of what was read,
+//! and the row packets and readers the PLE cache takes its rows from. Windows keeps only the file-backed form.
 
 use super::{
     BindingIdentity, File, InheritedKarArchive, InputBindingError, InputResult, KarError, KarPleBinding, KarRowPacket,

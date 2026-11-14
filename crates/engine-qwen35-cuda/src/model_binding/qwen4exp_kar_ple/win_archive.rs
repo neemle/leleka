@@ -1,5 +1,5 @@
-//! Functions: `io_error`, `open_regular`, `open_read_only_archive`, `check_len` and 3 more.
-//! Split out of `qwen4exp_kar_ple` to keep its files under the line limit.
+//! Windows form of the inherited archive: a regular file opened with a sharing mode that keeps writers out, a length
+//! check, independent positional reopens and the provenance digest check.
 
 use super::{InputBindingError, InputResult};
 use std::{

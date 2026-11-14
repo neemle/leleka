@@ -41,7 +41,9 @@ impl Drop for OriginalPromptPending<'_, '_, '_> {
     }
 }
 impl OriginalPromptHooks for NoPromptHooks {}
-impl crate::backend::original_prompt::PromptRunner for OriginalPromptComposer<'_, '_, '_> {
+impl<C: FnMut() -> bool, H: OriginalPromptHooks + ?Sized> crate::backend::original_prompt::PromptRunner
+    for OriginalPromptComposer<'_, '_, '_, C, H>
+{
     type Error = Error;
     fn cancelled(&mut self) -> bool {
         (self.cancel)()
@@ -75,10 +77,10 @@ impl crate::backend::original_prompt::PromptRunner for OriginalPromptComposer<'_
 }
 /// Runs `plan` to its final seed through `composer`. `admitted_capacity` is the capacity the executor, arena and cache
 /// were built for. Cancellation maps to the same refusal `forward` returns when its draft recording is cancelled.
-pub(in crate::qwen_forward) fn run_original_prompt(
+pub(in crate::qwen_forward) fn run_original_prompt<C: FnMut() -> bool, H: OriginalPromptHooks + ?Sized>(
     plan: crate::backend::original_prompt::PromptPlan<'_>,
     admitted_capacity: usize,
-    composer: &mut OriginalPromptComposer<'_, '_, '_>,
+    composer: &mut OriginalPromptComposer<'_, '_, '_, C, H>,
 ) -> Result<crate::backend::original_prompt::DriveSummary> {
     use crate::backend::original_prompt::{DriveError, drive};
     drive(plan, admitted_capacity, composer).map_err(|e| match e {

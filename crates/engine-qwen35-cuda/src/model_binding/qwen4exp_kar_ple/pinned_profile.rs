@@ -1,5 +1,5 @@
-//! Methods of `InheritedKarArchive`: `expert_capture_observation`.
-//! Functions: `pinned_profile`, `pinned_parts`, `pinned_profile_spec`, `load_pinned_archive` and 3 more.
+//! The pinned KAR PLE profile: the conversion receipts it expects, the partition of the rows, and the verification of
+//! the archive against them. Linux freezes a private inode before inspection; other platforms refuse the path form.
 
 use super::{
     ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, KarPlePartProvenance, KarPleProfile,

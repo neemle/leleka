@@ -244,6 +244,11 @@ fn capture_json(
     )
 }
 
+/// Token ids as the comma-separated line of the capture file.
+fn join_ids<T: std::fmt::Display>(ids: &[T]) -> String {
+    ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")
+}
+
 /// The prompt ids and the generated ids of one request, as the capture records them.
 #[derive(Clone, Copy)]
 pub(super) struct CapturedIds<'a> {
@@ -265,9 +270,8 @@ pub(super) fn capture_request(
     let CapturedIds { prompt, generated } = ids;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let index = NEXT.fetch_add(1, Ordering::Relaxed);
-    let join = |ids: &mut dyn Iterator<Item = i64>| ids.map(|t| t.to_string()).collect::<Vec<_>>().join(",");
-    let prompt_line = join(&mut prompt.iter().map(|&t| i64::from(t)));
-    let generated_line = join(&mut generated.iter().map(|&t| i64::from(t)));
+    let prompt_line = join_ids(prompt);
+    let generated_line = join_ids(generated);
     let lines = (prompt_line.as_str(), generated_line.as_str());
     let json = capture_json(index, request, lines, (rounds, reused, prompt.len(), generated.len()));
     if std::fs::create_dir_all(dir).is_err() {

@@ -22,8 +22,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     pub(in super::super) fn decode_phase(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<()>,
-        cancel: &mut dyn FnMut() -> bool,
+        emit: &mut impl FnMut(&[i32]) -> Result<()>,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let (sampling, staged) = self.decode_stage(request)?;
         let mut view = self.decode_view(&staged.shared);

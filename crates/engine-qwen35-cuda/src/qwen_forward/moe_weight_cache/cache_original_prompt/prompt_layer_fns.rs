@@ -1,4 +1,4 @@
-//! One original-prompt MoE layer: expert spans, copy ring and finish (STRA-338 size: extract-method only).
+//! One original-prompt MoE layer: expert spans, copy ring and finish.
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, GdnNativeFormat, LayerId, ModelBinding, MoeExpertWeights,

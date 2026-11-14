@@ -1,5 +1,5 @@
-//! Methods of `OwnedCopy`: `create`, `created`, `writer`, `detach` and 2 more. Implements `Drop for OwnedCopy`.
-//! Functions: `inode`, `diagnostic`, `report_io`, `phase_error` and 8 more.
+//! The private copy of a source file as an owned inode: create, write, seal, reopen read-only and detach, with the
+//! checks that the sealed inode is the one this owner created and that no name refers to it any more.
 
 use super::{
     File, Inode, InputBindingError, InputResult, IoPhase, LoadPhase, Metadata, MetadataExt, OpenOptions,

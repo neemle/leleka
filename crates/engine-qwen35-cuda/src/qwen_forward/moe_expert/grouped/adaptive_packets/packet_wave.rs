@@ -1,4 +1,4 @@
-//! GPU queue and CPU miss batches of one adaptive packet wave (STRA-338 size: extract-method only).
+//! GPU queue and CPU miss batches of one adaptive packet wave.
 
 use super::super::adaptive::{miss_batch_end, prepare_cpu_jobs, source_keys};
 use super::super::packet_run_project_group_direct::DirectRun;

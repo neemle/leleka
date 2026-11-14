@@ -33,8 +33,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     pub(crate) fn serve(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<()>,
-        cancel: &mut dyn FnMut() -> bool,
+        emit: &mut impl FnMut(&[i32]) -> Result<()>,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, ServeError> {
         self.apply_memory_directive();
         self.state.marks = TtftMarks::start(&self.config.clock);

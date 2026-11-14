@@ -1,5 +1,5 @@
-//! Defines `Inode`, `IoPhase`, `OwnedCopy`.
-//! Split out of `qwen4exp_kar_ple` to keep its files under the line limit.
+//! Types of the private copy: the inode identity, the I/O phase a failure is reported against, and `OwnedCopy`, the
+//! handle that removes its file when dropped. The operations are in `inode` and `checked_reader`.
 
 use super::{InputBindingError, InputResult, LoadPhase, input_failure};
 #[cfg(target_os = "linux")]

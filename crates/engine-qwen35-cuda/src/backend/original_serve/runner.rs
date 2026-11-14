@@ -1,5 +1,5 @@
-//! Defines `GpuProbe`, `Run`.
-//! Split out of `original_serve` to keep its files under the line limit.
+//! The state of the Original owner loop: `Run` (everything `serve_load` hands the loop once the context exists) and the
+//! GPU telemetry probe port the host injects. The loop's steps live in the `runner/` files.
 
 use super::super::{
     ActiveGuard, BackendError, Command, DeferredTail, ErrorCode, FinishReason, GENERATION_TIMEOUT, GenerationEvent,

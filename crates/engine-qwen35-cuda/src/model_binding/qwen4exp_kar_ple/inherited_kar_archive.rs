@@ -1,5 +1,5 @@
-//! Methods of `InheritedKarArchive`: `open`, `open_sparse`, `open_sparse`, `sparse_extents` and 7 more.
-//! Functions: `open_sealed_archive_fd`, `open_read_only_archive`, `check_read_only_archive`, `reopen_read_only_archi...
+//! The KAR PLE archive handed down by the parent process: a sealed memfd, a sparse extent map or an ordinary read-only
+//! file. Opening it checks the kind, length, links, owner and permission bits; readers are independent reopens of it.
 
 use super::{
     ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, PINNED_ARCHIVE_BYTES, PROVENANCE_DIGEST,

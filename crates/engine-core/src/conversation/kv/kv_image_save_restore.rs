@@ -91,11 +91,11 @@ fn capture_layer(
 /// only for storage retained from an image actually restored into this
 /// session, bounded by every subsequent rewrite: equal token IDs alone do not
 /// establish that its K/V bytes are unchanged.
-pub fn kv_save(
+pub fn kv_save<M: StateMemory + ?Sized>(
     image: &mut ConversationKv,
     target: KvTarget<'_>,
     unchanged_tokens: i64,
-    mem: &mut dyn StateMemory,
+    mem: &mut M,
     reused_bytes: Option<&mut usize>,
 ) -> ConvResult<()> {
     let KvTarget { layer, st, g, upto, has_index_rows: index } = target;
@@ -159,7 +159,7 @@ fn restore_buffer(
 
 /// Write the image into the layer; refills streamed residency afterwards.
 /// The caller synchronises the device before and after the whole session.
-pub fn kv_restore(image: &ConversationKv, target: KvTarget<'_>, mem: &mut dyn StateMemory) -> ConvResult<()> {
+pub fn kv_restore<M: StateMemory + ?Sized>(image: &ConversationKv, target: KvTarget<'_>, mem: &mut M) -> ConvResult<()> {
     let KvTarget { layer, st, g, upto, has_index_rows: index } = target;
     kv_validate(image, st, g, upto, index)?;
     for (buffer, pool) in image.buffers().into_iter().zip(KvPool::ALL) {
@@ -180,7 +180,7 @@ pub fn kv_restore(image: &ConversationKv, target: KvTarget<'_>, mem: &mut dyn St
     Ok(())
 }
 
-impl Verifier<'_> {
+impl<M: StateMemory + ?Sized> Verifier<'_, M> {
     /// Compare device bytes at `base + ..` with `expected`, chunked through a
     /// 64 KiB workspace; optionally fold them into the fingerprint.
     pub(super) fn compare(&mut self, loc: StateRegion, base: usize, expected: &[u8], include_hash: bool) -> bool {

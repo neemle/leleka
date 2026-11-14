@@ -1,5 +1,5 @@
-//! Functions: `read_expert_rows`, `read_expert_row`, `row_range`, `allocate` and 3 more.
-//! Split out of `mtp` to keep its files under the line limit.
+//! Reads the rows of one MTP expert matrix from the pinned pack: range arithmetic, positional reads on the frozen copy,
+//! the interleave of the Q2 codes and scales, and the finiteness check of what was read.
 
 #[cfg(not(target_os = "linux"))]
 use super::backing;

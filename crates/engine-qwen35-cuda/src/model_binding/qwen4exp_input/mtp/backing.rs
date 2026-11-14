@@ -1,5 +1,5 @@
-//! Methods of `OwnedCopy`: `create`, `writer`, `owns_directory`, `owns_file` and 1 more.
-//! Implements `Drop for OwnedCopy`. Functions: `inode`, `regular`, `root`, `copy_exact` and 8 more.
+//! Linux and macOS test-build backing of the MTP pack: the pinned file is copied into a private, sealed, unlinked inode
+//! (`OwnedCopy`) that the verifier reads, so a writer of the source can no longer change what was verified.
 
 #[cfg(test)]
 use super::{EXPERT_BLOB, MtpExpertMatrix, MtpKind, read_exact_range, read_expert_rows};

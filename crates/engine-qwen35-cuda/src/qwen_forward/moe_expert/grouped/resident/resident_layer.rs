@@ -1,4 +1,4 @@
-//! The resident MMQ chunk execution (STRA-338 size: extract-method only).
+//! The resident MMQ chunk execution.
 
 use super::{
     BoundExpert, Cell, ChunkFfnRow, Context, DEVICE_PEAK, DeviceBuffer, DownScope, Error, ExpertReady, K, LayerId,

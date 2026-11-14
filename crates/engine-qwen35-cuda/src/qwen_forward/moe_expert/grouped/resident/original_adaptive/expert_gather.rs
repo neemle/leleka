@@ -1,4 +1,4 @@
-//! Gather of one expert's matrices into the admitted bank (STRA-338 size: extract-method only).
+//! Gather of one expert's matrices into the admitted bank.
 
 use super::layer_walk::{ExpertGroup, Walk, WalkOwners};
 use super::{

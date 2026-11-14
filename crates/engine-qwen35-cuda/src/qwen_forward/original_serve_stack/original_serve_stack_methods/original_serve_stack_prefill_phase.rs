@@ -20,7 +20,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         &mut self,
         request: &ServeRequest,
         resume: usize,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         let seeding = self.begin_prefill()?;
         let p = profile::span("prefill.read");
@@ -162,7 +162,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         &mut self,
         request: &ServeRequest,
         resume: usize,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         let binding: &ModelBinding = self.binding;
         let n = request.prompt.len();
@@ -255,7 +255,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         request: &ServeRequest,
         source: &Rc<OriginalPromptInput>,
         action: crate::backend::original_prompt::PromptAction,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<std::ops::ControlFlow<()>, SpecError> {
         trace_action(&action);
         if action.path == PromptPath::FinalSeed {
