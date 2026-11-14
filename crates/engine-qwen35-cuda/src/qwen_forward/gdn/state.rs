@@ -1,7 +1,7 @@
 //! Immutable, owner-bound recurrent candidates. Session is the sole publisher.
 use super::super::contract::{Error, LayerId, Position, Result, TokenLayer};
 use super::{HISTORY_ELEMENTS, STATE_ELEMENTS, validate_values};
-use crate::model_binding::qwen4exp_input::BindingIdentity;
+use crate::model_binding::weight_binding::BindingIdentity;
 use std::rc::{Rc, Weak};
 
 #[derive(Clone)]

@@ -249,7 +249,7 @@ impl<'ctx> QsaAttentionLease<'_, '_, 'ctx> {
         &'a mut self,
         binding: &ModelBinding,
         context: &Context<'_>,
-        weights: &crate::model_binding::qwen4exp_input::QsaWeights,
+        weights: &crate::model_binding::weight_binding::QsaWeights,
     ) -> Result<(&'a DeviceBuffer<'ctx>, &'a mut DeviceBuffer<'ctx>)> {
         self.validate(binding, context)?;
         if !std::ptr::eq(weights, self.prepared.weights()) || weights.layer() != self.identity.layer().get() {

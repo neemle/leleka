@@ -4,7 +4,7 @@ use super::{
     DenseWeightCache, Dimension, Error, KarPleCache, ModelBinding, MoeWeightCache, MtpDecoder, MtpWindowError,
     MtpWindowSpec, OutputStage, Position, QwenForward, QwenSession, Result, TargetStepProduct, TokenId, mtp,
 };
-use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
+use crate::model_binding::kar_ple_source::InheritedKarArchive;
 use crate::qwen_forward::contract::Stage;
 use crate::qwen_forward::session::ResetReplaySnapshot;
 use leleka_cuda_driver::Driver;

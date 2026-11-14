@@ -137,7 +137,7 @@ impl<'ctx> DownScope<'ctx> {
     /// admit the destination to the original ordered packet consumer.
     pub(in super::super) fn upload_cpu_completed_row(
         &self,
-        binding: &crate::model_binding::qwen4exp_input::ModelBinding,
+        binding: &crate::model_binding::weight_binding::ModelBinding,
         selection: DownSelection,
         completed: CompletedCpuRow<'_>,
     ) -> Result<RetainedDown<'ctx>> {
@@ -323,8 +323,8 @@ fn check_grouped_selections(selections: &[DownSelection]) -> Result<()> {
 }
 
 fn completed_row_source<'a>(
-    binding: &crate::model_binding::qwen4exp_input::ModelBinding,
-    keys: &[crate::model_binding::qwen4exp_input::MoeWeightDescriptor; 3],
+    binding: &crate::model_binding::weight_binding::ModelBinding,
+    keys: &[crate::model_binding::weight_binding::MoeWeightDescriptor; 3],
     selection: DownSelection,
     completed: &'a super::super::super::cpu_expert_miss::CpuMissRows,
     row: usize,

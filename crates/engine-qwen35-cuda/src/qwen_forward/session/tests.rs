@@ -5,7 +5,7 @@ use super::{
     Error, GdnOwner, GdnPending, GdnPrior, InputReady, LayerId, PleOwner, PlePending, PlePrior, Position,
     QsaIndexPrior, QsaOwner, QwenSession, Rc, Stage, TokenId, TokenLayer,
 };
-use crate::model_binding::qwen4exp_input::BindingIdentity;
+use crate::model_binding::weight_binding::BindingIdentity;
 use crate::qwen_forward::contract::Dimension;
 
 fn token(value: u64) -> TokenId {

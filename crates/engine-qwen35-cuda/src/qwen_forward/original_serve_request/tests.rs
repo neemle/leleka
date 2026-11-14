@@ -57,7 +57,7 @@ impl RequestOwners for Fake {
         self.fresh = false;
         Some(resume)
     }
-    fn prefill(&mut self, _: &ServeRequest, resume: usize, cancel: &mut dyn FnMut() -> bool) -> Result<(), SpecError> {
+    fn prefill(&mut self, _: &ServeRequest, resume: usize, cancel: &mut impl FnMut() -> bool) -> Result<(), SpecError> {
         self.log.push("prefill");
         self.prefilled_from = Some(resume);
         self.fresh = false;
@@ -72,8 +72,8 @@ impl RequestOwners for Fake {
     fn decode(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<(), Error>,
-        _: &mut dyn FnMut() -> bool,
+        emit: &mut impl FnMut(&[i32]) -> Result<(), Error>,
+        _: &mut impl FnMut() -> bool,
     ) -> Result<ServeOutcome, SpecError> {
         self.log.push("decode");
         if let Some(error) = self.decode {

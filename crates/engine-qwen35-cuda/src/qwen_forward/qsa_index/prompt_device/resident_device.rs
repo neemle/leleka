@@ -131,4 +131,4 @@ mod resident_qsa_completed;
 pub(in crate::qwen_forward) use resident_qsa_completed::ResidentSealOwners;
 mod resident_qsa_layer;
 mod resident_qsa_prior;
-mod resident_qsa_span_export_and_seal;
+mod span_transfer;

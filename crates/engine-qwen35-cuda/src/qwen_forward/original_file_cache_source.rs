@@ -4,7 +4,7 @@ use super::{
     contract::{Error, Result},
     original_cache_startup::OriginalRankedExperts,
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding};
 use leleka_cuda_driver::{
     Context, OriginalExpertCache, OriginalExpertStager, OriginalFileExpertBlob, OriginalStagerOptions,
 };

@@ -1,4 +1,4 @@
-//! Gather of one expert's matrices into the admitted bank (STRA-338 size: extract-method only).
+//! Gather of one expert's matrices into the admitted bank.
 
 use super::layer_walk::{ExpertGroup, Walk, WalkOwners};
 use super::{
@@ -41,7 +41,7 @@ impl<'ctx> Walk<'_, '_, 'ctx> {
 
     fn gather_source<F: FnMut() -> bool>(
         &self,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'_, '_>,
         gathered: GatheredExpert<'_>,
         owners: &mut WalkOwners<'_, '_, 'ctx, '_, '_, F>,
     ) -> Result<()> {
@@ -53,7 +53,7 @@ impl<'ctx> Walk<'_, '_, 'ctx> {
         let consume =
             |raw: [&DeviceBuffer<'ctx>; 3],
              health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
-             source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>| {
+             source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'_, '_>| {
                 self.stage_gathered(activation, formats, raw, &mut observed_cancel)?;
                 self.confirm_gather(health, source, &mut observed_cancel, pairs)
             };
@@ -86,7 +86,7 @@ impl<'ctx> Walk<'_, '_, 'ctx> {
     fn confirm_gather(
         &self,
         health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'_, '_>,
         observed_cancel: &mut impl FnMut() -> bool,
         pairs: &[Pair],
     ) -> Result<()> {
@@ -124,7 +124,7 @@ pub(super) fn gather_layouts(binding: &ModelBinding, row: &ChunkFfnRow, first: &
 
 /// Every grouped member must name the expected whole expert triplet.
 pub(super) fn check_expert_keys(
-    source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+    source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'_, '_>,
     keys: &[MoeWeightDescriptor; 3],
     members: usize,
 ) -> Result<()> {

@@ -8,7 +8,7 @@ use super::{
     Workspace, allocate, chain, download, driver_error, validate_values,
 };
 
-mod verified_row_compute_and_lease;
-pub(in super::super) use verified_row_compute_and_lease::compute_row;
+mod verified_row;
+pub(in super::super) use verified_row::compute_row;
 mod workspace;
 mod workspace_replay;

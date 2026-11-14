@@ -2,7 +2,7 @@
 //! The current target prefix remains unchanged until joint publication.
 //! No checkpoint rewind, target position mutation, or prediction is fabricated.
 use super::{Error, MtpSession, Rc, Result, TargetStepOrigin};
-use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::model_binding::weight_binding::ModelBinding;
 use crate::qwen_forward::{
     contract::Position,
     session::{QwenSession, chunk::QwenChunkTxn},
@@ -24,7 +24,7 @@ struct ValidatedWarmEnd(u64);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model_binding::qwen4exp_input::BindingIdentity;
+    use crate::model_binding::weight_binding::BindingIdentity;
     use crate::qwen_forward::{
         contract::{Dimension, TokenId},
         mtp::MtpFrame,
@@ -174,7 +174,7 @@ mod tests {
 /// Immutable numerical observation only; never a checkpoint/restore/source.
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) struct MtpChunkNumericSnapshot {
-    binding: crate::model_binding::qwen4exp_input::BindingIdentity,
+    binding: crate::model_binding::weight_binding::BindingIdentity,
     next_position: u64,
     cells: Rc<Vec<Rc<super::CellPair>>>,
     residual: Option<Rc<Box<[f32]>>>,
@@ -184,7 +184,7 @@ pub(in crate::qwen_forward) struct MtpChunkNumericSnapshot {
 mod branch_refusal {
     use super::super::{Cell, DenseKv};
     use super::*;
-    use crate::model_binding::qwen4exp_input::BindingIdentity;
+    use crate::model_binding::weight_binding::BindingIdentity;
     #[test]
     fn chunk_stale_target_generation_refuses_even_at_same_numeric_start() {
         let binding = BindingIdentity::test_identity();

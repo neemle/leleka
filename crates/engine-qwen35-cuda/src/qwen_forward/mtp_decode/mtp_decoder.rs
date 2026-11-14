@@ -13,5 +13,5 @@ use super::{
 
 mod batched_window;
 mod batched_window_plan;
-mod draft_warm_and_window;
+mod decoder_entry;
 mod scalar_window;

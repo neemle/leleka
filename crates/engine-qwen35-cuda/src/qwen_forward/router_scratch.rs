@@ -2,7 +2,7 @@
 use super::contract::{Error, Result, TokenLayer};
 use super::gr::ResidualReady;
 use super::moe_route::{map_driver_error, validate_activation, validate_logits};
-use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole};
+use crate::model_binding::weight_binding::{BindingIdentity, GrRole};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DeviceBuffer};
 use std::{
     cell::{Cell, RefMut},

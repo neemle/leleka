@@ -3,7 +3,7 @@
 //! refused.
 
 use super::{Error, GdnPrior, OriginalVerifiedLineage, PlePrior, QwenSession, STATE_CAPACITY, predecessors_after};
-use crate::model_binding::qwen4exp_input::BindingIdentity;
+use crate::model_binding::weight_binding::BindingIdentity;
 
 fn session(gdn: &[usize], ple: bool) -> QwenSession<'static> {
     let mut session = QwenSession::test_session(BindingIdentity::test_identity());

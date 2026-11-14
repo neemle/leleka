@@ -7,7 +7,7 @@ use super::qsa_index::{
     project_cached_out, release, upload, upload_bytes, validate_values,
 };
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, QsaMatrixRole};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding, QsaMatrixRole};
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::{cell::Cell, rc::Rc};
 const Q: usize = 6144;
@@ -81,7 +81,7 @@ pub(in crate::qwen_forward) mod attention_scratch;
 pub(super) struct NativeAttended<'source, 'ctx> {
     identity: TokenLayer,
     binding: BindingIdentity,
-    provider: Rc<crate::model_binding::qwen4exp_input::QsaWeights>,
+    provider: Rc<crate::model_binding::weight_binding::QsaWeights>,
     source: &'source super::gr::ResidualReady,
     context: &'ctx Context<'ctx>,
     origin: super::session::TargetStepOrigin,
@@ -97,7 +97,7 @@ pub(super) struct NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     layer: LayerId,
     context: &'ctx Context<'ctx>,
     origin: super::session::TargetStepOrigin,
-    provider: Rc<crate::model_binding::qwen4exp_input::QsaWeights>,
+    provider: Rc<crate::model_binding::weight_binding::QsaWeights>,
 }
 
 mod decode_selected_cached;

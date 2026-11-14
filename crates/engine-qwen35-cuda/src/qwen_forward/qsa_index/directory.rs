@@ -151,4 +151,4 @@ impl<T> Index<usize> for Directory<T> {
 }
 
 #[cfg(test)]
-mod qsa_directory_sdet;
+mod directory_limit_tests;

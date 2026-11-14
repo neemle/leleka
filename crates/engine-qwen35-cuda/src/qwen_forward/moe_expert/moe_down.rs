@@ -13,7 +13,7 @@ pub(super) enum DownSelection {
 /// row's index among them.
 #[derive(Clone, Copy)]
 pub(super) struct CompletedCpuRow<'a> {
-    pub(super) keys: &'a [crate::model_binding::qwen4exp_input::MoeWeightDescriptor; 3],
+    pub(super) keys: &'a [crate::model_binding::weight_binding::MoeWeightDescriptor; 3],
     pub(super) values: &'a super::super::cpu_expert_miss::CpuMissRows,
     pub(super) row_index: usize,
 }

@@ -8,7 +8,7 @@ use super::{
     PromptDeviceFinal, PromptDeviceRows, PromptWeights, Rc, Result, ScalarDraftKvRequest, ScalarPromptSources,
     SourceInput, TokenId, micro_driver_error,
 };
-use crate::model_binding::qwen4exp_input::{MtpKind, MtpRole};
+use crate::model_binding::weight_binding::{MtpKind, MtpRole};
 use leleka_cuda_driver::{
     CompletedDraftKv, DraftKvOutcome, DraftKvPolicy, DraftKvSources, MtpInt8Snapshot, MtpOriginalInt8,
     OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, PrefillRows, RecordRun,

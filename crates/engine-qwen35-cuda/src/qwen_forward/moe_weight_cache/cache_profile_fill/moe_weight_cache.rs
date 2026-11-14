@@ -10,4 +10,4 @@ use super::{
 };
 
 mod pinned_triplet_preload;
-mod profile_ranked_fill_and_pool;
+mod ranked_profile_fill;

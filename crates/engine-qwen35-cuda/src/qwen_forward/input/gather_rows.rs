@@ -13,9 +13,9 @@ use super::{InputReady, ResidualStreams, TokenId};
 
 pub(super) fn gather_rows(
     rows: &[u64; 16],
-    mut read: impl FnMut(u64) -> crate::model_binding::qwen4exp_input::InputResult<Box<[f32]>>,
+    mut read: impl FnMut(u64) -> crate::model_binding::weight_binding::InputResult<Box<[f32]>>,
 ) -> std::result::Result<Box<[f32]>, InputError> {
-    if rows.iter().any(|&row| row >= crate::model_binding::qwen4exp_input::PLE_ROWS) {
+    if rows.iter().any(|&row| row >= crate::model_binding::weight_binding::PLE_ROWS) {
         return Err(InputError::Binding(InputBindingError::Range));
     }
     let mut output = Vec::new();

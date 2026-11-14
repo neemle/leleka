@@ -22,7 +22,7 @@ Labels: **M** = measured, source named; **C** = read from code; **E** = estimate
 
 ### A.1 What is parked, and in which format (C unless marked)
 
-Code path: `QwenSession` park -> `ResidentQsaLayer::export_span` (`crates/engine-qwen35-cuda/src/qwen_forward/qsa_index/prompt_device/resident_device/resident_qsa_span_export_and_seal.rs`)
+Code path: `QwenSession` park -> `ResidentQsaLayer::export_span` (`crates/engine-qwen35-cuda/src/qwen_forward/qsa_index/prompt_device/resident_device/span_transfer.rs`)
 fills one `ParkedLayerSpan { first_token, tokens, kv: Vec<u8>, index: Vec<u8> }` per QSA layer; a `ParkedBlock` (`session_original_prompt.rs`) is 12 spans; a `ParkedSession`
 (node) holds the GDN and PLE priors, the index checkpoint tails and the draft-ring snapshot. The store (`engine-core::prefix_cache`) is model-free and keeps them as plain host heap bytes.
 

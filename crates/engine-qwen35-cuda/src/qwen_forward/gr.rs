@@ -6,8 +6,8 @@ use super::contract::{Dimension, Error, LayerId, Result, Stage, TokenLayer};
 use super::dense_weight_cache::DenseWeightCache;
 use super::input::PleReady;
 use super::session::QwenStepTxn;
-pub(crate) use crate::model_binding::qwen4exp_input::GrRole;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, GrWeights, InputBindingError, ModelBinding};
+pub(crate) use crate::model_binding::weight_binding::GrRole;
+use crate::model_binding::weight_binding::{BindingIdentity, GrWeights, InputBindingError, ModelBinding};
 use leleka_cuda_driver::{Context, DeviceBuffer, Error as DriverError};
 use std::{
     cell::{Cell, RefCell, RefMut},

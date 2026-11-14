@@ -9,7 +9,7 @@ use super::{
     binding_error, download_f32, driver_error, ordered_down_refusal, use_direct_packets, uses_adaptive,
     validate_packet_pairs,
 };
-use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
+use crate::model_binding::weight_binding::MoeRoutedSourceScope;
 use crate::qwen_forward::moe_weight_cache::{RoutedResidentOwner, RoutedSourceHealth, TripletLoanRequest};
 use leleka_cuda_driver::{RoutedResidentOutputs, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights};
 

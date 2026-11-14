@@ -12,7 +12,7 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
         &mut self,
         count: usize,
         arena: &mut OriginalPrefillArena<'_, 'ctx>,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         let target = PromptChunkTarget {
             weights: PromptWeights::new(self.binding, self.dense),
@@ -31,7 +31,7 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
     }
 }
 /// The forward's result: a failure after a cancel request is the cancel, any other is the forward's own error.
-fn forward_outcome<P>(pending: Result<P>, cancel: &mut dyn FnMut() -> bool) -> std::result::Result<P, SpecError> {
+fn forward_outcome<P>(pending: Result<P>, cancel: &mut impl FnMut() -> bool) -> std::result::Result<P, SpecError> {
     if let Err(e) = &pending {
         crate::bringup_trace!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el());
     }

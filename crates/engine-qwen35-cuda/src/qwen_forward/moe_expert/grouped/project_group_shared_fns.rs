@@ -1,4 +1,4 @@
-//! Helpers shared by the resident, direct and source Down groups (STRA-338 size: extract-method only).
+//! Helpers shared by the resident, direct and source Down groups.
 
 use super::{
     ActualSlotPacket, CachedMoeMatrix, ChunkFfnRow, Context, DeviceBuffer, DownColumns, DownScope, DriverError, Error,

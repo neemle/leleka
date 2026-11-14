@@ -2,7 +2,7 @@
 //! Q6K matrices (GDN or QSA roles), giving the projected columns per row for the retained GR bank.
 
 use super::{BoundLayerKind, DenseWeightCache, Error, LayerId, ModelBinding, QwenChunkTxn, Result};
-use crate::model_binding::qwen4exp_input::{GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole};
+use crate::model_binding::weight_binding::{GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole};
 use crate::qwen_forward::gr::ResidualReady;
 use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use crate::qwen_forward::q6_attention_columns::{self, ColumnKey, ColumnTarget, ProjectionRow, Role};

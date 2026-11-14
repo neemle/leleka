@@ -4,7 +4,7 @@
 use super::contract::{Dimension, Error, FiniteF32, LayerId, Position, Result, Stage, TokenId};
 use super::gr::{GrStage, InjectedResidual};
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, OutputBindingError, OutputWeights};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding, OutputBindingError, OutputWeights};
 use leleka_cuda_driver::{
     Context, DeviceBuffer, HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace, Q6KProjectionShape,
 };

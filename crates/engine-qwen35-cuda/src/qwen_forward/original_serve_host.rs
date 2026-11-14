@@ -37,7 +37,7 @@ use super::{
         original_prompt::draft::{OriginalDraftCheckpoint, OriginalDraftSession},
     },
 };
-use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
+use crate::model_binding::weight_binding::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
     AcceptedWindow, Context, DeviceBuffer, OriginalGpuEvent, OriginalMtpFullPolicy, OriginalNativeHeadGraphResources,
     OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal, OriginalVerifyWindowResult,

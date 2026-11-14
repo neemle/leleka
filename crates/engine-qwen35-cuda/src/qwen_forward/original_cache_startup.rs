@@ -1,7 +1,7 @@
 //! Literal generate.cpp expert-cache sizing/retry and STRP profile reader.
 //! Counts are planning metadata; only the returned physical cache owns slots.
 use super::contract::{Error, Result};
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeMatrixRole};
+use crate::model_binding::weight_binding::{ModelBinding, MoeMatrixRole};
 use leleka_cuda_driver::{Context, OriginalExpertCache};
 use std::{fs::File, io::Read, path::Path};
 
@@ -227,21 +227,21 @@ pub(crate) fn open<'ctx>(
     let reserve = options.reserve_mib.checked_mul(1 << 20).ok_or(Error::Overflow)?;
     let free = usable_room(context.memory_info().map_err(driver)?.0, context.budget_bytes(), context.allocated_bytes());
     let sizing = (free, reserve, pending_mtp_bind_bytes);
-    let slots = slot_sizing_and_open_retry::initial_slots(&options, &geometry, sizing, profile)?;
-    let plan = slot_sizing_and_open_retry::size_plan(context, &options, profile, (geometry, slots, reserve))?;
+    let slots = slot_sizing::initial_slots(&options, &geometry, sizing, profile)?;
+    let plan = slot_sizing::size_plan(context, &options, profile, (geometry, slots, reserve))?;
     if plan.slots == 0 {
         return Ok(None);
     }
-    let retry = slot_sizing_and_open_retry::Retry {
+    let retry = slot_sizing::Retry {
         auto: options.slots < 0,
         per_layer: options.per_layer,
         reserve,
         max_blob: geometry.max_blob,
     };
-    slot_sizing_and_open_retry::open_with_retry(context, &retry, plan)
+    slot_sizing::open_with_retry(context, &retry, plan)
 }
 
-mod slot_sizing_and_open_retry;
+mod slot_sizing;
 
 #[cfg(test)]
 mod budget_room_tests {

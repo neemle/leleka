@@ -10,7 +10,7 @@ use super::{
 
 /// The Gate/Up/Down descriptors of one group member, in role order.
 fn triplet_keys(
-    source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+    source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'_, '_>,
     member: usize,
 ) -> Result<[MoeWeightDescriptor; 3]> {
     Ok([
@@ -77,12 +77,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn with_adaptive_triplet_routed_source<'source, 'group, T>(
         &self,
         binding: &ModelBinding,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
+        source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'source, 'group>,
         member: usize,
         consume: impl FnOnce(
             [&DeviceBuffer<'ctx>; 3],
             &RoutedSourceHealth<'_, 'ctx>,
-            &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
+            &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'source, 'group>,
         ) -> Result<T>,
     ) -> Result<T> {
         self.validate(binding, self.context)?;
@@ -100,12 +100,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn with_ephemeral_triplet_routed_source<'source, 'group, T>(
         &self,
         request: cache_ephemeral_routed::TripletLoanRequest<'_>,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
+        source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'source, 'group>,
         cancel_observed: &std::cell::Cell<bool>,
         consume: impl FnOnce(
             [&DeviceBuffer<'ctx>; 3],
             &RoutedSourceHealth<'_, 'ctx>,
-            &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
+            &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'source, 'group>,
         ) -> Result<T>,
     ) -> Result<T> {
         let cache_ephemeral_routed::TripletLoanRequest { binding, member, .. } = request;

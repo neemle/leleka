@@ -5,7 +5,7 @@ use super::dense_weight_cache::{DenseWeightCache, QsaSelectionRequest};
 use super::gr::ResidualReady;
 use super::qsa_attention::QsaGated;
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, GrRole, InputBindingError, ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
 use leleka_cuda_driver::{

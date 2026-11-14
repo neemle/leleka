@@ -4,6 +4,7 @@
 //!
 //! `lap` times a phase of the loading thread since the previous lap; `span` times a phase that ran on
 //! another thread (the parallel verifications), so overlapping phases can be told apart in the log.
+use leleka_obs::time::{Clock as _, SystemClock};
 use std::{
     io::Write,
     sync::Mutex,
@@ -28,7 +29,7 @@ fn emit(phase: &str, seconds: Duration, total: Duration) {
 
 /// Start the clock of one load.
 pub(crate) fn begin() {
-    let now = Instant::now();
+    let now = SystemClock.now();
     if let Ok(mut clock) = CLOCK.lock() {
         *clock = Some(Clock { start: now, last: now });
     }
@@ -36,7 +37,7 @@ pub(crate) fn begin() {
 
 /// The phase of the calling thread that ended now, started at the previous lap.
 pub(crate) fn lap(phase: &str) {
-    let now = Instant::now();
+    let now = SystemClock.now();
     if let Ok(mut guard) = CLOCK.lock()
         && let Some(clock) = guard.as_mut()
     {
@@ -49,7 +50,7 @@ pub(crate) fn lap(phase: &str) {
 
 /// A phase that started at `started` (possibly on another thread) and ended now. Does not move the lap mark.
 pub(crate) fn span(phase: &str, started: Instant) {
-    let now = Instant::now();
+    let now = SystemClock.now();
     if let Ok(guard) = CLOCK.lock()
         && let Some(clock) = guard.as_ref()
     {

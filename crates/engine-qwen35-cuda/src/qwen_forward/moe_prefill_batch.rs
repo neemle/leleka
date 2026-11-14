@@ -15,7 +15,7 @@ use super::contract::{Dimension, Error, LayerId, Result, TokenLayer};
 use super::gr::ResidualReady;
 use super::qsa_index::driver_error;
 use super::shared_expert_workspace::validate_descriptors;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, ModelBinding, MoeWeightDescriptor};
+use crate::model_binding::weight_binding::{BindingIdentity, GrRole, ModelBinding, MoeWeightDescriptor};
 use leleka_cuda_driver::{
     Context, DeviceBuffer, GdnGemm, GdnNativeFormat, MOE_BATCH_MAX_TOKENS, MOE_BATCH_SCRATCH_BYTES, MoePrefillBatch,
     MoeRouteBatch,

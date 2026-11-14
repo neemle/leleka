@@ -16,7 +16,7 @@ use super::{
     qsa_index::{QsaIndexStage, QsaPrepareRequest},
     session::{QwenSession, QwenStepTxn, TargetStepOrigin},
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, ModelBinding};
+use crate::model_binding::weight_binding::{BindingIdentity, BoundLayerKind, ModelBinding};
 
 type StepCoreResult = (Option<TokenId>, Option<Box<[f32]>>);
 
@@ -51,7 +51,7 @@ pub(crate) struct PrefillStepProduct {
 /// All helpers disappear from serving builds. No tensor words enter logs or
 /// assertion formatting; only equality and bounded counts are reported.
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-mod reset_replay_sdet;
+mod reset_replay_proof;
 
 /// Fixed operator labels only; diagnostics never contain request/model data.
 #[derive(Debug)]

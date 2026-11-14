@@ -100,11 +100,11 @@ def collect(msgs):
 
 PLATFORM_FILES = {
     "backend/original_serve/runner/owner_run_steps.rs", "memory_governor/page_cache.rs",
-    "model_binding/qwen4exp_input/mtp/backing.rs", "model_binding/qwen4exp_input/mtp/mtp_weight_reads.rs",
-    "model_binding/qwen4exp_input/mtp/read_expert_rows.rs", "model_binding/qwen4exp_kar_ple/pinned_profile_tests.rs",
-    "model_binding/qwen4exp_kar_ple/private_copy/inode.rs", "model_binding/qwen4exp_kar_ple/private_copy/checked_reader.rs",
-    "model_binding/qwen4exp_kar_ple/inherited_kar_archive.rs", "model_binding/qwen4exp_kar_ple/load_pinned_inherited_archive.rs",
-    "model_binding/qwen4exp_kar_ple/pinned_profile.rs", "qwen_forward/original_serve_residency/open_tier.rs",
+    "model_binding/weight_binding/mtp/backing.rs", "model_binding/weight_binding/mtp/mtp_weight_reads.rs",
+    "model_binding/weight_binding/mtp/read_expert_rows.rs", "model_binding/kar_ple_source/pinned_profile_tests.rs",
+    "model_binding/kar_ple_source/private_copy/inode.rs", "model_binding/kar_ple_source/private_copy/checked_reader.rs",
+    "model_binding/kar_ple_source/inherited_kar_archive.rs", "model_binding/kar_ple_source/load_pinned_inherited_archive.rs",
+    "model_binding/kar_ple_source/pinned_profile.rs", "qwen_forward/original_serve_residency/open_tier.rs",
 }
 
 

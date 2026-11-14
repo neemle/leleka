@@ -5,17 +5,17 @@ mod original_serve;
 use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{KarArchiveRef, KarExpertLevels, KarExpertSourceConfig};
-pub use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
+pub use crate::model_binding::kar_ple_source::InheritedKarArchive;
 pub use original_serve::{
     ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PrefixCacheOptions, PrefixTail,
 };
 mod measurement;
-use crate::model_binding::qwen4exp_input::{InputBindingError, ModelBinding};
+use crate::model_binding::weight_binding::{InputBindingError, ModelBinding};
 // What only the preview serve path (generation loop, weight caches, resident conversations) works with.
 #[cfg(feature = "preview-path")]
 use crate::{
     conversation::resident::{ResidentConversations, ResidentPolicy},
-    model_binding::qwen4exp_input::InputConstants,
+    model_binding::weight_binding::InputConstants,
     qwen_forward::{
         contract::{Dimension, Position, TokenId},
         dense_weight_cache::DenseWeightCache,
@@ -153,14 +153,11 @@ mod lifecycle_tests;
 mod tests;
 
 #[cfg(test)]
-mod backend_measurement_sdet;
+mod measurement_bookkeeping_proof;
 
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod combined_prefix_numeric;
-#[cfg(feature = "preview-path")]
-#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-mod combined_prefix_numeric_sdet;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_serve_arms;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -175,6 +172,9 @@ mod original_serve_replay;
 mod original_serve_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_serve_ttft;
+#[cfg(feature = "preview-path")]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod prefix_equivalence_gate;
 #[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod singleload_proof;

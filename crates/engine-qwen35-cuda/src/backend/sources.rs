@@ -26,7 +26,7 @@ fn verify_shard1(config: &NativeBackendConfig, clock: &impl Clock) -> Result<Ver
 
 fn verify_kar_archive(archive: &InheritedKarArchive, clock: &impl Clock) -> InputResultKar {
     let started = clock.now();
-    let result = crate::model_binding::qwen4exp_kar_ple::load_pinned_inherited_archive(archive);
+    let result = crate::model_binding::kar_ple_source::load_pinned_inherited_archive(archive);
     crate::load_clock::span("kar_inspect_verify", started);
     result
 }
