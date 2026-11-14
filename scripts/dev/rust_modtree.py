@@ -2,6 +2,7 @@
 
 This is a one-off refactoring aid (STRA-338 debt (c)); it is not part of the product and not committed.
 """
+import os
 import pathlib
 import re
 
@@ -318,9 +319,11 @@ class Crate:
         self.by_file = {}
         self.root = None
         src = self.root_dir / "src"
-        for name in ("lib.rs", "main.rs"):
-            if (src / name).exists():
-                self.root = self._add((src / name).resolve(), None, "crate")
+        # ROOT_FILE (relative to the crate directory) names another crate root, such as `src/bin/tool/main.rs`
+        roots = [os.environ["ROOT_FILE"]] if os.environ.get("ROOT_FILE") else ["src/lib.rs", "src/main.rs"]
+        for name in roots:
+            if (self.root_dir / name).exists():
+                self.root = self._add((self.root_dir / name).resolve(), None, "crate")
                 break
         self._ns_cache = {}
 
