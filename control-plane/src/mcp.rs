@@ -28,6 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use leleka_obs::time::{AnyClock, Clock};
 use serde_json::{Map, Value, json};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -118,6 +119,7 @@ pub struct Server {
     kind: &'static str,
     settings: Settings,
     state: AsyncMutex<State>,
+    clock: AnyClock,
 }
 
 /// One tool call's outcome (`McpHub.call`).
@@ -137,20 +139,22 @@ pub struct CallOutput {
 pub struct Hub {
     pub servers: Vec<Arc<Server>>,
     settings: Settings,
+    /// The clock of the tool-call timings and of the server start stamps; tests move it by hand.
+    clock: AnyClock,
 }
 
 #[cfg(test)]
 mod tests;
 
-mod settings_default;
+mod mcp_settings_errors;
 #[allow(unused_imports)]
-pub use settings_default::*;
+pub use mcp_settings_errors::*;
 mod stdio_transport;
 #[allow(unused_imports)]
 pub use stdio_transport::*;
-mod dispatch;
+mod stdio_message_routing;
 #[allow(unused_imports)]
-pub use dispatch::*;
+pub use stdio_message_routing::*;
 mod http_transport;
 #[allow(unused_imports)]
 pub use http_transport::*;
@@ -160,9 +164,9 @@ pub use transport::*;
 mod server;
 #[allow(unused_imports)]
 pub use server::*;
-mod result_text;
+mod tool_result_text;
 #[allow(unused_imports)]
-pub use result_text::*;
+pub use tool_result_text::*;
 mod hub;
 #[allow(unused_imports)]
 pub use hub::*;

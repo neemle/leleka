@@ -1,13 +1,14 @@
-//! Methods of `Server`: `new`, `start`, `start_locked`, `record_failure` and 5 more.
-//! Functions: `handshake`, `initialize`, `server_info`, `page_tools` and 1 more.
+//! One MCP server of the hub: chooses the stdio or the HTTP transport from its entry, starts it with the
+//! `initialize` handshake and the paged tool listing, retries a failed start at most every 10 s, runs calls on the
+//! ready transport, and records the failure that explains a server left out.
 
 use super::{
-    Arc, AsyncMutex, Cancel, Duration, Http, Instant, Map, McpError, PROTOCOL, Server, Settings, StartResult, State,
-    Status, StdioTransport, Transport, Value, failed, json,
+    AnyClock, Arc, AsyncMutex, Cancel, Clock, Duration, Http, Map, McpError, PROTOCOL, Server, Settings, StartResult,
+    State, Status, StdioTransport, Transport, Value, failed, json,
 };
 
 impl Server {
-    pub(super) fn new(name: String, config: Map<String, Value>, settings: Settings) -> Self {
+    pub(super) fn new(name: String, config: Map<String, Value>, settings: Settings, clock: AnyClock) -> Self {
         let kind = if config
             .get("url")
             .is_some_and(|u| u.as_str().is_some_and(|s| !s.is_empty()))
@@ -29,6 +30,7 @@ impl Server {
                 transport: None,
                 last_start: None,
             }),
+            clock,
         }
     }
 
@@ -43,7 +45,7 @@ impl Server {
         }
         state.status = Status::Starting;
         state.error = None;
-        state.last_start = Some(Instant::now());
+        state.last_start = Some(self.clock.now());
         match self.connect().await {
             Ok((transport, tools, info)) => {
                 self.log_started(&tools);
@@ -124,7 +126,7 @@ impl Server {
             if state.status == Status::Failed
                 && state
                     .last_start
-                    .is_some_and(|at| at.elapsed() < Duration::from_secs(10))
+                    .is_some_and(|at| self.clock.since(at) < Duration::from_secs(10))
             {
                 return Err(failed(format!(
                     "the server is not running ({})",

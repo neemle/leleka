@@ -1,5 +1,6 @@
-//! Methods of `Ending`: `done`, `fail`, `finish_with`, `deliver_tail` and 4 more. Functions: `timings`, `conclude`.
-//! Defines `Ending`.
+//! Ends one generation: turns the engine's terminal event (completed, cancelled, failed or vanished) into the `Done`
+//! record or the failure the HTTP layer sees, flushing any held-back text and settling the usage and timings.
+//! It is separate because the end-of-stream cases (client cancel, stop marker, engine failure) are one decision table.
 
 use super::{
     Cancel, Conclusion, Done, Event, Finish, GenerationCommand, Instant, RwLock, Served, WorkerStatus, api, deliver,

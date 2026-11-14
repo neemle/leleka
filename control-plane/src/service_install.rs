@@ -27,9 +27,9 @@ mod unix;
 #[cfg(test)]
 mod tests;
 
-mod parse;
+mod command_line;
 #[allow(unused_imports)]
-pub use parse::*;
+pub use command_line::*;
 mod control;
 #[allow(unused_imports)]
 pub use control::*;

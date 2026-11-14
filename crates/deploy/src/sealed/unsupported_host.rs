@@ -4,7 +4,7 @@
 pub fn seal_file(
     _path: &std::path::Path,
     _expect_bytes: Option<u64>,
-    _progress: &mut dyn FnMut(u64, u64),
+    _progress: &mut impl FnMut(u64, u64),
 ) -> Result<std::fs::File, String> {
     Err("sealed memfd archives require Linux".into())
 }
@@ -13,7 +13,7 @@ pub fn seal_file(
 pub fn seal_file_with_identity(
     _path: &std::path::Path,
     _expect_bytes: Option<u64>,
-    _progress: &mut dyn FnMut(u64, u64),
+    _progress: &mut impl FnMut(u64, u64),
 ) -> Result<
     (
         std::fs::File,
@@ -28,7 +28,7 @@ pub fn seal_file_with_identity(
 pub fn seal_file_report(
     _path: &std::path::Path,
     _expect_bytes: Option<u64>,
-    _progress: &mut dyn FnMut(u64, u64),
+    _progress: &mut impl FnMut(u64, u64),
 ) -> Result<
     (
         std::fs::File,
@@ -45,7 +45,7 @@ pub fn seal_extents_report(
     _path: &std::path::Path,
     _expect_bytes: Option<u64>,
     _extents: &[leleka_model_format::kar::Extent],
-    _progress: &mut dyn FnMut(u64, u64),
+    _progress: &mut impl FnMut(u64, u64),
 ) -> Result<
     (
         std::fs::File,

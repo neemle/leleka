@@ -1,5 +1,6 @@
-//! Functions: `prepare`, `plan_sources`, `read_candidates`, `read_base` and 7 more. Defines `SourcePlan`.
-//! Split out of `kar_overlay` to keep its files under the line limit.
+//! Prepares an overlay archive: reads the candidate list and the base provenance, plans where each candidate's source
+//! tensor lives in the GGUF shards, encodes the candidates into a staging archive and commits it with its provenance
+//! sidecar. It refuses to overwrite an existing destination.
 
 use super::{
     BaseProvenance, BaseShard, Candidates, Component, Digest, Encoder, HashMap, HashSet, Location, Manifest,

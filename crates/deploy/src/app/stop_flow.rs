@@ -1,6 +1,8 @@
 //! `leleka down`: stop the service (or the foreground supervisor) and wait for the drain.
 
-use super::*;
+#[cfg(windows)]
+use leleka_obs::time::{Clock as _, SystemClock};
+use super::{UnitScopeTag, UpOptions, installed_scope};
 
 pub(super) async fn down(opts: UpOptions) -> i32 {
     let paths = opts.dirs.paths();
@@ -64,7 +66,7 @@ pub async fn stop_foreground(paths: &crate::layout::Paths) -> i32 {
         return 1;
     }
     eprintln!("leleka: stop requested: the API drains first, then the gateway and the engine");
-    let started = std::time::Instant::now();
+    let started = SystemClock.now();
     while started.elapsed() < std::time::Duration::from_secs(120) {
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         if !crate::plan::service_running(paths) {

@@ -1,10 +1,10 @@
 //! The public API process: readiness wait, answers to the operator and restart.
 
-use super::{Child, ChildSpec, Duration, Flow, Instant, ServiceSupervisor, fail, http, reconfigure};
+use super::{Child, ChildSpec, Clock, Duration, Flow, ServiceSupervisor, fail, http, reconfigure};
 
 impl ServiceSupervisor {
     pub(super) async fn wait_api_ready(&mut self, api: &mut Child) -> Result<(), Flow> {
-        let started = Instant::now();
+        let started = self.clock.now();
         loop {
             if self.stopping() {
                 return Err(Flow::Stopped);

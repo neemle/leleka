@@ -80,6 +80,13 @@ pub fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 impl Log {
+    /// The log of a supervisor that writes to `file`.
+    pub(super) fn new(file: File) -> Self {
+        Log {
+            file: std::sync::Mutex::new(file),
+        }
+    }
+
     /// A free-text note of the supervisor (the text is the message of a `msg` event).
     pub(super) fn line(&self, message: &str) {
         self.event(leleka_obs::Level::Info, "msg", &[("msg", message.into())]);

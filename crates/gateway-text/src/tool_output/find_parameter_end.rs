@@ -1,5 +1,5 @@
-//! Methods of `QuoteBalance`: `new`, `opener_end`, `opened_before`, `closed_before`.
-//! Functions: `find_parameter_end`, `scan_parameter_end`.
+//! Where a tool-call parameter value ends. A value may quote another call (a file that documents the call format), so
+//! `QuoteBalance` counts quoted openers and closers before a `</parameter>` decides whether it is the real close.
 
 use super::QuoteBalance;
 

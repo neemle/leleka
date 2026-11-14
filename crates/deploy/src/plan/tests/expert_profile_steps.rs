@@ -141,7 +141,7 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
         args.extend_from_slice(extra);
         let mut opts = options(&args);
         opts.dirs.assets = dir.clone();
-        gather(&opts, &|_| None)
+        gather(&opts, crate::env_settings::nothing)
     };
     // The table is absent: the configuration still names it (the step provisions it before the configuration is
     // written).

@@ -89,19 +89,19 @@ struct GenerationResponse {
 #[cfg(test)]
 mod tests;
 
-mod lock;
+mod server_state;
 #[allow(unused_imports)]
-pub use lock::*;
+pub use server_state::*;
 mod server;
 #[allow(unused_imports)]
 pub use server::*;
-mod clear_active;
+mod generation_lifecycle;
 mod generate_rpc;
 mod model_rpc;
 mod service;
 mod session_rpc;
 #[allow(unused_imports)]
-pub use clear_active::*;
+pub use generation_lifecycle::*;
 mod event_to_proto;
 #[allow(unused_imports)]
 pub use event_to_proto::*;

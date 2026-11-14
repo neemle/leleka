@@ -26,7 +26,7 @@ pub(crate) const HELP: &str = concat!(
 /// The node credential held in the environment variable `name`; the node, its proxy and its worker client all take
 /// it this way, so this is the one place the command line reads it.
 pub(crate) fn node_credential(name: &str) -> Result<String, Box<dyn std::error::Error>> {
-    Ok(std::env::var(name).map_err(|_| "missing node credential")?)
+    Ok(strata_desktop_core::env_settings::credential(name).ok_or("missing node credential")?)
 }
 
 pub(crate) fn read_json<T: serde::de::DeserializeOwned>(

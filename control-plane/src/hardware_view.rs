@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use leleka_obs::time::{AnyClock, Clock};
 use serde_json::{Map, Value, json};
 
 /// Samples kept per series. The worker copies the telemetry document on its health tick (2 s by default), so 60
@@ -130,6 +131,7 @@ pub fn hardware_static(document: &Value) -> Value {
 #[derive(Default)]
 pub struct Series {
     inner: Mutex<Inner>,
+    clock: AnyClock,
 }
 
 #[derive(Default)]
@@ -145,7 +147,7 @@ impl Series {
         let Ok(mut inner) = self.inner.lock() else {
             return;
         };
-        let at = Instant::now();
+        let at = self.clock.now();
         if inner
             .last
             .is_some_and(|last| at.duration_since(last) < MIN_GAP)

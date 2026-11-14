@@ -45,19 +45,13 @@ impl ServiceSupervisor {
         }
     }
 
-    /// The operator's environment as the supervisor sees it: the one place that reads it (the extents pin and the
-    /// single-copy override).
-    pub(super) fn operator_env(key: &str) -> Option<String> {
-        std::env::var(key).ok()
-    }
-
     /// The pin of the extents when the profile asks for a sparse memfd (`None` for the full copy); refuses to start
     /// without one.
     pub(super) fn sparse_pin(&self) -> Result<Option<[u8; 32]>, Flow> {
         if self.config.profile.memfd_extents != MemfdExtents::PleOnly {
             return Ok(None);
         }
-        match extents_sha256(&Self::operator_env) {
+        match extents_sha256(crate::env_settings::operator_var) {
             Ok((pin, source)) => {
                 self.log.line(&format!(
                     "memfd_extents=ple_only: only the byte ranges the serve path reads are in the sealed memfd; the \

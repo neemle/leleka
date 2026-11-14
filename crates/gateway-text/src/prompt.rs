@@ -111,17 +111,13 @@ mod tests;
 
 #[path = "prompt/json.rs"]
 mod json;
-#[allow(unused_imports)]
 pub use json::*;
-#[path = "prompt/json_string.rs"]
-mod json_string;
-#[allow(unused_imports)]
-pub use json_string::*;
+#[path = "prompt/python_json.rs"]
+mod python_json;
+use python_json::*;
 #[path = "prompt/renderer.rs"]
 mod renderer;
-#[allow(unused_imports)]
 pub use renderer::*;
-#[path = "prompt/without_empty_turns.rs"]
-mod without_empty_turns;
-#[allow(unused_imports)]
-pub use without_empty_turns::*;
+#[path = "prompt/template_render.rs"]
+mod template_render;
+pub use template_render::*;

@@ -1,8 +1,9 @@
-//! Methods of `Managed`: `open`, `recheck`, `drain_or_resume`, `stop_unit` and 2 more.
-//! Functions: `control`, `controlled`, `admit`, `active_pid` and 5 more. Defines `Managed`.
+//! The `service-control` command (status, start, stop, drain, resume, enable and disable of an installed unit, with its
+//! readiness check) and the `service-install` run that writes the unit and asks the manager to act on it.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Options, Path, PathBuf, control_options, install_options, ready_control_args};
+#[cfg(unix)]
+use super::{unit_directory, unix};
 #[cfg(unix)]
 use crate::wait_ready::Waiter;
 #[cfg(unix)]

@@ -1,7 +1,7 @@
 //! The engine section of the config as `Config::read_engine` reads it: the knobs of the main worker, the worker
 //! itself, and the pool of extra workers. Same messages, same order as when it was one function.
 
-use super::{Duration, FileConfig, FileEngine, FileExtraWorker, OsString, WorkerConfig, optional_env};
+use super::{Duration, FileConfig, FileEngine, FileExtraWorker, OsString, WorkerConfig};
 
 /// The numbers and arguments of the main worker, each already checked against its range.
 pub(super) struct Knobs {
@@ -13,20 +13,11 @@ pub(super) struct Knobs {
     pub(super) idle_unload_s: Option<f64>,
 }
 
-fn parsed_env<T: std::str::FromStr>(name: &str) -> Result<Option<T>, crate::BoxError>
-where
-    T::Err: std::error::Error + 'static,
-{
-    Ok(optional_env(name)?
-        .map(|value| value.parse::<T>())
-        .transpose()?)
-}
-
 fn args_and_startup_timeout(file: &FileConfig) -> Result<(Vec<String>, u64), crate::BoxError> {
-    let args_override = optional_env("STRATA_ENGINE_ARGS_JSON")?
+    let args_override = crate::env_settings::text("STRATA_ENGINE_ARGS_JSON")?
         .map(|value| serde_json::from_str::<Vec<String>>(&value))
         .transpose()?;
-    let timeout_override = parsed_env::<u64>("STRATA_STARTUP_TIMEOUT_S")?;
+    let timeout_override = crate::env_settings::number::<u64>("STRATA_STARTUP_TIMEOUT_S")?;
     let configured_args = file.engine.as_ref().map(|engine| engine.args.clone());
     let args = args_override.or(configured_args).unwrap_or_default();
     let startup_timeout_s = timeout_override
@@ -43,7 +34,7 @@ fn args_and_startup_timeout(file: &FileConfig) -> Result<(Vec<String>, u64), cra
 }
 
 fn restarts_limit(file: &FileConfig) -> Result<u32, crate::BoxError> {
-    let max_restarts = parsed_env::<u32>("STRATA_MAX_WORKER_RESTARTS")?
+    let max_restarts = crate::env_settings::number::<u32>("STRATA_MAX_WORKER_RESTARTS")?
         .or_else(|| file.engine.as_ref().and_then(|engine| engine.max_restarts))
         .unwrap_or(3);
     if max_restarts > 3 {
@@ -53,7 +44,7 @@ fn restarts_limit(file: &FileConfig) -> Result<u32, crate::BoxError> {
 }
 
 fn generation_timeout(file: &FileConfig) -> Result<Option<u64>, crate::BoxError> {
-    let generation_timeout_s = parsed_env::<u64>("STRATA_GENERATION_TIMEOUT_S")?.or_else(|| {
+    let generation_timeout_s = crate::env_settings::number::<u64>("STRATA_GENERATION_TIMEOUT_S")?.or_else(|| {
         file.engine
             .as_ref()
             .and_then(|engine| engine.generation_timeout_s)

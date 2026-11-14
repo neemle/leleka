@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the gpt-oss codec: reasoning and answers become think markup, tool calls become tool-call blocks in
+//! order, bad arguments are errors, multibyte text survives token boundaries, and special and terminal ids are fixed.
 
 use super::*;
 use leleka_tokenizer::gguf_bpe::SpecialIds;

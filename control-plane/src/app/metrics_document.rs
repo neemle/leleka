@@ -189,7 +189,7 @@ pub(crate) fn uptime_s(state: &AppState) -> u64 {
 /// The supervisor's own account (`LELEKA_STATUS_FILE`, set by `leleka run`): restarts and uptime of the service.
 /// `null` when this process was not started by a supervisor, or the file cannot be read.
 pub(super) fn supervisor_block() -> serde_json::Value {
-    let Some(path) = std::env::var_os("LELEKA_STATUS_FILE") else {
+    let Some(path) = crate::env_settings::supervisor_status_file() else {
         return serde_json::Value::Null;
     };
     let Ok(text) = std::fs::read_to_string(path) else {

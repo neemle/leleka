@@ -1,5 +1,6 @@
 //! The Linux sealing of the KAR archive: a sealed memfd, the sparse extent copy and the exec of the engine.
 
+use leleka_obs::time::{Clock as _, SystemClock};
 use super::substitute;
 use leleka_model_format::{kar::Extent, verify_stamp::FileIdentity};
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, fcntl_get_seals, memfd_create};
@@ -33,7 +34,7 @@ const COPY_CHUNK: usize = 32 << 20;
 pub fn seal_file(
     path: &Path,
     expect_bytes: Option<u64>,
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &mut impl FnMut(u64, u64),
 ) -> Result<File, String> {
     seal_file_with_identity(path, expect_bytes, progress).map(|(file, _)| file)
 }
@@ -44,7 +45,7 @@ pub fn seal_file(
 pub fn seal_file_with_identity(
     path: &Path,
     expect_bytes: Option<u64>,
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &mut impl FnMut(u64, u64),
 ) -> Result<(File, Option<FileIdentity>), String> {
     seal_file_report(path, expect_bytes, progress).map(|(file, identity, _)| (file, identity))
 }
@@ -53,7 +54,7 @@ pub fn seal_file_with_identity(
 pub fn seal_file_report(
     path: &Path,
     expect_bytes: Option<u64>,
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &mut impl FnMut(u64, u64),
 ) -> Result<
     (
         File,
@@ -75,7 +76,7 @@ pub fn seal_extents(
     path: &Path,
     expect_bytes: Option<u64>,
     extents: &[Extent],
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &mut impl FnMut(u64, u64),
 ) -> Result<(File, Option<FileIdentity>), String> {
     seal_extents_report(path, expect_bytes, extents, progress)
         .map(|(file, identity, _)| (file, identity))
@@ -86,7 +87,7 @@ pub fn seal_extents_report(
     path: &Path,
     expect_bytes: Option<u64>,
     extents: &[Extent],
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &mut impl FnMut(u64, u64),
 ) -> Result<
     (
         File,
@@ -130,7 +131,7 @@ fn seal_ranges(
     path: &Path,
     expect_bytes: Option<u64>,
     extents: Option<&[Extent]>,
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &mut impl FnMut(u64, u64),
 ) -> SealedArchive {
     let (source, metadata) = open_archive(path, expect_bytes)?;
     let identity_before = FileIdentity::of(&metadata);
@@ -283,7 +284,7 @@ pub fn exec_inherit(args: &[String]) -> Result<Infallible, String> {
 /// pinned digest of the extents).
 pub fn seal_exec(args: &[String]) -> Result<Infallible, String> {
     let plan = super::parse_seal_exec(args)?;
-    let started = std::time::Instant::now();
+    let started = SystemClock.now();
     let progress = |done: u64, total: u64| {
         eprintln!(
             "leleka seal-exec: {:.1} of {:.1} GiB",

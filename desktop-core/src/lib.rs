@@ -1,4 +1,7 @@
 //! Portable desktop contracts. Inventory is not an inference capability claim.
+pub mod clock;
+pub mod env_settings;
+pub mod evaluation_measurement;
 pub mod gateway;
 pub mod hardware;
 pub mod managed_worker;

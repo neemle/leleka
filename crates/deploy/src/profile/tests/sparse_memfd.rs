@@ -122,7 +122,7 @@ fn pin_environment(value: &str) -> impl Fn(&str) -> Option<String> {
 fn check_an_unmeasured_pin_needs_an_explicit_value() {
     // not measured yet: the sparse form refuses to start without an explicit value, and says how to get one
     let with = pin_environment;
-    let error = extents_sha256(&|_: &str| None).unwrap_err();
+    let error = extents_sha256(crate::env_settings::nothing).unwrap_err();
     assert!(
         error.contains("kar_census") && error.contains("--hash-extents"),
         "{error}"
@@ -142,7 +142,7 @@ fn check_an_unmeasured_pin_needs_an_explicit_value() {
 fn check_a_measured_pin_wins_over_the_environment(compiled: [u8; 32]) {
     // measured: the binary's value wins and an environment value cannot override it
     assert_eq!(
-        extents_sha256(&|_: &str| None).unwrap(),
+        extents_sha256(crate::env_settings::nothing).unwrap(),
         (compiled, PinSource::Compiled)
     );
     assert_eq!(

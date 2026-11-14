@@ -2,7 +2,7 @@
 //! the single function used to run them. Each fails with the same message as before.
 
 use super::config_assembly::{EngineSide, Identity, Surface};
-use super::{Config, FileConfig, Path, PathBuf, WorkerConfig, fs, optional_env, optional_env_os};
+use super::{Config, FileConfig, Path, PathBuf, WorkerConfig, fs};
 
 /// The file named by the CLI path or the environment, parsed, with its asset bundles and native model validated.
 pub(super) fn read_checked_file(
@@ -20,7 +20,7 @@ pub(super) fn read_checked_file(
 fn read_file(path: Option<&Path>) -> Result<(Option<PathBuf>, FileConfig), crate::BoxError> {
     let config_path = path
         .map(|p| p.as_os_str().to_owned())
-        .or_else(|| optional_env_os("STRATA_CONFIG"))
+        .or_else(|| crate::env_settings::os_string("STRATA_CONFIG"))
         .map(PathBuf::from);
     let file = match &config_path {
         Some(path) => serde_json::from_str::<FileConfig>(&fs::read_to_string(path)?)?,
@@ -39,7 +39,7 @@ fn tokenizer_setting(
     file: &FileConfig,
     worker: Option<&WorkerConfig>,
 ) -> Result<Option<PathBuf>, crate::BoxError> {
-    let mut tokenizer_dir = optional_env_os("STRATA_TOKENIZER_DIR")
+    let mut tokenizer_dir = crate::env_settings::os_string("STRATA_TOKENIZER_DIR")
         .map(PathBuf::from)
         .or_else(|| {
             file.engine
@@ -96,7 +96,7 @@ fn gptoss_setting(
     worker: Option<&WorkerConfig>,
     tokenizer_dir: Option<&PathBuf>,
 ) -> Result<Option<PathBuf>, crate::BoxError> {
-    let gptoss_gguf = optional_env_os("STRATA_GPTOSS_GGUF")
+    let gptoss_gguf = crate::env_settings::os_string("STRATA_GPTOSS_GGUF")
         .map(PathBuf::from)
         .or_else(|| {
             file.engine
@@ -160,7 +160,7 @@ fn is_name_byte(b: u8) -> bool {
 
 /// `STRATA_MODEL_ID` or the file's `model`: 1..180 ASCII letters, digits, dots, hyphens or underscores.
 fn model_id(from_file: Option<String>) -> Result<Option<String>, crate::BoxError> {
-    let model = optional_env("STRATA_MODEL_ID")?.or(from_file);
+    let model = crate::env_settings::text("STRATA_MODEL_ID")?.or(from_file);
     if model
         .as_ref()
         .is_some_and(|id| id.is_empty() || id.len() > 180 || !id.bytes().all(is_name_byte))
@@ -176,7 +176,7 @@ fn model_id(from_file: Option<String>) -> Result<Option<String>, crate::BoxError
 fn api_key_setting(
     from_file: Option<PathBuf>,
 ) -> Result<Option<std::sync::Arc<crate::auth::ApiKey>>, crate::BoxError> {
-    let key = optional_env_os("STRATA_API_KEY_FILE")
+    let key = crate::env_settings::os_string("STRATA_API_KEY_FILE")
         .map(PathBuf::from)
         .or(from_file)
         .map(|path| crate::auth::ApiKey::from_file(&path).map(std::sync::Arc::new))
@@ -186,7 +186,7 @@ fn api_key_setting(
 
 /// `STRATA_RESPONSE_HISTORY_DIR` or the file's: absolute, not the root, no `..`.
 fn history_dir_setting(from_file: Option<PathBuf>) -> Result<Option<PathBuf>, crate::BoxError> {
-    let dir = optional_env_os("STRATA_RESPONSE_HISTORY_DIR")
+    let dir = crate::env_settings::os_string("STRATA_RESPONSE_HISTORY_DIR")
         .map(PathBuf::from)
         .or(from_file);
     if dir.as_ref().is_some_and(|p| {
@@ -268,7 +268,7 @@ pub(super) fn check_vision(
 
 /// `STRATA_TOOL_CALL_RECOVERY` (1, true, 0, false) or the file's `tool_call_recovery`.
 pub(super) fn tool_call_recovery(from_file: Option<bool>) -> Result<bool, crate::BoxError> {
-    match optional_env("STRATA_TOOL_CALL_RECOVERY")?.as_deref() {
+    match crate::env_settings::text("STRATA_TOOL_CALL_RECOVERY")?.as_deref() {
         Some("1" | "true") => Ok(true),
         Some("0" | "false") => Ok(false),
         Some(other) => Err(format!(

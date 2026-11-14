@@ -92,9 +92,9 @@ struct Tap {
 #[cfg(test)]
 mod tests;
 
-mod now_unix;
+mod captured_text;
 #[allow(unused_imports)]
-pub use now_unix::*;
+pub use captured_text::*;
 mod record;
 #[allow(unused_imports)]
 pub use record::*;

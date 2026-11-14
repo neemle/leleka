@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of prompt rendering: the golden cases byte for byte, the native renderer against the template on random
+//! conversations, tool continuation, dropped empty assistant turns, message order, effort instructions and template
+//! errors.
 
 use super::*;
 use serde_json::json;

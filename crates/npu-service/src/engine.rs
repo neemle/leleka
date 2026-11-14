@@ -119,6 +119,6 @@ struct Profile {
     infer: Duration,
 }
 
-mod weights;
-pub use weights::*;
+mod weight_slots;
+use weight_slots::*;
 mod execution;

@@ -20,12 +20,7 @@ impl Policy {
     }
     pub async fn select(self) -> Result<Selection, String> {
         self.validate()?;
-        let visible = std::env::var("CUDA_VISIBLE_DEVICES")
-            .map(Some)
-            .or_else(|e| match e {
-                std::env::VarError::NotPresent => Ok(None),
-                _ => Err("CUDA_VISIBLE_DEVICES must be UTF-8".to_owned()),
-            })?;
+        let visible = crate::env_settings::cuda_visible_devices()?;
         let allowed = visibility(visible.as_deref())?;
         let devices = inventory().await?;
         choose(self, devices, allowed.as_deref())

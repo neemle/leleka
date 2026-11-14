@@ -1,5 +1,6 @@
-//! Methods of `Incremental`: `new`, `with_options`, `notes`, `track` and 10 more.
-//! Functions: `held_tag_prefix`, `parse_complete`, `parse_with`.
+//! The streaming parser of tool calls: `Incremental` takes the generated text delta by delta, emits text and whole
+//! calls as soon as they are publishable and holds back a partial opener, and `finish` closes the generation.
+//! `parse_complete` and `parse_with` parse a finished text in one go.
 
 use super::{
     Bare, CodeState, Incremental, Notes, Options, Parsed, Segment, Value, Wrapping, find_bare, parse_call, parse_text,

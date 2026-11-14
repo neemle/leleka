@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the bounded-memory section encoder: a streamed section matches the section of the existing writer and
+//! forms a verified archive, and an IQ3 section keeps its source and virtual F32 identity across chunks.
 
 use super::*;
 use crate::{iq3_s, kar, kar_writer};

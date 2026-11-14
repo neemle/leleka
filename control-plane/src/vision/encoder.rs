@@ -1,5 +1,5 @@
-//! Methods of `Vision`: `start`, `unstarted`, `dir`, `spawn` and 12 more. Functions: `reply_tokens`, `await_ready`.
-//! Split out of `vision` to keep its files under the line limit.
+//! The client of the resident encoder process: start, restart, unload and close, the `ENC` line exchange, the cache of
+//! encoded images by content, loading and normalizing of image sources, and the combined embeddings file of a request.
 
 use super::{
     Arc, AsyncBufReadExt, AsyncWriteExt, AtomicBool, AtomicU64, BufReader, CACHE_LIMIT, Child, ChildStdout, Command,

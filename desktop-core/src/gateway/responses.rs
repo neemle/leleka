@@ -1,5 +1,6 @@
-//! Functions: `responses`, `forward`, `serve`.
-//! Split out of `gateway` to keep its files under the line limit.
+//! The `/v1/responses` path of the pool gateway: authorizes the caller, picks a ready deployment that has the
+//! capabilities the request needs, queues for a free worker and forwards the request upstream (streamed or buffered).
+//! It also holds `serve`, which binds the listener. A separate file because it owns the per-request flow.
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 

@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the per-request log record: stamps from the injected clock, the figures of a completed request, the
+//! one-line size bound, no prompt text or credential in the line, outcome classes, a single publication, the hashed
+//! session header, the `observe` middleware and the Prometheus labels.
 
 use super::*;
 use leleka_obs::{Format, Level, Settings};

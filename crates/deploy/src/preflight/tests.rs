@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the preflight checks: GPU and driver, host resources (RAM, disk, libraries, tools) and the Windows
+//! host, each judged as pass, warn or fail with a fix, over server facts.
 
 use super::*;
 use crate::facts::{DirFact, Memory};

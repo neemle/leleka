@@ -1,6 +1,6 @@
 //! The `leleka-cli` double: typed load, verify and shard fetch answers.
 
-use super::*;
+use super::{Duration, Path, alive, flag, fs};
 
 pub(super) fn cli(fake: &Path, args: &[String]) {
     let config: serde_json::Value = flag(args, "--config")

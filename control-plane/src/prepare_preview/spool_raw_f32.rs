@@ -1,5 +1,5 @@
-//! Functions: `spool_raw_f32`, `write_raw_f32`, `finish_writer`.
-//! Split out of `prepare_preview` to keep its files under the line limit.
+//! Writes a source tensor as a raw F32 file while hashing both the source bytes and the decoded values, so a part too
+//! large for memory can be encoded from disk in chunks.
 
 use super::{BufWriter, Digest, File, Path, Read, Seek, Sha256, Write, fs, gguf_f32_stream};
 

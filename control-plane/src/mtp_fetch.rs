@@ -204,15 +204,11 @@ pub struct Fetcher {
     backoff: fn(u32) -> Duration,
 }
 
-mod repo_url;
-#[allow(unused_imports)]
-pub use repo_url::*;
+mod url_range_digest;
+pub use url_range_digest::*;
 mod fetcher;
-#[allow(unused_imports)]
-pub use fetcher::*;
-mod mtime_ns;
-#[allow(unused_imports)]
-pub use mtime_ns::*;
+mod command_line;
+pub use command_line::*;
 mod fetch_steps;
 use fetch_steps::{drop_foreign_file, write_manifest};
 mod inventory_steps;

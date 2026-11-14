@@ -1,5 +1,5 @@
-//! Functions: `the_supervisor_part_of_status_shows_age_restarts_and_a_dead_supervisor`.
-//! Split out of `app` to keep its files under the line limit.
+//! Unit tests of the supervisor part of `leleka status`: it shows the phase, the age, the restarts and the health, and
+//! warns when the status file is stale (a dead supervisor) but not when the supervisor stopped cleanly.
 
 use super::*;
 use serde_json::json;

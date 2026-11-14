@@ -94,7 +94,7 @@ pub(super) fn commit(part: &Path, dest: &Path, expected: &str) -> Result<Option<
 /// (`--expert-profile-file PATH`, `--no-expert-tier`). Nothing unverified is ever left at `dest`.
 pub fn provision(
     request: &Request,
-    fetch: &mut dyn FnMut(&str, &Path) -> Result<(), String>,
+    fetch: &mut impl FnMut(&str, &Path) -> Result<(), String>,
 ) -> Result<Outcome, String> {
     if file_state(request.dest, request.expected) == FileState::Valid {
         return Ok(Outcome::AlreadyPresent);

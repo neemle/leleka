@@ -1,4 +1,4 @@
-use super::*;
+use super::{Path, USAGE};
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},

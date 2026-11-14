@@ -1,7 +1,7 @@
 //! Loading the model into a started engine through `leleka-cli` and waiting until it is ready.
 
 use super::{
-    Child, Duration, Flow, Instant, OPERATION_FAILED, OPERATION_INDETERMINATE, Phase, ServiceSupervisor, fail,
+    Child, Clock, Duration, Flow, Instant, OPERATION_FAILED, OPERATION_INDETERMINATE, Phase, ServiceSupervisor, fail,
     parse_operation, parse_operation_state, parse_runtime_status, tail_of,
 };
 
@@ -28,7 +28,7 @@ impl ServiceSupervisor {
 
     /// The gateway connects to the engine lazily; wait until it reports the runtime connected.
     async fn wait_gateway_connected(&mut self, engine: &mut Child, id: &str) -> Result<(), Flow> {
-        let started = Instant::now();
+        let started = self.clock.now();
         loop {
             if self.stopping() {
                 return Err(Flow::Stopped);
@@ -83,8 +83,8 @@ impl ServiceSupervisor {
         id: &str,
         operation: Option<&Operation>,
     ) -> Result<(), Flow> {
-        let started = Instant::now();
-        let mut last_report = Instant::now();
+        let started = self.clock.now();
+        let mut last_report = self.clock.now();
         loop {
             if self.stopping() {
                 return Err(Flow::Stopped);
@@ -99,7 +99,7 @@ impl ServiceSupervisor {
             }
             self.check_load_progress(id, operation, started).await?;
             if last_report.elapsed() >= Duration::from_secs(30) {
-                last_report = Instant::now();
+                last_report = self.clock.now();
                 self.say_still_loading(started);
             }
             if !self.pause(Duration::from_secs(3)).await {

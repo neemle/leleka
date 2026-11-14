@@ -36,7 +36,7 @@ mod settings_change;
 mod status_report;
 mod stop_flow;
 mod verify_flow;
-pub use entry::{env_var, main_native, main_with, version_text};
+pub use entry::{main_native, main_with, version_text};
 pub use install_flow::{powershell_try, run_up, summary, summary_json, up};
 pub use machine_view::render_machine;
 #[cfg(unix)]

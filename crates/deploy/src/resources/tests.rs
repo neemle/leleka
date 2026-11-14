@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the resource presets: the plan per preset and worker count, how it fits the host RAM, and the Windows
+//! presets, on the 5090 server and the 3080 laptop profiles.
 
 use super::*;
 use crate::facts::Memory;

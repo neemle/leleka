@@ -3,7 +3,7 @@
 
 use super::{
     AppState, Arc, CreateRequest, Family, IntoResponse, Json, JsonRejection, Response, SharedCodec, State, StatusCode,
-    TextCodec, Tokenizer, Value, api_error, append_input, harmony_prompt, json, render_request, validate_live_subset,
+    Tokenizer, Value, api_error, append_input, harmony_prompt, json, render_request, validate_live_subset,
     vision_error,
 };
 
@@ -112,7 +112,7 @@ pub(super) async fn expand_images(
 pub(super) async fn prepare_input_tokens(
     state: &AppState,
     request: &mut CreateRequest,
-    tokenizer: Arc<dyn TextCodec>,
+    tokenizer: SharedCodec,
     encode_images: bool,
 ) -> Result<Prepared, Box<Response>> {
     resolve_previous(state, request).await?;

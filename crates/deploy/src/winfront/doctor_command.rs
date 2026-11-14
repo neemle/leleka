@@ -14,7 +14,7 @@ fn gib(bytes: u64) -> String {
 /// `leleka doctor [--assets DIR]`: everything this machine tells about the two routes, then what is missing and the one
 /// command that fixes the first missing thing.
 pub(super) async fn doctor(args: &[String]) -> i32 {
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let home = crate::env_settings::user_profile();
     let paths = doctor_dirs(home.as_deref(), args).paths();
     let exe_dir = std::env::current_exe()
         .ok()
@@ -45,8 +45,7 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
 
 /// The default directories with the `--assets` of the command line.
 fn doctor_dirs(home: Option<&Path>, args: &[String]) -> crate::layout::Dirs {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let mut dirs = crate::layout::Dirs::defaults(false, home, &var);
+    let mut dirs = crate::layout::Dirs::defaults(false, home, crate::env_settings::lookup);
     apply_assets_flag(&mut dirs, args);
     dirs
 }
@@ -159,7 +158,7 @@ fn print_distros(wsl: &Path) -> Option<bool> {
         Ok(list) => list,
     };
     print_distro_list(&list);
-    match pick_distro(&list, std::env::var("LELEKA_WSL_DISTRO").ok().as_deref()) {
+    match pick_distro(&list, crate::env_settings::wsl_distro().as_deref()) {
         Err(message) => {
             println!("  chosen       {message}");
             None

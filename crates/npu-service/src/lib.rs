@@ -4,7 +4,7 @@
 //! links anything from this crate (decision STRA-199 v2, D1 and E8).
 
 pub mod engine;
+pub mod env_settings;
 pub mod expand;
 pub mod graph;
-pub mod settings;
 pub mod protocol;

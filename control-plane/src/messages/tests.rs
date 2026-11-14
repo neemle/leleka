@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the Messages adapter: replayed `tool_use` arguments keep the order the client wrote, and a
+//! `tool_result` keeps errors, empty content and the bytes of a success, while malformed error flags and results
+//! are rejected.
 
 use super::*;
 

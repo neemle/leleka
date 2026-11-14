@@ -1,8 +1,9 @@
-//! Methods of `Interrupted`: `verified_target`, `check_recorded`, `moved_since`, `record` and 1 more.
-//! Functions: `reconcile`, `reconcile_journal`, `load_interrupted`, `recorded_catalog` and 2 more.
+//! The `service-switch reconcile` command: reads the journal of an interrupted transaction, checks it against the
+//! catalog and the recorded digests, observes which service runs and records the outcome.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, Catalog, Digest, Path, PathBuf, Profile, Sha256, Value, discover, json, reconcile_arguments};
+#[cfg(unix)]
+use super::{storage, validate_auto};
 
 #[cfg(unix)]
 use storage::{Journal, read};

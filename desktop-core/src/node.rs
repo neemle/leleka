@@ -3,6 +3,7 @@ use crate::{gateway::Gateway, hardware, planner};
 mod respond;
 use axum::{Router, body::Body, http};
 use futures_util::Stream;
+use leleka_obs::time::{AnyClock, Clock};
 use respond::{response_frames, response_headers};
 use std::{net::SocketAddr, pin::Pin, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
@@ -34,6 +35,7 @@ struct Inner {
     observers: Arc<Semaphore>,
     responses: Arc<Semaphore>,
     hardware: Mutex<Option<(std::time::Instant, hardware::Hardware)>>,
+    clock: AnyClock,
 }
 /// A node credential is 32..4096 printable ASCII bytes and, when there is a gateway, the gateway's own.
 fn check_credential(token: &str, gateway: Option<&Gateway>) -> Result<(), String> {
@@ -100,6 +102,7 @@ impl Agent {
             observers: Arc::new(Semaphore::new(16)),
             responses: Arc::new(Semaphore::new(64)),
             hardware: Mutex::new(None),
+            clock: AnyClock::default(),
         })))
     }
     fn auth<T>(&self, r: &Request<T>) -> Result<(), Status> {
@@ -124,9 +127,9 @@ impl Agent {
         if refresh
             || cached
                 .as_ref()
-                .is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(5))
+                .is_none_or(|(at, _)| self.0.clock.since(*at) > Duration::from_secs(5))
         {
-            *cached = Some((std::time::Instant::now(), hardware::inventory().await));
+            *cached = Some((self.0.clock.now(), hardware::inventory().await));
         }
         Ok(cached.as_ref().expect("inventory populated").1.clone())
     }

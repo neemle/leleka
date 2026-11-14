@@ -1,6 +1,9 @@
 //! `leleka report`: host facts, install and service summaries and the report file.
 
-use super::*;
+use super::{
+    Entry, Filter, Level, Path, PathBuf, ReportArgs, ReportInputs, UpOptions, Value, Write, build_report, collect,
+    format_utc_ms, json, now_ms, recent_requests, redact,
+};
 
 pub(super) fn host_facts() -> Value {
     let facts = crate::facts::probe(&crate::facts::ProbeRequest::default());
@@ -97,9 +100,7 @@ fn expert_tier_value(c: &crate::config::RunConfig) -> Value {
 
 /// The home directory, which the report replaces by `~`.
 fn home_directory() -> Option<String> {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok()
+    crate::env_settings::home_text()
 }
 
 /// The newest 50 warning and error entries of the logs.

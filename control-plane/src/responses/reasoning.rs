@@ -1,14 +1,15 @@
 //! The reasoning-budget plan of a request.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AppState, Arc, CreateRequest, SharedCodec, reasoning_enabled};
+#[cfg(test)]
+use super::{render_request, tests};
 
 /// The reasoning-budget wrap-up for this request, if thinking is on and a budget is set (the
 /// request's `reasoning_budget_tokens`, else the config's).
 pub(super) fn reasoning_plan(
     request: &CreateRequest,
     state: &AppState,
-    codec: &Arc<dyn TextCodec>,
+    codec: &SharedCodec,
 ) -> Option<crate::wire::ReasoningPlan> {
     // The wrap-up and the byte accounting are the Qwen path's; the Harmony family has no reasoning budget.
     let tokenizer = codec.qwen()?;

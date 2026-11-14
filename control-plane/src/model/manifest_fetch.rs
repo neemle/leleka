@@ -108,24 +108,11 @@ pub(crate) fn http_client() -> Result<Client> {
         .build()?)
 }
 
-/// The `HF_TOKEN` environment variable: unset or empty is no token; whitespace or non-UTF-8 is an error.
-fn hub_token_from_env() -> Result<Option<String>> {
-    match std::env::var("HF_TOKEN") {
-        Ok(token) if token.is_empty() => Ok(None),
-        Ok(token) if token.chars().any(char::is_whitespace) => {
-            Err("HF_TOKEN must not contain whitespace".into())
-        }
-        Ok(token) => Ok(Some(token)),
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(std::env::VarError::NotUnicode(_)) => Err("HF_TOKEN must contain valid UTF-8".into()),
-    }
-}
-
 pub async fn fetch(manifest: &Manifest, output: &Path) -> Result<()> {
     fs::create_dir_all(output).await?;
     preflight_space(manifest, output).await?;
     let client = http_client()?;
-    let hub_token = hub_token_from_env()?;
+    let hub_token = crate::env_settings::hub_token()?;
     for file in &manifest.files {
         fetch_one_with_retry(&client, file, output, hub_token.as_deref()).await?;
     }

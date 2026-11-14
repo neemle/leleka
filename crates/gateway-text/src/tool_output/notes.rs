@@ -1,5 +1,6 @@
-//! Methods of `Notes`: `is_empty`, `absorb`. Methods of `CodeState`: `feed`, `close_line`, `at_opener`.
-//! Implements `Display for Notes`. Functions: `stands_outside_code`.
+//! `Notes`, the counts of what a parse accepted beyond the strict template form (supplied closers, repaired arguments,
+//! recovered forms), and `CodeState`, which tracks code fences and inline code so that a call a text only quotes is
+//! not taken for a call.
 
 use super::{CodeState, Notes};
 

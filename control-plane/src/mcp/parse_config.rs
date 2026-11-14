@@ -1,5 +1,6 @@
-//! Functions: `parse_config`, `misshapen`, `url_problem`, `command_problem` and 6 more.
-//! Split out of `mcp` to keep its files under the line limit.
+//! Reading and checking the operator's MCP configuration at start: each server entry (a `command` or a `url`, with
+//! the types of its fields) and the settings block (timeouts, result cap, round limit). A bad entry stops the start
+//! with a message naming the entry, as the Original does.
 
 use super::{BTreeMap, Map, Settings, Value, falsy, json};
 

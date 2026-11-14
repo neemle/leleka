@@ -168,7 +168,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     serve_commands(&mut engine, &mut out);
-    if leleka_npu_service::settings::profile_report_enabled() {
+    if leleka_npu_service::env_settings::profile_report_requested() {
         eprintln!("leleka-npu-service: {}", engine.profile_report());
     }
     ExitCode::SUCCESS

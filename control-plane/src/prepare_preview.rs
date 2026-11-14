@@ -79,27 +79,27 @@ struct StagingDir(PathBuf);
 #[cfg(test)]
 mod tests;
 
-mod minimum_part_payload_bytes;
+mod preview_entry_points;
 #[allow(unused_imports)]
-pub use minimum_part_payload_bytes::*;
+pub use preview_entry_points::*;
 mod prepare_sharded;
 #[allow(unused_imports)]
 pub use prepare_sharded::*;
-mod prepare_sharded_streamed_with_policy;
+mod streamed_sharded_prepare;
 #[allow(unused_imports)]
-pub use prepare_sharded_streamed_with_policy::*;
+pub use streamed_sharded_prepare::*;
 mod spool_raw_f32;
 #[allow(unused_imports)]
 pub use spool_raw_f32::*;
-mod prepare;
+mod prepare_single_file;
 #[allow(unused_imports)]
-pub use prepare::*;
-mod encode_preview_tensor;
+pub use prepare_single_file::*;
+mod tensor_encoding;
 #[allow(unused_imports)]
-pub use encode_preview_tensor::*;
-mod verify_derived;
+pub use tensor_encoding::*;
+mod derived_verification;
 #[allow(unused_imports)]
-pub use verify_derived::*;
+pub use derived_verification::*;
 mod staging_and_raw_tensor_reads;
 use staging_and_raw_tensor_reads::*;
 mod sharded_encode;

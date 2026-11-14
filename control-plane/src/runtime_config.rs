@@ -94,7 +94,7 @@ fn seconds(name: &str, value: Option<f64>, default: f64) -> Result<Duration, Str
 impl FileRuntime {
     /// Read the credential from the environment and check every field. Nothing is connected to.
     pub fn resolve(self) -> Result<RuntimeBackend, String> {
-        self.resolve_with(|name| std::env::var(name).ok())
+        self.resolve_with(crate::env_settings::variable)
     }
 
     fn resolve_with(self, env: impl Fn(&str) -> Option<String>) -> Result<RuntimeBackend, String> {

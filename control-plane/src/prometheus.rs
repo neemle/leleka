@@ -45,6 +45,6 @@ mod tests;
 
 mod series;
 use series::SERIES;
-mod counter;
+mod render;
 #[allow(unused_imports)]
-pub use counter::*;
+pub use render::*;

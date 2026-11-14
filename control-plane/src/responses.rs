@@ -58,34 +58,30 @@ pub use harmony_prompt::{PromptDate, set_prompt_date};
 mod create;
 pub use create::create;
 mod errors;
-#[allow(unused_imports)]
 use errors::{
     api_error, debug_failed_output, log_generation_failure, queue_error, resource_not_found,
     vision_error,
 };
 mod history;
 pub use history::ResponseHistory;
-#[allow(unused_imports)]
-use history::{MAX_HISTORY_BYTES, MAX_STORED_RESPONSES, StoredResponse, append_input};
+use history::append_input;
+#[cfg(test)]
+use history::{MAX_STORED_RESPONSES, StoredResponse};
 mod history_adapter;
 pub use history_adapter::HistoryResponseStore;
 mod intake;
-#[allow(unused_imports)]
 use intake::{
-    CONTEXT_MARGIN_TOKENS, IMAGE_PAD, Prepared, VISION_START, expand_images, parse_request,
+    CONTEXT_MARGIN_TOKENS, Prepared, parse_request,
     prepare_input_tokens,
 };
 pub use intake::{TracedJson, count_input_tokens};
 mod reasoning;
-#[allow(unused_imports)]
 use reasoning::reasoning_plan;
 #[cfg(test)]
 use reasoning::render_request_prompt;
 mod render;
 use render::render_request;
 mod resources;
-#[allow(unused_imports)]
-use resources::resource_query_error;
 pub use resources::{delete, input_items, retrieve};
 mod route;
 pub use route::create_route;
@@ -94,18 +90,17 @@ pub(crate) use stream::StreamEnv;
 use stream::*;
 mod tool_recovery;
 pub use tool_recovery::set_tool_call_recovery;
-#[allow(unused_imports)]
 use tool_recovery::{at_end_plan, finish_generation, log_tool_notes, tool_call_recovery};
 
+#[cfg(test)]
+use leleka_gateway_domain::responses::reasoning_effort;
 // The pure part of the protocol lives in `leleka-gateway-domain`; the old paths stay.
 pub use leleka_gateway_domain::responses::{
     CreateRequest, OutputItem, ResponseIdentity, ResponseTrace, TextFormat, TextOptions, Usage,
 };
-#[allow(unused_imports)]
 use leleka_gateway_domain::responses::{
-    flat_tools, is_structured, reasoning_effort, reasoning_enabled, reject_remote_refs,
-    render_request_with, text_part, tool_schema_accepted, validate_live_subset,
-    validate_text_format,
+    flat_tools, is_structured, reasoning_enabled,
+    render_request_with, text_part, validate_live_subset,
 };
 
 use leleka_gateway_domain::sampler_limit::{drop_unsupported_samplers, unsupported_sampler};

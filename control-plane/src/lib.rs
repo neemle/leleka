@@ -37,6 +37,7 @@ pub mod derived_iq3;
 pub mod derived_mixed;
 pub mod doctor;
 pub mod embedded_engine;
+pub mod env_settings;
 #[cfg(test)]
 mod embedded_spec;
 pub mod engine_probe;

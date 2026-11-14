@@ -99,14 +99,14 @@ impl BridgeState {
 
 /// Locations of `wsl.exe` to try after `PATH`.
 pub fn wsl_exe() -> Option<PathBuf> {
-    let from_path = std::env::var_os("PATH").and_then(|paths| {
+    let from_path = crate::env_settings::search_path().and_then(|paths| {
         std::env::split_paths(&paths)
             .map(|dir| dir.join("wsl.exe"))
             .find(|candidate| candidate.is_file())
     });
     from_path.or_else(|| {
-        let root = std::env::var_os("SystemRoot")?;
-        let candidate = PathBuf::from(root).join("System32").join("wsl.exe");
+        let root = crate::env_settings::system_root()?;
+        let candidate = root.join("System32").join("wsl.exe");
         candidate.is_file().then_some(candidate)
     })
 }

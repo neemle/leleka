@@ -1,5 +1,5 @@
-//! Methods of `Player`: `release`, `killed`, `halted`, `interrupted` and 5 more.
-//! Functions: `streamed`, `ended`, `play`. Defines `Flow`, `Player`.
+//! Playing one script on the scripted engine's thread: each step streams an event, waits, or ends the generation, the
+//! slot is released before the terminal event is published, and a kill, a cancel or a dropped stream stops the script.
 
 use super::{
     AtomicBool, Duration, GenerationEvent, GenerationSink, GenerationTerminal, Instant, Ordering, Script, Shared, Step,

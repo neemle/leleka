@@ -1,12 +1,15 @@
 //! Windows probe of the host facts: nvidia-smi, memory, ports and the CUDA libraries on PATH.
 
-use super::*;
+use super::{
+    DirFact, Facts, Path, PathBuf, ProbeRequest, WINDOWS_LIBRARIES, WINDOWS_NVIDIA_SMI_DIRS, find_in_dirs,
+    parse_meminfo, parse_nvidia_smi,
+};
 use leleka_memory::ProcSource;
 use leleka_memory_os::HostProc;
 use std::{net::TcpListener, process::Command};
 
 fn nvidia_smi() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = crate::env_settings::search_path().unwrap_or_default();
     let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
     dirs.extend(WINDOWS_NVIDIA_SMI_DIRS.iter().map(PathBuf::from));
     find_in_dirs("nvidia-smi.exe", &dirs)
@@ -25,7 +28,7 @@ pub fn probe(request: &ProbeRequest) -> Facts {
     let mut facts = Facts {
         os: "windows".to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
-        hf_token_set: std::env::var_os("HF_TOKEN").is_some_and(|v| !v.is_empty()),
+        hf_token_set: crate::env_settings::hf_token_set(),
         ..Facts::default()
     };
     // The memory governor's Win32 view, rendered as /proc/meminfo: available = available physical memory,
@@ -93,20 +96,17 @@ fn probe_libraries(facts: &mut Facts, request: &ProbeRequest) {
     }
     // Where `scripts/windows/fetch-cublas.ps1` puts the two cuBLAS DLLs.
     // LOCALAPPDATA is not set in every kind of terminal or service session: fall back to the profile folder.
-    let local = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("USERPROFILE")
-                .map(|home| PathBuf::from(home).join("AppData").join("Local"))
-        });
+    let local = crate::env_settings::local_app_data().or_else(|| {
+        crate::env_settings::user_profile().map(|home| home.join("AppData").join("Local"))
+    });
     if let Some(local) = local {
         library_dirs.push(local.join("leleka").join("cublas").join("bin"));
     }
-    if let Some(paths) = std::env::var_os("PATH") {
+    if let Some(paths) = crate::env_settings::search_path() {
         library_dirs.extend(std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()));
     }
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        library_dirs.push(PathBuf::from(root).join("System32"));
+    if let Some(root) = crate::env_settings::system_root() {
+        library_dirs.push(root.join("System32"));
     }
     for (soname, dll) in WINDOWS_LIBRARIES {
         facts

@@ -1,5 +1,5 @@
-//! Functions: `same_bytes`. Defines `FileRun`.
-//! Split out of `native_pack` to keep its files under the line limit.
+//! Byte-for-byte comparison of two runs of file data, read in 1 MiB chunks, used to check that a float tensor is
+//! identical in the new pack and in its base pack.
 
 use super::{File, Read, Result, Seek, SeekFrom};
 

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the reasoning budget: the budget rules, Python float repr, split UTF-8 characters, and the loop over a
+//! scripted engine (wrap-up at the budget, no wrap-up when thinking ends first or the room is short, stop and cancel).
 
 use super::*;
 use serde_json::json;
@@ -82,7 +83,7 @@ impl TokenEngine for Scripted {
         &'a mut self,
         prompt: &[u32],
         max_new: usize,
-    ) -> Box<dyn Iterator<Item = Result<u32, String>> + 'a> {
+    ) -> impl Iterator<Item = Result<u32, String>> + 'a {
         self.calls.push((prompt.to_vec(), max_new));
         let call = self.calls.len() - 1;
         let stream = self.streams.get(call).cloned().unwrap_or_default();

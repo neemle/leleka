@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the MCP hub: tool results read as text with other blocks named, JSON-RPC errors read like the
+//! Original's, server entries and the settings block are checked at start, and tool names are cleaned and made unique.
 
 use super::*;
 

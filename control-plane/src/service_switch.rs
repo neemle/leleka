@@ -214,9 +214,9 @@ mod storage {
 #[cfg(test)]
 mod tests;
 
-mod provision_budget;
+mod switch_profiles;
 #[allow(unused_imports)]
-pub use provision_budget::*;
+pub use switch_profiles::*;
 mod run;
 #[allow(unused_imports)]
 pub use run::*;

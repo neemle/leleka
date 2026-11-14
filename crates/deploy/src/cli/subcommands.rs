@@ -1,7 +1,9 @@
 //! The `logs`, `report` and `reconfigure` commands and the splitting of their flags.
 
 use super::flag_parsing::{next_value, split_inline};
-use super::*;
+use super::{Command, Environment, Flags, RECONFIGURE_FLAGS, ReconfigureArgs, number, ranged, text, up_options};
+#[cfg(test)]
+use super::{Dirs, UpOptions};
 
 /// The settings flags of a `reconfigure` command line: returns the other arguments (they locate the service) and the
 /// JSON document the engine validates. Numbers stay numbers; the two cache members stay text.
@@ -185,13 +187,12 @@ pub(crate) fn tests_options(dirs: Dirs) -> UpOptions {
     .iter()
     .map(|s| (*s).to_owned())
     .collect();
-    let var = |_: &str| None;
     up_options(
         &args,
         &Environment {
             root: false,
             home: Some(dirs.state.clone()),
-            var: &var,
+            var: crate::env_settings::nothing,
         },
     )
     .expect("test options")

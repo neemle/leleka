@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the Linux sealing: a memfd that is exactly sealed, unlinked and close-on-exec, the byte-exact
+//! parallel fill, the sparse copy of extents (and the extents it refuses), and the exec inheritance.
 
 use super::*;
 use std::io::Write;

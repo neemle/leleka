@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the preview preparation: conversion of small GGUF files, the supported source kinds, overlays, PLE
+//! partitioning, and sharded and streamed archives with their verification and tampering checks.
 
 mod convert;
 mod fixtures;

@@ -21,9 +21,7 @@ use leleka_gateway_domain::chat_completions::{Request, call, finish, identity, u
 
 struct Events(mpsc::Receiver<Event>);
 
-mod completion;
-#[allow(unused_imports)]
-pub use completion::*;
+mod chat_completions_endpoint;
+pub use chat_completions_endpoint::*;
 mod stream_response;
-#[allow(unused_imports)]
-pub use stream_response::*;
+use stream_response::*;

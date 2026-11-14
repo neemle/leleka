@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of `leleka logs` and `leleka report`: parsing of old and new log lines, reading rotated generations,
+//! the filters, joining the API record and the engine line of a request, the summary, scrubbing of credentials, and
+//! the opt-in report that holds no secret, no text and no home directory.
 
 use super::*;
 

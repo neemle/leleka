@@ -1,5 +1,5 @@
-//! Functions: `prepare_sharded`, `require_sharded_source_limit`, `require_sharded_tensor_count`, `sharded_builder` a...
-//! Split out of `prepare_preview` to keep its files under the line limit.
+//! Preparation of a preview from a manifest-pinned set of GGUF shards: source limits, tensor-by-tensor encoding,
+//! archive and provenance. It also holds the entry points of the experimental streamed (bounded-memory) variant.
 
 use super::{
     MAX_SOURCE_BYTES, MAX_TENSORS, Manifest, PartLimits, Path, PreviewSummary, ShardedEncoding, derived_mixed,

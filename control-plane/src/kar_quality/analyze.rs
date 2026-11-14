@@ -1,5 +1,6 @@
-//! Functions: `analyze`, `recorded_archive_sha256`, `analyze_previously_verified`.
-//! Split out of `kar_quality` to keep its files under the line limit.
+//! The two ways to produce a quality report for a KAR archive: a full verification of the derived source and the
+//! archive before sampling, or a reuse of an earlier full verification of the same immutable files, which checks the
+//! provenance and reads only the sampled payloads.
 
 use super::{
     File, Manifest, Path, Report, SourceShards, VerifiedRangeDecoder, derived_mixed, kar_shard_plan, prepare_preview,
