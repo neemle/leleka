@@ -1,4 +1,4 @@
-use super::*;
+use super::{Path, USAGE};
 use std::{
     ffi::CString,
     fs::{File, OpenOptions},

@@ -432,7 +432,8 @@ class Plan:
     def write(self):
         for f in self.texts:
             text = self.render(f)
-            if text != self.texts[f]:
+            # compare with what is on disk: a file given back its glob must overwrite the explicit list written before
+            if text != open(f, encoding="utf-8", newline="").read():
                 with open(f, "w", encoding="utf-8", newline=chr(10)) as handle:
                     handle.write(text)
 
@@ -554,7 +555,7 @@ def main():
                 test_only = plan.is_test_only(f)
                 a_unused = test_only or all(name in fl.get(r, ()) for fl in a_flags)
                 b_unused = all(name in fl.get(r, ()) for fl in b_flags)
-                if a_unused and b_unused:
+                if (a_unused or imp[name] == "test") and b_unused:  # a test-only import is compiled by the test build only
                     del imp[name]
                     changed = True
                 elif a_unused and not test_only and imp[name] == "normal":

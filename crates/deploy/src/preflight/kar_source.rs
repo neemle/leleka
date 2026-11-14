@@ -1,6 +1,6 @@
 //! The KAR source prerequisites: a sealed memfd on Linux, a read-only archive file elsewhere.
 
-use super::*;
+use super::{Check, ExpertSource, Facts, KarSource, Level, Profile, check, pass};
 
 pub(super) fn check_kar_source(facts: &Facts, profile: &Profile, checks: &mut Vec<Check>) {
     if facts.os == "windows" {

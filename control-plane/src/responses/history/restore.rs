@@ -1,6 +1,8 @@
 //! Reading the checksummed disk snapshot back: the decode, the per-entry checks and the rebuild.
 
-use super::*;
+use super::{Deserialize, MAX_STORED_RESPONSES, ResponseHistory, StoredResponse, Value};
+#[cfg(test)]
+use super::{Effort, Map, Message, Role};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

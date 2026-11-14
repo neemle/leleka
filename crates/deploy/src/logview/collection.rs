@@ -1,6 +1,9 @@
 //! Collecting, joining and summarizing the log entries and request records.
 
-use super::*;
+use super::{
+    Entry, Filter, Map, Path, RECORDS_SCAN_BYTES, TAIL_SCAN_BYTES, Value, VecDeque, for_each_line, format_utc_ms,
+    generations, json, parse_duration_ms, parse_line, parse_utc_ms, sources_in,
+};
 
 /// The entries of the log directory that pass `filter`, oldest first, at most `filter.tail` (the newest ones).
 pub fn collect(dir: &Path, filter: &Filter) -> Vec<Entry> {

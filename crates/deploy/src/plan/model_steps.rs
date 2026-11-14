@@ -1,6 +1,9 @@
 //! The plan steps that bring the model in: the shards, the KAR archive, the MTP pack, the tokenizer and the configs.
 
-use super::*;
+use super::{
+    ARCHIVE_BYTES, Context, FsState, KarSource, MANIFEST, MTP_FILES, Step, StepState, gib_text, step, strata_next,
+    windows_shards_present,
+};
 
 /// The archive is accepted as it is (`--trust-archive`): the engine verifies it at each load.
 pub(super) fn trusts_archive(ctx: &Context, fs: &FsState) -> bool {

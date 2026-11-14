@@ -1,6 +1,6 @@
 //! `Request::into_responses`: the checks of the supported Chat subset and the native request it becomes.
 
-use super::*;
+use super::{Call, Content, Function, Invalid, Message, Request, Tool, Value, content, invalid, json};
 
 impl Request {
     pub fn into_responses(self) -> Result<(Value, bool, bool), Invalid> {

@@ -1,6 +1,9 @@
 //! Execution deadline, startup timeout and the stall watchdog.
 
-use super::*;
+use super::{
+    Arc, Duration, Event, Generate, GenerationResult, RwLock, WorkerState, WorkerStatus, answer_within, fixture_config,
+    generate_command, join_within, mpsc, oneshot, run, start_rig, supervise, timeout, wait_for, watch,
+};
 
 #[tokio::test]
 async fn execution_deadline_covers_blocked_engine_stdin() {

@@ -1,6 +1,9 @@
 //! The preflight run: every check in order, over the host facts, the profile and what the plan needs.
 
-use super::*;
+use super::{
+    Check, Facts, Needs, Profile, Report, cuda_libraries, disk, download_hints, gpu, kar_source, memory, platform,
+    resource_preset, service_host, wsl_filesystem,
+};
 
 pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
     let mut checks = Vec::new();

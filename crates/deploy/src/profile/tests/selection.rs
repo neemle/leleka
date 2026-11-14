@@ -1,6 +1,6 @@
 //! Picking a profile from the detected GPU or an explicit name.
 
-use super::*;
+use super::{KarSource, gpu, resolve};
 
 #[test]
 fn auto_selection_picks_the_server_and_the_laptop_profile() {

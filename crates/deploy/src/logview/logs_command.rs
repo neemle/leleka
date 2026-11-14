@@ -1,6 +1,10 @@
 //! `leleka logs`: the filter, the printing, following and the redaction of a report.
 
-use super::*;
+use super::{
+    Entry, Filter, Level, LogsArgs, Path, PathBuf, Read, ReportArgs, ReportInputs, Seek, SeekFrom, UpOptions, Value,
+    Write, collect, format_utc_ms, generations, join_requests, json, now_ms, parse_line, parse_since, redact,
+    render_entry, sources_in, summarize,
+};
 
 pub fn filter_from(args: &LogsArgs, now: u64) -> Result<Filter, String> {
     let mut filter = Filter {

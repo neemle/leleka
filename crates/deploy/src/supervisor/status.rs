@@ -1,6 +1,6 @@
 //! The status document, its phases and the health notes of the running supervisor.
 
-use super::*;
+use super::{Phase, ServiceSupervisor, StatusDoc, logs, unix_now, write_private};
 
 impl ServiceSupervisor {
     pub(super) fn set_phase(&mut self, phase: Phase, message: &str) {

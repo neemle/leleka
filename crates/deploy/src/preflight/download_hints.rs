@@ -1,6 +1,6 @@
 //! Hints about what the first run downloads: the Hugging Face token and the VRAM expert tier.
 
-use super::*;
+use super::{Check, ExpertProfileState, Facts, Level, Needs, Profile, check};
 
 pub(super) fn check_hf_token(facts: &Facts, needs: &Needs, checks: &mut Vec<Check>) {
     if needs.shard_bytes_missing > 0 && !facts.hf_token_set {

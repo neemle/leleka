@@ -1,6 +1,9 @@
 //! Digests, file states and the provisioning of the ranked expert table.
 
-use super::*;
+use super::{
+    Digest, EMBEDDED, EMBEDDED_ORIGIN, FileState, MAX_BYTES, Outcome, PINNED_BYTES, PINNED_SHA256, Path, PathBuf,
+    Profile, Request, RunConfig, Sha256, SystemTime, TierReport, UNIX_EPOCH, tier_report_with,
+};
 
 /// The embedded table when it is the one with digest `expected` (a profile that pins another digest gets `None`).
 pub fn embedded_for(expected: &str) -> Option<&'static [u8]> {

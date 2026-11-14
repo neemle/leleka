@@ -1,6 +1,10 @@
 //! The small downloads and writes of `up`: expert table, cuBLAS, secrets and the API key.
 
-use super::*;
+use super::{
+    CUBLAS_SHA256, CUBLAS_URL, CUBLAS_VERSION, Context, ENV_HEADER, GATEWAY_TOKEN_ENV, Path, RUNTIME_TOKEN_ENV, Stdio,
+    desired_ld_library_path, merge_env, new_token, parse_env_file, run_tool, say, sha256_file, valid_token,
+    write_private,
+};
 
 /// The command line of the download: `wget` or `curl`, https only, at most 1 MiB.
 fn small_download_args<'a>(tool: &str, url: &'a str, part_text: &'a str) -> Vec<&'a str> {

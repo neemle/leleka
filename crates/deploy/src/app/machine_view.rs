@@ -1,6 +1,6 @@
 //! The human view of the engine telemetry (`machine` of `/v1/status`).
 
-use super::*;
+use super::{Value, render_settings};
 
 fn gib(mib: &Value) -> String {
     mib.as_f64()

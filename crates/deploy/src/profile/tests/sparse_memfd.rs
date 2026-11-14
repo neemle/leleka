@@ -1,6 +1,9 @@
 //! The sparse memfd form of the server profile: its pin, its RAM floor and what is serialized.
 
-use super::*;
+use super::{
+    ARCHIVE_BYTES, KarSource, MemfdExtents, PinSource, Profile, SPARSE_MEMFD_BYTES_ESTIMATE, extents_sha256,
+    sparse_server,
+};
 
 #[test]
 fn only_the_5090_profile_uses_a_sparse_memfd_and_full_is_never_serialized() {

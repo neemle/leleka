@@ -1,6 +1,9 @@
 //! The supervision loop of a running service and its health sampling.
 
-use super::*;
+use super::{
+    Child, ChildSpec, Duration, Flow, Instant, Phase, RunConfig, ServiceSupervisor, fail, http, logs, reconfigure,
+    unix_now, watchdog,
+};
 use std::process::ExitStatus;
 
 /// What a branch of the supervision loop decided: carry on, or leave with this result (after the drain).

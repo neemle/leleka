@@ -2,7 +2,9 @@
 //! (`history_store`). The history keeps the rules (64 entries, byte limit, snapshot checksum); this file only puts it
 //! behind the port and decides which calls may block (a durable commit runs on the blocking pool).
 
-use super::*;
+use super::{Arc, ResponseHistory, RwLock, Value};
+#[cfg(test)]
+use super::{Effort, Map, Message, Role};
 use crate::ports::{
     BoxFuture, ResponseStore, SharedResponseStore, response_store::InputItemsQuery,
 };

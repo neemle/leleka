@@ -1,6 +1,6 @@
 //! The plan steps that run the service: the unit, the start and the readiness wait.
 
-use super::*;
+use super::{Context, FsState, Mode, Step, StepState, UnitScopeTag, step};
 
 /// The `service` and `start` steps of the chosen mode.
 pub(super) fn service_steps(ctx: &Context, fs: &FsState) -> [Step; 2] {

@@ -1,6 +1,9 @@
 //! The rig the supervisor tests share: a worker task on the mock engine with a request channel, and small waits.
 
-use super::*;
+use super::{
+    Arc, Duration, Event, Generate, GenerationCommand, GenerationResult, Path, RwLock, WorkerConfig, WorkerState,
+    WorkerStatus, command, fixture_config, mpsc, oneshot, run_with_requests, timeout, wait_for, watch,
+};
 
 type Buffered = oneshot::Receiver<Result<Vec<Event>, String>>;
 

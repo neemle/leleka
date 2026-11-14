@@ -1,6 +1,6 @@
 //! A native Windows laptop is judged with DLL names and without systemd or memfd.
 
-use super::*;
+use super::{Facts, Gpu, Level, Needs, Profile, evaluate, level_of, needs};
 
 /// The RTX 3080 laptop as `facts::probe` sees it natively on Windows (nvidia-smi.exe, Win32 memory, DLL search).
 pub(super) fn windows_laptop() -> Facts {

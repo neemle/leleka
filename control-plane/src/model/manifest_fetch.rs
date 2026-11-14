@@ -1,7 +1,9 @@
 //! Model manifest handling: verify, fetch with retry, the HTTP client and the Hugging Face request rules.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ACCEPT_ENCODING, Client, Component, Duration, Error, FETCH_ATTEMPTS, Manifest, ModelFile, Path, RANGE,
+    RequestBuilder, Result, StatusCode, fetch_one, fs, io, preflight_space, verify_one,
+};
 
 impl Manifest {
     pub async fn load(path: &Path) -> Result<Self> {

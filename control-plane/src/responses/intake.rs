@@ -1,8 +1,13 @@
 //! Request intake: the body read as traced JSON, the decode, validation and model check of a create request, and the
 //! prompt prepared for the engine (token ids, with every picture expanded to its rows).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AppState, Arc, CreateRequest, Family, IntoResponse, Json, JsonRejection, Response, SharedCodec, State, StatusCode,
+    TextCodec, Tokenizer, Value, api_error, append_input, harmony_prompt, json, render_request, validate_live_subset,
+    vision_error,
+};
+#[cfg(test)]
+use super::{Effort, Map, Message, Role, prompt};
 
 mod intake_stages;
 use intake_stages::{

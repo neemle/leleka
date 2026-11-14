@@ -1,8 +1,9 @@
 //! The in-memory response history (64 entries, a byte limit) and its checksummed disk snapshot, and the paging of a
 //! stored response's input items.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, Deserialize, HashMap, InputItemsQuery, Query, Serialize, Value, VecDeque, json};
+#[cfg(test)]
+use super::{Effort, Map, Message, Role};
 
 mod pages;
 mod restore;

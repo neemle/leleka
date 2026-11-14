@@ -1,6 +1,6 @@
 //! The Windows forms: page-locked experts from the free RAM and the workstation preset.
 
-use super::*;
+use super::{BTreeMap, Facts, MAPPED_WORKING_SET_ENV, Preset, ResourcePlan, apply, compute, gpu, host, laptop};
 
 #[test]
 fn the_windows_file_backed_form_sizes_its_page_locked_experts_from_the_free_ram() {

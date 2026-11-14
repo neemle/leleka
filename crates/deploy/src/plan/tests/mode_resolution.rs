@@ -1,6 +1,6 @@
 //! Run mode resolution.
 
-use super::*;
+use super::{Dirs, Facts, Mode, ModeChoice, UnitScopeTag, resolve_mode};
 
 #[test]
 fn mode_resolution() {

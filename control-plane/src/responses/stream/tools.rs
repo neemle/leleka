@@ -1,6 +1,11 @@
 //! Streaming of tool calls (moved from responses.rs, STRA-338 S6).
 
-use super::*;
+use super::{
+    Catalog, CreateRequest, OutputItem, ResponseIdentity, ResponseTrace, Value, json, mpsc, send_stream_event,
+    text_part, zero_usage,
+};
+#[cfg(test)]
+use super::{Effort, Map, Message, Role};
 use leleka_gateway_domain::output::OutputEvent;
 
 pub(super) struct ToolStream {

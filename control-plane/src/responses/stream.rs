@@ -1,7 +1,14 @@
 //! Server-sent-event streaming of a Responses API generation: plain text, buffered and tool calls.
 //! Moved out of responses.rs (STRA-338 S6); everything here is private to the `responses` module tree.
 
-use super::*;
+use super::{
+    Catalog, Context, CreateRequest, Event, Finish, Infallible, IntoResponse, NEXT_RESPONSE_ID, Ordering, OutputItem,
+    Pin, Poll, Response, ResponseIdentity, ResponseTrace, SharedClock, SharedCodec, SharedResponseStore, Sse, SseEvent,
+    Stream, Usage, Value, at_end_plan, debug_failed_output, finish_generation, is_structured, json,
+    log_generation_failure, log_tool_notes, mpsc, reasoning_enabled, text_part, tool_call_recovery,
+};
+#[cfg(test)]
+use super::{Effort, Map, Message, Role};
 
 /// What a stream fails with when its model has no live reading of its output (it always reasons).
 pub(super) const NO_LIVE_READING: &str = "the output of this model cannot be read live";

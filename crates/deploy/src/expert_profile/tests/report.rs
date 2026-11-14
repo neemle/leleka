@@ -1,6 +1,9 @@
 //! The on/off report of the expert tier and the table the engine receives.
 
-use super::*;
+use super::{
+    FIXTURE, FileState, PROFILE_ENV, Path, SLOTS_ENV, config, fixture_digest, short_digest, start_environment, temp,
+    tier_report, tier_report_with,
+};
 
 #[test]
 fn the_report_says_on_with_the_digest_or_off_with_the_reason() {

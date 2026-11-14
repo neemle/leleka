@@ -1,7 +1,7 @@
 //! The portable parts of `leleka seal-exec`: the sparse serve extents, the argument parser and the descriptor
 //! substitution.
 
-use super::*;
+use super::{PLACEHOLDER, SealExecPlan};
 
 /// The page-aligned ranges of the archive file at `kar` that the serve path reads, from its header and directory (about
 /// a megabyte of reads, none of the payload). Refuses a file that is not a valid KAR archive of `expect_bytes`.

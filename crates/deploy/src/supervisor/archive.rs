@@ -1,6 +1,9 @@
 //! The sealed archive the engine inherits: opened from a descriptor, copied into a memfd, or absent.
 
-use super::*;
+use super::{
+    ARCHIVE_BYTES, Child, Failure, File, FileIdentity, Flow, Instant, KarSource, MemfdExtents, Path, Phase,
+    ServiceSupervisor, archive_sha256, fail, sealed,
+};
 
 type SealedCopy = Result<
     (

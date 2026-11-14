@@ -1,6 +1,6 @@
 //! Flag parsing shared by the commands: values, ranges, ports and the `up` options.
 
-use super::*;
+use super::{Dirs, Environment, Flags, ModeChoice, PathBuf, Ports, ReconfigureArgs, UP_FLAGS, UpOptions};
 
 impl ReconfigureArgs {
     /// The budget and the preset are fixed when the CUDA context is created.
