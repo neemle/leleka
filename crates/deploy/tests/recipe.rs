@@ -139,7 +139,7 @@ fn the_cublas_pin_matches_the_tool_and_the_documentation() {
 fn the_pinned_archive_digest_of_the_stamps_is_the_one_the_engine_pins() {
     // the pin is spelled out in the pinned-profile test module, which sits in a child file of qwen4exp_kar_ple.rs
     let engine = read(
-        "crates/engine-qwen35-cuda/src/model_binding/qwen4exp_kar_ple/pinned_profile_tests.rs",
+        "crates/engine-qwen35-cuda/src/model_binding/kar_ple_source/pinned_profile_tests.rs",
     );
     assert!(
         engine.contains(leleka_deploy::profile::ARCHIVE_SHA256_HEX),
