@@ -2,8 +2,8 @@
 //! Implements `PageSource for File`, `Display for PleError` and 1 more.
 
 use super::{
-    AlignedBuf, Arc, Condvar, Duration, EMPTY, File, HashMap, Instant, JoinHandle, Mutex, MutexGuard, PAGE, PageSource,
-    PlannedRead, PleError, PleReaderConfig, ROW_BYTES, ReaderStats, RowCache, State, Use, VecDeque, WAYS, fmt, io,
+    AlignedBuf, EMPTY, File, HashMap, Mutex, MutexGuard, PAGE, PageSource, PlannedRead, PleError, PleReaderConfig,
+    ROW_BYTES, ReaderStats, RowCache, State, Use, WAYS, fmt, io,
 };
 
 impl PageSource for File {

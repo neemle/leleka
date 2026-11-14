@@ -2,8 +2,8 @@
 //! Methods of `KarPleRowPacket`: `payload`, `partition`.
 
 use super::{
-    Digest, File, HashSet, KarError, KarPlePartProvenance, KarPleProfile, KarPleProfileSpec, KarPleRowPacket,
-    KarStartupRead, KarTrust, PLE_ROWS, Read, Seek, SeekFrom, Sha256,
+    File, HashSet, KarError, KarPlePartProvenance, KarPleProfile, KarPleProfileSpec, KarPleRowPacket, KarStartupRead,
+    KarTrust, PLE_ROWS,
 };
 
 impl KarPleProfile {

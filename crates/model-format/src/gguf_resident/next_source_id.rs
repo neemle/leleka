@@ -1,10 +1,7 @@
 //! Methods of `ResidentTensor`: `charged_bytes`, `len`, `file_mapped`, `backing`.
 //! Methods of `ResidentStorage`: `backing`, `as_slice`, `len`.
 
-use super::{
-    AtomicU64, BTreeMap, BufRead, BufReader, Digest, Error, File, FileSpan, HashSet, NEXT_SOURCE_ID, Ordering, Path,
-    Read, ResidentStorage, ResidentTensor, Result, Seek, SeekFrom, Sha256,
-};
+use super::{FileSpan, NEXT_SOURCE_ID, Ordering, ResidentStorage, ResidentTensor, Result};
 
 pub(super) fn next_source_id() -> Result<u64> {
     let mut current = NEXT_SOURCE_ID.load(Ordering::Relaxed);

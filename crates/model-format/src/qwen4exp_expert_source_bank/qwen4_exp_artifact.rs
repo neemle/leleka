@@ -2,15 +2,13 @@
 //! Methods of `ResidentExpertBankLease`: `bank_count`, `source_bytes`, `charged_source_bytes`, `file_mapped` and 1 m...
 
 use super::{
-    BANKS, BTreeMap, BTreeSet, Bank, BankDescriptor, BindingError, Cell, Error, FUTURE_HEADROOM, Qwen4ExpArtifact, Rc,
-    ResidentExpertBank, ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertSourceError,
-    ResidentExpertSourceReport, SOURCE_CAP, TensorRole, admit, checked_descriptor, expert_roles, gguf,
-    retention_metadata_bytes, size_of, slot, topology,
+    BANKS, Bank, BankDescriptor, BindingError, Cell, FUTURE_HEADROOM, Qwen4ExpArtifact, Rc, ResidentExpertBank,
+    ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertSourceError, ResidentExpertSourceReport,
+    SOURCE_CAP, TensorRole, admit, checked_descriptor, expert_roles, gguf, memory_available, retention_metadata_bytes,
+    size_of, slot,
 };
 #[cfg(any(target_os="linux", windows, not(any(target_os="linux",windows))))]
-use super::memory_available;
 #[cfg(target_os="linux")]
-use super::{File, Read};
 
 /// The memory the admission saw: `MemAvailable` bytes observed and the headroom kept for the future.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

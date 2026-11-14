@@ -1,9 +1,7 @@
 //! Functions: `stream_buffer_bytes`, `stream_buffer_bytes`, `with_test_stream_buffer`.
 //! Split out of `gguf` to keep its files under the line limit.
 
-use super::{
-    BTreeMap, BufRead, BufReader, Digest, Error, File, HashSet, Path, Read, STREAM_BUFFER_BYTES, Seek, SeekFrom, Sha256,
-};
+use super::STREAM_BUFFER_BYTES;
 #[cfg(test)]
 use super::STREAM_BUFFER_TEST_OVERRIDE;
 

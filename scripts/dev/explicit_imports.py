@@ -532,6 +532,13 @@ class Plan:
             for attrs, head, start, end in statements(strip_code(self.texts[f], True)):
                 if cfg_false_without_test(attrs) or re.search(r"#\[test\]", attrs):
                     out |= set(re.findall(IDENT, head))
+            # a test-only child module that globs its parent takes what it needs from the imports of this file
+            stack = [self.crate.by_file[f]]
+            while stack:
+                for child in stack.pop().children.values():
+                    if self.is_test_only(child.file) and child.file != f:
+                        out |= tokens_of(strip_code(self.texts.get(child.file, child.file.read_text(encoding="utf-8"))))
+                        stack.append(child)
             self._test_token_cache[f] = out
         return self._test_token_cache[f]
 
@@ -756,7 +763,10 @@ def main():
     todo, skipped = [], {}
     if "--prune" in sys.argv:
         plan.prune = True
+        prune_src = (pathlib.Path(crate_dir) / "src").resolve()
         for f, text in plan.texts.items():
+            if prune_src not in f.parents:
+                continue
             names = {}
             for m in USE_SUPER_RE.finditer(text):
                 text0 = m.group(0)
@@ -819,7 +829,10 @@ def main():
                 src = pathlib.Path(crate_dir).resolve() / "src"
 
                 def top_level(path):
-                    parts = path.resolve().relative_to(src).parts
+                    try:
+                        parts = path.resolve().relative_to(src).parts
+                    except ValueError:
+                        return ""
                     return parts[0].removesuffix(".rs") if parts else ""
 
                 tops = {top_level(by_rel[r]) for r in errors if r in by_rel}
@@ -853,7 +866,9 @@ def main():
                 if test_only:
                     drop = b_unused
                 elif kind == "normal":
-                    drop = a_unused and name not in plan.test_tokens(f)
+                    tests = plan.test_tokens(f)
+                    # a trait is used by method calls that never write its name: keep it for the test build to judge
+                    drop = a_unused and name not in tests and not (tests and name[:1].isupper())
                     if a_unused and not drop:
                         imp[name] = "test"  # only the test code of the file uses it
                         changed = True

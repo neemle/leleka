@@ -1,9 +1,7 @@
 //! Methods of `Strategy`: `as_str`. Methods of `Plan`: `from_env`, `with_overrides`. Implements `Default for Plan`.
 //! Functions: `open_direct`, `open_direct`, `read_at`, `read_at` and 3 more.
 
-use super::{
-    ALIGN, Aligned, AtomicU64, Duration, File, Instant, Mutex, Ordering, Plan, Report, Shared, Strategy, io, strategy,
-};
+use super::{ALIGN, Aligned, File, Ordering, Plan, Report, Shared, Strategy, io};
 
 impl Strategy {
     pub fn as_str(self) -> &'static str {

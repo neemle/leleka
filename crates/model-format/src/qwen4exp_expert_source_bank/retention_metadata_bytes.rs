@@ -2,12 +2,11 @@
 //! Implements `Display for ResidentExpertSourceError`, `Error for ResidentExpertSourceError`.
 
 use super::{
-    BANKS, BTreeMap, BTreeSet, Bank, BankDescriptor, BindingError, Cell, Error, FUTURE_HEADROOM, LayerRole, Rc,
-    ResidentExpertBank, ResidentExpertSourceError, ResidentExpertSourceReport, ResolvedTensor, SOURCE_CAP, TensorRole,
-    fmt, gguf, plan_stream_rows, size_of,
+    BANKS, Bank, BankDescriptor, BindingError, Error, FUTURE_HEADROOM, File, LayerRole, Read, ResidentExpertBank,
+    ResidentExpertSourceError, ResidentExpertSourceReport, ResolvedTensor, SOURCE_CAP, TensorRole, fmt, gguf,
+    plan_stream_rows, size_of,
 };
 #[cfg(target_os="linux")]
-use super::{File, Read};
 
 // Rc headers plus the small owners, never a second encoded payload allocation.
 pub(super) fn retention_metadata_bytes() -> Result<usize, ResidentExpertSourceError> {

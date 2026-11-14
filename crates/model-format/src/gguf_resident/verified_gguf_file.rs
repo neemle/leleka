@@ -2,9 +2,8 @@
 //! Methods of `GgufSourceFence`: `copy_resident_tensor`. Functions: `mapping_granularity`, `mapping_granularity`.
 
 use super::{
-    AtomicU64, BTreeMap, BufRead, BufReader, Digest, Error, File, FileSpan, GgufSourceFence, HashSet, Ordering, Path,
-    Read, ResidentLoadError, ResidentStorage, ResidentTensor, Result, Seek, SeekFrom, Sha256, VerifiedGgufFile,
-    next_source_id, resident,
+    FileSpan, GgufSourceFence, ResidentLoadError, ResidentStorage, ResidentTensor, Result, VerifiedGgufFile,
+    next_source_id,
 };
 
 type LoadResult<T> = std::result::Result<T, ResidentLoadError>;

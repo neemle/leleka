@@ -2,9 +2,9 @@
 //! Methods of `GpuWindow`: `new`, `staged_source_bytes`, `scratch`.
 
 use super::{
-    ArchiveSlot, BTreeMap, EXPERT_ROLES, GpuRows, GpuWindow, KarError, KarInspection, KarLevelSelector, KarLevelsError,
+    ArchiveSlot, EXPERT_ROLES, GpuRows, GpuWindow, KarError, KarInspection, KarLevelSelector, KarLevelsError,
     KernelModelError, MAX_TOKENS, RangeSource, Result, RowPlan, RowShape, SCRATCH_ALIGN, STATUS_BYTES, ScratchBudget,
-    ScratchBytes, Selection, WindowPlan, model, selection,
+    ScratchBytes, Selection, WindowPlan, model,
 };
 
 impl Selection<'_> {

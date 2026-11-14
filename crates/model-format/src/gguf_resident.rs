@@ -1,9 +1,8 @@
 //! Actual immutable bytes loaded from one admitted retained source owner.
 //! No finite, runtime row, activation or device certificate is minted here.
-use super::{
-    BTreeMap, BufRead, BufReader, Digest, Error, File, GgufSourceFence, HashSet, Path, Read, Result, Seek, SeekFrom,
-    Sha256, VerifiedGgufFile, resident,
-};
+use super::{GgufSourceFence, Result, VerifiedGgufFile};
+#[cfg(test)]
+use super::{Digest, File, Seek, SeekFrom, Sha256};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // Private source-owner identity, assigned only after actual admitted-file fill.
