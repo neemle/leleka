@@ -11,7 +11,5 @@ use super::{
 mod produce_original_gdn;
 mod read_completion;
 pub(in crate::qwen_forward) use produce_original_gdn::QsaLayerDevices;
-#[allow(unused_imports)]
 pub(super) use produce_original_gdn::produce_original_gdn;
-#[allow(unused_imports)]
 pub(super) use produce_original_gdn::produce_original_qsa;

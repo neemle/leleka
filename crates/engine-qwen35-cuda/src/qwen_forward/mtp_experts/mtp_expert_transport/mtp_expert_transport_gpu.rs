@@ -80,22 +80,11 @@ impl<'c> Fixture<'c> {
 mod phases;
 use phases::Env;
 mod exact;
-#[allow(unused_imports)]
 use exact::bank_fixture;
-#[allow(unused_imports)]
 use exact::bytes;
-#[allow(unused_imports)]
-use exact::exact;
-#[allow(unused_imports)]
 use exact::matrix;
-#[allow(unused_imports)]
 use exact::original;
-#[allow(unused_imports)]
-use exact::original_project;
-#[allow(unused_imports)]
 use exact::refusal;
-#[allow(unused_imports)]
 use exact::scalar_matrix;
-#[allow(unused_imports)]
 use exact::unchanged;
 mod owner_guards;

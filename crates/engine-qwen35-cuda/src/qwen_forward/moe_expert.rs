@@ -5,10 +5,8 @@ use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
 use super::gr::ResidualReady;
 use super::moe_route::RoutedExperts;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 use super::moe_weight_cache::SourceMatrix;
 use super::moe_weight_cache::{CachedMoeMatrix, MoeWeightCache};
-#[allow(unused_imports)]
 use super::moe_weight_cache::{MmqChunkRequest, SharedTailRow};
 use super::session::QwenStepTxn;
 use crate::model_binding::kar_expert_source::{KarExpertSource, KarSourceError};
@@ -70,65 +68,34 @@ mod tests;
 
 mod expert_step;
 pub(in crate::qwen_forward) use expert_step::ExpertRowRequest;
-#[allow(unused_imports)]
 use expert_step::StepCuda;
-#[allow(unused_imports)]
-use expert_step::execute_cuda;
-#[allow(unused_imports)]
-use expert_step::execute_cuda_kar;
-#[allow(unused_imports)]
-use expert_step::kar_error;
 mod cached_expert_run;
-#[allow(unused_imports)]
 use cached_expert_run::execute_cuda_cached;
-#[allow(unused_imports)]
 use cached_expert_run::finish_with_parts;
 mod scoped_expert_mlp;
-#[allow(unused_imports)]
 use scoped_expert_mlp::DownProvenance;
-#[allow(unused_imports)]
-use scoped_expert_mlp::cached_gate_up_scoped;
-#[allow(unused_imports)]
 use scoped_expert_mlp::cached_mlp_down;
 mod expert_mlp_values;
-#[allow(unused_imports)]
 use expert_mlp_values::expert_mlp;
-#[allow(unused_imports)]
+#[cfg(test)]
 use expert_mlp_values::finish_cached_mlp;
-#[allow(unused_imports)]
-use expert_mlp_values::project_cached_gate_up;
-#[allow(unused_imports)]
+#[cfg(test)]
 use expert_mlp_values::project_retained_gate_up;
 mod expert_matrix_projection;
-#[allow(unused_imports)]
 use expert_matrix_projection::admit_budget;
 #[cfg(test)]
-#[allow(unused_imports)]
 use expert_matrix_projection::collect_rows;
-#[allow(unused_imports)]
-use expert_matrix_projection::dual_format_kind;
-#[allow(unused_imports)]
 use expert_matrix_projection::dual_routed_format;
-#[allow(unused_imports)]
 use expert_matrix_projection::launch_cached_prepared;
-#[allow(unused_imports)]
 use expert_matrix_projection::launch_cached_projection;
-#[allow(unused_imports)]
+#[cfg(test)]
 use expert_matrix_projection::launch_projection;
-#[allow(unused_imports)]
 use expert_matrix_projection::project_matrix;
-#[allow(unused_imports)]
 use expert_matrix_projection::{DeclaredMatrix, ExpertActivation, ExpertMatrix, MatrixDims};
 mod validate_values;
-#[allow(unused_imports)]
 use validate_values::binding_error;
-#[allow(unused_imports)]
 use validate_values::download_f32;
-#[allow(unused_imports)]
 use validate_values::driver_error;
-#[allow(unused_imports)]
 use validate_values::upload_bytes;
-#[allow(unused_imports)]
 use validate_values::upload_f32;
-#[allow(unused_imports)]
 use validate_values::validate_values;

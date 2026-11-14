@@ -1,10 +1,6 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::{
-    AnyClock, ByteSize, ChunkOutcome, Clock, Consider, Error, PolicyParams, PrefixBudget, PrefixConfig, PrefixDevice,
-    PrefixMatch, PrefixServe, PrefixStore, PrefixSummary, Reject, Start, Stats, Stopwatch, StoreConfig, TailMode,
-    budget,
-};
+use super::{ByteSize, ChunkOutcome, Error, PrefixBudget, PrefixConfig, PrefixDevice, PrefixServe, Start, TailMode};
 use crate::backend::original_prompt::{PlanLimits, PromptOptions, PromptPath, PromptPlan, ResumePoint};
 
 pub(super) const G: usize = 256;

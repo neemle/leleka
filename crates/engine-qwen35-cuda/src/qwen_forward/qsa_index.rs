@@ -248,76 +248,43 @@ mod native_state;
 pub(in crate::qwen_forward) mod prompt_device;
 
 mod context;
-#[allow(unused_imports)]
 use context::context;
-#[allow(unused_imports)]
 use context::device_peak;
 mod index_kernels;
 mod qsa_index_stage;
 mod qsa_pending;
-#[allow(unused_imports)]
 use index_kernels::BlockQuery;
-#[allow(unused_imports)]
 use index_kernels::append;
-#[allow(unused_imports)]
 use index_kernels::norm;
-#[allow(unused_imports)]
 use index_kernels::pack;
-#[allow(unused_imports)]
 pub(super) use index_kernels::project;
-#[allow(unused_imports)]
 use index_kernels::rope;
-#[allow(unused_imports)]
 use index_kernels::select;
-#[allow(unused_imports)]
 use index_kernels::select_with_keys;
-#[allow(unused_imports)]
 use index_kernels::split;
 mod qsa_projection;
-#[allow(unused_imports)]
 pub(super) use qsa_projection::QsaLayerProjection;
-#[allow(unused_imports)]
 pub(super) use qsa_projection::admit_budget;
-#[allow(unused_imports)]
 use qsa_projection::dispatch_projection;
-#[allow(unused_imports)]
 pub(super) use qsa_projection::project_cached_out;
-#[allow(unused_imports)]
-use qsa_projection::project_device;
-#[allow(unused_imports)]
 use qsa_projection::project_input;
-#[allow(unused_imports)]
+#[cfg(test)]
 use qsa_projection::project_input_numeric;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(super) use qsa_projection::project_out_numeric;
-#[allow(unused_imports)]
 use qsa_projection::{ProjectionSources, QsaMatrixLayout};
 mod validate_ids;
-#[allow(unused_imports)]
 pub(super) use validate_ids::allocate;
-#[allow(unused_imports)]
 pub(super) use validate_ids::binding_error;
-#[allow(unused_imports)]
 pub(super) use validate_ids::download;
-#[allow(unused_imports)]
 pub(super) use validate_ids::download_bytes;
-#[allow(unused_imports)]
 pub(super) use validate_ids::driver_error;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use validate_ids::project_cached_out_scratch;
-#[allow(unused_imports)]
 pub(super) use validate_ids::project_scratch_out_numeric;
-#[allow(unused_imports)]
 pub(super) use validate_ids::release;
-#[allow(unused_imports)]
 use validate_ids::reserve;
-#[allow(unused_imports)]
 pub(super) use validate_ids::upload;
-#[allow(unused_imports)]
 pub(super) use validate_ids::upload_bytes;
-#[allow(unused_imports)]
 use validate_ids::validate_half;
-#[allow(unused_imports)]
 pub(super) use validate_ids::validate_ids;
-#[allow(unused_imports)]
 pub(super) use validate_ids::validate_values;

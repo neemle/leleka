@@ -4,7 +4,7 @@ use super::{
     attend_retained, attention_driver_error, gate_retained, release, upload_bytes, validate_values,
 };
 use crate::model_binding::qwen4exp_input::QsaMatrixKind;
-use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
+use leleka_cuda_driver::Driver;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 fn bits(a: &[f32], b: &[f32]) {

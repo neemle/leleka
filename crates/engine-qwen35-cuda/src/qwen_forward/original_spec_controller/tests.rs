@@ -2,9 +2,8 @@
 
 use super::super::original_spec_draft::{DraftPick, FirstSeedPoint, OriginalFirstDraftEngine, TargetSeedRow};
 use super::{
-    AdaptiveConfig, AdaptivePolicy, Choice, DraftBatch, DraftPlan, DraftPolicy, DraftPreparation, DraftSampling, Error,
-    MAX_T, NanGuard, Offer, Origin, OriginalDraftEngine, OriginalSpecController, OriginalSpecEngine, PrefixMemo, Rc,
-    Result, RoundFacts, SpecConfig, SpecError, SpecStats, SpecWindow, SuffixDrafter, VerifiedWindow,
+    AdaptiveConfig, DraftPreparation, DraftSampling, Error, NanGuard, OriginalDraftEngine, OriginalSpecController, OriginalSpecEngine,
+    Result, SpecConfig, SpecError, SpecWindow,
 };
 
 mod golden;
@@ -244,7 +243,6 @@ fn run_to_the_end(
     setup: EndRunSetup,
     min_p: f32,
 ) -> (Fake, Vec<i32>, OriginalSpecController) {
-    use super::super::original_spec_adaptive::AdaptiveConfig;
     let EndRunSetup { max_t, mtp, suffix, adaptive } = setup;
     let p = prompt(prompt_len);
     let mut e = Fake::new(&p[..prompt_len - 1]);

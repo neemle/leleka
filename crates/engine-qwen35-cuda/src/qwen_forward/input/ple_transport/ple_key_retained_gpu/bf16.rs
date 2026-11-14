@@ -2,9 +2,8 @@
 //! Methods of `Chain`: `key_value`, `norms`, `gate`, `gated` and 2 more.
 
 use super::{
-    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Driver, Error, Finite, Matrices, PLE_HC, PLE_HISTORY,
-    PleCandidate, PleClosedWeights, Rc, Result, Role, Transport, at, ple_download, ple_driver_error, ple_upload,
-    ple_upload_f32,
+    Bf16ProjectionShape, Context, DeviceBuffer, Finite, Matrices, Role, Transport, at, ple_download, ple_driver_error,
+    ple_upload, ple_upload_f32,
 };
 #[cfg(test)]
 use super::Observations;

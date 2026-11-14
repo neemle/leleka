@@ -5,14 +5,6 @@ use super::{
     Chain, Collection, Expected, Flow, MoeWeightCache, MtpDecoder, MtpWindowSpec, QwenForward, Rc, Refs, Report,
     ResetReplaySnapshot, Shared, TRANSACTION_CAP, TargetStepProduct, TokenId, VOCAB, admit_binding, mtp, row_matches,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AssertUnwindSafe, DenseWeightCache, Dimension, DraftHeadOwners, Driver, Error, InheritedKarArchive, KarPleCache,
-    KnownNext, ModelBinding, MtpInput, MtpSession, MtpVerifiedWindow, MtpWindowRequest, OutputStage, PathBuf, Position,
-    PrefillStepProduct, Qwen4ExpArtifact, QwenSession, ReadyMtpChunk, RefCell, Result, Stage, StepSessions,
-    VerificationChunk, VerificationSource, VerifiedGgufFile, WindowCaches, WindowOwners, collection, flow,
-};
 
 impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
     /// Automatic full restore invalidates the consumed source. Recover via

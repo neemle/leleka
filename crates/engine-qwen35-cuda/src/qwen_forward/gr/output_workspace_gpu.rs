@@ -2,11 +2,9 @@
 //! Defines `Tally`.
 
 use super::{
-    AttentionBlockOutput, BindingIdentity, Cell, Context, DenseWeightCache, DetachedGrRead, DeviceBuffer, Dimension,
-    DriverError, Error, GR_OUTPUT_BYTES, GR_OUTPUT_DEVICE_BYTES, GrBatchRow, GrMicroAttention, GrMicroAttentionBank,
-    GrMicroAttentionBlock, GrMicroBlock, GrMicroInput, GrRole, GrScratch, GrWeights, InputBindingError, LayerId,
-    MicroBlockRequest, ModelBinding, PleReady, QwenStepTxn, Rc, ReadCandidate, RefCell, RefMut, Result, TokenLayer,
-    download_f32, driver_error, inject_cached_cuda, read_cached_cuda, retained_handoff, upload_bf16, upload_f32,
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GR_OUTPUT_BYTES, GR_OUTPUT_DEVICE_BYTES, GrScratch, Rc,
+    ReadCandidate, RefCell, Result, download_f32, driver_error, inject_cached_cuda, read_cached_cuda, retained_handoff,
+    upload_bf16, upload_f32,
 };
 use leleka_cuda_driver::Driver;
 
@@ -99,18 +97,11 @@ fn original_first_fixed_outputs_repeat_overwrite_abort_and_cleanup() {
 }
 
 mod fresh_read;
-#[allow(unused_imports)]
 use fresh_read::block;
-#[allow(unused_imports)]
 use fresh_read::coefficients;
-#[allow(unused_imports)]
 use fresh_read::fresh_inject;
-#[allow(unused_imports)]
 use fresh_read::fresh_read;
-#[allow(unused_imports)]
 use fresh_read::poison_all;
-#[allow(unused_imports)]
 use fresh_read::streams;
 mod check_handoff;
-#[allow(unused_imports)]
 use check_handoff::check_handoff;

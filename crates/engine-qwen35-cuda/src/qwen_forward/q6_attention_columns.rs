@@ -84,17 +84,11 @@ pub(super) struct ProjectionRow<'source, 'ctx> {
 }
 
 mod projection_row;
-#[allow(unused_imports)]
 pub(super) use projection_row::project;
-#[allow(unused_imports)]
 pub(super) use projection_row::project_retained;
 mod column_projection;
-#[allow(unused_imports)]
 use column_projection::project_impl;
 mod q6_numeric;
-#[allow(unused_imports)]
 use q6_numeric::Q6Job;
-#[allow(unused_imports)]
 use q6_numeric::numeric;
-#[allow(unused_imports)]
 use q6_numeric::numeric_retained;

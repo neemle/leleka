@@ -58,24 +58,9 @@ struct Candidate {
 }
 
 mod driver_error;
-#[allow(unused_imports)]
 use driver_error::admit_role;
-#[allow(unused_imports)]
 pub(super) use driver_error::attention_read;
-#[allow(unused_imports)]
 use driver_error::driver_error;
-#[allow(unused_imports)]
-use driver_error::fused;
-#[allow(unused_imports)]
 pub(super) use driver_error::mlp_read;
 mod finalize;
-#[allow(unused_imports)]
-use finalize::down_silu;
-#[allow(unused_imports)]
-use finalize::final_gate;
-#[allow(unused_imports)]
 pub(super) use finalize::finalize;
-#[allow(unused_imports)]
-use finalize::finalize_legacy;
-#[allow(unused_imports)]
-use finalize::inject_residual;

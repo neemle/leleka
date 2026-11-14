@@ -2,7 +2,6 @@
 //! window, the settlement of its outcome and the serve step. The order of the operations, the error paths and the
 //! log lines are those of the single function they were taken from.
 
-#[allow(unused_imports)]
 use super::decode_view::{Book, DecodeView, Extra, Ids, Owners, Policy, Reads, Refill, Tier};
 use super::{
     AssembleFailure, AssembleInputs, Began, DecodeGraphKey, DecodeResources, DeviceBuffer, Ending, Error,

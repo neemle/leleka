@@ -7,10 +7,9 @@ use super::super::qsa_index::prompt_device::resident_device::{
     ParkedLayerSpan, ParkedPrefix, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaSeal, SpanExport,
 };
 use super::{
-    BindingIdentity, BoundLayerKind, Context, Dimension, Error, FiniteLogits, GdnOwner, GdnPending, GdnPrior, GrRole,
-    InjectedResidual, InputReady, LayerId, ModelBinding, PleOwner, PlePending, PlePrior, Position, QsaIndexPrior,
-    QsaOwner, QsaPending, QwenSession, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TargetStepOrigin, ThreadId,
-    TokenId, TokenLayer, chunk,
+    BindingIdentity, Context, Dimension, Error, GdnPrior, GrRole, InputReady, LayerId, ModelBinding, PlePrior, Position,
+    QsaIndexPrior, QsaOwner, QwenSession, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TargetStepOrigin, TokenId,
+    TokenLayer,
 };
 use std::cell::{Cell, RefCell};
 pub(in crate::qwen_forward) mod draft;

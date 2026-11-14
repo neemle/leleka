@@ -40,8 +40,6 @@ pub(in crate::qwen_forward) trait VerifiedDraftPublication {
 mod tests;
 
 mod verified_target_prefix;
-#[allow(unused_imports)]
 use verified_target_prefix::greedy_prefix;
-#[allow(unused_imports)]
 use verified_target_prefix::verification_extra_charge;
 mod qwen_chunk_txn;

@@ -5,9 +5,6 @@ use super::{
     Bf16ProjectionShape, Context, DeviceBuffer, Error, MATRIX_BYTES, Report, Result, RouterBuffers, map_driver_error,
     validate_activation, validate_logits,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{AssertUnwindSafe, BindingIdentity, Cell, Driver, GrRole, Rc, RefMut, ResidualReady, TokenLayer, report};
 
 impl Report {
     pub(super) fn guard(&mut self, passed: bool) {

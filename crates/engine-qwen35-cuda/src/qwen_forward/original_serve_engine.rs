@@ -199,7 +199,4 @@ mod tests;
 
 mod draft_completion;
 mod round_tally;
-#[allow(unused_imports)]
-use round_tally::tr_port;
-#[allow(unused_imports)]
 pub(crate) use round_tally::{ServeCallbacks, SpeculativeRequest, serve_request};

@@ -1,7 +1,6 @@
 //! Methods of `GdnStage`: `step_chunk_batch`.
 //! Split out of `prefill_batch` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::step_batch::{
     check_gdn_window, gather_gdn_rows, gdn_operands, latch_cuda_failure, prepare_or_refuse, run_gdn_program,
     settle_gdn, window_bytes,

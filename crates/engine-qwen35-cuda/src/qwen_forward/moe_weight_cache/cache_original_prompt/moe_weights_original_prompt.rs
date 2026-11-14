@@ -1,7 +1,6 @@
 //! Methods of `MoeWeightCache`: `original_prompt_moe`, `original_prompt_parts`, `original_prompt_precheck`.
 //! Functions: `raw_weight`, `shared_formats`, `shared_weights`.
 
-#[allow(unused_imports)]
 use super::prompt_layer_fns::{PromptIo, PromptParts, PromptWeightOwners, SpanScan, run_prompt_layer};
 use super::{
     DenseWeightCache, DeviceBuffer, EncodedWeight, Entry, Error, GdnNativeFormat, HashMap, LayerId, ModelBinding,

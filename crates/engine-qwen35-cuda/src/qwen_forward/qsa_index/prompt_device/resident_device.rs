@@ -4,17 +4,11 @@
 //! stores all twelve actual seals before joint target/draft publication.
 use super::super::super::{input::InputReady, session::QwenSession};
 use super::{
-    Bf16ProjectionShape, BindingIdentity, BlockQuery, CompletedQsaKvAppend, Context, DenseFormat, DenseWeightCache,
-    DeviceBuffer, Directory, DriverError, Error, GrRole, InputBindingError, LayerId, ModelBinding,
-    NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaDeviceSelection,
-    OriginalQsaPromptDevice, OriginalQsaPromptWeights, Position, ProjectionKind, ProjectionSources, ProjectionSpec,
-    PromptChunkOwners, PromptDevices, PromptWeights, Q5KProjectionShape, Q6KProjectionShape, QsaAttendBuffers,
-    QsaChunkPrior, QsaGated, QsaIndexKeyCache, QsaIndexPrior, QsaInputLease, QsaInputScratch, QsaKvAppendTarget,
-    QsaLayerProjection, QsaMatrixKind, QsaMatrixLayout, QsaMatrixRole, QsaNativeKind, QsaOwner, QsaPrior,
-    QsaPromptIndexState, QsaPromptKv, QsaResident, QsaSelectedCache, QsaSelectionRequest, QsaWeights, QwenChunkTxn,
-    QwenStepTxn, Rc, ResidualReady, Result, Stage, TargetStepOrigin, TokenLayer, allocate, check_prompt_shapes,
-    context, device_error, download, native, project, project_scratch_out_numeric, prompt_projections, upload,
-    validate_values,
+    BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding,
+    NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaPromptWeights, QsaMatrixKind,
+    QsaMatrixRole, QsaNativeKind, QsaOwner, QsaPrior, QsaResident, QsaWeights, QwenStepTxn, Rc, ResidualReady, Result,
+    Stage, TargetStepOrigin, TokenLayer, allocate, check_prompt_shapes, device_error, download, native, project,
+    project_scratch_out_numeric, prompt_projections, upload, validate_values,
 };
 use leleka_cuda_driver::{
     OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentAppendTarget, OriginalQsaResidentIndex,
@@ -132,7 +126,6 @@ pub(in crate::qwen_forward) struct ResidentQsaRow<'row, 'ctx> {
 }
 
 mod scalar;
-pub(in crate::qwen_forward) use scalar::{ResidentQsaScalar, ResidentQsaScalarReady};
 
 mod resident_qsa_completed;
 pub(in crate::qwen_forward) use resident_qsa_completed::ResidentSealOwners;

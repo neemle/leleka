@@ -36,7 +36,10 @@ mod cache_strata_adaptive;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use cache_original_prompt::PromptWeightOwners;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(crate) use cache_original_prompt::{PREFILL_STREAM_OVERRIDE, set_span_cache_override};
+#[cfg(test)]
+pub(crate) use cache_original_prompt::PREFILL_STREAM_OVERRIDE;
+#[cfg(test)]
+pub(crate) use cache_original_prompt::set_span_cache_override;
 pub(crate) use cache_profile::{LearnedMainWitness, SharedPermanentWitness};
 pub(crate) use cache_strata_adaptive::AdaptiveWitness;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -344,23 +347,16 @@ mod original_mtp_weights;
 pub(in crate::qwen_forward) use original_mtp_weights::{MtpHeadSources, RetainedOriginalMtpWeights};
 
 mod validate_ranked_profile;
-#[allow(unused_imports)]
 // pinning and the epoch are read by the decode graph reuse, which the stack does not wire yet
 #[allow(dead_code)]
 mod window_pins;
 use validate_ranked_profile::dual_layout;
-#[allow(unused_imports)]
 use validate_ranked_profile::integer_iq3_triplet;
-#[allow(unused_imports)]
 pub(super) use validate_ranked_profile::oldest_weight;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use validate_ranked_profile::original_dual_layout;
-#[allow(unused_imports)]
 use validate_ranked_profile::original_mmq_triplet;
-#[allow(unused_imports)]
 pub(super) use validate_ranked_profile::room_fits;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 pub(crate) use validate_ranked_profile::validate_ranked_profile;
 mod moe_cache_routed_owners;
 mod moe_weight_cache_methods;

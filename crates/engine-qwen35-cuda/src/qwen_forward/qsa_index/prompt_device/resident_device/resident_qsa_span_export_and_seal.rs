@@ -1,7 +1,6 @@
 //! Methods of `ResidentQsaLayer`: `export_span`, `export_kv`, `export_index`, `export_tail` and 5 more.
 //! Methods of `ResidentQsaPublication`: `publish_validated`. Functions: `span_views`. Defines `SpanViews`.
 
-#[allow(unused_imports)]
 use super::resident_qsa_layer::rehome;
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, LayerId, ModelBinding, NativeBatchWorkspace, OriginalDeviceBlock,

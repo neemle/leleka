@@ -2,9 +2,8 @@
 
 use super::super::mtp_expert_transport::{ExpertWeights, FixedReference, SelectedRoute, fixed_reference};
 use super::{
-    ALLOCATED_BYTES, BindingIdentity, CHARGES, Cell, Context, DEVICE_PEAK, DenseFormat, DeviceBuffer, Error,
-    ExpertInputs, FF, FixedBuffers, K, ModelBinding, MtpFrame, N, ProjectionKind, ProjectionSpec, QwenSession, Rc,
-    Result, Role, Slot, Transport, at, compose, compose_inner, download, moe_driver_error, role, shared,
+    ALLOCATED_BYTES, CHARGES, Cell, Context, DeviceBuffer, Error, ExpertInputs, FF, FixedBuffers, K, N, Rc, Result,
+    Role, Slot, Transport, at, compose, compose_inner, download, moe_driver_error,
 };
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::ObservedOutput;

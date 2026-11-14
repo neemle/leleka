@@ -1,13 +1,11 @@
 //! Actor-owned bounded index-key mirror; host QsaPrior remains canonical.
 //! Only exact immutable parent identity permits incremental device publication.
 use super::{
-    Bf16ProjectionShape, BindingIdentity, BlockQuery, Context, DenseFormat, DenseWeightCache, DeviceBuffer, Directory,
-    DriverError, Error, GrRole, InputBindingError, KvPage, LayerId, ModelBinding, PAGE, Position, ProjectionKind,
-    ProjectionSources, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, QsaAttendBuffers, QsaGated,
-    QsaInputLease, QsaInputScratch, QsaLayerProjection, QsaMatrixKind, QsaMatrixLayout, QsaMatrixRole, QsaOwner,
-    QsaPrior, QsaSelectedCache, QsaSelectionRequest, QsaWeights, QwenStepTxn, Rc, ResidualReady, Result, Stage, State,
-    TokenLayer, admit_budget, context, device_peak, driver_error, reserve, select_with_keys, validate_values,
+    BindingIdentity, BlockQuery, Context, DeviceBuffer, Error, QsaPrior, QsaSelectionRequest, Rc, Result, admit_budget,
+    context, device_peak, driver_error, reserve, select_with_keys, validate_values,
 };
+#[cfg(test)]
+use super::{Directory, KvPage, LayerId, PAGE, Position, QsaOwner, State, TokenLayer};
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::combined_qsa_observer;
 #[cfg(test)]
@@ -247,20 +245,18 @@ mod gpu {
 }
 
 mod max_rows;
-#[allow(unused_imports)]
+#[cfg(test)]
 use max_rows::capacity;
-#[allow(unused_imports)]
+#[cfg(test)]
 use max_rows::delta;
-#[allow(unused_imports)]
+#[cfg(test)]
 use max_rows::max_rows;
-#[allow(unused_imports)]
+#[cfg(test)]
 use max_rows::update;
-#[allow(unused_imports)]
+#[cfg(test)]
 use max_rows::upload_words;
 mod synthetic_late_prior;
 #[cfg(test)]
-#[allow(unused_imports)]
 use synthetic_late_prior::synthetic_late_prior;
 #[cfg(test)]
-#[allow(unused_imports)]
 use synthetic_late_prior::synthetic_late_prior_for;

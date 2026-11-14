@@ -6,14 +6,6 @@ use super::{
     PathBuf, Position, PostcommitCancellation, QwenSession, ROW_CAP, Rc, Report, ResetReplaySnapshot, Result,
     RowObservation, TargetStepProduct, TokenId, VOCAB, env,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AssertUnwindSafe, DenseWeightCache, DraftHeadOwners, Driver, InheritedKarArchive, KarPleCache, KnownNext,
-    MoeWeightCache, MtpInput, MtpSession, MtpWindowRequest, PrefillStepProduct, Qwen4ExpArtifact, QwenForward,
-    ReadyMtpChunk, RefCell, Shared, Stage, StepSessions, VerificationChunk, VerificationSource, VerifiedGgufFile,
-    WindowCaches, WindowOwners,
-};
 
 impl Collection {
     pub(super) fn begin(count: usize) -> Result<Self> {

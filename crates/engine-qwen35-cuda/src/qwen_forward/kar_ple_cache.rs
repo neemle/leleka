@@ -134,18 +134,12 @@ mod slot_tests;
 mod lru_tests;
 
 mod scratch_bytes;
-#[allow(unused_imports)]
 use scratch_bytes::assign_slots;
-#[allow(unused_imports)]
 use scratch_bytes::lookup_rows;
-#[allow(unused_imports)]
 use scratch_bytes::plan_gather;
-#[allow(unused_imports)]
 use scratch_bytes::scratch_bytes;
 mod publish_gather;
-#[allow(unused_imports)]
 use publish_gather::ahead_enabled;
-#[allow(unused_imports)]
 use publish_gather::publish_gather;
 mod ahead_rows;
 mod kar_ple_cache_methods;

@@ -8,12 +8,6 @@ use super::{
     BindingIdentity, Dimension, Error, GdnPending, InputReady, LayerId, QwenSession, Rc, Stage, TokenId, TokenLayer,
     position, token,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    BoundLayerKind, Context, FiniteLogits, GdnOwner, GdnPrior, GrRole, InjectedResidual, ModelBinding, PleOwner,
-    PlePending, PlePrior, Position, QsaIndexPrior, QsaOwner, QsaPending, Result, TargetStepOrigin, ThreadId,
-};
 
 #[test]
 fn gdn_session_commit_advances_all_state_once_and_failed_reset_preserves_owner() {

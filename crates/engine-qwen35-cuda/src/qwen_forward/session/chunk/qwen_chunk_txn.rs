@@ -2,14 +2,12 @@
 //! Split out of `chunk` to keep its files under the line limit.
 
 use super::{
-    ActiveMicroWindow, AttentionProgress, AttentionSource, BatchProgress, BindingIdentity, BoundLayerKind,
-    ChunkAttentionRow, ChunkCommit, ChunkDraftPublication, ChunkFfnRow, ChunkMicroWindow, ChunkRowResidual, Context,
-    Dimension, Error, FfnInjectionRow, FiniteLogits, GdnChunkAnchor, GdnChunkJournal, GdnChunkMicro, GdnChunkRow,
-    GdnChunkSeal, GdnChunkStart, GdnOwner, GdnPending, GdnPrior, GrRole, InjectedResidual, InputReady, LayerId,
-    MicroProgress, ModelBinding, PleOwner, PlePending, PlePrior, Position, PreparedLayerRow, PromptInit, QsaIndexPrior,
-    QsaOwner, QsaPending, QwenChunkTxn, QwenSession, QwenStepTxn, Rc, Result, Row, STATE_CAPACITY, Stage,
-    TargetStepOrigin, ThreadId, TokenId, TokenLayer, VerifiedDraftPublication, VerifiedTargetPrefix, chunk,
-    host_charge, host_charge_bounded,
+    ActiveMicroWindow, AttentionProgress, AttentionSource, BatchProgress, ChunkAttentionRow, ChunkCommit,
+    ChunkDraftPublication, ChunkFfnRow, ChunkMicroWindow, ChunkRowResidual, Context, Dimension, Error, FfnInjectionRow,
+    GdnChunkAnchor, GdnChunkJournal, GdnChunkMicro, GdnChunkRow, GdnChunkSeal, GdnChunkStart, GdnPrior, GrRole,
+    InjectedResidual, InputReady, LayerId, MicroProgress, ModelBinding, PlePrior, Position, PreparedLayerRow,
+    PromptInit, QsaIndexPrior, QwenChunkTxn, QwenSession, QwenStepTxn, Rc, Result, Row, STATE_CAPACITY, Stage,
+    TargetStepOrigin, TokenId, TokenLayer, host_charge, host_charge_bounded,
 };
 
 mod qwen_chunk_txn_attention_sources;

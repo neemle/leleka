@@ -2,17 +2,11 @@
 //! Split out of `batch_gpu` to keep its files under the line limit.
 
 use super::{
-    AssertUnwindSafe, Collection, DenseWeightCache, Dimension, DraftHeadOwners, Driver, Error, Expected,
-    InheritedKarArchive, KarPleCache, KnownNext, ModelBinding, MoeWeightCache, MtpDecoder, MtpInput, MtpSession,
-    MtpWindowError, MtpWindowRequest, MtpWindowSpec, OutputStage, PathBuf, Position, PostcommitCancellation,
-    PrefillStepProduct, Qwen4ExpArtifact, QwenForward, QwenSession, ROW_CAP, Rc, ReadyMtpChunk, RefCell, Report,
-    ResetReplaySnapshot, Result, SNAPSHOT_CAP, Stage, StepSessions, TRANSACTION_CAP, TargetStepProduct, TokenId, VOCAB,
-    VerificationChunk, VerificationSource, VerifiedGgufFile, WindowCaches, WindowOwners, collection, different_token,
-    mtp, observe, row_matches,
+    Collection, DenseWeightCache, Dimension, Error, Expected, KarPleCache, ModelBinding, MoeWeightCache, MtpDecoder,
+    MtpWindowError, MtpWindowSpec, OutputStage, Position, PostcommitCancellation, QwenForward, QwenSession, ROW_CAP, Rc,
+    Report, ResetReplaySnapshot, Result, SNAPSHOT_CAP, Stage, TRANSACTION_CAP, TargetStepProduct, TokenId, VOCAB,
+    different_token, mtp, observe, row_matches,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::path;
 use crate::qwen_forward::mtp_decode::MtpVerifiedWindow;
 
 /// The window preparation of one flow against the candidate cache. The prepared window borrows the target session
@@ -85,11 +79,7 @@ struct Flow<'a, 'ctx, 'o, 'p, 'k, 'd> {
 }
 
 mod position_at;
-#[allow(unused_imports)]
 use position_at::admit_binding;
-#[allow(unused_imports)]
-use position_at::position_at;
 mod flow;
 mod flow_decode_edge_scenarios;
-#[allow(unused_imports)]
 pub(super) use flow_decode_edge_scenarios::check_loaded;

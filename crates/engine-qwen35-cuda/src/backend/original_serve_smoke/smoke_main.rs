@@ -1,25 +1,11 @@
 //! The main smoke: greedy twice across a reset, a sampled request, a cancellation, the optional parity corpus
 //! and a short prompt on the scalar draft-KV path.
 use super::{
-    Arc, AtomicBool, AtomicU64, BACKEND_API_VERSION, Backend, BackendCapabilities, BackendError, BackendIdentity,
-    CacheCounts, Clock, ContractError, DeferredTail, Digest, Driver, Duration, ErrorCode, EvaluationMeasurement,
-    EvaluationObserver, ExperimentalConfig, ExpertSource, FinishReason, GenerationEvent, GenerationRequest,
-    GenerationSink, GenerationStream, GenerationTerminal, InferenceMode, InheritedKarArchive, InputBindingError,
-    KarArchiveRef, KarExpertLevels, KarExpertSource, KarExpertSourceConfig, LOAD_CONFIG_VERSION, LoadedModel,
-    MeasurementFailure, ModelBinding, ModelDescriptor, Mutex, Ordering, OriginalServeChoice, OriginalServeMode,
-    OriginalServeOptions, OriginalServeStack, PROMPT, PathBuf, PrefixCacheOptions, PrefixTail, Qwen4ExpArtifact,
-    Qwen35Cuda, Qwen35CudaStart, Rc, Receiver, RecentIds, RuntimeConfig, ServeError, ServeRequest, Sha256, StackConfig,
-    SupportedModelTuple, SyncSender, SystemClock, Tokenizer, Usage, VerifiedGgufFile, WindowWitness, agent_sampler,
-    collect, dbg_el, env, env_or, ids, open_pinned, open_stack, optin, report_timing, request, with_context,
+    OriginalServeStack, PROMPT, PathBuf, ServeError, ServeRequest, StackConfig, Tokenizer, agent_sampler, collect,
+    dbg_el, env, env_or, open_pinned, open_stack, optin, report_timing, request, with_context,
 };
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::original_serve_arms;
-#[cfg(feature = "preview-path")]
-use super::{
-    DenseWeightCache, Dimension, InputConstants, Instant, KarPleCache, MoeWeightCache, MtpDecoder, MtpWindowError,
-    MtpWindowSpec, OutputStage, Position, QwenForward, QwenSession, ResidentConversations, ResidentPolicy,
-    TargetStepProduct, TokenId,
-};
 
 mod corpus;
 

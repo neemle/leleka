@@ -2,7 +2,6 @@
 //! Methods of `DirectGroup`: `check_descriptors`, `run`, `project_gate_up`, `project_gate_up_role` and 6 more.
 
 use super::direct_packets_fns::PacketRun;
-#[allow(unused_imports)]
 use super::project_group_shared_fns::*;
 use super::{
     ActualSlotPacket, CachedMoeMatrix, ChunkFfnRow, Context, DeviceBuffer, DownColumns, DownOrigin, DownScope,

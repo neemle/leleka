@@ -1,10 +1,8 @@
 //! ONE authentic changed MTP boundary. Root schedules this ignored entry only.
 //! Full heads/state stay private; output contains counts and predicates only.
 use super::{
-    DenseWeightCache, Dimension, DraftHeadOwners, Error, KarPleCache, KnownNext, ModelBinding, MoeWeightCache,
-    MtpDecoder, MtpInput, MtpSession, MtpWindowError, MtpWindowRequest, MtpWindowSpec, OutputStage, Position,
-    PrefillStepProduct, QwenForward, QwenSession, ReadyMtpChunk, Result, StepSessions, TargetStepProduct, TokenId,
-    VerificationChunk, VerificationSource, WindowCaches, WindowOwners, mtp,
+    DenseWeightCache, Dimension, Error, KarPleCache, ModelBinding, MoeWeightCache, MtpDecoder, MtpWindowError,
+    MtpWindowSpec, OutputStage, Position, QwenForward, QwenSession, Result, TargetStepProduct, TokenId, mtp,
 };
 use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
 use crate::qwen_forward::contract::Stage;
@@ -160,22 +158,13 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
     print_report(&report);
 }
 mod collection;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use collection::after_joint_publish;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use collection::collect_head;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use collection::collect_row;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use collection::collecting;
-#[allow(unused_imports)]
 use collection::different_token;
-#[allow(unused_imports)]
 use collection::observe;
-#[allow(unused_imports)]
 use collection::path;
-#[allow(unused_imports)]
 use collection::row_matches;
 mod check_loaded;
-#[allow(unused_imports)]
 use check_loaded::{Shared, check_loaded};

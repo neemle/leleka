@@ -9,7 +9,6 @@ use super::{
 };
 
 mod verified_row_compute_and_lease;
-#[allow(unused_imports)]
 pub(in super::super) use verified_row_compute_and_lease::compute_row;
 mod workspace;
 mod workspace_replay;

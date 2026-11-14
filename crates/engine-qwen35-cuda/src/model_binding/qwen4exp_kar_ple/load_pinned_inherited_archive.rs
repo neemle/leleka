@@ -2,10 +2,9 @@
 //! Functions: `open_archive_reader`, `load_pinned_inherited_archive`, `log_startup_read`, `load_pinned_inherited_arc...
 
 use super::{
-    BindingIdentity, File, InheritedKarArchive, InputBindingError, InputResult, KarError, KarPleBinding,
-    KarPlePartProvenance, KarPleProfile, KarPleProfileSpec, KarRowPacket, KarRowReader, LoadPhase, NATIVE_DIGESTS,
-    PINNED_ARCHIVE_BYTES, PLE_ROWS, PROVENANCE_DIGEST, Path, PathBuf, RefCell, VerifiedKarPleArtifact,
-    open_sealed_archive_fd, pinned_profile, reopen_read_only_archive, verify_open_provenance,
+    NATIVE_DIGESTS, PINNED_ARCHIVE_BYTES, PLE_ROWS, PROVENANCE_DIGEST, BindingIdentity, File, InheritedKarArchive,
+    InputBindingError, InputResult, KarError, KarPleBinding, KarRowPacket, KarRowReader, LoadPhase, RefCell,
+    VerifiedKarPleArtifact, open_sealed_archive_fd, pinned_profile, reopen_read_only_archive, verify_open_provenance,
 };
 
 /// The read handle of the inherited archive: a read-only reopen of the file, or the sealed memfd itself.

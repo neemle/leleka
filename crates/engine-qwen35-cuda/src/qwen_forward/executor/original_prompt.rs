@@ -151,14 +151,9 @@ mod prompt_chunk_operands;
 pub(in crate::qwen_forward) use prompt_chunk_operands::{
     ChunkCaches, ChunkDraft, PromptChunkSource, PromptChunkTarget,
 };
-#[allow(unused_imports)]
 use prompt_chunk_operands::{ChunkInFlight, ChunkRollback, ChunkWork, OpenChunk};
 mod staged_input_enabled;
-#[allow(unused_imports)]
 use staged_input_enabled::staged_input_enabled;
 mod original_prompt_executor;
 mod original_prompt_executor_drop;
-#[allow(unused_imports)]
 use original_prompt_executor_drop::driver_error;
-#[allow(unused_imports)]
-pub(in crate::qwen_forward) use original_prompt_executor_drop::run_original_prompt;

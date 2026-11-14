@@ -7,13 +7,6 @@ use super::{
     Error, Fake, NanGuard, OriginalSpecController, OriginalSpecEngine, SpecError, VOCAB, begin, config, drive,
     expected, guarded, prompt,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AdaptiveConfig, AdaptivePolicy, Choice, DraftBatch, DraftPick, DraftPlan, DraftPolicy, DraftPreparation,
-    DraftSampling, FirstSeedPoint, MAX_T, Offer, Origin, OriginalDraftEngine, OriginalFirstDraftEngine, PrefixMemo, Rc,
-    Result, RoundFacts, SpecStats, SuffixDrafter, TargetSeedRow, VerifiedWindow,
-};
 
 #[test]
 fn a_non_finite_window_is_run_again_from_its_checkpoint_and_the_request_completes() {

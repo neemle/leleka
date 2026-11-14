@@ -193,35 +193,23 @@ struct CrosscheckCounts {
 mod tests;
 
 mod prefetch_off_file_exists;
-#[allow(unused_imports)]
 use prefetch_off_file_exists::admit_job;
-#[allow(unused_imports)]
 use prefetch_off_file_exists::open_job;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists::output_offset;
 #[cfg(test)]
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists::plan_experts;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists::plan_experts_where;
-#[allow(unused_imports)]
 use prefetch_off_file_exists::prefetch_off_file_exists;
-#[allow(unused_imports)]
 use prefetch_off_file_exists::same_spans;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists::scatter;
 mod direct_group_steps;
-use direct_group_steps::{GroupWork, borrow_experts, compute_into_sink, group_formats, plan_expert_ids, prefetch_group};
+use direct_group_steps::{GroupWork, borrow_experts, compute_into_sink, group_formats};
 mod cpu_expert_pool;
 mod pool_layer_trace;
 use pool_layer_trace::GroupTraceInfo;
 mod direct_tier;
 mod direct_tier_drop;
-#[allow(unused_imports)]
 use direct_tier_drop::admit_eager;
-#[allow(unused_imports)]
 use direct_tier_drop::native_cpu_error;
-#[allow(unused_imports)]
 use direct_tier_drop::selection;
-#[allow(unused_imports)]
 use direct_tier_drop::sink_result;

@@ -8,8 +8,6 @@ use super::{
     StackConfig, assemble_with_window_fallback, disassemble, failure, operator_line, operator_text,
     original_serve_residency, profile,
 };
-use crate::qwen_forward::moe_weight_cache::SharedKeys;
-use crate::qwen_forward::original_serve_host::HostOutcome;
 use leleka_cuda_driver::{OriginalQsaMappedJournal, OriginalQsaResidentIndex};
 
 pub(super) type QsaOwners<'ctx> = [Option<(OriginalQsaResidentIndex<'ctx>, OriginalQsaMappedJournal<'ctx>)>; 48];

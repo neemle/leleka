@@ -1,9 +1,6 @@
 //! Page-cache release after the load (`drop_file_cache`), moved out of `memory_governor` by STRA-338 (size).
 
-use super::{
-    BackendError, CacheWish, DeviceSample, Entry, EnvSource, FixedItem, Governor, GovernorConfig, HostFacts, HostProc,
-    KarForm, Mutex, OpenStage, PlanInput, SamplerGuard, Settings, Space, VramFacts, When,
-};
+use super::{Governor, HostFacts, HostProc};
 
 /// Give back the page cache the load created: the shards were read once to verify and to copy the resident bank, and
 /// nothing reads those pages again (the bank is a RAM copy). Left in place they are the cache pressure that pushed the

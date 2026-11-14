@@ -8,13 +8,6 @@ use super::{
     OriginalSpecController, Result, SpecConfig, SpecError, SpecWindow, VOCAB, begin, config, drive, expected, next,
     prompt,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AdaptiveConfig, AdaptivePolicy, Choice, DraftBatch, DraftPlan, DraftPolicy, MAX_T, Offer, Origin,
-    OriginalDraftEngine, OriginalSpecEngine, PrefixMemo, Rc, RoundFacts, SpecStats, SuffixDrafter, TargetSeedRow,
-    VerifiedWindow,
-};
 
 #[test]
 fn adaptation_join_failure_is_reported_even_after_a_good_draft() {

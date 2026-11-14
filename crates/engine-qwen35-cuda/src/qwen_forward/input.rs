@@ -220,39 +220,20 @@ mod ple_tests {
 mod input_stage;
 mod residual_streams;
 pub(super) use input_stage::PositionedToken;
-#[allow(unused_imports)]
-use input_stage::gather_ple;
-#[allow(unused_imports)]
-use input_stage::trace_ple;
-#[allow(unused_imports)]
+#[cfg(test)]
 use input_stage::validate_ids;
 mod gather_rows;
-#[allow(unused_imports)]
 pub(super) use gather_rows::binding_error;
-#[allow(unused_imports)]
 use gather_rows::gather_rows;
 mod input_stage_ple_micro;
-#[allow(unused_imports)]
-use input_stage_ple_micro::ple_cuda_cached;
 mod ple_cuda;
-#[allow(unused_imports)]
 use ple_cuda::ple_budget;
-#[allow(unused_imports)]
 use ple_cuda::ple_cuda;
-#[allow(unused_imports)]
-use ple_cuda::ple_project;
-#[allow(unused_imports)]
 use ple_cuda::ple_upload;
-#[allow(unused_imports)]
 use ple_cuda::ple_values;
-#[allow(unused_imports)]
 use ple_cuda::ple_zeros;
 mod ple_upload_f32;
-#[allow(unused_imports)]
 use ple_upload_f32::ple_download;
-#[allow(unused_imports)]
 use ple_upload_f32::ple_driver_error;
-#[allow(unused_imports)]
 use ple_upload_f32::ple_upload_f32;
-#[allow(unused_imports)]
 use ple_upload_f32::ple_upload_u16;

@@ -1,15 +1,9 @@
 //! ONE loaded actual-row transport proof. No source admission, ModelBinding,
 //! session advancement, standalone Load or full-model qualification is minted.
 use super::{
-    BindingIdentity, BoundExpert, CachedMoeMatrix, ChunkFfnLayer, ChunkFfnRow, CompletedCpuRow, Context, DEVICE_PEAK,
-    DeclaredMatrix, DenseFormat, DeviceBuffer, DownColumns, DownProvenance, DownScope, DownSelection, DriverError,
-    Error, ExpertActivation, ExpertGroup, ExpertMatrix, ExpertReady, ExpertRowRequest, FF, GrRole, GrStage,
-    InputBindingError, K, KarExpertSource, KarSourceError, LayerId, MatrixDims, MmqChunkRequest, ModelBinding,
-    MoeExpertBlock, MoeExpertSelection, MoeExpertStage, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeWeightCache,
-    N, NativePromptFinish, PackedDown, PacketGroupMembers, PreparedMoeRow, ProjectionKind, ProjectionSpec,
-    Q5KProjectionShape, Q6KProjectionShape, QwenChunkTxn, Rc, ResidualReady, Result, RetainedDown, RoutedExperts,
-    RoutedFormat, RoutedGateUpQ8, RowTail, SharedTailRow, SourceMatrix, Stage, StepCuda, TokenLayer, TransportBuffer,
-    download_f32, driver_error, moe_down, validate_values,
+    ChunkFfnLayer, ChunkFfnRow, Context, DEVICE_PEAK, DeviceBuffer, DownScope, DownSelection, DriverError, Error,
+    ExpertReady, FF, GrStage, K, LayerId, ModelBinding, MoeExpertStage, MoeWeightCache, N, PreparedMoeRow, QwenChunkTxn,
+    Rc, Result, Stage, TransportBuffer, download_f32, driver_error, validate_values,
 };
 use crate::qwen_forward::gr::DetachedGrRead;
 use crate::qwen_forward::session::{QwenStepTxn, ResetReplaySnapshot, chunk::ChunkAttentionRow};
@@ -70,44 +64,21 @@ pub(crate) struct LoadedArms<'a, 'k, 'ctx> {
 }
 
 mod policy;
-#[allow(unused_imports)]
-use policy::arm_attention_reads;
-#[allow(unused_imports)]
 use policy::arm_chunk_rows;
-#[allow(unused_imports)]
-use policy::arm_consume_inputs;
-#[allow(unused_imports)]
-use policy::arm_ffn_rows;
-#[allow(unused_imports)]
-use policy::arm_prepare_row;
-#[allow(unused_imports)]
 use policy::arm_tokens;
-#[allow(unused_imports)]
 use policy::cancel_probe;
-#[allow(unused_imports)]
 use policy::compare;
-#[allow(unused_imports)]
 pub(super) use policy::copy_completed;
-#[allow(unused_imports)]
 pub(super) use policy::observe_packet;
-#[allow(unused_imports)]
 pub(super) use policy::policy;
 mod arm;
-#[allow(unused_imports)]
 use arm::arm;
-#[allow(unused_imports)]
 use arm::corrupted_bytes;
-#[allow(unused_imports)]
 use arm::preflight_copy;
-#[allow(unused_imports)]
 use arm::probe_payload;
-#[allow(unused_imports)]
 use arm::refuse_alien_scope;
 mod probe;
-#[allow(unused_imports)]
 use probe::output_differences;
-#[allow(unused_imports)]
 use probe::same_outputs;
-#[allow(unused_imports)]
 use probe::transport_probe;
 mod loaded_arms;

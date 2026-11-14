@@ -2,9 +2,8 @@
 //! Functions: `diagnostic_cases`, `assert_kar_diagnostic_redacts`, `assert_input_diagnostic_survives_broken_sink`, `...
 
 use super::{
-    BindingIdentity, File, InputBindingError, InputResult, KarError, KarPlePartProvenance, KarPleProfile,
-    KarPleProfileSpec, LoadPhase, NATIVE_DIGESTS, PLE_ROWS, Path, PathBuf, RefCell, VerifiedKarPleArtifact, error,
-    input_diagnostic, kar_diagnostic, pinned_profile, pinned_profile_spec,
+    NATIVE_DIGESTS, PLE_ROWS, InputBindingError, KarError, LoadPhase, error, input_diagnostic, kar_diagnostic,
+    pinned_profile, pinned_profile_spec,
 };
 
 #[cfg(not(target_os = "windows"))]

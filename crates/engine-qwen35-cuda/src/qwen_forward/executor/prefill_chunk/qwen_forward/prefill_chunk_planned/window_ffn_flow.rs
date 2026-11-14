@@ -9,7 +9,6 @@ use crate::qwen_forward::contract::TokenLayer;
 use crate::qwen_forward::gr::{DetachedGrRead, GrRead};
 use crate::qwen_forward::moe_expert::PreparedMoeRow;
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;
-use crate::qwen_forward::qsa_attention::QsaReady;
 
 impl QwenForward {
     /// Attention, FFN read and routing of one row on the host stages; the policy selects the retained GR flow or the

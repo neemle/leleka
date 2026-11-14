@@ -6,14 +6,6 @@ use super::{
     Position, QwenForward, QwenSession, ROW_CAP, Rc, Report, Result, SNAPSHOT_CAP, Shared, TRANSACTION_CAP,
     TargetStepProduct, TokenId, VOCAB,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AssertUnwindSafe, DenseWeightCache, DraftHeadOwners, Driver, Error, InheritedKarArchive, KarPleCache, KnownNext,
-    MtpInput, MtpSession, OutputStage, PathBuf, PrefillStepProduct, Qwen4ExpArtifact, ReadyMtpChunk, RefCell,
-    ResetReplaySnapshot, Stage, StepSessions, VerificationChunk, VerificationSource, VerifiedGgufFile, WindowCaches,
-    flow,
-};
 use crate::qwen_forward::executor::{StepCaches, StepRequest};
 use crate::qwen_forward::mtp_decode::{MtpWindowRequest, WindowOwners};
 

@@ -2,9 +2,11 @@
 //! Functions: `inode`, `diagnostic`, `report_io`, `phase_error` and 8 more.
 
 use super::{
-    File, Inode, InputBindingError, InputResult, IoPhase, LoadPhase, Metadata, MetadataExt, OpenOptions,
-    OpenOptionsExt, Path, Read, SOURCE_FLAGS, Seek, Write, checked_reader, copy_exact, input_failure,
+    SOURCE_FLAGS, File, Inode, InputBindingError, InputResult, IoPhase, LoadPhase, Metadata, MetadataExt,
+    OpenOptions, OpenOptionsExt, Path, Seek, Write, copy_exact, input_failure,
 };
+#[cfg(not(target_os = "linux"))]
+use super::{Read, checked_reader};
 
 pub(super) fn inode(meta: &Metadata) -> Inode {
     (meta.dev(), meta.ino())

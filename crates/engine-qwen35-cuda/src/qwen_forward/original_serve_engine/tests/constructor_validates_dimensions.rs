@@ -6,13 +6,6 @@ use super::{
     Error, Fake, OriginalDraftEngine, OriginalServeEngine, OriginalSpecEngine, VOCAB, engine, events, idx, model,
     prompt, seed_row, verify_commit,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AdaptiveConfig, DraftPick, DraftPreparation, DraftSampling, EnvSource, MAX_T, NanGuard, OriginalFirstDraftEngine,
-    OriginalServePort, OriginalSpecController, Rc, RefCell, Result, ServeCallbacks, SpecConfig, SpecError, SpecWindow,
-    SpeculativeRequest, TargetSeedRow, VerifiedWindow,
-};
 
 #[test]
 fn constructor_validates_dimensions() {

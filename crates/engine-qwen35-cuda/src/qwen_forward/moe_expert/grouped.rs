@@ -11,11 +11,6 @@ use super::{
     Stage, StepCuda, TokenLayer, TransportBuffer, admit_budget, binding_error, cached_mlp_down, download_f32,
     driver_error, dual_routed_format, execute_cuda_cached, launch_cached_projection, moe_down, validate_values,
 };
-#[cfg(test)]
-use super::{
-    DeclaredMatrix, DenseFormat, ExpertMatrix, ExpertRowRequest, InputBindingError, KarExpertSource, KarSourceError,
-    MoeExpertBlock, ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, ResidualReady,
-};
 use leleka_cuda_driver::DownColumns;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod adaptive_packets;
@@ -78,42 +73,28 @@ mod adaptive;
 
 mod prepared_moe_row;
 pub(in crate::qwen_forward) use prepared_moe_row::ChunkFfnLayer;
-#[allow(unused_imports)]
 use prepared_moe_row::grouped_pairs;
 mod bound_rows;
 mod execute_bound;
-#[allow(unused_imports)]
 use execute_bound::execute_bound;
 mod project_group;
-#[allow(unused_imports)]
 use project_group::{ExpertGroup, project_group};
 mod packet_run_project_group_direct;
 mod project_group_shared_fns;
 mod project_group_source_consumers;
 mod project_group_source_fenced;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 use project_group_source_consumers::project_group_source_consumers;
 mod direct_packets_fns;
 mod ordered_down_refusal;
-#[allow(unused_imports)]
 use ordered_down_refusal::PacketGroupMembers;
-#[allow(unused_imports)]
 use ordered_down_refusal::finish_shared;
-#[allow(unused_imports)]
 use ordered_down_refusal::finish_shared_queued;
-#[allow(unused_imports)]
 use ordered_down_refusal::ordered_down_refusal;
-#[allow(unused_imports)]
 use ordered_down_refusal::use_direct_packets;
-#[allow(unused_imports)]
 use ordered_down_refusal::use_shared_tail;
-#[allow(unused_imports)]
 use ordered_down_refusal::validate_packet_pairs;
 mod finish_shared_with;
-#[allow(unused_imports)]
 use finish_shared_with::RowTail;
-#[allow(unused_imports)]
 use finish_shared_with::finish_shared_with;
-#[allow(unused_imports)]
 use finish_shared_with::uses_adaptive;

@@ -79,6 +79,5 @@ pub(super) struct PoolRow<'ctx> {
 mod numeric_gpu;
 
 mod compute_row;
-#[allow(unused_imports)]
 pub(super) use compute_row::compute_row;
 mod workspace;

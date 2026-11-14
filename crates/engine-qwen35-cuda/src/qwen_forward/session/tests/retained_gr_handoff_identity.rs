@@ -8,12 +8,6 @@ use super::{
     BindingIdentity, Dimension, Error, GdnOwner, GdnPending, GdnPrior, InputReady, LayerId, PleOwner, PlePending,
     PlePrior, QsaIndexPrior, QsaOwner, QwenSession, Rc, Stage, TokenLayer, position, token,
 };
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    BoundLayerKind, Context, FiniteLogits, GrRole, InjectedResidual, ModelBinding, Position, QsaPending, Result,
-    TargetStepOrigin, ThreadId, TokenId,
-};
 
 #[test]
 fn retained_gr_handoff_identity_is_lazy_and_refuses_same_position_rebegin() {

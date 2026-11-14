@@ -81,7 +81,5 @@ pub(in crate::qwen_forward) use window_origins::WindowOrigins;
 mod original_draft_checkpoint;
 mod original_draft_session_ring_restore;
 mod published_first_materialized;
-#[allow(unused_imports)]
 use published_first_materialized::draft_driver_error;
-#[allow(unused_imports)]
 use published_first_materialized::published_first_materialized;

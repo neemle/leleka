@@ -1,13 +1,8 @@
 //! Binding-authenticated constructor; metadata alone cannot produce weights.
 use super::{
-    AdaptiveWitness, BindingIdentity, BoundExpert, Cell, Context, DeviceBuffer, DeviceRef, EncodedWeight, Entry, Error,
-    FixedMtpWeights, HashMap, LearnedMainWitness, LruIndex, MAIN_LIMIT, MmqChunkRequest, MmqFormat, MmqWeights,
-    MmqWorkspace, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole, MoeWeightCache,
-    MoeWeightDescriptor, MtpExpertPicks, MtpHeadSources, MtpInputWorkspace, MtpKind, MtpKvClaim, MtpKvResident,
-    MtpRole, MtpStepSite, PREFILL_STREAM_OVERRIDE, PendingMtpKv, PreparedUpdates, PromptWeightOwners, Rc, RefCell,
-    Result, RetainedOriginalMtpWeights, RoutedFiniteStage, RoutedGroupWorkspace, RoutedStageFiniteGuard, SharedKeys,
-    SharedPermanentWitness, SharedTailRow, SharedWeightsRequest, SourceMatrix, TripletLoanRequest, WORKING_RESERVE,
-    WeightCacheCounters, binding_error, cache_profile, cache_strata_adaptive, driver_error,
+    Context, DeviceBuffer, DeviceRef, EncodedWeight, Entry, Error, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole,
+    MoeWeightCache, MoeWeightDescriptor, Rc, RefCell, Result, WORKING_RESERVE, WeightCacheCounters, binding_error,
+    cache_profile, cache_strata_adaptive, driver_error,
 };
 #[cfg(test)]
 use super::room_fits;
@@ -181,9 +176,8 @@ mod reusable_spill_floor_planning {
 
 mod moe_weight_cache;
 mod profile_window_spill;
-#[allow(unused_imports)]
+#[cfg(test)]
 use profile_window_spill::profile_window_spill;
-#[allow(unused_imports)]
 use profile_window_spill::profile_window_spill_with_floor;
 mod learned_main_lru_profile;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

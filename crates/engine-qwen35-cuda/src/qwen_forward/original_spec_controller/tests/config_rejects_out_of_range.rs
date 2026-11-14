@@ -4,15 +4,8 @@
 //! the_adaptive_window_emits_the_same_text_as_a_fixed_one_under_any_drafter ....
 
 use super::{
-    EndRunSetup, Error, Fake, NanGuard, OriginalSpecController, SpecConfig, SpecWindow, VOCAB, begin, config, drive,
+    AdaptiveConfig, EndRunSetup, Error, Fake, NanGuard, OriginalSpecController, SpecConfig, SpecWindow, VOCAB, begin, config, drive,
     expected, prompt, run_to_the_end,
-};
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AdaptiveConfig, AdaptivePolicy, Choice, DraftBatch, DraftPick, DraftPlan, DraftPolicy, DraftPreparation,
-    DraftSampling, FirstSeedPoint, MAX_T, Offer, Origin, OriginalDraftEngine, OriginalFirstDraftEngine,
-    OriginalSpecEngine, PrefixMemo, Rc, Result, RoundFacts, SpecStats, SuffixDrafter, TargetSeedRow, VerifiedWindow,
 };
 
 #[test]
@@ -53,7 +46,6 @@ fn begin_request_validates_tokens_and_rejects_a_live_request() {
 
 #[test]
 fn the_adaptive_window_emits_the_same_text_as_a_fixed_one_under_any_drafter() {
-    use super::super::super::original_spec_adaptive::AdaptiveConfig;
     for bad in [None, Some(0), Some(1), Some(3)] {
         for probs in [vec![0.95; 8], vec![0.3; 8], vec![0.9, 0.8, 0.6, 0.5, 0.4, 0.9, 0.9, 0.9]] {
             for suffix in [0usize, 3] {
@@ -78,7 +70,6 @@ fn the_adaptive_window_emits_the_same_text_as_a_fixed_one_under_any_drafter() {
 
 #[test]
 fn the_adaptive_window_learns_to_verify_wide_when_the_drafter_is_perfect() {
-    use super::super::super::original_spec_adaptive::AdaptiveConfig;
     let p = prompt(6);
     let mut e = Fake::new(&p[..5]);
     let mut c = OriginalSpecController::new(config(6, 6, 0).with_adaptive(Some(AdaptiveConfig::new(6, 5)))).unwrap();
@@ -277,7 +268,6 @@ fn a_one_token_prompt_speculates_from_position_zero() {
 }
 
 fn assert_one_token_prompt_speculates(suffix: usize, adaptive: bool) {
-    use super::super::super::original_spec_adaptive::AdaptiveConfig;
     let p = prompt(1);
     let mut e = Fake::new(&[]);
     let mut cfg = config(4, 4, suffix);

@@ -2,8 +2,8 @@
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{ple_upload, ple_upload_f32};
 use super::{
-    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PLE_HC, PLE_HISTORY, PleCandidate, PleRows, Rc,
-    Result, Role, Transport, at, compose, ple_download, ple_driver_error, role,
+    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc, Result, Role, Transport,
+    at, compose, ple_download, ple_driver_error,
 };
 #[cfg(test)]
 use super::{Observations, compose_observed};
@@ -216,17 +216,9 @@ fn prove_sticky_policy(ctx: &Context<'_>, device: &leleka_cuda_driver::Device<'_
 }
 
 mod bf16;
-#[allow(unused_imports)]
 use bf16::bf16;
-#[allow(unused_imports)]
 use bf16::exact;
-#[allow(unused_imports)]
 use bf16::original;
-#[allow(unused_imports)]
 use bf16::owned_key;
-#[allow(unused_imports)]
-use bf16::run;
-#[allow(unused_imports)]
 use bf16::source;
-#[allow(unused_imports)]
 use bf16::value_bytes;

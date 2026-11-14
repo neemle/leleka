@@ -2,13 +2,12 @@
 //! Split out of `original_serve_residency` to keep its files under the line limit.
 
 use super::{
-    AtomicU32, Context, CpuExpertPool, EnvSource, Error, ExpertTierConfig, LOAN_FLOOR, MappedExpertBank, ModelBinding,
-    MoeWeightCache, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Ordering, OriginalCacheOptions, OriginalExpertCache,
-    OriginalGpuStream, OriginalRankedExperts, OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink,
-    OriginalVerifyGpuPlan, OriginalVerifyPcieSource, PathBuf, PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result,
-    RoutedGroup, SpanCache, StrataPcieAuto, SwapSources, TieOrder, VANILLA_FREE_FLOOR_MIB, VERIFIER_ASSEMBLY_MIB,
-    driver_error, original_cache_startup, span_cache_enabled,
+    LOAN_FLOOR, VANILLA_FREE_FLOOR_MIB, VERIFIER_ASSEMBLY_MIB, Context, Error, ExpertTierConfig, ModelBinding,
+    MoeWeightCache, OriginalCacheOptions, OriginalExpertCache, OriginalRankedExperts, Rc, ResidentExpertBankSpan,
+    Result, SpanCache, driver_error, original_cache_startup, span_cache_enabled,
 };
+#[cfg(not(target_os = "linux"))]
+use super::MappedExpertBank;
 use leleka_cuda_driver::RefillBatchOptions;
 
 /// generate.cpp startup of the tier for the serve stack: size and open the cache after every other owner,

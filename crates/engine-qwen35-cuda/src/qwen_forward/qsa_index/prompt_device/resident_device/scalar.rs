@@ -87,25 +87,9 @@ struct ScalarHost {
 type GateBuffers<'ctx> = [Option<DeviceBuffer<'ctx>>; 4];
 
 mod scalar_row_admission;
-#[allow(unused_imports)]
-use scalar_row_admission::check_scalar_shapes;
-#[allow(unused_imports)]
-use scalar_row_admission::check_scalar_txn;
-#[allow(unused_imports)]
-use scalar_row_admission::check_txn_input;
-#[allow(unused_imports)]
 use scalar_row_admission::driver;
-#[allow(unused_imports)]
-use scalar_row_admission::scalar_gate;
 mod scalar_row_run;
-#[allow(unused_imports)]
 use scalar_row_run::apply_gate;
-#[allow(unused_imports)]
 use scalar_row_run::upload_gate_inputs;
 mod gated_out_projection;
-#[allow(unused_imports)]
 use gated_out_projection::gate_and_out;
-#[allow(unused_imports)]
-use gated_out_projection::project_gated_out;
-#[allow(unused_imports)]
-use gated_out_projection::release_gate_buffers;
