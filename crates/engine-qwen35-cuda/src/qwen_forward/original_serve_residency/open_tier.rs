@@ -1,8 +1,14 @@
 //! Functions: `open_tier`, `fill_and_pin`, `read_profile`, `warn_decode_headroom` and 15 more.
 //! Split out of `original_serve_residency` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AtomicU32, Context, CpuExpertPool, EnvSource, Error, ExpertTierConfig, LOAN_FLOOR, MappedExpertBank, ModelBinding,
+    MoeWeightCache, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, Ordering, OriginalCacheOptions, OriginalExpertCache,
+    OriginalGpuStream, OriginalRankedExperts, OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink,
+    OriginalVerifyGpuPlan, OriginalVerifyPcieSource, PathBuf, PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result,
+    RoutedGroup, SpanCache, StrataPcieAuto, SwapSources, TieOrder, VANILLA_FREE_FLOOR_MIB, VERIFIER_ASSEMBLY_MIB,
+    driver_error, original_cache_startup, span_cache_enabled,
+};
 use leleka_cuda_driver::RefillBatchOptions;
 
 /// generate.cpp startup of the tier for the serve stack: size and open the cache after every other owner,

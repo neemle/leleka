@@ -2,8 +2,10 @@
 //! Methods of `Rig`: `snapshot`, `prefill`, `step_final`, `prefill_chunk` and 7 more.
 #![cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, Dimension, Error, KarPleCache, ModelBinding, MoeWeightCache, OutputStage, Position,
+    PrefillChunkInputs, QwenForward, QwenSession, Result, Stage, TokenId,
+};
 use crate::qwen_forward::executor::{PrefillStepProduct, StepCaches, StepRequest, TargetStepProduct};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp::KnownNext;

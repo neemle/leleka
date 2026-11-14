@@ -1,7 +1,11 @@
 //! STRA-338 size: the projected columns and the prepared FFN rows of one window of a prefill layer.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AttentionHandoff, BoundLayerKind, ChunkEnv, ChunkRun, Error, ForwardPhase, GdnStage, InjectedResidual, LayerId,
+    MicroBank, MicroEnv, MoeExpertStage, MoeRouteStage, NativeMoe, Position, QwenChunkTxn, QwenForward, QwenStepTxn,
+    Result, Stage, TokenId, chunk_diagnostic, diagnose, prepare_micro_ffn_rows, prepare_q6_layer_columns,
+    read_chunk_attention_ffn,
+};
 use crate::qwen_forward::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
 use crate::qwen_forward::gdn::{DeviceChunkRow, GdnLayerInput};
 use crate::qwen_forward::gr::DetachedGrRead;

@@ -1,6 +1,9 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{
+    BindingIdentity, DESCRIPTORS, INDEX_LIMIT, InputBindingError, MtpIndex, MtpKind, MtpRole, interleave_q2, row_range,
+    rt_dense_name, rt_dense_roles, rt_dense_shape, validate_identity, validate_numeric,
+};
 fn index() -> String {
     DESCRIPTORS
         .iter()

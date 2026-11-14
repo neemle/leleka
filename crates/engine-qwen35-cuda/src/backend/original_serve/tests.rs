@@ -1,6 +1,6 @@
 //! Unit tests of `original_serve`.
 
-use super::*;
+use super::{ConfigFacts, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PathBuf, choose, context_fits};
 
 fn facts() -> ConfigFacts {
     ConfigFacts {

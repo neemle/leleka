@@ -1,8 +1,10 @@
 //! Methods of `MtpSession`: `test_chunk_snapshot`, `test_chunk_eq`.
 //! Split out of `chunk` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::MtpChunkNumericSnapshot;
+#[cfg(test)]
+use super::{MtpSession, Rc};
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl MtpSession {

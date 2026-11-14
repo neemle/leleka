@@ -1,6 +1,9 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{
+    BindingIdentity, Cell, CellPair, DenseKv, Dimension, Error, HALF_ROW, MtpCheckpoint, MtpFrame, MtpSession,
+    Position, Rc, TokenId, Weak, first_seed_retained_charge, validate_half,
+};
 use crate::qwen_forward::session::QwenSession;
 fn draft() -> (MtpSession, MtpFrame) {
     let binding = BindingIdentity::test_identity();

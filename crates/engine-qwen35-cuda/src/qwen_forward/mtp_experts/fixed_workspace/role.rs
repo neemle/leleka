@@ -1,8 +1,12 @@
 //! Methods of `Role`: `slot`, `output_slot`, `count`.
 //! Methods of `Transport`: `new`, `note`, `allocate`, `buffer` and 11 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, DEVICE_PEAK, DeviceBuffer, Error, FF, Finite, FixedBuffers, N, Rc, Result, Role, Slot, Transport, at,
+    download, moe_driver_error, preflight, validate_values,
+};
+#[cfg(test)]
+use super::K;
 
 impl Role {
     pub(super) fn slot(self) -> Slot {

@@ -1,7 +1,10 @@
 //! The ranked expert profile read through the WeightSource port: the refusals and their order are the ones of the
 //! former file read, and the double of the port stands in for the file.
 use super::sources::{read_pinned_profile, read_ranked_expert_profile};
-use super::*;
+use super::{
+    BackendError, Digest, ErrorCode, RANKED_EXPERT_PROFILE_BYTES, RANKED_EXPERT_PROFILE_SHA, RankedExpertProfileSource,
+    Sha256,
+};
 use leleka_model_format::weight_source::MemWeightSource;
 
 fn hex(bytes: &[u8]) -> String {

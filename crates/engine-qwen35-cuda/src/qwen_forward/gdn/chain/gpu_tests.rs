@@ -5,7 +5,10 @@ use super::super::{
     GateHostOperands, GdnOwner, GdnPrior, GdnStateMirror, OutNormScale, RecurrenceOperands, convolve, gates,
     normalize_qk, out_norm, recur, release, upload,
 };
-use super::*;
+use super::{
+    BindingIdentity, CHANNELS, Cell, Chain, Context, DeviceBuffer, Error, GdnMatrixKind, HISTORY_ELEMENTS, Product, Rc,
+    Role, TokenLayer, VALUES, allocate, download,
+};
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId};
 use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
 

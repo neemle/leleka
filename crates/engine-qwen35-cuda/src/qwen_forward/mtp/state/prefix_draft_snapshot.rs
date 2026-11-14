@@ -1,8 +1,11 @@
 //! Methods of `PrefixDraftSnapshot`: `has_prefix`, `numeric_eq`, `retained_bytes`.
 //! Methods of `MtpSession`: `test_prefix_snapshot`, `admit_snapshot_owner`, `admit_snapshot_frame`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CellPair, Error, HALF_ROW, MtpCheckpoint, MtpFrame, Rc, Result};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::PrefixDraftSnapshot;
+#[cfg(test)]
+use super::{ModelBinding, MtpSession};
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl PrefixDraftSnapshot {

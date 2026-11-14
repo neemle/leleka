@@ -13,7 +13,11 @@
 use super::super::session::chunk::GdnChunkMicro;
 use super::chunk_device::GdnChunkDevice;
 use super::chunk_producer::ChunkReady;
-use super::*;
+use super::{
+    BoundLayerKind, CHANNELS, Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GdnMatrixKind, GdnMatrixRole,
+    GdnStage, HISTORY_ELEMENTS, LayerId, ModelBinding, PromptLayer, Result, Stage, TokenLayer, VALUE_HEADS, VALUES,
+    download, driver_error, validate_values,
+};
 use leleka_cuda_driver::{GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnGemm, GdnNativeFormat, GdnPrefillBatch};
 
 const MIXED: usize = 2560;

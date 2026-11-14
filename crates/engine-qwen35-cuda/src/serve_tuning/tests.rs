@@ -1,4 +1,4 @@
-use super::*;
+use super::{OriginalServeOptions, PrefixCacheOptions, PrefixTail, Tuning, describe};
 
 fn base() -> (OriginalServeOptions, u32) {
     let options = OriginalServeOptions {

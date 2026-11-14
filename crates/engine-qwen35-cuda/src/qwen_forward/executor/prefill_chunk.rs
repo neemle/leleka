@@ -3,7 +3,14 @@
 //! attention, then completes the whole FFN GR bank. Qualification is pending.
 #![allow(dead_code)]
 use super::super::session::chunk::QwenChunkTxn;
-use super::*;
+use super::{
+    BindingIdentity, BoundLayerKind, DenseWeightCache, Dimension, Error, ForwardPhase, GdnStage, GrRead, GrStage,
+    InjectedResidual, InputStage, KarPleCache, LayerEntry, LayerId, ModelBinding, MoeExpertStage, MoeRouteStage,
+    MoeWeightCache, OutputStage, Position, QsaAttentionStage, QsaIndexStage, QsaPrepareRequest, QwenForward,
+    QwenSession, QwenStepTxn, Result, Stage, StepCaches, StepPurpose, StepRequest, TargetStepOrigin, TargetStepProduct,
+    TokenId, VerificationChunk, VerificationSource, WindowCaches, diagnose, prefill_chunk,
+    prepare_layer_attention_micro, read_layer_attention, validate_layer_plan,
+};
 #[derive(Clone, Copy)]
 enum ChunkMoePolicy {
     Native,

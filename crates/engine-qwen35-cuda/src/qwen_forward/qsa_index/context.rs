@@ -1,8 +1,14 @@
 //! Methods of `QsaOwner`: `new`, `matches`.
 //! Methods of `QsaPrior`: `oracle_capture_parts`, `test_reset_replay_numeric_eq`, `same_native_kv`, `same_pages` and...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Directory, Error, KV, LayerId, PackedKv, Position, QsaOwner, QsaPrior, Rc, Result, Stage, State,
+    reserve, validate_half, validate_ids, validate_values,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::OracleQsaParts;
+#[cfg(test)]
+use super::PAGE;
 
 /// The serving context in cells (262144 unless configured; see `contract::serving_cells`).
 pub(super) fn context() -> usize {

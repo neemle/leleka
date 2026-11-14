@@ -1,6 +1,11 @@
 //! ONE authentic changed MTP boundary. Root schedules this ignored entry only.
 //! Full heads/state stay private; output contains counts and predicates only.
-use super::*;
+use super::{
+    DenseWeightCache, Dimension, DraftHeadOwners, Error, KarPleCache, KnownNext, ModelBinding, MoeWeightCache,
+    MtpDecoder, MtpInput, MtpSession, MtpWindowError, MtpWindowRequest, MtpWindowSpec, OutputStage, Position,
+    PrefillStepProduct, QwenForward, QwenSession, ReadyMtpChunk, Result, StepSessions, TargetStepProduct, TokenId,
+    VerificationChunk, VerificationSource, WindowCaches, WindowOwners, mtp,
+};
 use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
 use crate::qwen_forward::contract::Stage;
 use crate::qwen_forward::session::ResetReplaySnapshot;

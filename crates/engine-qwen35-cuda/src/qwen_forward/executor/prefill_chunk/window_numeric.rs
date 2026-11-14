@@ -1,7 +1,14 @@
 //! Changed MicroWindow boundary observer. No model loading or serving switch.
 //! The returned report owns only counts/booleans; its assertions belong AFTER
 //! the caller has closed all actual GPU owners and checked allocated_bytes=0.
-use super::*;
+use super::{
+    AttentionHandoff, BindingIdentity, BoundLayerKind, ChunkMoePolicy, DenseWeightCache, Dimension, Error, GdnStage,
+    GrRead, GrStage, InjectedResidual, InputStage, KarPleCache, LayerEntry, LayerId, MicroEnv, ModelBinding,
+    MoeExpertStage, MoeRouteStage, MoeWeightCache, OutputStage, Position, PrefillChunkInputs, PrefillChunkPlan,
+    QsaAttentionStage, QsaIndexStage, QsaPrepareRequest, QwenChunkTxn, QwenForward, QwenSession, QwenStepTxn, Result,
+    Stage, StepCaches, StepPurpose, StepRequest, TargetStepOrigin, TargetStepProduct, TokenId, VerificationChunk,
+    VerificationSource, WindowCaches, qwen_forward,
+};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 use std::{cell::Cell, rc::Rc};

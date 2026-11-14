@@ -1,6 +1,17 @@
 //! Actor-owned bounded index-key mirror; host QsaPrior remains canonical.
 //! Only exact immutable parent identity permits incremental device publication.
-use super::*;
+use super::{
+    Bf16ProjectionShape, BindingIdentity, BlockQuery, Context, DenseFormat, DenseWeightCache, DeviceBuffer, Directory,
+    DriverError, Error, GrRole, InputBindingError, KvPage, LayerId, ModelBinding, PAGE, Position, ProjectionKind,
+    ProjectionSources, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, QsaAttendBuffers, QsaGated,
+    QsaInputLease, QsaInputScratch, QsaLayerProjection, QsaMatrixKind, QsaMatrixLayout, QsaMatrixRole, QsaOwner,
+    QsaPrior, QsaSelectedCache, QsaSelectionRequest, QsaWeights, QwenStepTxn, Rc, ResidualReady, Result, Stage, State,
+    TokenLayer, admit_budget, context, device_peak, driver_error, reserve, select_with_keys, validate_values,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::combined_qsa_observer;
+#[cfg(test)]
+use super::{KV, QsaPending, select};
 use std::cell::Cell;
 const ROW_BYTES: usize = 128 * 4;
 #[derive(Debug, PartialEq, Eq)]

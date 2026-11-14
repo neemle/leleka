@@ -1,6 +1,9 @@
 //! Files, environment, request framing and counters shared by the PUBLIC pair proofs.
 //! Included by `native_down_candidate_only.rs` and `native_down_public_pair.rs` (each owns its copy of the state).
-use super::*;
+use super::{
+    CacheCounts, Digest, GenerationRequest, OpenOptions, OpenOptionsExt, Ordering, PathBuf, Read, Sha256, Tokenizer,
+    Value, Write, env, json, prepare_prompt, public_renderer,
+};
 
 pub(super) const ARTIFACT_CAP: usize = 16 * 1024 * 1024;
 pub(super) static ARTIFACT_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

@@ -1,6 +1,11 @@
 //! Private layer-major staging. Original committed owner never advances here.
 #![allow(dead_code)]
-use super::*;
+use super::{
+    BindingIdentity, BoundLayerKind, Context, Dimension, Error, FiniteLogits, GdnOwner, GdnPending, GdnPrior, GrRole,
+    InjectedResidual, InputReady, LayerId, ModelBinding, PleOwner, PlePending, PlePrior, Position, QsaIndexPrior,
+    QsaOwner, QsaPending, QwenSession, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TargetStepOrigin, ThreadId,
+    TokenId, TokenLayer, chunk,
+};
 
 mod txn_groups;
 mod verify;

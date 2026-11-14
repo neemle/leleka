@@ -1,6 +1,9 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{
+    EXPERTS, Error, FF, GdnNativeFormat, MIXED, MoeBf16Profile, MoeWeightDescriptor, SELECTED, device_bytes,
+    down_format, f32_bytes, gate_up_format, validate_route_row,
+};
 
 fn descending() -> ([i32; SELECTED], [f32; SELECTED]) {
     (std::array::from_fn(|i| (i * 7) as i32), std::array::from_fn(|i| 0.2 - i as f32 * 0.01))

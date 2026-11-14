@@ -1,5 +1,11 @@
 //! Exclusive current-row storage only; no checkpoint or cross-row finite proof.
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, DenseWeightCache, DeviceBuffer, Error, LayerId, ModelBinding, Q, QsaAttendBuffers,
+    QsaAttentionStage, QsaPrepared, QsaReady, QsaSelectedCache, QwenStepTxn, Rc, Result, TokenLayer, admit_budget,
+    attention_driver_error, download, release_retained, validate_values,
+};
+#[cfg(test)]
+use super::{SelectedKvBytes, attend_retained, gate_retained, release, upload_bytes};
 use std::cell::{RefCell, RefMut};
 
 pub(in crate::qwen_forward) const SCRATCH_BYTES: usize = 108_544;

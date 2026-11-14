@@ -1,6 +1,6 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{Error, GdnPrior, OriginalVerifiedLineage, PlePrior, QwenSession, STATE_CAPACITY, predecessors_after};
 use crate::model_binding::qwen4exp_input::BindingIdentity;
 
 fn session(gdn: &[usize], ple: bool) -> QwenSession<'static> {

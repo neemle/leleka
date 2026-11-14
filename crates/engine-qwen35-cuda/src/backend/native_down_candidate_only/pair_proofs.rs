@@ -1,6 +1,10 @@
 //! The four PUBLIC candidate proofs: they differ in the caches they load, in what they generate and in what
 //! they conclude; the owner, the teardown and the artifacts are shared (`native_down_pair_run.rs`).
-use super::*;
+use super::{
+    Arm, BASELINE_SHA, Baseline, CAP, Check, DenseWeightCache, EvaluationExecution, Finish, FinishReason,
+    KAR_MTP_PROFILE, MODEL_DIGEST, ModelBinding, MoeFacts, MoeWeightCache, Owner, Proof, QwenForward, QwenSession, Rc,
+    RunCtx, Value, cache_json, candidate_windows, fivecase_runtime, json, merged, save, token_ids, with_counters,
+};
 use crate::qwen_forward::moe_expert::LoadedArms;
 use crate::qwen_forward::moe_weight_cache::LearnedMainWitness;
 use fivecase_runtime::FiveCaseReport;

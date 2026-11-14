@@ -1,6 +1,11 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{
+    EXPERTS, ExpertTierConfig, GroupSplit, LAYERS, PcieLag, PcieMode, PcieSplitPolicy, ResidencyState, RoutedGroup,
+    VANILLA_FREE_FLOOR_MIB, VERIFIER_ASSEMBLY_MIB, adapt_decay, choose_swaps, split_group_pcie, split_group_tail,
+};
+#[cfg(test)]
+use super::{choose_swaps_reference, split_group};
 
 #[test]
 fn adapt_decay_outside_zero_to_one_falls_back_to_the_default_with_a_line() {
@@ -106,8 +111,6 @@ fn choose_swaps_timing() {
     let (slow, b) = time(&|| choose_swaps_reference(&usage, resident, 96).len());
     eprintln!("choose_swaps: new {fast:.0} us, reference {slow:.0} us per call ({a} {b})");
 }
-
-use super::*;
 
 fn row(ids: [i32; 10]) -> Vec<i32> {
     ids.to_vec()

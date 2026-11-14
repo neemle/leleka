@@ -1,8 +1,12 @@
 //! The lazily created workspaces of the dense weight cache, moved out of it by STRA-338 (size): consecutive owners,
 //! declared in the order the cache dropped them, so the drop order is unchanged.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, GdnInputScratch, GrBatchInjectWorkspace, GrScratch, QkScratch, QsaAttentionScratch, QsaIndexKeyCache,
+    QsaInputScratch, QsaSelectedCache, Rc, RefCell, RouterScratch,
+};
+#[cfg(test)]
+use super::Cell;
 
 /// Every scratch owner of the cache that starts empty (`None` or an empty list) and is filled on first use.
 #[derive(Default)]

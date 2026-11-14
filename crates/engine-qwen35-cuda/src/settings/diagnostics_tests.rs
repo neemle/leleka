@@ -1,5 +1,5 @@
 //! Golden cases of the diagnostics topic: each row is what the call site this field replaced returned for that value.
-use super::*;
+use super::{DiagnosticsSettings, MapEnv};
 
 fn diag(pairs: &[(&str, &str)]) -> DiagnosticsSettings {
     DiagnosticsSettings::from_source(&MapEnv::of(pairs))

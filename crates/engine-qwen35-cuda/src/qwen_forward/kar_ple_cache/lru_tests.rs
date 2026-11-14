@@ -1,7 +1,7 @@
 //! Methods of `Rng`: `next`, `row`. Methods of `Scan`: `new`, `victim`, `plan`, `gather`.
 //! Functions: `token`, `gather_equals_the_full_scan_on_random_sequences`, `chunks_and_gathers_interleaved_keep_every...
 
-use super::*;
+use super::{Lookup, Residents, SLOTS, assign_slots, lookup_rows, plan_gather, publish_gather};
 use std::collections::HashMap;
 
 struct Rng(u64);

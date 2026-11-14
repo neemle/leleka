@@ -1,5 +1,8 @@
 //! Same actual sealed rows and transaction, native first, no publication.
-use super::*;
+use super::{
+    ChunkFfnLayer, ChunkFfnRow, Error, ExpertReady, K, LayerId, ModelBinding, MoeExpertStage, MoeWeightCache,
+    QwenChunkTxn, Result,
+};
 use crate::qwen_forward::layer0_mmq_observation as observation;
 fn counters(cache: &MoeWeightCache<'_>) -> [u64; 5] {
     let c = cache.counters();

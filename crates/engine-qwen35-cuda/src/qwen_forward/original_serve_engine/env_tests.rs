@@ -3,7 +3,7 @@
 //! `NanGuard::from_environment`): what each spelling selects, and which malformed values are ignored.
 use super::super::original_spec_adaptive::{AdaptiveConfig, FLOOR_CEILING_LEGACY};
 use super::super::original_spec_controller::NanGuard;
-use super::*;
+use super::{MAX_T, OriginalServeSettings};
 use crate::settings::MapEnv;
 
 const VOCAB: u32 = 1000;

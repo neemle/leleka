@@ -1,8 +1,12 @@
 //! Methods of `GdnChunkDevice`: `finish_batch`, `history`, `step_source`, `read_checked` and 13 more.
 //! Split out of `gdn_chunk_device_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkEdge, ChunkReadout, DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, HISTORY_ELEMENTS, Rc, ReadoutDownload,
+    Result, VALUES, allocate, download, driver_error, preflight_budget, validate_values,
+};
+#[cfg(test)]
+use super::upload;
 
 impl<'ctx> GdnChunkDevice<'ctx> {
     /// Adopt the final state of a batch that drained clean: the separate `next`

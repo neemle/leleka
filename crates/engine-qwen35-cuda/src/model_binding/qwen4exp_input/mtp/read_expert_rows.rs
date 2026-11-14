@@ -1,8 +1,11 @@
 //! Functions: `read_expert_rows`, `read_expert_row`, `row_range`, `allocate` and 3 more.
 //! Split out of `mtp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, DENSE_BYTES, DESCRIPTORS, Dense, Descriptor, EXPERT_BLOB, EXPERT_BYTES, FILE_PINS, File,
+    INDEX_BYTES, INDEX_LIMIT, InputBindingError, InputResult, MAX_READ, MAX_ROWS, ModelBinding, MtpExpertMatrix,
+    MtpExpertRef, MtpIndex, MtpKind, MtpRole, MtpRows, MtpWeights, Path, backing,
+};
 
 pub(super) fn read_expert_rows(
     experts: &File,

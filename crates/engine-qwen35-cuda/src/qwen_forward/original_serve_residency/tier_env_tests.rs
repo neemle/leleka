@@ -1,6 +1,6 @@
 //! Golden cases of `ExpertTierConfig::from_source`, the strict parser of the `LELEKA_ORIGINAL_SERVE_*` tier
 //! switches: a value that does not parse (or fails `validate`) is refused, never ignored.
-use super::*;
+use super::{ExpertTierConfig, PathBuf, PcieMode, ResidencyState, Result};
 use crate::settings::MapEnv;
 
 const P: &str = "LELEKA_ORIGINAL_SERVE_";

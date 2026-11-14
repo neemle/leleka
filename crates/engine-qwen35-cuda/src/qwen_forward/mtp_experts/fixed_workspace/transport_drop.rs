@@ -1,8 +1,13 @@
 //! Methods of `Packed`: `new`, `pack`, `observe_packed`, `combine`. Methods of `Slot`: `bytes`.
 //! Implements `Drop for Transport`. Functions: `at`, `routed_hidden`, `routed_down`, `routed` and 8 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHARGES, Cell, DenseFormat, DeviceBuffer, Error, ExpertInputs, FF, Finite, FixedBuffers, K, N, Packed,
+    ProjectionKind, ProjectionSpec, QuantizedIndices, Rc, Result, Role, RouteSlot, Slot, Transport, moe_driver_error,
+    preflight, validate_route, validate_values,
+};
+#[cfg(test)]
+use super::download;
 
 impl Drop for Transport<'_, '_> {
     fn drop(&mut self) {

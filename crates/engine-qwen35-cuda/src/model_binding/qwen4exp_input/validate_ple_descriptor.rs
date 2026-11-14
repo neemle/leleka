@@ -1,8 +1,12 @@
 //! Methods of `InputConstants`: `test_fixture`. Methods of `BindingIdentity`: `test_identity`.
 //! Functions: `validate_ple_descriptor`, `bind_layers`, `bind_layer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayer, BoundLayerKind, GlobalRole, InputBindingError, InputResult, LayerRole, PLE_ROWS, Qwen4ExpArtifact,
+    TensorRole,
+};
+#[cfg(test)]
+use super::{BindingIdentity, InputConstants, Rc};
 
 pub(super) fn validate_ple_descriptor(artifact: &Qwen4ExpArtifact) -> InputResult<()> {
     let ple = artifact

@@ -1,6 +1,6 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{HostOutcome, RequestSampling, SamplerParams, SamplerPath};
 
 fn greedy() -> SamplerParams {
     crate::qwen_forward::original_serve_config::greedy_params(1)

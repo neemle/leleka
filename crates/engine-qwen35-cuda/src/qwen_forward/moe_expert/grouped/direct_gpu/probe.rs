@@ -1,8 +1,10 @@
 //! Methods of `Probe`: `run`, `fill_sentinels`, `split_and_pack_old`, `copy_direct` and 7 more.
 //! Functions: `transport_probe`, `output_differences`, `same_outputs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DownScope, DownSelection, DriverError, Error, ExpertReady, K, N, Probe, Rc, Result, SLOTS,
+    corrupted_bytes, download_f32, driver_error, preflight_copy, probe_payload, refuse_alien_scope, validate_values,
+};
 
 impl<'ctx> Probe<'_, 'ctx> {
     pub(super) fn run(&mut self) -> Result<bool> {

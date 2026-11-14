@@ -1,6 +1,9 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{
+    ADMITTED_CAPACITIES, Error, ExpertBlobSizes, KvFormat, LoanTier, PlanError, PrefillLayoutOptions, StackConfig,
+    TURN_TOKEN, plan_error, prefill_bytes, prefill_layout_options, tier_for,
+};
 
 #[test]
 fn a_chunk_borrows_the_smallest_rung_that_holds_it() {

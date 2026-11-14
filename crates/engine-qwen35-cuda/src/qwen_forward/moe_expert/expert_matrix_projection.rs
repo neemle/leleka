@@ -1,8 +1,16 @@
 //! Functions: `matrix_dims`, `gate_up_dims`, `prepared_routed_format`, `gate_up_prepared_format` and 15 more.
 //! Defines `MatrixDims`, `ExpertMatrix`, `ExpertActivation` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundExpert, CachedMoeMatrix, Context, DEVICE_PEAK, DenseFormat, DeviceBuffer, Error, FF, ModelBinding,
+    MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeWeightCache, N,
+    ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result, RoutedFormat, RoutedGateUpQ8,
+    Stage, binding_error, download_f32, driver_error, upload_bytes,
+};
+#[cfg(test)]
+use super::TILE;
+#[cfg(test)]
+use super::validate_values;
 
 /// Shape and format of one expert matrix as the binding declares it.
 #[derive(Clone, Copy)]

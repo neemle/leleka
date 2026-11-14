@@ -1,8 +1,16 @@
 //! Methods of `Packed`: `new`, `pack`, `observe_packed`, `combine`.
 //! Functions: `shared_project`, `shared_hidden`, `shared_down`, `shared_scaled` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DenseFormat, DeviceBuffer, Error, FF, Finite, K, N, Packed, ProjectionKind, ProjectionSpec, Rc,
+    Result, Role, RoutedExpert, Transport, at, moe_driver_error, preflight, routed, validate_route, validate_values,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::FixedReference;
+#[cfg(test)]
+use super::ObservedOutput;
+#[cfg(test)]
+use super::download;
 
 pub(super) fn shared_project(
     transport: &mut Transport<'_>,

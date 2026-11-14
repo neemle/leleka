@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BindingIdentity, DriverError, EXPERTS, Error, ExpertId, LOGITS_BYTES, LayerId, Result, RoutedExperts, RouterLogits,
+    SELECTED, Stage, TokenId, TokenLayer, map_driver_error, route_with,
+};
 use crate::qwen_forward::contract::{Dimension, Position};
 
 // The oracle's explicit lane-index loops preserve the fixed warp traversal.

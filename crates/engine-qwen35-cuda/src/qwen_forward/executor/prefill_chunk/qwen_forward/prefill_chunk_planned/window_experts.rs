@@ -1,7 +1,9 @@
 //! STRA-338 size: the expert execution and the batched FFN injection of one window of a prefill layer.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkEnv, ChunkMoePolicy, ChunkRun, Error, GrStage, InjectedResidual, LayerId, MoeExpertStage, MoeWeightCache,
+    NativeMoe, QwenChunkTxn, QwenForward, Result, Stage, chunk_diagnostic,
+};
 use crate::qwen_forward::gr::GrBatchRow;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::moe_expert::NativePromptFinish;

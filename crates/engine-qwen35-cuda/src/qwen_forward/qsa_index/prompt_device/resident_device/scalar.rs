@@ -1,7 +1,14 @@
 //! Genuine current scalar target/MTP continuation of the same live resident
 //! layer. Old scalar projection/gate/Out math is retained; no index/page image.
 use super::resident_qsa_layer::mint;
-use super::*;
+use super::{
+    BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding,
+    NativeBatchWorkspace, OriginalQsaIndexCheckpoint, OriginalQsaMappedAppend, OriginalQsaMappedJournal,
+    OriginalQsaResidentIndex, OriginalQsaResidentTransport, QsaMatrixKind, QsaMatrixRole, QsaResident, QsaWeights,
+    QwenStepTxn, Rc, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSeal, ResidualReady, Result, Stage,
+    TargetStepOrigin, TokenLayer, allocate, device_error, download, project, project_scratch_out_numeric, upload,
+    validate_values,
+};
 use leleka_cuda_driver::{
     OriginalQsaResidentScalarIndex, OriginalQsaResidentScalarSelection, QsaAttentionInputs, QsaNativeDecode,
     QsaNativeGate, ResidentContinuation, ScalarStepRows,

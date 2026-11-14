@@ -1,7 +1,11 @@
 //! The loaded real owners the single-load GPU proofs share: the pinned binding over the inherited sealed archive,
 //! the device owners built on one bounded Context, a phase run on a fresh target owner, and the teardown whose
 //! results are asserted only after every attempt was made. Opening and scheduling stay with each proof.
-use super::*;
+use super::{
+    InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, Tokenizer, VerifiedGgufFile,
+};
+#[cfg(feature = "preview-path")]
+use super::{DenseWeightCache, KarPleCache, MoeWeightCache, OutputStage, QwenSession};
 use std::{
     env,
     panic::{AssertUnwindSafe, catch_unwind},

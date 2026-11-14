@@ -1,8 +1,10 @@
 //! Methods of `LruIndex`: `new`, `with_capacity`, `metadata_bytes`, `len` and 15 more.
 //! Split out of `cache_lru_index` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ABSENT, Error, HOST_LIMIT, LruIndex, MAX_KEYS, MAX_PROTECTED, MoeWeightDescriptor, Node, PER_LAYER,
+    PreparedUpdates, Result, slot,
+};
 
 impl LruIndex {
     #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]

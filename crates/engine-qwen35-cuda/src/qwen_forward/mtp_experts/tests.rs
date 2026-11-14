@@ -1,6 +1,6 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{Error, K, down_tile, gate_up_tile, validate_route};
 fn fixture(rows: usize, blocks: usize, salt: u8) -> Vec<u8> {
     let mut bytes = vec![0; rows * blocks * 18];
     for row in 0..rows {

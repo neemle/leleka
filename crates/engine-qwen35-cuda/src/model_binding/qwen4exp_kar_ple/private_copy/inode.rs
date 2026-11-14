@@ -1,8 +1,10 @@
 //! Methods of `OwnedCopy`: `create`, `created`, `writer`, `detach` and 2 more. Implements `Drop for OwnedCopy`.
 //! Functions: `inode`, `diagnostic`, `report_io`, `phase_error` and 8 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    File, Inode, InputBindingError, InputResult, IoPhase, LoadPhase, Metadata, MetadataExt, OpenOptions,
+    OpenOptionsExt, Path, Read, SOURCE_FLAGS, Seek, Write, checked_reader, copy_exact, input_failure,
+};
 
 pub(super) fn inode(meta: &Metadata) -> Inode {
     (meta.dev(), meta.ino())

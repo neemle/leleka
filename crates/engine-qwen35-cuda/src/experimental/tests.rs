@@ -1,6 +1,9 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{
+    ExperimentalConfig, ExperimentalError, KvFormat, Mode, OptIn, PathBuf, Program, ensure_consumed,
+    load_control_vector_tables, mode_digest, plan, pool_bytes,
+};
 
 fn cfg(modes: &[Mode], resident: i64) -> ExperimentalConfig {
     let mut opt_in = OptIn::default();

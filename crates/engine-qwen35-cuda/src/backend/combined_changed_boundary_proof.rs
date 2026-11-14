@@ -1,5 +1,21 @@
 //! Private sole new changed-path model gate; actual source identity/load preserved.
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicU64, BACKEND_API_VERSION, Backend, BackendCapabilities, BackendError, BackendIdentity,
+    CacheCounts, Clock, ContractError, DeferredTail, Digest, Driver, Duration, ErrorCode, EvaluationExecution,
+    EvaluationMeasurement, EvaluationObserver, ExperimentalConfig, ExpertSource, FinishReason, GenerationEvent,
+    GenerationRequest, GenerationSink, GenerationStream, GenerationTerminal, InferenceMode, InheritedKarArchive,
+    InputBindingError, KarArchiveRef, KarExpertLevels, KarExpertSource, KarExpertSourceConfig, LOAD_CONFIG_VERSION,
+    LoadedModel, MeasurementFailure, ModelBinding, ModelDescriptor, Mutex, Ordering, OriginalServeChoice,
+    OriginalServeMode, OriginalServeOptions, PathBuf, PrefixCacheOptions, PrefixTail, Qwen4ExpArtifact, Qwen35Cuda,
+    Qwen35CudaStart, Rc, Receiver, RecentIds, RuntimeConfig, SHARD0, SHARD1, Sha256, SupportedModelTuple, SyncSender,
+    SystemClock, Tokenizer, Usage, VerifiedGgufFile, WindowWitness, close_context, load, thread,
+};
+#[cfg(feature = "preview-path")]
+use super::{
+    DenseWeightCache, Dimension, InputConstants, Instant, KarPleCache, MoeWeightCache, MtpDecoder, MtpWindowError,
+    MtpWindowSpec, OutputStage, Position, QwenForward, QwenSession, ResidentConversations, ResidentPolicy,
+    TargetStepProduct, TokenId,
+};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners as LoadedTarget;
 use std::env;
 pub(super) mod rig;

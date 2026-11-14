@@ -5,7 +5,15 @@ use super::super::dense_weight_cache::QsaResident;
 use super::super::qsa_attention::PromptDevices;
 use super::super::qsa_prompt_index::PromptChunkOwners;
 use super::super::session::{TargetStepOrigin, chunk::QwenChunkTxn};
-use super::*;
+use super::{
+    Bf16ProjectionShape, BindingIdentity, BlockQuery, Cell, Context, DenseFormat, DenseWeightCache, DeviceBuffer,
+    Directory, DriverError, Error, GrRole, InputBindingError, LayerId, ModelBinding, Position, ProjectionKind,
+    ProjectionSources, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, QsaAttendBuffers, QsaGated,
+    QsaIndexKeyCache, QsaInputLease, QsaInputScratch, QsaLayerProjection, QsaMatrixKind, QsaMatrixLayout,
+    QsaMatrixRole, QsaOwner, QsaPending, QsaPrior, QsaSelectedCache, QsaSelectionRequest, QsaWeights, QwenStepTxn, Rc,
+    ResidualReady, Result, Stage, TokenLayer, allocate, context, download, driver_error, project,
+    project_scratch_out_numeric, upload, validate_values,
+};
 use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use leleka_cuda_driver::{
     CompletedQsaKvAppend, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaDeviceSelection,

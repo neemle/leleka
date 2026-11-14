@@ -1,7 +1,11 @@
 //! Phases of `QwenForward::step_core` (STRA-338 size: extract-method only, same order of operations).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, DenseWeightCache, Dimension, Error, ForwardPhase, GdnStage, GrRead, GrStage, InjectedResidual,
+    InputStage, KarPleCache, LayerId, ModelBinding, MoeExpertStage, MoeRouteStage, MoeWeightCache, OutputStage,
+    Position, QsaAttentionStage, QsaIndexStage, QsaPrepareRequest, QwenStepTxn, Result, TokenId, diagnose,
+    read_layer_attention, validate_layer_plan,
+};
 use crate::qwen_forward::gdn::GdnLayerInput;
 use crate::qwen_forward::moe_expert::ExpertRowRequest;
 use crate::qwen_forward::qsa_attention::QsaReady;

@@ -2,7 +2,20 @@
 //! Exact scalar Q8_1 arithmetic; this is not the tensorcore MMQ numerical profile.
 use super::super::gr::{DetachedGrRead, GrStage};
 use super::super::session::chunk::{ChunkFfnRow, QwenChunkTxn};
-use super::*;
+use super::{
+    ActualDown, ActualSlotPacket, BindingIdentity, BoundExpert, CachedMoeMatrix, Cell, CompletedCpuRow, Context,
+    DEVICE_PEAK, DeviceBuffer, DownOrigin, DownProvenance, DownScope, DownSelection, DriverError, Error,
+    ExpertActivation, ExpertReady, FF, GrRole, K, LayerId, MatrixDims, MmqChunkRequest, ModelBinding,
+    MoeExpertSelection, MoeExpertStage, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeWeightCache, N, PackedDown,
+    QwenStepTxn, Rc, Result, RetainedDown, RoutedExperts, RoutedFormat, RoutedGateUpQ8, SharedTailRow, SourceMatrix,
+    Stage, StepCuda, TokenLayer, TransportBuffer, admit_budget, binding_error, cached_mlp_down, download_f32,
+    driver_error, dual_routed_format, execute_cuda_cached, launch_cached_projection, moe_down, validate_values,
+};
+#[cfg(test)]
+use super::{
+    DeclaredMatrix, DenseFormat, ExpertMatrix, ExpertRowRequest, InputBindingError, KarExpertSource, KarSourceError,
+    MoeExpertBlock, ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, ResidualReady,
+};
 use leleka_cuda_driver::DownColumns;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod adaptive_packets;

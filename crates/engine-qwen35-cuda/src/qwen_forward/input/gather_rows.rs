@@ -1,8 +1,14 @@
 //! Methods of `InputReady`: `test_fixture`. Methods of `PleOwner`: `new`, `matches`.
 //! Functions: `gather_rows`, `binding_error`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Dimension, EMBEDDING_VALUES, Error, GrRole, InjectedResidual, InputBindingError, InputError,
+    LayerId, ModelBinding, PLE_HC, PLE_HISTORY, PLE_ROW_VALUES, PleMicroBatchReady, PleMicroInput, PleOwner,
+    PlePending, PlePrior, PleReady, PleState, Position, QwenStepTxn, Rc, Result, Stage, TokenLayer, ple_values,
+    ple_zeros,
+};
+#[cfg(test)]
+use super::{InputReady, ResidualStreams, TokenId};
 
 pub(super) fn gather_rows(
     rows: &[u64; 16],

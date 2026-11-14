@@ -1,5 +1,5 @@
 //! Model-free probe of the sealed KAR memfd under the governor's residency guard.
-use super::*;
+use super::{Governor, InheritedKarArchive, env, guard, number, required_path};
 
 /// One second of the probe: the memfd's swapped bytes, the cost of looking, and the swap counters since the last.
 fn probe_second(governor: &Governor, t: u64, last_in: &mut Option<(u64, u64)>) {

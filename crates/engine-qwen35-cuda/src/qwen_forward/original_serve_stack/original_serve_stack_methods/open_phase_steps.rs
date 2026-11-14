@@ -2,8 +2,15 @@
 //! embedding), in the order `open` runs them. Each step keeps its stage marks, notes and error context.
 
 // Stays a glob on purpose: the file is at the 400-line limit and the explicit list would put it over.
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, DraftAttachmentTables, DraftAttachmentTarget, Error, ExecutorOpening, ExecutorSizing,
+    ExecutorTarget, KarPleCache, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, NativeHeadDispatch,
+    OriginalExpertCache, OriginalMtpFullOwner, OriginalNativeOutput, OriginalPromptEmbedding, OriginalPromptExecutor,
+    OriginalServeSettings, OriginalSpecController, PARKED_BYTES_PER_TOKEN, PARKED_STATE_ESTIMATE, PINNED_MODEL,
+    PrefillLayoutOptions, PrefixServe, PromptWeights, QwenSession, Rc, RtMtpLoad, ServeFailure, StackBlock,
+    StackConfig, StackState, VOCABULARY, at, dbg_el, failure, operator_note, original_serve_residency, prefill_bytes,
+    vram_note,
+};
 use crate::qwen_forward::session::original_prompt::draft::OriginalDraftSession;
 
 /// The window policies of the environment: the live one, the parked arms and the widest window any of them needs.

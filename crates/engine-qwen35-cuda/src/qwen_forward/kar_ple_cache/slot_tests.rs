@@ -1,7 +1,7 @@
 //! Functions: `apply`, `the_scatter_staging_buffers_match_the_update_records`, `chunk`, `consistent` and 9 more.
 //! Defines `Given`.
 
-use super::*;
+use super::{Error, Lookup, MAX_MISSES, Residents, UPDATE_RECORD_BYTES, assign_slots, lookup_rows, scratch_bytes};
 
 /// What `KarPleCache::commit` does to the map, over the pure parts.
 fn apply(entries: &mut Residents, lookup: &Lookup, miss_slot: &[u32], victims: &[Option<u64>], stamp: u64) {

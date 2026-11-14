@@ -3,7 +3,19 @@
 //! Root session adapter validates the actual Attention(layer) physical read and
 //! stores all twelve actual seals before joint target/draft publication.
 use super::super::super::{input::InputReady, session::QwenSession};
-use super::*;
+use super::{
+    Bf16ProjectionShape, BindingIdentity, BlockQuery, CompletedQsaKvAppend, Context, DenseFormat, DenseWeightCache,
+    DeviceBuffer, Directory, DriverError, Error, GrRole, InputBindingError, LayerId, ModelBinding,
+    NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaDeviceSelection,
+    OriginalQsaPromptDevice, OriginalQsaPromptWeights, Position, ProjectionKind, ProjectionSources, ProjectionSpec,
+    PromptChunkOwners, PromptDevices, PromptWeights, Q5KProjectionShape, Q6KProjectionShape, QsaAttendBuffers,
+    QsaChunkPrior, QsaGated, QsaIndexKeyCache, QsaIndexPrior, QsaInputLease, QsaInputScratch, QsaKvAppendTarget,
+    QsaLayerProjection, QsaMatrixKind, QsaMatrixLayout, QsaMatrixRole, QsaNativeKind, QsaOwner, QsaPrior,
+    QsaPromptIndexState, QsaPromptKv, QsaResident, QsaSelectedCache, QsaSelectionRequest, QsaWeights, QwenChunkTxn,
+    QwenStepTxn, Rc, ResidualReady, Result, Stage, TargetStepOrigin, TokenLayer, allocate, check_prompt_shapes,
+    context, device_error, download, native, project, project_scratch_out_numeric, prompt_projections, upload,
+    validate_values,
+};
 use leleka_cuda_driver::{
     OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentAppendTarget, OriginalQsaResidentIndex,
     QsaNativeWeight, ResidentContinuation,

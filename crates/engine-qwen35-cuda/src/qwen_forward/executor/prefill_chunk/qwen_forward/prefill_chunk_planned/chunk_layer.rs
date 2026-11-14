@@ -2,8 +2,12 @@
 
 use super::window_experts::ExpertRun;
 use super::window_ffn::WindowOwners;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, ChunkEnv, ChunkRun, Context, Dimension, Error, GdnPlan, InjectedResidual, LayerId, MoeWeightCache,
+    NativeMoe, QwenChunkTxn, QwenForward, Result,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::window_numeric;
 use crate::qwen_forward::gdn::chunk_device::GdnChunkDevice;
 use crate::qwen_forward::moe_expert::ChunkFfnLayer;
 use crate::qwen_forward::session::chunk::{ChunkFfnRow, ChunkMicroWindow};

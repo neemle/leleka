@@ -1,8 +1,10 @@
 //! Functions: `arm`, `probe_payload`, `preflight_copy`, `corrupted_bytes` and 1 more.
 //! Split out of `direct_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, ChunkFfnLayer, DEVICE_PEAK, DownScope, Error, FF, K, LoadedArms, MoeExpertStage, N, Observation, ObservedArm,
+    QwenChunkTxn, Result, SLOTS, arm_chunk_rows, arm_tokens, cancel_probe,
+};
 
 pub(super) fn arm<'ctx>(
     arms: &mut LoadedArms<'_, '_, 'ctx>,

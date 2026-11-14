@@ -1,6 +1,6 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{ResidentConversations, ResidentPolicy, ResumeSource};
 
 fn policy(budget_gib: usize, slots: usize) -> ResidentPolicy {
     ResidentPolicy { budget_bytes: budget_gib << 30, slots, fixed_bytes: 100 << 20, bytes_per_token: 20_000 }

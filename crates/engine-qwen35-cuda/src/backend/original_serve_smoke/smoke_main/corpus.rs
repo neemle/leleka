@@ -1,7 +1,9 @@
 //! The parity corpus of the main smoke: every line of `LELEKA_SMOKE_PROMPTS` is tokenized with the verified
 //! tokenizer, served greedily for `LELEKA_SMOKE_MAX_NEW` tokens (default 64) and printed as ids so the Original
 //! can be run on the same ids.
-use super::*;
+use super::{ServeError, ServeRequest, Smoke, Tokenizer, agent_sampler, env, env_or, report_timing};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::original_serve_arms;
 use crate::qwen_forward::{
     original_serve_engine::ServeOutcome,
     original_serve_request::{RequestSampling, original_stop_tokens},

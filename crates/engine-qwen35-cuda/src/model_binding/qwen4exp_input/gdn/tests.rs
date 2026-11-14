@@ -1,6 +1,6 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{E, NATIVE_EPSILON, TensorSignature, block_range, descriptor, exact_bf16, kind};
 #[test]
 fn epsilon_is_exact_original_layer_operand() {
     assert_eq!(NATIVE_EPSILON.to_bits(), 0x358637bd);

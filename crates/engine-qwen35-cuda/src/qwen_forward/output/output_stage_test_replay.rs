@@ -1,8 +1,13 @@
 //! Methods of `OutputStage`: `test_prefix_begin_target`, `test_reset_replay_record`, `test_reset_replay_capture`, `s...
 //! Functions: `greedy`, `selected_token`, `validate_weight_owner`, `encode_activation` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ACTIVATION_BYTES, BindingIdentity, Dimension, EMBEDDING, Error, FiniteF32, FiniteLogits, HeadGreedySelection,
+    LOGIT_BYTES, LogitValues, OUTPUT_WEIGHT_BYTES, OutputBindingError, OutputWeights, Result, Stage, TokenId,
+    VOCABULARY,
+};
+#[cfg(test)]
+use super::OutputStage;
 
 // The real ignored reset test opts in explicitly. Other test callers retain
 // no extra values; production builds have neither this storage nor a reader.

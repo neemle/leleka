@@ -1,8 +1,12 @@
 //! Methods of `AttentionHandoff`: `new`.
 //! Methods of `QwenForward`: `test_layer0_pair_on_loaded`, `run_layer0_diagnostic`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DenseWeightCache, ForwardPhase, GrStage, ModelBinding, Result, diagnose};
+#[cfg(test)]
+use super::{
+    ChunkMoePolicy, Dimension, Error, KarPleCache, MoeWeightCache, OutputStage, PrefillChunkInputs, QwenForward,
+    QwenSession, Stage, TokenId,
+};
 use crate::qwen_forward::gr::AttentionBlockOutput;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;

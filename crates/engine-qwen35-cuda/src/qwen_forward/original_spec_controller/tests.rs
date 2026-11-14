@@ -1,7 +1,11 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
 use super::super::original_spec_draft::{DraftPick, FirstSeedPoint, OriginalFirstDraftEngine, TargetSeedRow};
-use super::*;
+use super::{
+    AdaptiveConfig, AdaptivePolicy, Choice, DraftBatch, DraftPlan, DraftPolicy, DraftPreparation, DraftSampling, Error,
+    MAX_T, NanGuard, Offer, Origin, OriginalDraftEngine, OriginalSpecController, OriginalSpecEngine, PrefixMemo, Rc,
+    Result, RoundFacts, SpecConfig, SpecError, SpecStats, SpecWindow, SuffixDrafter, VerifiedWindow,
+};
 
 mod golden;
 

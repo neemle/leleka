@@ -1,5 +1,7 @@
 //! Private canonical cell producer. It never represents a ready draft/residual.
-use super::*;
+use super::{Error, ModelBinding, MoeWeightCache, MtpFrame, MtpInput, QwenSession, Result};
+#[cfg(test)]
+use super::{Cell, MtpSession, Rc};
 use crate::qwen_forward::session::chunk::{ChunkRowResidual, QwenChunkTxn};
 
 // The same validated frame and canonical packed K/V tuple.

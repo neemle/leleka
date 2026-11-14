@@ -25,7 +25,25 @@
 //! While the verifier window producers listed in `UNBOUND_PRODUCERS` are unbound the stack refuses to open
 //! with the first missing producer's name; that refusal is the expected result of this smoke until they land.
 use super::super::qwen_forward::original_serve_stack::dbg_el;
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicU64, BACKEND_API_VERSION, Backend, BackendCapabilities, BackendError, BackendIdentity,
+    CacheCounts, Clock, ContractError, DeferredTail, Digest, Driver, Duration, ErrorCode, EvaluationMeasurement,
+    EvaluationObserver, ExperimentalConfig, ExpertSource, FinishReason, GenerationEvent, GenerationRequest,
+    GenerationSink, GenerationStream, GenerationTerminal, InferenceMode, InheritedKarArchive, InputBindingError,
+    KarArchiveRef, KarExpertLevels, KarExpertSource, KarExpertSourceConfig, LOAD_CONFIG_VERSION, LoadedModel,
+    MeasurementFailure, ModelBinding, ModelDescriptor, Mutex, Ordering, OriginalServeChoice, OriginalServeMode,
+    OriginalServeOptions, PathBuf, PrefixCacheOptions, PrefixTail, Qwen4ExpArtifact, Qwen35Cuda, Qwen35CudaStart, Rc,
+    Receiver, RecentIds, RuntimeConfig, SHARD0, SHARD1, Sha256, SupportedModelTuple, SyncSender, SystemClock,
+    Tokenizer, Usage, VerifiedGgufFile, WindowWitness, config, load, original_prompt, probes,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::original_serve_arms;
+#[cfg(feature = "preview-path")]
+use super::{
+    DenseWeightCache, Dimension, InputConstants, Instant, KarPleCache, MoeWeightCache, MtpDecoder, MtpWindowError,
+    MtpWindowSpec, OutputStage, Position, QwenForward, QwenSession, ResidentConversations, ResidentPolicy,
+    TargetStepProduct, TokenId,
+};
 use crate::qwen_forward::{
     original_serve_request::{RequestSampling, ServeError, ServeRequest},
     original_serve_stack::{OriginalServeStack, StackConfig},

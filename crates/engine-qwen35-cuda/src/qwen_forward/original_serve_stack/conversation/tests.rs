@@ -1,6 +1,6 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{ConversationConfig, Error, PromptOptions, RequestStart, ResumeDevice, ServeConversation, TURN_TOKEN};
 use crate::backend::original_prompt::{PlanLimits, PromptPath, PromptPlan, ResumePoint};
 
 /// A device whose state is the token list it holds; points are copies of it. A restore is only possible

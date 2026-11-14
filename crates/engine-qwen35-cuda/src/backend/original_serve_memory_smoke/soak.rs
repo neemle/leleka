@@ -1,6 +1,6 @@
 //! The soak scenario: mixed requests (cancels, refusals, long prompts, prefix-cache churn) judged flat after warm-up.
 use super::traffic::{Tally, TrafficRequest};
-use super::*;
+use super::{Census, Mem, Tolerances, check_flat, list, number, print_report};
 
 /// The knobs of the soak.
 struct Soak {

@@ -1,6 +1,12 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{
+    Error, ExpertBlobSizes, OriginalMtpGrVariant, RopeConstants, SamplerPath, driver_sampler_params, greedy_params,
+    legacy_footprint, mtp_full_policy, mtp_pack_experts_needed, mtp_scalar_policy, prefill_layout_options,
+    sampler_path, verify_geometry,
+};
+#[cfg(test)]
+use super::legacy_footprint_from;
 #[test]
 fn the_pack_expert_bank_is_needed_only_without_an_rt_directory() {
     // pack-driven draft (no RT directory): the pack's experts are the draft layer's experts

@@ -1,8 +1,10 @@
 //! Methods of `LoadedArms`: `arm`, `matches_snapshot`, `precheck`, `reference_and_candidate` and 2 more.
 //! Methods of `QwenForward`: `test_direct_down_on_loaded`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CANCELLED_ON_COPY, DirectDownReport, DirectRun, Error, K, LoadedArms, N, ObservedArm, QwenForward,
+    ResetReplaySnapshot, Result, Stage, arm, compare, output_differences, same_outputs, transport_probe,
+};
 
 impl LoadedArms<'_, '_, '_> {
     pub(super) fn arm(&mut self, old: bool, cancel_after_copy: bool) -> Result<ObservedArm> {

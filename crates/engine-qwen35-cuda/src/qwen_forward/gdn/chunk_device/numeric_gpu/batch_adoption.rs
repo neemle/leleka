@@ -1,8 +1,10 @@
 //! Functions: `batch_adoption`, `adoption_rows`, `adoption_phase`, `batch_operand_guards` and 6 more.
 //! Split out of `numeric_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Context, Dimension, Error, GdnChunkDevice, GdnChunkRow, GdnPrior, HISTORY_ELEMENTS, LayerId,
+    Result, STATE_ELEMENTS, TestGdnComponentRows, component_owner, difference, download, driver_error, require,
+};
 
 // Batch adoption of the Strata-prefill step. Pure ownership/identity: no kernel
 // runs here, the final state is a recognisable pattern written into `next`.

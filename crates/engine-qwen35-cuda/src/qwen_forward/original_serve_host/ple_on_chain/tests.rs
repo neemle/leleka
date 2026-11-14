@@ -1,6 +1,6 @@
 //! The ahead gather asks for exactly the rows the window's own fold asks for.
 
-use super::*;
+use super::{PleOnChain, WindowStart, enabled, window_before, window_input};
 
 /// `InputStage::original_window_ple`'s fold: row `i` sees the last two tokens of `predecessors ++ tokens[..i]`.
 fn folded_before(predecessors: [i32; 2], tokens: &[i32]) -> Vec<[i32; 2]> {

@@ -1,6 +1,9 @@
 //! Canonical Original INT8 draft owner. Actual immutable driver snapshots are
 //! bound to the real target branch; end metadata never invents older KV cells.
-use super::*;
+use super::{
+    BindingIdentity, DenseWeightCache, Error, ModelBinding, OriginalPromptTxn, QwenSession, Result, Stage,
+    TargetStepOrigin,
+};
 use leleka_cuda_driver::{CompletedDraftKv, CompletedOriginalMtpDraft, Context, MtpInt8Snapshot, MtpOriginalInt8};
 
 pub(in crate::qwen_forward) struct OriginalDraftSession<'ctx> {

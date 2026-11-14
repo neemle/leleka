@@ -1,8 +1,14 @@
 //! Methods of `MoeWeightCache`: `preload_pinned_triplet`, `admit_pinned_triplet`, `pinned_layouts`, `check_pinned_ro...
 //! Defines `PinnedLayouts`, `PinnedSource`, `PinnedAdmission`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceRef, EncodedWeight, Entry, Error, MAIN_LIMIT, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result,
+    WORKING_RESERVE, binding_error, driver_error,
+};
+#[cfg(test)]
+use super::ProfileWitness;
+#[cfg(test)]
+use super::PinnedPool;
 
 /// Layouts, charges and the checked next counters of one pinned triplet upload.
 #[derive(Clone, Copy)]

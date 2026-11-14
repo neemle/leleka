@@ -1,6 +1,9 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{
+    BindingIdentity, Dimension, Error, FiniteF32, FiniteLogits, LOGIT_BYTES, LogitValues, OutputWeights, Position,
+    TokenId, VOCABULARY, combine, decode_logits, greedy, validate_weight_owner,
+};
 
 fn finite_values(fill: f32) -> Vec<FiniteF32> {
     vec![FiniteF32::new(fill).expect("finite fixture"); VOCABULARY]

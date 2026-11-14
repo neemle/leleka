@@ -1,4 +1,4 @@
-use super::*;
+use super::{EnvSource, MapEnv, ServeSettings, Settings};
 
 #[test]
 fn only_the_operator_namespace_is_captured() {

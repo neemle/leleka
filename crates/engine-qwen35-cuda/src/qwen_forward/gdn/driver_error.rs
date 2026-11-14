@@ -1,8 +1,11 @@
 //! Functions: `driver_error`, `validate_candidates`, `state_index`, `key_head`.
 //! Split out of `gdn` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DriverError, Error, KEY_HEADS, Result, Stage, VALUE_HEADS, WIDTH};
+#[cfg(test)]
+use super::CandidateFixture;
+#[cfg(test)]
+use super::{HISTORY_ELEMENTS, STATE_ELEMENTS, TokenLayer, validate_values};
 
 pub(in super::super) fn driver_error(error: DriverError) -> Error {
     if crate::driver_errors_traced() {

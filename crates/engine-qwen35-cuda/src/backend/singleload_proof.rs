@@ -4,7 +4,9 @@
 use super::combined_changed_boundary_proof::rig::{
     DEVICE_BUDGET, MOE_REFUSAL, Owners, PinnedTokenizer, bind_pinned, bind_pinned_with_tokenizer, require_opt_in,
 };
-use super::*;
+use super::{Driver, ModelBinding, PathBuf, Rc, Tokenizer};
+#[cfg(feature = "preview-path")]
+use super::{MoeWeightCache, QwenForward, QwenSession};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use std::{
     env,

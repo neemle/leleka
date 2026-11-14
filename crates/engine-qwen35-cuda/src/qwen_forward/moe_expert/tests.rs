@@ -1,6 +1,8 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{DEVICE_PEAK, Error, FF, N, admit_budget};
+#[cfg(test)]
+use super::collect_rows;
 #[test]
 fn completed_tiles_keep_all_rows_and_late_failure_withholds_candidate() {
     let values = collect_rows(N, |first, count| {

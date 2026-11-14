@@ -1,6 +1,8 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{Error, ExpertJob, HIDDEN, TOP_K, output_offset, plan_experts_where, scatter, selection};
+#[cfg(test)]
+use super::plan_experts;
 
 fn ids(rows: &[[i32; TOP_K]]) -> Vec<i32> {
     rows.iter().flatten().copied().collect()

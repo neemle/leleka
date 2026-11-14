@@ -1,8 +1,12 @@
 //! Methods of `Fixture`: `new`, `row_guards`, `run_rows`, `compute_row` and 12 more.
 //! Functions: `require_rejected_clean`, `exercise`, `run_gdn_chunk_numeric`. Defines `Fixture`, `ComputedRow`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BUDGET, BindingIdentity, CHUNK_DEVICE_CHARGE, ChunkReadout, Context, Counts, DeviceBuffer, Dimension, Driver,
+    Error, GdnChunkDevice, GdnChunkRow, GdnChunkSeal, GdnPrior, GdnStateFiniteGuard, LayerId, Operands, Rc, Reference,
+    Result, STATE_ELEMENTS, TestGdnComponentRows, component_owner, convolution_input, convolution_weights, convolve,
+    difference, download, driver_error, operands, reference, require, upload,
+};
 
 // The prior, the same-PTX reference and the row sources every stage of the component proof uses.
 struct Fixture {

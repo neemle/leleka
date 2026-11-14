@@ -1,6 +1,6 @@
 //! Unit tests of this module (split out of its file; the test ids are unchanged).
 
-use super::*;
+use super::{Error, geometry, validate_window};
 #[test]
 fn mtp_attention_new_causal_geometry_and_budget_boundaries() {
     for (position, width, half_bytes, scratch) in [
