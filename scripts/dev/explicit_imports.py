@@ -25,6 +25,9 @@ from rust_modtree import IDENT, OPAQUE, Crate, _attribute_end, _skip_balanced, c
 
 # the pair rustsplit leaves, or a plain glob; a glob under another attribute (`#[cfg(test)]`) is not touched
 GLOB_RE = re.compile(r"(?<!\]\n)^(?:#\[allow\(unused_imports\)\]\s*\n)?use super::\*;[ \t]*\n", re.M)
+INTRINSIC = re.compile(
+    r"^(?:_mm|_MM_|__m(?:128|256|512)|_pdep|_pext|_mulx|_tzcnt|_lzcnt|_popcnt|_bzhi|_xgetbv|_rdtsc|_cvt|_addcarry|_blsr|_andn)"
+)
 PAIR_RE = re.compile(r"^#\[allow\(unused_imports\)\]\s*\nuse super::\*;", re.M)
 USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features[^\n]*\n(?:#\[cfg\([^\n]*\)\]\n)?#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\(test\)\]\n)?use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
 HEADER_RE = re.compile(r"\A((?://![^\n]*\n)+)")
@@ -394,8 +397,10 @@ class Plan:
                 continue
             wanted |= {n for n, (may_be_trait, _) in parent_names.items() if may_be_trait}
             needs[f] = {n for n in wanted if n in parent_names and n not in self._own_names(mod)}
+            if self.sees_arch_glob(mod):
+                needs[f] |= {n for n in wanted if INTRINSIC.match(n) and n not in self._own_names(mod)}
             for n in sorted(needs[f]):
-                if parent_names[n][1] and not self.cond_implied(mod, n):
+                if n in parent_names and parent_names[n][1] and not self.cond_implied(mod, n):
                     expr = self.cond_expression(n)
                     if expr is None:
                         self.blocked.add(f)
@@ -432,6 +437,16 @@ class Plan:
             out |= set(re.findall(IDENT, stripped[end:j]))
         self._platform_cache[f] = out
         return out
+
+    def sees_arch_glob(self, mod):
+        """Whether a `use std::arch::x86_64::*;` sits on the module's parent chain (its intrinsics come through `super`)."""
+        ancestor = mod.parent
+        while ancestor is not None:
+            self.crate.names(ancestor, True)
+            if ancestor.arch_glob:
+                return True
+            ancestor = ancestor.parent
+        return False
 
     def cond_declarations(self, name):
         """[set of cfg expressions] of every conditional declaration of `name` in the crate."""

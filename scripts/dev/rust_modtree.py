@@ -238,6 +238,7 @@ class Module:
         self.decl_attrs = {}
         self._parsed = None
         self.cond_cfgs = {}  # name -> [set of cfg expressions of one declaration, ...]
+        self.arch_glob = False  # `use std::arch::<target>::*;` seen by `Crate.names`
 
     @property
     def text(self):
@@ -442,6 +443,9 @@ class Crate:
             if not (full or is_pub):
                 continue
             target = self.resolve_module(mod, path)
+            if target is None and path[:2] in (["std", "arch"], ["core", "arch"]):
+                mod.arch_glob = True  # the CPU intrinsics: files name them, they are not listed here
+                continue
             if target is None:
                 result = OPAQUE
                 break
