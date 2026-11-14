@@ -1,7 +1,7 @@
 //! Expert cache audits and loans: read-back byte verification of a filled slot against its source, lending the cache
 //! tail slots to a prefill (choose_loan, lend_prefill_tail, needs_refill), plus poison, close and leak-all teardown.
 
-use super::original_expert_cache_open_and_slots::span_layer;
+use super::original_expert_cache_slots::span_layer;
 use super::{
     Error, MappedExpertBank, OriginalCachePrefix, OriginalExpertCache, OriginalPrefillArena, PrefillLayoutOptions,
     ResidentExpertBankSpan, Result, State, combine, ffi,

@@ -9,19 +9,19 @@ use super::{
     RESERVE, Rc, RefCell, Result, STATE_WORDS, StagedWindow, combine, diag, kernels, profile, resources,
 };
 
-mod verify_bank_and_canonical_gdn_open;
-pub(super) use verify_bank_and_canonical_gdn_open::admission;
-pub(super) use verify_bank_and_canonical_gdn_open::admit;
-pub(super) use verify_bank_and_canonical_gdn_open::check_canonical_lengths;
-pub(super) use verify_bank_and_canonical_gdn_open::check_commands;
-pub(super) use verify_bank_and_canonical_gdn_open::command;
-pub(crate) use verify_bank_and_canonical_gdn_open::gather_rows_module;
-pub(super) use verify_bank_and_canonical_gdn_open::handle;
-pub(super) use verify_bank_and_canonical_gdn_open::poison;
-pub(super) use verify_bank_and_canonical_gdn_open::sealed_asset;
-pub(super) use verify_bank_and_canonical_gdn_open::share_window_modules;
-pub(super) use verify_bank_and_canonical_gdn_open::transport;
-pub(super) use verify_bank_and_canonical_gdn_open::zero;
+mod verify_bank_canonical_gdn;
+pub(super) use verify_bank_canonical_gdn::admission;
+pub(super) use verify_bank_canonical_gdn::admit;
+pub(super) use verify_bank_canonical_gdn::check_canonical_lengths;
+pub(super) use verify_bank_canonical_gdn::check_commands;
+pub(super) use verify_bank_canonical_gdn::command;
+pub(crate) use verify_bank_canonical_gdn::gather_rows_module;
+pub(super) use verify_bank_canonical_gdn::handle;
+pub(super) use verify_bank_canonical_gdn::poison;
+pub(super) use verify_bank_canonical_gdn::sealed_asset;
+pub(super) use verify_bank_canonical_gdn::share_window_modules;
+pub(super) use verify_bank_canonical_gdn::transport;
+pub(super) use verify_bank_canonical_gdn::zero;
 mod original_verify_bank;
 mod physical;
-mod verify_bank_plan_and_window_rows;
+mod verify_bank_plan_access;

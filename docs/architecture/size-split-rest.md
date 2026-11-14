@@ -23,19 +23,19 @@ A test id is `<module path>::<test name>`. A split changes the module path and n
 
 | Was | Now |
 | --- | --- |
-| `gptoss/src/lib.rs` (1788 lines) | `bytes_and_errors`, `config`, `weights`, `tensor_loading`, `quant_probes`, `model`, `profile`, `state_and_cache`, `scalar_numerics`, `parallel_jobs`, `parallel_region`, `prefill`, `forward_pass`, `generation`, `tests` |
-| `cpu-sys/src/lib.rs` (1007) | `checks`, `portable`, `avx2_and_avxvnni`, `attention_and_elementwise`, `tiles`, `oracle`, `tests`; the `with_avx2!` and `with_avxvnni!` macros stay in `lib.rs` so every kernel module sees them |
-| `cpu-sys/src/simd.rs` (1503) | `simd/scalar_dots_and_formats`, `simd/scalar_tiles_and_elementwise`, `simd/x86` (the former inline module) with `simd/x86/{reductions_and_int_dots, mxfp4_q8_dots, q8_dots_and_mxfp4_tiles, tile_kernels, attention_kernels, f16_attention_and_elementwise, quantize_q8_0}` |
-| `igpu/src/lib.rs` (1386) | `error_and_kind`, `handles`, `params`, `repacking`, `device`, `readback`, `matrices_and_moe_plan`, `recorder_core`, `recorder_norm_and_routing`, `recorder_moe`, `recorder_attention_and_submit`, `tests`; the long `impl Gpu` and `impl Recorder` blocks are cut between methods |
-| `igpu/src/shaders.rs` (440) | `shaders/{tiling_norm_and_rope, kv_store, attention, quantize_and_swiglu, routing_and_combine, f16_round}` (WGSL text constants) |
+| `gptoss/src/lib.rs` (1788 lines) | `model_bytes`, `config`, `weights`, `tensor_loading`, `quant_probes`, `model`, `profile`, `decode_state`, `scalar_numerics`, `parallel_jobs`, `parallel_region`, `prefill`, `forward_pass`, `generation`, `tests` |
+| `cpu-sys/src/lib.rs` (1007) | `checks`, `portable`, `x86_dot_kernels`, `checked_attention_kernels`, `tiles`, `oracle`, `tests`; the `with_avx2!` and `with_avxvnni!` macros stay in `lib.rs` so every kernel module sees them |
+| `cpu-sys/src/simd.rs` (1503) | `simd/scalar_dot_kernels`, `simd/scalar_tile_kernels`, `simd/x86` (the former inline module) with `simd/x86/{int_dot_kernels, mxfp4_q8_dots, q8_0_dot_kernels, tile_kernels, attention_kernels, f16_attention_kernels, quantize_q8_0}` |
+| `igpu/src/lib.rs` (1386) | `gpu_error`, `handles`, `params`, `repacking`, `device`, `readback`, `matrix_uploads`, `recorder_core`, `recorder_activation_passes`, `recorder_moe`, `recorder_attention`, `tests`; the long `impl Gpu` and `impl Recorder` blocks are cut between methods |
+| `igpu/src/shaders.rs` (440) | `shaders/{rmsnorm_rope_shaders, kv_store, attention, quantize_shaders, expert_routing_shaders, f16_round}` (WGSL text constants) |
 | `gguf/src/lib.rs` (560) | `error`, `value`, `tensor_type`, `file`, `reader` |
 | `tokenizer/src/lib.rs` (840) | `construction`, `encoding`, `decoding`, `bpe_merge`, `vocabulary`, `tests` |
 | `quant-core/src/iq2s_grid.rs` (1032) | the same table, four entries per line under `#[rustfmt::skip]` (265 lines); the entries and their order are unchanged and the SHA-256 test of the crate still pins them |
-| `openvino/src/lib.rs` (676) | `error`, `c_api_types`, `library`, `compile_and_infer`, `tensor`, `tests` |
+| `openvino/src/lib.rs` (676) | `error`, `c_api_types`, `library`, `inference_runtime`, `tensor`, `tests` |
 | `cpu-kernels/src/lib.rs` (464) | `isa`, `dispatch`, `tests` |
 | `shm/src/lib.rs` (432) | `unix`, `windows` (each loaded as `imp` through a `use ... as imp`), `tests` |
 | `gptoss-igpu/src/lib.rs` (524) | `prefill_pass`, `tests` |
-| `gptoss-npu/src/lib.rs` (809) | `construction_and_estimates`, `service_transfers`, `prefill_part_pass`, `expert_pass`, `accelerator`, `tests` |
+| `gptoss-npu/src/lib.rs` (809) | `npu_prefill_setup`, `service_transfers`, `prefill_part_pass`, `expert_pass`, `accelerator`, `tests` |
 | `gateway-domain/src/responses/render.rs` (405, one function of 385 lines) | `render.rs` (the entry), `render/instructions` (one function per system message), `render/replay` (one method per input item kind) |
 
 Every `unsafe` block and its `SAFETY` comment moved verbatim with the code it belongs to (the `unsafe` counts of `cpu-sys`

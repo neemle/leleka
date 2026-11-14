@@ -3,7 +3,7 @@
 //! `capture_layer_stage` binds for the three Original kernels.
 
 use super::super::gdn_fused::{AbUnrolledStep, FusedGdnBuffers, FusedGdnStep, GateSource, GdnGateOperands, RowSpan};
-use super::verify_gdn_journal_stage_and_commit::StageOperands;
+use super::verify_gdn_journal_commit::StageOperands;
 use super::{EPS, Error, OriginalCapture, OriginalGraphResources, OriginalVerifyGdnJournal, Result, admit};
 
 impl<'ctx> OriginalVerifyGdnJournal<'ctx> {

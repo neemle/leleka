@@ -11,4 +11,4 @@ use super::{
 
 mod qsa_window_prelude_rows;
 mod qsa_window_query_key_paths;
-mod qsa_window_select_and_attend;
+mod qsa_window_attention_launches;

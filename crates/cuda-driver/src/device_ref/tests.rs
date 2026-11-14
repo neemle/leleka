@@ -67,12 +67,12 @@ fn the_window_and_journal_modules_never_clone_a_handle() {
         include_str!("../original_verify/window_ops/qsa_prelude_ops.rs"),
         include_str!("../original_verify/window_ops/side_qsa_branches.rs"),
         include_str!("../original_verify/window_ops/side_shared_expert.rs"),
-        include_str!("../original_verify/window_ops/window_ops_kernels_and_pcie_plan.rs"),
+        include_str!("../original_verify/window_ops/window_step_recording.rs"),
     ];
     let journals = [
         include_str!("../original_verify/original_verify_gdn_journal/verify_gdn_fused_step.rs"),
         include_str!("../original_verify/original_verify_gdn_journal/verify_gdn_journal_ladder_logits_scan.rs"),
-        include_str!("../original_verify/original_verify_gdn_journal/verify_gdn_journal_stage_and_commit.rs"),
+        include_str!("../original_verify/original_verify_gdn_journal/verify_gdn_journal_commit.rs"),
         include_str!("../original_verify/original_verify_gdn_journal/verify_gdn_journal_window_launches.rs"),
         include_str!("../qsa_prompt_index/resident_index/verification_commit/verify_qsa_journal_capture_commit.rs"),
         include_str!("../qsa_prompt_index/resident_index/verification_commit/verify_qsa_journal_index_image.rs"),

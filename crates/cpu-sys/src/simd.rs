@@ -79,19 +79,19 @@ pub const MULTI_MAX: usize = 16;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
 
-mod scalar_dots_and_formats;
-use scalar_dots_and_formats::load_u16;
-pub use scalar_dots_and_formats::{
+mod scalar_dot_kernels;
+use scalar_dot_kernels::load_u16;
+pub use scalar_dot_kernels::{
     attn_scores_f16_scalar, attn_scores_scalar, attn_weighted_sum_f16_scalar, attn_weighted_sum_scalar,
     dot_mxfp4_q8_0_scalar, dot_mxfp4_q8r_scalar, dot_q8_q8r_scalar, mxfp4_q8_0_isums_scalar,
 };
-pub use scalar_dots_and_formats::{dot_i4i8_scalar, dot_i8i8_scalar};
-pub use scalar_dots_and_formats::{e8m0_half, f16_to_f32, f32_to_f16};
-mod scalar_tiles_and_elementwise;
-use scalar_tiles_and_elementwise::dot_i4i8_tail;
-pub use scalar_tiles_and_elementwise::{
+pub use scalar_dot_kernels::{dot_i4i8_scalar, dot_i8i8_scalar};
+pub use scalar_dot_kernels::{e8m0_half, f16_to_f32, f32_to_f16};
+mod scalar_tile_kernels;
+use scalar_tile_kernels::dot_i4i8_tail;
+pub use scalar_tile_kernels::{
     dot_mxfp4_q8r_multi_scalar, dot_q8_0_q8r_multi_scalar, exp_shift_sum_scalar, f16_to_f32_slice_scalar,
     f32_to_f16_slice_scalar, mxfp4_q8r_tile_scalar, prepare_act, q8_q8r_tile_scalar, quantize_q8_0_scalar,
     swiglu_oai_scalar,
 };
-pub use scalar_tiles_and_elementwise::{dot_q8_0_q8_0_scalar, q8_0_q8_0_isums_scalar};
+pub use scalar_tile_kernels::{dot_q8_0_q8_0_scalar, q8_0_q8_0_isums_scalar};

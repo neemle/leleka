@@ -1,4 +1,5 @@
-//! Attention score and weighted-sum kernels, SwiGLU, f16 conversion and the softmax exponent sum.
+//! The argument-checked scalar and AVX2 entry points of the attention score and weighted-sum kernels; the elementwise
+//! kernels (SwiGLU, f16 conversion, the softmax exponent sum) are the second clause of the same checked surface.
 
 use super::{AttnShape, KernelError, ScoreSpec, check_scores, check_swiglu, check_weighted_sum, simd};
 #[cfg(target_arch="x86_64")]

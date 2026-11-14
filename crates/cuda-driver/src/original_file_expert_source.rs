@@ -116,9 +116,9 @@ pub(crate) enum OriginalFileStreamSource<'source, 'ctx> {
     },
 }
 
-mod original_resident_options_and_blob;
-use original_resident_options_and_blob::key;
-use original_resident_options_and_blob::vec_filled;
+mod original_file_source_blob;
+use original_file_source_blob::key;
+use original_file_source_blob::vec_filled;
 mod file_expert_source_swap_exchanges;
 mod original_file_expert_source_operations;
 #[cfg(windows)]
