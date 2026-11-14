@@ -576,11 +576,15 @@ def main():
     else:
         cands = plan.candidates()
         excluded = {n for n in os.environ.get("EXCLUDE", "").split(",") if n}
+        only = {n for n in os.environ.get("ONLY", "").split(",") if n}  # top-level modules to expand; the rest keep their globs
         src = pathlib.Path(crate_dir).resolve() / "src"
         for f in cands:
             reason = plan.skip_reason(f)
-            if not reason and f.relative_to(src).parts[0].removesuffix(".rs") in excluded:
+            top = f.relative_to(src).parts[0].removesuffix(".rs")
+            if not reason and top in excluded:
                 reason = "excluded by hand (a glob source the tool cannot trace)"
+            if not reason and only and top not in only:
+                reason = "not in this batch (ONLY)"
             (skipped.__setitem__(f, reason) if reason else todo.append(f))
         needs = plan.compute_needs(todo)
         for f in list(todo):
