@@ -1,8 +1,11 @@
 //! Methods of `Blas`: `close_inner`.
 //! Methods of `KernelModule`: `load`, `init_functions`, `launch`, `launch_dynamic` and 5 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BatchArg, Blas, CStr, ClusterShape, Destroy, Error, FuncSetAttribute, KernelArguments, KernelModule, Launch,
+    LaunchAttribute, LaunchConfig, LaunchEx, Library, LinearLaunch, ModuleFunction, ModuleLoad, Result, c_int, c_void,
+    check, combine,
+};
 
 impl Blas {
     pub(super) fn close_inner(&mut self) -> Result<()> {

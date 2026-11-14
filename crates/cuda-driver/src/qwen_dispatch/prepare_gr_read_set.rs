@@ -1,8 +1,10 @@
 //! Functions: `prepare_gr_read_set`, `load_gr_missing`, `load_gr_entry`, `unload_gr_pending` and 12 more.
 //! Split out of `qwen_dispatch` to keep its files under the line limit.
 
+use super::{Backend, Cache, Error, OPERATIONS, Operation, Result, combine, ffi, qwen_ffi, restore};
+// used only with some cargo features or targets of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{Asset, Cell, Context, FixedKernel};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 use crate::FixedOperation;

@@ -14,7 +14,7 @@
 //! completed and whose owner is the routed expert of every entry of the group (checked against the mapped ids
 //! the doorbell published), a PCIe group names the three registered bank spans of that same expert.
 use super::window_plan::{PlanLayout, staging_blobs_per_group};
-use super::*;
+use super::{Error, Rc, Result, schedule};
 use crate::{MappedExpertBank, OriginalExpertCache, OriginalGpuStream};
 use leleka_model_format::qwen4exp::{ResidentExpertBankSpan, TensorRole};
 

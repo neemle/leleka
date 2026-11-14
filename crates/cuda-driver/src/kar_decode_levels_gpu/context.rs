@@ -1,8 +1,10 @@
 //! Methods of `Context`: `kar_levels_kernels`, `resolve_kar_entries`, `abandon_kar_module`.
 //! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DriverResult, ENTRY_DECODE, ENTRY_MULTIPLY, ENTRY_SWIGLU, Error, KAR_DECODE_LEVELS_PIN,
+    KAR_DECODE_LEVELS_PTX, KarDecodeError, KarLevelsKernels, Rc, Result, admit_ptx, combine, failure, ffi,
+};
 use crate::CurrentGuard;
 
 impl Context<'_> {

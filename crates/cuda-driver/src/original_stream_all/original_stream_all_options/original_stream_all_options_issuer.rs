@@ -1,8 +1,10 @@
 //! Methods of `OriginalStreamAllOptions`: `from_environment`, `eligible`. Methods of `EventBank`: `retire`.
 //! Functions: `issuer_thread`, `issue_all`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, Error, EventBank, Issuer, Ordering, OriginalGpuStream, OriginalPromptRows, OriginalStreamAllCompleted,
+    OriginalStreamAllOptions, Result, Shared, abi, combine, thread,
+};
 
 impl OriginalStreamAllOptions {
     pub fn from_environment() -> Self {

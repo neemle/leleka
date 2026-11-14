@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpFullForward`: `stage_first_residual`, `check_staging_window`, `check_first_repeat`, `insta...
 //! Methods of `OriginalMtpDraftProgram`: `uses_direct_verifier_window`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DirectVerifierRows, Error, F, LaunchShape, MTP_ORIGINAL_MAX_CELLS, MtpOriginalInt8, NativeHeadSelection,
+    OriginalMtpDraftProgram, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpScalarPrefill,
+    OriginalVerifyWindow, RESIDUAL_ROW_BYTES, Rc, Result, StagedSource, combine, full_mapped, push,
+};
 
 pub(super) fn put(m: &mut full_mapped::MappedOwner, max_t: usize, row: usize, cell: usize) -> Result<()> {
     if row >= 2 * max_t || cell >= 262144 {

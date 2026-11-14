@@ -1,8 +1,7 @@
 //! Methods of `OriginalSampler`: `set_subset`, `stage_coupled_round`, `write_round_staging`, `launch_stage` and 11 m...
 //! Split out of `original_sampler_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arg, DRAFTS, DeviceBuffer, Error, HIST, Launch, OriginalSampler, Result, SamplerParams, combine};
 
 impl<'ctx> OriginalSampler<'ctx> {
     /// Install the actual draft-head vocabulary once. Empty means whole vocabulary.

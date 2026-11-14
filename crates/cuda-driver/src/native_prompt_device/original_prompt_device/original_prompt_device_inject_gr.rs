@@ -3,7 +3,10 @@
 
 #[allow(unused_imports)]
 use super::inject_phases::{inject_commands, inject_fused_commands};
-use super::*;
+use super::{
+    DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceNormedResidual,
+    OriginalDeviceResidual, OriginalPromptDevice, Result, WeightExtent,
+};
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
     /// A completed real attention/MoE producer moved the read lease into Block.

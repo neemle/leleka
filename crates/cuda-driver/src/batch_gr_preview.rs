@@ -1,6 +1,9 @@
 //! First real chunk primitive: one launch over independent GR token columns.
 //! Numerical experiment only; no production asset admission or session commit.
-use super::*;
+use super::{Context, DeviceBuffer, Error, Operation, Result, qwen_ffi};
+// used only with some cargo features or targets of this crate
+#[allow(unused_imports)]
+use super::{Arguments, Backend, combine, ffi, ranges_layout};
 /// The four device buffers of one batched residual-inject launch.
 pub struct GrInjectBuffers<'a, 'b> {
     pub residual: &'a DeviceBuffer<'b>,

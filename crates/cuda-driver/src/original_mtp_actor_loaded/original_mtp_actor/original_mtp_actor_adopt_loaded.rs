@@ -1,8 +1,12 @@
 //! Methods of `OriginalMtpActor`: `adopt`, `admit`, `check_loaded`, `coupled_setup` and 22 more.
 //! Split out of `original_mtp_actor` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActorRefusal, Context, CoupledDraftHost, CoupledPlan, CoupledPreference, CoupledSetupReceipt, DraftSettings, Error,
+    KvPlan, LoadedOwners, MtpInt8Snapshot, MtpOriginalInt8, OriginalMtpActor, OriginalMtpDrafter,
+    OriginalMtpLoadEvidence, OriginalMtpLoadFailure, OriginalMtpLoadPlan, OriginalMtpLoadedParts,
+    OriginalMtpRetainedFullWeights, Result, SamplerParams, SetupDisposition, inconsistent, mismatch, setup_disposition,
+};
 
 impl<'ctx> OriginalMtpActor<'ctx> {
     /// End of `MtpDrafter::load` + `bind`: take ownership of the assembled

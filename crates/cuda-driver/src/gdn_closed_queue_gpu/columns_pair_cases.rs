@@ -1,8 +1,10 @@
 //! Functions: `columns_pair`, `poisoned_image`, `compare_columns`, `note_qkv_refusal` and 4 more.
 //! Defines `ColumnsCase`, `ColumnsPoison`, `RetainedColumns`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHANNELS, Context, DeviceBuffer, Error, GdnQueueStage, GdnRowCompletion, GdnRowQueue, Poison, Report, Result, Row,
+    bytes, column_image, combine, queued, queued_columns, scalar, upload,
+};
 
 /// The batched image of one retained-row case: the salt, the number of rows and the used row.
 #[derive(Clone, Copy)]

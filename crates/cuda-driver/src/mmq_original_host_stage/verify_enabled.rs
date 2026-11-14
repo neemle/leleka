@@ -1,8 +1,10 @@
 //! Methods of `Shared`: `claim`, `finished`, `work`, `await_jobs` and 4 more.
 //! Functions: `verify_enabled`, `layer_priority`, `apply_priority`, `block_bytes` and 1 more.
 
+use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
+// used only with some cargo features or targets of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::{LAYERS, LOW_PRIORITY};
 
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
 /// is released.

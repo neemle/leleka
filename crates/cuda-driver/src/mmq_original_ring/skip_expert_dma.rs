@@ -1,8 +1,10 @@
 //! Methods of `ChunkStream`: `entry`, `next_layer_is`, `entry_matches`, `acquire` and 3 more.
 //! Methods of `Drain`: `index`. Implements `RingArena for OriginalDeviceGrRead`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, Context, Drain, Error, Events, OriginalEventKind, OriginalMmqCopySchedule, OriginalStreamKind, Rc, Result,
+    RingArena, RingPrefetch, combine, ffi,
+};
 
 /// `LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA=1` (EXPERIMENTAL, diagnostic, wrong outputs): the copy ring issues no
 /// expert copies, so a profile shows the ring's compute alone. Never set in serving.

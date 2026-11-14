@@ -1,8 +1,10 @@
 //! Methods of `OriginalStagerOptions`: `from_environment`, `dimensions`.
 //! Methods of `OriginalStagerJob`: `new`, `layer`, `expert`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, FileSource, LayerRole, OriginalStagerJob, OriginalStagerOptions, ResidentExpertBankLease,
+    ResidentExpertBankMember, ResidentExpertBankSpan, Result, Source, TensorRole, abi, thread,
+};
 
 impl OriginalStagerOptions {
     pub fn from_environment() -> Self {

@@ -1,8 +1,10 @@
 //! Methods of `NativeHeadDispatch`: `from_original_environment`.
 //! Methods of `Kernels`: `load`, `load_modules`, `module`, `close`. Implements `Default for NativeHeadDispatch`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, Context, DeviceBuffer, Error, IQ_ASSET_PIN, IQ_ENTRIES, Kernels, Module, NATIVE_ASSET_PIN,
+    NATIVE_ENTRIES, NativeHeadDispatch, RESERVE, Result, SAMPLER_ASSET_PIN, SAMPLER_ENTRIES, combine,
+};
 
 pub(super) fn native_asset() -> Option<&'static [u8]> {
     crate::sealed_ptx::pinned(concat!(include_str!("../native_head_native.ptx"), "\0").as_bytes(), NATIVE_ASSET_PIN)

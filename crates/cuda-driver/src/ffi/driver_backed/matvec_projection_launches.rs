@@ -1,8 +1,10 @@
 //! Methods of `Api`: `unload`, `launch`, `launch_gr_read_guard`, `launch_matvec` and 8 more.
 //! Split out of `enabled` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, FunctionHandle, GrReadGuardArguments, LaunchArguments, MatvecArguments, ModuleHandle, ProjectionArguments,
+    Q5ProjectionArguments, Q6ProjectionArguments, Q8QuantizeArguments, Result, c_void, check,
+};
 
 impl Api {
     pub(crate) fn unload(&self, module: ModuleHandle) -> Result<()> {

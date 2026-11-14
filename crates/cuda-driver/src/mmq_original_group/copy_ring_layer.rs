@@ -1,7 +1,10 @@
 //! Methods of `OriginalMmqLayer`: `execute_original_copy_ring`, `copy_ring_preflight`, `copy_ring_same_spans`, `stre...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BOUNDS, D, Error, GU, GatherDest, GroupArena, H, HQ, IDENTITY, Layout, MmqFormat, OriginalGroupBank,
+    OriginalMmqCopySchedule, OriginalMmqLayer, ProjectSlots, ProjectSpec, Result, RingExperts, TMP, WD, WG, WIDTHS, XQ,
+    combine, copy_ring, ffi, format_index, layout,
+};
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     /// Execute the actual ascending expert layer through Original's copy ring.

@@ -1,8 +1,7 @@
 //! Methods of `Ring`: `gather`, `gather_streamed`, `gather_slot`, `check_gather_destination` and 10 more.
 //! Split out of `ring` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Command, DeviceBuffer, Error, GatherDest, MmqFormat, OriginalGpuStream, Result, Ring, combine, ffi};
 use crate::ring_prefetch::RingRefusal;
 
 impl<'read, 'ctx> Ring<'read, 'ctx> {

@@ -1,9 +1,6 @@
 //! Items of the parent module.
 //! NATIVE_ENTRIES.
 
-#[allow(unused_imports)]
-use super::*;
-
 pub(super) const NATIVE_ENTRIES: &[&str] = &[
     "head_quant",
     "head_n2_s0",

@@ -1,8 +1,10 @@
 //! Methods of `OriginalMtpPrefill`: `run`, `checked_status`, `mark_run_failed`, `run_error` and 4 more.
 //! Methods of `RunJob`: `new`. Functions: `status_word`. Defines `StatusRead`, `RunJob`, `Settled`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Cmd, Error, FLAG_WORDS, NativeBatchWorkspace, OriginalMtpPrefill, OriginalPromptRows,
+    PrefillGeometry, Result, combine, zero_bytes,
+};
 use crate::CurrentGuard;
 use crate::ple_batch_ffi::Blas;
 use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars};

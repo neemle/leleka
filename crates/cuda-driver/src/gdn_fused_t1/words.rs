@@ -1,8 +1,10 @@
 //! Methods of `GdnFusedT1`: `close_inner`, `release_status`, `release_module`, `replay_state_from_products`.
 //! Methods of `GdnFusedPrefix`: `bind_replay`, `finish_device`. Implements `Drop for GdnFusedT1`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    C, DeviceBuffer, Error, F32, FusedKernel, GdnFusedPrefix, GdnFusedStage, GdnFusedT1, GdnReplayBuffers, HV, Result,
+    Role, S, STATE_WORDS, Step, VALUES, combine, ffi,
+};
 
 pub(super) fn words<T>(bytes: &[u8], decode: fn([u8; 4]) -> T) -> Result<Box<[T]>> {
     let mut values = Vec::new();

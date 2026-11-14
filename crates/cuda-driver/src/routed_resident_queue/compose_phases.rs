@@ -1,7 +1,10 @@
 //! STRA-338 size: the phases of `RoutedResidentQueue::compose`, extracted in call order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Command, DeviceBuffer, Error, FixedOperation, ProjectionKind, ProjectionSpec, Q8, Result, RoutedFormat,
+    RoutedGateUpQ8, RoutedResidentQueue, RoutedResidentWeights, STATUS, TABLE, combine, ffi, gu_operation,
+    projection_shape, scan,
+};
 
 /// Device spans of one routed-resident compose.
 pub(super) struct ComposeSpans {

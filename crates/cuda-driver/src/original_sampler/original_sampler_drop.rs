@@ -1,8 +1,7 @@
 //! Implements `Drop for OriginalSampler`. Functions: `sampler_asset_sealed`.
 //! Split out of `original_sampler` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{OriginalSampler, asset};
 
 impl Drop for OriginalSampler<'_> {
     fn drop(&mut self) {

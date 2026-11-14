@@ -1,7 +1,6 @@
 //! Function-table loading of `MmqExperiment` (STRA-338 size split of `mmq_experiment.rs`).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MmqExperiment, MmqFormat, MmqProfile, Result, Tile, TileFunctions, ffi};
 
 impl<'ctx> MmqExperiment<'ctx> {
     /// Capabilities, the five modules, the native tile functions and fixups, and the activation quantizer.

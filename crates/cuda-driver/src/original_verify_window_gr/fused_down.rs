@@ -17,8 +17,11 @@
 use super::super::chain;
 use super::super::sm120::Sm120Switches;
 use super::plan_hc_read::{hc_read_rows, hc_read_up};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, AssetSpec, D, DOWN_BLOCKS, GrConfig, GrVariant,
+    GrWindow, HcAddrs, HcHalf, Launch, LaunchExtent, OriginalVerifyGdnJournal, Result, Rows, THREADS, check_rows,
+    multi_words, plan_hc_read,
+};
 
 pub(crate) const E_GR_DOWN_FUSED: &str = "leleka_gr_down_fused_t2w8";
 

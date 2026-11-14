@@ -1,6 +1,9 @@
 //! Original prompt KV staging uses actual cache-tail arena spans. Only the
 //! fixed module/status/identity table are owned here; no second full KV bank.
-use super::*;
+use super::{
+    Arguments, Context, DeviceBuffer, Error, LaunchGeometry, Module, NativeBatchWorkspace, RESERVE, Result, admit,
+    bytes_i32, checked, combine,
+};
 pub struct OriginalQsaResidentTransport<'ctx> {
     context: &'ctx Context<'ctx>,
     table: Option<DeviceBuffer<'ctx>>,

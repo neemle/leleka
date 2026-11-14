@@ -1,8 +1,10 @@
 //! Methods of `Api`: `mmq_original_group_shared_limit`, `load_mmq_original_group`, `mmq_original_group_function`, `l...
 //! Split out of `enabled` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, CuDevice, CuResult, Error, FunctionHandle, MMQ_ORIGINAL_GROUP_SYMBOLS, MmqOriginalGatherArguments,
+    MmqResidentArguments, ModuleHandle, Result, c_int, c_void, check,
+};
 
 impl Api {
     pub(crate) fn mmq_original_group_shared_limit(&self) -> Result<u32> {

@@ -1,7 +1,10 @@
 //! STRA-338 size: the phases of `OriginalMoePromptDevice::prepare`, extracted in call order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BufferHandle, Command, DeviceBuffer, Error, GdnNativeFormat, GemmOperands, GemmSize, KernelArguments,
+    NativeBatchWorkspace, OriginalDeviceGrRead, OriginalMoePromptDevice, OriginalMoePromptLayer, OriginalPromptRows,
+    Result, S, SCRATCH, ScanTarget, blank, combine, common, dequant_index, gemm, kernel, phase,
+};
 
 pub(super) const MOE_NAMES: [&str; 8] =
     ["MixedH", "router", "route weights", "shared Gate", "shared Up", "shared SwiGLU", "shared Down", "shared scalar"];

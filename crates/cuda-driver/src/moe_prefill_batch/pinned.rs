@@ -1,8 +1,10 @@
 //! Methods of `MoeKernel`: `entry`, `index`. Methods of `MoeBatchStage`: `slot`, `elements`, `is_half`, `bytes`.
 //! Functions: `pinned`, `prefill_asset`, `format_index`, `linear` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bindings, Context, EXPERTS, Error, F16, F32, FF, GdnNativeFormat, MOE_PTX_LEN, MOE_PTX_SHA256, MoeBatchStage,
+    MoeKernel, MoePrefillBatch, N, ROLES, Result, Role, SELECTED, SLOTS, STAGES, STATUS_BYTES, Step, ffi,
+};
 
 pub(super) fn pinned(ptx: &'static [u8], len: usize, digest: [u8; 32]) -> Result<&'static [u8]> {
     if ptx.last() != Some(&0) || !ptx[..ptx.len() - 1].is_ascii() || ptx[..ptx.len() - 1].contains(&0) {

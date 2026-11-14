@@ -2,8 +2,7 @@
 //! copies, with jitter and piece splitting.
 //! Apart from the chunk stream's types in `chunk_stream`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ACTIVE, Core, Duration, Entry, Error, Instant, Ordering, Result};
 
 impl Core {
     pub(super) fn ring(&self) -> usize {

@@ -1,8 +1,11 @@
 //! Methods of `MmqWorkspace`: `finish_finite`, `finite`, `quantize`, `quantize_with_operator` and 15 more.
 //! Functions: `finite_extent`, `finite_verdict`, `finite_output_name`. Defines `StreamKLaunch`, `ProjectPlan`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DOWN, Error, GATE, GROUP, HIDDEN, Layout, MmqChunkActivation, MmqExperiment, MmqFormat, MmqProfile, MmqWeights,
+    MmqWorkspace, ProjectionSlots, QueuedCommand, Result, SCRATCH, STATUS, UP, commands, ffi, native_activation,
+    native_integer,
+};
 
 impl<'ctx> MmqWorkspace<'ctx> {
     pub(in super::super) fn finish_finite(

@@ -2,8 +2,7 @@
 //! `PlanWriter`).
 //! Apart from `original_verify_gpu_plan.rs`, which holds the plan types.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MAX_PCIE_FETCHES, OriginalVerifyGpuPlan, PlanLayout, ResidentExpertBankSpan, Result, TensorRole};
 
 impl OriginalVerifyGpuPlan {
     pub fn new() -> Self {

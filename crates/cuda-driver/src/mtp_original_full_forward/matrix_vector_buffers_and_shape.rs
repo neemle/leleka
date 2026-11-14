@@ -1,8 +1,11 @@
 //! Defines `MatVecBuffers`, `MatVecShape`.
 //! Split out of `full_forward` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHUNKS, DeviceBuffer, DraftKvPolicy, Error, F, ForwardPrefix, FullCommand, LaunchShape, NativeHeadDispatch,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, Result, SCRATCH_FLOATS, SamplerParams,
+    TAIL_FLAGS, daily_mtp, fixed_entry, head_dispatch, mmvf_block, push, symbols, validate_scalar_prefix,
+};
 
 /// Device addresses of one matrix-vector product launch: the weight matrix, the input vector and the output vector.
 #[derive(Clone, Copy)]

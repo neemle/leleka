@@ -1,8 +1,11 @@
 //! Methods of `OriginalFileExpertSource`: `live`, `validate_context`, `parts`, `source_digest` and 15 more.
 //! Split out of `original_file_expert_source_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, Exchange, GIB, LAYERS, LayerRole, META_CAP, NONE, OriginalFileExpertSource,
+    OriginalFileSourceCounters, Result, SOURCE_CAP, Stage, abi, key, size_of,
+};
+use super::available_memory;
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn live(&self) -> Result<()> {

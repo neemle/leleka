@@ -1,8 +1,7 @@
 //! Methods of `QsaAttentionInputs`: `new`.
 //! Methods of `Context`: `qsa_prompt_attention`, `qsa_prompt_attention_for_capacity`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Error, QsaAttentionInputs, QsaPromptAttention, Result, checked};
 
 impl<'loan, 'buffers> QsaAttentionInputs<'loan, 'buffers> {
     pub fn new(

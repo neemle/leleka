@@ -1,7 +1,10 @@
 //! Phases of `OriginalSessionLayout::new`, split out by STRA-338 size pass 2.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALIGN, Cursor, Error, OriginalSessionGeometry, OriginalSessionKvPolicy, OriginalSessionLayout,
+    OriginalSessionQsaLayout, OriginalSessionShape, OriginalSessionSpan, PLE_DIM, PLE_HIST, QsaPrice, Result, add, mul,
+    parts, product, qsa_carve, qsa_price, session_bytes, sum16,
+};
 
 /// The inputs of one layout request.
 #[derive(Clone, Copy)]

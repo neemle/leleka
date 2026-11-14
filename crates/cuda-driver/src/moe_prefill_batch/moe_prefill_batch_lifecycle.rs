@@ -2,8 +2,11 @@
 //! `Command`.
 //! Apart from `moe_prefill_batch.rs`, which holds the types and fields.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bindings, Command, Context, DEQUANTS, Error, Functions, GdnGemm, GdnStream, MOE_BATCH_MAX_TOKENS, MOE_KERNELS,
+    MoeBatchCompletion, MoeBatchPrefix, MoeBatchStage, MoeKernel, MoePrefillBatch, MoeRouteBatch, Result, SLOT_BYTES,
+    SLOTS, STATUS_BYTES, Step, combine, ffi, linear,
+};
 
 impl<'ctx> MoePrefillBatch<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {

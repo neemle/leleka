@@ -1,8 +1,10 @@
 //! Methods of `QsaSelectedKvProducts`: `width`, `generation`, `attend`.
 //! Methods of `QsaSelectedKvWorkspace`: `attend_io`, `check_attend_buffers`, `launch_attend`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CELL, DeviceBuffer, Error, Operation, PACKED, QsaSelectedKvProducts, QsaSelectedKvWorkspace, Result, SIZES,
+    combine, ffi, qwen_ffi,
+};
 
 impl Drop for QsaSelectedKvWorkspace<'_> {
     fn drop(&mut self) {

@@ -1,7 +1,7 @@
 //! Methods of `Transfer`: `new`, `can_overlap`, `is_pending`, `begin` and 8 more. Implements `Drop for Transfer`.
 //! Functions: `driver_code`, `poison_failed`, `check_ranges`, `load_side`.
 
-use super::*;
+use super::{Context, Error, NativeBatchWorkspace, Result, combine};
 use std::ffi::c_void;
 type Copy = unsafe extern "C" fn(u64, u64, usize, *mut c_void) -> i32;
 type StreamCreate = unsafe extern "C" fn(*mut *mut c_void, u32) -> i32;

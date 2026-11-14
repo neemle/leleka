@@ -1,8 +1,10 @@
 //! Functions: `validate_scalar_prefix`, `push`, `daily_mtp`, `chain_mtp_assets` and 2 more.
 //! Split out of `full_forward` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, F, FA, FullCommand, LaunchShape, OriginalGpuStream, OriginalMtpScalarPrefill, Result, SCALAR_FLAGS, checked,
+    symbols,
+};
 
 // The drafter transfers the EXISTING scalar capture stream into its lifetime
 // owner. Prefix planning uses the same physical resources without requiring a

@@ -1,5 +1,5 @@
 //! Producer-certified logical native weight span without a fabricated buffer view.
-use super::*;
+use super::{DeviceBuffer, Error, ProjectionSpec, Result, mmq};
 pub(crate) enum NativeWeights<'borrow, 'ctx> {
     Raw(&'borrow DeviceBuffer<'ctx>),
     Dual(&'borrow mmq::MmqWeights<'ctx>),

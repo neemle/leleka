@@ -1,8 +1,10 @@
 //! Methods of `QsaPromptIndexWorkspace`: `read`, `final_state`, `final_state_with`, `read_finite` and 3 more.
 //! Methods of `QsaPromptIndexPrefix`: `end_position`, `pooled`, `tail`, `dead`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, QsaPromptIndexPrefix, QsaPromptIndexState, QsaPromptIndexWorkspace,
+    QsaPromptSelection, Result, combine, ffi,
+};
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     pub(super) fn read(&mut self, h: ffi::BufferHandle, n: usize) -> Result<Vec<u8>> {

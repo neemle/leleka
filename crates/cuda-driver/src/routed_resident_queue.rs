@@ -1,6 +1,11 @@
 //! Closed routed resident pipeline, using only the original grouped kernels.
 //! Completion is a drained real-buffer loan, never a session/row certificate.
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedOperation, ProjectionKind, ProjectionSpec, Rc, Result, RoutedFormat,
+    RoutedGateUpQ8, combine, ffi, projection_shape,
+};
+#[cfg(test)]
+use super::DownColumns;
 
 const TABLE: usize = 512;
 const Q8: usize = 46_080;

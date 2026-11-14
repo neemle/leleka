@@ -2,8 +2,10 @@
 //! result.
 //! Apart from `gdn_fused_t1.rs`, which holds the types and fields.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bindings, Command, Context, Error, FUSED_KERNELS, FusedKernel, GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage,
+    GdnFusedT1, RESERVE, Result, SLOTS, STATUS_BYTES, Step, combine, ffi, linear,
+};
 
 impl<'ctx> GdnFusedT1<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {

@@ -1,8 +1,11 @@
 //! Methods of `LivePacketAlias`: `new`, `buffer`.
 //! Functions: `chain_baseline`, `chain`, `chain_hidden_checks`, `chain_slot_checks` and 8 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DOWN, DeviceBuffer, Error, FiniteMmqOutput, GATE, GROUP, HIDDEN, LivePacketAlias, MmqHidden, MmqProfile,
+    MmqRequest, MmqWeights, MmqWorkspace, Receipt, STATUS, UP, compare, download, encoded, file, finite, floats, same,
+    upload,
+};
 
 /// Original-first nonresident values the resident chain must reproduce.
 struct ChainBaseline {

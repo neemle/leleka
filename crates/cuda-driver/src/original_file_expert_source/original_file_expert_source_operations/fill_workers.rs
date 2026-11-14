@@ -1,7 +1,6 @@
 //! STRA-338 size: the fill workers of `OriginalFileExpertSource::build_cache_complement`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AtomicUsize, EXPERTS, Error, LAYERS, Mutex, NONE, Ordering, Result, abi, thread};
 
 /// The first offset at or below `want` whose expert straddles `want`, else `want`.
 pub(super) fn straddling_cut(layer_bytes: &[usize; LAYERS], offsets: &[usize], want: usize) -> usize {

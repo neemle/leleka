@@ -1,8 +1,11 @@
 //! Methods of `OriginalVerifyBank`: `new`, `staged_window`, `staged_keep`, `completed_row` and 14 more.
 //! Split out of `share_window_modules` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ASSET, ASSET_SHA, Context, Error, OriginalVerifyBank, OriginalVerifyGeometry, OriginalVerifyLayout,
+    OriginalVerifyRow, Physical, QSA_ASSET, QSA_ASSET_SHA, Rc, Result, StagedWindow, admission, combine, diag,
+    sealed_asset,
+};
 
 impl<'ctx> OriginalVerifyBank<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, geometry: OriginalVerifyGeometry) -> Result<Self> {

@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpScalarPrefill`: `assets_ready`, `planned_device_bytes`, `planned_host_bytes`, `host_metada...
 //! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, ENTRIES, Error, GR_ENTRIES, KV_ENTRIES, MAX_PROMPT, MTP_ORIGINAL_MAX_CELLS, Module, OriginalGraphRegistry,
+    OriginalLayoutSetup, OriginalMtpScalarPrefill, OriginalStreamKind, RESERVE_BYTES, Rc, RefCell, Result,
+    SCALAR_FLAGS, Scratch, TAIL_ENTRIES, checked, combine, mapped_records,
+};
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub(in super::super) fn assets_ready() -> Result<()> {

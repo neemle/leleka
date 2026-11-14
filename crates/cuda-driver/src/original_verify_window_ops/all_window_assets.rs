@@ -1,8 +1,14 @@
 //! Methods of `OriginalVerifyExpertLayout`: `new`, `with_role_bytes`, `blob_bytes`, `role_bytes`.
 //! Methods of `OriginalVerifyWindowResources`: `new`, `rows`, `with_projections`, `with_gr` and 4 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AssetSpec, Context, Error, GdnProjectionAddrs, GrConfig, HcHalf, MoeLayerAddrs, OriginalGraphResources,
+    OriginalNativeEmbedRows, OriginalNativeHeadGraphResources, OriginalVerifyExpertFormats, OriginalVerifyExpertLayout,
+    OriginalVerifyGdnJournal, OriginalVerifyGrBinding, OriginalVerifyGraphResources, OriginalVerifyMoeBinding,
+    OriginalVerifyProjBinding, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, OriginalVerifyResources,
+    OriginalVerifyWindowResources, Planner, QsaLayerAddrs, QsaProjectionAddrs, QsaRope, Result, WINDOW_LAYERS,
+    WindowPolicy, WindowWeights, chain, down, gr, hits_combine, moe, proj, qsa, resources, sm120, wait_rows,
+};
 
 /// Every kernel asset a window can launch from (all families), regardless of what is attached.
 pub(in super::super) fn all_window_assets() -> Vec<&'static AssetSpec> {

@@ -1,8 +1,10 @@
 //! Methods of `OriginalNativeHeadRows`: `sample_commands`, `sample_args`, `history_shared_bytes`, `greedy_sample` an...
 //! Defines `SampleArgs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, DeviceBuffer, Error, NativeHeadSampling, OriginalNativeHeadRows, Result, SamplerParams, SamplerPath,
+    SamplingScratch, address, admission, cmd, combine, greedy_entry,
+};
 
 impl<'ctx> OriginalNativeHeadRows<'ctx> {
     pub(in super::super) fn sample_commands(

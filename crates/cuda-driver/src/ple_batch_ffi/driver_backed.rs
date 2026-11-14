@@ -2,7 +2,10 @@
 //! Built only with the `cuda-driver` feature on 64-bit Linux and Windows; `ple_batch_ffi.rs` declares stub types for
 //! every other build.
 
-use super::*;
+use super::{
+    BatchArg, BufferHandle, CStr, ClusterShape, Error, GdnGemmLayout, GemmDims, GemmOperands, GemmScalars, InputType,
+    KernelArguments, LinearLaunch, Result, combine,
+};
 use libc::{c_int, c_uint, c_void};
 type Create = unsafe extern "C" fn(*mut *mut c_void) -> c_int;
 type Destroy = unsafe extern "C" fn(*mut c_void) -> c_int;

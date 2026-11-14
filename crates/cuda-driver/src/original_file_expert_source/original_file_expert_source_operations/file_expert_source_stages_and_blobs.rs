@@ -1,8 +1,10 @@
 //! Methods of `OriginalFileExpertSource`: `plan`, `claim_stage`, `stage_victim`, `grow_stage` and 13 more.
 //! Functions: `omit_table`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    EXPERTS, Error, Instant, LAYERS, N, NONE, OriginalFileExpertSource, OriginalFileSourceBlob, Result, Stage, abi,
+    key, size_of, vec_filled,
+};
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn plan(

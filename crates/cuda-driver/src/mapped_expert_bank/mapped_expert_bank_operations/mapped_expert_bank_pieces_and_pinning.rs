@@ -1,8 +1,10 @@
 //! Methods of `MappedExpertBank`: `cache_context_matches`, `cache_source`, `cache_source_aligned`, `retained_span_ha...
 //! Split out of `mapped_expert_bank_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, LayerRole, MappedExpertBank, PAGE, RegisteredBank, ResidentExpertBankSpan, Result, TensorRole, api,
+    combine, size_of,
+};
 
 impl<'ctx> MappedExpertBank<'ctx> {
     pub(crate) fn cache_context_matches(&self, context: &Context<'_>) -> bool {

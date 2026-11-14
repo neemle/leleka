@@ -1,7 +1,13 @@
 //! Literal host draft loop from core/mtp.cpp778–847. One actual completion per
 //! predicted step; min_p stops future graph launches, never fabricates drafts.
 use super::full_round::{DirectVerifierRows, OriginalMtpDraftProgram};
-use super::*;
+use super::{
+    Context, DraftKvOutcome, DraftKvPolicy, Error, FM, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW,
+    MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalRingResources, OriginalDeviceResidual,
+    OriginalGpuStream, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPrefill,
+    OriginalMtpStepOutput, PAGE_BYTES, PrefillRows, Rc, RecordRun, Result, SamplerParams, ScalarDraftKvSources,
+    combine, validate_scalar_prefix,
+};
 use crate::{
     AcceptedWindow, DraftSampling, DraftTarget, NativeHeadSelection, OriginalGpuEvent, OriginalGraphKey,
     OriginalGraphRegistry, OriginalVerifyWindow, RepeatRowWindow,

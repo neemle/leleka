@@ -2,8 +2,10 @@
 //! Functions: `fused_io`. Defines `AppendPlan`, `LayerRows`, `AppendAddresses`.
 
 use super::original_verify_qsa_journal::{check_armed_window, image_addresses};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, Error, NativeBatchWorkspace, OriginalCapture, OriginalQsaMappedAppend, OriginalQsaMappedJournal,
+    OriginalQsaResidentIndex, OriginalVerifyBank, OriginalVerifyGdnJournal, OriginalVerifyQsaJournal, Result, whole,
+};
 
 impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// EXACT Original commit: restore prewindow tail, append all maxT raw rows

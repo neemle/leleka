@@ -1,8 +1,7 @@
 //! Methods of `OriginalSampler`: `close_inner`, `is_released`, `close_module_and_mapped`, `retain_module_and_mapped`.
 //! Functions: `release_buffer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Error, KernelModule, OriginalSampler, Result, combine};
 
 impl<'ctx> OriginalSampler<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {

@@ -1,8 +1,11 @@
 //! The draft rounds of `OriginalMtpActor` (STRA-338): `draft`, `draft_first` and the verifier-window forms, each taking
 //! the draft-round DTOs of `original_mtp_draft_round.rs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AcceptedWindow, CompletedOriginalMtpDraft, DraftOutput, DraftSampling, DraftTarget, Error, MtpInt8Snapshot,
+    MtpOriginalInt8, OriginalMtpActor, OriginalMtpDrafter, OriginalMtpFullPolicy, RepeatRowWindow, Result,
+    SamplerParams,
+};
 
 impl<'ctx> OriginalMtpActor<'ctx> {
     pub(in super::super) fn staged_coupled(&self) -> Option<(SamplerParams, Box<[i32; 4096]>)> {

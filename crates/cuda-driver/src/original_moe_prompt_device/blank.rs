@@ -1,8 +1,10 @@
 //! Methods of `Context`: `original_moe_prompt_device`. Functions: `blank`, `kernel`, `gemm`, `phase` and 2 more.
 //! Split out of `original_moe_prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BufferHandle, Command, Context, Error, GdnNativeFormat, GemmOperands, GemmSize, KernelArguments,
+    OriginalMoePromptDevice, OriginalPromptRows, PrefillPhase, Result, S,
+};
 
 pub(super) fn blank(n: usize) -> Result<Vec<u8>> {
     let mut v = Vec::new();

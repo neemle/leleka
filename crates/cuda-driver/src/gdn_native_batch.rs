@@ -18,7 +18,7 @@
 //! earliest-stage refusal; completion uncertainty poisons the context and the
 //! launch/staging owners are leaked on purpose. There is no per-row mid-chunk
 //! publication: a refusal anywhere discards the whole chunk.
-use super::*;
+use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 
 /// Most token rows of one chunk (largest scan stays below the 2^25-word helper limit).
 pub const GDN_BATCH_MAX_TOKENS: usize = 2048;

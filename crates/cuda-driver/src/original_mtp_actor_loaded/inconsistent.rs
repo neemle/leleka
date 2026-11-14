@@ -1,8 +1,9 @@
 //! Methods of `OriginalMtpLoadMeter`: `start`, `finish`. Functions: `inconsistent`, `mismatch`.
 //! Split out of `loaded` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, OriginalMtpDraftHead, OriginalMtpLoadEvidence, OriginalMtpLoadFailure, OriginalMtpLoadMeter,
+};
 
 pub(super) fn inconsistent(cause: Error) -> OriginalMtpLoadFailure {
     OriginalMtpLoadFailure::new("mtp: the loaded owners are inconsistent", Some(cause))

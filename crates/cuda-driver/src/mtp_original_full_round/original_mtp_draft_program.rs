@@ -3,7 +3,11 @@
 
 #[allow(unused_imports)]
 use super::super::mtp_original_check_batch_program::launch_prefix_command;
-use super::*;
+use super::{
+    Error, FA, FullCommand, LaunchShape, MTP_ORIGINAL_MAX_CELLS, NativeHeadSelection, OriginalCapture,
+    OriginalGraphResources, OriginalMtpDraftProgram, OriginalMtpNativeGather, OriginalMtpStepOutput,
+    OriginalVerifyWindow, Rc, Result, SamplerParams, ScalarCommand, StagedSource, combine, full_mapped, overlap, put,
+};
 
 impl<'ctx> OriginalMtpDraftProgram<'ctx> {
     pub(super) fn enqueue_commands(&mut self, c: &mut OriginalCapture<'_, '_>, which: bool) -> Result<()> {

@@ -1,7 +1,12 @@
 //! STRA-338 size: the phases of `OriginalExpertStager::run_stream_all`, extracted in call order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicUsize, BufferHandle, Entry, Error, EventBank, GPU_RING_MAX, HEADROOM, Issuer, JoinHandle,
+    MAX_JOBS, META_CAP, Mutex, Ordering, OriginalExpertStager, OriginalGpuStream, OriginalPromptRows,
+    OriginalStreamAll, OriginalStreamAllCompleted, OriginalStreamAllOptions, Result, SOURCE_CAP, WORKER_STACK, abi,
+    combine, issuer_thread, size_of, thread,
+};
+use super::available_memory;
 
 /// Persistent Original RING_MAX copied/used bank. Constructor metadata
 /// reserves it; same real events/stage_live survive subsequent prompt chunks.

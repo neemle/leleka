@@ -1,8 +1,7 @@
 //! Defines `Rng`, `Launch`.
 //! ENABLE, Rng, Launch.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{A, KernelModule};
 
 pub(super) const ENABLE: &str = "LELEKA_PREFILL_STAGE_GPU";
 

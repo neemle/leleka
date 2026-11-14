@@ -1,5 +1,7 @@
 //! PRIVATE child of native_head. Genuine native mapped/VRAM embedding owner.
-use super::*;
+use super::{
+    Arg, Command, Context, EmbedOwned, Error, OriginalCapture, OriginalNativeEmbed, Rc, Result, cmd, transport,
+};
 #[derive(Clone)]
 pub struct OriginalMtpNativeEmbedding<'ctx> {
     owner: Rc<EmbedOwned<'ctx>>,

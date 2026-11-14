@@ -1,8 +1,11 @@
 //! Methods of `OriginalMoePromptDevice`: `new`, `allocate_and_load`, `allocated_bytes`, `handle` and 9 more.
 //! Split out of `original_moe_prompt_device_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BufferHandle, Command, Context, DQ_ENTRIES, DeviceBuffer, Error, KernelModule, MOE_ENTRIES,
+    NativeBatchWorkspace, OriginalMoePromptDevice, OriginalPromptRows, PrefillPhase, RESERVE, Result, S, SCRATCH,
+    STATUS, ScanTarget, StatusStaging, blank, combine, kernel,
+};
 use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
 
 impl<'ctx> OriginalMoePromptDevice<'ctx> {

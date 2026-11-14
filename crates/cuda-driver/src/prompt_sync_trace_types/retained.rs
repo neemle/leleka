@@ -1,7 +1,8 @@
 //! The host-side lists a `Context` keeps for the verify-window modules and the deferred buffer frees.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Rc, RefCell, ffi};
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use super::original_verify;
 
 /// Lists that live and die with the context: both start empty.
 #[derive(Default)]

@@ -1,8 +1,10 @@
 //! Methods of `OriginalGdnPromptDevice`: `device_bytes`, `new`, `admit_budget`, `open` and 2 more.
 //! Split out of `original_gdn_prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, GdnPrefillBatch, GdnPromptOptions, HISTORY, OriginalGdnPromptDevice, RESERVE, Result,
+    SCRATCH, STATUS_BYTES, TensorCoreState,
+};
 
 impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     pub fn device_bytes(capacity: usize) -> Result<usize> {

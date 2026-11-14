@@ -1,7 +1,12 @@
 //! STRA-338 size: the phases of `OriginalQsaPromptDevice::{new, admit, prepare, close_inner}` and `complete`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CAP, Context, DECODE_POSTOPS, DeviceBuffer, Error, GATE_PTX, GATE_SHA, INDEX, KernelModule, Module,
+    NativeBatchWorkspace, OriginalDeviceGrRead, OriginalQsaDeviceSelection, OriginalQsaPromptDevice,
+    OriginalQsaPromptWeights, POSTOPS, ProjectionSpans, ProjectionWeight, QsaNativeKind, QsaNativePacking,
+    QsaPromptIndexWorkspace, RESERVE, Result, S, SCRATCH, SELECT, arena_span, combine, common, ffi, max_blocks,
+    native_block, sizes,
+};
 
 type Spans = Vec<(ffi::BufferHandle, usize)>;
 

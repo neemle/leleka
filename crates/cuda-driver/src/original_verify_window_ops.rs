@@ -32,7 +32,11 @@ use super::sm120;
 use super::window_plan::{PlanLayout, WINDOW_LAYERS, staging_blobs_per_group};
 use super::window_plan::{gdn_index, qsa_layer};
 use super::window_record::{ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window};
-use super::*;
+use super::{
+    Arg, Command, Context, Error, OriginalCapture, OriginalGraphResources, OriginalVerifier, OriginalVerifyGdnJournal,
+    OriginalVerifyGdnStage, OriginalVerifyGeometry, OriginalVerifyGraphResources, OriginalVerifyResources, Result,
+    combine_head, command, down, ffn, gdn_fused, handle, resources,
+};
 use crate::{OriginalNativeEmbedRows, OriginalNativeHeadGraphResources};
 
 /// Producers with no genuine capturable owner in this tree: none. Every `WindowOps` call is bound; what is

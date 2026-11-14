@@ -1,8 +1,7 @@
 //! Items of the parent module.
 //! QSA_ATTENTION_RECEIPT, QSA_GATE_RECEIPT, QSA_ASSETS, KAR_PLE_RECEIPT, KAR_PLE_ASSETS, MTP_INPUT_RECEIPT ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Asset, H, HC, N, Operation, Receipt, qsa_asset};
 
 pub(super) const QSA_ATTENTION_RECEIPT: Receipt = Receipt {
     version: 1,

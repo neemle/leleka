@@ -1,7 +1,9 @@
 //! Gate/up case of the grouped workspace component proof: the original path first, then the workspace.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, MmqWeights, ProofCase, Report, Result, RoutedFormat, RoutedGateUpQ8,
+    RoutedGroupWorkspace, Subject, TABLE_BYTES, combine, compare, dual_format, read, refused, upload, values, weights,
+};
 
 /// The owners of one gate/up case besides the inputs, released together after the run.
 #[derive(Default)]

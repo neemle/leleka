@@ -2,8 +2,7 @@
 //! (`original_verify_window_qsa/fused_prelude.rs`). Same operands as the per-row plans of `qsa_kv_append` and of the
 //! journal's indexer append, taken from the same arena spans.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Launch, PAGE_SIZE, QsaLayerAddrs, QsaWindow, Result, Rows};
 use crate::original_verify::qsa::fused_prelude::{
     self, IndexImage, IndexRowsOperands, KvRowsOperands, KvRowsShape, plan_index_rows, plan_kv_rows,
 };

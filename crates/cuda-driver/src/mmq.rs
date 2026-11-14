@@ -1,5 +1,10 @@
 //! Isolated, unadmitted upstream MMQ experiment. No serving dispatcher selects it.
-use super::*;
+use super::{
+    Context, DeviceBuffer, DownColumns, Error, FixedOperation, NativeWeights, ProjectionKind, ProjectionSpec, Result,
+    RoutedColumnsLoan, RoutedFormat, RoutedGateUpQ8, RoutedGroupWorkspace, combine, ffi, projection_shape,
+};
+#[cfg(test)]
+use super::{DenseFormat, Device, Driver, qwen_ffi};
 #[path = "mmq_original_weights.rs"]
 mod original_weights;
 use std::ffi::CStr;

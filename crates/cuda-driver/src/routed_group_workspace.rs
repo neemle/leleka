@@ -1,5 +1,10 @@
 //! Exclusive fixed grouped-native transport storage; no numerical certificate.
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedKernel, FixedOperation, NativeWeights, ProjectionKind, ProjectionShape,
+    ProjectionSpec, Result, RoutedFormat, RoutedGateUpQ8, combine, ffi, projection_ranges, projection_shape,
+};
+#[cfg(test)]
+use super::{DownColumns, Driver, MmqFormat, MmqWeights, RoutedFiniteStage, RoutedStageFiniteGuard};
 
 const TABLE_BYTES: usize = 64 * 8;
 const Q8_BYTES: usize = 64 * 720;

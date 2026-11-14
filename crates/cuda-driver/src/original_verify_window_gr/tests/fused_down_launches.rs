@@ -6,8 +6,10 @@ use super::super::fused_down::{
     E_GR_DOWN_FUSED, FUSED_DOWN_MAX_SHARED, FusedDownDecision, GR_DOWN_FUSED, decide, fused_down_geometry,
     plan_hc_read_launches, shared_attributes,
 };
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    GrConfig, GrVariant, HcHalf, Launch, Rows, arena, entry_declared, from_card, rows, sm120, test_geometry,
+    tiled_down_geometry, weights, window, words,
+};
 
 const E_SPLIT_CHAIN: &str = "chain_gr_split";
 const E_DOWN_TILED: &str = "chain_gr_down_t2w8_nb4";

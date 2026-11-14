@@ -1,8 +1,10 @@
 //! Functions: `read`, `f32_bytes`, `finite`, `input` and 7 more.
 //! Split out of `shared_tail_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result,
+    SharedDownKind, SharedExpertWeights, SharedGuKind,
+};
 
 pub(super) fn read(buffer: &DeviceBuffer<'_>) -> Result<Vec<u8>> {
     let mut bytes = vec![0; buffer.len()];

@@ -1,8 +1,7 @@
 //! Implements `Drop for OriginalMtpPrefill`.
 //! Split out of `prefill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::OriginalMtpPrefill;
 
 impl Drop for OriginalMtpPrefill<'_> {
     fn drop(&mut self) {

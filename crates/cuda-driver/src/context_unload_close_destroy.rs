@@ -1,8 +1,7 @@
 //! Methods of `Context`: `unload_projections`, `unload_projection_slot`, `unload_q5_kernels`, `unload_q6_kernels` an...
 //! Methods of `CurrentGuard`: `finish`, `restore`. Implements `Drop for Context`, `Drop for CurrentGuard`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, CurrentGuard, Error, FixedOperation, ProjectionKernels, Rc, Result, combine};
 
 impl Context<'_> {
     pub(super) fn unload_projections(&self) -> Result<()> {

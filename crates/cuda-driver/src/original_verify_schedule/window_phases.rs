@@ -1,7 +1,11 @@
 //! STRA-338 size: the phases of `OriginalVerifier::run`, extracted in call order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Duration, Error, Instant, MappedAllocation, MappedRouteOperands, NativeHeadSampling, NativeHeadSelection,
+    OriginalGpuStream, OriginalNativeHeadGraphResources, OriginalVerifier, OriginalVerifyCpuRows,
+    OriginalVerifyCpuSink, OriginalVerifyGraphResources, OriginalVerifyWindowResult, Result, RouteRowSpan, combine,
+    diag, window_plan,
+};
 
 impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalVerifier<'ctx, R> {
     /// Refuses a released or busy verifier, a mismatched position or row count and a PLE mismatch.

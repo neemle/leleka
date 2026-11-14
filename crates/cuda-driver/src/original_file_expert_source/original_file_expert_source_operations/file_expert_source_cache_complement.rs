@@ -3,7 +3,7 @@
 
 #[allow(unused_imports)]
 use super::build_phases::{ArenaFillPlan, alloc_failed, discard_arena, leak_arena, poison_parts};
-use super::*;
+use super::{Error, OriginalExpertCache, OriginalFileExpertSource, OriginalResidentOptions, Result, combine};
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     /// Genuine original primary cache membership, complete fill and Context fence,

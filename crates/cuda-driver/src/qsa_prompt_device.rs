@@ -1,6 +1,10 @@
 //! Physical Original QSA prompt pipeline. Opaque selection retains the actual
 //! affine GR read and immutable completed index; no Buffer/address certificate.
-use super::*;
+use super::{
+    A, ArenaRows, Arguments, CAP, Context, DECODE_POSTOPS, DeviceBuffer, Error, INDEX, IndexProgramSpans, Launch,
+    Module, NativeBatchWorkspace, POSTOPS, QsaIndexPrior, QsaPromptIndexState, QsaPromptIndexWorkspace, RESERVE,
+    Result, SELECT, combine, ffi, max_blocks, sizes,
+};
 use crate::original_prefill_arena::OriginalPromptSpan as S;
 use crate::original_prefill_layout::PrefillPhase;
 use crate::ple_batch_ffi::{BatchArg as B, KernelArguments, KernelModule};

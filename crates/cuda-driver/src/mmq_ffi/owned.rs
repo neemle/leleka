@@ -1,8 +1,7 @@
 //! Methods of `Owned`: `new`, `parameters`. Methods of `MmqQuantArguments`: `new`, `parameters`.
 //! Implements `Drop for Owned`. Functions: `fastdiv`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BufferHandle, Layout, MmqArguments, MmqFixupArguments, MmqQuantArguments, Owned, Storage, c_void};
 
 impl Owned {
     pub(super) fn new() -> Self {

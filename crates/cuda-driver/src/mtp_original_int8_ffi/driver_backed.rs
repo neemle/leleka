@@ -2,7 +2,7 @@
 //! Built only with the `cuda-driver` feature on 64-bit Linux and Windows; `mtp_original_int8_ffi.rs` declares stub
 //! types for every other build.
 
-use super::*;
+use super::{Arg, Arguments, CStr, Error, LaunchDims, LaunchShape, Result, c_void, combine};
 type Load = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> i32;
 type Function = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> i32;
 type Unload = unsafe extern "C" fn(*mut c_void) -> i32;

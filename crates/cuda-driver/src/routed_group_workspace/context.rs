@@ -1,8 +1,11 @@
 //! Methods of `Context`: `routed_group_workspace`.
 //! Methods of `RoutedGroupWorkspace`: `allocated_bytes`, `is_failed`, `validate`, `disjoint` and 12 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALLOCATED_BYTES, Context, DeviceBuffer, Error, FixedKernel, FixedOperation, NativeWeights, ProjectionKind,
+    ProjectionSpec, Q8_BYTES, Result, RoutedDownShape, RoutedFormat, RoutedGateUpQ8, RoutedGroupWorkspace, TABLE_BYTES,
+    combine, ffi, projection_shape,
+};
 
 impl<'ctx> Context<'ctx> {
     pub fn routed_group_workspace(&'ctx self) -> Result<RoutedGroupWorkspace<'ctx>> {

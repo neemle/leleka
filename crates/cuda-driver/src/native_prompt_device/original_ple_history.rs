@@ -1,8 +1,7 @@
 //! Methods of `OriginalPleHistory`: `device`, `final_values`, `allocated_bytes`, `close` and 1 more.
 //! Methods of `LaunchGeometry`: `new`. Implements `Drop for OriginalPleHistory`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{A, BufferHandle, C, DeviceBuffer, Error, KernelArguments, OriginalPleHistory, Result};
 
 impl OriginalPleHistory<'_> {
     /// The verifier may retain this exact device history across a captured

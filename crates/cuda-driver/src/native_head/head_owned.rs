@@ -1,8 +1,12 @@
 //! Methods of `HeadOwned`: `validate`, `close`, `is_released`, `leak_all` and 4 more.
 //! Methods of `Context`: `original_native_head`. Implements `Drop for HeadOwned`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Command, Context, DeviceBuffer, Error, HeadOwned, Kernels, NativeHeadDispatch, NativeHeadPayload,
+    NativeHeadProjectionFlight, OriginalGpuStream, OriginalNativeHead, OriginalNativeHeadRows, Rc, RefCell, Result,
+    admission, combine, geometry, iq_asset, native_asset, native_head_row_bytes, native_head_supported,
+    projection_commands, sampler_asset,
+};
 
 impl HeadOwned<'_> {
     pub(super) fn validate(&self, c: &Context<'_>) -> Result<()> {

@@ -3,8 +3,10 @@
 
 use super::super::super::kernels::A;
 use super::super::super::window_plan::qsa_layer;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArenaMap, Fake, Launch, LayoutMap, PlanOps, Planner, Rows, WindowPolicy, fake_index_image, geometry_and_fake,
+    names, record, record_window, section, sm120, test_geometry,
+};
 
 fn policy_with(fused: bool) -> WindowPolicy {
     let mut policy = WindowPolicy::mode17();

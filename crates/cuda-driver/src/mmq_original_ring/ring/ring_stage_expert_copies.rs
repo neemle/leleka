@@ -1,8 +1,10 @@
 //! Methods of `Ring`: `metadata_bytes`, `enqueue`, `flag`, `stage_one` and 10 more. Functions: `profile_copied`.
 //! Split out of `ring` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, COMMAND_CAP, Command, Drain, Error, MmqFormat, OriginalGpuEvent, OriginalGpuStream, ResidentExpertBankSpan,
+    Result, Ring, Slot, Source, ffi, serialize_ring, skip_expert_dma,
+};
 
 impl<'read, 'ctx> Ring<'read, 'ctx> {
     pub(in super::super::super) fn metadata_bytes(&self) -> Result<usize> {

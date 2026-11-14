@@ -1,8 +1,10 @@
 //! Methods of `MtpOriginalInt8`: `attend`, `check_attend`, `admit_query`, `addresses` and 6 more.
 //! Split out of `mtp_original_int8_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, CHUNKS, Command, CompletedMtpAttention, Error, LaunchDims, MTP_ORIGINAL_WINDOW, MtpInt8Snapshot,
+    MtpOriginalInt8, MtpOriginalQuery, NativeBatchWorkspace, Rc, Result, SCRATCH_FLOATS, STATUS_WORDS,
+};
 
 impl<'ctx> MtpOriginalInt8<'ctx> {
     /// Literal Original dense-window INT8 split-K attention. No selected index,

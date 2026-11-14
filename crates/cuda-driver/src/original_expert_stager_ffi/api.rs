@@ -1,8 +1,10 @@
 //! Methods of `Api`: `record`, `wait`, `copy_slot`, `load` and 13 more. Implements `Drop for Opening`.
 //! Functions: `symbol`. Defines `Opening`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, BufferHandle, CStr, ContextHandle, Copy, Elapsed, Error, EventCreate, EventRecord, Handle, HandleCall,
+    HostAlloc, HostBuffer, Pop, Result, StreamEvent, StreamWait, WorkerSlot, c_void, check,
+};
 
 /// The dlopen reference of a half-built `Api`; closed on every early return of `load`.
 struct Opening(Handle);

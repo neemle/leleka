@@ -1,7 +1,9 @@
 //! Down case of the grouped workspace component proof: the original path first, then the workspace.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, DownColumns, Error, MmqWeights, ProofCase, Q8_BYTES, Report, Result, RoutedDownShape,
+    RoutedFormat, RoutedGroupWorkspace, combine, compare, dual_format, read, refused, upload, values, weights,
+};
 
 /// The owners of one down case, released together after the run.
 #[derive(Default)]

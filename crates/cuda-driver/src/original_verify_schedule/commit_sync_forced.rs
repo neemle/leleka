@@ -1,8 +1,11 @@
 //! Methods of `OriginalVerifyCpuSink`: `with_output`.
 //! Methods of `OriginalVerifier`: `new`, `open`, `unopened`, `bank` and 9 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, OriginalCapture, OriginalCapturePolicy, OriginalEventKind, OriginalNativeHeadGraphResources,
+    OriginalStreamKind, OriginalVerifier, OriginalVerifyBank, OriginalVerifyCpuSink, OriginalVerifyGeometry,
+    OriginalVerifyGraphResources, OriginalVerifyProfile, Result, combine, diag, window_plan,
+};
 
 /// `STRATA_COMMIT_SYNC`, read once (it sat on the per-round commit path).
 pub(super) fn commit_sync_forced() -> bool {

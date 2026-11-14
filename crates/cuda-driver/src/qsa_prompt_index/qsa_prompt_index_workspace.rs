@@ -1,8 +1,11 @@
 //! Methods of `QsaPromptIndexWorkspace`: `new`, `new_capacity`, `init_resources`, `prompt_device_bytes` and 11 more.
 //! Functions: `capacity_sizes`, `check_assets_sealed`, `check_peak_budget`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CAP, Context, DECODE_POSTOPS, DeviceBuffer, Error, INDEX, Module, NativeBatchWorkspace, POSTOPS, QsaChunkRows,
+    QsaIndexPrior, QsaPromptIndexWorkspace, QsaPromptSelection, RESERVE, Result, SELECT, SelectRequest, encode, ffi,
+    max_blocks, sizes,
+};
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {

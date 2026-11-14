@@ -1,8 +1,7 @@
 //! Methods of `PleBatchQueue`: `close`, `close_inner`, `close_guard`. Functions: `close_or_leak`, `poison_on_error`.
 //! Split out of `ple_batch_queue_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, PleBatchQueue, Result, combine};
 use crate::CurrentGuard;
 
 impl<'ctx> PleBatchQueue<'ctx> {

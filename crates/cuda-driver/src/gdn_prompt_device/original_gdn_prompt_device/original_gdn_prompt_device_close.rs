@@ -1,8 +1,7 @@
 //! Methods of `OriginalGdnPromptDevice`: `close`, `close_inner`, `release_stage`, `release_batch`.
 //! Functions: `release_buffer`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Error, GdnPrefillBatch, KernelModule, OriginalGdnPromptDevice, Result, combine};
 
 /// Releases one buffer, or leaks it when the context is poisoned (nothing may be freed against an uncertain one).
 fn release_buffer(context: &Context<'_>, b: DeviceBuffer<'_>) -> Result<()> {

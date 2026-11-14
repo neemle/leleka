@@ -1,8 +1,12 @@
 //! Methods of `MoeKnobs`: `mode17`. Methods of `ExpertBlob`: `words`.
 //! Functions: `pcie_fast_kernel`, `pcie_kernel_name`, `pcie_grid`, `assets` and 13 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArenaMap, AssetSpec, COMBINE, Context, DeviceBuffer, ELEMENT, EXPERTS, Error, ExpertBlob, HEAD_IQ_EXPERT, MoeKnobs,
+    MoeLayerAddrs, NativeHeadDispatch, NativeWeight, OriginalVerifyExpertFormats, OriginalVerifyGeometry,
+    OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights, PCIE, PCIE_FAST, PlanLayout, ROUTER, ROUTER_LEGACY,
+    Result, Rows, S2_HITS, SHARED, WINDOW_LAYERS, admit, handle, native_head_row_bytes, proj,
+};
 
 /// `LELEKA_PCIE_KERNEL` = `k1u4|k1u8|k1u16|k2u4|k2u8|k2u16` selects an alternative staging copy kernel of the
 /// copy-kernel PCIe mode (default: the sealed `verify_fetch_spans_kernel`); `LELEKA_PCIE_GRID=BLOCKSxTHREADS` its

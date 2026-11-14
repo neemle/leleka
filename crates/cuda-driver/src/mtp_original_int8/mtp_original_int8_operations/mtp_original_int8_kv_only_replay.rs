@@ -1,8 +1,11 @@
 //! Methods of `MtpOriginalInt8`: `record_kv_only`, `kv_only_admit`, `kv_only_stage`, `kv_only_run` and 13 more.
 //! Split out of `mtp_original_int8_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, CompletedMtpKvReplay, DeviceBuffer, Error, LaunchDims, MtpInt8Snapshot, MtpOriginalInt8,
+    MtpOriginalMixed, NativeBatchWorkspace, PAGE_BYTES, Page, Pages, Rc, Result, STATUS_WORDS, Snapshot, rows_range,
+    zero_bytes,
+};
 
 impl<'ctx> MtpOriginalInt8<'ctx> {
     /// Exact attention tail of record_forward(false). Real input+GR has already

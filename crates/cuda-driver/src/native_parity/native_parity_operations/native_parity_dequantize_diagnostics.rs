@@ -1,8 +1,10 @@
 //! Methods of `NativeParity`: `dequantize_expert_role`, `read_dequantized`, `embed_expert_gate`, `release_expert` an...
 //! Functions: `check_gate_rows`, `gate_embed_command`, `dequant_commands`, `q5_commands` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, BenchResult, Command, DeviceBuffer, FF, H, NativeParity, NativeParityExpert, Rc, Temporary, address,
+    bytes_f32, bytes_i32, command, first, floats, message, read,
+};
 
 fn check_gate_rows(rows: &[i32], e: &NativeParityExpert<'_>) -> BenchResult<()> {
     if rows.len() != FF || rows.iter().enumerate().any(|(i, &r)| r != (FF - 1 - i) as i32) || e.enqueued.get() {

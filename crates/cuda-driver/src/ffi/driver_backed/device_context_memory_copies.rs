@@ -1,8 +1,7 @@
 //! Methods of `Api`: `device`, `create`, `destroy`, `push` and 11 more.
 //! Split out of `enabled` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Api, BufferHandle, ContextHandle, CuContext, Error, Result, c_void, check};
 
 impl Api {
     pub(crate) fn device(&self, ordinal: i32) -> Result<i32> {

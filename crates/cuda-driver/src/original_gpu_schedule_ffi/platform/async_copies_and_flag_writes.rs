@@ -1,8 +1,7 @@
 //! Methods of `Api`: `copy_h2d`, `copy_h2d_many`, `copy_h2d_batched`, `can_write_u32` and 3 more.
 //! Split out of `platform` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Api, BatchAttributes, CopyBatch, Error, Handle, Raise, Result, check, raise_after_copies};
 
 impl Api {
     /// `cudaMemcpyAsync(H2D)` of `fetch_dma`. The caller keeps `src` (a registered bank) and `dst` alive

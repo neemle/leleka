@@ -1,8 +1,9 @@
 //! Methods of `MtpOriginalInt8`: `restore`, `begin_restore`, `restore_resident`, `write_host_pages` and 1 more.
 //! Functions: `page_shared`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Command, Error, HOST_OFFSETS, MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, PAGE_BYTES, Page, Rc, Result,
+};
 
 /// Whether the previous witness already holds this very page at index `p`.
 fn page_shared(previous: Option<&MtpInt8Snapshot>, p: usize, page: &Rc<Page>) -> bool {

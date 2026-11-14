@@ -2,7 +2,10 @@
 //! loop: all actual row offsets are admitted before one queued completion.
 //! This preserves MMVF F32 operands/reduction; it does not claim Strata GEMM
 //! rounding equivalence or expose a model/row/finite capability.
-use super::*;
+use super::{
+    Arguments, Context, DeviceBuffer, Error, FixedKernel, Operation, Result, combine, ffi, qwen_ffi, ranges_layout,
+    registered,
+};
 
 const SIZES: [usize; 11] = [40960, 40960, 1280, 1280, 40960, 40960, 10240, 16, 10240, 40960, 32];
 const OPS: [Operation; 6] = [

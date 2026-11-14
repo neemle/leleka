@@ -1,8 +1,7 @@
 //! Implements `Drop for Library`. Functions: `check`.
 //! Split out of `enabled` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CuResult, Error, Library, Result};
 
 impl Drop for Library {
     fn drop(&mut self) {

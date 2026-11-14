@@ -1,8 +1,10 @@
 //! Methods of `QsaPromptIndexWorkspace`: `append_select_inner`, `check_select_inputs`, `select_bounds_ok`, `admit_ou...
 //! Functions: `release_outputs`, `select_lengths_ok`. Defines `Outputs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CAP, DeviceBuffer, Error, IndexProgramSpans, NativeBatchWorkspace, QsaPromptIndexWorkspace, QsaPromptSelection,
+    RESERVE, Result, SelectRequest, ffi,
+};
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     pub(super) fn append_select_inner<'lease>(

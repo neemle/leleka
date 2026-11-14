@@ -1,8 +1,9 @@
 //! Methods of `OriginalMmqOutput`: `copy_group_down_to_prompt`, `check_arena_destination`, `copy_expert_down_columns...
 //! Methods of `OriginalMmqLayer`: `group_down_spans`, `down_column_handles`, `check_down_destination`, `reject_down_...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, D, DeviceBuffer, Error, OriginalGroupBank, OriginalMmqLayer, OriginalMmqOutput, Result, combine, ffi,
+};
 
 impl OriginalMmqOutput<'_, '_, '_> {
     /// Copy the complete finite group contiguously into Original's expert-order

@@ -1,8 +1,10 @@
 //! Methods of `OriginalFileExpertSource`: `prefetch_impl`, `prefetch_jobs`, `claim_prefetch`, `note_warm_hit` and 7 ...
 //! Functions: `fetch_worker`, `scoped_fetch`. Defines `FetchOutcomes`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AtomicUsize, EXPERTS, Error, Instant, LAYERS, Mutex, N, NONE, Ordering, OriginalFileExpertSource, Result, abi,
+    combine, thread,
+};
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn prefetch_impl(&mut self, l: usize, experts: &[i64]) -> Result<()> {

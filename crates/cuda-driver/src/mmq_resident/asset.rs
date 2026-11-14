@@ -1,8 +1,7 @@
 //! Methods of `QueuedCommand`: `launch`, `launch_projection`.
 //! Methods of `Context`: `mmq_workspace`, `native_mmq_workspace`, `native_integer_iq3_mmq_workspace`, `native_intege...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, MmqWorkspace, QueuedCommand, Result, combine, original_formats_asset};
 
 // PTX is supplied only by ROOT's pinned GPU-hidden compiler. No placeholder artifact.
 pub(crate) fn asset() -> Result<&'static [u8]> {

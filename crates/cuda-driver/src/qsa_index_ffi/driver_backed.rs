@@ -3,7 +3,7 @@
 //! Built only with the `cuda-driver` feature on 64-bit Linux and Windows; `qsa_index_ffi.rs` declares stub types for
 //! every other build.
 
-use super::*;
+use super::{Arguments, Entry, Error, Launch, Result, Value, combine};
 use libc::{c_int, c_uint, c_void};
 type Load = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> c_int;
 type Function = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> c_int;

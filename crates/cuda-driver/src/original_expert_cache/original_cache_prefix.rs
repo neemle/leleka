@@ -1,8 +1,7 @@
 //! Methods of `OriginalCachePrefix`: `completed_slot_span`.
 //! Methods of `Context`: `original_expert_cache_uniform`, `original_expert_cache_sized`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, OriginalCachePrefix, OriginalExpertCache, OriginalExpertSlots, Result, State};
 
 impl OriginalCachePrefix<'_> {
     pub(crate) fn completed_slot_span(&self, layer: usize, expert: usize) -> Result<Option<(usize, usize)>> {

@@ -1,8 +1,7 @@
 //! Methods of `Command`: `launch`. Functions: `float_owner`.
 //! Split out of `ple_closed_queue` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Command, Context, Error, Result};
 
 pub(super) fn float_owner(count: usize) -> Result<Vec<f32>> {
     let mut result = Vec::new();

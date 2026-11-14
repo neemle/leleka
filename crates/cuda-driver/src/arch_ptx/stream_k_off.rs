@@ -1,8 +1,9 @@
 //! Functions: `stream_k_off`, `marker_files_present`, `forced_sms`, `chunk_drain` and 10 more.
 //! Split out of `arch_ptx` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::STREAM_K_AVOIDED;
+#[cfg(feature = "sm86")]
+use super::imp;
 
 /// STRA-235: the grouped / MTP / resident MMQ launch one block per tile instead of the stream-K grid of `sms` blocks
 /// (no split of the K loop, no fixup kernel). On by default for an sm_86-class device (latched by

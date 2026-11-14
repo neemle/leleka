@@ -3,7 +3,13 @@
 //! Built only with the `cuda-driver` feature on 64-bit Linux and Windows; `ffi.rs` declares stub types for every other
 //! build.
 
-use super::*;
+use super::{
+    BufferHandle, ContextHandle, Error, FixedOperation, FunctionHandle, GdnPrefillArguments, GrReadGuardArguments,
+    HeadGreedyArguments, Iq3NativeIntegerArguments, LaunchArguments, MatvecArguments, MmqArguments, MmqFixupArguments,
+    MmqOriginalGatherArguments, MmqOriginalSwigluArguments, MmqQuantArguments, MmqResidentArguments, ModuleHandle,
+    ProjectionArguments, Q5ProjectionArguments, Q6ProjectionArguments, Q8QuantizeArguments, QsaSelectedArguments,
+    Result, projection_entry, projection_ptx, validate_projection_ptx,
+};
 use libc::{c_int, c_uint, c_void};
 
 type CuResult = c_int;

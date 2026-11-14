@@ -1,8 +1,9 @@
 //! Methods of `Context`: `experimental_program`, `unload_failed`. Functions: `resolve_entries`, `i32_of`, `i64_of`.
 //! Split out of `experimental_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DriverResult, Error, LoadedProgram, OptIn, Program, Rc, Result, admit, combine, failure, ffi, invalid,
+};
 
 impl Context<'_> {
     /// Opt-in and pin gates, then load and cache the module once. Refuses without touching the driver while the

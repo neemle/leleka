@@ -1,7 +1,6 @@
 //! STRA-338 size: the phases of `OriginalPromptDevice::read_gr_impl`, extracted in command order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{A, BufferHandle, C, Error, LaunchGeometry, Result, ScanExtent, fused_scans, kernel, scan_gr};
 
 pub(super) const GR_READ_ORDER: [usize; 7] = [0, 1, 2, 3, 6, 4, 5];
 pub(super) const GR_READ_NAMES: [&str; 8] = [

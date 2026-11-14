@@ -1,8 +1,10 @@
 //! Methods of `OriginalExpertCache`: `validate_file_source_context`, `completed_file_source_member`, `open`, `unopen...
 //! Functions: `span_layer`, `check_total`, `queue_span_copies`. Defines `SwapPlan`, `SlotRegion`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, MappedExpertBank, OriginalExpertCache, OriginalExpertSlots, Rc, ResidentExpertBankSpan, Result,
+    RetainedFill, State, TensorRole, api, combine, ffi,
+};
 
 impl<'ctx> OriginalExpertCache<'ctx> {
     pub(crate) fn validate_file_source_context(&self, c: &Context<'_>) -> Result<()> {

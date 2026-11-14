@@ -1,8 +1,10 @@
 //! Methods of `Stats`: `new`. Methods of `Core`: `new`. Implements `Drop for ChunkStream`. Functions: `env_number`.
 //! Defines `CoreParts`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error, Ordering,
+    Result, Stats,
+};
 
 fn env_number(name: &str) -> Option<usize> {
     crate::settings::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok())

@@ -1,6 +1,6 @@
 //! Closed upload scheduling for the original BatchGrInject kernel.
 //! Raw completed output is not a model, finite, row or publication certificate.
-use super::*;
+use super::{Arguments, Context, DeviceBuffer, Error, Operation, Result, combine, ffi, qwen_ffi, ranges_layout};
 
 const ROW_BYTES: [usize; 4] = [40960, 10240, 16, 40960];
 const RESERVE: usize = 128 * 1024 * 1024;

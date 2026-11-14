@@ -1,8 +1,11 @@
 //! Methods of `Mode`: `name`, `bit`. Methods of `OptIn`: `with`, `is_enabled`, `is_empty`, `modes` and 2 more.
 //! Implements `Display for ExperimentalError`, `Error for ExperimentalError` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CVEC_ENTRIES, CVEC_PTX, Entry, Error, ExperimentalError, KEYLESS_ENTRIES, KEYLESS_PTX, KV_Q4_ENTRIES, KV_Q4_PTX,
+    KV_Q8_ENTRIES, KV_Q8_PTX, KV_STREAM_ENTRIES, KV_STREAM_PTX, MAX_GRID_X, MAX_GRID_YZ, Mode, OptIn, PINS, Program,
+    PtxPin, QSA_ATTN_ENTRIES, QSA_ATTN_PTX, Result, fmt, qwen_ffi,
+};
 
 impl Mode {
     pub const ALL: [Mode; 6] =

@@ -1,8 +1,10 @@
 //! Methods of `OriginalVerifyCpuSink`: `plan_capacity`, `staging_capacity`, `copies_landed`, `group_ids` and 1 more.
 //! Functions: `dma_options`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, OriginalExpertCache, OriginalGpuStream, OriginalVerifyGpuPlan, OriginalVerifyPcieSource, Result,
+    dma_options_for, schedule, staging_blobs_per_group,
+};
 
 impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
     /// The plan block's entry capacity (`GpuPlanSink::cap` = `max_t * k`).

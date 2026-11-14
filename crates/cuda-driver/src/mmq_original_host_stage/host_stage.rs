@@ -1,8 +1,10 @@
 //! Methods of `HostStage`: `new`, `stager_sizes`, `unstarted`, `allocate_ring` and 13 more.
 //! Implements `Drop for HostStage`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, AtomicU32, AtomicU64, AtomicUsize, Condvar, Error, HostStage, Job, MAX_JOBS, Mutex, NON_FINITE, Ordering,
+    Result, Shared, Wake, api, thread, verify_enabled,
+};
 
 impl HostStage {
     /// `ring` page-locked buffers of `buffer_bytes`, `threads` helpers (prefill.cpp: 4 threads and 16 buffers,

@@ -1,8 +1,10 @@
 //! Construction phases of `OriginalMtpFullForward::new_internal`, split out by STRA-338 (size). Each phase keeps the
 //! original context-guard, poison and error ordering; `FullOwned::init_device` runs them in the former closure order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, FM, FullOwned, OriginalMtpRetainedFullWeights, RESERVE_BYTES, Rc, Result, TailLayout,
+    chain_mtp_assets, combine, daily_mtp, full_mapped, physical_layout, symbols,
+};
 
 /// What `new_internal` decides before any device memory exists.
 pub(super) struct FullGeometry {

@@ -3,7 +3,7 @@
 
 #[allow(unused_imports)]
 use super::shared_phases::SharedStaging;
-use super::*;
+use super::{DeviceBuffer, Error, Result, SharedExpertWeights, SharedExpertWorkspace, SharedTailCompletion};
 
 impl<'ctx> SharedExpertWorkspace<'ctx> {
     /// Bounded completed queue, never a general asynchronous/operator API.

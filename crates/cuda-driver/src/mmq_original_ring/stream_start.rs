@@ -1,7 +1,6 @@
 //! Prompt-stream start of `OriginalMmqCopySchedule` (STRA-338 size split of `original_mmq_copy_schedule.rs`).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ChunkStream, Error, OriginalMmqCopySchedule, Rc, Result, StreamEntry, chunk_stream, combine, ffi};
 
 /// What the prompt stream copies: the first layer, the ring size, the entries in stream order and the ring slots.
 pub(super) struct StreamPlan {

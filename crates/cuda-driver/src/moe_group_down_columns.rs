@@ -1,5 +1,8 @@
 //! Closed grouped native SwiGLU/Down20/42; each column retains scalar arithmetic.
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedKernel, FixedOperation, NativeWeights, ProjectionKind, ProjectionSpec, Result,
+    RoutedFormat, combine, ffi, projection_ranges, projection_shape,
+};
 type NativeDownCopyHandles = (ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle);
 /// The number of columns and the routed format of one grouped Down projection.
 #[derive(Clone, Copy)]

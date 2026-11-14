@@ -1,8 +1,11 @@
 //! Methods of `Kernel`: `entry`, `is_dequant`, `index`.
 //! Methods of `GdnNativeFormat`: `ggml_type`, `block`, `kernel`, `matrix_bytes`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bindings, C, DEQUANT_PTX_LEN, DEQUANT_PTX_SHA256, Error, F16, F32, Functions, GdnBatchStage, GdnNativeFormat,
+    GdnStream, HISTORY_WORDS, HV, Kernel, N, PREFILL_PTX_LEN, PREFILL_PTX_SHA256, ROLES, Result, Role, SLOTS, STAGES,
+    STATE_WORDS, STATUS_BYTES, Step, ZV, ffi,
+};
 
 pub(super) fn pinned(ptx: &'static [u8], len: usize, digest: [u8; 32], what: &'static str) -> Result<&'static [u8]> {
     if ptx.last() != Some(&0) || !ptx[..ptx.len() - 1].is_ascii() || ptx[..ptx.len() - 1].contains(&0) {

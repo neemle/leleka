@@ -1,8 +1,7 @@
 //! Tests of tests by topic (moved out of the test file by STRA-338):
 //! mtp_new_qualified_assets_and_fixed_dense_scalar_abi.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arguments, Asset, Error, Layout, Operation, asset, ffi, mtp_dense_layout};
 
 fn assert_forged_pin_is_refused(operation: Operation) {
     let asset = asset(operation).unwrap();

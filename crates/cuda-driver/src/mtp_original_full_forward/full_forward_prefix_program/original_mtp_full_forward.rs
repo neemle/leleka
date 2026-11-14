@@ -1,8 +1,13 @@
 //! Methods of `OriginalMtpFullForward`: `prefix_commands`.
 //! Split out of `full_forward_prefix_program` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, BufferHandle, DeviceBuffer, DraftKvPolicy, EmbeddingKind, Error, LaunchShape, MTP_ORIGINAL_MAX_CELLS,
+    MTP_ORIGINAL_WINDOW, MtpOriginalInt8, OriginalMtpEmbedding, OriginalMtpFullForward, OriginalMtpFullPolicy,
+    OriginalMtpNativeGather, OriginalMtpRetainedPrefix, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
+    PrefixEmbedding, PrefixRows, ProjectionBuffers, Rc, Result, ScalarCommand, ScalarPrefixPlan, checked,
+    validate_scalar_prefix,
+};
 
 mod prefix_parts;
 mod prefix_rows;

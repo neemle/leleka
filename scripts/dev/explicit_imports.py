@@ -358,6 +358,7 @@ class Plan:
         self.platform_residual = False
         self._cond_index = None
         self._platform_cache = {}
+        self._test_token_cache = {}
         self._test_files = None
         self.cfg_names = collections.defaultdict(dict)  # file -> {name: cfg expression its import needs}
 
@@ -523,6 +524,16 @@ class Plan:
             out |= set(re.findall(IDENT, stripped[end:j]))
         self._platform_cache[f] = out
         return out
+
+    def test_tokens(self, f):
+        """Identifiers of the items of `f` that exist only in test builds (`#[cfg(test)] mod tests { .. }`, `#[test]` fns)."""
+        if f not in self._test_token_cache:
+            out = set()
+            for attrs, head, start, end in statements(strip_code(self.texts[f], True)):
+                if cfg_false_without_test(attrs) or re.search(r"#\[test\]", attrs):
+                    out |= set(re.findall(IDENT, head))
+            self._test_token_cache[f] = out
+        return self._test_token_cache[f]
 
     def included_files(self, f, seen):
         """The files `include!`d by `f`, directly or through each other."""
@@ -728,7 +739,7 @@ def check_round(wt, package, configs):
             for k, v in flagged(ms, "errors").items():
                 errors[k] |= v
         a_flags.append(flagged(a, "unused"))
-        b_flags.append(flagged(b, "unused", test_units_only=True))
+        b_flags.append(flagged(b, "unused"))
     return errors, a_flags, b_flags
 
 
@@ -831,17 +842,29 @@ def main():
             imp = plan.imports.get(f, {})
             r = rel(f)
             for name in list(imp):
+                kind = imp[name]
+                if kind == "residual":
+                    continue
                 test_only = plan.is_test_only(f)
-                a_unused = test_only or all(name in fl.get(r, ()) for fl in a_flags)
+                a_unused = all(name in fl.get(r, ()) for fl in a_flags)
                 b_unused = all(name in fl.get(r, ()) for fl in b_flags)
-                if a_unused and b_unused and f in plan.platform_files and imp[name] != "residual" and name in plan.platform_tokens(f) and name[:1].isupper():
-                    imp[name] = "residual"  # probably used by code of another target: keep, under a narrow allow
-                    changed = True
-                elif a_unused and b_unused and imp[name] != "residual":
-                    del imp[name]
-                    changed = True
-                elif a_unused and not test_only and imp[name] == "normal":
-                    imp[name] = "test"
+                # The build without cfg(test) tells which names the non-test code uses. The build with cfg(test) cannot be
+                # trusted for a file that both builds compile: cargo prints a warning that two units share only once.
+                if test_only:
+                    drop = b_unused
+                elif kind == "normal":
+                    drop = a_unused and name not in plan.test_tokens(f)
+                    if a_unused and not drop:
+                        imp[name] = "test"  # only the test code of the file uses it
+                        changed = True
+                        continue
+                else:
+                    drop = b_unused
+                if drop:
+                    if f in plan.platform_files and name in plan.platform_tokens(f) and name[:1].isupper():
+                        imp[name] = "residual"  # probably used by code of another target: keep, under a narrow allow
+                    else:
+                        del imp[name]
                     changed = True
         plan.write()
         if not changed:

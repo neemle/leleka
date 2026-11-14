@@ -3,7 +3,10 @@
 
 #[allow(unused_imports)]
 use super::super::original_qsa_mapped_journal::AppendPlan;
-use super::*;
+use super::{
+    DeviceBuffer, Error, NativeBatchWorkspace, OriginalQsaMappedAppend, OriginalQsaMappedJournal,
+    OriginalQsaMappedPrefix, OriginalQsaResidentTransport, PoolAddresses, Result, SelectedRows, checked, stage_runs,
+};
 
 impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     /// Whole original mapped storage/staging has fixed addresses. Only new cells are written; preceding prefix bytes

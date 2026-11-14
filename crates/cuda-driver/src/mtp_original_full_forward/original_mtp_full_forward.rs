@@ -2,8 +2,10 @@
 //! Split out of `full_forward` to keep its files under the line limit.
 
 use super::mtp_original_full_init::FullGeometry;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, Error, FM, FullOwned, OriginalMtpFullForward, OriginalMtpRetainedFullWeights, Rc, RefCell, Result,
+    TailLayout, combine, symbols,
+};
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {
     pub fn planned_device_bytes(vocab: usize, max_t: usize, coupled: bool) -> Result<usize> {

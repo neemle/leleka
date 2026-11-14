@@ -3,7 +3,11 @@
 
 #[allow(unused_imports)]
 use super::device_phases::{check_assets, index_for};
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceGrRead, OriginalQsaPromptDevice,
+    OriginalQsaPromptWeights, QsaNativePacking, QsaPromptIndexWorkspace, RESERVE, Result, SCRATCH, ffi, max_blocks,
+    sizes,
+};
 
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     pub fn device_bytes(capacity: usize) -> Result<usize> {

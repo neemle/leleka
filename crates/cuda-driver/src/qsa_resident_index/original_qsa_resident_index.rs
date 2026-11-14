@@ -1,8 +1,11 @@
 //! Methods of `OriginalQsaResidentIndex`: `device_bytes`, `new`, `empty`, `init_image` and 19 more.
 //! Functions: `poison_unless_host_allocation`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHECKPOINT_BYTES, Cell, Context, Coverage, DeviceBuffer, Error, NativeBatchWorkspace, Origin,
+    OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, RESERVE, Rc, RefCell, Result, Saved, Transfer, combine, ffi,
+    image_bytes, sizes,
+};
 
 impl<'ctx> OriginalQsaResidentIndex<'ctx> {
     pub fn device_bytes() -> usize {

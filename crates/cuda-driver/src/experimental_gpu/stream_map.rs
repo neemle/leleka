@@ -1,8 +1,10 @@
 //! Methods of `StreamMap`: `bind`. Methods of `Call`: `pointer`, `ro`, `rw`, `ro_at` and 7 more. Functions: `failure`.
 //! Split out of `experimental_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admitted, Arg, CTL_INTS, Call, DeviceBuffer, DriverResult, Entry, Error, ExperimentalError, Launch, Result,
+    StreamMap, combine, ffi, invalid,
+};
 
 impl StreamMap<'_, '_> {
     /// The first five (or seven, for resolve) pointer arguments of `reset` / `resolve`.

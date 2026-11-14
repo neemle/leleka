@@ -1,8 +1,11 @@
 //! Methods of `GdnFusedPrefix`: `step_norm`, `step_norm_handles`, `push_step_norm`, `fetch_candidate` and 8 more.
 //! Functions: `fetched_candidate`, `candidate_words`. Defines `DrainBuffers`, `Fenced`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, Drained, Error, F32, FusedKernel, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion, GdnFusedPrefix,
+    GdnFusedStage, GdnStream, HISTORY_WORDS, HV, Result, Role, S, STATUS_BYTES, Step, combine, decode_statuses, ffi,
+    staging, words,
+};
 
 impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     /// `fused_gdn_step_norm`: the in-place state update, readout and per-head norm / ssm_norm / sigmoid(z) gate.

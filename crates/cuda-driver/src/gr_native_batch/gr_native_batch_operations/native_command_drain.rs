@@ -2,8 +2,10 @@
 //! Defines `NativeDrain`.
 
 use super::native_gemm_launch::GemmRoles;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Blas, CurrentGuard, DeviceBuffer, Error, GrNativeBatch, KernelArguments, NativeBatchWorkspace, Result, STAGES,
+    combine, decode, ffi,
+};
 use crate::ple_batch_ffi::LinearLaunch;
 
 /// The retained host ABI and staging of one drain: the eligible stages, the zeroed status words, the kernel

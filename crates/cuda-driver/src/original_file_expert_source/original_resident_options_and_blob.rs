@@ -1,8 +1,11 @@
 //! Methods of `OriginalResidentOptions`: `from_environment`.
 //! Methods of `OriginalFileSourceBlob`: `bytes`, `layer`, `expert`, `source_digest` and 6 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, EXPERTS, Error, ExpertFileMap, FileExpertSourceLease, GIB, HashMap, LAYERS, LayerRole, N,
+    OriginalFileExpertSource, OriginalFileSourceBlob, OriginalFileSourceCounters, OriginalResidentOptions, Rc, Result,
+    abi, combine,
+};
 
 impl Default for OriginalResidentOptions {
     fn default() -> Self {

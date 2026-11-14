@@ -4,8 +4,10 @@
 //! scores_use_the_multi_query_kernel_then_the_radix_topk,
 //! the_single_query_score_kernel_is_used_without_the_multi_policy ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BASE, Error, GATE, KV, Launch, LayoutMap, OriginalVerifyQsaPolicy, QsaLayerAddrs, QsaWindow, SCORE_SINGLE, W,
+    assert_abi, at, identity, layer, rows, setup, test_geometry, window,
+};
 
 #[test]
 fn q_path_per_token_splits_and_rotates_each_token_in_order() {

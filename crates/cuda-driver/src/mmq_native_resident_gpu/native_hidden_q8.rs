@@ -1,8 +1,7 @@
 //! Implements `Drop for Alias`. Functions: `native_hidden_q8`.
 //! Split out of `mmq_native_resident_gpu_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Alias, CHUNK, Context, DeviceBuffer, FixedOperation, download, ffi};
 
 // The original CommonQuantize kernel, independently invoked on a real native hidden row.
 pub(super) fn native_hidden_q8(context: &Context<'_>, input: &DeviceBuffer<'_>) -> Vec<u8> {

@@ -1,8 +1,9 @@
 //! Methods of `SharedGuKind`: `index`, `weight_bytes`. Methods of `SharedDownKind`: `index`, `weight_bytes`.
 //! Split out of `qwen_shared_tail` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Result, SharedDownKind, SharedExpertWorkspace, SharedGuKind, SharedTailCompletion, SharedTailRefusal,
+};
 
 impl SharedGuKind {
     pub(super) fn index(self) -> usize {

@@ -1,8 +1,10 @@
 //! Methods of `Blas`: `load`, `init_handle`, `stream`, `gemm` and 7 more.
 //! Functions: `gemm_shape_admitted`, `gdn_shape_admitted`, `gdn_bf16_shape_admitted`, `gdn_f16_shape_admitted`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Blas, BufferHandle, Create, Destroy, Error, GdnGemmLayout, Gemm, GemmDims, GemmOperands, GemmScalars, InputType,
+    Library, Result, SetMath, SetStream, SetWorkspace, StreamCreate, c_void, check, combine,
+};
 
 impl Blas {
     pub(crate) fn load(workspace: BufferHandle, bytes: usize) -> Result<Self> {

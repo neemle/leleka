@@ -1,8 +1,9 @@
 //! Capture of one group of `OriginalMtpScalarPrefill::record_impl` (STRA-338): the per-T forward owns fixed whole
 //! scratch/status and stable arguments; its commands are recorded in the order of the former single function.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Cap, EmbeddingKind, Error, LaunchShape, OriginalMtpScalarPrefill, ProjectionBuffers, Result, ScalarCommand,
+};
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     /// Captured per-T forward owns fixed whole scratch/status and stable arguments.

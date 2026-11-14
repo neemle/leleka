@@ -1,6 +1,6 @@
 //! Same literal attention on the real selected query/IDs/steps/attn arena.
 use super::attention_kernel_plan_and_passes::AttnPasses;
-use super::*;
+use super::{Error, NativeBatchWorkspace, QsaAttendedKv, QsaPromptAttention, QsaPromptStage, Result};
 impl<'ctx> QsaPromptAttention<'ctx> {
     pub(crate) fn attend_original_arena(
         &mut self,

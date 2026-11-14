@@ -1,8 +1,11 @@
 //! Methods of `FlashBuffers`: `admit`, `operands`.
 //! Methods of `ClosedKernels`: `native_flash_attn_short`, `poison_f32`, `s_gemv`, `s2_gemv`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ClosedKernels, DeviceBuffer, Error, ExperimentalError, FLASH_SHORT, FlashStepBuffers, Geometry, Operand,
+    POISON_F32, Plan, Program, Result, Role, SForm, SGemvBuffers, SGemvDims, device_arena, flash, flash_bytes,
+    flash_slots, invalid, poison_slots, s_gemv_entry_index, s_gemv_slots, s_operand_bytes,
+};
 
 use crate::closed_kernels::FlashBytes;
 

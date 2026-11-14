@@ -3,8 +3,10 @@
 //! qwen_failed_teardown_consumes_once_and_retains_other_slots, qwen_receipt_refusal_precedes_any_backend_mutation,
 //! qwen_exact_shapes_alignment_endpoints_aliases_and_signed_byte_boundary ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Asset, Cache, Cell, Error, Mock, OPERATIONS, Operation, Rc, arguments, error, execute, ffi, native_span, nested,
+    qwen_ffi, ranges, ranges_layout, ready, unload,
+};
 
 #[test]
 fn qwen_attempted_launch_always_syncs_and_uncertainty_never_retries() {

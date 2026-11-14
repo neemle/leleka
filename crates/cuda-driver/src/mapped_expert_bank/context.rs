@@ -1,8 +1,10 @@
 //! Methods of `Context`: `mapped_expert_bank`, `check_bank_inputs`, `bank_ranges`, `bank_role` and 2 more.
 //! Methods of `MappedExpertBank`: `opened`, `load_banks`. Functions: `aligned_copy_enabled`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BANKS, Context, Error, LayerRole, MappedExpertBank, RegisteredBank, ResidentExpertBankLease,
+    ResidentExpertBankMember, Result, SOURCE_CAP, TensorRole, api, combine, size_of,
+};
 
 impl Context<'_> {
     pub fn mapped_expert_bank<'ctx>(

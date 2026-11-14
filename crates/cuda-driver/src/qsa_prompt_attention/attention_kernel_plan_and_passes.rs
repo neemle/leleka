@@ -1,8 +1,12 @@
 //! Methods of `KernelPlan`: `entry`. Defines `KernelPlan`, `KernelEntry`, `AttnPasses` and 1 more.
 //! Split out of `qsa_prompt_attention` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Arguments, Context, DeviceBuffer, DeviceCaps, Error, LaunchGeometry, Module, NativeBatchWorkspace,
+    PoolPresence, PromptAttnKernel, QWEN_SELECTION, QsaAttendedKv, QsaAttentionInputs, QsaPromptAttention,
+    QsaPromptAttentionCompletion, QsaPromptStage, Result, SelectSwitches, Shapes, VARIANT_ENTRIES, checked, combine,
+    guard_grid, select,
+};
 
 /// `kernel` as the module, the entries (guard, attention, output guard) and the dynamic shared bytes it launches.
 pub(super) struct KernelPlan {

@@ -1,8 +1,10 @@
 //! Methods of `Api`: `launch_mmq_original_swiglu`, `load_mmq_resident`, `mmq_resident_function`, `launch_mmq_residen...
 //! Split out of `enabled` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, Error, FunctionHandle, MmqArguments, MmqFixupArguments, MmqOriginalSwigluArguments, MmqQuantArguments,
+    MmqResidentArguments, ModuleHandle, QsaSelectedArguments, Result, c_void, check,
+};
 
 impl Api {
     pub(crate) fn launch_mmq_original_swiglu(

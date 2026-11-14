@@ -1,7 +1,9 @@
 //! The INT8 K/V append proof (STRA-338 size pass: moved out of the test function).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Context, DeviceBuffer, Driver, ImageLayout, KernelShape, Module, NativeBatchWorkspace, PAGE, Rng, addr,
+    expected, f32s, group, i32s, launch, load, upload,
+};
 
 const POS0: usize = 4093;
 const ROWS: usize = 37;

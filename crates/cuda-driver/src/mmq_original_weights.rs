@@ -1,7 +1,7 @@
 //! Actual Original prompt-only whole three-weight upload.
 //! The existing closed triplet producer is retained; this separate constructor
 //! admits the actual additional Original GU formats without changing old APIs.
-use super::*;
+use super::{Context, DeviceBuffer, Error, Layout, MmqFormat, MmqWeights, Result, bytes, combine, release_triplet};
 impl Context<'_> {
     pub fn mmq_original_weight_triplet(&self, formats: [MmqFormat; 3], raw: [&[u8]; 3]) -> Result<[MmqWeights<'_>; 3]> {
         if self.is_poisoned() || self.handle.is_none() {

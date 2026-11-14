@@ -1,8 +1,9 @@
 //! Methods of `HostGemm`: `run`, `poison_output`. Implements `GdnGemm for HostGemm`.
 //! Functions: `bytes_of`, `words_of`, `halves_of`, `f16_bits` and 13 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, EXPERTS, Error, GdnGemm, GdnStream, GemmShape, HostGemm, Q8_0_BLOCK, Result, combine,
+};
 
 // ---------------------------------------------------------------- host numerics helpers
 pub(super) fn bytes_of(values: &[f32]) -> Vec<u8> {

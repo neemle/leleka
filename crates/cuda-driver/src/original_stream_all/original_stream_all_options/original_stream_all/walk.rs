@@ -1,8 +1,10 @@
 //! The shared walk of the global expert stream (`consume_layer` and its grouped form), split out by STRA-338 size pass
 //! 2.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Entry, Error, ORIGINAL_MMQ_GROUP, Ordering, OriginalGpuStream, OriginalStreamAll,
+    OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember, Result, abi, thread,
+};
 
 /// What a streamed expert's callback gets: the issued entry, its ring slot, its target blob and the used event.
 pub(crate) struct Streamed<'a> {

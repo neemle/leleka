@@ -4,8 +4,11 @@
 
 #[allow(unused_imports)]
 use super::context::{check_table, reserve_pointers};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedKernel, FixedOperation, NativeWeights, ProjectionKind, ProjectionShape,
+    ProjectionSpec, Result, RoutedColumnsLoan, RoutedDownShape, RoutedFormat, RoutedGateUpQ8, RoutedGroupWorkspace,
+    combine, ffi, projection_ranges, projection_shape,
+};
 
 /// The buffers of one grouped down projection: weights, hidden rows and output, by handle and size.
 struct DownIo {

@@ -1,8 +1,7 @@
 //! The operands of the Q4 batch append, the Q4 gather and the INT8 step append, bundled so that each launch chain
 //! lives in a method of its own.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Call, DeviceBuffer, Experimental, Launch, Paged, Q4_APPEND_BATCH, Q4_GATHER_STEP, Result, STEP_BYTES};
 
 /// The operands of one `kv_append_q4` (prefill) launch pair; `launch` builds the K (`is_v` 0) or V (`is_v` 1) pass.
 pub(super) struct Q4Batch<'a, 'b> {

@@ -1,8 +1,12 @@
 //! Methods of `MtpOriginalInt8`: `planned_device_bytes`, `pinned_host_bytes`, `max_snapshot_payload_bytes`, `max_sna...
 //! Functions: `kv_assets_sealed`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ATTN_ENTRIES, Cell, Context, DeviceBuffer, Error, KV_ENTRIES, MTP_ORIGINAL_PINNED_HOST_BYTES,
+    MTP_ORIGINAL_SNAPSHOT_PAYLOAD_BYTES, MappedOwner, Module, MtpOriginalInt8, MtpOriginalRingResources, Origin, Page,
+    PhysicalRing, RESERVE, Rc, Ref, RefCell, RefMut, Result, Snapshot, TAIL_ENTRIES, checked, combine, layout,
+    zero_bytes,
+};
 
 /// The ring's tail and KV PTX images must be sealed (no placeholder artifact).
 fn kv_assets_sealed() -> Result<()> {

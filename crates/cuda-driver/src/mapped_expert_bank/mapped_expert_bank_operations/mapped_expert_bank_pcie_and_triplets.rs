@@ -1,8 +1,10 @@
 //! Methods of `MappedExpertBank`: `page_locked`, `locked_experts`, `resident_bytes`, `pcie_alias` and 13 more.
 //! Functions: `bank_index`, `expert_role_offset`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, Error, LayerRole, MappedExpertBank, MappedExpertCopyScratch, PendingMappedExpertCopy, Rc,
+    RegisteredBank, ResidentExpertBankSpan, Result, TensorRole, api, combine, range_covered,
+};
 
 /// The bank slot (`layer * 3 + role`) of an expert tensor role.
 fn bank_index(role: TensorRole) -> Result<usize> {

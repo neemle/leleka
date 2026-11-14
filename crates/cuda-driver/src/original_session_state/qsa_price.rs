@@ -1,8 +1,11 @@
 //! Methods of `PoolSizes`: `new`, `select`, `without_key`, `hybrid`. Methods of `KvSizes`: `new`.
 //! Functions: `qsa_price`, `kv_placement`, `tier_off`, `smaller_tier` and 11 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALIGN, Cursor, Error, OriginalSessionGeometry, OriginalSessionKvPolicy, OriginalSessionQsaLayout,
+    OriginalSessionShape, OriginalSessionSpan, PLE_DIM, PLE_HIST, QsaPrice, Result, add, align, mul, product, sum,
+    sum16,
+};
 
 pub(super) fn qsa_price(
     g: OriginalSessionGeometry,

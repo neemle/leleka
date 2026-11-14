@@ -1,8 +1,13 @@
 //! Methods of `Api`: `load`, `stream_create`, `warm_callback_thread`, `warm_callback_thread` and 19 more.
 //! Functions: `symbol`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, Begin, CStr, CopyBatch, CopyH2d, End, Error, EventCall, EventCreate, EventElapsed, EventRecord, GraphCall,
+    GraphStream, Handle, Instantiate, LaunchHostFn, Library, Nodes, Result, StreamCall, StreamCreate, StreamPriority,
+    StreamWait, WriteValue, check,
+};
+#[cfg(target_os = "linux")]
+use super::{callback_warmup_enabled, noop_host_fn};
 
 fn symbol(l: &Library, n: &'static CStr) -> Result<Handle> {
     // SAFETY: live dlopen handle and a NUL-terminated static symbol name.

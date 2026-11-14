@@ -1,8 +1,13 @@
 //! Methods of `OriginalMmqCopySchedule`: `retain_host_metadata_charge`, `ring_slots`, `prompt_stream_active`, `begin...
 //! Split out of `copy_ring` to keep its files under the line limit.
 
+use super::{Context, Error, Events, OriginalGpuStream, OriginalMmqCopySchedule, Rc, Result, combine};
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use super::{StreamEntry, chunk_stream};
+use super::ChunkStream;
+// used only with some cargo features or targets of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::ffi;
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod stream_start;

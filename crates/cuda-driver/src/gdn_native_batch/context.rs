@@ -1,8 +1,11 @@
 //! Methods of `Context`: `gdn_prefill_batch`, `gdn_prefill_batch_for_prompt`.
 //! Methods of `GdnPrefillBatch`: `new`, `new_capacity`, `open`, `load_functions` and 6 more. Functions: `reserved`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Bindings, Command, Context, Error, Functions, GDN_BATCH_MAX_TOKENS, GdnBatchCompletion, GdnBatchPrefix,
+    GdnBatchStage, GdnGemm, GdnPrefillBatch, GdnStream, KERNELS, Kernel, Result, SLOTS, STATUS_BYTES, Step, combine,
+    ffi, linear,
+};
 
 /// An empty vector with room for `capacity` elements, or a typed host-allocation failure.
 fn reserved<T>(capacity: usize) -> Result<Vec<T>> {

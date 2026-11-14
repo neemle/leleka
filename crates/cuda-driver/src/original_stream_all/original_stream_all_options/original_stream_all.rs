@@ -1,8 +1,11 @@
 //! Methods of `OriginalStreamAll`: `issue_inline`, `healthy`, `give_back`, `release_unused` and 5 more.
 //! Implements `Drop for OriginalStreamAll`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Entry, Error, ORIGINAL_MMQ_GROUP, Ordering, OriginalGpuStream, OriginalStreamAll,
+    OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember, Result, abi, combine,
+    thread,
+};
 
 #[path = "original_stream_all/walk.rs"]
 mod walk;

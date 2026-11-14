@@ -1,8 +1,10 @@
 //! Functions: `post_select`.
 //! Split out of `full_round` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, FullCommand, OriginalMtpForwardProgram, Result, SelectionReadback, SelectionSource, SelectionTarget,
+    mtp_select,
+};
 
 pub(super) fn post_select(p: &OriginalMtpForwardProgram<'_>, j: usize) -> Result<Vec<FullCommand>> {
     let mut v = Vec::new();

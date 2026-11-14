@@ -1,8 +1,7 @@
 //! Functions: `q4_k_native_indices_fit`, `q4_k_last_signed_byte_offset`, `bounded_projection_size`, `check_projectio...
 //! Split out of `crate` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DenseFormat, Error, ProjectionKind, ProjectionShape, ProjectionSpec, Q5KShape, Result, ffi, valid_size};
 
 const Q4_K_BLOCK: usize = 256;
 const Q4_K_BLOCK_BYTES: usize = 144;

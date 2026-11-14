@@ -17,7 +17,7 @@
 //! launch and before any D2H, earliest-stage refusal, completion uncertainty poisons the context and leaks the owners.
 //! The route ids/weights reach the host only after a clean complete drain.
 use super::gdn_native_batch::{GdnGemm, GdnNativeFormat, GdnStream, GemmShape, Kernel as DequantKernel};
-use super::*;
+use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 
 /// Most rows of one window (the closed adapters' micro-window bound).
 pub const MOE_BATCH_MAX_TOKENS: usize = 64;

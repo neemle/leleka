@@ -1,8 +1,11 @@
 //! STRA-338 size: the phases of `OriginalVerifyCpuSink::publish_gpu_plan`, extracted in call order.
 
 use super::cpu_sink_publish_gpu_plan::dma_options;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, MAX_PCIE_FETCHES, OriginalExpertCache, OriginalGpuStream, OriginalVerifyGpuPlan, OriginalVerifyPcieSource,
+    PlanEntryShape, PlanLayout, Rc, ResidentExpertBankSpan, Result, encode_plan_block, schedule, span_layer,
+    staging_blobs_per_group,
+};
 
 type PcieSource<'a, 'ctx> = Option<&'a OriginalVerifyPcieSource<'a, 'ctx>>;
 

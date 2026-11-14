@@ -1,7 +1,12 @@
 //! Literal prefill.cpp741..886, Q8_0 branch, on the actual borrowed prompt
 //! region. Register as a PRIVATE child of mtp_original_int8: ring/host backing
 //! never becomes a public address or a fabricated owning DeviceBuffer.
-use super::*;
+use super::{
+    CHUNKS, Context, DeviceBuffer, Error, HOST_OFFSETS, HOST_RUNS, KV_ENTRIES, MTP_ORIGINAL_MAX_CELLS,
+    MTP_ORIGINAL_PINNED_HOST_BYTES, MTP_ORIGINAL_WINDOW, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8,
+    MtpOriginalRingResources, NativeBatchWorkspace, PAGE_BYTES, Page, Pages, Rc, Result, SCRATCH_FLOATS, Snapshot,
+    TAIL_ENTRIES, abi, checked, combine, ring_state, zero_bytes,
+};
 use crate::ffi::BufferHandle;
 use crate::original_prefill_arena::OriginalPromptSpan;
 use crate::{OriginalDeviceResidual, OriginalPromptRows};

@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpFullForward`: `finite_tail`, `q8_tail`, `quant`, `mmvq` and 3 more.
 //! Functions: `second_mlp_entry`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape, NativeHeadDispatch,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, Result, TAIL_FLAGS, fixed_entry,
+    head_dispatch, mmvf_block, push,
+};
 
 impl OriginalMtpFullForward<'_> {
     pub(in super::super) fn finite_tail(&self, v: &mut Vec<FullCommand>, x: u64, n: usize, slot: usize) -> Result<()> {

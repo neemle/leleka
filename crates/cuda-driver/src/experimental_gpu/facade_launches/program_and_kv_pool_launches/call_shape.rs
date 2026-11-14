@@ -1,7 +1,6 @@
 //! Argument groups that the experimental KV launches repeat: the page-shape scalars and runs of null pointers.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Call, KvShape};
 
 impl<'g, 'c> Call<'g, 'c> {
     /// `kv_heads`, `head_dim` and `page_size` of the pool shape, as three i32 scalars.

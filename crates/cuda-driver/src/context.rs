@@ -1,8 +1,10 @@
 //! Methods of `Context`: `poison`, `retain_driver`, `budget_bytes`, `device_ordinal` and 16 more.
 //! Split out of `crate` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, CurrentGuard, DeviceBuffer, Error, FixedOperation, PhantomData, Rc, Result, combine, ffi, valid_size,
+    vector_shape, vram_ledger,
+};
 
 impl Context<'_> {
     /// Private sticky failure primitive shared by native owners.

@@ -1,7 +1,9 @@
 //! STRA-338 size: the phases of `PleBatchQueue::compose`, extracted in command order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Blas, BufferHandle, Command, Error, KernelModule, NativeBatchWorkspace, PleBatchCompletion, PleBatchQueue,
+    PleBf16Mode, PleClosedWeights, Result, ScanExtent, combine, float_staging, push, scan, staging,
+};
 
 /// Device spans, weights and the row count one batch compose shares.
 pub(super) struct BatchPlan {

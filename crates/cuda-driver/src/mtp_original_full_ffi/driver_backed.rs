@@ -3,7 +3,7 @@
 //! Built only with the `cuda-driver` feature on 64-bit Linux and Windows; `mtp_original_full_ffi.rs` declares stub
 //! types for every other build.
 
-use super::*;
+use super::{Arg, Arguments, CStr, Copy2D, Error, LaunchShape, Result, c_void, combine};
 use crate::mtp_dense_kv::original_int8::abi::LaunchDims;
 type Load = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> i32;
 type Function = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> i32;

@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpRetainedPrefix`: `from_scalar`, `native`, `validate_context`, `check_roles` and 1 more.
 //! Methods of `OriginalMtpRetainedFullWeights`: `retain`, `validate_context`, `metadata_bytes`, `head_rows` and 2 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Context, DeviceBuffer, Error, FULL_EXTENTS, FullForwardHead, OriginalMtpNativeEmbedding,
+    OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights, PrefixEmbedding, Rc,
+    Result, TAIL_FLAGS, TailLayout, aligned, checked,
+};
 
 impl<'ctx> OriginalMtpRetainedPrefix<'ctx> {
     pub fn from_scalar(bank: Rc<OriginalMtpRetainedScalarWeights<'ctx>>) -> Result<Self> {

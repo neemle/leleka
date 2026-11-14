@@ -1,8 +1,9 @@
 //! Functions: `admission`, `check_owned`, `admitted_layout`, `buffer_handles` and 1 more.
 //! Split out of `qwen_dispatch` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admission, Asset, Backend, Context, DeviceBuffer, Error, Operation, Result, combine, ffi, qwen_ffi, ranges_layout,
+};
 
 pub(super) fn admission<'asset>(
     context: &Context<'_>,

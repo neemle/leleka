@@ -1,6 +1,9 @@
 //! Child of mtp_original_int8. A skipped Original prompt group advances only
 //! the logical conditioning cursor; it NEVER manufactures materialized KV pages.
-use super::*;
+use super::{
+    Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, MtpInt8Snapshot, MtpOriginalInt8, PAGE_BYTES, Page, Rc, Result,
+    Snapshot, zero_bytes,
+};
 use crate::{OriginalDeviceResidual, OriginalPromptLeaseIdentity};
 /// Genuine ring- and prompt-lease-bound no-work result. The retained physical
 /// snapshot remains unchanged and may be empty even when `logical_end` is large.

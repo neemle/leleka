@@ -1,8 +1,7 @@
 //! Methods of `OriginalMoePromptDevice`: `close_inner`, `is_released`, `retain_poisoned`.
 //! Split out of `original_moe_prompt_device_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, OriginalMoePromptDevice, Result, combine};
 
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {

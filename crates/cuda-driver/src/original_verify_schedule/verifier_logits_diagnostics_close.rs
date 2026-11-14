@@ -1,8 +1,11 @@
 //! Methods of `OriginalVerifier`: `read_logit_rows`, `copy_logits`, `window_logprobs`, `window_logprobs_topk` and 7 ...
 //! Implements `Drop for OriginalVerifier`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Duration, Error, Instant, LogitRows, LogprobReadout, OriginalGpuStream,
+    OriginalNativeHeadGraphResources, OriginalVerifier, OriginalVerifyBank, OriginalVerifyGraphResources, Result,
+    Write, combine, handle, logpos_topk_from_environment, poison, transport, write_window_logprobs, zero,
+};
 
 /// The device range `[offset, offset + bytes)` of the bank's arena.
 fn arena_span(bank: &OriginalVerifyBank<'_>, offset: usize, bytes: usize) -> Result<crate::ffi::BufferHandle> {

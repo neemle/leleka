@@ -3,7 +3,7 @@
 
 #[allow(unused_imports)]
 use super::compose_phases::BatchHost;
-use super::*;
+use super::{NativeBatchWorkspace, PleBatchCompletion, PleBatchQueue, PleBatchSources, PleClosedWeights, Result};
 
 impl<'ctx> PleBatchQueue<'ctx> {
     /// Literal original batch profile, explicit hi-only or hi+low; no automatic

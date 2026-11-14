@@ -1,8 +1,7 @@
 //! Functions: `f32_bytes`, `download`, `failure`, `release_all` and 1 more.
 //! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, DriverResult, Error, KarDecodeError, Result, combine};
 
 pub(super) fn f32_bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()

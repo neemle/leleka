@@ -1,8 +1,9 @@
 //! Functions: `digest`, `read`, `parse_pins`, `read_pinned` and 10 more.
 //! Split out of `mmq_native_resident_gpu_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, Context, DeviceBuffer, MetadataExt, OpenOptions, OpenOptionsExt, Path, PathBuf, Read, Write, finite_f32,
+};
 
 pub(super) fn digest(b: &[u8]) -> String {
     use std::fmt::Write;

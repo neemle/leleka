@@ -1,8 +1,7 @@
 //! Methods of `MappedExpertBank`: `retain_uncertain`, `close`.
 //! Split out of `mapped_expert_bank_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{MappedExpertBank, Result};
 
 impl<'ctx> MappedExpertBank<'ctx> {
     pub(in super::super) fn retain_uncertain(&mut self) {

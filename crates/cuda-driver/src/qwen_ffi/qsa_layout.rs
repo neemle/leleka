@@ -1,8 +1,7 @@
 //! Functions: `qsa_layout`, `check_qsa_value`, `qsa_geometry`, `qsa_plain_geometry` and 5 more. Defines `QsaGeometry`.
 //! Split out of `qwen_ffi` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Layout, Operation, QSA_OPERATIONS, Result};
 
 /// bytes, count, outputs, grid, grid_y and the integer scalar of a QSA launch.
 type QsaGeometry = ([usize; 9], usize, u16, u32, u32, Option<(u32, usize)>);

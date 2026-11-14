@@ -3,7 +3,9 @@
 
 #[allow(unused_imports)]
 use super::ple_apply_phases::ple_commands;
-use super::*;
+use super::{
+    NativeBatchWorkspace, OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, PleClosedWeights, Result,
+};
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
     pub fn apply_ple<'arena, 'loan>(

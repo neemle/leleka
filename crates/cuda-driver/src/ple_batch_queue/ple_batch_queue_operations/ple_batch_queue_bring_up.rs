@@ -1,8 +1,10 @@
 //! Methods of `PleBatchQueue`: `new`, `new_capacity`, `init_resources`, `load_modules` and 9 more.
 //! Functions: `batch_sizes`, `check_required`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Context, DeviceBuffer, ENTRIES, Error, KernelModule, PACK_ENTRIES, PLE_BATCH_QUEUE_BYTES,
+    PleBatchQueue, PleBf16Mode, RESERVE, Result, SIZES, assets, combine,
+};
 
 impl<'ctx> PleBatchQueue<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, mode: PleBf16Mode) -> Result<Self> {

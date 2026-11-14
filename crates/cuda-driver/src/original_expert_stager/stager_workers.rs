@@ -2,8 +2,11 @@
 //! and ring-slot waits, and the host memory probe.
 //! Apart from `original_expert_stager_lifecycle`, which is the owner side.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Active, Arc, AtomicBool, AtomicU8, DeviceBuffer, Error, Flight, JoinHandle, MAX_JOBS, META_CAP, Ordering,
+    OriginalExpertStager, OriginalStagerJob, Read, ResidentExpertBankMember, Result, Shared, Slot, abi, size_of,
+    stream_all, thread,
+};
 
 impl Shared {
     pub(super) fn fail(&self, error: Error) {

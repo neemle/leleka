@@ -1,8 +1,11 @@
 //! Operands of `OriginalMtpScalarPrefill::record_impl` (STRA-338): the call, the staged weights and the addresses of
 //! one group of rows.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpEmbedding,
+    OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalPromptRows, Page, Rc,
+    Result, ScalarCommand,
+};
 
 /// What the caller of `record_impl` supplies besides the buffers.
 pub(in super::super) struct ScalarCall<'a> {

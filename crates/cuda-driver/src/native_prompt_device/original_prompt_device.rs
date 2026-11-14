@@ -1,8 +1,13 @@
 //! Groups the submodules `gr_read_phases`, `inject_phases`, `original_prompt_device_apply_ple` and 8 more.
 //! Split out of `native_prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BufferHandle, C, Context, DeviceBuffer, Error, GR_ENTRIES, GR_PTX, GR_SHA, GrNativeProfile, GrNormRequest,
+    KernelModule, LaunchGeometry, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead,
+    OriginalDeviceNormedResidual, OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, OriginalPromptRows,
+    P, PACK_PTX, PLE_ENTRIES, PLE_PTX, PLE_SHA, PhaseGuards, PleBf16Mode, PleClosedWeights, RESERVE, Result, S,
+    ScanExtent, WeightExtent, bytes, combine, encode, fused_scans, kernel, scan_gr, scan_ple,
+};
 
 mod gr_read_phases;
 mod inject_phases;

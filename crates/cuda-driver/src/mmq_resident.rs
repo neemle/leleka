@@ -1,5 +1,11 @@
 //! Exclusive resident transport. Every proof owns its actual workspace lease.
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FixedOperation, Layout, MmqExperiment, MmqFormat, MmqProfile, MmqWeights,
+    NativeWeights, ProjectionKind, ProjectionSpec, Result, RoutedFormat, bytes, combine, ffi, original_formats_asset,
+    projection_shape,
+};
+#[cfg(test)]
+use super::{Device, DownColumns, Driver, MmqRequest, finite_f32, qwen_ffi};
 #[path = "mmq_native_activation.rs"]
 pub(crate) mod native_activation;
 #[path = "mmq_native_down.rs"]

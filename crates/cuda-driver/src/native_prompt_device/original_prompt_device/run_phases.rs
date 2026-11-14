@@ -1,7 +1,9 @@
 //! STRA-338 size: the phases of `OriginalPromptDevice::run`, extracted in call order.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, C, Error, GR_ENTRIES, KernelModule, NativeBatchWorkspace, OriginalPromptDevice, OriginalPromptRows,
+    PLE_ENTRIES, Result, bytes, combine,
+};
 use crate::CurrentGuard;
 use crate::deferred_status::DeferredStatusCheck;
 use crate::ple_batch_ffi::Blas;

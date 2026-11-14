@@ -1,8 +1,11 @@
 //! Methods of `OriginalQsaPromptDevice`: `close_inner`.
 //! Methods of `OriginalQsaDeviceSelection`: `rows`, `first_position`, `final_index`, `validate` and 3 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CAP, CompletedQsaKvAppend, Context, Error, NativeBatchWorkspace, OriginalDeviceBlock, OriginalQsaDeviceSelection,
+    OriginalQsaPromptDevice, QsaAttendedKv, QsaKvAppendTarget, QsaNativeWeight, QsaPromptAttention,
+    QsaPromptIndexState, Result, arena_span, ffi, native_block,
+};
 
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     pub(super) fn close_inner(&mut self) -> Result<()> {

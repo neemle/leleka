@@ -2,8 +2,10 @@
 //! projection of IQ4_NL / Q2_0 layers is `sm120_moe_down_<T>` (group-strided rows) and the PCIe pass launches
 //! `PCIE_GROUP_ROWS` block rows of the kernels that stride.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, EXPERTS, ExpertGroupSite, ExpertTier, Launch, MoeKnobs, OriginalVerifyExpertFormats, Rows, WINDOW_LAYERS,
+    assert_abi, entries, map, plan_expert_groups, rows, test_geometry,
+};
 use crate::original_verify::down;
 
 fn site(layer: usize, rows: Rows, tier: ExpertTier, down_sub16: bool) -> ExpertGroupSite {

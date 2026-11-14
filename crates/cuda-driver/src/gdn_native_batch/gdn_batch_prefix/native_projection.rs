@@ -1,8 +1,10 @@
 //! Methods of `GdnBatchPrefix`: `tokens`, `ready`, `latch`, `function` and 12 more. Functions: `size_admitted`.
 //! Defines `NativeProjection`, `ProjectionOperands`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Command, DeviceBuffer, Error, F16, F32, GdnBatchPrefix, GdnBatchStage, GdnNativeFormat, GemmShape, Kernel, N,
+    Result, Role, STATUS_BYTES, Step, ffi, linear,
+};
 
 /// The shape of one native projection: the GGUF `format`, the matrix `rows` x `depth` and the byte size of the f32
 /// output.

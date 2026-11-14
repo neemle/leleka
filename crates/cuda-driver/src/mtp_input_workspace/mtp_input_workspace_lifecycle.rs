@@ -2,8 +2,7 @@
 //! the `Command` launch.
 //! Apart from `mtp_input_workspace.rs`, which holds the types and fields.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Command, Context, DeviceBuffer, Error, MtpInputWorkspace, Result, combine, ffi};
 
 impl MtpInputWorkspace<'_> {
     pub(super) fn close_inner(&mut self) -> Result<()> {

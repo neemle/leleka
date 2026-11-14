@@ -1,6 +1,9 @@
 //! Same literal attention on the real selected query/IDs/steps/attn arena.
 use super::attention_kernel_plan_and_passes::{AttnPasses, KernelEntry, admit_budget};
-use super::*;
+use super::{
+    Arguments, Context, Error, LaunchGeometry, Module, NativeBatchWorkspace, QsaPromptAttention, Result,
+    SelectSwitches, checked, combine,
+};
 /// The resident prompt KV one attention pass reads: the transport stage, the mapped journal and the prefix fixing its
 /// extent. They travel together because the attention addresses the pools through all three.
 pub(crate) struct OriginalQsaAttendedKv<'a, 'ctx> {

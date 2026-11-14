@@ -1,8 +1,10 @@
 //! Methods of `Physical`: `validate`, `span`, `ensure_window_assets`, `select_ready` and 15 more.
 //! Implements `Drop for Physical`. Functions: `group_specs`, `reuse_loaded`. Defines `WindowGroup`, `ReadyModule`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, ENTRIES, Error, MappedAllocation, Module, OriginalVerifyLayout, Physical, QSA_ENTRIES,
+    Rc, RefCell, Result, admission, admit, combine, handle, kernels, poison, profile, share_window_modules, transport,
+};
 
 impl Physical<'_> {
     pub(in super::super) fn validate(&self, c: &Context<'_>) -> Result<()> {

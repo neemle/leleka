@@ -1,7 +1,10 @@
 //! The gate/up cases of the borrowed-table proof: the original path first, then the loan.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, LoanProof, MmqFormat, MmqWeights, Report, Result, RoutedColumnsLoan,
+    RoutedFiniteStage, RoutedFormat, RoutedGateUpQ8, RoutedGroupWorkspace, RoutedStageFiniteGuard, check_table,
+    combine, compare, input, raw, read, refuse, upload,
+};
 
 /// The owners of one case besides the inputs, released together after the run.
 #[derive(Default)]

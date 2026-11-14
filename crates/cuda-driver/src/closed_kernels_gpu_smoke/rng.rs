@@ -1,8 +1,7 @@
 //! Methods of `Rng`: `next`, `normal`. Functions: `f16_bits`, `upload`, `download`, `f32s` and 4 more.
 //! Split out of `closed_kernels_gpu_smoke` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ClosedKernels, Context, DeviceBuffer, Program, Rng};
 
 impl Rng {
     pub(super) fn next(&mut self) -> u32 {

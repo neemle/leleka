@@ -2,8 +2,10 @@
 //! Functions: `main_span_index`.
 
 use super::cleanup_fns::{close_mapped, release_state};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Cell, Context, DeviceBuffer, Error, MappedOwner, PAGE_BYTES, PreparedState, Rc, Result, Selected,
+    checked, combine, zero_bytes,
+};
 
 impl<'ctx> Selected<'ctx> {
     pub(in super::super) fn from_prepared(

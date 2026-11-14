@@ -1,8 +1,12 @@
 //! Methods of `OriginalStagerBatch`: `len`, `is_empty`, `issue`, `issue_target` and 3 more.
 //! Methods of `OriginalStagerCompleted`: `into_parts`. Implements `Drop for OriginalStagerBatch`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, FileExpertSourceLease, HEADROOM, LayerRole, Ordering, OriginalExpertStager,
+    OriginalFileExpertBlob, OriginalGpuStream, OriginalStagerBatch, OriginalStagerCompleted, OriginalStagerJob, Result,
+    SOURCE_CAP, Source, abi, size_of, thread,
+};
+use super::available_memory;
 
 impl<'ctx> OriginalStagerBatch<'_, 'ctx> {
     pub fn len(&self) -> usize {

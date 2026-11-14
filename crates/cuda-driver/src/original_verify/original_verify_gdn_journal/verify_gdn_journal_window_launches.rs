@@ -1,8 +1,10 @@
 //! Methods of `OriginalVerifyGdnJournal`: `ple_buffer`, `submit`, `submit_qsa`, `submit_with` and 16 more.
 //! Functions: `launch_commands`, `admit_window_launches`, `window_module`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, Context, DeviceBuffer, Error, Module, OriginalCapture, OriginalVerifyGdnJournal, Rc, Result, chain,
+    check_commands, command, handle, kernels, poison, profile, transport,
+};
 
 impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// The device history image the window rows advance (and the commit graph sets from `hist_snap`): the one buffer

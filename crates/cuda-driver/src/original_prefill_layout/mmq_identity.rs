@@ -1,7 +1,6 @@
 //! Size of the identity row table of the prompt MMQ launches (ledger row U3).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{K, Result, add, mul};
 
 /// Widest column tile of the grouped MMQ launches (ggml `mul_mat_q_switch_J`: J = 8 .. 128 in steps of 8).
 const MMQ_TILE_COLS_MAX: usize = 128;

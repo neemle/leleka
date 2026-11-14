@@ -1,7 +1,7 @@
 //! Methods of `MappedOwner`: `new`, `new_sized`, `new_for_state`, `new_inner` and 9 more.
 //! Implements `Drop for Library`, `Drop for MappedOwner`. Functions: `check`, `host_alloc`.
 
-use super::*;
+use super::{Error, HOST_BYTES, Result};
 use std::ffi::c_void;
 type Alloc = unsafe extern "C" fn(*mut *mut c_void, usize, u32) -> i32;
 type Address = unsafe extern "C" fn(*mut u64, *mut c_void, u32) -> i32;

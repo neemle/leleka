@@ -1,5 +1,5 @@
 //! Child of original_gpu_schedule. No externally fabricated stream receipt.
-use super::*;
+use super::{Error, OriginalGpuGraph, OriginalGpuStream, Rc, Result};
 use crate::{OriginalMtpForwardProgram, OriginalMtpStepOutput};
 impl<'ctx> OriginalGpuGraph<'ctx, OriginalMtpForwardProgram<'ctx>> {
     pub fn mtp_stage_coupled(&mut self, params: crate::SamplerParams, history: &[i32; 4096]) -> Result<()> {

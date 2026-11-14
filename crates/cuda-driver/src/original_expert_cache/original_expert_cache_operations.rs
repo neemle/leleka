@@ -2,8 +2,11 @@
 //! slot fill, open and slots, verify and lend.
 //! One impl split over these files so that each stays under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, MappedExpertBank, OriginalCachePrefix, OriginalExpertCache, OriginalExpertSlots,
+    OriginalPrefillArena, PrefillLayoutOptions, Rc, ResidentExpertBankSpan, Result, RetainedFill, State, TensorRole,
+    api, combine, ffi,
+};
 
 mod original_expert_cache_adaptive_swaps;
 mod original_expert_cache_batched_refill;

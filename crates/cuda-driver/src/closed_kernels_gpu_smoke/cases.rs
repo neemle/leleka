@@ -1,7 +1,9 @@
 //! The cases of the closed-program smokes: one short FlashAttention case and one replayed S-form GEMV golden case.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ClosedKernels, Codebook, Context, DeviceBuffer, FlashStepBuffers, Kernel, Rng, SForm, SGemvBuffers, SGemvDims,
+    download, f16_bits, f32s, flash, json_bytes, json_f32, sg, upload, zero_kv,
+};
 
 const CAPACITY: usize = 256;
 

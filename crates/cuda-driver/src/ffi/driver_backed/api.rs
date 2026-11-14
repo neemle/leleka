@@ -1,8 +1,10 @@
 //! Methods of `Api`: `memory_info`, `mmq_capabilities`, `load_mmq`, `mmq_function` and 9 more.
 //! Split out of `enabled` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, CuDevice, CuResult, Error, FunctionHandle, HeadGreedyArguments, Iq3NativeIntegerArguments, MemGetInfoV2,
+    ModuleHandle, Result, c_int, c_void, check,
+};
 
 impl Api {
     /// The dynamic shared-memory sizes an MMQ kernel may be raised to: a closed list.

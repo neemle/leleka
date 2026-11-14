@@ -1,8 +1,12 @@
 //! Methods of `ResidentJob`: `run_index`.
 //! Methods of `OriginalQsaPromptDevice`: `prepare_resident`, `resident_bounds`, `check_resident_idle`, `admit_budget...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArenaRows, CAP, Context, DeviceBuffer, Error, IndexProgramSpans, NativeBatchWorkspace, OriginalDeviceGrRead,
+    OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaPromptDevice, OriginalQsaPromptWeights,
+    OriginalQsaResidentIndex, OriginalQsaResidentSelection, PrefillPhase, ProjectionSpans, ProjectionWeight,
+    QsaPromptIndexWorkspace, RESERVE, ResidentContinuation, Result, S, arena_span, combine, common, ffi,
+};
 
 /// The spans the resident index program reads and writes for one chunk.
 struct ResidentSpans {

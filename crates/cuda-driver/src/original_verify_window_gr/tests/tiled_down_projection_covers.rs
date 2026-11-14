@@ -3,8 +3,11 @@
 //! assets_are_pinned_and_export_every_named_entry, struct_layout_constants_match_fused_gr_args,
 //! down_chunk_on_big_cards_runs_the_2560_tile_with_all_eight_tokens ....
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ARGS_WORDS, E_DOWN1280, E_DOWN2560, E_NORM, E_SPLIT, E_STAGED, E_UP, Error, GR_FUSED, GR_POST, GrVariant,
+    HcHalf, HcReadPlan, Launch, LayoutMap, MULTI_WORDS, T_WORD, XN_WORD, arena, assets, at, entry_declared, from_card,
+    plan_final_write, plan_hc_read, rows, shared_attributes, sm120, test_geometry, weights, window, words,
+};
 
 #[test]
 fn the_tiled_down_projection_covers_every_row_and_token_with_four_two_token_tile_buffers() {

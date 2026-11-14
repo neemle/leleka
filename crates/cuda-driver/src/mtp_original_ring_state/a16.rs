@@ -1,8 +1,7 @@
 //! Methods of `StateLayout`: `new`, `region_sizes`. Functions: `a16`.
 //! Split out of `ring_state` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, Result, StateLayout};
 
 pub(super) fn a16(n: usize) -> Result<usize> {
     n.checked_add(15).map(|n| n & !15).ok_or(Error::InvalidSize)

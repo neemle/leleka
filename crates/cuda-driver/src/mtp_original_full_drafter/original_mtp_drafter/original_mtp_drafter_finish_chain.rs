@@ -1,8 +1,12 @@
 //! Methods of `OriginalMtpDrafter`: `finish_inner`, `finish_chain`, `fail_if_poisoned`, `finish_first_step` and 10 m...
 //! Functions: `chain_key`. Defines `ChainPlan`, `ChainStepAt`, `ChainGraphs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedOriginalMtpDraft, Context, DraftKvOutcome, Error, InFlightDraft, MTP_ORIGINAL_MAX_CELLS, MtpInt8Snapshot,
+    MtpOriginalInt8, OriginalGpuEvent, OriginalGpuStream, OriginalGraphKey, OriginalGraphRegistry,
+    OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpFullForward, OriginalMtpFullPolicy,
+    OriginalMtpScalarPrefill, OriginalMtpStepOutput, PrefillRows, RecordRun, Result, ScalarDraftKvSources, combine,
+};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// Read back the first graph of the draft `launch_inner` enqueued, run the chain and close the ring mutation:

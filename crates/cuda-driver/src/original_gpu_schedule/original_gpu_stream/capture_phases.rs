@@ -1,7 +1,10 @@
 //! Phases of `OriginalGpuStream::capture_owned`, split out by STRA-338 size pass 2.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CUDA_ERROR_OUT_OF_MEMORY, Cell, Context, Error, Instant, OriginalCapture, OriginalCapturePolicy, OriginalGpuGraph,
+    OriginalGpuStream, OriginalGraphResources, Result, SIDE_STREAMS_WANTED, SideStreams, abi, call, call_unless,
+    capture_timing, combine, drop_side, injected_window_oom, is_graph_out_of_memory, make_side, poison,
+};
 
 impl<'ctx> OriginalGpuStream<'ctx> {
     /// Validates the stream and resources, marks the stream as capturing and builds the (still empty) graph owner.

@@ -1,8 +1,7 @@
 //! Functions: `bytes_of`, `words_of`, `halves_of`, `f16_bits` and 15 more. Defines `Projections`.
 //! Split out of `gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{C, EPS, HISTORY_WORDS, HV, HostInputs, Q8_0_BLOCK, Reference, S, ZV};
 
 // ---------------------------------------------------------------- host numerics helpers
 pub(super) fn bytes_of(values: &[f32]) -> Vec<u8> {

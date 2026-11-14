@@ -1,8 +1,7 @@
 //! Methods of `Rng`: `next`. Functions: `f32_bytes`, `upload`, `h`, `download` and 1 more.
 //! Split out of `gr_gpu_tests` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BufferHandle, Context, DeviceBuffer, KernelArguments, Launch, NativeBatchWorkspace, Rng};
 use crate::ple_batch_ffi::LinearLaunch;
 
 impl Rng {

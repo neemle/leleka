@@ -1,6 +1,9 @@
 //! Actual primary QSA geometry/RoPE borrow for Original MTP. No session or
 //! numerical completion is inferred from geometry; Root authenticates its actor.
-use super::*;
+use super::{
+    BufferHandle, Cell, Context, DeviceBuffer, Error, F, FA, FM, LaunchShape, MTP_ORIGINAL_MAX_CELLS,
+    MTP_ORIGINAL_WINDOW, OriginalCapture, OriginalGraphResources, Rc, Result, checked, combine,
+};
 #[derive(Clone, Copy, Debug)]
 pub struct OriginalMtpSessionPlan {
     max_cells: usize,

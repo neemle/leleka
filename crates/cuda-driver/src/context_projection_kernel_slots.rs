@@ -1,8 +1,10 @@
 //! Methods of `Context`: `matvec_admission`, `kernel_slot`, `kernel_slot_rest`, `fixed_kernel` and 10 more.
 //! Split out of `crate` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, Error, FixedKernel, FixedOperation, FixedPairKernels, MatvecShape, ProjectionKernels,
+    ProjectionKind, Rc, Result, combine, ffi, matvec_allocations, matvec_shape,
+};
 
 impl Context<'_> {
     pub(super) fn matvec_admission(

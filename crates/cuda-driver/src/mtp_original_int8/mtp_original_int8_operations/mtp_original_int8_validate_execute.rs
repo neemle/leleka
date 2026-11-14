@@ -1,8 +1,11 @@
 //! Methods of `MtpOriginalInt8`: `validate`, `provided`, `validate_pool`, `reject_earlier_overlap` and 12 more.
 //! Split out of `mtp_original_int8_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Arguments, Command, DeviceBuffer, Error, LaunchDims, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_PINNED_HOST_BYTES,
+    Module, MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, PAGE_BYTES, Pages, Rc, Result, STATUS_WORDS,
+    Snapshot, abi, checked, combine, snapshot_memo,
+};
 use abi::LaunchShape;
 
 impl<'ctx> MtpOriginalInt8<'ctx> {

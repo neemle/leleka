@@ -1,8 +1,7 @@
 //! Methods of `Launch`: `new`. Methods of `Context`: `original_sampler`. Functions: `asset`.
 //! Split out of `original_sampler` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ASSET_PIN, Arg, Command, Context, Launch, OriginalSampler, Result};
 
 pub(super) fn asset() -> Option<&'static [u8]> {
     crate::sealed_ptx::pinned(concat!(include_str!("../original_sampler.ptx"), "\0").as_bytes(), ASSET_PIN)

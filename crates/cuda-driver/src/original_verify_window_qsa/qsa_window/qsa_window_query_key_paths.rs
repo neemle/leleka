@@ -1,8 +1,11 @@
 //! Methods of `QsaWindow`: `new`, `span`, `rows`, `rms` and 12 more. Functions: `append_launch`.
 //! Split out of `qsa_window` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, ArenaMap, Bf16GemvExtents, DECODE_POSTOPS, EPS, Error, KV_APPEND, Launch, LaunchExtent, OriginalVerifyGeometry,
+    OriginalVerifyQsaKvBinding, OriginalVerifyQsaPolicy, PAGE_SIZE, QsaLayerAddrs, QsaRope, QsaWindow, Result, RopeAbi,
+    RopeRows, Rows, SPLIT, Span, StridedRows, declared_i32, grid_u32, plan_bf16_gemv, rope_abi,
+};
 
 impl<'a> QsaWindow<'a> {
     pub fn new(

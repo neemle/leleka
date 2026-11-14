@@ -2,8 +2,10 @@
 //! `Context::native_parity`.
 //! Apart from `native_parity_operations`, which holds the expert enqueue and the diagnostics.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, BenchResult, CString, Cell, Command, Context, DeviceBuffer, ENTRIES, NativeParity, RefCell, State, first,
+    message,
+};
 
 impl<'ctx> State<'ctx> {
     pub(super) fn healthy(&self) -> BenchResult<()> {

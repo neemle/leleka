@@ -1,8 +1,10 @@
 //! Methods of `KvShape`: `real`, `as_qsa`, `base`, `check_q4` and 8 more. Methods of `Context`: `unload_experimental`.
 //! Functions: `fwht_grid`, `fwht_bytes`, `q4_step_grid`, `q4_batch_grid` and 12 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, ExperimentalError, Grid, KvShape, MAX_GRID_YZ, QsaShapes, Result, cvec, grid_x, grid_yz, invalid, keyless,
+    kv_q8, q4_0,
+};
 
 impl KvShape {
     pub const fn real() -> Self {

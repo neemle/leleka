@@ -1,8 +1,11 @@
 //! Methods of `MtpInt8OwnerId`: `same_owner`. Methods of `Pages`: `empty`, `from_vec`, `with_tail`, `len` and 2 more.
 //! Implements `Clone for MtpOriginalRingResources`. Functions: `snapshot_memo`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedMtpAttention, CompletedMtpKvReplay, Context, DeviceBuffer, Error, MtpInt8OwnerId, MtpInt8Snapshot,
+    MtpOriginalMixed, MtpOriginalQuery, MtpOriginalRingResources, Origin, PAGES_PER_CHUNK, Page, Pages, PhysicalRing,
+    Rc, Result, Snapshot, checked, rows_range,
+};
 
 impl MtpInt8OwnerId {
     pub fn same_owner(&self, other: &Self) -> bool {

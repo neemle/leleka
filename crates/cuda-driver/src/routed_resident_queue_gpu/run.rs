@@ -1,8 +1,7 @@
 //! Functions: `run`.
 //! Split out of `gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CHARGE, CaseSpec, Context, Error, Report, Result, RoutedFormat, RoutedResidentQueue, case, combine};
 
 pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report> {
     let mut queue = Some(context.routed_resident_queue()?);

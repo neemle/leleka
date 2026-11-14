@@ -1,8 +1,9 @@
 //! Methods of `DeviceBuffer`: `len`, `is_empty`, `staging`, `copy_from` and 12 more.
 //! Implements `Drop for DeviceBuffer`. Functions: `chain_selects_mtp`, `chain_selects_mtp`, `set_chain_down_override`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, Error, Result, combine, compute_drain, vram_ledger};
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use super::original_verify;
 
 impl DeviceBuffer<'_> {
     pub fn len(&self) -> usize {

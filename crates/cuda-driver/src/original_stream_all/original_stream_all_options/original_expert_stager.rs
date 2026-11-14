@@ -3,7 +3,10 @@
 
 #[allow(unused_imports)]
 use super::stream_phases::{arm_scope, finish_scope, open_scope, start_or_cleanup};
-use super::*;
+use super::{
+    Error, OriginalExpertStager, OriginalPromptRows, OriginalStreamAll, OriginalStreamAllCompleted,
+    OriginalStreamAllPass, OriginalStreamPair, Result,
+};
 
 impl<'ctx> OriginalExpertStager<'ctx> {
     /// Scope guarantees join/drain even on panic. No callback can extract the

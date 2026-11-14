@@ -1,8 +1,10 @@
 //! Functions: `numeric_case`, `run`, `run_cases`, `upload_corpus` and 5 more.
 //! Split out of `gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, MtpInputRefusal, MtpInputWorkspace, Numeric, Report, Result, STAGES, TOTAL, bytes,
+    combine, finite_case, inputs, original, queue, raw, refuse, upload,
+};
 
 pub(super) fn numeric_case(
     workspace: &mut MtpInputWorkspace<'_>,

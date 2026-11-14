@@ -1,6 +1,9 @@
 //! Same whole PLE operators in one completed, ordered finite-checked queue.
 //! Completion owns real final readbacks; it has no session/row/history authority.
-use super::*;
+use super::{
+    Admission, Arguments, Context, DeviceBuffer, Error, Operation, Result, admission, combine, ffi, qwen_ffi,
+    registered,
+};
 
 const SIZES: [usize; 14] =
     [10240, 40960, 368640, 40960, 10240, 40960, 40960, 16, 40960, 40960, 40960, 368640, 40960, 40];

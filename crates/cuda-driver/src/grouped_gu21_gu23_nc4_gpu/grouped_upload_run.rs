@@ -1,8 +1,10 @@
 //! Methods of `GuRig`: `new`, `finish`. Methods of `ScalarBuffers`: `new`, `release`, `column`, `down_columns`.
 //! Functions: `upload`, `read`, `gu_weights`, `down_weights` and 7 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Comparison, Context, DeviceBuffer, DownColumns, ProjectionKind, ProjectionSpec, Result, RoutedFormat,
+    RoutedGateUpQ8,
+};
 
 pub(super) fn upload<'a>(context: &'a Context<'_>, bytes: &[u8]) -> Result<DeviceBuffer<'a>> {
     let mut buffer = context.allocate(bytes.len())?;

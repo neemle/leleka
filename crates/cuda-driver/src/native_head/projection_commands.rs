@@ -1,8 +1,10 @@
 //! Functions: `projection_commands`, `admit_projection`, `quant_command`, `head_command`. Defines `ProjectionBuffers`.
 //! Split out of `native_head` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, DeviceBuffer, Error, HeadOwned, Result, address, admit, cmd, disjoint, dispatch,
+    native_head_row_bytes,
+};
 
 pub(super) fn projection_commands(
     head: &HeadOwned<'_>,

@@ -1,8 +1,10 @@
 //! Functions: `check_clean`, `check_down_reads_h`, `check_dequantized_scratch`, `check_mixed_images` and 5 more.
 //! Split out of `gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Captured, EXPERTS, Error, FF, Fixture, HostGemm, MoeRouteBatch, N, Result, SELECTED, Window, bf_bits, bf_value,
+    close, f16_bits, f16_value, halves_of, mismatch, q8_0, read, sigm, words_of,
+};
 
 pub(super) fn check_clean(
     f: &Fixture<'_>,

@@ -1,8 +1,7 @@
 //! Methods of `OriginalPromptDevice`: `close_inner`. Functions: `poison_on_error`, `close_module`, `release_owner`.
 //! Split out of `original_prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Error, KernelModule, OriginalPromptDevice, Result, combine};
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {

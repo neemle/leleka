@@ -1,8 +1,7 @@
 //! Methods of `MoePrefillBatch`: `close_inner`, `retire_buffer`, `retire_module`.
 //! Implements `Drop for MoePrefillBatch`. Functions: `words`, `check_slot_map`, `staging`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, Error, MOE_BATCH_MAX_TOKENS, MoePrefillBatch, Result, SELECTED, combine, ffi};
 
 pub(super) fn words<T>(bytes: &[u8], decode: fn([u8; 4]) -> T) -> Result<Box<[T]>> {
     let mut values = Vec::new();

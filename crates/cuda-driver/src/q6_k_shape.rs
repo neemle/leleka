@@ -1,8 +1,7 @@
 //! Functions: `q6_k_shape`, `q6_abi_extents`, `q6_checked_bytes`, `q6_grids` and 4 more.
 //! Split out of `crate` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MatvecShape, Q6KShape, Result, ffi, valid_size};
 
 pub(super) fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
     let (rows_abi, columns_abi) = q6_abi_extents(rows, columns)?;

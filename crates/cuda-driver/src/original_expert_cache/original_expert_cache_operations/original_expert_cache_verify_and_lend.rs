@@ -2,8 +2,10 @@
 //! Split out of `original_expert_cache_methods` to keep its files under the line limit.
 
 use super::original_expert_cache_open_and_slots::span_layer;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, MappedExpertBank, OriginalCachePrefix, OriginalExpertCache, OriginalPrefillArena, PrefillLayoutOptions,
+    ResidentExpertBankSpan, Result, State, combine, ffi,
+};
 
 impl<'ctx> OriginalExpertCache<'ctx> {
     /// Actual startup byte audit against the same retained source. Neither

@@ -5,8 +5,12 @@
 //!
 //! Only checks that are neighbours in the list are grouped, so no check moves across another command.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Arguments, Context, Error, F, FA, FM, FullCommand, LaunchShape, Module, Rc, Result, ScalarCommand, combine,
+    symbols,
+};
+#[cfg(test)]
+use super::TAIL_ENTRIES;
 use leleka_cuda_model::draft_check_batch::{self as batch, Check, CheckKind, THREADS};
 
 /// Placeholder asset of a batched check in both command lists (the real module tables are far shorter).

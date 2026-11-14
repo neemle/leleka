@@ -1,7 +1,10 @@
 //! The streamed-vs-resident attention proof (STRA-338 size pass: moved out of the test function).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, CAP, CHUNK, Context, DeviceBuffer, Driver, HD, HEADS, KernelShape, MappedAllocation, Module,
+    NativeBatchWorkspace, PAGE, PoolAddresses, Resolver, Rng, SelectedRows, addr, f16_from_f32, f32s, i32s, launch,
+    load, selection, upload,
+};
 use crate::OriginalQsaResidentTransport;
 use std::collections::BTreeSet;
 

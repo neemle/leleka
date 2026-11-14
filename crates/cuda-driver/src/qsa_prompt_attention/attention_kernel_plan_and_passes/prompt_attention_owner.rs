@@ -1,8 +1,12 @@
 //! Methods of `QsaPromptAttention`: `new`, `new_capacity`, `with_module`, `allocate_buffers` and 13 more.
 //! Split out of `attention_kernel_plan_and_passes` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arguments, Context, DeviceBuffer, DeviceCaps, Error, KernelEntry, LaunchGeometry, Module, NativeBatchWorkspace,
+    PoolPresence, PromptAttnKernel, QWEN_SELECTION, QsaAttendedKv, QsaAttentionInputs, QsaPromptAttention,
+    QsaPromptAttentionCompletion, Result, SelectSwitches, Shapes, VARIANT_ENTRIES, admit_budget, checked, combine,
+    select,
+};
 
 impl<'ctx> QsaPromptAttention<'ctx> {
     pub(in super::super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {

@@ -1,9 +1,6 @@
 //! Items of the parent module.
 //! CHAIN_ASSET, DAILY_ASSET, DAILY_CHUNK, DAILY_MERGE_V2, CHAIN_QSA_CHUNK, CHAIN_QSA_MERGE_N ....
 
-#[allow(unused_imports)]
-use super::*;
-
 /// Index of the chain module in `ASSETS` (absent from the loaded modules unless `LELEKA_CHAIN` selects `mtp` or
 /// `head`).
 pub(in super::super) const CHAIN_ASSET: usize = 21;

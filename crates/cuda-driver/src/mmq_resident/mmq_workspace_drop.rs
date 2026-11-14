@@ -1,8 +1,11 @@
 //! Methods of `MmqChunkActivation`: `gather_gate_up`, `gather_group`, `upload_gather_ids`, `gather_handles`.
 //! Methods of `MmqGroupActivation`: `admits`, `gate_up`, `project_swiglu`, `swiglu_hidden` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHUNK, DOWN, DOWN_Q8, DeviceBuffer, DownCopyHandles, Error, FiniteMmqOutput, FixedOperation, GATE, GROUP, HIDDEN,
+    IDS, Layout, MmqChunkActivation, MmqFormat, MmqGroupActivation, MmqHidden, MmqWeights, MmqWorkspace,
+    ProjectionSlots, QueuedCommand, Result, UP, combine, commands, ffi,
+};
 
 impl Drop for MmqWorkspace<'_> {
     fn drop(&mut self) {

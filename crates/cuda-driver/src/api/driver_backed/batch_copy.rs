@@ -1,6 +1,6 @@
 //! The optional batch-copy entry of `AsyncApi` (the lent-slot refill's `LELEKA_REFILL_BATCH`): resolved only when the
 //! driver exports both symbols; a missing one leaves the per-copy path.
-use super::*;
+use super::{AsyncApi, Error, Event, Library, Result, Stream, c_int, c_uint, c_void, check};
 use crate::refill_batch_copy::BatchCall;
 
 /// `cuMemcpyBatchAsync_v2` (CUDA 12.8+/13, the form without `failIdx`): dsts, srcs, sizes, count, attrs, attrsIdxs,

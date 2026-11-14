@@ -4,8 +4,7 @@
 
 use super::super::gdn_fused::{AbUnrolledStep, FusedGdnBuffers, FusedGdnStep, GateSource, GdnGateOperands, RowSpan};
 use super::verify_gdn_journal_stage_and_commit::StageOperands;
-#[allow(unused_imports)]
-use super::*;
+use super::{EPS, Error, OriginalCapture, OriginalGraphResources, OriginalVerifyGdnJournal, Result, admit};
 
 impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// One launch for the conv, the gates (computed inside unless `gates` says they are joined) and the recurrence of

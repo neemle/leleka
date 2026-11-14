@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpFullForward`: `plan`, `validate_plan`, `slot`, `slots` and 11 more. Defines `PlanBufs`.
 //! `plan` records the commands of one draft step in the order of the former single function; the attention block is ...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHUNKS, DraftKvPolicy, Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, Result, SCRATCH_FLOATS, daily_mtp, fixed_entry, push, symbols,
+    validate_scalar_prefix,
+};
 
 /// The scratch addresses the attention block shares.
 struct PlanBufs {

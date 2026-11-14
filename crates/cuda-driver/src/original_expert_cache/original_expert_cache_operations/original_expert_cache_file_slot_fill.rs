@@ -1,8 +1,10 @@
 //! Methods of `OriginalExpertCache`: `fill_file_slot_queued`, `check_file_queue`, `digest_conflict`, `owner_mismatch...
 //! Split out of `original_expert_cache_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, MappedExpertBank, OriginalExpertCache, Rc, ResidentExpertBankSpan, Result, RetainedFill, State, api,
+    combine, ffi,
+};
 
 impl<'ctx> OriginalExpertCache<'ctx> {
     /// Original contiguous G/U/D startup/refill: one actual H2D on the default

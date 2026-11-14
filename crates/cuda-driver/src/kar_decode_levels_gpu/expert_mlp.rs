@@ -1,7 +1,9 @@
 //! Moved out of kar_decode_levels.rs by the STRA-338 size pass: the single-token routed expert FFN.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admitted, BLOCK_THREADS, Context, DeviceBuffer, ExpertShape, KarDecodeError, KarDecodeLevels, KarMatrix, Launch,
+    MultiplyOperands, Result, STATUS_BYTES, check_status, download, f32_bytes, finite_f32, release_all,
+};
 
 /// Byte sizes of the reused scratch of one expert FFN.
 #[derive(Clone, Copy)]

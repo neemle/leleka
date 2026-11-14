@@ -1,8 +1,10 @@
 //! Methods of `Operation`: `has_epsilon`.
 //! Methods of `Asset`: `validate`, `identity_admitted`, `receipt_complete`, `validate_with_memo`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Asset, Error, GDN_RECEIPT, GR_RECEIPT, H, HC, Layout, MOE_RECEIPT, N, OnceLock, Operation, PLE_RECEIPT, PTX_PROOFS,
+    PtxProof, QSA_ATTENTION_RECEIPT, QSA_GATE_RECEIPT, QSA_NATIVE_RECEIPT, QSA_SELECT_RECEIPT, Result, sha256,
+};
 
 impl Operation {
     pub(in super::super) fn has_epsilon(self) -> bool {

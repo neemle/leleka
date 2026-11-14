@@ -1,8 +1,10 @@
 //! STRA-338 size: the phases of `QsaPromptIndexWorkspace::run`, extracted without reordering any call.
 
 use super::run_launches::{push_norm_rope, push_scan};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Arguments, CAP, Error, IndexProgramSpans, Launch, NativeBatchWorkspace, QsaChunkRows, QsaIndexPrior,
+    QsaPromptIndexWorkspace, Result, encode, ffi,
+};
 use crate::ple_batch_ffi::Blas;
 
 pub(super) type Commands = Vec<(Launch, Arguments)>;

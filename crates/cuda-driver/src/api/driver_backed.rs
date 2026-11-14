@@ -3,7 +3,7 @@
 //! Built only with the `cuda-driver` feature on 64-bit Linux and Windows; `api.rs` declares stub types for every other
 //! build.
 
-use super::*;
+use super::{Error, Event, MappedCopyArguments, Result, Stream};
 use libc::{c_int, c_uint, c_void};
 type Create = unsafe extern "C" fn(*mut *mut c_void, c_uint) -> c_int;
 type Destroy = unsafe extern "C" fn(*mut c_void) -> c_int;

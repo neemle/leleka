@@ -2,8 +2,13 @@
 //! Methods of `Context`: `original_qsa_resident_prompt_device`.
 
 use super::original_qsa_prompt_device::lap;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    B, Context, Error, KernelArguments, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead,
+    OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaMappedAppend, OriginalQsaMappedJournal,
+    OriginalQsaMappedPrefix, OriginalQsaPromptDevice, OriginalQsaPromptWeights, OriginalQsaResidentAppendTarget,
+    OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection, ProjectionSpans, ProjectionWeight, QsaNativePacking,
+    QsaNativeWeight, ResidentContinuation, Result, S, arena_span, combine, common, ffi, native_block, sizes,
+};
 use crate::ple_batch_ffi::LinearLaunch;
 use crate::qsa_prompt_attention::OriginalQsaAttendedKv;
 

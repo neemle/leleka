@@ -1,6 +1,8 @@
 //! Closed complete finite checks for genuine grouped routed stage outputs.
 //! Reuses the pinned integer exponent scan; performs no floating-point arithmetic.
-use super::*;
+use super::{Context, DeviceBuffer, Error, Rc, Result, combine, ffi};
+#[cfg(test)]
+use super::Driver;
 
 const STATUS_BYTES: usize = 4;
 

@@ -5,8 +5,10 @@ use super::super::super::sm120::{DEFAULT_ON_HEAD_CHAIN_BATCH, Sm120Switches};
 use super::head_chain::{
     E_FINAL_WRITE_ROWS, E_HEAD_NORM_ROWS, E_HEAD_PRE_FINAL_ROWS, HEAD_CHAIN, assets as head_chain_assets,
 };
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, AssetSpec, GR_NORM, GR_POST, GrConfig, GrVariant, HeadAddrs, Launch, Rows, arena, entry_declared, from_card,
+    plan_final_write, plan_head_mix, rows, sm120, test_geometry, window,
+};
 
 const MIXED_BASE: u64 = 0x9999_0000;
 const HEAD: HeadAddrs = HeadAddrs { norm: 0xA000, down: 0xB000, up: 0xC000 };

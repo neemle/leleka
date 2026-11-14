@@ -1,7 +1,12 @@
 //! Live Original index image. Only actual checkpoint copies and accepted-key
 //! replay create prefix authority; a final image cannot be relabelled earlier.
 use super::resident_transfer::Transfer;
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, NativeBatchWorkspace, QsaPromptIndexWorkspace, RESERVE, Result, combine, ffi, sizes,
+};
+// used only with some cargo features or targets of this crate
+#[allow(unused_imports)]
+use super::{DeviceRef, OriginalQsaMappedAppend, OriginalQsaMappedJournal};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},

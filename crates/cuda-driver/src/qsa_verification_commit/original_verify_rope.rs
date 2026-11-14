@@ -1,8 +1,7 @@
 //! Methods of `OriginalVerifyRope`: `validate`, `validate_scalars`. Functions: `validate_angles`, `whole`, `overlaps`.
 //! Split out of `verification_commit` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, DeviceRef, Error, OriginalVerifyRope, Result};
 
 impl OriginalVerifyRope<'_> {
     pub(super) fn validate(&self, c: &Context<'_>, capacity: usize) -> Result<()> {

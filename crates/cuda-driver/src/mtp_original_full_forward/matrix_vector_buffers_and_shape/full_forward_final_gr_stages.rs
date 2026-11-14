@@ -1,8 +1,10 @@
 //! Methods of `OriginalMtpFullForward`: `gr_weight`, `final_gr`, `final_gr_native`, `final_gr_native_tail` and 4 more.
 //! Split out of `matrix_vector_buffers_and_shape` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape, OriginalMtpFullForward,
+    OriginalMtpFullPolicy, Result, push,
+};
 
 impl OriginalMtpFullForward<'_> {
     /// Device address of retained weight role `i`.

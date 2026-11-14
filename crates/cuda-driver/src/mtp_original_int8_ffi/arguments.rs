@@ -1,8 +1,7 @@
 //! Methods of `Arguments`: `metadata_bytes`, `new`. Methods of `Module`: `load`, `launch`, `copy`, `close`.
 //! Split out of `abi` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arg, Arguments, Error, Result, c_void};
 
 impl Arguments {
     pub(crate) fn metadata_bytes(&self) -> usize {

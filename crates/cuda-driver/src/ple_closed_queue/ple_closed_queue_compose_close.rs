@@ -3,7 +3,9 @@
 
 #[allow(unused_imports)]
 use super::compose_phases::ComposeHost;
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, PleClosedCompletion, PleClosedQueue, PleClosedWeights, Result, combine, ffi,
+};
 
 impl<'ctx> PleClosedQueue<'ctx> {
     /// All actual weights are borrowed through the completed drain. No source,

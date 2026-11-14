@@ -1,7 +1,9 @@
 //! The sealed PTX image and the C entry name of a fixed operation, one exhaustive match per group of operations.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    COMMON_QUANTIZER_PTX, Error, FIXED_PTX, FixedOperation, MATVEC_PTX, Q5_K_PTX, Q6_K_PTX, Result, projection_entry,
+    projection_ptx,
+};
 
 /// The sealed PTX image of a fixed operation.
 pub(super) fn fixed_ptx(operation: FixedOperation) -> Result<&'static [u8]> {

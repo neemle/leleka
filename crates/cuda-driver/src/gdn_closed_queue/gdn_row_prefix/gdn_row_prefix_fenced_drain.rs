@@ -1,8 +1,10 @@
 //! Methods of `GdnRowPrefix`: `drain`, `drain_buffers`, `decoded_refusal`, `fenced` and 2 more.
 //! Functions: `fetched_history`, `history_words`. Defines `Fenced`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Drained, Error, GdnQueueStage, GdnRowPrefix, HISTORY_BYTES, Result, SLOTS, STATUS_BYTES, combine, decode_statuses,
+    ffi, staging,
+};
 
 impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     pub(in super::super) fn drain(mut self, fetch: bool) -> Result<Drained> {

@@ -1,8 +1,7 @@
 //! Methods of `QsaPromptAttentionCompletion`: `rows`, `with_output`, `into_values`.
 //! Implements `Drop for QsaPromptAttention`. Functions: `guard_grid`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, Error, QsaPromptAttention, QsaPromptAttentionCompletion, Result};
 
 impl Drop for QsaPromptAttention<'_> {
     fn drop(&mut self) {

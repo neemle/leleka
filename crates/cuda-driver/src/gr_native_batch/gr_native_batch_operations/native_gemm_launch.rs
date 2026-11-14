@@ -1,8 +1,10 @@
 //! Methods of `GrNativeBatch`: `prompt_device_bytes`, `new`, `new_bounded`, `check_new_inputs` and 15 more.
 //! Defines `GemmRoles`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, BYTES, Blas, Context, DeviceBuffer, ENTRIES, Error, GrNativeBatch, GrNativeProfile, KernelArguments,
+    KernelModule, PTX, RESERVE, Result, combine, encode, ffi,
+};
 use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};
 
 /// The buffer slots, weight and `n` x `k` shape of one Original GEMM.

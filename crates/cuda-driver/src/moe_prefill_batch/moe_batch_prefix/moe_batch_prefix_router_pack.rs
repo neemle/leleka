@@ -1,8 +1,10 @@
 //! Methods of `MoeBatchPrefix`: `tokens`, `ready`, `latch`, `moe_function` and 13 more.
 //! Functions: `bind_size_admitted`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Command, DeviceBuffer, EXPERTS, Error, F16, F32, GemmShape, MoeBatchPrefix, MoeBatchStage, MoeKernel, N, Result,
+    Role, SELECTED, STATUS_BYTES, Step, ffi, linear,
+};
 
 impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
     pub fn tokens(&self) -> usize {

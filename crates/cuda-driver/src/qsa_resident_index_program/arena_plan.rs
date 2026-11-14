@@ -1,8 +1,7 @@
 //! Launch plan of `run_resident_arena` (STRA-338): the program is recorded here in the order of the former single
 //! function; the submission and the checks stay in `qsa_prompt_index_workspace.rs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{A, Arguments, CAP, Error, Launch, QsaPromptIndexWorkspace, Result, ffi, max_blocks};
 
 /// A launch of `qsa_late.cu`: (position in `commands` it runs before, grid, entry, block, arguments).
 pub(super) type LateLaunch = (usize, u32, usize, u32, crate::ple_batch_ffi::KernelArguments);

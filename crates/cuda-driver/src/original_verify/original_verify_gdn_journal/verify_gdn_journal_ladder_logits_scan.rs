@@ -1,8 +1,11 @@
 //! Methods of `OriginalVerifyGdnJournal`: `capture_ladder`, `capture_ple_snapshot`, `validate_completed_logits`, `lo...
 //! Methods of `OriginalVerifyResources`: `new`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, Context, DeviceBuffer, Error, OriginalCapture, OriginalGraphResources, OriginalVerifyBank,
+    OriginalVerifyGdnJournal, OriginalVerifyGeometry, OriginalVerifyGraphResources, OriginalVerifyResources, Rc,
+    Result, admit, combine, command, finite_verdict, handle, poison, resources, transport, zero,
+};
 
 impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// Retain the actual PLE history after each chronological row, before its

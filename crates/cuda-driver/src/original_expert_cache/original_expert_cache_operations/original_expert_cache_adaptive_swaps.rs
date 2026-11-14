@@ -2,8 +2,10 @@
 //! Split out of `original_expert_cache_methods` to keep its files under the line limit.
 
 use super::original_expert_cache_open_and_slots::{check_total, span_layer};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, MappedExpertBank, OriginalExpertCache, Rc, ResidentExpertBankSpan, Result, RetainedFill, State, api,
+    combine, ffi,
+};
 
 impl<'ctx> OriginalExpertCache<'ctx> {
     /// `cudaEventRecord(adapt_ev, adapt_stream)` after a batch of swaps; nothing to do without swaps.

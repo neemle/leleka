@@ -1,6 +1,10 @@
 //! Literal cached MtpDrafter prefill graph scheduling. All kernel ABI arguments
 //! and real physical input/scratch/weight owners survive capture and replay.
-use super::*;
+use super::{
+    BufferHandle, Error, GraphResources, Module, MtpOriginalInt8, NativeBatchWorkspace, OriginalGraphKey,
+    OriginalMtpRetainedScalarWeights, OriginalMtpScalarPrefill, OriginalPromptRows, Rc, Result, SCALAR_FLAGS,
+    ScalarCommand, combine, zero_bytes,
+};
 
 /// One group of prompt rows handed to the stream: its rows and cells, and the kernel and copy commands that run for it.
 pub(super) struct GroupSubmission<'a> {

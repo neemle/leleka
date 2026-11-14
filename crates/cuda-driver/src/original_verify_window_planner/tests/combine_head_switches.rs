@@ -2,8 +2,7 @@
 //! literal one, each switch alone changes only its own launches, and the launch counts fall as the design note says.
 
 use super::super::super::combine_head::{CombineHeadKernels, E_COMBINE_VEC4};
-#[allow(unused_imports)]
-use super::*;
+use super::{PlanOps, Planner, WindowPolicy, geometry_and_fake, record, record_window, section, sm120, test_geometry};
 
 const OFF: CombineHeadKernels = CombineHeadKernels { combine_vec4: false, head_mix_multi: false };
 const VEC4: CombineHeadKernels = CombineHeadKernels { combine_vec4: true, head_mix_multi: false };

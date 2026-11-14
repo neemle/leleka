@@ -1,7 +1,6 @@
 //! The PLE span carve of the prompt arena, split out by STRA-338 size pass 2.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, OriginalPleSpan, Result};
 
 const PLE_SHAPES: [(OriginalPleSpan, usize, usize); 7] = [
     (OriginalPleSpan::Key, 10240, 4),

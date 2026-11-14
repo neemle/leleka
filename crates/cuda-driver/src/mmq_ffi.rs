@@ -1,5 +1,5 @@
 //! Closed ABI storage for immutable upstream MMQ entries; owned through sync.
-use super::*;
+use super::BufferHandle;
 use crate::mmq::Layout;
 use std::ffi::c_void;
 #[repr(C)]

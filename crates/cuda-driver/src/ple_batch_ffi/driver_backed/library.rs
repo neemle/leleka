@@ -1,8 +1,7 @@
 //! Methods of `Library`: `open`. Implements `Drop for Library`. Functions: `check`.
 //! Split out of `enabled` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CStr, Error, Library, Result, c_int};
 
 impl Library {
     pub(super) fn open(name: &'static CStr) -> Result<Self> {

@@ -1,7 +1,9 @@
 //! The whole-program case list of the MoE prefill smoke, split out of the test entry by STRA-338.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Captured, Cell, Context, HostGemm, MOE_BATCH_MAX_TOKENS, MoeBatchStage, MoePrefillBatch, Poison, RefCell, Result,
+    SLOT_BYTES, STATUS_BYTES, Window, mismatch, run_case,
+};
 
 pub(super) fn run_program_cases(context: &Context<'_>) -> Result<()> {
     let mut batch = context.moe_prefill_batch()?;

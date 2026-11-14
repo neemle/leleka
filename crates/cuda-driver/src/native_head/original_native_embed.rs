@@ -1,8 +1,11 @@
 //! Methods of `OriginalNativeEmbed`: `validate_context`, `kind`, `bytes`, `is_mapped` and 6 more.
 //! Methods of `NativeEmbedFlight`: `wait`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, Context, DeviceBuffer, Error, NativeEmbedFlight, OriginalCapture, OriginalGpuStream,
+    OriginalNativeEmbed, OriginalNativeEmbedRows, Rc, RefCell, Result, address, admission, admit, cmd, combine,
+    disjoint, resources, transport,
+};
 
 impl<'ctx> OriginalNativeEmbed<'ctx> {
     pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {

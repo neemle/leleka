@@ -1,8 +1,7 @@
 //! Methods of `Context`: `mmq_experiment`.
 //! Functions: `artifacts_valid`, `asset`, `original_formats_asset`, `bytes` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, Error, MmqExperiment, ORIGINAL_FORMATS_FIXUP_PIN, ORIGINAL_FORMATS_MUL_PIN, Result};
 
 const EXPECTED_MUL: [u8; 32] = [
     0x5a, 0x56, 0xd8, 0xeb, 0x66, 0xf1, 0xf9, 0x8e, 0x3c, 0xb3, 0xab, 0x75, 0x18, 0x1e, 0x0f, 0x26, 0x3e, 0x4d, 0x51,

@@ -2,8 +2,10 @@
 //! and its `Drop`.
 //! Apart from `stager_workers`, which is the worker side.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DeviceBuffer, Error, Flight, MAX_JOBS, Ordering, OriginalExpertStager, OriginalGpuStream, OriginalStagerBatch,
+    OriginalStagerCompleted, OriginalStagerJob, Result, Shared, Source, combine,
+};
 
 impl<'ctx> OriginalExpertStager<'ctx> {
     pub fn host_charge_bytes(&self) -> usize {

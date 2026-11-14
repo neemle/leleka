@@ -2,8 +2,10 @@
 //! pieces and pinning.
 //! One impl split over these files so that each stays under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DeviceBuffer, Error, LayerRole, MappedExpertBank, MappedExpertCopyScratch, PAGE, PendingMappedExpertCopy,
+    Rc, RegisteredBank, ResidentExpertBankSpan, Result, TensorRole, api, combine, range_covered, size_of,
+};
 
 mod mapped_expert_bank_close;
 mod mapped_expert_bank_pcie_and_triplets;

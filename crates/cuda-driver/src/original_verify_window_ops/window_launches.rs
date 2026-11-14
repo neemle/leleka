@@ -2,8 +2,10 @@
 //! offsets, the journal and submit.
 //! Apart from `window_ops_kernels_and_pcie_plan.rs`, which implements the `WindowOps` kernels.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Command, Error, Launch, OriginalVerifyGdnJournal, OriginalVerifyGeometry, OriginalVerifyWindowOps, PlanLayout,
+    Planner, Projection, Result, Rows, command, gdn_index, handle,
+};
 
 impl<'ctx> OriginalVerifyWindowOps<'_, '_, 'ctx> {
     /// SIDE_MIXER (upstream `STRATA_SIDE_MIXER=2`, GDN part): the GDN gates and the gate projection run on side

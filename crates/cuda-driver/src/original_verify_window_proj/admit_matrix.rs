@@ -1,8 +1,11 @@
 //! Methods of `OriginalVerifyProjBinding`: `new`, `gdn_addrs`, `qsa_addrs`, `assets`. Functions: `admit_matrix`.
 //! Split out of `proj` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AssetSpec, Context, Error, GdnProjectionAddrs, HEAD_IQ, HEAD_NATIVE, NativeWeight, OriginalVerifyGdnProjections,
+    OriginalVerifyGeometry, OriginalVerifyNativeMatrix, OriginalVerifyProjBinding, OriginalVerifyQsaProjections,
+    QsaProjectionAddrs, Result, is_iq_kind, native_matrix_bytes,
+};
 
 pub(super) fn admit_matrix(
     context: &Context<'_>,

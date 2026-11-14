@@ -2,8 +2,10 @@
 //! Implements `Drop for Placement`, `Drop for OriginalQsaResidentIndex`. Defines `Placement`.
 
 use super::original_qsa_resident_index::poison_unless_host_allocation;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CHECKPOINT_BYTES, Cell, Coverage, DeviceBuffer, Error, NativeBatchWorkspace, OriginalQsaIndexCheckpoint,
+    OriginalQsaResidentIndex, QsaPromptIndexWorkspace, Rc, Result, Saved, combine, sizes,
+};
 
 /// The resident image swapped into a prompt-index workspace for the length of a run; dropping it swaps both back.
 struct Placement<'a, 'ctx> {

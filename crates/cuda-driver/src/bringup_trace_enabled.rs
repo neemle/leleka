@@ -1,8 +1,9 @@
 //! Methods of `PromptSyncTrace`: `enter`. Methods of `Driver`: `load`, `version`, `device`.
 //! Implements `Drop for PromptSyncTrace`, `Drop for RoutedGateUpQ8`. Functions: `combine`, `valid_size`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, Device, Driver, Error, PoisonCell, PromptSyncTrace, Rc, Result, RoutedGateUpQ8, ffi, qwen_dispatch,
+};
 
 impl PromptSyncTrace {
     pub fn enter() -> Self {

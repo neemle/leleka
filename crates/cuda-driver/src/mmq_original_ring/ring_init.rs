@@ -1,8 +1,11 @@
 //! Construction phases of `Ring::new`, split out by STRA-338 (size). Every phase keeps the original statement
 //! order and error handling; `Ring::init` runs them in the order the former closure ran them.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    COMMAND_CAP, Context, DeviceBuffer, Error, FORMATS, GroupArena, HostStage, Job, MmqFormat, OriginalEventKind,
+    OriginalMmqCopySchedule, Rc, ResidentExpertBankSpan, Result, Ring, Slot, Source, TMP, TensorRole, ffi, host_stage,
+    kind,
+};
 
 /// Layer-wide numbers every construction phase needs.
 pub(in super::super) struct RingPlan {

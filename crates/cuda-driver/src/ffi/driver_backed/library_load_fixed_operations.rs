@@ -1,8 +1,14 @@
 //! Methods of `Api`: `launch_qwen`, `load`, `resolve`, `load_q6_batch_preview` and 4 more.
 //! Functions: `is_projection_family`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, COMMON_QUANTIZER_PTX, ContextCreateV2, ContextDestroyV2, ContextPopCurrentV2, ContextPushCurrentV2,
+    ContextSynchronize, DeviceGet, DriverGetVersion, Error, FIXED_PTX, FixedOperation, FunctionHandle, Init,
+    LaunchKernel, Library, MATVEC_PTX, MemAllocV2, MemFreeV2, MemcpyDtoDV2, MemcpyDtoHV2, MemcpyHtoDV2, MemsetD8V2,
+    ModuleGetFunction, ModuleHandle, ModuleLoadData, ModuleUnload, Q5_K_PTX, Q6_K_PTX, Q6ProjectionArguments,
+    Q8QuantizeArguments, Result, StreamSynchronizeRaw, c_void, check, projection_entry, projection_ptx,
+    validate_projection_ptx,
+};
 
 mod fixed_selectors;
 use fixed_selectors::{fixed_entry, fixed_ptx};

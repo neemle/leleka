@@ -1,8 +1,7 @@
 //! Tests of tests by topic (moved out of the test file by STRA-338):
 //! sealed_assets_match_their_pins_and_export_every_entry.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ExperimentalError, Program, PtxPin, admit, admit_ptx, qwen_ffi};
 
 fn assert_pin_is_the_sealed_ptx(program: Program) {
     use crate::sealed_ptx::test_support::{assert_nvcc_13_2_86, assert_real_sm120_ptx};

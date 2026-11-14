@@ -1,8 +1,13 @@
 //! Methods of `OriginalMtpPrefill`: `record`, `record_call`, `admit`, `fallback_for` and 16 more.
 //! Functions: `weight_refs`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Admit, AppendBlock, Block, BufferHandle, Call, CompletedDraftKv, DeviceBuffer, DraftKvFallback, DraftKvOutcome,
+    DraftKvPolicy, DraftKvSources, Error, HOST_OFFSETS, MTP_ORIGINAL_MAX_CELLS, MtpInt8Snapshot, MtpOriginalInt8,
+    NativeBatchWorkspace, OriginalDeviceResidual, OriginalMtpPrefill, OriginalMtpPrefillWeights, OriginalPromptRows,
+    OriginalPromptSpan, PAGE_BYTES, Page, PageRuns, Pages, PrefillRows, Rc, RecordRun, Region, Result, Snapshot, Stage,
+    Staged, WEIGHT_EXTENTS, WIDTHS, zero_bytes,
+};
 
 /// The weights in the order of `WEIGHT_EXTENTS`.
 fn weight_refs<'a, 'c>(w: &OriginalMtpPrefillWeights<'a, 'c>) -> [&'a DeviceBuffer<'c>; 10] {

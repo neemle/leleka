@@ -1,8 +1,11 @@
 //! Methods of `NativeParity`: `new`, `idle`, `expert`, `old_kernels` and 9 more.
 //! Functions: `expert_head_args`, `old_iq_mmvq`, `scratch_slots`, `gate_up_args` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Api, Arg, BenchResult, Cell, Command, Context, DeviceBuffer, H, Layout, NT, NativeParity, NativeParityExpert, Rc,
+    RefCell, State, address, bytes_f32, bytes_i32, command, down_entry, first, floats, gu_entry, layout, message, read,
+    sealed_ptx, split,
+};
 
 impl<'ctx> NativeParity<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>) -> BenchResult<Self> {

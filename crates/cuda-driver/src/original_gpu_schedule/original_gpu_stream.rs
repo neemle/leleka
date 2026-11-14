@@ -1,8 +1,12 @@
 //! Methods of `OriginalGpuStream`: `validate_context`, `is_failed`, `priority`, `query` and 9 more.
 //! Split out of `original_gpu_schedule` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CUDA_ERROR_OUT_OF_MEMORY, Cell, Context, Error, Instant, OriginalCapture, OriginalCapturePolicy, OriginalGpuGraph,
+    OriginalGpuStream, OriginalGraphResources, OriginalStreamDrained, Rc, Result, SIDE_STREAMS_WANTED, SideStreams,
+    abi, call, call_unless, capture_timing, combine, drop_side, injected_window_oom, is_graph_out_of_memory, make_side,
+    poison, transport,
+};
 
 mod capture_phases;
 

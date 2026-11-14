@@ -1,8 +1,10 @@
 //! Methods of `OriginalVerifier`: `record_literal_window`, `record_all`.
 //! Functions: `resolve_cluster_topk`, `resolve_sm120_switches`, `pcie_role_bytes`, `graph_oom_at`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyWindowOps, OriginalVerifyWindowResources,
+    Result, WINDOW_LAYERS, WindowPolicy, combine_head, ffn, gdn_fused, gr, qsa, record_window, sm120,
+};
 
 impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
     /// Record the T-token window graph for `t` (split windows use two groups).

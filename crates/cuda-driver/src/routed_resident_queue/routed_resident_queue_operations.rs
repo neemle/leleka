@@ -4,7 +4,10 @@
 
 #[allow(unused_imports)]
 use super::compose_phases::{ComposeHostBuffers, compose_operations, zeroed_staging};
-use super::*;
+use super::{
+    DeviceBuffer, Error, Q8, Rc, Result, RoutedGateUpQ8, RoutedResidentCompletion, RoutedResidentOutputs,
+    RoutedResidentQueue, RoutedResidentWeights, STATUS, TABLE, combine, ffi,
+};
 
 impl<'ctx> RoutedResidentQueue<'ctx> {
     pub fn allocated_bytes(&self) -> usize {

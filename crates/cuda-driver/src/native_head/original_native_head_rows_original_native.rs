@@ -1,8 +1,10 @@
 //! Methods of `NativeHeadProjectionFlight`: `wait`.
 //! Implements `OriginalNativeHeadGraphResources for OriginalNativeHeadRows`, `Drop for NativeHeadProjectionFlight`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    NativeHeadProjectionFlight, OriginalNativeHeadGraphResources, OriginalNativeHeadRows, Result, iq_asset,
+    native_asset, sampler_asset,
+};
 
 impl<'ctx> OriginalNativeHeadGraphResources<'ctx> for OriginalNativeHeadRows<'ctx> {
     fn native_head_rows(&self) -> Result<&OriginalNativeHeadRows<'ctx>> {

@@ -1,8 +1,10 @@
 //! Methods of `Stream`: `bump`, `validate`, `run`, `close` and 1 more.
 //! Methods of `Context`: `original_default_gpu_stream`, `original_gpu_stream`, `original_gpu_event`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CUDA_ERROR_OUT_OF_MEMORY, Cell, Context, Error, OriginalCapturePolicy, OriginalEventKind, OriginalGpuEvent,
+    OriginalGpuStream, OriginalStreamKind, Rc, Result, Stream, abi, combine,
+};
 
 pub(super) fn transport(e: &Error) -> bool {
     match e {

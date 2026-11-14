@@ -1,8 +1,12 @@
 //! Methods of `QsaPromptKv`: `new`, `init_resources`, `map_host`, `empty_snapshot` and 16 more.
 //! Functions: `check_host_memory`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CompletedQsaKvAppend, Context, DeviceBuffer, Error, MappedAllocation, NativeBatchWorkspace, Origin, PAGE,
+    PoolAddresses, Pools, QsaKvInputs, QsaKvOwnerId, QsaKvSnapshot, QsaPromptKv, QsaPromptStage, RESERVE, Rc, Resolver,
+    Result, SelectedRows, Snapshot, StagedAppend, admit, checked, combine, geometry, offsets, resident_runs,
+    stage_runs,
+};
 
 impl<'ctx> QsaPromptKv<'ctx> {
     pub(in super::super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {

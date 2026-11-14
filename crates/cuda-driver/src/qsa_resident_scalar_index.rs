@@ -1,6 +1,10 @@
 //! Literal T1 native append/FP32 decode scores over the actual live index.
 //! Host scalar projection inputs are genuine inputs, never prior-state images.
-use super::*;
+use super::{
+    ArenaRows, CAP, Context, DECODE_POSTOPS, DeviceBuffer, Error, INDEX, IndexProgramSpans, Module,
+    NativeBatchWorkspace, OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, POSTOPS,
+    QsaPromptIndexWorkspace, RESERVE, ResidentContinuation, Result, SELECT, combine, encode, ffi, max_blocks, sizes,
+};
 type Outputs<'ctx> = [Option<DeviceBuffer<'ctx>>; 5];
 pub struct OriginalQsaResidentScalarIndex<'ctx> {
     workspace: QsaPromptIndexWorkspace<'ctx>,

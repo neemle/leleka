@@ -2,7 +2,11 @@
 
 #[allow(unused_imports)]
 use super::fill_workers::{run_fill_workers, straddling_cut};
-use super::*;
+use super::{
+    Context, EXPERTS, Error, GIB, LAYERS, META_CAP, N, NONE, OriginalExpertCache, OriginalFileExpertSource,
+    OriginalResidentOptions, Result, SOURCE_CAP, abi, combine, key, size_of, thread, vec_filled,
+};
+use super::available_memory;
 use crate::CurrentGuard;
 
 type Primary = Vec<(i32, i32, usize)>;

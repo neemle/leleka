@@ -1,8 +1,7 @@
 //! Functions: `available_memory`, `text`, `value`, `meminfo_available` and 6 more.
 //! Split out of `original_file_expert_source` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Result};
 
 #[cfg(unix)]
 use std::path::{Path, PathBuf};

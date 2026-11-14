@@ -1,7 +1,11 @@
 //! Closed actual persistent MMQ bank producer for the global Original issuer.
 //! Raw Stage members are read only by gather; copied group storage is then the
 //! sole weight source. Every owned command/status survives the provided stream.
-use super::*;
+use super::{
+    BOUNDS, Context, D, DeviceBuffer, Error, FORMATS, GU, H, HQ, IDENTITY, MmqFormat, OriginalGroupBank,
+    OriginalMmqLayer, OriginalStreamAllLayer, ProjectSlots, ProjectSpec, ROW_IDS, Result, TMP, WD, WG, X, XQ, combine,
+    ffi, layout,
+};
 use crate::ffi::original_enqueue::{Api, Command};
 use crate::original_expert_stager::{
     OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember,

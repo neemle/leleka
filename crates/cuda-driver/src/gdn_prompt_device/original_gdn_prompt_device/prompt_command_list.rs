@@ -1,8 +1,10 @@
 //! Command list of `OriginalGdnPromptDevice::produce` (STRA-338): the kernels, GEMMs and prefill-stage launches of one
 //! run, recorded in the order of the former single function. Nothing is submitted here.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, C, Context, DeviceCommand, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage, GdnNativeFormat, HV, Handles,
+    Kernel, KernelArguments, N, OriginalGdnPromptDevice, Result, SCRATCH, SLOTS, STATUS_BYTES, ZV, ffi, linear,
+};
 use crate::gdn_prefill_tc as tc;
 
 /// The commands of one run under construction.

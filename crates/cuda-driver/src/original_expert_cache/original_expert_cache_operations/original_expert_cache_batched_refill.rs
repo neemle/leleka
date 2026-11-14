@@ -1,8 +1,9 @@
 //! The lent-slot refill with batched copies (`LELEKA_REFILL_BATCH`, EXPERIMENTAL, off by default): the same pieces as
 //! `fill_slot_queued_on`, slot by slot and role by role, handed to `cuMemcpyBatchAsync_v2` in calls of a few hundred
 //! copies inside one context entry. The bytes, destinations and source order are those of the per-copy path.
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, MappedExpertBank, OriginalExpertCache, Rc, ResidentExpertBankSpan, Result, RetainedFill, State, api, combine,
+};
 use crate::RefillBatchReport;
 use crate::refill_batch_copy::{HostCopy, issue_copies, per_copy};
 

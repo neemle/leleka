@@ -1,8 +1,7 @@
 //! Implements `Drop for Library`. Functions: `check`, `raise_after_copies`, `noop_host_fn`, `callback_warmup_enabled`.
 //! Split out of `platform` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, Library, Raise, Result, c_void};
 
 impl Drop for Library {
     fn drop(&mut self) {

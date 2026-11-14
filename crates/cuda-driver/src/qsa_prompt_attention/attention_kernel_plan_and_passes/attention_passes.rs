@@ -1,8 +1,11 @@
 //! Methods of `QsaPromptAttention`: `attend_kernel`, `ensure_plan`, `validate_stage`, `output_address` and 10 more.
 //! Methods of `KernelPlan`: `of`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Arguments, AttnPasses, DeviceBuffer, Error, KernelPlan, LaunchGeometry, Module, NativeBatchWorkspace,
+    PromptAttnKernel, QsaAttendedKv, QsaAttentionInputs, QsaPromptAttention, QsaPromptAttentionCompletion,
+    QsaPromptStage, Result, Runner, checked, combine, guard_grid, reject_mutual_alias,
+};
 
 impl<'ctx> QsaPromptAttention<'ctx> {
     pub(in super::super) fn attend_kernel<'loan>(

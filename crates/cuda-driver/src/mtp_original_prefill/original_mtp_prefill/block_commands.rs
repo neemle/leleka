@@ -1,8 +1,11 @@
 //! Commands of one block of `OriginalMtpPrefill::record` (STRA-338): the embedding, hidden, GR and K/V phases are
 //! recorded in the order of the former single function, then run; the append kernels follow in `append_block`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, AppendBlock, Block, BufferHandle, Call, Cmd, DraftKvPolicy, EmbeddingKind, Error, GrBufs, HOST_OFFSETS,
+    HOST_RUNS, KernelAt, KernelShape, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpEmbedding, OriginalMtpPrefill,
+    OriginalPromptRows, ProjectionAddresses, ProjectionDims, Result, zero_bytes,
+};
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     /// `Self::kernel` for this program: no dynamic shared memory and `block` threads in x.

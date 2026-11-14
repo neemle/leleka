@@ -21,7 +21,7 @@
 //! completion uncertainty poisons the context and leaks the owners. The candidate state/history reach the host only
 //! after a clean complete drain.
 use super::gdn_native_batch::GdnStream;
-use super::*;
+use super::{Context, DeviceBuffer, Error, Result, combine, ffi};
 
 const C: usize = 10_240;
 const HV: usize = 48;

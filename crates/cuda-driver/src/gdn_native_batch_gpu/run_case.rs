@@ -1,8 +1,11 @@
 //! Functions: `run_case`, `check_case`, `push_program`, `inputs_untouched` and 8 more.
 //! Split out of `gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    C, Captured, Cell, Context, Error, Fixture, GdnBatchPrefix, GdnBatchStage, GdnNativeFormat, GdnPrefillBatch, HV,
+    HostGemm, N, Poison, Projections, RefCell, Reference, Result, ZV, bf_bits, bf_value, bytes_of, close, combine,
+    f16_bits, f16_value, halves_of, mismatch, q8_0, read, reference, words_of,
+};
 
 /// One complete program for `tokens` rows; returns the completion and, when the
 /// program finished clean, the checks against the host reference.

@@ -1,8 +1,11 @@
 //! Methods of `PleBatchCompletion`: `rows`, `numerical_refusal`, `take_row`.
 //! Methods of `PleBatchQueue`: `read_row`, `settle_row`. Functions: `assets`, `check_ptx`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BufferHandle, Context, Error, PACK_PTX, PACK_PTX_BYTES, PACK_PTX_SHA256, PTX, PTX_BYTES, PTX_SHA256,
+    PleBatchCompletion, PleBatchQueue, PleBatchRow, PleBf16Mode, PleClosedRefusal, REFUSALS, Result, combine, decode,
+    float_owner, staging,
+};
 
 pub(super) fn assets() -> Result<[&'static [u8]; 2]> {
     check_ptx(PTX_SHA256, PTX_BYTES, PTX)?;

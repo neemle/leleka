@@ -1,8 +1,7 @@
 //! Functions: `reject_mutual_alias`, `admit_budget`.
 //! Split out of `attention_kernel_plan_and_passes` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Context, DeviceBuffer, Error, Result};
 
 /// No two of the inputs overlap.
 pub(super) fn reject_mutual_alias(inputs: [&DeviceBuffer<'_>; 3]) -> Result<()> {

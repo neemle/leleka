@@ -1,5 +1,7 @@
 //! Fixed lossless byte transport. Runtime, not this driver, authenticates page provenance.
-use super::*;
+use super::{Cell, Context, DeviceBuffer, Error, Rc, Result, combine, ffi};
+#[cfg(test)]
+use super::{Device, Driver};
 use crate::qwen_ffi::{self, Operation};
 
 const CELLS: usize = 2051;

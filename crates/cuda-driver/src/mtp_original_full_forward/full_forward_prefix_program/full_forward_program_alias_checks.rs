@@ -2,8 +2,12 @@
 //! Split out of `full_forward_prefix_program` to keep its files under the line limit.
 
 use super::super::mtp_original_check_batch_program::{CheckBatchModules, merge_prefix, merge_tail};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arg, Arguments, BufferHandle, Context, DeviceBuffer, Error, F, FA, ForwardPrefix, FullCommand, Module,
+    MtpOriginalInt8, OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy,
+    OriginalMtpScalarPrefill, PrefixOwners, Rc, Result, ScalarAddrs, ScalarCommand, ScalarPrefixPlan, TAIL_FLAGS,
+    TailArgs, abi, full_abi, validate_scalar_prefix,
+};
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {
     // Called ONLY at scalar capture preparation, immediately after the genuine

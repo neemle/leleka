@@ -1,8 +1,11 @@
 //! Methods of `OriginalMtpPrefill`: `new`, `sealed_assets`, `open`, `load_modules` and 10 more.
 //! Split out of `original_mtp_prefill` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    A, Args, BufferHandle, Cmd, Context, DeviceBuffer, ENTRIES, Error, FLAG_WORDS, KernelAt, KernelShape, Mod,
+    NativeBatchWorkspace, OriginalMtpPrefill, OriginalPromptRows, OriginalPromptSpan, RESERVE_BYTES, Result, combine,
+    symbols,
+};
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {

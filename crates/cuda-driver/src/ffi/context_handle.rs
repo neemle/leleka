@@ -1,8 +1,10 @@
 //! Methods of `ContextHandle`: `synthetic`.
 //! Methods of `BufferHandle`: `registered_bank_alias`, `checked_subspan`, `qwen_address`, `validate_extent` and 7 more.
 
+use super::{BufferHandle, DenseFormat, Error, ProjectionKind, Result, RoutedFormat};
+// used only with some cargo features or targets of this crate
 #[allow(unused_imports)]
-use super::*;
+use super::ModuleHandle;
 
 #[cfg(all(
     test,

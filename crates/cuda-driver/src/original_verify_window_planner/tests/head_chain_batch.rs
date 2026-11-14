@@ -4,8 +4,7 @@
 
 use super::super::super::combine_head::CombineHeadKernels;
 use super::super::super::gr::head_chain::{E_FINAL_WRITE_ROWS, E_HEAD_NORM_ROWS, E_HEAD_PRE_FINAL_ROWS};
-#[allow(unused_imports)]
-use super::*;
+use super::{GrConfig, PlanOps, Planner, WindowPolicy, geometry_and_fake, record, record_window, sm120, test_geometry};
 
 fn record_batched(cfg: GrConfig, t: usize, groups: usize, multi: bool) -> Vec<String> {
     let (m, fake) = geometry_and_fake(false);

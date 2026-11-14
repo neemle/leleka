@@ -1,8 +1,10 @@
 //! The operands of the INT8 gather and the launch of the KV-stream resolve, bundled so that each launch chain lives
 //! in a method of its own.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Call, DeviceBuffer, Experimental, Launch, Paged, Q8_GATHER_STEP, ResolveDims, ResolveGeometry, Result, STEP_BYTES,
+    STREAM_RESOLVE, StreamDims, StreamMap, experimental, i32_of, i64_of,
+};
 
 /// The operands of one `kv_gather_q8_step` launch.
 pub(super) struct Q8Gather<'a, 'b> {

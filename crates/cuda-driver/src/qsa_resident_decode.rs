@@ -1,6 +1,6 @@
 //! Literal native decode attention over the real resident mapped journal.
 //! No page restore, no host snapshot/image. Full scans and actual clock remain.
-use super::*;
+use super::{DeviceBuffer, Error, NativeBatchWorkspace, QsaAttentionInputs, QsaNativeDecode, Result};
 use crate::qsa_prompt_kv::{OriginalQsaMappedJournal, OriginalQsaMappedPrefix};
 pub struct OriginalQsaResidentDecodeCompletion<'loan, 'ctx> {
     owner: &'loan mut QsaNativeDecode<'ctx>,

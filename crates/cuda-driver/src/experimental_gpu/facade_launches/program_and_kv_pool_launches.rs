@@ -1,7 +1,10 @@
 //! Opening the program, the call builder entry, the FWHT launch and the Q4_0 / INT8 pool append and gather launches.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BatchRows, Call, Context, DeviceBuffer, Error, Experimental, FWHT256, GatherIndex, KvPair, KvShape, Launch, OptIn,
+    PageStep, Paged, Program, Q4_APPEND_BATCH, Q4_APPEND_STEP, Q4_GATHER_STEP, Q8_APPEND_STEP, Q8PoolAppend, Result,
+    STEP_BYTES, experimental, i64_of, invalid,
+};
 
 mod call_shape;
 mod step_operands;
