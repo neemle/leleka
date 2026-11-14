@@ -2,8 +2,7 @@
 //! gate+up region, the activation and the down region.
 
 use super::forward_pass::Pass;
-#[allow(unused_imports)]
-use super::*;
+use super::{Act, Arc, Bias, Layer, MatvecJob, Model, ModelError, SWIGLU_ALPHA, SWIGLU_LIMIT, State, ops};
 
 /// The quantized activation of every token and the experts (with weights) its router picked.
 type Routed = (Vec<Arc<Act>>, Vec<Vec<(usize, f32)>>);

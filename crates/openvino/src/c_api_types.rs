@@ -1,7 +1,6 @@
 //! The C API's element types, raw shapes, status code and the table of entry points.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{c_char, c_void};
 
 /// Element types by their `ov_element_type_e` value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

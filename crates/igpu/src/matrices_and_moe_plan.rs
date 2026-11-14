@@ -1,7 +1,9 @@
 //! Uploading matrices and activations, planning MoE dispatch, and the plain matrix product.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BLOCK, Gpu, GpuActivations, GpuError, GpuMatrix, MXFP4_BYTES, MoePlan, Operands, ProductOutput, Q8_0_BYTES,
+    Recorder, WeightKind, repack_activations, repack_mxfp4, repack_q8_0,
+};
 
 /// The blocks per row of a `rows` x `cols` matrix of `kind` stored in `len` bytes of ggml blocks.
 fn matrix_blocks(kind: WeightKind, rows: usize, cols: usize, len: usize) -> Result<usize, GpuError> {

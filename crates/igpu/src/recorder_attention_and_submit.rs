@@ -1,7 +1,9 @@
 //! RoPE, KV store, attention and submitting the recorded passes.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AttentionBufs, AttentionParams, AttentionShape, Buf, GpuError, KvStoreShape, Quad, Recorder, RopeShape, entry,
+    groups_1d,
+};
 
 impl AttentionParams {
     /// The kernel's uniform block for `shape`.

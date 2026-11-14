@@ -1,7 +1,9 @@
 //! Reading the tensors of a GGUF file into matrices, biases and f32 vectors.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, BLOCK, Gguf, Kind, ModelBytes, ModelError, QMatrix, TensorInfo, TensorType, fake_bits_for, fake_quantize_q8_0,
+    kar_expert_levels_for, kar_levels_for, kar_roundtrip_mxfp4, kar_roundtrip_q8_0,
+};
 
 /// The model file's bytes, shared by every matrix that is read in place.
 pub(super) type SharedBytes = Arc<dyn ModelBytes>;

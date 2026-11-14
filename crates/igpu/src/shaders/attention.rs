@@ -1,9 +1,5 @@
 //! The attention kernel.
 
-#[allow(unused_imports)]
-use super::*;
-
-
 /// Causal attention with a learned sink for `m` tokens at positions `pos0..` over a half-precision cache,
 /// grouped-query: one workgroup per (token, KV head) serves the 8 query heads that share that KV head, so
 /// each key and value block is read once for all 8 (the same blocking the CPU kernels use).

@@ -1,7 +1,6 @@
 //! Devices, model compilation and inference requests.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, CStr, CString, Element, Error, OpenVino, RawDevices, Tensor, c_void, cstring};
 
 /// An OpenVINO core: device discovery and model compilation.
 pub struct Core {

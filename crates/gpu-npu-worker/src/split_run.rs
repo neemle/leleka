@@ -1,7 +1,9 @@
 //! The two threads of a split prefill: the NPU part and the GPU part, run at the same time.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AtomicBool, AtomicU64, Duration, FirstPart, GpuPrefill, Instant, Model, ModelError, NpuPrefill, Ordering,
+    PrefillJob, PrefillSpan, SecondPart,
+};
 
 /// One split prefill: the prompt tokens, where they are cut and what both parts read and write.
 pub(super) struct SplitJob<'a> {

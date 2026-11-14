@@ -1,8 +1,11 @@
 //! One prefill run on the iGPU: the uploaded inputs, the scratch buffers and the layer loop.
 
 use super::prefill_pass::{pack_halves, unpack_halves};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AttentionBufs, AttentionShape, Buf, CombineBufs, Gpu, GpuLayer, GpuMatrix, Instant, KvStoreShape, LayerCache,
+    Model, ModelError, MoePlan, NormBufs, NormShape, Operands, ProductOutput, RopeShape, RouterBufs, SWIGLU_ALPHA,
+    SWIGLU_LIMIT, Scratch, SwigluBufs, SwigluParams, Timings, gpu_error,
+};
 use leleka_gptoss::Config;
 use leleka_igpu::Recorder;
 use std::sync::mpsc::{Receiver, SyncSender};

@@ -1,7 +1,6 @@
 //! The byte source of a model file and the error of loading or running a model.
 
-#[allow(unused_imports)]
-use super::*;
+use super::fmt;
 
 /// The bytes of a model file: a memory mapping, or a buffer in tests.
 pub trait ModelBytes: Send + Sync + 'static {

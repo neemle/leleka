@@ -1,6 +1,6 @@
 //! Replaying a drafting policy over a recorded output, without a model.
 
-use super::*;
+use super::{Drafter, Policy};
 
 /// What [`replay`] counted.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -1,8 +1,5 @@
 //! Per-stage timings of a forward pass.
 
-#[allow(unused_imports)]
-use super::*;
-
 /// Wall time spent in each phase of the forward pass, summed over tokens (diagnostics only).
 /// Region phases include the wait for the slowest participant, so they measure what the thread
 /// pool delivers, not what one core does.

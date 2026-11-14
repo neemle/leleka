@@ -1,7 +1,6 @@
 //! The weight kind and the error of the GPU backend.
 
-#[allow(unused_imports)]
-use super::*;
+use super::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WeightKind {

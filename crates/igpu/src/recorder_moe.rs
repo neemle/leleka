@@ -2,8 +2,10 @@
 
 #[allow(unused_imports)]
 use super::recorder_core::product_dims;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Buf, CombineBufs, GpuActivations, GpuError, GpuMatrix, MoePlan, Operands, ProductOutput, Quad, Recorder,
+    WeightKind, entry, groups_1d,
+};
 
 /// The bindings of the grouped expert product: the shared GEMM ones, then the tiles and the row map.
 fn moe_entries<'a>(

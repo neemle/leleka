@@ -1,7 +1,6 @@
 //! Single-token forward, chunked prefill and prefix reuse.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Model, ModelError, PrefillAccelerator, PrefillOffload, PrefillSpan, Reuse, State};
 
 impl Model {
     /// Run one token at position `pos`, fill `state.logits` and return the greedy next token.

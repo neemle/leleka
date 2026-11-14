@@ -1,7 +1,9 @@
 //! The model value and its construction and small accessors.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Arc, Config, DEFAULT_PREFILL_CHUNK, Dispatch, Gguf, Layer, LayerView, MatrixSpec, MatvecJob, ModelBytes,
+    ModelError, Pool, QMatrix, SharedBytes, State, argmax, dequantize_q8_0_row, f32_tensor, ops, q_tensor,
+};
 
 /// The loaded model: configuration, views of the weights and the thread pool.
 pub struct Model {

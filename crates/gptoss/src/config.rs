@@ -1,7 +1,6 @@
 //! The model configuration read from the GGUF metadata.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Gguf, ModelError, ops};
 
 /// Hyper-parameters read from the GGUF metadata.
 #[derive(Clone, Debug)]

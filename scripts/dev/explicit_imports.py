@@ -27,7 +27,8 @@ from rust_modtree import IDENT, OPAQUE, Crate, _attribute_end, _skip_balanced, c
 # the pair rustsplit leaves, or a plain glob; a glob under another attribute (`#[cfg(test)]`) is not touched
 GLOB_RE = re.compile(r"(?<!\]\n)^(?:#\[allow\(unused_imports\)\]\s*\n)?use super::\*;[ \t]*\n", re.M)
 INTRINSIC = re.compile(
-    r"^(?:_mm|_MM_|__m(?:128|256|512)|_pdep|_pext|_mulx|_tzcnt|_lzcnt|_popcnt|_bzhi|_xgetbv|_rdtsc|_cvt|_addcarry|_blsr|_andn)"
+    r"^(?:_mm|_MM_|_CMP_|_SIDD_|_XCR|__m(?:128|256|512)|__cpuid|CpuidResult|_pdep|_pext|_mulx|_tzcnt|_lzcnt|_popcnt"
+    r"|_bzhi|_bextr|_blsr|_blsi|_blsmsk|_xgetbv|_rdtsc|_cvt|_addcarry|_subborrow|_andn)"
 )
 PAIR_RE = re.compile(r"^#\[allow\(unused_imports\)\]\s*\nuse super::\*;", re.M)
 USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features[^\n]*\n(?:#\[cfg\([^\n]*\)\]\n)?#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\(test\)\]\n)?use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
@@ -60,6 +61,16 @@ def wait_for_gpu_idle(wt):
     while any((git_dir / n).exists() for n in names):
         print("  GPU stretch wanted or running: build paused", flush=True)
         time.sleep(60)
+    if sys.platform == "win32":  # little free RAM on the laptop: give the other builds up to two minutes
+        for _ in range(4):
+            free = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"],
+                capture_output=True, text=True, check=False,
+            ).stdout.strip()
+            if not free.isdigit() or int(free) / 1048576 >= 2.5:
+                break
+            print(f"  free RAM {int(free) / 1048576:.1f} GB < 2.5 GB: waiting", flush=True)
+            time.sleep(30)
 
 
 def run_cargo(wt, args, out_name):
@@ -284,9 +295,15 @@ def new_header(text, stripped, parent_name, is_tests):
 INLINE_ARG = re.compile(r"\{(" + IDENT + r")(?::[^}]*)?\}")
 
 
+KEYWORDS = frozenset(
+    "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut "
+    "pub ref return self Self static struct super trait true type unsafe use where while".split()
+)
+
+
 def tokens_of(stripped, raw=""):
     """Identifiers in the stripped code, plus the `{name}` inline arguments of format strings (blanked in `stripped`)."""
-    return set(re.findall(IDENT, stripped)) | set(INLINE_ARG.findall(raw))
+    return (set(re.findall(IDENT, stripped)) | set(INLINE_ARG.findall(raw))) - KEYWORDS
 
 
 class Plan:
@@ -399,7 +416,13 @@ class Plan:
             tokens[f] |= self.included_tokens(f, set())
         extra = self.extra_requirements()
         req, needs, self.blocked = {}, {}, set()
-        for f in sorted(orig.by_file, key=lambda f: -len(f.parts)):
+        def depth(f):  # the module depth, not the directory depth: `#[path]` puts a child beside its parent
+            mod, n = orig.by_file[f], 0
+            while mod.parent is not None:
+                mod, n = mod.parent, n + 1
+            return n
+
+        for f in sorted(orig.by_file, key=lambda f: -depth(f)):
             mod = orig.by_file[f]
             wanted = set(tokens[f]) | extra.get(f, set()) | self.inherited_macro_idents(mod)
             for child in mod.children.values():

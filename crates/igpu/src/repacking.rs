@@ -1,7 +1,6 @@
 //! Pure functions that repack GGML blocks into the layouts the shaders read.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{MXFP4_BYTES, Q8_0_BYTES};
 
 // ---- repacking (pure functions, tested without a GPU) ----
 

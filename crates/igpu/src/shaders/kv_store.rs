@@ -1,9 +1,5 @@
 //! The kernel that stores keys and values into the cache.
 
-#[allow(unused_imports)]
-use super::*;
-
-
 /// Store `m` rows of `kw` floats into a half-precision cache at positions `pos0..` (two halves per word,
 /// `[position][kw / 2]` words).
 ///

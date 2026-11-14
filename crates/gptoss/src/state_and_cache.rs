@@ -1,7 +1,6 @@
 //! The decoding state with its KV rows, the layer-cache trait, and the prefill accelerator hooks.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Arc, Config, Model, ModelError, Profile, RwLock};
 
 /// Mutable per-sequence state: KV cache and scratch buffers. The cache of each layer sits behind a
 /// read-write lock so the attention region can read it from pool threads; writes happen between regions.

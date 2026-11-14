@@ -1,7 +1,6 @@
 //! The `PrefillAccelerator` hook of the NPU prefill and its column and half-precision helpers.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Dispatch, Model, ModelError, NpuPrefill, PrefillAccelerator, PrefillJob, PrefillSpan, State, half, par};
 
 impl PrefillAccelerator for NpuPrefill {
     fn prefill(

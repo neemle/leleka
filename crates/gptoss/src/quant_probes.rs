@@ -1,7 +1,6 @@
 //! Fake quantization and KAR round-trip probes applied to weights while loading.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BLOCK, MXFP4_BYTES, ModelError, Q8_0_BYTES, f32_to_half_bits, half_to_f32};
 
 /// EXPERIMENTAL, quality probe only: `LELEKA_EXPERIMENTAL_FAKE_BITS=N` re-rounds the attention and output Q8_0
 /// weights to an N-bit symmetric grid per block of 32 (absmax scale in half precision) while keeping them in Q8_0

@@ -1,7 +1,6 @@
 //! The error type of the OpenVINO binding.
 
-#[allow(unused_imports)]
-use super::*;
+use super::fmt;
 
 #[derive(Debug)]
 pub enum Error {

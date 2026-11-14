@@ -1,7 +1,6 @@
 //! Half-precision conversion, Q8_0 row dequantization and argmax.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BLOCK, Q8_0_BYTES};
 
 pub(super) fn f32_to_half_bits(x: f32) -> u16 {
     let bits = x.to_bits();
