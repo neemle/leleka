@@ -1,5 +1,5 @@
-//! Methods of `OriginalStreamAllOptions`: `from_environment`, `eligible`. Methods of `EventBank`: `retire`.
-//! Functions: `issuer_thread`, `issue_all`.
+//! Issuer side of stream-all: options read from STRATA_PREFILL_* settings (minimum rows, issuer thread on/off),
+//! event bank retirement, and the issuer thread that issues every copy job in ascending order.
 
 use super::{
     Arc, Error, EventBank, Issuer, Ordering, OriginalGpuStream, OriginalPromptRows, OriginalStreamAllCompleted,

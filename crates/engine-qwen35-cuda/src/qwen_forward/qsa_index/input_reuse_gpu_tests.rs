@@ -1,6 +1,9 @@
 //! New QSA current-source lease parity; synthetic component, never ModelBinding.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::*;
+use super::{
+    BindingIdentity, Context, DeviceBuffer, Error, QsaInputLease, QsaInputScratch, QsaMatrixKind, QsaMatrixLayout,
+    QsaMatrixRole, allocate, dispatch_projection, download, input_scratch, project_input_numeric, upload,
+};
 use crate::qwen_forward::gdn::LeaseClaim;
 use input_scratch::INPUT_BYTES;
 use leleka_cuda_driver::Driver;

@@ -1,5 +1,5 @@
-//! Methods of `Selected`: `from_prepared`, `provides`, `span`, `locate` and 10 more. Implements `Drop for Selected`.
-//! Functions: `main_span_index`.
+//! Selected, the chosen state of the ring: the prepared state paired with the shared main-bank spans, with span lookup,
+//! alias and overlap checks, page reads, transfer and close.
 
 use super::cleanup_fns::{close_mapped, release_state};
 use super::{

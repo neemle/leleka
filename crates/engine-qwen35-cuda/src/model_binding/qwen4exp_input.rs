@@ -147,12 +147,6 @@ pub(crate) use native_output::NativeOutputRole;
 
 mod binding_identity_and_input_binding_error;
 mod model_binding;
-#[allow(unused_imports)]
-use model_binding::bind_expert_counts;
 mod validate_ple_descriptor;
-#[allow(unused_imports)]
-use validate_ple_descriptor::bind_layer;
-#[allow(unused_imports)]
 use validate_ple_descriptor::bind_layers;
-#[allow(unused_imports)]
 use validate_ple_descriptor::validate_ple_descriptor;

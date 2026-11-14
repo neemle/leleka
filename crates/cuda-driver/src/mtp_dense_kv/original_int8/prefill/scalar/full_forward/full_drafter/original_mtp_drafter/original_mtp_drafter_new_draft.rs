@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpDrafter`: `new`, `unregistered`, `validate_context`, `metadata_bytes` and 3 more.
-//! Split out of `original_mtp_drafter` to keep its files under the line limit.
+//! Construction and validation of OriginalMtpDrafter from a full forward plus a scalar prefill, and the blocking
+//! draft and draft_first entry points that launch and finish a draft in one call.
 
 use super::{
     AcceptedWindow, CompletedOriginalMtpDraft, Context, DraftRoundRequest, DraftSampling, DraftTarget, Error,

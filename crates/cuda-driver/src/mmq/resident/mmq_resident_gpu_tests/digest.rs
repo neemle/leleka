@@ -1,5 +1,5 @@
-//! Methods of `Receipt`: `load`, `check_pinned_contents`, `read`.
-//! Functions: `digest`, `hex`, `read_regular`, `parse_manifest` and 14 more.
+//! Receipt loader of the resident MMQ GPU tests: reads the pinned fixture manifest, checks its headers, file list and
+//! sha256 pins (incl. pinned contents), and offers the digest, JSON field and finite/compare helpers the cases use.
 
 use super::{
     BTreeMap, CASE_FILES, Component, Context, DeviceBuffer, MetadataExt, MmqFormat, OpenOptions, OpenOptionsExt, Path,

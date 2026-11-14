@@ -1,5 +1,5 @@
-//! Methods of `Context`: `mtp_gr_attention_down`, `mtp_gr_attention_up`, `mtp_gr_mlp_down`, `mtp_gr_mlp_up` and 11 m...
-//! Split out of `context` to keep its files under the line limit.
+//! Context entry points for the fixed MTP kernels: GR attention/MLP down and up passes, scaled quantization,
+//! S2 expert tiles and full banks, SwiGLU, embedding and hidden norms, broadcast. No caller geometry is exposed.
 
 use super::fixed_operands::{
     MtpGrMlpOutputs, MtpGrMlpResidual, MtpGrProducts, MtpGrWeights, MtpQuantizedInput, MtpS2SelectedExpert,

@@ -1,5 +1,5 @@
-//! Methods of `OriginalMmqCopySchedule`: `retain_host_metadata_charge`, `ring_slots`, `prompt_stream_active`, `begin...
-//! Split out of `copy_ring` to keep its files under the line limit.
+//! Public control of the OriginalMmqCopySchedule: begin and end the prompt-chunk expert stream, metadata byte
+//! accounting, context validation, and the ordered close of host stage, events and streams after a failure.
 
 use super::{
     ChunkStream, Context, Error, Events, OriginalGpuStream, OriginalMmqCopySchedule, Rc, Result, StreamEntry,

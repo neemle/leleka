@@ -1,5 +1,5 @@
-//! Methods of `Command`: `launch`. Implements `Drop for RoutedResidentQueue`. Functions: `gu_operation`, `scan`.
-//! Split out of `routed_resident_queue` to keep its files under the line limit.
+//! Drop of the routed resident queue, the mapping of a gate/up format to its grouped kernel, the finite scan command,
+//! and the launch of each queued command kind through the driver.
 
 use super::{Command, Context, Error, FixedOperation, Result, RoutedFormat, RoutedResidentQueue, ffi};
 

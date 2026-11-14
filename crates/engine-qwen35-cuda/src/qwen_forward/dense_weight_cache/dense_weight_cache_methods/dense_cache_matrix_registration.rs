@@ -1,5 +1,5 @@
-//! Methods of `DenseWeightCache`: `add`, `add_f32`, `add_bf16`, `add_gr` and 13 more. Defines `ExpectedPleMatrix`.
-//! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
+//! Registration of dense matrices (raw, F32, BF16, GR roles, the retained PLE matrices) into the cache with byte and
+//! finite checks, plus binding validation and the router, GR, PLE and native batch scratch loans.
 
 use super::{
     Context, DenseWeightCache, DeviceRef, Error, GrBatchInjectWorkspace, GrResident, GrRole, GrScratch, ModelBinding,

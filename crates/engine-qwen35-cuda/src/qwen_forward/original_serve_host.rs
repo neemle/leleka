@@ -39,9 +39,9 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
-    AcceptedWindow, Context, DeviceBuffer, NativeHeadSelection, OriginalGpuEvent, OriginalMtpFullPolicy,
-    OriginalNativeHeadGraphResources, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal,
-    OriginalVerifyWindow, OriginalVerifyWindowResult, SamplerParams, SamplerPath,
+    AcceptedWindow, Context, DeviceBuffer, OriginalGpuEvent, OriginalMtpFullPolicy, OriginalNativeHeadGraphResources,
+    OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal, OriginalVerifyWindowResult,
+    SamplerParams, SamplerPath,
 };
 use std::rc::Rc;
 
@@ -117,13 +117,9 @@ pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx> {
 mod tests;
 
 mod request_sampling;
-#[allow(unused_imports)]
 use request_sampling::adapt_defer;
-#[allow(unused_imports)]
 use request_sampling::operator_line;
-#[allow(unused_imports)]
-use request_sampling::serial_publish;
 mod ple_on_chain;
 mod run_window_steps;
-use run_window_steps::{report_window, run_pool_group};
+use run_window_steps::report_window;
 mod original_serve_host_native_serve_host;

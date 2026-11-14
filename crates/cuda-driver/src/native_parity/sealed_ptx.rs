@@ -1,5 +1,5 @@
-//! Functions: `sealed_ptx`, `message`, `first`, `native_parity_iq_supported` and 9 more.
-//! Split out of `native_parity` to keep its files under the line limit.
+//! Shared plumbing of the native parity harness: the pinned sealed PTX, error-to-message adapters, and the tables of
+//! block-quantised formats the harness supports with their elements and bytes per block (row byte sizes).
 
 use super::{Arg, BenchResult, Command, DeviceBuffer, FF, H, Layout, Result, SEALED_PTX_PIN};
 

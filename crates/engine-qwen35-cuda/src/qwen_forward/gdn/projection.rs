@@ -1,5 +1,6 @@
-//! Methods of `ProjectionOperands`: `without_cache`.
-//! Functions: `project`, `project_leased`, `project_uploaded`, `upload_matrix_block` and 10 more.
+//! Scalar projection stages of the GDN layer: QKV, alpha, beta, Z and Out matrix products, the convolution and the
+//! q/k normalisation, each with a host readback checked finite. Uses the resident dense-weight cache and the input
+//! lease when present, otherwise uploads the matrix block for this call only.
 
 use super::gates::{release_with_owned, upload_unless_resident};
 use super::{

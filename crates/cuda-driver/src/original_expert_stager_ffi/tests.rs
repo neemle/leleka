@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the stager's raw copy boundary: a CopyJob refuses empty, oversized or overlapping parts and writes nothing
+//! on refusal, and an expert file map hands out only parts inside the mapping (Windows and Unix test mappings).
 
 use super::*;
 

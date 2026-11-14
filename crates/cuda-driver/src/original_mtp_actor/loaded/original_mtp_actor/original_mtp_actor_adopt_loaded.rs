@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpActor`: `adopt`, `admit`, `check_loaded`, `coupled_setup` and 22 more.
-//! Split out of `original_mtp_actor` to keep its files under the line limit.
+//! Adoption and accessors of the MTP draft actor: takes the loaded drafter, ring and weights, verifies them against the
+//! plan and load evidence, sets up coupled drafting, and exposes the settings, restore and end-of-request calls.
 
 use super::{
     ActorRefusal, Context, CoupledDraftHost, CoupledPlan, CoupledPreference, CoupledSetupReceipt, DraftSettings, Error,

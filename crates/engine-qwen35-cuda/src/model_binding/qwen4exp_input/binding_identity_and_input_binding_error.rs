@@ -1,5 +1,6 @@
-//! Methods of `BindingIdentity` and `BoundLayer`, and the `Display` and `Error` impls of `InputBindingError`: what a
-//! binding says about itself and how its failures read.
+//! The small identity and constants types of the input binding: `Display` text of `InputBindingError`, the identity
+//! that ties a weights handle to its binding, the index and kind of a bound layer, and the `InputConstants` read from
+//! the artifact (PLE head offsets and vocabularies, EOS, context length) with their validation.
 
 use super::{
     BindingIdentity, BoundLayer, BoundLayerKind, InputBindingError, InputConstants, InputResult, PLE_ROWS,

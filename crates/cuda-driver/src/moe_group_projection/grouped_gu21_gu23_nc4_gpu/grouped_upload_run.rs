@@ -1,5 +1,5 @@
-//! Methods of `GuRig`: `new`, `finish`. Methods of `ScalarBuffers`: `new`, `release`, `column`, `down_columns`.
-//! Functions: `upload`, `read`, `gu_weights`, `down_weights` and 7 more.
+//! Upload helpers and numeric run of the NC4 grouped gate/up GPU proof: builds deterministic weights and inputs,
+//! computes every scalar product first, then compares the four-column grouped products including the T5 tail.
 
 use super::{
     Comparison, Context, DeviceBuffer, DownColumns, ProjectionKind, ProjectionSpec, Result, RoutedFormat,

@@ -1,8 +1,17 @@
-//! Methods of `ChunkEnv`: `new`, `with_boundary`, `native_prompt`. Methods of `ChunkRun`: `window`.
-//! Defines `MicroBank`, `MicroBank`, `NativeMoe` and 6 more.
+//! The planned prefill chunk: admission, the `ChunkEnv` every phase reads, the `ChunkRun` of the rows a run covers
+//! and the layer loop that ends in the output head. The phases are the child modules (setup, layer, window attention,
+//! FFN, experts).
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::window_numeric;
+use super::{
+    AttentionHandoff, BoundLayerKind, ChunkMoePolicy, DenseWeightCache, Dimension, Error, ForwardPhase, GdnStage,
+    GrStage, InjectedResidual, InputStage, KarPleCache, LayerEntry, LayerId, MicroEnv, ModelBinding, MoeExpertStage,
+    MoeRouteStage, MoeWeightCache, OutputStage, Position, PrefillChunkInputs, PrefillChunkPlan, QsaAttentionStage,
+    QsaIndexStage, QwenChunkTxn, QwenForward, QwenSession, QwenStepTxn, Result, Stage, TokenId, chunk_diagnostic,
+    diagnose, prepare_layer_attention_micro, prepare_micro_ffn_rows, prepare_q6_layer_columns,
+    read_chunk_attention_ffn, read_layer_attention, validate_layer_plan,
+};
 use leleka_cuda_driver::Context;
 
 mod chunk_layer;

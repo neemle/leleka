@@ -145,19 +145,11 @@ use route_micro::{
     validate_micro,
 };
 mod moe_prefill_resources;
-#[allow(unused_imports)]
 use moe_prefill_resources::admit;
-#[allow(unused_imports)]
 use moe_prefill_resources::down_format;
-#[allow(unused_imports)]
 use moe_prefill_resources::f32_bytes;
-#[allow(unused_imports)]
 use moe_prefill_resources::gate_up_format;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use moe_prefill_resources::validate_route_row;
 mod device_bytes;
-#[allow(unused_imports)]
 use device_bytes::device_bytes;
-#[allow(unused_imports)]
-use device_bytes::release_pool;
 mod moe_prefill_stage;

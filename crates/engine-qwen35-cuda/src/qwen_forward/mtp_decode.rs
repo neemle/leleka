@@ -40,7 +40,6 @@ pub(crate) struct MtpDecoder {
     kv_prefill_host_charge: usize,
 }
 mod chunk;
-pub(in crate::qwen_forward) use chunk::ReadyMtpChunk;
 
 #[cfg(test)]
 mod tests {
@@ -179,17 +178,12 @@ mod batched_caller_tests {
 pub(in crate::qwen_forward) mod batch_gpu;
 
 mod mtp_window_spec;
-#[allow(unused_imports)]
 use mtp_window_spec::kv_prefill_host_charge;
 mod first_seed_reuse_enabled;
 mod mtp_decoder;
 mod window_request;
-#[allow(unused_imports)]
 use first_seed_reuse_enabled::first_seed_reuse_enabled;
-#[allow(unused_imports)]
 use first_seed_reuse_enabled::needed_draft_predictions;
-#[allow(unused_imports)]
 use first_seed_reuse_enabled::window_limit;
-#[allow(unused_imports)]
 use first_seed_reuse_enabled::window_stage_error;
 pub(crate) use window_request::{DraftHeadOwners, MtpWindowRequest, WindowOwners};

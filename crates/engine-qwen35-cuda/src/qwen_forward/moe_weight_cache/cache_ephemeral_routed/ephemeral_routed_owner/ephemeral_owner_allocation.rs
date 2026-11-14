@@ -1,5 +1,6 @@
-//! Methods of `EphemeralRoutedOwner`: `new`, `validate_maximum`, `allocate_idle`, `room` and 9 more.
-//! Functions: `key_identity_ok`, `key_shape_ok`.
+//! Construction and admission of the ephemeral routed owner: the two idle whole-triplet slots, the room check against
+//! the context budget and free device memory, and the key checks that tie a staged triplet to its binding and layer.
+//! Every allocation is made up front so a later stage can never fail on device memory.
 
 use super::{
     CLOSED_MAXIMUM, Context, DeviceBuffer, EphemeralRoutedOwner, Error, MappedStage, ModelBinding,

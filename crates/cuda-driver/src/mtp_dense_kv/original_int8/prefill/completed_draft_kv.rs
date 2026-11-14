@@ -1,5 +1,5 @@
-//! Methods of `CompletedDraftKv`: `validate_current`, `first_materialized`, `next_position`, `owner_id` and 3 more.
-//! Methods of `OriginalMtpEmbedding`: `native`, `compressed`, `vocab`.
+//! Accessors of CompletedDraftKv (the finished draft KV of a prefill: snapshots at a position or window, validity
+//! against the ring), the native and compressed MTP embedding table layouts, and the original int8 DraftKvPolicy.
 
 use super::{
     CompletedDraftKv, CompressedEmbedding, DeviceBuffer, DraftKvPolicy, EmbeddingKind, Error, MtpInt8OwnerId,

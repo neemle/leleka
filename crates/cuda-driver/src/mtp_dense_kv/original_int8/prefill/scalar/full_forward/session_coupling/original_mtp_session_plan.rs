@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpSessionPlan`: `from_primary`, `sized`, `max_cells`, `experts_per_token` and 11 more.
-//! Split out of `session_coupling` to keep its files under the line limit.
+//! OriginalMtpSessionPlan: the pure geometry of the MTP session (ring cells, attention capacity, page counts, rope and
+//! canonical host bytes) computed from the primary shape, plus its read accessors; allocates nothing.
 
 use super::{Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, OriginalMtpSessionPlan, Result};
 

@@ -1,5 +1,5 @@
-//! Functions: `read`, `f32_bytes`, `finite`, `input` and 7 more.
-//! Split out of `shared_tail_gpu` to keep its files under the line limit.
+//! Shared-tail GPU test fixtures: deterministic activations, routed packet, scalar weights and packed payloads
+//! with finite scales, plus device read-back and the old-path projection call used as the oracle.
 
 use super::{
     Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result,

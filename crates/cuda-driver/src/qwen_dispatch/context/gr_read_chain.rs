@@ -1,5 +1,5 @@
-//! Methods of `GrChain`: `new`.
-//! Methods of `Context`: `gr_read_chain_queued`, `admit_gr_read`, `gr_stage`, `gr_run_chain` and 8 more.
+//! The GR read chain: five fixed stages (norm, down, down-silu, up, layer gate) plus a finite guard, run on one stream
+//! with a single completion fence; cross-stage alias checks live here. Also the single-stage GR projection/norm calls.
 
 use super::fixed_operands::{GrReadInputs, GrReadOutputs};
 use super::{

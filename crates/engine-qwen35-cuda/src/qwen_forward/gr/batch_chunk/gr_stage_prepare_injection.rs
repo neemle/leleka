@@ -1,7 +1,6 @@
-//! Methods of `GrStage`: `prepare_detached_batch_injection`, `prepare_batch_injection`, `inject_batch`.
-//! Functions: `check_batch_read`.
+//! Batch injection of GR: prepare the FFN-side detached reads of a chunk and inject each block output back into its
+//! residual streams. Every read is checked against the transaction (binding, origin, position, finite witnesses).
 
-#[allow(unused_imports)]
 use super::batch_inject::{device_inject, gather_batch};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::batch_inject::{finish_queued, queued_inject};

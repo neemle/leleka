@@ -1,5 +1,5 @@
-//! Methods of `OriginalServeStack`: `open`.
-//! Split out of `original_serve_stack_methods` to keep its files under the line limit.
+//! OriginalServeStack::open: the generate.cpp start-up over the model binding (embedding, native head, dense weights,
+//! MoE cache, session, prompt executor with MTP drafter, prefill arena, per-request stages).
 
 use super::{
     Context, CpuExpertPool, DenseWeightCache, DeviceRef, Error, ExecutorOpening, ExpertBlobSizes, GraphReuse,

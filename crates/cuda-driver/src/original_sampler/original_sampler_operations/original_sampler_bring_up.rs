@@ -1,5 +1,5 @@
-//! Methods of `OriginalSampler`: `new`, `unloaded`, `check_budget`, `allocate_and_load` and 11 more.
-//! Split out of `original_sampler_methods` to keep its files under the line limit.
+//! Bring-up of the Original sampler: budget check, device buffer and kernel module allocation, buffer admission checks,
+//! scratch growth for the split path, and uploads. Everything done before the first launch.
 
 use super::{
     Context, DRAFTS, DeviceBuffer, ENTRIES, Error, HIST, KernelModule, MappedAllocation, OriginalSampler, RESERVE,

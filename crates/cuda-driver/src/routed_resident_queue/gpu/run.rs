@@ -1,5 +1,5 @@
-//! Functions: `run`.
-//! Split out of `gpu` to keep its files under the line limit.
+//! Driver of the routed resident queue GPU proof: runs every gate/up and down format pair at 1 and 64 columns
+//! plus one fault case on a single queue, then checks the allocation charge and closes the queue.
 
 use super::{CHARGE, CaseSpec, Context, Error, Report, Result, RoutedFormat, RoutedResidentQueue, case, combine};
 

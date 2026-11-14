@@ -1,5 +1,5 @@
-//! Methods of `FusedKernel`: `entry`, `index`. Methods of `GdnFusedStage`: `slot`, `elements`, `bytes`.
-//! Functions: `pinned`, `fused_asset`, `linear`, `decode_statuses`.
+//! Pinned sealed PTX of the fused GDN T1 kernels (digest-checked), kernel entry names and indices, the finite-scan
+//! stage table (slot, element count, bytes), status decoding in source order, launch geometry and the role bindings.
 
 use super::{
     Bindings, C, Context, Error, F32, FUSED_PTX_LEN, FUSED_PTX_SHA256, FusedKernel, GdnFusedStage, GdnFusedT1,

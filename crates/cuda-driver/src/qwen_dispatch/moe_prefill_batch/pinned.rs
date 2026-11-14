@@ -1,5 +1,5 @@
-//! Methods of `MoeKernel`: `entry`, `index`. Methods of `MoeBatchStage`: `slot`, `elements`, `is_half`, `bytes`.
-//! Functions: `pinned`, `prefill_asset`, `format_index`, `linear` and 1 more.
+//! Pinned sealed PTX of the MoE prefill kernels (digest-checked), kernel entry names, weight format indices, the stage
+//! table (slot, elements, bytes), status decoding, step order, role bindings and the Context constructor.
 
 use super::{
     Bindings, Context, EXPERTS, Error, F16, F32, FF, GdnNativeFormat, MOE_PTX_LEN, MOE_PTX_SHA256, MoeBatchStage,

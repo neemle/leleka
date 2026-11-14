@@ -1,5 +1,5 @@
-//! Groups the submodules `shared_expert_workspace_append_close`, `shared_expert_workspace_bring_up`, `shared_expert_...
-//! Split out of `qwen_shared_tail` to keep its files under the line limit.
+//! Shared-expert workspace: groups bring-up, composition, and append/teardown, which share the workspace struct.
+//! Each part keeps one lifecycle responsibility.
 
 use super::{
     Admission, Arguments, Command, Context, DenseFormat, DeviceBuffer, Error, Kernels, OPERATIONS, Operation, Pair,

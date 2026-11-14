@@ -1,5 +1,5 @@
-//! Methods of `MtpOriginalInt8`: `validate`, `provided`, `validate_pool`, `reject_earlier_overlap` and 12 more.
-//! Split out of `mtp_original_int8_methods` to keep its files under the line limit.
+//! Admission and execution of the original MTP int8 ring: pool and snapshot validation (overlap and mapped-alias
+//! checks), launching command lists on the model stream, and settling their completion or poisoning.
 
 use super::{
     Arg, Arguments, Command, DeviceBuffer, Error, LaunchDims, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_PINNED_HOST_BYTES,

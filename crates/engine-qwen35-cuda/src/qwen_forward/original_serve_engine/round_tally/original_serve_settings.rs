@@ -1,5 +1,6 @@
-//! Methods of `OriginalServeSettings`: `mode17`, `from_environment`, `adaptive_wanted`, `arms_from_environment` and ...
-//! Methods of `SpeculativeRequest`: `from_request`. Functions: `serve_request`.
+//! OriginalServeSettings: the speculative window policy of a served request (mode17 defaults, `LELEKA_SPEC_*` and
+//! `LELEKA_SPEC_ARMS` overrides, adaptive or fixed window, window cap), and `serve_request`, the per-request loop.
+//! The loop runs begin, verify/commit, emit, finish round until the request stops; `emit` runs only after the commit.
 
 use super::{
     ADAPTIVE_DEFAULT, AdaptiveConfig, EnvSource, MAX_T, NanGuard, OriginalServeSettings, OriginalSpecController,

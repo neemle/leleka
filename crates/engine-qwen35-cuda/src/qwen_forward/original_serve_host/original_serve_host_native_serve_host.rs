@@ -1,5 +1,5 @@
-//! Implements `NativeServeHost for OriginalServeHost`.
-//! Split out of `original_serve_host` to keep its files under the line limit.
+//! The `NativeServeHost` face of OriginalServeHost: lineage checkpoints and restores, the verified-window run, commit
+//! and publication, the adaptive swaps around the commit, and the MTP draft launch and drain, in generate.cpp order.
 
 use super::{
     AcceptedWindow, DraftCompletion, DraftLaunch, Error, LedgerCheckpoint, MtpDraftOwners, NativeServeHost,

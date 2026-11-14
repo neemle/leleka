@@ -1,5 +1,5 @@
-//! Methods of `NativePool`: `plan`, `new`, `new_shared`, `empty_batch` and 13 more.
-//! Split out of `rust_pool` to keep its files under the line limit.
+//! NativePool construction and two-phase dispatch: worker planning and spawn, publishing a phase epoch, batch
+//! compute with host requantization between gate/up and down, timing/trace readout, and borrowed-matrix prefetch.
 
 use super::{
     Arc, AtomicBool, AtomicU32, AtomicU64, Batch, Condvar, Duration, Error, FF, H, Instant, Job, Line, MAX_JOBS,

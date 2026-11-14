@@ -1,5 +1,5 @@
-//! Functions: `complete_moe_spans_match_literal_legacy_tiles_and_refuse_boundary_crossing`, `check_layout`, `check_e...
-//! Defines `Expected`.
+//! Tests that complete MoE matrix spans equal the literal legacy 64-row tiles for every quantization layout
+//! (routed and shared, gate/up and down), and that spans crossing a matrix boundary are refused.
 
 use super::*;
 

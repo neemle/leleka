@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifier`: `pending_commit_event`, `wait_commit`, `complete_pending_commit`, `discard_window`...
-//! Split out of `schedule` to keep its files under the line limit.
+//! Post-run lifecycle of OriginalVerifier: pending commit wait, discarding a window for a retry, access to the
+//! completed window, committed GDN and QSA state, diagnostics, and the watchdog release of the GPU waits.
 
 use super::{
     DeviceBuffer, Duration, Error, Instant, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalVerifier,

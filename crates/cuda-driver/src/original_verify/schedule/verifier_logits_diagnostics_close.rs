@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifier`: `read_logit_rows`, `copy_logits`, `window_logprobs`, `window_logprobs_topk` and 7 ...
-//! Implements `Drop for OriginalVerifier`.
+//! Read-back side of OriginalVerifier: logits and logprob rows, bring-up residual and ladder dumps, the bounded
+//! stream drain that aborts GPU waits, and the close and Drop teardown.
 
 use super::{
     Context, DeviceBuffer, Duration, Error, Instant, LogitRows, LogprobReadout, OriginalGpuStream,

@@ -1,5 +1,5 @@
-//! Groups the submodules `original_mtp_drafter_chain_gate`, `original_mtp_drafter_finish_chain`, `original_mtp_draft...
-//! Split out of `full_drafter` to keep its files under the line limit.
+//! Root of OriginalMtpDrafter: declares its submodules (construction, round launch, chain finishing, pipelined chain,
+//! chain gate, keep-bank) and holds their shared imports.
 
 use super::{
     AcceptedWindow, AdmittedRound, CompletedOriginalMtpDraft, Context, DirectVerifierRows, DraftKvOutcome,

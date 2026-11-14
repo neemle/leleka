@@ -1,7 +1,11 @@
-//! The proof phases of the window boundary observer (STRA-338 size: extract-method only).
+//! The phases of the window boundary observer: the unchanged Native4 baseline measured first, the windowed candidate
+//! under the retained-GR policy compared with it, and the cancellation phase.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundaryPlan, Cell, ChunkMoePolicy, DenseWeightCache, Dimension, Error, KarPleCache, ModelBinding, MoeWeightCache,
+    MtpDecoder, OutputStage, PartialReport, Position, PrefillChunkInputs, PrefillChunkPlan, QwenChunkTxn, QwenForward,
+    QwenSession, Rc, Result, Stage, StepCaches, StepRequest, TargetStepProduct, TokenId, owned_journal, tokens,
+};
 use crate::qwen_forward::mtp::KnownNext;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
 use crate::qwen_forward::session::ResetReplaySnapshot;

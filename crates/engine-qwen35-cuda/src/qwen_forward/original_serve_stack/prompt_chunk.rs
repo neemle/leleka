@@ -1,5 +1,5 @@
-//! Methods of `PromptChunk`: `run`. Methods of `OriginalServeStack`: `prefix_resume`, `prefix_begin`.
-//! Implements `ResumeDevice for OriginalServeStack`.
+//! PromptChunk::run (one prefill forward over a chunk, then publication), the conversation cache's device side
+//! (`ResumeDevice`) over the stack owners, and the bring-up notes (VRAM ledger, kernel selection, logs).
 
 use super::{
     ChunkCaches, ChunkDraft, Context, DBG_T0, Error, OriginalPrefillArena, OriginalServeStack, PrefixServe,

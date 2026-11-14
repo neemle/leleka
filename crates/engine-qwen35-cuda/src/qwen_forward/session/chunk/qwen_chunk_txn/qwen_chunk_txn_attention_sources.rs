@@ -1,5 +1,5 @@
-//! Methods of `QwenChunkTxn`: `check_attention_column`, `open_attention_sources`, `admit_row_ple`, `publish_attentio...
-//! Defines `DeviceGdnFfn`.
+//! Attention reads of a chunk layer: opens the per-row source slots, admits layer-one PLE history, mints the row
+//! capability of each completed read and prepares the batch and FFN steps (host and device GDN) that consume it.
 
 use super::super::super::super::gr::DetachedGrRead;
 use super::{

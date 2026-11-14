@@ -1,4 +1,8 @@
-use super::*;
+//! Pins the settings capture: only the operator namespace of the environment is captured, raw values are kept, an
+//! empty environment gives every topic's defaults, and the conversation-cache and memory-governor keys are read
+//! from the capture.
+
+use super::{EnvSource, MapEnv, ServeSettings, Settings};
 
 #[test]
 fn only_the_operator_namespace_is_captured() {

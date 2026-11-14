@@ -1,5 +1,5 @@
-//! Methods of `HostStage`: `new`, `stager_sizes`, `unstarted`, `allocate_ring` and 13 more.
-//! Implements `Drop for HostStage`.
+//! HostStage: the page-locked ring buffers and helper threads that stage pageable experts on the host ahead of their
+//! DMA, plus the STAGE_VERIFY check that a released buffer still equals its source. Drop stops helpers and frees them.
 
 use super::{
     Arc, AtomicU32, AtomicU64, AtomicUsize, Condvar, Error, HostStage, Job, MAX_JOBS, Mutex, NON_FINITE, Ordering,

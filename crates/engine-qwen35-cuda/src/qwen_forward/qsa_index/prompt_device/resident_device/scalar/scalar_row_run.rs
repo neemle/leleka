@@ -1,5 +1,5 @@
-//! Methods of `ResidentQsaScalar`: `validate`, `check_identity`, `attend`, `gate_out` and 3 more.
-//! Methods of `ResidentQsaScalarReady`: `into_parts`, `check_identity`.
+//! Run of one scalar row on a resident QSA layer: append, attend over the selected blocks, gate and Out project,
+//! then seal or abort. `ResidentQsaScalarReady` is consumed once, after an identity check.
 
 use super::{
     BoundDense, Cell, Context, DenseWeightCache, Error, GateBuffers, GateDevices, GateRows, GrRole, LayerId,
@@ -8,6 +8,7 @@ use super::{
     ScalarOwners, ScalarStep, TargetStepOrigin, TokenLayer, allocate, driver, gate_and_out, mint, upload,
     validate_values,
 };
+use crate::qwen_forward::qsa_index::admit_budget;
 
 /// The transaction, the input row and the projection branch agree with the layer before any lineage is looked at.
 fn validate_scalar_row(
@@ -90,7 +91,7 @@ impl<'source, 'lease, 'index, 'weights, 'ctx> ResidentQsaScalar<'source, 'lease,
         let ScalarStep { binding, cache, txn, input } = step;
         let ScalarOwners { attention, stage, gate_owner } = owners;
         self.validate(binding, cache, txn, input)?;
-        super::super::super::admit_budget(self.context)?;
+        admit_budget(self.context)?;
         let append =
             self.kv.append_resident_decode(workspace, stage, &self.prior.0.kv, &self.selected).map_err(driver)?;
         let attended = self.attend(workspace, attention, &append)?;

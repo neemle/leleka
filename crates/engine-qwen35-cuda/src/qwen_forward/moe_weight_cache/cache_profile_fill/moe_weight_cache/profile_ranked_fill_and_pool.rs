@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile`, `new_native_intege...
-//! Functions: `ranked_keys`. Defines `MapReservation`, `ProfileFill`.
+//! Constructors of the MoE cache for the ranked profile with the retained MTP KV and shared tail: derive the prefix
+//! plan from the first-expert descriptors of every layer, reserve the one weight map under the metadata ceiling,
+//! install the pinned pool and preload the ranked prefix. An MTP input or spill floor widens the window reserve.
 
 use super::{
     Context, Entry, Error, HOST_CAP, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole, MoeWeightCache,

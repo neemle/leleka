@@ -1,5 +1,5 @@
-//! Methods of `NativeFormat`: `offsets`, `new`, `validate`.
-//! Functions: `iq4nl_dot`, `dot_zero`, `dot_k`, `dot` and 8 more.
+//! NativeFormat (a gate/up plus down kind pair with its blob layout and shape checks) and the AVX2 row dot
+//! kernels against Q8_0-style, Q8_K and float activations (IQ4_NL, Q1, Q2 too), with the dispatching dot entry point.
 
 use super::{
     __m256, _mm_loadu_si128, _mm256_add_ps, _mm256_castsi256_ps, _mm256_cvtepi32_ps, _mm256_cvtepu16_epi32,

@@ -116,17 +116,11 @@ struct MappedStage<'ctx> {
 }
 
 mod healthy_cancel;
-#[allow(unused_imports)]
 use healthy_cancel::close_buffers;
-#[allow(unused_imports)]
 use healthy_cancel::close_slot;
-#[allow(unused_imports)]
 use healthy_cancel::combine;
-#[allow(unused_imports)]
 use healthy_cancel::empty_slot;
-#[allow(unused_imports)]
 use healthy_cancel::healthy_cancel;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use healthy_cancel::observe_cancel;
 mod ephemeral_mapped_stage;
 mod ephemeral_routed_owner;

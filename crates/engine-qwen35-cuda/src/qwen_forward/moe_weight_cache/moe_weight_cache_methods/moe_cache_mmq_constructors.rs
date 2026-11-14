@@ -1,5 +1,5 @@
-//! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floo...
-//! Functions: `dense_f32_words`.
+//! The base constructors of the MoE cache: the empty cache of one binding and context, the pinned MTP pack upload
+//! (with or without its expert bank), and the MMQ, native MMQ and integer IQ3 variants with the retained MTP KV.
 
 use super::{
     Cell, Context, Dense, Error, HashMap, MTP_DENSE_LIMIT, MTP_PACK_EXPERT_BANK_BYTES, MmqRoutingPolicy, ModelBinding,

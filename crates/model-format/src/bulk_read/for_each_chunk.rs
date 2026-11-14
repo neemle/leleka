@@ -1,5 +1,5 @@
-//! Methods of `Shared`: `new`, `begin`.
-//! Functions: `for_each_chunk`, `span_file_len`, `run_readers`, `open_strategy` and 2 more.
+//! Public entry points of the cold bulk read: for_each_chunk (reader threads over aligned blocks, first error stops
+//! all, sink gets each block) and read_into (fills a buffer); also strategy opening and the shared reader state.
 
 use super::{
     ALIGN, Aligned, AtomicU64, File, Instant, Mutex, Plan, Report, Shared, Strategy, evict, io, open_direct, read_full,

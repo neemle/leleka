@@ -1,5 +1,7 @@
-//! Methods of `ValidatedWarmEnd`: `from_txn`.
-//! Methods of `MtpSession`: `stage_chunk`, `stage_chunk_bound`, `stage_chunk_with_end`, `admit_chunk_start` and 2 more.
+//! Staging of a draft chunk branch over an actual bounded target chunk: `MtpSession::stage_chunk` forks a private
+//! candidate, and `MtpChunkStage` validates its anchor and lineage and publishes it once. The live draft stays
+//! borrowed until the joint target and draft publication, so a failed chunk leaves it unchanged; also checks the
+//! chunk end position against its limit.
 
 use super::{
     Error, ModelBinding, MtpChunkStage, MtpSession, Position, QwenChunkTxn, QwenSession, Rc, Result, TargetStepOrigin,

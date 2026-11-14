@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptDevice`: `device_bytes`, `new`, `blank`, `init_resources` and 12 more.
-//! Functions: `check_sealed_assets`.
+//! Construction and validation of the prompt device: checks the pinned PLE/GR PTX, allocates status words, loads the
+//! four kernel modules, and checks that leases, spans and weights are live, disjoint and sized before any phase runs.
 
 use super::{
     BufferHandle, Context, DeviceBuffer, Error, GR_ENTRIES, GR_PTX, GR_SHA, GrNativeProfile, KernelModule,

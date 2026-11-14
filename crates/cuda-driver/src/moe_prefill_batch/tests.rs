@@ -1,4 +1,5 @@
-//! Unit tests of `moe_prefill_batch`.
+//! Tests of the MoE prefill batch program: stage slot order and sizes, the fixed program order with combine as the
+//! only tail, status arbitration, kernel table and route/combine map checks, binding refusals and the pinned artifact.
 
 use super::*;
 

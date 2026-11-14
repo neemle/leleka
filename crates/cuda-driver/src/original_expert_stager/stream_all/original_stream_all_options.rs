@@ -1,5 +1,5 @@
-//! Groups the submodules `original_stream_all_options_issuer`, `original_expert_stager`, `original_stream_all` and 1...
-//! Split out of `stream_all` to keep its files under the line limit.
+//! Parent module of the stream-all scope: its issuer, run_stream_all, the live scope and the scope phases;
+//! shares their imports and re-exports issuer_thread for the stager's worker setup.
 
 use super::{
     Arc, AtomicBool, AtomicUsize, BufferHandle, Entry, Error, EventBank, GPU_RING_MAX, HEADROOM, Issuer, JoinHandle,

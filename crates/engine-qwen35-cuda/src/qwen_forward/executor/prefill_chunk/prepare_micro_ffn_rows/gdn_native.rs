@@ -1,4 +1,4 @@
-//! STRA-338 size: the native prompt GDN attention blocks of a micro window.
+//! The native prompt GDN attention blocks of a micro window.
 
 use super::{
     ChunkAttentionRow, Context, DetachedGrRead, Error, GdnChunkDevice, GdnStage, GrMicroAttentionBank,

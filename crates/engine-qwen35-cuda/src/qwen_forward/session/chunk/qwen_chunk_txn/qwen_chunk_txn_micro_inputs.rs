@@ -1,5 +1,6 @@
-//! Methods of `QwenChunkTxn`: `input`, `settle_failure`, `ple_micro_cursors_off`, `check_ple_micro` and 11 more.
-//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
+//! Inputs of a micro window: the layer-one PLE window and the attention window, prepared row by row in causal order
+//! while the GR reads complete as one device batch. No row capability is published until the whole batch has
+//! completed.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::gr::{DetachedGrRead, GrMicroInput};

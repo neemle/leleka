@@ -1,6 +1,6 @@
 //! Separate native-certified activation model observer. Original failed observer unchanged.
 use super::mmq_evaluation::{ChunkExact, ChunkRun, MmqRun, Observation, pos};
-use super::*;
+use super::{QwenForward, TokenId};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 

@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaPromptDevice`: `project`, `prepare`, `close`.
-//! Split out of `prompt_device` to keep its files under the line limit.
+//! Prepare step of the Original QSA prompt device: projects the chunk rows with native weights, runs the prompt index
+//! program after the prior image, and returns the pending selection that complete() later finishes.
 
 use super::project_phases::{ProjectArgs, Projection};
 use super::{

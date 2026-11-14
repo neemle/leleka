@@ -1,5 +1,5 @@
-//! Methods of `OriginalNativeEmbed`: `validate_context`, `kind`, `bytes`, `is_mapped` and 6 more.
-//! Methods of `NativeEmbedFlight`: `wait`.
+//! OriginalNativeEmbed, the native token embedding table: single-token gather, per-T row gathers for graphs
+//! (OriginalNativeEmbedRows), a non-owning table alias, and the in-flight NativeEmbedFlight with close and drop.
 
 use super::{
     Arg, Command, Context, DeviceBuffer, Error, NativeEmbedFlight, OriginalCapture, OriginalGpuStream,

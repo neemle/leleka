@@ -1,5 +1,5 @@
-//! Methods of `Scratch`: `new`. Methods of `Context`: `original_mtp_scalar_prefill`.
-//! Implements `Sealed for GraphResources`, `OriginalGraphResources for GraphResources`.
+//! GraphResources of the scalar prefill as a graph resource (context, ring, weights, buffer and mapped checks), plus
+//! the Scratch layout of per-token buffer sizes and offsets, and the Context entry point original_mtp_scalar_prefill.
 
 use super::{
     Context, Error, GraphResources, OriginalGraphResources, OriginalMtpScalarPrefill, Result, Scratch, aligned, checked,

@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpForwardProgram`: `capture`, `capture_prefix`, `capture_coupled_stage`, `capture_flag_reset...
-//! Functions: `history_bytes`.
+//! Capture and post-drain checks of OriginalMtpForwardProgram: replays the prefix, coupled stage, flag reset and tail
+//! commands into a graph, then validates the status flags, reads the step output and stages coupled sampler state.
 
 use super::mtp_original_check_batch_program::{
     CheckBatchModules, is_tail_batch, launch_prefix_command, launch_tail_batch,

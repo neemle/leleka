@@ -1,5 +1,5 @@
-//! Methods of `KarPleRowReader`: `read_rows`.
-//! Functions: `independent_handles`, `reopen_independent`, `reopen_independent`, `read_rows_parallel` and 11 more.
+//! Parallel positional reads of PLE rows: independent file handles, fan-out over threads with a warm-cache probe,
+//! the per-read guard that refuses an archive changed since verification, and the three reads of one row.
 
 use super::{
     COLD_SKIP, COLD_SKIP_CALLS, File, KarError, KarPleRowPacket, KarPleRowReader, PLE_ROWS, VerifiedPart, WARM_ROW_NS,

@@ -1,5 +1,5 @@
-//! Methods of `FileSink`: `new`, `path`, `write_line`.
-//! Functions: `write_stderr`, `request_sink`, `emit`, `emit_keyed` and 10 more.
+//! Log output: writes lines to stderr or the request log file, with the rate-limited emit family (emit, emit_always,
+//! record for per-request lines, level shortcuts) and request id generation.
 
 use std::io::Write as _;
 use super::{

@@ -1,5 +1,5 @@
-//! Methods of `Producer`: `rejects_context`, `rejects_state`, `check_spans`, `check_formats` and 5 more.
-//! Implements `OriginalStreamAllGroupProducer for Producer`.
+//! Gather and project steps of the stream-all group Producer: validates the prompt rows, formats and member
+//! spans, gathers one expert into the group bank and enqueues its projection, refusing aliased buffers.
 
 use super::{
     BOUNDS, Command, Context, D, Error, FORMATS, GU, H, HQ, IDENTITY, OriginalGpuStream,

@@ -1,5 +1,5 @@
-//! Methods of `LivePacketAlias`: `new`, `buffer`.
-//! Functions: `chain_baseline`, `chain`, `chain_hidden_checks`, `chain_slot_checks` and 8 more.
+//! The resident MMQ chain test: runs gate/up, SwiGLU and down through the workspace against the original-first
+//! nonresident baseline, checks hidden rows, slot output, short and foreign packets, and the witness probes.
 
 use super::{
     Context, DOWN, DeviceBuffer, Error, FiniteMmqOutput, GATE, GROUP, HIDDEN, LivePacketAlias, MmqHidden, MmqProfile,

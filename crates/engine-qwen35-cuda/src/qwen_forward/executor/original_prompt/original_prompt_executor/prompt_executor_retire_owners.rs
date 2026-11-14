@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptExecutor`: `close_inner`, `retire_device_owners`, `retire_mtp_and_layers`.
-//! Split out of `original_prompt_executor` to keep its files under the line limit.
+//! Retirement of the executor's device owners: prompt, GDN, QSA, transport, attention, MTP and the resident layers.
+//! Every owner is closed even after a failure; the first error is kept and the executor is marked failed.
 
 use super::{Error, OriginalPromptExecutor, Result, driver_error};
 

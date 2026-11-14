@@ -1,5 +1,5 @@
-//! Groups the submodules `gdn_prompt_run_buffer_binder`, `original_gdn_prompt_device_admit_open`, `original_gdn_prom...
-//! Split out of `prompt_device` to keep its files under the line limit.
+//! The original GDN prompt device: a device-resident program of the GDN layer over a prompt block, split into
+//! construction, close, buffer binding, command-list building, tensor-core scan, drain and the produce entry point.
 
 use super::{
     A, Bindings, C, Context, DeviceBuffer, DeviceCommand, Error, Functions, GDN_BATCH_EPSILON, GdnBatchStage,

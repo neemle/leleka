@@ -1,5 +1,6 @@
-//! Methods of `MtpWindowSpec`: `new`. Methods of `MtpVerifiedWindow`: `tokens`, `draft_steps`, `into_parts`.
-//! Implements `From for MtpWindowError`. Functions: `kv_prefill_host_charge`.
+//! Request and result types of one verified MTP window: depth, remaining tokens and EOS of the spec, the window
+//! error, and the verified tokens with the draft step count. Also holds the conservative host charge of the draft K/V
+//! prefill of a prompt.
 
 use super::{Dimension, Error, MtpVerifiedWindow, MtpWindowError, MtpWindowSpec, Result, TargetStepProduct, TokenId};
 

@@ -1,5 +1,5 @@
-//! Groups the submodules `native_projection`, `qkv_and_z_projections`, `recurrence_and_output`.
-//! Split out of `gdn_native_batch` to keep its files under the line limit.
+//! The batched GDN prefill prefix: an owned program of kernels, GEMMs and finite scans over a token chunk; the
+//! submodules split it into the shared base/projection, the early stages, and the recurrence with its drain.
 
 use super::{
     C, CONV_TILE, Command, DeviceBuffer, Drained, Error, F16, F32, GDN_BATCH_EPSILON, GdnBatchCompletion,
@@ -8,5 +8,5 @@ use super::{
 };
 
 mod native_projection;
-mod qkv_and_z_projections;
-mod recurrence_and_output;
+mod gdn_batch_input_stages;
+mod gdn_batch_recurrence_stages;

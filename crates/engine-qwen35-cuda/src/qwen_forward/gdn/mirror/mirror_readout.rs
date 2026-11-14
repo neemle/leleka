@@ -1,5 +1,5 @@
-//! Methods of `MirrorReadout`: `test_values`, `into_parts`, `same_owner`, `into_host`.
-//! Implements `Drop for MirrorReadout`.
+//! The readout of one mirror step: the device buffer and the finite host values read back from it.
+//! Only the recurrence producer can pair the buffer with its readback; dropping it frees the device buffer.
 
 use super::{DeviceBuffer, Error, MirrorReadout, Rc, ReadoutClaim, Result, VALUES, driver_error, validate_values};
 

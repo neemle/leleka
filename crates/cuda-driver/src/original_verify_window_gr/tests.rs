@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the GR window planner: launch words, variant choice from card limits, fused and tiled down kernels,
+//! head chain and head mix, against a fake arena layout; submodules hold the per-kernel cases.
 
 use super::super::kernels::{LayoutMap, test_geometry};
 use super::*;

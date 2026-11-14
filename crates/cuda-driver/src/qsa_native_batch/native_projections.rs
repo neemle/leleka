@@ -1,5 +1,6 @@
-//! Methods of `QsaNativeBatchWorkspace`: `project`, `project_io`, `launch_project`, `reset_status` and 10 more.
-//! Methods of `ProjectionShape`: `new`, `inputs`. Implements `Drop for QsaNativeBatchWorkspace`.
+//! The projection stage of the QSA native batch workspace: packs activations, scans inputs and weights for non-finite
+//! values, dequantizes quantized weights to F16 and runs the vendor GEMMs for the five input projections and the gated
+//! Out projection, then settles the status words, with its close and Drop.
 
 use super::{
     A, DeviceBuffer, Error, KernelArguments, KernelModule, NativeBatchWorkspace, QsaGatedAttention, QsaInputWeights,

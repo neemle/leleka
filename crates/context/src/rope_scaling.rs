@@ -169,5 +169,5 @@ mod rope_scaling_type;
 pub use rope_scaling_type::*;
 mod rope_table;
 pub use rope_table::*;
-mod setup_rope_error_and_resolve;
-pub use setup_rope_error_and_resolve::*;
+mod setup_rope_resolution;
+pub use setup_rope_resolution::*;

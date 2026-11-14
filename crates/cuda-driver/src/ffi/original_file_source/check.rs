@@ -1,5 +1,5 @@
-//! Methods of `Api`: `load`, `allocate`, `try_pinned`, `exchange_allocate` and 3 more.
-//! Implements `Drop for Opening`, `Drop for Api`. Functions: `check`, `symbol`. Defines `Opening`.
+//! The host-memory Api of the file expert source: dlopen of libcuda for page-locked alloc / register / device alias /
+//! async copy, arena allocation (pinned or malloc), exchange copies and close, with the symbol and result checks.
 
 use super::{Alias, Alloc, Api, Arc, Arena, ArenaSpan, CStr, DtoH, Error, Free, P, Register, Result};
 

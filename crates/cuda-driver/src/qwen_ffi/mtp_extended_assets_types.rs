@@ -1,5 +1,5 @@
-//! Defines `Storage`, `Arguments`.
-//! MTP_EXTENDED_ASSETS, MTP_S2_FULL_RECEIPT, MTP_S2_FULL_ASSETS, Storage, Arguments.
+//! Receipt-pinned assets of the extended MTP kernels and of the full S2 expert kernels.
+//! Also the launch-argument records: Storage is the raw parameter block and Arguments is its owning handle.
 
 use super::{Asset, Layout, MTP_GR_RECEIPT, MTP_S2_RECEIPT, NonNull, Operation, Receipt, c_void};
 

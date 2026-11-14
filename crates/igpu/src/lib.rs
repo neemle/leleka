@@ -22,8 +22,8 @@ const MXFP4_BYTES: usize = 17;
 #[cfg(test)]
 mod tests;
 
-mod error_and_kind;
-pub use error_and_kind::{GpuError, WeightKind};
+mod gpu_error;
+pub use gpu_error::{GpuError, WeightKind};
 mod handles;
 pub use handles::{Buf, GpuActivations, GpuMatrix};
 mod params;
@@ -43,10 +43,10 @@ pub use repacking::{repack_activations, repack_mxfp4};
 mod device;
 pub use device::Gpu;
 use device::{entry, groups_1d};
-mod matrices_and_moe_plan;
+mod matrix_uploads;
 mod readback;
 mod recorder_core;
 pub use recorder_core::Recorder;
-mod recorder_attention_and_submit;
+mod recorder_attention;
 mod recorder_moe;
-mod recorder_norm_and_routing;
+mod recorder_activation_passes;

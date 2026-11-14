@@ -1,5 +1,5 @@
-//! The four shared-expert descriptors, their fill and their raw buffers: common to the native shared-weights loan and
-//! the target shared tail.
+//! The four shared-expert descriptors of a layer, their fill and their raw buffers: common to the native
+//! shared-weights loan and the target shared tail.
 
 use super::{
     DeviceBuffer, EncodedWeight, Entry, Error, HashMap, ModelBinding, MoeExpertSelection, MoeExpertWeights,

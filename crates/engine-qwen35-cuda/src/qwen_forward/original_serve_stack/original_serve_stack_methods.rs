@@ -33,9 +33,10 @@ mod executor_opening;
 use executor_opening::ExecutorOpening;
 mod open_phase_steps;
 use open_phase_steps::{
-    Policies, Weights, check_open, load_weights, loan_ladder, log_open_inventory, open_executor, open_expert_cache,
-    open_prefix, serve_policies, share_rt_dense_roles,
+    Policies, Weights, check_open, load_weights, open_executor, serve_policies, share_rt_dense_roles,
 };
+mod open_cache_steps;
+use open_cache_steps::{loan_ladder, log_open_inventory, open_expert_cache, open_prefix};
 mod serve_request_step;
 use serve_request_step::{ServeEnv, serve_over_host};
 mod original_serve_stack_decode_phase;

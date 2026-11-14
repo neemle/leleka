@@ -1,5 +1,5 @@
-//! Methods of `Sampler`: `stop`. Implements `Drop for Sampler`.
-//! Functions: `ram_of`, `live_rate_of`, `live_request_of`, `rates_of` and 12 more.
+//! Rendering and sampling side of telemetry: turns the recorded state and one measurement into the JSON document
+//! and runs the Sampler thread that measures the host once a period and publishes it; stops on drop.
 
 use super::{
     Arc, AtomicBool, Cache, Clock, Context, Cpu, CpuReading, Document, Duration, GpuProbe, Instant, LiveRequest,

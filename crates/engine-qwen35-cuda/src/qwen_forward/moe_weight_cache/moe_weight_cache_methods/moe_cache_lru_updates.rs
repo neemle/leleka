@@ -1,5 +1,6 @@
-//! Methods of `MoeWeightCache`: `prepare_lru_updates`, `spill_updates`, `pinned_updates_allowed`, `commit_lru_update...
-//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
+//! LRU bookkeeping of the main tier (prepare, commit, eviction key, removal) and the lending of whole shared weights:
+//! the native prefill resources and `with_native_shared_weights`. Shared weights are filled without evicting one
+//! another and stay protected while lent.
 
 use super::{
     Context, DeviceBuffer, EncodedWeight, Entry, Error, HashMap, LruIndex, ModelBinding, MoeExpertSelection,

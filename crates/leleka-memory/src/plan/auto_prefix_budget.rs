@@ -1,5 +1,5 @@
-//! Functions: `auto_prefix_budget`, `explicit_prefix_budget`.
-//! Split out of `plan` to keep its files under the line limit.
+//! Prefix-cache budget at stack open, recomputed from the memory then available: the auto rule (share of the elastic
+//! memory, capped) and the explicit one (the wish clamped to the host, never above the wish).
 
 use super::{MIB, Policy};
 

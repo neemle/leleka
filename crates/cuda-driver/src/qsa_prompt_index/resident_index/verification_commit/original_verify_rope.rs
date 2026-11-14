@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyRope`: `validate`, `validate_scalars`. Functions: `validate_angles`, `whole`, `overlaps`.
-//! Split out of `verification_commit` to keep its files under the line limit.
+//! Validation of the retained RoPE constants and tables of the verifier: scalars finite and in range, the angle
+//! tables and position buffer whole and sized for the capacity, and the buffer overlap tests.
 
 use super::{Context, DeviceBuffer, DeviceRef, Error, OriginalVerifyRope, Result};
 

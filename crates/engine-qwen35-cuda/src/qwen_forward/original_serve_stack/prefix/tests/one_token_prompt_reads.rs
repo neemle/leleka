@@ -1,19 +1,9 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! a_one_token_prompt_reads_nothing_and_claims_nothing,
-//! a_failed_import_is_an_error_for_the_caller_and_invalidate_forgets_everything,
-//! the_budget_bounds_the_store_and_the_newest_frontier_survives,
-//! a_memory_shed_evicts_to_the_target_and_the_configured_budget_comes_back ....
+//! Pins the prefix cache edge cases: a one-token prompt reads and claims nothing, a failed import is the caller's
+//! error and invalidate forgets everything, the budget bounds the store, and a memory shed evicts then restores.
 
 use super::{
     Block, ChunkOutcome, Fake, G, PrefixBudget, PrefixConfig, PrefixServe, State, cfg, doc, full_digest, governor,
     request, serve, session,
-};
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AnyClock, ByteSize, Bytes, Clock, Consider, Error, PlanLimits, PolicyParams, PrefixDevice, PrefixMatch,
-    PrefixStore, PrefixSummary, PromptOptions, PromptPath, PromptPlan, Reject, ResumePoint, Stats, Stopwatch,
-    StoreConfig, budget, turn,
 };
 
 /// Upstream 41cf05a0 `aece46db` (a 1-token prompt with `--spec`): the prompt has no token to read (the single token is

@@ -1,17 +1,9 @@
-//! Tests of `tests` by topic: constructor_validates_dimensions,
-//! verify_returns_all_t_outputs_and_requires_a_drained_window, out_of_range_tokens_never_reach_the_port,
-//! a_short_or_invalid_window_is_drained_not_leaked ....
+//! Pins the engine's admission rules: constructor dimension checks, a verify returning all T outputs only over a
+//! drained window, out-of-range tokens never reaching the port, and short or invalid windows drained, not leaked.
 
 use super::{
     Error, Fake, OriginalDraftEngine, OriginalServeEngine, OriginalSpecEngine, VOCAB, engine, events, idx, model,
     prompt, seed_row, verify_commit,
-};
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AdaptiveConfig, DraftPick, DraftPreparation, DraftSampling, EnvSource, MAX_T, NanGuard, OriginalFirstDraftEngine,
-    OriginalServePort, OriginalSpecController, Rc, RefCell, Result, ServeCallbacks, SpecConfig, SpecError, SpecWindow,
-    SpeculativeRequest, TargetSeedRow, VerifiedWindow,
 };
 
 #[test]

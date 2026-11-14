@@ -1,5 +1,5 @@
-//! Functions: `dma_options_for`.
-//! Split out of `gpu_plan` to keep its files under the line limit.
+//! Pure platform and environment rule behind the DMA staging options: WSL2 and native Windows make the batch copy
+//! and the stream write opt-in. Separate from dma_options so it can be tested with a fake environment.
 
 /// `dma_options` for a platform and an environment: `wsl` (WSL2 passthrough) makes the batch copy and the stream
 /// write opt-in, `windows` (native) the batch copy only.

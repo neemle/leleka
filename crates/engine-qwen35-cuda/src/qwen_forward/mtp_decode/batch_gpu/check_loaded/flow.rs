@@ -1,18 +1,11 @@
-//! Methods of `Flow`: `step`, `warm`, `observe`, `matches_state` and 8 more. Defines `CancelledWindow`.
-//! Split out of `check_loaded` to keep its files under the line limit.
+//! Phases of the loaded batched-MTP proof: the scalar references, the candidate seed, refused windows and the
+//! cancelled T3 publication. Each phase compares the batched window with the scalar reference on the same loaded
+//! model and requires a cancelled window to leave the session state unchanged (GPU tests only).
 
 use super::{
     Chain, Collection, Error, Expected, Flow, MoeWeightCache, MtpDecoder, MtpWindowError, MtpWindowSpec,
     PostcommitCancellation, Prefix, QwenForward, Refs, ResetReplaySnapshot, Result, Stage, TRANSACTION_CAP,
     TargetStepProduct, TokenId, VOCAB, different_token, mtp, observe, row_matches,
-};
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AssertUnwindSafe, DenseWeightCache, Dimension, DraftHeadOwners, Driver, InheritedKarArchive, KarPleCache,
-    ModelBinding, MtpInput, MtpSession, MtpVerifiedWindow, MtpWindowRequest, OutputStage, PathBuf, Position,
-    PrefillStepProduct, Qwen4ExpArtifact, QwenSession, Rc, ReadyMtpChunk, RefCell, Shared, StepSessions,
-    VerificationChunk, VerificationSource, VerifiedGgufFile, WindowCaches, WindowOwners, collection, flow,
 };
 use crate::qwen_forward::mtp::KnownNext;
 

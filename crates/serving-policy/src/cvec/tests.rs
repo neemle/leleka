@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of control-vector tables: add mode sums scaled files, project mode stores unit vector and norm, loader
+//! error wording, command-line value parsing, and GGUF files round-tripping through the parser.
 
 use super::*;
 

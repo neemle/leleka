@@ -1,5 +1,4 @@
-//! Implements `Drop for OriginalMtpScalarPrefill`.
-//! Split out of `scalar` to keep its files under the line limit.
+//! Drop of OriginalMtpScalarPrefill: closes the prefill (releasing device buffers, modules and stream) best-effort.
 
 use super::OriginalMtpScalarPrefill;
 

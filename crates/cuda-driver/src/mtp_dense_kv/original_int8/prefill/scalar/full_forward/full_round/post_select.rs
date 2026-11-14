@@ -1,5 +1,5 @@
-//! Functions: `post_select`.
-//! Split out of `full_round` to keep its files under the line limit.
+//! Builds the post-step selection command: wires the residual rows, token ids, row index and mapped readback
+//! addresses of a draft step into the selection kernel launch that records the draft token and probability.
 
 use super::{
     Error, FullCommand, OriginalMtpForwardProgram, Result, SelectionReadback, SelectionSource, SelectionTarget,

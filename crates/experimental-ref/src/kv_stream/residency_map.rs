@@ -1,5 +1,5 @@
-//! Methods of `StreamMap`: `new`, `n_slots`, `reset`, `counters` and 11 more.
-//! Functions: `ring_table`, `ring_restore`, `stage_from_host`, `observed_order` and 2 more.
+//! The KV residency map (StreamMap): CPU model of the CLOCK resolver that claims slots for missed blocks, plus the
+//! ring table, the ring restore and the staging copy from the host pool.
 
 use super::{
     CTL_INTS, Counters, MissOrder, PoolSet, QsaShapes, RT, ResolveBatch, ResolveReport, RingSpan, StreamError,

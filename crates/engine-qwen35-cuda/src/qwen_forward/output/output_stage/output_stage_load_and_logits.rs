@@ -1,5 +1,5 @@
-//! Methods of `OutputStage`: `logits_original_prompt`, `finite_final_mix`, `certify_prompt_logits`, `load` and 13 more.
-//! Split out of `output_stage` to keep its files under the line limit.
+//! OutputStage loading and logits: uploads the fixed Q6_K head once per context, the compact (device argmax) variant,
+//! the logits entry points for prompt, decode and MTP greedy, step checks and arming the per-request sampler.
 
 use super::{
     BindingIdentity, Context, Dimension, EMBEDDING, Error, FiniteLogits, GrStage, HEAD_GREEDY_WORKSPACE_BYTES,

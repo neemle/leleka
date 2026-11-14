@@ -1,5 +1,5 @@
-//! Methods of `Transfer`: `new`, `can_overlap`, `is_pending`, `begin` and 8 more. Implements `Drop for Transfer`.
-//! Functions: `driver_code`, `poison_failed`, `check_ranges`, `load_side`.
+//! Device-to-device copy engine of the resident QSA index (libcuda via dlopen): synchronous and fenced copies of
+//! checkpoint ranges, and an optional side stream that overlaps the prior-KV prefix copy with the layer compute.
 
 use super::{Context, Error, NativeBatchWorkspace, Result, combine};
 use std::ffi::c_void;

@@ -1,5 +1,5 @@
-//! Methods of `MoeWeightCache`: `main_entry`, `main_entry_owned_gate_up`, `with_matrix_routed_source`, `source_healt...
-//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
+//! Main-tier lookup and fill for routed expert matrices: the entries that hit or fill the cache, the loan of a cache
+//! matrix to a closed routed-source consumer, and the adaptive slot matrix, which can never fill or evict.
 
 use super::{
     CachedMoeMatrix, DeviceRef, EncodedWeight, Entry, Error, MmqFormat, MmqWeights, ModelBinding, MoeMatrixRole,

@@ -1,6 +1,9 @@
 //! New GR residual transport parity through actual private serving helpers.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GrScratch, Rc, download_f32, inject_cached_cuda,
+    read_cached_cuda, upload_bf16, upload_f32,
+};
 use leleka_cuda_driver::Driver;
 use std::cell::RefCell;
 

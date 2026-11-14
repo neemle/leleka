@@ -1,5 +1,5 @@
-//! Items of the parent module.
-//! HEAD_NATIVE_ENTRIES.
+//! Entry-point name table of the sealed native head PTX asset (q8_1 quantize and the MMVQ kernel variants),
+//! kept apart because it is a long literal list checked against the PTX.
 
 pub(super) const HEAD_NATIVE_ENTRIES: &[&str] = &[
     "head_quant",

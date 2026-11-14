@@ -1,4 +1,4 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests that pin the q-split copy2d descriptor: it stays inside both tail owners for every T, device-to-device only.
 
 use super::*;
 /// `copy2d` hands the driver a raw descriptor of fixed extents; the two owners it names (`TailLayout` roles

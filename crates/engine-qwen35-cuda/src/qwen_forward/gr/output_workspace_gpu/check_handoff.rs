@@ -1,17 +1,9 @@
-//! Functions: `check_handoff`, `handoff_reference`, `residual_differences`, `ffn_differences`.
-//! Split out of `output_workspace_gpu` to keep its files under the line limit.
+//! GPU-test check of the attention to FFN handoff: the swapped producer feeds the FFN read without a host residual
+//! upload, and residual and FFN outputs are compared against fresh-allocation references.
 
 use super::{
     BindingIdentity, Context, DeviceBuffer, Error, GR_OUTPUT_DEVICE_BYTES, GrScratch, ReadCandidate, Result, block,
     download_f32, driver_error, fresh_inject, fresh_read, poison_all, read_cached_cuda, retained_handoff, streams,
-};
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AttentionBlockOutput, Cell, DenseWeightCache, DetachedGrRead, Dimension, Driver, DriverError, GrBatchRow,
-    GrMicroAttention, GrMicroAttentionBank, GrMicroAttentionBlock, GrMicroBlock, GrMicroInput, GrRole, GrWeights,
-    InputBindingError, LayerId, MicroBlockRequest, ModelBinding, PleReady, QwenStepTxn, Rc, RefCell, RefMut, Stage,
-    TokenLayer, coefficients,
 };
 
 pub(super) fn check_handoff<'ctx>(

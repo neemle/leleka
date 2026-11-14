@@ -1,5 +1,5 @@
-//! Implements `Drop for Alias`. Functions: `native_hidden_q8`.
-//! Split out of `mmq_native_resident_gpu_tests` to keep its files under the line limit.
+//! Independent reference for the native resident tests: runs the original CommonQuantize kernel on a real native
+//! hidden row and returns its Q8 bytes. Also owns the Drop of the test Alias buffer view.
 
 use super::{Alias, CHUNK, Context, DeviceBuffer, FixedOperation, download, ffi};
 

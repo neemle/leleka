@@ -1,5 +1,5 @@
-//! Functions: `decode_record_range`, `decode_raw`, `decode_window`, `decode_nested` and 3 more. Defines `Window`.
-//! Split out of `kar` to keep its files under the line limit.
+//! CPU quality-oracle decoder of a KAR tensor record: decodes a bounded element range of a RAW F32 tensor or of a
+//! nested multi-level tensor, reading only the group scales, level book and bit planes that cover the range.
 
 use super::{DecodeSource, ElementRange, File, RECORD_BYTES, ScalarDecoder, read_region, u16_at, u32_at, u64_at};
 

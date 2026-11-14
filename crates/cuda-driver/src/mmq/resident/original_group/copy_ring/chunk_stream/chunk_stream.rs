@@ -1,5 +1,5 @@
-//! Methods of `Stats`: `new`. Methods of `Core`: `new`. Implements `Drop for ChunkStream`. Functions: `env_number`.
-//! Defines `CoreParts`.
+//! ChunkStream state for the prompt-chunk expert stream: an ordered list of expert copy entries (layer, expert)
+//! feeding the ring slots, the shared Core and timing Stats, the issuer-thread setup and issue depth; Drop stops it.
 
 use super::{
     ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error, Ordering,

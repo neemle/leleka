@@ -1,5 +1,5 @@
-//! Methods of `Kernel`: `entry`, `is_dequant`, `index`.
-//! Methods of `GdnNativeFormat`: `ggml_type`, `block`, `kernel`, `matrix_bytes`.
+//! Pinned sealed PTX of the batched GDN prefill and dequantization kernels (digest-checked), kernel entry names, the
+//! GGUF weight formats, the stage table (slot, elements, bytes), status decoding, step order and role bindings.
 
 use super::{
     Bindings, C, DEQUANT_PTX_LEN, DEQUANT_PTX_SHA256, Error, F16, F32, Functions, GdnBatchStage, GdnNativeFormat,

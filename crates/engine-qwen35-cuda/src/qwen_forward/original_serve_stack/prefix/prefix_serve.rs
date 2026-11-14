@@ -1,5 +1,5 @@
-//! Groups the submodules `prefix_serve_after_phase_parking`, `prefix_serve_store_and_shedding`.
-//! Split out of `prefix` to keep its files under the line limit.
+//! PrefixServe: the per-stack prefix cache policy, split into its store, clock and shedding side and the side that
+//! plans, parks and imports checkpoints around the prefill and decode phases.
 
 use super::{
     AnyClock, ByteSize, ChunkOutcome, Clock, Consider, Error, PendingTail, PrefixConfig, PrefixDevice, PrefixMatch,

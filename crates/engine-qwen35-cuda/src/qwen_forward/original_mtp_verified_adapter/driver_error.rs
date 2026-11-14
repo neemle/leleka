@@ -1,5 +1,6 @@
-//! Functions: `driver_error`.
-//! Split out of `original_mtp_verified_adapter` to keep its files under the line limit.
+//! Maps a CUDA driver error onto the engine error of the verified MTP adapter: a context mismatch is an identity
+//! mismatch, size and shape errors are dimension errors, budget errors are allocation errors, anything else is a CUDA
+//! execution failure.
 
 use super::Error;
 

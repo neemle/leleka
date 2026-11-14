@@ -1,5 +1,5 @@
-//! Functions: `upload`, `read`, `weights`, `activation` and 9 more. Defines `Refusal`.
-//! Split out of `gpu` to keep its files under the line limit.
+//! Fixtures and the original-path oracle of the routed resident queue GPU proof: uploads, deterministic weights and
+//! activations, the original per-stage products with their refusal, and the comparison of the queue's completion.
 
 use super::{
     Context, DeviceBuffer, DownColumns, Error, QueueProof, Report, Result, RoutedFormat, RoutedGateUpQ8,

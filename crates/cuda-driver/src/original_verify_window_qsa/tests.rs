@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the QsaWindow planners against a fake arena: launch ABI against the PTX entries; submodules cover the
+//! q path splits, sealed asset pins and the Original weight sizes.
 
 use super::super::kernels::{LayoutMap, test_geometry};
 use super::*;

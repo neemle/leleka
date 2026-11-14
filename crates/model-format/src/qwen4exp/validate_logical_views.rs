@@ -1,5 +1,5 @@
-//! Functions: `validate_logical_views`, `check_split_numbers`, `check_tensor_counts`.
-//! Split out of `qwen4exp` to keep its files under the line limit.
+//! Cross-shard validation of the two logical shard views: split numbers and tensor counts, architecture,
+//! topology, tokenizer and the tensor role inventory; yields the validated binding view.
 
 use super::{
     BindingError, LogicalShardView, ValidatedBindingView, gguf, topology, validate_role_inventory, validate_tokenizer,

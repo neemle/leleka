@@ -1,5 +1,5 @@
-//! Methods of `MmqWorkspace`: `new`, `check_integer_policy`, `charge`, `bring_up` and 13 more.
-//! Split out of `mmq_workspace` to keep its files under the line limit.
+//! Construction and bring-up of the resident MmqWorkspace: charges its device budget up front, allocates the
+//! eleven fixed buffers, loads the helper kernels and integer/native operators, and runs queued launches.
 
 use super::{
     Context, DeviceBuffer, Error, MmqWorkspace, QueuedCommand, Result, bytes, combine, ffi, native_activation,

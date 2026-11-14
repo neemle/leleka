@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the original host stage: the FP16 block-scale finite rule per routed format, and the helper-thread
+//! protocol (wait refuses over-long reads, finish cancels waiters and leaves no helper copying from a released bank).
 
 use super::*;
 #[test]

@@ -1,5 +1,5 @@
-//! Methods of `Context`: `mtp_dense_attend_f16`, `mtp_dense_attend_ring_f16`, `dense_plan`, `check_dense_buffer` and...
-//! Functions: `dense_admission`, `dense_clear`, `ring_active`. Defines `DensePlan`.
+//! Closed causal dense attention of the MTP head over FP16 K/V (plain or ring window): input sizing and alias checks,
+//! accumulator/max/sum scratch, and the chunk-then-merge launch pair.
 
 use super::fixed_operands::{MtpDenseKv, MtpRingWindow};
 use super::{

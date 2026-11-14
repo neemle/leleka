@@ -1,5 +1,5 @@
-//! Groups the submodules `reductions_and_int_dots`, `mxfp4_q8_dots`, `q8_dots_and_mxfp4_tiles` and 4 more.
-//! Split out of `simd` to keep its files under the line limit.
+//! x86-64 kernel set: holds the register-tiled macros and the shared safety contract, and declares the kernel groups
+//! (int dots, MXFP4 and Q8 dots, tiles, attention and f16 elementwise, Q8_0 quantizer) at AVX2 and AVX-VNNI level.
 
 //! AVX2 (+FMA +F16C) and AVX-VNNI kernels. Every function is `unsafe`: the caller must have
 //! verified the CPU features named in its `target_feature` attribute and that all slices have the
@@ -181,30 +181,30 @@ multi_kernel!(
     |xb, ib| (_mm256_loadu_si256(xb.add(2) as *const __m256i), half_to_f32(xb))
 );
 
-mod reductions_and_int_dots;
-use reductions_and_int_dots::{block_p32_avx2, mx_table, mx_values};
-use reductions_and_int_dots::{cvt_f32_f16, half_to_f32, hsum_epi32, hsum_ps};
-pub use reductions_and_int_dots::{dot_i4i8_avx2, dot_i4i8_avxvnni, dot_i8i8_avx2, dot_i8i8_avxvnni};
+mod int_dot_kernels;
+use int_dot_kernels::{block_p32_avx2, mx_table, mx_values};
+use int_dot_kernels::{cvt_f32_f16, half_to_f32, hsum_epi32, hsum_ps};
+pub use int_dot_kernels::{dot_i4i8_avx2, dot_i4i8_avxvnni, dot_i8i8_avx2, dot_i8i8_avxvnni};
 mod mxfp4_q8_dots;
 use mxfp4_q8_dots::{block_p32_vnni, mxfp4_scaled_fma};
 pub use mxfp4_q8_dots::{
     dot_mxfp4_q8_0_avx2, dot_mxfp4_q8_0_avxvnni, dot_mxfp4_q8r_avx2, dot_mxfp4_q8r4_avx2, mxfp4_q8_0_isums_avx2,
     mxfp4_q8_0_isums_avxvnni,
 };
-mod q8_dots_and_mxfp4_tiles;
-pub use q8_dots_and_mxfp4_tiles::dot_mxfp4_q8r4_avxvnni;
-pub use q8_dots_and_mxfp4_tiles::{
+mod q8_0_dot_kernels;
+pub use q8_0_dot_kernels::dot_mxfp4_q8r4_avxvnni;
+pub use q8_0_dot_kernels::{
     dot_q8_0_q8_0_avx2, dot_q8_0_q8_0_avxvnni, q8_0_q8_0_isums_avx2, q8_0_q8_0_isums_avxvnni,
 };
-use q8_dots_and_mxfp4_tiles::{mx_table_biased, mxfp4_tile_avx2};
+use q8_0_dot_kernels::{mx_table_biased, mxfp4_tile_avx2};
 mod tile_kernels;
 use tile_kernels::{decoded_p32_avx2, decoded_p32_vnni, multi_reduce};
 pub use tile_kernels::{mxfp4_q8r_tile_avx2, mxfp4_q8r_tile_avxvnni, q8_q8r_tile_avx2, q8_q8r_tile_avxvnni};
 mod attention_kernels;
 use attention_kernels::{WeightedSum, attn_dot_f16, exp256, load_f16x8};
 pub use attention_kernels::{attn_scores_avx2, attn_weighted_sum_avx2};
-mod f16_attention_and_elementwise;
-pub use f16_attention_and_elementwise::{
+mod f16_attention_kernels;
+pub use f16_attention_kernels::{
     attn_scores_f16_avx2, attn_weighted_sum_f16_avx2, exp_shift_sum_avx2, f16_to_f32_slice_avx2, f32_to_f16_f16c,
     f32_to_f16_slice_avx2, swiglu_oai_avx2,
 };

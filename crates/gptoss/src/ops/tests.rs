@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the gpt-oss CPU ops against f64 references: RMS norm, YaRN RoPE (range, rotation, norm), attention with
+//! sinks and head groups across kernel levels, expert routing softmax, and the clamped SwiGLU.
 
 use super::*;
 

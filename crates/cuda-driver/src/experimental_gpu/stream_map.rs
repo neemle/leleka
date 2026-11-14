@@ -1,5 +1,5 @@
-//! Methods of `StreamMap`: `bind`. Methods of `Call`: `pointer`, `ro`, `rw`, `ro_at` and 7 more. Functions: `failure`.
-//! Split out of `experimental_gpu` to keep its files under the line limit.
+//! Argument binding for experimental launches: Call adds checked, context-matched pointer and scalar operands
+//! (read-only / read-write, with admitted extents) and StreamMap binds the page-table and slot arrays of the KV stream.
 
 use super::{
     Admitted, Arg, CTL_INTS, Call, DeviceBuffer, DriverResult, Entry, Error, ExperimentalError, Launch, Result,

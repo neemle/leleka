@@ -1,4 +1,5 @@
-//! Unit tests of `pressure`.
+//! Tests of the pressure monitor: escalation at once below the floors, stepping down only after calm samples
+//! and the hysteresis margin, unknown memory holding shed, PSI stalls, cgroup OOM events and swap-out storms.
 
 use super::*;
 use crate::plan::GIB;

@@ -1,5 +1,9 @@
 //! Only the explicitly selected new full-model MMQ gate. Old observers unchanged.
-use super::*;
+use super::{
+    ChunkMoePolicy, DenseWeightCache, Dimension, Error, KarPleCache, ModelBinding, MoeWeightCache, OutputStage,
+    Position, PrefillChunkInputs, QwenForward, QwenSession, Result, Stage, StepCaches, StepRequest, TargetStepProduct,
+    TokenId,
+};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp::KnownNext;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;

@@ -1,8 +1,18 @@
-//! Functions: `matrix_dims`, `gate_up_dims`, `prepared_routed_format`, `gate_up_prepared_format` and 15 more.
-//! Defines `MatrixDims`, `ExpertMatrix`, `ExpertActivation` and 2 more.
+//! Projection of one expert matrix (Gate, Up or Down): shape and format admission, launch plan per matrix kind,
+//! readback. The declared dimensions come from the binding; each matrix kind maps to exactly one launch (dense,
+//! routed prepared Q8 or cached MMQ), and a kind without a plan is refused. The uncached diagnostic path uploads the
+//! raw matrix here.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(test)]
+use super::TILE;
+#[cfg(test)]
+use super::validate_values;
+use super::{
+    BoundExpert, CachedMoeMatrix, Context, DEVICE_PEAK, DenseFormat, DeviceBuffer, Error, FF, ModelBinding,
+    MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeWeightCache, N,
+    ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, Result, RoutedFormat, RoutedGateUpQ8,
+    Stage, binding_error, download_f32, driver_error, upload_bytes,
+};
 
 /// Shape and format of one expert matrix as the binding declares it.
 #[derive(Clone, Copy)]

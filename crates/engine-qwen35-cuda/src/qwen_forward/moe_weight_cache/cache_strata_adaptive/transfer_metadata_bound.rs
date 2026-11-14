@@ -1,5 +1,4 @@
-//! Functions: `transfer_metadata_bound`.
-//! Split out of `cache_strata_adaptive` to keep its files under the line limit.
+//! The host metadata bound of one adaptive round: the swap count times the size of a transfer record.
 
 use super::{ADAPT_SWAPS, Transfer};
 

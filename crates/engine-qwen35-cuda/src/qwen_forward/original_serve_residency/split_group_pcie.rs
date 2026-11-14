@@ -1,5 +1,6 @@
-//! Methods of `RoutedGroup`: `new`. Methods of `PcieShare`: `takes`.
-//! Functions: `split_group_pcie`, `is_valid_expert`, `is_miss`, `group_firsts` and 14 more.
+//! The window split of one expert group: distinct experts in routing order become VRAM groups, the last eligible
+//! misses up to the PCIe share go over PCIe, the rest stay with the CPU, with the route tail skip applied first.
+//! Pure planning over ids and residency; it touches no device and no source.
 
 use super::{
     ADAPT_DECAY_DEFAULT, EXPERTS, Error, GroupSplit, LAYERS, MAX_WINDOW_ENTRIES, ORIGINAL_VERIFY_MAX_PCIE_FETCHES,

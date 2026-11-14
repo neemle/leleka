@@ -1,5 +1,5 @@
-//! Groups the submodules `executor_construction`, `session_park_and_qsa_owners`.
-//! Split out of `original_prompt_executor` to keep its files under the line limit.
+//! Construction of an `OriginalPromptExecutor` and the parking of its session state. Builds the device owners and the
+//! twelve resident QSA layers; parks, imports and restores the session for the prefix cache.
 
 use super::{
     BoundLayerKind, Context, DenseWeightCache, Dimension, DraftAttachmentTables, DraftAttachmentTarget, Error,

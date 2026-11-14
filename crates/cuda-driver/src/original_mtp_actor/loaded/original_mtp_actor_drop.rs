@@ -1,5 +1,4 @@
-//! Implements `Drop for OriginalMtpActor`.
-//! Split out of `loaded` to keep its files under the line limit.
+//! Drop glue of the loaded MTP actor: dropping it closes the device resources it still holds, ignoring close errors.
 
 use super::OriginalMtpActor;
 

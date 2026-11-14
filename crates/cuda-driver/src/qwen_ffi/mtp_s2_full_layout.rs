@@ -1,5 +1,5 @@
-//! Methods of `Layout`: `flat`.
-//! Functions: `mtp_s2_full_layout`, `mtp_extended_layout`, `mtp_gr_geometry`, `mtp_tile_geometry` and 2 more.
+//! Fixed launch layouts of the MTP kernels: full S2 expert gate/up and down, extended GR and tile ops, input, dense.
+//! Geometry comes only from constants, the expert index or the position, never from caller extents; also Layout::flat.
 
 use super::{Error, Layout, Operation, Result};
 

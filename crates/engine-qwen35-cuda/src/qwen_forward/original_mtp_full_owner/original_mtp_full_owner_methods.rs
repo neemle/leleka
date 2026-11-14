@@ -1,5 +1,7 @@
-//! Methods of `OriginalMtpFullOwner`: `bind_reserve`, `assemble_rt`, `assemble`, `assemble_core` and 5 more.
-//! Split out of `original_mtp_full_owner` to keep its files under the line limit.
+//! Assembly of the full MTP draft owner: the startup byte reserve, and the load from an RT directory or from the
+//! pinned pack held by the MoE cache. Follows the source order: load meter and native head, checked plan, optional
+//! draft head, shared drafter, then the actor that adopts drafter, ring and weights; a failed step closes everything
+//! built so far.
 
 use super::{
     AdoptParts, Context, DraftAttachmentTables, DraftAttachmentTarget, Error, ModelBinding, MoeWeightCache,

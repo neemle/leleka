@@ -1,5 +1,5 @@
-//! Methods of `OriginalServeStack`: `decode_phase`.
-//! Split out of `original_serve_stack_methods` to keep its files under the line limit.
+//! OriginalServeStack::decode_phase: hands the twelve QSA owners to a fresh verifier and runs the request's decode.
+//! The steps and the read-only view of the phase are in the submodules `decode_steps` and `decode_view`.
 
 use super::{
     AssembleFailure, AssembleInputs, Began, Context, CpuExpertPool, DecodeGraphKey, DecodeResources, DenseWeightCache,

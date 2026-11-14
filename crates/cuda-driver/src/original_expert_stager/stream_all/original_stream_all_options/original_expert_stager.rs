@@ -1,5 +1,5 @@
-//! Methods of `OriginalExpertStager`: `run_stream_all`.
-//! Split out of `original_stream_all_options` to keep its files under the line limit.
+//! run_stream_all: opens one all-expert stream scope over the prompt rows (preflight, budget, targets, queued jobs,
+//! issuer), runs the consumer inside it and finishes the scope, which guarantees join and drain even on panic.
 
 use super::stream_phases::{arm_scope, finish_scope, open_scope, start_or_cleanup};
 use super::{

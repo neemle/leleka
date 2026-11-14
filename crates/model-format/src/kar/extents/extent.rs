@@ -1,5 +1,5 @@
-//! Methods of `Extent`: `new`, `end`. Methods of `VerifiedPart`: `reads`.
-//! Functions: `extents_bytes`, `normalize_extents`, `extents_cover`, `extents_overlap` and 5 more.
+//! Extent arithmetic of the serve read set: page-align and merge, cover and overlap tests, the pinned sparse-copy
+//! SHA-256 over an extent list, and the exact byte ranges the serve path reads per PLE partition.
 
 use super::{
     DOMAIN, Digest, EXTENT_ALIGN, Extent, HASH_CHUNK, KarError, KarNestedRecord, PLE_ROW_PLANE_BYTES,

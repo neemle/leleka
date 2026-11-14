@@ -1,5 +1,6 @@
-//! Methods of `RankedProfile`: `parse`, `check_header`, `parse_pair`, `ordered_pairs` and 1 more.
-//! Methods of `PlanBudget`: `capacity`, `new`. Defines `PlanBudget`.
+//! Parser of the ranked expert profile (the `STRP` file: header, SHA check, ordered layer/expert pairs and the
+//! optional rank table) and the prefix planner: `PlanBudget` turns the device limits into the largest whole-triplet
+//! prefix of the ranking that can stay pinned. Pure metadata; it reads no weights and touches no device.
 
 use super::{
     Digest, EXPERTS, Error, HOST_CAP, LAYERS, PAIRS, PrefixPlan, ProfileLimits, RankedProfile, Result, Sha256,

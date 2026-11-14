@@ -1,5 +1,5 @@
-//! Groups the submodules `draft_rounds`, `original_mtp_actor_adopt_loaded`.
-//! Split out of `loaded` to keep its files under the line limit.
+//! Parent module of the MTP draft actor: one child for adopting loaded owners and one for draft rounds,
+//! both adding methods to OriginalMtpActor; shares their imports.
 
 use super::{
     AcceptedWindow, ActorRefusal, CompletedOriginalMtpDraft, Context, CoupledDraftHost, CoupledPlan, CoupledPreference,

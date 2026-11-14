@@ -1,5 +1,5 @@
-//! Groups the submodules `full_forward_program_alias_checks`, `original_mtp_full_forward`.
-//! Split out of `full_forward` to keep its files under the line limit.
+//! Root of the full-forward program builder: separates the alias-checking program assembly from the prefix command
+//! recording, and holds their shared imports.
 
 use super::{
     Arg, Arguments, BufferHandle, Context, DeviceBuffer, DraftKvPolicy, EmbeddingKind, Error, F, FA, ForwardPrefix,

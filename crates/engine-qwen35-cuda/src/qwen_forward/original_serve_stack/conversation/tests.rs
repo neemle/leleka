@@ -1,6 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the serve conversation policy over a fake stack: resume, settle, cancel, failure, bounded chain, reread.
 
-use super::*;
+use super::{ConversationConfig, Error, PromptOptions, RequestStart, ResumeDevice, ServeConversation, TURN_TOKEN};
 use crate::backend::original_prompt::{PlanLimits, PromptPath, PromptPlan, ResumePoint};
 
 /// A device whose state is the token list it holds; points are copies of it. A restore is only possible

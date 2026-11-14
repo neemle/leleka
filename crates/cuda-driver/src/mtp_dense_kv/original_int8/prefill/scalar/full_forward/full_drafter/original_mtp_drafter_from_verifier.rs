@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpFullPolicy`: `for_capture`, `capture_key`, `validate_selected`.
-//! Methods of `OriginalMtpDrafter`: `draft_inner`, `launch_from_verifier`, `finish_from_verifier`, `draft_in_flight`...
+//! The verifier-coupled drafting API: launch, finish and draft_from_verifier over the verifier window, with Drop
+//! of the drafter and the capture-key and validation rules of OriginalMtpFullPolicy that key the cached round graphs.
 
 use super::{
     AcceptedWindow, CompletedOriginalMtpDraft, DraftKvPolicy, DraftRoundRequest, DraftSampling, DraftTarget, Error,

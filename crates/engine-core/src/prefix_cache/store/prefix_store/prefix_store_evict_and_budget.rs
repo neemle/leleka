@@ -1,9 +1,9 @@
-//! Methods of `PrefixStore`: `enforce_budget`, `abort`, `release_orphans`, `evict` and 6 more.
-//! Split out of `prefix_store` to keep its files under the line limit.
+//! Removal from the prefix store: enforcing the byte budget, aborting a candidate, evicting a node together with the
+//! blocks only it covered, orphan release, clearing, and the invariant check.
 
-use super::{ByteSize, Candidate, HashSet, Node, PrefixStore};
 #[cfg(any(test, feature = "testing"))]
 use super::HashMap;
+use super::{ByteSize, Candidate, HashSet, Node, PrefixStore};
 
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub(in super::super) fn enforce_budget(&mut self, fresh: u64) {

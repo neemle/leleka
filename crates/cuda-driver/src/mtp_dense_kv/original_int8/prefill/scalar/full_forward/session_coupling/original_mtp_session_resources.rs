@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpSessionResources`: `retain_primary`, `check_primary`, `check_plan`, `check_tables` and 14 ...
-//! Methods of `SessionOwned`: `check_live`, `validate`. Functions: `session_native_asset`, `session_legacy_asset`.
+//! Session resources of the MTP drafter shared with SessionState: retains and validates the rope tables and module,
+//! builds the rope plan (addresses, aliasing checks, kernel arguments), and loads the sealed session assets.
 
 use super::{
     BufferHandle, Cell, Context, DeviceBuffer, Error, F, FA, FM, OriginalMtpRopeForm, OriginalMtpSessionPlan,

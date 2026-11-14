@@ -1,5 +1,4 @@
-//! Implements `Drop for OriginalMmqCopySchedule`.
-//! Split out of `copy_ring` to keep its files under the line limit.
+//! Drop of OriginalMmqCopySchedule: closes the schedule so its streams, events and host stage are released.
 
 use super::OriginalMmqCopySchedule;
 

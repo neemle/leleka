@@ -1,5 +1,5 @@
-//! Methods of `MoePrefillBatch`: `close_inner`, `retire_buffer`, `retire_module`.
-//! Implements `Drop for MoePrefillBatch`. Functions: `words`, `check_slot_map`, `staging`.
+//! Teardown of the MoE prefill batch owner (buffer and module retirement, Drop), host word and staging helpers,
+//! and the check that the routed-row map is a permutation of all routed rows.
 
 use super::{DeviceBuffer, Error, MOE_BATCH_MAX_TOKENS, MoePrefillBatch, Result, SELECTED, combine, ffi};
 

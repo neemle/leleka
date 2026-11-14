@@ -1,5 +1,5 @@
-//! Methods of `GdnRowPrefix`: `qk_l2`, `beta_sigmoid`, `gate_softplus`, `recurrence` and 7 more.
-//! Split out of `gdn_row_prefix` to keep its files under the line limit.
+//! Later stages of the GDN row program: Q/K L2, beta sigmoid, gate softplus, the recurrence over fixed Q/K/V ranges,
+//! the Z scan, output norm, selecting the history to fetch, and finish, which drains the whole prefix once.
 
 use super::{
     Admission, Arguments, BETA, Command, DeviceBuffer, Error, GATE, GdnOutNormBuffers, GdnQueueStage,

@@ -1,5 +1,5 @@
-//! Methods of `OwnedReadWeights`: `upload`, `select`, `release`.
-//! Methods of `ReadWork`: `allocate`, `norm_down_silu`, `up_gates`, `release`.
+//! The uncached GR read: upload the weights (unless resident), run norm, down projection, SiLU, up gates and the
+//! inject coefficients on a fresh workspace, read them back and release everything before publishing.
 
 use super::{
     Context, DeviceBuffer, Error, GrPhase, GrWeights, ReadCandidate, Result, diagnose, diagnose_extrema, download_f32,

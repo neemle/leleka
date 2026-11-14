@@ -1,5 +1,5 @@
-//! Methods of `OriginalQsaPromptDevice`: `new_resident`, `unloaded`, `init_resident`, `allocate_resident` and 2 more.
-//! Functions: `check_sealed`, `resident_sizes`.
+//! Bring-up of the resident Original QSA prompt device: checks the sealed kernels, sizes the placeholder index image,
+//! checks the budget, allocates the buffers and loads the kernel modules.
 
 use super::{
     Context, DECODE_POSTOPS, Error, GATE_PTX, GATE_SHA, INDEX, KernelModule, Module, OriginalQsaPromptDevice,

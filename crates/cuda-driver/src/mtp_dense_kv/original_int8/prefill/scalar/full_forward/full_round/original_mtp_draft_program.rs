@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpDraftProgram`: `enqueue_commands`, `capture`, `capture_all`, `capture_catchup` and 17 more.
-//! Split out of `full_round` to keep its files under the line limit.
+//! Capture and per-round staging of OriginalMtpDraftProgram: replays the coupled stage, catch-up, forward program and
+//! post commands into a graph, stages each round or chain step into the mapped records, and reads the step output back.
 
 use super::super::mtp_original_check_batch_program::launch_prefix_command;
 use super::{

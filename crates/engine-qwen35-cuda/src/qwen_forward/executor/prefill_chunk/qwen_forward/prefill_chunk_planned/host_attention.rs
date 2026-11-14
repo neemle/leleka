@@ -1,4 +1,4 @@
-//! STRA-338 size: the host GDN and QSA attention stages of one prefill row, shared by the FFN-row and micro-FFN paths.
+//! The host GDN and QSA attention stages of one prefill row, shared by the FFN-row and micro-FFN paths.
 
 use super::{
     DenseWeightCache, ForwardPhase, GdnStage, LayerId, ModelBinding, Position, QsaAttentionStage, QsaIndexStage,

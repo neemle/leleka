@@ -1,5 +1,6 @@
-//! Methods of `KarPleCache`: `new`, `admit_budget`, `allocate_scratch`, `admit_binding` and 15 more.
-//! Functions: `check_stage_rows`, `encode_staged`, `verify_ahead_packets`, `serialize_books` and 4 more.
+//! The lifecycle of `KarPleCache`: admission of the budget and binding, the staging scratch, staging a chunk of PLE
+//! rows (hits, misses, packets from the read-ahead or the archive), commit after the device accepted the scatter,
+//! and the direct 16-row gather with scatter, decode and finite readback. The cache map changes only in `commit`.
 
 use super::{
     AHEAD_KEEP, AHEAD_THREADS, Ahead, Arc, CACHE_BYTES, Context, DeviceBuffer, Error, GatherPlan, KarPleBinding,

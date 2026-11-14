@@ -1,5 +1,7 @@
-//! Methods of `MtpAttentionRead`: `frame`, `streams`, `mixed`, `inject`.
-//! Methods of `MtpMlpReady`: `frame`, `streams`, `mixed`, `inject`.
+//! The fused GR reads of the MTP draft step: `MtpAttentionRead` and `MtpMlpReady` (residual streams, mixed row and
+//! injection) and the fused launches that produce them. Products are bound to their draft frame and never commit
+//! target or draft state; the four dense matrices are admitted before the launch, and each completed component is
+//! validated before the next entry consumes it.
 
 use super::{
     Candidate, Context, Error, FUSED_PEAK, H, ModelBinding, MoeWeightCache, MtpAttentionRead, MtpAttentionReady,

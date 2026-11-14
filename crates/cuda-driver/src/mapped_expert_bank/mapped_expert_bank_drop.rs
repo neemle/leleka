@@ -1,5 +1,5 @@
-//! Methods of `PendingMappedExpertCopy`: `destination_bytes`, `new`, `observe`, `settle_observation` and 6 more.
-//! Methods of `Context`: `mapped_expert_copy_scratch`.
+//! Lifetime of an in-flight mapped expert copy: PendingMappedExpertCopy (event poll / wait, cleanup, leaking on
+//! uncertain completion), its reusable scratch and completion owners, and the Drop of the bank that unregisters it.
 
 use super::{
     Context, DeviceBuffer, Error, MappedExpertBank, MappedExpertCopyCompletion, MappedExpertCopyScratch,

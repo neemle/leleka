@@ -1,5 +1,5 @@
-//! Methods of `Context`: `qsa_prompt_index_workspace`, `qsa_prompt_index_workspace_for_capacity`.
-//! Functions: `max_blocks`, `sizes`, `encode`.
+//! Size constants of the QSA prompt index workspace derived from the serving context (score row stride, the eleven
+//! buffer sizes), the f32 little-endian encoder for uploads and the Context constructors.
 
 use super::{Context, Error, QsaPromptIndexWorkspace, Result};
 

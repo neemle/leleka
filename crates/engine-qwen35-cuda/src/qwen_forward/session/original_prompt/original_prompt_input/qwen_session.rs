@@ -1,5 +1,6 @@
-//! Methods of `QwenSession`: `check_resident_states`, `original_checkpoint`, `check_restore_slot`, `check_restore_sl...
-//! Methods of `ParkedSession`: `next_position`, `host_bytes`. Defines `RestoredLayers`.
+//! Checkpoint, restore and park of a `QwenSession` over its twelve resident QSA layers: saved witnesses are
+//! validated, every layer is rolled back (all attempted, the first failure returned), and prefix-cache points and
+//! blocks are exported or imported.
 
 use super::{
     DenseWeightCache, Dimension, Error, GdnPrior, LayerId, ModelBinding, OriginalSessionCheckpoint, ParkedBlock,

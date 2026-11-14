@@ -1,5 +1,5 @@
-//! Methods of `GroupPlan`: `new`, `launches`, `upstream_layout`, `swiglu_quant` and 4 more.
-//! Functions: `plan_expert_groups`, `group_kernels`, `fused_gate_up_entry`, `plan_hit_add` and 5 more.
+//! Planner of the routed-expert launches of a window group: gate/up, SwiGLU with q8_1 quantization and down projection
+//! per tier, then the hit add and the MoE combine (batched, native per row, or legacy).
 
 use super::super::down;
 use super::{

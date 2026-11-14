@@ -1,5 +1,5 @@
-//! Functions: `expert_scratch`, `cpu_reference_mlp`.
-//! Split out of `kar_levels` to keep its files under the line limit.
+//! Device scratch size of one expert FFN (three packets, one F32 matrix and intermediates) and the CPU reference
+//! of the same gate/up/SwiGLU/down pipeline that GPU smokes compare against.
 
 use super::{GpuRows, KarLevelsError, Result, STATUS_BYTES, ScratchBytes, model};
 

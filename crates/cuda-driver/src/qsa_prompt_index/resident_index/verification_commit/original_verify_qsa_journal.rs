@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyQsaJournal`: `new`, `validate_context`, `identity`, `with_image` and 10 more.
-//! Functions: `check_armed_window`, `image_addresses`, `image_clear`, `check_gamma` and 2 more. Defines `Indices`.
+//! The OriginalVerifyQsaJournal owner: twelve per-layer resident QSA indices plus their mapped K/V journals for the
+//! verifier window; validates that images, norm weights and RoPE tables are disjoint and idle, and begins a window.
 
 use super::verify_qsa_journal_loan::print_of;
 use super::{

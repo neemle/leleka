@@ -1,5 +1,5 @@
-//! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail`, `new_native_integer_iq3_mm...
-//! Split out of `moe_weight_cache_methods` to keep its files under the line limit.
+//! Constructors that add the target shared tail and the bounded LRU index to the MoE cache, plus the small
+//! accessors the profile and adaptive builders use (pinned test, spill length, main reservation, request note).
 
 use super::{
     Context, Error, LruIndex, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Rc, RefCell, Result,

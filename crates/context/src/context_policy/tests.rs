@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the context policy: 2x256k needs no scaling and 1x512k needs YaRN 2, INT8 pool closing, refusal of
+//! explicit none past the trained range, stray scale, bad rope knobs and request errors, and state sizing by slots.
 
 use super::*;
 

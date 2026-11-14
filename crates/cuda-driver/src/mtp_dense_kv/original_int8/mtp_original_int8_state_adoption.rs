@@ -1,5 +1,5 @@
-//! Methods of `MtpOriginalInt8`: `new_original_state`, `bring_up_state`, `load_state_modules`, `adopt_selected` and ...
-//! Implements `Drop for MtpOriginalInt8`. Functions: `original_state_sealed`.
+//! State adoption of MtpOriginalInt8: seals and loads the state modules, binds the selected ring state or allocates
+//! the extra pools, and exposes host addresses and encoded pages; Drop of MtpOriginalInt8 lives here too.
 
 use super::{
     ATTN_ENTRIES, Context, DeviceBuffer, Error, HOST_OFFSETS, HOST_RUNS, KV_ENTRIES, MappedOwner, Module,

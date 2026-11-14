@@ -1,5 +1,6 @@
-//! Functions: `project_inner`, `observe_adaptive`, `ephemeral_slot_count`.
-//! Split out of `adaptive_packets` to keep its files under the line limit.
+//! Driver of one adaptive packet wave: observe the rows for the adaptive policy, classify the expert groups, stage
+//! the GPU misses, run the CPU miss batches, then finish the GPU queue. Also checks that the ephemeral routed owner
+//! has a supported slot count (legacy 2, or mapped 8 or 16).
 
 use super::super::direct_packets_fns::PacketRun;
 use super::super::packet_run_project_group_direct::DirectRun;

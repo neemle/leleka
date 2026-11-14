@@ -1431,6 +1431,7 @@ dependencies = [
  "leleka-cuda-driver",
  "leleka-engine-core",
  "leleka-experimental-ref",
+ "leleka-gateway-text",
  "leleka-memory",
  "leleka-memory-os",
  "leleka-model-format",

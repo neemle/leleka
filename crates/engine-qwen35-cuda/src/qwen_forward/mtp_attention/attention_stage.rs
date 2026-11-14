@@ -1,5 +1,7 @@
-//! Methods of `MtpAttentionReady`: `frame`, `output`, `streams`, `inject` and 2 more.
-//! Methods of `MtpAttentionStage`: `run`. Implements `Drop for RetainedAttended`, `Drop for RetainedGated`.
+//! The MTP draft attention stage: runs one dense draft attention row over the read of the source row and returns
+//! `MtpAttentionReady`, which carries a pending K/V cell and never commits a draft position. Admits every pinned
+//! descriptor before CUDA work, produces the K/V cell and Q and gate of the row, and owns the retained attended and
+//! gated buffers until they are closed.
 
 use super::{
     Cell, Context, DenseGeometry, DenseKv, DeviceBuffer, Error, KV, KvWindow, ModelBinding, MoeWeightCache,

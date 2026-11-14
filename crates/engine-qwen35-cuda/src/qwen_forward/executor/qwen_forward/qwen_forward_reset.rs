@@ -1,5 +1,4 @@
-//! Methods of `QwenForward`: `reset`.
-//! Split out of `qwen_forward` to keep its files under the line limit.
+//! `QwenForward::reset`: returns the session to the empty prompt.
 
 use super::{QwenForward, QwenSession, Result};
 

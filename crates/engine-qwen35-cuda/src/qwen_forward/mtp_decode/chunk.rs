@@ -1,5 +1,5 @@
 //! Real ordered MTP warm edges with a jointly published target chunk.
-use super::*;
+use super::{Error, ModelBinding, MoeWeightCache, MtpDecoder, Result, mtp, reserve};
 use crate::qwen_forward::{
     mtp::MtpChunkStage,
     session::chunk::{ChunkDraftPublication, QwenChunkTxn},

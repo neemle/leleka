@@ -242,28 +242,17 @@ use decode_graph_reuse::{Began, DecodeGraphKey, Ended, GraphReuse, Why};
 mod stack_groups;
 use stack_groups::{RequestState, ServePolicy, TierState};
 mod stack_config_and_ttft_marks;
-#[allow(unused_imports)]
 use stack_config_and_ttft_marks::at;
-#[allow(unused_imports)]
 use stack_config_and_ttft_marks::failure;
-#[allow(unused_imports)]
 use stack_config_and_ttft_marks::plan_error;
-#[allow(unused_imports)]
 use stack_config_and_ttft_marks::prefill_bytes;
-#[allow(unused_imports)]
 use stack_config_and_ttft_marks::tier_for;
 mod original_serve_stack_methods;
 mod prompt_chunk;
-#[allow(unused_imports)]
 pub(crate) use prompt_chunk::dbg_el;
-#[allow(unused_imports)]
 use prompt_chunk::operator_line;
-#[allow(unused_imports)]
 use prompt_chunk::operator_note;
-#[allow(unused_imports)]
 use prompt_chunk::operator_text;
-#[allow(unused_imports)]
 use prompt_chunk::report_kernel_selection;
-#[allow(unused_imports)]
 use prompt_chunk::vram_note;
 mod original_serve_stack_device_ports;

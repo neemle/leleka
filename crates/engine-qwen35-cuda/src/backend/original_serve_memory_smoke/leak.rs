@@ -3,7 +3,7 @@
 //! prefix store and the glibc heap, then fits the slope of each series against the request count after the
 //! warm-up and prints it with its confidence interval.
 use super::traffic::{Tally, TrafficRequest};
-use super::*;
+use super::{Census, Mem, PathBuf, env, list, number, print_report};
 
 const TSV_HEADER: &str = "t_s\treq\trss\trss_anon\trss_file\trss_shmem\tswap\tavail\tcached\tshmem_sys\t\
     active_file\tinactive_file\tvram_used\tvram_acct\tprefix_store\tmalloc_arena\tmalloc_in_use\tmalloc_free\t\

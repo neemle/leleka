@@ -1,8 +1,11 @@
-//! Methods of `LoadedArms`: `arm`, `matches_snapshot`, `precheck`, `reference_and_candidate` and 2 more.
-//! Methods of `QwenForward`: `test_direct_down_on_loaded`.
+//! The arms of the loaded direct-Down proof on a real binding and session: reference, candidate, cancelled and
+//! recovery runs of the same three-row chunk. Pins that a cancelled arm is refused after the copy and leaves the
+//! session snapshot untouched, and that the recovery arm after a reset reproduces the reference outputs.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CANCELLED_ON_COPY, DirectDownReport, DirectRun, Error, K, LoadedArms, N, ObservedArm, QwenForward,
+    ResetReplaySnapshot, Result, Stage, arm, compare, output_differences, same_outputs, transport_probe,
+};
 
 impl LoadedArms<'_, '_, '_> {
     pub(super) fn arm(&mut self, old: bool, cancel_after_copy: bool) -> Result<ObservedArm> {

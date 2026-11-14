@@ -1,5 +1,5 @@
-//! Functions: `iq1_m`, `half_values`, `iq1_m_block`, `iq1_m_search` and 7 more. Defines `Iq1MFit`.
-//! Split out of `rust_weight_iq` to keep its files under the line limit.
+//! IQ1_M quantizer: per 16-value block split search and scale refit over the shift patterns, packed super-block
+//! scales, and row(), the per-kind 256-value block dispatch for the IQ1/IQ2/IQ3 quantizers.
 
 use super::alloc::{sum_sq, weights};
 use super::grid::{abs_max, flip_levels, split_levels};

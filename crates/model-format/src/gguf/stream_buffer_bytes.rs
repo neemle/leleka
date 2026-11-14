@@ -1,5 +1,5 @@
-//! Functions: `stream_buffer_bytes`, `stream_buffer_bytes`, `with_test_stream_buffer`.
-//! Split out of `gguf` to keep its files under the line limit.
+//! The stream buffer size for tensor span reads: fixed in production, with a thread-local test override
+//! (with_test_stream_buffer) so small fixtures can exercise multi-chunk streaming.
 
 use super::STREAM_BUFFER_BYTES;
 #[cfg(test)]

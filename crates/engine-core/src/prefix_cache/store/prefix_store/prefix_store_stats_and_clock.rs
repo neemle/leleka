@@ -1,5 +1,5 @@
-//! Methods of `PrefixStore`: `new`, `config`, `stats`, `bytes` and 26 more.
-//! Split out of `prefix_store` to keep its files under the line limit.
+//! Construction, statistics, request clock and expiry of the prefix store, and its lookups: the longest token-exact
+//! match, the hash-only prefix match a router uses, the node heads, and the hit and miss records that feed admission.
 
 use super::{
     ByteSize, CHAIN_SEED, HashMap, HashSet, Match, Node, PrefixStore, Stats, StoreConfig, chain_step, decayed,

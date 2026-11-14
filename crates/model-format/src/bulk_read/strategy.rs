@@ -1,5 +1,5 @@
-//! Methods of `Strategy`: `as_str`. Methods of `Plan`: `from_env`, `with_overrides`. Implements `Default for Plan`.
-//! Functions: `open_direct`, `open_direct`, `read_at`, `read_at` and 3 more.
+//! Read configuration and low-level IO of the bulk reader: Strategy and Plan (defaults plus LELEKA_LOAD_* env
+//! overrides), aligned bounce buffers, O_DIRECT reopen, pread, fadvise and eviction, and the per-block worker loop.
 
 use super::{ALIGN, Aligned, File, Ordering, Plan, Report, Shared, Strategy, io};
 

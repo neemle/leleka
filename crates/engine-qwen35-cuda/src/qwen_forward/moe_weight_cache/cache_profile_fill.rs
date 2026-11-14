@@ -1,5 +1,11 @@
 //! Binding-authenticated constructor; metadata alone cannot produce weights.
-use super::*;
+#[cfg(test)]
+use super::room_fits;
+use super::{
+    Context, DeviceBuffer, DeviceRef, EncodedWeight, Entry, Error, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole,
+    MoeWeightCache, MoeWeightDescriptor, Rc, RefCell, Result, WORKING_RESERVE, WeightCacheCounters, binding_error,
+    cache_profile, cache_strata_adaptive, driver_error,
+};
 #[cfg(test)]
 use cache_profile::ProfileWitness;
 use cache_profile::{HOST_CAP, PROFILE_SHA, PinnedPool, PrefixPlan, ProfileLimits, RankedProfile};
@@ -170,9 +176,8 @@ mod reusable_spill_floor_planning {
 
 mod moe_weight_cache;
 mod profile_window_spill;
-#[allow(unused_imports)]
+#[cfg(test)]
 use profile_window_spill::profile_window_spill;
-#[allow(unused_imports)]
 use profile_window_spill::profile_window_spill_with_floor;
 mod learned_main_lru_profile;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

@@ -1,5 +1,5 @@
-//! Implements `OriginalServePort for NativeServePort`. Functions: `start_foreign`, `check_completed`.
-//! Split out of `original_serve_native` to keep its files under the line limit.
+//! The `OriginalServePort` face of NativeServePort: every port call mapped onto the driver Verifier and the host
+//! owners, with the driver's own window receipt as the authority for what ran and what may be committed.
 
 use super::{
     CommittedWindow, DraftCompletion, DraftLimits, Error, FirstDraftSeed, NativeServeHost, NativeServePort,

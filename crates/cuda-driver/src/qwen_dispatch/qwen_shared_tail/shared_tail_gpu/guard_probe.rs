@@ -1,5 +1,5 @@
-//! Functions: `refused`, `probe_inputs`, `probe_weights`, `probe_alias` and 12 more.
-//! Split out of `shared_tail_gpu` to keep its files under the line limit.
+//! Shared-tail GPU test: per-kind compose cases, fault injection and the admission-guard probes.
+//! Compares the workspace with the old per-role path and checks that short, foreign or aliasing operands are refused.
 
 use super::{
     ComposeCase, Context, DOWN, DeviceBuffer, Error, GU, Oracle, ProjectionKinds, Report, RestoreHandle, Result,

@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpLoadMeter`: `start`, `finish`. Functions: `inconsistent`, `mismatch`.
-//! Split out of `loaded` to keep its files under the line limit.
+//! Load accounting of the MTP draft actor: OriginalMtpLoadMeter measures the VRAM a load added (monotonic, same
+//! device) and the helpers that build the load-failure errors for inconsistent owners or mismatched facts.
 
 use super::{
     Context, Error, OriginalMtpDraftHead, OriginalMtpLoadEvidence, OriginalMtpLoadFailure, OriginalMtpLoadMeter,

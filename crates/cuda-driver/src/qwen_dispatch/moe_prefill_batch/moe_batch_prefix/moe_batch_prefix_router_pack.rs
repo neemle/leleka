@@ -1,5 +1,5 @@
-//! Methods of `MoeBatchPrefix`: `tokens`, `ready`, `latch`, `moe_function` and 13 more.
-//! Functions: `bind_size_admitted`.
+//! Base and router head of the MoE batch prefix: step order, role-bound buffer admission, kernel pushes, ordered finite
+//! scans, packing of the mixed activation images, and the BF16 router with its top-10 route kernel.
 
 use super::{
     Command, DeviceBuffer, EXPERTS, Error, F16, F32, GemmShape, MoeBatchPrefix, MoeBatchStage, MoeKernel, N, Result,

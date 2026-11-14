@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyCpuSink`: `with_output`.
-//! Methods of `OriginalVerifier`: `new`, `open`, `unopened`, `bank` and 9 more.
+//! Construction and window recording of OriginalVerifier: opens the bank, records the window and commit graphs (fused
+//! or per-layer commit), sets the PCIe mode and split, plus the CPU sink output accessor.
 
 use super::{
     Context, Error, OriginalCapture, OriginalCapturePolicy, OriginalEventKind, OriginalNativeHeadGraphResources,

@@ -1,4 +1,5 @@
-//! Unit tests of `qwen_ffi`.
+//! Host tests of the Qwen FFI layer: layouts, ABI sizes, pointer order, receipts and the qualified assets.
+//! Submodules are grouped by operation family (full S2, MoE, MTP, QSA).
 
 use super::*;
 

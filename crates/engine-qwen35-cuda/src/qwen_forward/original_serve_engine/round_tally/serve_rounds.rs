@@ -1,5 +1,6 @@
-//! Implements `OriginalServePort for TracePort`. Functions: `serve_rounds`, `serve_round`, `tr_port`.
-//! Split out of `round_tally` to keep its files under the line limit.
+//! The round loop of a served request (`serve_rounds`, `serve_round`: verify and commit, emit, finish) and the
+//! timing wrappers that trace each port call under the bring-up trace (`TracePort`, `tr_port`).
+//! A failed emit still finishes its round (drain and join) before the error is reported.
 
 use super::{
     CommittedWindow, DraftCompletion, DraftLimits, FirstDraftSeed, OriginalServePort, OriginalSpecController,

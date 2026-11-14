@@ -126,11 +126,8 @@ mod tests {
 }
 
 mod original_mtp_request;
-#[allow(unused_imports)]
 use original_mtp_request::capture_of;
-#[allow(unused_imports)]
 use original_mtp_request::plan_error;
 mod mtp_full_owner_actor_close;
 mod original_mtp_full_owner_methods;
-#[allow(unused_imports)]
 use mtp_full_owner_actor_close::driver_error;

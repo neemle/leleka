@@ -216,7 +216,7 @@ fn drain_after(result: Result<DraftBatch>, drain: Result<()>) -> Result<DraftBat
 }
 
 mod prefill_records;
-pub(crate) use prefill_records::{PrefillGroups, PrefillRecords, PrefillSchedule};
+pub(crate) use prefill_records::{PrefillRecords, PrefillSchedule};
 
 /// Literal draft_first for the CLI/current-residual entry. This is separate
 /// from serve's first T1 verify window; a prompt receipt never relabels a

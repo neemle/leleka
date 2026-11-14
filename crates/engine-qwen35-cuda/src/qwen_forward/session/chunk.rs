@@ -1,6 +1,10 @@
 //! Private layer-major staging. Original committed owner never advances here.
 #![allow(dead_code)]
-use super::*;
+use super::{
+    BindingIdentity, Context, Dimension, Error, GdnPrior, GrRole, InjectedResidual, InputReady, LayerId, ModelBinding,
+    PlePrior, Position, QsaIndexPrior, QwenSession, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TargetStepOrigin,
+    TokenId, TokenLayer,
+};
 
 mod txn_groups;
 mod verify;
@@ -303,13 +307,8 @@ pub(in crate::qwen_forward) struct TestGdnComponentRows {
 }
 
 mod gdn_chunk_start;
-#[allow(unused_imports)]
 use gdn_chunk_start::host_charge;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
-use gdn_chunk_start::same_window_proof;
 mod host_charge_bounded;
-#[allow(unused_imports)]
 use host_charge_bounded::host_charge_bounded;
 mod qwen_chunk_txn;
 mod test_gdn_component_rows;

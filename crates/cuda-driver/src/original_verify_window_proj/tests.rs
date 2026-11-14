@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the projection planners: pinned assets and entries, q8_1 quantize and MMVQ dispatch, BF16 GEMV single or
+//! multi choice, IQ kinds, and the window projection addresses and matrix sizes.
 
 use super::*;
 

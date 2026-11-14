@@ -49,7 +49,7 @@ mod resident_attention;
 pub(crate) use resident_attention::OriginalQsaAttendedKv;
 pub use resident_attention::OriginalQsaResidentAttention;
 
-mod attention_kernel_plan_and_passes;
+mod attention_launch_plan;
 mod qsa_attention_inputs;
 mod qsa_prompt_attention_drop;
 pub(crate) use qsa_prompt_attention_drop::guard_grid;

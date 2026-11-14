@@ -1,5 +1,5 @@
-//! Methods of `RopeScalingType`: `name`, `parse`. Methods of `RopeScalingError`: `reason`.
-//! Implements `Default for RopeKernelArgs`, `Display for RopeScalingError` and 5 more.
+//! RoPE scaling types and errors: the scaling method names, default kernel arguments, the RopeScaling
+//! configuration with its validation and kernel arguments, YaRN ramp and angle, and RoPE table errors and size.
 
 use super::{
     DEFAULT_FREQ_BASE, PI, RopeKernelArgs, RopeScaling, RopeScalingError, RopeScalingType, RopeTableError,

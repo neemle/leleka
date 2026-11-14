@@ -1,4 +1,5 @@
-//! Unit tests of `ffi`.
+//! Tests of ffi handle arithmetic: checked sub-spans refuse empty, wrapping and out-of-allocation ranges, matvec
+//! address extents are validated, and the raw argument storage keeps its address when its owner moves.
 
 #[test]
 fn checked_subspan_refuses_empty_wrap_and_outside_allocation() {

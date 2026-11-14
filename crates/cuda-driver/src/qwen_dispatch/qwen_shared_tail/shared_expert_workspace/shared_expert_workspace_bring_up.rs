@@ -1,5 +1,5 @@
-//! Methods of `SharedExpertWorkspace`: `new`, `init_resources`, `load_kernels`, `allocated_bytes` and 6 more.
-//! Functions: `check_new`, `common_pair`, `projection_pairs`.
+//! Bring-up of the shared-expert workspace: asset and budget checks, buffer allocation, kernel loading, accessors.
+//! Also the admission of caller inputs: right size, same context, and no overlap with the workspace-owned buffers.
 
 use super::{
     Context, DenseFormat, DeviceBuffer, Error, Kernels, OPERATIONS, Pair, ProjectionKind, ProjectionStyle, RESERVE,

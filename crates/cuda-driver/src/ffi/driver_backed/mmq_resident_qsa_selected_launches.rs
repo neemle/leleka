@@ -1,5 +1,5 @@
-//! Methods of `Api`: `launch_mmq_original_swiglu`, `load_mmq_resident`, `mmq_resident_function`, `launch_mmq_residen...
-//! Split out of `enabled` to keep its files under the line limit.
+//! Real-driver loads and launches of the resident MMQ pipeline (SwiGLU, quantize, project, fixup), the QSA selected
+//! gather kernels and the Qwen asset modules (load_qwen_module, qwen_function).
 
 use super::{
     Api, Error, FunctionHandle, MmqArguments, MmqFixupArguments, MmqOriginalSwigluArguments, MmqQuantArguments,

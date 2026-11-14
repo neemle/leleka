@@ -4,7 +4,7 @@
 use super::{Error, MtpSession, Rc, Result, TargetStepOrigin};
 use crate::model_binding::qwen4exp_input::ModelBinding;
 use crate::qwen_forward::{
-    contract::{Dimension, Position},
+    contract::Position,
     session::{QwenSession, chunk::QwenChunkTxn},
 };
 
@@ -219,6 +219,6 @@ mod branch_refusal {
 }
 
 mod checked_chunk_end;
-#[allow(unused_imports)]
+#[cfg(test)]
 use checked_chunk_end::checked_chunk_end;
 mod mtp_session;

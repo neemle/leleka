@@ -1,6 +1,10 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the stack configuration rules: chunk loans take the smallest rung that holds them, the default chunk is an
+//! admitted capacity, the conversation cache is on by default, KV defaults to INT8 and plan errors keep their class.
 
-use super::*;
+use super::{
+    ADMITTED_CAPACITIES, Error, ExpertBlobSizes, KvFormat, LoanTier, PlanError, PrefillLayoutOptions, StackConfig,
+    TURN_TOKEN, plan_error, prefill_bytes, prefill_layout_options, tier_for,
+};
 
 #[test]
 fn a_chunk_borrows_the_smallest_rung_that_holds_it() {

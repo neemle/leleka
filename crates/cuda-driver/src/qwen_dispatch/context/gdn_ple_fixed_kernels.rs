@@ -1,5 +1,5 @@
-//! Methods of `Context`: `qsa_block_topk`, `qsa_attend`, `qsa_gate_f32`, `moe_swiglu_f32` and 15 more.
-//! Split out of `context` to keep its files under the line limit.
+//! Context entry points for the fixed Qwen kernels of QSA (block top-k, attend, gate), MoE (SwiGLU, shared scalar,
+//! combine), PLE and GDN steps; thin typed wrappers that hand their buffers to qwen_call.
 
 use super::fixed_operands::{GdnConvResult, GdnGates, GdnQkv, GdnStepResult, PleConvResult, QsaPackedKv};
 use super::{Context, DeviceBuffer, Operation, Result};

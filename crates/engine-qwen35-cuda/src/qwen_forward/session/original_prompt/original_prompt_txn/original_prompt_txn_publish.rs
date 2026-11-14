@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptTxn`: `validate_publish_inputs`, `publish_gdn_slot`, `check_qsa_seal`, `publish_qsa_slo...
-//! Split out of `original_prompt_txn` to keep its files under the line limit.
+//! Publication of a prompt transaction into the session: every GDN and QSA slot must stand at the end position with
+//! its seal, and permits are prepared first so the state installation is infallible assignment.
 
 use super::super::super::super::qsa_index::prompt_device::resident_device::ResidentQsaPublication;
 use super::{

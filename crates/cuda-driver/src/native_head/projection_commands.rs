@@ -1,5 +1,5 @@
-//! Functions: `projection_commands`, `admit_projection`, `quant_command`, `head_command`. Defines `ProjectionBuffers`.
-//! Split out of `native_head` to keep its files under the line limit.
+//! Command list of one output-head projection: Q8 quantisation of the mixed hidden state, then the head matmul
+//! to logits. Checks buffer sizes and pairwise disjointness first, so the dispatcher only sees admitted launches.
 
 use super::{
     Arg, Command, DeviceBuffer, Error, HeadOwned, Result, address, admit, cmd, disjoint, dispatch,

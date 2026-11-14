@@ -1,5 +1,5 @@
-//! Methods of `NativeActivation`: `quantize`, `encoded_bytes`, `check`, `raw`.
-//! Implements `Default for NativeActivation`.
+//! NativeActivation quantization and shape check, the multi-token gate/up kernel choice (gu_multi_route), and the
+//! native_gu_rows / native_down_rows entry points that run an expert row by row in groups of eight tokens.
 
 use super::{
     DotPolicy, DotRoute, EncodedRow, Error, Kind, NativeActivation, NativeFormat, Result, check_gu, check_rows,

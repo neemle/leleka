@@ -1,5 +1,5 @@
-//! Methods of `ProvisionalExpertSource`: `prepare_incremental`, `prepare_incremental_inner`, `reserve_incremental_ce...
-//! Methods of `Qwen4ExpArtifact`: `open_shard0_with_expert_capture_incremental`.
+//! Incremental variant of the provisional expert capture: reserves cells and tables up front and lets them grow
+//! as chunks arrive; also Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental.
 
 use super::{
     BANKS, Bank, BankDescriptor, CapturedTensor, FUTURE_OWNERS, File, IncrementalCapture, IncrementalTensor,

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests that pin the conversation-state layout against the Original: running-state region sizes (golden C++ values),
+//! the KV pool spans per state format and streaming mode, the draft KV staying outside the arena, and span bounds.
 
 use super::super::{OriginalLayerBounds, OriginalSessionGeometry, OriginalSessionKvPolicy, OriginalSessionLayout};
 use super::*;

@@ -1,5 +1,5 @@
-//! Methods of `OriginalVerifyGdnJournal`: `capture_ladder`, `capture_ple_snapshot`, `validate_completed_logits`, `lo...
-//! Methods of `OriginalVerifyResources`: `new`.
+//! Journal captures of the verify window: the ladder diagnostic, PLE history snapshots, and the finite scan over the
+//! head logits (post-drain or as graph nodes); also the verify resource bundle and the journal accessors.
 
 use super::{
     Arg, Command, Context, DeviceBuffer, Error, OriginalCapture, OriginalGraphResources, OriginalVerifyBank,

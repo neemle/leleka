@@ -1,5 +1,5 @@
-//! Groups the submodules `qsa_window_prelude_rows`, `qsa_window_query_key_paths`, `qsa_window_select_and_attend`.
-//! Split out of `qsa` to keep its files under the line limit.
+//! Parent of QsaWindow, the launch planner of one QSA layer in the verifier window; its submodules split the prelude
+//! rows, the query/key paths and the select-and-attend steps while sharing these imports.
 
 use super::{
     A, ATTENTION, ATTN_CHUNK, ArenaMap, Bf16GemvExtents, CLUSTER, CLUSTER_ENTRIES, CLUSTER_MAX_QUERIES, DECODE_POSTOPS,
@@ -11,4 +11,4 @@ use super::{
 
 mod qsa_window_prelude_rows;
 mod qsa_window_query_key_paths;
-mod qsa_window_select_and_attend;
+mod qsa_window_attention_launches;

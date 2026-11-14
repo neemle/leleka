@@ -1,5 +1,5 @@
-//! Methods of `GdnBatchPrefix`: `tokens`, `ready`, `latch`, `function` and 12 more. Functions: `size_admitted`.
-//! Defines `NativeProjection`, `ProjectionOperands`.
+//! Shared base of the batched GDN prefill program: step order, role-bound buffer admission, ordered finite scans,
+//! the mixed-activation image packing, and the native quantized projection (dequantize to FP16, then GEMM).
 
 use super::{
     Command, DeviceBuffer, Error, F16, F32, GdnBatchPrefix, GdnBatchStage, GdnNativeFormat, GemmShape, Kernel, N,

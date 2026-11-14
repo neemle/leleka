@@ -1,5 +1,5 @@
-//! Methods of `GrNativeBatch`: `inject`, `check_inject`, `stage_blocks`, `inject_args` and 6 more.
-//! Defines `StatusReset`.
+//! Residual inject of the native GR batch: stages the blocks, enqueues the inject kernel and scans, and takes the
+//! injected result; also closing the batch (module and buffer retirement).
 
 use super::native_command_drain::NativeDrain;
 use super::{

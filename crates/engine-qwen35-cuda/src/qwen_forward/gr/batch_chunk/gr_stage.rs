@@ -1,7 +1,7 @@
-//! Methods of `GrStage`: `mint_micro_input`, `prepare_micro_initial`, `prepare_micro_after_ple`, `prepare_micro_afte...
-//! Methods of `GrBatchScope`: `detach_rows`, `refuse_device`, `seal`.
+//! GR over one micro-window of rows: mint micro inputs (initial, after PLE, after FFN) and read the attention blocks
+//! of every row in one device call. Checks that all rows are the next positions of one layer and that the bank,
+//! binding and transaction agree; refusal closes the micro device.
 
-#[allow(unused_imports)]
 use super::super::super::dense_weight_cache::GrResident;
 use super::{
     Cell, Context, DenseWeightCache, DetachedGrRead, DeviceBuffer, Dimension, Error, GrBatchScope, GrMicroAttention,

@@ -1,5 +1,5 @@
-//! Methods of `MoeBatchPrefix`: `combine_from`, `combine_body`, `combine_inputs`, `upload_slot_map` and 8 more.
-//! Methods of `DrainStaging`: `new`. Defines `DrainStaging`.
+//! Tail of the MoE batch prefix: the combine-only program and combine body (row-map upload), finish, and the fenced
+//! drain that reads the status words and optional route back after one completion fence (failures poison the context).
 
 use super::{
     Context, DeviceBuffer, Drained, EXPERTS, Error, F32, MoeBatchCompletion, MoeBatchPrefix, MoeBatchStage,

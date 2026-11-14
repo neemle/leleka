@@ -1,5 +1,5 @@
-//! Implements `Default for NativeAct`, `Default for Scratch` and 4 more. Functions: `all_finite`, `allocated`.
-//! Split out of `rust_pool` to keep its files under the line limit.
+//! Default values of the native pool's plain data (activation, scratch, job, split buffers), the unsafe Send/Sync
+//! contract of the shared epoch state, the finite-float scan all_finite and the fallible Vec allocator.
 
 use super::{ActQ, Error, FF, Job, MAX_ROWS, NativeAct, Q8K, Result, Scratch, Shared, SingleSplit};
 

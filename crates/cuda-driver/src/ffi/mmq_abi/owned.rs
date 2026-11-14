@@ -1,5 +1,5 @@
-//! Methods of `Owned`: `new`, `parameters`. Methods of `MmqQuantArguments`: `new`, `parameters`.
-//! Implements `Drop for Owned`. Functions: `fastdiv`.
+//! Owned: the heap-pinned Storage (addresses, wide, integers, fastdiv divisors, parameter pointers) behind every MMQ
+//! argument block, freed once on Drop; also the fast-division constants and the quantize, MMQ and fixup block builders.
 
 use super::{BufferHandle, Layout, MmqArguments, MmqFixupArguments, MmqQuantArguments, Owned, Storage, c_void};
 

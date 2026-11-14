@@ -1,5 +1,5 @@
-//! Methods of `Command`: `launch`. Methods of `ScanExtent`: `new`. Implements `Drop for PleBatchQueue`.
-//! Functions: `push`, `scan`, `staging`, `float_staging` and 2 more. Defines `ScanExtent`.
+//! Command list primitives of the PLE batch queue: how a recorded Kernel or Gemm command is launched, helpers that
+//! append kernel and finite-scan commands, host staging/decode of f32 buffers, and the queue Drop (best-effort close).
 
 use super::{A, Blas, BufferHandle, Command, Error, KernelArguments, KernelModule, PleBatchQueue, Result};
 use crate::ple_batch_ffi::{GemmDims, GemmOperands, GemmScalars, LinearLaunch};

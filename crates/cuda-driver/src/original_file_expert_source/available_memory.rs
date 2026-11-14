@@ -1,5 +1,5 @@
-//! Functions: `available_memory`, `text`, `value`, `meminfo_available` and 6 more.
-//! Split out of `original_file_expert_source` to keep its files under the line limit.
+//! Host memory available to the file expert source on Unix: MemAvailable from /proc/meminfo, lowered by the cgroup
+//! memory limits of the process and its ancestors, so budget checks respect containers; any parse failure is an error.
 
 use super::{Error, Result};
 

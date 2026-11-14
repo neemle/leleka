@@ -1,5 +1,5 @@
-//! Groups the submodules `gr_read_phases`, `inject_phases`, `original_prompt_device_apply_ple` and 8 more.
-//! Split out of `native_prompt_device` to keep its files under the line limit.
+//! Parent module of the prompt device's phases: one child per phase (bring-up, initialize, GR read, inject, PLE,
+//! close), each adding methods to OriginalPromptDevice, plus the phase command builders; shares their imports.
 
 use super::{
     A, BufferHandle, C, Context, DeviceBuffer, Error, GR_ENTRIES, GR_PTX, GR_SHA, GrNativeProfile, GrNormRequest,

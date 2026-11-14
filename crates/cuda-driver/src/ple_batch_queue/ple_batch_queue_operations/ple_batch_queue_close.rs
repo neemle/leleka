@@ -1,5 +1,5 @@
-//! Methods of `PleBatchQueue`: `close`, `close_inner`, `close_guard`. Functions: `close_or_leak`, `poison_on_error`.
-//! Split out of `ple_batch_queue_methods` to keep its files under the line limit.
+//! Teardown of the PLE batch queue: closes kernel modules and releases device buffers under the context guard, and
+//! leaks them instead of freeing when the context is poisoned, so a failed close never double-frees.
 
 use super::{Context, Error, PleBatchQueue, Result, combine};
 use crate::CurrentGuard;

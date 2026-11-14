@@ -1,5 +1,5 @@
-//! Methods of `Context`: `matvec_f32`, `q5_k_q8_1`, `q5_k_operation`, `q6_k_q8_1` and 4 more. Defines `MatvecDims`.
-//! Split out of `crate` to keep its files under the line limit.
+//! Context entry points for the f32 matvec and the Q5_K / Q6_K projections (MatvecDims), the shared Q8_1 activation
+//! quantization with its scratch and status temporaries, and the closed-format project_q8_1 dispatch.
 
 use super::{
     Context, DeviceBuffer, Error, FixedOperation, NativeWeights, ProjectionSpec, Q5KProjectionShape, Q5KShape,

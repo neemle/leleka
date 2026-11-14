@@ -1,5 +1,5 @@
 //! Golden cases of the decode topic: each row is what the call site this field replaced returned for that value.
-use super::*;
+use super::{DecodeSettings, MapEnv, PleOnChain};
 
 fn decode(pairs: &[(&str, &str)]) -> DecodeSettings {
     DecodeSettings::from_source(&MapEnv::of(pairs))

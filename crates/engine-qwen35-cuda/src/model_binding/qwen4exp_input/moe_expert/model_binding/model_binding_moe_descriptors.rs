@@ -1,5 +1,5 @@
-//! Methods of `ModelBinding`: `moe_expert_weights`, `moe_preload_descriptor`, `check_preload_key`, `moe_preload_bloc...
-//! Functions: `moe_matrix`, `check_gate_scalar`, `preload_key`, `preload_matrix_role` and 1 more.
+//! Admission of one layer's routed and shared MoE matrices against the expected kind, shape and extent, and the
+//! preload descriptors and blocks of routed experts that the MoE weight cache reads to preload pinned experts.
 
 use super::super::routed_source_descriptor::validate_rows_finite;
 use super::super::routed_source_descriptor::{check_matrix_tensor, check_moe_metadata, selected_expert};

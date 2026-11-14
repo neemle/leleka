@@ -1,5 +1,5 @@
-//! Functions: `cases`, `load_case`, `check_metadata`, `check_geometry`. Defines `Shape`.
-//! Split out of `mmq_numeric_gpu_tests` to keep its files under the line limit.
+//! Per-format test cases of the MMQ numeric GPU tests: loads each case from the receipt and checks that its recorded
+//! geometry, grid and provenance flags match what the closed fixture expects before any kernel runs.
 
 use super::{Case, Receipt, field, finite, integer};
 

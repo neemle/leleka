@@ -1,5 +1,5 @@
-//! Methods of `ContextHandle`: `synthetic`.
-//! Methods of `BufferHandle`: `registered_bank_alias`, `checked_subspan`, `qwen_address`, `validate_extent` and 7 more.
+//! Typed handles of device memory and modules: BufferHandle checks extents, sub-spans, alignment, overlap and MoE down
+//! slots before a driver call, and the selection of the PTX image and entry name for each projection kind.
 
 use super::{BufferHandle, DenseFormat, Error, ProjectionKind, Result, RoutedFormat};
 // used only with some cargo features or targets of this crate

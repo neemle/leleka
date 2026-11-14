@@ -1,5 +1,5 @@
-//! Methods of `OriginalSessionGeometry`: `original`, `dimensions`, `validate`, `recurrence_bytes` and 14 more.
-//! Methods of `OriginalSessionSpan`: `end`, `at`. Functions: `add`, `mul`, `product`, `align` and 6 more.
+//! Byte-size model of an Original session: checked arithmetic helpers, the OriginalSessionGeometry dimensions and
+//! the sizes of the GDN, GR, MoE, block and QSA scratch regions, plus the span and cursor helpers that carve an arena.
 
 use super::{Cursor, Error, OriginalSessionGeometry, OriginalSessionQsaLayout, OriginalSessionSpan, Result};
 

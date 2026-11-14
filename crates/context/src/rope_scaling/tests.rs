@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of RoPE scaling: identity default, YaRN mscale and clamped correction dims, rejection of non-finite or bad
+//! configs, prefix-stable chunkable tables, table bytes at charter contexts, and setup/knob resolution.
 
 use super::*;
 

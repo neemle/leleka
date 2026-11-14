@@ -1,5 +1,5 @@
-//! Methods of `GuardRig`: `new`, `shape_refusals`, `short_refusals`, `foreign_refusal` and 7 more.
-//! Functions: `is_finite_words`, `close_prepared`, `release_inputs`, `budget_refusal` and 2 more. Defines `GuardRig`.
+//! Refusal checks of the NC4 grouped gate/up GPU proof: shape, short and foreign owners, malformed outputs, the
+//! four-column tile plus live tail after fault and reset, and the 40-byte table budget refusal.
 
 use super::{
     Context, Device, DeviceBuffer, Error, Result, RoutedFormat, RoutedGateUpQ8, gu_weights, input, read, upload,

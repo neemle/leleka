@@ -1,6 +1,5 @@
 //! The refusal and abort phases of the retained Down proof (one body per phase, STRA-338).
 
-#[allow(unused_imports)]
 use super::pair::{Env, le_bytes};
 use super::{
     Cell, Context, DeviceBuffer, DownScope, DownSelection, Error, K, N, PackedDown, Rc, RetainedScalar, ScaledDown,

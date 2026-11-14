@@ -1,5 +1,5 @@
-//! Functions: `time_scores_and_topk`, `time_warm`.
-//! Split out of `gpu_tests` to keep its files under the line limit.
+//! GPU timing helper of the QSA late tests: launches the decode scores kernel and the reference top-k at one
+//! (position, query count) shape and reports warm microseconds per launch.
 
 use super::{
     A, CAP, Context, DeviceBuffer, KernelArguments, KernelModule, Rng, decode_inputs, handle, topk_args, upload,

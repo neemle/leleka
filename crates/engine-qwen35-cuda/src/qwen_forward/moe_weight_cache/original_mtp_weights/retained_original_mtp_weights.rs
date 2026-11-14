@@ -1,5 +1,6 @@
-//! Methods of `RetainedOriginalMtpWeights`: `from_rt_bank`, `rt_dense`, `rt_extras`, `dense_file_bytes` and 11 more.
-//! Functions: `rt_kind`. Defines `HeadBinding`.
+//! The model-lifetime MTP weights taken from the loaded RT bank: dense roles, extras and the expert bank, shared
+//! by reference and checked against the role contract. Serves the scalar prefill graph weights and the full MTP
+//! forward role order, choosing between the native head and the gathered draft-vocabulary head.
 
 use super::{
     Context, DeviceBuffer, Error, FULL_FORWARD_ROLES, ModelBinding, MtpHeadSources, MtpKind, MtpRole,

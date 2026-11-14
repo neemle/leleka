@@ -1,5 +1,5 @@
-//! Methods of `OriginalGpuGraph`: `validate`, `nodes`, `policy`, `validate_context` and 14 more.
-//! Methods of `OriginalGraphFlight`: `query`, `wait`, `wait_ms`.
+//! A captured CUDA graph executable of the GPU schedule: enqueue or launch on a stream, the in-flight handle with
+//! query/wait/timeout, the receipts (stream drain, event, wait) that allow its resources to be reused, and close/Drop.
 
 use super::{
     Context, Duration, Error, Instant, OriginalCapturePolicy, OriginalGpuEvent, OriginalGpuGraph, OriginalGpuStream,

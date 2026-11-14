@@ -1,5 +1,6 @@
-//! Methods of `RecurHost`: `validate`, `upload_all`.
-//! Functions: `gates`, `upload_gate_inputs`, `run_gate_kernels`, `release_owned` and 16 more.
+//! Kernel runners of the scalar GDN stages: gates, the recurrence step and the output norm, with their device
+//! upload, download and release helpers. Every output is read back and checked finite before use.
+//! Also the `prefill_gdn_pool` switch that pools the 3.1 MB state buffers across layers and chunks.
 
 use super::{
     CandidatePair, Context, DeviceBuffer, Error, InputBindingError, POOL_OVERRIDE, RecurrenceOperands, Result,

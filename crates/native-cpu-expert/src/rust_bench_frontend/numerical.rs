@@ -1,5 +1,5 @@
-//! Functions: `numerical`, `zeros`, `refs`, `outputs` and 11 more.
-//! Split out of `rust_bench_frontend` to keep its files under the line limit.
+//! Small shared helpers of the expert benchmark: error mapping, zeroed allocations, relative and bit-level
+//! comparisons, format and kernel-name lookup, the ggml and IQ4_NL row dots, and elapsed-time per iteration.
 
 use super::{CString, Error, FF, H, Instant, Kind, NAMES, NT, NativeActivation, NativeFormat, Result, bench, cpu};
 

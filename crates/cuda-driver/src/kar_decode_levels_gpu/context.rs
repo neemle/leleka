@@ -1,5 +1,5 @@
-//! Methods of `Context`: `kar_levels_kernels`, `resolve_kar_entries`, `abandon_kar_module`.
-//! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
+//! Loads the KAR level-decode PTX into a Context: pin admission, one cached module, resolution of the decode /
+//! multiply / SwiGLU entries (nothing published until all resolve) and unloading of a half-resolved module.
 
 use super::{
     Context, DriverResult, ENTRY_DECODE, ENTRY_MULTIPLY, ENTRY_SWIGLU, Error, KAR_DECODE_LEVELS_PIN,

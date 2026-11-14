@@ -1,5 +1,5 @@
-//! Defines `Handle`, `Library`, `StreamCreate` and 21 more.
-//! Split out of `abi` to keep its files under the line limit.
+//! Declarations of the GPU schedule's driver table: the C signatures of the CUDA driver calls it binds, the Api
+//! struct holding them with the refused-call latches, and the children that load and call them.
 
 use super::{Error, Result};
 use std::ffi::{CStr, c_void};
@@ -80,4 +80,4 @@ use library_drop::check;
 use library_drop::noop_host_fn;
 use library_drop::raise_after_copies;
 mod api;
-mod async_copies_and_flag_writes;
+mod async_copy_flags;

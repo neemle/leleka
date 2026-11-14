@@ -1,5 +1,5 @@
-//! Methods of `MmqOriginalGatherArguments`: `new`, `parameters`.
-//! Split out of `mmq_abi` to keep its files under the line limit.
+//! Parameter block of the Original's gather (copy16) kernel launch: the raw, gate-up and down addresses and
+//! 16-byte element counts laid out in the kernel's ABI order.
 
 use super::{BufferHandle, MmqOriginalGatherArguments, Owned, c_void};
 

@@ -1,5 +1,5 @@
-//! Methods of `ProvisionalExpertSource`: `empty`, `fail`, `geometry_failure`, `prepare` and 12 more.
-//! Functions: `check_retained_kar`.
+//! ProvisionalExpertSource: a non-readable capture of the routed-expert tensors while shard 0 is digested. Plans
+//! cells under memory admission, copies observed chunks in file order, binds the verified file, checks retained KAR.
 
 use super::{
     BANKS, Bank, BankDescriptor, BindingError, CapturedTensor, FUTURE_OWNERS, File, PINNED_IDENTITIES,

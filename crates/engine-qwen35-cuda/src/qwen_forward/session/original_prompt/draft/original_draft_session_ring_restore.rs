@@ -1,5 +1,6 @@
-//! Methods of `OriginalDraftSession`: `with_mtp_current_ring`, `check_publication`, `prepare_publication`, `restore_...
-//! Methods of `OriginalDraftPublication`: `publish_validated`. Implements `Drop for OriginalDraftSession`.
+//! Publication and rollback of the draft ring: the receipt check of a completed MTP window, restore to a checkpoint,
+//! reset to the empty prompt, conversation resume and rebinding to the target branch. An uncertain restore poisons
+//! the owner.
 
 use super::{
     CompletedDraftKv, DenseWeightCache, Error, ModelBinding, MtpInt8Snapshot, MtpOriginalInt8, OriginalDraftCheckpoint,

@@ -275,59 +275,38 @@ mod tests;
 mod tier_env_tests;
 
 mod tail_skip_rank;
-#[allow(unused_imports)]
 pub(crate) use tail_skip_rank::effective_tail_rank;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use tail_skip_rank::set_tail_skip_arm;
 #[cfg(test)]
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use tail_skip_rank::split_group;
-#[allow(unused_imports)]
-pub(in crate::qwen_forward) use tail_skip_rank::split_group_tail;
-#[allow(unused_imports)]
-pub(crate) use tail_skip_rank::tail_skip_rank;
-mod split_group_pcie;
-#[allow(unused_imports)]
-use split_group_pcie::adapt_decay;
-#[allow(unused_imports)]
-use split_group_pcie::adapt_tuning;
-#[allow(unused_imports)]
-pub(in crate::qwen_forward) use split_group_pcie::{choose_swaps, choose_swaps_by};
 #[cfg(test)]
-#[allow(unused_imports)]
+pub(in crate::qwen_forward) use tail_skip_rank::split_group_tail;
+mod split_group_pcie;
+#[cfg(test)]
+use split_group_pcie::adapt_decay;
+use split_group_pcie::adapt_tuning;
+#[cfg(test)]
 use split_group_pcie::choose_swaps_reference;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use split_group_pcie::pcie_locked_only;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use split_group_pcie::split_group_pcie;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use split_group_pcie::{PcieSplitPolicy, RoutedGroup};
+pub(in crate::qwen_forward) use split_group_pcie::{choose_swaps, choose_swaps_by};
 mod cross_layer_potential;
 mod swap_tie_order;
 pub(in crate::qwen_forward) use swap_tie_order::TieOrder;
 mod strata_pcie_auto;
 use strata_pcie_auto::StrataPcieAuto;
 mod pcie_auto_on_window_pool;
+mod span_cache_and_pcie_lag;
 #[cfg(test)]
 mod strata_pcie_auto_tests;
-mod span_cache_and_pcie_lag;
-#[allow(unused_imports)]
 use span_cache_and_pcie_lag::span_cache_enabled;
 mod source_spans;
-#[allow(unused_imports)]
 pub(super) use source_spans::source_spans;
-#[allow(unused_imports)]
-use source_spans::swap_wait;
 mod open_tier;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use open_tier::loan_slots;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use open_tier::open_tier;
-#[allow(unused_imports)]
-use open_tier::pin_resident_complement;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use open_tier::refill_defer_enabled;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use open_tier::refill_lent;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use open_tier::settle_refill;

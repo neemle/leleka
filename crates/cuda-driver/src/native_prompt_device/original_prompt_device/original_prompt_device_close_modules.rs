@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptDevice`: `close_inner`. Functions: `poison_on_error`, `close_module`, `release_owner`.
-//! Split out of `original_prompt_device` to keep its files under the line limit.
+//! Teardown of the prompt device: closes kernel modules and releases buffers under the context guard, leaking them
+//! (and poisoning the context) when the context is already unusable, so a failed close cannot free live GPU memory.
 
 use super::{Context, DeviceBuffer, Error, KernelModule, OriginalPromptDevice, Result, combine};
 

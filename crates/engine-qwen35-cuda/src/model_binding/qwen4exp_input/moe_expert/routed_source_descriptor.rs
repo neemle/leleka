@@ -1,5 +1,5 @@
-//! Methods of `MoeRoutedSourceScope`: `validate_binding`, `descriptor`, `block`, `bank_span` and 2 more.
-//! Methods of `ModelBinding`: `with_moe_routed_source`, `check_members_select`, `open_routed_source`.
+//! Source descriptors and reads of routed experts: model-metadata and finite-weight admission, and the scope's
+//! descriptor, block, bank-span and mapped-span reads over the retained artifact owners.
 
 use super::{
     BindingIdentity, E, EXPERTS, FF, InputResult, LayerRole, Matrix, ModelBinding, MoeExpertBlock, MoeExpertSelection,

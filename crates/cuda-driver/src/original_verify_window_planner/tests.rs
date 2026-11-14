@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the whole window recorder with a fake WindowOps and weights: the planned launch order for every window
+//! size and group, with submodules for the fused GR down, QSA prelude, head chain and combine switches.
 
 use super::super::kernels::{LayoutMap, test_geometry};
 use super::super::moe::MoeLayerAddrs;

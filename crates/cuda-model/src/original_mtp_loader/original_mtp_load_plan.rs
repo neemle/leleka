@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpLoadPlan`: `new`, `kv_inputs`, `check_profile`, `check_session` and 9 more.
-//! Split out of `original_mtp_loader` to keep its files under the line limit.
+//! The whole load plan of the original MTP draft: validates a startup capture against the one closed profile,
+//! then derives the weight bank, K/V plan, mapped staging, bind reserve and coupled layout from it.
 
 use super::{
     CLOSED_MAX_CELLS, CLOSED_WINDOW, CoupledPlan, KvInputs, KvMode, KvPlan, LoaderError, OriginalMtpCapture,

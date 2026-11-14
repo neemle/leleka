@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the pinned-arena plan: FNV recurrence, shared header layout and file admission, pin cap and sliced
+//! registration decisions with their notes, and that the parallel load equals a serial read with layer checksums.
 
 use super::*;
 

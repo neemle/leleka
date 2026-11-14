@@ -1,5 +1,5 @@
-//! Methods of `GrStage`: `validate_detached_ffn`, `validate_ffn_ready`.
-//! Functions: `download_f32`, `driver_error`, `binding_error`, `validate_values` and 2 more.
+//! Host-side helpers shared by the GR stages: finite device readback, driver and binding error mapping, and the
+//! shape checks of values, layers and streams. Also validates a detached FFN read against the current transaction.
 
 use super::{
     DetachedGrRead, DeviceBuffer, Dimension, DriverError, Error, GrRole, GrStage, InputBindingError, LayerId,

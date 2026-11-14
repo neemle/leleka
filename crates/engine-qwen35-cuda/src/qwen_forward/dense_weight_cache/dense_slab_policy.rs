@@ -1,5 +1,5 @@
-//! Functions: `dense_slab_policy`, `startup_step`.
-//! Split out of `dense_weight_cache` to keep its files under the line limit.
+//! Startup policy of the dense weight cache: whether dense weights are packed into 64 MiB slabs or get one allocation
+//! each, and the step-named refusal message of the prompt-capacity startup. Both layouts place the same bytes.
 
 use super::SlabPolicy;
 

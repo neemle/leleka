@@ -1,5 +1,5 @@
-//! Methods of `OriginalFileExpertSource`: `build_cache_complement`.
-//! Split out of `original_file_expert_source_methods` to keep its files under the line limit.
+//! Builds the cache complement: after the primary cache is complete and fenced, plans and fills one host arena
+//! (pinned if asked) with every expert the cache does not hold, cleaning up or leaking the arena by failure kind.
 
 use super::build_phases::{ArenaFillPlan, alloc_failed, discard_arena, leak_arena, poison_parts};
 use super::{Error, OriginalExpertCache, OriginalFileExpertSource, OriginalResidentOptions, Result, combine};

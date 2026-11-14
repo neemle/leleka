@@ -1,7 +1,7 @@
 //! New device mirror against the actual uncached recurrence, not a model oracle.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{GdnOwner, HISTORY_ELEMENTS, RecurrenceOperands, recur};
-use super::*;
+use super::{BindingIdentity, Cell, Context, Error, GdnPrior, GdnStateMirror, MIRROR_BYTES, MirrorNext, Rc, VALUES};
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId, TokenLayer};
 use leleka_cuda_driver::Driver;
 

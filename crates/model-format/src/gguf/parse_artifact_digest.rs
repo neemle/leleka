@@ -1,5 +1,5 @@
-//! Functions: `parse_artifact_digest`, `sha256_pipelined`, `stream_file_span`, `read_file_span_owned` and 8 more.
-//! Split out of `gguf` to keep its files under the line limit.
+//! GGUF file-level reads: parsing the sha256 artifact digest, pipelined whole-file hashing, span streaming into a
+//! sink or owned buffer, the flash-next profile admission, and metadata_entries / tokenizer_metadata / snapshots.
 
 use super::{
     BTreeMap, Cursor, Digest, FLASH_NEXT_PROFILE_KEYS, File, HashSet, MetadataSnapshot, MetadataValue, Path, Read,

@@ -1,5 +1,6 @@
-//! Methods of `DenseWeightCache`: `ple`, `ple_key`, `ple_value`, `ple_value_tile` and 16 more.
-//! Functions: `gdn_native_type`, `qsa_native_type`.
+//! Read-only views of the loaded dense weights: PLE key, value and norm slots, GDN and QSA matrix and norm slots, and
+//! the ordered operands of the Original verifier window (GDN weights, QSA gammas, native MMVQ projections). They are
+//! the cache's own allocations, so no host conversion happens at this boundary.
 
 use super::{
     BoundLayerKind, Context, DenseWeightCache, DeviceBuffer, DeviceRef, Error, GdnMatrixKind, GdnMatrixRole,

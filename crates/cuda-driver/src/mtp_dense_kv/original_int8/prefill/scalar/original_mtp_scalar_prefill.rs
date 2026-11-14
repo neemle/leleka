@@ -1,5 +1,5 @@
-//! Groups the submodules `call_admission`, `group_capture`, `group_loop` and 5 more.
-//! Split out of `scalar` to keep its files under the line limit.
+//! Root of the scalar MTP prefill: declares the submodules for call admission, group capture and loop, kernel commands,
+//! operands, GR recording, construction and close, and holds their shared imports.
 
 use super::{
     Arg, Arguments, BufferHandle, Context, DeviceBuffer, DraftKvOutcome, ENTRIES, EmbeddingKind, Error, GR_ENTRIES,

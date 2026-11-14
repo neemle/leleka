@@ -1,5 +1,5 @@
-//! Defines `NativeHeadSampling`, `NativeHeadPayload`, `NativeHeadDispatch` and 11 more.
-//! NATIVE_ASSET_PIN, IQ_ASSET_PIN, SAMPLER_ASSET_PIN, RESERVE, NativeHeadSampling, NativeHeadDispatch ....
+//! Data types of the native head (sampling inputs, payload, dispatch options, kernels, owners, rows, flights,
+//! selection) with the size and digest pins of the three sealed PTX assets and the device reserve.
 
 use super::{
     Cell, Command, Context, DeviceBuffer, MappedAllocation, Module, OriginalGpuStream, Rc, RefCell, SamplerParams,

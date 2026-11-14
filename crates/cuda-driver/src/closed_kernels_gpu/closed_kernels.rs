@@ -1,5 +1,5 @@
-//! Groups the submodules `closed_kernels_flash_and_s_gemv`, `closed_kernels_open_admit_run`.
-//! Split out of `closed_kernels_gpu` to keep its files under the line limit.
+//! Module root of the ClosedKernels owner on a live context: it shares the imports of its two files, one for
+//! opening, admitting and running launches and one for the concrete flash / poison / S-GEMV entry points.
 
 use super::{
     Admitted, ClosedKernels, Context, DeviceBuffer, DriverResult, Error, ExperimentalError, FLASH_SHORT,
@@ -8,5 +8,5 @@ use super::{
     poison_slots, s_gemv_entry_index, s_gemv_slots, s_operand_bytes,
 };
 
-mod closed_kernels_flash_and_s_gemv;
+mod closed_kernels_launches;
 mod closed_kernels_open_admit_run;

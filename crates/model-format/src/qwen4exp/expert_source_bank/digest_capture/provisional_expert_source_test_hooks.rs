@@ -1,5 +1,5 @@
-//! Methods of `ProvisionalExpertSource`: `test_incremental_cells`, `test_remaining_commitment`, `test_observe_inner`...
-//! Split out of `digest_capture` to keep its files under the line limit.
+//! Test-only constructors and probes of ProvisionalExpertSource for the incremental capture (cell setup, remaining
+//! commitment, observe), so the capture tests can drive it without a full model.
 
 #[cfg(test)]
 use super::{

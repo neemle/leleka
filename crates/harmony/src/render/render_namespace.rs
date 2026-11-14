@@ -1,5 +1,5 @@
-//! Methods of `Out`: `new`, `lit`, `text`.
-//! Functions: `render_namespace`, `render_tool_definition`, `render_tool_parameter`, `render_parameter_default` and ...
+//! Harmony prompt renderer: assembles system, developer, user, assistant and tool messages into the gpt-oss prompt,
+//! and renders the tool namespace (TypeScript-like definitions of tools and their parameters) with an output buffer.
 
 use super::{
     HarmonyError, Message, Out, RenderOptions, Role, SENTINELS, Tool, ToolCall, Value, as_concat_str, err, render_type,

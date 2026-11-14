@@ -1,5 +1,5 @@
-//! Methods of `HostGemm`: `run`, `poison_output`. Implements `GdnGemm for HostGemm`.
-//! Functions: `bytes_of`, `words_of`, `halves_of`, `f16_bits` and 13 more.
+//! Host-side helpers of the MoE prefill GPU smoke test: FP16/BF16 conversions, Q8_0 blocks, deterministic patterns,
+//! and HostGemm, the host stand-in for the closed cuBLAS GEMM adapter (it records calls and can poison an output word).
 
 use super::{
     Context, DeviceBuffer, EXPERTS, Error, GdnGemm, GdnStream, GemmShape, HostGemm, Q8_0_BLOCK, Result, combine,

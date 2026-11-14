@@ -1,5 +1,5 @@
-//! Methods of `CompletedOriginalMtpDraft`: `ids`, `probabilities`, `count`, `final_snapshot` and 4 more.
-//! Split out of `full_drafter` to keep its files under the line limit.
+//! Read accessors of a finished MTP draft (ids, probabilities, count, positions, snapshot) and the check that it is
+//! still the current snapshot of the ring it was drafted on.
 
 use super::{CompletedOriginalMtpDraft, Error, MtpInt8Snapshot, MtpOriginalInt8, Rc, Result};
 

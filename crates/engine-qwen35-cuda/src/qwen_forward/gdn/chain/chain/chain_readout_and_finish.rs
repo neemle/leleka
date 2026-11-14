@@ -1,5 +1,5 @@
-//! Methods of `Chain`: `import_chunk_readout`, `out_norm`, `drain`, `finish`.
-//! Split out of `chain` to keep its files under the line limit.
+//! The tail of the GDN chain: import of a chunk readout, the output norm, and the drain that ends the chain.
+//! `drain` bumps the epoch (invalidating every product), returns pooled slots and frees the rest.
 
 use super::{Chain, DeviceBuffer, Error, Product, Rc, Result, Role, VALUES, download, driver_error};
 

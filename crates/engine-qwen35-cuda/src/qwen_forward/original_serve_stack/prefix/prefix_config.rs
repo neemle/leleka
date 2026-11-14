@@ -1,5 +1,5 @@
-//! Methods of `PrefixConfig`: `auto`, `validate`, `resolved_block`, `resolve_budget`.
-//! Functions: `admission_reading`, `lcp`.
+//! PrefixConfig: auto defaults, validation, block size and host byte budget of the cross-session prefix cache,
+//! and the memory reading a checkpoint is admitted against (re-judged once after the governor trims pages).
 
 use super::{Error, PolicyParams, PrefixBudget, PrefixConfig, TailMode, budget};
 

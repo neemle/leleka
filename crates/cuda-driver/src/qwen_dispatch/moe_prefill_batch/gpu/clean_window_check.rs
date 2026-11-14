@@ -1,5 +1,5 @@
-//! Functions: `check_clean`, `check_down_reads_h`, `check_dequantized_scratch`, `check_mixed_images` and 5 more.
-//! Split out of `gpu` to keep its files under the line limit.
+//! Checks of a clean MoE prefill window in the GPU smoke test: GEMM call sequence, dequantization, image packing,
+//! route against a host softmax/top-10, shared SwiGLU and the combine, all against host references.
 
 use super::{
     Captured, EXPERTS, Error, FF, Fixture, HostGemm, MoeRouteBatch, N, Result, SELECTED, Window, bf_bits, bf_value,

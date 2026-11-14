@@ -1,5 +1,6 @@
-//! Methods of `SharedOwners`: `scale_shared`, `combine_with`, `close_all`.
-//! Functions: `finish_shared_with`, `uses_adaptive`. Defines `RowTail`, `SharedOwners`.
+//! Shared-expert tail of one chunk row: scalar-gate scaling of the shared expert and the weighted combine with the
+//! routed Down packet, finished by a caller-supplied combine. Holds the partial owners of the row and closes every
+//! one in a fixed order whatever failed; also tells whether the adaptive path serves the row.
 
 use super::{
     BoundExpert, Context, DeviceBuffer, DownOrigin, DownProvenance, DownScope, Error, ExpertActivation, K,

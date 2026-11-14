@@ -3,7 +3,11 @@
 use super::super::super::contract::{Dimension, LayerId};
 use super::super::super::session::chunk::TestGdnComponentRows;
 use super::super::{RecurrenceOperands, convolve, recur};
-use super::*;
+use super::{
+    BindingIdentity, CHUNK_DEVICE_CHARGE, Cell, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkDevice,
+    GdnChunkRow, GdnChunkSeal, GdnChunkStart, GdnPrior, GdnStateFiniteGuard, HISTORY_ELEMENTS, Rc, Result,
+    STATE_ELEMENTS, allocate, download, driver_error, preflight_budget, upload, validate_values,
+};
 use leleka_cuda_driver::Driver;
 
 const ROWS: usize = 65;
@@ -54,25 +58,14 @@ fn batch_adoption_is_consecutive_atomic_and_swaps_the_final_state_once() {
 }
 
 mod operands;
-#[allow(unused_imports)]
 use operands::component_owner;
-#[allow(unused_imports)]
 use operands::convolution_input;
-#[allow(unused_imports)]
 use operands::convolution_weights;
-#[allow(unused_imports)]
 use operands::difference;
-#[allow(unused_imports)]
 use operands::operands;
-#[allow(unused_imports)]
 use operands::reference;
-#[allow(unused_imports)]
 use operands::require;
 mod exercise;
-#[allow(unused_imports)]
-use exercise::exercise;
-#[allow(unused_imports)]
 pub(crate) use exercise::run_gdn_chunk_numeric;
 mod batch_adoption;
-#[allow(unused_imports)]
 use batch_adoption::batch_adoption;

@@ -1,5 +1,6 @@
-//! Methods of `NativeAttended`: `identity`, `values`, `gate`, `validate` and 4 more.
-//! Methods of `NativePromptAttentionBatch`: `complete`, `owner`, `publish_row`, `locate` and 6 more.
+//! The attended row of native prompt QSA attention (`NativeAttended`) and the chunk batch that completes it
+//! (`NativePromptAttentionBatch`). Rows are published to the causal session one at a time, never as a batch-final
+//! relabel, and each is checked against its chunk, layer and transaction first.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::qsa_index::QsaPending;

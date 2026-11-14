@@ -1,5 +1,4 @@
-//! Implements `Drop for OriginalMtpPrefill`.
-//! Split out of `prefill` to keep its files under the line limit.
+//! Drop of OriginalMtpPrefill: closes the prefill (releasing its device buffers and modules) on a best-effort basis.
 
 use super::OriginalMtpPrefill;
 

@@ -1,5 +1,5 @@
-//! Methods of `CaseRig`: `allocate`, `run`, `pair_over_inputs`, `refusal_pass` and 3 more.
-//! Functions: `with_columns`, `block_width`, `case`, `refusal_step` and 2 more.
+//! GPU proof cases of the routed resident queue: for each gate/up and down format and column count, it runs the
+//! original path first, then the queue, and pins identical products, bad-count and foreign-weight refusals.
 
 use super::{
     Context, DeviceBuffer, Error, Report, Result, RoutedFormat, RoutedGateUpQ8, RoutedResidentOutputs,

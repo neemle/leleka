@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the serve-loop sampling helpers: request parameters, coupled drafting setup, per-window draw counters over
+//! literal histories, draft history staging, window rows by confidence floor, and settling a window.
 
 use super::*;
 

@@ -1,5 +1,5 @@
-//! Methods of `OriginalMtpScalarPrefill`: `close`, `close_inner`, `finish_host`, `close_stream` and 3 more.
-//! Split out of `original_mtp_scalar_prefill` to keep its files under the line limit.
+//! Ordered teardown of OriginalMtpScalarPrefill: closes graphs, stream, modules, device buffers and mapped memory,
+//! poisoning the context and leaking resources the device may still touch when a step fails.
 
 use super::{Context, DeviceBuffer, Error, Module, OriginalGpuStream, OriginalMtpScalarPrefill, Rc, Result, combine};
 

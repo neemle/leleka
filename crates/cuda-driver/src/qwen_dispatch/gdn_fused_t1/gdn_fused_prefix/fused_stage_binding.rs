@@ -1,5 +1,5 @@
-//! Methods of `GdnFusedPrefix`: `ready`, `latch`, `bind`, `push` and 10 more.
-//! Split out of `gdn_fused_prefix` to keep its files under the line limit.
+//! First half of the fused GDN T1 program: step order, role-bound buffer admission, ordered finite scans, and the
+//! input scan, state seeding, conv+L2 and gate/beta (ab) kernels. The step norm and the drain are in the sibling file.
 
 use super::{
     C, Command, DeviceBuffer, Error, F16, F32, FusedKernel, GDN_FUSED_T1_STATE_BYTES, GdnAbBuffers, GdnFusedPrefix,

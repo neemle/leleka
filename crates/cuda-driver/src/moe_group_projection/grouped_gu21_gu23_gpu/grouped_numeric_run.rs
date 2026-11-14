@@ -1,5 +1,5 @@
-//! Methods of `GuRig`: `new`, `finish`. Methods of `ScalarBuffers`: `new`, `release`, `column`, `down_columns`.
-//! Functions: `scalar_products`, `input_unchanged`, `close_owners`, `release_inputs` and 2 more.
+//! Numeric run of the grouped gate/up GPU proof: computes every original scalar product first, then the grouped
+//! products from the same device owners, repeats with sentinel outputs, and compares them byte for byte.
 
 use super::{
     Comparison, Context, DeviceBuffer, DownColumns, ProjectionKind, ProjectionSpec, Result, RoutedFormat,

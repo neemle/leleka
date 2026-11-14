@@ -1,6 +1,6 @@
 //! Golden cases of the serve topic: each row is what the call site this field replaced returned for that value.
 use super::parse::*;
-use super::*;
+use super::{MapEnv, ServeSettings};
 
 fn serve(pairs: &[(&str, &str)]) -> ServeSettings {
     ServeSettings::from_source(&MapEnv::of(pairs))

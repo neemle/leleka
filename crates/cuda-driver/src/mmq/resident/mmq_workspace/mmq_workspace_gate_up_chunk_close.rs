@@ -1,5 +1,5 @@
-//! Methods of `MmqWorkspace`: `prepare_original_gate_up_chunk`, `prepare_gate_up_chunk_with_operator`, `upload_and_q...
-//! Split out of `mmq_workspace` to keep its files under the line limit.
+//! Original-prompt gate/up chunk activation of the resident MmqWorkspace (affine D4 quantize, independent of the
+//! native integer operators), the upload-and-quantize step it uses, and the workspace close.
 
 use super::{CHUNK, Error, INPUT, Layout, MmqChunkActivation, MmqFormat, MmqWorkspace, Result, bytes, combine};
 

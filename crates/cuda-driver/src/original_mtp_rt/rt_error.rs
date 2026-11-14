@@ -1,5 +1,5 @@
-//! Methods of `RtError`: `message`, `index_message`, `pack_message`, `limit_message`.
-//! Methods of `OriginalMtpTensorKind`: `parse`, `index_name`, `row_bytes`.
+//! Parsing and error text of the MTP runtime pack index: RtError messages in the Original mtp.cpp wording, tensor kind
+//! parsing and row sizes, the dense.txt parser with extent, required-name and finiteness checks, regular-file opening.
 
 use super::{DenseIndex, File, MAX_TENSORS, OriginalMtpTensorKind, Path, RtError, RtResult, TensorEntry, fs};
 

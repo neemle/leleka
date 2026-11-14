@@ -197,9 +197,6 @@ mod tests {
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(crate) use chunk_device::numeric_gpu::run_gdn_chunk_numeric;
-
-#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod four_borrow_gpu;
 
 // Physical Original prompt output retains the same affine arena lease.
@@ -211,69 +208,45 @@ pub(in crate::qwen_forward) use prompt_device::{PromptLayer, PromptProgram, Prom
 mod cached_step;
 mod gdn_ready;
 mod stage_steps;
-#[allow(unused_imports)]
 use cached_step::preflight_budget;
-#[allow(unused_imports)]
 use cached_step::project_chain_input;
-#[allow(unused_imports)]
 use cached_step::step_cached;
 mod projection;
-#[allow(unused_imports)]
 use projection::convolve;
-#[allow(unused_imports)]
 use projection::dispatch_projection;
-#[allow(unused_imports)]
 use projection::normalize_qk;
-#[allow(unused_imports)]
+#[cfg(test)]
 use projection::project_retained;
-#[allow(unused_imports)]
 use projection::{ProjectionOperands, project};
 mod gates;
-#[allow(unused_imports)]
 use gates::{GateHostOperands, OutNormScale};
 mod step_operands;
-#[allow(unused_imports)]
+#[cfg(test)]
 use gates::all_finite;
-#[allow(unused_imports)]
 use gates::allocate;
-#[allow(unused_imports)]
 use gates::binding_error;
-#[allow(unused_imports)]
 use gates::download;
-#[allow(unused_imports)]
 use gates::download_unchecked;
-#[allow(unused_imports)]
 use gates::gates;
-#[allow(unused_imports)]
 use gates::out_norm;
-#[allow(unused_imports)]
 pub(super) use gates::pool_enabled;
-#[allow(unused_imports)]
 use gates::recur;
-#[allow(unused_imports)]
 use gates::release;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use gates::set_pool_override;
-#[allow(unused_imports)]
 use gates::upload;
-#[allow(unused_imports)]
 use gates::validate_values;
-#[allow(unused_imports)]
 use gates::zeros;
-#[allow(unused_imports)]
 use step_operands::MirrorStep;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use step_operands::{
     DeviceChunkRow, GdnLayerInput, GdnMatrixLayout, LeaseClaim, LeasedProjection, MirrorAuthority, ProjectedQkvSource,
     ReadoutClaim, RecurrenceOperands,
 };
 mod driver_error;
-#[allow(unused_imports)]
 pub(super) use driver_error::driver_error;
-#[allow(unused_imports)]
+#[cfg(test)]
 use driver_error::key_head;
-#[allow(unused_imports)]
+#[cfg(test)]
 use driver_error::state_index;
 #[cfg(test)]
-#[allow(unused_imports)]
 use driver_error::validate_candidates;

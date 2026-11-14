@@ -1,5 +1,5 @@
-//! Methods of `Rng`: `next`, `unit`, `below`. Functions: `upload`, `addr`, `f32s`, `i32s` and 6 more.
-//! Defines `KernelShape`, `ImageLayout`.
+//! Shared fixtures of the KV-stream GPU proofs: an xorshift Rng, device upload / address / byte helpers, a kernel
+//! launch and module-load wrapper, random value groups and block selections, and the expected pool image layout.
 
 use super::{
     Arg, Arguments, Context, DeviceBuffer, HD, Module, NativeBatchWorkspace, PAGE, Result, Rng, combine, kv_q8,

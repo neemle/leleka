@@ -1,5 +1,5 @@
-//! Methods of `Transport`: `new`, `reserve_host`, `check_host_budget`, `check_device_budget` and 5 more.
-//! Implements `Drop for Transport`, `Drop for Producer`.
+//! Transport of the stream-all producer: the command list, flag and status buffers, host and device budget checks,
+//! enqueue onto the GPU stream and copy-back of statuses; Drop of Transport and Producer release them.
 
 use super::{
     Api, COMMAND_CAP, Command, Context, DeviceBuffer, Error, OriginalGpuStream, Producer, Result, Transport, combine,

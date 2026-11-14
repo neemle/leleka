@@ -1,5 +1,7 @@
-//! Methods of `OriginalPromptExecutor`: `launch_committing_mtp`, `admit_launch`, `launch_origin`, `finish_committing...
-//! Split out of `original_mtp_verified_adapter` to keep its files under the line limit.
+//! The MTP drafting calls of `OriginalPromptExecutor` on a committed verifier window: launch the draft behind the
+//! commit and finish it after the commit is published, the full draft, the first draft after the prompt, and the
+//! draft sampling and history setters. Follows the source order verifier completion, target commit, draft; this
+//! neither commits target state nor accepts tokens, and a draft is sealed into the receipt of the committed origin.
 
 use super::{
     AcceptedWindow, CompletedOriginalMtpDraft, DraftLaunch, DraftTarget, Error, ModelBinding, MtpDraftOwners,

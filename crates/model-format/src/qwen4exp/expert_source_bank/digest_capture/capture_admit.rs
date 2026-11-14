@@ -1,5 +1,5 @@
-//! Functions: `capture_admit`, `expert_tensor_name`, `provisional_descriptor`.
-//! Split out of `digest_capture` to keep its files under the line limit.
+//! Admission and naming for provisional expert capture: the memory check against the source cap and headroom,
+//! the GGUF name of a routed-expert tensor per role, and the checked bank descriptor built from the tensor index.
 
 use super::{
     BankDescriptor, FUTURE_HEADROOM, LayerRole, ResidentExpertSourceError, ResolvedTensor, SOURCE_CAP, TensorIndex,

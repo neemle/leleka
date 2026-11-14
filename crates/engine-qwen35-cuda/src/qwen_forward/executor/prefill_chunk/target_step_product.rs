@@ -1,5 +1,5 @@
-//! Methods of `TargetStepProduct`: `from_chunk_commit`. Functions: `chunk_diagnostic`.
-//! Split out of `prefill_chunk` to keep its files under the line limit.
+//! `TargetStepProduct` of a committed prefill chunk (only the checked joint publisher supplies its final source) and
+//! the `chunk_diagnostic` tracer, which prints the stage, layer and rows of a failure in test builds only.
 
 use super::{Result, TargetStepProduct};
 

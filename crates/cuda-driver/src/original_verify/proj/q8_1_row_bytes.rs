@@ -1,5 +1,5 @@
-//! Methods of `StridedRows`: `new`. Methods of `Bf16GemvExtents`: `new`.
-//! Functions: `q8_1_row_bytes`, `is_iq_kind`, `mmvq_assets`, `mmvq_asset` and 17 more.
+//! Launch planners of the projection family: q8_1 quantization, native MMVQ and BF16 GEMV (extents, strides, kernel
+//! entry choice), and the window projection producers. Pure addresses in, Launch out.
 
 use super::{
     A, ArenaMap, AssetSpec, BF16, BF16_ENTRIES, Error, GdnProjectionAddrs, HEAD_IQ, HEAD_NATIVE, Launch, LaunchExtent,
