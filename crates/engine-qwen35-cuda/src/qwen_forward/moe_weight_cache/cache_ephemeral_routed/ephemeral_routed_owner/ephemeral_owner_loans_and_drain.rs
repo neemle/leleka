@@ -1,5 +1,6 @@
-//! Methods of `EphemeralRoutedOwner`: `loan_completed`, `borrow_triplet`, `with_triplet_inner`, `settle_inner_loan` ...
-//! Split out of `ephemeral_routed_owner` to keep its files under the line limit.
+//! Loan, drain and release of the ephemeral routed owner: a completed triplet is lent once to a synchronous callback
+//! and returns to idle. Drain waits for every pending copy and keeps the buffers; release closes everything and
+//! poisons the owner on any failure so a half-released slot is never reused.
 
 use super::{
     Buffers, DeviceBuffer, EphemeralRoutedOwner, Error, MappedStage, MoeRoutedSourceScope, MoeWeightDescriptor,

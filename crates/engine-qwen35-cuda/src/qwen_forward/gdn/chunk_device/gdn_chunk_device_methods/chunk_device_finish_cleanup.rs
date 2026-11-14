@@ -1,5 +1,5 @@
-//! Methods of `GdnChunkDevice`: `finish`, `sealed_prior`, `return_scratch_and_guard`, `adopt_final_state` and 5 more.
-//! Split out of `gdn_chunk_device_methods` to keep its files under the line limit.
+//! End of life of a `GdnChunkDevice`: seal the chunk, return scratch and guards, adopt the final state, clean up.
+//! Covers the ordinary chunk and the MTP verification variant. Cleanup keeps the first failure, frees the rest.
 
 use super::{
     DenseWeightCache, Error, GdnChunkDevice, GdnChunkSeal, GdnPrior, ModelBinding, Result, STATE_ELEMENTS, download,

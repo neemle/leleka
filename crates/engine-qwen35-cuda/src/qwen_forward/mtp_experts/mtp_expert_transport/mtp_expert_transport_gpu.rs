@@ -1,13 +1,13 @@
 //! New lossless MTP expert transport proof, not an S2 arithmetic requalification.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::qsa_index::{allocate, download_bytes, release, upload};
+#[cfg(test)]
+use super::compose_observed;
 use super::{
     Cell, Context, DEVICE_PEAK, DenseFormat, DeviceBuffer, Error, ExpertWeights, FF, K, N, Packed, ProjectionKind,
     ProjectionSpec, Rc, Result, Role, RoutedExpert, SelectedRoute, Transport, compose, download, routed, shared,
     shared_project,
 };
-#[cfg(test)]
-use super::compose_observed;
 use leleka_cuda_driver::Driver;
 
 const BANK_BYTES: usize = 707_788_800;
@@ -80,22 +80,11 @@ impl<'c> Fixture<'c> {
 mod phases;
 use phases::Env;
 mod exact;
-#[allow(unused_imports)]
 use exact::bank_fixture;
-#[allow(unused_imports)]
 use exact::bytes;
-#[allow(unused_imports)]
-use exact::exact;
-#[allow(unused_imports)]
 use exact::matrix;
-#[allow(unused_imports)]
 use exact::original;
-#[allow(unused_imports)]
-use exact::original_project;
-#[allow(unused_imports)]
 use exact::refusal;
-#[allow(unused_imports)]
 use exact::scalar_matrix;
-#[allow(unused_imports)]
 use exact::unchanged;
 mod owner_guards;

@@ -1,5 +1,5 @@
-//! Items of the parent module.
-//! Split out of `mtp` to keep its files under the line limit.
+//! The table of the 31 MTP tensors: for each role its name, source file, shape, source SHA-256 and, where it is
+//! packed into `dense.bin`, the kind and byte placement.
 
 use super::{Dense, Descriptor, MtpKind, MtpRole};
 

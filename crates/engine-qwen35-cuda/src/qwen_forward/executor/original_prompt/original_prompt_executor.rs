@@ -1,5 +1,6 @@
-//! Groups the submodules `construction_and_parking`, `prompt_executor_forward_and_close`, `prompt_executor_retire_ow...
-//! Split out of `original_prompt` to keep its files under the line limit.
+//! Impl family of `OriginalPromptExecutor`, the owner of every device resource of the layer-major Original prefill
+//! (prompt rows, GDN, QSA, MTP). The children share this import list: construction and parking, chunk forward,
+//! retirement.
 
 use super::{
     BoundLayerKind, Carrier, ChunkCaches, ChunkDraft, ChunkInFlight, ChunkRollback, ChunkWork, Context,

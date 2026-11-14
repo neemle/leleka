@@ -1,8 +1,14 @@
-//! Methods of `Role`: `slot`, `output_slot`, `count`.
-//! Methods of `Transport`: `new`, `note`, `allocate`, `buffer` and 11 more.
+//! The roles of the fixed draft MoE workspace (which routed or shared stage a buffer serves, its slot and element
+//! count) and the per-invocation `Transport` that leases buffers from it: upload, produce, finite readback, release.
+//! Also runs the original FP32-scale quantizers, whose completed scales are inspected before any grouped dot uses
+//! them.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(test)]
+use super::K;
+use super::{
+    Cell, DEVICE_PEAK, DeviceBuffer, Error, FF, Finite, FixedBuffers, N, Rc, Result, Role, Slot, Transport, at,
+    download, moe_driver_error, preflight, validate_values,
+};
 
 impl Role {
     pub(super) fn slot(self) -> Slot {

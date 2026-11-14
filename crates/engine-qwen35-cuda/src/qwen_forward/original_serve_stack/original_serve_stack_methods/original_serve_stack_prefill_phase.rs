@@ -1,5 +1,5 @@
-//! Methods of `OriginalServeStack`: `prefill_phase`, `refill_deferred`, `begin_prefill`, `refill_after_read` and 8 m...
-//! Functions: `trace_action`, `seed_rows_capped`, `trace_seed_report`, `coverage_by_layer`.
+//! The prefill phase of OriginalServeStack: conditions prompt[resume..n-1] chunk by chunk, refills lent expert
+//! slots, seeds the expert tier from the prompt's routing and sets up the MTP actor and prompt options.
 
 use super::{
     Clock, Error, ModelBinding, OriginalPromptInput, OriginalServeStack, PlanLimits, PromptOptions, PromptPath,

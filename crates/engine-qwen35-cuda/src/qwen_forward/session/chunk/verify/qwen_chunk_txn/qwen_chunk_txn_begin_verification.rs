@@ -1,5 +1,6 @@
-//! Methods of `QwenChunkTxn`: `validate_verification_source`, `preflight_mtp_verification`, `begin_mtp_verification`...
-//! Functions: `verification_total_charge`. Defines `ReplayInputs`.
+//! Start of a verification window: validates the source target step, preflights the host charge and the device GDN
+//! workspace, records the device GDN proofs and replays them into the canonical prior; also the layer-one PLE row
+//! checks.
 
 use super::{
     Dimension, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, HOST_LIMIT, LayerId, ModelBinding, Position,

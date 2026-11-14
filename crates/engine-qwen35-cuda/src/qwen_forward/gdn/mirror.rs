@@ -74,5 +74,4 @@ mod gpu_tests;
 mod gdn_state_mirror_methods;
 mod mirror_readout;
 mod upload_checked;
-#[allow(unused_imports)]
 use upload_checked::upload_checked;

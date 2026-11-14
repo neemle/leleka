@@ -1,5 +1,6 @@
-//! Methods of `RetainedScalar`: `close`. Methods of `TransportBuffer`: `buffer`, `buffer_mut`, `close`, `release`.
-//! Implements `Drop for TransportBuffer`.
+//! Ownership and lifetime of the retained Down device buffers: scalar, scaled shared and the packed routed Down.
+//! `TransportBuffer` fails closed (a failed scope refuses every access) and releases its device memory on drop; the
+//! packed owner fills K slots in order and lends only a complete, in-scope packet to the combine.
 
 use super::{
     DeviceBuffer, DownScope, DownSelection, Error, K, N, PackedDown, Rc, Result, RetainedDown, RetainedScalar,

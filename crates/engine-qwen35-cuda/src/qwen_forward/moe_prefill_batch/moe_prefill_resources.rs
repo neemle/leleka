@@ -1,5 +1,6 @@
-//! Methods of `MoePrefillResources`: `new`, `validate_context`, `allocated_bytes`, `close` and 1 more.
-//! Methods of `RouteRow`: `validate_origin`. Implements `Drop for MoePrefillResources`, `Drop for MoeMicroProducts`.
+//! Persistent resources of the batched prefill MoE router and shared expert, and the products it hands to the caller.
+//! Owns the allocation charge, context check and close of both; validates that every route row and window come from
+//! the genuine FFN reads of the layer under the same binding, and that route ids and weights are valid.
 
 use super::{
     BindingIdentity, Context, DeviceBuffer, EXPERTS, Error, GdnNativeFormat, GrRole, LayerId, MOE_BATCH_SCRATCH_BYTES,

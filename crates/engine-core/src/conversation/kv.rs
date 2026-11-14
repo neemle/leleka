@@ -45,29 +45,15 @@ struct Verifier<'a> {
 }
 
 mod layout;
-#[allow(unused_imports)]
 pub use layout::kv_bytes;
-#[allow(unused_imports)]
 pub use layout::kv_capture_bytes;
-#[allow(unused_imports)]
-use layout::kv_q4_bytes_per_head;
-#[allow(unused_imports)]
 use layout::layout;
-#[allow(unused_imports)]
 use layout::region;
-#[allow(unused_imports)]
 use layout::transfer_err;
-#[allow(unused_imports)]
 use layout::valid;
-#[allow(unused_imports)]
-use layout::valid_extent;
 mod kv_image_save_restore;
-#[allow(unused_imports)]
 pub use kv_image_save_restore::kv_restore;
-#[allow(unused_imports)]
 pub use kv_image_save_restore::kv_save;
-#[allow(unused_imports)]
 pub use kv_image_save_restore::kv_validate;
 mod kv_image_readback;
-#[allow(unused_imports)]
 pub use kv_image_readback::kv_verify;

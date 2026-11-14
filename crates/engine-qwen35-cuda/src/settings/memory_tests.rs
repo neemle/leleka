@@ -1,5 +1,5 @@
 //! Golden cases of the memory topic: each row is what the call site this field replaced returned for that value.
-use super::*;
+use super::{MapEnv, MemorySettings};
 
 fn memory(pairs: &[(&str, &str)]) -> MemorySettings {
     MemorySettings::from_source(&MapEnv::of(pairs))

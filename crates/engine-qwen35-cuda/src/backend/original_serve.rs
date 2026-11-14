@@ -134,17 +134,10 @@ pub(super) mod runner;
 mod tests;
 
 mod original_serve_mode;
-#[allow(unused_imports)]
 pub(super) use original_serve_mode::choose;
-#[allow(unused_imports)]
 pub(super) use original_serve_mode::context_fits;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 pub(super) use original_serve_mode::current_unsealed;
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-#[allow(unused_imports)]
 pub(super) use original_serve_mode::current_unsealed;
-#[allow(unused_imports)]
-use original_serve_mode::ineligible;
-#[allow(unused_imports)]
 pub(super) use original_serve_mode::published_prefix_summary;

@@ -1,7 +1,6 @@
-//! Tests of manager_tests by topic (moved out of the test file by STRA-338):
-//! a_continuing_chat_reuses_the_live_session_without_a_copy, an_identical_prompt_still_reads_its_last_token,
-//! a_rewritten_tail_resumes_from_the_turn_boundary_checkpoint, the_shared_root_is_pinned_while_other_checkpoints_rotate
-//! ....
+//! Pins which source a request resumes from: a continuing chat reuses the live session without a copy, a rewritten
+//! tail resumes from the turn-boundary checkpoint, the shared root stays pinned while other checkpoints rotate,
+//! switching conversations parks and restores exactly, and physical-memory admission gates parking.
 
 use super::{GIB, ReplayedRequest, Run, TURN, World, chat, gen_tokens, options, world};
 

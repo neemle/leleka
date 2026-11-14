@@ -1,5 +1,5 @@
 //! The retained completed Native arm and the checks of the MTP window witnesses of a candidate arm.
-use super::*;
+use super::{Arm, FRAME_LIMIT, Value, WindowWitness, json, sealed_bytes, sha};
 
 pub(super) const BASELINE_SHA: &str = "4d61ee949d37a738500c889f23f07310b6d75c7c8dfe5f50173eceafe1882fbe";
 pub(super) struct Baseline {

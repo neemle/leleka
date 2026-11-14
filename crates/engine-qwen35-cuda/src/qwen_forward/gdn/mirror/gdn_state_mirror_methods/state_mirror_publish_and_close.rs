@@ -1,5 +1,5 @@
-//! Methods of `GdnStateMirror`: `compute_borrowed`, `step_products`, `publish`, `admit_publish` and 5 more.
-//! Split out of `gdn_state_mirror_methods` to keep its files under the line limit.
+//! Publish half of `GdnStateMirror`: replace the resident buffer by an admitted candidate, hand the resident image to
+//! a chunk, adopt a sealed chunk's state, and close. A hit key is never published before replacement cleanup is done.
 
 use super::{
     Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, GdnStateMirror, MIRROR_BYTES, MirrorAuthority,

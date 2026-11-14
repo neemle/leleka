@@ -123,55 +123,30 @@ mod private_copy;
 
 mod inherited_kar_archive;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
-use inherited_kar_archive::check_read_only_archive;
-#[cfg(target_os = "linux")]
-#[allow(unused_imports)]
-use inherited_kar_archive::open_read_only_archive;
-#[cfg(target_os = "linux")]
-#[allow(unused_imports)]
 use inherited_kar_archive::open_sealed_archive_fd;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
 use inherited_kar_archive::reopen_read_only_archive;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
 use inherited_kar_archive::verify_open_provenance;
 mod load_pinned_inherited_archive;
-#[allow(unused_imports)]
 use load_pinned_inherited_archive::error;
-#[allow(unused_imports)]
+#[cfg(test)]
 use load_pinned_inherited_archive::input_diagnostic;
-#[allow(unused_imports)]
 use load_pinned_inherited_archive::input_failure;
-#[allow(unused_imports)]
+#[cfg(test)]
 use load_pinned_inherited_archive::kar_diagnostic;
-#[allow(unused_imports)]
 use load_pinned_inherited_archive::kar_failure;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
 pub(crate) use load_pinned_inherited_archive::load_pinned_inherited_archive;
 #[cfg(target_os = "windows")]
-#[allow(unused_imports)]
 pub(crate) use load_pinned_inherited_archive::load_pinned_inherited_archive;
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-#[allow(unused_imports)]
 pub(crate) use load_pinned_inherited_archive::load_pinned_inherited_archive;
-#[allow(unused_imports)]
-use load_pinned_inherited_archive::log_startup_read;
 mod pinned_profile;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
 pub(crate) use pinned_profile::load_pinned_archive;
 #[cfg(not(target_os = "linux"))]
-#[allow(unused_imports)]
 pub(crate) use pinned_profile::load_pinned_archive;
-#[allow(unused_imports)]
-use pinned_profile::pinned_parts;
-#[allow(unused_imports)]
 pub(crate) use pinned_profile::pinned_profile;
-#[allow(unused_imports)]
+#[cfg(test)]
 use pinned_profile::pinned_profile_spec;
-#[cfg(target_os = "linux")]
-#[allow(unused_imports)]
-use pinned_profile::verify_pinned_provenance;

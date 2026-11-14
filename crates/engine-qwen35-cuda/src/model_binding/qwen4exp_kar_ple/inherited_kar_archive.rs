@@ -1,8 +1,10 @@
 //! Methods of `InheritedKarArchive`: `open`, `open_sparse`, `open_sparse`, `sparse_extents` and 7 more.
 //! Functions: `open_sealed_archive_fd`, `open_read_only_archive`, `check_read_only_archive`, `reopen_read_only_archi...
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, PINNED_ARCHIVE_BYTES, PROVENANCE_DIGEST,
+    Path, PathBuf, SparseArchive, private_copy,
+};
 use leleka_model_format::weight_source::{BackingKind, FileWeightSource, Verification, WeightIdentity};
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
-//! Methods of `DenseWeightCache`: `gdn_batch_resources`, `qsa_native_workspace`, `test_record_gr_batch_completed`, `...
-//! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
+//! Lookups of the dense cache that the decode and prompt paths borrow from: GDN batch resources, QSA workspace,
+//! GDN and QSA scratch loans, and the per-layer GDN, QSA, GR and router entries with buffer handles for a held
+//! verify assembly.
 
 use super::{
     Cell, Context, DenseWeightCache, DeviceBuffer, DeviceRef, Error, GdnInputLease, GdnInputScratch, GdnResident,

@@ -11,7 +11,7 @@ use leleka_cuda_driver::{MmqWorkspace, OriginalMmqLayer};
 mod expert_gather;
 mod layer_walk;
 use super::resident_layer::{LayerResources, Resident, RoutedGroups};
-use layer_walk::{SlotState, StagingPlan, Walk, WalkOwners};
+use layer_walk::{StagingPlan, Walk, WalkOwners};
 
 pub(super) fn execute_adaptive_groups<'ctx>(
     resident: &Resident<'_, '_, 'ctx>,

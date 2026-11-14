@@ -1,5 +1,6 @@
-//! Methods of `InputStage`: `prepare_ple_micro_input`, `apply_ple_micro_cached`, `apply_ple`, `apply_ple_cached`.
-//! Functions: `check_micro_origin`, `check_micro_source`, `copy_ple_values`, `check_micro_admission` and 12 more.
+//! The PLE step of InputStage: validates the genuine layer-one residual and the PLE prior, composes the key, value,
+//! gate and history update on the device, and returns the new streams and history as one candidate or none.
+//! No session history escapes on a numerical or transport refusal; the micro-window form covers a whole window.
 
 use super::{
     Context, DenseWeightCache, Dimension, Error, GrRole, InjectedResidual, InputReady, InputStage, LayerId,

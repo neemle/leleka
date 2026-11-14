@@ -1,5 +1,6 @@
-//! Methods of `MtpSession`: `new`, `frame`, `prior`, `validate_frame` and 17 more. Functions: `seed_frame_foreign`.
-//! Split out of `state` to keep its files under the line limit.
+//! The draft session `MtpSession`: committed draft K/V, residual and position, and the frames and checkpoints derived
+//! from them. Commit publishes only a fully produced pending K/V and residual; restore accepts only checkpoints of
+//! this live lineage, including the closed first-seed restore that replaces a repeated warm.
 
 use super::{
     Cell, DenseKv, Dimension, Error, ModelBinding, MtpCheckpoint, MtpFrame, MtpSession, Position, Rc, Result,

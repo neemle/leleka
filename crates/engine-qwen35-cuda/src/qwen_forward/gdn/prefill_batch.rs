@@ -13,7 +13,11 @@
 use super::super::session::chunk::GdnChunkMicro;
 use super::chunk_device::GdnChunkDevice;
 use super::chunk_producer::ChunkReady;
-use super::*;
+use super::{
+    BoundLayerKind, CHANNELS, Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GdnMatrixKind, GdnMatrixRole,
+    GdnStage, HISTORY_ELEMENTS, LayerId, ModelBinding, PromptLayer, Result, Stage, TokenLayer, VALUE_HEADS, VALUES,
+    download, driver_error, validate_values,
+};
 use leleka_cuda_driver::{GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnGemm, GdnNativeFormat, GdnPrefillBatch};
 
 const MIXED: usize = 2560;
@@ -128,16 +132,10 @@ mod tests {
 mod gpu;
 
 mod gdn_batch_resources;
-#[allow(unused_imports)]
-use gdn_batch_resources::admit_batch_bytes;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(in crate::qwen_forward) use gdn_batch_resources::batch_device_bytes;
-#[allow(unused_imports)]
 use gdn_batch_resources::f32_bytes;
-#[allow(unused_imports)]
 use gdn_batch_resources::native_format;
 mod buffers;
-#[allow(unused_imports)]
-use buffers::release_pool;
 mod gdn_stage;
 mod step_batch;

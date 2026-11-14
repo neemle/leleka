@@ -1,7 +1,7 @@
-//! Methods of `GrStage`: `apply`, `read_ffn`, `read_attention`, `read_attention_after_ple` and 6 more.
-//! Functions: `copy_streams`, `resolve_gr_weights`, `read_candidate`, `check_injection_origin` and 2 more.
+//! Single-row entry points of the GR stage: `apply` for layer 0, the attention and FFN reads, the final mix and the
+//! injection of a block output into the residual streams. Each entry validates origin, layer and transaction before
+//! touching the device; the result is a read capability or an `InjectedResidual`.
 
-#[allow(unused_imports)]
 use super::super::dense_weight_cache::GrResident;
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Dimension, Error, GrPhase, GrRead, GrRole, GrScratch, GrStage, GrWeights,

@@ -1,5 +1,6 @@
-//! Methods of `CpuExpertPool`: `run_entries`, `admit_rows`, `plan_group`, `run_direct` and 6 more.
-//! Functions: `legacy_batch`, `prepare_legacy_jobs`, `validate_legacy_job`, `compare_rows` and 1 more.
+//! CpuExpertPool: computing one group of routed experts on the CPU (admission of the rows, planning, the direct
+//! dispatch and the legacy per-expert batches) and writing every slot of the mapped sink, zeros for entries it skips.
+//! The legacy path re-validates each finished job against a re-opened source and can be compared bit for bit.
 
 use super::{
     BATCH_ALLOWANCE, ComputeSample, CpuExpertPool, CpuMissWorkspace, Error, ExpertJob, GroupTraceInfo, GroupWork,

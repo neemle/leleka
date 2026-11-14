@@ -1,19 +1,10 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338):
-//! adaptation_join_failure_is_reported_even_after_a_good_draft,
-//! finish_round_refuses_a_receipt_from_another_controller, a_request_cannot_restart_while_a_draft_is_pending,
-//! policy_and_adaptive_cadence_survive_across_requests ....
+//! Pins round bookkeeping: a failed adaptation join is reported even after a good draft, a receipt from another
+//! controller is refused, a request cannot restart with a draft pending, and policy and cadence survive requests.
 
 use super::{
     DraftPick, DraftPreparation, DraftSampling, Error, Fake, FirstSeedPoint, OriginalFirstDraftEngine,
     OriginalSpecController, Result, SpecConfig, SpecError, SpecWindow, VOCAB, begin, config, drive, expected, next,
     prompt,
-};
-// used only with some cargo features of this crate
-#[allow(unused_imports)]
-use super::{
-    AdaptiveConfig, AdaptivePolicy, Choice, DraftBatch, DraftPlan, DraftPolicy, MAX_T, Offer, Origin,
-    OriginalDraftEngine, OriginalSpecEngine, PrefixMemo, Rc, RoundFacts, SpecStats, SuffixDrafter, TargetSeedRow,
-    VerifiedWindow,
 };
 
 #[test]

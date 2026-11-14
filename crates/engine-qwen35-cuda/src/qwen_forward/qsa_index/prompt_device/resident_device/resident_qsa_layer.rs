@@ -1,5 +1,6 @@
-//! Methods of `ResidentQsaLayer`: `new`, `empty_guards`, `current`, `validate` and 11 more.
-//! Functions: `check_empty`, `mint`, `rehome`, `resident_identities` and 1 more.
+//! `ResidentQsaLayer` lifecycle: construction from an empty lineage, validation of a prior, prepare of a prompt
+//! window, prefix prefetch, publication of a seal and restore to a session checkpoint. Holds the resident index
+//! image and mapped K/V journal; rows are provenance only, never a host image.
 
 use super::{
     BindingIdentity, Context, DenseWeightCache, Error, InputReady, LayerId, ModelBinding, NativeBatchWorkspace,

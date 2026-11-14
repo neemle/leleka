@@ -72,9 +72,7 @@ pub(in crate::qwen_forward) struct RetainedFirstSeed {
 mod tests;
 
 mod dense_kv;
-#[allow(unused_imports)]
 use dense_kv::validate_half;
 mod mtp_session;
 mod prefix_draft_snapshot;
-#[allow(unused_imports)]
 use prefix_draft_snapshot::first_seed_retained_charge;

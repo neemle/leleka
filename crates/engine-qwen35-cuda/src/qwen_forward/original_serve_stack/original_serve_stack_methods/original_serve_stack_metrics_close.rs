@@ -1,5 +1,5 @@
-//! Methods of `OriginalServeStack`: `prefix_metrics`, `prefix_bytes`, `prefix_budget_bytes`, `retire_held` and 2 more.
-//! Split out of `original_serve_stack_methods` to keep its files under the line limit.
+//! Prefix cache metrics of OriginalServeStack, retirement of kept decode graphs, closing of every owner in dependency
+//! order (the first failure is reported after all were attempted) and marking the stack broken.
 
 use super::{Error, ModelBinding, OriginalServeStack, Result, retire_kept};
 

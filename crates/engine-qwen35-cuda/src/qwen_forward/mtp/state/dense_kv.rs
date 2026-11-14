@@ -1,5 +1,6 @@
-//! Methods of `DenseKv`: `empty`, `append`, `ring_validate`, `ring_same` and 6 more. Functions: `validate_half`.
-//! Split out of `state` to keep its files under the line limit.
+//! Immutable dense draft K/V (`DenseKv`): append one cell for a frame, validate and compare the ring mirror, and read
+//! the half-precision window of a frame. Cells are shared and never mutated; an append returns a new value, and every
+//! cell is checked finite before it is admitted.
 
 use super::{
     BindingIdentity, Cell, CellPair, DenseKv, Error, HALF_ROW, HalfWindow, MtpFrame, Rc, Result, WINDOW, Weak, reserve,

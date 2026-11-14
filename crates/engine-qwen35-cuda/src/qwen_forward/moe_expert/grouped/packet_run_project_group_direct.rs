@@ -1,8 +1,11 @@
-//! Methods of `PacketRun`: `project_group_direct`.
-//! Methods of `DirectGroup`: `check_descriptors`, `run`, `project_gate_up`, `project_gate_up_role` and 6 more.
+//! Plain device path (no source fence) that projects one expert group into its row slot packets: Gate and Up, SwiGLU,
+//! grouped Down, then copy of the Down columns into each row's packet. Defines the group and run descriptors the
+//! direct and source paths share. Origins of all rows are validated before any packet is mutably loaned, and every
+//! group buffer is closed whatever the outcome.
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::direct_gpu;
 use super::direct_packets_fns::PacketRun;
-#[allow(unused_imports)]
 use super::project_group_shared_fns::*;
 use super::{
     ActualSlotPacket, CachedMoeMatrix, ChunkFfnRow, Context, DeviceBuffer, DownColumns, DownOrigin, DownScope,
@@ -10,8 +13,6 @@ use super::{
     MoeWeightCache, PacketGroupMembers, Pair, QwenChunkTxn, Rc, Result, RoutedFormat, RoutedGateUpQ8, Stage,
     TransportBuffer, binding_error, download_f32, driver_error, ordered_down_refusal, validate_packet_pairs,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::direct_gpu;
 
 impl<'ctx> PacketRun<'_, '_, 'ctx, '_, '_, '_> {
     /// Project one expert group of the batch through the plain device path (no source fence), filling the slot

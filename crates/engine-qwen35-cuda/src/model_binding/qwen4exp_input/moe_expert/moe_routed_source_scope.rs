@@ -1,5 +1,5 @@
-//! Methods of `MoeRoutedSourceScope`: `retarget`, `check_first_member`, `check_members`.
-//! Methods of `ModelBinding`: `with_moe_routed_group_source`, `moe_shared_preload_descriptors`, `moe_shared_preload_...
+//! The routed-source group scope (`MoeRoutedSourceScope`): retargeting it to a new set of experts with member checks,
+//! and the shared-expert preload descriptors and blocks streamed from the artifact.
 
 use super::routed_source_descriptor::check_moe_metadata;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

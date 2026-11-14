@@ -1,6 +1,10 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the layer-plan topology check (the exact contiguous closed sequence) and, on a GPU, that a missing output
+//! refuses before the layers without committing state and that two tokens finish all layers and commit.
 
-use super::*;
+use super::{
+    BoundLayerKind, Dimension, Error, LayerId, OutputStage, Position, QwenForward, QwenSession, QwenStepTxn, Result,
+    Stage, TokenId, validate_descriptors,
+};
 
 #[test]
 fn topology_validation_requires_the_exact_contiguous_closed_sequence() {

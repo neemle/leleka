@@ -1,5 +1,6 @@
-//! Functions: `host_charge_bounded`.
-//! Split out of `chunk` to keep its files under the line limit.
+//! Host-memory charge of a prefill chunk of `tokens` rows ending at `end`: rolling state, attention and column
+//! temporaries, row metadata and the MTP half-window readback. Refused above the caller's row limit or beyond the
+//! served cells.
 
 use super::{Error, Rc, Result};
 

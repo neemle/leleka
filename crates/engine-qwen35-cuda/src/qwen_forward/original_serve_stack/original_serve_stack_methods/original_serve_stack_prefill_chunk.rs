@@ -1,5 +1,5 @@
-//! Methods of `OriginalServeStack`: `prefill_chunk`, `prefix_after_prefill`, `prefix_after_decode`, `prefix_after_re...
-//! Functions: `report_decode_tail`, `lend_tail`.
+//! One published prompt chunk of OriginalServeStack (with or without a loan of the expert cache's last slots) and
+//! the prefix and conversation checkpoints taken after a chunk, at the end of prefill and of decode, or on a cancel.
 
 use super::{
     ChunkOutcome, Error, OriginalExpertCache, OriginalPrefillArena, OriginalPromptInput, OriginalServeStack,

@@ -1,5 +1,4 @@
-//! Functions: `upload_checked`.
-//! Split out of `mirror` to keep its files under the line limit.
+//! Uploads host f32 values into a fresh device buffer, freeing it and latching the failed flag if the copy fails.
 
 use super::{Cell, Context, DeviceBuffer, Error, Result, driver_error};
 

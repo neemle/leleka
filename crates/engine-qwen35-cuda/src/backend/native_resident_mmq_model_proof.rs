@@ -1,6 +1,8 @@
 //! Private sole new changed-path model gate; actual source identity/load preserved.
 use super::combined_changed_boundary_proof::rig::{DEVICE_BUDGET, Owners, bind_pinned, require_opt_in};
-use super::*;
+use super::{Driver, EvaluationExecution, ModelBinding, PathBuf, Rc};
+#[cfg(feature = "preview-path")]
+use super::{MoeWeightCache, QwenForward};
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use std::{env, panic::resume_unwind};
 

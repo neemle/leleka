@@ -331,9 +331,8 @@ mod retained_qk_gpu {
 }
 
 mod allocate_qk_slot;
-#[allow(unused_imports)]
+#[cfg(test)]
 use allocate_qk_slot::allocate_qk_slot;
-#[allow(unused_imports)]
 use allocate_qk_slot::normalize_retained_qk;
 mod chain;
 mod chain_drop;

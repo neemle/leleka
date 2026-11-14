@@ -1,7 +1,10 @@
 //! The reads of the MTP weights: dense rows, expert rows and the binding identity check.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, DENSE_BYTES, DESCRIPTORS, EXPERT_BLOB, EXPERT_BYTES, FILE_PINS, INDEX_BYTES, InputBindingError,
+    InputResult, MAX_ROWS, ModelBinding, MtpExpertRef, MtpIndex, MtpKind, MtpRole, MtpRows, MtpWeights, Path, backing,
+    descriptor, read_exact_range, read_expert_rows, row_range, validate_numeric,
+};
 
 impl MtpWeights {
     /// Operator-only fixed profile. The copy owns an unnamed read-only inode for

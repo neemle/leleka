@@ -1,5 +1,5 @@
-//! Methods of `DenseWeightCache`: `new`, `new_qsa_selected`, `new_qsa_selected_router`, `new_qsa_selected_router_gr_...
-//! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
+//! The named constructors of the dense weight cache, from the plain cache up to the selected router, GR batch, QK,
+//! attention and MTP journal variants, and the attachment of the prompt owners, queues and native QSA resources.
 
 use super::{
     Context, DenseWeightCache, Error, ModelBinding, QkScratch, QsaAttentionScratch, Rc, RefCell, Result, RouterScratch,

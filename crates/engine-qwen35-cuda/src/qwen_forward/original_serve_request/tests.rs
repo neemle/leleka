@@ -1,7 +1,11 @@
-//! Unit tests of `original_serve_request`.
+//! Pins the request flow of the serve layer: the stop set, reset and resume rules for fresh, used and resumed
+//! stacks, admission as in generate.cpp, untouched owners on refusal, error classes and emit failure handling.
 
 use super::super::original_serve_engine::ServeStop;
-use super::*;
+use super::{
+    Admission, ENDOFTEXT_TOKEN, Error, RequestOwners, ServeError, ServeOutcome, ServeRequest, SpecError, admit,
+    original_stop_tokens, run_request,
+};
 use leleka_cuda_driver::SamplerPath;
 
 fn request(prompt: usize, max_new: usize) -> ServeRequest {

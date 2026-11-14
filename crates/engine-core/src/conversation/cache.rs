@@ -120,8 +120,6 @@ pub struct ConversationCache<E: ParkedConversation = SavedConversation> {
 mod tests;
 
 mod conversation_checkpoint;
-#[allow(unused_imports)]
 pub use conversation_checkpoint::conversation_prefix;
-#[allow(unused_imports)]
 pub use conversation_checkpoint::prefix_len;
 mod conversation_cache;

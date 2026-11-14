@@ -1,5 +1,5 @@
-//! Methods of `GrMicroInput`: `validate_origin`, `identity`. Methods of `GrMicroAttention`: `into_parts`.
-//! Implements `Drop for GrMicroAttentionBank`. Functions: `save_micro_values`, `micro_driver_error`.
+//! Micro-window side of GR: accessors of the immutable current-row input, the attention bank that owns the micro
+//! device (legacy or native), and its close/Drop. Maps driver errors for the micro path and saves finite row values.
 
 use super::{
     BindingIdentity, DetachedGrRead, DeviceBuffer, DriverError, Error, GrBatchScope, GrMicroAttention,

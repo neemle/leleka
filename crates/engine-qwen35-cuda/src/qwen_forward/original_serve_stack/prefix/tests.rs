@@ -1,6 +1,7 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Test fixture of the stack prefix cache: a fake device with parked state and blocks, prompt and session generators
+//! and helpers that drive a request through `PrefixServe` (begin, read chunks, turn). The scenarios are submodules.
 
-use super::*;
+use super::{ByteSize, ChunkOutcome, Error, PrefixBudget, PrefixConfig, PrefixDevice, PrefixServe, Start, TailMode};
 use crate::backend::original_prompt::{PlanLimits, PromptOptions, PromptPath, PromptPlan, ResumePoint};
 
 pub(super) const G: usize = 256;

@@ -1,5 +1,5 @@
-//! Implements `Default for ConversationOptions`. Functions: `images_below`, `starts_with`, `is_allocation`.
-//! Split out of `manager` to keep its files under the line limit.
+//! Default `ConversationOptions` and the prompt-prefix helpers the manager uses: picture positions below a limit,
+//! the "saved point is a prefix of the request" test, and the classification of allocation failures.
 
 use super::{ConvError, ConversationImageKey, ConversationOptions};
 

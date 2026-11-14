@@ -1,5 +1,6 @@
-//! Methods of `Env`: `private_owner_guards`. Functions: `gate_guards`, `slot_guards`. Defines `Count`.
-//! Split out of `mtp_expert_transport_gpu` to keep its files under the line limit.
+//! Owner guards of the MTP expert transport proof (GPU tests only): a released or foreign-invocation product is never
+//! accepted by another transport, a Down of the wrong slot cannot be packed, and the packed destination cannot
+//! combine early.
 
 use super::{
     Cell, Context, DeviceBuffer, Env, Error, IDS, Packed, ROUTE, Role, RoutedExpert, Transport, refusal, routed,

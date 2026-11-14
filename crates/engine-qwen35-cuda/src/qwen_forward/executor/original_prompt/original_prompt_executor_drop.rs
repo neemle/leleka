@@ -1,5 +1,6 @@
-//! Methods of `OriginalPromptPending`: `publish`.
-//! Implements `Drop for OriginalPromptExecutor`, `Drop for OriginalPromptPending` and 2 more.
+//! Publication and rollback of a prompt chunk: `OriginalPromptPending::publish`, and the drops that close the
+//! executor or abort an unpublished transaction. Also the `PromptRunner` that drives the chunks of a prompt plan, and
+//! `driver_error`.
 
 use super::{
     ChunkCaches, ChunkDraft, Error, NoPromptHooks, OriginalPromptComposer, OriginalPromptExecutor, OriginalPromptHooks,

@@ -1,5 +1,6 @@
-//! Methods of `Residents`: `len`, `get`, `contains_key`, `try_reserve` and 7 more.
-//! Methods of `KarPleStaged`: `updates`, `slots`. Implements `Hasher for RowHasher`.
+//! The row bookkeeping of the KAR PLE cache: `Residents`, the map of cached rows with a recency queue that finds
+//! the oldest rows without scanning, the hasher for dense row numbers, and the pure slot planning for a chunk
+//! (`lookup_rows`, `assign_slots`) and a gather (`plan_gather`). Nothing here touches the device.
 
 use super::{
     Entry, Error, GatherPlan, Hasher, KarPleStaged, Lookup, MAX_MISSES, PlannedMiss, Residents, Result, RowHasher,

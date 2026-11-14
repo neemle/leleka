@@ -1,5 +1,6 @@
-//! Functions: `route`, `route_on_device`, `compose`, `routed_parts` and 9 more. Defines `MtpRoutingScope`.
-//! Split out of `mtp_experts` to keep its files under the line limit.
+//! Expert math of the MTP block on uploaded activations: route on the device, routed Gate/Up/hidden/Down parts,
+//! shared expert, and the original ordered combine in router slot order. Also repacks Q2_0 expert rows into the
+//! separate scale and code planes of `S2Tile`.
 
 use super::{
     Context, DeviceBuffer, Error, FF, K, ModelBinding, MoeWeightCache, MtpRole, N, Result, S2Tile, allocate,

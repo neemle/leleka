@@ -1,5 +1,5 @@
-//! Functions: `golden_state`, `fnv`, `fnv_buf`, `assert_kv` and 2 more.
-//! Split out of `snapshot_tests` to keep its files under the line limit.
+//! Helpers that compare saved images, K/V layers and checkpoints with the golden JSON the Original's C++ produced:
+//! FNV fingerprints of the buffers and the field-by-field assertions.
 
 use super::{ConversationCheckpoint, ConversationKv, SavedConversation};
 

@@ -1,6 +1,9 @@
-//! Methods of `DirectGroup`: `run_source`, `source_gate_up`, `source_up`, `source_gate_up_role` and 5 more.
-//! Functions: `project_group_source_consumers`, `check_source_members`.
+//! Source-backed direct group: Gate, Up, SwiGLU and Down of one expert read through the opened routed source scope.
+//! The scope ends after the last private consumer and before any packet coverage or group acceptance; a failure
+//! discards every copied private packet. Also checks that the source members match the group descriptors.
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::direct_gpu;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::packet_run_project_group_direct::{
     DirectGroup, DirectRun, DownBuffers, DownProjection, GroupBuffers, RefusalReplay,
@@ -15,8 +18,6 @@ use super::{
     PacketGroupMembers, Result, RoutedFormat, RoutedGateUpQ8, SourceMatrix, Stage, TransportBuffer, binding_error,
     download_f32, driver_error, dual_routed_format, ordered_down_refusal, validate_packet_pairs,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::direct_gpu;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

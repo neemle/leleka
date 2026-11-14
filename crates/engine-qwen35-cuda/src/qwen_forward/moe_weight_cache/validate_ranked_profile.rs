@@ -1,5 +1,6 @@
-//! Methods of `EncodedWeight`: `close`.
-//! Methods of `RoutedFiniteOwner`: `new`, `matches_context`, `is_failed`, `check_stage` and 1 more.
+//! Admission rules of the MoE cache: bounded validation of a ranked profile before the driver loads, the room
+//! predicate, which descriptors get the padded dual MMQ layout (and the Original prompt formats), triplet shape
+//! checks, and `RoutedFiniteOwner`, the guard that proves a routed stage output is finite.
 
 use super::{
     Cell, Context, DeviceBuffer, EncodedWeight, Error, MAIN_LIMIT, MmqFormat, MoeWeightDescriptor, RefCell, Result,

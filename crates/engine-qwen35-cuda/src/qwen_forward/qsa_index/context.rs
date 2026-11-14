@@ -1,8 +1,15 @@
-//! Methods of `QsaOwner`: `new`, `matches`.
-//! Methods of `QsaPrior`: `oracle_capture_parts`, `test_reset_replay_numeric_eq`, `same_native_kv`, `same_pages` and...
+//! The immutable QSA state handles: `QsaOwner` (identity of one session's QSA state family) and `QsaPrior` (one
+//! layer's KV pages, pooled index keys and tail at a position), with their equality, extent and gather checks.
+//! Also the serving context size and the device headroom a QSA step requires.
 
-#[allow(unused_imports)]
-use super::*;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::OracleQsaParts;
+#[cfg(test)]
+use super::PAGE;
+use super::{
+    BindingIdentity, Directory, Error, KV, LayerId, PackedKv, Position, QsaOwner, QsaPrior, Rc, Result, Stage, State,
+    reserve, validate_half, validate_ids, validate_values,
+};
 
 /// The serving context in cells (262144 unless configured; see `contract::serving_cells`).
 pub(super) fn context() -> usize {

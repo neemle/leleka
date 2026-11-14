@@ -1,5 +1,5 @@
-//! Functions: `dispatch_projection`, `project_input`, `project_input_numeric`, `project_cached_out` and 4 more.
-//! Defines `QsaMatrixLayout`, `QsaLayerProjection`, `ProjectionSources`.
+//! Device projections of the QSA index path: dispatch by matrix layout, project an input column through the lease,
+//! the resident cache or an uploaded matrix, and the Out projection. A device failure marks the transport failed.
 
 use super::{
     Bf16ProjectionShape, Cell, Context, DenseFormat, DenseWeightCache, DeviceBuffer, DriverError, Error, ModelBinding,

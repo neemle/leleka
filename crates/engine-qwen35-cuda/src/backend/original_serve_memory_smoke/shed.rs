@@ -1,6 +1,6 @@
 //! The shed scenario: the prefix cache evicted, requests refused and the budget restored, driven by floors moved
 //! next to the memory the host has now, so the real limit is never approached.
-use super::*;
+use super::{Admission, Level, Mem, RequestShape, number, print_report};
 use std::time::Duration;
 
 fn available() -> u64 {

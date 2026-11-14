@@ -1,7 +1,10 @@
 //! Numeric whole-owner test only; never fabricates a model or prepared row.
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, Error, Q, Rc, RefCell, Result, SCRATCH_BYTES, SIZES, ScratchBuffers, SelectedKvBytes,
+    attend_retained, attention_driver_error, gate_retained, release, upload_bytes, validate_values,
+};
 use crate::model_binding::qwen4exp_input::QsaMatrixKind;
-use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
+use leleka_cuda_driver::Driver;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 fn bits(a: &[f32], b: &[f32]) {

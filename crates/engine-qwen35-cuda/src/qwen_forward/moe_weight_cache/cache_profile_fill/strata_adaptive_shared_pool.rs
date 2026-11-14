@@ -1,7 +1,7 @@
-//! Methods of `MoeWeightCache`: `new_native_strata_adaptive_shared_permanent`, `new_native_strata_adaptive_shared_pe...
-//! Functions: `adaptive_template`. Defines `AdaptivePlan`, `SharedKeys`.
+//! Constructors of the MoE cache for the Strata adaptive policy (copy transport or mapped transport): size the shared
+//! permanent pool and the adaptive plan from the descriptor template, admit the whole allocation bound before the
+//! first shared upload, then adopt the adaptive owner. A failed build closes the cache.
 
-#[allow(unused_imports)]
 use super::profile_build::ProfileFile;
 use super::{
     Context, DeviceBuffer, Entry, Error, HOST_CAP, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole, MoeWeightCache,

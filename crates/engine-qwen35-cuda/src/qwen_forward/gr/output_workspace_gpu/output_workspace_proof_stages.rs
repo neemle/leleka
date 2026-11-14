@@ -1,5 +1,9 @@
 //! The stages of the output workspace proof; the parent owns the tally, the proof driver and the test.
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GrScratch, Rc, ReadCandidate, RefCell, Result, Tally, block,
+    check_handoff, coefficients, compare_outputs, download_f32, driver_error, fresh_inject, fresh_read,
+    inject_cached_cuda, poison_all, read_cached_cuda, retained_handoff, streams, upload_bf16, upload_f32,
+};
 
 type Weights<'m, 'c> = &'m [DeviceBuffer<'c>; 4];
 

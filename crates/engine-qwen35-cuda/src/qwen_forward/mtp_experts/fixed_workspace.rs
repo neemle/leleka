@@ -130,16 +130,8 @@ mod fixed_workspace_gpu;
 
 mod role;
 mod transport_drop;
-#[allow(unused_imports)]
 use transport_drop::at;
-#[allow(unused_imports)]
 use transport_drop::compose;
-#[allow(unused_imports)]
+#[cfg(test)]
 use transport_drop::compose_inner;
-#[allow(unused_imports)]
-use transport_drop::routed;
-#[allow(unused_imports)]
-use transport_drop::shared;
-#[allow(unused_imports)]
-use transport_drop::shared_project;
 mod fixed_buffers;

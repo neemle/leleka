@@ -1,6 +1,10 @@
-//! Unit tests of the selected-cell cache (moved out of the file by STRA-338; the test ids are unchanged).
+//! Pins the selected-cell plan: page lineage, tail checkpoints, reset, refusals and order, and that weak entries
+//! retire without retaining reset pages or speculative branch payloads.
 
-use super::*;
+use super::{
+    BindingIdentity, Error, KV, LayerDirectory, LayerId, Plan, Position, QsaOwner, QsaPending, QsaPrior, Rc, Result,
+    TokenLayer, plan,
+};
 use crate::qwen_forward::contract::{Dimension, TokenId};
 
 fn append(prior: &QsaPrior, word: u16) -> Result<QsaPrior> {

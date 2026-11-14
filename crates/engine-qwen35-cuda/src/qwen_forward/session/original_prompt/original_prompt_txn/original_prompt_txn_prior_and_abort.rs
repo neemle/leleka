@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptTxn`: `gdn_start_prior`, `gdn_prior`, `stage_gdn`, `validate_ple_at` and 9 more.
-//! Split out of `original_prompt_txn` to keep its files under the line limit.
+//! Rolling GDN, PLE and QSA priors of a prompt transaction and their staging, and the abort: both physical restores
+//! are attempted and the accepted target branch is read back from the session, never inferred.
 
 use super::{
     DenseWeightCache, DraftRollback, Error, GdnPrior, GrRole, InputReady, LayerId, ModelBinding, OriginalPromptTxn,

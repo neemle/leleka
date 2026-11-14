@@ -1,5 +1,6 @@
-//! Methods of `InputStage`: `consume`, `consume_kar`, `consume_kar_deferred`, `ple_rows_ahead` and 3 more.
-//! Functions: `admit_kar_input`, `stage_new_embedding`, `window_ple_row`, `gather_window_rows` and 3 more.
+//! InputStage: turns a token and position into the step's input, its embedding broadcast to the four residual streams
+//! and its sixteen PLE rows, for decode (`consume`) and for KAR-backed prefill (`consume_kar`, `..._deferred`).
+//! The deferred form only records rows for the chunk-wide device gather; it never materialises per-row host values.
 
 use super::{
     Context, Dimension, EMBEDDING_VALUES, Error, InputBindingError, InputError, InputReady, InputStage, ModelBinding,

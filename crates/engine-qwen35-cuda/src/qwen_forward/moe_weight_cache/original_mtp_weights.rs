@@ -161,8 +161,8 @@ mod share_tests {
 }
 
 mod dense_copies_equal;
-#[allow(unused_imports)]
+#[cfg(test)]
 use dense_copies_equal::dense_copies_equal;
 mod retained_original_mtp_weights;
-#[allow(unused_imports)]
+#[cfg(test)]
 use retained_original_mtp_weights::rt_kind;

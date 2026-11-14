@@ -1,5 +1,6 @@
-//! Methods of `QwenChunkTxn`: `verified_prefix_seed`, `verified_rows`, `select_verified_prefix`, `prefix_mismatch` a...
-//! Functions: `copy_streams`, `install_prefix`.
+//! Selection and publication of the verified prefix: rows are accepted while their tokens follow the greedy heads
+//! from the seed (a rejected tail is dropped), and the matching journaled state is installed in the session and the
+//! draft.
 
 use super::{
     ChunkCommit, ChunkRowResidual, Dimension, Error, LayerId, ModelBinding, Position, PrefixState, QwenChunkTxn,

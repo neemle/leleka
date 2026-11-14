@@ -1,5 +1,13 @@
 //! The one-load PUBLIC pair: sealed inputs, one owner load, four arms (two warm, two measured) and the artifacts.
-use super::*;
+use super::{
+    ARTIFACT_BYTES, ARTIFACT_CAP, Arm, AssertUnwindSafe, AtomicBool, CAP, DEVICE_BUDGET, Driver, Duration,
+    EvaluationExecution, GenerationRequest, InheritedKarArchive, Inputs, KAR_MTP_PROFILE, MODEL_DIGEST, ModelBinding,
+    Mutex, Ordering, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, Shared, Tokenizer, Value, VerifiedGgufFile,
+    catch_unwind, env, json, long_public_preflight, merged, metadata, ns, path, request, reserve_artifacts,
+    resume_unwind, save, sha,
+};
+#[cfg(feature = "preview-path")]
+use super::{DenseWeightCache, KarPleCache, MoeWeightCache, OutputStage};
 use std::os::unix::fs::PermissionsExt;
 
 const NATIVE_POLICY: &str = "native64-same-dual-cache-retained-mtp-kv";
@@ -69,7 +77,7 @@ fn pinned_tokenizer(artifact: &Qwen4ExpArtifact) -> (Tokenizer, u32) {
     (tokenizer, eos)
 }
 fn frame_json(case: &Case) -> Value {
-    json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),
+    json!({"renderer_source_sha256":sha(include_bytes!("../../../../gateway-text/src/prompt.rs")),
         "framed_prompt":case.req.prompt,"framed_prompt_sha256":sha(case.req.prompt.as_bytes()),
         "input_token_ids":case.ids,"framed_count":case.ids.len(),"model_digest":MODEL_DIGEST,
         "max_output_tokens":CAP,"temperature_milli":0})

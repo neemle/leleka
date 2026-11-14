@@ -1,5 +1,5 @@
-//! Functions: `slot`.
-//! Split out of `cache_lru_index` to keep its files under the line limit.
+//! Maps an expert or shared-weight descriptor (layer, expert, role) to its fixed slot in the LRU position table,
+//! and refuses any coordinate outside the 48-layer, 512-expert domain.
 
 use super::{Error, MAX_KEYS, MoeWeightDescriptor, PER_LAYER, Result};
 

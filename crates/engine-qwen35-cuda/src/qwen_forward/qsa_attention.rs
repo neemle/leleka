@@ -100,26 +100,14 @@ pub(super) struct NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     provider: Rc<crate::model_binding::qwen4exp_input::QsaWeights>,
 }
 
-mod qsa_ready;
-#[allow(unused_imports)]
-use qsa_ready::decode_cached;
 mod decode_selected_cached;
-#[allow(unused_imports)]
+mod qsa_ready;
 use decode_selected_cached::SelectedKvBytes;
-#[allow(unused_imports)]
 use decode_selected_cached::attend_retained;
-#[allow(unused_imports)]
 use decode_selected_cached::attention_driver_error;
-#[allow(unused_imports)]
 use decode_selected_cached::decode_selected_cached;
-#[allow(unused_imports)]
 use decode_selected_cached::gate_retained;
-#[allow(unused_imports)]
 use decode_selected_cached::release_retained;
-#[allow(unused_imports)]
-use decode_selected_cached::upload_retained_bytes;
-#[allow(unused_imports)]
-use decode_selected_cached::upload_retained_f32;
 mod native_attended;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) use native_attended::PromptDevices;

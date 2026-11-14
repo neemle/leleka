@@ -1,5 +1,5 @@
-//! Methods of `OriginalPromptInput`: `from_tokenized`, `len`, `window`.
-//! Methods of `QwenSession`: `validate_resident_qsa_owner`, `original_qsa_seed`, `install_original_qsa_seed`, `seed_...
+//! The tokenized request owner and the QSA seed of a session: prompt windows, installing the empty seed set into an
+//! untouched session, and re-stamping checkpoints onto the session's current branch generation.
 
 use super::{
     Dimension, Error, LayerId, ModelBinding, OriginalPromptInput, OriginalSessionCheckpoint, QsaIndexPrior, QsaOwner,

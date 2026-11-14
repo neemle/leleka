@@ -1,5 +1,5 @@
-//! Groups the submodules `qwen_chunk_txn_begin_verification`, `qwen_chunk_txn_verification_state`, `qwen_chunk_txn_v...
-//! Split out of `verify` to keep its files under the line limit.
+//! The `QwenChunkTxn` methods of MTP verification: starting a bounded window with its device GDN lease, the journal
+//! of complete row states, and selecting and publishing the verified prefix.
 
 use super::{
     ChunkCommit, ChunkRowResidual, Dimension, Error, GdnChunkAnchor, GdnChunkJournal, GdnPrior, GrRole, HOST_LIMIT,

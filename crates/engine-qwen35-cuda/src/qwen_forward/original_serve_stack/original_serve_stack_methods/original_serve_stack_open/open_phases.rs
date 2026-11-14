@@ -1,5 +1,5 @@
-//! Phases of `OriginalServeStack::open`, moved out of it by STRA-338 (size): each helper runs one step of the startup
-//! in the order `open` called it, with the same stage marks, notes and error context.
+//! The steps of `OriginalServeStack::open`: each helper runs one step of the start-up in order, with its stage
+//! marks, notes and error context.
 
 use super::{
     Context, CpuExpertPool, DenseWeightCache, DeviceRef, ExecutorOpening, KarPleCache, LoanTier, ModelBinding,

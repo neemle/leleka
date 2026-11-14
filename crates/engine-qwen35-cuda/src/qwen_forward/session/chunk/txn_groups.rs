@@ -1,5 +1,5 @@
-//! Groups of cohesive fields of `QwenChunkTxn`, moved out of it by STRA-338 (size): the fields keep their declaration
-//! order inside the transaction, so the drop order is unchanged.
+//! Field groups of `QwenChunkTxn` by meaning (batch, attention and micro progress). Their order inside the
+//! transaction fixes the drop order, so it must not change.
 
 use super::{ActiveMicroWindow, AttentionSource, LayerId, Rc};
 

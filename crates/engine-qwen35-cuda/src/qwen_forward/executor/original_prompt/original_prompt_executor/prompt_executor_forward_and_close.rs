@@ -1,5 +1,4 @@
-//! Groups the submodules `prompt_chunk_forward`, `prompt_executor_close`.
-//! Split out of `original_prompt_executor` to keep its files under the line limit.
+//! Running and closing a prompt chunk on the executor: the forward pass over the arena and the consuming `close`.
 
 use super::{
     BoundLayerKind, Carrier, ChunkCaches, ChunkDraft, ChunkInFlight, ChunkRollback, ChunkWork, Context,

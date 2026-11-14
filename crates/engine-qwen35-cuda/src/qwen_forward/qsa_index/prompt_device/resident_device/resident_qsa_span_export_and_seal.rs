@@ -1,7 +1,7 @@
-//! Methods of `ResidentQsaLayer`: `export_span`, `export_kv`, `export_index`, `export_tail` and 5 more.
-//! Methods of `ResidentQsaPublication`: `publish_validated`. Functions: `span_views`. Defines `SpanViews`.
+//! Moving a resident QSA layer's state: export of a prefix span and tail for the prefix cache, import of a parked
+//! prefix, the one-way handoff of the index and mapped K/V owners to the native verifier (and back), and the seal
+//! and publication types that make a completed window canonical.
 
-#[allow(unused_imports)]
 use super::resident_qsa_layer::rehome;
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, LayerId, ModelBinding, NativeBatchWorkspace, OriginalDeviceBlock,

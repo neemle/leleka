@@ -1,7 +1,10 @@
 //! Coverage of the conversation cache on the real model (documented on
 //! `original_serve_conversation_coverage_smoke`): every resumed request is compared token for token with the
 //! same request read from the empty prompt; every check prints a `CONV-CHECK name ok|FAIL` line.
-use super::*;
+use super::{
+    CancelAfter, OriginalServeStack, PROMPT, PathBuf, PromptRequest, ServeError, Served, StackConfig, Tokenizer,
+    agent_sampler, dbg_el, env, env_or, ids, open_pinned, open_stack, optin, same_chunks, serve_once, with_context,
+};
 
 /// The knobs of the coverage smoke.
 struct Knobs {

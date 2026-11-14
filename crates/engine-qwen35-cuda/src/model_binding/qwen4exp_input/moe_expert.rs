@@ -150,22 +150,16 @@ pub(crate) struct MoeRoutedSourceScope<'source, 'group> {
 }
 
 mod moe_expert_weights;
-#[allow(unused_imports)]
 use moe_expert_weights::descriptor;
-#[allow(unused_imports)]
 use moe_expert_weights::index;
-#[allow(unused_imports)]
+#[cfg(test)]
 use moe_expert_weights::matrix_kind;
-#[allow(unused_imports)]
 use moe_expert_weights::validate_range;
-#[allow(unused_imports)]
 use moe_expert_weights::validate_selected;
 mod model_binding;
 mod routed_source_descriptor;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 use routed_source_descriptor::routed_source_descriptor;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
 use routed_source_descriptor::routed_source_role;
 mod moe_routed_source_scope;

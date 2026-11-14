@@ -1,5 +1,5 @@
-//! Groups the submodules `prompt_device_rows`, `prompt_device_rows_ple_read`, `source_input_deref`.
-//! Split out of `prompt_device_rows` to keep its files under the line limit.
+//! PromptDeviceRows: the prompt chunk's physical device rows, with its final-row preview, PLE application and device
+//! reads (`prompt_device_rows`, `prompt_device_rows_ple_read`) and the source input views (`source_input_deref`).
 
 use super::{
     BindingIdentity, Context, DenseWeightCache, Dimension, Error, FinalProduct, GrRole, InputReady, LayerId,

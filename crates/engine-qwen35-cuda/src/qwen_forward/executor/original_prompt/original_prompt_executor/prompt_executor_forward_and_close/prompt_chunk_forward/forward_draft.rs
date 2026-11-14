@@ -1,4 +1,4 @@
-//! STRA-338 size: the draft-KV phase of `OriginalPromptExecutor::forward`.
+//! The draft-KV phase of `OriginalPromptExecutor::forward`.
 
 use super::{
     ChunkDraft, Context, Error, MoeWeightCache, OriginalDraftKvPending, OriginalMtpPrefill,

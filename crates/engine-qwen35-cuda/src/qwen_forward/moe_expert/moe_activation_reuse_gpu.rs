@@ -62,24 +62,11 @@ fn small_context_refusals(device: &leleka_cuda_driver::Device<'_>) {
 }
 
 mod encoded;
-#[allow(unused_imports)]
-use encoded::bounded_gate_up;
-#[allow(unused_imports)]
 use encoded::compare_mlp;
-#[allow(unused_imports)]
-use encoded::down;
-#[allow(unused_imports)]
 use encoded::down_projection;
-#[allow(unused_imports)]
 use encoded::encoded;
-#[allow(unused_imports)]
-use encoded::exact;
-#[allow(unused_imports)]
 use encoded::format_case;
-#[allow(unused_imports)]
 use encoded::raw;
 mod former_fixture_domain_refusal;
-#[allow(unused_imports)]
 use former_fixture_domain_refusal::former_fixture_domain_refusal;
-#[allow(unused_imports)]
 use former_fixture_domain_refusal::saturation_and_refusals;

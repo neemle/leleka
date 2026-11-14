@@ -94,13 +94,9 @@ pub(crate) struct AdaptiveWitness {
 }
 
 mod reserve;
-#[allow(unused_imports)]
 use reserve::blob_bytes;
-#[allow(unused_imports)]
 use reserve::cell;
-#[allow(unused_imports)]
 use reserve::reserve;
 mod adaptive_cache;
 mod transfer_metadata_bound;
-#[allow(unused_imports)]
 pub(super) use transfer_metadata_bound::transfer_metadata_bound;

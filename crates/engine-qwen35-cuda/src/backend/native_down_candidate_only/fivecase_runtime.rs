@@ -1,6 +1,9 @@
 //! Private five fresh public requests on the caller's one admitted model owner.
 //! This helper neither loads weights nor supplies an output oracle.
-use super::*;
+use super::{
+    Arm, CAP, EvaluationExecution, FinishReason, GenerationRequest, Inputs, KAR_MTP_PROFILE, MODEL_DIGEST, OpenOptions,
+    OpenOptionsExt, Read, Tokenizer, Value, candidate_windows, env, json, path, prepare_prompt, save, sha, token_ids,
+};
 use std::os::unix::fs::MetadataExt;
 const CASE_COUNT: usize = 5;
 const BASE_FRAME_SHA: &str = "9512d4883fca31282206c3a03c8d4d3f3085b5c1dfedd998c8957061e01514e4";
@@ -94,7 +97,7 @@ fn admit_manifest_header(manifest: &Value) -> String {
     assert_eq!(number(manifest, "case_count"), CASE_COUNT as u64);
     assert_eq!(text(manifest, "baseline_frame_sha256"), BASE_FRAME_SHA);
     assert_eq!(text(manifest, "model_digest"), MODEL_DIGEST);
-    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
+    let renderer = sha(include_bytes!("../../../../gateway-text/src/prompt.rs"));
     assert_eq!(text(manifest, "renderer_source_sha256"), renderer);
     renderer
 }

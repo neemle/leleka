@@ -1,5 +1,5 @@
-//! Methods of `GdnChunkDevice`: `bind_native_fused`, `native_fused_operands`, `complete_native_fused_step`.
-//! Implements `Drop for GdnChunkDevice`.
+//! The in-place fused T1 recurrence of a verification `GdnChunkDevice`: bind the closed fused program to its
+//! workspace, hand out the step operands, complete the step. Also the Drop that cleans up the chunk's device owners.
 
 use super::{DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, Rc, Result};
 

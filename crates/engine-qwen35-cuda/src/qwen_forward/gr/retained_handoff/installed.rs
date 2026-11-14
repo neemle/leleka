@@ -1,6 +1,9 @@
 //! Only the new actual attention-injection -> FFN GR ownership/transport seam.
 //! Scalar host-roundtrip executes FIRST. No fabricated model/session proof.
-use super::*;
+use super::{
+    BindingIdentity, Cell, Context, DeviceBuffer, Error, GrScratch, Rc, download_f32, inject_cached_cuda,
+    inject_replace_residual, read_cached_cuda, replace_residual_buffer, upload_bf16, upload_f32,
+};
 use leleka_cuda_driver::Driver;
 use std::cell::RefCell;
 

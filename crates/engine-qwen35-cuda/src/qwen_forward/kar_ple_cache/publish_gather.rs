@@ -1,5 +1,5 @@
-//! Methods of `Ahead`: `collect`. Functions: `publish_gather`, `ahead_enabled`.
-//! Split out of `kar_ple_cache` to keep its files under the line limit.
+//! Publication of a gather the device accepted (evict victims, map new rows, age the sixteen rows in order), the
+//! `LELEKA_PLE_AHEAD` switch for read-ahead of the next chunk's packets, and collection of a finished read-ahead.
 
 use super::{Ahead, PlannedMiss, Residents};
 

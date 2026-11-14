@@ -1,8 +1,12 @@
-//! Methods of `QwenChunkTxn`: `check_micro_open`, `micro_misaligned`, `phase_in_flight`, `micro_width` and 19 more.
-//! Split out of `qwen_chunk_txn` to keep its files under the line limit.
+//! Lifecycle of a micro window in a windowed chunk: open on an idle transaction at the cursor, close with the exact
+//! minted capability once the range is computed, advance the cursors, and the QSA priors at the start of a window.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActiveMicroWindow, ChunkMicroWindow, Context, Error, LayerId, Position, QsaIndexPrior, QwenChunkTxn, Rc, Result,
+    STATE_CAPACITY,
+};
+#[cfg(test)]
+use super::{Dimension, GrRole, InjectedResidual, Stage};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// A micro window opens only on an idle windowed transaction, at the cursor, for the current layer.

@@ -8,12 +8,10 @@ use super::{
 use crate::qwen_forward::cpu_expert_miss::runtime_error;
 
 mod adaptive_packet_projection;
-#[allow(unused_imports)]
 pub(super) use adaptive_packet_projection::project_adaptive_packets;
 mod packet_plan;
 mod packet_wave;
 pub(super) use packet_wave::PacketWave;
 mod packet_wave_projection;
-#[allow(unused_imports)]
 use packet_wave_projection::project_inner;
 mod gpu_wave_staging;

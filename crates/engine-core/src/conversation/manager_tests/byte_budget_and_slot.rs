@@ -1,8 +1,7 @@
-//! Tests of manager_tests by topic (moved out of the test file by STRA-338):
-//! the_byte_budget_and_slot_limit_evict_oldest_first,
-//! an_incompatible_parked_image_is_discarded_and_the_request_falls_back,
-//! a_failed_restore_transfer_is_fatal_to_the_request,
-//! switching_steering_invalidates_checkpoints_and_isolates_parked_images ....
+//! Pins the manager's budget and failure rules: the byte budget and slot limit evict oldest first, an incompatible
+//! parked image is discarded, a failed restore transfer is fatal, steering switches isolate parked images, a
+//! cancelled prompt keeps its checkpoints, periodic checkpoints follow the chunk stride, and pictures and the PLE
+//! history window are part of the resume identity.
 
 use super::{ConversationImageKey, DeviceEngine, ReplayedRequest, TURN, chat, gen_tokens, options, world};
 

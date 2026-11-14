@@ -1,5 +1,6 @@
-//! Functions: `project_adaptive_packets`.
-//! Split out of `adaptive_packets` to keep its files under the line limit.
+//! Entry that projects every expert group of one chunk batch into its slot packets on the adaptive path.
+//! It owns the ephemeral routed owner for the call and drains it whatever the outcome, so no pending expert transfer
+//! outlives the batch, including after a prepare, copy or cancel error.
 
 use super::super::direct_packets_fns::PacketRun;
 use super::super::packet_run_project_group_direct::DirectRun;

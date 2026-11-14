@@ -1,5 +1,6 @@
-//! Methods of `PleUploads`: `upload`. Methods of `OwnedPleAux`: `upload`, `select`, `release`.
-//! Functions: `ple_cuda`, `project_key_value`, `ple_project`, `project_resident_key` and 6 more.
+//! The CUDA composition of one PLE row from separate uploads: key and value projection of the embedding, then gate,
+//! norms and convolution over the residual streams and the nine-slot history, with resident or uploaded weights.
+//! Owns every device buffer of the step and releases them before a candidate can leave.
 
 use super::{
     Bf16ProjectionShape, Context, DenseWeightCache, DeviceBuffer, Error, ModelBinding, PLE_DEVICE_PEAK, PLE_HC,

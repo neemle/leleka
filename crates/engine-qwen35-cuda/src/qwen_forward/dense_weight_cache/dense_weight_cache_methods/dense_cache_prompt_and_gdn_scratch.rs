@@ -1,5 +1,6 @@
-//! Methods of `DenseWeightCache`: `new_original_prompt_capacity`, `load_prompt_owners`, `load_prompt_workspaces`, `l...
-//! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
+//! The prompt-capacity constructor of the dense weight cache (prompt owners, workspaces and scratch sized for the
+//! chunk capacity) and the pools that serve it: idle GDN finite guards, pooled GDN state buffers and the GDN
+//! verification workspace.
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, GdnVerificationWorkspace, ModelBinding, QkScratch, Rc, RefCell,

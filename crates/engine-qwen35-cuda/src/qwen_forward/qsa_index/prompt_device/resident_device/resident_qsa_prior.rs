@@ -1,5 +1,6 @@
-//! Methods of `ResidentQsaPrior`: `next_position`, `layer`, `same_prior`, `validate_for_session` and 5 more.
-//! Methods of `ParkedLayerSpan`: `bytes`.
+//! `ResidentQsaPrior`: the lineage witness of a resident QSA layer (index checkpoint plus mapped K/V prefix at one
+//! position). Checks it against a session or model identity and re-stamps it: empty lineage onto a new branch,
+//! a checkpoint onto the current branch generation, or advanced after the verifier committed rows.
 
 use super::{
     BindingIdentity, Error, LayerId, ModelBinding, OriginalQsaIndexCheckpoint, OriginalQsaMappedPrefix,

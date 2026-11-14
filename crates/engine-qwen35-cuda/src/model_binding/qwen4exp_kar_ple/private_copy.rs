@@ -283,32 +283,24 @@ mod private_loader_tests {
 }
 
 mod inode;
-#[allow(unused_imports)]
+#[cfg(test)]
 use inode::diagnostic;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
 pub(super) use inode::freeze;
 #[cfg(target_os = "macos")]
-#[allow(unused_imports)]
 pub(super) use inode::freeze;
-#[allow(unused_imports)]
+#[cfg(any(test, target_os = "macos"))]
 use inode::inode;
-#[allow(unused_imports)]
 pub(super) use inode::open_regular;
-#[allow(unused_imports)]
+#[cfg(target_os = "macos")]
 use inode::phase_error;
 #[cfg(target_os = "macos")]
-#[allow(unused_imports)]
 use inode::protected_root;
-#[allow(unused_imports)]
 pub(super) use inode::provenance_error;
-#[allow(unused_imports)]
 use inode::report_io;
 mod checked_reader;
 #[cfg(target_os = "macos")]
-#[allow(unused_imports)]
 use checked_reader::checked_reader;
-#[allow(unused_imports)]
 use checked_reader::copy_exact;
-#[allow(unused_imports)]
+#[cfg(test)]
 use checked_reader::copy_exact_reporting;

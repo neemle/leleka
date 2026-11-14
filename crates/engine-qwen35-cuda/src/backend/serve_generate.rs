@@ -1,4 +1,6 @@
 //! One Generate command of the serve loop: admit it, resume or start a session, generate, publish the terminal.
+#[cfg(feature = "preview-path")]
+use super::QwenSession;
 use super::{
     ActiveGuard, Arc, AtomicBool, BackendError, Conversations, Counters, GenerationRequest, GenerationSink,
     GenerationStream, LoadedModel, ModelBinding, MtpContinuation, Ordering, Outcome, PrefixSession, QUEUE, Rc, Reply,
@@ -6,8 +8,6 @@ use super::{
     log_conversation_events, log_generation_cache, measurement, prepare_prompt, run_generation, terminal_admit,
     terminal_of, unavailable, verdict,
 };
-#[cfg(feature = "preview-path")]
-use super::QwenSession;
 use std::cell::RefCell;
 
 /// One Generate command as it arrived.

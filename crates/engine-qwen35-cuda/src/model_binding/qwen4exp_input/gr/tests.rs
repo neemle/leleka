@@ -1,6 +1,7 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Pins the GR weight binding: only exact finite BF16 containers are accepted, role shapes are frozen, and the final
+//! layer has no injection.
 
-use super::*;
+use super::{GrRole, InputBindingError, TensorSignature, exact_bf16, role_set, validate_descriptor};
 #[test]
 fn gr_binding_accepts_only_exact_finite_bf16_containers() {
     for bits in [0, 0x80000000, 0x3f800000, 0x00010000, 0x7f7f0000] {

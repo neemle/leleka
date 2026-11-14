@@ -1,5 +1,5 @@
-//! Methods of `Chain`: `new`, `validate`, `set_verification_pool`, `return_fixed` and 15 more.
-//! Split out of `chain` to keep its files under the line limit.
+//! Construction of a step-local `Chain` and its slot bookkeeping: pending operands, products, buffer lookup.
+//! Every lookup refuses a stale epoch, a wrong role or a foreign chain, so a capability cannot outlive its drain.
 
 use super::{
     BindingIdentity, Cell, Chain, Context, DeviceBuffer, DeviceOperand, DeviceProduct, Error, GdnMatrixKind,

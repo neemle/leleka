@@ -1,5 +1,6 @@
-//! Methods of `Buffers`: `new`, `from_pool`, `into_outputs`, `release`.
-//! Functions: `device_bytes`, `release_pool`, `buffer_sizes`, `allocate_pool` and 4 more.
+//! Device buffers of one batched prefill MoE step: the per-call sizes in allocation order and the `Buffers` that
+//! own them. Sizes depend on the window row count, the router profile and whether the combine runs. The pool is
+//! released as a whole, and outputs are handed out only after the internal owners are released.
 
 use super::{
     Buffers, Context, DeviceBuffer, EXPERTS, Error, FF, MIXED, MoeBf16Profile, Result, SELECTED, driver_error,

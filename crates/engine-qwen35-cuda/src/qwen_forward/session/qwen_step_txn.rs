@@ -1,5 +1,4 @@
-//! Groups the submodules `qwen_step_txn_inputs`, `qwen_step_txn_prior_finish`.
-//! Split out of `session` to keep its files under the line limit.
+//! The `QwenStepTxn` impl family: the inputs and priors of a step, and its finish and commit.
 
 use super::{
     BindingIdentity, Context, Dimension, Error, FiniteLogits, GdnPending, GdnPrior, GrRole, InjectedResidual,

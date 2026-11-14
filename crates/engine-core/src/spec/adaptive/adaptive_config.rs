@@ -1,5 +1,5 @@
-//! Methods of `AdaptiveConfig`: `new`, `with_policy`, `set_option`, `set_tuning` and 1 more.
-//! Methods of `Cell`: `rate`, `add`. Functions: `p_bucket`, `m_bucket`, `logit`, `sigmoid`.
+//! Constants of the adaptive window policy: construction, the `LELEKA_SPEC_POLICY` presets, named options for replay
+//! arms, the acceptance `Cell` statistics, and the probability bucketing and logit helpers.
 
 use super::{AdaptiveConfig, Cell, FLOOR_CEILING, FLOOR_CEILING_LEGACY, MAX_T, P_BUCKETS, P_EDGES};
 

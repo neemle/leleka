@@ -1,5 +1,5 @@
-//! Functions: `validate_values`, `upload_bytes`, `upload_f32`, `download_f32` and 2 more.
-//! Split out of `moe_expert` to keep its files under the line limit.
+//! Shared helpers of the expert stage: finite and length checks of host values, f32 upload and download of device
+//! buffers, and the mapping of binding and driver errors onto the stage error.
 
 use super::{Context, DeviceBuffer, DriverError, Error, InputBindingError, Result, Stage};
 

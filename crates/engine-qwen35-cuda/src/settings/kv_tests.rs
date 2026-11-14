@@ -1,5 +1,5 @@
 //! Golden cases of the kv topic: each row is what the call site this field replaced returned for that value.
-use super::*;
+use super::{KvSettings, MapEnv};
 
 fn kv(pairs: &[(&str, &str)]) -> KvSettings {
     KvSettings::from_source(&MapEnv::of(pairs))

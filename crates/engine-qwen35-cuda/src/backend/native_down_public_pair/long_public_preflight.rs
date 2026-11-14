@@ -1,5 +1,6 @@
 //! Offline/private producer; call with the actual already-bound model tokenizer.
 //! No asset opening, model hash scan, GPU allocation or inference occurs here.
+use leleka_gateway_text::prompt as public_renderer;
 use leleka_tokenizer::Tokenizer;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -9,9 +10,6 @@ use std::{
     os::unix::fs::OpenOptionsExt,
     path::Path,
 };
-#[path = "../../../../../crates/gateway-text/src/prompt.rs"]
-#[allow(dead_code)]
-mod public_renderer;
 const BYTE_CAP: usize = 1024 * 1024;
 const ARTIFACT_CAP: usize = 16 * 1024 * 1024;
 const CONTEXT: usize = 262144;
@@ -176,7 +174,7 @@ fn push_frame_summary(
     bound_model_digest: &str,
     artifacts: &mut Vec<Artifact>,
 ) -> io::Result<Value> {
-    let renderer = digest(include_bytes!("../../../../../crates/gateway-text/src/prompt.rs"));
+    let renderer = digest(include_bytes!("../../../../gateway-text/src/prompt.rs"));
     let frame = json!({
         "schema":"public-long-preflight-v1","model_digest":bound_model_digest,
         "renderer_source_sha256":renderer,

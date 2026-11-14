@@ -1,16 +1,21 @@
-//! Phases of `QwenForward::step_core` (STRA-338 size: extract-method only, same order of operations).
+//! The layer phases of `QwenForward::step_core`: cache preparation, the input row, the layer loop (attention half
+//! with GDN or QSA, FFN half with routing and experts) and the step finish. The order of the stages is the contract.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, DenseWeightCache, Dimension, Error, ForwardPhase, GdnStage, GrRead, GrStage, InjectedResidual,
+    InputStage, KarPleCache, LayerId, ModelBinding, MoeExpertStage, MoeRouteStage, MoeWeightCache, OutputStage,
+    Position, QsaAttentionStage, QsaIndexStage, QsaPrepareRequest, QwenStepTxn, Result, TokenId, diagnose,
+    read_layer_attention, validate_layer_plan,
+};
 use crate::qwen_forward::gdn::GdnLayerInput;
 use crate::qwen_forward::moe_expert::ExpertRowRequest;
 use crate::qwen_forward::qsa_attention::QsaReady;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use crate::qwen_forward::oracle_capture;
-#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::step_residual_capture::capture_input;
 pub(super) use super::step_residual_capture::capture_streams;
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use crate::qwen_forward::oracle_capture;
 
 /// The per-step identity every layer phase validates against.
 #[derive(Clone, Copy)]

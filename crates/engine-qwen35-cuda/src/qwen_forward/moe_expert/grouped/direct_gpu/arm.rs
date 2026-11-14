@@ -1,8 +1,11 @@
-//! Functions: `arm`, `probe_payload`, `preflight_copy`, `corrupted_bytes` and 1 more.
-//! Split out of `direct_gpu` to keep its files under the line limit.
+//! Setup of one proof arm of the direct-Down transport probe: real layer-0 chunk rows, the probe payload and the
+//! corrupted-byte and refused-scope cases the all-copy preflight uses. Completed layer-0 FFN products stay private;
+//! no injection, head or target publication is made, and a cancelled chunk is dropped, not repaired.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, ChunkFfnLayer, DEVICE_PEAK, DownScope, Error, FF, K, LoadedArms, MoeExpertStage, N, Observation, ObservedArm,
+    QwenChunkTxn, Result, SLOTS, arm_chunk_rows, arm_tokens, cancel_probe,
+};
 
 pub(super) fn arm<'ctx>(
     arms: &mut LoadedArms<'_, '_, 'ctx>,

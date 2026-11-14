@@ -1,3 +1,6 @@
+//! The sixteen PLE row indices of a token: a wrapping multiplicative hash of the token and its two predecessors
+//! (with the EOS rule), identical per head to the Original, and bounded to the token and row domains.
+
 use super::super::contract::{Error, Result};
 use crate::model_binding::qwen4exp_input::{InputConstants, PLE_ROWS, VOCABULARY};
 

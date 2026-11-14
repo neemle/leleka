@@ -1,5 +1,5 @@
-//! Methods of `PromptDeviceSource`: `from_current`, `check_input_values`, `from_original`.
-//! Methods of `PromptDeviceFinal`: `validate`, `token`, `position`, `streams` and 1 more.
+//! Sources of the prompt rows: PromptDeviceSource (from the current input or the Original key), PromptDeviceFinal
+//! accessors, and the checks that the sources are the ones validated before staging, a read or completion.
 
 use super::{
     BindingIdentity, Context, DenseWeightCache, Dimension, Error, FinalProduct, GrRole, InputReady, LayerId,
