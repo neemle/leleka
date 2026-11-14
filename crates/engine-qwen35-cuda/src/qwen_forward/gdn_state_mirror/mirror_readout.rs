@@ -1,8 +1,7 @@
 //! Methods of `MirrorReadout`: `test_values`, `into_parts`, `same_owner`, `into_host`.
 //! Implements `Drop for MirrorReadout`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, Error, MirrorReadout, Rc, ReadoutClaim, Result, VALUES, driver_error, validate_values};
 
 impl<'ctx> MirrorReadout<'ctx> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

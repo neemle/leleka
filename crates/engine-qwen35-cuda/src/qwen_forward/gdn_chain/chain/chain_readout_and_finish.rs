@@ -1,8 +1,7 @@
 //! Methods of `Chain`: `import_chunk_readout`, `out_norm`, `drain`, `finish`.
 //! Split out of `chain` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Chain, DeviceBuffer, Error, Product, Rc, Result, Role, VALUES, download, driver_error};
 
 impl<'ctx> Chain<'ctx> {
     pub(in super::super::super) fn import_chunk_readout(

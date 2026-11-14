@@ -1,8 +1,9 @@
-//! Helpers shared by the preview preparation and verification paths (STRA-338 size-fn).
+//! What the preview preparation and verification share: the staging directory, the checked sizes and offsets, raw
+//! tensor reads and their digests. Separate from `prepare_preview` so both directions use one set of checks.
 
 use super::{
     Digest, File, Path, PathBuf, PreparedTensor, Read, Seek, SeekFrom, Sha256, StagingDir, derived_mixed, fs, gguf,
-    hash_file, kar_writer, partitioned_provenance, provenance_path, stream_parts, write_provenance,
+    hash_file, kar_shard_plan, kar_writer, partitioned_provenance, provenance_path, write_provenance,
 };
 
 pub(super) fn require_levels(levels: u8, message: &str) -> Result<(), String> {
@@ -164,7 +165,7 @@ pub(super) fn require_shard_unchanged(
 pub(super) fn apply_stream_policy(
     value: &mut serde_json::Value,
     levels: u8,
-    parts: &[Vec<stream_parts::PartIdentity>],
+    parts: &[Vec<kar_shard_plan::PartIdentity>],
     ple_part_elements: Option<u64>,
 ) {
     value["schema"] = serde_json::json!(if ple_part_elements.is_some() {

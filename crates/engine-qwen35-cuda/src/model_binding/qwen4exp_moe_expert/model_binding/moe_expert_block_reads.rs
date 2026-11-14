@@ -2,8 +2,10 @@
 //! streamed block reads.
 
 use super::super::routed_source_descriptor::{check_matrix_tensor, selected_expert, validate_rows_finite};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    E, InputResult, LayerRole, Matrix, ModelBinding, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights,
+    MoeMatrixRole, MoeRows, MoeWeightDescriptor, N, TensorRole, validate_range,
+};
 use leleka_model_format::qwen4exp::{Qwen4ExpArtifact, RowRange};
 
 /// A selected expert's rows from the resident bank, finite-checked by the proven encoded validators.

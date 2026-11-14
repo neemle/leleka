@@ -1,8 +1,10 @@
 //! Methods of `QwenStepTxn`: `token`, `position`, `residual_handoff_owner`, `validate_projection_branch` and 18 more.
 //! Split out of `qwen_step_txn` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Context, Dimension, Error, GdnPending, GdnPrior, InputReady, LayerId, PlePending, PlePrior,
+    Position, QsaIndexPrior, QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TargetStepOrigin, TokenId, TokenLayer,
+};
 
 impl<'driver> QwenStepTxn<'_, 'driver> {
     pub(in super::super::super) fn token(&self) -> TokenId {

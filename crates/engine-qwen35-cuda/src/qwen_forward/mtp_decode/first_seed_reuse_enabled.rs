@@ -1,8 +1,9 @@
 //! Functions: `first_seed_reuse_enabled`, `needed_draft_predictions`, `window_limit`, `window_stage_error`.
 //! Split out of `mtp_decode` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MoeWeightCache, MtpWindowError, Result};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::batch_gpu;
 
 // Only the selected adaptive policy, with numerical observer paths unchanged.
 pub(super) fn first_seed_reuse_enabled(cache: &MoeWeightCache<'_>) -> bool {

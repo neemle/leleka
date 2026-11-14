@@ -1,6 +1,6 @@
 //! Applying a reconfigure request to the running service (budget changes restart only the engine).
 
-use super::*;
+use super::{Child, Duration, Flow, Phase, RunConfig, ServiceSupervisor, reconfigure};
 
 /// How to undo a refused reconfigure: the settings that ran before, and why the new ones were refused.
 struct Rollback {

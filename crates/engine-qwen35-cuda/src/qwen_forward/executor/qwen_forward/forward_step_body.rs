@@ -1,10 +1,12 @@
 //! The shared body of every forward step: one completed transaction over the input row, the layers and the head.
+//! Separate from `step_entries`, the callers (greedy, MTP target, MTP prefill) that pick the step purpose.
 
 use super::super::step_layers::{
     LayerCtx, capture_streams, finish_step, prepare_step_caches, run_layers, stage_input_row,
 };
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, OutputStage, QwenForward, QwenSession, Result, Stage, StepCaches, StepCoreResult, StepPurpose, StepRequest,
+};
 
 impl QwenForward {
     /// A forward without its output head can never publish, so it is refused before reading any row or running any

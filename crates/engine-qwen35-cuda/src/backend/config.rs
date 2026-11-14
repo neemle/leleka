@@ -1,5 +1,8 @@
 //! Pinned model identity, resource limits and the operator-facing configuration types of the CUDA owner.
-use super::*;
+use super::{
+    AtomicBool, AtomicU64, Duration, ExperimentalConfig, InheritedKarArchive, KarExpertSourceConfig, ModelDescriptor,
+    PathBuf, original_serve,
+};
 
 pub(super) const SHARD0: &str = "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3";
 pub(super) const SHARD1: &str = "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113";

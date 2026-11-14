@@ -2,6 +2,7 @@
 
 This is a one-off refactoring aid (STRA-338 debt (c)); it is not part of the product and not committed.
 """
+import os
 import pathlib
 import re
 
@@ -9,8 +10,58 @@ IDENT = r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*"
 OPAQUE = None  # a glob that cannot be resolved inside the crate (external crate, enum variants)
 
 
-def strip_code(text):
-    """The text with comments, string and char literals blanked (newlines kept) so structure can be scanned."""
+_OS = r'target_os = "(?:linux|windows)"'
+SUPPORTED_GATE = re.compile(
+    rf'all\(any\({_OS}, {_OS}\), target_(?:arch = "x86_64"|pointer_width = "64")\)|any\({_OS}, {_OS}\)'
+)
+
+# a name declared under different `cfg` attributes (or under one and without): it cannot be imported by one cfg
+MIXED_CFG = "<mixed cfg>"
+
+
+def merge_cfg(old, new):
+    """The cfg of a name seen with `old` (None: not seen) and again with `new`: equal ones agree, others are mixed."""
+    if old is None or old == new:
+        return new
+    return MIXED_CFG
+
+
+def cfg_text(raw_text, stripped, start, head):
+    """The `#[cfg(..)]` attributes (supported-target gate removed) of the statement that starts at `start`, as text
+    ('' when it has none); `stripped` is `strip_code(raw_text, keep_offsets=True)`, so offsets agree."""
+    head_start = stripped.index(head, start) if head else start
+    found = re.findall(r"#\[cfg\([^\n]*?\)\]", raw_text[start:head_start])
+    return normalize_cfg("\n".join(found)).strip()
+
+
+def normalize_cfg(text):
+    """`text` with the crate-wide gate of the supported targets (Linux or Windows on x86_64, true wherever the crate builds)
+    replaced by `true`, so that it is not mistaken for a platform difference; `cfg(true)` attributes are dropped."""
+    text = SUPPORTED_GATE.sub("true", text)
+    text = re.sub(r"(?<=all\()true, ", "", text)
+    text = re.sub(r", true(?=[,)])", "", text)
+    return re.sub(r"#\[cfg\(true\)\]", "", text)
+
+
+def has_cfg(attrs):
+    """True when the attribute text carries a `cfg(` that really conditions the item (the supported-target gate does not)."""
+    return "cfg(" in normalize_cfg(attrs)
+
+
+def _blank(text, i, j):
+    """Spaces for text[i:j], newlines kept."""
+    return "".join(ch if ch == "\n" else " " for ch in text[i:j])
+
+
+def _quoted(text, i, j):
+    """The string literal text[i:j] as quotes around spaces (newlines kept): the same length."""
+    return '"' + _blank(text, i + 1, j - 1) + '"' if j - i >= 2 else _blank(text, i, j)
+
+
+def strip_code(text, keep_offsets=False):
+    """The text with comments, string and char literals blanked (newlines kept) so structure can be scanned.
+    With `keep_offsets` every character keeps its offset (blanked ones become spaces), so a span found in the result
+    can be cut out of the original text."""
     out = []
     i, n = 0, len(text)
     while i < n:
@@ -18,7 +69,10 @@ def strip_code(text):
         two = text[i : i + 2]
         if two == "//":
             j = text.find("\n", i)
-            i = n if j < 0 else j
+            j = n if j < 0 else j
+            if keep_offsets:
+                out.append(" " * (j - i))
+            i = j
             continue
         if two == "/*":
             depth, j = 1, i + 2
@@ -29,7 +83,7 @@ def strip_code(text):
                     depth, j = depth - 1, j + 2
                 else:
                     j += 1
-            out.append("\n" * text.count("\n", i, j))
+            out.append(_blank(text, i, j) if keep_offsets else "\n" * text.count("\n", i, j))
             i = j
             continue
         raw = re.match(r'(?:b?r)(#*)"', text[i : i + 12]) if c in "rb" else None
@@ -37,7 +91,7 @@ def strip_code(text):
             end = '"' + raw.group(1)
             j = text.find(end, i + raw.end())
             j = n if j < 0 else j + len(end)
-            out.append('""' + "\n" * text.count("\n", i, j))
+            out.append(_blank(text, i, j) if keep_offsets else '""' + "\n" * text.count("\n", i, j))
             i = j
             continue
         if c == '"' or (c == "b" and text[i : i + 2] == 'b"'):
@@ -45,14 +99,14 @@ def strip_code(text):
             while j < n and text[j] != '"':
                 j += 2 if text[j] == "\\" else 1
             j = min(j + 1, n)
-            out.append('""' + "\n" * text.count("\n", i, j))
+            out.append(_quoted(text, i, j) if keep_offsets else '""' + "\n" * text.count("\n", i, j))
             i = j
             continue
         if c == "'":
             if text[i + 1 : i + 2] == "\\":
                 j = text.find("'", i + 2)
                 j = n if j < 0 else j + 1
-                out.append("' '")
+                out.append("'" + " " * (j - i - 2) + "'" if keep_offsets else "' '")
                 i = j
                 continue
             if text[i + 2 : i + 3] == "'":
@@ -200,12 +254,19 @@ class Module:
     def text(self):
         return self.file.read_text(encoding="utf-8")
 
+    def _mark(self, name, cfg):
+        """Record that `name` is declared under `cfg` (a second, different cfg makes it mixed)."""
+        self.conditional[name] = merge_cfg(self.conditional.get(name), cfg)
+
     def parsed(self):
         """(items {name: is_pub}, uses [(name, is_pub, path)], globs [(path, is_pub)])"""
         if self._parsed:
             return self._parsed
-        items, uses, globs, self.anon, self.conditional = {}, [], [], [], set()
-        for attrs, head, _, _ in statements(strip_code(self.text)):
+        items, uses, globs, self.anon, self.conditional = {}, [], [], [], {}
+        raw_text = self.text
+        kept = strip_code(raw_text, keep_offsets=True)
+        for attrs, head, start, _ in statements(kept):
+            cfg = cfg_text(raw_text, kept, start, head)
             m = re.match(r"(pub\s*(?:\([^)]*\))?\s+)?use\b(.*?);?\s*$", head, re.S)
             if m:
                 is_pub = bool(m.group(1))
@@ -218,8 +279,8 @@ class Module:
                             name = path[-2]
                         if name != "_":
                             uses.append((name, is_pub, path))
-                            if "cfg(" in attrs:
-                                self.conditional.add(name)
+                            if cfg:
+                                self._mark(name, cfg)
                         elif path[0] not in ("super", "self"):
                             self.anon.append(("::".join(path), is_pub))
                 continue
@@ -228,26 +289,26 @@ class Module:
                     rf"(pub(?:\s*\([^)]*\))?\s+)?(?:safe\s+|unsafe\s+)?(fn|static)\s+({IDENT})", head
                 ):
                     items[name.removeprefix("r#")] = (bool(vis), kind)
-                    if "cfg(" in attrs:
-                        self.conditional.add(name.removeprefix("r#"))
+                    if cfg:
+                        self._mark(name.removeprefix("r#"), cfg)
                 continue
             macro = re.match(rf"({IDENT}(?:::{IDENT})*)\s*!\s*[(\[{{]", head)
             if macro and macro.group(1) != "macro_rules":
                 # an item-defining macro call: every constant-like name and every named item inside may be a definition
                 for name in re.findall(r"\b([A-Z][A-Z0-9_]{2,})\b", head):
                     items[name] = (True, "macro")
-                    if "cfg(" in attrs:
-                        self.conditional.add(name)
+                    if cfg:
+                        self._mark(name, cfg)
                 for kind, name in re.findall(rf"\b(fn|struct|enum|const|static|trait|type|mod)\s+({IDENT})", head):
                     items[name] = (True, "macro")
-                    if "cfg(" in attrs:
-                        self.conditional.add(name)
+                    if cfg:
+                        self._mark(name, cfg)
                 continue
             m = ITEM_RE.match(head)
             if m and m.group(3) != "_":
                 items[m.group(3).removeprefix("r#")] = (bool(m.group(1)), m.group(2))
-                if "cfg(" in attrs:
-                    self.conditional.add(m.group(3).removeprefix("r#"))
+                if cfg:
+                    self._mark(m.group(3).removeprefix("r#"), cfg)
         self._parsed = (items, uses, globs)
         return self._parsed
 
@@ -258,9 +319,11 @@ class Crate:
         self.by_file = {}
         self.root = None
         src = self.root_dir / "src"
-        for name in ("lib.rs", "main.rs"):
-            if (src / name).exists():
-                self.root = self._add((src / name).resolve(), None, "crate")
+        # ROOT_FILE (relative to the crate directory) names another crate root, such as `src/bin/tool/main.rs`
+        roots = [os.environ["ROOT_FILE"]] if os.environ.get("ROOT_FILE") else ["src/lib.rs", "src/main.rs"]
+        for name in roots:
+            if (self.root_dir / name).exists():
+                self.root = self._add((self.root_dir / name).resolve(), None, "crate")
                 break
         self._ns_cache = {}
 
@@ -322,10 +385,10 @@ class Crate:
         return False
 
     def names(self, mod, full, _stack=()):
-        """{name: (may_be_a_trait, is_conditional)} visible in `mod` to its descendants (`full`) or to outsiders
+        """{name: (may_be_a_trait, cfg text)} visible in `mod` to its descendants (`full`) or to outsiders
         (pub-ish only); OPAQUE when a glob cannot be resolved. A name may be a trait when it is a trait item or an
         imported CamelCase name: a trait in scope is used by method calls without ever being written. A name is
-        conditional when its declaration carries a `cfg` attribute."""
+        conditional when its declaration carries a `cfg` attribute: the second member is that cfg text ('' when none)."""
         key = (mod.file, full)
         if key in self._ns_cache:
             return self._ns_cache[key]
@@ -334,14 +397,15 @@ class Crate:
         stack = _stack + (key,)
         items, uses, globs = mod.parsed()
         cond = mod.conditional
-        out = {n: (kind == "trait", n in cond) for n, (is_pub, kind) in items.items() if full or is_pub}
+        out = {n: (kind == "trait", cond.get(n, "")) for n, (is_pub, kind) in items.items() if full or is_pub}
         for n, is_pub, _ in uses:
             if full or is_pub:
-                old = out.get(n, (False, False))
-                out[n] = (old[0] or n[:1].isupper(), old[1] or n in cond)
+                old = out.get(n)
+                here = (n[:1].isupper(), cond.get(n, ""))
+                out[n] = here if old is None else (old[0] or here[0], merge_cfg(old[1], here[1]))
         for n in mod.children:
             if full:
-                out.setdefault(n, (False, False))
+                out.setdefault(n, (False, ""))
         result = out
         for path, is_pub in globs:
             if not (full or is_pub):
@@ -356,8 +420,8 @@ class Crate:
                 break
             result = dict(result)
             for n, (may, conditional) in inner.items():
-                old = result.get(n, (False, False))
-                result[n] = (old[0] or may, old[1] or conditional)
+                old = result.get(n)
+                result[n] = (may, conditional) if old is None else (old[0] or may, merge_cfg(old[1], conditional))
         self._ns_cache[key] = result
         return result
 

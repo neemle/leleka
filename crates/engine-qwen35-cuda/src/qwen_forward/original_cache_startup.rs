@@ -227,21 +227,21 @@ pub(crate) fn open<'ctx>(
     let reserve = options.reserve_mib.checked_mul(1 << 20).ok_or(Error::Overflow)?;
     let free = usable_room(context.memory_info().map_err(driver)?.0, context.budget_bytes(), context.allocated_bytes());
     let sizing = (free, reserve, pending_mtp_bind_bytes);
-    let slots = open_parts::initial_slots(&options, &geometry, sizing, profile)?;
-    let plan = open_parts::size_plan(context, &options, profile, (geometry, slots, reserve))?;
+    let slots = slot_sizing_and_open_retry::initial_slots(&options, &geometry, sizing, profile)?;
+    let plan = slot_sizing_and_open_retry::size_plan(context, &options, profile, (geometry, slots, reserve))?;
     if plan.slots == 0 {
         return Ok(None);
     }
-    let retry = open_parts::Retry {
+    let retry = slot_sizing_and_open_retry::Retry {
         auto: options.slots < 0,
         per_layer: options.per_layer,
         reserve,
         max_blob: geometry.max_blob,
     };
-    open_parts::open_with_retry(context, &retry, plan)
+    slot_sizing_and_open_retry::open_with_retry(context, &retry, plan)
 }
 
-mod open_parts;
+mod slot_sizing_and_open_retry;
 
 #[cfg(test)]
 mod budget_room_tests {

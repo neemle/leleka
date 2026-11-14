@@ -1,5 +1,5 @@
-//! Implements `OriginalSpecEngine for OriginalServeEngine`.
-//! Split out of `draft_completion` to keep its files under the line limit.
+//! Implements `OriginalSpecEngine` for `OriginalServeEngine`: the engine side of a speculative round, as the
+//! speculative controller sees it. Separate from `draft_completion`, which holds the draft logic it calls.
 
 use super::{Error, OriginalServeEngine, OriginalServePort, OriginalSpecEngine, Rc, Result, ServedWindow};
 

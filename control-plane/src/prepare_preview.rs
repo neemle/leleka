@@ -14,7 +14,7 @@ use crate::{
     derived_iq3, derived_mixed, gguf, gguf_f32_stream, iq3_s, kar, kar_codec, kar_sample,
     kar_stream_encode, kar_writer,
     model::{self, Manifest},
-    stream_parts,
+    kar_shard_plan,
 };
 
 const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
@@ -100,11 +100,11 @@ pub use encode_preview_tensor::*;
 mod verify_derived;
 #[allow(unused_imports)]
 pub use verify_derived::*;
-mod preview_common;
-use preview_common::*;
+mod staging_and_raw_tensor_reads;
+use staging_and_raw_tensor_reads::*;
 mod sharded_encode;
 use sharded_encode::*;
 mod streamed_encode;
 use streamed_encode::*;
-mod verify_sharded_parts;
-use verify_sharded_parts::*;
+mod sharded_archive_verification;
+use sharded_archive_verification::*;

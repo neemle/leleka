@@ -1,7 +1,10 @@
 //! The resident MMQ chunk execution (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundExpert, Cell, ChunkFfnRow, Context, DEVICE_PEAK, DeviceBuffer, DownScope, Error, ExpertReady, K, LayerId,
+    MmqWorkspace, ModelBinding, MoeExpertSelection, MoeMatrixRole, MoeWeightCache, N, Pair, QwenChunkTxn, Rc, Result,
+    SealedLayer, SlotPacks, Stage, TransportBuffer, binding_error, grouped_pairs, mmq_error,
+};
 use leleka_cuda_driver::MmqChunkActivation;
 
 /// The sealed rows of one resident MMQ layer batch.

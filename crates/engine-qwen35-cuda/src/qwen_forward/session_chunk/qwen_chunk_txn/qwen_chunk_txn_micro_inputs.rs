@@ -3,8 +3,9 @@
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::gr::{DetachedGrRead, GrMicroInput};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkAttentionRow, Error, GrRole, InputReady, LayerId, PlePrior, QwenChunkTxn, QwenStepTxn, Result, Stage,
+};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn input(

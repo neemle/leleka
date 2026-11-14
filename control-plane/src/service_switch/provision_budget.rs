@@ -1,8 +1,8 @@
 //! Methods of `Profile`: `readiness`, `control`.
 //! Functions: `provision_budget`, `ready_budget`, `check_profile_ids`, `arguments` and 8 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, Catalog, Duration, PathBuf, Profile, USAGE, Value, storage};
+#[cfg(unix)]
 
 pub(super) fn provision_budget() -> u64 {
     3600

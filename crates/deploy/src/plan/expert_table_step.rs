@@ -2,7 +2,7 @@
 //! `--expert-profile-file`) and verified before any large download, so that a failure costs seconds and the
 //! configuration is never written without it.
 
-use super::*;
+use super::{Context, ExpertProfileState, Step, StepState, step};
 use crate::expert_profile::{
     PINNED_BYTES, PINNED_SHA256, SOURCES, embedded_for, expected_digest, short_digest,
 };

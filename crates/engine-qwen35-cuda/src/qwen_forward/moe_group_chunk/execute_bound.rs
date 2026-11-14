@@ -2,8 +2,11 @@
 //! Split out of `grouped` to keep its files under the line limit.
 
 use super::bound_rows::{BoundRows, DirectPacketInputs};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, ChunkFfnLayer, ChunkFfnRow, Context, DEVICE_PEAK, DownScope, Error, ExpertReady, FF, K, ModelBinding,
+    MoeExpertSelection, MoeMatrixKind, MoeMatrixRole, MoeWeightCache, N, Rc, Result, RoutedGateUpQ8, Stage,
+    TransportBuffer, admit_budget, binding_error, driver_error, use_direct_packets,
+};
 
 pub(super) fn execute_bound<'ctx>(
     context: &Context<'_>,

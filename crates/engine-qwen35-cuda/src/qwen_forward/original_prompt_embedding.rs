@@ -1,6 +1,6 @@
 //! Genuine native token table owner loaded before the expert cache budget is
 //! planned. It is tied to one admitted model and the actual CUDA context.
-use super::*;
+use super::{BindingIdentity, Error, ModelBinding, Result, driver_error};
 use leleka_cuda_driver::{Context, DeviceBuffer, OriginalMtpEmbedding};
 pub(in crate::qwen_forward) struct OriginalPromptEmbedding<'ctx> {
     binding: BindingIdentity,

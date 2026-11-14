@@ -57,8 +57,8 @@ struct Rng(u64);
 mod byte_budget_and_slot;
 #[path = "manager_tests/continuing_chat_reuses.rs"]
 mod continuing_chat_reuses;
-#[path = "manager_tests/random_conversation_traffic_always_resum.rs"]
-mod random_conversation_traffic_always_resum;
+#[path = "manager_tests/random_traffic_resumes_into_exact_prefix_state.rs"]
+mod random_traffic_resumes_into_exact_prefix_state;
 
 mod hash;
 #[allow(unused_imports)]

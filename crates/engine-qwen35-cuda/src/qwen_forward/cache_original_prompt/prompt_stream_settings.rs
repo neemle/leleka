@@ -1,8 +1,7 @@
 //! Functions: `prompt_stream_settings`, `native_format`, `span_cache_enabled`, `set_span_cache_override`.
 //! Split out of `cache_original_prompt` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, GdnNativeFormat, MoeWeightDescriptor, PREFILL_STREAM_OVERRIDE, Result, SPAN_CACHE_OVERRIDE};
 
 /// prefill.cpp `stream_all` order (`begin_prompt_stream`): for chunks of at least `STRATA_PREFILL_STREAM_MIN` rows
 /// (default 4096: it copies every expert of every layer, while the per-layer ring copies only the routed ones, about

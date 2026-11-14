@@ -1,7 +1,9 @@
 //! STRA-338 size: the routing of the FFN reads of a micro window.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkFfnRow, Context, DetachedGrRead, Error, ForwardPhase, GrStage, MicroEnv, MoeExpertStage, MoeMicroProducts,
+    MoeRouteStage, MoeWeightCache, PreparedLayerRow, QwenChunkTxn, QwenStepTxn, Result, Stage, diagnose,
+};
 use crate::qwen_forward::gr::ResidualReady;
 use crate::qwen_forward::moe_expert::PreparedMoeRow;
 use crate::qwen_forward::moe_prefill_batch::{

@@ -3,7 +3,9 @@
 //! the code as it was before it moved from this crate to `leleka-gateway-domain` (STRA-338 S21), and are compared
 //! as text, so the JSON key order and the SSE framing are part of what is checked.
 
-use super::*;
+use super::{CreateRequest, Finish, OutputItem, ResponseIdentity, ResponseTrace, Usage, Value, json, render_request};
+#[cfg(test)]
+use super::tests;
 use std::{fs, path::PathBuf};
 
 fn fixture_path() -> PathBuf {

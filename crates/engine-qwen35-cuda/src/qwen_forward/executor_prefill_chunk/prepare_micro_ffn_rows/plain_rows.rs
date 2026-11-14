@@ -1,7 +1,11 @@
 //! STRA-338 size: the row-by-row attention blocks of a micro window (device GDN owner or host stages).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, ChunkAttentionRow, DetachedGrRead, Error, ForwardPhase, GdnChunkDevice, GdnStage,
+    GrMicroAttentionBank, GrMicroAttentionBlock, GrStage, MicroBlockRequest, MicroEnv, MicroRows, MicroSources,
+    Position, PreparedLayerRow, ProjectionRow, QwenChunkTxn, QwenForward, QwenStepTxn, Result, Stage, TokenId,
+    diagnose,
+};
 use crate::qwen_forward::gdn::chunk_device::ChunkEdge;
 use crate::qwen_forward::gdn::{DeviceChunkRow, GdnLayerInput};
 use crate::qwen_forward::session::chunk::GdnChunkRow;

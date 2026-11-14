@@ -1,7 +1,11 @@
 //! Closed target verification prerequisite. This is not a serving selector.
 //! The caller must rewind speculative draft work and genuinely warm the
 //! current committed source before staging this window. No future origin.
-use super::*;
+use super::{
+    ChunkMoePolicy, DenseWeightCache, Error, KarPleCache, ModelBinding, MoeWeightCache, OutputStage,
+    PrefillChunkInputs, PrefillChunkPlan, QwenChunkTxn, QwenForward, QwenSession, Result, Stage, TargetStepProduct,
+    TokenId,
+};
 use crate::qwen_forward::{
     mtp::{self, MtpChunkStage, MtpSession},
     session::chunk::{ChunkRowResidual, VerifiedDraftPublication, VerifiedTargetPrefix},

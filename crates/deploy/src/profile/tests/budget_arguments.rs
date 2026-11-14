@@ -1,6 +1,6 @@
 //! The memory budget in the engine arguments and environment, and the prefix-cache cap.
 
-use super::*;
+use super::{KarSource, Profile};
 
 #[test]
 fn the_builtin_profiles_carry_the_memory_budget_into_engine_arguments_and_environment() {

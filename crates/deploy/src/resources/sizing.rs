@@ -1,6 +1,12 @@
 //! Sizing the resource plan from the host facts and applying a preset to a profile.
 
-use super::*;
+use super::{
+    ARCHIVE_BYTES, BTreeMap, CPU_WORKERS_ENV, DEFAULT_RESERVE_BYTES, ENGINE_EXTRA_BYTES, ENGINE_FIXED_RESIDENT_BYTES,
+    ExpertSource, Facts, GIB, Gpu, KarSource, MAPPED_ENGINE_FIXED_BYTES, MAPPED_MIN_AVAILABLE_BYTES,
+    MAPPED_OVERHEAD_BYTES, MAPPED_WORKING_SET_ENV, MAX_USEFUL_WORKERS, MIB, Preset, Profile, RESIDENT_BANK_GIB,
+    ResourcePlan, WINDOWS_DESKTOP_RESERVE_BYTES, WINDOWS_WORKSTATION_DESKTOP_RESERVE_BYTES,
+    WINDOWS_WORKSTATION_RAM_TARGET_BYTES, WINDOWS_WORKSTATION_WORKING_SET_GIB, WORKSTATION_VRAM_MARGIN_MIB, gib_text,
+};
 
 /// The largest prompt chunk an expert cache of this GPU budget can lend to the prompt path (measured on the 3080 laptop
 /// with the pinned Qwen3.8 IQ3_S pack: a budget of 13 GiB holds 2,234 expert slots of 1.97 MiB, about 520 more per GiB;

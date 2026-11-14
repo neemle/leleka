@@ -1,6 +1,6 @@
 //! The service host: systemd, the loopback ports, the API bind address and the runtime binaries.
 
-use super::*;
+use super::{Check, Facts, Level, Needs, check, pass};
 
 pub(super) fn check_systemd(facts: &Facts, needs: &Needs, checks: &mut Vec<Check>) {
     if !needs.wants_systemd {

@@ -1,6 +1,6 @@
 //! The resource preset: its numbers, and its shortfalls and warnings as checks.
 
-use super::*;
+use super::{Check, Level, Needs, check, pass};
 use crate::resources::ResourcePlan;
 
 pub(super) fn check_resource_preset(needs: &Needs, checks: &mut Vec<Check>) {

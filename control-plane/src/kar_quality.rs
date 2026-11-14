@@ -9,7 +9,7 @@ use crate::{
     derived_mixed, gguf, gguf_f32_stream,
     kar::{self, VerifiedRangeDecoder},
     model::Manifest,
-    prepare_preview, stream_parts,
+    prepare_preview, kar_shard_plan,
 };
 
 const SAMPLE_ELEMENTS: u64 = 4096;

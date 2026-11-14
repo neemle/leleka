@@ -1,8 +1,10 @@
 //! Methods of `ChunkEdge`: `into_parts`, `into_row`. Methods of `ChunkReadout`: `into_parts`, `same_owner`.
 //! Implements `Drop for ChunkReadout`. Functions: `mirror_reuse_enabled`, `micro_rows`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, ChunkEdge, ChunkReadout, Context, DeviceBuffer, Error, GdnChunkMicro, GdnChunkRow, Rc, Result, VALUES,
+    driver_error, validate_values,
+};
 
 pub(super) fn mirror_reuse_enabled() -> bool {
     crate::settings::process().kv.prefill_gdn_mirror

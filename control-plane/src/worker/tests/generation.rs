@@ -1,6 +1,10 @@
 //! One generation through the supervisor: exchange, cancellation, shutdown and stop.
 
-use super::*;
+use super::{
+    Duration, Event, GenerationResult, Rig, STOP_DRAIN_TIMEOUT, WorkerState, answer_within,
+    assert_one_request_cancelled, assert_worker_is_ready, command, first_streamed_token, fixture_config,
+    generate_command, join_within, marker_config, mpsc, oneshot, start_rig, wait_for_file,
+};
 
 /// A sampled generation of two prompt tokens: three events plus DONE, and the metrics that follow.
 async fn exchange_sampled_generation(rig: &Rig) {

@@ -1,8 +1,11 @@
 //! Methods of `OriginalPromptExecutor`: `take_qsa_owners`, `adopt_qsa_owners`, `rebuild_qsa_layers`, `checkpoint_ses...
 //! Defines `QsaOwners`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, Error, ModelBinding, OriginalPromptExecutor, OriginalSessionCheckpoint, ParkedBlock,
+    ParkedSession, PromptWeights, QwenSession, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, Result,
+    SpanExport,
+};
 use crate::qwen_forward::session::original_prompt::ParkedPoint;
 
 /// The index image and mapped K/V journal of each of the twelve resident QSA layers, by layer slot.

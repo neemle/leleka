@@ -1,8 +1,7 @@
 //! Methods of `OriginalPromptExecutor`: `close_inner`, `retire_device_owners`, `retire_mtp_and_layers`.
 //! Split out of `original_prompt_executor` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, OriginalPromptExecutor, Result, driver_error};
 
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {

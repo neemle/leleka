@@ -1,8 +1,11 @@
 //! Methods of `MoeWeightCache`: `new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile`, `new_native_intege...
 //! Functions: `ranked_keys`. Defines `MapReservation`, `ProfileFill`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Entry, Error, HOST_CAP, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole, MoeWeightCache,
+    MoeWeightDescriptor, PROFILE_SHA, PinnedPool, PrefixPlan, ProfileLimits, RankedProfile, Result, WORKING_RESERVE,
+    binding_error, driver_error, profile_window_spill_with_floor,
+};
 
 /// Slot count and metadata ceiling proven when the weight map was reserved.
 struct MapReservation {

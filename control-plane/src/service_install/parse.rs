@@ -1,8 +1,7 @@
 //! Methods of `SplitFlags`: `take`. Functions: `parse`, `options_from`, `validate_name`, `install_options` and 5 more.
 //! Defines `SplitFlags`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{CONTROL_USAGE, INSTALL_READY_USAGE, Options, PathBuf, USAGE};
 
 pub(super) fn parse(args: &[String]) -> Result<Options, String> {
     let mut values = std::collections::BTreeMap::new();

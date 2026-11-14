@@ -1,8 +1,10 @@
 //! Methods of `DenseWeightCache`: `new_original_prompt_capacity`, `load_prompt_owners`, `load_prompt_workspaces`, `l...
 //! Split out of `dense_weight_cache_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, DeviceBuffer, Error, GdnVerificationWorkspace, ModelBinding, QkScratch, Rc, RefCell,
+    Result, RouterScratch, SlabPolicy, driver_error, startup_step,
+};
 
 impl<'ctx> DenseWeightCache<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

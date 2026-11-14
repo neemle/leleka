@@ -1,6 +1,11 @@
 //! The service user, the systemd unit, the start and the readiness wait.
 
-use super::*;
+use super::{
+    ARCHIVE_BYTES, Changes, Command, Context, Duration, Instant, Mode, Path, Stdio, Step, StepState, UnitScopeTag,
+    probe_ready, run_tool, say, unit_text,
+};
+#[cfg(unix)]
+use super::lookup_user;
 
 #[cfg(unix)]
 pub async fn ensure_service_user(ctx: &Context) -> Result<(), String> {

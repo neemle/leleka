@@ -1,6 +1,10 @@
 //! Recording the settings, the request and answer files, persisting the config and the effective summary.
 
-use super::*;
+use super::{
+    CPU_WORKERS_ENV, Dirs, Outcome, Paths, Preset, Request, RunConfig, State, Value, big_host, effective, json,
+    persist, persist_offline, plan, plan_on_big_host, read_outcome, record_settings, request, server_config,
+    take_request, write_outcome, write_request,
+};
 
 #[test]
 fn recording_settings_updates_the_profile_and_the_base_and_lets_an_explicit_worker_count_win() {

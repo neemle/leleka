@@ -1,8 +1,12 @@
 //! Methods of `DenseWeightCache`: `new_with_selected`, `unloaded`, `load_eager`, `reserve_layer_tables` and 6 more.
 //! Functions: `reserve_table`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ALL_MIRROR_BYTES, BoundLayerKind, Cell, Context, DenseCacheCounters, DenseWeightCache, Error, GdnInputScratch,
+    GdnMatrixKind, GdnMatrixRole, GdnResident, GdnStateMirror, GrRole, GrScratch, ModelBinding, QsaIndexKeyCache,
+    QsaInputScratch, QsaMatrixKind, QsaMatrixRole, QsaResident, QsaSelectedCache, Rc, RefCell, Result, SlabAllocator,
+    Workspaces, binding_error, dense_slab_policy, driver_error,
+};
 
 fn reserve_table<T>(table: &mut Vec<T>, count: usize) -> Result<()> {
     table.try_reserve_exact(count).map_err(|_| Error::InputAllocation)
@@ -21,7 +25,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let slabs = SlabAllocator::new(context, dense_slab_policy()).map_err(driver_error)?;
         let mut result = Self::unloaded(binding, context, slabs);
         result.modules =
-            Some(super::super::super::chunk_modules::ChunkModules::new(context, result.mirror_failed.clone()));
+            Some(super::super::super::chunk_module_owners::ChunkModules::new(context, result.mirror_failed.clone()));
         match result.load_eager(binding, selected, n) {
             Ok(()) => Ok(result),
             Err(primary) => {

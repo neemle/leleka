@@ -1,6 +1,9 @@
 //! The sparse archive: shard stamps, the pre-verification process and the served extents.
 
-use super::*;
+use super::{
+    ARCHIVE_BYTES, Child, ChildSpec, FileIdentity, Flow, MemfdExtents, Path, PinSource, ServiceSupervisor,
+    extents_sha256, fail, sealed,
+};
 
 impl ServiceSupervisor {
     /// Are both shards stamped as verified in their present state? (Then an engine start hashes neither.)

@@ -1,7 +1,6 @@
 //! The residuals a step hands to the oracle capture (test builds) and to an explicit MTP caller.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, InjectedResidual, Result};
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::oracle_capture;
 

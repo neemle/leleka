@@ -1,7 +1,11 @@
 //! STRA-338 size: the input phase of `OriginalPromptExecutor::forward` (staging, row upload, PLE read-ahead).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkInFlight, Context, DenseWeightCache, Error, InputStage, KarPleCache, ModelBinding, OriginalPrefillArena,
+    OriginalPromptDevice, OriginalPromptExecutor, OriginalPromptTxn, PStage, PromptDeviceRows, PromptDeviceSource,
+    PromptInputStage, PromptWeights, Result, RowsUpload, StagedInput, TokenId, driver_error, prof,
+    staged_input_enabled,
+};
 use crate::qwen_forward::kar_ple_cache::KarPleStaged;
 
 /// What the staging of one chunk's inputs leaves behind: the chunk-wide staged input, the staged PLE rows and the

@@ -1,5 +1,5 @@
 //! Load-time probes of the experimental and KAR level-decode PTX.
-use super::*;
+use super::{BackendError, ExperimentalConfig, experimental_modes, invalid, unavailable, unsupported};
 
 pub(super) fn experimental_error(error: experimental_modes::ExperimentalError) -> BackendError {
     match error {

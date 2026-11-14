@@ -1,6 +1,9 @@
 //! `leleka doctor` on Windows.
 
-use super::*;
+use super::{
+    Bridge, BridgeState, PathBuf, ProbeRequest, find_repo, list_distros, local_app_data, parse_wslconfig, pick_distro,
+    probe, wsl_exe, wslconfig_advice,
+};
 use crate::{facts::Facts, layout::Paths, wsl::Distro};
 use std::path::Path;
 

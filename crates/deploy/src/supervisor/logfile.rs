@@ -1,6 +1,6 @@
 //! The supervisor's own log file: UTC time stamps, rotation and private (mode 0600) appends.
 
-use super::*;
+use super::{File, LOG_ROTATE_BYTES, Log, Path, PathBuf, SystemTime, UNIX_EPOCH, Write};
 
 /// Seconds since the epoch.
 pub(super) fn unix_now() -> u64 {

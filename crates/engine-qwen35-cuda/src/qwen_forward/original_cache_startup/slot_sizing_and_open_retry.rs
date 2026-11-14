@@ -1,5 +1,5 @@
-//! Steps of `original_cache_startup::open`, moved out of it by STRA-338 (size): the slot count, the sizes of the slots,
-//! and the open-and-squeeze retry, in the order `open` ran them.
+//! How `original_cache_startup::open` decides the number and size of the expert cache slots, and the open-and-squeeze
+//! retry that shrinks the plan after a refusal. Separate from `open` so the sizing rules read on their own.
 
 use super::{
     Context, Error, Geometry, OriginalCacheOptions, OriginalExpertCache, OriginalRankedExperts, Plan, Result, align,

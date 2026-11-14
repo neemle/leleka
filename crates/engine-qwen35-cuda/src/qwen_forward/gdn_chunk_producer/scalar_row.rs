@@ -1,5 +1,8 @@
 //! The scalar (decomposed) chunk row of the GDN producer: one chain, host readbacks between the stages.
-use super::*;
+use super::{
+    CandidatePair, ChunkReady, DenseWeightCache, DeviceChunkRow, GdnChunkRow, GdnLayerInput, GdnMatrixRole,
+    ProjectedQkvSource, QwenStepTxn, Result, RowEnv, chain, chunk_device, settle_row, validate_values,
+};
 
 pub(super) fn step_chain<'ctx>(
     layer_input: GdnLayerInput<'_>,

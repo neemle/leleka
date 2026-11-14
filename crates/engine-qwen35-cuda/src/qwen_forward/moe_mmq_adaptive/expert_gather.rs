@@ -1,8 +1,11 @@
 //! Gather of one expert's matrices into the admitted bank (STRA-338 size: extract-method only).
 
 use super::layer_walk::{ExpertGroup, Walk, WalkOwners};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, ChunkFfnRow, DeviceBuffer, Error, LayerId, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
+    MoeWeightDescriptor, OriginalMmqLayer, Pair, QwenChunkTxn, Result, Stage, binding_error, mmq_error,
+    original_dual_layout,
+};
 
 impl<'ctx> Walk<'_, '_, 'ctx> {
     /// Gather one expert's three matrices into the admitted bank, from the adaptive owner or its staged slot.

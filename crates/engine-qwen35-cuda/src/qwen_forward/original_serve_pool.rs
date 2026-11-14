@@ -210,8 +210,8 @@ use prefetch_off_file_exists::prefetch_off_file_exists;
 use prefetch_off_file_exists::same_spans;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists::scatter;
-mod direct_parts;
-use direct_parts::{GroupWork, borrow_experts, compute_into_sink, group_formats, plan_expert_ids, prefetch_group};
+mod direct_group_steps;
+use direct_group_steps::{GroupWork, borrow_experts, compute_into_sink, group_formats, plan_expert_ids, prefetch_group};
 mod cpu_expert_pool;
 mod pool_layer_trace;
 use pool_layer_trace::GroupTraceInfo;

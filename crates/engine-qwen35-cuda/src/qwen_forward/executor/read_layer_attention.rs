@@ -1,8 +1,10 @@
 //! Functions: `read_layer_attention`, `read_layer_one`, `prepare_layer_attention_micro`, `prepare_layer_one_micro` a...
 //! Defines `LayerEntry`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, DenseWeightCache, Dimension, Error, ForwardPhase, GrRead, GrStage, InjectedResidual, InputStage,
+    LayerId, ModelBinding, QwenStepTxn, Result, diagnose,
+};
 
 /// The layer-one path consumes and stages the real PLE producer before GR.
 /// This helper is also the entry for later layers when their FFN provider is

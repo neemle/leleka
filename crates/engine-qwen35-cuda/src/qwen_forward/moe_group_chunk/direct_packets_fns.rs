@@ -3,7 +3,13 @@
 use super::finish_shared_with::RowTail;
 use super::ordered_down_refusal::close_packets;
 use super::packet_run_project_group_direct::DirectRun;
-use super::*;
+use super::{
+    ActualSlotPacket, ChunkFfnRow, Context, DownOrigin, DownScope, Error, ExpertReady, ModelBinding, MoeWeightCache,
+    Pair, PreparedMoeRow, QwenChunkTxn, Rc, Result, RoutedGateUpQ8, Stage, TransportBuffer, adaptive_packets,
+    finish_shared_queued, finish_shared_with, prompt_finish, use_shared_tail, uses_adaptive,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::direct_gpu;
 
 /// The sealed rows, their origins, expert groups and shared activations of one direct-packet layer batch.
 pub(super) struct PacketRun<'a, 'session, 'ctx, 'l, 'd, 'q> {

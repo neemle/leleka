@@ -72,7 +72,7 @@ pub(super) struct PleResident {
 }
 type GdnVerificationWorkspace<'ctx> = Rc<RefCell<super::gdn::verification::Workspace<'ctx>>>;
 pub(crate) struct DenseWeightCache<'ctx> {
-    modules: Option<super::chunk_modules::ChunkModules<'ctx>>,
+    modules: Option<super::chunk_module_owners::ChunkModules<'ctx>>,
     binding: BindingIdentity,
     owner: Rc<()>,
     context: &'ctx Context<'ctx>,

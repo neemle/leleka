@@ -1,6 +1,6 @@
 //! The CUDA libraries: cuBLAS 12 (found, downloadable or missing) and the driver library.
 
-use super::*;
+use super::{Check, Facts, Level, Needs, check, pass};
 
 /// The file names the engine loads on this OS: (cuBLAS, cuBLASLt, CUDA driver library).
 fn library_names(windows: bool) -> (&'static str, &'static str, &'static str) {

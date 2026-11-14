@@ -3,8 +3,7 @@
 //! miss are copied into its ring's stage slots through this layer's row lease, so the PCIe copies run under this
 //! layer's combine and the next layer's mixer instead of after the next router.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BITS, LayerId, SpanScan};
 use crate::qwen_forward::contract::Dimension;
 use leleka_cuda_driver::{OriginalMmqCopySchedule, OriginalMoePromptLayer, PrefetchSource};
 

@@ -7,7 +7,7 @@
 //! that loader for every layer and then proves all 192 tensors are resident together (a load of a later layer may
 //! not have evicted an earlier one), and `original_verify_moe` hands them out. Nothing is copied or re-encoded: the
 //! routed experts are not here (the verifier's expert tier is the pool callback).
-use super::*;
+use super::{EncodedWeight, Error, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result, driver_error};
 use crate::qwen_forward::original_serve_verifier::VerifyWeights;
 use crate::qwen_forward::{
     contract::{Dimension, LayerId},

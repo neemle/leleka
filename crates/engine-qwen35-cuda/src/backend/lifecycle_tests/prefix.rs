@@ -1,6 +1,6 @@
 //! The cross-session prefix cache under the lifecycle: reuse, write-back of another session's cells, and what a
 //! failed or a cancelled request does to the checkpoints (STRA-338 S15).
-use super::*;
+use super::{Ended, ErrorCode, NO_EOS, Ordering, Rig, Script, done, expect, failed, prompt, prompt_of};
 
 /// A cache that holds one session (700 tokens), then another: the buffer no longer holds the first one.
 fn rig_after_two_sessions() -> Rig {

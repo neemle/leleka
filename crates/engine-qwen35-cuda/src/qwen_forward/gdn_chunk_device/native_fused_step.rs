@@ -1,8 +1,7 @@
 //! Methods of `GdnChunkDevice`: `bind_native_fused`, `native_fused_operands`, `complete_native_fused_step`.
 //! Implements `Drop for GdnChunkDevice`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, Rc, Result};
 
 impl Drop for GdnChunkDevice<'_> {
     fn drop(&mut self) {

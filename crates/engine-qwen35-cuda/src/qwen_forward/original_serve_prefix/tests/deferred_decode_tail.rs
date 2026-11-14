@@ -1,6 +1,9 @@
 //! `PrefixConfig::defer_decode_tail` (`LELEKA_PREFIX_PARK_ASYNC`): the checkpoint at the end of the decode is taken
 //! after the response, from the same device state, and is the checkpoint the immediate path takes.
-use super::*;
+use super::{
+    Block, ChunkOutcome, Fake, PrefixConfig, PrefixServe, State, TailMode, begin_request, cfg, doc, read_chunks,
+    session, tail_serve,
+};
 
 fn deferring() -> PrefixServe<State, Block> {
     PrefixServe::new(PrefixConfig { tail: TailMode::Reply, defer_decode_tail: true, ..cfg() }, 1024, 1 << 30, "test")

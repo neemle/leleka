@@ -1,6 +1,6 @@
 //! The gRPC `Runtime` service: each RPC delegates to its handler in `session_rpc`, `model_rpc` or `generate_rpc`.
 
-use super::*;
+use super::{Request, Response, RuntimeServer, Status, WireStream, proto};
 
 #[tonic::async_trait]
 impl proto::runtime_server::Runtime for RuntimeServer {

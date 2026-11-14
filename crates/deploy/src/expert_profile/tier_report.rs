@@ -1,6 +1,9 @@
 //! The expert-tier report and the engine's start environment.
 
-use super::*;
+use super::{
+    BTreeMap, FileState, PROFILE_ENV, Path, RunConfig, SLOTS_ENV, TierReport, expected_digest, short_digest,
+    tier_report,
+};
 
 /// [`tier_report`] with the file's state supplied by the caller (`shown` is the path to print; `state` is only called
 /// when needed).

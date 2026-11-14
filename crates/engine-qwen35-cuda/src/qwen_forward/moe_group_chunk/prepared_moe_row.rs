@@ -2,8 +2,11 @@
 //! Methods of `MoeExpertStage`: `prepare_chunk_row`, `prepare_chunk_row_detached`, `execute_chunk`, `execute_chunk_n...
 
 use super::bound_rows::DirectPacketInputs;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, ChunkFfnRow, Context, DetachedGrRead, Error, ExpertReady, GrRole, GrStage, K, LayerId,
+    ModelBinding, MoeExpertStage, MoeWeightCache, N, Pair, PreparedMoeRow, QwenChunkTxn, QwenStepTxn, Result,
+    RoutedExperts, binding_error, execute_bound, prompt_finish, use_direct_packets, validate_values,
+};
 
 /// The FFN rows of one chunk layer together with the binding they were sealed against.
 #[derive(Clone, Copy)]

@@ -1,6 +1,9 @@
 //! Crash handling: restart budget, backoff, startup failure, drain guard.
 
-use super::*;
+use super::{
+    Arc, Duration, Event, GenerationResult, Path, Rig, RwLock, WorkerState, WorkerStatus, answer_within, command,
+    generate_command, mpsc, restart_fixture, run, start_rig, timeout, wait_for, wait_for_file, watch,
+};
 
 /// How many times the mock engine booted (one line per boot in the fixture directory).
 fn boot_count(root: &Path) -> usize {

@@ -3,7 +3,10 @@
 use super::super::dense_weight_cache::GdnResident;
 use super::super::session::chunk::GdnChunkRow;
 use super::chunk_device::{ChunkEdge, GdnChunkDevice};
-use super::*;
+use super::{
+    BoundLayerKind, Context, DenseWeightCache, DeviceBuffer, Dimension, DriverError, Error, GdnMatrixKind,
+    GdnMatrixRole, GdnStage, GdnWeights, LayerId, ModelBinding, Result, Stage, driver_error,
+};
 use leleka_cuda_driver::{
     GDN_BATCH_EPSILON, GdnNativeFormat, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead,
     OriginalGdnPromptDevice, OriginalGdnPromptWeights,

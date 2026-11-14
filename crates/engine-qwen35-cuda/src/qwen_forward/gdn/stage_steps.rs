@@ -1,8 +1,13 @@
 //! Methods of `GdnStage`: `step_chunk_selected`, `step`, `step_projected`, `step_impl` and 4 more.
 //! Split out of `gdn` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, CandidatePair, Context, DenseWeightCache, DeviceChunkRow, Dimension, Error, GateHostOperands,
+    GdnLayerInput, GdnMatrixRole, GdnPending, GdnPrior, GdnReady, GdnStage, GdnWeights, GrRole, LayerId, ModelBinding,
+    OutNormScale, ProjectedQkvSource, ProjectionOperands, QwenStepTxn, RecurrenceOperands, ResidualReady, Result,
+    binding_error, chunk_producer, convolve, gates, normalize_qk, out_norm, preflight_budget, project, recur,
+    step_cached, validate_values,
+};
 
 impl GdnStage {
     /// Select the native program only from this model's actual eager owner.

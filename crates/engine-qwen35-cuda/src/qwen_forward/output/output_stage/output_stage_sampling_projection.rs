@@ -1,8 +1,12 @@
 //! Methods of `OutputStage`: `sampler_wants`, `sample_complete`, `check_projection`, `with_projected` and 8 more.
 //! Split out of `output_stage` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ACTIVATION_BYTES, BindingIdentity, Context, DeviceBuffer, Dimension, EMBEDDING, Error, FiniteF32, FiniteLogits,
+    HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, LOGIT_BYTES, LogitValues, LogitsRow, OUTPUT_STAGE_BUDGET,
+    OUTPUT_WEIGHT_BYTES, OutputStage, Position, Q6KProjectionShape, Result, TokenId, VOCABULARY, combine,
+    decode_logits, driver_error, encode_activation, selected_token,
+};
 
 impl<'context, 'driver> OutputStage<'context, 'driver> {
     pub(in super::super) fn sampler_wants(&self, position: Position) -> Result<bool> {

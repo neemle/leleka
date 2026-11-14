@@ -1,7 +1,11 @@
 //! Admission checks and the scratch lease of the retained attention -> FFN handoff (moved out of the parent file by
 //! STRA-338).
 
-use super::*;
+use super::{
+    Cell, Context, DenseWeightCache, DetachedGrRead, Error, GrPhase, GrRole, GrScratch, InjectedResidual, ModelBinding,
+    QwenStepTxn, READ_DEVICE_BYTES, Rc, ReadCandidate, RefMut, ResidualReady, Result, TokenLayer, admit_budget,
+    diagnose, read_cached_cuda, validate_layer, validate_streams, validate_values,
+};
 
 pub(super) fn check_retained_origin(
     binding: &ModelBinding,

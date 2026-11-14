@@ -1,6 +1,11 @@
 //! The pinned numbers and the table embedded in the binary: installed offline before any download.
 
-use super::*;
+use super::{
+    EMBEDDED, EMBEDDED_ORIGIN, FIXTURE, FileState, MAX_BYTES, Outcome, PINNED_BYTES, PINNED_SHA256, Path, Request,
+    SOURCES, UPSTREAM_COMMIT, embedded_for, file_state, fixture_digest, provision, sha256_hex, short_digest, temp,
+};
+#[cfg(test)]
+use super::with_suffix;
 
 #[test]
 fn the_pinned_numbers_are_consistent() {

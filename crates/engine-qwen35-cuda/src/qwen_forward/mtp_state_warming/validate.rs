@@ -1,5 +1,5 @@
 //! Window and final-candidate checks of a staged `ReadyMtpKvPrefill`, split out of its publication certificate.
-use super::*;
+use super::{Error, MtpFrame, MtpSession, QwenChunkTxn, Rc, ReadyMtpKvPrefill, Result, WINDOW, mtp};
 use crate::qwen_forward::session::chunk::ChunkRowResidual;
 
 impl ReadyMtpKvPrefill<'_, '_> {

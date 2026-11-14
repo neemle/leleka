@@ -1,5 +1,9 @@
 //! Identity digests of the mode a load publishes (mode, execution policy, KAR expert source).
-use super::*;
+use super::{
+    ADAPTIVE_SLOTS_EXECUTION, BackendError, Digest, INTEGER_WINDOWED_EXECUTION, InferenceMode, KAR_PROFILE,
+    MODE_DIGEST, ModelBinding, OPTIMIZED_EXECUTION, ORIGINAL_SERVE_EXECUTION, QUEUED_OWNERS_EXECUTION,
+    RESIDENT_OWNERS_EXECUTION, RETAINED_SCRATCH_EXECUTION, STREAMED_SPILL_EXECUTION, Sha256, invalid, requires_kar,
+};
 
 /// `sha256:` followed by the lowercase hex of a finished digest: the form of every published identity.
 fn hex_digest(digest: Sha256) -> String {

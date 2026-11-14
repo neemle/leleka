@@ -1,6 +1,10 @@
 //! A session with the WSL bridge: routing a command, forwarding it and announcing readiness.
 
-use super::*;
+use super::{
+    Bridge, BridgeState, Duration, PathBuf, ProbeRequest, Session, Value, down, effective_wsl_memory, is_drvfs,
+    linux_to_unc, local_app_data, note, open_session, parse_wslconfig, probe, probe_ready_with_key, reconfigure,
+    status, wslconfig_advice,
+};
 
 impl Session {
     pub(super) fn state_dir(&self) -> String {

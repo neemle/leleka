@@ -1,5 +1,8 @@
 //! Pure metadata/budget proof; never constructs a ModelBinding or device owner.
-use super::*;
+use super::{
+    Error, HOST_CAP, MoeWeightDescriptor, PrefixPlan, ProfileLimits, RankedProfile, SHARED_MAX_BYTES,
+    SharedPermanentPool, remaining_shared_main,
+};
 
 /// Shape, quantisation kind and byte size of one shared-expert weight role, independent of the layer.
 struct SharedRoleShape {

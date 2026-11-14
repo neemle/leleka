@@ -3,8 +3,10 @@
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::super::{gr::DetachedGrRead, moe_expert::PreparedMoeRow};
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkFfnRow, Error, FfnInjectionRow, GdnChunkRow, GrRole, LayerId, ModelBinding, Position, PreparedLayerRow,
+    QwenChunkTxn, QwenStepTxn, Rc, Result, Stage, TokenLayer,
+};
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

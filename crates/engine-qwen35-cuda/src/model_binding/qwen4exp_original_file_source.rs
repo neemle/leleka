@@ -1,5 +1,5 @@
 //! Original immutable file-source admission from this actual selected artifact.
-use super::*;
+use super::{InputBindingError, InputResult, ModelBinding};
 use leleka_model_format::qwen4exp::FileExpertSourceLease;
 impl ModelBinding {
     pub(crate) fn original_file_expert_source(&self) -> InputResult<FileExpertSourceLease> {

@@ -7,8 +7,10 @@ use super::super::qsa_index::QsaPending;
 use super::super::qsa_prompt_index::LayerResidual;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::qsa_prompt_index::PromptChunkOwners;
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseWeightCache, Error, LayerId, ModelBinding, NativeAttended, NativePromptAttentionBatch, Q, QsaReady,
+    QwenStepTxn, Rc, Result, TokenLayer, attention_driver_error, validate_values,
+};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::prompt_device_rows::PromptWeights;
 

@@ -1,8 +1,10 @@
 //! Methods of `GdnChunkDevice`: `finish`, `sealed_prior`, `return_scratch_and_guard`, `adopt_final_state` and 5 more.
 //! Split out of `gdn_chunk_device_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, Error, GdnChunkDevice, GdnChunkSeal, GdnPrior, ModelBinding, Result, STATE_ELEMENTS, download,
+    download_unchecked, driver_error, pool_enabled,
+};
 
 impl<'ctx> GdnChunkDevice<'ctx> {
     pub(in crate::qwen_forward) fn finish(

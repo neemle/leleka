@@ -1,7 +1,7 @@
 //! Literal Strata adaptive policy metadata; never a device or completion certificate.
 //! Provenance: attested generate.cpp 14cf46dc (serve adapt/apply_pending).
 use super::cache_profile::{HOST_CAP, PrefixPlan, ProfileLimits, RankedProfile};
-use super::{Error, Result};
+use super::{CachedMoeMatrix, Error, Result, WORKING_RESERVE, binding_error, driver_error};
 use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
 
 pub(super) const LAYERS: usize = 48;
@@ -52,7 +52,6 @@ pub(super) struct AdaptivePolicy {
 #[path = "cache_strata_adaptive_sdet.rs"]
 mod tests;
 
-use super::{CachedMoeMatrix, WORKING_RESERVE, binding_error, driver_error};
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
 };

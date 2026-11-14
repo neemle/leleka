@@ -1,7 +1,7 @@
 //! `leleka verify`: the quick offline check and the full verification against a running engine.
 
 use super::quick_health::{Health, report_logs_and_requests, report_model_files, report_service};
-use super::*;
+use super::{PathBuf, UpOptions, say};
 use crate::{config::RunConfig, layout::Paths};
 use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps, sha256_of_file};
 use std::path::Path;

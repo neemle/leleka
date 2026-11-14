@@ -2,11 +2,11 @@
 
 use super::{
     File, Path, PathBuf, PreparedTensor, StagingDir, StreamedTensor, TensorDistortion, checked_offset, derived_mixed,
-    gguf, gguf_f32_stream, kar_codec, kar_sample, kar_stream_encode, open_shard, require_shard_unchanged,
-    spool_raw_f32, stream_parts, tensor_elements,
+    gguf, gguf_f32_stream, kar_codec, kar_sample, kar_shard_plan, kar_stream_encode, open_shard,
+    require_shard_unchanged, spool_raw_f32, tensor_elements,
 };
 
-type Parts = [Vec<stream_parts::PartIdentity>];
+type Parts = [Vec<kar_shard_plan::PartIdentity>];
 
 pub(super) struct StreamedEncoding {
     pub(super) prepared: Vec<StreamedTensor>,
@@ -34,7 +34,7 @@ struct EncodedPart {
 impl StreamedEncoding {
     fn record(
         &mut self,
-        part: &stream_parts::PartIdentity,
+        part: &kar_shard_plan::PartIdentity,
         section_path: PathBuf,
         done: EncodedPart,
     ) {
@@ -131,7 +131,7 @@ impl StreamedRun<'_> {
 }
 
 /// Where the part's source bytes sit in the shard file, and how many elements they decode to.
-fn part_span(absolute: u64, part: &stream_parts::PartIdentity) -> gguf_f32_stream::TensorSpan {
+fn part_span(absolute: u64, part: &kar_shard_plan::PartIdentity) -> gguf_f32_stream::TensorSpan {
     gguf_f32_stream::TensorSpan {
         absolute_offset: absolute,
         source_kind: part.source_kind,
@@ -143,7 +143,7 @@ fn part_span(absolute: u64, part: &stream_parts::PartIdentity) -> gguf_f32_strea
 fn encode_part(
     source: &mut File,
     absolute: u64,
-    part: &stream_parts::PartIdentity,
+    part: &kar_shard_plan::PartIdentity,
     section_path: &Path,
     levels: u8,
 ) -> Result<EncodedPart, String> {
@@ -163,7 +163,7 @@ fn encode_part(
 fn encode_nested_part(
     source: &mut File,
     absolute: u64,
-    part: &stream_parts::PartIdentity,
+    part: &kar_shard_plan::PartIdentity,
     calibration: &kar_codec::Calibration,
     section_path: &Path,
 ) -> Result<EncodedPart, String> {
@@ -190,7 +190,7 @@ fn encode_nested_part(
 fn encode_raw_part(
     source: &mut File,
     absolute: u64,
-    part: &stream_parts::PartIdentity,
+    part: &kar_shard_plan::PartIdentity,
     section_path: &Path,
 ) -> Result<EncodedPart, String> {
     let result = spool_raw_f32(

@@ -2,7 +2,11 @@
 //! Reuses the one real MMQ/native owners and immutable encoded shared weights;
 //! routed experts come from the actual registered retained model bank.
 //! This does not fabricate scalar FFN rows or publish a session checkpoint.
-use super::*;
+use super::{
+    Context, DeviceBuffer, EncodedWeight, Entry, Error, HashMap, MmqRoutingPolicy, MmqWorkspace, ModelBinding,
+    MoeExpertSelection, MoeExpertWeights, MoeMatrixRole, MoeWeightCache, MoeWeightDescriptor, Rc, Result,
+    binding_error, driver_error, original_dual_layout,
+};
 use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 use crate::qwen_forward::{contract::LayerId, dense_weight_cache::DenseWeightCache};
 use leleka_cuda_driver::{GdnNativeFormat, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead};

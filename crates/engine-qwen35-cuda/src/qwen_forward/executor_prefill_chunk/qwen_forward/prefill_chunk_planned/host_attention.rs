@@ -1,7 +1,9 @@
 //! STRA-338 size: the host GDN and QSA attention stages of one prefill row, shared by the FFN-row and micro-FFN paths.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    DenseWeightCache, ForwardPhase, GdnStage, LayerId, ModelBinding, Position, QsaAttentionStage, QsaIndexStage,
+    QwenForward, QwenStepTxn, Result, TokenId, diagnose,
+};
 use crate::qwen_forward::gdn::{GdnLayerInput, GdnReady};
 use crate::qwen_forward::gr::DetachedGrRead;
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;

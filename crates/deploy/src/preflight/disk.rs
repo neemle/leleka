@@ -1,6 +1,6 @@
 //! The disk space check: what the first run needs on the assets, state and prefix volumes.
 
-use super::*;
+use super::{ARCHIVE_BYTES, Check, Facts, GIB, Level, Needs, check, gib, pass};
 
 /// One volume: its label, the bytes the run needs there and the bytes free.
 type Volume = (String, u64, u64);

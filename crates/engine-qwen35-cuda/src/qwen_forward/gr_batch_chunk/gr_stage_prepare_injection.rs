@@ -5,7 +5,10 @@
 use super::batch_inject::{device_inject, gather_batch};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::batch_inject::{finish_queued, queued_inject};
-use super::*;
+use super::{
+    Context, DenseWeightCache, DetachedGrRead, Error, GrBatchRow, GrBatchScope, GrRead, GrRole, GrStage,
+    InjectedResidual, ModelBinding, QwenStepTxn, ResidualReady, Result, TokenLayer, validate_streams, validate_values,
+};
 
 impl GrStage {
     pub(in crate::qwen_forward) fn prepare_detached_batch_injection(

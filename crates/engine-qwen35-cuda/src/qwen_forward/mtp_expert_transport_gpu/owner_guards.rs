@@ -1,8 +1,10 @@
 //! Methods of `Env`: `private_owner_guards`. Functions: `gate_guards`, `slot_guards`. Defines `Count`.
 //! Split out of `mtp_expert_transport_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DeviceBuffer, Env, Error, IDS, Packed, ROUTE, Role, RoutedExpert, Transport, refusal, routed,
+    shared, shared_project,
+};
 
 type Count<'a> = &'a Cell<usize>;
 

@@ -1,6 +1,8 @@
 //! Parsing and rendering one log line, the rotated generations and the entry filter.
 
-use super::*;
+use super::{
+    BufRead, Entry, Filter, Level, Map, Path, PathBuf, SOURCES, Seek, SeekFrom, Value, format_utc_ms, parse_utc_ms,
+};
 
 pub(super) fn legacy_level(raw: &str) -> Level {
     let lower = raw.to_ascii_lowercase();

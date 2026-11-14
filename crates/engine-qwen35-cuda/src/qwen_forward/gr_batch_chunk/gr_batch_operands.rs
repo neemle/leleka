@@ -1,5 +1,5 @@
 //! The operand groups of the GR batch and micro-window operations.
-use super::*;
+use super::{Context, DenseWeightCache, DetachedGrRead, ModelBinding, TokenLayer};
 
 /// The model binding, the dense weight cache and the device context one GR batch operation is valid in; they
 /// always travel together.

@@ -1,6 +1,6 @@
 //! Reasoning-budget wrap-up through the supervisor.
 
-use super::*;
+use super::{Event, Path, Supervised, WorkerState, budget_request, fixture_config, scratch, supervise, wait_for, wire};
 
 /// A supervised mock engine in budget mode, logging its requests under a scratch directory.
 async fn budget_worker(name: &str) -> (Supervised, std::path::PathBuf) {

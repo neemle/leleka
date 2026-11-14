@@ -1,8 +1,13 @@
 //! Methods of `OriginalPromptExecutor`: `new`, `new_with_mtp_weights`, `check_construction`, `empty` and 17 more.
 //! Split out of `construction_and_parking` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, Context, DenseWeightCache, Dimension, DraftAttachmentTables, DraftAttachmentTarget, Error,
+    ExecutorSizing, ExecutorTarget, GrNativeProfile, LayerId, ModelBinding, MoeWeightCache, OriginalDraftSession,
+    OriginalMtpFullAssembly, OriginalMtpFullOwner, OriginalMtpLoadError, OriginalPromptEmbedding,
+    OriginalPromptExecutor, PleBf16Mode, PromptWeights, QsaNativePacking, QwenSession, ResidentQsaLayer,
+    ResidentQsaOwners, Result, RetainedOriginalMtpWeights, RtMtpLoad, driver_error,
+};
 use leleka_cuda_driver::{GdnPromptOptions, NativeBatchWorkspace};
 
 impl<'ctx> OriginalPromptExecutor<'ctx> {

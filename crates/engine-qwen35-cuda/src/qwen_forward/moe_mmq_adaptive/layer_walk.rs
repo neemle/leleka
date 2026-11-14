@@ -1,7 +1,10 @@
 //! The adaptive prompt layer walk over staged and resident experts (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ChunkFfnRow, Context, DeviceBuffer, Error, LayerId, ModelBinding, MoeExpertSelection, MoeMatrixRole,
+    MoeWeightCache, OriginalMmqLayer, Pair, QwenChunkTxn, Result, SlotPacks, Stage, binding_error, mmq_error,
+    original_dual_layout,
+};
 
 /// Fixed metadata, independent of route frequency: which experts are resident and which miss.
 pub(super) struct Classified {

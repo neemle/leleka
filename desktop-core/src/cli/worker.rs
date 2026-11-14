@@ -9,7 +9,7 @@ const USAGE: &str =
 
 pub(crate) async fn run(args: &[String]) -> Result<(), Failure> {
     let (address, env, action, rest) = split_options(args)?;
-    let token = std::env::var(env).map_err(|_| "missing node credential")?;
+    let token = super::node_credential(env)?;
     let mut client = node::connect(address.parse()?).await?;
     let value = run_worker_action(&mut client, &token, action, rest).await?;
     println!("{}", serde_json::to_string(&value)?);

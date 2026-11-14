@@ -1,8 +1,7 @@
 //! The staging step of the GPU miss queue of one adaptive packet wave.
 
 use super::packet_wave::{GpuWave, PacketWave};
-#[allow(unused_imports)]
-use super::*;
+use super::{Error, MoeWeightCache, Result, Stage, binding_error};
 
 impl PacketWave<'_, '_> {
     /// Stage the next GPU misses into the free ephemeral slots of the queue.

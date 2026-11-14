@@ -1,8 +1,11 @@
 //! Methods of `GdnChunkDevice`: `new`, `empty`, `copy_history`, `take_prior_owners` and 16 more.
 //! Split out of `gdn_chunk_device_methods` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, CHUNK_DEVICE_CHARGE, Cell, ChunkEdge, Context, DenseWeightCache, DeviceBuffer, Error,
+    GdnChunkDevice, GdnChunkMicro, GdnChunkRow, GdnChunkStart, GdnRowQueue, HISTORY_ELEMENTS, ModelBinding, Rc, Result,
+    STATE_ELEMENTS, driver_error, micro_rows, mirror_reuse_enabled, preflight_budget, upload, validate_values,
+};
 
 impl<'ctx> GdnChunkDevice<'ctx> {
     pub(in crate::qwen_forward) fn new(

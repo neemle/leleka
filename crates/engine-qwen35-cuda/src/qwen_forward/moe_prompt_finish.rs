@@ -4,7 +4,10 @@ use super::super::super::moe_prefill_batch::{
     CombineInput, CombineWindow, MoeMicroProducts, MoePrefillStage, PrefillLoans,
 };
 use super::super::moe_down::ResidentPackedDown;
-use super::*;
+use super::{
+    ChunkFfnRow, Context, DeviceBuffer, DownScope, Error, ExpertReady, K, LayerId, ModelBinding, MoeWeightCache, N,
+    QwenChunkTxn, Result, Stage, TokenLayer, TransportBuffer, download_f32, driver_error,
+};
 
 pub(in crate::qwen_forward) struct NativePromptFinish<'loan, 'ctx, 'dense> {
     pub(in crate::qwen_forward) products: &'loan mut MoeMicroProducts<'ctx>,

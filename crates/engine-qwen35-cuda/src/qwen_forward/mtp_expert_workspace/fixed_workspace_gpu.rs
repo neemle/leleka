@@ -1,7 +1,15 @@
 //! GPU proof of the fixed-ABI draft MoE workspace (moved out of mtp_expert_workspace.rs; test builds only).
 
 use super::super::mtp_expert_transport::{ExpertWeights, FixedReference, SelectedRoute, fixed_reference};
-use super::*;
+use super::{
+    ALLOCATED_BYTES, BindingIdentity, CHARGES, Cell, Context, DEVICE_PEAK, DenseFormat, DeviceBuffer, Error,
+    ExpertInputs, FF, FixedBuffers, K, ModelBinding, MtpFrame, N, ProjectionKind, ProjectionSpec, QwenSession, Rc,
+    Result, Role, Slot, Transport, at, compose, compose_inner, download, moe_driver_error, role, shared,
+};
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::ObservedOutput;
+#[cfg(test)]
+use super::Observations;
 use leleka_cuda_driver::Driver;
 const BANK_BYTES: usize = 707_788_800;
 const BLOB_BYTES: usize = 1_382_400;

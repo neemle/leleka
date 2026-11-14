@@ -1,7 +1,9 @@
 //! The phases of the retained MTP expert transport proof (one body per phase, STRA-338).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BLOB_BYTES, Cell, Context, DEVICE_PEAK, DeviceBuffer, Error, ExpertWeights, Fixture, IDS, K, N, ROUTE, Rc, Result,
+    SelectedRoute, bytes, compose, original, refusal, unchanged,
+};
 
 /// One context, the shared failure bit, the refusal counter and the resident charge every phase works against.
 pub(super) struct Env<'c> {

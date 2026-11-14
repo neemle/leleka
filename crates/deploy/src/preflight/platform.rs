@@ -1,6 +1,6 @@
 //! The platform check: the CUDA runtime runs on Linux x86_64 (or WSL2) and on Windows x86_64 only.
 
-use super::*;
+use super::{Check, Facts, Level, check, pass};
 
 /// Pushes the platform check; `false` when nothing else can be judged on this OS.
 pub(super) fn check_platform(facts: &Facts, checks: &mut Vec<Check>) -> bool {

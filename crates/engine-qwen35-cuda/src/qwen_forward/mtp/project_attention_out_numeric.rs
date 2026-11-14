@@ -1,8 +1,10 @@
 //! Functions: `project_gated`, `project_attention_out_numeric`.
 //! Split out of `mtp` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, DenseFormat, DeviceBuffer, Error, ProjectionKind, ProjectionSpec, Result, allocate, download,
+    driver_error, preflight,
+};
 
 const ROWS: usize = 2560;
 const COLUMNS: usize = 6144;

@@ -1,8 +1,10 @@
 //! The one fill path of the main weight cache: lookup, miss admission, weight construction and publication. The three
 //! public entries differ only in how room is made and how a dual weight is built from the bytes.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CachedMoeMatrix, DeviceRef, EncodedWeight, Entry, Error, MmqFormat, MmqWeights, MoeWeightCache,
+    MoeWeightDescriptor, PreparedUpdates, Result, driver_error,
+};
 
 /// How a miss makes room: plain eviction, or eviction that never takes a descriptor the caller still lends.
 #[derive(Clone, Copy)]

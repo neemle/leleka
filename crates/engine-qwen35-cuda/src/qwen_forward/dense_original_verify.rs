@@ -5,7 +5,10 @@
 //! prefill cannot disagree about a weight, and a held assembly keeps them alive without borrowing the cache.
 //! Native MMVQ projections are `original_verify_projections`; router and shared experts live in the MoE cache
 //! (`cache_original_verify`).
-use super::*;
+use super::{
+    BoundLayerKind, DenseWeightCache, DeviceRef, Error, GrResident, GrRole, ModelBinding, QsaMatrixKind, QsaMatrixRole,
+    Rc, Result, driver_error,
+};
 use leleka_cuda_driver::{
     HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalVerifyGeometry, OriginalVerifyGrBinding,
     OriginalVerifyQsaBinding, OriginalVerifyQsaLayerWeights, PleBuffers, PleKeyBuffer,

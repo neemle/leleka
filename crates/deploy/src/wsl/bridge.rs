@@ -1,6 +1,9 @@
 //! .wslconfig parsing and the WSL bridge process.
 
-use super::*;
+use super::{
+    Bridge, BridgeState, Distro, FIND_LELEKA, GIB, Path, PathBuf, WslConfig, decode_console_text, parse_distro_list,
+    parse_size,
+};
 
 /// The `[wsl2]` section of `%UserProfile%\.wslconfig`.
 pub fn parse_wslconfig(text: &str) -> WslConfig {

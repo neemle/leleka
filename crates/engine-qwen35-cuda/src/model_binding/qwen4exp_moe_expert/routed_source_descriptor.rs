@@ -1,8 +1,11 @@
 //! Methods of `MoeRoutedSourceScope`: `validate_binding`, `descriptor`, `block`, `bank_span` and 2 more.
 //! Methods of `ModelBinding`: `with_moe_routed_source`, `check_members_select`, `open_routed_source`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, E, EXPERTS, FF, InputResult, LayerRole, Matrix, ModelBinding, MoeExpertBlock, MoeExpertSelection,
+    MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor, N, SELECTED, descriptor,
+    encoded_finite, index,
+};
 
 /// The model metadata the native MoE path was written for.
 pub(super) fn check_moe_metadata(artifact: &leleka_model_format::qwen4exp::Qwen4ExpArtifact) -> InputResult<()> {

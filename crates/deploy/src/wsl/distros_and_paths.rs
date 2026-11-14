@@ -1,6 +1,6 @@
 //! WSL console text, the distribution list and the translation of paths and arguments.
 
-use super::*;
+use super::{Distro, FOREIGN_DISTROS, Forwarded, GIB, PATH_FLAGS};
 
 // ---------------------------------------------------------------------------------------------------------------
 // wsl.exe text

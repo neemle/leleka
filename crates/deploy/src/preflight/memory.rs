@@ -1,6 +1,6 @@
 //! The RAM check: the total, the available memory and the cgroup limit against what the profile needs to start.
 
-use super::*;
+use super::{Check, Facts, GIB, KarSource, Level, Needs, Profile, check, gib};
 
 pub(super) fn check_ram(facts: &Facts, profile: &Profile, needs: &Needs, checks: &mut Vec<Check>) {
     let ram = &facts.memory;

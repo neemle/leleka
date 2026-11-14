@@ -149,8 +149,8 @@ pub(crate) struct CommittedRound<V, A> {
 #[cfg(test)]
 mod tests;
 
-mod finish_parts;
-use finish_parts::{RoundFacts, combine_round};
+mod finish_round_steps;
+use finish_round_steps::{RoundFacts, combine_round};
 mod trace_enabled;
 #[allow(unused_imports)]
 pub(crate) use trace_enabled::stats_enabled;

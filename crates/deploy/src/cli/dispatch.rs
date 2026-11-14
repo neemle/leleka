@@ -1,6 +1,9 @@
 //! The command line parser: picks the command and hands the rest to it.
 
-use super::*;
+use super::{
+    Command, Environment, PathBuf, ServiceAction, logs_command, number, parse_flags, reconfigure_command,
+    report_command, text, up_options,
+};
 
 pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
     let Some((command, rest)) = args.split_first() else {

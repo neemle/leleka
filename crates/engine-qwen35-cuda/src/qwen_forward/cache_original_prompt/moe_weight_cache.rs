@@ -1,8 +1,11 @@
 //! Methods of `MoeWeightCache`: `new_original_prompt_arena`, `retained_bank_mapping`, `arena_workspace`, `attach_are...
 //! Functions: `arena_driver_error`, `shared_descriptors`, `shared_bytes`. Defines `ArenaPlan`, `ExpertBankMapping`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Context, Error, LayerId, MmqRoutingPolicy, MmqWorkspace, ModelBinding, MoeExpertSelection, MoeExpertWeights,
+    MoeMatrixRole, MoeWeightCache, MoeWeightDescriptor, Rc, ResidentExpertBankSpan, Result, binding_error,
+    driver_error,
+};
 
 /// The prefill layout options of the arena and the validated u32 capacity carved from them.
 struct ArenaPlan {

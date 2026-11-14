@@ -1,6 +1,6 @@
 //! The state of one plan step and the constructor of a step.
 
-use super::*;
+use super::{Step, StepState};
 
 impl StepState {
     pub fn tag(&self) -> &'static str {

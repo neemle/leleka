@@ -1,8 +1,9 @@
 //! Methods of `DenseKv`: `empty`, `append`, `ring_validate`, `ring_same` and 6 more. Functions: `validate_half`.
 //! Split out of `state` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, Cell, CellPair, DenseKv, Error, HALF_ROW, HalfWindow, MtpFrame, Rc, Result, WINDOW, Weak, reserve,
+};
 
 impl DenseKv {
     pub(super) fn empty(binding: BindingIdentity, owner: Rc<Cell<u64>>) -> Self {

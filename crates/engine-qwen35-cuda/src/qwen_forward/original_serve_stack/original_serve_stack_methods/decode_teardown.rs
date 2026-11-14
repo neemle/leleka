@@ -1,7 +1,7 @@
 //! The end of a decode phase: close the assembly and take the QSA owners back, or - with `LELEKA_DECODE_GRAPH_REUSE`
 //! and a request that ended cleanly - park it, lend the owners home and keep it for the next request (ledger row Q7).
 
-use super::decode_parts::{QsaOwnerHome, QsaOwners, adopt_disassembled, release_mtp};
+use super::decode_phase_steps::{QsaOwnerHome, QsaOwners, adopt_disassembled, release_mtp};
 use super::{
     Context, DecodeGraphKey, DecodeResources, Ended, Error, GraphReuse, ModelBinding, MoeWeightCache,
     OriginalPromptExecutor, ServeFailure, disassemble, failure, operator_line, profile, vram_note,

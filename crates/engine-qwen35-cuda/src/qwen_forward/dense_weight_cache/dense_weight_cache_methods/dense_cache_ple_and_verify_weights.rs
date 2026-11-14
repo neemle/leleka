@@ -1,8 +1,12 @@
 //! Methods of `DenseWeightCache`: `ple`, `ple_key`, `ple_value`, `ple_value_tile` and 16 more.
 //! Functions: `gdn_native_type`, `qsa_native_type`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BoundLayerKind, Context, DenseWeightCache, DeviceBuffer, DeviceRef, Error, GdnMatrixKind, GdnMatrixRole,
+    GdnResident, ModelBinding, OriginalVerifyGdnProjections, OriginalVerifyGdnWeights, OriginalVerifyGeometry,
+    OriginalVerifyNativeMatrix, OriginalVerifyProjBinding, OriginalVerifyQsaProjections, PleResident, QsaMatrixKind,
+    QsaMatrixRole, QsaResident, Rc, Result, binding_error, driver_error,
+};
 
 impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super::super) fn ple(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<&PleResident> {

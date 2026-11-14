@@ -1,6 +1,6 @@
 //! The WSL2 file system check: the model volume must not sit on a Windows or network mount.
 
-use super::*;
+use super::{Check, Facts, Level, check, is_slow_foreign_fs, pass};
 
 pub(super) fn check_wsl_filesystem(facts: &Facts, checks: &mut Vec<Check>) {
     if !facts.wsl {

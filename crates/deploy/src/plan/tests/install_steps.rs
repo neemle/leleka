@@ -1,6 +1,9 @@
 //! Which steps a fresh, finished, blocked or re-verified deployment plans, and with what command.
 
-use super::*;
+use super::{
+    Context, ExpertProfileState, FsState, Mode, Step, StepState, UnitScopeTag, context, options, plan_steps,
+    render_plan, state_of,
+};
 
 /// The steps a fresh server plans: every one of them but the preflight.
 const EVERY_STEP: [&str; 11] = [

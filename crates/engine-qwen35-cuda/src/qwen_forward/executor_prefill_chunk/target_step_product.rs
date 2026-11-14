@@ -1,8 +1,7 @@
 //! Methods of `TargetStepProduct`: `from_chunk_commit`. Functions: `chunk_diagnostic`.
 //! Split out of `prefill_chunk` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{Result, TargetStepProduct};
 
 impl TargetStepProduct {
     // Only the already checked joint chunk publisher supplies this owned

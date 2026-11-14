@@ -1,8 +1,11 @@
 //! Functions: `block_geometry`, `fill_block`, `encoded`, `exact` and 9 more.
 //! Split out of `moe_activation_reuse_gpu` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Cell, Context, DenseFormat, DeviceBuffer, DriverError, FF, MatrixDims, MoeMatrixKind, N, ProjectionKind,
+    ProjectionSpec, Result, RoutedFormat, download_f32, driver_error, finish_cached_mlp, launch_projection,
+    project_retained_gate_up, upload_bytes, upload_f32,
+};
 
 // Elements per block and bytes per block of a fixture format.
 fn block_geometry(kind: MoeMatrixKind) -> (usize, usize) {

@@ -1,7 +1,7 @@
 //! Original generate.cpp4291/5529 penalty storage. One model-lifetime device
 //! allocation and one T*h upload per penalized window; disabled penalties lend
 //! no buffer. Token history is input data, never numerical/commit authority.
-use super::*;
+use super::{BindingIdentity, Context, Error, ModelBinding, NativeHeadSampling, Result, driver};
 use crate::qwen_forward::session::{QwenSession, TargetStepOrigin};
 use crate::qwen_forward::token_memo::PrefixMemo;
 use leleka_cuda_driver::{DeviceBuffer, SamplerParams, SamplerPath};

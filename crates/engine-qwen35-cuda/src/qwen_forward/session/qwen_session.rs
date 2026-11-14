@@ -1,8 +1,10 @@
 //! Methods of `QwenSession`: `note_mtp_failure`, `finish_mtp_device`, `new`, `for_binding` and 11 more.
 //! Functions: `layers_of_kind`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BindingIdentity, BoundLayerKind, Context, Error, GdnOwner, ModelBinding, PleOwner, Position, QsaOwner, QwenSession,
+    QwenStepTxn, Rc, Result, STATE_CAPACITY, Stage, TokenId,
+};
 
 /// Which of the bound layers (by position) are of `kind`.
 fn layers_of_kind<const N: usize>(binding: &ModelBinding, kind: BoundLayerKind) -> [bool; N] {

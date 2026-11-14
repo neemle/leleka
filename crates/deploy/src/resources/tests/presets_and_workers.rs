@@ -1,6 +1,9 @@
 //! Presets, the prompt chunk and the worker count that a host and a preset allow.
 
-use super::*;
+use super::{
+    BTreeMap, CPU_WORKERS_ENV, GIB, MIB, Preset, apply, compute, gpu, host, laptop, prefill_capacity_for_budget,
+    server, server_plan,
+};
 
 #[test]
 fn the_prompt_chunk_follows_what_the_gpu_budget_can_lend() {

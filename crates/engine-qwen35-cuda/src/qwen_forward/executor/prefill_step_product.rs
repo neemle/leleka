@@ -1,8 +1,10 @@
 //! Methods of `PrefillStepProduct`: `mtp_source`.
 //! Methods of `TargetStepProduct`: `test_prefix_residual`, `mtp_source`, `predicted`, `position` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Error, ForwardPhase, ModelBinding, Position, PrefillStepProduct, QwenSession, Result, TargetStepOrigin,
+    TargetStepProduct, TokenId,
+};
 
 impl PrefillStepProduct {
     pub(in super::super) fn mtp_source<'a>(

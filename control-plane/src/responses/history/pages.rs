@@ -1,6 +1,6 @@
 //! Paging a stored response's input items: where a page starts and how one stored item is projected for the client.
 
-use super::*;
+use super::{StoredResponse, Value, json};
 
 impl StoredResponse {
     /// The position of the first item of the page: after the cursor `after` in the requested order.

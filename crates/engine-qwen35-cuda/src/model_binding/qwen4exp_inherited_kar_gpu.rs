@@ -1,6 +1,12 @@
 //! New real Linux seal/FD gate; tiny metadata fixture, no CUDA/model capability.
 #![cfg(target_os = "linux")]
-use super::*;
+use super::{
+    BindingIdentity, File, InheritedKarArchive, InputBindingError, InputResult, KarError, KarPlePartProvenance,
+    KarPleProfile, KarPleProfileSpec, PINNED_ARCHIVE_BYTES, PLE_ROWS, PROVENANCE_DIGEST, Path, PathBuf, RefCell,
+    VerifiedKarPleArtifact,
+};
+#[cfg(target_os = "linux")]
+use super::{open_sealed_archive_fd, verify_open_provenance};
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, fcntl_get_seals, memfd_create};
 use std::{
     fs::{self, DirBuilder, OpenOptions},
