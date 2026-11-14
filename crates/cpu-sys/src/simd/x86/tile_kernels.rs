@@ -1,7 +1,11 @@
 //! Tile kernels over several rows and activations at once, and the multi-activation reduction.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m256, __m256i, _mm_set1_epi8, _mm256_add_ps, _mm256_cvtepi32_ps, _mm256_dpbusd_avx_epi32, _mm256_fmadd_ps,
+    _mm256_loadu_ps, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_mul_ps, _mm256_set1_epi8,
+    _mm256_set1_epi16, _mm256_set1_ps, _mm256_setzero_ps, _mm256_setzero_si256, _mm256_sign_epi8, _mm256_xor_si256,
+    ActRef, MXFP4_BYTES, Q8_0_BYTES, e8m0_half, half_to_f32, hsum_ps, mx_table_biased, mx_values, mxfp4_tile_avx2,
+};
 
 /// MXFP4 rows against activations, AVX-VNNI with unsigned weights.
 #[inline]

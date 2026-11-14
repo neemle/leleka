@@ -1,8 +1,10 @@
 //! Running the parity bench: the synthetic and layer modes, the formats, `unbound_main` and `run`.
 //! Apart from `numerical` and `float_reference`, which hold the references the run compares to.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    CString, FF, H, NativeFormat, ParityGpu, USAGE, bench, c_int, check_bf16, check_blob, check_q5_one, gpu, model,
+    native_fmt, numerical, printf, setenv, setvbuf, stdout, type_of,
+};
 
 /// # Safety
 /// Call ONLY at process entry before any thread or native CPU dispatch exists:

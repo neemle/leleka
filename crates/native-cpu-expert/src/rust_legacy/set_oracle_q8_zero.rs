@@ -1,8 +1,18 @@
 //! Methods of `PlanarActivation`: `quantize`, `quantize_oracle`, `quantize_native`.
 //! Implements `Default for PlanarActivation`, `Default for PlanarScratch`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __cpuid, __cpuid_count, __m256, __m256i, __m512, _mm_add_epi32, _mm_cvtsi128_si32, _mm_hadd_epi32, _mm_loadl_epi64,
+    _mm_loadu_si128, _mm_maskz_loadu_epi16, _mm256_and_si256, _mm256_castsi256_si128, _mm256_cvtepi32_ps,
+    _mm256_cvtepu16_epi64, _mm256_cvtph_ps, _mm256_dpbusd_epi32, _mm256_extracti128_si256, _mm256_fmadd_ps,
+    _mm256_loadu_si256, _mm256_multishift_epi64_epi8, _mm256_set1_epi8, _mm256_set1_epi64x, _mm256_set1_ps,
+    _mm256_setzero_ps, _mm256_setzero_si256, _mm512_add_epi32, _mm512_and_si512, _mm512_castps256_ps512,
+    _mm512_cvtepi32_ps, _mm512_cvtepu16_epi64, _mm512_dpbusd_epi32, _mm512_fmadd_ps, _mm512_loadu_si512,
+    _mm512_maskz_loadu_ps, _mm512_maskz_mov_ps, _mm512_mul_ps, _mm512_multishift_epi64_epi8, _mm512_permutexvar_ps,
+    _mm512_reduce_add_ps, _mm512_set1_epi8, _mm512_set1_epi32, _mm512_set1_epi64, _mm512_setr_epi32, _mm512_setzero_ps,
+    _mm512_setzero_si512, _xgetbv, ActQ, Error, FF, H, MAX_ROWS, ORACLE, OnceLock, Ordering, PlanarActivation,
+    PlanarScratch, Result, SingleScratch, hsum_original,
+};
 
 pub fn set_oracle_q8_zero(enabled: bool) {
     ORACLE.store(enabled, Ordering::Relaxed);

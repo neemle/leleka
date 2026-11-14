@@ -1,7 +1,9 @@
 //! The portable scalar reference kernels.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    KernelError, MXFP4_BLOCK_BYTES, Q8_0_BLOCK_BYTES, Q8rRef, check_i4, check_i8, check_multi, check_mx, check_mx_out,
+    check_q8, check_q8r, check_quantize, simd,
+};
 
 // ---------------------------------------------------------------------- portable level ----------
 

@@ -1,8 +1,10 @@
 //! Methods of `Case`: `new`, `gate_up`, `down`.
 //! Functions: `quantize_acts`, `cpu_blob`, `iq_gate_up`, `time_ggml_gu` and 15 more. Defines `Fail`, `Case`, `KqCase`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    FF, H, Instant, Kind, NT, NativeActivation, NativeFormat, bench, bits, c_int, cpu, dot, elapsed, ggml_rows,
+    iq4nl_hq, name, numerical, outputs, printf, refs, rel, zeros,
+};
 use std::ffi::CStr;
 
 type Fail<T> = std::result::Result<T, String>;

@@ -1,8 +1,11 @@
 //! Functions: `stream_buffer_bytes`, `stream_buffer_bytes`, `with_test_stream_buffer`.
 //! Split out of `gguf` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, BufRead, BufReader, Digest, Error, File, HashSet, Path, Read, STREAM_BUFFER_BYTES, Seek, SeekFrom, Sha256,
+};
+#[cfg(test)]
+use super::STREAM_BUFFER_TEST_OVERRIDE;
 
 // Production always uses `STREAM_BUFFER_BYTES`. Tests may shrink the span
 // stream buffer on their own thread to exercise multi-chunk behaviour with

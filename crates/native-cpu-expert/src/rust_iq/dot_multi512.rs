@@ -2,8 +2,16 @@
 //! generic dots.
 //! Apart from `iq4nl_n` and `u16`, which hold other widths of the same kernels.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m128i, __m256i, __m512i, _mm_and_si128, _mm_loadu_si128, _mm_set1_epi8, _mm_shuffle_epi8, _mm_srli_epi16,
+    _mm256_add_epi32, _mm256_castsi128_si256, _mm256_cvtepi32_ps, _mm256_fmadd_ps, _mm256_inserti128_si256,
+    _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_set1_epi16, _mm256_set1_ps, _mm256_setzero_ps,
+    _mm256_setzero_si256, _mm256_sign_epi8, _mm512_add_epi32, _mm512_castsi256_si512, _mm512_cvtepi32_ps,
+    _mm512_cvtepu8_epi32, _mm512_fmadd_ps, _mm512_i32gather_epi32, _mm512_inserti64x4, _mm512_loadu_si512,
+    _mm512_madd_epi16, _mm512_maddubs_epi16, _mm512_mask_add_epi32, _mm512_mask_sub_epi8, _mm512_reduce_add_ps,
+    _mm512_set1_epi32, _mm512_set1_ps, _mm512_setzero_ps, _mm512_setzero_si512, IQ3S_GRID, IQ3XXS_GRID, KVALUES_IQ4NL,
+    Q8K, Q8Zero, decode, decoded, factor, format_bytes, half, hsum_ggml, iq3_half, iq4nl_n, prefetch, signs32, u16,
+};
 
 /// IQ3 formats (`iq3_multi_fast`): both halves' grid words straight into the 512-bit register, lane order = `decode`'s
 /// byte order. Returns the grid bytes, the 16-bit scales and the sign mask of sub-block `j`.

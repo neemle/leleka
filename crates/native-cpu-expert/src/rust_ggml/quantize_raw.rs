@@ -1,8 +1,7 @@
 //! Functions: `raw_align`, `quantize_half_raw`, `quantize_raw`, `dot_raw_zero` and 2 more.
 //! Split out of `rust_ggml` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActKind, Kind, Q8K, Q8One, Q8Zero, bf16_bits, float_dot, iq4nl_dot, q1_dot, q2_generic, to_half};
 
 /// Alignment the encoded activation of `kind` is reinterpreted with (F32: bytes, K: `Q8K`, others: `u16`/`Q8*`).
 fn raw_align(kind: Kind) -> usize {

@@ -564,8 +564,18 @@ class Plan:
         return {p for p, _ in mod.anon}
 
     def _own_names(self, mod):
-        items, uses, _ = mod.parsed()
-        return set(items) | {n for n, _, _ in uses} | set(mod.children)
+        """Names the module declares, imports by name, or takes from its own globs other than `use super::*`."""
+        items, uses, globs = mod.parsed()
+        names = set(items) | {n for n, _, _ in uses} | set(mod.children)
+        for path, _ in globs:
+            if path == ["super"]:
+                continue
+            target = self.crate.resolve_module(mod, path)
+            if target is not None:
+                inner = self.crate.names(target, self.crate.is_ancestor(target, mod))
+                if inner is not OPAQUE:
+                    names |= set(inner)
+        return names
 
     def apply(self, files, needs):
         done = []

@@ -1,8 +1,13 @@
 //! Functions: `u16`, `u32`, `format_bytes`, `factor` and 17 more.
 //! Split out of `rust_iq` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m256i, _mm_loadl_epi64, _mm256_add_epi32, _mm256_and_si256, _mm256_cvtepi32_ps, _mm256_cvtepu8_epi32,
+    _mm256_fmadd_ps, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_or_si256, _mm256_set1_epi32,
+    _mm256_set1_ps, _mm256_setr_epi32, _mm256_setzero_ps, _mm256_setzero_si256, _mm256_sign_epi8, _mm256_slli_epi32,
+    _mm256_srlv_epi32, _mm256_storeu_si256, IQ2S_GRID, IQ2XS_GRID, IQ2XXS_GRID, IQ3S_GRID, IQ3XXS_GRID, KSIGNS_IQ2XS,
+    KVALUES_IQ4NL, Q8K, dot_multi512_impl, half, hsum_original, prefetch, signs32,
+};
 
 // Bounds: `row` is walked with chunks_exact/checked slicing and every activation block is safe-indexed (`y[i]`), so
 // a short operand panics instead of reading past it. The raw loads are 32/64 bytes at 64*j+32*h (j<4,h<2) of a

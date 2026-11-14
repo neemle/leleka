@@ -159,7 +159,7 @@ def statements(stripped):
 ITEM_RE = re.compile(
     r"^(pub(?:\s*\([^)]*\))?\s+)?"
     r"(?:(?:unsafe|async|const|default)\s+|extern\s*(?:\"\"\s*)?)*"
-    rf"(fn|struct|enum|trait|union|type|const|static|mod)\s+({IDENT})"
+    rf"(fn|struct|enum|trait|union|type|const|static|mod)\s+(?:mut\s+)?({IDENT})"
 )
 
 
@@ -275,7 +275,7 @@ class Module:
                 continue
             if re.match(r"(?:unsafe\s+)?extern\s*(?:\"\"\s*)?\{", head):
                 for vis, kind, name in re.findall(
-                    rf"(pub(?:\s*\([^)]*\))?\s+)?(?:safe\s+|unsafe\s+)?(fn|static)\s+({IDENT})", head
+                    rf"(pub(?:\s*\([^)]*\))?\s+)?(?:safe\s+|unsafe\s+)?(fn|static)\s+(?:mut\s+)?({IDENT})", head
                 ):
                     items[name.removeprefix("r#")] = (bool(vis), kind)
                     mark(name.removeprefix("r#"), attrs)

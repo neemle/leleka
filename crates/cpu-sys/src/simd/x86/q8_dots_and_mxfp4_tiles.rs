@@ -1,7 +1,12 @@
 //! Q8_0 times Q8_0 dot products, the q8r4 MXFP4 dot and the AVX2 MXFP4 tile.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m128i, __m256i, _mm_loadu_si128, _mm_set1_epi8, _mm_xor_si128, _mm256_add_ps, _mm256_cvtepi32_ps,
+    _mm256_dpbusd_avx_epi32, _mm256_fmadd_ps, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16,
+    _mm256_set_m128i, _mm256_set1_epi16, _mm256_set1_ps, _mm256_setzero_ps, _mm256_setzero_si256, _mm256_sign_epi8,
+    ActRef, KVALUES_MXFP4, MXFP4_BYTES, Q8_0_BYTES, block_p32_vnni, e8m0_half, half_to_f32, hsum_epi32, hsum_ps,
+    mx_table, mx_values, mxfp4_scaled_fma,
+};
 
 #[target_feature(enable = "avx2,fma,avxvnni")]
 pub unsafe fn dot_mxfp4_q8r4_avxvnni(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {

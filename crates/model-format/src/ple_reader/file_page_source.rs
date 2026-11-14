@@ -1,8 +1,10 @@
 //! Methods of `PleReaderConfig`: `new`. Methods of `ReaderStats`: `percentile`.
 //! Implements `PageSource for File`, `Display for PleError` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    AlignedBuf, Arc, Condvar, Duration, EMPTY, File, HashMap, Instant, JoinHandle, Mutex, MutexGuard, PAGE, PageSource,
+    PlannedRead, PleError, PleReaderConfig, ROW_BYTES, ReaderStats, RowCache, State, Use, VecDeque, WAYS, fmt, io,
+};
 
 impl PageSource for File {
     fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {

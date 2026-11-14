@@ -1,7 +1,8 @@
 //! Prepared activations and the tile kernels that take several rows and activations at once.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActRef, BLOCK_ELEMS, KernelError, MXFP4_BLOCK_BYTES, Q8_0_BLOCK_BYTES, check_tile, simd};
+#[cfg(target_arch="x86_64")]
+use super::{avx2_available, avxvnni_available};
 
 /// Largest number of rows or activations in one tile.
 pub const TILE_MAX: usize = 4;

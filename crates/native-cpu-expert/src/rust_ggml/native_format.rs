@@ -1,8 +1,13 @@
 //! Methods of `NativeFormat`: `offsets`, `new`, `validate`.
 //! Functions: `iq4nl_dot`, `dot_zero`, `dot_k`, `dot` and 8 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m256, _mm_loadu_si128, _mm256_add_ps, _mm256_castsi256_ps, _mm256_cvtepi32_ps, _mm256_cvtepu16_epi32,
+    _mm256_cvtph_ps, _mm256_fmadd_ps, _mm256_loadu_ps, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16,
+    _mm256_mul_ps, _mm256_set1_epi8, _mm256_set1_epi16, _mm256_set1_ps, _mm256_setzero_ps, _mm256_slli_epi32,
+    _mm256_sub_epi8, _mm256_xor_si256, Activation, Error, Kind, NativeFormat, Q8K, Q8Zero, Result, Storage, half,
+    hsum_ggml, hsum_original,
+};
 
 impl NativeFormat {
     /// Byte offsets of the up matrix, the down matrix and the whole blob for the given row sizes.

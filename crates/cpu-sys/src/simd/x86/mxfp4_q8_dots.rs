@@ -1,7 +1,10 @@
 //! MXFP4 times Q8_0 dot products and their per-block integer sums (AVX2 and AVX-VNNI).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m256, __m256i, _mm_set1_epi8, _mm256_add_ps, _mm256_cvtepi32_ps, _mm256_dpbusd_avx_epi32, _mm256_fmadd_ps,
+    _mm256_loadu_si256, _mm256_set1_epi16, _mm256_set1_ps, _mm256_setzero_ps, _mm256_setzero_si256, _mm256_sign_epi8,
+    MXFP4_BYTES, Q8_0_BYTES, block_p32_avx2, e8m0_half, half_to_f32, hsum_epi32, hsum_ps, mx_table, mx_values,
+};
 
 #[inline]
 #[target_feature(enable = "avx2,avxvnni")]

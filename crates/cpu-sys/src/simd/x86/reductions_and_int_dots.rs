@@ -1,7 +1,15 @@
 //! Horizontal sums, f16 loads, the int8 and int4 dot products and the MXFP4 lookup tables (AVX2 and AVX-VNNI).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m128i, __m256, __m256i, _MM_FROUND_TO_NEAREST_INT, _mm_abs_epi8, _mm_add_epi32, _mm_add_ps, _mm_add_ss,
+    _mm_and_si128, _mm_cvtph_ps, _mm_cvtps_ph, _mm_cvtsi32_si128, _mm_cvtsi128_si32, _mm_cvtss_f32,
+    _mm_dpbusd_avx_epi32, _mm_extract_epi16, _mm_hadd_epi32, _mm_loadu_si128, _mm_movehl_ps, _mm_set_ss, _mm_set1_epi8,
+    _mm_setzero_si128, _mm_shuffle_ps, _mm_sign_epi8, _mm_srli_epi16, _mm_sub_epi8, _mm_unpackhi_epi8,
+    _mm_unpacklo_epi8, _mm256_add_epi32, _mm256_castps256_ps128, _mm256_castsi256_si128, _mm256_extractf128_ps,
+    _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_set_m128i,
+    _mm256_set1_epi8, _mm256_set1_epi16, _mm256_setzero_si256, _mm256_shuffle_epi8, _mm256_sign_epi8, _mm256_sub_epi8,
+    KVALUES_MXFP4,
+};
 
 #[inline]
 #[target_feature(enable = "avx2")]

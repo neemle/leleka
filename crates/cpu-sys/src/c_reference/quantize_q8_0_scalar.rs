@@ -1,8 +1,9 @@
 //! Functions: `quantize_q8_0_scalar`, `quantize_q8_0_avx2`, `dot_q8_0_q8_0_scalar`, `q8_0_q8_0_isums_scalar` and 10 ...
 //! Split out of `c_reference` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{KernelError, avx2_available, check_i4, check_i8, check_mx_out, check_q8, check_quantize, ffi};
+#[cfg(target_arch="x86_64")]
+use super::avxvnni_available;
 
 /// Quantize floats (a multiple of 32) to Q8_0 blocks; scale = amax / 127 as a half, quants rounded
 /// to nearest even and clamped to `[-127, 127]`. Non-finite input gives unspecified (but memory safe)

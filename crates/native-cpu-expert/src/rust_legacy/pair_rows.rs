@@ -1,8 +1,7 @@
 //! STRA-338 size4: the row-pair helpers shared by the legacy planar entry points (`gate_each`, `down_each`,
 //! `whole_single`, `gate_up_rows`, `down_rows`, `expert_quantized`).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActQ, D_CODES, D_SCALES, GU_SCALES, MAX_ROWS, PlanarActivation, row};
 
 /// The per-token `ActQ` references of `a` (unused slots point at `empty`).
 pub(super) fn act_refs<'a>(a: &'a [&PlanarActivation], empty: &'a ActQ) -> [&'a ActQ; MAX_ROWS] {

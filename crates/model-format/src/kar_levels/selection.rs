@@ -1,8 +1,11 @@
 //! Methods of `Selection`: `window_error`, `resident_prefix_bytes`, `window`, `rows` and 1 more.
 //! Methods of `GpuWindow`: `new`, `staged_source_bytes`, `scratch`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ArchiveSlot, BTreeMap, EXPERT_ROLES, GpuRows, GpuWindow, KarError, KarInspection, KarLevelSelector, KarLevelsError,
+    KernelModelError, MAX_TOKENS, RangeSource, Result, RowPlan, RowShape, SCRATCH_ALIGN, STATUS_BYTES, ScratchBudget,
+    ScratchBytes, Selection, WindowPlan, model, selection,
+};
 
 impl Selection<'_> {
     pub(super) fn window_error(&self, reason: KernelModelError) -> KarLevelsError {

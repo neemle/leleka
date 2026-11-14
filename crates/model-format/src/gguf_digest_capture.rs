@@ -1,5 +1,9 @@
 //! Opt-in transport only. The original digest/index gates still own admission.
-use super::*;
+use super::{
+    BTreeMap, BufRead, BufReader, Cursor, Digest, Error, File, HashSet, IndexRules, Path, Read, ResidentTensor, Result,
+    Seek, SeekFrom, Sha256, TensorIndex, VerifiedGgufFile, cursor, ensure_size, open_regular_file,
+    parse_artifact_digest, parse_index, read_index_file, resident, stream_file_span,
+};
 use crate::qwen4exp::ProvisionalExpertSource;
 
 pub(crate) fn open_expert_capture(

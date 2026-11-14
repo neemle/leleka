@@ -1,7 +1,8 @@
 //! Attention score and weighted-sum kernels, SwiGLU, f16 conversion and the softmax exponent sum.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{AttnShape, KernelError, ScoreSpec, check_scores, check_swiglu, check_weighted_sum, simd};
+#[cfg(target_arch="x86_64")]
+use super::avx2_available;
 
 /// Attention scores for a group of `heads` query heads that share the keys:
 /// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])` with

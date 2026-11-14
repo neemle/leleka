@@ -1,8 +1,10 @@
 //! Methods of `KarPleProfile`: `new`, `with_total_rows`, `native_shard_sha256`.
 //! Methods of `KarPleRowPacket`: `payload`, `partition`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    Digest, File, HashSet, KarError, KarPlePartProvenance, KarPleProfile, KarPleProfileSpec, KarPleRowPacket,
+    KarStartupRead, KarTrust, PLE_ROWS, Read, Seek, SeekFrom, Sha256,
+};
 
 impl KarPleProfile {
     /// Bounds validation does not authenticate the manifest's origin. Only the

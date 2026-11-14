@@ -1,7 +1,11 @@
 //! The AVX2 and AVX-VNNI dot, quantize and multi-activation kernels (x86-64 only).
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    KernelError, MXFP4_BLOCK_BYTES, Q8_0_BLOCK_BYTES, Q8rRef, check_i4, check_i8, check_multi, check_mx, check_mx_out,
+    check_q8, check_q8r, check_quantize, simd,
+};
+#[cfg(target_arch="x86_64")]
+use super::{avx2_available, avxvnni_available};
 
 /// AVX2 version of [`dot_i8i8_scalar`]. Activations must be in `[-127, 127]` to match it.
 #[cfg(target_arch = "x86_64")]

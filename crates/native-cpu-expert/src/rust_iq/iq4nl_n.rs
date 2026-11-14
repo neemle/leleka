@@ -1,8 +1,12 @@
 //! Functions: `iq4nl_values`, `iq4nl_block`, `iq4nl_alternating`, `iq4nl_n`.
 //! Split out of `rust_iq` to keep its files under the line limit.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    __m128i, __m256, __m256i, _mm_and_si128, _mm_loadu_si128, _mm_set1_epi8, _mm_shuffle_epi8, _mm_srli_epi16,
+    _mm256_add_ps, _mm256_castsi128_si256, _mm256_cvtepi32_ps, _mm256_fmadd_ps, _mm256_inserti128_si256,
+    _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_set1_epi16, _mm256_set1_ps, _mm256_setzero_ps,
+    _mm256_sign_epi8, KVALUES_IQ4NL, Q8Zero, half, hsum_ggml, hsum_original, prefetch, u16,
+};
 
 /// The 32 IQ4_NL values (signed bytes) of one 18-byte block.
 #[target_feature(enable = "avx2,fma,f16c")]

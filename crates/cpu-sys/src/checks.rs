@@ -1,7 +1,9 @@
 //! Operand length and shape checks shared by the scalar and SIMD kernels.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    ActRef, AttnShape, BLOCK_ELEMS, KernelError, MAX_DOT_LEN, MULTI_MAX, MXFP4_BLOCK_BYTES, Q8_0_BLOCK_BYTES, Q8rRef,
+    TILE_MAX,
+};
 
 pub(super) fn check_i8(w: &[i8], x: &[i8]) -> Result<(), KernelError> {
     if w.len() != x.len() {

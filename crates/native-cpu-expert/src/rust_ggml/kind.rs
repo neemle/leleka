@@ -1,8 +1,7 @@
 //! Methods of `Kind`: `from_original`, `original_id`, `block`, `row_bytes` and 3 more. Methods of `ActKind`: `bytes`.
 //! Functions: `alloc`, `store_f16`, `bf16_bits`, `store_bf16` and 1 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{ActKind, Activation, Error, Kind, Result, Storage, to_half};
 
 /// Every `Kind` in declaration order; `KIND_IDS` and `KIND_BLOCKS` are indexed by `kind as usize`.
 const KINDS: [Kind; 28] = [

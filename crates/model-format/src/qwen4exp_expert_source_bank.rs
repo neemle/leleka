@@ -1,5 +1,8 @@
 //! Optional raw encoded source retention, distinct from finite/device admission.
-use super::*;
+use super::{
+    BTreeMap, BTreeSet, BindingError, Error, LayerRole, PINNED_IDENTITIES, Qwen4ExpArtifact, ResolvedTensor,
+    TensorIndex, TensorRole, VerifiedGgufFile, expert_roles, fmt, gguf, io, plan_stream_rows, topology,
+};
 use std::{cell::Cell, mem::size_of, rc::Rc};
 #[cfg(target_os = "linux")]
 use std::{fs::File, io::Read};

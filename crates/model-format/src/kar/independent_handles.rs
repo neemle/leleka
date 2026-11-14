@@ -1,8 +1,10 @@
 //! Methods of `KarPleRowReader`: `read_rows`.
 //! Functions: `independent_handles`, `reopen_independent`, `reopen_independent`, `read_rows_parallel` and 11 more.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    COLD_SKIP, COLD_SKIP_CALLS, Digest, File, HashSet, KarError, KarPleRowPacket, KarPleRowReader, PLE_ROWS, Read,
+    Seek, SeekFrom, Sha256, VerifiedPart, WARM_ROW_NS,
+};
 
 /// `n` handles on `file` that can serve reads at the same time; the file itself when no more can be had.
 pub(super) fn independent_handles(file: &File, n: usize) -> Vec<File> {
