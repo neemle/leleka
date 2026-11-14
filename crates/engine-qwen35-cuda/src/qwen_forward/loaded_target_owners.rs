@@ -3,7 +3,7 @@ use super::{
     dense_weight_cache::DenseWeightCache, kar_ple_cache::KarPleCache, moe_weight_cache::MoeWeightCache,
     output::OutputStage, session::QwenSession,
 };
-use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::model_binding::weight_binding::ModelBinding;
 
 /// The loaded target model and every cache one on-loaded observation borrows; it exists so a phase takes one
 /// argument instead of six owners that always travel together.

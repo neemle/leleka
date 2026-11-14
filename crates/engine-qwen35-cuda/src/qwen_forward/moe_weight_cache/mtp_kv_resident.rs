@@ -4,7 +4,7 @@ use super::super::{
     mtp::{DenseKv, MtpFrame},
     qsa_index::driver_error,
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding};
 use leleka_cuda_driver::{Context, DeviceBuffer, MtpDenseKvRing};
 use std::rc::Rc;
 const RING_BYTES: usize = 128 * 1024 * 1024;

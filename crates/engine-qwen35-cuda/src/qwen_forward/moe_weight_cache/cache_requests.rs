@@ -1,5 +1,5 @@
 //! The request objects the encoded-weight cache serves: which MTP step, which shared tail, which source matrix.
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeWeightDescriptor};
+use crate::model_binding::weight_binding::{ModelBinding, MoeExpertWeights, MoeWeightDescriptor};
 use crate::qwen_forward::contract::TokenLayer;
 use crate::qwen_forward::mtp::{DenseKv, MtpFrame};
 use crate::qwen_forward::session::QwenSession;
@@ -60,7 +60,7 @@ pub(in crate::qwen_forward) struct MmqChunkRequest<'a> {
 #[derive(Clone, Copy)]
 pub(in crate::qwen_forward) struct SourceMatrix {
     pub(in crate::qwen_forward) member: usize,
-    pub(in crate::qwen_forward) role: crate::model_binding::qwen4exp_input::MoeMatrixRole,
+    pub(in crate::qwen_forward) role: crate::model_binding::weight_binding::MoeMatrixRole,
 }
 
 /// Which layer's shared weights are lent and how many transient bytes must still fit while they are lent.

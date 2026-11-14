@@ -8,7 +8,7 @@ use super::qsa_index::{QsaIndexKeyCache, QsaPrior, QsaSelectedCache};
 use super::qsa_index::{QsaInputLease, QsaInputScratch};
 use super::qsa_index::{binding_error, driver_error};
 use super::router_scratch::{RouterLease, RouterScratch};
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights, ModelBinding,
     PleMatrixRole, PleWeights, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
@@ -96,7 +96,7 @@ pub(crate) struct DenseWeightCache<'ctx> {
 mod dense_slab_policy;
 mod workspaces;
 use workspaces::Workspaces;
-mod dense_weight_cache_methods;
+mod dense_cache_ops;
 use dense_slab_policy::dense_slab_policy;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use dense_slab_policy::startup_step;

@@ -119,7 +119,7 @@ pub(super) fn open_job(
 }
 fn job_descriptors(
     source: &mut MoeRoutedSourceScope<'_, '_>,
-) -> Result<[crate::model_binding::qwen4exp_input::MoeWeightDescriptor; 3]> {
+) -> Result<[crate::model_binding::weight_binding::MoeWeightDescriptor; 3]> {
     Ok([
         source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
         source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,

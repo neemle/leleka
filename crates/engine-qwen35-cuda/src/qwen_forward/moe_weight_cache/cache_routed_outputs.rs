@@ -1,6 +1,6 @@
 //! Exact whole-output owners for the private adaptive resident producer.
 //! Storage and successful callback counts are not row or finite certificates.
-use crate::model_binding::qwen4exp_input::BindingIdentity;
+use crate::model_binding::weight_binding::BindingIdentity;
 use crate::qwen_forward::contract::{Error, Result};
 use crate::qwen_forward::qsa_index::driver_error;
 use leleka_cuda_driver::{Context, DeviceBuffer};

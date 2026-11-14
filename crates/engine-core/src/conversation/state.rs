@@ -188,11 +188,11 @@ fn alloc_payloads(c: &mut ConversationCheckpoint, ss: &SessionSpec, z: &StateSiz
 
 /// Capture the running state at `c.ids.len()` tokens into `c`'s payloads.
 /// The caller synchronises the device first.
-pub fn checkpoint_save(
+pub fn checkpoint_save<M: StateMemory + ?Sized>(
     c: &mut ConversationCheckpoint,
     ss: &SessionSpec,
     g: &ModelGeometry,
-    mem: &mut dyn StateMemory,
+    mem: &mut M,
 ) -> ConvResult<()> {
     let z = checkpoint_targets(ss, g, c.ids.len())?;
     alloc_payloads(c, ss, &z)?;
@@ -208,11 +208,11 @@ pub fn checkpoint_save(
 }
 
 /// Restore the indexer state of QSA layer `j`; the spare (moving) pooled row is reconstructed from the dead key.
-fn restore_indexer(
+fn restore_indexer<M: StateMemory + ?Sized>(
     c: &ConversationCheckpoint,
     j: usize,
     (z, g): (&StateSizes, &ModelGeometry),
-    mem: &mut dyn StateMemory,
+    mem: &mut M,
 ) -> ConvResult<()> {
     let idx = |kind| StateRegion::Idx { layer: j, kind };
     let dead = &c.dead[j * z.dead..(j + 1) * z.dead];
@@ -228,11 +228,11 @@ fn restore_indexer(
 }
 
 /// Restore a validated checkpoint; invalid input writes nothing.
-pub fn checkpoint_restore(
+pub fn checkpoint_restore<M: StateMemory + ?Sized>(
     c: &ConversationCheckpoint,
     ss: &SessionSpec,
     g: &ModelGeometry,
-    mem: &mut dyn StateMemory,
+    mem: &mut M,
 ) -> ConvResult<()> {
     checkpoint_validate(c, ss, g)?;
     let z = session_sizes(g, ss)?;

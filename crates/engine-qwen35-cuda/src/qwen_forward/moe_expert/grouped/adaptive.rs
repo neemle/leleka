@@ -6,7 +6,7 @@ use super::{
     Stage, binding_error, project_group,
 };
 mod adaptive_wave;
-use crate::model_binding::qwen4exp_input::{MoeRoutedSourceScope, MoeWeightDescriptor};
+use crate::model_binding::weight_binding::{MoeRoutedSourceScope, MoeWeightDescriptor};
 use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace, PreparedCpuMiss, runtime_error};
 pub(super) use adaptive_wave::{AdaptiveWave, WaveState};
 

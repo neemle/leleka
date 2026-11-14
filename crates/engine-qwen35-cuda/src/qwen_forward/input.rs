@@ -7,7 +7,7 @@
 use super::contract::{Dimension, Error, Position, Result, Stage, TokenId};
 use super::dense_weight_cache::{DenseWeightCache, PleResident};
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, EMBEDDING_VALUES, InputBindingError, ModelBinding, PLE_ROW_VALUES, VOCABULARY,
 };
 
@@ -52,7 +52,7 @@ pub(crate) struct InputStage;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model_binding::qwen4exp_input::{InputConstants, PLE_ROWS};
+    use crate::model_binding::weight_binding::{InputConstants, PLE_ROWS};
     #[test]
     fn head_major_gather_keeps_all_sixteen_read_ranges_in_order() {
         let rows = std::array::from_fn(|head| 1000 + 7 * head as u64);
@@ -130,7 +130,7 @@ mod tests {
 // layer one, before its GR read. Session owns the eventual atomic publication.
 use super::contract::{LayerId, TokenLayer};
 use super::gr::InjectedResidual;
-use crate::model_binding::qwen4exp_input::{GrRole, PleMatrixRole, PleWeights};
+use crate::model_binding::weight_binding::{GrRole, PleMatrixRole, PleWeights};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DeviceBuffer, Error as DriverError};
 use std::rc::Rc;
 mod ple_transport;

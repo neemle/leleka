@@ -24,6 +24,18 @@ HYPHEN = (("strata-next", "leleka-api"), ("strata-control", "leleka-control-plan
 UNDERSCORE = (("strata_control", "leleka_control_plane"), ("strata_desktop_core", "leleka_engine_host"))
 
 
+KEEP = "<!-- old-names -->"  # a line that documents the old names (the table in tech-debt.md) is left as it is
+
+
+def rename(line, name):
+    for old, to in HYPHEN:
+        line = line.replace(old, to)
+    if name.endswith((".rs", ".toml")):
+        for old, to in UNDERSCORE:
+            line = line.replace(old, to)
+    return line
+
+
 def main():
     dry = "--dry-run" in sys.argv
     root = pathlib.Path(__file__).resolve().parents[2]
@@ -38,12 +50,7 @@ def main():
             text = raw.decode("utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        new = text
-        for old, to in HYPHEN:
-            new = new.replace(old, to)
-        if name.endswith((".rs", ".toml")):
-            for old, to in UNDERSCORE:
-                new = new.replace(old, to)
+        new = "\n".join(line if KEEP in line else rename(line, name) for line in text.split("\n"))
         if new != text:
             changed += 1
             if not dry:

@@ -9,5 +9,5 @@ use super::{
     driver_error, encode_activation, greedy, selected_token, validate_weight_owner,
 };
 
-mod output_stage_load_and_logits;
+mod head_load_and_logits;
 mod output_stage_sampling_projection;

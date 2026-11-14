@@ -26,7 +26,7 @@ pub(super) struct ArmShape {
     pub(super) flags: ArmFlags,
 }
 /// 1 when `on` is set, 0 when `off` is, else -1.
-fn tri(has: &dyn Fn(&str) -> bool, on: &str, off: &str) -> i8 {
+fn tri(has: &impl Fn(&str) -> bool, on: &str, off: &str) -> i8 {
     if has(on) {
         1
     } else if has(off) {
@@ -43,7 +43,7 @@ fn tail_flag(flags: &str) -> Option<u32> {
 /// docs/upstream-port-plan.md rows 2.4 / 2.5: `kh` / `rec` / `orig` (the prompt GDN recurrence: the
 /// three-value-heads kernel, the two-barrier kernel, the sealed Original one); `wide` / `fast` (the prompt top-k) and
 /// `cluster` / `nocluster` (the decode window's top-k on a thread-block cluster) are plain on/off flags.
-fn gdn_flag(has: &dyn Fn(&str) -> bool) -> i8 {
+fn gdn_flag(has: &impl Fn(&str) -> bool) -> i8 {
     if has("kh") {
         1
     } else if has("rec") {
@@ -113,7 +113,7 @@ impl ArmFlags {
 }
 /// `mode@CAP[/BLOCK][!flag...]`: the mode may carry the arm's own prefill chunk and grid: `reply@8192` (chunk 8192,
 /// grid = chunk) or `reply@8192/2048`. A bare mode takes `default_capacity()`.
-pub(super) fn parse(arm: &str, default_capacity: &dyn Fn() -> usize) -> ArmShape {
+pub(super) fn parse(arm: &str, default_capacity: &impl Fn() -> usize) -> ArmShape {
     let Some((mode, shape)) = arm.split_once('@') else {
         let flags = ArmFlags::environment();
         return ArmShape { mode: arm.to_owned(), capacity: default_capacity(), block: 0, tiers: None, flags };

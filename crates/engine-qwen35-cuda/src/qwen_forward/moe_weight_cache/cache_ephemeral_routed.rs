@@ -1,6 +1,6 @@
 //! Two temporary, source-bound whole expert triplets. No cache-hit or row proof.
 //! Root alone supplies the scheduler/current-transaction checks and registration.
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, ModelBinding, MoeExpertBlock, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor,
 };
 use crate::qwen_forward::contract::{Error, Result, Stage};

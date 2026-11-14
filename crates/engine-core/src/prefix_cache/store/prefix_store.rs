@@ -7,7 +7,7 @@ use super::{
 };
 
 mod admit;
+mod eviction;
+mod lookup_clock;
 mod prefix_store_consider_commit;
-mod prefix_store_evict_and_budget;
-mod prefix_store_stats_and_clock;
 mod scoring;

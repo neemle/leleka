@@ -19,7 +19,7 @@ use super::{
     download_f32, driver_error, dual_routed_format, ordered_down_refusal, validate_packet_pairs,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
+use crate::model_binding::weight_binding::MoeRoutedSourceScope;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::moe_weight_cache::RoutedSourceHealth;
 

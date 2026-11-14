@@ -1,7 +1,7 @@
 //! Fresh-prefill-only authenticated tail coverage. No intermediate draft Ready.
 //! Every retired target row is authenticated; only canonical tail cells persist.
 use super::{CellPair, DenseKv, Error, MtpSession, Rc, Result, WINDOW};
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding};
 use crate::qwen_forward::{
     contract::{Dimension, Stage, TokenId},
     moe_weight_cache::MoeWeightCache,

@@ -2,7 +2,7 @@
 //! Provenance: attested generate.cpp 14cf46dc (serve adapt/apply_pending).
 use super::cache_profile::{HOST_CAP, PrefixPlan, ProfileLimits, RankedProfile};
 use super::{CachedMoeMatrix, Error, Result, WORKING_RESERVE, binding_error, driver_error};
-use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
+use crate::model_binding::weight_binding::MoeWeightDescriptor;
 
 pub(super) const LAYERS: usize = 48;
 pub(super) const EXPERTS: usize = 512;
@@ -51,7 +51,7 @@ pub(super) struct AdaptivePolicy {
 #[cfg(test)]
 mod tests;
 
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
 };
 use leleka_cuda_driver::{CompletedOwnedCopy, Context, DeviceBuffer, OwnedCopyPoll, PendingOwnedCopy};

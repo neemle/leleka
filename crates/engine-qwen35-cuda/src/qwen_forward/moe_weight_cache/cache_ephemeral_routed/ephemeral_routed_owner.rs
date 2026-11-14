@@ -9,5 +9,5 @@ use super::{
 };
 
 mod ephemeral_owner_allocation;
-mod ephemeral_owner_loans_and_drain;
+mod ephemeral_owner_lending;
 mod ephemeral_owner_stage_transfer;

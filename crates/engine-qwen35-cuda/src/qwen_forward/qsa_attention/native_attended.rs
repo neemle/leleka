@@ -63,7 +63,7 @@ impl NativeAttended<'_, '_> {
     fn validate_source_values(&self, binding: &ModelBinding, layer: LayerId) -> Result<()> {
         self.source.validate_origin(
             &binding.identity(),
-            crate::model_binding::qwen4exp_input::GrRole::Attention(layer.get()),
+            crate::model_binding::weight_binding::GrRole::Attention(layer.get()),
         )?;
         validate_values(&self.values, Q)?;
         validate_values(&self.gate, Q)
@@ -85,7 +85,7 @@ impl NativeAttended<'_, '_> {
         }
         self.source.validate_origin(
             &binding.identity(),
-            crate::model_binding::qwen4exp_input::GrRole::Attention(layer.get()),
+            crate::model_binding::weight_binding::GrRole::Attention(layer.get()),
         )?;
         validate_values(&self.values, Q)?;
         validate_values(&self.gate, Q)

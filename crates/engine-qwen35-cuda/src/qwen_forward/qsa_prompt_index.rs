@@ -12,7 +12,7 @@ use super::{
         chunk::{PreparedLayerRow, QwenChunkTxn},
     },
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights};
+use crate::model_binding::weight_binding::{BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights};
 use leleka_cuda_driver::{
     Context, DeviceBuffer, NativeBatchWorkspace, QsaChunkRows, QsaIndexPrior, QsaPromptIndexPrefix,
     QsaPromptIndexState, QsaPromptIndexWorkspace, QsaPromptSelection,

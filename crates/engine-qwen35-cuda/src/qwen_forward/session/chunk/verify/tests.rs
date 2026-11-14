@@ -154,7 +154,7 @@ fn break_authority(txn: &mut Txn<'_>, refusal: u32, layer: LayerId, position: Po
 }
 
 fn refuse_with(refusal: u32) {
-    use crate::model_binding::qwen4exp_input::BindingIdentity;
+    use crate::model_binding::weight_binding::BindingIdentity;
     let (layer, position) = (layer_of(1), row_position());
     let mut session = QwenSession::test_session(BindingIdentity::test_identity());
     let mut txn = ple_gdn_fixture(&mut session);
@@ -180,7 +180,7 @@ fn refuse_with(refusal: u32) {
 
 #[test]
 fn ple_journal_admits_only_current_layer_one_gdn_attention_phase() {
-    use crate::model_binding::qwen4exp_input::BindingIdentity;
+    use crate::model_binding::weight_binding::BindingIdentity;
     use crate::qwen_forward::input::PlePending;
     let (layer, position) = (layer_of(1), row_position());
     for refusal in 0..16 {

@@ -21,7 +21,7 @@ use super::{
     original_serve_residency::{SpanCache, Swap, choose_swaps, source_spans},
     original_serve_verifier::driver_error,
 };
-use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::model_binding::weight_binding::ModelBinding;
 use leleka_cuda_driver::OriginalExpertCache;
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use std::rc::Rc;

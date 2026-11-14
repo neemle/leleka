@@ -1,7 +1,7 @@
 //! Actor-owned immutable encoded weights. Recurrence/checkpoints never own this cache.
 use super::contract::{Error, Result};
 use super::qsa_index::{binding_error, driver_error};
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole, MoeWeightDescriptor, MtpKind,
     MtpRole,
 };
@@ -358,7 +358,7 @@ use validate_ranked_profile::original_mmq_triplet;
 pub(super) use validate_ranked_profile::room_fits;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use validate_ranked_profile::validate_ranked_profile;
+mod moe_cache_ops;
 mod moe_cache_routed_owners;
-mod moe_weight_cache_methods;
 mod routed_source_health;
 mod routed_workspace_owner;

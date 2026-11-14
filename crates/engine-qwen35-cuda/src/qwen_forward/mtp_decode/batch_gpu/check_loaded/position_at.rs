@@ -18,8 +18,8 @@ pub(super) fn admit_binding(binding: &ModelBinding) {
     assert!(ROW_CAP.checked_mul(10).unwrap() + TRANSACTION_CAP + 4 * 1024 * 1024 <= SNAPSHOT_CAP);
     assert_eq!(binding.layer_count(), 48);
     let disposition = binding.ordered_layers().iter().fold((0, 0), |(g, q), d| match d.kind() {
-        crate::model_binding::qwen4exp_input::BoundLayerKind::Gdn => (g + 1, q),
-        crate::model_binding::qwen4exp_input::BoundLayerKind::Qsa => (g, q + 1),
+        crate::model_binding::weight_binding::BoundLayerKind::Gdn => (g + 1, q),
+        crate::model_binding::weight_binding::BoundLayerKind::Qsa => (g, q + 1),
     });
     assert_eq!(disposition, (36, 12));
 }

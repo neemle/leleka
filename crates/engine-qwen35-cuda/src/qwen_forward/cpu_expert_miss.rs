@@ -1,6 +1,6 @@
 //! Safe actor-side source association; native ownership lives in the leaf crate.
 //! Returned bytes are NOT source/current-row/Context/publication certificates.
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, InputBindingError, ModelBinding, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor,
 };
 use leleka_native_cpu_expert::{

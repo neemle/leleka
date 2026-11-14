@@ -1,4 +1,4 @@
-//! Expert-group plan of one adaptive packet wave (STRA-338 size: extract-method only).
+//! Expert-group plan of one adaptive packet wave.
 
 use super::super::direct_packets_fns::PacketRun;
 use super::packet_wave::PacketWave;

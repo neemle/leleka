@@ -5,7 +5,7 @@ use super::{
     BindingIdentity, Cell, Context, Dense, DeviceBuffer, Error, ModelBinding, MoeWeightCache, MtpKind, MtpRole, Rc,
     Result, binding_error, driver_error,
 };
-use crate::model_binding::qwen4exp_input::{pinned_dense_bytes, rt_dense_name, rt_dense_roles, rt_dense_shape};
+use crate::model_binding::weight_binding::{pinned_dense_bytes, rt_dense_name, rt_dense_roles, rt_dense_shape};
 #[derive(Clone)]
 struct RetainedDense<'ctx> {
     role: MtpRole,

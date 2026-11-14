@@ -1,4 +1,4 @@
-//! Validation and device phases of `MoePrefillStage::route_shared_micro` (STRA-338 size: extract-method only).
+//! Validation and device phases of `MoePrefillStage::route_shared_micro`.
 
 use super::{
     Buffers, CombineInput, DeviceBuffer, Dimension, EXPERTS, Error, GdnNativeFormat, GemmRef, GrRole, LayerId, MIXED,

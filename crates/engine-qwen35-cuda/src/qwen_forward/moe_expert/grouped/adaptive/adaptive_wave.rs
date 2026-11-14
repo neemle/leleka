@@ -1,4 +1,4 @@
-//! The adaptive wave: resident GPU groups beside owned CPU miss batches (STRA-338 size: extract-method only).
+//! The adaptive wave: resident GPU groups beside owned CPU miss batches.
 
 use super::{
     ActualDown, ChunkFfnRow, Context, DownOrigin, DownScope, Error, ExpertGroup, K, ModelBinding, MoeWeightCache, Pair,

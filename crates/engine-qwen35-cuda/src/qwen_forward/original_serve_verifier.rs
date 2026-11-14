@@ -18,7 +18,7 @@ use super::{
     output_native::OriginalNativeOutput,
     session::original_verified::OriginalVerifiedBase,
 };
-use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
+use crate::model_binding::weight_binding::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
     Context, DeviceBuffer, DeviceRef, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier,
     OriginalVerifyExpertFormats, OriginalVerifyQsaJournal, OriginalVerifyResources, OriginalVerifyWindowPolicy,

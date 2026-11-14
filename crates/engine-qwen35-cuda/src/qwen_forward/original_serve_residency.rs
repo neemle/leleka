@@ -29,7 +29,7 @@ use super::{
     original_serve_seed::SwapSources,
     original_serve_verifier::driver_error,
 };
-use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::model_binding::weight_binding::ModelBinding;
 use crate::settings::EnvSource;
 use leleka_cuda_driver::{
     Context, MappedExpertBank, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalExpertCache, OriginalGpuStream,
@@ -298,10 +298,10 @@ pub(in crate::qwen_forward) use swap_tie_order::TieOrder;
 mod strata_pcie_auto;
 use strata_pcie_auto::StrataPcieAuto;
 mod pcie_auto_on_window_pool;
-mod span_cache_and_pcie_lag;
+mod pcie_share_controllers;
 #[cfg(test)]
 mod strata_pcie_auto_tests;
-use span_cache_and_pcie_lag::span_cache_enabled;
+use pcie_share_controllers::span_cache_enabled;
 mod source_spans;
 pub(super) use source_spans::source_spans;
 mod open_tier;

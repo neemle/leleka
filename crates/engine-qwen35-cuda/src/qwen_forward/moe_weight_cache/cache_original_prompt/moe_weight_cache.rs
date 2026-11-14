@@ -172,7 +172,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     fn expert_source_spans(
         binding: &ModelBinding,
         bank: &leleka_cuda_driver::MappedExpertBank<'ctx>,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'_, '_>,
         layer: u32,
         expert: u32,
     ) -> Result<[ResidentExpertBankSpan; 3]> {
@@ -257,7 +257,7 @@ fn shared_bytes(
             weights,
             MoeExpertSelection::Shared,
             roles[index],
-            crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+            crate::model_binding::weight_binding::MoeRows { first: 0, count: key.rows },
         )
         .map_err(binding_error)?
         .into_bytes())

@@ -67,7 +67,7 @@ pub(super) fn emit_terminal(
 /// says so or the reader is gone.
 pub(super) fn emit_event(
     sink: &GenerationSink,
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &impl Fn() -> bool,
     clock: &impl Clock,
     event: GenerationEvent,
 ) -> Result<(), GenerationFailure> {

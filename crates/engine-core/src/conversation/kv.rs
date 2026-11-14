@@ -37,8 +37,8 @@ pub struct KvTarget<'a> {
     pub has_index_rows: bool,
 }
 
-struct Verifier<'a> {
-    mem: &'a mut dyn StateMemory,
+struct Verifier<'a, M: StateMemory + ?Sized> {
+    mem: &'a mut M,
     buffer: Vec<u8>,
     hash: u64,
     error: Option<ConvError>,

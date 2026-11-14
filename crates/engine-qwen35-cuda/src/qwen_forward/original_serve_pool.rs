@@ -18,7 +18,7 @@ use super::{
     cpu_expert_miss::{CpuMissWorkspace, runtime_error, validate_triplet},
     input::binding_error,
 };
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope};
+use crate::model_binding::weight_binding::{ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope};
 use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat};

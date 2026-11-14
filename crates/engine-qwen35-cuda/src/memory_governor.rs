@@ -140,9 +140,9 @@ fn fixed_items(g: &Governor, args: &StartArgs, settings: &Settings) -> Vec<Fixed
 
 fn kar_form(args: &StartArgs) -> KarForm {
     match args.kar_file_backed {
-        Some(true) => KarForm::File { bytes: crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES },
+        Some(true) => KarForm::File { bytes: crate::model_binding::kar_ple_source::PINNED_ARCHIVE_BYTES },
         _ => KarForm::MemfdInherited {
-            bytes: args.kar_sparse_bytes.unwrap_or(crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES),
+            bytes: args.kar_sparse_bytes.unwrap_or(crate::model_binding::kar_ple_source::PINNED_ARCHIVE_BYTES),
         },
     }
 }
@@ -190,7 +190,7 @@ pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) fn guard_archive(
     g: &Governor,
-    archive: &crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive,
+    archive: &crate::model_binding::kar_ple_source::InheritedKarArchive,
 ) -> Result<(), BackendError> {
     use std::os::fd::AsFd;
     if archive.file_backed() {
@@ -201,7 +201,7 @@ pub(crate) fn guard_archive(
     let extents = archive.sparse_extents();
     g.guard_archive_extents(
         archive.archive_handle().as_fd(),
-        crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES,
+        crate::model_binding::kar_ple_source::PINNED_ARCHIVE_BYTES,
         extents.as_deref(),
     )
     .map(|_| ())
@@ -225,7 +225,7 @@ fn archive_inventory(extents: Option<&[(u64, u64)]>) -> (u64, &'static str) {
              (PLE rows, header, directory); the rest is a hole",
         ),
         None => (
-            crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES,
+            crate::model_binding::kar_ple_source::PINNED_ARCHIVE_BYTES,
             "the pinned level-2 archive, sealed memfd (55,295,529,472 B), shared with the holder",
         ),
     }
@@ -389,7 +389,7 @@ pub(crate) fn complement_room(available: u64) -> u64 {
 #[cfg(target_os = "windows")]
 pub(crate) fn guard_archive(
     _g: &Governor,
-    _archive: &crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive,
+    _archive: &crate::model_binding::kar_ple_source::InheritedKarArchive,
 ) -> Result<(), BackendError> {
     Ok(())
 }

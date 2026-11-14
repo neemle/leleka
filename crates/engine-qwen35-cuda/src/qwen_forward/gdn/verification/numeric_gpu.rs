@@ -1,4 +1,4 @@
-//! Numerical transport proof of the MTP verification journal (test-only; moved out of the parent file by STRA-338).
+//! Numerical transport proof of the MTP verification journal (test-only).
 use super::{
     COUNTS, CandidatePair, Context, DeviceBuffer, Error, GdnStateFiniteGuard, Result, STATE_ELEMENTS, VALUES,
     VerifiedRowBuffers, allocate, compute_row, download, driver_error, upload,

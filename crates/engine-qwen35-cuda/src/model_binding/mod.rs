@@ -3,8 +3,8 @@
 
 pub(crate) mod kar_expert_source;
 pub(crate) mod kar_levels;
-pub(crate) mod qwen4exp_input;
-pub(crate) mod qwen4exp_kar_ple;
+pub(crate) mod kar_ple_source;
+pub(crate) mod weight_binding;
 
 #[cfg(test)]
 #[path = "../../tests/stra161_reference.rs"]

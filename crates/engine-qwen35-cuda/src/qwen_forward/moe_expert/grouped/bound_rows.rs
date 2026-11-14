@@ -1,4 +1,4 @@
-//! The uploaded rows of one chunk and their ungrouped/grouped execution (STRA-338 size: extract-method only).
+//! The uploaded rows of one chunk and their ungrouped/grouped execution.
 
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::direct_gpu;

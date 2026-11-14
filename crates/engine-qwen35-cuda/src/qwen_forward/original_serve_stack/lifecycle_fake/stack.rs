@@ -141,7 +141,7 @@ impl FakeStack {
         &mut self,
         request: &ServeRequest,
         resume: usize,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> Result<(), SpecError> {
         let n = request.prompt.len();
         if n < 2 {
@@ -178,7 +178,7 @@ impl FakeStack {
         &mut self,
         prompt: &[i32],
         action: &PromptAction,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> Result<(), SpecError> {
         let PromptPath::Batched { .. } = action.path else {
             return Err(Error::IdentityMismatch.into());
@@ -216,8 +216,8 @@ impl FakeStack {
     fn serve_rounds(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<(), Error>,
-        cancel: &mut dyn FnMut() -> bool,
+        emit: &mut impl FnMut(&[i32]) -> Result<(), Error>,
+        cancel: &mut impl FnMut() -> bool,
     ) -> Result<ServeOutcome, SpecError> {
         self.dev.begin_decode(&request.prompt)?;
         if self.controller.is_failed() {
@@ -241,8 +241,8 @@ impl FakeStack {
     fn decode_over_graphs(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<(), Error>,
-        cancel: &mut dyn FnMut() -> bool,
+        emit: &mut impl FnMut(&[i32]) -> Result<(), Error>,
+        cancel: &mut impl FnMut() -> bool,
     ) -> Result<ServeOutcome, SpecError> {
         let (key, seed) = (self.graph_key, self.dev.digest());
         let owners = self.owners.take().ok_or(Error::IdentityMismatch)?;
@@ -301,7 +301,7 @@ impl RequestOwners for FakeStack {
         &mut self,
         request: &ServeRequest,
         resume: usize,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> Result<(), SpecError> {
         let started = self.clock.now();
         self.timing = (0.0, 0.0);
@@ -315,8 +315,8 @@ impl RequestOwners for FakeStack {
     fn decode(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<(), Error>,
-        cancel: &mut dyn FnMut() -> bool,
+        emit: &mut impl FnMut(&[i32]) -> Result<(), Error>,
+        cancel: &mut impl FnMut() -> bool,
     ) -> Result<ServeOutcome, SpecError> {
         let started = self.clock.now();
         let result = self.decode_over_graphs(request, emit, cancel);

@@ -10,7 +10,7 @@ use super::{
     input::{InputReady, PlePrior},
     session::QwenStepTxn,
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, ModelBinding};
+use crate::model_binding::weight_binding::{BindingIdentity, GrRole, ModelBinding};
 use leleka_cuda_driver::{
     Context, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceNormedResidual, OriginalDeviceResidual,
     OriginalPleHistory, OriginalPromptDevice, OriginalPromptRows,

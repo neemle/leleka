@@ -9,7 +9,7 @@ use super::{
     output::OutputStage,
     session::QwenSession,
 };
-use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::model_binding::weight_binding::ModelBinding;
 use std::{
     cell::RefCell,
     collections::BTreeMap,

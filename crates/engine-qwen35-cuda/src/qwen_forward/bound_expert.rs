@@ -1,5 +1,5 @@
 //! The expert a projection, a cache fill or a loan refers to.
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertSelection, MoeExpertWeights};
+use crate::model_binding::weight_binding::{ModelBinding, MoeExpertSelection, MoeExpertWeights};
 
 /// One expert (a routed slot or the shared expert) of validated expert weights, under the binding that admitted
 /// them. The three always travel together: weights are only meaningful for their binding, and the selection says

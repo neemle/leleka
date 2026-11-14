@@ -33,7 +33,7 @@ fn topology_validation_requires_the_exact_contiguous_closed_sequence() {
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod pinned {
     use super::*;
-    use crate::model_binding::qwen4exp_input::ModelBinding;
+    use crate::model_binding::weight_binding::ModelBinding;
     use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
     use std::{env, path::PathBuf};
 

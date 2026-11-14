@@ -167,9 +167,9 @@ impl ConversationManager {
     /// continue the live session, restore a checkpoint, restore a parked
     /// conversation (parking the outgoing one first), or start empty. Any
     /// error is fatal for the request and the device state is then undefined.
-    pub fn begin_request(
+    pub fn begin_request<E: SessionEngine + ?Sized>(
         &mut self,
-        engine: &mut dyn SessionEngine,
+        engine: &mut E,
         ids: &[i32],
         req_imgs: &[ConversationImageKey],
         want_cvec: bool,
@@ -215,9 +215,9 @@ impl ConversationManager {
     /// A checkpoint of the state after `ids[..position]`. `Ok` also when
     /// checkpoints are off. An existing checkpoint at the position just
     /// becomes the most recently used.
-    pub fn checkpoint_at(
+    pub fn checkpoint_at<E: SessionEngine + ?Sized>(
         &mut self,
-        engine: &mut dyn SessionEngine,
+        engine: &mut E,
         ids: &[i32],
         req_imgs: &[ConversationImageKey],
         position: usize,
@@ -247,9 +247,9 @@ impl ConversationManager {
 
     /// A batched prompt chunk finished and the prompt is read up to `done`:
     /// take the periodic checkpoint when it is due.
-    pub fn chunk_done(
+    pub fn chunk_done<E: SessionEngine + ?Sized>(
         &mut self,
-        engine: &mut dyn SessionEngine,
+        engine: &mut E,
         ids: &[i32],
         req_imgs: &[ConversationImageKey],
         done: usize,
@@ -267,9 +267,9 @@ impl ConversationManager {
     /// and the turn/root checkpoint when the action ends its segment.
     // Used by the Original-path prompt driver (the plan type is crate-private).
     #[allow(dead_code)]
-    pub fn after_prompt_action(
+    pub fn after_prompt_action<E: SessionEngine + ?Sized>(
         &mut self,
-        engine: &mut dyn SessionEngine,
+        engine: &mut E,
         ids: &[i32],
         req_imgs: &[ConversationImageKey],
         action: &PromptAction,

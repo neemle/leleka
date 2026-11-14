@@ -2,7 +2,7 @@
 //! context. Everything here is configuration, never a certificate: each value names the line of the
 //! Original it mirrors, so a hardware run can diff them against the CLI it is compared with.
 use super::contract::{Error, Result};
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeMatrixRole};
+use crate::model_binding::weight_binding::{ModelBinding, MoeMatrixRole};
 use crate::settings::EnvSource;
 use leleka_cuda_driver::{
     DraftKvPolicy, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPolicy, OriginalVerifyExpertLayout,

@@ -1,5 +1,4 @@
-//! Admission checks and the scratch lease of the retained attention -> FFN handoff (moved out of the parent file by
-//! STRA-338).
+//! Admission checks and the scratch lease of the retained attention -> FFN handoff.
 
 use super::{
     Cell, Context, DenseWeightCache, DetachedGrRead, Error, GrPhase, GrRole, GrScratch, InjectedResidual, ModelBinding,

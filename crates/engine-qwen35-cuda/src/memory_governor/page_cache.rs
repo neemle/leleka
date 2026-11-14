@@ -1,4 +1,5 @@
-//! Page-cache release after the load (`drop_file_cache`), moved out of `memory_governor` by STRA-338 (size).
+//! Page-cache release after the load (`drop_file_cache`): the kernel gets the pages of the shard files back once the
+//! weights are on the device.
 
 use super::{Governor, HostFacts, HostProc};
 

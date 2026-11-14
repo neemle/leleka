@@ -1,4 +1,4 @@
-//! Phases of the direct-packet layer batch (STRA-338 size: extract-method only).
+//! Phases of the direct-packet layer batch.
 
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::direct_gpu;

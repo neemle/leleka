@@ -128,7 +128,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         &mut self,
         request: &ServeRequest,
         resume: usize,
-        cancel: &mut dyn FnMut() -> bool,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         let started = self.config.clock.now();
         self.state.timing = (0.0, 0.0);
@@ -144,8 +144,8 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
     fn decode(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<()>,
-        cancel: &mut dyn FnMut() -> bool,
+        emit: &mut impl FnMut(&[i32]) -> Result<()>,
+        cancel: &mut impl FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let started = self.config.clock.now();
         let tier0 = self.tier.residency.stats;

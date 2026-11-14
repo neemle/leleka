@@ -1,7 +1,7 @@
 //! Complete immutable target state snapshots for a bounded verification window.
 //! This capability never clears a CUDA failure or survives session reset.
 use super::{Error, GdnPrior, PlePrior, QsaIndexPrior, QwenSession, Result, STATE_CAPACITY};
-use crate::model_binding::qwen4exp_input::BindingIdentity;
+use crate::model_binding::weight_binding::BindingIdentity;
 use std::rc::Rc;
 
 /// Captured only by the successful target executor. Reset or rewind invalidates

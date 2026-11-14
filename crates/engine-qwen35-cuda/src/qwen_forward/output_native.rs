@@ -1,7 +1,7 @@
 //! Model-affine literal NativeHead bank. Actual row/epoch/accepted-prefix authority
 //! stays with the existing actor transaction; this module never mints it.
 use super::contract::{Error, Result, Stage};
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, NativeOutputRole};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding, NativeOutputRole};
 use leleka_cuda_driver::{
     Context, DeviceBuffer, NativeHeadDispatch, NativeHeadPayload, NativeHeadSampling, NativeHeadSelection,
     OriginalGpuGraph, OriginalGpuStream, OriginalNativeEmbed, OriginalNativeHead, OriginalNativeHeadGraphResources,

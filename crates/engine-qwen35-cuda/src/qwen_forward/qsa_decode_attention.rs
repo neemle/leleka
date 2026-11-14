@@ -8,7 +8,7 @@ use super::{
         QsaPending, QsaPrior, allocate, download, driver_error, project_scratch_out_numeric, upload, validate_values,
     },
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, QsaMatrixKind, QsaMatrixRole, QsaWeights};
+use crate::model_binding::weight_binding::{BindingIdentity, GrRole, QsaMatrixKind, QsaMatrixRole, QsaWeights};
 use leleka_cuda_driver::{
     CompletedQsaKvAppend, Context, DeviceBuffer, NativeBatchWorkspace, QsaAttentionInputs, QsaKvInputs,
     QsaNativeDecode, QsaNativeGate, QsaPromptKv, QsaPromptStage,
