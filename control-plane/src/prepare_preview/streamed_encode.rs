@@ -2,8 +2,8 @@
 
 use super::{
     File, Path, PathBuf, PreparedTensor, StagingDir, StreamedTensor, TensorDistortion, checked_offset, derived_mixed,
-    gguf, gguf_f32_stream, kar_codec, kar_sample, kar_stream_encode, open_shard, require_shard_unchanged,
-    spool_raw_f32, kar_shard_plan, tensor_elements,
+    gguf, gguf_f32_stream, kar_codec, kar_sample, kar_shard_plan, kar_stream_encode, open_shard,
+    require_shard_unchanged, spool_raw_f32, tensor_elements,
 };
 
 type Parts = [Vec<kar_shard_plan::PartIdentity>];

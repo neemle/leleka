@@ -2,8 +2,8 @@
 //! Split out of `kar_quality` to keep its files under the line limit.
 
 use super::{
-    File, Manifest, Path, Report, SourceShards, VerifiedRangeDecoder, derived_mixed, prepare_preview, previous,
-    sample_records, kar_shard_plan,
+    File, Manifest, Path, Report, SourceShards, VerifiedRangeDecoder, derived_mixed, kar_shard_plan, prepare_preview,
+    previous, sample_records,
 };
 
 pub fn analyze(

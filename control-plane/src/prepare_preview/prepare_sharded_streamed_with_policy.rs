@@ -3,8 +3,8 @@
 
 use super::{
     Manifest, PartLimits, Path, PreviewSummary, StreamedEncoding, StreamedRun, StreamedTensor, apply_stream_policy,
-    derived_mixed, fs, hash_file, kar, kar_writer, minimum_part_payload_bytes, model, nested_file_data,
-    provenance_path, require_architecture, require_levels, sharded_provenance_value, staging_dir, kar_shard_plan,
+    derived_mixed, fs, hash_file, kar, kar_shard_plan, kar_writer, minimum_part_payload_bytes, model, nested_file_data,
+    provenance_path, require_architecture, require_levels, sharded_provenance_value, staging_dir,
     write_sibling_provenance,
 };
 

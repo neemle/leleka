@@ -5,8 +5,6 @@ use super::{
     Body, Event, Events, IntoResponse, NativeEvents, Response, Sse, StatusCode, Value, close_text, error_value, json,
     message, mpsc, send, stop, tool, usage,
 };
-#[cfg(test)]
-use super::Block;
 use std::ops::ControlFlow;
 
 type Step = Result<ControlFlow<()>, &'static str>;

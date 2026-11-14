@@ -7,8 +7,6 @@ use super::{
     Stream, Usage, Value, at_end_plan, debug_failed_output, finish_generation, is_structured, json,
     log_generation_failure, log_tool_notes, mpsc, reasoning_enabled, text_part, tool_call_recovery,
 };
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 
 /// What a stream fails with when its model has no live reading of its output (it always reasons).
 pub(super) const NO_LIVE_READING: &str = "the output of this model cannot be read live";

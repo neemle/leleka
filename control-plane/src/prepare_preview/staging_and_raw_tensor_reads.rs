@@ -3,7 +3,7 @@
 
 use super::{
     Digest, File, Path, PathBuf, PreparedTensor, Read, Seek, SeekFrom, Sha256, StagingDir, derived_mixed, fs, gguf,
-    hash_file, kar_writer, partitioned_provenance, provenance_path, kar_shard_plan, write_provenance,
+    hash_file, kar_shard_plan, kar_writer, partitioned_provenance, provenance_path, write_provenance,
 };
 
 pub(super) fn require_levels(levels: u8, message: &str) -> Result<(), String> {

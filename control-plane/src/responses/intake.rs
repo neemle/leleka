@@ -6,8 +6,6 @@ use super::{
     TextCodec, Tokenizer, Value, api_error, append_input, harmony_prompt, json, render_request, validate_live_subset,
     vision_error,
 };
-#[cfg(test)]
-use super::{Effort, Map, Message, Role, prompt};
 
 mod intake_stages;
 use intake_stages::{

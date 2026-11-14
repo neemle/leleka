@@ -3,8 +3,8 @@
 
 use super::{
     MAX_SOURCE_BYTES, MAX_TENSORS, Manifest, PartLimits, Path, PreviewSummary, ShardedEncoding, derived_mixed,
-    encode_shards, hash_file, kar_writer, nested_tensors, prepare_sharded_streamed_with_policy, require_architecture,
-    require_levels, sharded_provenance_value, staging_dir, kar_shard_plan, write_sibling_provenance,
+    encode_shards, hash_file, kar_shard_plan, kar_writer, nested_tensors, prepare_sharded_streamed_with_policy,
+    require_architecture, require_levels, sharded_provenance_value, staging_dir, write_sibling_provenance,
 };
 
 pub fn prepare_sharded(

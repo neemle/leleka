@@ -2,8 +2,6 @@
 //! stored response's input items.
 
 use super::{Arc, Deserialize, HashMap, InputItemsQuery, Query, Serialize, Value, VecDeque, json};
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 
 mod pages;
 mod restore;

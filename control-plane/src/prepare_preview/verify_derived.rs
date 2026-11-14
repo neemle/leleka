@@ -3,7 +3,7 @@
 
 use super::{
     DerivedIdentity, Digest, File, Path, PathBuf, PreviewKind, Read, Sha256, derived_iq3, derived_mixed, fs, iq3_s,
-    kar, kar_codec, read_recorded_provenance, kar_shard_plan,
+    kar, kar_codec, kar_shard_plan, read_recorded_provenance,
 };
 
 fn load_derived_identity(source_path: &Path, kind: PreviewKind) -> Result<DerivedIdentity, String> {

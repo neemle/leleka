@@ -2,9 +2,9 @@
 //! Functions: `relative_l2_error`, `prepared_tensor`, `encode_preview_tensor`, `verify_iq3` and 5 more.
 
 use super::{
-    Manifest, PartLimits, Path, PreparedTensor, PreviewKind, StreamPolicy, derived_mixed, kar, kar_codec, kar_writer,
-    plan_verified_parts, require_sharded_header, require_sharded_provenance, require_sharded_sources, kar_shard_plan,
-    verify_derived,
+    Manifest, PartLimits, Path, PreparedTensor, PreviewKind, StreamPolicy, derived_mixed, kar, kar_codec,
+    kar_shard_plan, kar_writer, plan_verified_parts, require_sharded_header, require_sharded_provenance,
+    require_sharded_sources, verify_derived,
 };
 
 /// The calibrated planes of one tensor, before they are written as a section.

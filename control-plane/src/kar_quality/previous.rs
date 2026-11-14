@@ -3,7 +3,7 @@
 
 use super::{
     File, HashMap, Manifest, Path, Provenance, ProvenancePart, ProvenancePartition, ProvenanceShard, ProvenanceTensor,
-    derived_mixed, gguf, kar, parse_digest, kar_shard_plan,
+    derived_mixed, gguf, kar, kar_shard_plan, parse_digest,
 };
 use crate::model::ModelFile;
 

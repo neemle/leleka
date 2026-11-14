@@ -9,8 +9,6 @@ use super::{
     drop_unsupported_samplers, finish_generation, log_generation_failure, mpsc, oneshot, parse_request,
     prepare_input_tokens, queue_error, reasoning_plan, stream_live_text, unsupported_sampler, validate_live_subset,
 };
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 
 mod admit;
 mod answer;

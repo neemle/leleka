@@ -4,8 +4,6 @@ use super::{
     AppState, InputItemsQuery, IntoResponse, Json, Path, RawQuery, Response, State, StatusCode, api_error, json,
     resource_not_found,
 };
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 
 pub(super) fn resource_query_error(query: Option<String>) -> Option<Response> {
     query.filter(|value| !value.is_empty()).map(|_| {

@@ -5,8 +5,6 @@ use super::{
     AppState, CreateRequest, Family, IMAGE_PAD, Response, SharedCodec, StatusCode, Tokenizer, VISION_START, Value,
     api_error, append_input, harmony_prompt, render_request,
 };
-#[cfg(test)]
-use super::{Effort, Map, Message, Role, prompt};
 
 /// An error answer as the `Box<Response>` the intake stages return.
 pub(super) fn refuse(

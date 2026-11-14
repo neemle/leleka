@@ -7,8 +7,6 @@ use super::{
     failed_response, failure_message, json, log_generation_failure, log_tool_notes, mpsc, response_id, send_prelude,
     sse_response, store_response, tool_call_recovery, zero_usage,
 };
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 use crate::wire::Done;
 use leleka_gateway_domain::output::{LiveDecoder, LivePlan, OutputEvent};
 

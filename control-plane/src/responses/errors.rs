@@ -1,8 +1,6 @@
 //! The error answers of the Responses handlers: the JSON error body, and the queue, vision and lookup failures.
 
 use super::{IntoResponse, Json, Response, StatusCode, json};
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 
 pub(super) fn api_error(
     status: StatusCode,

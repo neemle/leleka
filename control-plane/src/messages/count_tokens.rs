@@ -4,8 +4,6 @@ use super::{
     AppState, CountRequest, IntoResponse, Json, JsonRejection, Response, State, StatusCode, Value, error, json,
     responses, to_bytes,
 };
-#[cfg(test)]
-use super::Block;
 
 pub async fn count_tokens(
     State(state): State<AppState>,

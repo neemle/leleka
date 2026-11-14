@@ -5,8 +5,6 @@ use super::{
     Poll, Request, Response, State, StatusCode, Stream, Value, header, json, message, mpsc, responses, stream_response,
     to_bytes,
 };
-#[cfg(test)]
-use super::Block;
 pub(crate) fn error_value(status: StatusCode, message: &str) -> Value {
     leleka_gateway_domain::messages::error_value(status.as_u16(), message)
 }

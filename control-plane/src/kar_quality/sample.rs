@@ -1,7 +1,7 @@
 //! Per-part sampling of the original GGUF payload against the KAR reconstruction.
 
 use super::{
-    File, RecordError, SampleWindow, VerifiedRangeDecoder, gguf, gguf_f32_stream, sample_windows, kar_shard_plan,
+    File, RecordError, SampleWindow, VerifiedRangeDecoder, gguf, gguf_f32_stream, kar_shard_plan, sample_windows,
 };
 
 /// Open source shard and archive decoder used while sampling the parts of one shard.

@@ -3,8 +3,6 @@
 //! behind the port and decides which calls may block (a durable commit runs on the blocking pool).
 
 use super::{Arc, ResponseHistory, RwLock, Value};
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 use crate::ports::{
     BoxFuture, ResponseStore, SharedResponseStore, response_store::InputItemsQuery,
 };

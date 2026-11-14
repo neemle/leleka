@@ -6,8 +6,6 @@ use super::{
     is_structured, json, log_generation_failure, mpsc, reasoning_enabled, response_id, send_prelude, send_stream_event,
     send_trace_tail, sse_response, store_response, stream_live_buffered, stream_live_tools, zero_usage,
 };
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 use crate::wire::Done;
 use leleka_gateway_domain::output::{LiveDecoder, LivePlan, OutputEvent};
 

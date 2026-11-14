@@ -3,7 +3,7 @@
 
 use super::{
     File, Path, RecordError, Report, SAMPLE_ELEMENTS, SampleWindow, VerifiedRangeDecoder, Write, derived_mixed, gguf,
-    sample, kar_shard_plan,
+    kar_shard_plan, sample,
 };
 
 pub(super) fn parse_digest(value: &str) -> Result<[u8; 32], String> {

@@ -2,8 +2,6 @@
 //! that give the domain parsers that switch and write the log lines for calls accepted beyond the template form.
 
 use super::{CreateRequest, Finish, Ordering, TextCodec, debug_failed_output, flat_tools, reasoning_enabled};
-#[cfg(test)]
-use super::{Effort, Map, Message, Role};
 use leleka_gateway_domain::output::{AtEndDecoder, AtEndPlan, OutputError, OutputEvent};
 
 /// EXPERIMENTAL `tool_call_recovery` (config key or `STRATA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at

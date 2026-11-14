@@ -1,8 +1,8 @@
 //! The methods of `Config`: loading the file and environment, provisioning assets, host checks.
 
 use super::{
-    Config, Duration, FileConfig, FileEngine, FileExtraWorker, OsString, Path, PathBuf, SocketAddr, WorkerConfig,
-    fs, optional_env, optional_env_os,
+    Config, Duration, FileConfig, FileEngine, FileExtraWorker, OsString, Path, PathBuf, SocketAddr, WorkerConfig, fs,
+    optional_env, optional_env_os,
 };
 
 mod load;
