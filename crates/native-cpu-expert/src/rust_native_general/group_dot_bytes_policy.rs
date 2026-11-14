@@ -46,7 +46,9 @@ pub(super) unsafe fn kq_dot(kind: Kind, row: &[u8], act: &[&NativeActivation], w
 /// `STRATA_KQ256`: route multi-token Q4_K / Q5 / Q8 rows through the 256-bit kq kernels.
 fn kq256_enabled() -> bool {
     static KQ: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *KQ.get_or_init(|| crate::settings::var("STRATA_KQ256").ok().is_some_and(|s| super::super::rust_simd::atoi(&s) != 0))
+    *KQ.get_or_init(|| {
+        crate::settings::var("STRATA_KQ256").ok().is_some_and(|s| super::super::rust_simd::atoi(&s) != 0)
+    })
 }
 /// The kq kernel a multi-token row of original kind `k` takes under the env policy (gate/up Q4_K, down Q5/Q8).
 fn kq_route(k: i32, gu: bool, policy_nt: usize) -> bool {

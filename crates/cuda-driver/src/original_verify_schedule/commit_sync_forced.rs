@@ -35,7 +35,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.bank = Some(context.original_verify_bank(geometry)?);
         // #267 test hook, off unless set: withhold the last layer's flag in the N-th window (1-based).
         self.test_stall =
-            crate::settings::var("STRATA_TEST_VERIFY_STALL").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0);
+            crate::settings::var("STRATA_TEST_VERIFY_STALL")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .unwrap_or(0);
         self.registration =
             Some(diag::Registration::new(self.bank.as_ref().ok_or(Error::ContextPoisoned)?.host_words()?));
         self.copy = Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);

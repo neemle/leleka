@@ -16,11 +16,11 @@ use super::{
 };
 // used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
 #[allow(unused_imports)]
-#[cfg(all(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 use super::{GdnGemm, GrBatchModule};
 // used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
 #[allow(unused_imports)]
-#[cfg(all(test, all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use super::{OriginalNativeHeadGraphResources, OriginalVerifyGraphResources, OriginalVerifyWindowOps};
 impl Context<'_> {
     pub fn project_routed_gate_up_columns(

@@ -96,7 +96,8 @@ pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
     {
         let Ok(guard) = context.enter() else { return false };
         let loadable = crate::arch_ptx::loadable(PTX)
-            && (crate::arch_ptx::native_sm120() || crate::settings::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
+            && (crate::arch_ptx::native_sm120()
+                || crate::settings::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
         return guard.finish().is_ok() && loadable;
     }
     #[cfg(not(feature = "sm86"))]
