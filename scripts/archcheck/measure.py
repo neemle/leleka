@@ -94,13 +94,16 @@ def _after_block(lines, start):
     return len(lines)
 
 
-def count_patterns(packages, patterns):
+def count_patterns(packages, patterns, exceptions=(), excused=None):
     """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only
-    (test files and modules declared under a test cfg are skipped)."""
+    (test files and modules declared under a test cfg are skipped). A file named by an entry of `exceptions`
+    ({"crate", "file", "ratchet", "reason"}; `file` is relative to the crate directory) is not counted for that
+    ratchet; the hits it excused are added to `excused` ({(crate, file, ratchet): n}) when it is given."""
     compiled = [(p["id"], re.compile(p["regex"]), bool(p.get("ignore_imports"))) for p in patterns]
     counts = {}
     for pkg in packages:
-        for pid, n in _package_counts(pkg["dir"] / "src", compiled).items():
+        skip = {(e["file"], e["ratchet"]) for e in exceptions if e["crate"] == pkg["name"]}
+        for pid, n in _package_counts(pkg["dir"] / "src", compiled, skip, pkg["name"], excused).items():
             counts[f"{pid}:{pkg['name']}"] = n
     return counts
 
@@ -187,7 +190,7 @@ def _under_test_module(path, test_files):
 _USE_STATEMENT = re.compile(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use\b[^;]*;[ \t]*\n?")
 
 
-def _package_counts(src, compiled):
+def _package_counts(src, compiled, skip=frozenset(), crate="", excused=None):
     totals = {}
     if not src.is_dir():
         return totals
@@ -198,8 +201,12 @@ def _package_counts(src, compiled):
         text = _text(path)
         rows = production_lines(text)
         rows_without_imports = production_lines(_USE_STATEMENT.sub("", text))
+        relative = path.relative_to(src.parent).as_posix()
         for pid, rx, ignore_imports in compiled:
             n = sum(len(rx.findall(row)) for row in (rows_without_imports if ignore_imports else rows))
-            if n:
+            if n and (relative, pid) in skip:
+                if excused is not None:
+                    excused[(crate, relative, pid)] = n
+            elif n:
                 totals[pid] = totals.get(pid, 0) + n
     return totals

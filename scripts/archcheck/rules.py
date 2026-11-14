@@ -126,12 +126,28 @@ def mechanical_findings(names, baseline):
     return errors, stale
 
 
+def exception_findings(exceptions, excused, known_ratchets):
+    """Errors for the `exceptions` list of architecture.json: each needs a reason, a known ratchet and at least one
+    hit in its file; an entry that excuses nothing is a stale exception and must be removed."""
+    errors = []
+    for e in exceptions:
+        label = f"exception {e.get('crate')} {e.get('file')} {e.get('ratchet')}"
+        if not str(e.get("reason", "")).strip():
+            errors.append(f"{label}: an exception needs a reason")
+        if e.get("ratchet") not in known_ratchets:
+            errors.append(f"{label}: unknown ratchet")
+        elif (e.get("crate"), e.get("file"), e.get("ratchet")) not in excused:
+            errors.append(f"{label}: the file has no such hit any more; remove the exception")
+    return errors
+
+
 @dataclass
 class Measured:
     """What was measured in the source tree: file line counts, source pattern counts, mechanical file names."""
     sizes: dict
     counts: dict
     names: tuple = ()
+    exception_errors: tuple = ()
 
 
 def evaluate(packages, config, baseline, measured):
@@ -143,6 +159,6 @@ def evaluate(packages, config, baseline, measured):
     size_errors, size_stale = size_findings(sizes, baseline, config["max_lines"])
     ratchet_errors, ratchet_stale = ratchet_findings(counts, baseline)
     name_errors, name_stale = mechanical_findings(names, baseline)
-    result.errors += errors + size_errors + ratchet_errors + name_errors
+    result.errors += errors + size_errors + ratchet_errors + name_errors + list(measured.exception_errors)
     result.stale = stale + size_stale + ratchet_stale + name_stale
     return result
