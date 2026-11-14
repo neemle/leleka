@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the plan steps: verification stamps (size and mtime), finding the MTP pack root, provisioning the
+//! pinned table from upstream and failing closed when a source answers something else, and SHA-256 of a file.
 
 use super::*;
 

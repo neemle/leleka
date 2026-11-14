@@ -1,6 +1,9 @@
 //! Spawning, pausing and killing the child processes (gateway, engine, API).
 
-use super::*;
+use super::{
+    BTreeMap, Child, Command, Duration, File, Flow, GATEWAY_TOKEN_ENV, Path, RUNTIME_TOKEN_ENV, ServiceSupervisor,
+    Stdio, fail, interrupt, private_append, sleep, timeout,
+};
 
 /// Windows: the long-lived children (engine, gateway, API) get their own process group, so that Ctrl-C typed in the
 /// supervisor's terminal reaches only the supervisor, which then stops them in order with Ctrl-Break (`interrupt`).
@@ -74,7 +77,7 @@ impl ServiceSupervisor {
             // The loader flags of the engine search the application directory and System32 plus the directories named
             // here (`leleka-libc-shim` registers them), so the cuBLAS DLLs can stay where the operator keeps them.
             command.env(leleka_libc_shim_dll_dirs_env(), extra_path);
-            let existing = std::env::var("PATH").unwrap_or_default();
+            let existing = crate::env_settings::search_path_text();
             command.env("PATH", format!("{extra_path};{existing}"));
         }
     }
@@ -82,7 +85,7 @@ impl ServiceSupervisor {
     #[cfg(not(windows))]
     fn library_path_env(&self, command: &mut Command) {
         if let Some(extra_path) = self.env.get("LD_LIBRARY_PATH") {
-            let existing = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
+            let existing = crate::env_settings::library_path_text();
             let joined = if existing.is_empty() {
                 extra_path.clone()
             } else {

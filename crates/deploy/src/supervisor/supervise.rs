@@ -1,8 +1,8 @@
 //! The supervision loop of a running service and its health sampling.
 
 use super::{
-    Child, ChildSpec, Duration, Flow, Instant, Phase, RunConfig, ServiceSupervisor, fail, http, logs, reconfigure,
-    unix_now, watchdog,
+    Child, ChildSpec, Clock, Duration, Flow, Instant, Phase, RunConfig, ServiceSupervisor, fail, http, logs,
+    reconfigure, unix_now, watchdog,
 };
 use std::process::ExitStatus;
 
@@ -52,17 +52,18 @@ fn skipping_interval(period: Duration) -> tokio::time::Interval {
 }
 
 impl Running {
-    fn new(config: &RunConfig, engine: Child, gateway: Child, api: Child) -> Self {
+    fn new(config: &RunConfig, now: Instant, children: [Child; 3]) -> Self {
         let health = config.health.clone();
+        let [engine, gateway, api] = children;
         Self {
             engine,
             gateway,
             api,
-            ready_since: Instant::now(),
+            ready_since: now,
             gateway_restarts: 0,
             api_restarts: 0,
-            gateway_since: Instant::now(),
-            api_since: Instant::now(),
+            gateway_since: now,
+            api_since: now,
             stable: Duration::from_secs(config.restart.stable_after_s),
             requests: skipping_interval(Duration::from_secs(1)),
             logs_tick: skipping_interval(Duration::from_secs(10)),
@@ -155,7 +156,7 @@ impl ServiceSupervisor {
             self.config.profile.name,
             self.paths.logs().display()
         ));
-        Ok(Running::new(&self.config, engine, gateway, api))
+        Ok(Running::new(&self.config, self.clock.now(), [engine, gateway, api]))
     }
 
     /// The public API; the engine and the gateway are stopped when it does not come up.
@@ -215,7 +216,7 @@ impl ServiceSupervisor {
             .await
         {
             Ok(()) => {
-                r.ready_since = Instant::now();
+                r.ready_since = self.clock.now();
                 r.watchdog.reset();
                 Step::Go
             }
@@ -254,7 +255,7 @@ impl ServiceSupervisor {
 
     async fn on_health_tick(&mut self, r: &mut Running) -> Step {
         let sample = self.sample_health().await;
-        match r.watchdog.observe(Instant::now(), &sample) {
+        match r.watchdog.observe(self.clock.now(), &sample) {
             watchdog::Verdict::Healthy => {
                 self.note_health("healthy");
                 Step::Go
@@ -280,7 +281,7 @@ impl ServiceSupervisor {
         self.log.event(leleka_obs::Level::Warn, "restart", &fields);
         self.restarts_total += 1;
         self.last_restart = Some((unix_now(), why));
-        r.api_since = Instant::now();
+        r.api_since = self.clock.now();
         let result = self.restart_api(&mut r.api).await;
         r.recovered(result)
     }
@@ -317,7 +318,7 @@ impl ServiceSupervisor {
         }
         r.gateway = self.spawn_gateway()?;
         self.pids[1] = r.gateway.id();
-        r.gateway_since = Instant::now();
+        r.gateway_since = self.clock.now();
         Ok(Step::Go)
     }
 
@@ -340,7 +341,7 @@ impl ServiceSupervisor {
         }
         r.api = self.spawn_api()?;
         self.pids[2] = r.api.id();
-        r.api_since = Instant::now();
+        r.api_since = self.clock.now();
         Ok(Step::Go)
     }
 

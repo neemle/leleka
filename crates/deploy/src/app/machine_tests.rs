@@ -1,5 +1,6 @@
-//! Functions: `operator_figures`, `the_machine_view_names_every_figure_the_operator_asked_for`, `the_settings_block_...
-//! Split out of `app` to keep its files under the line limit.
+//! Unit tests of the machine view of `leleka status`: it names every figure the operator asked for (GPU, CPU, RAM,
+//! throughput, cache, context), lists every settings member and the prefix cache on one line, and leaves out a block
+//! that is missing instead of inventing it.
 
 use super::render_machine;
 use serde_json::json;

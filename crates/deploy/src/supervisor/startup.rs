@@ -1,6 +1,10 @@
 //! Entry of `leleka run`: build the supervisor, seal the archive and run until a stop request.
 
-use super::*;
+use super::{
+    AnyClock, BTreeMap, Failure, File, Flow, GATEWAY_TOKEN_ENV, Log, Options, Paths, Phase, RUNTIME_TOKEN_ENV,
+    RunConfig, ServiceSupervisor, SocketAddr, VerifyStamps, open_log, parse_env_file, spawn_signal_task, unix_now,
+    valid_token, watch,
+};
 
 pub async fn run(options: Options) -> i32 {
     match run_inner(options).await {
@@ -151,15 +155,14 @@ struct Assembly {
 impl ServiceSupervisor {
     fn assemble(parts: Assembly, addresses: (SocketAddr, SocketAddr, SocketAddr)) -> Self {
         ServiceSupervisor {
+            clock: AnyClock::default(),
             status_path: parts.paths.status_file(),
             stamps: VerifyStamps::new(parts.paths.engine_stamps(), false),
             config: parts.config,
             paths: parts.paths,
             env: parts.env,
             api_key: parts.api_key,
-            log: Log {
-                file: std::sync::Mutex::new(parts.log_file),
-            },
+            log: Log::new(parts.log_file),
             shutdown: parts.shutdown,
             archive: None,
             source_identity: None,

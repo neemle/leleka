@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the deployment plan: which steps `up` plans for the expert profile, for an install, and how the
+//! mode is resolved, over a finished host by default.
 
 use super::*;
 use crate::{
@@ -8,7 +9,6 @@ use crate::{
 };
 
 fn options(extra: &[&str]) -> UpOptions {
-    let var = |_: &str| None;
     let mut args: Vec<String> = vec![
         "up".into(),
         "--assets".into(),
@@ -24,7 +24,7 @@ fn options(extra: &[&str]) -> UpOptions {
         &Environment {
             root: true,
             home: None,
-            var: &var,
+            var: crate::env_settings::nothing,
         },
     )
     .unwrap()

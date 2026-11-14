@@ -1,5 +1,6 @@
 //! The service user, the systemd unit, the start and the readiness wait.
 
+use leleka_obs::time::{Clock as _, SystemClock};
 use super::{
     ARCHIVE_BYTES, Changes, Command, Context, Duration, Instant, Mode, Path, Stdio, Step, StepState, UnitScopeTag,
     probe_ready, run_tool, say, unit_text,
@@ -141,10 +142,10 @@ pub async fn start_unit(
 
 /// Poll `/ready`, printing the supervisor's phase every 15 s. Fails fast when the unit or supervisor failed.
 pub async fn wait_ready(ctx: &Context, scope: Option<UnitScopeTag>) -> Result<(), String> {
-    let started = Instant::now();
+    let started = SystemClock.now();
     let limit = Duration::from_secs(ctx.opts.timeout_s);
     let mut last_phase = String::new();
-    let mut last_print = Instant::now() - Duration::from_secs(60);
+    let mut last_print = SystemClock.now() - Duration::from_secs(60);
     loop {
         if probe_ready(ctx).await {
             return Ok(());
@@ -157,7 +158,7 @@ pub async fn wait_ready(ctx: &Context, scope: Option<UnitScopeTag>) -> Result<()
         if phase != last_phase || last_print.elapsed() >= Duration::from_secs(30) {
             say_waiting(&phase, started);
             last_phase = phase;
-            last_print = Instant::now();
+            last_print = SystemClock.now();
         }
         if started.elapsed() > limit {
             return Err(format!(

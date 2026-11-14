@@ -1,6 +1,9 @@
 //! The model assets: shards, KAR archive, MTP pack, tokenizer and configs.
 
-use super::*;
+use super::{
+    ARCHIVE_BYTES, Context, MANIFEST, MTP_FILES, Path, PathBuf, mtp_complete, render_configs, run_tool, say,
+    stamp_path, write_private, write_secrets_and_env, write_stamp,
+};
 
 pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
     let strata = ctx.paths.bin("strata-next");

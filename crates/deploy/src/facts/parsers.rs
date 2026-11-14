@@ -1,6 +1,10 @@
 //! Parsers of what the host tools print (nvidia-smi, meminfo, mounts, loader) and the Gpu and Facts accessors.
 
-use super::*;
+use super::{BTreeMap, Facts, Gpu, Memory, Path, PathBuf, ProbeRequest};
+#[cfg(target_os = "linux")]
+use super::linux;
+#[cfg(windows)]
+use super::windows;
 
 impl Gpu {
     pub fn driver_major(&self) -> Option<u32> {

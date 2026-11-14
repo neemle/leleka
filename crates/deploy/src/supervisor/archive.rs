@@ -1,7 +1,7 @@
 //! The sealed archive the engine inherits: opened from a descriptor, copied into a memfd, or absent.
 
 use super::{
-    ARCHIVE_BYTES, Child, Failure, File, FileIdentity, Flow, Instant, KarSource, MemfdExtents, Path, Phase,
+    Clock, ARCHIVE_BYTES, Child, Failure, File, FileIdentity, Flow, Instant, KarSource, MemfdExtents, Path, Phase,
     ServiceSupervisor, archive_sha256, fail, sealed,
 };
 
@@ -61,7 +61,7 @@ impl ServiceSupervisor {
         let allocated = sealed::inherited_archive_allocated_bytes(fd)
             .map_err(|message| Flow::Fatal(Failure { code: 2, message }))?;
         let allow_full_copy =
-            Self::operator_env(sealed::ALLOW_FULL_MEMFD_ENV).as_deref() == Some("1");
+            crate::env_settings::operator_var(sealed::ALLOW_FULL_MEMFD_ENV).as_deref() == Some("1");
         let form = self.config.profile.memfd_extents;
         sealed::single_copy_verdict(form, allocated, allow_full_copy)
             .or_else(|message| fail(2, message))?;
@@ -84,7 +84,7 @@ impl ServiceSupervisor {
             None => None,
         };
         self.announce_sealing(&kar, extents.as_deref());
-        let started = Instant::now();
+        let started = self.clock.now();
         let mut preverify = self.spawn_shard_preverify();
         let source = self.source_state(&kar);
         let sealed = self.copy_archive(&kar, extents.as_deref());
@@ -164,7 +164,7 @@ impl ServiceSupervisor {
         let Some(child) = preverify else {
             return Ok(());
         };
-        let waited = Instant::now();
+        let waited = self.clock.now();
         match child.wait().await {
             Ok(status) if status.success() => {
                 self.log.line(&format!(

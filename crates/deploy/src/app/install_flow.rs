@@ -1,12 +1,12 @@
 //! `leleka up`: run the plan, then print or serialize the summary of the installed service.
 
 use super::{
-    Context, Mode, Step, StepState, UnitScopeTag, UpOptions, Value, env_var, gather, gather_fs, json, json_plan,
+    Context, Mode, Step, StepState, UnitScopeTag, UpOptions, Value, gather, gather_fs, json, json_plan,
     plan_steps, print_report, render_plan, say, steps, supervisor,
 };
 
 pub async fn up(opts: UpOptions) -> i32 {
-    let ctx = gather(&opts, &env_var);
+    let ctx = gather(&opts, crate::env_settings::lookup);
     if let Err(message) = &ctx.profile {
         eprintln!("leleka: {message}");
         return 1;

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the run configuration: the engine and verify command lines per profile, which profile switches reach
+//! the engine environment (5090 profiles only), validation, JSON round trip, environment merge and token rules.
 
 use super::*;
 

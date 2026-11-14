@@ -45,7 +45,7 @@ pub async fn fetch_status_with_key(key: &str, api: &str) -> Option<serde_json::V
 }
 
 pub fn unit_text(ctx: &Context, scope: UnitScopeTag) -> Result<(PathBuf, String), String> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::env_settings::home();
     let text = units::render(
         scope.scope(),
         &ctx.opts.dirs.prefix,

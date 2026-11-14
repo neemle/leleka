@@ -1,12 +1,13 @@
 //! `leleka preflight` and the sealed-archive probe: the host checks and the JSON plan.
 
-use super::*;
+use leleka_obs::time::{Clock as _, SystemClock};
+use super::{Context, Report, Step, UpOptions, Value, gather, json};
 
 /// `leleka seal-probe FILE`: the archive copy of `leleka run` on any file, and the proof that the memfd equals the
 /// file.
 #[cfg(unix)]
 pub(super) fn seal_probe(file: &std::path::Path) -> i32 {
-    let started = std::time::Instant::now();
+    let started = SystemClock.now();
     let (memfd, _identity, report) =
         match crate::sealed::seal_file_report(file, None, &mut sealing_progress) {
             Ok(done) => done,
@@ -120,7 +121,7 @@ pub(super) fn json_plan(ctx: &Context, steps: &[Step]) -> Value {
 }
 
 pub(super) async fn preflight(opts: UpOptions) -> i32 {
-    let ctx = gather(&opts, &env_var);
+    let ctx = gather(&opts, crate::env_settings::lookup);
     match (&ctx.profile, &ctx.report) {
         (Err(message), _) => {
             eprintln!("leleka: {message}");

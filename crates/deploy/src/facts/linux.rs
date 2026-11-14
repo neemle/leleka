@@ -13,7 +13,7 @@ fn read(path: &str) -> String {
 }
 
 fn which(name: &str, extra: &[&str]) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = crate::env_settings::search_path().unwrap_or_default();
     std::env::split_paths(&path)
         .chain(extra.iter().map(PathBuf::from))
         .map(|dir| dir.join(name))
@@ -51,7 +51,7 @@ pub fn probe(request: &ProbeRequest) -> Facts {
         os: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
         root: rustix::process::geteuid().is_root(),
-        hf_token_set: std::env::var_os("HF_TOKEN").is_some_and(|v| !v.is_empty()),
+        hf_token_set: crate::env_settings::hf_token_set(),
         lab_holder: lab_holder_running(),
         ..Facts::default()
     };
@@ -137,7 +137,7 @@ fn probe_libraries(facts: &mut Facts, request: &ProbeRequest) {
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
     let mut library_dirs: Vec<PathBuf> = request.extra_library_dirs.clone();
-    if let Some(paths) = std::env::var_os("LD_LIBRARY_PATH") {
+    if let Some(paths) = crate::env_settings::library_path() {
         library_dirs.extend(std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()));
     }
     for fixed in [

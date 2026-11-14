@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the host fact parsers: `nvidia-smi` CSV, `/proc/meminfo`, WSL and cgroup detection, filesystem type by
+//! mount prefix, CUDA library lookup, the env-file format and the physical core count.
 
 use super::*;
 

@@ -7,7 +7,7 @@
 //! `loaded`, `calls.log`, and the one-shot switches `crash-engine-once` / `fail-engine`.
 use std::{
     fs,
-    io::{Read, Write},
+    io::Write,
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     time::Duration,
@@ -77,11 +77,7 @@ fn daemon(args: &[String]) {
         .as_str()
         .unwrap_or("127.0.0.1:0")
         .to_owned();
-    if std::env::var("LELEKA_GATEWAY_TOKEN")
-        .unwrap_or_default()
-        .len()
-        < 32
-    {
+    if leleka_deploy::env_settings::gateway_token().len() < 32 {
         eprintln!("fake daemon: LELEKA_GATEWAY_TOKEN missing");
         std::process::exit(2);
     }

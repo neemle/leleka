@@ -1,7 +1,8 @@
 //! Preparing and re-planning the steps of `up`.
 
+use leleka_obs::time::{Clock as _, SystemClock};
 use super::{
-    Changes, Context, Instant, RunConfig, Step, StepState, ensure_kar, extract_tokenizer, fetch_and_verify_model,
+    Changes, Context, RunConfig, Step, StepState, ensure_kar, extract_tokenizer, fetch_and_verify_model,
     gather_fs, import_mtp_pack, init_api_key, install_binaries, install_cublas, kar_runs_tool, make_dirs, plan_steps,
     provision_expert_profile, say, write_configs, write_secrets_and_env,
 };
@@ -14,7 +15,7 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
             continue;
         }
         say(&format!("[{}/{}] {}", index + 1, total, step.title));
-        let started = Instant::now();
+        let started = SystemClock.now();
         let result: Result<(), String> = if step.id == "secrets" {
             prepare_secrets(ctx).await?
         } else {

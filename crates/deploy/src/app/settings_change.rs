@@ -1,5 +1,6 @@
 //! `leleka reconfigure`: ask the supervisor, persist the settings or restart, and render the effective values.
 
+use leleka_obs::time::{Clock as _, SystemClock};
 use super::{PersistTarget, ReconfigureArgs, UpOptions, Value, json};
 
 /// `leleka reconfigure`.
@@ -164,7 +165,7 @@ pub(super) async fn ask_supervisor(
 ) -> Result<crate::reconfigure::Outcome, String> {
     use crate::reconfigure::{State, read_outcome, write_request};
     write_request(paths, request)?;
-    let started = std::time::Instant::now();
+    let started = SystemClock.now();
     let mut last = String::new();
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;

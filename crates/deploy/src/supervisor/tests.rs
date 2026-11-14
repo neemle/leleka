@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the foreground supervisor: UTC formatting, parsing of the gateway status document and of operation
+//! records from CLI output, log tail and rotation, the token rule, and atomic private (mode 0600) file writes.
 
 use super::*;
 

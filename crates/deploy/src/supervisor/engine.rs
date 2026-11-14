@@ -1,7 +1,7 @@
 //! Starting the engine, waiting for its port, the `leleka-cli` calls and recovering a dead engine.
 
 use super::{
-    BTreeMap, Child, ChildSpec, Command, Duration, Failure, File, FileIdentity, Flow, Instant, KarArg, KarSource,
+    Clock, BTreeMap, Child, ChildSpec, Command, Duration, Failure, File, FileIdentity, Flow, Instant, KarArg, KarSource,
     Phase, ServiceSupervisor, SocketAddr, Stdio, archive_sha256, fail, timeout, unix_now,
 };
 
@@ -128,7 +128,7 @@ impl ServiceSupervisor {
         what: &str,
         limit: Duration,
     ) -> Result<(), Flow> {
-        let started = Instant::now();
+        let started = self.clock.now();
         loop {
             if self.stopping() {
                 return Err(Flow::Stopped);
@@ -214,7 +214,7 @@ impl ServiceSupervisor {
             if let Some(child) = self.try_start_engine(gateway).await? {
                 *engine = child;
                 self.set_phase(Phase::Ready, "ready (engine restarted)");
-                *ready_since = Instant::now();
+                *ready_since = self.clock.now();
                 return Ok(());
             }
         }

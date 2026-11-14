@@ -1,6 +1,6 @@
 //! Stop requests (SIGTERM/SIGINT, Ctrl-C, a stop file) and the interrupt sent to a child.
 
-use super::*;
+use super::{Child, PathBuf, watch};
 
 pub(super) fn spawn_signal_task(stop: watch::Sender<bool>, run_dir: PathBuf) {
     #[cfg(windows)]

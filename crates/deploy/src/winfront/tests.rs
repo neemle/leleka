@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit test of the route choice of `leleka.exe`: the route flag wins over the environment and is removed from the
+//! arguments forwarded to the engine side.
 
 use super::*;
 

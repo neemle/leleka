@@ -1,7 +1,7 @@
 //! A session with the WSL bridge: routing a command, forwarding it and announcing readiness.
 
 use super::{
-    Bridge, BridgeState, Duration, PathBuf, ProbeRequest, Session, Value, down, effective_wsl_memory, is_drvfs,
+    Bridge, BridgeState, Duration, ProbeRequest, Session, Value, down, effective_wsl_memory, is_drvfs,
     linux_to_unc, local_app_data, note, open_session, parse_wslconfig, probe, probe_ready_with_key, reconfigure,
     status, wslconfig_advice,
 };
@@ -46,8 +46,8 @@ pub(super) fn wslconfig_note(wanted_gib: u32) -> Option<String> {
     if host_total == 0 {
         return None;
     }
-    let text = std::env::var_os("USERPROFILE")
-        .map(|home| PathBuf::from(home).join(".wslconfig"))
+    let text = crate::env_settings::user_profile()
+        .map(|home| home.join(".wslconfig"))
         .and_then(|path| std::fs::read_to_string(path).ok())
         .unwrap_or_default();
     wslconfig_advice(&parse_wslconfig(&text), host_total, wanted_gib)
@@ -104,8 +104,8 @@ fn note_wsl_memory() {
         note(&format!("note: {advice}"));
         return;
     }
-    let have = std::env::var_os("USERPROFILE")
-        .map(|home| PathBuf::from(home).join(".wslconfig"))
+    let have = crate::env_settings::user_profile()
+        .map(|home| home.join(".wslconfig"))
         .and_then(|path| std::fs::read_to_string(path).ok())
         .map(|text| {
             effective_wsl_memory(

@@ -1,6 +1,7 @@
 //! The gateway and API doubles: the strata process and its HTTP readiness answers.
 
-use super::*;
+use super::{Duration, Path, TcpListener, TcpStream, alive, fetch_shards, fs};
+use std::io::{Read, Write};
 
 pub(super) fn strata(fake: &Path, args: &[String]) {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -95,11 +96,7 @@ pub(super) fn api(fake: &Path, config: &str) {
 }
 
 fn require_runtime_token() {
-    if std::env::var("LELEKA_RUNTIME_TOKEN")
-        .unwrap_or_default()
-        .len()
-        < 32
-    {
+    if leleka_deploy::env_settings::runtime_token().len() < 32 {
         eprintln!("fake api: LELEKA_RUNTIME_TOKEN missing");
         std::process::exit(2);
     }
