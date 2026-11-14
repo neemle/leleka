@@ -2,6 +2,7 @@
 use leleka_runtime::backend::{
     CacheCounts, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, WindowWitness,
 };
+use crate::env_settings::Selection;
 use serde::Serialize;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -56,33 +57,28 @@ impl EvaluationPolicy {
     }
 }
 fn selection_enabled(name: &str, invalid: &'static str) -> Result<bool, &'static str> {
-    match std::env::var_os(name) {
-        None => Ok(false),
-        Some(value) if value == "yes" => Ok(true),
-        Some(_) => Err(invalid),
+    match crate::env_settings::evaluation_selection(name) {
+        Selection::Unset => Ok(false),
+        Selection::Yes => Ok(true),
+        Selection::Invalid => Err(invalid),
     }
 }
 
 pub fn observer(policy: EvaluationPolicy) -> Result<EvaluationObserver, &'static str> {
-    if std::env::var("LELEKA_PUBLIC_EVALUATION").as_deref() != Ok("yes") {
+    if !crate::env_settings::public_evaluation_enabled() {
         return Err("explicit_public_evaluation_required");
     }
-    let path = PathBuf::from(
-        std::env::var_os("LELEKA_EVALUATION_OUTPUT").ok_or("evaluation_output_required")?,
-    );
+    let path = crate::env_settings::evaluation_output().ok_or("evaluation_output_required")?;
     observer_output(policy.label(), path, None)
 }
 
 /// Explicit production PUBLIC-FIXTURE attachment; selected only by the actual
 /// adaptive constructor. The nonce is an operator run label, not model authority.
-// leleka-inference calls it; this file is also compiled into leleka-inference-evaluation, which does not.
-#[allow(dead_code)]
 pub fn observer_adaptive_slots(path: PathBuf) -> Result<EvaluationObserver, &'static str> {
-    if std::env::var("LELEKA_PUBLIC_EVALUATION").as_deref() != Ok("yes") {
+    if !crate::env_settings::public_evaluation_enabled() {
         return Err("explicit_public_evaluation_required");
     }
-    let nonce =
-        std::env::var("LELEKA_EVALUATION_NONCE").map_err(|_| "evaluation_nonce_required")?;
+    let nonce = crate::env_settings::evaluation_nonce().ok_or("evaluation_nonce_required")?;
     if nonce.len() != 36
         || !nonce.bytes().enumerate().all(|(i, b)| {
             if [8, 13, 18, 23].contains(&i) {

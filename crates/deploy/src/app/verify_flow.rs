@@ -1,5 +1,6 @@
 //! `leleka verify`: the quick offline check and the full verification against a running engine.
 
+use leleka_obs::time::{Clock as _, SystemClock};
 use super::quick_health::{Health, report_logs_and_requests, report_model_files, report_service};
 use super::{PathBuf, UpOptions, say};
 use crate::{config::RunConfig, layout::Paths};
@@ -43,7 +44,7 @@ pub(super) async fn verify(opts: UpOptions) -> i32 {
         Err(code) => return code,
     };
     let tier_failed = tier_has_failed(&config, &paths);
-    let started = std::time::Instant::now();
+    let started = SystemClock.now();
     say(concat!(
         "hashing both shards (and the archive, when it is a file) in full, in parallel; ",
         "this renews the stamps"
@@ -167,7 +168,7 @@ fn hash_and_stamp_archive(
     if !memfd {
         return Ok(None);
     }
-    let begun = std::time::Instant::now();
+    let begun = SystemClock.now();
     let file =
         std::fs::File::open(kar).map_err(|e| format!("cannot open {}: {e}", kar.display()))?;
     let before = file.metadata().ok().and_then(|m| FileIdentity::of(&m));

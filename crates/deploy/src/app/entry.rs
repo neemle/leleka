@@ -1,10 +1,9 @@
 //! The process entry: environment, version text, root check and the command dispatch of `main`.
 
-use super::*;
-
-pub fn env_var(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
-}
+use super::{
+    BUILTIN, Command, Environment, Profile, USAGE, down, parse, preflight, reconfigure, seal_probe, status, supervisor,
+    up, verify,
+};
 
 /// What `leleka version` prints: the first line stays `leleka VERSION` (scripts parse it); the rest is the build
 /// identity embedded by `build.rs` (docs/release/5090-v0.1-checklist.md, section 3).
@@ -43,17 +42,6 @@ pub async fn main_with(args: Vec<String>) -> i32 {
     main_native(args).await
 }
 
-pub(super) fn home_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("USERPROFILE").map(PathBuf::from)
-    }
-    #[cfg(not(windows))]
-    {
-        std::env::var_os("HOME").map(PathBuf::from)
-    }
-}
-
 /// The commands on this host itself: systemd or foreground on Linux, foreground on Windows (`--native`).
 pub async fn main_native(mut args: Vec<String>) -> i32 {
     // `--hidden` (the logon task): hide the console window (the console itself stays, children stop through it).
@@ -63,11 +51,10 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
         #[cfg(windows)]
         crate::winsys::hide_console();
     }
-    let var = env_var;
     let environment = Environment {
         root: is_root(),
-        home: home_dir(),
-        var: &var,
+        home: crate::env_settings::home_dir(),
+        var: crate::env_settings::lookup,
     };
     match parse(&args, &environment) {
         Ok(command) => run_command(command).await,

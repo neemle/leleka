@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the WSL2 front end: decoding of UTF-16 `wsl.exe` output, picking the distribution, translation of
+//! Windows, Linux and DrvFs paths and of forwarded arguments, `.wslconfig` advice, and the bridge state file.
 
 use super::*;
 

@@ -1,5 +1,4 @@
 use std::{
-    env,
     ffi::OsString,
     fs,
     net::SocketAddr,
@@ -8,6 +7,9 @@ use std::{
 };
 
 use serde::Deserialize;
+
+#[cfg(test)]
+use std::env;
 
 use crate::worker::WorkerConfig;
 
@@ -168,6 +170,3 @@ pub use control_vector::*;
 mod methods;
 #[allow(unused_imports)]
 pub use methods::*;
-mod process_env;
-#[allow(unused_imports)]
-pub use process_env::*;

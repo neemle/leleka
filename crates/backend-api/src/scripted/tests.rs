@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the scripted engine: text then exactly one terminal, refusal of a second concurrent generation and of
+//! unloaded or stale handles, cancel of a hanging generation, a dead engine, and a responder with a dropped stream.
 
 use super::*;
 use crate::InferenceMode;

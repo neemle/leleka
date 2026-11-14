@@ -1,4 +1,5 @@
-//! Unit tests of the Responses API handlers (moved out of responses.rs, STRA-338 S6).
+//! Unit tests of the Responses API handlers: control tokens, custom tools, stored history, input items, live streaming,
+//! reasoning, sampling, stateless replay, stream termination, structured output, tool policy and replay, validation.
 
 mod control_tokens;
 mod custom_tools;

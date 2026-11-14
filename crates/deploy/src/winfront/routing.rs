@@ -27,11 +27,9 @@ pub fn split_route(
 }
 
 pub(super) fn local_app_data() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
+    crate::env_settings::local_app_data()
         .or_else(|| {
-            std::env::var_os("USERPROFILE")
-                .map(|home| PathBuf::from(home).join("AppData").join("Local"))
+            crate::env_settings::user_profile().map(|home| home.join("AppData").join("Local"))
         })
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -43,14 +41,13 @@ pub(super) fn note(message: &str) {
 /// Is a native (Windows) supervisor of the default state directory alive? Decides the route of `status`/`down` when no
 /// flag is given.
 pub(super) fn native_service_alive() -> bool {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
-    let dirs = crate::layout::Dirs::defaults(false, home.as_deref(), &var);
+    let home = crate::env_settings::user_profile();
+    let dirs = crate::layout::Dirs::defaults(false, home.as_deref(), crate::env_settings::lookup);
     crate::plan::service_running(&dirs.paths())
 }
 
 pub async fn dispatch(args: &[String]) -> Option<i32> {
-    let env_route = std::env::var("LELEKA_ROUTE").ok();
+    let env_route = crate::env_settings::route();
     let (explicit, args) = match split_route(args, env_route.as_deref()) {
         Ok(pair) => pair,
         Err(message) => {
@@ -129,9 +126,8 @@ fn default_route(command: &str, have_wsl: bool) -> Route {
 
 /// Has `leleka up --native` written a run configuration in the default state directory?
 pub(super) fn native_prepared() -> bool {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
-    crate::layout::Dirs::defaults(false, home.as_deref(), &var)
+    let home = crate::env_settings::user_profile();
+    crate::layout::Dirs::defaults(false, home.as_deref(), crate::env_settings::lookup)
         .paths()
         .run_config()
         .is_file()
@@ -218,9 +214,7 @@ fn service_without_session(action: crate::cli::ServiceAction, message: &str) -> 
 /// The distribution named by the flags or the environment, else the one of the last `up`.
 fn requested_distro(args: &[String], saved: Option<&BridgeState>) -> Option<String> {
     // The distribution can be named before the other flags are translated (UNC paths name it too).
-    let mut requested = std::env::var("LELEKA_WSL_DISTRO")
-        .ok()
-        .filter(|v| !v.is_empty());
+    let mut requested = crate::env_settings::wsl_distro().filter(|v| !v.is_empty());
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         if let Some(value) = arg

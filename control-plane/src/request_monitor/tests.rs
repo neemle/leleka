@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the request monitor: the captured request, the streams and whole responses of the three dialects,
+//! usage and failure events, bounded text, eviction by retention, and the disabled monitor.
 
 use super::*;
 

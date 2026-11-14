@@ -1,6 +1,10 @@
 //! Read the host state (installed files, service, expert profile) into the planning context.
 
-use super::*;
+use super::{
+    BINARIES, BTreeMap, CUBLAS_BYTES, Context, ExpertProfileState, Facts, KarSource, Manifest, Mode, ModeChoice, Needs,
+    Path, PathBuf, Paths, ProbeRequest, Profile, Report, RunConfig, UnitScopeTag, UpOptions, evaluate,
+    missing_asset_bytes, probe, resolve, resolve_mode,
+};
 
 pub(super) fn current_bin_dir() -> PathBuf {
     std::env::current_exe()
@@ -49,11 +53,11 @@ pub(super) fn process_alive(pid: u64) -> bool {
     u32::try_from(pid).is_ok_and(crate::winsys::process_alive)
 }
 
-pub(super) fn user_session_available(var: &dyn Fn(&str) -> Option<String>) -> bool {
+pub(super) fn user_session_available(var: crate::env_settings::EnvLookup) -> bool {
     var("XDG_RUNTIME_DIR").is_some_and(|dir| Path::new(&dir).join("systemd").exists())
 }
 
-pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context {
+pub fn gather(opts: &UpOptions, var: crate::env_settings::EnvLookup) -> Context {
     let paths = opts.dirs.paths();
     let bin_src = opts.bin_src.clone().unwrap_or_else(current_bin_dir);
     let installed = paths.bin_dir();
@@ -167,7 +171,7 @@ fn chosen_mode(opts: &UpOptions) -> ModeChoice {
     }
 }
 
-fn service_user_of(opts: &UpOptions, mode: &Mode, var: impl Fn(&str) -> Option<String>) -> String {
+fn service_user_of(opts: &UpOptions, mode: &Mode, var: crate::env_settings::EnvLookup) -> String {
     if matches!(mode, Mode::Systemd(UnitScopeTag::System)) {
         opts.service_user
             .clone()

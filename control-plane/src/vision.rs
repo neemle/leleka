@@ -110,11 +110,6 @@ static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 mod tests;
 
 mod config;
-#[allow(unused_imports)]
-pub use config::*;
 mod encoder;
-#[allow(unused_imports)]
-pub use encoder::*;
-mod cleanup;
-#[allow(unused_imports)]
-pub use cleanup::*;
+mod image_fetch;
+use image_fetch::*;

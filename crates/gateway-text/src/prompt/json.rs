@@ -1,5 +1,6 @@
-//! Methods of `Json`: `object`, `str`, `get`, `from_value` and 1 more.
-//! Implements `Serialize for Json`, `Deserialize for Json` and 1 more.
+//! `Json`, the JSON value of the prompt that keeps the client's key order (with JSON Schema keyword order for tool
+//! schemas), its serde reading and writing, and the Python string and float rules the template filters need
+//! (`isspace`, `strip`, `repr(float)`).
 
 use super::{
     Deserialize, Json, MapAccess, Plain, SeqAccess, Serialize, SerializeMap, SerializeSeq, Serializer, Value, Visitor,

@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the readiness wait: a managed readiness needs the exact numeric process id while a plain wait stays
+//! compatible, admission refuses the wrong endpoint and never replays a failed POST, and the origin and budgets are
+//! validated before any network call.
 
 use super::*;
 use std::sync::{

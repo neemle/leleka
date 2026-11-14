@@ -1,5 +1,6 @@
 //! The Windows front's `status`, `reconfigure` and `down`.
 
+use leleka_obs::time::{Clock as _, SystemClock};
 use super::{
     Bridge, Duration, PathBuf, Session, StatusReport, Value, fetch_status_with_key, forward, linux_to_unc, note,
     open_session, print_status, probe_ready_with_key, send_reconfigure, split_reconfigure,
@@ -221,7 +222,7 @@ fn running_supervisor(bridge: &Bridge, state_dir: &str) -> Option<u64> {
 
 /// Wait up to two minutes for the supervisor to exit after the SIGINT.
 async fn wait_until_gone(bridge: &Bridge, pid_text: &str) -> i32 {
-    let started = std::time::Instant::now();
+    let started = SystemClock.now();
     while started.elapsed() < Duration::from_secs(120) {
         tokio::time::sleep(Duration::from_secs(2)).await;
         if bridge.capture("kill", &["-0", pid_text]).is_err() {

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of `leleka reconfigure`: the plan for a changed setting on a big host, the recording of the change, and
+//! the ranges each setting accepts.
 
 use super::*;
 use crate::{config::Ports, facts::Memory, layout::Dirs, profile::KarSource};

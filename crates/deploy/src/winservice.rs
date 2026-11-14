@@ -16,9 +16,9 @@ fn note(message: &str) {
 
 /// `DOMAIN\user` of the account that runs the command.
 pub fn current_user() -> String {
-    let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
-    match std::env::var("USERDOMAIN") {
-        Ok(domain) if !domain.is_empty() => format!("{domain}\\{user}"),
+    let user = crate::env_settings::user_name();
+    match crate::env_settings::user_domain() {
+        Some(domain) if !domain.is_empty() => format!("{domain}\\{user}"),
         _ => user,
     }
 }

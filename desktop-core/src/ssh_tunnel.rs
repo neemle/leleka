@@ -1,5 +1,8 @@
 //! Owned local listener + isolated OpenSSH stdio forwards. No remote commands.
-use crate::remote::SshProfile;
+use crate::{
+    clock::{Clock, RuntimeClock},
+    remote::SshProfile,
+};
 use forward::forward;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -136,7 +139,7 @@ impl Tunnel {
         let mut gate = Gate {
             permits: Arc::new(Semaphore::new(self.limit)),
             cancel,
-            next_start: tokio::time::Instant::now(),
+            next_start: RuntimeClock.now(),
         };
         tokio::pin!(shutdown);
         loop {
@@ -163,7 +166,7 @@ impl Tunnel {
         };
         self.counters.accepted.fetch_add(1, Ordering::Relaxed);
         self.counters.active.fetch_add(1, Ordering::Relaxed);
-        let start = std::cmp::max(gate.next_start, tokio::time::Instant::now());
+        let start = std::cmp::max(gate.next_start, RuntimeClock.now());
         gate.next_start = start + Duration::from_millis(250);
         let connection = Connection {
             program: program.to_string(),

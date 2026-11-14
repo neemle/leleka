@@ -69,9 +69,9 @@ pub struct Options {
 #[cfg(test)]
 mod tests;
 
-mod safe_name;
+mod pack_rules;
 #[allow(unused_imports)]
-pub use safe_name::*;
+pub use pack_rules::*;
 mod expert_layout;
 #[allow(unused_imports)]
 pub use expert_layout::*;
@@ -84,9 +84,9 @@ pub use dense_files::*;
 mod pack_publication;
 #[allow(unused_imports)]
 pub use pack_publication::*;
-mod conversions_inexact;
+mod pack_outputs;
 #[allow(unused_imports)]
-pub use conversions_inexact::*;
+pub use pack_outputs::*;
 mod same_bytes;
 #[allow(unused_imports)]
 pub use same_bytes::*;

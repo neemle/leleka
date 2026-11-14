@@ -1,6 +1,6 @@
 //! Unix side of the unit installer: private publication of the unit file and the `systemctl --user` calls.
 
-use super::*;
+use super::{Path, validate_name};
 use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},

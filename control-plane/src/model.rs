@@ -46,6 +46,6 @@ mod tests;
 mod manifest_fetch;
 #[allow(unused_imports)]
 pub use manifest_fetch::*;
-mod fetch_one;
+mod file_download;
 #[allow(unused_imports)]
-pub use fetch_one::*;
+pub use file_download::*;

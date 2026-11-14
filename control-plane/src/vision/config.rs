@@ -1,5 +1,5 @@
-//! Methods of `VisionConfig`: `args`, `env`, `validate`. Methods of `Keep`: `none`.
-//! Implements `Display for VisionError`, `Error for VisionError` and 2 more.
+//! The encoder's start arguments and environment from `VisionConfig` and their validation, with the small types around
+//! the client: the text of `VisionError`, `Keep`, and the removal of a temporary embeddings file when it is dropped.
 
 use super::{Arc, Keep, TempFile, VisionConfig, VisionError};
 

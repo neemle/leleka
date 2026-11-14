@@ -1,5 +1,5 @@
 //! Read-only deployment validation; never spawn a worker or acquire a listener.
-use std::{env, ffi::OsStr, path::Path};
+use std::{ffi::OsStr, path::Path};
 
 use crate::{config::Config, embedded_engine, tokenizer::Tokenizer};
 
@@ -119,8 +119,10 @@ fn executable_available(executable: &OsStr) -> bool {
         return executable_file(path);
     }
     // A missing PATH is deliberately not guessed. An explicit path is portable.
-    env::var_os("PATH").is_some_and(|paths| {
-        env::split_paths(&paths).any(|directory| executable_file(&directory.join(path)))
+    crate::env_settings::search_path().is_some_and(|directories| {
+        directories
+            .iter()
+            .any(|directory| executable_file(&directory.join(path)))
     })
 }
 

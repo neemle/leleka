@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the sealed KAR archive: strict parsing of the seal-exec arguments, the extents of the pinned archive,
+//! placeholder substitution, and which memfd a sparse or full profile accepts.
 
 use super::*;
 

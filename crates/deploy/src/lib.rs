@@ -7,6 +7,7 @@ pub mod app;
 pub mod cli;
 pub mod config;
 pub mod doctor;
+pub mod env_settings;
 pub mod expert_profile;
 pub mod facts;
 pub mod http;

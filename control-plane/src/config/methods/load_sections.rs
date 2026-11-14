@@ -3,7 +3,7 @@
 //! same order as when it was one function.
 
 use super::load_engine as engine;
-use super::{Config, FileConfig, OsString, Path, SocketAddr, WorkerConfig, optional_env, optional_env_os};
+use super::{Config, FileConfig, OsString, Path, SocketAddr, WorkerConfig};
 
 pub(super) struct Limits {
     pub(super) bind: SocketAddr,
@@ -24,16 +24,14 @@ type Servers = std::collections::BTreeMap<String, serde_json::Map<String, serde_
 pub(super) type Mcp = (Servers, crate::mcp::Settings);
 
 fn bind_address(file: &FileConfig) -> Result<SocketAddr, crate::BoxError> {
-    Ok(optional_env("STRATA_BIND")?
+    Ok(crate::env_settings::text("STRATA_BIND")?
         .or(file.bind.clone())
         .unwrap_or_else(|| "127.0.0.1:8081".to_owned())
         .parse()?)
 }
 
 fn in_flight_limit(file: &FileConfig) -> Result<usize, crate::BoxError> {
-    let max_in_flight_requests = optional_env("STRATA_MAX_IN_FLIGHT_REQUESTS")?
-        .map(|value| value.parse::<usize>())
-        .transpose()?
+    let max_in_flight_requests = crate::env_settings::number::<usize>("STRATA_MAX_IN_FLIGHT_REQUESTS")?
         .or(file.max_in_flight_requests)
         .unwrap_or(crate::lifecycle::DEFAULT_MAX_IN_FLIGHT_REQUESTS);
     crate::lifecycle::validate_capacity(max_in_flight_requests)?;
@@ -41,7 +39,7 @@ fn in_flight_limit(file: &FileConfig) -> Result<usize, crate::BoxError> {
 }
 
 fn prompt_date_setting(file: &FileConfig) -> Result<crate::responses::PromptDate, crate::BoxError> {
-    Ok(optional_env("STRATA_PROMPT_DATE")?
+    Ok(crate::env_settings::text("STRATA_PROMPT_DATE")?
         .or(file.prompt_date.clone())
         .map(|text| crate::responses::PromptDate::parse(&text))
         .transpose()?
@@ -49,9 +47,7 @@ fn prompt_date_setting(file: &FileConfig) -> Result<crate::responses::PromptDate
 }
 
 fn queue_timeout(file: &FileConfig) -> Result<Option<u64>, crate::BoxError> {
-    let queue_timeout_s = optional_env("STRATA_QUEUE_TIMEOUT_S")?
-        .map(|value| value.parse::<u64>())
-        .transpose()?
+    let queue_timeout_s = crate::env_settings::number::<u64>("STRATA_QUEUE_TIMEOUT_S")?
         .or(file.queue_timeout_s);
     if queue_timeout_s.is_some_and(|seconds| !(1..=86400).contains(&seconds)) {
         return Err("queue_timeout_s must be between 1 and 86400 when configured".into());
@@ -60,9 +56,7 @@ fn queue_timeout(file: &FileConfig) -> Result<Option<u64>, crate::BoxError> {
 }
 
 fn shutdown_grace(file: &FileConfig) -> Result<u64, crate::BoxError> {
-    let shutdown_grace_s = optional_env("STRATA_SHUTDOWN_GRACE_S")?
-        .map(|value| value.parse::<u64>())
-        .transpose()?
+    let shutdown_grace_s = crate::env_settings::number::<u64>("STRATA_SHUTDOWN_GRACE_S")?
         .or(file.shutdown_grace_s)
         .unwrap_or(0);
     if shutdown_grace_s > 20 {
@@ -102,7 +96,7 @@ impl Config {
     }
 
     pub(super) fn read_engine(file: &FileConfig) -> Result<EngineSection, crate::BoxError> {
-        let executable = optional_env_os("STRATA_ENGINE_EXE").or_else(|| {
+        let executable = crate::env_settings::os_string("STRATA_ENGINE_EXE").or_else(|| {
             file.engine
                 .as_ref()
                 .map(|engine| OsString::from(&engine.executable))

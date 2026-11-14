@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the `leleka` command-line parser: flag syntax and per-command flag tables, and the arguments of
+//! `reconfigure`, parsed against a fake environment (root or not, home directory).
 
 use super::*;
 
@@ -7,13 +8,12 @@ fn strings(items: &[&str]) -> Vec<String> {
 }
 
 fn parse_as(root: bool, args: &[&str]) -> Result<Command, String> {
-    let var = |_: &str| None;
     parse(
         &strings(args),
         &Environment {
             root,
             home: Some("/home/para".into()),
-            var: &var,
+            var: crate::env_settings::nothing,
         },
     )
 }

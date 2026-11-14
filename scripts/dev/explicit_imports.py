@@ -277,7 +277,8 @@ class Plan:
     def skip_reason(self, f):
         mod = self.crate.by_file[f]
         decl = mod.parent.decl_attrs.get(mod.name, "")
-        if PLATFORM_CFG.search(normalize_cfg(decl)) or PLATFORM_CFG.search(normalize_cfg(self.texts[f])):
+        forced = f.name in os.environ.get("FORCE_FILES", "").split(",")  # the platform-only code is checked by hand afterwards
+        if not forced and (PLATFORM_CFG.search(normalize_cfg(decl)) or PLATFORM_CFG.search(normalize_cfg(self.texts[f]))):
             return "platform cfg"
         if f.name == "tests.rs" or f.name.endswith("_tests.rs"):
             return "test module"
@@ -357,7 +358,9 @@ class Plan:
             wanted |= {n for n, (may_be_trait, _) in parent_names.items() if may_be_trait}
             needs[f] = {n for n in wanted if n in parent_names and n not in self._own_names(mod)}
             conditional = {n: parent_names[n][1] for n in needs[f] if parent_names[n][1]}
-            if any(c == MIXED_CFG or PLATFORM_CFG.search(c) for c in conditional.values()):
+            if f.name not in os.environ.get("FORCE_FILES", "").split(",") and any(
+                c == MIXED_CFG or PLATFORM_CFG.search(c) for c in conditional.values()
+            ):
                 self.blocked.add(f)
             elif conditional:
                 self.cfgs[f] = conditional

@@ -15,6 +15,7 @@ use crate::{
     reconfigure, sealed, watchdog,
 };
 use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps};
+use leleka_obs::time::{AnyClock, Clock};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
@@ -149,6 +150,8 @@ struct ServiceSupervisor {
     restarts_total: u32,
     last_restart: Option<(u64, String)>,
     health_note: String,
+    /// The monotonic clock of the supervision loop and the waits; tests pass a manual one.
+    clock: AnyClock,
 }
 
 /// The file `leleka down` creates on Windows (there is no signal to send to a supervisor in another console).

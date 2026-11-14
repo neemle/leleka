@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the native pack: the refusal of NVFP4 experts, the expert tables reproduced from the Python golden,
+//! the native PLE key encodings and the F16 and BF16 rounding against numpy and gguf-py.
 
 use super::*;
 

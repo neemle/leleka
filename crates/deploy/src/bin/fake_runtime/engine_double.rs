@@ -1,6 +1,6 @@
 //! The `leleka-inference` double: its port, its pid file and its one-shot crash and failure switches.
 
-use super::*;
+use super::{Duration, Path, TcpListener, TcpStream, flag, fs};
 
 pub(super) fn alive(address: &str) -> bool {
     address
@@ -55,12 +55,12 @@ fn verify_only(fake: &Path) {
 
 /// The token must be there, the Hugging Face token must not, and a refused budget stops the start.
 fn check_environment(fake: &Path, args: &[String]) {
-    let token = std::env::var("LELEKA_RUNTIME_TOKEN").unwrap_or_default();
+    let token = leleka_deploy::env_settings::runtime_token();
     if token.len() < 32 {
         eprintln!("fake engine: LELEKA_RUNTIME_TOKEN missing");
         std::process::exit(2);
     }
-    if std::env::var_os("HF_TOKEN").is_some() {
+    if leleka_deploy::env_settings::hf_token_present() {
         eprintln!("fake engine: HF_TOKEN leaked into the engine environment");
         std::process::exit(3);
     }

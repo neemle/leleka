@@ -1,5 +1,5 @@
-//! Methods of `Dense`: `add_shard`, `add_tensor`, `pad_and_advance`, `convert` and 1 more.
-//! Functions: `dense_files`, `matrix_dims`, `serves_natively`, `copy_verbatim` and 4 more. Defines `Dense`.
+//! The standalone pack's `dense.bin`, `index.txt` and `conversions.json`: walks every non-expert tensor of the shards,
+//! converts or copies those the engine reads from the pack and leaves quantized ones to be served from the GGUF.
 
 use super::{
     Converted, File, Options, Path, PathBuf, Record, Result, Shard, SourceTensor, Write, align, convert_tensor, expert,

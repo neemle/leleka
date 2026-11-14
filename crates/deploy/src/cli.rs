@@ -284,10 +284,10 @@ const UP_FLAGS: &[(&str, bool)] = &[
 ];
 
 /// Environment access is injected so that parsing is testable.
-pub struct Environment<'a> {
+pub struct Environment {
     pub root: bool,
     pub home: Option<PathBuf>,
-    pub var: &'a dyn Fn(&str) -> Option<String>,
+    pub var: crate::env_settings::EnvLookup,
 }
 
 /// The settings flags of `leleka reconfigure` (member of the settings document, takes a value).

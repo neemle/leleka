@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the memory profiles: the built-in profiles, profile selection by GPU, the budget arguments and the
+//! sparse memfd form of the KAR source.
 
 use super::*;
 

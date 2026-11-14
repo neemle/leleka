@@ -44,8 +44,7 @@ use leleka_runtime::backend::{
 };
 use std::{net::SocketAddr, path::PathBuf};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
-#[path = "../../evaluation_measurement.rs"]
-pub mod evaluation_measurement;
+use strata_desktop_core::evaluation_measurement;
 
 const PUBLIC_EVALUATION_OUTPUT_FLAG: &str = "--public-evaluation-output";
 const INTEGER_WINDOWED_FLAG: &str = "--experimental-native-integer-iq3-windowed256-retained-gr";

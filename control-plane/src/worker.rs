@@ -133,25 +133,18 @@ enum SessionExit {
 #[cfg(all(test, unix))]
 mod tests;
 
-mod generation_result;
-#[allow(unused_imports)]
-pub use generation_result::*;
+mod worker_entry;
+pub use worker_entry::*;
 mod run_supervised;
-#[allow(unused_imports)]
 pub use run_supervised::*;
 mod run_session;
-#[allow(unused_imports)]
-pub use run_session::*;
-mod combine_done;
-#[allow(unused_imports)]
-pub use combine_done::*;
-mod finish;
-#[allow(unused_imports)]
-pub use finish::*;
+use run_session::*;
+mod engine_request;
+pub(crate) use engine_request::*;
+mod generation_end;
+pub(crate) use generation_end::*;
 mod admission;
 mod engine_io;
 mod generation;
-#[allow(unused_imports)]
 use admission::admit_request;
-#[allow(unused_imports)]
 use generation::*;

@@ -39,6 +39,7 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use leleka_obs::time::{Clock as _, SystemClock};
     use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, fcntl_get_seals, memfd_create};
     use std::{
         convert::Infallible,
@@ -181,7 +182,7 @@ mod linux {
         let plan = parse(args)?;
         let mut source =
             File::open(&plan.file).map_err(|e| format!("cannot open the file: {e}"))?;
-        let started = std::time::Instant::now();
+        let started = SystemClock.now();
         let memory = sealed_copy(&mut source, plan.expect_bytes)?;
         drop(source);
         let number = memory.as_raw_fd();
@@ -318,10 +319,9 @@ mod linux {
         #[test]
         #[ignore]
         fn launch_child() {
-            let Ok(path) = std::env::var("LELEKA_SEAL_EXEC_TEST_LAUNCH") else {
+            let Some((path, script)) = strata_desktop_core::env_settings::seal_exec_test_hook() else {
                 return;
             };
-            let script = std::env::var("LELEKA_SEAL_EXEC_TEST_SCRIPT").unwrap();
             let args = strings(&["--file", &path, "--", "sh", "-c", &script]);
             let error = run(&args).unwrap_err();
             panic!("{error}");

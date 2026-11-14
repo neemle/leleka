@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the runtime gateway: refusal of tools, state and out-of-contract sampling, forwarding of the full
+//! sampling contract, and the event-stream lifecycle (one terminal, ordered parts, unadvertised tool, finish reason).
 
 use super::*;
 #[test]

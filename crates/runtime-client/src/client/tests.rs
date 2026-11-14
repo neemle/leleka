@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the runtime gRPC client: a retained handle is not ready, and a generation stream requires a terminal
+//! frame and EOF and rejects trailing data or status, checked against a server that injects each fault.
 
 use super::*;
 use futures_util::Stream;

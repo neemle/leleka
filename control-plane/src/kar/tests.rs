@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the KAR-2 metadata inspector: the CRC-32 reference, source identity from verified shards in filename
+//! order, raw and nested archive inspection with payload corruption detected, and bounded range decoding.
 
 use super::*;
 use crate::model::ModelFile;

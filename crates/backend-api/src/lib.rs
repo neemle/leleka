@@ -67,4 +67,4 @@ pub use generation_stream::GenerationStream;
 #[allow(unused_imports)]
 pub use generation_stream::StreamError;
 
-mod backend_identity;
+mod contract_rules;

@@ -35,8 +35,8 @@ fn note_missing_unit(distro: &str) {
 
 /// Where the task definition is written before `schtasks` reads it.
 fn task_xml_dir() -> std::path::PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(|d| std::path::PathBuf::from(d).join("leleka"))
+    crate::env_settings::local_app_data()
+        .map(|d| d.join("leleka"))
         .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 

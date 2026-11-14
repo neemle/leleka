@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the KAR writer: a NESTED section streams out canonically and corruption is rejected, a RAW tensor
+//! streams across a buffer boundary, the consuming writer removes its staged input only after a verified copy, and the
+//! archive bytes match the pinned reference writer.
 
 use super::*;
 use std::path::PathBuf;

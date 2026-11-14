@@ -80,15 +80,15 @@ struct Trace {
 #[cfg(test)]
 mod tests;
 
-mod credential;
+mod registry;
 #[allow(unused_imports)]
-pub use credential::*;
-mod load;
+pub use registry::*;
+mod model_control;
 #[allow(unused_imports)]
-pub use load::*;
-mod response_value;
+pub use model_control::*;
+mod text_responses;
 #[allow(unused_imports)]
-pub use response_value::*;
-mod buffered_tool_generation;
+pub use text_responses::*;
+mod tool_responses;
 #[allow(unused_imports)]
-pub use buffered_tool_generation::*;
+pub use tool_responses::*;

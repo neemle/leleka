@@ -1,5 +1,6 @@
-//! Methods of `ControlVector`: `engine_args`, `checked_mode`, `arguments`.
-//! Functions: `check_entry`, `read_vector`, `check_direction`, `check_directions`.
+//! Preflight of the experimental control-vector setting: every listed GGUF file is read and checked (absolute path,
+//! finite scale, f32 direction tensors of one width) before the engine arguments that load it are built. A bad file
+//! stops the start instead of failing inside the engine.
 
 use super::{ControlVector, ControlVectorFile, fs};
 

@@ -1,5 +1,6 @@
-//! Functions: `parse_text`, `push_text_before_call`, `next_opener`, `read_call` and 12 more.
-//! Split out of `tool_output` to keep its files under the line limit.
+//! Parsing of a whole generated text into text and calls: where the next call opens (wrapped in `<tool_call>` or bare),
+//! the JSON-call and Markdown-fence forms, drifted openers, and the calls at the end of a generation that never closed
+//! its reasoning.
 
 use super::{
     Bare, CodeState, Notes, Options, Parsed, Segment, Value, Wrapping, held_tag_prefix, json, parse_call, parse_with,

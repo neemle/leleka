@@ -99,6 +99,6 @@ mod previous;
 mod sample;
 #[allow(unused_imports)]
 pub use analyze::*;
-mod parse_digest;
+mod sample_records;
 #[allow(unused_imports)]
-pub use parse_digest::*;
+pub use sample_records::*;

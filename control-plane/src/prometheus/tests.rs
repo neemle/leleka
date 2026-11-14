@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the Prometheus exposition: the text format of counters, gauges and labels, the engine figures with
+//! their fixed labels, unmeasured figures left out, and the choice of format by query or `Accept` header.
 
 use super::*;
 use serde_json::json;

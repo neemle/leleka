@@ -1,5 +1,6 @@
-//! Methods of `Replay`: `item`, `message`, `call`, `output` and 1 more.
-//! Functions: `history`, `call_fields`, `call_arguments`, `call_markup` and 1 more. Defines `Replay`.
+//! Replay of the conversation history in a request: messages, earlier tool calls and their outputs are checked and
+//! turned into prompt messages, each call is written as tool-call markup, and an output with no matching call, or a
+//! call with no output, is refused.
 
 use super::{HashSet, ITEM_LIMIT, Pending, Role, ToolPolicy, Value, alias, content, fields, json, valid_id};
 

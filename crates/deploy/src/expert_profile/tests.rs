@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the expert-usage table handling: the embedded table, the "expert tier ON/OFF" report and the sources
+//! the table is taken from, over a small fixture table whose digest stands in for the pinned one.
 
 use super::*;
 use std::cell::RefCell;

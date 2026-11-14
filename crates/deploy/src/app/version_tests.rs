@@ -1,5 +1,5 @@
-//! Functions: `the_version_names_the_commit_and_the_strata_pin_and_keeps_the_first_line`.
-//! Split out of `app` to keep its files under the line limit.
+//! Unit test of the `leleka --version` text: it names the commit and the Strata pin and keeps the package version on
+//! its first line.
 
 use super::version_text;
 

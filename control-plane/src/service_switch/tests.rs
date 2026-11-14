@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of `service-switch`: explicit reconcile arguments with the exact journal digest, a strict catalog with
+//! distinct profiles, refusal of ambiguous manager state, and fail-closed durable phases, locks and private inputs.
 
 use super::*;
 #[test]

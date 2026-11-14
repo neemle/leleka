@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the tool-call parser: array arguments and typed values, bare-function recovery, call terminators,
+//! quoted values and drifted forms, string unions and incremental parsing, and the upstream fixtures.
 
 use super::*;
 use serde_json::json;

@@ -42,7 +42,6 @@ pub(crate) fn up_options_with(
     profile: &str,
     extra: &[&str],
 ) -> UpOptions {
-    let var = |_: &str| None;
     let mut args = up_arguments(fixture, sources, profile);
     args.extend(extra.iter().map(|s| s.to_string()));
     match parse(
@@ -50,7 +49,7 @@ pub(crate) fn up_options_with(
         &Environment {
             root: false,
             home: Some(fixture.root.clone()),
-            var: &var,
+            var: leleka_deploy::env_settings::nothing,
         },
     )
     .unwrap()
@@ -93,7 +92,7 @@ fn up_arguments(fixture: &Fixture, sources: UpSources<'_>, profile: &str) -> Vec
 
 /// A host that passes the preflight, whatever machine runs the test.
 pub(crate) fn healthy_context(opts: &UpOptions) -> Context {
-    let mut ctx = gather(opts, &|_| None);
+    let mut ctx = gather(opts, leleka_deploy::env_settings::nothing);
     let gpu = Gpu {
         index: 0,
         name: "NVIDIA GeForce RTX 3080 Laptop GPU".into(),

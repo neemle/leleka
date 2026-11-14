@@ -114,7 +114,7 @@ pub const SPARSE_MEMFD_BYTES_ESTIMATE: u64 = 16_000_348_672;
 /// --hash-extents` on an archive that matched its full pinned SHA-256). The second form is explicitly experimental and
 /// is logged as such.
 pub fn extents_sha256(
-    env: &dyn Fn(&str) -> Option<String>,
+    env: impl Fn(&str) -> Option<String>,
 ) -> Result<([u8; 32], PinSource), String> {
     let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
     if compiled != [0u8; 32] {

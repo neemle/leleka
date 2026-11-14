@@ -65,7 +65,7 @@ pub struct Dirs {
 impl Dirs {
     /// Defaults: root gets `/opt/leleka`, `/var/lib/leleka`; a user gets XDG-style directories under `$HOME`.
     /// Environment overrides: `LELEKA_PREFIX`, `LELEKA_STATE`, `LELEKA_ASSETS`.
-    pub fn defaults(root: bool, home: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Dirs {
+    pub fn defaults(root: bool, home: Option<&Path>, env: impl Fn(&str) -> Option<String>) -> Dirs {
         #[cfg(windows)]
         {
             let _ = root;
@@ -93,7 +93,7 @@ impl Dirs {
     fn unix_defaults(
         root: bool,
         home: Option<&Path>,
-        env: &dyn Fn(&str) -> Option<String>,
+        env: impl Fn(&str) -> Option<String>,
     ) -> Dirs {
         let pick = |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
         if root {
@@ -243,8 +243,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_defaults_live_under_the_profile() {
-        let none = |_: &str| None;
-        let dirs = Dirs::defaults(false, Some(Path::new("C:\\Users\\para")), &none);
+        let dirs = Dirs::defaults(false, Some(Path::new("C:\\Users\\para")), crate::env_settings::nothing);
         assert_eq!(
             dirs.state,
             PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka\\state")
@@ -253,7 +252,7 @@ mod tests {
             dirs.prefix,
             PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka")
         );
-        let overridden = Dirs::defaults(false, None, &|name| match name {
+        let overridden = Dirs::defaults(false, None, |name| match name {
             "LOCALAPPDATA" => Some("D:\\Local".to_owned()),
             "LELEKA_ASSETS" => Some("E:\\models".to_owned()),
             _ => None,
@@ -267,12 +266,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn defaults_follow_the_user() {
-        let none = |_: &str| None;
-        let root = Dirs::defaults(true, None, &none);
+        let root = Dirs::defaults(true, None, crate::env_settings::nothing);
         assert_eq!(root.prefix, PathBuf::from("/opt/leleka"));
-        let user = Dirs::defaults(false, Some(Path::new("/home/para")), &none);
+        let user = Dirs::defaults(false, Some(Path::new("/home/para")), crate::env_settings::nothing);
         assert_eq!(user.state, PathBuf::from("/home/para/.local/state/leleka"));
-        let overridden = Dirs::defaults(false, Some(Path::new("/home/para")), &|name| {
+        let overridden = Dirs::defaults(false, Some(Path::new("/home/para")), |name| {
             (name == "LELEKA_ASSETS").then(|| "/data/leleka".to_owned())
         });
         assert_eq!(overridden.assets, PathBuf::from("/data/leleka"));
