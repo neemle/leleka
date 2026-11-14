@@ -5,8 +5,6 @@ use super::{
     ChunkRowResidual, Dimension, Error, GrRole, InjectedResidual, LayerId, Position, PrefixState, QwenChunkTxn,
     QwenStepTxn, Rc, Result, Row, STATE_CAPACITY, Stage, TokenId, TokenLayer, VerificationJournal,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::ResetReplaySnapshot;
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Journal the consumed GDN prior of `index` once; it must validate at the row end.

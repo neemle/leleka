@@ -4,8 +4,6 @@ use super::{
     Cell, ChunkFfnRow, Context, DeviceBuffer, Error, K, LayerId, ModelBinding, MoeExpertSelection, MoeExpertWeights,
     MoeMatrixRole, MoeWeightCache, Pair, QwenChunkTxn, Result, SlotPacks, Stage, binding_error, mmq_error,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
 use crate::qwen_forward::moe_weight_cache::original_dual_layout;
 use leleka_cuda_driver::{MmqWorkspace, OriginalMmqLayer};

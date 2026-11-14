@@ -7,8 +7,6 @@ use super::{
     MoeExpertSelection, MoeMatrixKind, MoeMatrixRole, MoeWeightCache, N, Rc, Result, RoutedGateUpQ8, Stage,
     TransportBuffer, admit_budget, binding_error, driver_error, use_direct_packets,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 pub(super) fn execute_bound<'ctx>(
     context: &Context<'_>,

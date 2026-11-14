@@ -2,8 +2,6 @@
 
 use super::packet_wave::{GpuWave, PacketWave};
 use super::{Error, MoeWeightCache, Result, Stage, binding_error};
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 impl PacketWave<'_, '_> {
     /// Stage the next GPU misses into the free ephemeral slots of the queue.

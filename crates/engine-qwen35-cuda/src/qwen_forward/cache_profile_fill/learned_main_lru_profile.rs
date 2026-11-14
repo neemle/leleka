@@ -8,8 +8,6 @@ use super::{
     Context, Error, HOST_CAP, MAIN_LIMIT, ModelBinding, MoeWeightCache, PROFILE_SHA, RankedProfile, Result,
     cache_profile,
 };
-#[cfg(test)]
-use super::ProfileWitness;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {

@@ -4,8 +4,6 @@
 use super::{
     BindingIdentity, Cell, CellPair, DenseKv, Error, HALF_ROW, HalfWindow, MtpFrame, Rc, Result, WINDOW, Weak, reserve,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::MtpChunkNumericSnapshot;
 
 impl DenseKv {
     pub(super) fn empty(binding: BindingIdentity, owner: Rc<Cell<u64>>) -> Self {

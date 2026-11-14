@@ -5,8 +5,6 @@ use super::{
     BoundExpert, Context, DeviceBuffer, DownOrigin, DownProvenance, DownScope, Error, ExpertActivation, K,
     ModelBinding, MoeExpertSelection, MoeWeightCache, PreparedMoeRow, Rc, Result, cached_mlp_down,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 /// What the shared-expert tail of one row reads besides the weight cache: the row, its activation, the Down scope and
 /// the row's origin.

@@ -7,8 +7,6 @@ use super::{
     MoeWeightCache, N, Pair, QwenChunkTxn, Rc, Result, RoutedGateUpQ8, Stage, binding_error, driver_error,
     resident_queue, runtime_error,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
 use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace};
 

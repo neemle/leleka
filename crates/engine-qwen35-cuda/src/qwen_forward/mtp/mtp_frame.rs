@@ -7,8 +7,6 @@ use super::{
     TargetStepProduct, TokenId, allocate, binding_error, download, driver_error, f32_weights, norm, preflight, project,
     release, reserve, upload, validate_values,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::{MtpChunkNumericSnapshot, PrefixDraftSnapshot};
 
 impl MtpFrame {
     fn within_bounds(&self) -> Result<bool> {

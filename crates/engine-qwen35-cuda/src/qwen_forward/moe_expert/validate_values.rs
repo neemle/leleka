@@ -2,8 +2,6 @@
 //! Split out of `moe_expert` to keep its files under the line limit.
 
 use super::{Context, DeviceBuffer, DriverError, Error, InputBindingError, Result, Stage};
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 pub(super) fn validate_values(values: &[f32], expected: usize) -> Result<()> {
     if values.len() != expected {

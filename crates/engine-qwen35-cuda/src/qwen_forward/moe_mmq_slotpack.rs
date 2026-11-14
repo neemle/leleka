@@ -6,8 +6,6 @@ use super::{
     MoeWeightCache, Pair, QwenChunkTxn, Rc, Result, RowTail, Stage, finish_shared_queued, finish_shared_with,
     use_shared_tail,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 pub(super) struct GroupOrigin {
     owner: Rc<()>,

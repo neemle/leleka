@@ -9,7 +9,7 @@ use super::{
     finish_shared_with, launch_cached_projection,
 };
 #[cfg(all(test, target_arch = "x86_64"))]
-use super::{LoadedArms, direct_gpu};
+use super::direct_gpu;
 
 pub(super) fn ordered_down_refusal(
     context: &Context<'_>,

@@ -4,8 +4,6 @@
 use super::super::direct_packets_fns::PacketRun;
 use super::super::packet_run_project_group_direct::DirectRun;
 use super::{Error, MoeWeightCache, Result, project_inner};
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 /// Project every expert group of one batch into its slot packets, then drain the ephemeral routed owner whatever the
 /// outcome.

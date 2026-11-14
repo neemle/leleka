@@ -8,8 +8,6 @@ use super::{
     admit_budget, binding_error, driver_error, execute_cuda_cached, expert_mlp, finish_with_parts, upload_f32,
     validate_values,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 impl ExpertReady {
     pub(in super::super) fn identity(&self) -> TokenLayer {

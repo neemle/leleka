@@ -8,8 +8,6 @@ use super::{
     Swap, SwapSources, TOP_K, TieOrder, adapt_tuning, choose_swaps_by, driver_error, span_cache_enabled,
     split_group_pcie,
 };
-#[cfg(test)]
-use super::split_group;
 
 /// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
 /// tier's admission (or the binding's own scan on the legacy path) and remembered.

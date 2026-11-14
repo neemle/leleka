@@ -38,8 +38,6 @@ use super::{
     Receiver, RecentIds, RuntimeConfig, SHARD0, SHARD1, Sha256, SupportedModelTuple, SyncSender, SystemClock,
     Tokenizer, Usage, VerifiedGgufFile, WindowWitness, config, load, request,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::original_serve_arms;
 #[cfg(feature = "preview-path")]
 use super::{
     DenseWeightCache, Dimension, InputConstants, Instant, KarPleCache, MoeWeightCache, MtpDecoder, MtpWindowError,

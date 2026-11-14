@@ -5,8 +5,6 @@ use super::{
     MmqWorkspace, ModelBinding, MoeExpertSelection, MoeMatrixRole, MoeWeightCache, N, Pair, QwenChunkTxn, Rc, Result,
     SealedLayer, SlotPacks, Stage, TransportBuffer, binding_error, grouped_pairs, mmq_error,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 use leleka_cuda_driver::MmqChunkActivation;
 
 /// The sealed rows of one resident MMQ layer batch.

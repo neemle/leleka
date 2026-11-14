@@ -6,8 +6,6 @@ use super::{
     MoeWeightDescriptor, PROFILE_SHA, PinnedPool, PrefixPlan, ProfileLimits, RankedProfile, Result, WORKING_RESERVE,
     binding_error, driver_error, profile_window_spill_with_floor,
 };
-#[cfg(test)]
-use super::ProfileWitness;
 
 /// Slot count and metadata ceiling proven when the weight map was reserved.
 struct MapReservation {

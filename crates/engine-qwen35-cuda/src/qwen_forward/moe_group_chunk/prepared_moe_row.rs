@@ -7,8 +7,6 @@ use super::{
     ModelBinding, MoeExpertStage, MoeWeightCache, N, Pair, PreparedMoeRow, QwenChunkTxn, QwenStepTxn, Result,
     RoutedExperts, binding_error, execute_bound, prompt_finish, use_direct_packets, validate_values,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 /// The FFN rows of one chunk layer together with the binding they were sealed against.
 #[derive(Clone, Copy)]

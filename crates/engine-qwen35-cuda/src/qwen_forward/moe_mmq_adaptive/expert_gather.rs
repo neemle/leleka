@@ -6,8 +6,6 @@ use super::{
     MoeWeightDescriptor, OriginalMmqLayer, Pair, QwenChunkTxn, Result, Stage, binding_error, mmq_error,
     original_dual_layout,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 impl<'ctx> Walk<'_, '_, 'ctx> {
     /// Gather one expert's three matrices into the admitted bank, from the adaptive owner or its staged slot.

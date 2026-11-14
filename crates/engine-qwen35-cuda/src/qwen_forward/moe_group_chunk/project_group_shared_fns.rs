@@ -5,8 +5,6 @@ use super::{
     FF, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, Pair, Result, RoutedFormat,
     RoutedGateUpQ8, Stage, TransportBuffer, binding_error, driver_error, dual_routed_format,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 /// All three native matrix descriptors must match across the group's pairs.
 pub(super) fn check_group_descriptors(

@@ -2,8 +2,6 @@
 //! Split out of `cache_profile_fill` to keep its files under the line limit.
 
 use super::{Error, Result};
-#[cfg(test)]
-use super::ProfileWitness;
 
 // Complete simultaneously live prefill owners; reserve is additive.
 pub(super) fn profile_window_spill() -> Result<usize> {

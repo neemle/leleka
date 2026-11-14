@@ -5,8 +5,6 @@ use super::{
     ModelBinding, MoeExpertSelection, MoeMatrixRole, MoeWeightCache, N, Pair, QwenChunkTxn, Rc, Result, RoutedGateUpQ8,
     Stage, binding_error, project_group,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 #[path = "moe_group_adaptive/adaptive_wave.rs"]
 mod adaptive_wave;
 use crate::model_binding::qwen4exp_input::{MoeRoutedSourceScope, MoeWeightDescriptor};

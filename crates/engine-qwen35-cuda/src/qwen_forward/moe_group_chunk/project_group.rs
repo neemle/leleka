@@ -13,8 +13,6 @@ use super::{
     Pair, Rc, Result, RetainedDown, RoutedFormat, RoutedGateUpQ8, Stage, TransportBuffer, download_f32, driver_error,
     dual_routed_format, ordered_down_refusal, use_direct_packets, uses_adaptive,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 /// One expert's row/slot pairs against the chunk rows, the Down scope and the Down origin of every row.
 #[derive(Clone, Copy)]

@@ -16,7 +16,7 @@ use super::{
     download_f32, driver_error, dual_routed_format, ordered_down_refusal, validate_packet_pairs,
 };
 #[cfg(all(test, target_arch = "x86_64"))]
-use super::{LoadedArms, direct_gpu};
+use super::direct_gpu;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

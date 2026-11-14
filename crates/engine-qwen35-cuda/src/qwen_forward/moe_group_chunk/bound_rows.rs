@@ -9,7 +9,7 @@ use super::{
     use_direct_packets, uses_adaptive,
 };
 #[cfg(all(test, target_arch = "x86_64"))]
-use super::{LoadedArms, direct_gpu};
+use super::direct_gpu;
 
 /// The uploaded rows of one chunk: activations and Q8 owners all alive for the whole execution.
 pub(super) struct BoundRows<'a, 'ctx> {

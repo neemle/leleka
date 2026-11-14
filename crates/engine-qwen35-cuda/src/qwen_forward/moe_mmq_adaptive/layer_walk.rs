@@ -5,8 +5,6 @@ use super::{
     MoeWeightCache, OriginalMmqLayer, Pair, QwenChunkTxn, Result, SlotPacks, Stage, binding_error, mmq_error,
     original_dual_layout,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 /// Fixed metadata, independent of route frequency: which experts are resident and which miss.
 pub(super) struct Classified {

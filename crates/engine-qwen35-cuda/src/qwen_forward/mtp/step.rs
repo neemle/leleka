@@ -7,8 +7,6 @@ use super::{
     QwenSession, Rc, Result, Stage, StepSessions, allocate, download, driver_error, project_attention_out_numeric,
     release, upload, validate_values,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::{MtpChunkNumericSnapshot, PrefixDraftSnapshot};
 
 pub(in super::super) fn step(
     binding: &ModelBinding,

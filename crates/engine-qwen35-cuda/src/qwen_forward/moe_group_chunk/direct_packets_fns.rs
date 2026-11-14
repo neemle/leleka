@@ -9,7 +9,7 @@ use super::{
     finish_shared_queued, finish_shared_with, prompt_finish, use_shared_tail, uses_adaptive,
 };
 #[cfg(all(test, target_arch = "x86_64"))]
-use super::{LoadedArms, direct_gpu};
+use super::direct_gpu;
 
 /// The sealed rows, their origins, expert groups and shared activations of one direct-packet layer batch.
 pub(super) struct PacketRun<'a, 'session, 'ctx, 'l, 'd, 'q> {

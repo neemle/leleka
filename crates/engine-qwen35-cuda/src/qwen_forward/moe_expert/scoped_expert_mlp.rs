@@ -8,8 +8,6 @@ use super::{
     MoeWeightCache, N, Rc, Result, RetainedDown, TransportBuffer, binding_error, download_f32, driver_error,
     launch_cached_prepared, launch_cached_projection,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 fn check_origin(origin: &DownOrigin, binding: &ModelBinding, weights: &MoeExpertWeights) -> Result<()> {
     if !origin.binding.matches(&binding.identity())

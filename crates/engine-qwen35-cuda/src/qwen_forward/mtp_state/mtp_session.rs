@@ -5,8 +5,6 @@ use super::{
     Cell, DenseKv, Dimension, Error, ModelBinding, MtpCheckpoint, MtpFrame, MtpSession, Position, Rc, Result,
     RetainedFirstSeed, TargetStepOrigin, TokenId, WINDOW, first_seed_retained_charge,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::MtpChunkNumericSnapshot;
 
 impl MtpSession {
     pub(in crate::qwen_forward) fn new(binding: &ModelBinding) -> Result<Self> {

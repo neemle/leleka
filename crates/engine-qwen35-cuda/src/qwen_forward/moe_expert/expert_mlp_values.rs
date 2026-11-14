@@ -6,8 +6,6 @@ use super::{
     BoundExpert, Context, DeviceBuffer, ExpertActivation, ExpertMatrix, FF, MoeMatrixRole, MoeWeightCache, Result,
     download_f32, driver_error, launch_cached_prepared, launch_cached_projection, project_matrix, upload_f32,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 pub(super) fn expert_mlp(
     context: &Context<'_>,

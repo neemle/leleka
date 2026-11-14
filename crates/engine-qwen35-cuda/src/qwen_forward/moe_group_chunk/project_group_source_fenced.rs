@@ -9,8 +9,6 @@ use super::{
     ChunkFfnRow, Error, MoeExpertSelection, MoeExpertWeights, MoeWeightCache, PacketGroupMembers, Pair, Result,
     binding_error, project_group_source_consumers, validate_packet_pairs,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn source_members<'a>(rows: &'a [ChunkFfnRow], pairs: &[Pair]) -> Result<Vec<(&'a MoeExpertWeights, usize)>> {

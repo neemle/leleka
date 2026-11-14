@@ -7,8 +7,6 @@ use super::{
     MoeMatrixKind, MoeMatrixRole, MoeWeightCache, N, Pair, QwenChunkTxn, Rc, Result, Stage, TransportBuffer,
     binding_error, driver_error, grouped_pairs,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::LoadedArms;
 use leleka_cuda_driver::MmqWorkspace;
 #[path = "moe_mmq_chunk/admission_fns.rs"]
 mod admission_fns;

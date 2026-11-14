@@ -7,8 +7,6 @@ use super::{
     Row, STATE_CAPACITY, Stage, TargetStepProduct, TokenId, TokenLayer, VerificationJournal, VerifiedDraftPublication,
     VerifiedTargetPrefix, greedy_prefix, host_charge_bounded, verification_extra_charge,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::ResetReplaySnapshot;
 
 #[path = "qwen_chunk_txn/qwen_chunk_txn_begin_verification.rs"]
 mod qwen_chunk_txn_begin_verification;
