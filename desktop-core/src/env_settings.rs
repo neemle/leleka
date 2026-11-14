@@ -1,4 +1,4 @@
-//! The only place `strata-desktop-core` and its binaries read the process environment.
+//! The only place `leleka-engine-host` and its binaries read the process environment.
 //!
 //! The readers are live (each call asks the process) and return a parsed value instead of a raw string where the
 //! variable has a meaning of its own; a credential is read by the name the command line or the configuration gives,

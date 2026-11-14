@@ -190,7 +190,7 @@ fn generated_configs_are_consistent() {
 }
 
 fn check_output_ceiling_below_a_small_context() {
-    // A context of 8K needs a ceiling below it, or `strata-next check-config` refuses the file (the laptop profile used
+    // A context of 8K needs a ceiling below it, or `leleka-api check-config` refuses the file (the laptop profile used
     // to have one).
     let mut small = config_of("rtx3080-16g");
     small.profile.context_tokens = 8192;

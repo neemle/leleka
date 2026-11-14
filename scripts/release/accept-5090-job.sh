@@ -67,7 +67,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; then echo "refusing: something uses the GPU"; exit 3; fi
-if pgrep -u "$USER" -x 'leleka-inference|strata-next|leleka-daemon' >/dev/null; then echo "refusing: a stack process exists"; exit 3; fi
+if pgrep -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' >/dev/null; then echo "refusing: a stack process exists"; exit 3; fi
 for p in 18766 18080 8081; do ss -ltn "sport = :$p" 2>/dev/null | grep -q LISTEN && { echo "port $p in use"; exit 3; }; done
 for _ in $(seq 1 90); do avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ "$avail" -ge 60 ] && break; sleep 10; done
 [ "$avail" -ge 60 ] || { echo "refusing: MemAvailable $avail GiB < 60"; exit 4; }
@@ -87,7 +87,7 @@ P=$RUN/pkg; BIN=$P/bin
 ( cd "$P" && sha256sum --quiet -c SHA256SUMS && echo "SHA256SUMS ok" ) | tee -a "$SUMMARY"
 "$BIN/leleka" version | tee -a "$SUMMARY"
 sum "tarball sha256 $(sha256sum "$TARBALL" | cut -c1-64)"
-for b in leleka strata-next leleka-inference leleka-daemon leleka-cli leleka-seal-exec; do
+for b in leleka leleka-api leleka-inference leleka-daemon leleka-cli leleka-seal-exec; do
   m=$(sed -n "s/.*\"$b\": *\"\\([0-9a-f]*\\)\".*/\\1/p" "$P/MANIFEST.json" | head -1); h=$(sha256sum "$BIN/$b" | cut -c1-64)
   [ "$m" = "$h" ] && echo "digest ok $b" || { sum "DIGEST MISMATCH $b"; exit 5; }
 done

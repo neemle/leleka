@@ -11,7 +11,7 @@ when `OFFLINE_ORACLE_PYTHON` and `STRATA_GGUF_PY` are set.
 
 Two kinds of check exist for each package:
 
-- `scripts/offline/diff_*.py <strata-next>` runs the Python oracle **live** over thousands of generated cases;
+- `scripts/offline/diff_*.py <leleka-api>` runs the Python oracle **live** over thousands of generated cases;
 - `scripts/offline/gen_goldens.py` writes the small committed goldens (`control-plane/tests/fixtures/offline/`,
   `crates/*/tests/fixtures/`) that plain `cargo test` replays without Python. Re-run it after changing a generator,
   review the diff, commit.
@@ -60,5 +60,5 @@ scope. They remain Python-only until the Q2_0/AVX-512 path is brought into scope
 - The reasoning budget is wired into the live worker (`worker.rs` `generate`, `BudgetTracker`); see `docs/port-remaining.md` item 2 for the live-path differential.
 - The reference-parity checks use synthetic fixtures. No real IQ3_S shard, tokenizer or chat transcript was run here
   (no model downloads).
-- Thirteen worker tests in `strata-control` and four in `leleka-model-format` fail on macOS on the base branch too
+- Thirteen worker tests in `leleka-control-plane` and four in `leleka-model-format` fail on macOS on the base branch too
   (process and path assumptions); they are unrelated to these changes.

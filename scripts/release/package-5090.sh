@@ -37,7 +37,7 @@ set -eu
 # --- the release identity: change these only with the checklist ------------------------------------------------------------------
 RELEASE_TAG=leleka-5090-v0.1
 RELEASE_STRATA_PIN=41cf05a06a25dd29103b7b27a2279a3f60c21876   # docs/upstream.md; upstream 0.2.8 exists, the pin is NOT moved for this release
-BINARIES="leleka strata-next leleka-inference leleka-daemon leleka-cli leleka-seal-exec"
+BINARIES="leleka leleka-api leleka-inference leleka-daemon leleka-cli leleka-seal-exec"
 DOCS="docs/deploy.md docs/upstream.md docs/quality-gate.md docs/e2e-run.md docs/ledger.md docs/port-remaining.md docs/prefix-cache.md docs/rust-runtime-run.md docs/experiments/baseline-pair-5090.md docs/experiments/draft-round-5090.md docs/experiments/2026-10-28-s6-1-lossy-audit.md docs/experiments/window-policy-5090.md docs/unattended.md docs/kar-sparse-memfd.md"
 UNATTENDED_DEFAULTS="scripts/ops/README.md scripts/ops/install-leleka-service.sh scripts/ops/leleka.service scripts/ops/owner-wifi-stability.sh"
 MAX_TRACKED_BYTES=20000000
@@ -223,7 +223,7 @@ gate_licence() {
     [ -f "$manifest" ] || continue
     if ! grep -qE '^license(\.workspace)? *=' "$manifest"; then unlicensed="$unlicensed $(field name <"$manifest")"; fi
   done
-  if [ -z "$unlicensed" ]; then ok "every workspace crate declares a licence"; else bad "workspace crates without a licence field:$unlicensed (these build the shipped binaries strata-next, leleka-inference, leleka-daemon, leleka-cli, leleka-seal-exec)"; fi
+  if [ -z "$unlicensed" ]; then ok "every workspace crate declares a licence"; else bad "workspace crates without a licence field:$unlicensed (these build the shipped binaries leleka-api, leleka-inference, leleka-daemon, leleka-cli, leleka-seal-exec)"; fi
   for f in engine/strata/LICENSE engine/strata/third_party/ggml/LICENSE engine/strata/third_party/project-maya/LICENSE engine/strata/third_party/project-maya/NOTICE.md control-plane/third_party/ggml/LICENSE crates/native-cpu-expert/LICENSE.ggml crates/native-cpu-expert/LICENSE.strata crates/quant-core/LICENSE-GGML crates/cpu-sys/NOTICE.colibri; do
     [ -f "$f" ] || bad "third-party licence text missing: $f"
   done
@@ -310,8 +310,8 @@ run_build() {
   CARGO_TARGET_DIR=$target_dir; export CARGO_TARGET_DIR
   say "building commit $LELEKA_GIT_COMMIT (dirty=$LELEKA_GIT_DIRTY) into $CARGO_TARGET_DIR"
   # The same three commands as docs/deploy.md section 8 and the measured dt/bin-* binaries, minus --features sm86 (sm_120 only).
-  cargo build --release --locked -p strata-desktop-core --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec
-  cargo build --release --locked -p strata-control --bin strata-next
+  cargo build --release --locked -p leleka-engine-host --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec
+  cargo build --release --locked -p leleka-control-plane --bin leleka-api
   cargo build --release --locked -p leleka-deploy --bin leleka
 }
 

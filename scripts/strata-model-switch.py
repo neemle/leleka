@@ -20,8 +20,8 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
-ROOT = Path('/home/para/.cache/strata-next/model-switch')
-NATIVE = Path('/home/para/.cache/strata-next/native-console-20261004')
+ROOT = Path('/home/para/.cache/leleka-api/model-switch')
+NATIVE = Path('/home/para/.cache/leleka-api/native-console-20261004')
 CONTROL = Path('/home/para/inference/codex-qwen')
 
 
@@ -180,13 +180,13 @@ class Host:
         self.root = Path(deployment['root']) if deployment else ROOT
         self.native = Path(deployment['native']) if deployment else NATIVE
         self.control = Path(deployment['control']) if deployment else CONTROL
-        self.binary = Path(deployment['binary']) if deployment else self.native/'strata-next'
+        self.binary = Path(deployment['binary']) if deployment else self.native/'leleka-api'
         self.config = Path(deployment['config']) if deployment else self.native/'config.json'
         sys.path.insert(0, str(self.control))
         import qwen_remote
         import strata_remote
         self.q, self.s = qwen_remote, strata_remote
-        spec = importlib.util.spec_from_file_location('agent_profile', deployment['agent_helper'] if deployment else '/home/para/.cache/strata-next/agent-profile.py')
+        spec = importlib.util.spec_from_file_location('agent_profile', deployment['agent_helper'] if deployment else '/home/para/.cache/leleka-api/agent-profile.py')
         self.a = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.a)
 
@@ -401,7 +401,7 @@ class Host:
             if len(data) > 65536:
                 return False
             value = json.loads(data)
-            return (isinstance(value, dict) and value.get('service') == 'strata-control' and
+            return (isinstance(value, dict) and value.get('service') == 'leleka-control-plane' and
                     value.get('model') == self.deployment['model'] and value.get('ready') is True)
         finally:
             conn.close()
@@ -417,7 +417,7 @@ class Host:
             if backend == 'native':
                 with urllib.request.urlopen('http://127.0.0.1:18082/status', timeout=3) as response:
                     value = json.load(response)
-                return value.get('service') == 'strata-control' and value.get('model') == 'strata-native-iq3-s' and value.get('ready') is True
+                return value.get('service') == 'leleka-control-plane' and value.get('model') == 'strata-native-iq3-s' and value.get('ready') is True
             models = (self.q if backend == 'llama' else self.s).api('/v1/models')['data']
             return len(models) == 1 and (backend != 'llama' or models[0]['id'] == target['id'] + '--' + target['layout'] + 'k')
         except (OSError, ValueError, KeyError, RuntimeError, http.client.HTTPException):

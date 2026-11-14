@@ -1,4 +1,4 @@
-//! Pure domain of the HTTP/Responses gateway (`strata-control`), layer L2 of `architecture.json`.
+//! Pure domain of the HTTP/Responses gateway (`leleka-control-plane`), layer L2 of `architecture.json`.
 //!
 //! * `sampling`: the sampling extensions a client may send and their validation, `EngineTune`.
 //! * `reasoning_budget`: the thinking budget driver (generic over the engine and the tokenizer).
@@ -10,7 +10,7 @@
 //! * `json_order`: tool results and schemas in the order the client wrote them, or sorted where wanted.
 //!
 //! Nothing here starts a thread, opens a socket or reads the environment, so the gateway rules can be tested without
-//! tokio, axum or an engine. The HTTP layer, the ports and their adapters stay in `strata-control`.
+//! tokio, axum or an engine. The HTTP layer, the ports and their adapters stay in `leleka-control-plane`.
 
 pub mod chat_completions;
 pub mod codec;

@@ -2,7 +2,7 @@
 
 use crate::harness::{hub, names, python, stdio};
 use serde_json::{Value, json};
-use strata_control::mcp::{Hub, McpError, Settings};
+use leleka_control_plane::mcp::{Hub, McpError, Settings};
 use tokio::sync::watch;
 
 const TOOLS: [&str; 6] = ["echo", "fail", "sleep", "big", "die", "add"];

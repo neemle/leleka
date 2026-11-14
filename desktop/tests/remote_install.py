@@ -22,7 +22,7 @@ async def main():
     sshd = shutil.which("sshd") or "/usr/sbin/sshd"
     assert os.name != "nt" and ssh and Path(sshd).is_file()
     slot = "install-test-" + secrets.token_hex(12)
-    installed = Path.home() / ".strata-next/installations" / slot
+    installed = Path.home() / ".leleka-api/installations" / slot
     assert not installed.exists()
     processes = []
     with tempfile.TemporaryDirectory(prefix="strata-install-test-") as folder:

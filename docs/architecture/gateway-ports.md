@@ -2,7 +2,7 @@
 
 The layers, the engine-side ports and the architecture gates are on `hexagonal.md`; this page is the gateway half.
 
-The HTTP/Responses gateway (`strata-control`, binary `strata-next`) talks to everything outside the request through five
+The HTTP/Responses gateway (`leleka-control-plane`, binary `leleka-api`) talks to everything outside the request through five
 small traits in `control-plane/src/ports/`. `AppState` holds `Arc<dyn Port>` (type aliases `SharedClock`,
 `SharedEngine`, `SharedResponseStore`, `SharedToolHub`, `SharedVisionEncoder`), never a concrete adapter. The real
 adapters are chosen in one place, `serve()` in `control-plane/src/serve.rs` (the composition root, called from `main.rs`).
@@ -18,7 +18,7 @@ adapters are chosen in one place, `serve()` in `control-plane/src/serve.rs` (the
 | `services: Services` | `settings`, `monitor`, `started_at` | `ResponseStore`, `ToolHub`, `Clock` |
 
 The pure part of the gateway (request sampling, the reasoning budget, the model-family codec, JSON ordering, the Chat
-Completions translation) is the crate `leleka-gateway-domain` (layer L2); `strata-control` re-exports it under the old paths.
+Completions translation) is the crate `leleka-gateway-domain` (layer L2); `leleka-control-plane` re-exports it under the old paths.
 
 | Port | Trait file | What the gateway asks | Real adapter |
 |---|---|---|---|
@@ -81,12 +81,12 @@ switches, runtime worker, worker or pool, idle unload, serve, stop). Each phase 
 encoder starts before the engine (a GPU encoder takes its VRAM first), and the state is handed to the router by value so
 that the engine channel closes when the server stops.
 
-## The offline commands stay in `strata-control` (S10, STRA-352)
+## The offline commands stay in `leleka-control-plane` (S10, STRA-352)
 
 The offline KAR/GGUF commands (the `model_*` and `kar_*` groups under `control-plane/src/cli/`, with the code they call:
 the ggml bridge, `kar*`, `native_pack`, `derived_*`, `mtp_*`, `tensor_export`, `gguf_*`) are not moved out of
-`strata-control`. This is the owner default the integration session gave for S10: one crate and one binary,
-`strata-next`, with the offline groups beside the service group (`operations`). The seam for a later move is the dispatch
+`leleka-control-plane`. This is the owner default the integration session gave for S10: one crate and one binary,
+`leleka-api`, with the offline groups beside the service group (`operations`). The seam for a later move is the dispatch
 in `cli.rs`: each group owns its own `run`, so a second binary or a feature split can take the offline groups without
 touching the gateway. Nothing in the gateway track depends on that move, and it needs a release decision (a second
 binary to package), so it stays open.
@@ -96,11 +96,11 @@ binary to package), so it stays open.
 `leleka-gateway-domain` (layer L2) holds the pure protocol: sampling, the reasoning budget, the model-family codec, JSON
 ordering, the Chat Completions translation and, since S21 wider, `responses/` (the `CreateRequest` type and its
 validation, the prompt rendering, the reading of tool calls and reasoning out of the model text, the response object with
-its event stream). `strata-control` keeps `responses::*` as re-exports and wrappers: the HTTP handlers, the history, the
+its event stream). `leleka-control-plane` keeps `responses::*` as re-exports and wrappers: the HTTP handlers, the history, the
 streaming loops, the process switches (tool-call recovery, prompt date) and the log lines stay there. The Harmony prompt
 of a gpt-oss request (`harmony_conversation`, `harmony_render`, `PromptDate`, `civil_date`) is in the domain too; only the
 process-wide prompt date, `today()` and `render(request)` (which reads them) stay in `responses/harmony_prompt.rs`, next to
 the byte-exact prompt tests. The pure part of the Anthropic Messages adapter (`messages/`: the request as a Responses request, and the reply fields,
 stop reason, usage and error envelope) is in the domain as well; the route layers, the SSE adaptation and the HTTP error
-responses stay in `strata-control`. What is not moved: `ReasoningStream` and the SSE loops of `responses/stream/`, the
+responses stay in `leleka-control-plane`. What is not moved: `ReasoningStream` and the SSE loops of `responses/stream/`, the
 Chat Completions handler around the domain translation, and `harmony_family::GptOssCodec` (it reads a GGUF from disk).

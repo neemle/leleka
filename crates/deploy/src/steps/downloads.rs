@@ -284,7 +284,7 @@ pub async fn init_api_key(ctx: &Context) -> Result<(), String> {
     ];
     run_tool(
         "api-key init",
-        &ctx.paths.bin("strata-next"),
+        &ctx.paths.bin("leleka-api"),
         &args,
         &ctx.paths.logs().join("install.log"),
     )

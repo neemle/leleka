@@ -1,8 +1,8 @@
 //! Explicit per-user systemd installation. Never replaces a different unit.
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "usage: strata-next service-install --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file \
-    ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--enable] [--start]";
+const USAGE: &str = "usage: leleka-api service-install --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file \
+    ABSOLUTE_FILE] [--unit leleka-api[-NAME].service] [--enable] [--start]";
 const INSTALL_READY_USAGE: &str = "service-install --start-ready requires --ready-url LOOPBACK_ORIGIN --ready-model ID \
     [--ready-key-file FILE] [--ready-timeout-s N]; do not combine with --start";
 
@@ -16,9 +16,9 @@ struct Options {
     enable: bool,
 }
 
-const CONTROL_USAGE: &str = "usage: strata-next service-control \
+const CONTROL_USAGE: &str = "usage: leleka-api service-control \
     status|start|stop|restart|enable|disable|start-ready|restart-ready|drain-stop|resume --config ABSOLUTE_FILE \
-    --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--ready-url \
+    --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit leleka-api[-NAME].service] [--ready-url \
     LOOPBACK_ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]";
 
 #[cfg(unix)]

@@ -12,8 +12,8 @@ set -euo pipefail
 BASE=$1 NEW=$2 TOK=$3 SESSION=$4 OUT=$5; REPS=${6:-3}; shift 6 2>/dev/null || shift $#
 mkdir -p "$OUT"
 build() { # tree target
-  ( cd "$1" && CARGO_TARGET_DIR="$2" cargo build --locked --release -p strata-control --example cp_replay \
-      && CARGO_TARGET_DIR="$2" cargo build --locked --release -p strata-desktop-core --example cp_replay_grpc ) >&2
+  ( cd "$1" && CARGO_TARGET_DIR="$2" cargo build --locked --release -p leleka-control-plane --example cp_replay \
+      && CARGO_TARGET_DIR="$2" cargo build --locked --release -p leleka-engine-host --example cp_replay_grpc ) >&2
 }
 TB=${CARGO_TARGET_DIR_BASE:-$BASE/target-ab}
 TN=${CARGO_TARGET_DIR_NEW:-$NEW/target-ab}

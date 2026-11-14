@@ -56,10 +56,10 @@ What the pass did, by `scripts/dev/explicit_imports.py` (with `scripts/dev/rust_
 |---|---|---|---|
 | `cuda-driver` | 471 -> 0 | 564 -> 564 | all: the compile-and-prune loop reached a state it could not close (glob sources the tool cannot trace, `macro_rules!` and item-defining macro calls, 172 files under cfg-gated names, 17 under platform cfg); two attempts with the failing top-level modules excluded were interrupted by the laptop GPU stretch, so the crate got the doc headers only; second pass: 571 -> 3 production globs, see below |
 | `engine-qwen35-cuda` | 343 -> 0 | 407 -> 236 | 127 platform cfg, 105 under cfg-gated names; `open_phase_steps.rs` (was `open_parts.rs`) stays a glob on purpose (it is at the 400-line limit and the explicit list would put it over) |
-| `strata-control` | 66 -> 0 | 113 -> 22 | 5 platform cfg, 17 under cfg-gated names (the `responses` and `messages` trees) |
+| `leleka-control-plane` | 66 -> 0 | 113 -> 22 | 5 platform cfg, 17 under cfg-gated names (the `responses` and `messages` trees) |
 | `leleka-model-format` | 54 -> 0 | 77 -> 10 | platform cfg (`bulk_read`, `gguf_resident`, `kar`) |
 | `leleka-native-cpu-expert` | 58 -> 0 | 62 -> 34 | 10 behind an `extern "C"` glob chain, the rest macro-defined names |
-| `leleka-engine-core`, `strata-desktop-core`, `leleka-gateway-text`, `leleka-memory`, `leleka-cuda-model`, `leleka-tokenizer`, `leleka-backend-api`, `leleka-context`, `leleka-serving-policy`, `leleka-obs`, `leleka-runtime-client`, `leleka-harmony`, `leleka-gateway-domain`, `leleka-npu-service`, `leleka-experimental-ref`, `leleka-deploy`, `leleka-libc-shim` | 114 -> 0 | 158 -> 14 | `leleka-context` 1, `leleka-experimental-ref` 5, `leleka-runtime-client` 8 |
+| `leleka-engine-core`, `leleka-engine-host`, `leleka-gateway-text`, `leleka-memory`, `leleka-cuda-model`, `leleka-tokenizer`, `leleka-backend-api`, `leleka-context`, `leleka-serving-policy`, `leleka-obs`, `leleka-runtime-client`, `leleka-harmony`, `leleka-gateway-domain`, `leleka-npu-service`, `leleka-experimental-ref`, `leleka-deploy`, `leleka-libc-shim` | 114 -> 0 | 158 -> 14 | `leleka-context` 1, `leleka-experimental-ref` 5, `leleka-runtime-client` 8 |
 | `leleka-cpu-sys` | 4 -> 0 | 16 -> 13 | opaque glob chain, cfg-gated names |
 | `gptoss`, `igpu`, `gguf`, `gptoss-npu`, `openvino`, `cpu-worker`, `cpu-kernels`, `gpu-npu-worker`, `gptoss-igpu` | none | 74 -> 74 | not touched: the CPU/iGPU/NPU runtime is another stream's code and has no "Moved out" header; the tool works on them unchanged |
 
@@ -67,7 +67,7 @@ Left as a glob, and why (counts above): a module under a `cfg(windows)`, `cfg(ta
 Linux only, so it cannot prove the explicit list there: 5 to 20 files a crate); a module whose parent chain declares names under a `cfg` attribute (an
 explicit import would need the same `cfg`); a glob that comes from a crate outside the module tree (`use libc::*` style, `opaque`). Next step for
 each: one author-side pass per crate, adding the cfg on the import or a platform-aware compile (a Windows `cargo check` for the crates that build there:
-`leleka-deploy`, `strata-control`, `leleka-model-format`); estimate one to two days for `cuda-driver` (group by top-level module, bisect the failing group), an hour for each other crate.
+`leleka-deploy`, `leleka-control-plane`, `leleka-model-format`); estimate one to two days for `cuda-driver` (group by top-level module, bisect the failing group), an hour for each other crate.
 
 #### Second pass: the low-level crates (owner order 2026-11-14, branch `claude/arch-names-low`)
 
@@ -155,10 +155,10 @@ of the `heap` module, counted there now). What the census shows (production code
 | Pattern (total) | What it is made of | Next step | Estimate |
 |---|---|---|---|
 | `process-global` 265 | about 42 are the switch idiom `static ON: OnceLock<bool>` read from one environment variable (`cuda-driver` 25, `native-cpu-expert`, `libc-shim`, `cuda-model`, `model-format`), the rest are lazily built tables and caches (`OnceLock<Vec<f32>>`, regex, parse tables), the settings capture (`settings::process()`), and a few real singletons (`Governor::global()`, `Inventory`, the serve loop `INSTANCE`/`RECONFIGURING`, the load-time lap printer) | one `EnvSwitch` type (name, rule `fn(Option<&OsStr>) -> bool`, `OnceLock<bool>` inside, `get()`) in `leleka-cuda-model` for the switches; keep the tables (they are pure caches); the singletons need the injection of S13/S14 (a settings handle and a clock through the engine stack) | EnvSwitch: one day for about 25 sites plus an identity run, because several (`up8`, `fused_commit`, `commit_sync_forced`, `daily_mtp`) sit on the decode path that this pass must not touch; singletons: the S13/S14 follow-up, several days |
-| `env-read` 200 | `cuda-driver` 67 (25 switch idiom, the rest option parsers such as `OriginalStagerOptions`), `deploy` 41 (CLI and child environment on purpose), `native-cpu-expert` 19, `strata-control` 19, `strata-desktop-core` 15 | per crate a `settings` module that is the only reader (the engine has one: `EnvSource`, `ProcessEnv`, `MapEnv`); `deploy` sets the child's environment, which stays | one day per crate; `cuda-driver` waits for the `EnvSwitch` type and for a settings crate below the driver (S13 follow-up) |
-| `instant-now` 188 | `deploy` 28, `native-cpu-expert` 27 (per-window and per-miss timers of the CPU expert pool), `cuda-driver` 25 (stall and profile spans), `strata-control` 22, `engine-qwen35-cuda` 16, `gptoss-npu` 12 | `leleka_obs::time::Clock` (generic, `SystemClock` by default) for the coarse points (deploy, control, desktop-core: one reading per request or probe); the timers inside the decode loop and the pool stay on `Instant` until a clock parameter is designed, because each is one reading per kernel or miss | half a day for `deploy` + `strata-*`; the pool and driver timers are a design decision |
+| `env-read` 200 | `cuda-driver` 67 (25 switch idiom, the rest option parsers such as `OriginalStagerOptions`), `deploy` 41 (CLI and child environment on purpose), `native-cpu-expert` 19, `leleka-control-plane` 19, `leleka-engine-host` 15 | per crate a `settings` module that is the only reader (the engine has one: `EnvSource`, `ProcessEnv`, `MapEnv`); `deploy` sets the child's environment, which stays | one day per crate; `cuda-driver` waits for the `EnvSwitch` type and for a settings crate below the driver (S13 follow-up) |
+| `instant-now` 188 | `deploy` 28, `native-cpu-expert` 27 (per-window and per-miss timers of the CPU expert pool), `cuda-driver` 25 (stall and profile spans), `leleka-control-plane` 22, `engine-qwen35-cuda` 16, `gptoss-npu` 12 | `leleka_obs::time::Clock` (generic, `SystemClock` by default) for the coarse points (deploy, control, desktop-core: one reading per request or probe); the timers inside the decode loop and the pool stay on `Instant` until a clock parameter is designed, because each is one reading per kernel or miss | half a day for `deploy` + `strata-*`; the pool and driver timers are a design decision |
 | `path-include` 234 | `cuda-driver` 118 and `engine-qwen35-cuda` 100 are `#[path = "dir/file.rs"] mod x;` declarations of the files the splits made, `model-format` 12 | declare the children through the directory layout (`mod x;` with the file at `parent/x.rs`) and drop the attribute; `git mv` per module; mechanical but it renames paths that the ledger and the identity scripts quote | one day with `rustsplit`'s layout rule; no behaviour change |
-| `dyn-trait` 207 | `engine-qwen35-cuda` 53, `cuda-driver` 45, `engine-core` 18, `deploy` 17, `leleka-memory` 17 (the `&dyn ProcSource` of the host reads, the `SharedPageLocking`), `strata-control` 11 | request-level and start-up composition only (the policy); the `&dyn ProcSource` parameters of `leleka-memory` can become generics (two were changed in this pass: `HostFacts::probe`, `Census::take`, `HostSample::take`) | half a day for `leleka-memory`; the rest are the carve-outs listed in `hexagonal.md` |
+| `dyn-trait` 207 | `engine-qwen35-cuda` 53, `cuda-driver` 45, `engine-core` 18, `deploy` 17, `leleka-memory` 17 (the `&dyn ProcSource` of the host reads, the `SharedPageLocking`), `leleka-control-plane` 11 | request-level and start-up composition only (the policy); the `&dyn ProcSource` parameters of `leleka-memory` can become generics (two were changed in this pass: `HostFacts::probe`, `Census::take`, `HostSample::take`) | half a day for `leleka-memory`; the rest are the carve-outs listed in `hexagonal.md` |
 
 No source ratchet was raised. `leleka-memory`: `dyn-trait` 17 -> 12 (`HostFacts::probe` and its cgroup helpers, `Census::take` and `HostSample::take` are generic over
 `ProcSource` now), `env-read` 3 -> 2 and `process-global` 10 -> 8 (the trim switch and its cache moved to `leleka-memory-os`, which counts `env-read` 1 and `process-global` 2).
@@ -174,11 +174,11 @@ that needs a feature-gated name no longer stays a glob. `rename_module.py` renam
 the generated doc block by the real sentence. `wsl-cargo.sh` limits `CARGO_BUILD_JOBS` (default 4).
 
 **Numbers** (`architecture-baseline.json`, before -> after this pass): `glob-super-import` engine 328 -> 70, `leleka-deploy` 79 -> 15,
-`strata-control` 37 -> 9, `strata-desktop-core` 16 -> 0 (its `leleka-inference` binary has its own crate root: `ROOT_FILE=src/bin/leleka-inference/main.rs`),
-`leleka-gateway-domain` 2 -> 0; `allow-unused-imports` engine 396 -> 224, `strata-control` 63 -> 48; `env-read` `strata-control` 19 -> 14 (the run
-configuration reads `STRATA_*` only in `config/process_env.rs`), `strata-desktop-core` 15 -> 13 (one `node_credential`). The two engine files that sit at the
+`leleka-control-plane` 37 -> 9, `leleka-engine-host` 16 -> 0 (its `leleka-inference` binary has its own crate root: `ROOT_FILE=src/bin/leleka-inference/main.rs`),
+`leleka-gateway-domain` 2 -> 0; `allow-unused-imports` engine 396 -> 224, `leleka-control-plane` 63 -> 48; `env-read` `leleka-control-plane` 19 -> 14 (the run
+configuration reads `STRATA_*` only in `config/process_env.rs`), `leleka-engine-host` 15 -> 13 (one `node_credential`). The two engine files that sit at the
 400-line limit (`cache_profile_fill/profile_build.rs`, `original_serve_stack_methods/open_phase_steps.rs`) stay globs on purpose. Checks: `cargo check
---workspace --all-targets` clean, tests of `leleka-deploy`, `strata-control`, `strata-desktop-core`, `leleka-gateway-domain`, `leleka-engine-core`,
+--workspace --all-targets` clean, tests of `leleka-deploy`, `leleka-control-plane`, `leleka-engine-host`, `leleka-gateway-domain`, `leleka-engine-core`,
 `leleka-context`, `leleka-experimental-ref`, `leleka-engine-qwen35-cuda`: 1759 passed, 2 failed (the two known `mtp::backing` NTFS tests, red on base too).
 The tool also had two defects that this pass fixed and that explain why the first pass stopped at 236 files: a file given back its glob was not
 rewritten (the explicit list stayed on disk and kept failing), and a test-only import was never pruned.
@@ -198,16 +198,16 @@ their doc comment now says by which phase), `ConversationManager` (a domain type
 | What | Why it stays | Next step |
 |---|---|---|
 | globs in the engine that the compile-guided loop gave back (about 100 files: GPU-proof and `cfg(test)` names such as `BindingIdentity::test_identity`, `super::session` of the proof modules) and 9 behind mixed cfg | the tool imports a name once; a name that exists only under an inner cfg of the file needs the cfg on that name | read the compiler's "consider importing" help instead of the module tree for these files, or move the proofs to their own `tests/` crate |
-| globs in files under a platform cfg (engine 12, `deploy` 12, `strata-control` 6) | the tool compiles on Linux only | a Windows `cargo check` pass for `leleka-deploy` and `strata-control`; for the engine files (`mtp::backing`, `kar_ple`) edit by hand with the cfg on the import |
+| globs in files under a platform cfg (engine 12, `deploy` 12, `leleka-control-plane` 6) | the tool compiles on Linux only | a Windows `cargo check` pass for `leleka-deploy` and `leleka-control-plane`; for the engine files (`mtp::backing`, `kar_ple`) edit by hand with the cfg on the import |
 | `Governor::global()` and `serving_cells()` (engine `process-global` 59) | the S13/S14 injection: a governor handle and the context bound through the engine stack | the S13/S14 step in (d); not a cheap change |
-| `Instant::now()` in `strata-control` (22), `desktop-core` (14), `deploy` (28) | the gateway `Clock` port is tokio's `Instant`, the views and the engine use `std::time::Instant`; most sites are deadlines of `tokio::time` | one `Clock` per crate with the instant type of its runtime; half a day per crate with the time-paused tests |
-| env reads of `deploy` (41), `desktop-core` (evaluation and seal-exec hooks), the one-line reads of `strata-control` | the CLI and the child environment are the product; the others are test hooks | per-crate `settings` module that is the only reader |
+| `Instant::now()` in `leleka-control-plane` (22), `desktop-core` (14), `deploy` (28) | the gateway `Clock` port is tokio's `Instant`, the views and the engine use `std::time::Instant`; most sites are deadlines of `tokio::time` | one `Clock` per crate with the instant type of its runtime; half a day per crate with the time-paused tests |
+| env reads of `deploy` (41), `desktop-core` (evaluation and seal-exec hooks), the one-line reads of `leleka-control-plane` | the CLI and the child environment are the product; the others are test hooks | per-crate `settings` module that is the only reader |
 | `path-include` (engine 100, `desktop-core` 2) | not in the owner's list for this pass | `mod x;` through the directory layout with `git mv`, one directory at a time |
 | generated doc headers (`Methods of ...`, `Functions: ...`) in about 430 files of these crates | the sentence on why the file is separate needs the author's knowledge | by directory, together with the next feature that touches it |
 
 ### (e) Stage 10 pass: control-plane, desktop-core, deploy and the small crates (owner order 2026-11-14, branch `claude/debt-control`)
 
-Crates: `strata-control`, `strata-desktop-core`, `leleka-deploy`, `leleka-gateway-domain`, `leleka-gateway-text`, `leleka-backend-api`, `leleka-runtime-client`, `leleka-npu-service`. Numbers are from `scripts/check-architecture.py`; a site that must stay is a named entry of `exceptions` in `architecture.json` (crate, file, ratchet, reason), not a baseline number.
+Crates: `leleka-control-plane`, `leleka-engine-host`, `leleka-deploy`, `leleka-gateway-domain`, `leleka-gateway-text`, `leleka-backend-api`, `leleka-runtime-client`, `leleka-npu-service`. Numbers are from `scripts/check-architecture.py`; a site that must stay is a named entry of `exceptions` in `architecture.json` (crate, file, ratchet, reason), not a baseline number.
 
 | Ratchet | before | after (outside the exceptions) |
 |---|---|---|
@@ -219,11 +219,11 @@ Crates: `strata-control`, `strata-desktop-core`, `leleka-deploy`, `leleka-gatewa
 | `instant-now` | `deploy` 28, `control` 22, `desktop-core` 14, `npu-service` 5, `backend-api` 2 | `control` 15 and `desktop-core` 4 in hot files, see below; the rest 0 |
 | `process-global` | `control` 8, `gateway-text` 4, `gateway-domain` 2 | 2 (`control`, hot files) |
 
-**One reader per crate.** `env_settings.rs` in `strata-control`, `strata-desktop-core`, `leleka-deploy`, `leleka-gateway-text` and `leleka-npu-service` is the only file that calls `std::env::var`; the other modules ask for a typed value (`env_settings::number::<u64>("STRATA_QUEUE_TIMEOUT_S")`, `supervisor_status_file()`, `hub_token()`, `stage_trace()`, `home_dir()`, `hf_token_set()`). The reads stay live, so the order of the checks and the messages of the run configuration are as before. `leleka-deploy` passes its `LELEKA_*` lookup around as `EnvLookup = fn(&str) -> Option<String>` (a function pointer, no `dyn`), the tests pass `env_settings::nothing` or a non-capturing closure.
+**One reader per crate.** `env_settings.rs` in `leleka-control-plane`, `leleka-engine-host`, `leleka-deploy`, `leleka-gateway-text` and `leleka-npu-service` is the only file that calls `std::env::var`; the other modules ask for a typed value (`env_settings::number::<u64>("STRATA_QUEUE_TIMEOUT_S")`, `supervisor_status_file()`, `hub_token()`, `stage_trace()`, `home_dir()`, `hf_token_set()`). The reads stay live, so the order of the checks and the messages of the run configuration are as before. `leleka-deploy` passes its `LELEKA_*` lookup around as `EnvLookup = fn(&str) -> Option<String>` (a function pointer, no `dyn`), the tests pass `env_settings::nothing` or a non-capturing closure.
 
-**Clock.** `leleka-deploy`: the supervisor owns an `AnyClock` (a manual one in tests) and the command flows read `SystemClock` of `leleka-obs`. `strata-control`: the MCP hub and servers and the hardware series hold an `AnyClock`; `model/file_download.rs` uses the gateway `SystemClock`. `strata-desktop-core`: the node's inventory cache holds an `AnyClock`, the asynchronous deadlines read `clock::RuntimeClock` (tokio's clock, which `tokio::time::pause` controls). Exceptions: the two adapters and the manual clock fixture, the node subscription's freshness stamps, the NPU profile laps and the scripted engine's pacing.
+**Clock.** `leleka-deploy`: the supervisor owns an `AnyClock` (a manual one in tests) and the command flows read `SystemClock` of `leleka-obs`. `leleka-control-plane`: the MCP hub and servers and the hardware series hold an `AnyClock`; `model/file_download.rs` uses the gateway `SystemClock`. `leleka-engine-host`: the node's inventory cache holds an `AnyClock`, the asynchronous deadlines read `clock::RuntimeClock` (tokio's clock, which `tokio::time::pause` controls). Exceptions: the two adapters and the manual clock fixture, the node subscription's freshness stamps, the NPU profile laps and the scripted engine's pacing.
 
-**Exceptions (reasons in `architecture.json`).** `dyn-trait`: the five `Shared*` ports of `strata-control` and `AppState`'s codec (composition), `SharedCodec`, the error source chain, the per-request token-bytes closure, the two tonic streaming types of `desktop-core`, the scripted engine's responder. `process-global`: the compiled pinned chat template, the schema validity cache, the request metrics registry, the gpt-oss prompt date set at start-up, the stage-trace table.
+**Exceptions (reasons in `architecture.json`).** `dyn-trait`: the five `Shared*` ports of `leleka-control-plane` and `AppState`'s codec (composition), `SharedCodec`, the error source chain, the per-request token-bytes closure, the two tonic streaming types of `desktop-core`, the scripted engine's responder. `process-global`: the compiled pinned chat template, the schema validity cache, the request metrics registry, the gpt-oss prompt date set at start-up, the stage-trace table.
 
 **Names and docs.** About 150 generated doc headers (`Methods of ...`, `Functions: ...`, `Unit tests of this module (split out ...)`) are real sentences that say what the file holds and why it is separate. 60 modules were renamed by what they hold with `scripts/dev/rename_module.py` (`worker/generation_result.rs` -> `worker_entry.rs`, `model/fetch_one.rs` -> `file_download.rs`, `mtp_fetch/mtime_ns.rs` -> `command_line.rs`, `server_api/slots.rs` -> `status_routes.rs`, `desktop-core` `gateway/secret.rs` -> `pool_gateway.rs`, ...). `*_methods` group modules and `ConversationManager` are in `engine-core`/the engine, not in these crates.
 
@@ -232,7 +232,7 @@ Crates: `strata-control`, `strata-desktop-core`, `leleka-deploy`, `leleka-gatewa
 | What | Why | Next step |
 |---|---|---|
 | hot-path sites (`env-read` 3, `instant-now` 15 + 4, `process-global` 2 in `control`/`desktop-core`) | admission, streaming and the gRPC client are held back until the two-binary identity run | branch `claude/debt-hot-control` |
-| Windows-only files (`key_init/windows.rs`, `facts/windows.rs`, `winfront/*`, `winservice/*`) | edited by hand (names read from the code); no Windows `cargo check` could run because `leleka-memory` and `leleka-model-format` do not compile for Windows at this commit (`governor/operations.rs`, `qwen4exp_*`: unresolved imports under `cfg(windows)`) | a Windows `cargo check -p leleka-deploy -p strata-control` once those two crates compile there |
+| Windows-only files (`key_init/windows.rs`, `facts/windows.rs`, `winfront/*`, `winservice/*`) | edited by hand (names read from the code); no Windows `cargo check` could run because `leleka-memory` and `leleka-model-format` do not compile for Windows at this commit (`governor/operations.rs`, `qwen4exp_*`: unresolved imports under `cfg(windows)`) | a Windows `cargo check -p leleka-deploy -p leleka-control-plane` once those two crates compile there |
 | deploy end-to-end tests `dry_run_*` and `reconfigure_flow::*` | need free VRAM and a quiet GPU (host checks read `nvidia-smi`); they fail on the busy laptop with "GPU memory: ... free but the engine needs ..." | run on the 5090 |
 
 ### (d) Other open items of this file (unchanged by the pass; the owner's order for them)
@@ -289,7 +289,7 @@ What is still outside the port, and why:
 | --- | --- | --- |
 | `settings::process()` | one `OnceLock<Settings>`: leaf code (the nine `driver_error` functions, the GDN/prefill switches, the serve loop traces) cannot take a parameter without threading it through hundreds of `map_err(driver_error)` calls; `LoadEnv::settings` carries it on the load path, the rest asks `process()` | injecting the settings (and the clock, S14) into the executors and the stack. S19 extracted the pure policy only and `engine-core` takes no `Settings`, so this is still open |
 | `leleka-cuda-driver` (76 reads, 96 keys) | the driver parses its own options (`OriginalStagerOptions`, `OriginalResidentOptions`, the draft vocabulary, `logpos_topk_from_environment` and others); runtime never calls them, the driver does | a settings crate below the driver (L1) that both crates use, then the same capture-and-topic move |
-| `leleka-native-cpu-expert` (19), `leleka-gptoss` (6), `leleka-model-format` (5), `leleka-libc-shim` (4), `leleka-memory` (3), `leleka-deploy` (41), `strata-control` (19), `strata-desktop-core` (15) and the other CPU/iGPU/NPU crates | same pattern in their own crates; deploy sets the child's environment on purpose | follow-up steps per crate, after the settings crate exists |
+| `leleka-native-cpu-expert` (19), `leleka-gptoss` (6), `leleka-model-format` (5), `leleka-libc-shim` (4), `leleka-memory` (3), `leleka-deploy` (41), `leleka-control-plane` (19), `leleka-engine-host` (15) and the other CPU/iGPU/NPU crates | same pattern in their own crates; deploy sets the child's environment on purpose | follow-up steps per crate, after the settings crate exists |
 | `memory_governor`, `ResidentPolicy::from_environment` | public or crate-wide entry points keep their signature and read `settings::process().env()` | callers pass the capture once the load path owns a `Settings` reference everywhere |
 | replay and GPU proof modules (`backend_original_serve_replay.rs`, `gpu_proofs/`) | read their operator inputs from `std::env` | test-only, not counted |
 
@@ -621,7 +621,7 @@ and the doc comments in `crates/` (`crates/engine-core/src/family.rs` names `lel
 
 ## leleka-gateway-domain `responses/` (STRA-338 S21, wider scope)
 
-The pure Responses protocol moved from `strata-control` to `crates/gateway-domain/src/responses/` with the code text
+The pure Responses protocol moved from `leleka-control-plane` to `crates/gateway-domain/src/responses/` with the code text
 unchanged; only what the compiler or the gate forced was edited. The functions below keep the shape they had and miss the
 limits (function 30 lines, complexity 10, nesting 4, 120 columns). A line count is the function as measured by
 `scripts/dev` style counting (signature to closing brace).
@@ -645,11 +645,11 @@ and in the doc comment of `tool_schema_accepted`; they are moved text.
 What changed in the move, apart from `pub(super)` becoming `pub`:
 
 * `render_request` -> `render_request_with(request, marks, template_span)`: the `render_template` stage span is created
-  by the closure the caller passes (`strata-control` keeps `render_request` with the old signature and passes
+  by the closure the caller passes (`leleka-control-plane` keeps `render_request` with the old signature and passes
   `stage_trace::span`), so the domain does not read the stage trace global.
 * `parse_output_items_after` -> `parse_output_items_with(.., options) -> (items, notes)` and `decode_generation_with` ->
   `decode_generation_noted(.., natural_options, on_call_in_reasoning)`: the recovery flag is the caller's
-  (`TOOL_CALL_RECOVERY` stays in `strata-control`) and so are the log lines (`elog!`). `strata-control` keeps both old
+  (`TOOL_CALL_RECOVERY` stays in `leleka-control-plane`) and so are the log lines (`elog!`). `leleka-control-plane` keeps both old
   names as wrappers. The log line for a call written inside the reasoning is now emitted by a closure at the same point.
 * `CreateRequest::apply_defaults(&Settings)` -> `apply_defaults(&MergedDefaults, &SharedDefaults)`; the one caller passes
   `settings.merged()` and `settings.shared()` in that order, as the method did.
@@ -657,7 +657,7 @@ What changed in the move, apart from `pub(super)` becoming `pub`:
   domain crate did not rise.
 * `tool_schema_accepted` keeps its process-wide memo (a coding agent sends the same tool schemas on every request and the
   schema is validated three times per request). It moved with the function, so `process-global:leleka-gateway-domain` is
-  3 and `process-global:strata-control` fell from 14 to 11 (`--allow-increase` was used for the new key only; the sum is
+  3 and `process-global:leleka-control-plane` fell from 14 to 11 (`--allow-increase` was used for the new key only; the sum is
   unchanged). Removing it needs the memo owned by the gateway state and passed to `validate`, which changes every caller.
 
 ## OutputEvent and the output decoders (STRA-338 S23)
@@ -665,7 +665,7 @@ What changed in the move, apart from `pub(super)` becoming `pub`:
 `crates/gateway-domain/src/output/` is new (pure, L2): `event.rs` (`OutputEvent`, `OutputError`), `token_bytes.rs` (the family's bytes),
 `live.rs` (`LiveDecoder`) and `at_end.rs` (`AtEndDecoder`) with `cut.rs` (the cut of a finished generation), `harmony.rs` (the
 gpt-oss decoder, moved from `control-plane/src/harmony_family.rs`), `reasoning_preview.rs`, `utf8.rs`, `fold.rs` (`output_items`); the
-`</think>` marker is `think_marker.rs`; the sampler limit of a worker is `sampler_limit.rs`. The four consumers in `strata-control` read events; `docs/architecture/output-event.md` has
+`</think>` marker is `think_marker.rs`; the sampler limit of a worker is `sampler_limit.rs`. The four consumers in `leleka-control-plane` read events; `docs/architecture/output-event.md` has
 the flow analysis, the table of the sites that asked for the family, the identity proof, the behaviour changes and the list of what
 was kept on purpose. What it did not do:
 
@@ -673,9 +673,9 @@ was kept on purpose. What it did not do:
 |---|---|---|
 | `HarmonyDecoder` writes Qwen-style markup that the shared cut and parse read | reading the channels directly changes a `</think>` inside the analysis text and the calls-without-tools quirk; both are pinned by the golden | an owner decision, then one `Bytes` arm that emits events |
 | `intake/intake_stages.rs` `render_prompt` still matches `Family`; `qwen()` for pictures, the reasoning budget and the runtime backend | input side of the codec | a prompt-rendering port |
-| `GptOssCodec` lives in `strata-control` | it holds the BPE loaded from a GGUF file (`std::fs`), which the pure domain may not read | none needed; the decoder it hands out is in the domain |
+| `GptOssCodec` lives in `leleka-control-plane` | it holds the BPE loaded from a GGUF file (`std::fs`), which the pure domain may not read | none needed; the decoder it hands out is in the domain |
 
-## strata-control `responses/` (STRA-338 S6, rest)
+## leleka-control-plane `responses/` (STRA-338 S6, rest)
 
 `responses.rs` is 97 lines (module list and re-exports); its children are named for what they do: `route`, `create`,
 `intake`, `render`, `reasoning`, `tool_recovery`, `stream/`, `history`, `history_adapter`, `resources`, `errors`,

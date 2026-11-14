@@ -40,7 +40,7 @@ semantics independently.
 ## Targeted gate
 
 ```sh
-cargo test --locked -p strata-control --lib ggml_bridge::tests
+cargo test --locked -p leleka-control-plane --lib ggml_bridge::tests
 ```
 
 ## Actual local CPU result, 2026-10-07

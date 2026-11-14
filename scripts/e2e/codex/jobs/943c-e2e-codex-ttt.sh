@@ -1,6 +1,6 @@
 set -uo pipefail
 # claude/e2e (rerun with the reference-equivalent config, auto expert cache + spec-min-p 0.5): the real Codex CLI (0.163.0) writes a Three.js tic-tac-toe game (rerun after the 32768 output cap) against the production stack
-# (leleka-inference Original serve, default conversation cache, behind strata-next). Profiling on, engine log kept.
+# (leleka-inference Original serve, default conversation cache, behind leleka-api). Profiling on, engine log kept.
 export E2E_BIN=$HOME/work/leleka-e2e/bin-sm120
 export E2E_OUT=$HOME/work/leleka-e2e/runs/943c-codex-ttt
 export CODEX_TIMEOUT_S=5400

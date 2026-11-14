@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use strata_control::mtp_fetch::{Fetcher, check_range};
+use leleka_control_plane::mtp_fetch::{Fetcher, check_range};
 
 #[path = "mtp_fetch/mirror.rs"]
 mod mirror;
@@ -263,8 +263,8 @@ async fn verify_keeps_its_verdict_and_skips_other_revisions() {
 
 #[test]
 fn the_pinned_table_has_31_sha256_hashes_for_the_pinned_revision() {
-    assert_eq!(strata_control::mtp_fetch::SHA256.len(), 31);
-    for (name, hash) in strata_control::mtp_fetch::SHA256 {
+    assert_eq!(leleka_control_plane::mtp_fetch::SHA256.len(), 31);
+    for (name, hash) in leleka_control_plane::mtp_fetch::SHA256 {
         assert!(name.starts_with("mtp."));
         assert!(
             hash.len() == 64
@@ -273,5 +273,5 @@ fn the_pinned_table_has_31_sha256_hashes_for_the_pinned_revision() {
                     .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
         );
     }
-    assert_eq!(strata_control::mtp_fetch::PINNED_REVISION.len(), 40);
+    assert_eq!(leleka_control_plane::mtp_fetch::PINNED_REVISION.len(), 40);
 }

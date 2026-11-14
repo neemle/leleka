@@ -39,7 +39,7 @@ pub struct ShardedIdentity {
     pub tensors: Vec<TensorIdentity>,
 }
 
-/// `strata-next/gguf-mixed-to-f32-le-v1`: concatenate tensor values in GGUF
+/// `leleka-api/gguf-mixed-to-f32-le-v1`: concatenate tensor values in GGUF
 /// directory order, each converted to little-endian IEEE F32. Preserve F32
 /// source bits; expand F16 and BF16 with the Rust conversion below; dequantize
 /// IQ3_S with the pinned ggml grid. Do not include header or alignment bytes.

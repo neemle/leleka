@@ -72,8 +72,8 @@ prove Linux/GCC parity, measure performance or exercise a GPU.
 ```sh
 cargo test --locked -p leleka-quant-core
 cargo clippy --locked -p leleka-quant-core --all-targets -- -D warnings
-cargo test --locked -p strata-control --lib ggml_bridge::tests -- --test-threads=2
-cargo test --locked -p strata-control --lib gguf_f32_stream::tests
+cargo test --locked -p leleka-control-plane --lib ggml_bridge::tests -- --test-threads=2
+cargo test --locked -p leleka-control-plane --lib gguf_f32_stream::tests
 ```
 
 ## Actual local CPU result, 2026-10-07

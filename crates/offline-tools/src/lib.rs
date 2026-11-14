@@ -8,7 +8,7 @@
 //! | `make_profile`     | `tools/make_profile.py`      | `STRP` v1 expert-cache profile                        |
 //! | `mtp_rt`           | `tools/mtp_rt.py`            | MTP `experts.bin`, `dense.bin`, `dense.txt`           |
 //!
-//! Differential harness: `scripts/offline/diff_tools.py` runs each oracle and the matching `strata-next tools`
+//! Differential harness: `scripts/offline/diff_tools.py` runs each oracle and the matching `leleka-api tools`
 //! subcommand on synthetic inputs and compares every output byte. Offline conversion only; production serving
 //! never links this crate's CLI paths into a request path.
 

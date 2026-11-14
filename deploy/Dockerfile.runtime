@@ -4,12 +4,12 @@ FROM ${BASE}
 ARG BUILD_ID
 ARG PACKAGE_KIND
 LABEL io.strata.build-id=${BUILD_ID} io.strata.package-kind=${PACKAGE_KIND}
-COPY --chmod=0555 strata-next-linux-x86_64-musl /usr/local/bin/strata-next
+COPY --chmod=0555 leleka-api-linux-x86_64-musl /usr/local/bin/leleka-api
 COPY --chmod=0444 PROVENANCE.json SHA256SUMS /usr/share/strata/
 ENV NVIDIA_VISIBLE_DEVICES=void NVIDIA_DRIVER_CAPABILITIES=compute,utility STRATA_BIND=0.0.0.0:8081
 USER 65532:65532
 WORKDIR /tmp
 EXPOSE 8081
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["/usr/local/bin/strata-next"]
+ENTRYPOINT ["/usr/local/bin/leleka-api"]
 CMD ["serve"]

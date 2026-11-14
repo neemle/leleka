@@ -174,7 +174,7 @@ impl OverlayIdentity<'_> {
     ) -> Result<kar::Summary, String> {
         let tensors = overlay_tensors(prepared, self.levels);
         let builder = format!(
-            "strata-next/experimental-kar-overlay-v1:l{}:base{}:policy{}",
+            "leleka-api/experimental-kar-overlay-v1:l{}:base{}:policy{}",
             self.levels,
             &self.base.archive_sha256[..16],
             &hex::encode(self.candidate_sha256)[..16]
@@ -244,7 +244,7 @@ struct OverlayHashes {
 
 fn provenance_json(hashes: &OverlayHashes, levels: u8, prepared: &[Prepared]) -> serde_json::Value {
     serde_json::json!({
-        "schema": "strata-next/kar-overlay-provenance-v1",
+        "schema": "leleka-api/kar-overlay-provenance-v1",
         "base_archive_sha256": hex::encode(hashes.base),
         "candidate_policy_sha256": hex::encode(hashes.candidate),
         "overlay_archive_sha256": hex::encode(hashes.overlay),

@@ -9,7 +9,7 @@
 # Install (laptop -> server, small files only):
 #   cp scripts/e2e/decode/sparse-memfd-ab.sh /data/leleka-e2e/decode/dt/jobs/sparse-memfd-ab.sh
 #   binaries, built once from claude/sparse-memfd in release mode and frozen read-only (record their sha256 in dt/BUILD.md):
-#     dt/bin-sparsememfd/{leleka,leleka-inference,leleka-daemon,leleka-cli,strata-next}      the same five for both arms
+#     dt/bin-sparsememfd/{leleka,leleka-inference,leleka-daemon,leleka-cli,leleka-api}      the same five for both arms
 #     dt/rt-sparsememfd                                                                      the leleka-runtime lib test binary (replay smoke) of the same commit
 #   EXTENTS_SHA256=<64 hex>  the pinned digest of the archive's extents, from `kar_census ARCHIVE --hash-extents` on the archive that matched its full SHA-256 (docs/kar-sparse-memfd.md)
 #
@@ -60,7 +60,7 @@ CAP_MIB=6144
 mkdir -p "$OUTR"
 
 # ---- guards --------------------------------------------------------------------------------------------------------------------
-for f in "$UP" "$D/tools/long-session.py" "$D/scripts/e2e/run-e2e.sh" "$BIN/leleka" "$BIN/leleka-inference" "$BIN/leleka-daemon" "$BIN/leleka-cli" "$BIN/strata-next" "$KAR" "$CORPUS/backend-api/src/lib.rs"; do
+for f in "$UP" "$D/tools/long-session.py" "$D/scripts/e2e/run-e2e.sh" "$BIN/leleka" "$BIN/leleka-inference" "$BIN/leleka-daemon" "$BIN/leleka-cli" "$BIN/leleka-api" "$KAR" "$CORPUS/backend-api/src/lib.rs"; do
   [ -r "$f" ] || { echo "missing $f" >&2; exit 3; }
 done
 case " $PHASES " in *" id "*) for f in "$RT" "$D/tools/q_pair.py" "$D/tools/q_lib.py" "$CAP"; do [ -e "$f" ] || { echo "missing $f (identity phase)" >&2; exit 3; }; done ;; esac
@@ -106,7 +106,7 @@ sampler() {  # $1 output file; runs until killed
 record() {  # $1 file, $2 arm, $3 tag
   { echo "arm=$2 tag=$3"; date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=driver_version --format=csv,noheader
     echo "page cache NOT dropped (no write access to /proc/sys/vm); meminfo at start:"; grep -E "MemTotal|MemAvailable|^Cached|^Shmem:|SwapFree" /proc/meminfo; free -g | sed -n 2p
-    echo "extents_sha256=${EXTENTS_SHA256:-none} (arm sparse only)"; sha256sum "$UP" "$BIN"/leleka "$BIN"/leleka-inference "$BIN"/leleka-daemon "$BIN"/leleka-cli "$BIN"/strata-next ${RT:+"$RT"} 2>/dev/null
+    echo "extents_sha256=${EXTENTS_SHA256:-none} (arm sparse only)"; sha256sum "$UP" "$BIN"/leleka "$BIN"/leleka-inference "$BIN"/leleka-daemon "$BIN"/leleka-cli "$BIN"/leleka-api ${RT:+"$RT"} 2>/dev/null
     cat "$BIN/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
     env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } > "$1"
 }

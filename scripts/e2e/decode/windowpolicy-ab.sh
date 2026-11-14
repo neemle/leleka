@@ -73,7 +73,7 @@ ours() {  # $1 tag, $2 run dir, $3 bin dir, $4 extra env words
     unset LELEKA_HUGEPAGES LELEKA_BANK_THP LELEKA_DRAFT_FUSED_COMMIT LELEKA_DRAFT_ROUND LELEKA_SM120_ATTN_DAILY_MTP LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_POLICY LELEKA_SPEC_EXPLORE LELEKA_SPEC_DRAFT_STEP_MS LELEKA_SPEC_MARGIN LELEKA_SPEC_MIN_P_LO LELEKA_SPEC_COST_ALPHA LELEKA_SPEC_DECAY LELEKA_SPEC_BIAS_RATE
     export LELEKA_ORIGINAL_SERVE_SEED=off LELEKA_ORIGINAL_SERVE_PCIE_FRAC=$PCIE_FRAC
     for kv in $xenv; do export "$kv"; done
-    { echo "tag=$tag bin=$bin extra=[$xenv]"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; sha256sum "$UP" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/strata-next
+    { echo "tag=$tag bin=$bin extra=[$xenv]"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; sha256sum "$UP" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/leleka-api
       cat "$E2E_BIN/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
       env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$R/env-arm.txt"
     export E2E_RUN_CMD="bash $DRT/tools/ts-wrap.sh $R/client.ts.log python3 -I $D/tools/long-session.py --src $CORPUS $SESSION_ARGS"

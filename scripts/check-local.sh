@@ -5,7 +5,7 @@
 #   scripts/check-local.sh --fast     only the fast path (seconds to a few minutes, works on macOS)
 #   scripts/check-local.sh --port     fast path, Linux type-check and the CPU oracle differentials of the Rust port
 #   scripts/check-local.sh --product  what ships (docs/ci-audit.md): the CI coverage gate, a build of every default-member,
-#                                     the release build of the six product binaries (leleka, strata-next, leleka-inference,
+#                                     the release build of the six product binaries (leleka, leleka-api, leleka-inference,
 #                                     leleka-daemon, leleka-cli, leleka-seal-exec), the tests of the product crates, the
 #                                     type-check of the CUDA-feature crates, Clippy and rustfmt (known debt is reported)
 #   scripts/check-local.sh --clippy-limits  opt-in, slow: ratchet of the Clippy length/complexity/argument lints (STRA-367,
@@ -99,8 +99,8 @@ port_oracles() {
 #   OFFLINE_ORACLE_PYTHON=/venv/bin/python STRATA_GGUF_PY=/llama.cpp/gguf-py scripts/check-local.sh
 offline_oracles() {
   if [[ -n "${OFFLINE_ORACLE_PYTHON:-}" && -n "${STRATA_GGUF_PY:-}" ]]; then
-    cargo build --manifest-path "${repo_root}/Cargo.toml" --locked -p strata-control --bin strata-next
-    local strata_next="${CARGO_TARGET_DIR:-${repo_root}/target}/debug/strata-next"
+    cargo build --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-control-plane --bin leleka-api
+    local strata_next="${CARGO_TARGET_DIR:-${repo_root}/target}/debug/leleka-api"
     local oracle
     for oracle in native_pack gguf_header tokenizer dequant tools mtp_fetch chat_template; do
       "${OFFLINE_ORACLE_PYTHON}" "${repo_root}/scripts/offline/diff_${oracle}.py" "${strata_next}"
@@ -146,12 +146,12 @@ product_path() {
   gate cargo build "${manifest[@]}"
   echo "== product: release build of the six shipped binaries (docs/deploy.md section 8)"
   gate cargo build "${manifest[@]}" --release -p leleka-deploy --bin leleka
-  gate cargo build "${manifest[@]}" --release -p strata-control --bin strata-next
-  gate cargo build "${manifest[@]}" --release -p strata-desktop-core --features sm86 \
+  gate cargo build "${manifest[@]}" --release -p leleka-control-plane --bin leleka-api
+  gate cargo build "${manifest[@]}" --release -p leleka-engine-host --features sm86 \
     --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec
   local out="${CARGO_TARGET_DIR:-${repo_root}/target}/release" exe="" bin
   [[ "${host_os}" == Linux ]] || exe=".exe"
-  for bin in leleka strata-next leleka-inference leleka-daemon leleka-cli leleka-seal-exec; do
+  for bin in leleka leleka-api leleka-inference leleka-daemon leleka-cli leleka-seal-exec; do
     [[ -x "${out}/${bin}${exe}" ]] || { echo "missing release binary: ${out}/${bin}${exe}" >&2; failed+=("missing release binary ${bin}"); }
   done
   echo "== product: type-check the CUDA-feature crates (nothing is executed on a GPU)"
@@ -167,7 +167,7 @@ product_path() {
   local host_tests=(dry_run_prints_the_plan_and_changes_nothing a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it)
   PATH="${smi_path}" gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-deploy --features test-fakes --     --skip "${host_tests[0]}" --skip "${host_tests[1]}"
   PATH="${smi_path}" gate debt cargo test "${manifest[@]}" -p leleka-deploy --features test-fakes --test e2e -- "${host_tests[@]}"
-  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-memory-os -p leleka-runtime-client -p leleka-gateway-text -p leleka-gateway-domain -p leleka-worker-protocol -p leleka-engine-core -p leleka-engine-fake -p strata-control -p strata-desktop-core
+  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-memory-os -p leleka-runtime-client -p leleka-gateway-text -p leleka-gateway-domain -p leleka-worker-protocol -p leleka-engine-core -p leleka-engine-fake -p leleka-control-plane -p leleka-engine-host
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cuda-model
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cuda-driver --features cuda-driver
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert
@@ -179,9 +179,9 @@ product_path() {
   echo "== product: rustfmt and Clippy on the shipped crates"
   # Clean today, so they are hard gates: the control plane, the desktop-core binaries and the runtime client for rustfmt; these plus the
   # memory governor and the deploy tool for Clippy (-D warnings).
-  gate cargo fmt -p strata-control -p strata-desktop-core -p leleka-runtime-client --check
+  gate cargo fmt -p leleka-control-plane -p leleka-engine-host -p leleka-runtime-client --check
   local crate
-  for crate in leleka-memory leleka-memory-os leleka-runtime-client strata-control strata-desktop-core leleka-deploy; do
+  for crate in leleka-memory leleka-memory-os leleka-runtime-client leleka-control-plane leleka-engine-host leleka-deploy; do
     gate cargo clippy "${manifest[@]}" -p "${crate}" --all-targets --no-deps -- -D warnings
   done
   # Known debt (docs/ci-audit.md lists the counts); STRICT_DEBT=1 makes it fatal. Other agents own these sources.

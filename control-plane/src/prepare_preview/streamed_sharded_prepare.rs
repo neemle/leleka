@@ -113,10 +113,10 @@ fn streamed_tensors(prepared: &[StreamedTensor], levels: u8) -> Vec<kar_writer::
 fn stream_builder(levels: u8, ple_part_elements: Option<u64>) -> String {
     if let Some(limit) = ple_part_elements {
         format!(
-            "strata-next/experimental-sharded-stream-v5:g32:l{levels}:sample65536:plepart{limit}"
+            "leleka-api/experimental-sharded-stream-v5:g32:l{levels}:sample65536:plepart{limit}"
         )
     } else {
-        format!("strata-next/experimental-sharded-stream-v4:g32:l{levels}:sample65536")
+        format!("leleka-api/experimental-sharded-stream-v4:g32:l{levels}:sample65536")
     }
 }
 

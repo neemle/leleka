@@ -144,7 +144,7 @@ fn prepares_and_verifies_mixed_preview_with_each_source_kind() {
     assert!(verify_iq3(&source_path, &output).is_err());
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(&provenance).unwrap()).unwrap();
-    assert_eq!(record["schema"], "strata-next/mixed-preview-provenance-v1");
+    assert_eq!(record["schema"], "leleka-api/mixed-preview-provenance-v1");
     assert_eq!(record["tensors"][0]["source_kind"], 30);
     assert!(result.maximum_relative_l2.is_finite());
     fs::remove_file(provenance).unwrap();

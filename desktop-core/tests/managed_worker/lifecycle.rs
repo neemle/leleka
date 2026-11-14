@@ -2,9 +2,9 @@
 
 use crate::harness::{OUTPUT, TOKEN, command, profile, remote_finish, req, serve};
 use std::time::Duration;
-use strata_desktop_core::managed_worker::Manager;
-use strata_desktop_core::node::proto::*;
-use strata_desktop_core::node::{self};
+use leleka_engine_host::managed_worker::Manager;
+use leleka_engine_host::node::proto::*;
+use leleka_engine_host::node::{self};
 use tokio::net::TcpListener;
 
 async fn finish(m: &Manager, c: WorkerCommand) -> WorkerOperation {

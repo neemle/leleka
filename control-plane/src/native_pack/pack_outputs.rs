@@ -187,7 +187,7 @@ fn write_base_outputs(output: &Path, base: &Path, extra: &[Vec<u8>]) -> Result<(
     }
     write_conversions(
         output,
-        &json!({"schema":1,"tool":"strata-next","compat_bf16":false,
+        &json!({"schema":1,"tool":"leleka-api","compat_bf16":false,
             "base":base.to_str().unwrap_or_default(),"tensors":[]}),
     )
 }

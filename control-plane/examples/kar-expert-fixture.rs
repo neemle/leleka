@@ -1,7 +1,7 @@
 //! Model-free routed-expert fixture, using the production KAR writer.
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use strata_control::kar_writer::{self, SourceIdentity, Tensor, TensorData};
+use leleka_control_plane::kar_writer::{self, SourceIdentity, Tensor, TensorData};
 
 const H: u64 = 64;
 const F: u64 = 32;
@@ -33,7 +33,7 @@ fn source_identity(raw: &[u8]) -> SourceIdentity<'static> {
     SourceIdentity {
         name: "synthetic-routed-experts",
         architecture: "synthetic",
-        builder: "strata-next/kar-expert-fixture-v1",
+        builder: "leleka-api/kar-expert-fixture-v1",
         digest: Sha256::digest(raw).into(),
         total_elements: H * F * E * 3,
         bytes: raw.len() as u64,

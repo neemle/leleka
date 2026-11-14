@@ -9,7 +9,7 @@ pub(crate) async fn run(
         return Err("proxy must bind loopback".into());
     }
     let token = super::node_credential(token_env)?;
-    let proxy = strata_desktop_core::node_proxy::Proxy::connect(address.parse()?, token).await?;
+    let proxy = leleka_engine_host::node_proxy::Proxy::connect(address.parse()?, token).await?;
     let listener = tokio::net::TcpListener::bind(listen).await?;
     axum::serve(listener, proxy.router())
         .with_graceful_shutdown(async {

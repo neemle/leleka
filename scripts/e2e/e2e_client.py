@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end client for `strata-next` in front of `leleka-inference` (offline TEST DRIVER, not shipped).
+"""End-to-end client for `leleka-api` in front of `leleka-inference` (offline TEST DRIVER, not shipped).
 
 Sends Codex-shaped Responses requests and checks the wire behaviour. Standard library only.
 The API key is read from --key-file and is never printed or written to the results.

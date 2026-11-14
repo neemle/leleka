@@ -60,7 +60,7 @@ cleanup() {
 trap cleanup EXIT
 note "orchestrator smoke started: $RUN release=$TAG wall_orch=$WALL_ORCH control=${CMP_CONTROL:-1}; holds gpu.lock"
 if [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; then die "something uses the GPU"; fi
-if pgrep -u "$USER" -x 'leleka-inference|strata-next|leleka-daemon' >/dev/null; then die "a stack process exists"; fi
+if pgrep -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' >/dev/null; then die "a stack process exists"; fi
 for p in 18766 18080 8081 8090; do ss -ltn "sport = :$p" 2>/dev/null | grep -q LISTEN && die "port $p in use"; done
 export LD_LIBRARY_PATH=$CUBLAS:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 export PATH=$NODE_BIN:$PATH NG_CLI_ANALYTICS=false npm_config_cache=/tmp/cmp-npm-cache npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false CI=1

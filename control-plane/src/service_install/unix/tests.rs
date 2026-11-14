@@ -20,7 +20,7 @@ fn unique_test_root(prefix: &str) -> PathBuf {
 #[test]
 fn atomic_reuse_and_conflicts_preserve_bytes() {
     let root = unique_test_root("strata-unit-test");
-    let name = "strata-next-test.service";
+    let name = "leleka-api-test.service";
     assert!(publish(&root, name, b"one").unwrap());
     let path = root.join(name);
     let inode = fs::metadata(&path).unwrap().ino();
@@ -73,7 +73,7 @@ fn manager_status_is_limited_and_strict() {
 #[test]
 fn activation_link_conflicts_are_preserved() {
     let root = unique_test_root("strata-activation");
-    let name = "strata-next-activation.service";
+    let name = "leleka-api-activation.service";
     publish(&root, name, b"owned unit").unwrap();
     let path = root.join(name);
     assert!(check_activation_link(&path).is_ok());

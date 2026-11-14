@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use strata_control::{BoxError, app, config::Config};
+use leleka_control_plane::{BoxError, app, config::Config};
 
 use super::{Tasks, Vision};
 
@@ -15,7 +15,7 @@ pub(super) async fn run_http(
     listener: tokio::net::TcpListener,
     shutdown_tx: &watch::Sender<bool>,
 ) -> std::io::Result<()> {
-    strata_control::elog!("strata-control listening on {}", listener.local_addr()?);
+    leleka_control_plane::elog!("leleka-control-plane listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
     let lifecycle = state.lifecycle.clone();
     let shutdown_grace = config.shutdown_grace;
@@ -29,7 +29,7 @@ pub(super) async fn run_http(
             shutdown_signal().await;
             lifecycle.begin_shutdown();
             if !shutdown_grace.is_zero() && !lifecycle.wait_drained(shutdown_grace).await {
-                strata_control::elog!("Shutdown admission grace expired; stopping worker");
+                leleka_control_plane::elog!("Shutdown admission grace expired; stopping worker");
             }
             let _ = server_shutdown.send(true);
         })
@@ -38,7 +38,7 @@ pub(super) async fn run_http(
 
 /// Close the MCP hub and the vision encoder, then wait for the worker, pool and runtime tasks.
 pub(super) async fn stop_services(
-    hub: Option<strata_control::ports::SharedToolHub>,
+    hub: Option<leleka_control_plane::ports::SharedToolHub>,
     vision: Option<Arc<Vision>>,
     tasks: Tasks,
 ) -> Result<(), BoxError> {

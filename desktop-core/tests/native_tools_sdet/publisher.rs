@@ -2,9 +2,9 @@
 
 use crate::harness::{function, request};
 use serde_json::{Value, json};
-use strata_desktop_core::runtime_rpc::proto::Usage;
-use strata_desktop_core::runtime_tool_response::ToolResponse;
-use strata_desktop_core::runtime_tools::{ValidatedSegment, prepare};
+use leleka_engine_host::runtime_rpc::proto::Usage;
+use leleka_engine_host::runtime_tool_response::ToolResponse;
+use leleka_engine_host::runtime_tools::{ValidatedSegment, prepare};
 
 fn usage() -> Usage {
     Usage {

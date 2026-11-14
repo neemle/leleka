@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use strata_desktop_core::gateway::{Config, Deployment, Gateway, Group};
+use leleka_engine_host::gateway::{Config, Deployment, Gateway, Group};
 use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinHandle;
 

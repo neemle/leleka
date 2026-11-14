@@ -126,7 +126,7 @@ rustc --version; cargo --version; cc --version | head -1
 echo "== cargo fetch (needs crates.io; fails fast if the host is offline)"
 cargo fetch --locked
 echo "== release build: leleka-cli leleka-daemon leleka-inference"
-${nice}cargo build --release --locked $jf -p strata-desktop-core --bin leleka-cli --bin leleka-daemon --bin leleka-inference
+${nice}cargo build --release --locked $jf -p leleka-engine-host --bin leleka-cli --bin leleka-daemon --bin leleka-inference
 echo "== test binaries (not run): cuda-driver with --features cuda-driver"
 ${nice}cargo test --no-run --locked $jf $test_profile -p leleka-cuda-driver --features cuda-driver
 echo "== test binaries (not run): leleka-engine-qwen35-cuda"

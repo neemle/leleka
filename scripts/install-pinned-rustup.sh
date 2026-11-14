@@ -28,7 +28,7 @@ import sys
 import urllib.request
 
 request = urllib.request.Request(
-    sys.argv[1], headers={"User-Agent": "strata-next-pinned-rustup-bootstrap/1"}
+    sys.argv[1], headers={"User-Agent": "leleka-api-pinned-rustup-bootstrap/1"}
 )
 with urllib.request.urlopen(request, timeout=120) as response:
     with open(sys.argv[2], "wb") as output:

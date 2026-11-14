@@ -49,7 +49,7 @@ replace("    models = read('/v1/models')['data']", '''    if selected['backend']
         if parsed.hostname not in {'127.0.0.1', 'localhost', '::1'}:
             raise RuntimeError('Native preview requires a loopback URL; use an SSH tunnel for the GPU server')
         observed = read('/status')
-        if observed.get('service') != 'strata-control' or not observed.get('ready'):
+        if observed.get('service') != 'leleka-control-plane' or not observed.get('ready'):
             raise RuntimeError('Native Strata runtime is not ready')
         model = observed.get('model', '')
         if not isinstance(model, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,180}', model):

@@ -17,10 +17,10 @@ import urllib.request
 
 
 SOURCE = Path('/home/para/inference/strata/strata-iq3_s.json')
-ENGINE = Path('/home/para/.cache/strata-next/engine-fork-f80a3e0/build/strata')
+ENGINE = Path('/home/para/.cache/leleka-api/engine-fork-f80a3e0/build/strata')
 PYTHON = Path('/home/para/inference/strata/.venv/bin/python')
 SERVER = Path('/home/para/inference/strata/serve/server.py')
-ROOT = Path('/home/para/.cache/strata-next/dual-256')
+ROOT = Path('/home/para/.cache/leleka-api/dual-256')
 STATE = ROOT / 'state.json'
 HOST = '192.168.1.196'
 PORTS = (18081, 18082)
@@ -28,7 +28,7 @@ EXPERT_SLOTS = 2000
 
 
 def config_path(port):
-    return Path(f'/dev/shm/strata-next-dual-{port}.json')
+    return Path(f'/dev/shm/leleka-api-dual-{port}.json')
 
 
 def process_is_ours(pid, port):

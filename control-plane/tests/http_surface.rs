@@ -14,7 +14,7 @@ mod harness;
 
 use harness::Harness;
 use serde_json::{Value, json};
-use strata_control::worker::WorkerState;
+use leleka_control_plane::worker::WorkerState;
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/golden/http_surface.json")).unwrap()

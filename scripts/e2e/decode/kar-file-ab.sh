@@ -13,7 +13,7 @@
 #     cd ~/work/gpu-runs/holder2 && rm jobs/STOP && nohup bash run_holder2.sh > holder2.out 2>&1 &
 #   install:   cp scripts/e2e/decode/kar-file-ab.sh        /data/leleka-e2e/decode/dt/jobs-manual/kar-file-ab.sh        (any directory that is not the holder queue)
 #              cp scripts/e2e/run-e2e.sh                    /data/leleka-e2e/decode/dt/scripts/e2e/run-e2e-karfile.sh   (a NEW name: the frozen run-e2e.sh stays untouched)
-#              mkdir -p /data/leleka-e2e/decode/dt/bin-karfile && cp <build>/{leleka-inference,leleka-daemon,leleka-cli,strata-next} there, plus COMMIT.txt
+#              mkdir -p /data/leleka-e2e/decode/dt/bin-karfile && cp <build>/{leleka-inference,leleka-daemon,leleka-cli,leleka-api} there, plus COMMIT.txt
 #   run:       bash /data/leleka-e2e/decode/dt/jobs-manual/kar-file-ab.sh 2>&1 | tee -a /data/leleka-e2e/runs/kar-file-ab.job.log
 #
 # Arms (the order in ARMS is the run order; default two blocks of base, new-cold, new-warm; ARMS="base-memfd new-file-cold base-memfd new-file-cold" is the 4-arm minimum):
@@ -59,7 +59,7 @@ ARMS=${ARMS:-"base-memfd new-file-cold new-file-warm base-memfd new-file-cold ne
 SESSION_ARGS="--turns 5 --target-tokens 245000 --max-output 300 --min-final-tokens 200000"
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 
-for f in "$UP" "$D/tools/long-session.py" "$RUNNER" "$BINDIR/leleka-inference" "$BINDIR/leleka-daemon" "$BINDIR/leleka-cli" "$BINDIR/strata-next" "$CORPUS/backend-api/src/lib.rs" \
+for f in "$UP" "$D/tools/long-session.py" "$RUNNER" "$BINDIR/leleka-inference" "$BINDIR/leleka-daemon" "$BINDIR/leleka-cli" "$BINDIR/leleka-api" "$CORPUS/backend-api/src/lib.rs" \
          "$ARCHIVE" "$ASSETS/qwen-iq3-s-l2-v4.kar.provenance.json" "$SHARD0" "$SHARD1"; do
   [ -r "$f" ] || { echo "missing $f" >&2; exit 3; }
 done
@@ -160,7 +160,7 @@ ours() {  # $1 tag, $2 arm
       echo "resident before start: archive=$(resident "$ARCHIVE") shard0=$(resident "$SHARD0") shard1=$(resident "$SHARD1")"
       stat -c "%n mode=%a ino=%i size=%s mtime=%y ctime=%z" "$ARCHIVE" "$SHARD0" "$SHARD1"
       echo "read_ahead_kb=$(cat /sys/block/nvme0n1/queue/read_ahead_kb) scheduler=$(cat /sys/block/nvme0n1/queue/scheduler) swappiness=$(cat /proc/sys/vm/swappiness)"
-      sha256sum "$UP" "$BINDIR"/leleka-inference "$BINDIR"/leleka-daemon "$BINDIR"/leleka-cli "$BINDIR"/strata-next "$RUNNER"
+      sha256sum "$UP" "$BINDIR"/leleka-inference "$BINDIR"/leleka-daemon "$BINDIR"/leleka-cli "$BINDIR"/leleka-api "$RUNNER"
       cat "$BINDIR/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
       echo "engine args: $engine_args"
       env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$E2E_OUT/env-arm.txt"

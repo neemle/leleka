@@ -3,10 +3,10 @@
 //! The Python Original keeps the order objects were written in (`json.loads`, `tojson` with `sort_keys=False`), so a
 //! replayed tool call lists its `<parameter=...>` blocks in the client's order and a call the model wrote comes back
 //! with its arguments in the model's order. That needs serde_json's `preserve_order`, which this crate declares itself:
-//! a build of this crate alone (`cargo build -p strata-desktop-core`) used to sort the keys, while a build next to
-//! `strata-control` (which pulled the feature in through `leleka-harmony`) did not.
+//! a build of this crate alone (`cargo build -p leleka-engine-host`) used to sort the keys, while a build next to
+//! `leleka-control-plane` (which pulled the feature in through `leleka-harmony`) did not.
 use serde_json::{Value, json};
-use strata_desktop_core::runtime_tools::{ValidatedSegment, prepare};
+use leleka_engine_host::runtime_tools::{ValidatedSegment, prepare};
 
 fn function() -> Value {
     json!({"type":"function","name":"read","parameters":{

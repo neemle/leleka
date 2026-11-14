@@ -9,7 +9,7 @@
 //!
 //! It performs no I/O, owns no CUDA state and verifies nothing about archive
 //! contents: archive identity, payload CRCs and overlay provenance (see
-//! `strata-next model resolve-kar-overlay`) are the loader's responsibility
+//! `leleka-api model resolve-kar-overlay`) are the loader's responsibility
 //! and must have succeeded before records are handed in. An overlay replaces a
 //! base record by name; it is never an additive residual.
 //!

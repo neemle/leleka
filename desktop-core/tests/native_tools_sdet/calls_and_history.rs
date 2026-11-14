@@ -2,9 +2,9 @@
 
 use crate::harness::{call, function, request};
 use serde_json::{Value, json};
-use strata_desktop_core::runtime_tools::{ValidatedSegment, prepare};
+use leleka_engine_host::runtime_tools::{ValidatedSegment, prepare};
 
-fn assert_regex_input_is_gated(plan: &strata_desktop_core::runtime_tools::ToolPlan, alias: &str) {
+fn assert_regex_input_is_gated(plan: &leleka_engine_host::runtime_tools::ToolPlan, alias: &str) {
     for raw in ["move 12", "MOVE 12 trailing", "", "MOVE\n12"] {
         assert!(
             plan.policy

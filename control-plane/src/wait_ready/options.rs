@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, net::IpAddr, time::Duration};
 use reqwest::Url;
 
 const USAGE: &str = concat!(
-    "usage: strata-next wait-ready --url LOOPBACK_ORIGIN --model ID ",
+    "usage: leleka-api wait-ready --url LOOPBACK_ORIGIN --model ID ",
     "[--key-file FILE] [--timeout-s N]"
 );
 const NOT_LOOPBACK: &str = concat!(

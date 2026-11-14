@@ -1,16 +1,16 @@
 # Model acquisition
 
-The `strata-next` CLI can fetch and verify model files described by a versioned manifest. Each file has a pinned HTTPS URL, byte length, and SHA-256. It writes to `NAME.part`, resumes with HTTP Range when supported, verifies the complete digest, and renames the file only after successful verification. A server that ignores Range causes a full restart of that file. Existing completed files are hashed before reuse. A failed hash is never accepted as a completed model.
+The `leleka-api` CLI can fetch and verify model files described by a versioned manifest. Each file has a pinned HTTPS URL, byte length, and SHA-256. It writes to `NAME.part`, resumes with HTTP Range when supported, verifies the complete digest, and renames the file only after successful verification. A server that ignores Range causes a full restart of that file. Existing completed files are hashed before reuse. A failed hash is never accepted as a completed model.
 
 Each shard gets at most four transfer attempts with 1, 2, and 4 second waits between retries. Retries cover connection and body failures, timeouts, short responses, and HTTP 408/429/5xx. Every attempt rechecks the partial file before resuming; malformed ranges, local filesystem errors, and SHA-256 failures stop the fetch. Authenticated Hub access remains to be implemented.
 
 For the initial Qwen3.8-Flash-Next IQ3_S profile:
 
 ```sh
-strata-next model fetch qwen-iq3-s --output /models/qwen-iq3-s
-strata-next model verify qwen-iq3-s --output /models/qwen-iq3-s
-strata-next model inspect /models/qwen-iq3-s/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
-strata-next model extract-tokenizer /models/qwen-iq3-s/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf --output /models/qwen-iq3-s/pack
+leleka-api model fetch qwen-iq3-s --output /models/qwen-iq3-s
+leleka-api model verify qwen-iq3-s --output /models/qwen-iq3-s
+leleka-api model inspect /models/qwen-iq3-s/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
+leleka-api model extract-tokenizer /models/qwen-iq3-s/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf --output /models/qwen-iq3-s/pack
 ```
 
 The profile manifest is embedded in the executable; a custom manifest path can be used in place of `qwen-iq3-s`. The two shard URLs are pinned to Hugging Face repository commit `ed59f92082b1e93c0e96d60a8b11aab089b52f09`, matching the imported Strata setup source. Both shards were downloaded outside Git and matched their manifest SHA-256 values locally: shard 1 `54,817,524,224` bytes / `4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3`; shard 2 `28,800,138,432` bytes / `316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113`.

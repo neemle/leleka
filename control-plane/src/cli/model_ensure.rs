@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use strata_control::{BoxError, kar, model, model_pipeline};
+use leleka_control_plane::{BoxError, kar, model, model_pipeline};
 
 use super::args::{Outcome, flags, model_action, sharded_source_bytes};
 use super::report::print_top_tensor_distortions;
 
-type Preview = strata_control::prepare_preview::PreviewSummary;
+type Preview = leleka_control_plane::prepare_preview::PreviewSummary;
 
 const NOT_ELIGIBLE: &str = "not eligible for serving without a full-model quality gate";
 

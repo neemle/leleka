@@ -190,10 +190,11 @@ fn wsl_finding(inputs: &Inputs) -> Finding {
         fix: match (inputs.wsl_found, inputs.linux_leleka_found) {
             (false, _) => Some("wsl --install -d Ubuntu".into()),
             (true, Some(false)) => Some(
-                "wsl -d Ubuntu -- bash -lc \"cd ~/leleka-src && cargo build --release --locked -p strata-desktop-core \
+                "wsl -d Ubuntu -- bash -lc \"cd ~/leleka-src && cargo build --release --locked -p leleka-engine-host \
                 --features sm86 --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec && \
-                cargo build --release --locked -p strata-control --bin strata-next && cargo build --release --locked \
-                -p leleka-deploy --bin leleka\" (docs\\windows.md, \"Linux binaries for route A\")".into(),
+                cargo build --release --locked -p leleka-control-plane --bin leleka-api && \
+                cargo build --release --locked -p leleka-deploy --bin leleka\" \
+                (docs\\windows.md, \"Linux binaries for route A\")".into(),
             ),
             _ => None,
         },

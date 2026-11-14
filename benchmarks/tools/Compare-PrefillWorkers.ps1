@@ -5,7 +5,7 @@
   through the control plane's /v1/responses.
 
 .DESCRIPTION
-  Each arm starts strata-next with one worker, waits for readiness, then replays the same scripted episode:
+  Each arm starts leleka-api with one worker, waits for readiness, then replays the same scripted episode:
   turn k sends the user task plus k (function_call, function_call_output) pairs whose outputs are large,
   deterministic pseudo-source listings (-ToolTokens tokens each, roughly), with a small output cap. Earlier turns
   are an exact prefix of later ones, so after turn 1 each request only has the newest tool output to process
@@ -13,7 +13,7 @@
   input/cached/output tokens. The model's own answers are discarded (history is replayed, not generated).
   Arms alternate in order (cpu,gpu,gpu,cpu,...) for -Pairs pairs; only processes this script starts are stopped.
   Warm model file, cold worker cache per arm (a fresh process), one untimed 1-token request per start.
-  Build first: cargo build --release -p strata-control -p leleka-cpu-worker -p leleka-igpu-worker
+  Build first: cargo build --release -p leleka-control-plane -p leleka-cpu-worker -p leleka-igpu-worker
   It is a measurement of this scripted episode, not of real agent traffic. Record machine state yourself
   (Capture-MachineState.ps1). Results are appended as JSON lines to -Output (outside Git).
 #>
@@ -73,7 +73,7 @@ function Start-Arm([string]$worker) {
     engine = @{ executable = (Join-Path $bin "$worker.exe"); args = $workerArgs; gptoss_gguf = $Model
       startup_timeout_s = 300; generation_timeout_s = 1200 } } | ConvertTo-Json -Depth 5
   [IO.File]::WriteAllText((Join-Path $work 'config.json'), $config, (New-Object Text.UTF8Encoding($false)))
-  $server = Start-Process (Join-Path $bin 'strata-next.exe') -ArgumentList @('serve', '--config', (Join-Path $work 'config.json')) `
+  $server = Start-Process (Join-Path $bin 'leleka-api.exe') -ArgumentList @('serve', '--config', (Join-Path $work 'config.json')) `
     -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $work 'out.txt') -RedirectStandardError (Join-Path $work 'err.txt')
   $ready = $false
   foreach ($i in 1..100) {

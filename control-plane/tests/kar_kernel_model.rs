@@ -11,7 +11,7 @@ use leleka_model_format::kar_kernel_model::{
 };
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
-use strata_control::{kar, kar_writer};
+use leleka_control_plane::{kar, kar_writer};
 
 struct Rng(u64);
 impl Rng {

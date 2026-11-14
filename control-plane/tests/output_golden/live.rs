@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::{Json, body::Body, extract::State};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use strata_control::{
+use leleka_control_plane::{
     responses::create,
     wire::{Event, Finish},
     worker::{GenerationCommand, GenerationResult},

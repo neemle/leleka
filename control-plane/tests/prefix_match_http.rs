@@ -2,10 +2,10 @@
 //! `POST /v1/prefix_match` answers from it (`docs/prefix-cache.md`, "Pool protocol").
 
 use std::sync::Arc;
-use strata_control::app::ModelView;
+use leleka_control_plane::app::ModelView;
 
 use serde_json::{Value, json};
-use strata_control::{
+use leleka_control_plane::{
     app::{AppState, router},
     prefix_view::PrefixView,
 };

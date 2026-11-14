@@ -206,7 +206,7 @@ class IsolatedProbeTests(unittest.TestCase):
     def test_probe_uses_long_infrastructure_deadline_and_original_cli_deadline(self):
         calls = []
         with patch.object(b, 'docker', side_effect=self.fake_docker(calls)):
-            output = b.isolated_run('sha256:' + 'a' * 64, ['engine-info'], entrypoint='strata-next')
+            output = b.isolated_run('sha256:' + 'a' * 64, ['engine-info'], entrypoint='leleka-api')
         self.assertEqual(output, 'probe output\n')
         operations = [call[0][0] for call in calls]
         self.assertEqual(operations, ['create', 'start', 'wait', 'logs', 'rm'])
@@ -221,7 +221,7 @@ class IsolatedProbeTests(unittest.TestCase):
         self.assertIn('--read-only', create[0])
         self.assertIn('--cap-drop', create[0])
         self.assertIn('65532:65532', create[0])
-        self.assertIn('strata-next', create[0])
+        self.assertIn('leleka-api', create[0])
         self.assertEqual(start[0][1], create[0][create[0].index('--name') + 1])
         self.assertEqual(wait[0][1], start[0][1])
         self.assertEqual(logs[0][-1], start[0][1])

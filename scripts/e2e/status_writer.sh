@@ -5,7 +5,7 @@ t0=$(date +%s)
 echo "# $(date -u +%FT%TZ) session $(basename "$out") started" >>"$status"
 while :; do
   sleep "$every"
-  log="$out/strata-next.log"
+  log="$out/leleka-api.log"
   n=$(grep -c 'generation done:' "$log" 2>/dev/null)
   last=$(grep 'generation done:' "$log" 2>/dev/null | tail -1)
   ctx=$(echo "$last" | sed -n 's/.*prompt_tokens=\([0-9]*\).*/\1/p')

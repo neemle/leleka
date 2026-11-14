@@ -68,7 +68,7 @@ fn read_candidates(candidate_path: &Path) -> Result<(Vec<u8>, Candidates), Strin
     let bytes = fs::read(candidate_path).map_err(|error| error.to_string())?;
     let candidates: Candidates =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if candidates.schema != "strata-next/proposed-kar-precision-candidates-v1"
+    if candidates.schema != "leleka-api/proposed-kar-precision-candidates-v1"
         || !(1..=8).contains(&candidates.proposed_levels)
         || candidates.records.is_empty()
     {

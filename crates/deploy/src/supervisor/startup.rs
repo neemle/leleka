@@ -113,7 +113,7 @@ fn read_api_key(paths: &Paths) -> Result<String, Failure> {
 fn check_binaries(paths: &Paths) -> Result<(), Failure> {
     for name in [
         "leleka",
-        "strata-next",
+        "leleka-api",
         "leleka-inference",
         "leleka-daemon",
         "leleka-cli",

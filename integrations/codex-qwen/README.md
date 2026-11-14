@@ -16,10 +16,10 @@ On this development laptop both aliases have been installed and share the
 same configuration and Responses adapter.
 
 ```sh
-qwen-codex-ctl start strata-next-v-only --kv-mode without-key --layout 1x256 --kv-cache q8_0
+qwen-codex-ctl start leleka-api-v-only --kv-mode without-key --layout 1x256 --kv-cache q8_0
 qwen-codex
 qwen-codex-ctl stop
-qwen-codex-ctl start strata-next-baseline --kv-mode with-key --layout 1x256 --kv-cache q8_0
+qwen-codex-ctl start leleka-api-baseline --kv-mode with-key --layout 1x256 --kv-cache q8_0
 ```
 
 This is an experiment entry point. A profile being loadable does not mean its

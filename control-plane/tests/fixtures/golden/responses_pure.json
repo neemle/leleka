@@ -1,5 +1,5 @@
 {
-  "_comment": "Golden inputs and outputs of the pure Responses protocol (request validation, prompt rendering, response trace, tool-call text parsing). Generated from the code as it was in strata-control before it moved to leleka-gateway-domain (STRA-338 S21); outputs must stay byte-identical. Regenerate only on purpose: cargo test -p strata-control golden::regenerate -- --ignored",
+  "_comment": "Golden inputs and outputs of the pure Responses protocol (request validation, prompt rendering, response trace, tool-call text parsing). Generated from the code as it was in leleka-control-plane before it moved to leleka-gateway-domain (STRA-338 S21); outputs must stay byte-identical. Regenerate only on purpose: cargo test -p leleka-control-plane golden::regenerate -- --ignored",
   "render": [
     {
       "name": "plain string",

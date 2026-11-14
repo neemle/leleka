@@ -242,7 +242,7 @@ Commands (WSL, toolchain 1.99.0, `--all-targets`): `cargo clippy` (workspace def
 | `leleka-runtime` | 166 | 166 |
 | `leleka-native-cpu-expert` | 158 | 153 |
 | `leleka-model-format` | 4 | 4 |
-| `strata-desktop-core` | 2 | 2 |
+| `leleka-engine-host` | 2 | 2 |
 
 Diagnostics in test targets introduced by this branch (3: `chunks_exact_mut` in a `host_stage` test, a no-effect mask in a
 `physical_layout` test, `chunks_exact` in `pool_lifecycle.rs`) were fixed. The 5 fewer warnings in `native-cpu-expert` are

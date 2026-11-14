@@ -208,7 +208,7 @@ fn range_source() -> kar_writer::SourceIdentity<'static> {
     kar_writer::SourceIdentity {
         name: "range-fixture",
         architecture: "synthetic",
-        builder: "strata-next/kar-range-test",
+        builder: "leleka-api/kar-range-test",
         digest: Sha256::digest(b"source").into(),
         total_elements: 96,
         bytes: 384,

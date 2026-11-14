@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tokenizer differential: strata-next (crates/tokenizer, extract-tokenizer) vs the unmodified tools/strata_tokenizer.py.
+"""Tokenizer differential: leleka-api (crates/tokenizer, extract-tokenizer) vs the unmodified tools/strata_tokenizer.py.
 
   1. pre-tokenizer: for EVERY Unicode scalar value, the qwen35 split of 13 one-character contexts (alone, next to a
      letter / space / digit / punctuation / newline, doubled) in Rust's `fancy_regex` vs Python's `regex`.
@@ -8,7 +8,7 @@
      five files, then ids from `tokenize-batch` (with and without special parsing) and text from `detokenize-batch`
      over a boundary corpus plus fuzzed Unicode.
 
-    python scripts/offline/diff_tokenizer.py <strata-next> [--stride N] [--fuzz N] [--seed S]
+    python scripts/offline/diff_tokenizer.py <leleka-api> [--stride N] [--fuzz N] [--seed S]
 
 Needs `regex` (pip install regex).  --stride N checks every Nth scalar value (default 1 = all 1,112,064).
 """

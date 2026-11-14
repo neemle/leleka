@@ -30,7 +30,7 @@ import subprocess
 import sys
 import tarfile
 
-RUNTIME_BINARIES = ['leleka', 'strata-next', 'leleka-inference', 'leleka-daemon', 'leleka-cli', 'leleka-seal-exec']
+RUNTIME_BINARIES = ['leleka', 'leleka-api', 'leleka-inference', 'leleka-daemon', 'leleka-cli', 'leleka-seal-exec']
 TEMPLATES = [
     'deploy/rust-runtime/leleka-daemon.service',
     'deploy/rust-runtime/leleka-inference.service',

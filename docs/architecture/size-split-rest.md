@@ -59,7 +59,7 @@ function of 40 lines that calls `instructions::push_system_messages` and `replay
 value whose methods handle one item kind each (`reasoning_item`, `message_item`, `call_item`, `output_item`) and whose
 helpers parse one part (`message_content`, `call_identity`, `call_arguments`, `call_markup`, `output_text`,
 `flush_exchange`). The order of the checks, the error texts and the rendered text are unchanged. Evidence: the
-`leleka-gateway-domain` tests (17) and the `strata-control` `responses` unit tests (72, which render through this function)
+`leleka-gateway-domain` tests (17) and the `leleka-control-plane` `responses` unit tests (72, which render through this function)
 pass before and after; no function in the new files is over 30 lines, complexity 10 or nesting 4.
 
 ## Why the limits allowlist grew

@@ -10,7 +10,7 @@ import tempfile
 MARKER = '# Strata Next native picker integration v1'
 PROFILE_MARKER = '# Strata Next native picker profile integration v1'
 HELPER_MARKER = '# Strata Next native picker profile v1'
-NATIVE = '''STRATA_SWITCH_HELPER = '/home/para/.cache/strata-next/model-switch.py'
+NATIVE = '''STRATA_SWITCH_HELPER = '/home/para/.cache/leleka-api/model-switch.py'
 STRATA_NATIVE_MODEL = dict(id='strata-native',
     label='Flash-Next IQ3_S · Native Responses · автоматичне перемикання',
     backend='strata-native', maxContext=262144, bytes=84525205664)

@@ -44,7 +44,7 @@ def main():
     parser.add_argument("--records-json", type=pathlib.Path, required=True,
                         help="JSON with records containing name and elements")
     parser.add_argument("--cpu", type=pathlib.Path, required=True,
-                        help="strata-next CLI executable")
+                        help="leleka-api CLI executable")
     parser.add_argument("--gpu", type=pathlib.Path, required=True,
                         help="strata-kar-gpu-smoke executable")
     parser.add_argument("--level", type=int, required=True)

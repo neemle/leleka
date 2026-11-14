@@ -6,7 +6,7 @@ the behaviour unchanged: one helper per rule, stage or item kind, a small contex
 threads through, builder and assert helpers for tests, big literals as constants. Entries of `limits-allowlist.json` of the
 fixed functions are gone.
 
-Crates: `strata-control`, `strata-desktop-core`, `leleka-deploy`, `leleka-gateway-text`, `leleka-gateway-domain`,
+Crates: `leleka-control-plane`, `leleka-engine-host`, `leleka-deploy`, `leleka-gateway-text`, `leleka-gateway-domain`,
 `leleka-worker-protocol`, `leleka-runtime-client`, `leleka-offline-tools`, `leleka-gptoss`, `leleka-cpu-sys`,
 `leleka-cpu-kernels`, `leleka-cpu-worker`, `leleka-igpu*`, `leleka-gptoss-igpu`, `leleka-gptoss-npu`, `leleka-npu-*`,
 `leleka-gpu-npu-worker`, `leleka-gguf`, `leleka-kar-codec`, `leleka-harmony`, `leleka-tokenizer`, `leleka-shm`,
@@ -54,8 +54,8 @@ Per crate (before -> after; production columns, then test columns; "wide" counts
 | `leleka-shm` | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
 | `leleka-tokenizer` | 13 -> 0 | 7 -> 0 | 0 -> 0 | 21 -> 14 | 10 -> 0 | 1 -> 0 | 0 -> 0 | 10 -> 2 |
 | `leleka-worker-protocol` | 3 -> 0 | 3 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
-| `strata-control` | 146 -> 0 | 122 -> 0 | 17 -> 0 | 185 -> 50 | 194 -> 0 | 17 -> 0 | 30 -> 0 | 131 -> 17 |
-| `strata-desktop-core` | 62 -> 15 | 56 -> 11 | 6 -> 0 | 52 -> 13 | 63 -> 6 | 3 -> 0 | 3 -> 0 | 27 -> 0 |
+| `leleka-control-plane` | 146 -> 0 | 122 -> 0 | 17 -> 0 | 185 -> 50 | 194 -> 0 | 17 -> 0 | 30 -> 0 | 131 -> 17 |
+| `leleka-engine-host` | 62 -> 15 | 56 -> 11 | 6 -> 0 | 52 -> 13 | 63 -> 6 | 3 -> 0 | 3 -> 0 | 27 -> 0 |
 | **total** | 486 -> 17 | 340 -> 11 | 46 -> 0 | 756 -> 449 | 507 -> 122 | 35 -> 3 | 47 -> 4 | 332 -> 150 |
 
 
@@ -65,7 +65,7 @@ Same method, then the owner's single-responsibility rule: one function does one 
 that needs "and" or "then" is split again, the decision (which branch) is separate from the execution (how), a `check_*` is a
 predicate and does not mutate or compute, a test is setup, action and assertion as named steps.
 
-* `strata-desktop-core`: the 15 production functions and the 6 test functions left by pass 1 (`ToolResponse::complete` and
+* `leleka-engine-host`: the 15 production functions and the 6 test functions left by pass 1 (`ToolResponse::complete` and
   `preflight` with the new module `runtime_tool_response/preflight.rs`, `hardware::inventory`, node `respond` with the new
   module `node/respond.rs`, `node_connection::session`, `node_proxy::respond`, `planner::plan`, `Pool::new`, `cli::node`, `main`,
   `managed_worker` start/run, ...).
@@ -122,8 +122,8 @@ Per crate (pass 1 end -> pass 2; production fn>30, cx>10, wide, then test fn>30,
 | `leleka-runtime-client` | 0 -> 0 | 0 -> 0 | 3 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
 | `leleka-serving-policy` | 0 -> 0 | 0 -> 0 | 5 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 |
 | `leleka-tokenizer` | 0 -> 0 | 0 -> 0 | 14 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 2 -> 0 |
-| `strata-control` | 0 -> 0 | 0 -> 0 | 50 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 17 -> 0 |
-| `strata-desktop-core` | 15 -> 0 | 11 -> 0 | 13 -> 0 | 6 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| `leleka-control-plane` | 0 -> 0 | 0 -> 0 | 50 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 17 -> 0 |
+| `leleka-engine-host` | 15 -> 0 | 11 -> 0 | 13 -> 0 | 6 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
 | **total** | 17 -> 2 | 11 -> 0 | 449 -> 38 | 122 -> 0 | 3 -> 0 | 4 -> 0 | 150 -> 0 |
 
 Allowlist entries: 133 -> 1 (`OpenVino::load`); the entries of functions that only had wide lines went when the lines were
@@ -167,18 +167,18 @@ a paired A/B (same workload, quality result) before anything is said about speed
 
 * Test ids and outcomes: `cargo test --no-fail-fast --all-targets` on Linux (WSL) for the 28 crates and for `leleka-deploy
   --features test-fakes`, before (`0c594d351`) and after, compared with `scripts/dev/test-outcomes.py compare`
-  : 0 missing, 0 new, 0 outcome changes (`strata-control` and the 27 other crates: 1067 ok before, 1078 ok after, the 11 differences
+  : 0 missing, 0 new, 0 outcome changes (`leleka-control-plane` and the 27 other crates: 1067 ok before, 1078 ok after, the 11 differences
   are tests that the base log could not resolve or that failed once on the base; `leleka-deploy`: 213 ok / 5 failed / 2 ignored
   before and after). The five `leleka-deploy` e2e failures
   (`dry_run_prints_the_plan_and_changes_nothing` and four in `reconfigure_flow`) fail on the base too: they report the free
-  VRAM of the host GPU. The `strata-control` lib suite had one flaky failure on the base run
+  VRAM of the host GPU. The `leleka-control-plane` lib suite had one flaky failure on the base run
   (`responses::tests::history::durable_history_roundtrip_delete_eviction_and_faults`).
 * `cargo clippy --no-deps --all-targets -- -D warnings` clean for the crates above; `result_large_err` is allowed in the
-  modules of the `/v1/responses` handler and the gateway relay of `strata-desktop-core` because the error value is the finished
-  HTTP response. `cargo fmt --check` for `strata-control`, `strata-desktop-core`, `leleka-runtime-client` and `leleka-deploy`
+  modules of the `/v1/responses` handler and the gateway relay of `leleka-engine-host` because the error value is the finished
+  HTTP response. `cargo fmt --check` for `leleka-control-plane`, `leleka-engine-host`, `leleka-runtime-client` and `leleka-deploy`
   differs only in files this batch did not change.
 * Gates: `scripts/check-limits.py --base origin/claude/hexagonal-integ` 0 errors, 0 stale; `scripts/check-architecture.py`
-  0 errors (the `dyn-trait` ratchet of `strata-desktop-core` is held by spelling `dyn leleka_backend_api::Backend` in the
+  0 errors (the `dyn-trait` ratchet of `leleka-engine-host` is held by spelling `dyn leleka_backend_api::Backend` in the
   binaries); `scripts/check-ci-coverage.py` green.
 
 ## Method note

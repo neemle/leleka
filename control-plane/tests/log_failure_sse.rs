@@ -1,6 +1,6 @@
 //! Charter M1 / Gate A: a failing log sink must never cut an SSE stream short of its terminal event.
 //!
-//! Starts the real `strata-next` binary with a scripted engine, lets its stderr consumer disappear after startup
+//! Starts the real `leleka-api` binary with a scripted engine, lets its stderr consumer disappear after startup
 //! (journald or the container log driver going away makes every later write fail with EPIPE) and then provokes
 //! an engine protocol failure in the middle of a streamed Responses request. The stream must still end with
 //! `response.failed`, and the process must keep answering `/health`.
@@ -86,7 +86,7 @@ fn free_port() -> u16 {
 }
 
 fn spawn_server(dir: &std::path::Path, engine: &std::path::Path, port: u16) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_strata-next"))
+    Command::new(env!("CARGO_BIN_EXE_leleka-api"))
         .arg("serve")
         .env_clear()
         .env("STRATA_BIND", format!("127.0.0.1:{port}"))
@@ -190,6 +190,6 @@ fn no_panicking_log_macros_in_the_serving_crate() {
     }
     assert!(
         offenders.is_empty(),
-        "use strata_control::elog!: {offenders:?}"
+        "use leleka_control_plane::elog!: {offenders:?}"
     );
 }

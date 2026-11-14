@@ -7,10 +7,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use strata_control::app::{AppState, EngineLink, ModelView, router};
-use strata_control::tokenizer::Tokenizer;
-use strata_control::vision::{Vision, VisionConfig};
-use strata_control::worker::{
+use leleka_control_plane::app::{AppState, EngineLink, ModelView, router};
+use leleka_control_plane::tokenizer::Tokenizer;
+use leleka_control_plane::vision::{Vision, VisionConfig};
+use leleka_control_plane::worker::{
     Control, GenerationCommand, WorkerConfig, WorkerState, WorkerStatus, run_supervised,
 };
 use tokio::sync::{RwLock, mpsc, watch};
@@ -119,13 +119,13 @@ fn app_state(
     AppState {
         engine: EngineLink {
             worker: status,
-            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            client: Some(leleka_control_plane::adapters::ChannelEngine::shared(requests)),
             control: Some(control),
             ..Default::default()
         },
         model: ModelView {
             name: Some("strata-test".into()),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
                 tokenizer,
             ))),
             vision: vision.map(|v| v as _),

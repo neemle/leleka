@@ -5,9 +5,9 @@ use crate::harness::{Stack, runtime_config};
 use leleka_backend_api::scripted::{ScriptedEngine, ScriptedHandle};
 use std::sync::Arc;
 use std::time::Duration;
-use strata_control::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
-use strata_control::wire::{Event, Generate};
-use strata_control::worker::{
+use leleka_control_plane::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
+use leleka_control_plane::wire::{Event, Generate};
+use leleka_control_plane::worker::{
     Control, GenerationCommand, GenerationResult, WorkerState, WorkerStatus,
 };
 use tokio::sync::{RwLock, mpsc, oneshot, watch};

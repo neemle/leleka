@@ -2,7 +2,7 @@ mod cli;
 
 use cli::read_json;
 use std::env;
-use strata_desktop_core::{gateway, hardware, planner, remote};
+use leleka_engine_host::{gateway, hardware, planner, remote};
 
 type Failure = Box<dyn std::error::Error>;
 
@@ -82,17 +82,17 @@ async fn file_command(cmd: &str, file: &str) -> Output {
 }
 
 async fn remote_install_command(file: &str) -> Output {
-    let report = strata_desktop_core::remote_install::install(read_json(file)?).await?;
+    let report = leleka_engine_host::remote_install::install(read_json(file)?).await?;
     Ok(Some(serde_json::to_value(report)?))
 }
 
 async fn remote_activate_command(file: &str) -> Output {
-    let report = strata_desktop_core::remote_install::activate(read_json(file)?).await?;
+    let report = leleka_engine_host::remote_install::activate(read_json(file)?).await?;
     Ok(Some(serde_json::to_value(report)?))
 }
 
 fn validate_worker_command(file: &str) -> Output {
-    let profile: strata_desktop_core::managed_worker::Profile = read_json(file)?;
+    let profile: leleka_engine_host::managed_worker::Profile = read_json(file)?;
     profile.validate()?;
     Ok(None)
 }

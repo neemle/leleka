@@ -88,7 +88,7 @@ reasoning budget.
 
 Adding a family touches, for the output side: a `TokenBytes` arm and the constructors `LiveDecoder::<family>` and
 `AtEndDecoder::<family>`, all inside `gateway-domain` (the enum is private to it, so those constructors are the only way in); a
-`TextCodec` implementation in the crate that holds the family's tokenizer (`harmony_family.rs` in `strata-control` for gpt-oss) with
+`TextCodec` implementation in the crate that holds the family's tokenizer (`harmony_family.rs` in `leleka-control-plane` for gpt-oss) with
 `at_end_decoder`, `live_decoder` only if the family can be read live, `always_reasons`, `sampling_limit`, `terminal_ids`, `encode` and
 `family()` (a `Family` variant); and the choice of the codec in `serve/state.rs`. The stream loops and the answer builder do not
 change. The input side (`render_prompt`, pictures, the reasoning budget) still has its own `Family` and `qwen()` branches.
@@ -142,14 +142,14 @@ not); a gpt-oss request that sets a sampler the worker lacks gets a 400 that nam
 samplers do not reach the gpt-oss worker (top_k 20 and penalty_last_n 64 among them), neutral values are accepted, and Qwen keeps all
 five samplers. All fifteen tests of the binary pass on `08afbf216` and on the new code.
 
-Results on the tip: `cargo test --no-fail-fast --all-targets` for `strata-control`, `leleka-gateway-domain`, `leleka-gateway-text`,
+Results on the tip: `cargo test --no-fail-fast --all-targets` for `leleka-control-plane`, `leleka-gateway-domain`, `leleka-gateway-text`,
 `leleka-harmony`, `leleka-tokenizer` and `leleka-runtime-client` on Linux (WSL), before (`cbc1a9587`) and after, compared with
 `scripts/dev/test-outcomes.py compare`: 0 missing, 0 outcome changes, 38 new ids; 515 ok / 1 ignored before, 552 ok / 2 ignored
 after. The ids of the first golden harness moved to the new binary; the tests that read the replaced code (`reasoning_marker_and_unicode_split_at_every_byte`,
 the unclosed-reasoning test, the utf8 test, the Harmony decoder tests) keep their ids and now read through the new decoders.
-`cargo check --all-targets` and `cargo clippy --no-deps --all-targets -- -D warnings` for `strata-control` and `leleka-gateway-domain`:
+`cargo check --all-targets` and `cargo clippy --no-deps --all-targets -- -D warnings` for `leleka-control-plane` and `leleka-gateway-domain`:
 0 warnings. `check-limits.py --base origin/claude/hexagonal-integ`, `check-architecture.py` and `check-ci-coverage.py`: green;
-`architecture-baseline.json` tightened (`dyn-trait` gateway-domain 5 to 2, strata-control 14 to 11).
+`architecture-baseline.json` tightened (`dyn-trait` gateway-domain 5 to 2, leleka-control-plane 14 to 11).
 
 Not covered end to end: `STRATA_DEBUG_FAILED_OUTPUT` (read once per process through a `OnceLock`, so a test binary cannot switch it
 beside other tests); the `keep_raw`, `raw_text()` and `split_text()` paths have unit tests in `leleka-gateway-domain`.
@@ -204,4 +204,4 @@ Behaviours kept on purpose (they are in the golden):
 * **Prompt rendering is still chosen by `Family`** (`intake/intake_stages.rs`), and the picture expansion, the reasoning budget and the
   runtime backend still ask for the Qwen tokenizer (`qwen()`). They are the input side of the codec; they need a prompt-rendering
   port, not an output one.
-* **`GptOssCodec` lives in `strata-control`** because it loads the BPE from a GGUF file; the decoder it hands out is in the domain.
+* **`GptOssCodec` lives in `leleka-control-plane`** because it loads the BPE from a GGUF file; the decoder it hands out is in the domain.

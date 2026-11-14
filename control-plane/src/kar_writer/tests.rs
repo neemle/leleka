@@ -171,7 +171,7 @@ fn assert_corruptions_rejected(spool: &Spool<'_>, section: &[u8], digest: [u8; 3
 
 fn nested_source() -> SourceIdentity<'static> {
     let digest = Sha256::digest(b"source").into();
-    identity("nested-fixture", "strata-next-test", digest, 32, 6)
+    identity("nested-fixture", "leleka-api-test", digest, 32, 6)
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn streams_raw_tensor_across_buffer_boundary() {
     let digest: [u8; 32] = Sha256::digest(&raw).into();
     let source = identity(
         "large-synthetic",
-        "strata-next-test",
+        "leleka-api-test",
         digest,
         262_145,
         raw.len(),

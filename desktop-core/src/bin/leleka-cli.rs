@@ -1,7 +1,7 @@
 //! Configuration and typed lifecycle control through the local daemon.
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
-use strata_desktop_core::runtime_gateway::Config;
+use leleka_engine_host::runtime_gateway::Config;
 
 type Failure = Box<dyn std::error::Error>;
 /// The daemon route of a command and the JSON body it posts (none: a GET).

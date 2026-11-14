@@ -75,8 +75,8 @@ a C/C++ compiler, 6 GiB RAM). `[WARN]` lines need a human look:
 * no `cargo`: `scripts/install-pinned-rustup.sh` (pins rustup 1.29.0, checksummed); `rust-toolchain.toml` then fetches 1.99.0.
 
 **What not to touch** (known from the repo's own reports; `host_sanity.sh` prints what is actually there): the systemd
-user unit `strata-next.service` and its loopback port 18082 plus any SSH tunnel to it; `~/.cache/strata-next/**`
-(evidence of earlier A/B runs); `~/.strata-next/`; `~/.local/bin/strata-next-*`; the model shards and KAR/MTP packs
+user unit `leleka-api.service` and its loopback port 18082 plus any SSH tunnel to it; `~/.cache/leleka-api/**`
+(evidence of earlier A/B runs); `~/.leleka-api/`; `~/.local/bin/leleka-api-*`; the model shards and KAR/MTP packs
 (open them read-only, never move, rewrite or re-hash them in place); any system CUDA under `/usr/local/cuda*`.
 Everything this runbook creates lives under `$R`, `$TK` and `/tmp`.
 
@@ -243,11 +243,11 @@ scripts/gpu-bringup/remote_sync.sh build --host $HOST --remote-dir '~/work/lelek
 ```
 
 Runs on the host with a log in `$G/logs/`: `cargo fetch --locked` (fails fast if offline), then
-`cargo build --release --locked -p strata-desktop-core --bin leleka-cli --bin leleka-daemon --bin leleka-inference`
+`cargo build --release --locked -p leleka-engine-host --bin leleka-cli --bin leleka-daemon --bin leleka-inference`
 (the three binaries the earlier Linux build produced), then `cargo test --no-run --locked` for `leleka-cuda-driver
 --features cuda-driver`, `leleka-engine-qwen35-cuda`, and `leleka-native-cpu-expert`, and prints `sha256sum` of the binaries into
 `$G/binaries.sha256`. `native-cpu-expert/build.rs` has no C++ step (the `.cpp` files in that crate are not built); the crate
-needs only `cc` as linker. `strata-control` (the `cc`-compiled GGML bridge) is not in this set. Do not run `sync` between c
+needs only `cc` as linker. `leleka-control-plane` (the `cc`-compiled GGML bridge) is not in this set. Do not run `sync` between c
 and d. First release build is slow; use `--jobs` to leave CPU to a live service.
 
 Then the non-GPU unit tests, to see that sealing is consistent (ignored tests are not run, so the GPU is not touched):

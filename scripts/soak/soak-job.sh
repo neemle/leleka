@@ -15,7 +15,7 @@
 #   5 wrap-up           leleka status / verify --quick, clean SIGTERM, no leftover process, VRAM back, lock released
 #
 # Environment (all optional but SOAK_BIN):
-#   SOAK_BIN        directory with leleka leleka-inference leleka-daemon leleka-cli leleka-seal-exec strata-next   (required)
+#   SOAK_BIN        directory with leleka leleka-inference leleka-daemon leleka-cli leleka-seal-exec leleka-api   (required)
 #   SOAK_DURATION_S soak length                          (default 5400)
 #   SOAK_FAULTS     --faults of soak.py                  (default: engine, hang, api, gateway, abort, logs, burst, supervisor)
 #   SOAK_STALL_S    API stall timeout of this run        (default 300; the product default is 600: compressed so that a hang costs minutes)
@@ -41,7 +41,7 @@ log() { echo "[soak-job $(date -u +%T)] $*"; }
 # ---- 0. guards ------------------------------------------------------------------------------------------------------------
 if [ -z "$FD" ] || ! readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:'; then echo "refusing: no sealed memfd inherited (run as a holder job)"; exit 3; fi
 [ -d "$G/MODEL.lock" ] || { echo "refusing: MODEL.lock is not held"; exit 3; }
-for b in leleka leleka-inference leleka-daemon leleka-cli leleka-seal-exec strata-next; do [ -x "$BIN/$b" ] || { echo "missing $BIN/$b"; exit 3; }; done
+for b in leleka leleka-inference leleka-daemon leleka-cli leleka-seal-exec leleka-api; do [ -x "$BIN/$b" ] || { echo "missing $BIN/$b"; exit 3; }; done
 [ -f "$SOAK_PY" ] || { echo "missing $SOAK_PY"; exit 3; }
 got=0
 for i in $(seq 1 1080); do
@@ -66,7 +66,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; then echo "refusing: something uses the GPU"; nvidia-smi --query-compute-apps=pid,name,used_memory --format=csv,noheader; exit 3; fi
-if pgrep -u "$USER" -x 'leleka-inference|strata-next|leleka-daemon' >/dev/null; then echo "refusing: a stack process exists"; exit 3; fi
+if pgrep -u "$USER" -x 'leleka-inference|leleka-api|leleka-daemon' >/dev/null; then echo "refusing: a stack process exists"; exit 3; fi
 for p in 18766 18080 8081; do ss -ltn "sport = :$p" 2>/dev/null | grep -q LISTEN && { echo "port $p in use"; exit 3; }; done
 # The pinned (production) form needs 105.5 GiB + 4 GiB free with the archive counted: with the holder's memfd already resident that is
 # MemAvailable >= 58 GiB. The previous job's page cache is reclaimable and counts as available; give the kernel a moment.
@@ -77,7 +77,7 @@ for _ in $(seq 1 90); do
 done
 [ "$avail" -ge 60 ] || { echo "refusing: MemAvailable $avail GiB < 60 after 15 min"; exit 4; }
 export LD_LIBRARY_PATH=$CUBLAS:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
-log "run dir $RUN; binaries $BIN"; sha256sum "$BIN"/leleka "$BIN"/leleka-inference "$BIN"/strata-next | cut -c1-80
+log "run dir $RUN; binaries $BIN"; sha256sum "$BIN"/leleka "$BIN"/leleka-inference "$BIN"/leleka-api | cut -c1-80
 date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=name,driver_version,memory.used --format=csv,noheader; free -g | head -2
 evict() { python3 -c 'import os,sys
 for p in sys.argv[1:]:
@@ -161,7 +161,7 @@ evict "$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf" "$A/model/
     echo "$(date -u +%FT%TZ) supervisor exited rc=$rc" >>"$RUN/supervisor-exits.log"
     [ -e "$RUN/STOP-SUP" ] && break
     # systemd's KillMode: whatever the dead supervisor left behind goes with it
-    pkill -KILL -f "$RUN/prefix/bin/leleka-(inference|daemon)" 2>/dev/null; pkill -KILL -f "$RUN/prefix/bin/strata-next" 2>/dev/null
+    pkill -KILL -f "$RUN/prefix/bin/leleka-(inference|daemon)" 2>/dev/null; pkill -KILL -f "$RUN/prefix/bin/leleka-api" 2>/dev/null
     for _ in $(seq 1 60); do pgrep -f "$RUN/prefix/bin/leleka-inference" >/dev/null || break; sleep 1; done
     sleep 30   # RestartSec=30
   done

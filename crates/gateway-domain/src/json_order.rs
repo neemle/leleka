@@ -4,7 +4,7 @@
 //! without it every object is a `BTreeMap` (keys sorted), with it an `IndexMap` (keys in the order they were parsed or
 //! inserted). Cargo unifies features across the dependency graph, so a crate that merely depends on `serde_json` cannot
 //! tell which one it gets: `leleka-harmony` enabled `preserve_order` on 2026-10-14 (its Harmony renderer prints tool
-//! schemas in the order the client wrote them), and from then on every `Value` in `strata-next` kept insertion order
+//! schemas in the order the client wrote them), and from then on every `Value` in `leleka-api` kept insertion order
 //! while the same code in a build without that crate sorted. The error `tool_result` wrapper in `messages.rs` changed
 //! its bytes that way without a line of it changing.
 //!
@@ -13,8 +13,8 @@
 //! * **Client or model order** (the Original is Python: `json.loads` keeps the order, `tojson` is `sort_keys=False`,
 //!   and so are `json.dumps(schema)` for `text.format` and `json.dumps(block)` for an MCP result): tool-call argument
 //!   objects re-rendered as `<parameter=...>` blocks, tool schemas in the prompt, `text.format` schemas, MCP result
-//!   blocks, the arguments string handed back to a client. This needs `preserve_order`, so `strata-control` and
-//!   `strata-desktop-core` declare it themselves in their `Cargo.toml` and the tests below fail if it is ever off.
+//!   blocks, the arguments string handed back to a client. This needs `preserve_order`, so `leleka-control-plane` and
+//!   `leleka-engine-host` declare it themselves in their `Cargo.toml` and the tests below fail if it is ever off.
 //! * **Sorted** (the text is a Leleka format that the Python oracle `scripts/smoke-messages.py` writes with
 //!   `sort_keys=True`): the Messages error `tool_result` wrapper. Built by [`to_string_sorted`], which does not depend
 //!   on the feature.

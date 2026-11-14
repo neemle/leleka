@@ -33,7 +33,7 @@ checks() {
   [ -f "$SRC" ] || die "missing $SRC"
   [ -f "$STATE/leleka.json" ] && [ -f "$STATE/runtime.env" ] || die "the service state is not prepared ($STATE/leleka.json, runtime.env): run the prepare step of docs/unattended.md first"
   [ -x "$PREFIX/bin/leleka" ] || die "missing $PREFIX/bin/leleka"
-  for b in leleka-inference leleka-daemon leleka-cli strata-next; do
+  for b in leleka-inference leleka-daemon leleka-cli leleka-api; do
     [ -x "$PREFIX/bin/$b" ] || die "missing $PREFIX/bin/$b"
   done
   id para >/dev/null 2>&1 || die "the unit runs as user para, which does not exist"

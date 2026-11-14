@@ -3,12 +3,12 @@
 
 use std::{env, path::Path};
 
-use strata_control::{BoxError, config::Config, doctor};
+use leleka_control_plane::{BoxError, config::Config, doctor};
 
 use super::args::{Outcome, flags};
 
 const SERVICE_UNIT_USAGE: &str = concat!(
-    "usage: strata-next service-unit --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR ",
+    "usage: leleka-api service-unit --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR ",
     "[--env-file ABSOLUTE_FILE]"
 );
 
@@ -46,7 +46,7 @@ async fn tools_commands(command: &str, rest: &[String]) -> Outcome {
 }
 
 async fn mtp_fetch(args: &[String]) -> Result<(), BoxError> {
-    let code = strata_control::mtp_fetch::cli(args).await?;
+    let code = leleka_control_plane::mtp_fetch::cli(args).await?;
     if code != 0 {
         std::process::exit(code);
     }
@@ -59,7 +59,7 @@ fn offline_tools(args: &[String]) -> Result<(), BoxError> {
 }
 
 fn api_key(args: &[String]) -> Result<(), BoxError> {
-    println!("{}", strata_control::key_init::run(args)?);
+    println!("{}", leleka_control_plane::key_init::run(args)?);
     Ok(())
 }
 
@@ -111,7 +111,7 @@ async fn provision(path: &str) -> Result<(), BoxError> {
 }
 
 fn check_config(config: Option<&Path>) -> Result<(), BoxError> {
-    println!("{}", strata_control::preflight::check(config)?);
+    println!("{}", leleka_control_plane::preflight::check(config)?);
     Ok(())
 }
 
@@ -127,7 +127,7 @@ async fn serve_commands(command: &str, rest: &[String]) -> Outcome {
 }
 
 async fn wait_ready(args: &[String]) -> Result<(), BoxError> {
-    println!("{}", strata_control::wait_ready::run(args).await?);
+    println!("{}", leleka_control_plane::wait_ready::run(args).await?);
     Ok(())
 }
 
@@ -142,17 +142,17 @@ async fn service_commands(command: &str, rest: &[String]) -> Outcome {
 }
 
 async fn service_switch(args: &[String]) -> Result<(), BoxError> {
-    println!("{}", strata_control::service_switch::run(args).await?);
+    println!("{}", leleka_control_plane::service_switch::run(args).await?);
     Ok(())
 }
 
 async fn service_control(args: &[String]) -> Result<(), BoxError> {
-    println!("{}", strata_control::service_install::control(args).await?);
+    println!("{}", leleka_control_plane::service_install::control(args).await?);
     Ok(())
 }
 
 async fn service_install(args: &[String]) -> Result<(), BoxError> {
-    println!("{}", strata_control::service_install::run(args).await?);
+    println!("{}", leleka_control_plane::service_install::run(args).await?);
     Ok(())
 }
 
@@ -187,7 +187,7 @@ fn service_unit(rest: &[String]) -> Result<(), BoxError> {
     let (config, working_dir, env_file) = service_unit_arguments(rest)?;
     print!(
         "{}",
-        strata_control::service_unit::render(
+        leleka_control_plane::service_unit::render(
             &env::current_exe()?,
             Path::new(config),
             Path::new(working_dir),
@@ -200,7 +200,7 @@ fn service_unit(rest: &[String]) -> Result<(), BoxError> {
 async fn info_commands(command: &str, rest: &[String]) -> Outcome {
     match (command, rest) {
         ("engine-info", []) => Some(engine_info()),
-        ("engine-help", []) => Some(strata_control::embedded_engine::help()),
+        ("engine-help", []) => Some(leleka_control_plane::embedded_engine::help()),
         ("--engine-license", []) => Some(engine_license()),
         ("doctor", []) => Some(doctor::report().await),
         ("--version" | "-V", []) => Some(version()),
@@ -210,7 +210,7 @@ async fn info_commands(command: &str, rest: &[String]) -> Outcome {
 }
 
 fn engine_info() -> Result<(), BoxError> {
-    println!("{}", strata_control::embedded_engine::info());
+    println!("{}", leleka_control_plane::embedded_engine::info());
     Ok(())
 }
 
@@ -220,7 +220,7 @@ fn engine_license() -> Result<(), BoxError> {
 }
 
 fn version() -> Result<(), BoxError> {
-    println!("strata-next {}", env!("CARGO_PKG_VERSION"));
+    println!("leleka-api {}", env!("CARGO_PKG_VERSION"));
     Ok(())
 }
 

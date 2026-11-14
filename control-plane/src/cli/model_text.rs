@@ -2,8 +2,8 @@
 
 use std::{io::Read, path::Path};
 
-use strata_control::prompt::{ChatInput, Json, pinned};
-use strata_control::{BoxError, tokenizer, tokenizer_assets};
+use leleka_control_plane::prompt::{ChatInput, Json, pinned};
+use leleka_control_plane::{BoxError, tokenizer, tokenizer_assets};
 
 use super::args::{Outcome, flags, model_action};
 

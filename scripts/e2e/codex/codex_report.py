@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Summarize a Codex agent run against the stack (offline helper, not shipped).
 
-    codex_report.py RUN_DIR      reads codex-events.jsonl, strata-next.log (one `generation done:` line per request),
+    codex_report.py RUN_DIR      reads codex-events.jsonl, leleka-api.log (one `generation done:` line per request),
                                  inference.log and env.tsv written by run-e2e.sh / run-codex.sh.
 """
 import json
@@ -63,15 +63,15 @@ print("  error events:", len(errors))
 for e in errors[:5]:
     print("   ", e)
 
-# ---- per-request records from strata-next ---------------------------------------------------------------------------------
+# ---- per-request records from leleka-api ---------------------------------------------------------------------------------
 pat = re.compile(r"generation done: finish=(\w+) prompt_tokens=(\d+) reused=(\d+) generated=(\d+) prompt_ms=([\d.]+) decode_ms=([\d.]+) disconnected=(\w+)")
 reqs = []
-for line in lines("strata-next.log"):
+for line in lines("leleka-api.log"):
     m = pat.search(line)
     if m:
         reqs.append({"finish": m[1], "prompt": int(m[2]), "reused": int(m[3]), "gen": int(m[4]), "ttft_s": float(m[5]) / 1000, "decode_s": float(m[6]) / 1000, "disc": m[7] == "true"})
-failed = [l for l in lines("strata-next.log") if "generation failed:" in l]
-print("== Requests seen by strata-next:", len(reqs), " failures logged:", len(failed))
+failed = [l for l in lines("leleka-api.log") if "generation failed:" in l]
+print("== Requests seen by leleka-api:", len(reqs), " failures logged:", len(failed))
 causes = {}
 for l in failed:
     k = l.split("generation failed:", 1)[1].strip()[:90]
@@ -83,7 +83,7 @@ if reqs:
     rates = [(r["gen"] - 1) / r["decode_s"] for r in reqs if r["gen"] > 8 and r["decode_s"] > 0.05]
     pre = [r["prompt"] - r["reused"] for r in reqs]
     total_p, total_r = sum(r["prompt"] for r in reqs), sum(r["reused"] for r in reqs)
-    print(f"  TTFT s (engine first text, as seen by strata-next): median {med(ttfts)}  p90 {pct(ttfts, .9)}  max {max(ttfts):.2f}")
+    print(f"  TTFT s (engine first text, as seen by leleka-api): median {med(ttfts)}  p90 {pct(ttfts, .9)}  max {max(ttfts):.2f}")
     print(f"  decode tok/s per request (>8 tokens): median {med(rates)}  p10 {pct(rates, .1)}  p90 {pct(rates, .9)}")
     gen = sum(r["gen"] for r in reqs)
     dec = sum(r["decode_s"] for r in reqs)

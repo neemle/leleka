@@ -1,5 +1,5 @@
 [package]
-name = "strata-desktop-core"
+name = "leleka-engine-host"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
@@ -20,7 +20,7 @@ leleka-serving-policy = { path = "../crates/serving-policy" }
 leleka-gateway-text = { path = "../crates/gateway-text" }
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: the native adapter re-renders tool-call arguments in the order the client wrote them (as the Python Original
-# and strata-control do). Without it a build of this crate alone sorted the keys while a build next to strata-control did not.
+# and leleka-control-plane do). Without it a build of this crate alone sorted the keys while a build next to leleka-control-plane did not.
 serde_json = { version = "1", features = ["preserve_order"] }
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "time", "sync", "net", "signal", "fs"] }
@@ -47,7 +47,7 @@ rustix = { version = "=1.1.5", features = ["fs"] }
 leleka-engine-fake = { path = "../crates/engine-fake" }
 # The full chain test: the real API router in front of the real RuntimeServer and a scripted engine.
 leleka-backend-api = { path = "../crates/backend-api", features = ["scripted"] }
-strata-control = { path = "../control-plane" }
+leleka-control-plane = { path = "../control-plane" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [features]

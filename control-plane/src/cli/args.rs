@@ -1,6 +1,6 @@
 //! Argument matching shared by the command groups of the CLI.
 
-use strata_control::{BoxError, model};
+use leleka_control_plane::{BoxError, model};
 
 /// The outcome of one command of a group; `None` when the arguments are not for it.
 pub(super) type Outcome = Option<Result<(), BoxError>>;

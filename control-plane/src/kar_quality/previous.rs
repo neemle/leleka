@@ -67,7 +67,7 @@ pub(super) fn read_provenance(archive_path: &Path) -> Result<Provenance, String>
 }
 
 pub(super) fn check_header(provenance: &Provenance, levels: u8) -> Result<(), String> {
-    if provenance.schema != "strata-next/sharded-stream-provenance-v4"
+    if provenance.schema != "leleka-api/sharded-stream-provenance-v4"
         || provenance.levels != levels
         || !(1..=8).contains(&levels)
     {

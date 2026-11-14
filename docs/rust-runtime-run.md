@@ -19,7 +19,7 @@ leleka-cli             --HTTP /runtime/{status,load,unload,operation}------->  l
 ```
 
 `leleka-seal-exec` is a launcher, not a daemon: it copies the KAR archive into a sealed memfd and `exec`s `leleka-inference`
-with the descriptor number substituted for `{FD}`. All four binaries live in `desktop-core/` (package `strata-desktop-core`).
+with the descriptor number substituted for `{FD}`. All four binaries live in `desktop-core/` (package `leleka-engine-host`).
 `leleka-inference` starts with model admission closed; its CUDA owner thread waits for an explicit `Load` and creates no
 CUDA context before it.
 
@@ -42,7 +42,7 @@ numerical reproducibility is not decided anywhere in the repository.
 
 ```sh
 cd <checkout>   # branch claude/m2-control-plane
-cargo build --release --locked -p strata-desktop-core \
+cargo build --release --locked -p leleka-engine-host \
   --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec
 # binaries: target/release/{leleka-inference,leleka-daemon,leleka-cli,leleka-seal-exec}
 ```
@@ -119,31 +119,31 @@ Notes taken from the code:
 * After an engine restart the model is **not** loaded again automatically; issue `load-mtp` again (new epoch).
 * `leleka-inference` and `leleka-daemon` shut down gracefully on SIGINT only (observed: the daemon exits 0 on SIGINT and with status 143 on SIGTERM); under systemd use `KillSignal=SIGINT`, as the templates do.
 
-## The full API in front of the runtime: `strata-next` with a `runtime` block
+## The full API in front of the runtime: `leleka-api` with a `runtime` block
 
 `leleka-daemon` serves only a narrow text subset of `/v1/responses`. For Codex and the rest of the native API (Responses with
-stored responses, tools, `text.format`, reasoning; Chat Completions; Messages; `input_tokens`; drain; metrics) run `strata-next`
+stored responses, tools, `text.format`, reasoning; Chat Completions; Messages; `input_tokens`; drain; metrics) run `leleka-api`
 with a `runtime` block instead of an `engine` child. Design and limits: [`api-over-rust-engine.md`](api-over-rust-engine.md).
 
 ```text
-client / Codex --HTTP, Bearer STRATA api key--> strata-next  127.0.0.1:8081
-strata-next    --gRPC, Bearer LELEKA_RUNTIME_TOKEN--> leleka-inference  127.0.0.1:18766   (the same process the daemon talks to)
+client / Codex --HTTP, Bearer STRATA api key--> leleka-api  127.0.0.1:8081
+leleka-api    --gRPC, Bearer LELEKA_RUNTIME_TOKEN--> leleka-inference  127.0.0.1:18766   (the same process the daemon talks to)
 ```
 
 Order (steps 1 and 3 of the commands above are unchanged; the daemon is optional and only needed for `leleka-cli`):
 
 ```sh
 # 1. engine, as above      2. (optional) leleka-daemon      3. explicit load: leleka-cli ... load-mtp qwen-iq3 qwen4exp-kar-ple-mtp-v1
-# 4. the tokenizer assets strata-next counts tokens with (same GGUF the engine loads; written once, offline):
-strata-next model extract-tokenizer $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf --output $S/tokenizer-assets
+# 4. the tokenizer assets leleka-api counts tokens with (same GGUF the engine loads; written once, offline):
+leleka-api model extract-tokenizer $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf --output $S/tokenizer-assets
 # 5. the API
 export LELEKA_RUNTIME_TOKEN=...            # same value the engine was started with; 32..4096 printable ASCII bytes
-strata-next serve --config control-plane/config.runtime.example.json     # edit tokenizer_dir (= $S/tokenizer-assets/tokenizer) and api_key_file
-strata-next wait-ready --url http://127.0.0.1:8081 --model qwen-iq3 --key-file /etc/leleka/api-key
+leleka-api serve --config control-plane/config.runtime.example.json     # edit tokenizer_dir (= $S/tokenizer-assets/tokenizer) and api_key_file
+leleka-api wait-ready --url http://127.0.0.1:8081 --model qwen-iq3 --key-file /etc/leleka/api-key
 ```
 
 `runtime.model` and `runtime.mode` name what the engine must have loaded (here the pinned IQ3_S artifact and the experimental
-`qwen4exp-kar-ple-mtp-v1` mode). `strata-next` **only attaches**: it never sends Load or Unload, so an HTTP request cannot start a
+`qwen4exp-kar-ple-mtp-v1` mode). `leleka-api` **only attaches**: it never sends Load or Unload, so an HTTP request cannot start a
 55 GB load. If the runtime has nothing loaded, another artifact, or another mode, `/ready` stays 503 (worker `starting` or
 `restarting`) and the reason is logged (`waiting for the engine: ...`); when the runtime restarts, readiness drops within
 `runtime.health_interval_s` and returns by itself once the operator has loaded the model again. `/unload` answers `unsupported`.
@@ -178,7 +178,7 @@ used) and the real `*.provenance.json`, and stopped before any `Load`.
 Request validation, SSE ordering and finish reasons through the real HTTP/2 gateway are covered by the project's own synthetic
 backend (`desktop-core/tests/runtime_gateway_sdet.rs`: `actual_http2_text_maps_single_ordered_sse_terminal`,
 `accepted_faults_missing_terminal_and_tool_reason_fail_without_retry`, `daemon_http_disconnect_cancels_one_runtime_generation`)
-and, for the full Responses surface, through `strata-next` against scripted engines (`control-plane` tests,
+and, for the full Responses surface, through `leleka-api` against scripted engines (`control-plane` tests,
 `scripts/test-live-responses-replay.py`, `scripts/smoke-*.py`; results in `delivery-gap-audit.md`, section 1). The synthetic
 fixtures are not recorded Codex traffic.
 

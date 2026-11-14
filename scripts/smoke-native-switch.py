@@ -56,7 +56,7 @@ def main():
             return run(str(binary),'service-switch','--catalog',str(catalog),'--to',target,'--state-dir',str(state),check=check)
         try:
             for name in ['old','next','bad','preflight']:
-                unit=f'strata-next-switch-{root.name}-{name}.service'
+                unit=f'leleka-api-switch-{root.name}-{name}.service'
                 unit_path=unit_dir/unit
                 assert not unit_path.exists() and not unit_path.is_symlink()
                 config=root/f'{name}.json'

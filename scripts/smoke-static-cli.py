@@ -161,8 +161,8 @@ def main() -> None:
         streamed_provenance = json.loads(
             (root / "streamed.kar.provenance.json").read_text()
         )
-        assert streamed_provenance["schema"] == "strata-next/sharded-stream-provenance-v4"
-        assert streamed_provenance["derivation"] == "strata-next/gguf-shards-to-f32-le-v4:ggml-3cf03257"
+        assert streamed_provenance["schema"] == "leleka-api/sharded-stream-provenance-v4"
+        assert streamed_provenance["derivation"] == "leleka-api/gguf-shards-to-f32-le-v4:ggml-3cf03257"
         assert streamed_provenance["partitioned_tensors"] == []
         assert streamed_provenance["levels"] == 2
         assert streamed_provenance["derived_f32_sha256"] == expected_source

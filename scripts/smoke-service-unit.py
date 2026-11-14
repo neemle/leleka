@@ -30,12 +30,12 @@ def main():
     parser.add_argument('binary', type=Path)
     parser.add_argument('--lifecycle', action='store_true')
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='strata-next-install-') as directory:
+    with tempfile.TemporaryDirectory(prefix='leleka-api-install-') as directory:
         root = Path(directory)
         # Exercise literal $, systemd % specifiers, quoting and C escaping.
         odd = root / 'space %n ${HOME} "quote" back\\slash'
         odd.mkdir()
-        binary = root / 'strata-next %n ${HOME}'
+        binary = root / 'leleka-api %n ${HOME}'
         shutil.copy2(args.binary.resolve(), binary)
         config = odd / 'config.json'
         env_file = root / 'runtime %n ${HOME} "quote".env'
@@ -158,7 +158,7 @@ exit {42 if fail_action else 0}
                         manager(status='ActiveState=active\nSubState=running\nMainPID=124\nUnitFileState=disabled\n')
                     elif changed == 'fragment': manager(fragment='/changed.service')
                     else: fault_unit.write_text('changed during wait')
-                    data = json.dumps({'service':'strata-control', 'model':'fixture', 'server_pid':123,
+                    data = json.dumps({'service':'leleka-control-plane', 'model':'fixture', 'server_pid':123,
                                        'ready':True, 'worker':'ready'}).encode()
                     self.send_response(200); self.send_header('Content-Length', str(len(data)))
                     self.end_headers(); self.wfile.write(data)
@@ -357,7 +357,7 @@ exit {42 if fail_action else 0}
                                 ready_args[:4] + ['--ready-key-file', str(root/'missing-key')]]:
                 assert ready_control('restart-ready', bad_options, check=False).returncode != 0
                 assert native_ctl('status')['manager']['main_pid'] == pid
-            response_body = {'service':'strata-control', 'model':'service-smoke-env',
+            response_body = {'service':'leleka-control-plane', 'model':'service-smoke-env',
                              'ready':True, 'worker':'ready', 'server_pid':1}
             class OtherEndpoint(http.server.BaseHTTPRequestHandler):
                 def do_GET(self):

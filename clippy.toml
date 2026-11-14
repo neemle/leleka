@@ -4,7 +4,7 @@
 # warnings and ratchets the count per crate.
 #
 # too-many-arguments-threshold = 5 is NOT set here: too_many_arguments is on by default, so 5 would fail the hard Clippy
-# gates of check-local.sh --product today (strata-control, strata-desktop-core: functions with 6 and 7 arguments). The
+# gates of check-local.sh --product today (leleka-control-plane, leleka-engine-host: functions with 6 and 7 arguments). The
 # opt-in script reads scripts/limits/clippy/clippy.toml (CLIPPY_CONF_DIR), which repeats these two keys and adds that one.
 too-many-lines-threshold = 30
 cognitive-complexity-threshold = 10
