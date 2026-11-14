@@ -100,6 +100,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             if op.is_err() {
                 break;
             }
+            // Measurement timer, not decision logic (instant-now exception in architecture.json).
             let started = std::time::Instant::now();
             let (launched, label) = self.launch_one(blas, cmd, timed)?;
             op = launched;

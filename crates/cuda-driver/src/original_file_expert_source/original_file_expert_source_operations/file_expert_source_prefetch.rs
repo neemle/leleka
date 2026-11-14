@@ -178,6 +178,7 @@ fn fetch_worker(jobs: &[abi::Copy], next: &AtomicUsize, result: &[Mutex<Option<(
         if i >= jobs.len() {
             break;
         }
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let t = Instant::now();
         let r = jobs[i].run();
         if let Ok(mut out) = result[i].lock() {

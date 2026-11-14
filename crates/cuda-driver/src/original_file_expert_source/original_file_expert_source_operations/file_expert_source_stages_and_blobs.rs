@@ -76,6 +76,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         Ok(v)
     }
     pub(in super::super) fn fill_stage(&mut self, v: usize, k: usize) -> Result<()> {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let t = Instant::now();
         let operation = (|| {
             let parts = self.parts(k / EXPERTS, k % EXPERTS)?;

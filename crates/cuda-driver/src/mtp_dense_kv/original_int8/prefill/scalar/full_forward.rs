@@ -17,7 +17,6 @@ mod full_abi;
 use full_abi::{Arg as F, Arguments as FA, Module as FM};
 #[allow(unsafe_code)]
 mod full_mapped;
-mod head_dispatch;
 mod symbols;
 use crate::mtp_dense_kv::original_int8::abi::LaunchShape;
 use crate::native_head::OriginalMtpNativeEmbedding;

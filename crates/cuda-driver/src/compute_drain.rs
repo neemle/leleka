@@ -122,6 +122,7 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     if background() == 0 {
         return f();
     }
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let started = std::time::Instant::now();
     let out = f();
     let took = started.elapsed();

@@ -1,10 +1,11 @@
 //! Small command builders of the draft step tail: finiteness and Q8 flag checks, input quantization, the
 //! quantized and float matrix-vector launches, and the fused MLP GR kernel launch with its 114 by-value words.
 
+use crate::native_head_dispatch::head_dispatch;
 use super::{
     Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape, NativeHeadDispatch,
     OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, Result, TAIL_FLAGS, fixed_entry,
-    head_dispatch, mmvf_block, push,
+    mmvf_block, push,
 };
 
 impl OriginalMtpFullForward<'_> {
@@ -49,7 +50,7 @@ impl OriginalMtpFullForward<'_> {
     ) -> Result<()> {
         let MatVecBuffers { weights: w, input: q, output: y } = buffers;
         let MatVecShape { columns: n, rows: out } = shape;
-        let (name, grid, block, _) = head_dispatch::head_dispatch(8, n, out, 1, NativeHeadDispatch::default())?;
+        let (name, grid, block, _) = head_dispatch(8, n, out, 1, NativeHeadDispatch::default())?;
         push(
             v,
             13,

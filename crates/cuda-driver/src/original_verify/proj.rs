@@ -18,8 +18,6 @@ use crate::native_head::native_head_row_bytes;
 use crate::{Context, DeviceRef};
 use crate::{Error, NativeHeadDispatch, Result};
 
-#[path = "../mtp_dense_kv/original_int8/prefill/scalar/full_forward/head_dispatch.rs"]
-mod head_dispatch;
 
 #[cfg(test)]
 #[path = "../original_verify_window_proj/tests.rs"]

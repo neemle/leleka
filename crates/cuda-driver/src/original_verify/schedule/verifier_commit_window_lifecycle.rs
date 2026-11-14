@@ -184,6 +184,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             r.mark_released()
         }
         let mut result = self.bank.as_mut().map_or(Ok(()), OriginalVerifyBank::release_gpu_waits);
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let start = Instant::now();
         let mut drained = true;
         for stream in [self.compute.as_ref(), self.copy.as_ref()].into_iter().flatten() {

@@ -175,6 +175,7 @@ pub fn original_verify_live_count() -> usize {
 /// from the serve watchdog thread while the owner thread is blocked in a sync.
 pub fn original_verify_release_live(timeout: Duration, note: Option<&mut dyn Write>) -> bool {
     let live = raise_all_released();
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let start = Instant::now();
     let drained = wait_drained(&live, start, timeout);
     if let Some(f) = note {

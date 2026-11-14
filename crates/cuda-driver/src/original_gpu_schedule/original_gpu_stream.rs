@@ -95,6 +95,7 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         resources: R,
         body: impl FnOnce(&mut OriginalCapture<'_, 'ctx>, &mut R) -> Result<()>,
     ) -> Result<OriginalGpuGraph<'ctx, R>> {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = std::time::Instant::now();
         let (h, mut g) = self.open_graph(policy, resources)?;
         if let Err(primary) = self.record_graph(h, &mut g, policy, body) {

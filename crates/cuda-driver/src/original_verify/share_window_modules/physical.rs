@@ -30,6 +30,7 @@ impl Physical<'_> {
     /// unioned). Every sealed module is loaded; the first unsealed one fails closed AFTER that, by name.
     pub(in super::super) fn ensure_window_assets(&self, specs: &[&'static kernels::AssetSpec]) -> Result<()> {
         self.validate(self.context)?;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = std::time::Instant::now();
         let (ready, unsealed) = self.select_ready(group_specs(specs))?;
         if ready.is_empty() {

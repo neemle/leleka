@@ -11,6 +11,7 @@ impl ExpertPool {
         if jobs.len() > 16 || self.shared.n == 1 || super::super::rust_legacy::oracle_q8_zero_enabled() {
             return self.whole(jobs);
         }
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         self.split_run(jobs, Instant::now())
     }
     /// The two-phase (gate/up, requantize, down) single-activation split path; `t` is when the caller started timing.

@@ -5,23 +5,16 @@
  "source": {
   "allow-unused-imports:leleka-engine-core": 18,
   "allow-unused-imports:leleka-engine-qwen35-cuda": 166,
-  "dyn-trait:leleka-cuda-driver": 26,
   "dyn-trait:leleka-engine-core": 18,
   "dyn-trait:leleka-engine-fake": 1,
   "dyn-trait:leleka-engine-qwen35-cuda": 53,
   "env-read:leleka-engine-qwen35-cuda": 1,
   "env-read:strata-control": 3,
-  "glob-super-import:leleka-cuda-driver": 2,
   "glob-super-import:leleka-engine-qwen35-cuda": 70,
-  "instant-now:leleka-cuda-driver": 25,
   "instant-now:leleka-engine-qwen35-cuda": 16,
-  "instant-now:leleka-native-cpu-expert": 27,
   "instant-now:strata-control": 15,
   "instant-now:strata-desktop-core": 4,
-  "path-include:leleka-cuda-driver": 1,
-  "process-global:leleka-cuda-driver": 43,
   "process-global:leleka-engine-qwen35-cuda": 59,
-  "process-global:leleka-native-cpu-expert": 27,
   "process-global:strata-control": 2
  },
  "mechanical_names": []

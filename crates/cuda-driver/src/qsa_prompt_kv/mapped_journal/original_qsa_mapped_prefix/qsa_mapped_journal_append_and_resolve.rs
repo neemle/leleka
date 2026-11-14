@@ -19,6 +19,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     ) -> Result<OriginalQsaMappedAppend> {
         let (plan, table) = self.arena_plan(workspace, stage, prior, inputs)?;
         let timed = crate::command_profile::enabled();
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = std::time::Instant::now();
         self.run_append(workspace, stage, &plan)?;
         if timed {

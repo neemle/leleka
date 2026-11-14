@@ -89,7 +89,8 @@ impl NativePool {
     pub(super) fn phase(&mut self, mode: u32, rows: usize) {
         self.phase_timed(mode, rows, 0)
     }
-    /// `at`: first of the five timing stages of this phase (ignored when timing is off).
+    /// `at`: first of the five timing stages of this phase (ignored when timing is off). The stage laps are measurement
+    /// timers, not decision logic (instant-now exception in architecture.json).
     pub(super) fn phase_timed(&mut self, mode: u32, rows: usize, at: usize) {
         let on = self.timing.is_some();
         let mut t = [None; 6];

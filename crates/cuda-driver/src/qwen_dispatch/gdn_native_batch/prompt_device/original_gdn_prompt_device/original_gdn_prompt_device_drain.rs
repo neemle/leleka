@@ -104,6 +104,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         let ((commands, host), (hd, t)) = (buffers, run);
         let timed = crate::command_profile::enabled();
         let mut operation = self.submit(blas, commands, (&host.history_bytes, hd.hin, t), timed);
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = std::time::Instant::now();
         let sync = blas.synchronize();
         if operation.is_ok() && sync.is_ok() {

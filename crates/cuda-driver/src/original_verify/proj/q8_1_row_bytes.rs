@@ -4,7 +4,7 @@
 use super::{
     A, ArenaMap, AssetSpec, BF16, BF16_ENTRIES, Error, GdnProjectionAddrs, HEAD_IQ, HEAD_NATIVE, Launch, LaunchExtent,
     NativeHeadDispatch, NativeWeight, OriginalVerifyGeometry, Projection, QsaProjectionAddrs, QuantSource, Result,
-    Rows, gdn_index, head_dispatch, native_head_row_bytes, qsa_index,
+    Rows, gdn_index, native_head_row_bytes, qsa_index,
 };
 
 /// Bytes of one q8_1-quantized activation row of `n_in` elements (`n_in/32` blocks of 36).
@@ -102,7 +102,7 @@ pub(crate) fn plan_mmvq(
 ) -> Result<Launch> {
     let MmvqExtents { n_in, n_out, rows } = extents;
     let (n_in32, n_out32) = mmvq_extents(n_in, n_out, rows)?;
-    let (entry, grid, block, iq) = head_dispatch::head_dispatch(w.ty, n_in, n_out, rows, dispatch)?;
+    let (entry, grid, block, iq) = crate::native_head_dispatch::head_dispatch(w.ty, n_in, n_out, rows, dispatch)?;
     let mut args = vec![A::P(w.data)];
     if iq {
         args.push(A::U64(native_head_row_bytes(w.ty, n_in)? as u64));

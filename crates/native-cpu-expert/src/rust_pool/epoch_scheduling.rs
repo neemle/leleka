@@ -5,6 +5,7 @@ use super::{Duration, Instant, Ordering, Shared, trace};
 
 /// The clock of the park/stall deadlines (one site for the three waits).
 fn stall_clock() -> Instant {
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     Instant::now()
 }
 

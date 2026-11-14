@@ -184,7 +184,12 @@ pub(super) fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
 // ------------------------------------------------------------------------------------------------
 
 /// `gr_write(Rt(t), bo_ + t*N, inj2_ + t*HC, gs, Rt(t), cs)` for one window row: `native_gr_post`.
-pub(super) fn write_row(arena: &(impl ArenaMap + ?Sized), cfg: &GrConfig, row: usize, producer: &'static str) -> Result<Launch> {
+pub(super) fn write_row(
+    arena: &(impl ArenaMap + ?Sized),
+    cfg: &GrConfig,
+    row: usize,
+    producer: &'static str,
+) -> Result<Launch> {
     if !cfg.native_mmvf {
         return Err(refuse(producer));
     }
