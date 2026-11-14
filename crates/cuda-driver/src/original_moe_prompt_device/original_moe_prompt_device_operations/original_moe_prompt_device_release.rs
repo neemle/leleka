@@ -1,5 +1,5 @@
-//! Methods of `OriginalMoePromptDevice`: `close_inner`, `is_released`, `retain_poisoned`.
-//! Split out of `original_moe_prompt_device_methods` to keep its files under the line limit.
+//! Teardown of the MoE prompt device: closes kernel modules and releases buffers under the context guard, or leaks
+//! them when the context is poisoned so a failed close never frees GPU memory a stuck stream may still touch.
 
 use super::{Error, OriginalMoePromptDevice, Result, combine};
 

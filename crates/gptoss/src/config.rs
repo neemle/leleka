@@ -23,11 +23,7 @@ pub struct Config {
 /// EXPERIMENTAL and lossy: `LELEKA_EXPERIMENTAL_EXPERTS_USED=N` routes every token to N experts instead of the
 /// model's own count (fewer expert bytes per decoded token). Off unless set; not covered by any quality gate.
 pub(super) fn experimental_experts_used(model_value: usize) -> usize {
-    let Some(n) = crate::settings::var("LELEKA_EXPERIMENTAL_EXPERTS_USED")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .filter(|n| (1..model_value).contains(n))
-    else {
+    let Some(n) = crate::settings::experts_used().filter(|n| (1..model_value).contains(n)) else {
         return model_value;
     };
     eprintln!("leleka-gptoss: EXPERIMENTAL lossy mode: {n} experts per token instead of {model_value}");

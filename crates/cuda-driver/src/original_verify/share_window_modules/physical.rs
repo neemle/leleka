@@ -1,5 +1,5 @@
-//! Methods of `Physical`: `validate`, `span`, `ensure_window_assets`, `select_ready` and 15 more.
-//! Implements `Drop for Physical`. Functions: `group_specs`, `reuse_loaded`. Defines `WindowGroup`, `ReadyModule`.
+//! Physical: the device resources behind a verify bank (kernel modules, mapped staging, arena, profile stamps), its
+//! window-module loading with sharing across banks of a context, shared-memory configuration, and teardown.
 
 use super::{
     Cell, Context, DeviceBuffer, ENTRIES, Error, MappedAllocation, Module, OriginalVerifyLayout, Physical, QSA_ENTRIES,

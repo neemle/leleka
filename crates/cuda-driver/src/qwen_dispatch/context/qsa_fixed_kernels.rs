@@ -1,5 +1,5 @@
-//! Methods of `Context`: `kar_ple_call`, `kar_ple_scatter`, `kar_ple_decode`, `qsa_call` and 11 more.
-//! Split out of `context` to keep its files under the line limit.
+//! Context entry points for the closed QSA attention kernels (q gate split, norms, ropes, index append, kv pack,
+//! block scores) and the experimental PLE row-cache scatter and decode; unqualified assets refuse before mutation.
 
 use super::fixed_operands::{QsaIndexAppendSource, QsaPooledImage};
 use super::{Admission, Arguments, Context, DeviceBuffer, Error, Operation, Result, admission, execute, qwen_ffi};

@@ -1,5 +1,5 @@
-//! Methods of `NativeHeadFlight`: `finish`.
-//! Methods of `NativeHeadSelection`: `ids`, `position`, `vocabulary`, `into_ids`.
+//! Lifecycle of the head results: Drop and graph-resource impls of OriginalNativeHeadRows, NativeHeadFlight finish and
+//! drop, NativeHeadSelection accessors, and EmbedOwned (the embedding table owner) with original_native_embed.
 
 use super::{
     Cell, Context, DeviceBuffer, EmbedOwned, Error, IQ_ENTRIES, MappedAllocation, Module, NativeHeadFlight,

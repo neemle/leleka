@@ -6,7 +6,6 @@ use crate::{
 };
 use std::{cell::Cell, rc::Rc};
 pub(crate) mod fixed_operands;
-#[path = "gr_batch_read.rs"]
 pub(crate) mod gr_batch_read;
 
 pub(super) struct Cache {
@@ -36,7 +35,6 @@ struct Admission<'asset> {
 #[cfg(test)]
 mod tests;
 
-#[path = "batch_gr_preview.rs"]
 pub(crate) mod batch_gr_preview;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
@@ -45,71 +43,52 @@ mod queued_gr_installed;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 mod gdn_products_installed;
 
-#[path = "qwen_shared_tail.rs"]
 pub(crate) mod qwen_shared_tail;
 
 // Additive closed MTP input prefix; original dispatch stays byte-exact.
-#[path = "mtp_input_workspace.rs"]
 pub(crate) mod mtp_input_workspace;
 
 // Additive closed GDN row stage queue; original GDN dispatch stays byte-exact.
-#[path = "gdn_closed_queue.rs"]
 pub(crate) mod gdn_closed_queue;
 
 // Closed batched GDN program of the Strata PREFILL path (option B); needs the
 // Root-built PTX images and pins, so it is wired in last (see gdn_native_batch.rs).
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
-#[path = "gdn_native_batch.rs"]
 pub(crate) mod gdn_native_batch;
 
 // Closed batched MoE router + shared-expert program of the Strata PREFILL path; needs the Root-built PTX image and
 // pin, so it is wired in last (see moe_prefill_batch.rs).
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
-#[path = "moe_prefill_batch.rs"]
 pub(crate) mod moe_prefill_batch;
 
 // Closed single-token fused GDN program of the Original Strata engine (default `no_fused_gdn = false`); needs the
 // Root-built PTX image and pin, so it is wired in last (see gdn_fused_t1.rs).
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
-#[path = "gdn_fused_t1.rs"]
 pub(crate) mod gdn_fused_t1;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
-#[path = "gr_batch_inject_workspace.rs"]
 pub(crate) mod gr_batch_inject_workspace;
 
 // Closed original PLE whole-role queue; old entry bodies remain unchanged.
-#[path = "ple_closed_queue.rs"]
 pub(crate) mod ple_closed_queue;
 
-#[path = "gr_native_batch.rs"]
 pub(crate) mod gr_native_batch;
 
 mod cache;
-#[allow(unused_imports)]
 use cache::execute;
-#[allow(unused_imports)]
 use cache::prepare_pair;
-#[allow(unused_imports)]
 use cache::registered;
-#[allow(unused_imports)]
 use cache::restore;
 mod prepare_gr_read_set;
-#[allow(unused_imports)]
+#[cfg(test)]
 use prepare_gr_read_set::native_span;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
-#[allow(unused_imports)]
 use prepare_gr_read_set::prepare_gr_read_set;
 #[cfg(test)]
-#[allow(unused_imports)]
 use prepare_gr_read_set::ranges;
-#[allow(unused_imports)]
 use prepare_gr_read_set::ranges_layout;
-#[allow(unused_imports)]
 use prepare_gr_read_set::unload;
 mod admission;
-#[allow(unused_imports)]
 use admission::admission;
-#[allow(unused_imports)]
 use admission::owned_mtp_scratch;
 mod context;

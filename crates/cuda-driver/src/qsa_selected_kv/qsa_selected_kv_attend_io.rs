@@ -1,5 +1,5 @@
-//! Methods of `QsaSelectedKvProducts`: `width`, `generation`, `attend`.
-//! Methods of `QsaSelectedKvWorkspace`: `attend_io`, `check_attend_buffers`, `launch_attend`.
+//! Attend side of the QSA selected-K/V workspace: the products handle that attends one query over the gathered
+//! selected cells, the alias and size checks of its query/output buffers, the launch, and the workspace Drop.
 
 use super::{
     CELL, DeviceBuffer, Error, Operation, PACKED, QsaSelectedKvProducts, QsaSelectedKvWorkspace, Result, SIZES,

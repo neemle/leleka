@@ -1,7 +1,6 @@
-//! Methods of `LoadShared`: `fill`.
-//! Functions: `load_experts`, `load_experts_ranges`, `load_failure`, `carve_windows` and 4 more.
+//! Parallel expert load into a destination buffer: disjoint per-layer windows carved from the caller's ranges,
+//! worker threads reading chunks by positional reads, and a per-layer FNV-1a checksum; a short read is an error.
 
-use std::fmt::Write as _;
 use super::{ExpertLayout, FNV_SEED, LoadStats, ReadPlan, fnv1a64};
 
 /// `load_experts`: `layers` uniform ranges of `blobs_per_layer * blob_bytes`.
@@ -27,6 +26,7 @@ pub fn load_experts_ranges(
     let ReadPlan { threads, chunk_bytes: chunk } = plan;
     let mut st =
         LoadStats { ok: true, layers: layer_off.len() as u64, bytes: layer_bytes.iter().sum(), ..Default::default() };
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let t0 = std::time::Instant::now();
     if layer_off.len() != layer_bytes.len() || chunk == 0 {
         return load_failure(st, "layer offset and size lists differ, or the chunk is empty".into());

@@ -52,17 +52,9 @@ struct MetadataLocation {
 }
 
 mod geometry;
-#[allow(unused_imports)]
 pub use geometry::byte_len;
-#[allow(unused_imports)]
-pub use geometry::geometry;
-#[allow(unused_imports)]
-pub use geometry::index;
-#[allow(unused_imports)]
 pub use geometry::logical_indexes;
 mod metadata;
-#[allow(unused_imports)]
 pub use metadata::metadata;
-#[allow(unused_imports)]
 use metadata::string;
 mod tiny_owner;

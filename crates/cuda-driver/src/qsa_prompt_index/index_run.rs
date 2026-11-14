@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptIndexWorkspace`: `run`, `execute_run`.
-//! Split out of `qsa_prompt_index` to keep its files under the line limit.
+//! Non-resident run of the QSA prompt index program: uploads the prior image and rows, stages the commands and
+//! executes them under the context guard, then checks the status words and the selected IDs.
 
 use super::run_phases::{HostStaging, RunPlan};
 use super::{

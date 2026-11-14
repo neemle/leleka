@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Shared helpers of the closed-kernel tests: they read parameter kinds from the checked-in .cu sources and from the
+//! Entry tables so submodules can assert that every Rust signature matches its CUDA entry and every sealed PTX its pin.
 
 use super::*;
 use crate::s_gemv_legacy as sg;
@@ -64,7 +65,5 @@ fn arg_kinds(entry: &Entry) -> Vec<&'static str> {
         .collect()
 }
 
-#[path = "tests/flash_and_poison_signatures_match.rs"]
 mod flash_and_poison_signatures_match;
-#[path = "tests/sealed_assets_match_their_pins.rs"]
 mod sealed_assets_match_their_pins;

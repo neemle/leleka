@@ -1,5 +1,5 @@
-//! Methods of `FileSink`: `new`, `path`, `write_line`.
-//! Functions: `write_stderr`, `request_sink`, `emit`, `emit_keyed` and 10 more.
+//! Log output: writes lines to stderr or the request log file, with the rate-limited emit family (emit, emit_always,
+//! record for per-request lines, level shortcuts) and request id generation.
 
 use std::io::Write as _;
 use super::{
@@ -50,7 +50,7 @@ impl FileSink {
 
 pub(super) fn request_sink() -> Option<&'static FileSink> {
     static SINK: OnceLock<Option<FileSink>> = OnceLock::new();
-    SINK.get_or_init(|| std::env::var_os("LELEKA_REQUEST_LOG").filter(|p| !p.is_empty()).map(FileSink::new)).as_ref()
+    SINK.get_or_init(|| crate::level::request_log_path().map(FileSink::new)).as_ref()
 }
 
 /// Log an event, rate limited per `comp:ev`. Below the configured level nothing happens.

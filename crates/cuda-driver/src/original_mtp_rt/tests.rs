@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the MTP runtime pack readers: index parsing, extent and finiteness checks, expert streaming error order,
+//! and refusal of symlinked files; submodules hold the cases.
 
 use super::fixtures::*;
 use super::*;
@@ -15,7 +16,5 @@ const REQUIRED: &[&str] = &[
     "mlp.shared_expert.down_proj.weight",
 ];
 
-#[path = "tests/expert_stream_error_paths_use.rs"]
 mod expert_stream_error_paths_use;
-#[path = "tests/parses_getline_loop_and_skips.rs"]
 mod parses_getline_loop_and_skips;

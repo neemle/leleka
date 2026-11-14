@@ -1,5 +1,5 @@
-//! Functions: `q45k`, `q45k_search`, `q45k_weights`, `q45k_scales` and 7 more.
-//! Split out of `rust_weight_quant` to keep its files under the line limit.
+//! Q4_K, Q5_K and Q6_K quantizers: importance-weighted per-block scale/minimum search, super-block scale packing,
+//! requantization against the stored scales and bit packing; also best_iq4, the nearest IQ4 codebook level.
 
 use super::nearest::{Qkx, Search, sum_sq};
 use super::{EPS, h, nearest, pack_scale4, put_h, qkx, qp, qx, unpack_scale4};

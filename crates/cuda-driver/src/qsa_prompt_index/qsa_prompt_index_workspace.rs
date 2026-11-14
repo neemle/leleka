@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptIndexWorkspace`: `new`, `new_capacity`, `init_resources`, `prompt_device_bytes` and 11 more.
-//! Functions: `capacity_sizes`, `check_assets_sealed`, `check_peak_budget`.
+//! The QSA prompt index workspace owner: sizes, budget and sealed-asset admission, buffer allocation, weight and
+//! overlap checks, input upload, and the public append_select entries for prompt rows and a single decode row.
 
 use super::{
     CAP, Context, DECODE_POSTOPS, DeviceBuffer, Error, INDEX, Module, NativeBatchWorkspace, POSTOPS, QsaChunkRows,

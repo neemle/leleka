@@ -1,8 +1,7 @@
-//! Methods of `Level`: `as_str`, `parse`. Methods of `Settings`: `from_env`.
-//! Implements `From for V`, `From for V` and 8 more.
+//! Log levels and settings (LELEKA_LOG_* environment), conversion of values into log fields, and the pure line
+//! formatter: redaction and capping of fields, then one JSON or text event line.
 
 use std::fmt::Write as _;
-use std::io::Write as _;
 use super::{
     Field, Format, IsTerminal, KeyClass, Level, MAX_LINE, MAX_MSG, MAX_VALUE, Rendered, SETTINGS, Settings, V,
     classify_key, format_utc_ms, redact,
@@ -101,6 +100,11 @@ impl Settings {
             legacy || get("LELEKA_LOG_LEGACY").is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes" | "on"));
         Settings { min_level, format, debug, legacy }
     }
+}
+
+/// `LELEKA_REQUEST_LOG`: the file that receives a copy of every request line, when the operator names one.
+pub(super) fn request_log_path() -> Option<std::ffi::OsString> {
+    std::env::var_os("LELEKA_REQUEST_LOG").filter(|path| !path.is_empty())
 }
 
 pub fn settings() -> &'static Settings {

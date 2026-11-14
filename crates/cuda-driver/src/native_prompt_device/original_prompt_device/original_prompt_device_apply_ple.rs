@@ -1,7 +1,6 @@
-//! Methods of `OriginalPromptDevice`: `apply_ple`.
-//! Split out of `original_prompt_device` to keep its files under the line limit.
+//! Applies PLE (per-layer embedding) to the prompt residual in sub-batches: builds each chunk's commands, runs them,
+//! and marks the history failed if a chunk errors. The command lists themselves live in ple_apply_phases.
 
-#[allow(unused_imports)]
 use super::ple_apply_phases::ple_commands;
 use super::{
     NativeBatchWorkspace, OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, PleClosedWeights, Result,

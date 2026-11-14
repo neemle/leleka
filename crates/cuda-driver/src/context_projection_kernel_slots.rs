@@ -1,5 +1,5 @@
-//! Methods of `Context`: `matvec_admission`, `kernel_slot`, `kernel_slot_rest`, `fixed_kernel` and 10 more.
-//! Split out of `crate` to keep its files under the line limit.
+//! Kernel cache of Context: matvec admission, the per-operation FixedKernel slots, the Q5 / Q6 pair kernels and the
+//! projection kernel pairs, each loaded lazily with the context current and unloaded on failure by poisoning.
 
 use super::{
     Cell, Context, DeviceBuffer, Error, FixedKernel, FixedOperation, FixedPairKernels, MatvecShape, ProjectionKernels,

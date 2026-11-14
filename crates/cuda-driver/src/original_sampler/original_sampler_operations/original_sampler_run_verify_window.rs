@@ -1,5 +1,5 @@
-//! Methods of `OriginalSampler`: `run`, `issue_guarded`, `launch_all`, `read_outputs` and 10 more.
-//! Methods of `SampleArgs`: `split_partial`, `greedy`, `old`, `fused`. Functions: `zeroed`, `split_merge`.
+//! Verify-window sampling of the Original sampler: uploads row histories, launches the greedy, fused or split-merge
+//! kernels, reads the sampled ids back and settles the drain. Launch arguments are built here.
 
 use super::{
     Arg, Error, Launch, OriginalSampler, Result, SampleRequest, SampleWindow, SamplerLaunchShape, SamplerParams,

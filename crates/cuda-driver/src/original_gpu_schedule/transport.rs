@@ -1,5 +1,5 @@
-//! Methods of `Stream`: `bump`, `validate`, `run`, `close` and 1 more.
-//! Methods of `Context`: `original_default_gpu_stream`, `original_gpu_stream`, `original_gpu_event`.
+//! Driver-call plumbing of the GPU schedule: error classification (transport, recoverable out-of-memory), poisoning of
+//! the context on failure, the per-stream run/close guard, and the Context constructors for streams and events.
 
 use super::{
     CUDA_ERROR_OUT_OF_MEMORY, Cell, Context, Error, OriginalCapturePolicy, OriginalEventKind, OriginalGpuEvent,

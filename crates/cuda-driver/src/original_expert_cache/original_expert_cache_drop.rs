@@ -1,5 +1,4 @@
-//! Implements `Drop for OriginalExpertCache`.
-//! Split out of `original_expert_cache` to keep its files under the line limit.
+//! Drop for OriginalExpertCache: closes the cache (drains copies, releases the arena) if the owner did not close it.
 
 use super::OriginalExpertCache;
 

@@ -1,5 +1,5 @@
-//! Methods of `Iq2Group`: `lane`. Methods of `Iq3Group`: `sign`, `grid`.
-//! Functions: `block`, `iq2_group`, `iq2`, `iq3_group` and 6 more. Defines `Iq2Group`, `Iq3Group`.
+//! Scalar block dequantizers of the IQ family (IQ1, IQ2, IQ3, IQ4_NL, IQ4_XS), used as the exact float oracle
+//! of the benchmark; each follows the pinned GGML to_float code, separate from the quantized dot accumulation.
 use super::{h, u16at, u32at};
 use crate::rust_codebooks::*;
 use crate::rust_ggml::Kind;

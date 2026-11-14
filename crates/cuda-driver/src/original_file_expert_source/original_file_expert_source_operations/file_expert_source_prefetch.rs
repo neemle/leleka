@@ -1,5 +1,5 @@
-//! Methods of `OriginalFileExpertSource`: `prefetch_impl`, `prefetch_jobs`, `claim_prefetch`, `note_warm_hit` and 7 ...
-//! Functions: `fetch_worker`, `scoped_fetch`. Defines `FetchOutcomes`.
+//! File expert source prefetch and teardown: claims stages for wanted experts, copies them in parallel worker
+//! threads, accounts hits and fetches, and closes or retains the source's arenas and stages.
 
 use super::{
     AtomicUsize, EXPERTS, Error, Instant, LAYERS, Mutex, N, NONE, Ordering, OriginalFileExpertSource, Result, abi,

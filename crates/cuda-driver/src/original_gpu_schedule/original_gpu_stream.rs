@@ -1,5 +1,5 @@
-//! Methods of `OriginalGpuStream`: `validate_context`, `is_failed`, `priority`, `query` and 9 more.
-//! Split out of `original_gpu_schedule` to keep its files under the line limit.
+//! The GPU schedule's stream handle: context and failure checks, observational priority, query and synchronize,
+//! enqueue of host-to-device copies and flag raises, graph capture on the stream, and the drain receipt.
 
 use super::{
     CUDA_ERROR_OUT_OF_MEMORY, Cell, Context, Error, Instant, OriginalCapture, OriginalCapturePolicy, OriginalGpuGraph,

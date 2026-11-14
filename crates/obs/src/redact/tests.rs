@@ -1,4 +1,5 @@
-//! Unit tests of `redact`.
+//! Tests of log redaction: key classification, registered secrets, bearer and token shapes, query parameters,
+//! that ordinary text, digests and paths pass through, and clipping at character boundaries.
 
 use super::*;
 

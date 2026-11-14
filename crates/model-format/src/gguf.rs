@@ -163,51 +163,35 @@ pub(crate) struct GgufSourceFence<'source> {
 }
 
 #[cfg(test)]
-#[path = "gguf_owned_read_test.rs"]
 mod owned_read_test;
 
-#[path = "gguf_resident.rs"]
 mod resident;
 pub(crate) use resident::{ResidentLoadError, ResidentTensor};
 
-#[path = "gguf_digest_capture.rs"]
 mod digest_capture;
 pub(crate) use digest_capture::open_expert_capture;
 
 pub(crate) use digest_capture::open_incremental_expert_capture;
 
-#[path = "gguf_expert_file_source.rs"]
 mod expert_file_source;
 pub use expert_file_source::ExpertFileOwner;
 
-#[path = "gguf_native_head.rs"]
 mod native_head_model;
 pub use native_head_model::{NativeHeadGgufModel, NativeHeadTensor};
 
 mod stream_buffer_bytes;
-#[allow(unused_imports)]
 pub use stream_buffer_bytes::*;
 mod verified_gguf_file;
-#[allow(unused_imports)]
-pub use verified_gguf_file::*;
 mod parse_artifact_digest;
-#[allow(unused_imports)]
 pub use parse_artifact_digest::*;
 mod read_metadata_snapshot_with_architecture;
-#[allow(unused_imports)]
 pub use read_metadata_snapshot_with_architecture::*;
 mod open_regular;
-#[allow(unused_imports)]
 pub use open_regular::*;
 mod index_parse;
-#[allow(unused_imports)]
 pub use index_parse::*;
 mod read_index_file;
-#[allow(unused_imports)]
 pub use read_index_file::*;
 mod cursor;
-#[allow(unused_imports)]
-pub use cursor::*;
 mod value_width;
-#[allow(unused_imports)]
 pub use value_width::*;

@@ -97,6 +97,7 @@ impl NpuPrefill {
         let (dispatch, view, layer) = (&ctx.dispatch, &ctx.view, ctx.l);
         let (e, ff) = (ctx.c.n_embd, ctx.c.n_ff);
         let layout = self.client.layout;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let t0 = Instant::now();
         let plan = ExpertPlan::new(per_expert, m);
         self.put_gathered(&plan, h2f, e)?;

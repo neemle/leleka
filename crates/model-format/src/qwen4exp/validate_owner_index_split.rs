@@ -1,5 +1,5 @@
-//! Functions: `validate_owner_index_split`, `validate_owner_metadata_split`, `required_uint`, `required_u32` and 11 ...
-//! Split out of `qwen4exp` to keep its files under the line limit.
+//! Pinned-profile metadata checks for the two shards: split numbers in index and metadata, required key readers,
+//! the model topology read from metadata, and the special token ids of the tokenizer.
 
 use super::{BindingError, MetadataSnapshot, MetadataValue, Qwen4ExpTopology, TokenizerMetadata, VerifiedGgufFile};
 

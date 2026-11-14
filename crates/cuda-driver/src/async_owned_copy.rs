@@ -358,5 +358,4 @@ impl Drop for PendingOwnedCopy<'_> {
 }
 
 #[cfg(test)]
-#[path = "async_owned_copy_gpu.rs"]
 mod gpu;

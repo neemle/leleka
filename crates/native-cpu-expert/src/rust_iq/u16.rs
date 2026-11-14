@@ -1,5 +1,5 @@
-//! Functions: `u16`, `u32`, `format_bytes`, `factor` and 17 more.
-//! Split out of `rust_iq` to keep its files under the line limit.
+//! Shared decoding of IQ-format weight blocks for the AVX2/AVX-512 IQ dot kernels: byte readers, block sizes,
+//! per-format sign/grid/scale decode, and the multi-token IQ kernel specialised per format and token count.
 
 use super::{
     __m256i, _mm_loadl_epi64, _mm256_add_epi32, _mm256_and_si256, _mm256_cvtepi32_ps, _mm256_cvtepu8_epi32,

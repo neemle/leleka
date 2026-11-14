@@ -1,5 +1,5 @@
-//! Functions: `release_triplet`.
-//! Split out of `mmq` to keep its files under the line limit.
+//! Releases the three device buffers of an MMQ projection in reverse order, keeps the first error and
+//! poisons the context when any release fails; shared by the experiment and workspace cleanup paths.
 
 use super::{Context, DeviceBuffer, Result};
 

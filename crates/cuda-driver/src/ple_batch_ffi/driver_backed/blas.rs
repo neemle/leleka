@@ -1,5 +1,5 @@
-//! Methods of `Blas`: `load`, `init_handle`, `stream`, `gemm` and 7 more.
-//! Functions: `gemm_shape_admitted`, `gdn_shape_admitted`, `gdn_bf16_shape_admitted`, `gdn_f16_shape_admitted`.
+//! cuBLAS wrapper of the batch FFI: loads the library with a private stream and workspace, the single GemmEx call and
+//! its BF16 and F16 entry points, and the admission of the closed Original GEMM and GDN shapes.
 
 use super::{
     Blas, BufferHandle, Create, Destroy, Error, GdnGemmLayout, Gemm, GemmDims, GemmOperands, GemmScalars, InputType,

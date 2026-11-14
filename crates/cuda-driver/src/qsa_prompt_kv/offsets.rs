@@ -1,5 +1,5 @@
-//! Methods of `QsaKvInputs`: `new`. Methods of `QsaKvOwnerId`: `same_owner`.
-//! Functions: `offsets`, `stage_runs`, `resident_runs`, `page_payload_eq` and 3 more.
+//! Layout and identity helpers of QSA prompt K/V: run offsets and sizes of the mapped pools, the validated K/V inputs,
+//! snapshot and owner-id accessors, the device Pools owner, size admission and the Context constructors.
 
 use super::{
     CompletedQsaKvAppend, Context, DeviceBuffer, Error, Origin, Page, Pools, QSA_PROMPT_HOST_PAGE_BYTES, QsaKvInputs,

@@ -90,9 +90,9 @@ const FIND_LELEKA: &str = concat!(
 mod tests;
 
 mod bridge;
-mod distros_and_paths;
+mod wsl_translation;
 pub use bridge::{effective_wsl_memory, list_distros, parse_wslconfig, wsl_exe, wslconfig_advice};
-pub use distros_and_paths::{
+pub use wsl_translation::{
     decode_console_text, is_drvfs, linux_to_unc, parse_distro_list, parse_size, pick_distro,
     to_wsl_path, translate_args,
 };

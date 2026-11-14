@@ -1,5 +1,5 @@
-//! Defines `OriginalNativeHeadGraphResources`, `NativeHeadProjectionFlight`.
-//! IQ_ENTRIES, SAMPLER_ENTRIES, OriginalNativeHeadGraphResources, NativeHeadProjectionFlight.
+//! Kernel entry-name tables of the IQ head kernels and the samplers, the OriginalNativeHeadGraphResources trait that
+//! exposes a verifier resource head bank, and the NativeHeadProjectionFlight state of an in-flight projection.
 
 use super::{
     Command, DeviceBuffer, OriginalGpuStream, OriginalGraphResources, OriginalNativeHead, OriginalNativeHeadRows,

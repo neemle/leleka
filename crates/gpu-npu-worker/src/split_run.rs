@@ -60,6 +60,7 @@ fn run_gpu_part(
     progress: &mut impl FnMut(f64) -> bool,
     (npu_done, stop): (&AtomicU64, &AtomicBool),
 ) -> PartOutcome {
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let t = Instant::now();
     let part = PrefillJob {
         model: job.model,

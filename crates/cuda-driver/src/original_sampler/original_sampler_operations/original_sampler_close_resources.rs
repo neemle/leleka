@@ -1,5 +1,5 @@
-//! Methods of `OriginalSampler`: `close_inner`, `is_released`, `close_module_and_mapped`, `retain_module_and_mapped`.
-//! Functions: `release_buffer`.
+//! Teardown of the Original sampler: releases buffers, kernel module and mapped staging inside an entered context,
+//! or retains them when the context is poisoned.
 
 use super::{Context, DeviceBuffer, Error, KernelModule, OriginalSampler, Result, combine};
 

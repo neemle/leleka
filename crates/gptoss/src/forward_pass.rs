@@ -16,6 +16,7 @@ impl Pass {
     /// Time since the previous lap; starts the next one.
     pub(super) fn lap(&mut self) -> std::time::Duration {
         let elapsed = self.lap_start.elapsed();
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         self.lap_start = std::time::Instant::now();
         elapsed
     }

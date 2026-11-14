@@ -1,5 +1,5 @@
-//! Methods of `OriginalGraphKey`: `validate`, `policy`.
-//! Methods of `OriginalGraphRegistry`: `new`, `planned_metadata_bytes`, `metadata_bytes`, `captures` and 7 more.
+//! Graph identity and cache: OriginalGraphKey names a capturable graph (layer pre/post, token, verify window, MTP
+//! steps) with range check and capture policy; OriginalGraphRegistry records, looks up and clears cached graphs.
 
 use super::{
     Context, Error, OriginalCapture, OriginalCapturePolicy, OriginalGpuGraph, OriginalGpuStream, OriginalGraphKey,

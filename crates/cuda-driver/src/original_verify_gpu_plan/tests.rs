@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the GPU plan sink: DMA option defaults per platform, the plan block carve, empty and corrupt plans,
+//! and when flag B waits for the PCIe staging copies.
 
 use super::*;
 

@@ -102,9 +102,9 @@ pub struct Planned {
 #[cfg(test)]
 mod tests;
 
-mod plan_and_persist;
+mod reconfigure_commit;
 mod settings;
-pub use plan_and_persist::{
+pub use reconfigure_commit::{
     new_request_id, persist, persist_offline, plan, read_outcome, record_settings, take_request,
     write_outcome, write_request,
 };

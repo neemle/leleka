@@ -1,5 +1,5 @@
-//! Methods of `Library`: `open`. Implements `Drop for Library`. Functions: `check`.
-//! Split out of `enabled` to keep its files under the line limit.
+//! Owned dlopen handle of the private driver library used by the PLE batch FFI (open, dlclose on drop) and the
+//! check helper that turns a nonzero driver return code into Error::Driver.
 
 use super::{CStr, Error, Library, Result, c_int};
 

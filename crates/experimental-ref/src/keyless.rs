@@ -309,7 +309,7 @@ fn admit_layer(r: &mut Reader<'_>, g: &KeylessGeometry, seen: &mut BTreeSet<u32>
 pub fn parse_artifact<'a>(
     bytes: &[u8],
     g: &KeylessGeometry,
-    source: &dyn Fn(u32, &str) -> Option<SourceTensor<'a>>,
+    source: &(impl Fn(u32, &str) -> Option<SourceTensor<'a>> + ?Sized),
 ) -> Result<Routing, KeylessError> {
     let mut r = Reader { b: bytes, at: 0 };
     let (layers, heads) = read_artifact_header(&mut r, g)?;

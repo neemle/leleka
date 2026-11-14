@@ -1,5 +1,5 @@
-//! Methods of `Context`: `mmq_experiment`.
-//! Functions: `artifacts_valid`, `asset`, `original_formats_asset`, `bytes` and 1 more.
+//! Sealed PTX assets of the MMQ kernels: each artifact is checked once for pinned length, NUL-terminated ASCII and
+//! SHA-256 before use (the Original-formats pair against its own pin), plus small buffer helpers and mmq_experiment().
 
 use super::{Context, Error, MmqExperiment, ORIGINAL_FORMATS_FIXUP_PIN, ORIGINAL_FORMATS_MUL_PIN, Result};
 

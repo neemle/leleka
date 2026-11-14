@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of request sampling parameters: Python repr, the Original defaults, top-k and penalty-window normalisation,
+//! engine parameters, rejection of invalid fields, config ranges, request overlay and decimal wire floats.
 
 use super::*;
 

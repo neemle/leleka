@@ -45,21 +45,12 @@ fn streamed_attention_equals_fully_resident_attention_with_a_20480_cell_window()
 mod append_proof;
 mod rng;
 mod stream_proof;
-#[allow(unused_imports)]
 use rng::addr;
-#[allow(unused_imports)]
 use rng::f32s;
-#[allow(unused_imports)]
 use rng::group;
-#[allow(unused_imports)]
 use rng::i32s;
-#[allow(unused_imports)]
 use rng::launch;
-#[allow(unused_imports)]
 use rng::load;
-#[allow(unused_imports)]
 use rng::selection;
-#[allow(unused_imports)]
 use rng::upload;
-#[allow(unused_imports)]
 use rng::{ImageLayout, KernelShape, expected};

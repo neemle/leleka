@@ -1,5 +1,5 @@
-//! Methods of `Context`: `original_expert_stager`, `original_file_expert_stager`, `open_original_stager`, `abandon_s...
-//! Methods of `OriginalExpertStager`: `spawn_workers`. Functions: `shared_state`. Defines `StagerPlan`, `StagerTables`.
+//! Opening of the expert stager: the Context entry points for a bank-backed or file-backed source, the ring and thread
+//! plan with its host-byte admission, the pinned slot buffers and events, the shared worker state and the worker spawn.
 
 use super::{
     Arc, AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Condvar, Context, Error, FileExpertSourceLease, FileSource,

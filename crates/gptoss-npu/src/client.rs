@@ -116,7 +116,7 @@ fn openvino_dirs(root: &Path) -> (PathBuf, PathBuf) {
 
 /// The `PATH` for the service: the OpenVINO folders in front of the current one.
 fn search_path(folders: [PathBuf; 2]) -> Result<std::ffi::OsString, String> {
-    let current = std::env::var_os("PATH").unwrap_or_default();
+    let current = crate::settings::search_path();
     std::env::join_paths(folders.into_iter().chain(std::env::split_paths(&current))).map_err(|e| e.to_string())
 }
 

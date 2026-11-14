@@ -16,6 +16,7 @@ pub mod plan;
 pub mod pressure;
 pub mod pressure_port;
 pub mod procfs;
+mod settings;
 pub mod smi;
 pub mod telemetry;
 pub mod winproc;

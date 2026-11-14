@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the CUDA Driver trace: untouched symbols and foreign handles pass through, a batched copy is described
+//! by its count and stream, and the ring names a kernel.
 
 use super::*;
 

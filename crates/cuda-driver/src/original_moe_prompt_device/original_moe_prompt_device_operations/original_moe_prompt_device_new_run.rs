@@ -1,5 +1,5 @@
-//! Methods of `OriginalMoePromptDevice`: `new`, `allocate_and_load`, `allocated_bytes`, `handle` and 9 more.
-//! Split out of `original_moe_prompt_device_methods` to keep its files under the line limit.
+//! Construction and command runner of the MoE prompt device: budget check, status and scratch allocation, kernel
+//! module loading, weight and span admission, and run, which issues commands and checks the finite-status words.
 
 use super::{
     A, BufferHandle, Command, Context, DQ_ENTRIES, DeviceBuffer, Error, KernelModule, MOE_ENTRIES,

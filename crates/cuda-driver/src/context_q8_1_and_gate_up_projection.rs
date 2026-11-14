@@ -1,5 +1,5 @@
-//! Methods of `Context`: `project_q8_1_weight`, `project_q8_1_operation`, `prepare_routed_gate_up_q8`, `gate_up_sour...
-//! Split out of `crate` to keep its files under the line limit.
+//! Q8_1 weight projection of one activation and the routed gate/up path: quantizing the activation once into a
+//! RoutedGateUpQ8 (prepare), then projecting prepared scratch with each expert weight.
 
 use super::{
     Context, DeviceBuffer, Error, FixedOperation, NativeWeights, ProjectionShape, ProjectionSpec, Result, RoutedFormat,

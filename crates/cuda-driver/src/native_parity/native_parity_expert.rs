@@ -1,5 +1,5 @@
-//! Methods of `NativeParityExpert`: `diagnostics`, `release`, `release_inner`.
-//! Methods of `Temporary`: `new`, `release`, `release_inner`.
+//! Lifetime of one parity-harness expert: lazily allocated diagnostic buffers (dequant targets, reversed rows),
+//! release/Drop that drain the stream and free every buffer, the blocking readback, and the gate/up/down kernel tables.
 
 use super::{
     BenchResult, DeviceBuffer, Error, FF, H, NativeParityExpert, Rc, State, Temporary, bytes_i32, first, message,

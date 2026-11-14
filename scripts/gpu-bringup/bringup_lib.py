@@ -80,7 +80,7 @@ class Asset:
     atomic_group: Optional[str] = None  # all members must be sealed together
     notes: List[str] = field(default_factory=list)
     seal_fields: bool = False  # the plan entry carries seal_sha256/seal_length slots to fill
-    entries_from_symbols: bool = False  # entry names live in crates/cuda-driver/src/mtp_original_full_symbols.rs
+    entries_from_symbols: bool = False  # entry names live in crates/cuda-driver/src/mtp_dense_kv/original_int8/prefill/scalar/full_forward/symbols.rs
     flag_overrides: List[str] = field(default_factory=list)  # operator overrides applied (recorded in the manifest)
 
     @property
@@ -269,9 +269,9 @@ ROPE_FASTMATH_SOURCES = ("qsa_prompt_indexer", "qsa_decode_postops")
 # decimal-pin hits expected in the Rust tree for the committed digests (found by scanning, see seal_pins)
 ROPE_REPIN_EXPECT = {
     "qsa_prompt_indexer": {},
-    "qsa_prompt_postops": {"crates/cuda-driver/src/original_verify_window_qsa.rs": 1},
-    "qsa_decode_postops": {"crates/cuda-driver/src/original_verify_window_qsa.rs": 1},
-    "qsa_prompt_resolver": {"crates/cuda-driver/src/original_verify_window_qsa.rs": 1},
+    "qsa_prompt_postops": {"crates/cuda-driver/src/original_verify/qsa.rs": 1},
+    "qsa_decode_postops": {"crates/cuda-driver/src/original_verify/qsa.rs": 1},
+    "qsa_prompt_resolver": {"crates/cuda-driver/src/original_verify/qsa.rs": 1},
 }
 # hex pins in the window plan (sealed_assets_bound)
 ROPE_HEX_DOC = "docs/cuda-seal-plan-additions-window.json"
@@ -577,7 +577,7 @@ def fill_derived_entries(root: Path, asset: Asset) -> None:
     asset.entries_derived = True
 
 
-SYMBOLS_FILE = "crates/cuda-driver/src/mtp_original_full_symbols.rs"
+SYMBOLS_FILE = "crates/cuda-driver/src/mtp_dense_kv/original_int8/prefill/scalar/full_forward/symbols.rs"
 
 
 def _symbols_text(root: Path) -> str:

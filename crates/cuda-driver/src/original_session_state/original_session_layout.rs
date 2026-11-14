@@ -1,5 +1,5 @@
-//! Methods of `OriginalSessionLayout`: `new`, `gdn_point_at`, `gdn_local_index`, `gdn_point_spans` and 1 more.
-//! Methods of `OriginalSessionState`: `session_init_carve`, `validate_context`, `layout`, `with_carved_arena` and 3 ...
+//! Layout and lifecycle of a session state: finds the GDN point spans and the primary QSA layout, carves the arena,
+//! registers and releases the primary RoPE tables, and closes the state.
 
 use super::{
     ALIGN, Context, Cursor, DeviceBuffer, Error, OriginalLayerBounds, OriginalSessionGeometry, OriginalSessionKvPolicy,

@@ -1,6 +1,5 @@
 //! Tests of `projection_family_mock` by topic: common_protocol_matrix.
 
-#[allow(unused_imports)]
 use super::*;
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::{path::Path, process::Output};

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the device slab packer: policy validation, in-order aligned placement, hole reuse, direct allocations
+//! above the limit, no overlapping ranges, the device memory saved for dense weights, and byte isolation of slab views.
 
 use super::*;
 use crate::vram_ledger::driver_bytes;

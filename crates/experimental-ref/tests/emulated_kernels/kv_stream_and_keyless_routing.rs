@@ -1,6 +1,5 @@
 //! The KV stream resolver, copy and ring, and the keyless query routing kernel.
 
-#[allow(unused_imports)]
 use super::*;
 
 const N_BLOCKS: usize = 1600;

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the whole window recorder with a fake WindowOps and weights: the planned launch order for every window
+//! size and group, with submodules for the fused GR down, QSA prelude, head chain and combine switches.
 
 use super::super::kernels::{LayoutMap, test_geometry};
 use super::super::moe::MoeLayerAddrs;
@@ -339,13 +340,8 @@ fn names(log: &[String]) -> Vec<&str> {
     log.iter().map(String::as_str).collect()
 }
 
-#[path = "tests/combine_head_switches.rs"]
 mod combine_head_switches;
-#[path = "tests/every_window_size_and_group.rs"]
 mod every_window_size_and_group;
-#[path = "tests/fused_gr_down.rs"]
 mod fused_gr_down;
-#[path = "tests/fused_qsa_prelude.rs"]
 mod fused_qsa_prelude;
-#[path = "tests/head_chain_batch.rs"]
 mod head_chain_batch;

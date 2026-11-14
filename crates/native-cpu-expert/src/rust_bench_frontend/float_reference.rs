@@ -1,5 +1,5 @@
-//! Functions: `float_reference`, `reference_shapes_ok`, `swiglu_hidden`, `project_down` and 21 more. Defines `Fail`.
-//! Split out of `rust_bench_frontend` to keep its files under the line limit.
+//! Reference and parity checks of the expert benchmark: an f64 float reference of one expert, the CPU-vs-GPU checks
+//! of a blob (dequantizers, old kernels, embedding rows), plus the Q5_1 stored-sum case and the BF16 gather case.
 
 use super::{
     CString, Error, FF, H, Kind, NT, NativeFormat, ParityGpu, Q81Owner, Result, bench, bits, cpu, cpu_blob, name,

@@ -1,5 +1,5 @@
-//! Functions: `s_gemv_slots`, `head_slots`.
-//! Split out of `closed_kernels` to keep its files under the line limit.
+//! Builds the ordered kernel-argument slots of a planned S-form GEMV (pointers, sizes, code bias, codebook, shift),
+//! one layout per kernel variant; kept apart so program.rs holds only the catalogue and its admission.
 
 use super::{Kernel, Plan, Role, SForm, Slot};
 

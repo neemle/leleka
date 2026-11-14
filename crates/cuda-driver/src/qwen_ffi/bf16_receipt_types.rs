@@ -1,5 +1,5 @@
-//! Items of the parent module.
-//! BF16_RECEIPT, BF16_ASSETS, PLE_RECEIPT, PLE_ASSETS, PLE_VALUE_FULL_RECEIPT, PLE_VALUE_FULL_ASSET ....
+//! Frozen producer receipts and sealed assets for the BF16 projection, PLE, GR, GDN, MoE and QSA native/select kernels.
+//! Constant tables only: each receipt pins the source, PTX and oracle hashes and records how the kernel was qualified.
 
 use super::{Asset, H, HC, N, Operation, Receipt, gdn_asset, gr_asset, moe_asset, ple_asset};
 

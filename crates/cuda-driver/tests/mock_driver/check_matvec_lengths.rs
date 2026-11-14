@@ -1,7 +1,6 @@
 //! Functions: `check_matvec_lengths`, `check_matvec_bad_length`, `check_matvec_error`, `matvec_poison_refusals` and ...
 //! Split out of `mock_driver` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::*;
 use leleka_cuda_driver::MatvecDims;
 

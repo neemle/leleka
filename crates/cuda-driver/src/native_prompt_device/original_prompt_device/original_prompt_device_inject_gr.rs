@@ -1,7 +1,6 @@
-//! Methods of `OriginalPromptDevice`: `inject_gr`, `inject_gr_fused`, `close`.
-//! Split out of `original_prompt_device` to keep its files under the line limit.
+//! GR injection phase: rechecks the finished block, then writes the GR output back into the residual rows, plain or
+//! fused with the following RMS norm (inject_gr_fused), under the finite guards; also the explicit close.
 
-#[allow(unused_imports)]
 use super::inject_phases::{inject_commands, inject_fused_commands};
 use super::{
     DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceNormedResidual,

@@ -1,5 +1,5 @@
-//! Groups the submodules `verify_bank_and_canonical_gdn_open`, `original_verify_bank`, `physical` and 1 more.
-//! Split out of `original_verify` to keep its files under the line limit.
+//! Parent of the verify bank files: opening the bank and canonical GDN, the bank staging, its physical resources and
+//! the plan and window row accessors, with the imports they share.
 
 use super::{
     ASSET, ASSET_SHA, Arg, CANONICAL_BYTES, Canonical, Cell, Command, Context, DeviceBuffer, DeviceRef, ENTRIES, Error,
@@ -10,29 +10,17 @@ use super::{
 };
 
 mod verify_bank_and_canonical_gdn_open;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::admission;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::admit;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::check_canonical_lengths;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::check_commands;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::command;
-#[allow(unused_imports)]
 pub(crate) use verify_bank_and_canonical_gdn_open::gather_rows_module;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::handle;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::poison;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::sealed_asset;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::share_window_modules;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::transport;
-#[allow(unused_imports)]
 pub(super) use verify_bank_and_canonical_gdn_open::zero;
 mod original_verify_bank;
 mod physical;

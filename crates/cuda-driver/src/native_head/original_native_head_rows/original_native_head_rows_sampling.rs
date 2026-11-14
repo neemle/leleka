@@ -1,5 +1,5 @@
-//! Methods of `OriginalNativeHeadRows`: `sample_commands`, `sample_args`, `history_shared_bytes`, `greedy_sample` an...
-//! Defines `SampleArgs`.
+//! Sampler launches of OriginalNativeHeadRows (greedy, one-block, split and merge kernels) with per-stream scratch
+//! and penalty-history shared memory, plus completed-logits access and the ordered close or leak of the rows.
 
 use super::{
     Arg, Command, DeviceBuffer, Error, NativeHeadSampling, OriginalNativeHeadRows, Result, SamplerParams, SamplerPath,

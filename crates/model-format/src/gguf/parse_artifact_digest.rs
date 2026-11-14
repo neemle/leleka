@@ -1,5 +1,5 @@
-//! Functions: `parse_artifact_digest`, `sha256_pipelined`, `stream_file_span`, `read_file_span_owned` and 8 more.
-//! Split out of `gguf` to keep its files under the line limit.
+//! GGUF file-level reads: parsing the sha256 artifact digest, pipelined whole-file hashing, span streaming into a
+//! sink or owned buffer, the flash-next profile admission, and metadata_entries / tokenizer_metadata / snapshots.
 
 use super::{
     BTreeMap, Cursor, Digest, FLASH_NEXT_PROFILE_KEYS, File, HashSet, MetadataSnapshot, MetadataValue, Path, Read,
@@ -71,7 +71,7 @@ pub(super) fn read_file_span_into(file: &mut File, absolute: u64, bytes: &mut [u
     // cursor alone, and every caller seeks before it reads. `LELEKA_LOAD_READ=legacy` keeps the sequential loop below.
     #[cfg(target_os = "linux")]
     if bytes.len() as u64 >= crate::bulk_read::MIN_PARALLEL_BYTES
-        && crate::settings::var("LELEKA_LOAD_READ").as_deref() != Ok("legacy")
+        && !crate::settings::legacy_sequential_read()
     {
         crate::bulk_read::read_into(file, absolute, bytes, crate::bulk_read::Plan::from_env())?;
         return Ok(());

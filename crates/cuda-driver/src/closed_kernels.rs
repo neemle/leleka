@@ -184,24 +184,13 @@ pub struct SBytes {
 mod tests;
 
 mod program;
-#[allow(unused_imports)]
 pub use program::admit;
-#[allow(unused_imports)]
 pub use program::admit_ptx;
-#[allow(unused_imports)]
 pub use program::conforms;
-#[allow(unused_imports)]
 pub use program::flash_bytes;
-#[allow(unused_imports)]
 pub use program::flash_slots;
-#[allow(unused_imports)]
 pub use program::poison_slots;
-#[allow(unused_imports)]
-use program::s_activation_bytes;
-#[allow(unused_imports)]
 pub use program::s_gemv_entry_index;
-#[allow(unused_imports)]
 pub use program::s_operand_bytes;
 mod s_gemv_slots;
-#[allow(unused_imports)]
 pub use s_gemv_slots::s_gemv_slots;

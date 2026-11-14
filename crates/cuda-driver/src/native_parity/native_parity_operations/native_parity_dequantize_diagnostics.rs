@@ -1,5 +1,5 @@
-//! Methods of `NativeParity`: `dequantize_expert_role`, `read_dequantized`, `embed_expert_gate`, `release_expert` an...
-//! Functions: `check_gate_rows`, `gate_embed_command`, `dequant_commands`, `q5_commands` and 1 more.
+//! Diagnostic operations of the native parity harness: per-role expert dequantisation, gate embedding, the Q5_1 and
+//! BF16 embedding checks, and expert release. They exist to compare device output with the Original, not to serve.
 
 use super::{
     Arg, BenchResult, Command, DeviceBuffer, FF, H, NativeParity, NativeParityExpert, Rc, Temporary, address,

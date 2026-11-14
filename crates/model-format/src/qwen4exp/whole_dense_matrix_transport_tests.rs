@@ -1,5 +1,5 @@
-//! Functions: `two_byte_tensor`, `assert_partial_matrices_are_refused`, `assert_edited_tensor_is_refused`, `assert_p...
-//! Split out of `qwen4exp` to keep its files under the line limit.
+//! Tests that plan_stream_rows admits closed dense matrices (PLE tiles, whole matrices) with exact offsets and
+//! refuses partial, expert-addressed or edited tensors.
 
 use super::*;
 

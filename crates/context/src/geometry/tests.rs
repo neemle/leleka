@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the cell-count geometry: at the trained cell count every value equals its frozen literal, the resident
+//! window follows kv_plan, 512k scales linear sizes by exactly two, and invalid cell counts and boundaries.
 
 use super::*;
 

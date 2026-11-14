@@ -42,6 +42,7 @@ impl NpuPrefill {
 
         // --- experts ---
         let moe = self.experts(ctx, &per_expert, &h2f, span.1)?;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let t5 = Instant::now();
         par::for_chunks(&mut xs[span.0 * e..(span.0 + span.1) * e], e, |t, row| {
             for (x, d) in row.iter_mut().zip(&moe[t * e..(t + 1) * e]) {

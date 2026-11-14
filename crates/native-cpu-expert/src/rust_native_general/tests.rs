@@ -1,4 +1,5 @@
-//! Unit tests of `rust_native_general`.
+//! Pins the multi-token gate/up kernel choice (gu_multi_route follows native_expert.cpp) and that IQ4_XS gate/up on
+//! the AVX2 tree matches the multi-token kernel row by row, re-running itself under forced AVX2 on AVX-512 CPUs.
 
 use super::super::rust_simd::{Dispatch, avx2_ok, avx512_ok};
 use super::*;

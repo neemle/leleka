@@ -1,5 +1,5 @@
-//! Functions: `f32_bytes`, `download`, `failure`, `release_all` and 1 more.
-//! Split out of `kar_decode_levels_gpu` to keep its files under the line limit.
+//! Small host helpers of the KAR GPU owner: f32 to little-endian bytes, device download, finite-only f32 parse,
+//! joint release of buffers, and folding a primary failure with the context restore into one KarDecodeError.
 
 use super::{DeviceBuffer, DriverResult, Error, KarDecodeError, Result, combine};
 

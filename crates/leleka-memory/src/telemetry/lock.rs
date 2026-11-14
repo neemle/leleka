@@ -1,5 +1,5 @@
-//! Methods of `State`: `fold_prefill`, `fold_decode`.
-//! Functions: `lock`, `with_state`, `published_telemetry`, `set_settings` and 20 more.
+//! Recording side of telemetry: the global state and published document behind locks, entry points the engine calls
+//! as a request starts, delivers tokens, finishes or hits the NaN guard, and the /proc CPU readers and rate helpers.
 
 use super::{
     Clock, CpuReading, Duration, EMA_ALPHA, Instant, LastRequest, Mutex, MutexGuard, PUBLISHED, Phase, ProcSource,
@@ -244,7 +244,7 @@ pub fn parse_stat_cpu(text: &str) -> Option<(u64, u64)> {
     Some((total.saturating_sub(idle), total))
 }
 
-pub fn read_cpu(src: &dyn ProcSource) -> Option<CpuReading> {
+pub fn read_cpu(src: &(impl ProcSource + ?Sized)) -> Option<CpuReading> {
     let process_ticks = parse_self_stat_ticks(&src.read("/proc/self/stat").ok()?)?;
     let (system_busy, system_total) = parse_stat_cpu(&src.read("/proc/stat").ok()?)?;
     Some(CpuReading { process_ticks, system_busy, system_total })

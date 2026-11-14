@@ -1,5 +1,5 @@
-//! Methods of `OriginalCachePrefix`: `completed_slot_span`.
-//! Methods of `Context`: `original_expert_cache_uniform`, `original_expert_cache_sized`.
+//! Cache prefix view: finding the completed (Filled) slot span of one layer/expert, and the Context constructors that
+//! open an expert cache with uniform slots or with per-slot sizes.
 
 use super::{Context, OriginalCachePrefix, OriginalExpertCache, OriginalExpertSlots, Result, State};
 

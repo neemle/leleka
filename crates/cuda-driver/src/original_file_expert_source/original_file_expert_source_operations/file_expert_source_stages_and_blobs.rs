@@ -1,5 +1,5 @@
-//! Methods of `OriginalFileExpertSource`: `plan`, `claim_stage`, `stage_victim`, `grow_stage` and 13 more.
-//! Functions: `omit_table`.
+//! File expert source stages and blobs: the layout plan, an LRU of staged experts, and blob reads from arena,
+//! exchange, stage or the file itself (blob, copy_blob, warm, prefetch), with read counters.
 
 use super::{
     EXPERTS, Error, Instant, LAYERS, N, NONE, OriginalFileExpertSource, OriginalFileSourceBlob, Result, Stage, abi,

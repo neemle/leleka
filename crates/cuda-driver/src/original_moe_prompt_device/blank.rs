@@ -1,5 +1,5 @@
-//! Methods of `Context`: `original_moe_prompt_device`. Functions: `blank`, `kernel`, `gemm`, `phase` and 2 more.
-//! Split out of `original_moe_prompt_device` to keep its files under the line limit.
+//! Shared builders of the MoE prompt device: zeroed host buffers, kernel and GEMM command constructors, span
+//! lookups for phase and common prompt-row roles, the dequant kernel index per GDN format, and the Context entry point.
 
 use super::{
     A, BufferHandle, Command, Context, Error, GdnNativeFormat, GemmOperands, GemmSize, KernelArguments,

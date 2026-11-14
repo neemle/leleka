@@ -50,37 +50,30 @@ pub struct QsaPromptSelection<'lease, 'ctx> {
 }
 
 mod index_rows;
-#[allow(unused_imports)]
 use index_rows::SelectRequest;
 pub(crate) use index_rows::{ArenaRows, IndexProgramSpans};
 pub use index_rows::{QsaChunkRows, QsaIndexPrior};
 
-#[path = "qsa_prompt_device_index.rs"]
 mod device_index;
 
-#[path = "qsa_prompt_device.rs"]
 mod prompt_device;
 pub(crate) use prompt_device::kv_stage_spans_of;
 pub use prompt_device::{
     OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights, QsaChunkPrior, QsaKvAppendTarget,
 };
 
-#[path = "qsa_resident_index.rs"]
 mod resident_index;
 pub use resident_index::{
     OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, ResidentContinuation,
 };
-#[path = "qsa_resident_index_program.rs"]
 mod resident_program;
 
-#[path = "qsa_resident_transfer.rs"]
 #[allow(unsafe_code)]
 pub(crate) mod resident_transfer;
 
 pub use prompt_device::{
     OriginalQsaResidentAppendTarget, OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection,
 };
-#[path = "qsa_resident_scalar_index.rs"]
 mod resident_scalar_index;
 pub use resident_scalar_index::{OriginalQsaResidentScalarIndex, OriginalQsaResidentScalarSelection, ScalarStepRows};
 
@@ -88,11 +81,8 @@ pub use resident_scalar_index::{OriginalQsaResidentScalarIndex, OriginalQsaResid
 pub use resident_index::verification_commit::{OriginalQsaOwners, OriginalVerifyQsaJournal, OriginalVerifyRope};
 
 mod max_blocks;
-#[allow(unused_imports)]
 use max_blocks::encode;
-#[allow(unused_imports)]
 use max_blocks::max_blocks;
-#[allow(unused_imports)]
 use max_blocks::sizes;
 mod append_select;
 mod index_run;

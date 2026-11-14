@@ -93,7 +93,7 @@ impl Parsed {
                 .map_or(0x5EED, |d| d.as_nanos() as u64),
             speculate: false,
             cache_slots: 1,
-            openvino_root: std::env::var_os("LELEKA_OPENVINO_ROOT").map(PathBuf::from),
+            openvino_root: leleka_gpu_npu_worker::settings::openvino_root(),
             service: None,
             device: "NPU".to_owned(),
             gpu_min_tokens: DEFAULT_GPU_MIN_TOKENS,

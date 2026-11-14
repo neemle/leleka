@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the GR window planner: launch words, variant choice from card limits, fused and tiled down kernels,
+//! head chain and head mix, against a fake arena layout; submodules hold the per-kernel cases.
 
 use super::super::kernels::{LayoutMap, test_geometry};
 use super::*;
@@ -58,13 +59,8 @@ fn ple_addrs(key: PleKey) -> PleAddrs {
     }
 }
 
-#[path = "tests/fused_down_launches.rs"]
 mod fused_down_launches;
-#[path = "tests/head_chain_launches.rs"]
 mod head_chain_launches;
-#[path = "tests/head_mix_is_the_native.rs"]
 mod head_mix_is_the_native;
-#[path = "tests/head_mix_multi.rs"]
 mod head_mix_multi;
-#[path = "tests/tiled_down_projection_covers.rs"]
 mod tiled_down_projection_covers;

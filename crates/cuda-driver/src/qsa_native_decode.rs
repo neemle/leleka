@@ -365,6 +365,5 @@ fn load_decode_module(c: &Context<'_>) -> Result<Module> {
     }
 }
 
-#[path = "qsa_resident_decode.rs"]
 mod resident_decode;
 pub use resident_decode::OriginalQsaResidentDecodeCompletion;

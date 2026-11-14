@@ -1,5 +1,5 @@
-//! Methods of `OriginalStagerOptions`: `from_environment`, `dimensions`.
-//! Methods of `OriginalStagerJob`: `new`, `layer`, `expert`.
+//! Stager configuration and its source: ring/thread sizing from STRATA_STAGER_* settings, the job type naming one
+//! layer and expert, and how a bank or file source validates itself and turns a job into a raw copy job.
 
 use super::{
     Error, FileSource, LayerRole, OriginalStagerJob, OriginalStagerOptions, ResidentExpertBankLease,

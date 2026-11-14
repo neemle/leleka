@@ -1,6 +1,5 @@
 //! The expert matrix product and the weighted combine of expert outputs.
 
-#[allow(unused_imports)]
 use super::recorder_core::product_dims;
 use super::{
     Buf, CombineBufs, GpuActivations, GpuError, GpuMatrix, MoePlan, Operands, ProductOutput, Quad, Recorder,

@@ -1,5 +1,5 @@
-//! Methods of `Case`: `new`, `gate_up`, `down`.
-//! Functions: `quantize_acts`, `cpu_blob`, `iq_gate_up`, `time_ggml_gu` and 15 more. Defines `Fail`, `Case`, `KqCase`.
+//! CPU side of the expert benchmark on one blob: quantizes the activations, runs gate/up and down, and checks the
+//! native kernels against the ggml reference for width invariance and K-quant/IQ routes, timing both for the report.
 
 use super::{
     FF, H, Instant, Kind, NT, NativeActivation, NativeFormat, bench, bits, c_int, cpu, dot, elapsed, ggml_rows,

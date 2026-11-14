@@ -1,5 +1,5 @@
-//! Methods of `SharedArenaHeader`: `new`, `describes`, `encode`, `decode`.
-//! Methods of `LoadStats`: `gib_per_second`, `read_gib_per_second`.
+//! FNV-1a hash, the shared arena file header and its create-or-reuse admission, the pin-registration plan (env
+//! cap, uniform slices, sliced registration notes, lock switch) and LoadStats throughput accessors.
 
 use std::fmt::Write as _;
 use super::{

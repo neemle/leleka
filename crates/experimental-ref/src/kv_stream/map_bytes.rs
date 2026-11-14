@@ -1,5 +1,5 @@
-//! Functions: `map_bytes`, `kv_plan`, `align16`, `qsa_state_bytes` and 2 more. Defines `StateCells`.
-//! Split out of `kv_stream` to keep its files under the line limit.
+//! KV streaming planner arithmetic: size of the residency map, the kv_plan mode choice (resident, ring, streamed),
+//! QSA state and host-copy byte sizes, and the guards of a resolve call.
 
 use super::{
     CTL_INTS, KV_RESIDENT_MIN, KvFormat, KvPlan, PlanSwitches, QsaShapes, RT, STEP_BYTES, StreamError, StreamFormat,

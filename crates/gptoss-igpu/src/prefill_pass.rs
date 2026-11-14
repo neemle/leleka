@@ -28,11 +28,12 @@ impl GpuPrefill {
     pub fn prefill_part(
         &mut self,
         job: PrefillJob,
-        mut progress: &mut dyn FnMut(f64) -> bool,
+        mut progress: &mut (impl FnMut(f64) -> bool + ?Sized),
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let PrefillJob { model, cache, span, all_hidden } = job;
         let PrefillSpan { tokens, pos0 } = span;
         Self::check(model)?;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         self.timings = Timings {
             tokens: tokens.len(),

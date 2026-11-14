@@ -13,7 +13,6 @@ use super::full_s2_bank_extent::{platform_context, synthetic_buffer};
 use super::{
     Asset, Cache, Cell, Error, Mock, Operation, Rc, arguments, error, execute, nested, qwen_ffi, ready, unload,
 };
-use crate::{QsaIndexAppendSource, QsaPackedKv, QsaPooledImage};
 
 #[test]
 fn qsa_new_slots_keep_atomic_lookup_and_uncertain_completion_owners() {

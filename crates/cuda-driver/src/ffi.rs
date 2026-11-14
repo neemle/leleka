@@ -8,7 +8,6 @@
 //! a fixed export ABI from the newer alias.
 
 use crate::{DenseFormat, Error, FixedOperation, ProjectionKind, Result, RoutedFormat};
-#[path = "mmq_original_enqueue_ffi.rs"]
 pub(crate) mod original_enqueue;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,7 +93,6 @@ pub(crate) struct Q5ProjectionArguments {
     storage: std::ptr::NonNull<Q5ProjectionStorage>,
 }
 
-#[path = "mmq_ffi.rs"]
 mod mmq_abi;
 pub(crate) use mmq_abi::{
     Iq3NativeIntegerArguments, MmqArguments, MmqFixupArguments, MmqGatherShape, MmqGroupBuffers, MmqGroupRouting,
@@ -103,7 +101,6 @@ pub(crate) use mmq_abi::{
 
 // Closed kernel-parameter storage of the Strata-prefill GDN / native dequant modules.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
-#[path = "gdn_native_batch_abi.rs"]
 mod gdn_native_abi;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub(crate) use gdn_native_abi::{GdnPrefillArguments, KernelArg};
@@ -143,29 +140,22 @@ struct HeadGreedyStorage {
 pub(crate) struct HeadGreedyArguments(std::ptr::NonNull<HeadGreedyStorage>);
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "original_expert_stager_ffi.rs"]
 pub(crate) mod original_stager;
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "original_file_expert_source_ffi.rs"]
 pub(crate) mod original_file_source;
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[path = "deferred_status_ffi.rs"]
 pub(crate) mod deferred_status;
 
 mod context_handle;
-#[allow(unused_imports)]
 pub(crate) use context_handle::projection_available;
-#[allow(unused_imports)]
 use context_handle::projection_entry;
-#[allow(unused_imports)]
 use context_handle::projection_ptx;
 #[cfg(any(
     test,
     all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")
 ))]
-#[allow(unused_imports)]
 use context_handle::validate_projection_ptx;
 mod api;
 mod function_handle;

@@ -1,9 +1,9 @@
-//! Functions: `prepare_gr_read_set`, `load_gr_missing`, `load_gr_entry`, `unload_gr_pending` and 12 more.
-//! Split out of `qwen_dispatch` to keep its files under the line limit.
+//! Kernel-set preparation and operand checks of the GR read path.
+//! Loads the six fixed GR read kernels all-or-nothing (published only after every entry resolves), unloads the cache,
+//! and validates operand ranges, launch geometry and output aliasing of a Qwen operation.
 
 use super::{Backend, Cache, Error, OPERATIONS, Operation, Result, combine, ffi, qwen_ffi, restore};
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
 use super::{Asset, Cell, Context, FixedKernel};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]

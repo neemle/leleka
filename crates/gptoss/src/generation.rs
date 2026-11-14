@@ -16,6 +16,7 @@ impl Model {
         let Some(last) = xs.last().filter(|_| want_logits) else {
             return Ok(None);
         };
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = std::time::Instant::now();
         let next = self.next_from_hidden(state, last)?;
         state.profile.lm_head += started.elapsed();

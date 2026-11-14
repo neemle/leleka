@@ -1,5 +1,4 @@
-//! Groups the submodules `original_native_head_rows_greedy_submit`, `original_native_head_rows_sampling`.
-//! Split out of `native_head` to keep its files under the line limit.
+//! Root of OriginalNativeHeadRows: declares the greedy/submit and sampling submodules and holds their shared imports.
 
 use super::{
     Arg, Cell, Command, Context, DeviceBuffer, Error, HeadOwned, MappedAllocation, NativeHeadFlight,

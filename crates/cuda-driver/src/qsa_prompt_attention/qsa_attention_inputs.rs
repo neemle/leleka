@@ -1,5 +1,5 @@
-//! Methods of `QsaAttentionInputs`: `new`.
-//! Methods of `Context`: `qsa_prompt_attention`, `qsa_prompt_attention_for_capacity`.
+//! Validated inputs of QSA prompt attention (Q, selected IDs and steps buffers with exact sizes for t rows) and the
+//! Context constructors of QsaPromptAttention.
 
 use super::{Context, DeviceBuffer, Error, QsaAttentionInputs, QsaPromptAttention, Result, checked};
 

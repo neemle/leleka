@@ -1,5 +1,5 @@
-//! Methods of `GgufSourceFence`: `validate_tensor`, `stream_tensor`, `read_tensor_owned`, `finish`.
-//! Methods of `VerifiedGgufFile`: `validate_empty_tensor_source`, `validate_empty_tensor_span`, `begin_source_fence`.
+//! Element width of GGUF array types, and the source fence: a guard over one verified file that validates empty-tensor
+//! spans, streams or reads tensors with the original size checks, and finishes with a last size check.
 
 use super::{GgufSourceFence, Result, VerifiedGgufFile};
 

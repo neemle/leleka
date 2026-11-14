@@ -1,6 +1,5 @@
 //! Running the decoder under test and the argmax of reference logits.
 
-#[allow(unused_imports)]
 use super::*;
 
 // ------------------------------------------------------------------------------------ tests ----

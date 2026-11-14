@@ -1,5 +1,5 @@
-//! Methods of `PoolPresence`: `int8`, `fp16`, `hybrid_k8v4`, `q4`. `impl Shapes`.
-//! Functions: `align_up`, `smem_bytes`, `smem2_bytes`, `pools_admitted` and 9 more.
+//! Kernel selection of the QSA prompt attention: which K/V pools are present, admission of pools and shapes,
+//! the port of the original decision tree for CUDA, shared-memory sizes, launch slicing and an FP64 reference.
 
 use super::{
     CH, CH2, CStr, DEFAULT_SHARED_LIMIT, DeviceCaps, ENTRY_FP16, ENTRY_K8V4, ENTRY_V1_INT8, ENTRY_V2_INT8, G, HD,
@@ -69,12 +69,6 @@ impl SelectSwitches {
     /// Literal `getenv` reading: `STRATA_QSA_WARP` equal to "1" or "attn"; `STRATA_PROMPT_ATTN_V1` merely present.
     pub fn from_values(qsa_warp: Option<&str>, prompt_attn_v1: Option<&str>) -> Self {
         Self { qsa_warp_arm: matches!(qsa_warp, Some("1") | Some("attn")), prompt_attn_v1: prompt_attn_v1.is_some() }
-    }
-    pub fn from_environment() -> Self {
-        Self::from_values(
-            crate::settings::var("STRATA_QSA_WARP").ok().as_deref(),
-            crate::settings::var("STRATA_PROMPT_ATTN_V1").ok().as_deref(),
-        )
     }
 }
 impl PromptAttnKernel {

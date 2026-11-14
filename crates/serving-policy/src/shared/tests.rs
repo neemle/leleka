@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of shared defaults: unknown and empty keys, normalisation like the Original, config range checks, the
+//! precedence request over shared over config, llama-server names in props, aliases, and Python repr of values.
 
 use super::*;
 use serde_json::json;

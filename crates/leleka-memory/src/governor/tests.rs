@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests of the governor over a fake host: admission, shedding order, hard-floor refusal and recovery, counters and
+//! report JSON, validated env overrides, a dead sampler not leaving the gate closed, and the sampler thread.
 
 use super::*;
 use crate::host::FakeProc;

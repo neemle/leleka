@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Tests that pin the expert stager's stop fence: after stop returns, no worker may still be claiming a job that
+//! would copy from a released source (helpers run the real claim prologue against a shared state and flag late claims).
 
 use super::*;
 

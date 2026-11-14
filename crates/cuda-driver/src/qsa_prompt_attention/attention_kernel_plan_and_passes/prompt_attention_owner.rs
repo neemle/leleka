@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptAttention`: `new`, `new_capacity`, `with_module`, `allocate_buffers` and 13 more.
-//! Split out of `attention_kernel_plan_and_passes` to keep its files under the line limit.
+//! The QsaPromptAttention owner: allocation of its output bank and status word under the memory budget, module loading,
+//! state accessors and the public attend entries that select the attention kernel for the device.
 
 use super::{
     Arguments, Context, DeviceBuffer, DeviceCaps, Error, KernelEntry, LaunchGeometry, Module, NativeBatchWorkspace,

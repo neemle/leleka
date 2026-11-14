@@ -1,5 +1,5 @@
-//! Functions: `mock_asset`, `q6_batch_preview_ptx`, `gr_batch_preview_ptx`.
-//! Split out of `qwen_ffi` to keep its files under the line limit.
+//! Test-only mock asset for CPU-side dispatch tests (never reaches CUDA) and the pinned PTX of the Q6/GR previews.
+//! The preview entry points check the PTX digest and are kept out of the production asset map.
 
 use super::{Error, Result, inspect_ptx};
 #[cfg(test)]

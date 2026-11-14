@@ -232,7 +232,6 @@ pub struct RoutedMoeSourceScope<'source> {
     resident_experts: Option<&'source expert_source_bank::ResidentExpertBank>,
 }
 
-#[path = "qwen4exp_expert_source_bank.rs"]
 mod expert_source_bank;
 pub use expert_source_bank::{
     ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan, ResidentExpertSourceError,
@@ -244,31 +243,19 @@ pub(crate) use expert_source_bank::test_resident_source_memory_admission;
 
 pub use expert_source_bank::ProvisionalExpertSource;
 
-#[path = "qwen4exp_file_expert_source.rs"]
 mod file_expert_source;
 pub use file_expert_source::{FileExpertExtent, FileExpertSourceLease};
 
 mod binding_topology;
-#[allow(unused_imports)]
-pub use binding_topology::*;
 mod qwen4_exp_artifact;
-#[allow(unused_imports)]
-pub use qwen4_exp_artifact::*;
 mod validate_owner_index_split;
-#[allow(unused_imports)]
 pub use validate_owner_index_split::*;
 mod validate_logical_views;
-#[allow(unused_imports)]
 pub use validate_logical_views::*;
 mod expected_inventory;
-#[allow(unused_imports)]
 pub use expected_inventory::*;
 mod validate_role_inventory;
-#[allow(unused_imports)]
 pub use validate_role_inventory::*;
 mod plan_stream_rows;
-#[allow(unused_imports)]
 pub use plan_stream_rows::*;
 mod routed_moe_source_opening;
-#[allow(unused_imports)]
-pub use routed_moe_source_opening::*;

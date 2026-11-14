@@ -139,8 +139,6 @@ pub struct StreamMap {
 mod tests;
 
 mod map_bytes;
-#[allow(unused_imports)]
 pub use map_bytes::*;
 mod residency_map;
-#[allow(unused_imports)]
 pub use residency_map::*;

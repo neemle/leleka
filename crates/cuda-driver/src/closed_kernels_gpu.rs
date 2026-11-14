@@ -104,6 +104,5 @@ struct Launch {
 }
 
 mod failure;
-#[allow(unused_imports)]
 use failure::failure;
 mod closed_kernels;

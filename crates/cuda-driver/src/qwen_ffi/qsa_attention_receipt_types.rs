@@ -1,5 +1,5 @@
-//! Items of the parent module.
-//! QSA_ATTENTION_RECEIPT, QSA_GATE_RECEIPT, QSA_ASSETS, KAR_PLE_RECEIPT, KAR_PLE_ASSETS, MTP_INPUT_RECEIPT ....
+//! Frozen receipts and sealed assets for the QSA attention and gate kernels, KAR PLE, and the MTP kernels.
+//! Constant tables only: each receipt pins source, PTX and oracle hashes and records how the kernel was qualified.
 
 use super::{Asset, H, HC, N, Operation, Receipt, qsa_asset};
 

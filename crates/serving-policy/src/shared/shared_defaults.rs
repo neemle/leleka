@@ -1,5 +1,5 @@
-//! Methods of `SharedDefaults`: `is_empty`, `to_json`, `sampling`.
-//! Functions: `float_value`, `py_repr`, `push_escaped`, `py_str_repr` and 10 more.
+//! Validation and JSON form of the server-wide shared defaults (POST /settings): clean_shared_defaults with the
+//! Original error texts, SharedDefaults JSON and sampling conversion, and Python repr helpers for those messages.
 
 use super::{Map, Number, RequestSampling, SharedDefaults, Value, py_float_repr};
 

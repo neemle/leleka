@@ -81,11 +81,7 @@ pub(crate) struct KernelModule {
     unload: Destroy,
 }
 
-#[path = "driver_backed/library.rs"]
 mod library;
-#[allow(unused_imports)]
 use library::check;
-#[path = "driver_backed/blas.rs"]
 mod blas;
-#[path = "driver_backed/kernel_module_launch_and_close.rs"]
 mod kernel_module_launch_and_close;

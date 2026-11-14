@@ -68,14 +68,11 @@ enum Command {
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
-#[path = "routed_resident_queue_gpu.rs"]
 mod gpu;
 
 mod compose_phases;
 mod routed_resident_completion;
 mod routed_resident_queue_drop;
 mod routed_resident_queue_operations;
-#[allow(unused_imports)]
 use routed_resident_queue_drop::gu_operation;
-#[allow(unused_imports)]
 use routed_resident_queue_drop::scan;

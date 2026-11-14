@@ -1,5 +1,5 @@
-//! Methods of `QsaPromptAttentionCompletion`: `rows`, `with_output`, `into_values`.
-//! Implements `Drop for QsaPromptAttention`. Functions: `guard_grid`.
+//! Result side of QSA prompt attention: the completion view of the output bank (rows, borrowed output, host copy
+//! of the values), the Drop of the owner and the launch grid of the guard kernels.
 
 use super::{DeviceBuffer, Error, QsaPromptAttention, QsaPromptAttentionCompletion, Result};
 

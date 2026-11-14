@@ -106,7 +106,6 @@ macro_rules! symbol {
 include!("../kar_decode_levels_ffi.rs");
 
 mod library_drop;
-#[allow(unused_imports)]
 use library_drop::check;
 mod api;
 mod device_context_memory_copies;

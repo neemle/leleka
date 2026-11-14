@@ -10,9 +10,7 @@ use std::{
     ffi::{CString, c_char, c_int, c_void},
     time::Instant,
 };
-#[path = "rust_bench_gpu.rs"]
 pub mod gpu;
-#[path = "rust_bench_model.rs"]
 mod model;
 use gpu::ParityGpu;
 unsafe extern "C" {
@@ -85,48 +83,25 @@ const USAGE: &str = concat!(
 );
 
 mod numerical;
-#[allow(unused_imports)]
 use numerical::bits;
-#[allow(unused_imports)]
 use numerical::dot;
-#[allow(unused_imports)]
 use numerical::elapsed;
-#[allow(unused_imports)]
 use numerical::ggml_rows;
-#[allow(unused_imports)]
 use numerical::iq4nl_hq;
-#[allow(unused_imports)]
 use numerical::name;
-#[allow(unused_imports)]
 use numerical::native_fmt;
-#[allow(unused_imports)]
 use numerical::numerical;
-#[allow(unused_imports)]
 use numerical::outputs;
-#[allow(unused_imports)]
 use numerical::refs;
-#[allow(unused_imports)]
 use numerical::rel;
-#[allow(unused_imports)]
 use numerical::type_of;
-#[allow(unused_imports)]
 use numerical::zeros;
 mod cpu_blob;
-#[allow(unused_imports)]
 use cpu_blob::cpu_blob;
 mod float_reference;
-#[allow(unused_imports)]
 use float_reference::check_bf16;
-#[allow(unused_imports)]
 use float_reference::check_blob;
-#[allow(unused_imports)]
 use float_reference::check_q5_one;
-#[allow(unused_imports)]
-use float_reference::float_reference;
 mod parity_run;
-#[allow(unused_imports)]
 pub use parity_run::run;
-#[allow(unused_imports)]
-use parity_run::run_modes;
-#[allow(unused_imports)]
 pub use parity_run::unbound_main;
