@@ -5,7 +5,7 @@
 use super::{
     ChatInput, Effort, Json, Message, Part, Plain, Role, chat_tool, pinned, render_native,
 };
-use crate::env_settings::{keep_empty_turns, reference_render};
+use super::env_settings::{keep_empty_turns, reference_render};
 
 /// The typed counterpart of [`without_empty_assistant_turns`].
 pub(super) fn without_empty_turns<'a>(messages: &[Message<'a>]) -> Vec<Message<'a>> {

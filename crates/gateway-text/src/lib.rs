@@ -4,7 +4,6 @@
 //! through `#[path]`. They need only `minijinja`, `serde`, `serde_json`, `sha2`, `regex` and `hex`, so they are a leaf
 //! crate that both hosts use.
 
-mod env_settings;
 pub mod prompt;
 pub mod response_tools;
 pub mod tool_output;
