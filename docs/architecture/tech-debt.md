@@ -55,7 +55,7 @@ What the pass did, by `scripts/dev/explicit_imports.py` (with `scripts/dev/rust_
 | Crate | "Moved out" headers | `#[allow(unused_imports)] use super::*;` files | What stays a glob |
 |---|---|---|---|
 | `cuda-driver` | 471 -> 0 | 564 -> 564 | all: the compile-and-prune loop reached a state it could not close (glob sources the tool cannot trace, `macro_rules!` and item-defining macro calls, 172 files under cfg-gated names, 17 under platform cfg); two attempts with the failing top-level modules excluded were interrupted by the laptop GPU stretch, so the crate got the doc headers only |
-| `engine-qwen35-cuda` | 343 -> 0 | 407 -> 236 | 127 platform cfg, 105 under cfg-gated names; `open_parts.rs` stays a glob on purpose (it is at the 400-line limit and the explicit list would put it over) |
+| `engine-qwen35-cuda` | 343 -> 0 | 407 -> 236 | 127 platform cfg, 105 under cfg-gated names; `open_phase_steps.rs` (was `open_parts.rs`) stays a glob on purpose (it is at the 400-line limit and the explicit list would put it over) |
 | `strata-control` | 66 -> 0 | 113 -> 22 | 5 platform cfg, 17 under cfg-gated names (the `responses` and `messages` trees) |
 | `leleka-model-format` | 54 -> 0 | 77 -> 10 | platform cfg (`bulk_read`, `gguf_resident`, `kar`) |
 | `leleka-native-cpu-expert` | 58 -> 0 | 62 -> 34 | 10 behind an `extern "C"` glob chain, the rest macro-defined names |
@@ -529,7 +529,7 @@ was kept on purpose. What it did not do:
 | Left | Why | Removes it |
 |---|---|---|
 | `HarmonyDecoder` writes Qwen-style markup that the shared cut and parse read | reading the channels directly changes a `</think>` inside the analysis text and the calls-without-tools quirk; both are pinned by the golden | an owner decision, then one `Bytes` arm that emits events |
-| `intake/parts.rs` `render_prompt` still matches `Family`; `qwen()` for pictures, the reasoning budget and the runtime backend | input side of the codec | a prompt-rendering port |
+| `intake/intake_stages.rs` `render_prompt` still matches `Family`; `qwen()` for pictures, the reasoning budget and the runtime backend | input side of the codec | a prompt-rendering port |
 | `GptOssCodec` lives in `strata-control` | it holds the BPE loaded from a GGUF file (`std::fs`), which the pure domain may not read | none needed; the decoder it hands out is in the domain |
 
 ## strata-control `responses/` (STRA-338 S6, rest)

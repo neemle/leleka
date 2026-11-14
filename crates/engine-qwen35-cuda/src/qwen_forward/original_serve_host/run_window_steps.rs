@@ -1,6 +1,5 @@
-//! Steps of `NativeServeHost::run_window` for the Original host, moved out of it by STRA-338 (size): each helper does
-//! one step
-//! of the window in the order `run_window` ran it.
+//! The steps of `NativeServeHost::run_window` for the Original host: pool group, sampling and verification, window
+//! report and PLE rows, in the order a window runs them. Separate so `run_window` stays a short sequence of steps.
 
 use super::super::original_serve_pool::window_trace;
 use super::super::output_native::{HeadSamplerChoice, SamplingWindow};

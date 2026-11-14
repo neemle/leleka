@@ -1,6 +1,5 @@
-//! Steps of `CpuExpertPool::run_direct`, moved out of it by STRA-338 (size): each helper does one step of the group in
-//! the
-//! order `run_direct` ran it.
+//! The steps of `CpuExpertPool::run_direct`: plan the expert ids, prefetch, borrow the experts, compute the chunks into
+//! the sink. Separate from the pool so that one group's life from plan to sink reads in one place.
 
 use super::{
     BorrowedExpert, BorrowedGroup, DirectCpuPool, DirectTier, DownFormat, Error, ExpertJob, GateUpFormat,

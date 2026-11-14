@@ -8,7 +8,7 @@ pub(crate) async fn run(
     if !listen.ip().is_loopback() {
         return Err("proxy must bind loopback".into());
     }
-    let token = std::env::var(token_env).map_err(|_| "missing node credential")?;
+    let token = super::node_credential(token_env)?;
     let proxy = strata_desktop_core::node_proxy::Proxy::connect(address.parse()?, token).await?;
     let listener = tokio::net::TcpListener::bind(listen).await?;
     axum::serve(listener, proxy.router())

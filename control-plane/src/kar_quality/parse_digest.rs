@@ -3,7 +3,7 @@
 
 use super::{
     File, Path, RecordError, Report, SAMPLE_ELEMENTS, SampleWindow, VerifiedRangeDecoder, Write, derived_mixed, gguf,
-    sample, stream_parts,
+    sample, kar_shard_plan,
 };
 
 pub(super) fn parse_digest(value: &str) -> Result<[u8; 32], String> {
@@ -18,7 +18,7 @@ pub(super) fn parse_digest(value: &str) -> Result<[u8; 32], String> {
 pub(super) struct SourceShards<'a> {
     pub(super) dir: &'a Path,
     pub(super) identity: &'a derived_mixed::ShardedIdentity,
-    pub(super) parts: &'a [Vec<stream_parts::PartIdentity>],
+    pub(super) parts: &'a [Vec<kar_shard_plan::PartIdentity>],
 }
 
 fn sample_all(

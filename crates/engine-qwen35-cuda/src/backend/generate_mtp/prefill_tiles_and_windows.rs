@@ -1,4 +1,5 @@
-//! The prefill tiles and the verified windows of the MTP loop, moved out of `generate_mtp` by STRA-338 (size).
+//! The steps the MTP generate loop repeats: start the decoder, prefill the prompt tile by tile, then run, observe and
+//! commit each verified window. Kept apart from `generate_mtp` so that loop reads as a sequence of these steps.
 
 #[allow(unused_imports)]
 use super::*;

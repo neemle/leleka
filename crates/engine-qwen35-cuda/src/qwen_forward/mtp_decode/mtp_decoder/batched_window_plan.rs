@@ -1,4 +1,5 @@
-//! Plan, context and state of one batched MTP window (STRA-338 size: extract-method only).
+//! The plan, the context and the head of one batched MTP window. Separate from `batched_window`, which runs the
+//! window, so that what a window is made of reads apart from how it runs.
 
 #[allow(unused_imports)]
 use super::*;

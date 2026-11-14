@@ -11,6 +11,7 @@ crate takes minutes per round. Offline refactoring aid (STRA-338 debt (c)); not 
 """
 import collections
 import json
+import os
 import pathlib
 import posixpath
 import re
@@ -20,9 +21,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from rust_modtree import IDENT, OPAQUE, Crate, statements, strip_code  # noqa: E402
+from rust_modtree import IDENT, MIXED_CFG, OPAQUE, Crate, normalize_cfg, statements, strip_code  # noqa: E402
 
-GLOB_RE = re.compile(r"^#\[allow\(unused_imports\)\]\s*\nuse super::\*;[ \t]*\n", re.M)
+GLOB_RE = re.compile(r"^(?:#\[allow\(unused_imports\)\]\s*\n)?use super::\*;[ \t]*\n", re.M)
 USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features of this crate\n#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\(test\)\]\n)?use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
 HEADER_RE = re.compile(r"\A((?://![^\n]*\n)+)")
 PLATFORM_CFG = re.compile(
@@ -268,6 +269,7 @@ class Plan:
         self.skipped = {}
         self._macro_cache = {}
         self.imports = {}  # file -> {name: 'normal' | 'test'}
+        self.cfgs = {}  # file -> {name: cfg attribute text the name is declared under in the parent}
 
     def candidates(self):
         return [f for f, t in self.texts.items() if GLOB_RE.search(t) and self.crate.by_file[f].parent is not None]
@@ -275,7 +277,7 @@ class Plan:
     def skip_reason(self, f):
         mod = self.crate.by_file[f]
         decl = mod.parent.decl_attrs.get(mod.name, "")
-        if PLATFORM_CFG.search(decl) or PLATFORM_CFG.search(self.texts[f]):
+        if PLATFORM_CFG.search(normalize_cfg(decl)) or PLATFORM_CFG.search(normalize_cfg(self.texts[f])):
             return "platform cfg"
         if f.name == "tests.rs" or f.name.endswith("_tests.rs"):
             return "test module"
@@ -296,7 +298,7 @@ class Plan:
         return False
 
     def blocked_reason(self, f):
-        return "cfg-gated names in the parent chain" if f in self.blocked else None
+        return "names under mixed or platform cfg in the parent chain" if f in self.blocked else None
 
     def extra_requirements(self):
         """{module file: names other files import from it by path (`super::X`, `crate::a::X`, `a::X`)}."""
@@ -354,8 +356,11 @@ class Plan:
                 continue
             wanted |= {n for n, (may_be_trait, _) in parent_names.items() if may_be_trait}
             needs[f] = {n for n in wanted if n in parent_names and n not in self._own_names(mod)}
-            if any(parent_names[n][1] for n in needs[f]):
+            conditional = {n: parent_names[n][1] for n in needs[f] if parent_names[n][1]}
+            if any(c == MIXED_CFG or PLATFORM_CFG.search(c) for c in conditional.values()):
                 self.blocked.add(f)
+            elif conditional:
+                self.cfgs[f] = conditional
             needs[f] |= {"@anon:" + p for p in orig.anon_paths(mod.parent, True) if p not in self._own_anon(mod)}
         return needs
 
@@ -378,6 +383,22 @@ class Plan:
             done.append(f)
         return done
 
+    @staticmethod
+    def grouped_use(names, cfgs, cfg_test):
+        """`use super::{..};` statements for `names`, one per cfg attribute the names are declared under."""
+        groups = {}
+        for name in names:
+            groups.setdefault(cfgs.get(name, ""), []).append(name)
+        out = ""
+        for cfg in sorted(groups):
+            statement = pack_use_fixed(groups[cfg], cfg_test)
+            if cfg:
+                # the cfg attributes of the declaration go first; `#[cfg(test)]` (added by pack_use) stays beside them
+                out += cfg + chr(10) + statement
+            else:
+                out += statement
+        return out
+
     def render(self, f):
         text = self.texts[f]
         imports = self.imports.get(f)
@@ -389,12 +410,13 @@ class Plan:
             anon_test = [n for n in test if n.startswith("@anon:")]
             normal = [n for n in normal if not n.startswith("@anon:")]
             test = [n for n in test if not n.startswith("@anon:")]
+            cfgs = self.cfgs.get(f, {})
             block = "".join(f"use {n[6:]} as _;" + chr(10) for n in anon_normal)
             block += "".join("#[cfg(test)]" + chr(10) + f"use {n[6:]} as _;" + chr(10) for n in anon_test)
-            block += (pack_use_fixed(normal) if normal else "") + (pack_use_fixed(test, True) if test else "")
+            block += self.grouped_use(normal, cfgs, False) + self.grouped_use(test, cfgs, True)
             if residual:
                 note = "// used only with some cargo features of this crate" + chr(10)
-                block += note + "#[allow(unused_imports)]" + chr(10) + pack_use_fixed(residual)
+                block += note + "#[allow(unused_imports)]" + chr(10) + self.grouped_use(residual, cfgs, False)
             if getattr(self, "prune", False):
                 matches = list(USE_SUPER_RE.finditer(text))
                 for index in reversed(range(len(matches))):

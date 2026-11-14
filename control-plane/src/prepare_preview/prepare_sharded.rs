@@ -4,7 +4,7 @@
 use super::{
     MAX_SOURCE_BYTES, MAX_TENSORS, Manifest, PartLimits, Path, PreviewSummary, ShardedEncoding, derived_mixed,
     encode_shards, hash_file, kar_writer, nested_tensors, prepare_sharded_streamed_with_policy, require_architecture,
-    require_levels, sharded_provenance_value, staging_dir, stream_parts, write_sibling_provenance,
+    require_levels, sharded_provenance_value, staging_dir, kar_shard_plan, write_sibling_provenance,
 };
 
 pub fn prepare_sharded(
@@ -88,7 +88,7 @@ pub fn prepare_sharded_streamed(
         source_dir,
         destination,
         levels,
-        stream_parts::MAX_PART_ELEMENTS,
+        kar_shard_plan::MAX_PART_ELEMENTS,
     )
 }
 
@@ -99,14 +99,14 @@ pub fn prepare_sharded_streamed_ple(
     levels: u8,
     ple_part_elements: u64,
 ) -> Result<PreviewSummary, String> {
-    stream_parts::validate_ple_limit(ple_part_elements)?;
+    kar_shard_plan::validate_ple_limit(ple_part_elements)?;
     prepare_sharded_streamed_with_policy(
         manifest,
         source_dir,
         destination,
         levels,
         PartLimits {
-            max_part_elements: stream_parts::MAX_PART_ELEMENTS,
+            max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS,
             ple_part_elements: Some(ple_part_elements),
         },
     )

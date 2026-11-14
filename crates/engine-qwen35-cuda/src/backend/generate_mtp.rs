@@ -1,8 +1,8 @@
 //! The MTP speculative generation loop.
 use super::*;
 use crate::qwen_forward::mtp::KnownNext;
-mod tile_parts;
-use tile_parts::{begin_decoder, commit_window, emit_token_text, prefill_tiles, verified_window};
+mod prefill_tiles_and_windows;
+use prefill_tiles_and_windows::{begin_decoder, commit_window, emit_token_text, prefill_tiles, verified_window};
 
 pub(super) fn generate_mtp<C: Clock>(
     run: Generation<'_, '_, '_, C>,

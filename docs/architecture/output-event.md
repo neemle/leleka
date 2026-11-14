@@ -42,7 +42,7 @@ wrote that markup.
 | `responses/create/admit.rs` `check_live_features` | gpt-oss: refuse samplers the worker `GEN` line lacks (a hard-coded field list in `effort.rs`) | `TextCodec::sampling_limit()` returns the set of samplers and the message; `sampler_limit::unsupported_sampler` reads it |
 | `responses/create/admit.rs` `apply_sampling_defaults` | gpt-oss: drop the samplers it lacks (a second hard-coded list) | `sampler_limit::drop_unsupported_samplers` reads the same set |
 | `responses/stream/*.rs`, `create/answer.rs` | `tokenizer.decoder()` bytes, then `</think>` and `<tool_call>` scanning in each loop | `TextCodec::live_decoder` / `at_end_decoder`; the loops read `OutputEvent` |
-| `responses/intake/parts.rs` `render_prompt` | `match family`: ChatML template with control-token marks, or the Harmony renderer | unchanged (input side, see below) |
+| `responses/intake/intake_stages.rs` `render_prompt` | `match family`: ChatML template with control-token marks, or the Harmony renderer | unchanged (input side, see below) |
 | `responses/intake.rs` `expand_images` | needs the Qwen tokenizer (`qwen()`) for pictures | unchanged (input side) |
 | `responses/reasoning.rs` `reasoning_plan` | reasoning budget uses the Qwen tokenizer (`qwen()`) | unchanged (Qwen-only feature) |
 | `serve/engine.rs` | the runtime backend counts with the Qwen tokenizer (`qwen()`) | unchanged (composition) |
@@ -201,7 +201,7 @@ Behaviours kept on purpose (they are in the golden):
   Harmony messages into `</think>` and `<tool_call>` text, and the shared cut and parse read that. Reading the channels directly
   would change two corners that the golden pins: the `</think>` inside the analysis text above, and the call-without-tools quirk. Both
   are behaviour changes, so they are left for a step with an owner decision.
-* **Prompt rendering is still chosen by `Family`** (`intake/parts.rs`), and the picture expansion, the reasoning budget and the
+* **Prompt rendering is still chosen by `Family`** (`intake/intake_stages.rs`), and the picture expansion, the reasoning budget and the
   runtime backend still ask for the Qwen tokenizer (`qwen()`). They are the input side of the codec; they need a prompt-rendering
   port, not an output one.
 * **`GptOssCodec` lives in `strata-control`** because it loads the BPE from a GGUF file; the decoder it hands out is in the domain.

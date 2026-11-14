@@ -1,5 +1,5 @@
-//! Functions: `compose_inner`, `finish_streams`, `project_key_value`, `gate_of` and 7 more. Defines `ConvOperands`.
-//! Split out of `ple_transport` to keep its files under the line limit.
+//! The composition of one PLE row: project key and value, gate, normalise, convolve the history and finish the
+//! residual streams. Separate from `ple_transport`, which holds the transport and its row types.
 
 #[allow(unused_imports)]
 use super::*;

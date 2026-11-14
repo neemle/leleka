@@ -1,5 +1,5 @@
-//! Methods of `BindingIdentity`: `matches`. Methods of `BoundLayer`: `index`, `kind`.
-//! Implements `Display for InputBindingError`, `Error for InputBindingError`.
+//! Methods of `BindingIdentity` and `BoundLayer`, and the `Display` and `Error` impls of `InputBindingError`: what a
+//! binding says about itself and how its failures read.
 
 #[allow(unused_imports)]
 use super::*;

@@ -10,11 +10,11 @@ impl BaseProvenance {
         match (self.schema.as_str(), self.ple_part_elements) {
             ("strata-next/sharded-stream-provenance-v4", None) => true,
             ("strata-next/sharded-stream-provenance-v5", Some(limit)) => {
-                (32..=crate::stream_parts::MAX_PART_ELEMENTS).contains(&limit)
+                (32..=crate::kar_shard_plan::MAX_PART_ELEMENTS).contains(&limit)
                     && self
                         .partitioned_tensors
                         .iter()
-                        .any(|tensor| tensor.parent_name == crate::stream_parts::PLE_TENSOR_NAME)
+                        .any(|tensor| tensor.parent_name == crate::kar_shard_plan::PLE_TENSOR_NAME)
             }
             _ => false,
         }

@@ -1,5 +1,5 @@
-//! Implements `OriginalFirstDraftEngine for OriginalServeEngine`.
-//! Split out of `round_tally` to keep its files under the line limit.
+//! Implements `OriginalFirstDraftEngine` for `OriginalServeEngine`: the first-draft stage of a round (seed, pick and
+//! stage). Separate from `round_tally`, which counts the rounds.
 
 use super::{
     DraftLimits, DraftPick, DraftStage, Error, FirstDraftSeed, FirstStage, OriginalFirstDraftEngine,

@@ -3,7 +3,7 @@
 
 use super::{
     DerivedIdentity, Digest, File, Path, PathBuf, PreviewKind, Read, Sha256, derived_iq3, derived_mixed, fs, iq3_s,
-    kar, kar_codec, read_recorded_provenance, stream_parts,
+    kar, kar_codec, read_recorded_provenance, kar_shard_plan,
 };
 
 fn load_derived_identity(source_path: &Path, kind: PreviewKind) -> Result<DerivedIdentity, String> {
@@ -203,7 +203,7 @@ pub(super) fn sharded_provenance_value(
 }
 
 pub(super) fn partitioned_provenance(
-    parts: &[Vec<stream_parts::PartIdentity>],
+    parts: &[Vec<kar_shard_plan::PartIdentity>],
 ) -> serde_json::Value {
     serde_json::json!(
         parts

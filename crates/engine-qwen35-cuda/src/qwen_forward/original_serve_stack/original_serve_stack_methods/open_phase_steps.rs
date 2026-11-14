@@ -1,6 +1,5 @@
-//! Phases of `OriginalServeStack::open`, moved out of it by STRA-338 (size): each helper runs one step of the startup
-//! in the
-//! order `open` called it, with the same stage marks, notes and error context.
+//! The steps of `OriginalServeStack::open`: check the model shape, resolve the policies, load the weights (KAR,
+//! embedding), in the order `open` runs them. Each step keeps its stage marks, notes and error context.
 
 #[allow(unused_imports)]
 use super::*;

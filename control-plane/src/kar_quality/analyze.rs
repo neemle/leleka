@@ -3,7 +3,7 @@
 
 use super::{
     File, Manifest, Path, Report, SourceShards, VerifiedRangeDecoder, derived_mixed, prepare_preview, previous,
-    sample_records, stream_parts,
+    sample_records, kar_shard_plan,
 };
 
 pub fn analyze(
@@ -19,7 +19,7 @@ pub fn analyze(
     if summary.source_digest != identity.derived_sha256 {
         return Err("KAR source digest changed after verification".into());
     }
-    let parts = stream_parts::plan_shards(&identity, source_dir)?;
+    let parts = kar_shard_plan::plan_shards(&identity, source_dir)?;
     let source = SourceShards {
         dir: source_dir,
         identity: &identity,

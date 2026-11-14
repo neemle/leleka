@@ -1,4 +1,5 @@
-//! The serve step of `OriginalServeStack::decode_phase`, moved out of `decode_parts` by STRA-338 (size).
+//! The step of `OriginalServeStack::decode_phase` that serves one request over the host: run the engine, note the
+//! end of the request and settle the served state. Separate from `decode_phase_steps`, which prepares its inputs.
 
 use super::{
     Clock, Error, NativeServePort, OriginalServeEngine, OriginalServeHost, OriginalServeSettings,

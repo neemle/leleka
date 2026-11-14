@@ -40,7 +40,7 @@ pub(crate) mod mtp_gr;
 
 pub(crate) mod q6_attention_columns;
 
-mod chunk_modules;
+mod chunk_module_owners;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod layer0_mmq_observation;

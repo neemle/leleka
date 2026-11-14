@@ -23,7 +23,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         &self,
         binding: &ModelBinding,
         context: &Context<'_>,
-    ) -> Result<&super::super::super::chunk_modules::ChunkModules<'ctx>> {
+    ) -> Result<&super::super::super::chunk_module_owners::ChunkModules<'ctx>> {
         self.retained_context(binding, context)?;
         self.modules.as_ref().ok_or(Error::IdentityMismatch)
     }

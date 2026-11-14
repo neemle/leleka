@@ -21,7 +21,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let slabs = SlabAllocator::new(context, dense_slab_policy()).map_err(driver_error)?;
         let mut result = Self::unloaded(binding, context, slabs);
         result.modules =
-            Some(super::super::super::chunk_modules::ChunkModules::new(context, result.mirror_failed.clone()));
+            Some(super::super::super::chunk_module_owners::ChunkModules::new(context, result.mirror_failed.clone()));
         match result.load_eager(binding, selected, n) {
             Ok(()) => Ok(result),
             Err(primary) => {

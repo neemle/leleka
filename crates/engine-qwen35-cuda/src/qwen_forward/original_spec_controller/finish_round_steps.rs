@@ -1,6 +1,5 @@
-//! Phases of `OriginalSpecController::finish_round`, moved out of it by STRA-338 (size): each helper does one step of
-//! the
-//! round's end in the order `finish_round` did it.
+//! What `OriginalSpecController::finish_round` does after a committed round: combine the round facts, trace the
+//! adaptive or fixed choice, and prepare the next draft batch. Separate so `finish_round` reads as these steps.
 
 use super::{
     AdaptivePolicy, Choice, CommittedRound, DraftBatch, DraftPlan, DraftPreparation, DraftSampling, Error,

@@ -1,7 +1,7 @@
-//! The commit half of `OriginalSpecController::verify_commit`, moved out of it by STRA-338 (size): the round's verified
-//! window is accepted, its prefix committed and the receipt handed back, in the order `verify_commit` did it.
+//! The commit half of `OriginalSpecController::verify_commit`: accept the verified window, commit its prefix and hand
+//! the receipt back. The verify half, which comes first, is `verify_round_steps`.
 
-use super::verify_parts::{Round, WindowPlan};
+use super::verify_round_steps::{Round, WindowPlan};
 use super::{CommittedRound, Error, MAX_T, OriginalSpecController, OriginalSpecEngine, Rc, SpecError, SpecResult};
 
 /// The verified window of a round with the plan it ran under and the number of the round it completes.

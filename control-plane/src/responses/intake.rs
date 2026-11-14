@@ -4,8 +4,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-mod parts;
-use parts::{
+mod intake_stages;
+use intake_stages::{
     check_model, decode_request, image_marks, invalid_prompt, no_encoder, refuse, render_prompt,
     resolve_previous, tokenize_prompt,
 };

@@ -1,5 +1,5 @@
-//! Implements `Display for SetupRopeError`, `Error for SetupRopeError`. Functions: `setup_resolve_rope`.
-//! Split out of `rope_scaling` to keep its files under the line limit.
+//! `SetupRopeError` (`Display`, `Error`) and `setup_resolve_rope`, the setup's resolution of the rope scaling.
+//! Separate from `rope_scaling` so the error and its one producer read together.
 
 use super::{RopeScalingType, SetupRopeError, derived_factor, fmt};
 

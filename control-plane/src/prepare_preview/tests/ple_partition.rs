@@ -11,7 +11,7 @@ fn ple_shard(payload: &[u8]) -> Vec<u8> {
     string(&mut gguf, "general.architecture");
     gguf.extend_from_slice(&8u32.to_le_bytes());
     string(&mut gguf, "qwen35");
-    string(&mut gguf, stream_parts::PLE_TENSOR_NAME);
+    string(&mut gguf, kar_shard_plan::PLE_TENSOR_NAME);
     gguf.extend_from_slice(&2u32.to_le_bytes());
     gguf.extend_from_slice(&32u64.to_le_bytes());
     gguf.extend_from_slice(&16u64.to_le_bytes());

@@ -180,9 +180,9 @@ pub struct Summary {
     pub provenance_path: PathBuf,
 }
 
-mod shared;
+mod sidecar_and_tensor_locations;
 #[allow(unused_imports)]
-pub use shared::*;
+pub use sidecar_and_tensor_locations::*;
 mod base_provenance;
 #[allow(unused_imports)]
 pub use base_provenance::*;

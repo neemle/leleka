@@ -1,5 +1,5 @@
-//! Methods of `GgufTensor`: `elements`. Methods of `Cursor`: `need`, `take`, `u32`, `u64` and 1 more.
-//! Implements `Display for CvecError`, `Error for CvecError` and 1 more.
+//! The reading side of control vectors: `Cursor` over the file bytes, `GgufTensor::elements` and the `Display` and
+//! `Error` impls of `CvecError`. Separate from `cvec`, which applies the vectors.
 
 use super::{Cursor, CvecError, CvecMode, CvecOptions, CvecTables, GgufFile, GgufTensor, Meta};
 

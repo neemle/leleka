@@ -1,11 +1,12 @@
-//! Stages of the sharded archive verification (STRA-338 size-fn).
+//! The stages of verifying a sharded archive: the header, the recorded sources and parts, and the stream policy.
+//! Separate from `prepare_preview`, which prepares archives; this is the read-back side.
 
 use super::{
     Path, apply_stream_policy, derived_mixed, hash_file, kar, read_recorded_provenance, sharded_provenance_value,
-    stream_parts,
+    kar_shard_plan,
 };
 
-type Parts = [Vec<stream_parts::PartIdentity>];
+type Parts = [Vec<kar_shard_plan::PartIdentity>];
 
 /// The streamed-preparation policy a sharded archive is verified against.
 #[derive(Clone, Copy)]
@@ -25,11 +26,11 @@ pub(super) fn plan_verified_parts(
     identity: &derived_mixed::ShardedIdentity,
     source_dir: &Path,
     limits: PartLimits,
-) -> Result<Vec<Vec<stream_parts::PartIdentity>>, String> {
+) -> Result<Vec<Vec<kar_shard_plan::PartIdentity>>, String> {
     if let Some(limit) = limits.ple_part_elements {
-        stream_parts::plan_shards_with_ple_limit(identity, source_dir, limit)
+        kar_shard_plan::plan_shards_with_ple_limit(identity, source_dir, limit)
     } else {
-        stream_parts::plan_shards_with_limit(identity, source_dir, limits.max_part_elements)
+        kar_shard_plan::plan_shards_with_limit(identity, source_dir, limits.max_part_elements)
     }
 }
 
@@ -80,7 +81,7 @@ pub(super) fn require_sharded_sources(
 
 fn require_part_source(
     record: &kar::TensorSource,
-    part: &stream_parts::PartIdentity,
+    part: &kar_shard_plan::PartIdentity,
 ) -> Result<(), String> {
     let record_bytes = record_source_bytes(record)?;
     if record.name != part.name

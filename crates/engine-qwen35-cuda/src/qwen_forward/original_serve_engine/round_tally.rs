@@ -15,7 +15,7 @@ struct RoundTally {
     stop: Option<ServeStop>,
 }
 
-mod original_serve_engine_original_first_draft;
+mod first_draft_engine_for_serve_engine;
 mod original_serve_settings;
 #[allow(unused_imports)]
 pub(crate) use original_serve_settings::{ServeCallbacks, SpeculativeRequest, serve_request};

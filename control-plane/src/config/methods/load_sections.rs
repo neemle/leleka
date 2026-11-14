@@ -3,7 +3,7 @@
 //! same order as when it was one function.
 
 use super::load_engine as engine;
-use super::{Config, FileConfig, OsString, Path, SocketAddr, WorkerConfig, env, optional_env};
+use super::{Config, FileConfig, OsString, Path, SocketAddr, WorkerConfig, optional_env, optional_env_os};
 
 pub(super) struct Limits {
     pub(super) bind: SocketAddr,
@@ -102,7 +102,7 @@ impl Config {
     }
 
     pub(super) fn read_engine(file: &FileConfig) -> Result<EngineSection, crate::BoxError> {
-        let executable = env::var_os("STRATA_ENGINE_EXE").or_else(|| {
+        let executable = optional_env_os("STRATA_ENGINE_EXE").or_else(|| {
             file.engine
                 .as_ref()
                 .map(|engine| OsString::from(&engine.executable))

@@ -3,11 +3,11 @@
 
 use super::{
     File, HashMap, Manifest, Path, Provenance, ProvenancePart, ProvenancePartition, ProvenanceShard, ProvenanceTensor,
-    derived_mixed, gguf, kar, parse_digest, stream_parts,
+    derived_mixed, gguf, kar, parse_digest, kar_shard_plan,
 };
 use crate::model::ModelFile;
 
-type Groups = Vec<Vec<stream_parts::PartIdentity>>;
+type Groups = Vec<Vec<kar_shard_plan::PartIdentity>>;
 type Partitions<'a> = HashMap<&'a str, &'a ProvenancePartition>;
 
 /// The recorded provenance with the identity and part layout rebuilt from it and the source shards.
@@ -209,8 +209,8 @@ fn check_tensor_metadata(
 fn recorded_part(
     tensor: &gguf::TensorInfo,
     part: &ProvenancePart,
-) -> Result<stream_parts::PartIdentity, String> {
-    Ok(stream_parts::PartIdentity {
+) -> Result<kar_shard_plan::PartIdentity, String> {
+    Ok(kar_shard_plan::PartIdentity {
         name: part.name.clone(),
         parent_name: tensor.name.clone(),
         parent_dimensions: tensor.dimensions.clone(),
@@ -228,8 +228,8 @@ fn recorded_part(
 fn whole_part(
     tensor: &gguf::TensorInfo,
     recorded: &derived_mixed::TensorIdentity,
-) -> stream_parts::PartIdentity {
-    stream_parts::PartIdentity {
+) -> kar_shard_plan::PartIdentity {
+    kar_shard_plan::PartIdentity {
         name: tensor.name.clone(),
         parent_name: tensor.name.clone(),
         parent_dimensions: tensor.dimensions.clone(),
@@ -248,7 +248,7 @@ fn part_group(
     tensor: &gguf::TensorInfo,
     recorded: &derived_mixed::TensorIdentity,
     partitioned: &Partitions<'_>,
-) -> Result<Vec<stream_parts::PartIdentity>, String> {
+) -> Result<Vec<kar_shard_plan::PartIdentity>, String> {
     let Some(split) = partitioned.get(tensor.name.as_str()) else {
         return Ok(vec![whole_part(tensor, recorded)]);
     };
@@ -263,7 +263,7 @@ fn part_group(
 }
 
 fn check_group_cover(
-    group: &[stream_parts::PartIdentity],
+    group: &[kar_shard_plan::PartIdentity],
     tensor: &gguf::TensorInfo,
     recorded: &derived_mixed::TensorIdentity,
 ) -> Result<(), String> {

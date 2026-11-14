@@ -132,10 +132,10 @@ use owner_run_steps::{
 mod command_loop;
 #[allow(unused_imports)]
 use command_loop::{LoopCtx, announce, answer_unload, command_loop};
-#[path = "runner/reconfigure_parts.rs"]
-mod reconfigure_parts;
+#[path = "runner/reconfigure_command.rs"]
+mod reconfigure_command;
 #[allow(unused_imports)]
-use reconfigure_parts::{Live, ReopenEnv, reconfigure};
+use reconfigure_command::{Live, ReopenEnv, reconfigure};
 #[path = "runner/owner_run.rs"]
 mod owner_run;
 #[allow(unused_imports)]

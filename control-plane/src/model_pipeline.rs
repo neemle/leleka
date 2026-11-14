@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path},
 };
 
-use crate::{gguf, kar, model, prepare_preview, stream_parts};
+use crate::{gguf, kar, model, prepare_preview, kar_shard_plan};
 
 pub enum PreviewOutcome {
     Created(prepare_preview::PreviewSummary),
@@ -164,7 +164,7 @@ fn require_streamed_request(
         "streamed sharded preparation requires 1..=8 KAR levels",
     )?;
     if let Some(limit) = ple_part_elements {
-        stream_parts::validate_ple_limit(limit)?;
+        kar_shard_plan::validate_ple_limit(limit)?;
     }
     Ok(())
 }

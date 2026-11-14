@@ -348,9 +348,9 @@ fn place_owners<'ctx>(
     Some(owners)
 }
 
-mod assemble_parts;
+mod assembly_steps;
 mod held;
-use assemble_parts::{Prepared, RecordEnv, capture_verifier, split_owners};
+use assembly_steps::{Prepared, RecordEnv, capture_verifier, split_owners};
 pub(in crate::qwen_forward) use held::RearmSeed;
 
 #[cfg(test)]

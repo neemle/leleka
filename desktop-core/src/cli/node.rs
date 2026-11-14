@@ -32,7 +32,7 @@ pub(crate) async fn serve(args: &[String]) -> Result<(), Failure> {
     let (address, token_env, mode) = split_listen_args(args)?;
     let address = loopback_address(address)?;
     check_credential_name(token_env)?;
-    let token = std::env::var(token_env).map_err(|_| "missing node credential")?;
+    let token = super::node_credential(token_env)?;
     let mode = parse_mode(mode, &token)?;
     let stdio_lifetime = mode.stdio_lifetime;
     let agent = build_agent(token, mode)?;
