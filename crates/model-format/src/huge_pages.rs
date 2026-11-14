@@ -41,7 +41,7 @@ pub fn mode() -> Mode {
         if !cfg!(target_os = "linux") {
             return Mode::Off;
         }
-        match crate::settings::var("LELEKA_HUGEPAGES").ok().as_deref() {
+        match crate::settings::huge_pages_text().as_deref() {
             Some("on") => Mode::On,
             Some("thp") => Mode::Thp,
             Some("off") => Mode::Off,
@@ -49,7 +49,7 @@ pub fn mode() -> Mode {
                 eprintln!("leleka-hugepages: unknown LELEKA_HUGEPAGES={other:?} (on | thp | off): off");
                 Mode::Off
             }
-            _ if crate::settings::var("LELEKA_BANK_THP").is_ok_and(|v| v == "on") => Mode::Thp,
+            _ if crate::settings::bank_thp_on() => Mode::Thp,
             _ => Mode::Off,
         }
     })

@@ -72,7 +72,7 @@ pub fn parse_csv(text: &str, index: u32) -> Option<GpuSample> {
 
 /// The first existing `nvidia-smi` in `PATH`, then in [`EXTRA_LOCATIONS`].
 pub fn find_binary() -> Option<std::path::PathBuf> {
-    let from_path = std::env::var_os("PATH").and_then(|paths| {
+    let from_path = crate::settings::search_path().and_then(|paths| {
         std::env::split_paths(&paths).map(|dir| dir.join("nvidia-smi")).find(|candidate| candidate.is_file())
     });
     from_path.or_else(|| EXTRA_LOCATIONS.iter().map(std::path::PathBuf::from).find(|candidate| candidate.is_file()))

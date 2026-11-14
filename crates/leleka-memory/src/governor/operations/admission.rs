@@ -86,7 +86,7 @@ impl Governor {
     fn trim_disabled() -> bool {
         static NO_TRIM_FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
         NO_TRIM_FILE
-            .get_or_init(|| std::env::var_os("LELEKA_NO_TRIM_FILE").map(std::path::PathBuf::from))
+            .get_or_init(crate::settings::no_trim_file)
             .as_ref()
             .is_some_and(|f| f.exists())
     }

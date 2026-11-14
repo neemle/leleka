@@ -286,6 +286,7 @@ impl GpuNpuPrefill {
 }
 
 mod split_run;
+pub mod settings;
 use split_run::{SplitJob, join_hidden, run_parts};
 
 impl PrefillAccelerator for GpuNpuPrefill {
@@ -298,7 +299,7 @@ impl PrefillAccelerator for GpuNpuPrefill {
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let job = PrefillJob { model, cache: state, span, all_hidden: false };
         let out = self.run(job, progress);
-        if std::env::var_os("LELEKA_SPLIT_LOG").is_some() {
+        if settings::split_log_enabled() {
             eprintln!("leleka-gpu-npu: {}", self.timings.report());
         }
         out

@@ -225,7 +225,7 @@ impl GptOssEngine {
             max_slots: 1,
             active: 0,
             clock: 0,
-            log_slots: std::env::var_os("LELEKA_SLOT_LOG").is_some(),
+            log_slots: crate::settings::slot_log_enabled(),
             context,
             accelerator: None,
             accelerate_from: usize::MAX,

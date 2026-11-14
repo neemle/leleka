@@ -6,4 +6,5 @@
 pub mod engine;
 pub mod expand;
 pub mod graph;
+pub mod settings;
 pub mod protocol;

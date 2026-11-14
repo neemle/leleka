@@ -19,7 +19,6 @@ pub mod time;
 pub use redact::{KeyClass, classify_key, register_secret};
 pub use time::{format_utc_ms, now_ms, parse_duration_ms, parse_utc_ms};
 
-use std::fmt::Write as _;
 use std::io::IsTerminal;
 use std::sync::{Mutex, OnceLock};
 

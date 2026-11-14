@@ -193,7 +193,7 @@ impl Decoding {
 
     /// The diagnostics line of `LELEKA_SPECULATION_LOG`, when set.
     pub(super) fn log(&self, decode_started: Instant) {
-        if std::env::var_os("LELEKA_SPECULATION_LOG").is_none() {
+        if !crate::settings::speculation_log_enabled() {
             return;
         }
         if let Some(s) = self.speculation.as_ref().filter(|s| s.batches > 0) {
