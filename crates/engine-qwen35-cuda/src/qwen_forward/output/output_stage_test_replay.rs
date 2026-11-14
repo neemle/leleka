@@ -1,13 +1,13 @@
 //! Test-only replay hooks of OutputStage (record logits of a reset or prefix replay, count compact completions) and
 //! the shared helpers of the stage: greedy pick, activation and logit encoding, weight-owner check and error mapping.
 
+#[cfg(test)]
+use super::OutputStage;
 use super::{
     ACTIVATION_BYTES, BindingIdentity, Dimension, EMBEDDING, Error, FiniteF32, FiniteLogits, HeadGreedySelection,
     LOGIT_BYTES, LogitValues, OUTPUT_WEIGHT_BYTES, OutputBindingError, OutputWeights, Result, Stage, TokenId,
     VOCABULARY,
 };
-#[cfg(test)]
-use super::OutputStage;
 
 // The real ignored reset test opts in explicitly. Other test callers retain
 // no extra values; production builds have neither this storage nor a reader.

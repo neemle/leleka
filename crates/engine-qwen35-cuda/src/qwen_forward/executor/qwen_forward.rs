@@ -6,6 +6,6 @@ use super::{
     Stage, StepCaches, StepCoreResult, StepPurpose, StepRequest, TargetStepProduct, TokenId,
 };
 
-mod qwen_forward_reset;
 mod forward_step_body;
+mod qwen_forward_reset;
 mod step_entries;

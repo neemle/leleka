@@ -1,9 +1,9 @@
 //! Functions: `read_expert_rows`, `read_expert_row`, `row_range`, `allocate` and 3 more.
 //! Split out of `mtp` to keep its files under the line limit.
 
-use super::{EXPERT_BLOB, MAX_READ, MAX_ROWS, File, InputBindingError, InputResult, MtpExpertMatrix, MtpKind, MtpRows};
 #[cfg(not(target_os = "linux"))]
 use super::backing;
+use super::{EXPERT_BLOB, File, InputBindingError, InputResult, MAX_READ, MAX_ROWS, MtpExpertMatrix, MtpKind, MtpRows};
 
 pub(super) fn read_expert_rows(
     experts: &File,

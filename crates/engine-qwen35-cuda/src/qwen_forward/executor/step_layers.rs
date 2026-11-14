@@ -12,10 +12,10 @@ use crate::qwen_forward::moe_expert::ExpertRowRequest;
 use crate::qwen_forward::qsa_attention::QsaReady;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use crate::qwen_forward::oracle_capture;
-#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::step_residual_capture::capture_input;
 pub(super) use super::step_residual_capture::capture_streams;
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use crate::qwen_forward::oracle_capture;
 
 /// The per-step identity every layer phase validates against.
 #[derive(Clone, Copy)]

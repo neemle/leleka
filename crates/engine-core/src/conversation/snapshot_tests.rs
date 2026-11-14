@@ -57,34 +57,18 @@ struct Pools {
 mod layer_snapshots_are_byte_exact;
 
 mod kv_region;
-#[allow(unused_imports)]
 use kv_region::equal;
-#[allow(unused_imports)]
 pub(super) use kv_region::kv_region;
-#[allow(unused_imports)]
 use kv_region::mk_view;
-#[allow(unused_imports)]
 use kv_region::q4_per_head;
 mod kv_level;
-#[allow(unused_imports)]
 use kv_level::kv_level;
 mod full_session;
-#[allow(unused_imports)]
 use full_session::full_session;
 mod fixture;
 mod pools;
-#[allow(unused_imports)]
 use fixture::fixture;
 mod golden_state;
-#[allow(unused_imports)]
-use golden_state::assert_checkpoint;
-#[allow(unused_imports)]
 use golden_state::assert_image;
-#[allow(unused_imports)]
 use golden_state::assert_kv;
-#[allow(unused_imports)]
-use golden_state::fnv;
-#[allow(unused_imports)]
-use golden_state::fnv_buf;
-#[allow(unused_imports)]
 use golden_state::golden_state;

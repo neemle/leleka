@@ -2,9 +2,9 @@
 //! the admission checks of its owner and frame. Also keeps the live-checkpoint count honest: dropping an
 //! `MtpCheckpoint` releases its slot against the cap.
 
-use super::{CellPair, Error, HALF_ROW, MtpCheckpoint, MtpFrame, Rc, Result};
 #[cfg(all(test, target_arch = "x86_64"))]
 use super::PrefixDraftSnapshot;
+use super::{CellPair, Error, HALF_ROW, MtpCheckpoint, MtpFrame, Rc, Result};
 #[cfg(test)]
 use super::{ModelBinding, MtpSession};
 

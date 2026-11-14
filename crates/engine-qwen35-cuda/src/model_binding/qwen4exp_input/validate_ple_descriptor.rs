@@ -1,12 +1,12 @@
 //! Bind-time admission of a Qwen4Exp artifact: the per-layer token-embedding (PLE) descriptor and the ordered list of
 //! bound layers with their kinds. Also the test fixtures for `InputConstants` and `BindingIdentity`.
 
+#[cfg(test)]
+use super::{BindingIdentity, InputConstants, Rc};
 use super::{
     BoundLayer, BoundLayerKind, GlobalRole, InputBindingError, InputResult, LayerRole, PLE_ROWS, Qwen4ExpArtifact,
     TensorRole,
 };
-#[cfg(test)]
-use super::{BindingIdentity, InputConstants, Rc};
 
 pub(super) fn validate_ple_descriptor(artifact: &Qwen4ExpArtifact) -> InputResult<()> {
     let ple = artifact

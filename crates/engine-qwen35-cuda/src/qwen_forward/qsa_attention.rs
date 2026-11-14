@@ -100,8 +100,8 @@ pub(super) struct NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     provider: Rc<crate::model_binding::qwen4exp_input::QsaWeights>,
 }
 
-mod qsa_ready;
 mod decode_selected_cached;
+mod qsa_ready;
 use decode_selected_cached::SelectedKvBytes;
 use decode_selected_cached::attend_retained;
 use decode_selected_cached::attention_driver_error;

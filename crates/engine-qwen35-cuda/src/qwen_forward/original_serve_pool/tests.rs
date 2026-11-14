@@ -1,9 +1,9 @@
 //! Pins the expert group plan: every (row, slot) pair planned once with experts in first-use order, masked GPU
 //! entries left out but still validated, bad router output refused, and scatter offsets of each output slot.
 
-use super::{Error, ExpertJob, HIDDEN, TOP_K, output_offset, plan_experts_where, scatter, selection};
 #[cfg(test)]
 use super::plan_experts;
+use super::{Error, ExpertJob, HIDDEN, TOP_K, output_offset, plan_experts_where, scatter, selection};
 
 fn ids(rows: &[[i32; TOP_K]]) -> Vec<i32> {
     rows.iter().flatten().copied().collect()

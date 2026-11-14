@@ -3,8 +3,8 @@
 
 use super::super::original_spec_draft::{DraftPick, FirstSeedPoint, OriginalFirstDraftEngine, TargetSeedRow};
 use super::{
-    AdaptiveConfig, DraftPreparation, DraftSampling, Error, NanGuard, OriginalDraftEngine, OriginalSpecController, OriginalSpecEngine,
-    Result, SpecConfig, SpecError, SpecWindow,
+    AdaptiveConfig, DraftPreparation, DraftSampling, Error, NanGuard, OriginalDraftEngine, OriginalSpecController,
+    OriginalSpecEngine, Result, SpecConfig, SpecError, SpecWindow,
 };
 
 mod golden;

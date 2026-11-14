@@ -3,12 +3,12 @@
 //! Also runs the original FP32-scale quantizers, whose completed scales are inspected before any grouped dot uses
 //! them.
 
+#[cfg(test)]
+use super::K;
 use super::{
     Cell, DEVICE_PEAK, DeviceBuffer, Error, FF, Finite, FixedBuffers, N, Rc, Result, Role, Slot, Transport, at,
     download, moe_driver_error, preflight, validate_values,
 };
-#[cfg(test)]
-use super::K;
 
 impl Role {
     pub(super) fn slot(self) -> Slot {

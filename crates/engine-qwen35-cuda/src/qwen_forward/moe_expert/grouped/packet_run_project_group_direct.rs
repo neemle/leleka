@@ -3,6 +3,8 @@
 //! direct and source paths share. Origins of all rows are validated before any packet is mutably loaned, and every
 //! group buffer is closed whatever the outcome.
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::direct_gpu;
 use super::direct_packets_fns::PacketRun;
 use super::project_group_shared_fns::*;
 use super::{
@@ -11,8 +13,6 @@ use super::{
     MoeWeightCache, PacketGroupMembers, Pair, QwenChunkTxn, Rc, Result, RoutedFormat, RoutedGateUpQ8, Stage,
     TransportBuffer, binding_error, download_f32, driver_error, ordered_down_refusal, validate_packet_pairs,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::direct_gpu;
 
 impl<'ctx> PacketRun<'_, '_, 'ctx, '_, '_, '_> {
     /// Project one expert group of the batch through the plain device path (no source fence), filling the slot

@@ -3,8 +3,8 @@
 //! drafter.
 
 use super::{
-    AdaptiveConfig, EndRunSetup, Error, Fake, NanGuard, OriginalSpecController, SpecConfig, SpecWindow, VOCAB, begin, config, drive,
-    expected, prompt, run_to_the_end,
+    AdaptiveConfig, EndRunSetup, Error, Fake, NanGuard, OriginalSpecController, SpecConfig, SpecWindow, VOCAB, begin,
+    config, drive, expected, prompt, run_to_the_end,
 };
 
 #[test]

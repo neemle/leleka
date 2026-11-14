@@ -30,7 +30,9 @@
 //!
 //! Run (inside a holder job): `<test binary> --ignored --nocapture original_serve_replay_smoke`.
 use super::super::qwen_forward::original_serve_stack::dbg_el;
-use super::{Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, VerifiedGgufFile};
+use super::{
+    Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, VerifiedGgufFile,
+};
 use crate::qwen_forward::{
     original_serve_request::{ServeError, ServeRequest},
     original_serve_stack::{OriginalServeStack, PrefixBudget, PrefixConfig, StackConfig},

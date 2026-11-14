@@ -2,12 +2,12 @@
 //! go to the retained GR bank. Also the layer-0 pair diagnostic, whose four-row chunk must refuse with the executor
 //! error.
 
-use super::{DenseWeightCache, ForwardPhase, GrStage, ModelBinding, Result, diagnose};
 #[cfg(test)]
 use super::{
     ChunkMoePolicy, Dimension, Error, KarPleCache, MoeWeightCache, OutputStage, PrefillChunkInputs, QwenForward,
     QwenSession, Stage, TokenId,
 };
+use super::{DenseWeightCache, ForwardPhase, GrStage, ModelBinding, Result, diagnose};
 use crate::qwen_forward::gr::AttentionBlockOutput;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;

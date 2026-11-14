@@ -1,13 +1,13 @@
 //! New lossless MTP expert transport proof, not an S2 arithmetic requalification.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::qsa_index::{allocate, download_bytes, release, upload};
+#[cfg(test)]
+use super::compose_observed;
 use super::{
     Cell, Context, DEVICE_PEAK, DenseFormat, DeviceBuffer, Error, ExpertWeights, FF, K, N, Packed, ProjectionKind,
     ProjectionSpec, Rc, Result, Role, RoutedExpert, SelectedRoute, Transport, compose, download, routed, shared,
     shared_project,
 };
-#[cfg(test)]
-use super::compose_observed;
 use leleka_cuda_driver::Driver;
 
 const BANK_BYTES: usize = 707_788_800;

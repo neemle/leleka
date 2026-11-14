@@ -1,13 +1,13 @@
 //! The attention reads of one window of a prefill layer.
 
+#[cfg(test)]
+use super::QwenStepTxn;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::window_numeric;
 use super::{
     ChunkEnv, ChunkRun, Error, GrStage, InjectedResidual, InputStage, LayerEntry, LayerId, MicroBank, QwenChunkTxn,
     QwenForward, Result, Stage, chunk_diagnostic, prepare_layer_attention_micro, read_layer_attention,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::window_numeric;
-#[cfg(test)]
-use super::QwenStepTxn;
 use crate::qwen_forward::session::chunk::ChunkAttentionRow;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::{

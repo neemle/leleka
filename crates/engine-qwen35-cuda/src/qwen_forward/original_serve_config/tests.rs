@@ -1,13 +1,13 @@
 //! Pins the Mode17 values derived for the Original serve path: pack expert bank and footprint switches, blob sizes,
 //! rope theta scale, MTP policies, sampler path flags, request parameter mapping and the geometry and prefill carve.
 
+#[cfg(test)]
+use super::legacy_footprint_from;
 use super::{
     Error, ExpertBlobSizes, OriginalMtpGrVariant, RopeConstants, SamplerPath, driver_sampler_params, greedy_params,
     legacy_footprint, mtp_full_policy, mtp_pack_experts_needed, mtp_scalar_policy, prefill_layout_options,
     sampler_path, verify_geometry,
 };
-#[cfg(test)]
-use super::legacy_footprint_from;
 #[test]
 fn the_pack_expert_bank_is_needed_only_without_an_rt_directory() {
     // pack-driven draft (no RT directory): the pack's experts are the draft layer's experts

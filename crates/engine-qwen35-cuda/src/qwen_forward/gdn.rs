@@ -196,7 +196,6 @@ mod tests {
     }
 }
 
-
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod four_borrow_gpu;
 

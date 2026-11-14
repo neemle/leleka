@@ -1,11 +1,11 @@
 //! Long-context smoke of the streamed INT8 KV: one greedy request over a prompt far longer than the resident
 //! window (documented on `original_serve_long_context_streamed_kv_smoke`).
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::original_serve_arms;
 use super::{
     OriginalServeStack, PathBuf, ServeRequest, StackConfig, Tokenizer, collect, dbg_el, env, env_or, ids, number,
     open_pinned, open_stack, request, with_context,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::original_serve_arms;
 use std::time::Instant;
 
 const COLORS: [&str; 8] = ["amber", "blue", "crimson", "green", "grey", "ivory", "orange", "violet"];

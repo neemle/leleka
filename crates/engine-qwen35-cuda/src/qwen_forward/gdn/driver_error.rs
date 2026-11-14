@@ -1,9 +1,9 @@
 //! Maps CUDA driver errors to the GDN `Error` and holds the GDN state addressing checks (`state_index`, `key_head`).
 //! The state address is the exact native layout, never a head-major reinterpretation.
 
-use super::{DriverError, Error, KEY_HEADS, Result, Stage, VALUE_HEADS, WIDTH};
 #[cfg(test)]
 use super::CandidateFixture;
+use super::{DriverError, Error, KEY_HEADS, Result, Stage, VALUE_HEADS, WIDTH};
 #[cfg(test)]
 use super::{HISTORY_ELEMENTS, STATE_ELEMENTS, TokenLayer, validate_values};
 

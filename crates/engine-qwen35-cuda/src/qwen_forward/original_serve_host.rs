@@ -40,8 +40,8 @@ use super::{
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
     AcceptedWindow, Context, DeviceBuffer, OriginalGpuEvent, OriginalMtpFullPolicy, OriginalNativeHeadGraphResources,
-    OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal, OriginalVerifyWindowResult, SamplerParams,
-    SamplerPath,
+    OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal, OriginalVerifyWindowResult,
+    SamplerParams, SamplerPath,
 };
 use std::rc::Rc;
 

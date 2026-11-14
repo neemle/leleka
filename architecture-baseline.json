@@ -5,8 +5,6 @@
  "source": {
   "allow-unused-imports:leleka-cpu-sys": 35,
   "allow-unused-imports:leleka-cuda-driver": 410,
-  "allow-unused-imports:leleka-engine-core": 18,
-  "allow-unused-imports:leleka-engine-qwen35-cuda": 166,
   "allow-unused-imports:leleka-experimental-ref": 1,
   "allow-unused-imports:leleka-harmony": 2,
   "allow-unused-imports:leleka-igpu": 2,
@@ -47,7 +45,6 @@
   "env-read:leleka-tokenizer": 2,
   "env-read:strata-control": 3,
   "glob-super-import:leleka-cuda-driver": 3,
-  "glob-super-import:leleka-engine-qwen35-cuda": 70,
   "instant-now:leleka-cpu-worker": 9,
   "instant-now:leleka-cuda-driver": 25,
   "instant-now:leleka-engine-qwen35-cuda": 16,

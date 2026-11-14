@@ -4,7 +4,7 @@
 //! tasks spread over the threads and how long a task took. All times are microseconds from the publication of the
 //! phase; `[a,b,c,d]` is min, p50, p90, max over the threads (`task`: over the tasks).
 
-use leleka_native_cpu_expert::{PhaseTrace, POOL_TIMING_STAGES};
+use leleka_native_cpu_expert::{POOL_TIMING_STAGES, PhaseTrace};
 
 /// What the engine knows about the group the pool just computed.
 pub(super) struct GroupTraceInfo {

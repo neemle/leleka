@@ -1,9 +1,9 @@
 //! Pins the expert-row collection and finite checks: completed tiles keep all rows, a late failure withholds the
 //! candidate, and a non-finite last expert output is refused while a signed zero is retained.
 
-use super::{DEVICE_PEAK, Error, FF, N, admit_budget};
 #[cfg(test)]
 use super::collect_rows;
+use super::{DEVICE_PEAK, Error, FF, N, admit_budget};
 #[test]
 fn completed_tiles_keep_all_rows_and_late_failure_withholds_candidate() {
     let values = collect_rows(N, |first, count| {

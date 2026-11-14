@@ -25,12 +25,12 @@
 //! While the verifier window producers listed in `UNBOUND_PRODUCERS` are unbound the stack refuses to open
 //! with the first missing producer's name; that refusal is the expected result of this smoke until they land.
 use super::super::qwen_forward::original_serve_stack::dbg_el;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::original_serve_arms;
 use super::{
     Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, Tokenizer,
     VerifiedGgufFile,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::original_serve_arms;
 use crate::qwen_forward::{
     original_serve_request::{RequestSampling, ServeError, ServeRequest},
     original_serve_stack::{OriginalServeStack, StackConfig},

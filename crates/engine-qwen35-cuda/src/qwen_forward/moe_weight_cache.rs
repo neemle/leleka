@@ -34,10 +34,10 @@ mod cache_routed_outputs;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod cache_strata_adaptive;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(in crate::qwen_forward) use cache_original_prompt::PromptWeightOwners;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[cfg(test)]
 pub(crate) use cache_original_prompt::PREFILL_STREAM_OVERRIDE;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use cache_original_prompt::PromptWeightOwners;
 #[cfg(test)]
 pub(crate) use cache_original_prompt::set_span_cache_override;
 pub(crate) use cache_profile::{LearnedMainWitness, SharedPermanentWitness};

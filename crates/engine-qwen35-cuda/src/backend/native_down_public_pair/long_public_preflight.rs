@@ -1,5 +1,6 @@
 //! Offline/private producer; call with the actual already-bound model tokenizer.
 //! No asset opening, model hash scan, GPU allocation or inference occurs here.
+use leleka_gateway_text::prompt as public_renderer;
 use leleka_tokenizer::Tokenizer;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -9,7 +10,6 @@ use std::{
     os::unix::fs::OpenOptionsExt,
     path::Path,
 };
-use leleka_gateway_text::prompt as public_renderer;
 const BYTE_CAP: usize = 1024 * 1024;
 const ARTIFACT_CAP: usize = 16 * 1024 * 1024;
 const CONTEXT: usize = 262144;

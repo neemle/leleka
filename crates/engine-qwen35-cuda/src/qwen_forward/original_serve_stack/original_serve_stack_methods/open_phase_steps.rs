@@ -1,15 +1,12 @@
 //! The steps of `OriginalServeStack::open`: check the model shape, resolve the policies, load the weights (KAR,
 //! embedding), in the order `open` runs them. Each step keeps its stage marks, notes and error context.
 
-// Stays a glob on purpose: the file is at the 400-line limit and the explicit list would put it over.
 use super::{
     Context, DenseWeightCache, DraftAttachmentTables, DraftAttachmentTarget, Error, ExecutorOpening, ExecutorSizing,
-    ExecutorTarget, KarPleCache, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, NativeHeadDispatch,
-    OriginalExpertCache, OriginalMtpFullOwner, OriginalNativeOutput, OriginalPromptEmbedding, OriginalPromptExecutor,
-    OriginalServeSettings, OriginalSpecController, PARKED_BYTES_PER_TOKEN, PARKED_STATE_ESTIMATE, PINNED_MODEL,
-    PrefillLayoutOptions, PrefixServe, PromptWeights, QwenSession, Rc, RtMtpLoad, ServeFailure, StackBlock,
-    StackConfig, StackState, VOCABULARY, at, dbg_el, failure, operator_note, original_serve_residency, prefill_bytes,
-    vram_note,
+    ExecutorTarget, KarPleCache, ModelBinding, MoeWeightCache, NativeHeadDispatch, OriginalMtpFullOwner,
+    OriginalNativeOutput, OriginalPromptEmbedding, OriginalPromptExecutor, OriginalServeSettings,
+    OriginalSpecController, PrefillLayoutOptions, PromptWeights, QwenSession, Rc, RtMtpLoad, ServeFailure, StackConfig,
+    VOCABULARY, at, dbg_el, failure, operator_note, vram_note,
 };
 use crate::qwen_forward::session::original_prompt::draft::OriginalDraftSession;
 
@@ -255,153 +252,4 @@ pub(super) fn share_rt_dense_roles<'ctx>(
         }
     }
     Ok(())
-}
-
-/// The cross-session prefix cache of the config, sized from the memory governor's budget; `None` when it is off or has
-/// no budget.
-pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState, StackBlock>> {
-    let prefix_config = config.prefix.as_ref()?;
-    let available = crate::conversation::memory::available_memory();
-    // the budget comes from the memory governor (what is left above the floors), not from an independent default
-    let complement_pending = (config.expert_tier.resident_budget_gib.max(0.0) * (1u64 << 30) as f64) as u64;
-    let bytes = crate::memory_governor::resolve_prefix_budget(prefix_config.budget, available, complement_pending)
-        .unwrap_or_else(|| prefix_config.resolve_budget(available));
-    let mut prefix_config = prefix_config.clone();
-    if let Some(g) = leleka_memory::Governor::global() {
-        // stop admitting before anything has to be shed: soft floor + reserve (the real CRM session sat 4.4 GiB above
-        // a 3 GiB floor)
-        prefix_config.memory_floor = prefix_config.memory_floor.max(g.policy().admit_floor());
-    }
-    let prefix_config = &prefix_config;
-    if bytes == 0 {
-        operator_note(&format!(
-            "prefix cache off (budget {:?}, available host memory {:?} MiB)",
-            prefix_config.budget,
-            available.map(|b| b >> 20)
-        ));
-        return None;
-    }
-    let identity = format!("qwen4exp:{PINNED_MODEL}:kv={:?}:resident={}", config.kv_format, config.kv_resident);
-    let clock = config.clock.clone();
-    let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity).with_clock(clock);
-    note_prefix_on(&serve, bytes, available);
-    Some(serve)
-}
-
-fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, available: Option<u64>) {
-    operator_note(&format!(
-        "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} B per token, \
-         host memory available {:?} MiB, namespace {}",
-        serve.block_tokens(),
-        bytes >> 20,
-        PARKED_STATE_ESTIMATE >> 20,
-        PARKED_BYTES_PER_TOKEN,
-        available.map(|b| b >> 20),
-        crate::prefix_cache::summary::hex(serve.namespace())
-    ));
-}
-
-/// The VRAM expert tier and the number of its last slots the prompt path borrows (`None`: it allocates its own
-/// buffers).
-pub(super) fn open_expert_cache<'ctx>(
-    binding: &ModelBinding,
-    context: &'ctx Context<'ctx>,
-    moe: &MoeWeightCache<'ctx>,
-    config: &StackConfig,
-    layout: PrefillLayoutOptions,
-) -> std::result::Result<(Option<OriginalExpertCache<'ctx>>, Option<usize>), ServeFailure> {
-    let mut loan = None;
-    let tier_open = staged!(
-        "expert tier (VRAM slots + profile fill)",
-        context,
-        original_serve_residency::open_tier(binding, context, moe, &config.expert_tier, config.capacity)
-            .map_err(at("expert tier"))?
-    );
-    let expert_cache = match tier_open {
-        Some((cache, filled)) => {
-            if config.expert_tier.prefill_borrow && config.expert_tier.profile.is_some() {
-                loan =
-                    original_serve_residency::loan_slots(&cache, prefill_bytes(layout).map_err(at("prefill bytes"))?)
-                        .map_err(at("expert-cache loan"))?;
-            }
-            note_expert_cache(&cache, filled, loan);
-            note_tier_adaptation(&config.expert_tier);
-            Some(cache)
-        }
-        None => None,
-    };
-    Ok((expert_cache, loan))
-}
-
-/// The tier's adaptation settings on the operator log (an A/B arm that sets them can show the engine got them).
-fn note_tier_adaptation(tier: &original_serve_residency::ExpertTierConfig) {
-    operator_note(&format!(
-        "expert tier adaptation: every {} rounds, up to {} swaps",
-        tier.adapt_every, tier.adapt_swaps
-    ));
-}
-
-fn note_expert_cache(cache: &OriginalExpertCache<'_>, filled: usize, loan: Option<usize>) {
-    operator_note(&format!(
-        "expert cache {} slots ({:.2} GiB, {}), {filled} filled from the profile; the prompt path {}; \
-         GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity)",
-        cache.slots(),
-        cache.bytes() as f64 / f64::from(1u32 << 30),
-        if cache.per_layer_admission() { "per layer" } else { "global" },
-        match loan {
-            Some(k) => format!("borrows its last {k} slots"),
-            None => "allocates its own buffers".to_owned(),
-        }
-    ));
-}
-
-/// Smaller loans for smaller chunks (`LELEKA_PREFILL_LOAN_TIERS=1`), ascending by rows; empty when the ladder is off.
-pub(super) fn loan_ladder(
-    config: &StackConfig,
-    layout: PrefillLayoutOptions,
-    loan: Option<usize>,
-    expert_cache: Option<&OriginalExpertCache<'_>>,
-) -> std::result::Result<Vec<LoanTier>, ServeFailure> {
-    let mut loan_tiers: Vec<LoanTier> = Vec::new();
-    if let (Some(full), Some(cache), true) = (loan, expert_cache, config.loan_tiers) {
-        for rows in LOAN_TIER_ROWS.into_iter().filter(|&r| r < config.capacity) {
-            let tier_layout = PrefillLayoutOptions { capacity: rows, ..layout };
-            let slots = original_serve_residency::loan_slots(
-                cache,
-                prefill_bytes(tier_layout).map_err(at("prefill bytes (tier)"))?,
-            )
-            .map_err(at("expert-cache loan (tier)"))?;
-            if let Some(slots) = slots.filter(|&s| s < full && loan_tiers.last().is_none_or(|t| s > t.slots)) {
-                loan_tiers.push(LoanTier { rows, layout: tier_layout, slots });
-            }
-        }
-        if !loan_tiers.is_empty() {
-            note_loan_ladder(&loan_tiers, full, config.capacity);
-        }
-    }
-    Ok(loan_tiers)
-}
-
-fn note_loan_ladder(loan_tiers: &[LoanTier], full: usize, capacity: usize) {
-    operator_note(&format!(
-        "prompt loan ladder: {}, up to {capacity} rows {full} slots",
-        loan_tiers.iter().map(|t| format!("up to {} rows {} slots", t.rows, t.slots)).collect::<Vec<_>>().join(", ")
-    ));
-}
-
-/// The governor's startup log: the inventory of allocation classes and the load ledger.
-pub(super) fn log_open_inventory() {
-    if let Some(governor) = leleka_memory::Governor::global() {
-        governor.log(&format!(
-            "stack open; inventory of allocation classes (accounted by their owners):
-{}",
-            governor.inventory().table()
-        ));
-        governor.log(&format!(
-            "load ledger (measured: kernel and driver deltas per opening step):
-{}",
-            governor.ledger().table()
-        ));
-        governor.publish();
-    }
 }

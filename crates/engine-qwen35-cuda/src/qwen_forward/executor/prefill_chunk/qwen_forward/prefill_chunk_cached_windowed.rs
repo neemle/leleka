@@ -1,12 +1,12 @@
 //! Entry points of `QwenForward` for the cached prefill chunk: MMQ joint, cached joint and the private outer256
 //! windowed experiments (plain and retained-GR transport). Normal serving stays on outer64 with the host transport.
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::check_chunk_on_loaded;
 use super::{
     ChunkMoePolicy, MoeWeightCache, PrefillChunkInputs, PrefillChunkPlan, QwenChunkTxn, QwenForward, QwenSession,
     Result, TargetStepProduct,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::check_chunk_on_loaded;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 

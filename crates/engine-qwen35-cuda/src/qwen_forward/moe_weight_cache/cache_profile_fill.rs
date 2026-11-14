@@ -1,11 +1,11 @@
 //! Binding-authenticated constructor; metadata alone cannot produce weights.
+#[cfg(test)]
+use super::room_fits;
 use super::{
     Context, DeviceBuffer, DeviceRef, EncodedWeight, Entry, Error, HashMap, MAIN_LIMIT, ModelBinding, MoeMatrixRole,
     MoeWeightCache, MoeWeightDescriptor, Rc, RefCell, Result, WORKING_RESERVE, WeightCacheCounters, binding_error,
     cache_profile, cache_strata_adaptive, driver_error,
 };
-#[cfg(test)]
-use super::room_fits;
 #[cfg(test)]
 use cache_profile::ProfileWitness;
 use cache_profile::{HOST_CAP, PROFILE_SHA, PinnedPool, PrefixPlan, ProfileLimits, RankedProfile};

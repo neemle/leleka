@@ -2,8 +2,8 @@
 //! Functions: `open_sealed_archive_fd`, `open_read_only_archive`, `check_read_only_archive`, `reopen_read_only_archi...
 
 use super::{
-    ARCHIVE_DIGEST, PINNED_ARCHIVE_BYTES, PROVENANCE_DIGEST, File, InheritedKarArchive, InputBindingError,
-    InputResult, Path, PathBuf, SparseArchive, private_copy,
+    ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, PINNED_ARCHIVE_BYTES, PROVENANCE_DIGEST,
+    Path, PathBuf, SparseArchive, private_copy,
 };
 use leleka_model_format::weight_source::{BackingKind, FileWeightSource, Verification, WeightIdentity};
 

@@ -3,14 +3,14 @@
 //! cleanly.
 
 use super::super::mtp_expert_transport::{ExpertWeights, FixedReference, SelectedRoute, fixed_reference};
+#[cfg(test)]
+use super::Observations;
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::ObservedOutput;
 use super::{
     ALLOCATED_BYTES, CHARGES, Cell, Context, DeviceBuffer, Error, ExpertInputs, FF, FixedBuffers, K, N, Rc, Result,
     Role, Slot, Transport, at, compose, compose_inner, download, moe_driver_error,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::ObservedOutput;
-#[cfg(test)]
-use super::Observations;
 use leleka_cuda_driver::Driver;
 const BANK_BYTES: usize = 707_788_800;
 const BLOB_BYTES: usize = 1_382_400;
@@ -47,9 +47,7 @@ fn bank_fixture() -> Vec<u8> {
     bank
 }
 fn fill_blob(blob: &mut [u8], expert: usize) {
-    for (rows, columns, codes, scales, chunks) in
-        [(1280, 640, 0, 1_228_800, 40), (2560, 160, 819_200, 1_331_200, 10)]
-    {
+    for (rows, columns, codes, scales, chunks) in [(1280, 640, 0, 1_228_800, 40), (2560, 160, 819_200, 1_331_200, 10)] {
         fill_blob_matrix(blob, expert, &BlobMatrix { rows, columns, codes, scales, chunks });
     }
 }
@@ -185,12 +183,8 @@ impl<'ctx> Rig<'ctx> {
             .produce(Role::RoutedGu(0, IDS[0]), |inputs, out| {
                 let input =
                     leleka_cuda_driver::MtpQuantizedInput { values: at(inputs, q)?, scales: at(inputs, scales)? };
-                ctx.mtp_s2_gate_up_full(
-                    leleka_cuda_driver::MtpS2SelectedExpert { bank, expert: IDS[0] },
-                    input,
-                    out,
-                )
-                .map_err(moe_driver_error)
+                ctx.mtp_s2_gate_up_full(leleka_cuda_driver::MtpS2SelectedExpert { bank, expert: IDS[0] }, input, out)
+                    .map_err(moe_driver_error)
             })
             .unwrap();
         assert_eq!(t.validate(&gu, Role::RoutedGu(1, IDS[1])).err(), Some(Error::IdentityMismatch));
@@ -199,12 +193,7 @@ impl<'ctx> Rig<'ctx> {
         assert_eq!(t.finish::<()>(Err(Error::IdentityMismatch)), Err(Error::IdentityMismatch));
     }
     // Late actual expert GU nonfinite: both original and fixed must refuse.
-    fn refuse_late_nonfinite(
-        &mut self,
-        storage: &mut FixedBuffers<'ctx>,
-        corpus: &mut [u8],
-        mixed: &[f32],
-    ) -> usize {
+    fn refuse_late_nonfinite(&mut self, storage: &mut FixedBuffers<'ctx>, corpus: &mut [u8], mixed: &[f32]) -> usize {
         let at = IDS[9] as usize * BLOB_BYTES + 1_228_800 + (1279 * 40 + 39) * 2;
         let saved: [u8; 2] = corpus[at..at + 2].try_into().unwrap();
         corpus[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());

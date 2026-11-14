@@ -1,7 +1,6 @@
 //! The vocabulary of the MTP pack: storage kinds, expert matrices, the roles of its tensors, and the `Descriptor`
 //! and `Dense` records that describe one tensor.
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MtpKind {
     Q8_0,

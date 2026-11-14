@@ -2,12 +2,12 @@
 //! read the readout back and mint the row edges. The earliest full-state refusal precedes the readout and any user.
 //! Also adopts the final state of a batch that drained clean.
 
+#[cfg(test)]
+use super::upload;
 use super::{
     ChunkEdge, ChunkReadout, DeviceBuffer, Error, GdnChunkDevice, GdnChunkRow, HISTORY_ELEMENTS, Rc, ReadoutDownload,
     Result, VALUES, allocate, download, driver_error, preflight_budget, validate_values,
 };
-#[cfg(test)]
-use super::upload;
 
 impl<'ctx> GdnChunkDevice<'ctx> {
     /// Adopt the final state of a batch that drained clean: the separate `next`

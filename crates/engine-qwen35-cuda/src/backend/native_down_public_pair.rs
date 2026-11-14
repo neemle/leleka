@@ -1,4 +1,6 @@
 //! One-load private PUBLIC generation pair; actual owner timings, never HTTP timings.
+#[cfg(test)]
+use super::prepare_prompt;
 use super::{
     AtomicBool, CacheCounts, Digest, Driver, Duration, EvaluationExecution, EvaluationMeasurement, FRAME_LIMIT,
     FinishReason, Generation, GenerationEvent, GenerationFailure, GenerationRequest, GenerationSink, GenerationStream,
@@ -8,8 +10,6 @@ use super::{
 };
 #[cfg(feature = "preview-path")]
 use super::{DenseWeightCache, KarPleCache, MoeWeightCache, OutputStage, QwenSession};
-#[cfg(test)]
-use super::prepare_prompt;
 use serde_json::{Value, json};
 use std::{
     env,

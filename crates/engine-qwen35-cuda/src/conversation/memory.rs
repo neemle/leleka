@@ -5,7 +5,6 @@
 //! every ambiguity (malformed, duplicated, wrongly-united, I/O failure)
 //! reads as unknown so admission fails closed.
 
-
 pub use leleka_engine_core::memory::{mem_available, memory_admit};
 
 /// Available host physical memory right now; `None` when unknown (any

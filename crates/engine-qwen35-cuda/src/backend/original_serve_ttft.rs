@@ -11,7 +11,9 @@
 //! Inputs: those of the replay (`LELEKA_ORIGINAL_SERVE_REPLAY=yes`, model, expert tier, `LELEKA_REPLAY_CAPACITY`,
 //! `LELEKA_REPLAY_PREFIX_MIB`, `LELEKA_ORIGINAL_SERVE_RT_DIR`), `LELEKA_SWEEP_MAX_NEW` (4).
 use super::super::qwen_forward::original_serve_stack::dbg_el;
-use super::{Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, VerifiedGgufFile};
+use super::{
+    Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, VerifiedGgufFile,
+};
 use crate::qwen_forward::{
     original_serve_request::ServeRequest,
     original_serve_stack::{OriginalServeStack, PrefixBudget, PrefixConfig, StackConfig},

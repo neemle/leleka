@@ -5,12 +5,12 @@
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[cfg(test)]
 use super::profile_build::{ProfileFile, ProfileKind, ProfileRequest};
+#[cfg(test)]
+use super::{Context, PROFILE_SHA, RankedProfile};
 use super::{
     DeviceRef, EncodedWeight, Entry, Error, MAIN_LIMIT, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result,
     WORKING_RESERVE, binding_error, cache_profile, driver_error,
 };
-#[cfg(test)]
-use super::{Context, PROFILE_SHA, RankedProfile};
 
 /// The room a shared quartet upload must leave free: the spill allowance and the main pool size once the quartet is
 /// inserted.

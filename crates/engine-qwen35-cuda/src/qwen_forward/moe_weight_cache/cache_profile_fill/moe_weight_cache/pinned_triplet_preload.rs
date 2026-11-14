@@ -2,14 +2,14 @@
 //! its three raw blocks from the binding, upload them (dual or mixed layout) and commit them as pinned main entries
 //! with the traffic counters. Also the profile witness that reads those counters back for tests.
 
+#[cfg(test)]
+use super::PinnedPool;
+#[cfg(test)]
+use super::ProfileWitness;
 use super::{
     DeviceRef, EncodedWeight, Entry, Error, MAIN_LIMIT, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result,
     WORKING_RESERVE, binding_error, driver_error,
 };
-#[cfg(test)]
-use super::ProfileWitness;
-#[cfg(test)]
-use super::PinnedPool;
 
 /// Layouts, charges and the checked next counters of one pinned triplet upload.
 #[derive(Clone, Copy)]

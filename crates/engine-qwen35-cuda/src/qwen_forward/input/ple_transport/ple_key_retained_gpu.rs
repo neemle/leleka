@@ -2,8 +2,8 @@
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{ple_upload, ple_upload_f32};
 use super::{
-    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc, Result, Role, Transport,
-    at, compose, ple_download, ple_driver_error,
+    Bf16ProjectionShape, Cell, Context, DeviceBuffer, Error, Finite, PleCandidate, PleRows, Rc, Result, Role,
+    Transport, at, compose, ple_download, ple_driver_error,
 };
 #[cfg(test)]
 use super::{Observations, compose_observed};

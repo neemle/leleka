@@ -1,13 +1,13 @@
 //! Functions: `open_tier`, `fill_and_pin`, `read_profile`, `warn_decode_headroom` and 15 more.
 //! Split out of `original_serve_residency` to keep its files under the line limit.
 
-use super::{
-    LOAN_FLOOR, VANILLA_FREE_FLOOR_MIB, VERIFIER_ASSEMBLY_MIB, Context, Error, ExpertTierConfig, ModelBinding,
-    MoeWeightCache, OriginalCacheOptions, OriginalExpertCache, OriginalRankedExperts, Rc, ResidentExpertBankSpan,
-    Result, SpanCache, driver_error, original_cache_startup, span_cache_enabled,
-};
 #[cfg(not(target_os = "linux"))]
 use super::MappedExpertBank;
+use super::{
+    Context, Error, ExpertTierConfig, LOAN_FLOOR, ModelBinding, MoeWeightCache, OriginalCacheOptions,
+    OriginalExpertCache, OriginalRankedExperts, Rc, ResidentExpertBankSpan, Result, SpanCache, VANILLA_FREE_FLOOR_MIB,
+    VERIFIER_ASSEMBLY_MIB, driver_error, original_cache_startup, span_cache_enabled,
+};
 use leleka_cuda_driver::RefillBatchOptions;
 
 /// generate.cpp startup of the tier for the serve stack: size and open the cache after every other owner,

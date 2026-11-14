@@ -2,13 +2,13 @@
 //! Runs on a step-local `Chain`, then publishes the next recurrent state through the mirror only if the whole step
 //! succeeded; on failure the computed candidate is discarded and the chain is cleaned up.
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::four_borrow_gpu;
 use super::{
     CandidatePair, Context, DEVICE_PEAK, DenseWeightCache, DeviceBuffer, Error, GdnInputLease, GdnLayerInput,
     GdnMatrixKind, GdnMatrixRole, GdnPrior, GdnReady, GdnStateMirror, GdnWeights, LeaseClaim, LeasedProjection,
     MirrorStep, ModelBinding, ProjectedQkvSource, QwenStepTxn, ResidualReady, Result, chain, mirror, validate_values,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::four_borrow_gpu;
 use crate::qwen_forward::dense_weight_cache::GdnResident;
 use std::{cell::Cell, rc::Rc};
 

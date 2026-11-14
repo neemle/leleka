@@ -3,6 +3,8 @@
 //! quantizer refusal must not overtake an earlier column's Down NonFinite, so the refusal is replayed ascending;
 //! every packet is closed whatever the first failure was.
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::direct_gpu;
 use super::finish_shared_with::RowTail;
 use super::packet_run_project_group_direct::{DownProjection, RefusalReplay};
 use super::{
@@ -10,8 +12,6 @@ use super::{
     MatrixDims, ModelBinding, MoeWeightCache, N, PackedDown, Pair, QwenChunkTxn, Rc, Result, SharedTailRow, Stage,
     finish_shared_with, launch_cached_projection,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::direct_gpu;
 
 pub(super) fn ordered_down_refusal(
     context: &Context<'_>,

@@ -10,9 +10,9 @@
 use super::{contract::Error, original_serve_engine::ServeOutcome, original_spec_controller::SpecError};
 use leleka_cuda_driver::{SamplerParams, SamplerPath};
 
-pub(crate) use leleka_engine_core::request::{Admission, original_stop_tokens};
 #[cfg(test)]
 pub(crate) use leleka_engine_core::request::ENDOFTEXT_TOKEN;
+pub(crate) use leleka_engine_core::request::{Admission, original_stop_tokens};
 
 /// How a request ended when it did not complete, over this stack's forward error.
 pub(crate) type ServeError = leleka_engine_core::request::ServeError<Error>;

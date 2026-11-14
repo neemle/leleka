@@ -2,8 +2,8 @@
 //! Functions: `inode`, `diagnostic`, `report_io`, `phase_error` and 8 more.
 
 use super::{
-    SOURCE_FLAGS, File, Inode, InputBindingError, InputResult, IoPhase, LoadPhase, Metadata, MetadataExt,
-    OpenOptions, OpenOptionsExt, Path, Seek, Write, copy_exact, input_failure,
+    File, Inode, InputBindingError, InputResult, IoPhase, LoadPhase, Metadata, MetadataExt, OpenOptions,
+    OpenOptionsExt, Path, SOURCE_FLAGS, Seek, Write, copy_exact, input_failure,
 };
 #[cfg(not(target_os = "linux"))]
 use super::{Read, checked_reader};

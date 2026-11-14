@@ -27,7 +27,9 @@
 //!
 //! Run: `cargo test -p leleka-engine-qwen35-cuda --features cuda-driver[,sm86] --release -- --ignored --nocapture
 //! original_serve_laptop_bench`.
-use super::{Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, VerifiedGgufFile};
+use super::{
+    Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, VerifiedGgufFile,
+};
 use crate::qwen_forward::{
     original_serve_engine::ServeOutcome,
     original_serve_request::{ServeError, ServeRequest},

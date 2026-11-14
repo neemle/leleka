@@ -1,12 +1,12 @@
 //! Admission, transaction begin, input rows and output head of one prefill chunk.
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::window_numeric;
 use super::{
     ChunkEnv, ChunkMoePolicy, ChunkOpening, Context, DenseWeightCache, Error, InjectedResidual, InputStage,
     KarPleCache, ModelBinding, MoeWeightCache, OutputStage, PrefillChunkInputs, PrefillChunkPlan, QwenChunkTxn,
     QwenForward, QwenSession, QwenStepTxn, Result, Stage, chunk_diagnostic,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::window_numeric;
 
 /// The MMQ actor context, and the contexts of the recurrence and verification GDN owners when they are in use.
 type ChunkContexts<'ctx, 'driver> =

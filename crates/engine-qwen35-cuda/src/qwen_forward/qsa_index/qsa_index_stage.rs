@@ -2,14 +2,14 @@
 //! Projects the host rows or the native prompt row, then builds the next prior as a pending candidate that is
 //! published only at token commit. Admission checks the binding, layer, position and residual input first.
 
+#[cfg(all(test, target_arch = "x86_64"))]
+use super::combined_qsa_observer;
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding, Norm, Position, ProjectionSources,
     QGate, QsaIndexStage, QsaLayerProjection, QsaMatrixRole, QsaPending, QsaPrepareRequest, QsaPrepared, QsaPrior,
     QsaSelectionRequest, QsaWeights, QwenStepTxn, Rc, ResidualReady, Result, admit_budget, append, binding_error,
     context, norm, pack, project_input, rope, select, split, validate_ids, validate_values,
 };
-#[cfg(all(test, target_arch = "x86_64"))]
-use super::combined_qsa_observer;
 use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use crate::qwen_forward::q6_attention_columns::{ColumnKey, RowAdmission};
 use crate::qwen_forward::qsa_prefill_batch::AttentionRow;

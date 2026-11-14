@@ -2,13 +2,13 @@
 //! scaled by its scalar), the packed routed Downs and the final combine in router slot order. Also releases every
 //! leased buffer when a transport drops; the first failure stops before any later expert runs.
 
+#[cfg(test)]
+use super::download;
 use super::{
     CHARGES, Cell, DenseFormat, DeviceBuffer, Error, ExpertInputs, FF, Finite, FixedBuffers, K, N, Packed,
     ProjectionKind, ProjectionSpec, QuantizedIndices, Rc, Result, Role, RouteSlot, Slot, Transport, moe_driver_error,
     preflight, validate_route, validate_values,
 };
-#[cfg(test)]
-use super::download;
 
 impl Drop for Transport<'_, '_> {
     fn drop(&mut self) {

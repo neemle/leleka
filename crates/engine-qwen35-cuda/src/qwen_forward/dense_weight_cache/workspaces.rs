@@ -2,12 +2,12 @@
 //! GDN state buffers), all empty at construction and filled on first use. The fields are declared in the order the
 //! cache drops them, so the drop order is unchanged.
 
+#[cfg(test)]
+use super::Cell;
 use super::{
     DeviceBuffer, GdnInputScratch, GrBatchInjectWorkspace, GrScratch, QkScratch, QsaAttentionScratch, QsaIndexKeyCache,
     QsaInputScratch, QsaSelectedCache, Rc, RefCell, RouterScratch,
 };
-#[cfg(test)]
-use super::Cell;
 
 /// Every scratch owner of the cache that starts empty (`None` or an empty list) and is filled on first use.
 #[derive(Default)]
