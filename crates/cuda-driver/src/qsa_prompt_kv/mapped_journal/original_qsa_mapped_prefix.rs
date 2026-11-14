@@ -7,5 +7,5 @@ use super::{
     QsaPromptKv, Rc, Result, SelectedRows, checked, stage_runs,
 };
 
-mod qsa_mapped_journal_append_and_resolve;
-mod qsa_mapped_journal_prefix_and_prefetch;
+mod qsa_mapped_journal_arena;
+mod qsa_mapped_journal_prefix_lineage;

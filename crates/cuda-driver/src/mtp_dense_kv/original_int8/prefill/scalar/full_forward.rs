@@ -331,6 +331,6 @@ use validate_scalar_prefix::push;
 use validate_scalar_prefix::validate_scalar_prefix;
 mod context_original_mtp_shared_layout;
 mod full_forward_prefix_program;
-mod matrix_vector_buffers_and_shape;
+mod matrix_vector_planning;
 mod original_mtp_forward_program;
 mod original_mtp_forward_program_original_graph;

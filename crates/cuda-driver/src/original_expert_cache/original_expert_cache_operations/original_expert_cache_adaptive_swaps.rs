@@ -1,7 +1,7 @@
 //! Expert cache: the adaptive swap batch (arm event, poll/wait, publish swapped slots) and the queued fills from a
 //! mapped bank or probe bytes, with admission checks, the copy stream choice and the liveness guard.
 
-use super::original_expert_cache_open_and_slots::{check_total, span_layer};
+use super::original_expert_cache_slots::{check_total, span_layer};
 use super::{
     Error, MappedExpertBank, OriginalExpertCache, Rc, ResidentExpertBankSpan, Result, RetainedFill, State, api,
     combine, ffi,

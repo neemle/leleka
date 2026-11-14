@@ -8,5 +8,5 @@ use super::{
     poison_slots, s_gemv_entry_index, s_gemv_slots, s_operand_bytes,
 };
 
-mod closed_kernels_flash_and_s_gemv;
+mod closed_kernels_launches;
 mod closed_kernels_open_admit_run;

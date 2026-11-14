@@ -1,5 +1,5 @@
 //! Same literal attention on the real selected query/IDs/steps/attn arena.
-use super::attention_kernel_plan_and_passes::{AttnPasses, KernelEntry, admit_budget};
+use super::attention_launch_plan::{AttnPasses, KernelEntry, admit_budget};
 use super::{
     Arguments, Context, Error, LaunchGeometry, Module, NativeBatchWorkspace, QsaPromptAttention, Result,
     SelectSwitches, checked, combine,

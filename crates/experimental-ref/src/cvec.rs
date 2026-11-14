@@ -108,7 +108,7 @@ pub struct CvecTables {
 #[cfg(test)]
 mod tests;
 
-mod cvec_reading_and_errors;
-pub use cvec_reading_and_errors::*;
+mod cvec_reader;
+pub use cvec_reader::*;
 mod load_control_vectors;
 pub use load_control_vectors::*;

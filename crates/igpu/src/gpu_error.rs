@@ -1,4 +1,4 @@
-//! The weight kind and the error of the GPU backend.
+//! The error of the GPU backend, with the weight kind its upload and shape errors name.
 
 use super::fmt;
 
