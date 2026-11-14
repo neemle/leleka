@@ -102,6 +102,16 @@ that needs a feature-gated name no longer stays a glob. `rename_module.py` renam
 `#[path]` string, the path uses in the parent's subtree; `--any-ident` and `--crate-wide` for a name that is imported in lists). `set_header.py` replaces
 the generated doc block by the real sentence. `wsl-cargo.sh` limits `CARGO_BUILD_JOBS` (default 4).
 
+**Numbers** (`architecture-baseline.json`, before -> after this pass): `glob-super-import` engine 328 -> 70, `leleka-deploy` 79 -> 15,
+`strata-control` 37 -> 9, `strata-desktop-core` 16 -> 0 (its `leleka-inference` binary has its own crate root: `ROOT_FILE=src/bin/leleka-inference/main.rs`),
+`leleka-gateway-domain` 2 -> 0; `allow-unused-imports` engine 396 -> 224, `strata-control` 63 -> 48; `env-read` `strata-control` 19 -> 14 (the run
+configuration reads `STRATA_*` only in `config/process_env.rs`), `strata-desktop-core` 15 -> 13 (one `node_credential`). The two engine files that sit at the
+400-line limit (`cache_profile_fill/profile_build.rs`, `original_serve_stack_methods/open_phase_steps.rs`) stay globs on purpose. Checks: `cargo check
+--workspace --all-targets` clean, tests of `leleka-deploy`, `strata-control`, `strata-desktop-core`, `leleka-gateway-domain`, `leleka-engine-core`,
+`leleka-context`, `leleka-experimental-ref`, `leleka-engine-qwen35-cuda`: 1759 passed, 2 failed (the two known `mtp::backing` NTFS tests, red on base too).
+The tool also had two defects that this pass fixed and that explain why the first pass stopped at 236 files: a file given back its glob was not
+rewritten (the explicit list stayed on disk and kept failing), and a test-only import was never pruned.
+
 **Names.** Files that said "part of a function" (`*_parts.rs`, `*_inner.rs`, `*_support.rs`, `*_glue.rs`, `shared.rs`, `preview_common.rs`, `stream_parts.rs`,
 `chunk_modules.rs`, `*_display_error.rs`, truncated test names) are renamed to the responsibility, with a doc comment that says what the file is and why it is
 separate (the generated "split for the size limit" line is gone from them): `tile_parts` -> `prefill_tiles_and_windows`, `reconfigure_parts` ->
@@ -116,6 +126,7 @@ their doc comment now says by which phase), `ConversationManager` (a domain type
 
 | What | Why it stays | Next step |
 |---|---|---|
+| globs in the engine that the compile-guided loop gave back (about 100 files: GPU-proof and `cfg(test)` names such as `BindingIdentity::test_identity`, `super::session` of the proof modules) and 9 behind mixed cfg | the tool imports a name once; a name that exists only under an inner cfg of the file needs the cfg on that name | read the compiler's "consider importing" help instead of the module tree for these files, or move the proofs to their own `tests/` crate |
 | globs in files under a platform cfg (engine 12, `deploy` 12, `strata-control` 6) | the tool compiles on Linux only | a Windows `cargo check` pass for `leleka-deploy` and `strata-control`; for the engine files (`mtp::backing`, `kar_ple`) edit by hand with the cfg on the import |
 | `Governor::global()` and `serving_cells()` (engine `process-global` 59) | the S13/S14 injection: a governor handle and the context bound through the engine stack | the S13/S14 step in (d); not a cheap change |
 | `Instant::now()` in `strata-control` (22), `desktop-core` (14), `deploy` (28) | the gateway `Clock` port is tokio's `Instant`, the views and the engine use `std::time::Instant`; most sites are deadlines of `tokio::time` | one `Clock` per crate with the instant type of its runtime; half a day per crate with the time-paused tests |

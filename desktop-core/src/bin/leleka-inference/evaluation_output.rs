@@ -1,6 +1,6 @@
 //! The public evaluation output pair.
 
-use super::*;
+use super::{EXECUTION_FLAGS, PUBLIC_EVALUATION_OUTPUT_FLAG, PathBuf, source_tuple};
 
 /// Extract only the explicit fixture output pair. Existing source/profile pairs
 /// remain opaque four-item tuples; no operand can be interpreted as a flag.
