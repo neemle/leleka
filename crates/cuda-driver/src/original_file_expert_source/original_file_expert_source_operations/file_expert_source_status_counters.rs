@@ -3,9 +3,8 @@
 
 use super::{
     Context, Error, Exchange, GIB, LAYERS, LayerRole, META_CAP, NONE, OriginalFileExpertSource,
-    OriginalFileSourceCounters, Result, SOURCE_CAP, Stage, abi, key, size_of,
+    OriginalFileSourceCounters, Result, SOURCE_CAP, Stage, abi, available_memory, key, size_of,
 };
-use super::available_memory;
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn live(&self) -> Result<()> {

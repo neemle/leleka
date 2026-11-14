@@ -3,6 +3,8 @@ use super::{
     Context, DeviceBuffer, Error, FixedOperation, NativeWeights, ProjectionKind, ProjectionSpec, Result, RoutedFormat,
     RoutedGateUpQ8, combine, ffi, projection_shape,
 };
+// used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
+#[allow(unused_imports)]
 #[cfg(test)]
 use super::{
     Bf16ProjectionShape, Cell, DenseFormat, Device, DownColumns, Driver, KV_RESIDENT_DEFAULT_CELLS,
@@ -12,8 +14,12 @@ use super::{
     PhantomData, Q5KProjectionShape, Q6KProjectionShape, Rc, RefCell, ServingContext, TRAINED_CONTEXT_CELLS,
     bringup_trace_enabled, context,
 };
+// used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
+#[allow(unused_imports)]
 #[cfg(all(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
 use super::{GdnGemm, GrBatchModule};
+// used only by the GPU proofs of other cargo feature sets (`expert-tier-probe`)
+#[allow(unused_imports)]
 #[cfg(all(test, all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 use super::{OriginalNativeHeadGraphResources, OriginalVerifyGraphResources, OriginalVerifyWindowOps};
 impl Context<'_> {

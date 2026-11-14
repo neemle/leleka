@@ -4,10 +4,9 @@
 //! guard and reuse/free the borrowed actual arena while its issuer is running.
 use super::{
     Arc, AtomicBool, AtomicUsize, Error, HEADROOM, JoinHandle, MAX_JOBS, META_CAP, Mutex, Ordering,
-    OriginalExpertStager, OriginalGpuStream, Result, SOURCE_CAP, Shared, Source, WORKER_STACK, abi, combine, size_of,
-    thread,
+    OriginalExpertStager, OriginalGpuStream, Result, SOURCE_CAP, Shared, Source, WORKER_STACK, abi, available_memory,
+    combine, size_of, thread,
 };
-use super::available_memory;
 use crate::{OriginalPromptRows, ffi::BufferHandle};
 const GPU_RING_MAX: usize = 512;
 #[derive(Clone, Copy)]

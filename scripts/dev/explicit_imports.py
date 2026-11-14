@@ -768,6 +768,11 @@ def main():
             if prune_src not in f.parents:
                 continue
             names = {}
+            top = f.relative_to(prune_src).parts[0].removesuffix(".rs")
+            if top in {n for n in os.environ.get("EXCLUDE", "").split(",") if n} or re.search(
+                r"(?m)^use super::\{[^}]*[ ]as[ ]", text
+            ):
+                continue  # left as it is: excluded by hand, or an import with an alias
             for m in USE_SUPER_RE.finditer(text):
                 text0 = m.group(0)
                 kind = "residual" if text0.startswith("// used only") else "test" if "#[cfg(test)]" in text0 else "normal"

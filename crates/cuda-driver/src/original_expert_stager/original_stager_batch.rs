@@ -4,9 +4,8 @@
 use super::{
     Context, DeviceBuffer, Error, FileExpertSourceLease, HEADROOM, LayerRole, Ordering, OriginalExpertStager,
     OriginalFileExpertBlob, OriginalGpuStream, OriginalStagerBatch, OriginalStagerCompleted, OriginalStagerJob, Result,
-    SOURCE_CAP, Source, abi, size_of, thread,
+    SOURCE_CAP, Source, abi, available_memory, size_of, thread,
 };
-use super::available_memory;
 
 impl<'ctx> OriginalStagerBatch<'_, 'ctx> {
     pub fn len(&self) -> usize {

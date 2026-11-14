@@ -6,7 +6,7 @@
 //!
 //! Run (after TODO-ROOT: build PTX + freeze KAR_DECODE_LEVELS_PIN):
 //!   cargo test -p leleka-cuda-driver --features cuda-driver -- --ignored kar_levels
-use super::Driver;
+use super::{Context, Driver};
 use super::kar_decode_levels::*;
 use super::kar_decode_levels_gpu::KarDecodeLevels;
 
@@ -99,7 +99,6 @@ fn bits(values: &[f32]) -> Vec<u32> {
     values.iter().map(|v| v.to_bits()).collect()
 }
 
-use super::Context;
 use super::kar_decode_levels_gpu::KarMatrix;
 
 fn open_program<'c>(ctx: &'c Context<'c>) -> KarDecodeLevels<'c> {

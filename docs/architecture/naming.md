@@ -47,6 +47,10 @@ names" (<https://www.ssw.com.au/rules/avoid-generic-names>).
 | `bringup_trace_enabled_fn.rs:108` | `fn set(&self, v: bool)` | `fn set(&self, is_enabled: bool)` | 2 |
 | `native-cpu-expert/.../alloc_fn.rs` | struct `Target { x, w }` | `QuantTarget { values, weights }` (renamed in the params pass) | 4, 6 |
 | `gptoss/src/weights.rs:43` | `pub bk: &[f32]` | `pub key_bias: &[f32]` | 5 |
+| `leleka-memory/src/governor/governor_methods/governor_admit_and_relieve.rs` | file named after its function list | `governor/operations/admission.rs` (the per-request half of `Governor`; its siblings are `setup`, `status_report`, `archive_guard`) | 4, 8 |
+| `cuda-driver/src/api/enabled.rs` and six more `enabled.rs` | says nothing about what is enabled | `driver_backed.rs`: the implementation that calls libcuda, built only with the `cuda-driver` feature | 1, 8 |
+| `cuda-driver/src/original_expert_stager/original_expert_stager_methods.rs` | `_methods` | `original_expert_stager_lifecycle.rs` (start, drain, close), the worker side is `stager_workers.rs` | 4, 8 |
+| `tokenizer/src/gguf_bpe/tokenizer_error_display_error.rs` | trait impls and a list of functions | `error_messages.rs` | 8 |
 | any function with 6+ arguments | `fn run(a, b, c, d, e, f)` | split the work, or `fn run(&self, request: ExpertSlotRequest)` | 10 |
 | any new DTO | `struct Args { .. }` | `struct LaunchGeometry { grid, block, shared_bytes }` | 3, 4, 10 |
 | config | `timeout: u64` | `timeout_ms: u64` | 5 |

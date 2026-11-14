@@ -6,9 +6,8 @@ use super::{
     MAX_JOBS, META_CAP, Mutex, ORIGINAL_MMQ_GROUP, Ordering, OriginalExpertStager, OriginalGpuStream,
     OriginalPromptRows, OriginalStreamAll, OriginalStreamAllCompleted, OriginalStreamAllGatheredGroup,
     OriginalStreamAllGroupProducer, OriginalStreamAllMember, OriginalStreamAllOptions, OriginalStreamAllPass,
-    OriginalStreamPair, Result, SOURCE_CAP, Shared, WORKER_STACK, abi, combine, size_of, thread,
+    OriginalStreamPair, Result, SOURCE_CAP, Shared, WORKER_STACK, abi, available_memory, combine, size_of, thread,
 };
-use super::available_memory;
 
 #[path = "original_stream_all_options/original_stream_all_options_issuer.rs"]
 mod original_stream_all_options_issuer;

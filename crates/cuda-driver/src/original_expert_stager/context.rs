@@ -4,10 +4,9 @@
 use super::{
     Arc, AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Condvar, Context, Error, FileExpertSourceLease, FileSource,
     HEADROOM, MAX_JOBS, Mutex, Ordering, OriginalExpertStager, OriginalStagerOptions, ResidentExpertBankLease,
-    ResidentExpertBankMember, Result, SOURCE_CAP, Shared, Slot, Source, WORKER_STACK, Work, abi, combine, metadata,
-    thread, worker,
+    ResidentExpertBankMember, Result, SOURCE_CAP, Shared, Slot, Source, WORKER_STACK, Work, abi, available_memory,
+    combine, metadata, thread, worker,
 };
-use super::available_memory;
 
 impl Context<'_> {
     pub fn original_expert_stager(

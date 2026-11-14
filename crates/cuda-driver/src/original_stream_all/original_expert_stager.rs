@@ -5,9 +5,9 @@ use super::{
     BufferHandle, Entry, Error, GPU_RING_MAX, HEADROOM, Issuer, JoinHandle, MAX_JOBS, META_CAP, OriginalExpertStager,
     OriginalGpuStream, OriginalPromptRows, OriginalStreamAll, OriginalStreamAllCompleted, OriginalStreamAllForward,
     OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember, OriginalStreamAllOptions,
-    OriginalStreamAllPass, OriginalStreamPair, Result, SOURCE_CAP, Source, WORKER_STACK, combine, size_of,
+    OriginalStreamAllPass, OriginalStreamPair, Result, SOURCE_CAP, Source, WORKER_STACK, available_memory, combine,
+    size_of,
 };
-use super::available_memory;
 
 impl<'ctx> OriginalExpertStager<'ctx> {
     /// Moves the genuine physical row lease through the whole forward consumer.

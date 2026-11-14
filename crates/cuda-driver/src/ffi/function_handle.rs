@@ -2,15 +2,14 @@
 //! Implements `Drop for LaunchArguments`, `Drop for GrReadGuardArguments` and 3 more.
 
 use super::{
-    ArgumentStorage, BufferHandle, LaunchArguments, MatvecArguments, MatvecStorage, ProjectionArguments,
-    ProjectionStorage, Q5ProjectionArguments, Q5ProjectionStorage, Q6ProjectionArguments, Q6ProjectionStorage,
-    Q8QuantizeArguments, Q8QuantizeStorage,
+    ArgumentStorage, BufferHandle, GrReadGuardArguments, GrReadGuardStorage, LaunchArguments, MatvecArguments,
+    MatvecStorage, ProjectionArguments, ProjectionStorage, Q5ProjectionArguments, Q5ProjectionStorage,
+    Q6ProjectionArguments, Q6ProjectionStorage, Q8QuantizeArguments, Q8QuantizeStorage,
 };
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
-use super::{GrReadGuardArguments, GrReadGuardStorage};
 // used only with some cargo features or targets of this crate
 #[allow(unused_imports)]
 use super::{Error, FunctionHandle, Result};
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 
 #[cfg(any(
     test,
