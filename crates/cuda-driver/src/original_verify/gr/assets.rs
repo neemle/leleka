@@ -137,7 +137,7 @@ pub(super) fn check_rows(geo: &OriginalVerifyGeometry, rows: Rows) -> Result<()>
     }
     Ok(())
 }
-pub(super) fn row_span(arena: &dyn ArenaMap, name: &str, row: usize, row_bytes: usize) -> Result<u64> {
+pub(super) fn row_span(arena: &(impl ArenaMap + ?Sized), name: &str, row: usize, row_bytes: usize) -> Result<u64> {
     arena.span(name, row * row_bytes, row_bytes)
 }
 pub(super) fn refuse(producer: &'static str) -> Error {

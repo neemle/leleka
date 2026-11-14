@@ -196,7 +196,7 @@ pub(crate) fn quant_source_width(geo: &OriginalVerifyGeometry, source: QuantSour
 /// `native_quantize_q8_1(src + tb*width, xq_, width, n)`: the group's rows are quantized into the
 /// START of `xq_` (every group overwrites it; the MMVQs that follow read it from row 0).
 pub(crate) fn plan_window_quantize(
-    arena: &dyn ArenaMap,
+    arena: &(impl ArenaMap + ?Sized),
     geo: &OriginalVerifyGeometry,
     source: QuantSource,
     rows: Rows,
@@ -272,7 +272,7 @@ pub(super) fn projection_first_row(
 /// `native_mmvq(type, w, xq_, y + tb*rows_stride, n_in, n_out, n)`: the weight reads the q8_1 rows the
 /// preceding `plan_window_quantize` left at the start of `xq_`.
 pub(crate) fn plan_window_mmvq(
-    arena: &dyn ArenaMap,
+    arena: &(impl ArenaMap + ?Sized),
     geo: &OriginalVerifyGeometry,
     site: WindowProjectionSite,
     weight: &NativeWeight,

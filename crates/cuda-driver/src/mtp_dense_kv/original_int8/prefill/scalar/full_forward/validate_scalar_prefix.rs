@@ -42,8 +42,7 @@ pub(super) fn push(
 /// byte-identical to the Original's by the probe) instead of the Original's chunk kernel and
 /// `chain_qsa_decode_merge_n`. sm_120 only.
 pub(super) fn daily_mtp() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var("LELEKA_SM120_ATTN_DAILY_MTP").is_ok_and(|v| v == "1"))
+    crate::settings::SM120_ATTN_DAILY_MTP.get()
 }
 /// `LELEKA_CHAIN` selects a group that launches from the chain module inside the MTP draft program.
 pub(super) fn chain_mtp_assets() -> bool {

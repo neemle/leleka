@@ -15,8 +15,7 @@ impl MtpInt8OwnerId {
 /// `LELEKA_MTP_SNAPSHOT_MEMO=off`: scan every page of a snapshot on each `validate_snapshot` (the earlier behaviour;
 /// the A/B control).
 pub(super) fn snapshot_memo() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !crate::settings::var("LELEKA_MTP_SNAPSHOT_MEMO").is_ok_and(|v| v == "off" || v == "0"))
+    crate::settings::MTP_SNAPSHOT_MEMO.get()
 }
 impl Pages {
     pub(super) fn empty() -> Self {

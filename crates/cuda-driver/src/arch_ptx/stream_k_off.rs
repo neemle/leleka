@@ -14,9 +14,8 @@ use super::imp;
 /// exactly the one of the sealed code.
 pub(crate) fn stream_k_off() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
-    static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 2]> = std::sync::OnceLock::new();
-    let fixed = *FIXED.get_or_init(|| crate::settings::var_os("LELEKA_MMQ_NO_STREAMK").is_some_and(|v| v != "0"));
+    let fixed = crate::settings::MMQ_NO_STREAMK.get();
     let paths = PATHS.get_or_init(|| {
         ["LELEKA_MMQ_NO_STREAMK_FILE", "LELEKA_MMQ_STREAMK_FILE"]
             .map(|name| crate::settings::var_os(name).map(std::path::PathBuf::from))
@@ -69,12 +68,11 @@ pub(crate) fn forced_sms(real: u32) -> u32 {
 /// decode before it) can overlap the next.
 pub(crate) fn chunk_drain() -> bool {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-    static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
     static PRESENT: AtomicBool = AtomicBool::new(false);
-    if *FIXED.get_or_init(|| crate::settings::var_os("LELEKA_CHUNK_DRAIN").is_some_and(|v| v != "0")) {
+    if crate::settings::CHUNK_DRAIN.get() {
         return true;
     }
     let Some(path) =

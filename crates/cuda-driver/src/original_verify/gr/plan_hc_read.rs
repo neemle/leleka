@@ -47,7 +47,7 @@ pub(super) fn hc_read_of_rows(
 
 /// The per-row argument spans of the window rows; the attention half reads `inj2` and writes `inj`, the FFN the
 /// reverse.
-pub(super) fn hc_read_rows(arena: &dyn ArenaMap, half: HcHalf, rows: Rows) -> Result<Vec<RowArgs>> {
+pub(super) fn hc_read_rows(arena: &(impl ArenaMap + ?Sized), half: HcHalf, rows: Rows) -> Result<Vec<RowArgs>> {
     let (inj_prev_name, inj_out_name) = match half {
         HcHalf::Attention => ("inj2", "inj"),
         HcHalf::Ffn => ("inj", "inj2"),
@@ -184,7 +184,7 @@ pub(super) fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
 // ------------------------------------------------------------------------------------------------
 
 /// `gr_write(Rt(t), bo_ + t*N, inj2_ + t*HC, gs, Rt(t), cs)` for one window row: `native_gr_post`.
-pub(super) fn write_row(arena: &dyn ArenaMap, cfg: &GrConfig, row: usize, producer: &'static str) -> Result<Launch> {
+pub(super) fn write_row(arena: &(impl ArenaMap + ?Sized), cfg: &GrConfig, row: usize, producer: &'static str) -> Result<Launch> {
     if !cfg.native_mmvf {
         return Err(refuse(producer));
     }
@@ -201,7 +201,7 @@ pub(super) fn write_row(arena: &dyn ArenaMap, cfg: &GrConfig, row: usize, produc
 
 /// `for t in [tb, te): gr_write(Rt(t), bo_+t*N, inj2_+t*HC, gs, Rt(t), cs)` of the last layer.
 pub(crate) fn plan_final_write(
-    arena: &dyn ArenaMap,
+    arena: &(impl ArenaMap + ?Sized),
     geo: &OriginalVerifyGeometry,
     cfg: &GrConfig,
     rows: Rows,
@@ -253,7 +253,7 @@ pub(crate) fn plan_head_mix(
 
 /// The five launches of one head row `t`: norm, down gemv, down-silu, up gemv, final pre-mix.
 fn head_mix_row(
-    arena: &dyn ArenaMap,
+    arena: &(impl ArenaMap + ?Sized),
     geo: &OriginalVerifyGeometry,
     w: &HeadAddrs,
     mixed_base: u64,

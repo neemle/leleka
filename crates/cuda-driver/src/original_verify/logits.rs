@@ -123,7 +123,7 @@ pub fn top_k(row: &[f32], k: usize) -> Vec<(i32, f64)> {
 
 /// One tab-separated line, same columns as Original:
 /// `pos target logprob top top_logprob hit extra_logprob target_without_extra [id:logprob ...]`.
-pub fn write_row_line(out: &mut dyn Write, r: &RowLogprob, topk: &[(i32, f64)]) -> std::io::Result<()> {
+pub fn write_row_line(out: &mut (impl Write + ?Sized), r: &RowLogprob, topk: &[(i32, f64)]) -> std::io::Result<()> {
     write!(
         out,
         "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
@@ -159,7 +159,7 @@ pub struct LogprobReadout {
 
 /// The whole readout over `rows` consecutive logit rows of width `vocab`.
 pub fn write_window_logprobs(
-    out: &mut dyn Write,
+    out: &mut (impl Write + ?Sized),
     rows: LogitRows<'_>,
     targets: &[i32],
     first_position: i64,

@@ -91,7 +91,7 @@ impl PleScratch {
 }
 
 /// key = ple_key @ emb (BF16 MMVF, or q8_1 quantize + MMVQ for a native key).
-fn plan_ple_key(arena: &dyn ArenaMap, ple: &PleConfig, a: &PleAddrs, emb: u64, out: &mut Vec<Launch>) -> Result<()> {
+fn plan_ple_key(arena: &(impl ArenaMap + ?Sized), ple: &PleConfig, a: &PleAddrs, emb: u64, out: &mut Vec<Launch>) -> Result<()> {
     let key = PleScratch::at(a.scratch).key;
     match a.key {
         PleKey::Bf16(w) => out.push(plan_bf16_gemv(

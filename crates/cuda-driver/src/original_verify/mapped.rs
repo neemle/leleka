@@ -52,8 +52,7 @@ mod enabled {
     /// runs over a whole verify group's CPU output (rows x top-10 x hidden floats) once per layer on the decode
     /// critical path. `LELEKA_SINK_SCAN=legacy` (A/B arm) keeps the element-wise `any` scan.
     pub(crate) fn all_finite(rows: &[f32]) -> bool {
-        static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *LEGACY.get_or_init(|| crate::settings::var("LELEKA_SINK_SCAN").as_deref() == Ok("legacy")) {
+        if crate::settings::SINK_SCAN_LEGACY.get() {
             return !rows.iter().any(|v| !v.is_finite());
         }
         let mut bad = 0u32;

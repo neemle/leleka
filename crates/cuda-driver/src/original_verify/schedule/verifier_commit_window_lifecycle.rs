@@ -163,7 +163,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     pub fn diag(&self) -> Option<OriginalVerifyDiag> {
         self.registration.as_ref().map(diag::Registration::snapshot)
     }
-    pub fn write_diag(&self, f: &mut dyn Write) -> std::io::Result<()> {
+    pub fn write_diag(&self, f: &mut (impl Write + ?Sized)) -> std::io::Result<()> {
         match self.diag() {
             Some(d) => d.write_to(f),
             None => Ok(()),

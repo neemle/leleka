@@ -70,7 +70,7 @@ pub struct OriginalVerifyDiag {
 }
 impl OriginalVerifyDiag {
     /// Same line as `Verifier::diag` (#31).
-    pub fn write_to(&self, f: &mut dyn Write) -> std::io::Result<()> {
+    pub fn write_to(&self, f: &mut (impl Write + ?Sized)) -> std::io::Result<()> {
         writeln!(
             f,
             "  verify window{}: {} tokens at position {}, host at layer step {}; the GPU rang {}; \
@@ -158,7 +158,7 @@ pub fn original_verify_diagnostics() -> Vec<OriginalVerifyDiag> {
     registry().iter().map(|s| snapshot(s)).collect()
 }
 /// `diag_active_verifier` for all live verifiers.
-pub fn write_original_verify_diagnostics(f: &mut dyn Write) -> std::io::Result<()> {
+pub fn write_original_verify_diagnostics(f: &mut (impl Write + ?Sized)) -> std::io::Result<()> {
     for d in original_verify_diagnostics() {
         d.write_to(f)?;
     }
@@ -210,7 +210,7 @@ fn wait_drained(live: &[Arc<Shared>], start: Instant, timeout: Duration) -> bool
     drained
 }
 
-fn note_released(f: &mut dyn Write, drained: bool, start: Instant, timeout: Duration) {
+fn note_released(f: &mut (impl Write + ?Sized), drained: bool, start: Instant, timeout: Duration) {
     let _ = if drained {
         writeln!(
             f,

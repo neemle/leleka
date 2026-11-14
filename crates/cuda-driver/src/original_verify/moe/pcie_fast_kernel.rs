@@ -234,14 +234,14 @@ pub(super) fn check_rows(g: &OriginalVerifyGeometry, rows: Rows) -> Result<usize
     Ok(rows.len())
 }
 /// `n_elems` consecutive `elem`-byte items of a span starting at item `first`.
-pub(super) fn items(arena: &dyn ArenaMap, name: &str, first: usize, count: usize, elem: usize) -> Result<u64> {
+pub(super) fn items(arena: &(impl ArenaMap + ?Sized), name: &str, first: usize, count: usize, elem: usize) -> Result<u64> {
     arena.span(name, first * elem, count * elem)
 }
-pub(super) fn f32s(arena: &dyn ArenaMap, name: &str, first: usize, count: usize) -> Result<u64> {
+pub(super) fn f32s(arena: &(impl ArenaMap + ?Sized), name: &str, first: usize, count: usize) -> Result<u64> {
     items(arena, name, first, count, 4)
 }
 /// Word `word` of group `group`'s device plan copy (`plan_ + group * (plan_i32_ + 16)`).
-pub(super) fn plan_word(arena: &dyn ArenaMap, g: &OriginalVerifyGeometry, group: usize, word: usize) -> Result<u64> {
+pub(super) fn plan_word(arena: &(impl ArenaMap + ?Sized), g: &OriginalVerifyGeometry, group: usize, word: usize) -> Result<u64> {
     let layout = PlanLayout::new(g.max_t * g.k);
     if group > 1 || word >= layout.words {
         return Err(Error::InvalidQwenShape);

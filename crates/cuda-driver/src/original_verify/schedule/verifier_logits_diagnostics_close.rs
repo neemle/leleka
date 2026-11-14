@@ -75,10 +75,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     }
     /// `Verifier::window_logprobs` with `STRATA_LOGPOS_TOPK` from the environment: one line per row of
     /// the last completed window. `targets[t]` is the token at `first_position + t + 1`.
-    pub fn window_logprobs(&self, targets: &[i32], extra_id: i32, out: &mut dyn Write) -> Result<()> {
+    pub fn window_logprobs(&self, targets: &[i32], extra_id: i32, out: &mut (impl Write + ?Sized)) -> Result<()> {
         self.window_logprobs_topk(targets, extra_id, logpos_topk_from_environment(), out)
     }
-    pub fn window_logprobs_topk(&self, targets: &[i32], extra_id: i32, topk: usize, out: &mut dyn Write) -> Result<()> {
+    pub fn window_logprobs_topk(&self, targets: &[i32], extra_id: i32, topk: usize, out: &mut (impl Write + ?Sized)) -> Result<()> {
         self.with_completed_logits(|logits, rows, vocabulary, first| {
             if targets.is_empty() || targets.len() > rows {
                 return Err(Error::InvalidQwenShape);
