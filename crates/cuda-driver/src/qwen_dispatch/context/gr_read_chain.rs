@@ -6,7 +6,6 @@ use super::{
     Admission, Asset, Context, DeviceBuffer, Error, Operation, Result, admission, ffi, prepare_gr_read_set, qwen_ffi,
 };
 // used only with some cargo features or targets of this crate
-#[allow(unused_imports)]
 use super::{Arguments, FixedKernel, combine};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 

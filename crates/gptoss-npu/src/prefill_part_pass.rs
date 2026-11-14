@@ -51,10 +51,11 @@ impl NpuPrefill {
     pub fn prefill_part(
         &mut self,
         job: PrefillJob,
-        progress: &mut dyn FnMut(f64) -> bool,
+        progress: &mut (impl FnMut(f64) -> bool + ?Sized),
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let PrefillJob { model, cache, span, all_hidden } = job;
         let PrefillSpan { tokens, pos0 } = span;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         self.timings = Timings::starting(tokens.len());
         let c = &model.config;

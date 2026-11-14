@@ -245,7 +245,6 @@ impl Drop for HeadGreedyWorkspace<'_> {
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "head_greedy_gpu.rs"]
 mod gpu;
 
 const ASSET_SHA: [u8; 32] = [

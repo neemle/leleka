@@ -236,6 +236,9 @@ class Measurement(unittest.TestCase):
             unused = dict(listed, file="src/lib.rs", ratchet="x")
             self.assertEqual(len(rules.exception_findings([unused, dict(listed, reason="")], excused, {"e"})), 2)
 
+    def test_a_test_module_declaration_with_a_path_attribute_is_not_production(self):
+        text = "\n".join(["#[cfg(test)]", '#[path = "../tests/x.rs"]', "mod tests;", "let a = 1;"]) + "\n"
+        self.assertEqual(measure.production_lines(text), ["let a = 1;"])
 
 if __name__ == "__main__":
     unittest.main()

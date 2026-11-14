@@ -1,14 +1,15 @@
 //! Operator profile of the driver's host-side spans (`LELEKA_SERVE_PROFILE=1`, off by default), summed per thread
 //! and printed by the runtime's serve profile next to its own spans. Inclusive wall-clock; nested spans are not
 //! additive. When the switch is off a span is one cached boolean test.
+use crate::env_switch::{EnvSwitch, rules};
 use std::cell::RefCell;
 use std::time::Instant;
 
 /// `LELEKA_SERVE_PROFILE` set to anything but `0`, read once.
 #[inline]
 pub fn enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var("LELEKA_SERVE_PROFILE").is_ok_and(|v| !v.is_empty() && v != "0"))
+    static SERVE_PROFILE: EnvSwitch = EnvSwitch::new("LELEKA_SERVE_PROFILE", rules::is_text_not_empty_and_not_zero);
+    SERVE_PROFILE.get()
 }
 
 thread_local! {

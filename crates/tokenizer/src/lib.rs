@@ -16,6 +16,7 @@ use serde::Deserialize;
 
 mod cache;
 mod fast;
+mod settings;
 mod marks;
 
 pub use cache::{DEFAULT_BUDGET as DEFAULT_SEGMENT_CACHE_BYTES, MIN_SEGMENT_BYTES};

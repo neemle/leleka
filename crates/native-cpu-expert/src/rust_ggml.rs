@@ -125,23 +125,13 @@ mod tests {
 }
 
 mod kind;
-#[allow(unused_imports)]
-use kind::alloc;
-#[allow(unused_imports)]
 use kind::bf16_bits;
 mod native_format;
-#[allow(unused_imports)]
 pub use native_format::dot;
-#[allow(unused_imports)]
 use native_format::float_dot;
-#[allow(unused_imports)]
 use native_format::iq4nl_dot;
-#[allow(unused_imports)]
 use native_format::q1_dot;
-#[allow(unused_imports)]
 use native_format::q2_generic;
 mod quantize_raw;
-#[allow(unused_imports)]
 pub(super) use quantize_raw::dot_raw;
-#[allow(unused_imports)]
 pub(super) use quantize_raw::quantize_raw;

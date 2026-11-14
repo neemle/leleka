@@ -70,12 +70,6 @@ impl SelectSwitches {
     pub fn from_values(qsa_warp: Option<&str>, prompt_attn_v1: Option<&str>) -> Self {
         Self { qsa_warp_arm: matches!(qsa_warp, Some("1") | Some("attn")), prompt_attn_v1: prompt_attn_v1.is_some() }
     }
-    pub fn from_environment() -> Self {
-        Self::from_values(
-            crate::settings::var("STRATA_QSA_WARP").ok().as_deref(),
-            crate::settings::var("STRATA_PROMPT_ATTN_V1").ok().as_deref(),
-        )
-    }
 }
 impl PromptAttnKernel {
     pub const fn kv_mode(self) -> Option<u32> {

@@ -1,7 +1,6 @@
 //! Methods of `OriginalPromptDevice`: `apply_ple`.
 //! Split out of `original_prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::ple_apply_phases::ple_commands;
 use super::{
     NativeBatchWorkspace, OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, PleClosedWeights, Result,

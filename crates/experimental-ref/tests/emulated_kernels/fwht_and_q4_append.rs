@@ -1,6 +1,5 @@
 //! The FWHT kernel and the q4_0 append, batch and gather kernels against the reference.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

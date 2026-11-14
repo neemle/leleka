@@ -52,7 +52,5 @@ pub(super) type Runner<'ctx> = fn(
 mod attention_passes;
 mod prompt_attention_owner;
 mod reject_mutual_alias;
-#[allow(unused_imports)]
 pub(super) use reject_mutual_alias::admit_budget;
-#[allow(unused_imports)]
 use reject_mutual_alias::reject_mutual_alias;

@@ -1,6 +1,5 @@
 //! Tests of `projection_family_mock` by topic: family_public_q8_child.
 
-#[allow(unused_imports)]
 use super::*;
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::path::Path;

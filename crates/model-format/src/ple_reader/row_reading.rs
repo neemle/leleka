@@ -57,6 +57,7 @@ impl PleReader {
         let mut st = lock(&shared.state);
         let id = st.next_ticket;
         st.next_ticket = st.next_ticket.wrapping_add(1).max(1);
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let now = Instant::now();
         let rearm = !st.keep.period.is_zero()
             && st.keep.last_issue.is_none_or(|last| now.duration_since(last) > st.keep.window);

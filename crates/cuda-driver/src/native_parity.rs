@@ -78,38 +78,22 @@ const ENTRIES: &[&str] = &[
 ];
 
 mod sealed_ptx;
-#[allow(unused_imports)]
 use sealed_ptx::address;
-#[allow(unused_imports)]
 use sealed_ptx::bytes_f32;
-#[allow(unused_imports)]
 use sealed_ptx::bytes_i32;
-#[allow(unused_imports)]
 use sealed_ptx::command;
-#[allow(unused_imports)]
 use sealed_ptx::first;
-#[allow(unused_imports)]
 use sealed_ptx::floats;
-#[allow(unused_imports)]
 use sealed_ptx::layout;
-#[allow(unused_imports)]
 use sealed_ptx::message;
-#[allow(unused_imports)]
 pub use sealed_ptx::native_parity_embed_supported;
-#[allow(unused_imports)]
 pub use sealed_ptx::native_parity_iq_supported;
-#[allow(unused_imports)]
 pub use sealed_ptx::native_parity_row_bytes;
-#[allow(unused_imports)]
 use sealed_ptx::sealed_ptx;
-#[allow(unused_imports)]
 use sealed_ptx::split;
 mod native_parity_expert;
 mod native_parity_operations;
 mod parity_session;
-#[allow(unused_imports)]
 use native_parity_expert::down_entry;
-#[allow(unused_imports)]
 use native_parity_expert::gu_entry;
-#[allow(unused_imports)]
 use native_parity_expert::read;

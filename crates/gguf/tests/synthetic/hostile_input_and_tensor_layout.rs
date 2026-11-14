@@ -1,6 +1,5 @@
 //! Hostile counts and lengths, duplicates, bad shapes and tensors out of range.
 
-#[allow(unused_imports)]
 use super::*;
 
 fn assert_huge_tensor_count_is_limited() {

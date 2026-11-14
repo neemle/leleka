@@ -1,6 +1,5 @@
 //! A copied prefix continues bit-identically and leaves its source alone.
 
-#[allow(unused_imports)]
 use super::*;
 
 fn logit_bits(s: &State) -> Vec<u32> {

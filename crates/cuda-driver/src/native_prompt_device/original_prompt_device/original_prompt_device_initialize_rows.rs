@@ -1,7 +1,6 @@
 //! Methods of `OriginalPromptDevice`: `initialize_rows`, `upload_initial`, `settle_upload`, `run`.
 //! Functions: `stage_rows`.
 
-#[allow(unused_imports)]
 use super::run_phases::RunBuffers;
 use super::{
     C, Error, NativeBatchWorkspace, OriginalDeviceResidual, OriginalPromptDevice, OriginalPromptRows, PhaseGuards,

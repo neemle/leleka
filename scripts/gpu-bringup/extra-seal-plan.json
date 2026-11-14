@@ -148,7 +148,7 @@
       "atomic_group": "reseal-fastmath",
       "mandatory": true,
       "repin_expect": {
-        "crates/cuda-driver/src/original_verify_window_proj.rs": 1
+        "crates/cuda-driver/src/original_verify/proj.rs": 1
       },
       "include_profile": "standard",
       "entries_from_symbols": true
@@ -195,7 +195,7 @@
       "atomic_group": "reseal-fastmath",
       "mandatory": true,
       "repin_expect": {
-        "crates/cuda-driver/src/original_verify_window_moe.rs": 1
+        "crates/cuda-driver/src/original_verify/moe.rs": 1
       },
       "include_profile": "standard",
       "entries_from_symbols": true
@@ -217,7 +217,7 @@
       "atomic_group": "reseal-fastmath",
       "mandatory": true,
       "repin_expect": {
-        "crates/cuda-driver/src/original_verify_window_gr.rs": 1
+        "crates/cuda-driver/src/original_verify/gr.rs": 1
       },
       "include_profile": "standard",
       "entries_from_symbols": true
@@ -239,7 +239,7 @@
       "atomic_group": "reseal-fastmath",
       "mandatory": true,
       "repin_expect": {
-        "crates/cuda-driver/src/original_verify_window_gr.rs": 1
+        "crates/cuda-driver/src/original_verify/gr.rs": 1
       },
       "include_profile": "standard",
       "entries_from_symbols": true
@@ -259,7 +259,7 @@
       "atomic_group": "reseal-fastmath",
       "mandatory": true,
       "repin_expect": {
-        "crates/cuda-driver/src/original_verify_window_gr.rs": 1,
+        "crates/cuda-driver/src/original_verify/gr.rs": 1,
         "crates/cuda-driver/src/ple_batch_queue.rs": 1
       },
       "rust_fields_to_fill": {
@@ -760,7 +760,7 @@
       "group": "chain-window",
       "optional": false,
       "repin_expect": {
-        "crates/cuda-driver/src/original_verify_window_chain.rs": 1
+        "crates/cuda-driver/src/original_verify/chain.rs": 1
       }
     },
     {
@@ -898,7 +898,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "crates/cuda-driver/src/original_verify/original_verify_window_down.rs": [
+        "crates/cuda-driver/src/original_verify/down.rs": [
           "DOWN_SUB16.sha"
         ]
       },
@@ -1021,7 +1021,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "crates/cuda-driver/src/original_verify_window_qsa/fused_prelude.rs": [
+        "crates/cuda-driver/src/original_verify/qsa/fused_prelude.rs": [
           "KV_ROWS.sha"
         ]
       },
@@ -1046,7 +1046,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "crates/cuda-driver/src/original_verify_window_qsa/fused_prelude.rs": [
+        "crates/cuda-driver/src/original_verify/qsa/fused_prelude.rs": [
           "INDEX_ROWS.sha"
         ]
       },
@@ -1128,7 +1128,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "crates/cuda-driver/src/original_verify_window_ops/wait_rows.rs": [
+        "crates/cuda-driver/src/original_verify/window_ops/wait_rows.rs": [
           "WAIT_COPY_ROWS.sha"
         ]
       },
@@ -1177,7 +1177,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "crates/cuda-driver/src/original_verify_window_gr/fused_down.rs": [
+        "crates/cuda-driver/src/original_verify/gr/fused_down.rs": [
           "GR_DOWN_FUSED.sha"
         ]
       },
@@ -1203,7 +1203,7 @@
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
-        "crates/cuda-driver/src/original_verify_window_gr/head_chain.rs": [
+        "crates/cuda-driver/src/original_verify/gr/head_chain.rs": [
           "HEAD_CHAIN.sha"
         ]
       },

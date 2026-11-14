@@ -81,9 +81,7 @@ mod locked_tests {
 }
 
 mod context;
-#[allow(unused_imports)]
 pub(crate) use context::aligned_copy_enabled;
 mod mapped_expert_bank_drop;
 mod mapped_expert_bank_operations;
-#[allow(unused_imports)]
 use mapped_expert_bank_drop::range_covered;

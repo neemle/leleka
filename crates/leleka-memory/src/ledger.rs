@@ -88,10 +88,10 @@ impl Ledger {
     pub fn with_clock(clock: AnyClock) -> Self {
         Self { stages: Mutex::default(), clock }
     }
-    pub fn begin(&self, name: &str, src: &dyn ProcSource, device: Option<DeviceSample>) -> OpenStage {
+    pub fn begin(&self, name: &str, src: &(impl ProcSource + ?Sized), device: Option<DeviceSample>) -> OpenStage {
         OpenStage { name: name.to_owned(), started: self.clock.now(), host: HostSample::take(src), device }
     }
-    pub fn end(&self, open: OpenStage, src: &dyn ProcSource, device: Option<DeviceSample>) -> Stage {
+    pub fn end(&self, open: OpenStage, src: &(impl ProcSource + ?Sized), device: Option<DeviceSample>) -> Stage {
         let after = HostSample::take(src);
         let stage = Stage {
             name: open.name,

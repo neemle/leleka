@@ -101,6 +101,7 @@ fn read_warm(
         COLD_SKIP.fetch_sub(1, Ordering::Relaxed);
         return Ok(false);
     }
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let started = std::time::Instant::now();
     read_rows_chunk(first, parts, &rows[..1], &mut packets[..1])?;
     if started.elapsed().as_nanos() <= WARM_ROW_NS {
@@ -167,12 +168,7 @@ pub(super) fn check_archive_state(
 /// keep `ctime` stable, for example). Read once; the default is on.
 pub(super) fn identity_recheck_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        !matches!(
-            crate::settings::var("LELEKA_KAR_IDENTITY_RECHECK").as_deref().map(str::trim),
-            Ok("off" | "0" | "no" | "false")
-        )
-    })
+    *ENABLED.get_or_init(|| !crate::settings::kar_identity_recheck_disabled())
 }
 
 pub(super) fn read_rows_chunk(

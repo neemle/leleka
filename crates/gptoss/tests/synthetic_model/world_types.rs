@@ -1,7 +1,5 @@
 //! The dimensions and the plain types of the synthetic model.
 
-#[allow(unused_imports)]
-use super::*;
 
 pub(super) struct Lcg(pub(super) u64);
 

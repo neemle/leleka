@@ -1,7 +1,6 @@
 //! Methods of `OriginalPromptDevice`: `read_gr_impl`, `gr_read_plan`, `gr_read_spans`.
 //! Split out of `original_prompt_device` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::gr_read_phases::{GR_READ_NAMES, GR_READ_ORDER, GrReadPlan};
 use super::{
     BufferHandle, DeviceBuffer, Error, GrNativeProfile, GrNormRequest, NativeBatchWorkspace, OriginalDeviceGrRead,

@@ -1,6 +1,5 @@
 //! Prefix reuse, greedy generation, per-position logits, and batches wider than one kernel call.
 
-#[allow(unused_imports)]
 use super::*;
 
 fn logit_bits(s: &State) -> Vec<u32> {

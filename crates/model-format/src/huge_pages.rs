@@ -41,7 +41,7 @@ pub fn mode() -> Mode {
         if !cfg!(target_os = "linux") {
             return Mode::Off;
         }
-        match crate::settings::var("LELEKA_HUGEPAGES").ok().as_deref() {
+        match crate::settings::huge_pages_text().as_deref() {
             Some("on") => Mode::On,
             Some("thp") => Mode::Thp,
             Some("off") => Mode::Off,
@@ -49,7 +49,7 @@ pub fn mode() -> Mode {
                 eprintln!("leleka-hugepages: unknown LELEKA_HUGEPAGES={other:?} (on | thp | off): off");
                 Mode::Off
             }
-            _ if crate::settings::var("LELEKA_BANK_THP").is_ok_and(|v| v == "on") => Mode::Thp,
+            _ if crate::settings::bank_thp_on() => Mode::Thp,
             _ => Mode::Off,
         }
     })
@@ -326,6 +326,7 @@ mod linux {
         let mut text = line("after fill", &before);
         let aligned: u64 = thp_ranges().iter().map(|r| r.1 as u64).sum();
         if before.thp_bytes < aligned {
+            // Measurement timer, not decision logic (instant-now exception in architecture.json).
             let t = std::time::Instant::now();
             let (failed, last_error) = collapse(&thp_ranges());
             let after = coverage().unwrap_or(before);

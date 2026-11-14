@@ -2,7 +2,6 @@
 //! malformed_index_lines_carry_the_original_message, extent_validation_is_exact_and_bounded,
 //! required_names_are_checked_in_source_order_by_kind ....
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

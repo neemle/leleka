@@ -2,7 +2,6 @@
 //! back to text, and look tokens up.
 //! Apart from `symbols` and `build`, which hold the vocabulary tables; this file is the public use of them.
 
-#[allow(unused_imports)]
 use super::{build, symbols::Symbols, *};
 
 impl GgufBpe {

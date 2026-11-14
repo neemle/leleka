@@ -1,7 +1,6 @@
 //! Functions: `bootstrap_copies`, `bootstrap_copy_errors`, `bootstrap_htod_fault`, `bootstrap_dtoh_fault` and 10 more.
 //! Split out of `mock_driver` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn bootstrap_copies(

@@ -130,36 +130,18 @@ pub struct LaunchSlice {
 mod tests;
 
 mod pool_presence;
-#[allow(unused_imports)]
-use pool_presence::align_up;
-#[allow(unused_imports)]
 pub use pool_presence::hip_wmma_usable;
-#[allow(unused_imports)]
 pub use pool_presence::launch_slices;
-#[allow(unused_imports)]
 pub use pool_presence::pool_row;
-#[allow(unused_imports)]
 pub use pool_presence::reference_attention_f64;
-#[allow(unused_imports)]
 pub use pool_presence::scale_log2;
-#[allow(unused_imports)]
 pub use pool_presence::select;
-#[allow(unused_imports)]
 pub use pool_presence::slice_offsets;
-#[allow(unused_imports)]
 pub use pool_presence::smem_bytes;
-#[allow(unused_imports)]
 pub use pool_presence::smem2_bytes;
 mod q_prescale;
-#[allow(unused_imports)]
 pub use q_prescale::f16_hi_lo;
-#[allow(unused_imports)]
 pub use q_prescale::f16_round;
-#[allow(unused_imports)]
 pub use q_prescale::f16_to_f32;
-#[allow(unused_imports)]
 pub use q_prescale::f32_to_f16;
-#[allow(unused_imports)]
-use q_prescale::pow2f;
-#[allow(unused_imports)]
 pub use q_prescale::q_prescale;

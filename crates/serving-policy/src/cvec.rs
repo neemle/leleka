@@ -75,8 +75,6 @@ pub struct Tables {
 mod tests;
 
 mod cursor;
-#[allow(unused_imports)]
 pub use cursor::*;
 mod build_tables;
-#[allow(unused_imports)]
 pub use build_tables::*;

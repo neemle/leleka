@@ -1,7 +1,6 @@
 //! Methods of `Context`: `mtp_gr_attention_down`, `mtp_gr_attention_up`, `mtp_gr_mlp_down`, `mtp_gr_mlp_up` and 11 m...
 //! Split out of `context` to keep its files under the line limit.
 
-#[allow(unused_imports)]
 use super::fixed_operands::{
     MtpGrMlpOutputs, MtpGrMlpResidual, MtpGrProducts, MtpGrWeights, MtpQuantizedInput, MtpS2SelectedExpert,
     MtpS2TileWeights,
