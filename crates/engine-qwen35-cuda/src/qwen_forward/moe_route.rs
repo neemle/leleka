@@ -5,7 +5,7 @@ use super::contract::{Dimension, Error, ExpertId, FiniteF32, LayerId, Position, 
 use super::dense_weight_cache::DenseWeightCache;
 use super::gr::ResidualReady;
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeRouteWeights};
+use crate::model_binding::weight_binding::{BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeRouteWeights};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, Error as DriverError};
 
 const EXPERTS: usize = 512;

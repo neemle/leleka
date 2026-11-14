@@ -4,7 +4,7 @@ use super::{
     Cell, Context, DeviceBuffer, Error, Q, QsaAttended, QsaGated, Rc, Result, SelectedKvBytes, allocate,
     attend_retained, download, gate_retained, release, upload, upload_bytes,
 };
-use crate::model_binding::qwen4exp_input::QsaMatrixKind;
+use crate::model_binding::weight_binding::QsaMatrixKind;
 use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
 
 fn exact(left: &[f32], right: &[f32]) {

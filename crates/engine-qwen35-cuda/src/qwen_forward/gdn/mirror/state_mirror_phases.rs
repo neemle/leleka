@@ -7,5 +7,5 @@ use super::{
     upload_checked, validate_values,
 };
 
-mod state_mirror_compute_and_admit;
-mod state_mirror_publish_and_close;
+mod mirror_compute;
+mod mirror_publish;

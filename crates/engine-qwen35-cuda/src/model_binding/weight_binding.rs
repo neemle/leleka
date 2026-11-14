@@ -103,7 +103,7 @@ pub(crate) struct ModelBinding {
     layers: Box<[BoundLayer]>,
     expert_count: u32,
     expert_used_count: u32,
-    kar_ple: Option<super::qwen4exp_kar_ple::KarPleBinding>,
+    kar_ple: Option<super::kar_ple_source::KarPleBinding>,
     kar_experts: Option<super::kar_expert_source::KarExpertSource>,
     mtp: Option<MtpWeights>,
     /// Lazily opened batched PLE reader; `None` inside means synchronous reads.
@@ -145,7 +145,7 @@ mod native_output;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use native_output::NativeOutputRole;
 
-mod binding_identity_and_input_binding_error;
+mod binding_identity;
 mod model_binding;
 mod validate_ple_descriptor;
 use validate_ple_descriptor::bind_layers;

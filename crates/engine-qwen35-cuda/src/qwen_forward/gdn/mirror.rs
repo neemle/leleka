@@ -71,7 +71,7 @@ pub(super) struct MirrorReadout<'ctx> {
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod gpu_tests;
 
-mod gdn_state_mirror_methods;
+mod state_mirror_phases;
 mod mirror_readout;
 mod upload_checked;
 use upload_checked::upload_checked;

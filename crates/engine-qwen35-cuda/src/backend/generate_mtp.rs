@@ -8,8 +8,8 @@ use super::{
     Dimension, Instant, MtpDecoder, MtpWindowError, MtpWindowSpec, TargetStepProduct, TokenId, native_position,
 };
 use crate::qwen_forward::mtp::KnownNext;
-mod prefill_tiles_and_windows;
-use prefill_tiles_and_windows::{begin_decoder, commit_window, emit_token_text, prefill_tiles, verified_window};
+mod mtp_loop_steps;
+use mtp_loop_steps::{begin_decoder, commit_window, emit_token_text, prefill_tiles, verified_window};
 
 pub(super) fn generate_mtp<C: Clock>(
     run: Generation<'_, '_, '_, C>,

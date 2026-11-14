@@ -2,7 +2,7 @@
 // These declarations intentionally have no production caller until leaf handoff.
 #![allow(dead_code)]
 
-use crate::model_binding::qwen4exp_input::BindingError;
+use crate::model_binding::weight_binding::BindingError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Stage {
@@ -238,7 +238,7 @@ impl TokenLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model_binding::qwen4exp_input::ModelBinding;
+    use crate::model_binding::weight_binding::ModelBinding;
 
     #[test]
     fn positive_dimensions_have_checked_driver_representations() {

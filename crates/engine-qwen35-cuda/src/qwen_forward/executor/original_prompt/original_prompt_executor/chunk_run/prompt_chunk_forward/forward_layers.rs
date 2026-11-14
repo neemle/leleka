@@ -5,7 +5,7 @@ use super::{
     OriginalPromptExecutor, OriginalPromptTxn, PStage, PromptDeviceNormedRows, PromptDeviceRows, PromptWeights,
     QsaLayerDevices, Result, prof,
 };
-use crate::model_binding::qwen4exp_input::BoundLayer;
+use crate::model_binding::weight_binding::BoundLayer;
 use crate::qwen_forward::gr::GrRole;
 use crate::qwen_forward::prompt_device_rows::PromptDeviceRead;
 

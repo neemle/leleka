@@ -93,7 +93,7 @@ fn upload_raw_matrix<'ctx>(
             weights,
             selection,
             role,
-            crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: dims.rows },
+            crate::model_binding::weight_binding::MoeRows { first: 0, count: dims.rows },
         )
         .map_err(binding_error)?;
     if block.kind() != dims.kind || block.columns() != dims.columns || block.rows() != dims.rows {

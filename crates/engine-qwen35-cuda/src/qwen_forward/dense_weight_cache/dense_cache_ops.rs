@@ -12,10 +12,10 @@ use super::{
     SlabAllocator, SlabPolicy, Workspaces, binding_error, dense_slab_policy, driver_error, startup_step,
 };
 
-mod dense_cache_buffers_and_close;
+mod dense_cache_teardown;
 mod dense_cache_eager_layer_load;
 mod dense_cache_gdn_qsa_workspaces;
 mod dense_cache_matrix_registration;
-mod dense_cache_ple_and_verify_weights;
-mod dense_cache_prompt_and_gdn_scratch;
+mod dense_cache_weight_views;
+mod dense_cache_prompt_capacity;
 mod dense_weight_cache_constructors;

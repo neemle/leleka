@@ -10,7 +10,7 @@ use super::input::{InputReady, PleOwner, PlePending, PlePrior};
 use super::output::{FiniteLogits, greedy};
 pub(super) use super::qsa_index::QsaPrior as QsaIndexPrior;
 use super::qsa_index::{QsaOwner, QsaPending};
-use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, GrRole, ModelBinding};
+use crate::model_binding::weight_binding::{BindingIdentity, BoundLayerKind, GrRole, ModelBinding};
 use leleka_cuda_driver::Context;
 use std::{rc::Rc, thread::ThreadId};
 

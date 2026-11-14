@@ -72,7 +72,7 @@ pub(crate) struct ProfileWitness {
 mod sdet;
 
 // Genuine descriptor list supplied only by the separate bound constructor.
-use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
+use crate::model_binding::weight_binding::MoeWeightDescriptor;
 pub(super) const SHARED_MAX_BYTES: usize = 212_828_160;
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RoleTraffic {
@@ -106,7 +106,7 @@ pub(super) struct SharedPermanentPool {
     pub(super) baseline: [u64; 5],
 }
 #[cfg(test)]
-mod shared_permanent_sdet;
+mod shared_permanent_pool_tests;
 #[derive(Clone, Copy)]
 pub(crate) struct LearnedMainWitness {
     pub(crate) routed_matrices: usize,
@@ -122,7 +122,7 @@ pub(crate) struct LearnedMainWitness {
 }
 
 #[cfg(test)]
-mod learned_main_sdet;
+mod learned_main_seed_tests;
 
 mod ranked_profile;
 mod shared_permanent_pool;

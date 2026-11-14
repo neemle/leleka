@@ -86,7 +86,7 @@ fn assert_topology(binding: &ModelBinding) -> usize {
 fn fixed_dimensions(binding: &ModelBinding) -> Fixed {
     // The verified closed artifact/binder fixes the main vocabulary; PLE
     // hash-table vocabularies are separate and must not be used here.
-    let vocabulary = Dimension::new(u64::from(crate::model_binding::qwen4exp_input::VOCABULARY))
+    let vocabulary = Dimension::new(u64::from(crate::model_binding::weight_binding::VOCABULARY))
         .expect("verified vocabulary refused");
     assert_eq!(vocabulary.get(), VOCABULARY as u32);
     let context_length =

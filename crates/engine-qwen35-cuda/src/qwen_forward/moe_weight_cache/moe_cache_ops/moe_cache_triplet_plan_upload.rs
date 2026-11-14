@@ -234,7 +234,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                         weights,
                         selection,
                         role,
-                        crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+                        crate::model_binding::weight_binding::MoeRows { first: 0, count: key.rows },
                     )
                     .map_err(binding_error)?;
                 Ok(block.into_bytes())
@@ -317,7 +317,7 @@ fn read_triplet(
                 weights,
                 selection,
                 role,
-                crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+                crate::model_binding::weight_binding::MoeRows { first: 0, count: key.rows },
             )
             .map_err(binding_error)?;
         if block.bytes().len() != key.bytes {

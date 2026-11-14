@@ -4,7 +4,7 @@ use super::{
     ChunkFfnRow, Error, K, LayerId, ModelBinding, MoeExpertSelection, MoeMatrixKind, MoeMatrixRole, QwenChunkTxn,
     Result, binding_error,
 };
-use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
+use crate::model_binding::weight_binding::MoeWeightDescriptor;
 
 /// Whether every routed slot of every row has an MMQ-capable Gate/Up/Down kind. `supported` is the starting verdict.
 pub(super) fn rows_supported(

@@ -45,7 +45,7 @@ impl ModelBinding {
         kar: leleka_model_format::kar::VerifiedKarPleArtifact,
     ) -> InputResult<Self> {
         let mut binding = Self::from_artifact(artifact)?;
-        binding.kar_ple = Some(super::super::qwen4exp_kar_ple::KarPleBinding::new(&binding.identity, kar)?);
+        binding.kar_ple = Some(super::super::kar_ple_source::KarPleBinding::new(&binding.identity, kar)?);
         Ok(binding)
     }
     /// Select the KAR routed-expert weight source before publishing the
@@ -68,7 +68,7 @@ impl ModelBinding {
     pub(crate) fn kar_expert_source(&self) -> Option<&super::super::kar_expert_source::KarExpertSource> {
         self.kar_experts.as_ref()
     }
-    pub(crate) fn kar_ple_binding(&self) -> Option<&super::super::qwen4exp_kar_ple::KarPleBinding> {
+    pub(crate) fn kar_ple_binding(&self) -> Option<&super::super::kar_ple_source::KarPleBinding> {
         self.kar_ple.as_ref()
     }
     /// Operator paths are consumed inside model binding, never from a request.
@@ -78,7 +78,7 @@ impl ModelBinding {
         source: &std::path::Path,
         owner_root: &std::path::Path,
     ) -> InputResult<Self> {
-        let kar = super::super::qwen4exp_kar_ple::load_pinned_archive(source, owner_root)?;
+        let kar = super::super::kar_ple_source::load_pinned_archive(source, owner_root)?;
         Self::from_artifact_with_kar_ple(artifact, kar)
     }
     pub(crate) fn expert_count(&self) -> u32 {
@@ -87,9 +87,9 @@ impl ModelBinding {
 
     pub(crate) fn from_artifact_with_inherited_kar_ple(
         artifact: Qwen4ExpArtifact,
-        source: &super::super::qwen4exp_kar_ple::InheritedKarArchive,
+        source: &super::super::kar_ple_source::InheritedKarArchive,
     ) -> InputResult<Self> {
-        let kar = super::super::qwen4exp_kar_ple::load_pinned_inherited_archive(source)?;
+        let kar = super::super::kar_ple_source::load_pinned_inherited_archive(source)?;
         Self::from_artifact_with_kar_ple(artifact, kar)
     }
 
@@ -140,7 +140,7 @@ impl ModelBinding {
     /// Both providers are fully admitted before publishing this fresh binding.
     pub(crate) fn from_artifact_with_inherited_kar_mtp(
         artifact: Qwen4ExpArtifact,
-        source: &super::super::qwen4exp_kar_ple::InheritedKarArchive,
+        source: &super::super::kar_ple_source::InheritedKarArchive,
         mtp_source: &std::path::Path,
         mtp_root: &std::path::Path,
     ) -> InputResult<Self> {

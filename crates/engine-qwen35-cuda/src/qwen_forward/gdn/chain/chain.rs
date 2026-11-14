@@ -8,7 +8,7 @@ use super::{
     allocate, dispatch_projection, download, driver_error, normalize_retained_qk, validate_values,
 };
 
-mod chain_construction_and_buffers;
+mod chain_slots;
 mod chain_projection_convolution;
-mod chain_readout_and_finish;
+mod readout_drain;
 mod chain_row_queue;

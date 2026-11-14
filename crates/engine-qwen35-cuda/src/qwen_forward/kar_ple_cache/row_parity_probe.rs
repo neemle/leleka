@@ -3,7 +3,7 @@
 //! through the same verification as production.
 
 use super::{BindingIdentity, KarPleBinding, KarPleCache, PLE_ROWS};
-use crate::model_binding::qwen4exp_kar_ple::pinned_profile;
+use crate::model_binding::kar_ple_source::pinned_profile;
 use leleka_cuda_driver::Driver;
 use leleka_model_format::kar::{KarInspection, VerifiedKarPleArtifact};
 use std::io::Write;

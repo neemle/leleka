@@ -7,7 +7,7 @@ use super::{
     MoeWeightCache, N, Pair, QwenChunkTxn, Rc, Result, RoutedGateUpQ8, Stage, binding_error, driver_error,
     resident_queue, runtime_error,
 };
-use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
+use crate::model_binding::weight_binding::MoeWeightDescriptor;
 use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace};
 
 /// The GPU miss queue state: the shared miss list, the next miss to stage and the occupied ephemeral slots, plus the

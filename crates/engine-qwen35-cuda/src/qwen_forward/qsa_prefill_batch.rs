@@ -9,7 +9,7 @@ use super::{
     qsa_index::validate_values,
     session::{QwenStepTxn, TargetStepOrigin, chunk::QwenChunkTxn},
 };
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, GrRole, ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
 use leleka_cuda_driver::{

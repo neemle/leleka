@@ -93,17 +93,17 @@ mod capture_tests {
     }
 }
 
-mod stack_config_and_reports;
-use stack_config_and_reports::CapturedIds;
-use stack_config_and_reports::PhaseDurations;
-use stack_config_and_reports::admission_error;
-use stack_config_and_reports::capture_request;
-use stack_config_and_reports::gpu_probe;
-use stack_config_and_reports::log_request_end;
-use stack_config_and_reports::meta_facts;
-use stack_config_and_reports::open_error;
-use stack_config_and_reports::publish_prefix_summary;
-use stack_config_and_reports::stack_config;
+mod stack_reports;
+use stack_reports::CapturedIds;
+use stack_reports::PhaseDurations;
+use stack_reports::admission_error;
+use stack_reports::capture_request;
+use stack_reports::gpu_probe;
+use stack_reports::log_request_end;
+use stack_reports::meta_facts;
+use stack_reports::open_error;
+use stack_reports::publish_prefix_summary;
+use stack_reports::stack_config;
 mod request_generation;
 pub(in super::super) use request_generation::generate;
 pub(in super::super) use request_generation::{ClientLink, RequestToServe, TokenVocabulary};

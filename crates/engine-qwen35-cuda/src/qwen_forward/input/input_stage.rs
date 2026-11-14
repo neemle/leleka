@@ -178,7 +178,7 @@ fn admit_kar_input<'b>(
     token: TokenId,
     pos: Position,
     txn: &QwenStepTxn,
-) -> Result<(&'b crate::model_binding::qwen4exp_kar_ple::KarPleBinding, [u64; 16])> {
+) -> Result<(&'b crate::model_binding::kar_ple_source::KarPleBinding, [u64; 16])> {
     let kar = binding.kar_ple_binding().ok_or(Error::IdentityMismatch)?;
     if !kar.matches(&binding.identity()) || !cache.context_matches(txn.cuda_context()?) {
         return Err(Error::IdentityMismatch);
@@ -251,7 +251,7 @@ pub(super) fn trace_ple() -> bool {
     crate::settings::process().diagnostics.trace_ple
 }
 pub(super) fn validate_ids(
-    constants: &crate::model_binding::qwen4exp_input::InputConstants,
+    constants: &crate::model_binding::weight_binding::InputConstants,
     token: TokenId,
     pos: Position,
 ) -> Result<()> {
@@ -265,7 +265,7 @@ pub(super) fn validate_ids(
 pub(super) fn gather_ple(
     binding: &ModelBinding,
     rows: &[u64; 16],
-    pending: crate::model_binding::qwen4exp_input::PlePending,
+    pending: crate::model_binding::weight_binding::PlePending,
 ) -> std::result::Result<Box<[f32]>, InputError> {
     let decoded = binding.ple_collect(pending).map_err(InputError::Binding)?;
     let mut decoded = decoded.into_iter();

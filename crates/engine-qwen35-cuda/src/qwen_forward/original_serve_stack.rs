@@ -56,7 +56,7 @@ use super::{
     },
 };
 use crate::backend::original_prompt::{PlanError, PlanLimits, PromptOptions, PromptPath, PromptPlan, ResumePoint};
-use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::model_binding::weight_binding::ModelBinding;
 use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{
     Context, DeviceBuffer, DeviceRef, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy,
@@ -241,13 +241,13 @@ pub(crate) mod decode_graph_reuse;
 use decode_graph_reuse::{Began, DecodeGraphKey, Ended, GraphReuse, Why};
 mod stack_groups;
 use stack_groups::{RequestState, ServePolicy, TierState};
-mod stack_config_and_ttft_marks;
-use stack_config_and_ttft_marks::at;
-use stack_config_and_ttft_marks::failure;
-use stack_config_and_ttft_marks::plan_error;
-use stack_config_and_ttft_marks::prefill_bytes;
-use stack_config_and_ttft_marks::tier_for;
-mod original_serve_stack_methods;
+mod stack_config;
+use stack_config::at;
+use stack_config::failure;
+use stack_config::plan_error;
+use stack_config::prefill_bytes;
+use stack_config::tier_for;
+mod stack_phases;
 mod prompt_chunk;
 pub(crate) use prompt_chunk::dbg_el;
 use prompt_chunk::operator_line;

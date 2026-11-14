@@ -34,12 +34,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super::super) fn with_matrix_routed_source<'source, 'group, T>(
         &mut self,
         binding: &ModelBinding,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
+        source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'source, 'group>,
         matrix: SourceMatrix,
         consume: impl FnOnce(
             CachedMoeMatrix<'_, 'ctx>,
             &RoutedSourceHealth<'_, 'ctx>,
-            &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
+            &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'source, 'group>,
         ) -> Result<T>,
     ) -> Result<T> {
         let SourceMatrix { member, role } = matrix;
@@ -84,7 +84,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         key: MoeWeightDescriptor,
         member: usize,
         role: MoeMatrixRole,
-        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        source: &mut crate::model_binding::weight_binding::MoeRoutedSourceScope<'_, '_>,
     ) -> Result<()> {
         let read = || Ok(source.block(member, role).map_err(binding_error)?.into_bytes());
         let _ = if key.expert.is_some() && matches!(key.role, 0 | 1) && matches!(key.raw_kind, 18 | 22) {

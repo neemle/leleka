@@ -1,6 +1,6 @@
 //! Explicit, immutable experimental PLE source. This module never owns CUDA or sessions.
 #![allow(dead_code)]
-use super::qwen4exp_input::{BindingIdentity, InputBindingError, InputResult, PLE_ROWS};
+use super::weight_binding::{BindingIdentity, InputBindingError, InputResult, PLE_ROWS};
 use leleka_model_format::kar::{
     KarError, KarPlePartProvenance, KarPleProfile, KarPleProfileSpec, VerifiedKarPleArtifact,
 };

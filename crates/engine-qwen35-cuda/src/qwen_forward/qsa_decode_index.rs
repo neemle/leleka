@@ -8,7 +8,7 @@ use super::{
     qsa_prompt_index::PromptIndexDevices,
     session::QwenStepTxn,
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights};
+use crate::model_binding::weight_binding::{BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights};
 use leleka_cuda_driver::{
     Context, DeviceBuffer, QsaChunkRows, QsaIndexPrior, QsaPromptIndexPrefix, QsaPromptSelection,
 };

@@ -7,7 +7,7 @@ use super::{
     qsa_index::{allocate, binding_error, download, driver_error, release, upload, validate_values},
     session::{QwenSession, TargetStepOrigin},
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, MtpKind, MtpRole};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec};
 use std::{cell::Cell, rc::Rc};
 mod kv_only;

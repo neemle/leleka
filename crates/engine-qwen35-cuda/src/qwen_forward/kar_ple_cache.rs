@@ -2,8 +2,8 @@
 //! Cache mappings publish only after synchronized scatter + decode + finite readback.
 #![allow(dead_code)]
 use super::contract::{Error, Result};
-use crate::model_binding::qwen4exp_input::{BindingIdentity, PLE_ROWS};
-use crate::model_binding::qwen4exp_kar_ple::{KarPleBinding, KarRowPacket, KarRowReader};
+use crate::model_binding::weight_binding::{BindingIdentity, PLE_ROWS};
+use crate::model_binding::kar_ple_source::{KarPleBinding, KarRowPacket, KarRowReader};
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -142,4 +142,4 @@ mod publish_gather;
 use publish_gather::ahead_enabled;
 use publish_gather::publish_gather;
 mod ahead_rows;
-mod kar_ple_cache_methods;
+mod kar_ple_cache_lifecycle;

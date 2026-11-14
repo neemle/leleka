@@ -38,7 +38,7 @@ fn shared_bytes(
                 weights,
                 MoeExpertSelection::Shared,
                 SHARED_ROLES[index],
-                crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+                crate::model_binding::weight_binding::MoeRows { first: 0, count: key.rows },
             )
             .map_err(binding_error)?
             .into_bytes())

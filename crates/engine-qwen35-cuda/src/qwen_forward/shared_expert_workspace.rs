@@ -1,7 +1,7 @@
 //! Explicit target shared-tail owner. No weights or output certificates are fabricated.
 use super::contract::{Error, Result, TokenLayer};
 use super::qsa_index::driver_error;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, MoeWeightDescriptor};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding, MoeWeightDescriptor};
 use leleka_cuda_driver::{
     Context, DeviceBuffer, SharedDownKind, SharedExpertWeights, SharedExpertWorkspace, SharedGuKind, SharedTailRefusal,
 };

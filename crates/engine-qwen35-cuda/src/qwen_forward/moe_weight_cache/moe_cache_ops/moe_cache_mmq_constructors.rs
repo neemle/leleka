@@ -82,7 +82,7 @@ macro_rules! blank_cache {
     };
 }
 
-use crate::model_binding::qwen4exp_input::MtpWeights;
+use crate::model_binding::weight_binding::MtpWeights;
 
 /// F32 dense rows keep a host copy of their words; every other kind keeps none.
 fn dense_f32_words(kind: MtpKind, bytes: &[u8]) -> Result<Option<Box<[f32]>>> {

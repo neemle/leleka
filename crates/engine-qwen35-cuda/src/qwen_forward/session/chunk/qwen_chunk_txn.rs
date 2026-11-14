@@ -19,4 +19,4 @@ mod qwen_chunk_txn_gdn_micro;
 mod qwen_chunk_txn_layer_batch;
 mod qwen_chunk_txn_micro_inputs;
 mod qwen_chunk_txn_micro_window;
-mod qwen_chunk_txn_rows_and_witness;
+mod row_witnesses;

@@ -12,7 +12,7 @@ use super::{
     session::QwenSession,
 };
 use super::{dense_weight_cache::DenseWeightCache, moe_weight_cache::MoeWeightCache};
-use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::model_binding::weight_binding::ModelBinding;
 
 pub(crate) struct MtpWindowSpec {
     depth: usize,

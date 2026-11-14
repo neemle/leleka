@@ -5,7 +5,7 @@ use super::{
     MoeMatrixRole, MoeWeightDescriptor, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, PStage, Rc,
     ResidentExpertBankSpan, Result, binding_error, driver_error, original_dual_layout, prof, prompt_stream_settings,
 };
-use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
+use crate::model_binding::weight_binding::MoeRoutedSourceScope;
 use leleka_cuda_driver::{
     MappedExpertBank, MmqFormat, MmqWorkspace, OriginalMmqCopySchedule, OriginalMoePromptDevice, OriginalMoePromptLayer,
 };

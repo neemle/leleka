@@ -8,7 +8,7 @@ use super::{
     qsa_index::{allocate, binding_error, download, download_bytes, driver_error, release, upload, validate_values},
     session::QwenSession,
 };
-use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
+use crate::model_binding::weight_binding::{ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::{cell::Cell, rc::Rc};
 pub(super) mod fixed_workspace;
@@ -44,11 +44,11 @@ mod tests;
 mod mtp_block;
 use mtp_block::moe_driver_error;
 use mtp_block::validate_route;
-mod routed_and_shared_experts;
+mod expert_math;
 #[cfg(test)]
-use routed_and_shared_experts::down_tile;
+use expert_math::down_tile;
 #[cfg(test)]
-use routed_and_shared_experts::gate_up_tile;
-use routed_and_shared_experts::route;
+use expert_math::gate_up_tile;
+use expert_math::route;
 mod append_row;
 use append_row::append_row;

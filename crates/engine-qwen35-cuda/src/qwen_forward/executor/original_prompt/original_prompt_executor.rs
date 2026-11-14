@@ -16,6 +16,6 @@ use super::{
     SpanExport, Stage, StagedInput, TokenId, driver_error, prof, staged_input_enabled,
 };
 
-mod construction_and_parking;
-mod prompt_executor_forward_and_close;
+mod executor_lifecycle;
+mod chunk_run;
 mod prompt_executor_retire_owners;

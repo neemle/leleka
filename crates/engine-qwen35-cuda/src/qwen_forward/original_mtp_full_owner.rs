@@ -14,7 +14,7 @@ use super::{
     output_native::{OriginalMtpNativeHead, OriginalNativeOutput},
     session::{QwenSession, original_prompt::draft::OriginalDraftSession},
 };
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding};
 use leleka_cuda_driver::{
     Context, MtpOriginalInt8, OriginalMtpActor, OriginalMtpCapture, OriginalMtpDraftHead, OriginalMtpDrafter,
     OriginalMtpKvStartup, OriginalMtpLoadFailure, OriginalMtpLoadMeter, OriginalMtpLoadPlan, OriginalMtpPlanError,
@@ -129,5 +129,5 @@ mod original_mtp_request;
 use original_mtp_request::capture_of;
 use original_mtp_request::plan_error;
 mod mtp_full_owner_actor_close;
-mod original_mtp_full_owner_methods;
+mod full_owner_assembly;
 use mtp_full_owner_actor_close::driver_error;

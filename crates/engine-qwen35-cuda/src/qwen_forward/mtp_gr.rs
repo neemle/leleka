@@ -13,7 +13,7 @@ use super::{
     },
     session::QwenSession,
 };
-use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
+use crate::model_binding::weight_binding::{ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::Context;
 use std::{cell::Cell, rc::Rc};
 mod mtp_final_transport;

@@ -53,8 +53,8 @@ struct Run {
 /// Deterministic xorshift for the property test.
 struct Rng(u64);
 
-#[path = "manager_tests/byte_budget_and_slot.rs"]
-mod byte_budget_and_slot;
+#[path = "manager_tests/budget_and_failure_rules.rs"]
+mod budget_and_failure_rules;
 #[path = "manager_tests/continuing_chat_reuses.rs"]
 mod continuing_chat_reuses;
 #[path = "manager_tests/random_traffic_resumes_into_exact_prefix_state.rs"]

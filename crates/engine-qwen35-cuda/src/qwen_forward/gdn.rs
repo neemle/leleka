@@ -5,7 +5,7 @@ use super::contract::{Dimension, Error, LayerId, Result, Stage, TokenLayer};
 use super::dense_weight_cache::DenseWeightCache;
 use super::gr::ResidualReady;
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{
+use crate::model_binding::weight_binding::{
     BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, InputBindingError, ModelBinding,
 };
 use leleka_cuda_driver::{

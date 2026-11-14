@@ -332,7 +332,7 @@ class Crate:
             m = re.match(rf"(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+({IDENT})\s*;", t)
             if m:
                 child_name = m.group(1)
-                path_attr = next((re.search(r'path\s*=\s*"([^"]+)"', a) for a in attrs if "path" in a), None)
+                path_attr = next((m for m in (re.match(r'#\[path\s*=\s*"([^"]+)"', a) for a in attrs) if m), None)
                 if path_attr:
                     cand = [(file.parent / path_attr.group(1)).resolve()]
                 else:

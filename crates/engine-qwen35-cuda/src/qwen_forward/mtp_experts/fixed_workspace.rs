@@ -54,7 +54,7 @@ struct Packed {
 }
 
 use super::super::{mtp::MtpFrame, session::QwenSession};
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
+use crate::model_binding::weight_binding::{BindingIdentity, ModelBinding};
 const CHARGES: [usize; 17] =
     [10240, 102400, 2720, 320, 5120, 2560, 680, 80, 10240, 2560, 2560, 2560, 10240, 4, 10240, 40, 10240];
 pub(in crate::qwen_forward) const ALLOCATED_BYTES: usize = 172804;

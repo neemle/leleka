@@ -60,5 +60,5 @@ mod mirror_reuse_enabled;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use mirror_reuse_enabled::micro_rows;
 use mirror_reuse_enabled::mirror_reuse_enabled;
-mod gdn_chunk_device_methods;
+mod chunk_device_phases;
 mod native_fused_step;
