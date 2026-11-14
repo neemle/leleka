@@ -24,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from rust_modtree import IDENT, MIXED_CFG, OPAQUE, Crate, normalize_cfg, statements, strip_code  # noqa: E402
 
 GLOB_RE = re.compile(r"^(?:#\[allow\(unused_imports\)\]\s*\n)?use super::\*;[ \t]*\n", re.M)
-USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features of this crate\n#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\(test\)\]\n)?use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
+USE_SUPER_RE = re.compile(r"(?m)^(?:// used only with some cargo features of this crate\n#\[allow\(unused_imports\)\]\n)?(?:#\[cfg\([^\n]*\)\]\n)*use super::(?:\{[^}]*\}|[A-Za-z_]\w*);\n")
 HEADER_RE = re.compile(r"\A((?://![^\n]*\n)+)")
 PLATFORM_CFG = re.compile(
     r"cfg\([^\n]*(windows|macos|miri|target_feature|not\((?:target_|windows|unix|miri)"
@@ -474,9 +474,15 @@ def main():
             names = {}
             for m in USE_SUPER_RE.finditer(text):
                 text0 = m.group(0)
-                kind = "residual" if text0.startswith("// used only") else "test" if "#[cfg(test)]" in text0 else "normal"
+                cfg_lines = [ln for ln in text0.splitlines() if ln.startswith("#[cfg(")]
+                kind = "residual" if text0.startswith("// used only") else "normal"
+                cfg = "\n".join(cfg_lines)
+                if cfg == "#[cfg(test)]":
+                    kind, cfg = ("test" if kind == "normal" else kind), ""
                 for name in re.findall(IDENT, m.group(0).split("use super::", 1)[1]):
                     names[name] = kind
+                    if cfg:
+                        plan.cfgs.setdefault(f, {})[name] = cfg
             if names:
                 plan.imports[f] = names
                 todo.append(f)
@@ -555,7 +561,8 @@ def main():
                 test_only = plan.is_test_only(f)
                 a_unused = test_only or all(name in fl.get(r, ()) for fl in a_flags)
                 b_unused = all(name in fl.get(r, ()) for fl in b_flags)
-                if (a_unused or imp[name] == "test") and b_unused:  # a test-only import is compiled by the test build only
+                test_cfg = re.search(r"\btest\b", plan.cfgs.get(f, {}).get(name, "")) is not None
+                if (a_unused or imp[name] == "test" or test_cfg) and b_unused:  # compiled by the test build only
                     del imp[name]
                     changed = True
                 elif a_unused and not test_only and imp[name] == "normal":
