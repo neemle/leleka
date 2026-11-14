@@ -1,8 +1,9 @@
-//! Functions: `run`, `reconcile_arguments`.
-//! Split out of `service_switch` to keep its files under the line limit.
+//! Entry point of `service-switch`: sends `reconcile` to the reconcile command and every other call to the switch
+//! transaction; holds the argument parsing of `reconcile`.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{BTreeMap, Value, arguments, reconcile};
+#[cfg(unix)]
+use super::transaction;
 
 pub async fn run(args: &[String]) -> Result<Value, String> {
     if args.first().is_some_and(|arg| arg == "reconcile") {

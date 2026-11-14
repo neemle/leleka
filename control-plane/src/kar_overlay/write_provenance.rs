@@ -1,5 +1,5 @@
-//! Functions: `write_provenance`.
-//! Split out of `kar_overlay` to keep its files under the line limit.
+//! Writes a provenance JSON sidecar exactly once and durably: the file must not exist, is synced to disk, and is
+//! removed again if the write fails, so a half-written sidecar never describes an archive.
 
 use super::{OpenOptions, Path, Write, fs};
 

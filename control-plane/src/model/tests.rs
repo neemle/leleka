@@ -1,4 +1,7 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of manifest-pinned model acquisition, against a local HTTP server: not enough disk space stops before
+//! any request, an interrupted download resumes and verifies, a checksum mismatch never publishes, transient server
+//! failures and short responses resume the same partial file, and a manifest with path traversal or URL credentials is
+//! refused. The Hugging Face token goes only to the exact HTTPS host.
 
 use super::*;
 use serde_json::json;

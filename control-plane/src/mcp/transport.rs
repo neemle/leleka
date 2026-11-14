@@ -1,5 +1,5 @@
-//! Methods of `Transport`: `alive`, `request`, `notify`, `close`. Methods of `Status`: `as_str`.
-//! Split out of `mcp` to keep its files under the line limit.
+//! The transport seen by a server: one request, notify, alive and close interface that forwards to the stdio or the
+//! HTTP implementation. Also the status names of a server as `GET /mcp` prints them.
 
 use super::{Cancel, Duration, McpError, Status, Transport, Value};
 

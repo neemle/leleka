@@ -1,5 +1,4 @@
-//! Methods of `Config`: `load`.
-//! Split out of `methods` to keep its files under the line limit.
+//! `Config::load`: the entry point without an explicit file path; the file is then chosen by `STRATA_CONFIG`.
 
 use super::Config;
 

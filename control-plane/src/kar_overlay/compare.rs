@@ -1,5 +1,6 @@
-//! Methods of `Comparer`: `compare_all`, `compare_record`, `stream_errors`, `decode_chunk`.
-//! Methods of `SourcePair`: `identity_differs`, `offsets_differ`. Implements `Default for ErrorSums`.
+//! Compares an overlay archive with its base: checks the two provenance sidecars agree, then decodes every selected
+//! tensor from both archives and measures the error of each against the verified source bytes. It reads the base
+//! archive as previously verified, so only the selected tensors and the small overlay are read in a run.
 
 use super::{
     BaseProvenance, CandidateSource, ComparedRecord, Comparison, Digest, File, HashMap, HashSet, Location, Manifest,

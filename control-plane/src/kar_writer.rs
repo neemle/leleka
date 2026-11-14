@@ -102,18 +102,18 @@ mod tests;
 
 mod archive_file;
 mod archive_plan;
-mod write_archive;
+mod archive_entry_points;
 #[allow(unused_imports)]
-pub use write_archive::*;
+pub use archive_entry_points::*;
 mod archive_write_steps;
 #[allow(unused_imports)]
 pub use archive_write_steps::*;
-mod write_nested_section;
+mod nested_layout;
 #[allow(unused_imports)]
-pub use write_nested_section::*;
-mod write_section;
+pub use nested_layout::*;
+mod section_payload;
 #[allow(unused_imports)]
-pub use write_section::*;
-mod write_record;
+pub use section_payload::*;
+mod directory_record;
 #[allow(unused_imports)]
-pub use write_record::*;
+pub use directory_record::*;

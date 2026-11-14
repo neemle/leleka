@@ -1,9 +1,7 @@
 //! `write_archive_inner`: check the request, write the archive to a `.part` file, verify it and publish it with a hard
 //! link that never replaces an existing destination. Separate from `kar_writer` so that order reads on its own.
 
-#[allow(unused_imports)]
 use super::archive_file::write_archive_file;
-#[allow(unused_imports)]
 use super::archive_plan::plan;
 use super::{OpenOptions, Path, SourceIdentity, Tensor, fs, kar};
 

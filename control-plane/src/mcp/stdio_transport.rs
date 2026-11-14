@@ -1,5 +1,6 @@
-//! Methods of `StdioTransport`: `spawn`, `tail`, `alive`, `send` and 5 more.
-//! Methods of `StdoutReader`: `transport`, `run`, `finish`.
+//! The stdio transport to an MCP server Leleka starts itself: spawns the program with its arguments, environment and
+//! working directory, writes newline-delimited JSON-RPC requests to its stdin, and reads the answers from its stdout
+//! on a reader task. The last lines of its stderr are kept to explain a failure.
 
 use super::{
     Arc, AsyncBufReadExt, AsyncMutex, AsyncWriteExt, AtomicU64, BufReader, Cancel, Child, ChildStdin, Command,
@@ -218,7 +219,7 @@ fn spawn_stderr_log(
             if line.is_empty() {
                 continue;
             }
-            if std::env::var_os("STRATA_DEBUG").is_some() {
+            if crate::env_settings::mcp_stderr_debug() {
                 crate::elog!("[mcp {label}] {line}");
             }
             let mut log = log.lock().expect("mcp log");

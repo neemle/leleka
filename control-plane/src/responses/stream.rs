@@ -1,5 +1,6 @@
 //! Server-sent-event streaming of a Responses API generation: plain text, buffered and tool calls.
-//! Moved out of responses.rs (STRA-338 S6); everything here is private to the `responses` module tree.
+//! Holds what the three loops share: the event stream type, response id and usage, the prelude and trace tail events,
+//! the storing of the finished response, and the classification of engine events. Private to the `responses` tree.
 
 use super::{
     Catalog, Context, CreateRequest, Event, Finish, Infallible, IntoResponse, NEXT_RESPONSE_ID, Ordering, OutputItem,

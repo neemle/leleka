@@ -181,23 +181,16 @@ pub struct Summary {
 }
 
 mod sidecar_and_tensor_locations;
-#[allow(unused_imports)]
-pub use sidecar_and_tensor_locations::*;
+use sidecar_and_tensor_locations::*;
 mod base_provenance;
-#[allow(unused_imports)]
-pub use base_provenance::*;
-mod resolve_verified;
-#[allow(unused_imports)]
-pub use resolve_verified::*;
+use base_provenance::*;
+mod verified_source_resolution;
+pub use verified_source_resolution::*;
 mod encode_overlay;
-#[allow(unused_imports)]
-pub use encode_overlay::*;
+use encode_overlay::*;
 mod prepare;
-#[allow(unused_imports)]
 pub use prepare::*;
 mod compare;
-#[allow(unused_imports)]
 pub use compare::*;
 mod write_provenance;
-#[allow(unused_imports)]
-pub use write_provenance::*;
+use write_provenance::*;

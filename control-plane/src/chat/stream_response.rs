@@ -1,5 +1,5 @@
-//! Functions: `stream_response`.
-//! Split out of `chat` to keep its files under the line limit.
+//! The streaming reply of Chat Completions: runs the adapter on its own task and hands its chunks to the client as
+//! server-sent events, ending with an error chunk and `[DONE]` if the adapter fails.
 
 use super::{Body, Event, Events, IntoResponse, Response, Sse, adapt, json, mpsc, send};
 

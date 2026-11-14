@@ -1,6 +1,5 @@
 //! Write stage of the KAR writer: sections, directory and header of a planned archive.
 
-#[allow(unused_imports)]
 use super::archive_plan::Plan;
 use super::{
     Digest, File, Placed, Seek, SeekFrom, Sha256, SourceIdentity, TensorData, Write, fs, kar, put_u32, put_u64,

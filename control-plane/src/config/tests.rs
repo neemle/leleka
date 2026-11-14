@@ -1,4 +1,6 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of configuration loading: serving settings are read and checked at start, tool-call recovery and the
+//! request monitor switch on only as documented, the `runtime` block refuses every way of starting an engine itself,
+//! a control vector becomes engine arguments after a preflight, and the `vision` section needs an engine.
 
 use super::*;
 use serde_json::json;

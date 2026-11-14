@@ -1,19 +1,26 @@
-//! Methods of `Hub`: `new`, `start`, `routes`, `template_tools` and 5 more. Functions: `falsy`, `tool_outcome`.
-//! Split out of `mcp` to keep its files under the line limit.
+//! The hub that owns the configured MCP servers: starts them together, maps the tool names the model sees to their
+//! server and own tool name, lists the tools in the chat-template form, runs a tool call with the result cap and the
+//! `error:` convention, reports the `GET /mcp` status, and closes the servers.
 
 use super::{
-    Arc, BTreeMap, CallOutput, Cancel, Duration, Hub, Instant, Map, McpError, Server, Settings, Status, Value, clean,
-    group_thousands, json, result_text,
+    AnyClock, Arc, BTreeMap, CallOutput, Cancel, Clock, Duration, Hub, Map, McpError, Server, Settings, Status, Value,
+    clean, group_thousands, json, result_text,
 };
 
 impl Hub {
     pub fn new(servers: BTreeMap<String, Map<String, Value>>, settings: Settings) -> Self {
+        Self::with_clock(servers, settings, AnyClock::default())
+    }
+
+    /// A hub whose timings come from `clock` (the unit tests pass a manual one).
+    pub fn with_clock(servers: BTreeMap<String, Map<String, Value>>, settings: Settings, clock: AnyClock) -> Self {
         Self {
             servers: servers
                 .into_iter()
-                .map(|(name, config)| Arc::new(Server::new(name, config, settings.clone())))
+                .map(|(name, config)| Arc::new(Server::new(name, config, settings.clone(), clock.clone())))
                 .collect(),
             settings,
+            clock,
         }
     }
 
@@ -90,7 +97,7 @@ impl Hub {
         arguments: Value,
         cancel: Option<Cancel>,
     ) -> Result<CallOutput, McpError> {
-        let started = Instant::now();
+        let started = self.clock.now();
         let route = self.routes().await.into_iter().find(|(n, _, _)| n == name);
         let (server, tool) = match &route {
             Some((_, server, tool)) => (Some(server.clone()), tool.clone()),
@@ -106,7 +113,7 @@ impl Hub {
             text,
             chars: full,
             truncated,
-            ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            ms: u64::try_from(self.clock.since(started).as_millis()).unwrap_or(u64::MAX),
             server: server.as_ref().map(|s| s.name.clone()),
             tool,
         })

@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the service installer's command lines: the explicit `--start-ready` install, control-only scoped
+//! actions, scoped unit names, refused arguments, and the strict readiness options and managed process id.
 
 use super::*;
 

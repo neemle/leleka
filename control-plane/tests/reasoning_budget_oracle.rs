@@ -76,7 +76,7 @@ impl TokenEngine for Scripted {
         &'a mut self,
         prompt: &[u32],
         max_new: usize,
-    ) -> Box<dyn Iterator<Item = Result<u32, String>> + 'a> {
+    ) -> impl Iterator<Item = Result<u32, String>> + 'a {
         self.calls.push((prompt.to_vec(), max_new));
         let stream = self
             .streams

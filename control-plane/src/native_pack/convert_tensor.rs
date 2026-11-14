@@ -1,5 +1,6 @@
-//! Methods of `Conv`: `new`, `src_lower`, `need_compat`, `finish` and 7 more.
-//! Functions: `convert_tensor`, `write_counted`, `exact_bf16_value`, `rounded_bf16_value` and 2 more.
+//! Conversion of one dense tensor into the form the engine reads (exact or rounded BF16, F16, F32) while it streams
+//! into `dense.bin`, with the digest of the source bytes and the error of each rounding.
+//! Separate from `dense_files`, which walks the tensors, because it holds the per-kind conversion rules.
 
 use super::{
     Converted, Digest, Error64, File, Result, Sha256, Shard, Write, bf16_round_nearest_even, gguf, kar_codec,

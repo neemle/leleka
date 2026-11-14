@@ -1,15 +1,15 @@
 //! The MTP pack fetcher: the pinned or overridden revision, the HTTP client and the fetch of one pack.
 
-#[allow(unused_imports)]
-use super::*;
+use super::{
+    BTreeMap, CONTENT_RANGE, Duration, Fetcher, HEADERS_ATTEMPTS, Inventory, Map, PINNED_REVISION, Path, RANGE, Result,
+    Row, SHA256, StatusCode, USER_AGENT, Value, check_all_found, check_range, drop_foreign_file, fs, inventory_markdown,
+    json_indent1, mtime_ns, repo_url, sha256_of, write_manifest,
+};
 
 impl Fetcher {
     /// The production configuration: the pinned revision, or `STRATA_MTP_REVISION`.
     pub fn from_env() -> Result<Self> {
-        let revision = std::env::var("STRATA_MTP_REVISION")
-            .ok()
-            .filter(|r| !r.is_empty())
-            .unwrap_or_else(|| PINNED_REVISION.to_owned());
+        let revision = crate::env_settings::mtp_revision().unwrap_or_else(|| PINNED_REVISION.to_owned());
         Self::new(repo_url(&revision), repo_url(PINNED_REVISION))
     }
 

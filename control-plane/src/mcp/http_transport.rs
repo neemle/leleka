@@ -1,5 +1,6 @@
-//! Methods of `Http`: `new`, `alive`, `builder`, `post` and 8 more.
-//! Functions: `timeout_error`, `response_in_event`, `read_events`.
+//! The Streamable HTTP transport to an MCP server reached by `url`: each JSON-RPC request is a POST with the
+//! configured headers and the session id the server assigned, and the answer is read from a JSON body or from an
+//! event stream. It also tracks a broken connection and sends the cancel notification of an abandoned call.
 
 use super::{
     AtomicU64, Cancel, Duration, Http, Map, McpError, Mutex, Ordering, Value, cancelled, failed, fmt_g, json,

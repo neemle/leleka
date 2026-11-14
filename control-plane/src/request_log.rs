@@ -14,7 +14,6 @@
 //! The same moment feeds the Prometheus histograms and counters of [`render_prometheus`], whose labels are enums of
 //! fixed size (endpoint x outcome, error class): there is no label whose value comes from a client.
 use std::{
-    fmt::Write as _,
     sync::{
         Arc, LazyLock, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -185,12 +184,12 @@ static REGISTRY: LazyLock<Registry> = LazyLock::new(|| Registry {
 #[cfg(test)]
 mod tests;
 
-mod endpoint_index;
+mod request_context;
 #[allow(unused_imports)]
-pub use endpoint_index::*;
-mod obs_handle;
+pub use request_context::*;
+mod observation;
 #[allow(unused_imports)]
-pub use obs_handle::*;
-mod engine_counters;
+pub use observation::*;
+mod metrics_text;
 #[allow(unused_imports)]
-pub use engine_counters::*;
+pub use metrics_text::*;

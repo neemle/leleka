@@ -1,4 +1,5 @@
-//! Unit tests of this module (split out of its file; the test ids are unchanged).
+//! Unit tests of the KAR quality sampling: the sampled windows of a tensor are bounded in number, aligned to the
+//! block size, 4096 elements wide, distinct and inside the tensor.
 
 use super::*;
 

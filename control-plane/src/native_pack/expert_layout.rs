@@ -1,5 +1,6 @@
-//! Methods of `Table`: `push_layer`. Methods of `Error64`: `new`, `note`.
-//! Functions: `expert_layout`, `index_tensors`, `expert_layer`, `blob_bytes` and 9 more.
+//! The expert table of the native pack (`native_experts.txt`): per layer, where the gate, up and down tensors of every
+//! expert sit in the shards, with the shape and geometry checks. It also holds what the conversion files share: the
+//! GGML type names, BF16 rounding, the running conversion error and the F32 stream of a tensor.
 
 use super::{BTreeMap, Error64, File, Layout, Result, Shard, expert, gguf, gguf_f32_stream};
 

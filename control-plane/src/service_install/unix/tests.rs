@@ -1,7 +1,10 @@
 //! Tests of the unit publication and the `systemctl` wrapper (moved out of service_install.rs, STRA-338 S7).
 
 use super::*;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::{
+    os::unix::fs::{PermissionsExt, symlink},
+    path::PathBuf,
+};
 /// A directory name under the temp dir that no other test or process uses.
 fn unique_test_root(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!(

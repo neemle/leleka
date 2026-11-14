@@ -35,12 +35,9 @@ use crate::{
 pub const DEFAULT_CHAT_TEMPLATE: &str =
     include_str!("../../engine/strata/serve/chat_template.jinja");
 
-mod error_body;
-#[allow(unused_imports)]
-pub use error_body::*;
-mod slots;
-#[allow(unused_imports)]
-pub use slots::*;
-mod model_busy;
-#[allow(unused_imports)]
-pub use model_busy::*;
+mod engine_lifecycle;
+pub use engine_lifecycle::*;
+mod status_routes;
+pub use status_routes::*;
+mod model_control_routes;
+pub use model_control_routes::*;
