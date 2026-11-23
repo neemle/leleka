@@ -1,5 +1,5 @@
 //! `request_timings` and `Service.set_aliases` against the Original's real Python
-//! (fixture from `control-plane/tests/golden/gen_goldens.py timings`).
+//! (fixture recorded from the Original's Python code).
 
 use leleka_serving_policy::shared::normalize_aliases;
 use leleka_serving_policy::timings::{Last, request_timings};

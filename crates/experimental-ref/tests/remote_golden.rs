@@ -1,4 +1,4 @@
-//! The second-GPU expert tier against the Original's decision code (`oracle/gen_remote_golden.sh` extracts the
+//! The second-GPU expert tier against the Original's decision code (the golden host build extracts the
 //! selection, slot sizing, claim bookkeeping, grouping, RemoteMeta packing and result scatter of
 //! `remote_experts.cpp` verbatim and runs them on the host).
 

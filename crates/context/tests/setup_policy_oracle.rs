@@ -1,5 +1,5 @@
 //! `setup.py` sizing rules versus `import setup` (the unmodified oracle), over the grid in
-//! `tests/fixtures/setup_policy_oracle.json` (`scripts/offline/gen_goldens.py setup_policy`). Floats are compared
+//! `tests/fixtures/setup_policy_oracle.json`. Floats are compared
 //! bit for bit.
 use leleka_context::{
     rope_scaling::{RopeScalingType, derived_factor, setup_resolve_rope},

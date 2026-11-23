@@ -1,11 +1,10 @@
 //! Tokenizer versus `Strata 41cf05a0, tools/strata_tokenizer.py` (the unmodified oracle, regex 2026.9.10).
 //!
-//! `tests/fixtures/tokenizer_oracle.json` is produced by `scripts/offline/gen_goldens.py tokenizer_oracle`: a
+//! `tests/fixtures/tokenizer_oracle.json` was recorded from the Original's Python code: a
 //! synthetic byte-level BPE vocabulary (256-byte alphabet, 300 trained merges that reach past the 64-symbol heap
 //! path, type-3 and type-4 specials including ones with regex metacharacters) and the oracle's answers for ~190
 //! boundary and fuzzed texts (ids with and without special parsing, decoded text, pre-tokenizer pieces) plus the
 //! pre-tokenizer split of sampled Unicode scalar values in five contexts.
-//! `scripts/offline/diff_tokenizer.py` runs the exhaustive live version (every scalar value x 13 contexts).
 use leleka_tokenizer::{Tokenizer, pre_tokenize};
 use serde_json::Value;
 

@@ -4,8 +4,7 @@
 //! Unsloth's developer-role and tool fixes) is rendered with `minijinja`, configured like the Python server's
 //! `ChatTemplate` (`serve/frontend.py`): `trim_blocks` and `lstrip_blocks`, no autoescape, Python-style string
 //! methods, a `raise_exception` global, and Python-compatible `tojson` and `trim` filters. All ten cases of
-//! `serve/chat_golden.json` render byte for byte; `scripts/offline/diff_chat_template.py` compares the two renderers
-//! over generated conversations.
+//! `serve/chat_golden.json` render byte for byte.
 //!
 //! * [`Renderer`] renders any template source with arbitrary JSON messages, tools and keyword arguments
 //!   ([`ChatInput`]); [`pinned`] is the compiled default.

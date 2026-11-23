@@ -289,7 +289,7 @@ fn assert_turns_kept() {
 
 /// Strata 0.1.50 `ChatTemplate.render` (#843): completed empty assistant turns are not rendered, the final message
 /// is kept whatever it is, and a reasoning content does not keep a turn. The expectation is the unmodified
-/// `serve/frontend.py`'s (`scripts/offline/diff_chat_template.py` runs the same comparison over thousands of
+/// `serve/frontend.py`'s (the same comparison was run offline over thousands of
 /// generated conversations).
 #[test]
 fn completed_empty_assistant_turns_are_not_rendered() {

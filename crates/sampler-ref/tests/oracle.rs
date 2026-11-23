@@ -1,5 +1,5 @@
 //! The Rust reference against golden fixtures produced by the Original's host
-//! sampler logic (see `oracle/gen_fixtures.cpp`). Floats travel as binary32 bit
+//! sampler logic. Floats travel as binary32 bit
 //! patterns, so every comparison here is bitwise on the integer/RNG side and on
 //! the selected list; picks follow from them.
 

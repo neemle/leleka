@@ -1,5 +1,5 @@
 // Independent original-source literals frozen before STRA161 candidate.
-// Generated offline by stra161_reference/reference.py; imports no candidate.
+// Generated offline from the Original's source; imports no candidate.
 #![allow(dead_code)]
 pub struct HashCase {
     pub name: &'static str,

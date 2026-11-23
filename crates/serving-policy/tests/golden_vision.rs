@@ -1,6 +1,6 @@
 //! The image path against the Original: the SVE1 reader and M-RoPE table against the verbatim C++ block
-//! (`oracle/build_oracle.sh`), image sources, base64 and the pad expansion against the real Python
-//! (`control-plane/tests/golden/gen_goldens.py vision`).
+//! (recorded host build), image sources, base64 and the pad expansion against the real Python
+//! code (recorded fixtures).
 
 use leleka_serving_policy::vision::{
     IMAGE_PAD_ID, ImageKey, Positions, b64decode, build_positions, expand_image_pads, identity_table, image_source,

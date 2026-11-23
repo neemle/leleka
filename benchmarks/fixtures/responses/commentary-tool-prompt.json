@@ -1,5 +1,5 @@
 {
-  "provenance": "Pinned engine/strata/serve/chat_template.jinja rendered with Jinja2 3.1.6; sanitized fixture",
+  "provenance": "Pinned third_party/strata/serve/chat_template.jinja rendered with Jinja2 3.1.6; sanitized fixture",
   "request": {
     "model": "strata-local",
     "reasoning": {

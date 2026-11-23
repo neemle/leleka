@@ -1,5 +1,5 @@
 //! The control-vector loader against the Original's `load_control_vectors` compiled verbatim on the host
-//! (fixture from `oracle/build_oracle.sh`): same tables bit for bit, same error text.
+//! (fixture recorded from that build): same tables bit for bit, same error text.
 
 use leleka_serving_policy::cvec::{Mode, Options, build_tables, parse_gguf};
 use serde_json::Value;

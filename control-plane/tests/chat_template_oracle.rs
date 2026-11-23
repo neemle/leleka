@@ -1,10 +1,9 @@
 //! The native Jinja renderer against the Python server's `ChatTemplate` (jinja2) on generated conversations.
 //!
-//! `tests/fixtures/offline/chat_template_oracle.json` comes from `scripts/offline/gen_goldens.py chat_template_oracle`:
+//! `tests/fixtures/offline/chat_template_oracle.json` was recorded from the Original's Python code (Strata 41cf05a0):
 //! 90 renders (every role incl. developer and tool, list content with image/video parts, assistant `tool_calls`
 //! with mapping arguments, tools, `enable_thinking` / `reasoning_effort` / `preserve_thinking`, no generation
 //! prompt) and 25 conversations the template refuses, with the exact `raise_exception` message.
-//! `scripts/offline/diff_chat_template.py` runs the same generator live over thousands of cases.
 use leleka_control_plane::prompt::{ChatInput, Json, pinned};
 use serde::Deserialize;
 

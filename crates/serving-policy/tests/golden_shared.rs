@@ -1,5 +1,5 @@
 //! `clean_shared_defaults` / `sampling_defaults_from_config` against the Original's real Python output
-//! (fixture from `control-plane/tests/golden/gen_goldens.py shared`).
+//! (fixture recorded from the Original's Python code).
 
 use leleka_serving_policy::shared::{ConfigSampling, clean_shared_defaults, sampling_defaults_from_config};
 use serde_json::{Value, json};

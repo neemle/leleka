@@ -184,7 +184,7 @@ mod tests {
     }
 
     /// Every GEN/GENI line equals what the Original's `StrataEngine.generate` writes to the pipe
-    /// (fixture from `tests/golden/gen_goldens.py`, which runs that real code with a fake pipe).
+    /// (fixture recorded by running that real code with a fake pipe).
     #[test]
     fn gen_lines_equal_the_python_servers_for_every_sampling_key() {
         let fixture: serde_json::Value =

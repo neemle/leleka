@@ -1,4 +1,4 @@
-{"meta":{"generator": "crates/sampler-ref/oracle/gen_sampling_keys.py", "oracle": "engine/strata/serve/server.py StrataEngine.sampling_keys"},
+{"meta":{"generator": "StrataEngine.sampling_keys lifted verbatim", "oracle": "Strata 41cf05a0, serve/server.py StrataEngine.sampling_keys"},
 "cases":[
 {"request": {}, "keys": ""},
 {"request": {"temperature": 0.0}, "keys": ""},

@@ -1,6 +1,6 @@
 //! `RequestSampling::gen_keys` against the strings the Original's Python
 //! `StrataEngine.sampling_keys` emits (fixture produced by
-//! `oracle/gen_sampling_keys.py`, which lifts that function verbatim).
+//! lifting that function verbatim).
 
 use leleka_sampler_ref::params::{RequestSampling, SamplingParams};
 use serde_json::Value;

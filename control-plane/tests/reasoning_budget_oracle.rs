@@ -1,7 +1,7 @@
 //! The reasoning-budget logic against the Python server's `Service.reasoning_budget` and `Service.run` (#123).
 //!
-//! `tests/fixtures/offline/reasoning_budget_oracle.json` comes from `scripts/offline/gen_goldens.py
-//! reasoning_budget_oracle`: 247 budget lookups (request and configured values of every JSON type, with the message
+//! `tests/fixtures/offline/reasoning_budget_oracle.json` was recorded from the Original's Python
+//! code (Strata 41cf05a0): 247 budget lookups (request and configured values of every JSON type, with the message
 //! of the 400) and 400 generations of the unmodified `Service.run` over a scripted engine and a byte-level toy
 //! vocabulary, recording each engine call (prompt, max_new), the finish reason, the completion tokens and the text
 //! the output parser was fed.

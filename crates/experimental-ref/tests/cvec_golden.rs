@@ -1,5 +1,5 @@
 //! Control-vector loading against `load_control_vectors` of `generate.cpp` (extracted verbatim, run on synthetic
-//! control-vector GGUF files by `oracle/gen_cvec_golden.sh`).
+//! control-vector GGUF files on the host).
 
 mod common;
 

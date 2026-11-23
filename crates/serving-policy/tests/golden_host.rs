@@ -1,5 +1,5 @@
 //! Stride selection and the stall watchdog against the Original's C++ host build
-//! (fixture from `oracle/build_oracle.sh`: `logits_selection.hpp` unmodified, the watchdog loop driven
+//! (fixture recorded from that build: `logits_selection.hpp` unmodified, the watchdog loop driven
 //! by an injected clock).
 
 use leleka_serving_policy::stride::{parse_stride, row_count, selected};

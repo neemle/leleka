@@ -65,7 +65,7 @@ fn the_native_ple_key_encodings_are_the_originals() {
 }
 
 /// Numpy (`astype(float16)`) and gguf-py (`BF16.quantize_blocks`) answers for 4096 f32 bit patterns, from
-/// `scripts/offline/gen_goldens.py`. The packer's F32 -> F16 / BF16 helpers must match bit for bit.
+/// the Original's offline tooling (Strata 41cf05a0). The packer's F32 -> F16 / BF16 helpers must match bit for bit.
 #[test]
 fn f16_and_bf16_rounding_match_numpy_and_gguf_py() {
     let vectors = include_bytes!("../../tests/fixtures/offline/f16_bf16_vectors.golden");

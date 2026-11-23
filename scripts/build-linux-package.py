@@ -280,7 +280,7 @@ def main():
     parser.add_argument('--cargo-target-dir', type=Path, required=True, help='dedicated build directory; do not run other Cargo commands here concurrently')
     parser.add_argument('--cpu-fixture', action='store_true', help='explicit non-CUDA test artifact; never a GPU release')
     parser.add_argument('--build-features', type=Path,
-                        help='exact build feature receipt emitted by build-static-cuda.sh')
+                        help='exact build feature receipt emitted by the engine build')
     parser.add_argument('--probe-in-runtime-image', action='store_true',
                         help='execute actual provision in the pinned runtime base instead of the assembly host')
     args = parser.parse_args()

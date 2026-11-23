@@ -1,8 +1,8 @@
 //! Dequantization versus the pinned gguf-py (`quants.dequantize`, llama.cpp 3cf03257) and `tools/iq_fixture.py`.
 //!
 //! `tests/fixtures/offline/dequant_oracle.json` holds one seeded 256-value row of each of 23 block types and the
-//! oracle's float32 bits (`scripts/offline/gen_goldens.py dequant_oracle`; `scripts/offline/diff_dequant.py` runs
-//! 32 rows x 3 seeds live). The production visitor (`gguf_f32_stream::visit`: independent Rust decoders where they
+//! oracle's float32 bits (recorded from the Original's Python code, Strata 41cf05a0). The production
+//! visitor (`gguf_f32_stream::visit`: independent Rust decoders where they
 //! exist, the pinned ggml C bridge otherwise) must reproduce every float bit for bit. Q8_K has no gguf-py
 //! dequantizer; its reference is `d * qs`.
 use leleka_control_plane::{gguf, gguf_f32_stream};

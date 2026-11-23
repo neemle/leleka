@@ -35,7 +35,7 @@ fn single_commands(action: &str, rest: &[String]) -> Outcome {
 
 fn batch_commands(action: &str, rest: &[String]) -> Outcome {
     match (action, rest) {
-        // Batch forms for the differential harness (scripts/offline/diff_tokenizer.py): one JSON value per line.
+        // Batch forms for the differential harness: one JSON value per line.
         ("pre-tokenize-batch", []) => Some(pre_tokenize_batch()),
         ("tokenize-batch", [path, flags_rest @ ..]) if flags_rest.iter().all(|flag| flag == "--special") => {
             Some(tokenize_batch(path, !flags_rest.is_empty()))
@@ -122,7 +122,7 @@ fn request_kwargs(request: &Json) -> Vec<(&str, Json)> {
 }
 
 /// JSON lines {"messages": [...], "tools": [...]|null, "add_generation_prompt": true, "kwargs": {...}} ->
-/// {"ok": "<prompt>"} or {"error": "<message>"}: the pinned chat template, for scripts/offline/diff_chat_template.py.
+/// {"ok": "<prompt>"} or {"error": "<message>"}: the pinned chat template.
 fn render_chat() -> Result<(), BoxError> {
     for line in std::io::stdin().lines() {
         let request: Json = serde_json::from_str(&line?)?;
