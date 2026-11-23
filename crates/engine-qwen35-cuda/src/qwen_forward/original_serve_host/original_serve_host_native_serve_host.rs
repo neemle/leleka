@@ -4,15 +4,15 @@
 use super::{
     AcceptedWindow, DraftCompletion, DraftLaunch, Error, LedgerCheckpoint, MtpDraftOwners, NativeServeHost,
     OriginalCommittedMtpReceipt, OriginalDraftCheckpoint, OriginalGpuEvent, OriginalNativeHeadGraphResources,
-    OriginalServeHost, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyWindowResult, Result, Stage,
-    adapt_defer, ple_on_chain, profile, report_window,
+    OriginalServeHost, OriginalServePool, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyWindowResult,
+    Result, Stage, adapt_defer, ple_on_chain, profile, report_window,
 };
 use crate::qwen_forward::original_mtp_verified_adapter::VerifiedWindow;
 use crate::qwen_forward::original_serve_engine::{DraftLimits, FirstDraftSeed};
 use crate::qwen_forward::original_serve_native::NativeCommittedWindow;
 use ple_on_chain::PleOnChainWork;
 
-impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
+impl<'a, 'ctx, P: OriginalServePool<'ctx>> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx, P> {
     type TargetCheckpoint = LedgerCheckpoint;
     type DraftCheckpoint = OriginalDraftCheckpoint;
     type Adaptive = ();

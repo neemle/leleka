@@ -2,8 +2,6 @@
  "_comment": "Debt that exists today. Every number may only fall (scripts/check-architecture.py --update-baseline refuses to raise one). Do not edit by hand; regenerate. Policy: architecture.json.",
  "violations": [],
  "oversize": {},
- "source": {
-  "dyn-trait:leleka-engine-qwen35-cuda": 3
- },
+ "source": {},
  "mechanical_names": []
 }

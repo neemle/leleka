@@ -15,7 +15,7 @@ use std::time::Instant;
 
 /// One layer group through the expert pool, with the pool's wall time in the window trace. A pool refusal is kept in
 /// `pool_error` (it is the cause; the driver error it provokes is its echo).
-pub(super) fn run_pool_group<'ctx, P: OriginalServePool<'ctx> + ?Sized>(
+pub(super) fn run_pool_group<'ctx, P: OriginalServePool<'ctx>>(
     pool: &mut P,
     group: (OriginalVerifyCpuRows<'_>, &mut OriginalVerifyCpuSink<'_, 'ctx>, &mut OriginalGpuStream<'ctx>),
     pool_error: &mut Option<Error>,
@@ -65,7 +65,7 @@ fn verify_sampled<'ctx, R, P>(
 ) -> Result<OriginalVerifyWindowResult>
 where
     R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
-    P: OriginalServePool<'ctx> + ?Sized,
+    P: OriginalServePool<'ctx>,
 {
     let (first, inputs, ple) = window;
     let (sampling, pool) = staged;
@@ -109,7 +109,7 @@ impl WindowRun {
     }
 }
 
-impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
+impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
     /// The penalty history samples the window's rows, and inside it the verifier runs the window over the expert pool.
     pub(super) fn sample_and_verify<R>(
         &mut self,

@@ -2,7 +2,7 @@
 //! end of the request and settle the served state. Separate from `decode_phase_steps`, which prepares its inputs.
 
 use super::{
-    Clock, Error, NativeServePort, OriginalServeEngine, OriginalServeHost, OriginalServeSettings,
+    Clock, Error, NativeServePort, OriginalServeEngine, OriginalServeHost, OriginalServePool, OriginalServeSettings,
     OriginalSpecController, Result, ServeConversation, ServeOutcome, ServeRequest, SpecError, StackConfig, StackPoint,
     TtftMarks, VOCABULARY, dbg_el, operator_text, profile, serve_request,
 };
@@ -31,9 +31,9 @@ pub(super) type Served<'a, 'ctx> =
     (std::result::Result<ServeOutcome, SpecError>, Verifier<'a, 'ctx>, Option<HostOutcome>);
 
 /// Run the request over the engine built from `verifier` and `host`, settle the state and finish the host.
-pub(super) fn serve_over_host<'a, 'ctx>(
+pub(super) fn serve_over_host<'a, 'ctx, P: OriginalServePool<'ctx>>(
     verifier: Verifier<'a, 'ctx>,
-    host: Result<OriginalServeHost<'_, 'ctx>>,
+    host: Result<OriginalServeHost<'_, 'ctx, P>>,
     request: &ServeRequest,
     channels: (&mut impl FnMut(&[i32]) -> Result<()>, &mut impl FnMut() -> bool),
     mut env: ServeEnv<'_, 'ctx>,
@@ -104,9 +104,9 @@ fn note_request_end(
 }
 
 /// After the request: the GPU profile line, then the state settle that the conversation cache or the prefix tail needs.
-fn settle_served<'a, 'ctx>(
+fn settle_served<'a, 'ctx, P: OriginalServePool<'ctx>>(
     verifier: &mut Verifier<'a, 'ctx>,
-    host: &mut OriginalServeHost<'_, 'ctx>,
+    host: &mut OriginalServeHost<'_, 'ctx, P>,
     result: &std::result::Result<ServeOutcome, SpecError>,
     env: &mut ServeEnv<'_, 'ctx>,
 ) {
@@ -124,8 +124,8 @@ fn settle_served<'a, 'ctx>(
 
 /// Whether the session can be continued as is (`live`: conversation cache) and whether the prefix tail checkpoints
 /// (`tail`).
-fn settle_wanted(
-    host: &OriginalServeHost<'_, '_>,
+fn settle_wanted<'ctx, P: OriginalServePool<'ctx>>(
+    host: &OriginalServeHost<'_, 'ctx, P>,
     result: &std::result::Result<ServeOutcome, SpecError>,
     env: &ServeEnv<'_, '_>,
 ) -> (bool, bool) {
@@ -144,9 +144,9 @@ fn settle_wanted(
 }
 
 /// Settle the verifier's recurrent state into the session and note what the settled session is good for.
-fn settle_state_into<'a, 'ctx>(
+fn settle_state_into<'a, 'ctx, P: OriginalServePool<'ctx>>(
     verifier: &mut Verifier<'a, 'ctx>,
-    host: &mut OriginalServeHost<'_, 'ctx>,
+    host: &mut OriginalServeHost<'_, 'ctx, P>,
     env: &mut ServeEnv<'_, 'ctx>,
     wanted: (bool, bool),
 ) {

@@ -4,8 +4,9 @@
 
 use super::{
     BoundLayerKind, DraftCompletion, Error, GdnPrior, HostOutcome, HostOwners, OriginalNativeHeadGraphResources,
-    OriginalServeHost, OriginalVerifier, OriginalVerifyGraphResources, PlePrior, RequestSampling, Result,
-    SamplerParams, SamplerPath, ServeFailure, ServeLedger, TargetStepOrigin, driver_error, profile, read_ple_history,
+    OriginalServeHost, OriginalServePool, OriginalVerifier, OriginalVerifyGraphResources, PlePrior, RequestSampling,
+    Result, SamplerParams, SamplerPath, ServeFailure, ServeLedger, TargetStepOrigin, driver_error, profile,
+    read_ple_history,
 };
 use crate::qwen_forward::{
     original_mtp_verified_adapter::OriginalMtpDraftReceipt, qsa_index::prompt_device::resident_device::ResidentQsaPrior,
@@ -47,11 +48,11 @@ pub(super) fn operator_line(what: &str, failure: &ServeFailure) {
     let _ = writeln!(std::io::stderr().lock(), "leleka-serve {what}: {}", failure.describe());
 }
 
-impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
+impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
     /// `committed` is the token sequence the session holds (the prompt without its last token); `limit` is
     /// the last position a state may end at. The session must stand exactly there, in step.
     pub(in crate::qwen_forward) fn new(
-        owners: HostOwners<'a, 'ctx>,
+        owners: HostOwners<'a, 'ctx, P>,
         committed: Vec<i32>,
         limit: u64,
         sampling: RequestSampling,
@@ -67,7 +68,7 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         let ledger = ServeLedger::new(committed, limit)?;
         Ok(Self::from_owners(owners, sampling, ledger))
     }
-    fn from_owners(owners: HostOwners<'a, 'ctx>, sampling: RequestSampling, ledger: ServeLedger) -> Self {
+    fn from_owners(owners: HostOwners<'a, 'ctx, P>, sampling: RequestSampling, ledger: ServeLedger) -> Self {
         Self {
             binding: owners.binding,
             dense: owners.dense,
@@ -177,7 +178,7 @@ pub(super) fn adapt_defer() -> bool {
     crate::settings::process().decode.adapt_defer
 }
 
-impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
+impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
     /// The MTP actor drafts as many chain steps as it is configured for (`set_max_drafts`); an adaptive round's plan is
     /// applied here (the engine has already bounded it by the request's cap). Equal values cost one comparison.
     pub(super) fn apply_draft_cap(&mut self, max_drafts: usize) -> Result<()> {
