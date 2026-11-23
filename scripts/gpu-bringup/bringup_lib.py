@@ -21,11 +21,11 @@ SEAL_PLAN_DIR = "crates/cuda-driver/seal-plans"
 ROPE_DOC = "scripts/gpu-bringup/rope-regeneration.json"
 ABI_SOURCE = "crates/context/src/ptx_abi.rs"
 
-# -I set the sealed PTX were built with (repo-root relative). The two engine/strata directories were the vendored Strata tree, removed in
-# STRA-406 (history: third_party/strata/UPSTREAM.md); an asset whose source includes a strata/ header needs them restored there to compile.
+# -I set the sealed PTX were built with (repo-root relative). The two strata-41cf05a0 directories are an upstream checkout (third_party/strata/UPSTREAM.md);
+# an asset whose source includes a strata/ header needs that checkout placed at strata-41cf05a0/ to compile.
 STANDARD_INCLUDES = [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
@@ -247,7 +247,7 @@ def parse_abi_tuples(text: str) -> Dict[str, Dict[str, Tuple[int, int]]]:
 
 
 ROPE_VARIANTS = ("precise", "preserve")
-# Sources that the Original compiles with --use_fast_math (engine/strata/CMakeLists.txt native_* list); the
+# Sources that the Original compiles with --use_fast_math (Strata 41cf05a0, CMakeLists.txt native_* list); the
 # committed PTX of these two contain .ftz instructions, i.e. they were built fast-math (stra169 plan).
 ROPE_FASTMATH_SOURCES = ("qsa_prompt_indexer", "qsa_decode_postops")
 # decimal-pin hits expected in the Rust tree for the committed digests (found by scanning, see seal_pins)
@@ -420,7 +420,7 @@ def entry_param_count(text: str, entry: str) -> Optional[int]:
 
 
 # CUDA 13.2.0 and 13.2.1 (nvcc 13.2.51) miscompile some sm_120 kernels (IQ2_S / IQ3_S products wrong, relative error 0.5-1.0;
-# upstream engine/strata/docs/TROUBLESHOOTING.md, #892, #968); 13.2.2 (nvcc 13.2.86) is right. Their PTX names the build in its header.
+# upstream Strata 41cf05a0, docs/TROUBLESHOOTING.md, #892, #968); 13.2.2 (nvcc 13.2.86) is right. Their PTX names the build in its header.
 BAD_NVCC_BUILDS = ("13.2.0", "13.2.1", "13.2.51")
 _NVCC_HEADER = re.compile(r"Cuda compilation tools, release [0-9.]+, V([0-9]+\.[0-9]+\.[0-9]+)")
 
