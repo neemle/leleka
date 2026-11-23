@@ -1,6 +1,6 @@
 //! Verification of the pinned sources (shards, KAR archive, ranked profile) at load time.
 use super::{
-    BackendError, Clock, Digest, InheritedKarArchive, InputBindingError, NativeBackendConfig, PathBuf,
+    BackendError, Clock, Digest, InheritedKarArchive, InputBindingError, NativeBackendConfig,
     RANKED_EXPERT_PROFILE_BYTES, RANKED_EXPERT_PROFILE_SHA, RankedExpertProfileSource, SHARD0, SHARD1, Sha256,
     SystemClock, VerifiedGgufFile, exhausted, invalid,
 };

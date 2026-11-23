@@ -203,6 +203,6 @@ mod pressure_tests;
 mod tests;
 
 mod governor_config;
-pub use governor_config::*;
+use governor_config::lock;
 mod operations;
 mod sampler_guard;
