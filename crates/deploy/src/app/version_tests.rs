@@ -11,7 +11,8 @@ fn the_version_names_the_commit_and_the_strata_pin_and_keeps_the_first_line() {
         Some(concat!("leleka ", env!("CARGO_PKG_VERSION")))
     );
     let pin = env!("LELEKA_BUILD_STRATA_PIN");
-    // third_party/strata/UPSTREAM.md is in the repository this crate is built from; an exported tree without it reports `unknown`.
+    // third_party/strata/UPSTREAM.md is in the repository this crate is built from; an exported tree without it
+    // reports `unknown`.
     assert!(
         pin == "unknown" || (pin.len() == 40 && pin.bytes().all(|b| b.is_ascii_hexdigit())),
         "{pin}"

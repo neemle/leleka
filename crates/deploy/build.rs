@@ -1,10 +1,10 @@
 //! Build identity for `leleka version`.
 //!
 //! Embeds the git commit of the tree the binary was built from, whether that tree had uncommitted changes, and the
-//! Strata upstream pin recorded in `third_party/strata/UPSTREAM.md`. The release packager (`scripts/release/package-5090.sh`)
-//! exports `LELEKA_GIT_COMMIT` and `LELEKA_GIT_DIRTY` so the values do not depend on `git` being callable from the
-//! build script; an ordinary developer build asks git itself and falls back to `unknown` (an exported tree has
-//! no `.git`).
+//! Strata upstream pin recorded in `third_party/strata/UPSTREAM.md`. The release packager
+//! (`scripts/release/package-5090.sh`) exports `LELEKA_GIT_COMMIT` and `LELEKA_GIT_DIRTY` so the values do not
+//! depend on `git` being callable from the build script; an ordinary developer build asks git itself and falls
+//! back to `unknown` (an exported tree has no `.git`).
 //! Nothing here reads the network or changes the generated code of the engine.
 
 use std::path::{Path, PathBuf};
