@@ -173,10 +173,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
             1 => return true,
             _ => {}
         }
-        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| {
-            crate::settings::var("LELEKA_PREFILL_QSA_PREFETCH").map_or(QSA_PREFETCH_DEFAULT, |v| v != "0")
-        })
+        crate::settings::PREFILL_QSA_PREFETCH.get()
     }
     /// Start the prefix copy of the layer that is about to run (its stage spans and host mirror are known before the
     /// indexer runs). The layer's `copy_prefix` then only orders the compute stream after it. Falls back to nothing
@@ -339,6 +336,10 @@ pub fn set_qsa_prefetch_override(value: i8) {
 }
 /// Default of `LELEKA_PREFILL_QSA_PREFETCH` (flipped after its gates).
 const QSA_PREFETCH_DEFAULT: bool = true;
+/// The position of `LELEKA_PREFILL_QSA_PREFETCH` for a value of the variable (what `settings` caches).
+pub(crate) fn prefetch_from(value: Option<&std::ffi::OsStr>) -> bool {
+    value.and_then(std::ffi::OsStr::to_str).map_or(QSA_PREFETCH_DEFAULT, |v| v != "0")
+}
 impl Drop for OriginalQsaResidentTransport<'_> {
     fn drop(&mut self) {
         let _ = self.close_inner();

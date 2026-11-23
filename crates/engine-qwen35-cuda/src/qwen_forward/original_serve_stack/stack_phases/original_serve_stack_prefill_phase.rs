@@ -236,7 +236,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let (options, reread_to) = self.prompt_options(resume)?;
         let capacity = self.config.capacity;
         let plan = PromptPlan::new_in_context(
-            crate::qwen_forward::contract::serving_cells(),
+            self.binding.input_constants().bound_cells(),
             tokens,
             ResumePoint { resume, reread_to },
             None,

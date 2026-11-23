@@ -8,21 +8,21 @@ use super::{
     ValidatedWarmEnd,
 };
 
-pub(super) fn checked_chunk_end(start: u64, rows: usize, limit: usize) -> Result<u64> {
+pub(super) fn checked_chunk_end(start: u64, rows: usize, limit: usize, serving_cells: u64) -> Result<u64> {
     if !matches!(limit, 64 | 256) || rows == 0 || rows > limit {
         return Err(Error::IdentityMismatch);
     }
     let end = start.checked_add(u64::try_from(rows).map_err(|_| Error::Overflow)?).ok_or(Error::Overflow)?;
-    if end > crate::qwen_forward::contract::serving_cells() {
+    if end > serving_cells {
         return Err(Error::InvalidPosition);
     }
     Ok(end)
 }
 impl ValidatedWarmEnd {
-    pub(super) fn from_txn(txn: &QwenChunkTxn<'_, '_>) -> Result<Self> {
+    pub(super) fn from_txn(txn: &QwenChunkTxn<'_, '_>, serving_cells: u64) -> Result<Self> {
         let start = txn.start_position();
         let rows = txn.rows();
-        let end = checked_chunk_end(start, rows.len(), txn.warm_row_limit())?;
+        let end = checked_chunk_end(start, rows.len(), txn.warm_row_limit(), serving_cells)?;
         if end != txn.end_position() {
             return Err(Error::IdentityMismatch);
         }
@@ -49,7 +49,7 @@ impl MtpSession {
         binding: &ModelBinding,
         txn: &QwenChunkTxn<'_, '_>,
     ) -> Result<MtpChunkStage<'a>> {
-        let bound = ValidatedWarmEnd::from_txn(txn)?;
+        let bound = ValidatedWarmEnd::from_txn(txn, binding.input_constants().bound_cells())?;
         let target = txn.original_session()?;
         let start = Position::new(txn.start_position(), crate::qwen_forward::contract::position_dimension())?;
         binding
@@ -72,7 +72,7 @@ impl MtpSession {
         anchor: TargetStepOrigin,
         start: Position,
     ) -> Result<MtpChunkStage<'a>> {
-        let end = checked_chunk_end(start.get(), 64, 64)?;
+        let end = checked_chunk_end(start.get(), 64, 64, 262_144)?;
         self.stage_chunk_with_end(target, anchor, start, ValidatedWarmEnd(end))
     }
     pub(super) fn stage_chunk_with_end<'a>(

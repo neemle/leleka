@@ -8,24 +8,24 @@ pub(crate) struct PrefillRecords {
     records: Box<[i32]>,
     rows: usize,
     cell0: i64,
+    /// The serving cells of the binding: no record cell lies past it.
+    serving_cells: i64,
 }
 impl PrefillRecords {
-    pub(crate) fn new(next_tokens: &[i32], cell0: i64, vocabulary: u32) -> Result<Self> {
+    pub(crate) fn new(next_tokens: &[i32], cell0: i64, vocabulary: u32, serving_cells: i64) -> Result<Self> {
         let n = next_tokens.len();
-        Self::check_geometry(n, cell0, vocabulary)?;
+        Self::check_geometry(n, cell0, (vocabulary, serving_cells))?;
         if next_tokens.iter().any(|&v| v < 0 || v as u32 >= vocabulary) {
             return Err(Error::InvalidToken);
         }
         let rec = Self::build_records(next_tokens, cell0)?;
-        Ok(Self { records: rec.into_boxed_slice(), rows: n, cell0 })
+        Ok(Self { records: rec.into_boxed_slice(), rows: n, cell0, serving_cells })
     }
-    fn check_geometry(n: usize, cell0: i64, vocabulary: u32) -> Result<()> {
+    fn check_geometry(n: usize, cell0: i64, (vocabulary, serving_cells): (u32, i64)) -> Result<()> {
         if n == 0
-            || (n as i64) > (crate::qwen_forward::contract::serving_cells() as i64)
+            || (n as i64) > serving_cells
             || cell0 < 0
-            || cell0
-                .checked_add(n as i64)
-                .is_none_or(|end| end > (crate::qwen_forward::contract::serving_cells() as i64))
+            || cell0.checked_add(n as i64).is_none_or(|end| end > serving_cells)
             || vocabulary == 0
             || vocabulary > 262144
         {
@@ -69,8 +69,8 @@ impl PrefillRecords {
         let PrefillSchedule { max_t, cell0, window, prompt_len } = schedule;
         if !(1..=MAX_T).contains(&max_t)
             || cell0 != self.cell0
-            || !(0..=(crate::qwen_forward::contract::serving_cells() as i64)).contains(&window)
-            || !(0..=(crate::qwen_forward::contract::serving_cells() as i64)).contains(&prompt_len)
+            || !(0..=self.serving_cells).contains(&window)
+            || !(0..=self.serving_cells).contains(&prompt_len)
         {
             return Err(Error::InvalidDimension);
         }

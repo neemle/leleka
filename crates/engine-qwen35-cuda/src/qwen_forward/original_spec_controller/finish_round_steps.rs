@@ -173,7 +173,8 @@ impl OriginalSpecController {
             Ok(())
         };
         self.chain_clamped = clamped;
-        let preparation = DraftPreparation::new(self.config.max_t, chain, self.config.vocabulary);
+        let preparation =
+            DraftPreparation::new(self.config.max_t, chain, self.config.vocabulary, self.config.serving_cells);
         match (planned, preparation) {
             (Err(e), _) | (_, Err(e)) => Err(e.into()),
             (Ok(()), Ok(preparation)) => draft_batch(engine, round, r, (preparation, floor, self.config.coupled)),

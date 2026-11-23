@@ -72,8 +72,14 @@ impl<'a> TensorSignature<'a> {
     }
 }
 
+/// What one binding stamps on everything built from it: the serving context in cells, fixed when the model is bound.
+pub(crate) struct BindingSeal {
+    serving_cells: u64,
+}
+
+/// The identity of one model binding: two identities match only when they are clones of the same one.
 #[derive(Clone)]
-pub(crate) struct BindingIdentity(Rc<()>);
+pub(crate) struct BindingIdentity(Rc<BindingSeal>);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum BoundLayerKind {
@@ -92,6 +98,8 @@ pub(crate) struct InputConstants {
     multipliers: [u64; 3],
     eos: u32,
     context_length: u32,
+    /// The serving context in cells (the bound of every `Position`), fixed when the model is bound.
+    serving_cells: u32,
 }
 
 pub(crate) struct ModelBinding {
@@ -128,8 +136,8 @@ mod tests {
     }
     #[test]
     fn exact_model_identity_is_retained_and_not_reconstructible_from_value() {
-        let first = BindingIdentity(Rc::new(()));
-        let second = BindingIdentity(Rc::new(()));
+        let first = BindingIdentity::new(262_144);
+        let second = BindingIdentity::new(262_144);
         assert!(first.matches(&first.clone()));
         assert!(!first.matches(&second));
     }

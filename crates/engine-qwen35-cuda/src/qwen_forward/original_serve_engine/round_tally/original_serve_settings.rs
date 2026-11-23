@@ -4,17 +4,19 @@
 
 use super::{
     ADAPTIVE_DEFAULT, AdaptiveConfig, EnvSource, MAX_T, NanGuard, OriginalServeSettings, OriginalSpecController,
-    OriginalSpecEngine, Result, RoundTally, ServeOutcome, ServeStop, SpecConfig, SpecError, SpecWindow, serve_rounds,
+    OriginalSpecEngine, Result, RoundTally, ServeOutcome, ServeStop, SpecConfig, SpecContext, SpecError, SpecWindow,
+    serve_rounds,
 };
 
 impl OriginalServeSettings {
-    pub(crate) fn mode17(max_context: i64, vocabulary: u32, coupled: bool) -> Self {
+    pub(crate) fn mode17(context: SpecContext, vocabulary: u32, coupled: bool) -> Self {
         const SPEC: usize = 4;
         const SUFFIX: usize = 3;
         Self {
             max_t: (SPEC + 2).min(MAX_T),
             mtp_max_t: SPEC,
-            max_context,
+            max_context: context.max_context,
+            serving_cells: context.serving_cells,
             vocabulary,
             suffix_min_match: SUFFIX,
             coupled,
@@ -29,9 +31,9 @@ impl OriginalServeSettings {
     /// `LELEKA_SPEC_ADAPTIVE=on` (adaptive window; widest window `LELEKA_SPEC_ADAPTIVE_MAX_T`, default 8 rows, MTP
     /// chain up
     /// to `max_t - 1` drafts). Unset = mode17 exactly.
-    pub(crate) fn from_environment(max_context: i64, vocabulary: u32, coupled: bool, env: &impl EnvSource) -> Self {
+    pub(crate) fn from_environment(context: SpecContext, vocabulary: u32, coupled: bool, env: &impl EnvSource) -> Self {
         let num = |name: &str| env.get(name).and_then(|v| v.trim().parse::<usize>().ok());
-        let mut s = Self::mode17(max_context, vocabulary, coupled);
+        let mut s = Self::mode17(context, vocabulary, coupled);
         s.nan_guard = NanGuard::from_environment(env);
         if let Some(spec) = num("LELEKA_SPEC") {
             let spec = spec.clamp(2, MAX_T);
@@ -72,13 +74,13 @@ impl OriginalServeSettings {
     /// the
     /// adaptive window; the verifier is built for the widest arm. Empty when unset.
     pub(crate) fn arms_from_environment(
-        max_context: i64,
+        context: SpecContext,
         vocabulary: u32,
         coupled: bool,
         env: &impl EnvSource,
     ) -> Vec<(String, Self)> {
         let Some(list) = env.get("LELEKA_SPEC_ARMS") else { return Vec::new() };
-        let base = Self::from_environment(max_context, vocabulary, coupled, env);
+        let base = Self::from_environment(context, vocabulary, coupled, env);
         let mut arms = Vec::new();
         for entry in list.split(',').map(str::trim).filter(|l| !l.is_empty()) {
             if let Some(arm) = base.arm(entry, env) {
@@ -166,7 +168,7 @@ impl OriginalServeSettings {
         OriginalSpecController::new(
             SpecConfig::new(
                 SpecWindow { max_t: self.max_t, mtp_max_t: self.mtp_max_t },
-                self.max_context,
+                SpecContext { max_context: self.max_context, serving_cells: self.serving_cells },
                 self.vocabulary,
                 self.suffix_min_match,
                 self.coupled,

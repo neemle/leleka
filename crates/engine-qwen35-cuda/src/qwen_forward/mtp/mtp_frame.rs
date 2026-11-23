@@ -11,9 +11,9 @@ use super::{
 };
 
 impl MtpFrame {
-    fn within_bounds(&self) -> Result<bool> {
+    fn within_bounds(&self, serving_cells: u64) -> Result<bool> {
         Ok(self.token == TokenId::new(u64::from(self.token.get()), Dimension::new(248320)?)?
-            && self.position.get() < crate::qwen_forward::contract::serving_cells()
+            && self.position.get() < serving_cells
             && self.depth < 4)
     }
     pub(in super::super) fn validate(&self, binding: &ModelBinding, session: &QwenSession<'_>) -> Result<()> {
@@ -22,7 +22,7 @@ impl MtpFrame {
             return Err(Error::IdentityMismatch);
         }
         binding.mtp_weights().map_err(binding_error)?.validate_binding(binding).map_err(binding_error)?;
-        if !self.within_bounds()? {
+        if !self.within_bounds(binding.input_constants().bound_cells())? {
             return Err(Error::IdentityMismatch);
         }
         Ok(())

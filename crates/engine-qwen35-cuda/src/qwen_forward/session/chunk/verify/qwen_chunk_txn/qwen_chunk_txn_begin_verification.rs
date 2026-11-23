@@ -43,10 +43,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             return Err(Error::IdentityMismatch);
         }
         let end = session.next_position.checked_add(tokens as u64).ok_or(Error::Overflow)?;
-        let total = verification_total_charge(tokens, end)?;
-        if end >= u64::from(binding.input_constants().context_length())
-            || end >= crate::qwen_forward::contract::serving_cells()
-        {
+        let total = verification_total_charge(tokens, end, binding.input_constants().bound_cells())?;
+        if end >= u64::from(binding.input_constants().context_length()) {
             return Err(Error::InvalidPosition);
         }
         if total > host_remaining.min(HOST_LIMIT) {
@@ -63,7 +61,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<Self> {
         Self::preflight_mtp_verification(session, binding, tokens.len(), host_remaining)?;
         let end = session.next_position.checked_add(tokens.len() as u64).ok_or(Error::Overflow)?;
-        let extra = verification_extra_charge(tokens.len(), end)?;
+        let extra = verification_extra_charge(tokens.len(), end, binding.input_constants().bound_cells())?;
         let available = host_remaining.min(HOST_LIMIT).checked_sub(extra).ok_or(Error::InputAllocation)?;
         // Both charges are admitted before rows, pointer journals or numeric
         // producers allocate. This preserves the old admission and VRAM cap.
@@ -83,8 +81,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
 
     /// The host charge of the rows plus the device-GDN metadata must fit what remains of the verification cap.
     fn admit_verification_charge(&self, metadata: usize, host_remaining: usize) -> Result<()> {
-        let charged = host_charge_bounded(self.rows.len(), self.end, 256)?
-            .checked_add(verification_extra_charge(self.rows.len(), self.end)?)
+        let serving_cells = self.session.binding.bound_cells();
+        let charged = host_charge_bounded(self.rows.len(), self.end, 256, serving_cells)?
+            .checked_add(verification_extra_charge(self.rows.len(), self.end, serving_cells)?)
             .and_then(|n| n.checked_add(metadata))
             .ok_or(Error::Overflow)?;
         if charged > host_remaining.min(HOST_LIMIT) {
@@ -388,7 +387,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
 }
 
 /// The host charge of `tokens` rows ending at `end` plus the verification extra charge.
-fn verification_total_charge(tokens: usize, end: u64) -> Result<usize> {
-    let extra = verification_extra_charge(tokens, end)?;
-    host_charge_bounded(tokens, end, 256)?.checked_add(extra).ok_or(Error::Overflow)
+fn verification_total_charge(tokens: usize, end: u64, serving_cells: u64) -> Result<usize> {
+    let extra = verification_extra_charge(tokens, end, serving_cells)?;
+    host_charge_bounded(tokens, end, 256, serving_cells)?.checked_add(extra).ok_or(Error::Overflow)
 }

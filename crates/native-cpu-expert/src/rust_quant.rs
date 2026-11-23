@@ -40,8 +40,7 @@ pub(super) fn q8_k(x: &[f32], y: &mut [Q8K]) {
 }
 /// `LELEKA_Q8K=legacy` keeps the scalar `q8_k` on the borrowed-group path (A/B arm); the default there is `q8_k_avx2`.
 pub(super) fn q8k_fast() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var("LELEKA_Q8K").as_deref() != Ok("legacy"))
+    crate::settings::Q8K_FAST.get()
 }
 /// Horizontal maximum of the 8 lanes of `m` (high half first, then the pairwise reductions).
 #[target_feature(enable = "avx2,fma,f16c")]

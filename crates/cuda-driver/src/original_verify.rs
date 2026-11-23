@@ -199,6 +199,7 @@ pub struct OriginalVerifyResources<'ctx> {
 }
 mod gpu_plan;
 mod schedule;
+pub(crate) use gpu_plan::dma_options_from_host;
 pub use gpu_plan::{MAX_PCIE_FETCHES, OriginalVerifyGpuPlan, OriginalVerifyPcieSource};
 #[cfg(any(test, feature = "expert-tier-probe"))]
 mod expert_probe;

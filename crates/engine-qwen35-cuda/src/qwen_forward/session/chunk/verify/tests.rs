@@ -30,17 +30,17 @@ fn real_head_decision_stops_at_first_rejection_or_eos() {
 }
 #[test]
 fn complete_journal_charge_preserves_512_mib_refusal() {
-    assert_eq!(verification_extra_charge(0, 1), Err(Error::InvalidDimension));
-    assert_eq!(verification_extra_charge(5, 5), Err(Error::InvalidDimension));
-    assert_eq!(verification_extra_charge(2, 262145), Err(Error::InvalidDimension));
+    assert_eq!(verification_extra_charge(0, 1, 262_144), Err(Error::InvalidDimension));
+    assert_eq!(verification_extra_charge(5, 5, 262_144), Err(Error::InvalidDimension));
+    assert_eq!(verification_extra_charge(2, 262145, 262_144), Err(Error::InvalidDimension));
     for rows in [2, 3] {
-        let charge = host_charge_bounded(rows, rows as u64, 256).unwrap()
-            + verification_extra_charge(rows, rows as u64).unwrap();
+        let charge = host_charge_bounded(rows, rows as u64, 256, 262_144).unwrap()
+            + verification_extra_charge(rows, rows as u64, 262_144).unwrap();
         assert!(charge < HOST_LIMIT);
     }
-    let four = host_charge_bounded(4, 4, 256).unwrap() + verification_extra_charge(4, 4).unwrap();
+    let four = host_charge_bounded(4, 4, 256, 262_144).unwrap() + verification_extra_charge(4, 4, 262_144).unwrap();
     assert!(four > HOST_LIMIT);
-    assert!(verification_extra_charge(3, 190000).unwrap() > verification_extra_charge(3, 3).unwrap());
+    assert!(verification_extra_charge(3, 190000, 262_144).unwrap() > verification_extra_charge(3, 3, 262_144).unwrap());
 }
 
 // This tests private session/phase admission, NOT a ModelBinding, CUDA

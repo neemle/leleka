@@ -11,13 +11,18 @@ use super::{
 /// `LELEKA_PCIE_KERNEL` = `k1u4|k1u8|k1u16|k2u4|k2u8|k2u16` selects an alternative staging copy kernel of the
 /// copy-kernel PCIe mode (default: the sealed `verify_fetch_spans_kernel`); `LELEKA_PCIE_GRID=BLOCKSxTHREADS` its
 /// launch shape (default 384x256, the Original's `48 * 8` blocks of 256).
-pub(crate) fn pcie_fast_kernel() -> Option<(&'static str, [u32; 3], [u32; 3])> {
-    static CHOICE: std::sync::OnceLock<Option<(&'static str, [u32; 3], [u32; 3])>> = std::sync::OnceLock::new();
-    *CHOICE.get_or_init(|| {
-        let name = pcie_kernel_name(crate::settings::var("LELEKA_PCIE_KERNEL").ok()?.as_str())?;
-        let (blocks, threads) = pcie_grid(crate::settings::var("LELEKA_PCIE_GRID").ok());
-        Some((name, [blocks, 1, 1], [threads, 1, 1]))
-    })
+pub(crate) fn pcie_fast_kernel() -> Option<PcieFastKernel> {
+    crate::settings::PCIE_FAST_KERNEL.get()
+}
+
+/// The kernel name, grid and block of the alternative staging copy kernel.
+pub(crate) type PcieFastKernel = (&'static str, [u32; 3], [u32; 3]);
+
+/// The choice as the process environment makes it (what `settings::PCIE_FAST_KERNEL` caches).
+pub(crate) fn pcie_fast_kernel_from_environment() -> Option<PcieFastKernel> {
+    let name = pcie_kernel_name(crate::settings::var("LELEKA_PCIE_KERNEL").ok()?.as_str())?;
+    let (blocks, threads) = pcie_grid(crate::settings::var("LELEKA_PCIE_GRID").ok());
+    Some((name, [blocks, 1, 1], [threads, 1, 1]))
 }
 
 fn pcie_kernel_name(choice: &str) -> Option<&'static str> {

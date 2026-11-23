@@ -18,11 +18,12 @@ impl MtpDecoder {
         if prompt.len() == 1 {
             return Ok(decoder);
         }
-        if !(2..=crate::qwen_forward::contract::serving_cells() as usize).contains(&prompt.len()) {
+        let serving_cells = binding.input_constants().bound_cells();
+        if !(2..=serving_cells as usize).contains(&prompt.len()) {
             return Err(Error::InvalidDimension);
         }
         // Admit this persistent baseline before allocating the owner/queue.
-        let host_charge = kv_prefill_host_charge(prompt.len())?;
+        let host_charge = kv_prefill_host_charge(prompt.len(), serving_cells)?;
         if host_charge > 512 * 1024 * 1024 {
             return Err(Error::InputAllocation);
         }
@@ -67,7 +68,7 @@ impl MtpDecoder {
     ) -> Result<()> {
         let (token, position, _, origin) = source.mtp_source(binding, target)?;
         if committed.is_empty()
-            || committed.len() as u64 > crate::qwen_forward::contract::serving_cells()
+            || committed.len() as u64 > binding.input_constants().bound_cells()
             || position.get().checked_add(1) != Some(committed.len() as u64)
             || committed.last().copied() != Some(token.get())
         {

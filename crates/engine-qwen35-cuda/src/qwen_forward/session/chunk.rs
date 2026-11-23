@@ -170,11 +170,11 @@ mod tests {
     use super::*;
     #[test]
     fn chunk_incremental_retention_is_bounded_and_refuses_invalid_counts() {
-        assert_eq!(host_charge(0, 0), Err(Error::InvalidDimension));
-        assert_eq!(host_charge(65, 1), Err(Error::InvalidDimension));
-        assert_eq!(host_charge(4, 262145), Err(Error::InvalidDimension));
-        assert!(host_charge(64, 190000).unwrap() < 512 * 1024 * 1024);
-        assert!(host_charge(64, 190000).unwrap() > host_charge(4, 190000).unwrap());
+        assert_eq!(host_charge(0, 0, 262_144), Err(Error::InvalidDimension));
+        assert_eq!(host_charge(65, 1, 262_144), Err(Error::InvalidDimension));
+        assert_eq!(host_charge(4, 262145, 262_144), Err(Error::InvalidDimension));
+        assert!(host_charge(64, 190000, 262_144).unwrap() < 512 * 1024 * 1024);
+        assert!(host_charge(64, 190000, 262_144).unwrap() > host_charge(4, 190000, 262_144).unwrap());
     }
 }
 

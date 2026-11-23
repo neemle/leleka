@@ -44,16 +44,23 @@ fn open_archive(laptop: bool) -> InheritedKarArchive {
 fn load_experts(binding: &mut ModelBinding, laptop: bool) {
     if laptop {
         binding.load_mapped_expert_source().expect("mapped expert source load failed");
-        if let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") {
-            let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
-            leleka_cuda_driver::configure_serving_context(cells, &Default::default()).expect("serving context refused");
-            eprintln!("PFX config: process geometry {cells} cells (experimental)");
-        }
     } else {
         binding.load_resident_expert_source().expect("resident expert source load failed");
     }
 }
+/// Experimental: a process geometry of N cells (`LELEKA_LAPTOP_CELLS`). It is fixed before the model is bound, because
+/// the binding carries the serving context.
+fn configure_laptop_cells() {
+    if let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") {
+        let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
+        leleka_cuda_driver::configure_serving_context(cells, &Default::default()).expect("serving context refused");
+        eprintln!("PFX config: process geometry {cells} cells (experimental)");
+    }
+}
 fn load(laptop: bool) -> Pinned {
+    if laptop {
+        configure_laptop_cells();
+    }
     let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
         .expect("pinned shard0 verification failed");
     let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)

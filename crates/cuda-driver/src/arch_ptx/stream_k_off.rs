@@ -14,14 +14,9 @@ use super::imp;
 /// exactly the one of the sealed code.
 pub(crate) fn stream_k_off() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
-    static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 2]> = std::sync::OnceLock::new();
     let fixed = crate::settings::MMQ_NO_STREAMK.get();
-    let paths = PATHS.get_or_init(|| {
-        ["LELEKA_MMQ_NO_STREAMK_FILE", "LELEKA_MMQ_STREAMK_FILE"]
-            .map(|name| crate::settings::var_os(name).map(std::path::PathBuf::from))
-    });
-    if paths.iter().any(Option::is_some) {
-        let [no_streamk, streamk] = marker_files_present(paths);
+    if crate::settings::STREAM_K_MARKERS.any_named() {
+        let [no_streamk, streamk] = crate::settings::STREAM_K_MARKERS.all_present();
         // the file of `LELEKA_MMQ_STREAMK_FILE` forces the stream-K grid back on (an A/B control inside one engine)
         if streamk {
             return false;
@@ -31,24 +26,6 @@ pub(crate) fn stream_k_off() -> bool {
         }
     }
     fixed || STREAM_K_AVOIDED.load(Relaxed)
-}
-
-/// Presence of the two marker files (`LELEKA_MMQ_NO_STREAMK_FILE`, `LELEKA_MMQ_STREAMK_FILE`), looked at most every
-/// 250 ms.
-fn marker_files_present(paths: &[Option<std::path::PathBuf>; 2]) -> [bool; 2] {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-    static CHECKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
-    static PRESENT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
-    let now = CHECKED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
-    let last = LAST_MS.load(Relaxed);
-    if last == u64::MAX || now.saturating_sub(last) >= 250 {
-        LAST_MS.store(now, Relaxed);
-        for (path, present) in paths.iter().zip(&PRESENT) {
-            present.store(path.as_ref().is_some_and(|p| p.exists()), Relaxed);
-        }
-    }
-    [PRESENT[0].load(Relaxed), PRESENT[1].load(Relaxed)]
 }
 
 /// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_FORCE_SMS=N` makes the MMQ and MTP-prefill owners plan their stream-K
@@ -67,26 +44,7 @@ pub(crate) fn forced_sms(real: u32) -> u32 {
 /// its tail to a prompt chunk and again when the chunk's arena is released: nothing of one chunk (or of the refill /
 /// decode before it) can overlap the next.
 pub(crate) fn chunk_drain() -> bool {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
-    static PRESENT: AtomicBool = AtomicBool::new(false);
-    if crate::settings::CHUNK_DRAIN.get() {
-        return true;
-    }
-    let Some(path) =
-        PATH.get_or_init(|| crate::settings::var_os("LELEKA_CHUNK_DRAIN_FILE").map(std::path::PathBuf::from)).as_ref()
-    else {
-        return false;
-    };
-    let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
-    let last = LAST_MS.load(Relaxed);
-    if last == u64::MAX || now.saturating_sub(last) >= 250 {
-        LAST_MS.store(now, Relaxed);
-        PRESENT.store(path.exists(), Relaxed);
-    }
-    PRESENT.load(Relaxed)
+    crate::settings::CHUNK_DRAIN.get() || crate::settings::CHUNK_DRAIN_MARKER.present(0)
 }
 
 /// Decide the default of [`stream_k_off`] for the device that is current on this thread (needs a current context).

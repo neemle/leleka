@@ -42,6 +42,7 @@ mod root_exports;
 pub use root_exports::*;
 
 // STRA-338: the only reader of the process environment (`env-read` ratchet).
+mod marker_files;
 mod settings;
 
 pub mod compute_drain;

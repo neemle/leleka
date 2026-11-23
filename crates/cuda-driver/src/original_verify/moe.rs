@@ -360,9 +360,9 @@ use pcie_fast_kernel::f32s;
 #[cfg(test)]
 use pcie_fast_kernel::gu_qk;
 use pcie_fast_kernel::items;
-pub(crate) use pcie_fast_kernel::pcie_fast_kernel;
 use pcie_fast_kernel::plan_word;
 pub(crate) use pcie_fast_kernel::shared_attributes;
+pub(crate) use pcie_fast_kernel::{PcieFastKernel, pcie_fast_kernel, pcie_fast_kernel_from_environment};
 mod plan_f32_to_bf16;
 pub(crate) use plan_f32_to_bf16::BatchedRows;
 pub(crate) use plan_f32_to_bf16::expert_scratch;

@@ -82,7 +82,7 @@ impl Dimension {
     }
 }
 
-/// The serving context in cells: every sequence position lies in `0..serving_cells()`.
+/// The serving context in cells: every sequence position lies in `0..bound_cells()`.
 ///
 /// This is the ONE runtime context bound. It is `262144` (the trained context, the previous hard-coded pin)
 /// unless `crate::serving::apply_effective_context` configured the process from a resolved

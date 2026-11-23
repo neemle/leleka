@@ -1,6 +1,5 @@
 //! x86 instruction leaves: copied arithmetic trees, no portable numerical fallback.
 use std::arch::x86_64::*;
-use std::sync::OnceLock;
 // SAFETY CONTRACT of every `#[target_feature]` leaf in this crate (rust_simd/quant/iq/q2/kq/k_blocks/ggml*/legacy):
 // a call requires the matching CPU gate to have succeeded first: avx2_ok() (AVX2+FMA+F16C+AVX+OSXSAVE+XCR0 and the
 // compiled GGML branch) for `avx2,fma,f16c` leaves; avx512_ok() && dq_ok() (or legacy_supported()) additionally for
@@ -48,25 +47,25 @@ pub(super) struct Dispatch {
     pub avx512: bool,
 }
 pub(super) fn dispatch() -> &'static Dispatch {
-    static D: OnceLock<Dispatch> = OnceLock::new();
-    D.get_or_init(|| {
-        let avx512 = avx512_ok();
-        Dispatch {
-            iq512: avx512 && crate::settings::var_os("STRATA_NO_IQ512").is_none(),
-            iq256: crate::settings::var_os("STRATA_NO_IQ256").is_none(),
-            iq4nl: crate::settings::var_os("STRATA_NO_IQ4NL").is_none(),
-            mt_min: crate::settings::var("STRATA_IQ_MT_MIN").map(|s| atoi(&s)).unwrap_or(2),
-            gather: crate::settings::var_os("STRATA_IQ_GATHER").is_some(),
-            prefetch: crate::settings::var("STRATA_IQ_PREFETCH").map(|s| atoi(&s)).unwrap_or(2048),
-            avx512,
-        }
-    })
+    crate::settings::DISPATCH.get_ref()
+}
+/// The dispatch as the CPU and the process environment give it (what `settings::DISPATCH` caches).
+pub(super) fn dispatch_from_environment() -> Dispatch {
+    let avx512 = avx512_ok();
+    Dispatch {
+        iq512: avx512 && crate::settings::var_os("STRATA_NO_IQ512").is_none(),
+        iq256: crate::settings::var_os("STRATA_NO_IQ256").is_none(),
+        iq4nl: crate::settings::var_os("STRATA_NO_IQ4NL").is_none(),
+        mt_min: crate::settings::var("STRATA_IQ_MT_MIN").map(|s| atoi(&s)).unwrap_or(2),
+        gather: crate::settings::var_os("STRATA_IQ_GATHER").is_some(),
+        prefetch: crate::settings::var("STRATA_IQ_PREFETCH").map(|s| atoi(&s)).unwrap_or(2048),
+        avx512,
+    }
 }
 pub(super) fn avx2_ok() -> bool {
-    static VALUE: OnceLock<bool> = OnceLock::new();
-    *VALUE.get_or_init(probe_avx2) && super::rust_ggml_native::compiled_admitted()
+    crate::settings::HOST_AVX2.get() && super::rust_ggml_native::compiled_admitted()
 }
-fn probe_avx2() -> bool {
+pub(super) fn probe_avx2() -> bool {
     // SAFETY: CPUID always available on x86_64; XGETBV only after OSXSAVE.
     unsafe {
         if __cpuid(0).eax < 7 {
@@ -80,10 +79,9 @@ fn probe_avx2() -> bool {
     }
 }
 pub(super) fn avx512_ok() -> bool {
-    static VALUE: OnceLock<bool> = OnceLock::new();
-    *VALUE.get_or_init(probe_avx512)
+    crate::settings::HOST_AVX512.get()
 }
-fn probe_avx512() -> bool {
+pub(super) fn probe_avx512() -> bool {
     if crate::settings::var("STRATA_FORCE_AVX2").is_ok_and(|v| v.as_bytes().first() == Some(&b'1')) {
         return false;
     }

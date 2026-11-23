@@ -10,8 +10,8 @@ use super::{
     _mm512_cvtepi32_ps, _mm512_cvtepu16_epi64, _mm512_dpbusd_epi32, _mm512_fmadd_ps, _mm512_loadu_si512,
     _mm512_maskz_loadu_ps, _mm512_maskz_mov_ps, _mm512_mul_ps, _mm512_multishift_epi64_epi8, _mm512_permutexvar_ps,
     _mm512_reduce_add_ps, _mm512_set1_epi8, _mm512_set1_epi32, _mm512_set1_epi64, _mm512_setr_epi32, _mm512_setzero_ps,
-    _mm512_setzero_si512, _xgetbv, ActQ, Error, FF, H, MAX_ROWS, ORACLE, OnceLock, Ordering, PlanarActivation,
-    PlanarScratch, Result, SingleScratch, hsum_original,
+    _mm512_setzero_si512, _xgetbv, ActQ, Error, FF, H, MAX_ROWS, ORACLE, Ordering, PlanarActivation, PlanarScratch,
+    Result, SingleScratch, hsum_original,
 };
 
 pub fn set_oracle_q8_zero(enabled: bool) {
@@ -262,8 +262,7 @@ pub(super) fn row(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut [f32], ora
                 out[t] = row_oracle(codes, scales, a[t]);
             }
         } else {
-            static ZMM: OnceLock<bool> = OnceLock::new();
-            if *ZMM.get_or_init(|| crate::settings::var_os("STRATA_CPU_YMM").is_none()) {
+            if crate::settings::CPU_ZMM.get() {
                 row512(codes, scales, a, out);
             } else {
                 row256(codes, scales, a, out);

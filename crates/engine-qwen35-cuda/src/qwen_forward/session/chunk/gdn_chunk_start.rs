@@ -265,6 +265,6 @@ impl ChunkCommit {
 // Charge new rolling GDN/PLE, two QSA pointer vectors and appended pages,
 // all T inputs + residuals + copied warm witnesses; baseline owners/caches
 // remain charged externally. Does not retain T full recurrent snapshots.
-pub(super) fn host_charge(tokens: usize, end: u64) -> Result<usize> {
-    host_charge_bounded(tokens, end, 64)
+pub(super) fn host_charge(tokens: usize, end: u64, serving_cells: u64) -> Result<usize> {
+    host_charge_bounded(tokens, end, 64, serving_cells)
 }

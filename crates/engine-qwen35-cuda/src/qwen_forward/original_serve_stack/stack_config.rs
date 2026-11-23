@@ -62,16 +62,15 @@ impl StackConfig {
     fn capacity_invalid(&self) -> bool {
         !ADMITTED_CAPACITIES.contains(&self.capacity) || self.kv_footprint().is_none() || self.capacity > 8192
     }
-    fn context_invalid(&self) -> bool {
-        self.max_context < 1
-            || self.max_context as u64 > super::super::contract::serving_cells()
-            || !(1..=64).contains(&self.cpu_workers)
+    fn context_invalid(&self, serving_cells: u64) -> bool {
+        self.max_context < 1 || self.max_context as u64 > serving_cells || !(1..=64).contains(&self.cpu_workers)
     }
-    pub(crate) fn validate(&self) -> Result<()> {
+    /// `serving_cells`: the serving context of the binding the stack is opened over (the ceiling of `max_context`).
+    pub(crate) fn validate(&self, serving_cells: u64) -> Result<()> {
         if self.kv_format != KvFormat::Int8 {
             return Err(Error::Unsupported(super::super::contract::Stage::Session));
         }
-        if self.capacity_invalid() || self.context_invalid() {
+        if self.capacity_invalid() || self.context_invalid(serving_cells) {
             return Err(Error::InvalidDimension);
         }
         if let Some(conversation) = &self.conversation {

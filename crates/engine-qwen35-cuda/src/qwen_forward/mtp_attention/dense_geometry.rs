@@ -8,8 +8,8 @@ use super::{
     validate_values,
 };
 
-pub(super) fn geometry(position: u64) -> Result<DenseGeometry> {
-    if position >= crate::qwen_forward::contract::serving_cells() {
+pub(super) fn geometry(position: u64, serving_cells: u64) -> Result<DenseGeometry> {
+    if position >= serving_cells {
         return Err(Error::InvalidPosition);
     }
     let position = u32::try_from(position).map_err(|_| Error::InvalidPosition)?;

@@ -114,8 +114,12 @@ pub(crate) fn flags() -> ChainFlags {
     if let Some(f) = TEST_FLAGS.with(|c| c.get()) {
         return f;
     }
-    static FLAGS: std::sync::OnceLock<ChainFlags> = std::sync::OnceLock::new();
-    *FLAGS.get_or_init(|| ChainFlags::parse(|k| crate::settings::var(k).ok()))
+    crate::settings::CHAIN_FLAGS.get()
+}
+
+/// The switches as the process environment sets them (what `settings::CHAIN_FLAGS` caches).
+pub(crate) fn flags_from_environment() -> ChainFlags {
+    ChainFlags::parse(|k| crate::settings::var(k).ok())
 }
 
 #[cfg(test)]

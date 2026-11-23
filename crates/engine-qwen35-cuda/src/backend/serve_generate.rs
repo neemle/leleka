@@ -154,7 +154,9 @@ fn resumable(
     shared: &Shared,
     prompt: &[u32],
 ) -> bool {
-    if entry.loaded != *loaded || !append_compatible(&entry.continuation.tokens, prompt) {
+    if entry.loaded != *loaded
+        || !append_compatible(binding.input_constants().bound_cells(), &entry.continuation.tokens, prompt)
+    {
         return false;
     }
     let resume = &entry.continuation;

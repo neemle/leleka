@@ -5,10 +5,7 @@ use super::rust_types::ActQ;
 use super::{Error, FF, H, MAX_ROWS, Result};
 use std::{
     arch::x86_64::*,
-    sync::{
-        OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
 };
 pub const BLOB: usize = 1_382_400;
 const D_CODES: usize = 2 * FF * 640;

@@ -3,8 +3,8 @@
 
 use super::{
     BindingError, BindingIdentity, BoundLayer, EMBEDDING_VALUES, GlobalRole, InputBindingError, InputConstants,
-    InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, Rc, RefCell, TensorRole,
-    VOCABULARY, bind_layers, decode, mtp, validate_ple_descriptor,
+    InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, RefCell, TensorRole, VOCABULARY,
+    bind_layers, decode, mtp, validate_ple_descriptor,
 };
 use leleka_model_format::verify_stamp::VerifyPolicy;
 
@@ -24,12 +24,13 @@ impl ModelBinding {
         validate_ple_descriptor(&artifact)?;
         let layers = bind_layers(&artifact)?;
         let (expert_count, expert_used_count) = bind_expert_counts(&artifact)?;
+        let identity = BindingIdentity::new(constants.bound_cells());
         Ok(Self {
             artifact: RefCell::new(artifact),
             constants,
             embedding_kind,
             embedding_bytes,
-            identity: BindingIdentity(Rc::new(())),
+            identity,
             layers,
             expert_count,
             expert_used_count,

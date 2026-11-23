@@ -32,6 +32,5 @@ pub(super) unsafe extern "C" fn noop_host_fn(_: *mut c_void) {}
 /// `LELEKA_CB_WARMUP=off|0|no` skips the warm-up of [`Api::warm_callback_thread`] (A/B arm).
 #[cfg(target_os = "linux")]
 pub(super) fn callback_warmup_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !matches!(crate::settings::var("LELEKA_CB_WARMUP").as_deref(), Ok("off" | "0" | "no")))
+    crate::settings::CALLBACK_WARMUP.get()
 }

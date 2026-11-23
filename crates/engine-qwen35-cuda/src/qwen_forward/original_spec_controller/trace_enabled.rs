@@ -1,7 +1,9 @@
 //! Settings of the speculative controller: NanGuard (non-finite window retry policy and its injection), SpecConfig
 //! (window, context, suffix and adaptive options), the round accessors, and the `LELEKA_SPEC_TRACE/STATS` switches.
 
-use super::{AdaptiveConfig, CommittedRound, Error, MAX_T, NanGuard, Result, SpecConfig, SpecError, SpecWindow};
+use super::{
+    AdaptiveConfig, CommittedRound, Error, MAX_T, NanGuard, Result, SpecConfig, SpecContext, SpecError, SpecWindow,
+};
 
 /// `LELEKA_SPEC_TRACE`: one `DBG spec-trace` line per timed round (width, source, accepted, round ms, the policy's
 /// expectation).
@@ -100,18 +102,14 @@ impl NanGuard {
 impl SpecConfig {
     pub(crate) fn new(
         window: SpecWindow,
-        max_context: i64,
+        context: SpecContext,
         vocabulary: u32,
         suffix_min_match: usize,
         coupled: bool,
     ) -> Result<Self> {
         let SpecWindow { max_t, mtp_max_t } = window;
-        if !(1..=MAX_T).contains(&max_t)
-            || max_context < 1
-            || max_context > crate::qwen_forward::contract::serving_cells() as i64
-            || vocabulary == 0
-            || vocabulary > 262144
-        {
+        let SpecContext { max_context, serving_cells } = context;
+        if !(1..=MAX_T).contains(&max_t) || !context.is_servable() || vocabulary == 0 || vocabulary > 262144 {
             return Err(Error::InvalidDimension);
         }
         // Original --mtp-max-t<=0 means S; public usize zero carries that case.
@@ -120,12 +118,24 @@ impl SpecConfig {
             max_t,
             mtp_t,
             max_context,
+            serving_cells,
             vocabulary,
             suffix_min_match,
             coupled,
             adaptive: None,
             nan_guard: NanGuard::off(),
         })
+    }
+    /// `new` for the context of an unconfigured process (262144 serving cells).
+    #[cfg(test)]
+    pub(crate) fn new_trained(
+        window: SpecWindow,
+        max_context: i64,
+        vocabulary: u32,
+        suffix_min_match: usize,
+        coupled: bool,
+    ) -> Result<Self> {
+        Self::new(window, SpecContext::trained(max_context), vocabulary, suffix_min_match, coupled)
     }
     pub(crate) fn with_nan_guard(mut self, guard: NanGuard) -> Self {
         self.nan_guard = guard;

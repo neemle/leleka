@@ -1,7 +1,10 @@
-//! The only place of this crate that reads the process environment (`env-read` ratchet of `architecture.json`).
-//! The reads keep their call sites and their parsing; a later step replaces these functions by a parsed settings value.
+//! The only place of this crate that reads the process environment (`env-read` ratchet of `architecture.json`), and
+//! the catalogue of the operator settings: each is a named cell (`EnvSwitch`, `EnvSetting`, `LazySetting`,
+//! `MarkerFiles`) that reads its variable on the first use and keeps the value for the process life. A call site asks
+//! the catalogue; it never reads a variable or caches a parse of its own.
 
-use leleka_cuda_model::env_switch::{EnvSwitch, rules};
+use crate::marker_files::MarkerFiles;
+use leleka_cuda_model::env_switch::{EnvSetting, EnvSwitch, LazySetting, rules};
 use std::env::{self, VarError};
 use std::ffi::{OsStr, OsString};
 
@@ -81,4 +84,69 @@ fn gdn_kh(value: Option<&OsStr>) -> bool {
 
 fn qsa_topk_wide(value: Option<&OsStr>) -> bool {
     text(value).map_or(crate::qsa_late::TOPK_DEFAULT_WIDE, |v| v == "wide")
+}
+
+// Settings with a value of their own: the variable, the rule for its text and the default, read on first use.
+pub(crate) static PREFILL_DEFER_FREE_LIMIT: EnvSetting<usize> =
+    EnvSetting::new("LELEKA_PREFILL_DEFER_FREE_MIB", defer_free_limit_bytes);
+pub(crate) static PREFILL_GUARD_GRID: EnvSetting<Option<u32>> =
+    EnvSetting::new("LELEKA_PREFILL_GUARD_GRID", guard_grid_blocks);
+pub(crate) static TEST_WINDOW_INSTANTIATE_OOM_AT: EnvSetting<usize> =
+    EnvSetting::new("LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT", oom_at_instantiation);
+pub(crate) static PREFILL_QSA_PREFETCH: EnvSwitch =
+    EnvSwitch::new("LELEKA_PREFILL_QSA_PREFETCH", crate::qsa_prompt_kv::prefetch_from);
+#[cfg(target_os = "linux")]
+pub(crate) static CALLBACK_WARMUP: EnvSwitch = EnvSwitch::new("LELEKA_CB_WARMUP", callback_warmup);
+/// `None`: off; `Some(None)`: on with 90 % of the available RAM; `Some(Some(bytes))`: on with a fixed budget.
+#[cfg(windows)]
+pub(crate) static STAGE_PRIORITY: EnvSetting<Option<Option<u64>>> =
+    EnvSetting::new("LELEKA_STAGE_PRIORITY", stage_priority_budget);
+
+// Settings parsed from several variables (or from the host) by one function of the module that owns them.
+pub(crate) static CHAIN_FLAGS: LazySetting<crate::original_verify::chain::ChainFlags> =
+    LazySetting::new(crate::original_verify::chain::flags_from_environment);
+pub(crate) static DMA_OPTIONS: LazySetting<(bool, bool, bool)> =
+    LazySetting::new(crate::original_verify::dma_options_from_host);
+pub(crate) static PCIE_FAST_KERNEL: LazySetting<Option<crate::original_verify::moe::PcieFastKernel>> =
+    LazySetting::new(crate::original_verify::moe::pcie_fast_kernel_from_environment);
+
+// Marker files of the A/B controls: the path variables are read once, the files are looked at every 250 ms.
+pub(crate) static STREAM_K_MARKERS: MarkerFiles<2> =
+    MarkerFiles::new(["LELEKA_MMQ_NO_STREAMK_FILE", "LELEKA_MMQ_STREAMK_FILE"]);
+pub(crate) static CHUNK_DRAIN_MARKER: MarkerFiles<1> = MarkerFiles::new(["LELEKA_CHUNK_DRAIN_FILE"]);
+pub(crate) static RING_SERIALIZE_MARKERS: MarkerFiles<3> = MarkerFiles::new([
+    "LELEKA_RING_SERIALIZE_FILE",
+    "LELEKA_RING_SERIALIZE_COPY_FILE",
+    "LELEKA_RING_SERIALIZE_CMD_FILE",
+]);
+
+/// `LELEKA_PREFILL_DEFER_FREE_MIB`: MiB of deferred frees a prefill may hold before one device synchronization (512).
+fn defer_free_limit_bytes(value: Option<&OsStr>) -> usize {
+    text(value).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(512) << 20
+}
+
+/// `LELEKA_PREFILL_GUARD_GRID`: a fixed block count for the prompt attention's guards.
+fn guard_grid_blocks(value: Option<&OsStr>) -> Option<u32> {
+    text(value).and_then(|v| v.parse().ok())
+}
+
+/// `LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT`: the 1-based graph instantiation that fails once (0: none).
+fn oom_at_instantiation(value: Option<&OsStr>) -> usize {
+    text(value).and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
+/// `LELEKA_CB_WARMUP=off|0|no` skips the callback-thread warm-up.
+#[cfg(target_os = "linux")]
+fn callback_warmup(value: Option<&OsStr>) -> bool {
+    !matches!(text(value), Some("off" | "0" | "no"))
+}
+
+/// `LELEKA_STAGE_PRIORITY=on|auto|1|<GiB>`.
+#[cfg(windows)]
+fn stage_priority_budget(value: Option<&OsStr>) -> Option<Option<u64>> {
+    match text(value) {
+        Some("on") | Some("auto") | Some("1") => Some(None),
+        Some(other) => other.parse::<f64>().ok().filter(|g| *g > 0.0).map(|g| Some((g * (1u64 << 30) as f64) as u64)),
+        None => None,
+    }
 }

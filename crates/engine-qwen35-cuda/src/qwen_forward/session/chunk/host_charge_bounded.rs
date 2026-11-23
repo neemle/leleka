@@ -4,8 +4,8 @@
 
 use super::{Error, Rc, Result};
 
-pub(super) fn host_charge_bounded(tokens: usize, end: u64, limit: usize) -> Result<usize> {
-    if !(1..=limit).contains(&tokens) || end > crate::qwen_forward::contract::serving_cells() {
+pub(super) fn host_charge_bounded(tokens: usize, end: u64, limit: usize, serving_cells: u64) -> Result<usize> {
+    if !(1..=limit).contains(&tokens) || end > serving_cells {
         return Err(Error::InvalidDimension);
     }
     let rolling: usize = 36 * (786432 + 30720) * 4 + 9 * 10240 * 4;

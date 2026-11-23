@@ -75,10 +75,32 @@ struct WindowFailure<'a> {
     error: Error,
     attempt: &'a mut u32,
 }
+/// The context a speculative run is bound by: the request ceiling (`--max-context`) and the serving cells of the
+/// model binding it runs over (the bound of every cell position).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpecContext {
+    pub(crate) max_context: i64,
+    pub(crate) serving_cells: i64,
+}
+impl SpecContext {
+    pub(crate) const fn new(max_context: i64, serving_cells: u64) -> Self {
+        Self { max_context, serving_cells: serving_cells as i64 }
+    }
+    /// The request ceiling is at least one cell and no larger than the serving cells.
+    pub(crate) const fn is_servable(&self) -> bool {
+        self.max_context >= 1 && self.max_context <= self.serving_cells
+    }
+    /// The context of an unconfigured process: the 262144 trained cells.
+    #[cfg(test)]
+    pub(crate) const fn trained(max_context: i64) -> Self {
+        Self::new(max_context, 262_144)
+    }
+}
 pub(crate) struct SpecConfig {
     max_t: usize,
     mtp_t: usize,
     max_context: i64,
+    serving_cells: i64,
     vocabulary: u32,
     suffix_min_match: usize,
     coupled: bool,

@@ -38,8 +38,8 @@ impl MtpVerifiedWindow {
 // Conservative charge separate from the transaction's existing 98MiB MTP
 // temporaries: actual 64MiB payload, cell/allocator metadata, three bounded
 // pointer vectors, and conversion Vec + immutable actual whole-prompt Box.
-pub(super) fn kv_prefill_host_charge(prompt_len: usize) -> Result<usize> {
-    if !(2..=crate::qwen_forward::contract::serving_cells() as usize).contains(&prompt_len) {
+pub(super) fn kv_prefill_host_charge(prompt_len: usize, serving_cells: u64) -> Result<usize> {
+    if !(2..=serving_cells as usize).contains(&prompt_len) {
         return Err(Error::InvalidDimension);
     }
     (64usize * 1024 * 1024)

@@ -85,7 +85,7 @@ fn admit_run<'a, 'd>(
     input.frame().validate(binding, session)?;
     let prior = draft.prior(input.frame())?;
     validate_read_values(input)?;
-    let geometry = geometry(input.frame().position().get())?;
+    let geometry = geometry(input.frame().position().get(), binding.input_constants().bound_cells())?;
     check_roles(
         binding,
         &[
@@ -198,7 +198,7 @@ pub(in super::super) fn produce_kv_cell(
 ) -> Result<PackedKv> {
     input.frame().validate(binding, session)?;
     validate_read_values(input)?;
-    let geometry = geometry(input.frame().position().get())?;
+    let geometry = geometry(input.frame().position().get(), binding.input_constants().bound_cells())?;
     check_roles(
         binding,
         &[

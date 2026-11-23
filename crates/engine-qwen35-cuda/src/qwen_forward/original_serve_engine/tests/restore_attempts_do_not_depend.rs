@@ -7,6 +7,7 @@ use super::{
     ServeStop, SpecConfig, SpecError, SpecWindow, SpeculativeRequest, VOCAB, VerifiedWindow, engine, events, idx,
     model, prompt, prompt_long, run_request, seed_row, serve, serve_in,
 };
+use crate::qwen_forward::original_spec_controller::SpecContext;
 
 #[test]
 fn restore_attempts_do_not_depend_on_engine_health_and_reset_draft_state() {
@@ -116,7 +117,7 @@ fn controller_both_restores_run_when_the_verifier_fails() {
     let (f, w) = Fake::new(&p);
     let mut e = OriginalServeEngine::new(f, VOCAB, 4, 3).unwrap();
     let mut c = OriginalSpecController::new(
-        SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap(),
+        SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap(),
     )
     .unwrap();
     c.begin_request(&p, 8, 0.0, &[]).unwrap();
@@ -136,7 +137,7 @@ fn preparation_drives_the_engine_through_after_verified() {
     let mut v = e.verify(2, &[a], &p[..2]).unwrap();
     let outs = e.outputs(&v).to_vec();
     e.commit_verified(&mut v, 1).unwrap();
-    let prep = DraftPreparation::new(4, 3, VOCAB).unwrap();
+    let prep = DraftPreparation::new(4, 3, VOCAB, 262_144).unwrap();
     let batch = prep
         .after_verified(
             &mut e,
@@ -167,7 +168,7 @@ fn the_adaptive_window_is_selected_by_the_explicit_switch_then_by_a_fixed_spec_t
 
 #[test]
 fn a_window_cap_narrows_every_bound_and_leaves_the_rest() {
-    let mut wide = OriginalServeSettings::mode17(4096, VOCAB, true);
+    let mut wide = OriginalServeSettings::mode17(SpecContext::trained(4096), VOCAB, true);
     wide.max_t = 8;
     wide.mtp_max_t = 8;
     wide.adaptive = Some(AdaptiveConfig::new(8, 7));
@@ -187,7 +188,7 @@ fn a_window_cap_narrows_every_bound_and_leaves_the_rest() {
     }
     // a cap above the settings changes nothing; a fixed window narrower than the cap keeps its own width
     assert_eq!(wide.with_window_cap(8), wide);
-    let fixed = OriginalServeSettings::mode17(4096, VOCAB, false);
+    let fixed = OriginalServeSettings::mode17(SpecContext::trained(4096), VOCAB, false);
     assert_eq!(fixed.with_window_cap(8), fixed);
     let narrow = fixed.with_window_cap(3);
     assert_eq!((narrow.max_t, narrow.mtp_max_t, narrow.max_drafts()), (3, 3, 2));
@@ -204,7 +205,7 @@ fn assert_controller_and_engine_accept(s: &OriginalServeSettings, cap: usize) {
 
 #[test]
 fn mode17_settings_follow_generate_defaults() {
-    let s = OriginalServeSettings::mode17(4096, VOCAB, false);
+    let s = OriginalServeSettings::mode17(SpecContext::trained(4096), VOCAB, false);
     assert_eq!((s.max_t, s.mtp_max_t, s.suffix_min_match), (6, 4, 3));
     assert_eq!(s.max_drafts(), 3);
     // the drafter is loaded at the verify width (6), not at its own window width (4): suffix windows are 6 rows wide

@@ -85,6 +85,7 @@ mod mapped_journal;
 pub use mapped_journal::{OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix};
 
 mod resident_transport;
+pub(crate) use resident_transport::prefetch_from;
 pub use resident_transport::{OriginalQsaResidentTransport, set_qsa_prefetch_override};
 
 mod offsets;

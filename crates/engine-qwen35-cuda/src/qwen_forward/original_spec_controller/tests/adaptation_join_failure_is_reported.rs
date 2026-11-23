@@ -135,7 +135,7 @@ fn check_shape(g: &Greedy, shape: Shape) {
     e.bad_draft = bad;
     e.probs = pr.to_vec();
     let mut c = OriginalSpecController::new(
-        SpecConfig::new(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap(),
+        SpecConfig::new_trained(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap(),
     )
     .unwrap();
     c.begin_request(&g.p, max_new, min_p, &eos).unwrap();
@@ -232,7 +232,7 @@ impl OriginalFirstDraftEngine<u8> for First {
 
 #[test]
 fn draft_first_entry_is_a_separate_literal_path_and_drains() {
-    let prep = DraftPreparation::new(4, 3, VOCAB).unwrap();
+    let prep = DraftPreparation::new(4, 3, VOCAB, 262_144).unwrap();
     let (point, sampling) = (FirstSeedPoint { cell: 9, token: 5 }, DraftSampling { min_p: 0.0, coupled: false });
     let mut f = First { log: Vec::new(), fail: false };
     let b = prep.from_committed_seed(&mut f, &0u8, point, sampling).unwrap();
