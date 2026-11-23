@@ -201,7 +201,7 @@ fn engine_info() -> Result<(), BoxError> {
 }
 
 fn engine_license() -> Result<(), BoxError> {
-    print!("{}", include_str!("../../../engine/strata/LICENSE"));
+    print!("{}", include_str!("../../../third_party/strata/LICENSE"));
     Ok(())
 }
 

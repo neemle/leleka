@@ -1,7 +1,11 @@
 # tools/kernel-ab - the C++ reference half of the CPU kernel A/B (STRA-248, S0.8a)
 
+> **Retired (STRA-406).** The C++ driver (`cpp/`) and its wrappers (`smoke.sh`, `time_smoke.sh`, `aa.sh`) compiled the Strata CPU kernels from the
+> vendored tree, which was removed (history: `third_party/strata/UPSTREAM.md`). Only `verify_manifest.py` (the KAB1 reader rule) is kept; the sections
+> below describe the measurement as it was run.
+
 Out-of-tree measurement tooling in the pattern of `scripts/cuda-q5-oracle`, `scripts/cuda-qsa-oracle` and
-`scripts/cuda-projection-family-oracle`: the kernels are the **unchanged** `engine/strata` sources, built outside the tree,
+`scripts/cuda-projection-family-oracle`: the kernels are the **unchanged** Strata 41cf05a0 sources, built outside the tree,
 and every output goes to a private run directory outside Git. Nothing here is a Cargo package, nothing is linked into
 production, and Python is used offline only (`verify_manifest.py`, standard library, Python >= 3.9).
 
@@ -21,13 +25,13 @@ The Rust half (`examples/kernel_ab/main.rs`, reader, comparison, alternation) is
 
 ## Why a Makefile and not CMake
 
-The leaf was written as a CMake project that `add_subdirectory(engine/strata)`. The Linux server has no `cmake` (attempt 1 of
+The leaf was written as a CMake project that `add_subdirectory(<the Strata tree>)`. The Linux server has no `cmake` (attempt 1 of
 the leaf stopped there). By the orchestrator's decision of 2026-10-28 (comment `49943e61` on STRA-248) the driver is built from
 the needed translation units with the server's `g++` 15.2.0 / `make`, in a user-space directory, with no installation, no
 container and no change to the host. The KAB1 contract is unchanged; only the build recipe differs.
 
 What "the flags are the engine's by construction" becomes: the Makefile transcribes the Release flags and per-file options of
-`engine/strata/CMakeLists.txt` and of ggml 3cf03257f's own CMake files, and `make check-pin` greps both CMake trees for every
+`Strata 41cf05a0, CMakeLists.txt` and of ggml 3cf03257f's own CMake files, and `make check-pin` greps both CMake trees for every
 transcribed string (the five per-file option lists, `CMAKE_CXX_STANDARD 20`, `CMAKE_CXX_EXTENSIONS OFF`, Release, `GGML_NATIVE ON`,
 the source lists, the ggml `-march=native` / `GGML_USE_CPU_REPACK` / `_XOPEN_SOURCE` / `_GNU_SOURCE` lines, the llama.cpp `GIT_TAG`).
 A drift of the engine's flags makes `check-pin` fail instead of being copied silently. This is a transcription with a drift
@@ -37,8 +41,8 @@ Recorded in `manifest.json` (`provenance`) and printed by the build: compiler id
 strings (`strata_cxx_flags`, `strata_per_file_flags`, `ggml_c_flags`, `ggml_cxx_flags`, `ggml_cpu_arch_flags`),
 `GGML_NATIVE=ON` (ggml-cpu is built with `-march=native` for the **build host**, so build and run on the same machine),
 `STRATA_PORTABLE=OFF`, `STRATA_ISA_FLOOR` empty, `STRATA_ENABLE_CUDA=OFF`, the ggml commit (pin + the checkout's actual HEAD),
-the `engine/strata` pin from `engine/upstream.md`, and the tools commit. The comparator flags are the **pin's CMake flags**, not
-those of upstream's release packaging (`engine/upstream.md`: the packaging recipes were not run here).
+the Strata 41cf05a0 pin from `third_party/strata/UPSTREAM.md`, and the tools commit. The comparator flags are the **pin's CMake flags**, not
+those of upstream's release packaging (`third_party/strata/UPSTREAM.md`: the packaging recipes were not run here).
 
 The Makefile's `STRATA_AVXVNNI` define comes from running the engine's own probe (`cpp/avxvnni_probe.cpp`); ggml's own
 generated header `ggml-version.h` is regenerated from `ggml/CMakeLists.txt` and the pin.
@@ -97,11 +101,11 @@ recorded `false` and the two trees are identical by construction.
 ## Stage composition (parent AC7 / this leaf's AC6)
 
 `kab` computes nothing itself. `compose_expert()` in `cpp/kab.cpp` calls the stage entry points declared in
-`engine/strata/include/strata/kernels/cpu/native_expert.hpp` (`native_fmt` line 49, `native_quant_act` line 52, `native_quant_h` line 54,
+`Strata 41cf05a0, include/strata/kernels/cpu/native_expert.hpp` (`native_fmt` line 49, `native_quant_act` line 52, `native_quant_h` line 54,
 `native_gu_rows` line 60, `native_down_rows` line 63) and the Q2_0 kernels of `expert_layout.hpp` (`q2_native_kernels` line 81, `q2_rows_any`,
 `act_quant_any`), in the order and with the branches the engine's pool uses for one routed expert over `nt` tokens:
 
-| Step | Engine C++ (pin, `engine/strata`) | `kab.cpp` |
+| Step | Engine C++ (pin, Strata 41cf05a0) | `kab.cpp` |
 | --- | --- | --- |
 | layer format | `crates/native-cpu-expert/src/miss_abi.cpp:91` `native_fmt(gu, down, H, FF, ...)` | `format_for()` (also asserts the engine's `up_off` / `bytes - down_off` equal the KAB1 sizes) |
 | quantize each token | `miss_abi.cpp:108-109`: `gu_type == 42 ? act_quant_any : native_quant_act` | first loop of `compose_expert()` |
@@ -153,7 +157,7 @@ The command line is the same as the Rust half's (STRA-318), so one runner can al
   and TSC ticks (lfence-serialised `rdtsc`) per call, plus the dependent-add core-clock calibration before and after.
 * **Dropped slices.** The method and the constant are `tq_cpu_parity --bench`'s: `core_ghz()` (`tq_cpu_parity.cpp` lines 273-284) and
   `time_slice()` (lines 290-304); a slice is dropped when `std::fabs(g1 - g0) > 0.05 * g0`, i.e. the clock moved by more than 5 percent
-  (**`engine/strata/src/kernels/cpu/tq_cpu_parity.cpp`, line 303**, copied, no new threshold). `slices[]` holds the kept slices, `dropped[]`
+  (**`Strata 41cf05a0, src/kernels/cpu/tq_cpu_parity.cpp`, line 303**, copied, no new threshold). `slices[]` holds the kept slices, `dropped[]`
   the dropped ones, `dropped_count` and `slices_kept` the counts; the median of the kept slices is in `median_ns_per_call` / `median_tsc_per_call`.
 * **Recorded in `F.json`**: `manifest_sha256` and the case's `input_sha256` (checked against the manifest before use; a mismatch refuses the run), `tree`
   (`avx512` | `avx2`, from `cpu_avx512_ok()`) with its probes, `effective_env` (every `STRATA_*` / `LELEKA_*` variable the process saw),

@@ -5,7 +5,7 @@
   strata-desktop-core  -> leleka-engine-host    (the crate of desktop-core/: it hosts the engine process leleka-inference
                                                  and the node, pool and gateway services around it)
 
-The `STRATA_*` environment variables stay (the language shared with the Original). Not touched: `engine/strata` (the
+The `STRATA_*` environment variables stay (the language shared with the Original). Not touched: `third_party/strata/` (the
 Original, including its Python package `strata_control`), the experiment records and measured data, `*.patch` files and
 `docs/upstream/` (diffs against the Original), `Cargo.lock` (regenerate it with `cargo metadata --offline`).
 The underscore forms (`strata_control`, `strata_desktop_core`) are the crate identifiers and change in `.rs` and `.toml`
@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 SKIP_PREFIXES = (
-    "engine/strata/", "experiments/", "artifacts/", "docs/experiments/", "docs/e2e-data/", "benchmarks/e2e-data/", "docs/upstream/",
+    "third_party/strata/", "experiments/", "artifacts/", "docs/experiments/", "docs/e2e-data/", "benchmarks/e2e-data/", "docs/upstream/",
     "docs/ledger", "Cargo.lock", "scripts/dev/rename_strata_names.py",
 )
 HYPHEN = (("strata-next", "leleka-api"), ("strata-control", "leleka-control-plane"),

@@ -80,7 +80,7 @@ fn alt_paths(a: &AltArgs) -> Result<AltPaths, String> {
     let kab = kab_path(a);
     if !kab.is_file() {
         return Err(format!(
-            "the C++ driver {} does not exist (build tools/kernel-ab/cpp, or pass --kab / set KAB)",
+            "the C++ driver {} does not exist (retired with the vendored Strata tree; pass --kab or set KAB)",
             kab.display()
         ));
     }

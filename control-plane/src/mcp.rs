@@ -1,5 +1,5 @@
 //! MCP (Model Context Protocol) hub: tools from MCP servers, namespaced `<server>__<tool>`, called
-//! on behalf of an agent. Port of `engine/strata/serve/mcp.py`.
+//! on behalf of an agent. Port of `Strata 41cf05a0, serve/mcp.py`.
 //!
 //! The operator lists servers in the run config (`mcp_servers`, or Claude Desktop's `mcpServers`
 //! block as is, or a separate `mcp_config_file`): a program Strata starts (`command`, `args`,

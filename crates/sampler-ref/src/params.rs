@@ -3,11 +3,11 @@
 //!
 //! Sources of truth in the Original:
 //!
-//! * `engine/strata/src/program/generate.cpp` (`GEN` key grammar and the
+//! * `Strata 41cf05a0, src/program/generate.cpp` (`GEN` key grammar and the
 //!   defaults an absent key keeps): greedy, `top_p = 1.0`, `top_k = 20`,
 //!   `min_p = 0`, no penalties, `seed = 0` meaning "clock seed"; `min_p` is
 //!   clamped to `[0, 1]` and `penalty_last_n` to `>= 0`.
-//! * `engine/strata/serve/server.py` `StrataEngine.sampling_keys` (which keys are
+//! * `Strata 41cf05a0, serve/server.py` `StrataEngine.sampling_keys` (which keys are
 //!   emitted and how floats are printed) and `sampling_defaults_from_config` /
 //!   `clean_shared_defaults` (the ranges the server enforces on configured
 //!   defaults).

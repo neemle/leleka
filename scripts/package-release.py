@@ -8,7 +8,7 @@ repository tree (for templates, sealed PTX and docs) and a provenance record. Ou
     leleka-VERSION-COMMIT12-linux-x86_64.tar.xz.sha256
 
 The provenance record names the git commit, whether the tree was clean, and the local changes to the imported
-Strata source relative to the upstream commit in engine/upstream.md. Builds happen in WSL/Linux from an exported tree
+Strata source relative to the upstream commit in third_party/strata/UPSTREAM.md. Builds happen in WSL/Linux from an exported tree
 (no .git there), so the record is produced where git exists:
 
     python3 scripts/package-release.py provenance --repo . --out provenance.json
@@ -36,8 +36,7 @@ TEMPLATES = [
     'deploy/rust-runtime/leleka-inference.service',
     'deploy/rust-runtime/runtime.env.example',
 ]
-UPSTREAM_DOC = 'engine/upstream.md'
-SUBTREE = 'engine/strata'
+UPSTREAM_DOC = 'third_party/strata/UPSTREAM.md'
 
 
 def run(args, cwd=None, check=True):
@@ -65,7 +64,7 @@ def upstream_record(repo):
 
 
 def provenance(repo, allow_dirty=False):
-    """Git commit, cleanliness, and the local changes to engine/strata relative to the recorded upstream commit."""
+    """Git commit, cleanliness and the recorded Strata upstream commit."""
     url, upstream_sha = upstream_record(repo)
     commit = run(['git', '-C', repo, 'rev-parse', 'HEAD'])
     status = run(['git', '-C', repo, 'status', '--porcelain', '--untracked-files=normal'])
@@ -74,10 +73,6 @@ def provenance(repo, allow_dirty=False):
     diff_digest = hashlib.sha256(run(['git', '-C', repo, 'diff', 'HEAD', '--binary'], check=False).encode()).hexdigest() if dirty_files else None
     if dirty_files and not allow_dirty:
         raise RuntimeError(f'the tree has {len(dirty_files)} uncommitted change(s); commit them or pass --allow-dirty (the release is then marked dirty)')
-    # Import commit(s): the first commit that touched the subtree.
-    history = run(['git', '-C', repo, 'log', '--format=%H %s', '--reverse', '--', SUBTREE]).splitlines()
-    import_commit = history[0].split(' ', 1)[0] if history else None
-    subtree_tree = run(['git', '-C', repo, 'rev-parse', f'HEAD:{SUBTREE}'])
     record = {
         'schema_version': 1,
         'git_commit': commit,
@@ -90,33 +85,10 @@ def provenance(repo, allow_dirty=False):
         'strata': {
             'upstream_url': url,
             'upstream_commit': upstream_sha,
-            'subtree_path': SUBTREE,
-            'subtree_tree_at_head': subtree_tree,
-            'import_commit': import_commit,
-            'commits_touching_subtree': len(history),
-            'local_patch_commits': [line.split(' ', 1) for line in history[1:]][:200],
+            'record': UPSTREAM_DOC,
+            'vendored_tree': 'removed (STRA-406); the full tree is in git history before the removal commit, see the record',
         },
     }
-    # Local changes since the import (the committed ones), and against the upstream tree when it is present.
-    if import_commit:
-        stat = run(['git', '-C', repo, 'diff', '--shortstat', f'{import_commit}', 'HEAD', '--', SUBTREE], check=False)
-        diff = run(['git', '-C', repo, 'diff', '--binary', f'{import_commit}', 'HEAD', '--', SUBTREE], check=False)
-        record['strata']['diff_since_import'] = {
-            'shortstat': stat or 'no change',
-            'diff_sha256': hashlib.sha256(diff.encode()).hexdigest(),
-        }
-    have_upstream = subprocess.run(['git', '-C', str(repo), 'cat-file', '-e', f'{upstream_sha}^{{commit}}'], capture_output=True).returncode == 0
-    if have_upstream:
-        upstream_tree = run(['git', '-C', repo, 'rev-parse', f'{upstream_sha}^{{tree}}'])
-        record['strata']['diff_vs_upstream'] = {
-            'upstream_tree': upstream_tree,
-            'shortstat': run(['git', '-C', repo, 'diff', '--shortstat', upstream_tree, f'HEAD:{SUBTREE}'], check=False) or 'identical',
-        }
-    else:
-        record['strata']['diff_vs_upstream'] = {
-            'available': False,
-            'why': f'the upstream commit {upstream_sha} is not in this repository (fetch the strata-upstream remote to compare)',
-        }
     return record
 
 
@@ -176,7 +148,7 @@ def package(args):
         members[f'share/leleka/templates/{Path(template).name}'] = ((repo / template).read_bytes(), False)
     for profile in sorted((repo / 'deploy/rust-runtime/profiles').glob('*.json')):
         members[f'share/leleka/profiles/{profile.name}'] = (profile.read_bytes(), False)
-    for doc in ['engine/upstream.md']:
+    for doc in ['third_party/strata/UPSTREAM.md']:
         if (repo / doc).is_file():
             members[f'share/leleka/docs/{Path(doc).name}'] = ((repo / doc).read_bytes(), False)
     members['install.sh'] = ((repo / 'deploy/rust-runtime/install.sh').read_bytes(), True)

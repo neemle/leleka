@@ -2,7 +2,8 @@
 //!
 //! The Original drafts over the rows of the main native head listed in `rt/draft_vocab.bin` (int32 token ids, 106,299
 //! of the 248,320 rows, English, code and every CJK token). Upstream Strata ships three smaller or different subsets
-//! built with the same tool (`engine/strata/tools/draft_vocab.py`) and selects one with `--draft-vocab en|cyrillic|fr`
+//! built with the same tool (`Strata 41cf05a0, tools/draft_vocab.py`) and selects one with
+//! `--draft-vocab en|cyrillic|fr`
 //! or
 //! `--mtp-draft-vocab FILE`. The English subset (`draft_vocab_en.bin`, 40,525 ids) drops 65,774 head rows from the
 //! draft: about 110 MiB less VRAM and a shorter draft LM-head GEMV, at the price that a token outside the subset can

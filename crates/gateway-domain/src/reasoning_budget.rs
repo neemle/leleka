@@ -1,6 +1,6 @@
 //! `reasoning_budget_tokens` (#123): the most tokens a request may think before the thinking is closed for it.
 //!
-//! Port of `Service.reasoning_budget` and of the budget part of `Service.run` in `engine/strata/serve/server.py`.
+//! Port of `Service.reasoning_budget` and of the budget part of `Service.run` in `Strata 41cf05a0, serve/server.py`.
 //! The driver is generic over the engine and the tokenizer so the exact control flow (the clean-point rule, the
 //! wrap-up, the continuation prompt, the room check) is testable without a model; `tests/reasoning_budget_oracle.rs`
 //! replays cases produced by the unmodified Python `Service.run`.

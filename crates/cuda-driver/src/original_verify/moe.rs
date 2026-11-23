@@ -1,5 +1,5 @@
 //! MoE / FFN producers of the Verifier window (child of `original_verify`): the FFN half of
-//! `pre` and `post` of `Verifier::record_window` (engine/strata/src/core/verify.cpp) as pure launch plans
+//! `pre` and `post` of `Verifier::record_window` (Strata 41cf05a0, src/core/verify.cpp) as pure launch plans
 //! over sealed assets.
 //!
 //! ```text

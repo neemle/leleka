@@ -1,4 +1,4 @@
-//! Offline tooling ported from `engine/strata/tools/*.py`, byte for byte, with no Python at run time.
+//! Offline tooling ported from `Strata 41cf05a0, tools/*.py`, byte for byte, with no Python at run time.
 //!
 //! | Rust module        | Python oracle                | what it writes                                        |
 //! |--------------------|------------------------------|-------------------------------------------------------|

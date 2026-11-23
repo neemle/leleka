@@ -4,14 +4,14 @@ models/
 captures/
 logs/
 control-plane/target/
-engine/*
-!engine/strata/
-engine/strata/*
-!engine/strata/LICENSE
-# prompt.rs embeds the pinned chat template at compile time
-!engine/strata/serve/
-engine/strata/serve/*
-!engine/strata/serve/chat_template.jinja
+third_party/*
+!third_party/strata/
+third_party/strata/*
+!third_party/strata/LICENSE
+# prompt.rs and server_api.rs embed the pinned chat template at compile time
+!third_party/strata/serve/
+third_party/strata/serve/*
+!third_party/strata/serve/chat_template.jinja
 benchmarks/
 target/
 dist/

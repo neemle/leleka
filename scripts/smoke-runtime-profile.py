@@ -15,7 +15,7 @@ import threading
 
 def main():
     binary = str(Path(sys.argv[1]).resolve())
-    spec = importlib.util.spec_from_file_location('pack_fixture', Path(__file__).with_name('smoke-native-pack.py'))
+    spec = importlib.util.spec_from_file_location('pack_fixture', Path(__file__).with_name('native-pack-fixture.py'))
     fixture = importlib.util.module_from_spec(spec); spec.loader.exec_module(fixture)
     expected = {'block_count': 48, 'embedding_length': 2560, 'attention.head_count': 24,
                 'attention.head_count_kv': 2, 'expert_count': 512, 'expert_used_count': 10}

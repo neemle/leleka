@@ -56,7 +56,7 @@ MANIFEST_NAME = "MANIFEST.json"
 ARCH = "sm_86"
 SRC_ARCH = "sm_120"
 
-# Union of the include sets used by the repo's recipes (scripts/build-original-verify-ptx.sh, the seal plans and the
+# Union of the include sets used by the repo's recipes (the retired scripts/build-original-verify-ptx.sh, the seal plans and the
 # scalar-MTP recipe); a missing directory is dropped, and the round trip proves the choice.
 INCLUDES = L.STANDARD_INCLUDES + ["engine/strata/src", "engine/strata/third_party/ggml/src"]
 

@@ -1,4 +1,4 @@
-//! `engine/strata/setup.py`'s pure RAM / VRAM / context sizing rules, ported function for function.
+//! `Strata 41cf05a0, setup.py`'s pure RAM / VRAM / context sizing rules, ported function for function.
 //!
 //! The rope half of `setup.py` (`derived_factor`, `resolve_rope`) lives in [`crate::rope_scaling`]
 //! (`derived_factor`, `setup_resolve_rope`); this module holds the rest: which contexts the RAM allows

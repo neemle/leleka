@@ -14,8 +14,8 @@ COPY crates/ ./crates/
 COPY manifests/ ./manifests/
 COPY desktop-core/ ./desktop-core/
 COPY control-plane/ ./control-plane/
-COPY engine/strata/LICENSE ./engine/strata/LICENSE
-COPY engine/strata/serve/chat_template.jinja ./engine/strata/serve/chat_template.jinja
+COPY third_party/strata/LICENSE ./third_party/strata/LICENSE
+COPY third_party/strata/serve/chat_template.jinja ./third_party/strata/serve/chat_template.jinja
 RUN cargo build --manifest-path control-plane/Cargo.toml --locked --release \
     --target "${RUST_TARGET}" --bin leleka-api
 

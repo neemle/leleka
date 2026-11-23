@@ -1,7 +1,7 @@
 //! Coupled draft sampling arithmetic and the host penalty-history helpers.
 //!
-//! Sources: `engine/strata/include/strata/core/coupled_draft.hpp` (cell /
-//! counter / ring arithmetic), `engine/strata/include/strata/kernels/sampler.hpp`
+//! Sources: `Strata 41cf05a0, include/strata/core/coupled_draft.hpp` (cell /
+//! counter / ring arithmetic), `Strata 41cf05a0, include/strata/kernels/sampler.hpp`
 //! (`penalty_rows`) and the coupled kernels of `sampler.cu`
 //! (`coupled_penalize_kernel`, `coupled_merge_kernel`).
 //!

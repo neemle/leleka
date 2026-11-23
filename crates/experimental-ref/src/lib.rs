@@ -1,5 +1,5 @@
 //! CPU references, cell layouts and planners for the *experimental* modes of the Original Strata engine
-//! (`engine/strata`), in safe Rust. Every mode here is lossy or otherwise unqualified and is therefore OFF by
+//! (Strata 41cf05a0), in safe Rust. Every mode here is lossy or otherwise unqualified and is therefore OFF by
 //! default; callers must name the mode explicitly (see `leleka-cuda-driver::experimental`).
 //!
 //! * [`f16`], [`fwht`], [`q4_0`], [`kv_q8`] - the arithmetic of `f16_bits.hpp`, `kv_q4.cu`, `kv_q8.cu`.

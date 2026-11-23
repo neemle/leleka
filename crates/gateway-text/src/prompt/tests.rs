@@ -21,7 +21,7 @@ struct Case {
 }
 
 fn golden() -> Vec<Case> {
-    serde_json::from_str(include_str!("../../../../engine/strata/serve/chat_golden.json")).unwrap()
+    serde_json::from_str(include_str!("../../../../third_party/strata/serve/chat_golden.json")).unwrap()
 }
 
 /// All ten cases of `serve/chat_golden.json`, straight through the Jinja template: system merging, tool

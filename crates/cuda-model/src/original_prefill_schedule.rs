@@ -1,5 +1,5 @@
 //! Pure, platform-independent port of the SCHEDULING half of the Original `Prefill::run`
-//! (engine/strata/src/prefill/prefill.cpp, "bool Prefill::run"): the per-chunk expert-stream plan (sequence
+//! (Strata 41cf05a0, src/prefill/prefill.cpp, "bool Prefill::run"): the per-chunk expert-stream plan (sequence
 //! builder, `issue_until`, `give_back`, the streamed and the staged per-layer walks), the PLE row read-ahead
 //! double buffer, the hyper-connection write fusion rule, the layer-split hand-off double buffer and `ring_slots`.
 //!

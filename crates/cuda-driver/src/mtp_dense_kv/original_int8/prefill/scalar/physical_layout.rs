@@ -1,7 +1,7 @@
 //! Physical `MtpDrafter::load` arena contract.
 //!
 //! The order below is the literal `Bump::take` order in
-//! `engine/strata/src/core/mtp.cpp`.  Keep this independent from the smaller
+//! `Strata 41cf05a0, src/core/mtp.cpp`.  Keep this independent from the smaller
 //! prefix and tail views: those views borrow spans of this one allocation.
 use super::{DeviceBuffer, Error, Result, Scratch};
 use crate::ffi::BufferHandle;

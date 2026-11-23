@@ -19,7 +19,7 @@ import time
 
 def main():
     binary = str(Path(sys.argv[1]).resolve())
-    spec = importlib.util.spec_from_file_location('pack_fixture', Path(__file__).with_name('smoke-native-pack.py'))
+    spec = importlib.util.spec_from_file_location('pack_fixture', Path(__file__).with_name('native-pack-fixture.py'))
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
     requests = []

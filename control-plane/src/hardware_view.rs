@@ -1,5 +1,5 @@
 //! The hardware half of `GET /metrics`, in the member names of the Python service's Monitor (`hardware`,
-//! `hardware_static`, `history`; `engine/strata/serve/telemetry.py`), built from the engine's telemetry document
+//! `hardware_static`, `history`; `Strata 41cf05a0, serve/telemetry.py`), built from the engine's telemetry document
 //! (`leleka-memory`'s `telemetry.rs`, copied here by the worker on its health tick).
 //!
 //! Units follow the Python service: memory in bytes, utilisation and CPU in percent, power in watts, temperature in

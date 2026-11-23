@@ -1,5 +1,5 @@
 //! Golden tests: the Rust references against fixtures produced by the Original's own host code
-//! (`oracle/gen_kv_golden.sh`; the reference functions are extracted verbatim from `engine/strata`).
+//! (`oracle/gen_kv_golden.sh`; the reference functions are extracted verbatim from Strata 41cf05a0).
 
 use leleka_experimental_ref::{
     fwht, kv_q8,

@@ -589,7 +589,7 @@ class RealTreeFakeSeal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             scratch = Path(d) / "tree"
             ignore = shutil.ignore_patterns(".git", "target", "*.gguf")
-            for sub in ("crates", "deploy", "engine/strata/include", "engine/strata/third_party", "scripts/gpu-bringup"):
+            for sub in ("crates", "deploy", "scripts/gpu-bringup"):
                 shutil.copytree(REPO / sub, scratch / sub, ignore=ignore)
             out = Path(d) / "ptx"
             code, _, err = run_quiet(C.main, ["--root", str(scratch), "--fake-nvcc", "--out", str(out), "--rope-flags", "preserve",

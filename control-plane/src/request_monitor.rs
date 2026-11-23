@@ -1,5 +1,5 @@
 //! The API request monitor: `GET /api/requests`, the opt-in inspection of the last requests' prompts and answers of the
-//! Python service (`api_monitor` in its config; `engine/strata/serve/server.py` `begin_request` / `request_records`,
+//! Python service (`api_monitor` in its config; `Strata 41cf05a0, serve/server.py` `begin_request` / `request_records`,
 //! tests in `serve/test_monitor.py`).
 //!
 //! It keeps the last [`RETENTION`] requests of the three generation dialects (`/v1/chat/completions`, `/v1/messages`,

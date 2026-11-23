@@ -1,5 +1,5 @@
 //! claude/decode-sm120-switches: the bitwise decode switches that Strata 0.2.6 turns on by default on a compute
-//! capability 12.0 card (`engine/strata/include/strata/core/sm120_series.hpp`), as switches of the Original-literal
+//! capability 12.0 card (`Strata 41cf05a0, include/strata/core/sm120_series.hpp`), as switches of the Original-literal
 //! verify window.
 //!
 //! Each switch replaces kernels of the window by upstream's faster kernels that compute every output byte as the

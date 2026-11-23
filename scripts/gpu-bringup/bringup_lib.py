@@ -21,7 +21,8 @@ SEAL_PLAN_DIR = "crates/cuda-driver/seal-plans"
 ROPE_DOC = "scripts/gpu-bringup/rope-regeneration.json"
 ABI_SOURCE = "crates/context/src/ptx_abi.rs"
 
-# -I set of scripts/build-original-verify-ptx.sh (repo-root relative).
+# -I set the sealed PTX were built with (repo-root relative). The two engine/strata directories were the vendored Strata tree, removed in
+# STRA-406 (history: third_party/strata/UPSTREAM.md); an asset whose source includes a strata/ header needs them restored there to compile.
 STANDARD_INCLUDES = [
     "engine/strata/include",
     "engine/strata/third_party/ggml",

@@ -1,5 +1,5 @@
 //! D1 `LELEKA_SM120_DOWN_SUB16`: the routed experts' down projection with upstream's group-strided sub8/sub16 kernel
-//! (`native_down_multi_kernel<TD, SUB_DOWN>`, `engine/strata/.../iq_kernels.cu:2130`), formats 20 and 42.
+//! (`native_down_multi_kernel<TD, SUB_DOWN>`, `Strata 41cf05a0, .../iq_kernels.cu:2130`), formats 20 and 42.
 //!
 //! `sm120_down_sub16.cu` computes the same floats as `window_moe_down_<T>` of `original_verify_window_moe_experts.cu`
 //! (the model-free probe `tools/decode-sm120/sm120_probe.cpp down` compares them byte for byte), with 8 (IQ4_NL) or 16
