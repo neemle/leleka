@@ -1,18 +1,17 @@
 //! The phases of `OriginalServeStack::decode_phase`: the request's start, the assembly of the verifier window, the
 //! settlement of its outcome and the serve step. Operation order, error paths and log lines are the decode's own.
 
-use super::decode_view::{Book, DecodeView, Extra, Ids, Owners, Policy, Reads, Refill, Tier};
+use super::decode_view::{DecodeView, Refill, Tier};
+use super::serve_over_pool::{ServeJob, ServeParts};
 use super::{
-    AssembleFailure, AssembleInputs, Began, DecodeGraphKey, DecodeResources, DeviceBuffer, Ending, Error,
-    GpuExpertPool, HostOwners, ModelBinding, OriginalServeHost, OriginalServePool, OriginalServeStack, QsaOwnerHome,
-    QsaOwners, Rc, RearmSeed, RefillOwners, RequestSampling, Result, ServeEnv, ServeOutcome, ServeRequest, SpecError,
-    TailMode, TierResources, VerifyWeights, Why, assemble_decode, cluster_topk_requested, dbg_el, decode_pcie_mode,
+    AssembleFailure, AssembleInputs, Began, DecodeGraphKey, DecodeResources, Error, ModelBinding, OriginalServeStack,
+    QsaOwnerHome, QsaOwners, RearmSeed, RefillOwners, RequestSampling, Result, ServeOutcome, ServeRequest, SpecError,
+    TierResources, VerifyWeights, Why, assemble_decode, cluster_topk_requested, dbg_el, decode_pcie_mode,
     gpu_expert_pool, narrow_window_policy, operator_text, profile, resolve_assembled, retire_kept, return_owners,
-    seed_ple_history, serve_over_host, settle_deferred_refill, teardown_decode, vram_note,
+    seed_ple_history, settle_deferred_refill, vram_note,
 };
 use crate::qwen_forward::moe_weight_cache::SharedKeys;
 use crate::qwen_forward::session::original_verified::OriginalVerifiedBase;
-use leleka_cuda_driver::OriginalVerifyQsaJournal;
 
 /// What the request's start settles before the window is assembled.
 pub(super) struct Staged<'ctx> {
@@ -23,12 +22,6 @@ pub(super) struct Staged<'ctx> {
 
 /// The assembly's outcome: the window width it settled on and the resources or the failure.
 pub(super) type Assembled<'ctx> = (usize, std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>>);
-
-/// The expert pool a request runs over: the GPU share over the CPU pool, or the CPU pool alone (decided at run time).
-type PoolRef<'q, 'ctx> = &'q mut dyn OriginalServePool<'ctx>;
-
-/// The pool, the QSA journal with its layer slots, and the PLE history image a host is built over.
-type HostTail<'h, 'ctx> = (PoolRef<'h, 'ctx>, Rc<OriginalVerifyQsaJournal<'ctx>>, [usize; 12], &'h DeviceBuffer<'ctx>);
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// The request's start: a poisoned controller is renewed, the base position is checked, the PLE history is seeded
@@ -245,105 +238,33 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         Ok(resources)
     }
 
-    /// Run the request over the assembled verifier and take the owners back.
+    /// Run the request over the assembled verifier and take the owners back. The expert pool is chosen here, once per
+    /// request: the GPU share over the CPU pool, or the CPU pool alone. The rest of the serve is generic over it.
     pub(super) fn serve(
-        mut self,
+        self,
         request: &ServeRequest,
         sampling: RequestSampling,
         resources: DecodeResources<'ctx>,
         (mut emit, mut cancel): (impl FnMut(&[i32]) -> Result<()>, impl FnMut() -> bool),
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let key = self.held.enabled().then(|| self.graph_key()).and_then(std::result::Result::ok);
-        let DecodeResources { verifier, qsa, slots } = resources;
         // the NaN guard's retry takes a refused window back from these (OriginalVerifier::discard_window)
-        qsa.set_window_snapshots(self.policy.settings.nan_guard.retries > 0);
+        resources.qsa.set_window_snapshots(self.policy.settings.nan_guard.retries > 0);
         let committed = request.prompt[..request.prompt.len() - 1].to_vec();
-        let mut gpu_pool = None;
-        let groups = (&self.ids, &self.reads, &mut self.tier, &self.policy);
-        let pool = expert_pool(groups, &mut gpu_pool)?;
-        let want_tail = begin_tail(&mut self.policy, &mut self.book);
-        let tail = (pool, Rc::clone(&qsa), slots, &**self.ple_history);
-        let owners = host_owners((&self.ids, &self.reads, &mut self.owners, &mut self.extra), tail);
-        let host = OriginalServeHost::new(owners, committed, self.policy.config.max_context as u64, sampling);
-        let env = serve_env(&mut self.policy, &mut self.book, want_tail);
+        let job = ServeJob { request, sampling, key, committed, resources };
         let channels = (&mut emit, &mut cancel);
-        let (served, verifier, outcome) = serve_over_host(verifier, host, request, channels, env)?;
-        let resources = DecodeResources { verifier, qsa, slots };
-        let (executor, session) = (&mut *self.owners.executor, &mut *self.owners.session);
-        let home = QsaOwnerHome { executor, binding: self.ids.binding, dense: self.reads.dense, session };
-        let tail = (self.reads.moe, self.ids.shared);
-        let ending = Ending::of(outcome, (key, served.is_ok()), &mut *self.held, tail);
-        teardown_decode(resources, ending, home, self.ids.context, &mut *self.book.broken);
-        served
-    }
-}
-
-/// Whether the request ends on a reply checkpoint; the controller drafts past the last round for it, and the settled
-/// tail of the previous request is forgotten.
-fn begin_tail(policy: &mut Policy<'_>, book: &mut Book<'_, '_>) -> bool {
-    let want_tail = policy.config.prefix.as_ref().is_some_and(|p| p.tail == TailMode::Reply) && book.prefix_live;
-    policy.controller.set_final_draft(want_tail);
-    *book.tail_consumed = None;
-    want_tail
-}
-
-/// The window's expert pool: the GPU share first and the CPU pool on the rest, or the CPU pool alone.
-fn expert_pool<'q, 'p: 'q, 'a, 'ctx>(
-    groups: (&Ids<'_, 'a, 'ctx>, &Reads<'p, 'ctx>, &'p mut Tier<'_, 'a, 'ctx>, &Policy<'_>),
-    slot: &'q mut Option<GpuExpertPool<'p, 'a, 'ctx>>,
-) -> std::result::Result<PoolRef<'q, 'ctx>, SpecError> {
-    let (ids, reads, tier, policy) = groups;
-    match tier.expert_cache.as_mut() {
-        Some(cache) => {
-            let tier_config = &policy.config.expert_tier;
-            let (cpu, state) = (&mut *tier.pool, &mut *tier.residency);
-            let pool = gpu_expert_pool(ids.binding, TierResources { moe: reads.moe, cache, cpu, state }, tier_config);
-            Ok(slot.insert(pool.map_err(SpecError::Forward)?))
+        let DecodeView { ids, reads, owners, extra, tier, policy, book, ple_history, held, .. } = self;
+        let parts = ServeParts { ids, reads, owners, extra, policy, book, ple_history, held };
+        match tier.expert_cache.as_mut() {
+            Some(cache) => {
+                let (cpu, state) = (&mut *tier.pool, &mut *tier.residency);
+                let tier_resources = TierResources { moe: parts.reads.moe, cache, cpu, state };
+                let tier_config = &parts.policy.config.expert_tier;
+                let mut pool =
+                    gpu_expert_pool(parts.ids.binding, tier_resources, tier_config).map_err(SpecError::Forward)?;
+                parts.serve_over(&mut pool, job, channels)
+            }
+            None => parts.serve_over(&mut *tier.pool, job, channels),
         }
-        None => Ok(&mut *tier.pool),
-    }
-}
-
-/// The owners of a host from the view's groups, over the pool, journal and PLE history of `tail`.
-fn host_owners<'h, 'ctx>(
-    groups: (&'h Ids<'_, '_, 'ctx>, &'h Reads<'_, 'ctx>, &'h mut Owners<'_, 'ctx>, &'h mut Extra<'_, 'ctx>),
-    tail: HostTail<'h, 'ctx>,
-) -> HostOwners<'h, 'ctx> {
-    let (ids, reads, owners, extra) = groups;
-    let (pool, qsa, slots, ple_history) = tail;
-    HostOwners {
-        binding: ids.binding,
-        dense: reads.dense,
-        context: ids.context,
-        session: &mut *owners.session,
-        draft: &mut *owners.draft,
-        executor: &mut *owners.executor,
-        kar: extra.kar.as_deref_mut(),
-        history: &mut *extra.history,
-        pool,
-        qsa,
-        slots,
-        ple_history,
-        policy: extra.policy,
-    }
-}
-
-/// The borrowed state the serve step reads and writes besides the verifier and the host.
-fn serve_env<'r, 'ctx>(
-    policy: &'r mut Policy<'_>,
-    book: &'r mut Book<'_, 'ctx>,
-    want_tail: bool,
-) -> ServeEnv<'r, 'ctx> {
-    ServeEnv {
-        config: policy.config,
-        settings: &*policy.settings,
-        controller: &mut *policy.controller,
-        marks: &mut *book.marks,
-        arm_label: book.arm_label,
-        conversation: &mut *book.conversation,
-        prefix_live: book.prefix_live,
-        tail_consumed: &mut *book.tail_consumed,
-        broken: &mut *book.broken,
-        want_tail,
     }
 }

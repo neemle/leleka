@@ -66,7 +66,9 @@ pub(in crate::qwen_forward) struct HostOutcome {
     pub(in crate::qwen_forward) position: u64,
 }
 
-pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx> {
+/// Generic over the routed-expert pool `P` (the CPU pool alone, or the GPU share over it): the window calls the pool
+/// through static dispatch, never through a vtable.
+pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx, P> {
     binding: &'a ModelBinding,
     dense: &'a DenseWeightCache<'ctx>,
     context: &'ctx Context<'ctx>,
@@ -75,7 +77,7 @@ pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx> {
     executor: &'a mut OriginalPromptExecutor<'ctx>,
     kar: Option<&'a mut KarPleCache<'ctx>>,
     history: &'a mut OriginalNativePenaltyHistory<'ctx>,
-    pool: &'a mut dyn OriginalServePool<'ctx>,
+    pool: &'a mut P,
     /// A second reference to the verifier's QSA journal, only to read the committed mapped prefixes.
     qsa: Rc<OriginalVerifyQsaJournal<'ctx>>,
     /// Model layer index of journal layer `i`.
@@ -97,7 +99,7 @@ pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx> {
 }
 
 /// Everything a host borrows, in one place so the stack can build it in one expression.
-pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx> {
+pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx, P> {
     pub(in crate::qwen_forward) binding: &'a ModelBinding,
     pub(in crate::qwen_forward) dense: &'a DenseWeightCache<'ctx>,
     pub(in crate::qwen_forward) context: &'ctx Context<'ctx>,
@@ -106,7 +108,7 @@ pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx> {
     pub(in crate::qwen_forward) executor: &'a mut OriginalPromptExecutor<'ctx>,
     pub(in crate::qwen_forward) kar: Option<&'a mut KarPleCache<'ctx>>,
     pub(in crate::qwen_forward) history: &'a mut OriginalNativePenaltyHistory<'ctx>,
-    pub(in crate::qwen_forward) pool: &'a mut dyn OriginalServePool<'ctx>,
+    pub(in crate::qwen_forward) pool: &'a mut P,
     pub(in crate::qwen_forward) qsa: Rc<OriginalVerifyQsaJournal<'ctx>>,
     pub(in crate::qwen_forward) slots: [usize; 12],
     pub(in crate::qwen_forward) ple_history: &'a DeviceBuffer<'ctx>,

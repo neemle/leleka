@@ -7,7 +7,7 @@
 //! only the last draft's row is gathered after the chain. The values are the ones the window would gather itself:
 //! same provider, same sixteen rows.
 
-use super::{Context, InputStage, KarPleCache, ModelBinding, OriginalServeHost, Result, profile};
+use super::{Context, InputStage, KarPleCache, ModelBinding, OriginalServeHost, OriginalServePool, Result, profile};
 use crate::settings::PleOnChain;
 use leleka_cuda_driver::compute_drain::LocalDrain;
 
@@ -84,7 +84,7 @@ fn window_before(start: WindowStart, k: usize, drafted: &[i32]) -> [i32; 2] {
     }
 }
 
-impl OriginalServeHost<'_, '_> {
+impl<'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'_, 'ctx, P> {
     /// Where the next window starts when its PLE rows may be gathered during the draft, else `None`.
     pub(super) fn ple_window_start(&mut self) -> Option<WindowStart> {
         let mode = crate::settings::process().decode.ple_on_chain;
