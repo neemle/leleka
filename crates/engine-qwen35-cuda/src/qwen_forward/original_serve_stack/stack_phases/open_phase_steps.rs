@@ -39,19 +39,20 @@ pub(super) fn check_open<'ctx>(
     config: &StackConfig,
 ) -> std::result::Result<(), ServeFailure> {
     crate::bringup_trace!("DBG[{:.0}s] OriginalServeStack::open begin", dbg_el());
-    config.validate(binding.input_constants().bound_cells()).map_err(at("config.validate"))?;
+    config.validate(binding.serving().geometry).map_err(at("config.validate"))?;
     // generate.cpp: qsa_set_kv_resident before any QSA state exists (every streamed owner sizes from it)
     context.configure_kv_resident(config.kv_resident).map_err(|_| ServeFailure {
         error: Error::InvalidDimension,
         detail: Some(format!(
-            "--kv-resident {}: the process already serves another resident KV window",
+            "--kv-resident {}: the context already serves another resident KV window",
             config.kv_resident
         )),
     })?;
-    if let Some(footprint) = config.kv_footprint() {
+    if let Some(footprint) = config.kv_footprint(binding.serving().geometry) {
         operator_note(&footprint.to_string());
     }
-    if !std::ptr::eq(context, &**shared) {
+    // the model was bound and the context was created for the same serving context
+    if !std::ptr::eq(context, &**shared) || binding.serving() != context.serving() {
         return Err(failure(Error::IdentityMismatch));
     }
     check_model_shape(binding)

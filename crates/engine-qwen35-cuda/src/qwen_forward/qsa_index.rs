@@ -178,14 +178,16 @@ mod tests {
             QsaPending::new(&first, identity(1), &halves(0), &halves(0), &changed),
             Err(Error::IdentityMismatch)
         ));
-        assert_eq!(validate_ids(&[0], 1), Ok(()));
-        assert_eq!(validate_ids(&[0, 2], 2), Err(Error::InvalidPosition));
-        assert_eq!(validate_ids(&[0, 0], 2), Err(Error::InvalidPosition));
-        assert_eq!(validate_ids(&[-1], 1), Err(Error::InvalidPosition));
-        assert_eq!(validate_ids(&[], 0), Err(Error::InvalidDimension));
-        assert_eq!(validate_ids(&[], context() as u64 + 1), Err(Error::InvalidDimension));
-        let last: Vec<i32> = (context() - 2051..context()).map(|x| x as i32).collect();
-        assert_eq!(validate_ids(&last, context() as u64), Ok(()));
+        const CELLS: usize = 262_144;
+        let bound = CELLS as u64;
+        assert_eq!(validate_ids(&[0], 1, bound), Ok(()));
+        assert_eq!(validate_ids(&[0, 2], 2, bound), Err(Error::InvalidPosition));
+        assert_eq!(validate_ids(&[0, 0], 2, bound), Err(Error::InvalidPosition));
+        assert_eq!(validate_ids(&[-1], 1, bound), Err(Error::InvalidPosition));
+        assert_eq!(validate_ids(&[], 0, bound), Err(Error::InvalidDimension));
+        assert_eq!(validate_ids(&[], bound + 1, bound), Err(Error::InvalidDimension));
+        let last: Vec<i32> = (CELLS - 2051..CELLS).map(|x| x as i32).collect();
+        assert_eq!(validate_ids(&last, bound, bound), Ok(()));
     }
 }
 
@@ -248,7 +250,6 @@ mod native_state;
 pub(in crate::qwen_forward) mod prompt_device;
 
 mod context;
-use context::context;
 use context::device_peak;
 mod index_kernels;
 mod qsa_index_stage;

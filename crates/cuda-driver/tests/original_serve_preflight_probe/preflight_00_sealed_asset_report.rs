@@ -23,8 +23,7 @@ fn preflight_00_sealed_asset_report() {
         unsealed_window_assets()
     );
     eprintln!("PREFLIGHT UNBOUND_PRODUCERS={UNBOUND_PRODUCERS:?}");
-    let serving = serving_context();
-    eprintln!("PREFLIGHT serving_cells={}", serving.geometry.cells());
+    eprintln!("PREFLIGHT serving_cells={}", ServingContext::trained().geometry.cells());
 }
 
 /// Device limits the sealed kernels assume (compute capability 12, shared-memory opt-in, SM count).

@@ -168,7 +168,7 @@ impl FakeStack {
     fn plan<'t>(&self, tokens: &'t [u32], resume: usize) -> Result<PromptPlan<'t>, SpecError> {
         let options = self.plan_options(resume);
         let plan = PromptPlan::new_in_context(
-            crate::qwen_forward::contract::serving_cells(),
+            leleka_context::geometry::TRAINED_CELLS as u64,
             tokens,
             ResumePoint::at(resume),
             None,

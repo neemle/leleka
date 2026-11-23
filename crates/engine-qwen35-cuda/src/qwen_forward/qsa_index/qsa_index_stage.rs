@@ -7,8 +7,8 @@ use super::combined_qsa_observer;
 use super::{
     Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding, Norm, Position, ProjectionSources,
     QGate, QsaIndexStage, QsaLayerProjection, QsaMatrixRole, QsaPending, QsaPrepareRequest, QsaPrepared, QsaPrior,
-    QsaSelectionRequest, QsaWeights, QwenStepTxn, Rc, ResidualReady, Result, admit_budget, append, binding_error,
-    context, norm, pack, project_input, rope, select, split, validate_ids, validate_values,
+    QsaSelectionRequest, QsaWeights, QwenStepTxn, Rc, ResidualReady, Result, admit_budget, append, binding_error, norm,
+    pack, project_input, rope, select, split, validate_ids, validate_values,
 };
 use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use crate::qwen_forward::q6_attention_columns::{ColumnKey, RowAdmission};
@@ -133,7 +133,7 @@ impl QsaIndexStage {
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_qsa_prior(prior, layer)?;
         let p = u32::try_from(pos.get()).map_err(|_| Error::InvalidPosition)?;
-        if p as usize >= context() {
+        if u64::from(p) >= binding.input_constants().bound_cells() {
             return Err(Error::InvalidPosition);
         }
         validate_values(input.mixed(), 2560)?;
@@ -242,7 +242,7 @@ impl QsaPrep<'_, '_, '_> {
         } else {
             select(self.context, &candidate.score_keys()?, &candidate.0.dead, iq, self.p)?
         };
-        validate_ids(&ids, self.pos.get() + 1)?;
+        validate_ids(&ids, self.pos.get() + 1, self.binding.input_constants().bound_cells())?;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         combined_qsa_observer::selected(cache.is_some());
         Ok(ids)

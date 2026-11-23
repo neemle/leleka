@@ -6,10 +6,13 @@ use super::{
     Qwen4ExpArtifact, Rc, SHARD0, SHARD1, ServeError, Served, StackConfig, Tokenizer, VerifiedGgufFile, dbg_el, env,
     filler, mem_available_mib, number, required_path, rss_mib, serve_one, text, workload,
 };
+use crate::model_binding::weight_binding::ServedArtifact;
+use leleka_cuda_driver::ServingContext;
 
 /// The pinned tokenizer and EOS, the KAR archive and the binding with its expert source.
 struct Pinned {
     binding: ModelBinding,
+    serving: ServingContext,
     _inherited: InheritedKarArchive,
     tokenizer: Tokenizer,
     eos: u32,
@@ -48,19 +51,19 @@ fn load_experts(binding: &mut ModelBinding, laptop: bool) {
         binding.load_resident_expert_source().expect("resident expert source load failed");
     }
 }
-/// Experimental: a process geometry of N cells (`LELEKA_LAPTOP_CELLS`). It is fixed before the model is bound, because
-/// the binding carries the serving context.
-fn configure_laptop_cells() {
-    if let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") {
-        let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
-        leleka_cuda_driver::configure_serving_context(cells, &Default::default()).expect("serving context refused");
-        eprintln!("PFX config: process geometry {cells} cells (experimental)");
-    }
+/// Experimental: a serving context of N cells (`LELEKA_LAPTOP_CELLS`). The model binding and the CUDA context are
+/// both made for it.
+fn laptop_serving() -> ServingContext {
+    let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") else {
+        return ServingContext::trained();
+    };
+    let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
+    let serving = ServingContext::new(cells, &Default::default()).expect("serving context refused");
+    eprintln!("PFX config: serving context {cells} cells (experimental)");
+    serving
 }
 fn load(laptop: bool) -> Pinned {
-    if laptop {
-        configure_laptop_cells();
-    }
+    let serving = if laptop { laptop_serving() } else { ServingContext::trained() };
     let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
         .expect("pinned shard0 verification failed");
     let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
@@ -69,7 +72,7 @@ fn load(laptop: bool) -> Pinned {
     let (tokenizer, eos) = pinned_tokenizer(&artifact);
     let inherited = open_archive(laptop);
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
-        artifact,
+        ServedArtifact::new(artifact, serving),
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
@@ -77,7 +80,7 @@ fn load(laptop: bool) -> Pinned {
     )
     .expect("actual pinned KAR+MTP binding failed");
     load_experts(&mut binding, laptop);
-    Pinned { binding, _inherited: inherited, tokenizer, eos }
+    Pinned { binding, serving, _inherited: inherited, tokenizer, eos }
 }
 /// The cache the mode asks for: the prefix cache, the conversation cache of the Original, or none.
 fn set_mode(config: &mut StackConfig, plan: &Plan) {
@@ -188,7 +191,8 @@ pub(super) fn run() {
     let budget_gib = number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", if plan.laptop { 15 } else { 28 });
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
-    let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
+    let context =
+        Rc::new(device.create_context_serving(budget_gib << 30, pinned.serving).expect("bounded Context unavailable"));
     let failed = measure(&plan, &pinned, &context);
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
     assert!(failed.is_empty(), "prefix-cache checks failed: {failed:?}");

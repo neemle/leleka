@@ -11,7 +11,7 @@ pub use original_serve::{
     ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PrefixCacheOptions, PrefixTail,
 };
 mod measurement;
-use crate::model_binding::weight_binding::{InputBindingError, ModelBinding};
+use crate::model_binding::weight_binding::{InputBindingError, ModelBinding, ServedArtifact};
 // What only the preview serve path (generation loop, weight caches, resident conversations) works with.
 #[cfg(feature = "preview-path")]
 use crate::{
@@ -34,7 +34,7 @@ use leleka_backend_api::{
     InferenceMode, LOAD_CONFIG_VERSION, LoadedModel, ModelDescriptor, RecentIds, RuntimeConfig, SupportedModelTuple,
     Usage,
 };
-use leleka_cuda_driver::Driver;
+use leleka_cuda_driver::{Driver, ServingContext};
 use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
 use leleka_obs::time::{Clock, SystemClock};
 use leleka_tokenizer::Tokenizer;

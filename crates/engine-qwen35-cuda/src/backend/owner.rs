@@ -58,6 +58,8 @@ pub(super) struct OwnerThread<'a> {
     pub(super) observer: Option<EvaluationObserver>,
     pub(super) commands: Receiver<Command>,
     pub(super) config: NativeBackendConfig,
+    /// The serving context this backend serves, made at spawn from `config.context_tokens`.
+    pub(super) serving: leleka_cuda_driver::ServingContext,
     pub(super) shared: &'a Shared,
     pub(super) instance: u64,
     /// The engine's memory services, created at spawn and dropped (the sampler stopped) with the owner thread.
@@ -88,6 +90,7 @@ impl OwnerThread<'_> {
     fn load(&self, serial: u64, model: ModelDescriptor, requested: RuntimeConfig, reply: Reply<LoadedModel>) {
         let env = LoadEnv {
             config: &self.config,
+            serving: self.serving,
             rx: &self.commands,
             shared: self.shared,
             reply: &reply,

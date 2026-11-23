@@ -4,7 +4,7 @@
 use super::combined_qsa_observer;
 use super::{
     BindingIdentity, BlockQuery, Context, DeviceBuffer, Error, QsaPrior, QsaSelectionRequest, Rc, Result, admit_budget,
-    context, device_peak, driver_error, reserve, select_with_keys, validate_values,
+    device_peak, driver_error, reserve, select_with_keys, validate_values,
 };
 #[cfg(test)]
 use super::{Directory, KvPage, LayerId, PAGE, Position, QsaOwner, State, TokenLayer};
@@ -96,11 +96,12 @@ mod tests {
     }
     #[test]
     fn resident_capacity_and_tail_guards_at_190k() {
-        assert_eq!(capacity(0), Err(Error::InvalidDimension));
-        assert_eq!(capacity(max_rows() + 1), Err(Error::InvalidDimension));
-        assert_eq!(capacity(190000 / 4 + 1), Ok(max_rows()));
-        assert_eq!(capacity(max_rows()), Ok(max_rows()));
-        assert_eq!(max_rows() * ROW_BYTES * 12, 402659328);
+        const BOUND: u64 = 262_144;
+        assert_eq!(capacity(0, BOUND), Err(Error::InvalidDimension));
+        assert_eq!(capacity(max_rows(BOUND) + 1, BOUND), Err(Error::InvalidDimension));
+        assert_eq!(capacity(190000 / 4 + 1, BOUND), Ok(max_rows(BOUND)));
+        assert_eq!(capacity(max_rows(BOUND), BOUND), Ok(max_rows(BOUND)));
+        assert_eq!(max_rows(BOUND) * ROW_BYTES * 12, 402659328);
         assert!(upload_words(&[1., f32::NAN]).is_err());
         let empty = QsaPrior::empty(
             BindingIdentity::test_identity(),

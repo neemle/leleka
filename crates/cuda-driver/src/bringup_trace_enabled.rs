@@ -51,9 +51,10 @@ impl Driver {
     }
 }
 impl<'driver> Device<'driver> {
-    /// A context for the serving context the process configured (the trained default when none was).
+    /// A context of the trained serving context (262144 cells, identity RoPE); the serving engine creates its
+    /// contexts with [`Device::create_context_serving`].
     pub fn create_context(&self, byte_budget: usize) -> Result<Context<'driver>> {
-        self.create_context_serving(byte_budget, crate::serving_context::serving_context())
+        self.create_context_serving(byte_budget, ServingContext::trained())
     }
     /// A context whose buffers are sized and whose rotating kernels are parameterized for `serving`.
     pub fn create_context_serving(&self, byte_budget: usize, serving: ServingContext) -> Result<Context<'driver>> {

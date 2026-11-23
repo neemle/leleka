@@ -34,9 +34,10 @@ pub(crate) const OTHER_FIXED_ESTIMATE_RESIDENT: u64 = 3686 << 20;
 /// counted, native head 487, MoE arena 426, pool 38, ...). 2.5 GiB keeps a margin.
 pub(crate) const OTHER_FIXED_ESTIMATE: u64 = 2560 << 20;
 
-/// How the stack was asked to run, as far as memory is concerned.
+/// How the stack was asked to run, as far as memory is concerned (`geometry`: the serving context's cells).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StartArgs {
+    pub geometry: leleka_context::geometry::QsaGeometry,
     pub kv_resident: usize,
     pub gpu_budget_bytes: u64,
     /// `None`: no inherited archive (the Original path refuses that elsewhere).
@@ -111,7 +112,7 @@ fn bank_item(g: &Governor, args: &StartArgs, settings: &Settings) -> FixedItem {
 
 /// The fixed host footprint the plan must fit.
 fn fixed_items(g: &Governor, args: &StartArgs, settings: &Settings) -> Vec<FixedItem> {
-    let footprint = leleka_cuda_driver::serving_context().geometry.kv_stream_footprint(args.kv_resident).ok();
+    let footprint = args.geometry.kv_stream_footprint(args.kv_resident).ok();
     let mut fixed = Vec::new();
     if let Some(f) = footprint {
         fixed.push(FixedItem::new(

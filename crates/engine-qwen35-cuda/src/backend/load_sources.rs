@@ -2,8 +2,8 @@
 use super::{
     BackendError, InferenceMode, InheritedKarArchive, InputBindingError, InputResultKar, KAR_MTP_PROFILE,
     KarExpertSource, LoadEnv, LoadPhase, ModelBinding, NativeBackendConfig, PolicyFlags, Qwen4ExpArtifact,
-    RuntimeConfig, SHARD0, SHARD1, Tokenizer, VerifiedGgufFile, VerifiedSources, invalid, kar_mtp_requested,
-    load_failure, selected_binding_failure, unsupported, verify_sources_parallel,
+    RuntimeConfig, SHARD0, SHARD1, ServedArtifact, Tokenizer, VerifiedGgufFile, VerifiedSources, invalid,
+    kar_mtp_requested, load_failure, selected_binding_failure, unsupported, verify_sources_parallel,
 };
 use leleka_model_format::qwen4exp::ProvisionalExpertSource;
 use leleka_model_format::verify_stamp::VerifyPolicy;
@@ -137,7 +137,7 @@ pub(super) fn check_mtp_context(config: &NativeBackendConfig, requested: &Runtim
 pub(super) fn bind_selected(
     config: &NativeBackendConfig,
     requested: &RuntimeConfig,
-    artifact: Qwen4ExpArtifact,
+    artifact: ServedArtifact,
     kar: Option<InputResultKar>,
 ) -> Result<ModelBinding, BackendError> {
     let bound = match &requested.inference_mode {
@@ -151,7 +151,7 @@ pub(super) fn bind_selected(
     Ok(binding)
 }
 
-fn bind_kar_ple(config: &NativeBackendConfig, artifact: Qwen4ExpArtifact) -> Result<Binding, BackendError> {
+fn bind_kar_ple(config: &NativeBackendConfig, artifact: ServedArtifact) -> Result<Binding, BackendError> {
     if let Some(source) = config.kar_ple_inherited.as_ref() {
         return Ok(ModelBinding::from_artifact_with_inherited_kar_ple(artifact, source, &config.verification));
     }
@@ -163,7 +163,7 @@ fn bind_kar_ple(config: &NativeBackendConfig, artifact: Qwen4ExpArtifact) -> Res
 fn bind_mtp(
     config: &NativeBackendConfig,
     profile_id: &str,
-    artifact: Qwen4ExpArtifact,
+    artifact: ServedArtifact,
     kar: Option<InputResultKar>,
 ) -> Result<Binding, BackendError> {
     let (source, staging) = config.mtp_source.as_ref().ok_or_else(|| unsupported("MTP operator source is absent"))?;
@@ -175,7 +175,7 @@ fn bind_mtp(
 
 fn bind_kar_mtp(
     config: &NativeBackendConfig,
-    artifact: Qwen4ExpArtifact,
+    artifact: ServedArtifact,
     kar: Option<InputResultKar>,
     (source, staging): (&Path, &Path),
 ) -> Result<Binding, BackendError> {
@@ -194,7 +194,7 @@ fn bind_kar_mtp(
 
 /// The archive verified at the same time as the shards when it was, otherwise verified by the binding itself.
 fn bind_inherited_kar_mtp(
-    artifact: Qwen4ExpArtifact,
+    artifact: ServedArtifact,
     inherited: &InheritedKarArchive,
     prefetched: Option<InputResultKar>,
     (source, staging): (&Path, &Path),

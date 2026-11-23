@@ -3,7 +3,7 @@
 
 use super::{
     BindingIdentity, Directory, Error, KV, KvPage, LayerId, PAGE, PackedKv, Position, QsaPending, QsaPrepared,
-    QsaPrior, QsaWeights, Rc, Result, Stage, State, TokenLayer, context, validate_half, validate_values,
+    QsaPrior, QsaWeights, Rc, Result, Stage, State, TokenLayer, validate_half, validate_values,
 };
 
 impl QsaPending {
@@ -39,7 +39,7 @@ impl QsaPending {
         }
         validate_values(index, 640)?;
         let pos = usize::try_from(prior.next_position()).map_err(|_| Error::Overflow)?;
-        if pos >= context() {
+        if pos as u64 >= prior.0.binding.bound_cells() {
             return Err(Error::InvalidPosition);
         }
         Ok(pos)

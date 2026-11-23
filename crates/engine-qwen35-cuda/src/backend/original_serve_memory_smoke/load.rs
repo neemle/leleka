@@ -90,6 +90,7 @@ fn start_governor(
     let governor = crate::memory_governor::startup(
         memory,
         &crate::memory_governor::StartArgs {
+            geometry: leleka_context::geometry::QsaGeometry::TRAINED,
             kv_resident: plan.resident,
             gpu_budget_bytes: (budget_gib as u64) << 30,
             kar_file_backed: Some(inherited.file_backed()),

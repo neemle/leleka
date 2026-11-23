@@ -63,9 +63,9 @@ mod tests {
         assert_eq!(validate_values(&[f32::NAN], 1), Err(Error::NonFinite));
         assert_eq!(validate_values(&[f32::INFINITY], 1), Err(Error::NonFinite));
         assert_eq!(validate_values(&[], Q), Err(Error::InvalidDimension));
-        assert_eq!(super::super::qsa_index::validate_ids(&[], 1), Err(Error::InvalidDimension));
-        assert_eq!(super::super::qsa_index::validate_ids(&[1, 0], 2), Err(Error::InvalidPosition));
-        assert_eq!(super::super::qsa_index::validate_ids(&[0, 0], 2), Err(Error::InvalidPosition));
+        assert_eq!(super::super::qsa_index::validate_ids(&[], 1, 262_144), Err(Error::InvalidDimension));
+        assert_eq!(super::super::qsa_index::validate_ids(&[1, 0], 2, 262_144), Err(Error::InvalidPosition));
+        assert_eq!(super::super::qsa_index::validate_ids(&[0, 0], 2, 262_144), Err(Error::InvalidPosition));
     }
 }
 

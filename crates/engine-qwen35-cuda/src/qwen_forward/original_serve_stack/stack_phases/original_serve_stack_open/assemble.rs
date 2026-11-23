@@ -35,7 +35,7 @@ pub(super) struct Assembly<'a, 'ctx> {
 pub(super) fn prepare(binding: &ModelBinding, config: &StackConfig) -> std::result::Result<Prepared, ServeFailure> {
     let max_cells = usize::try_from(binding.input_constants().bound_cells()).map_err(|_| failure(Error::Overflow))?;
     let policies = serve_policies(config, binding.input_constants().bound_cells())?;
-    let rope = RopeConstants::from_serving_context();
+    let rope = RopeConstants::from_serving_context(binding.serving());
     let blobs = ExpertBlobSizes::from_binding(binding).map_err(at("ExpertBlobSizes::from_binding"))?;
     let formats = expert_formats(binding).map_err(at("expert_formats"))?;
     let layout = prefill_layout_options(config.capacity, max_cells, &blobs);

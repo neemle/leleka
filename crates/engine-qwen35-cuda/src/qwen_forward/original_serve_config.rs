@@ -159,9 +159,8 @@ pub(in crate::qwen_forward) struct RopeConstants {
     pub(in crate::qwen_forward) magnitude: f32,
 }
 impl RopeConstants {
-    /// From the process-wide serving context (`configure_serving_context`, fixed before any CUDA user).
-    pub(in crate::qwen_forward) fn from_serving_context() -> Self {
-        let serving = leleka_cuda_driver::serving_context();
+    /// From the serving context the model is bound under.
+    pub(in crate::qwen_forward) fn from_serving_context(serving: &leleka_cuda_driver::ServingContext) -> Self {
         Self::from_parts(serving.rope.freq_base, serving.rope_args)
     }
     pub(in crate::qwen_forward) fn from_parts(

@@ -3,11 +3,12 @@
 
 use super::{
     Context, DenseWeightCache, DeviceBuffer, DriverError, Error, InputBindingError, ModelBinding, QsaMatrixKind,
-    QsaMatrixLayout, QsaMatrixRole, QsaWeights, Result, Stage, context, dispatch_projection,
+    QsaMatrixLayout, QsaMatrixRole, QsaWeights, Result, Stage, dispatch_projection,
 };
 
-pub(in super::super) fn validate_ids(ids: &[i32], n: u64) -> Result<()> {
-    if n == 0 || n > context() as u64 || ids.len() != usize::try_from(n).map_err(|_| Error::Overflow)?.min(2051) {
+/// The selected block ids for `n` positions of a serving context of `bound_cells`.
+pub(in super::super) fn validate_ids(ids: &[i32], n: u64, bound_cells: u64) -> Result<()> {
+    if n == 0 || n > bound_cells || ids.len() != usize::try_from(n).map_err(|_| Error::Overflow)?.min(2051) {
         return Err(Error::InvalidDimension);
     }
     let mut prev = -1;
