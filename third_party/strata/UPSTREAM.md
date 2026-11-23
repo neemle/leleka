@@ -52,7 +52,7 @@ The tree at `engine/strata/` was upstream `41cf05a0` plus 25 locally patched fil
 
 The full tree is in git history before the removal commit: `87e2633af` ("bring the Strata subtree to upstream 41cf05a0 (engine 0.1.50)
 with the local patches re-applied") is the last commit that changed `engine/strata/`, and `git show <removal commit>^:engine/strata`
-(or `git archive <removal commit>^ engine/strata`) restores it. The removal commit is REMOVAL_COMMIT.
+(or `git archive <removal commit>^ engine/strata`) restores it. The removal commit is `1a4d4a73` ("Remove the vendored Strata tree engine/strata and its provenance files (STRA-406)"); the tree is at `1a4d4a73^:engine/strata`.
 The local patches as a diff (old pin to old subtree, and new pin to new subtree) were `engine/upstream/local-patches-on-0.1.35.patch`
 and `engine/upstream/local-patches-on-0.1.50.patch`; they are in the same history. The upstream remote is
 `git remote add strata-upstream https://github.com/Niko1221/Strata.git`; the pin commit is fetched from there.
