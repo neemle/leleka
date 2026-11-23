@@ -273,6 +273,7 @@ use q6_k_shape::q6_k_shape;
 use q6_k_shape::vector_shape;
 mod context;
 mod context_gate_up_projection_admission;
+mod context_kv_resident;
 mod context_matvec_k_quant_projections;
 mod context_projection_kernel_slots;
 mod context_routed_gate_up_projection;

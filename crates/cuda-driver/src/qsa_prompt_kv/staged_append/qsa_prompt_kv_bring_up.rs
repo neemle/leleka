@@ -10,7 +10,7 @@ use super::{
 
 impl<'ctx> QsaPromptKv<'ctx> {
     pub(in super::super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
-        let slots = crate::serving_context::kv_resident_pages()?;
+        let slots = c.kv_resident_pages()?;
         admit(
             c,
             geometry().resident_bytes_with(slots, Resolver::map_bytes(slots)?).map_err(|_| Error::BudgetExceeded)?,
