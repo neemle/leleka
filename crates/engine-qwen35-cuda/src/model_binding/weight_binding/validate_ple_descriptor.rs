@@ -36,6 +36,7 @@ impl InputConstants {
             multipliers: [23703573157769, 20109073645365, 8052911324071],
             eos: 248044,
             context_length: 262144,
+            serving_cells: 262144,
         }
     }
 }
@@ -68,6 +69,6 @@ pub(super) fn bind_layer(artifact: &Qwen4ExpArtifact, index: u32, interval: u32)
 #[cfg(test)]
 impl BindingIdentity {
     pub(crate) fn test_identity() -> Self {
-        Self(Rc::new(()))
+        Self::new(262_144)
     }
 }

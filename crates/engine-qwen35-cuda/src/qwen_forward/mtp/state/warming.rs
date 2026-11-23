@@ -34,7 +34,7 @@ impl MtpKvPrefill {
         original: &MtpSession,
         tokens: &[TokenId],
     ) -> Result<Self> {
-        Self::admit_tokens(tokens)?;
+        Self::admit_tokens(tokens, binding.input_constants().bound_cells())?;
         binding.mtp_weights().map_err(mtp::binding_error)?.validate_binding(binding).map_err(mtp::binding_error)?;
         let anchor = target.target_origin()?;
         anchor.validate(target)?;
@@ -46,8 +46,8 @@ impl MtpKvPrefill {
         owner.validate_original(binding, original, target)?;
         Ok(owner)
     }
-    fn admit_tokens(tokens: &[TokenId]) -> Result<()> {
-        if tokens.len() < 2 || tokens.len() as u64 > crate::qwen_forward::contract::serving_cells() {
+    fn admit_tokens(tokens: &[TokenId], serving_cells: u64) -> Result<()> {
+        if tokens.len() < 2 || tokens.len() as u64 > serving_cells {
             return Err(Error::InvalidDimension);
         }
         let vocab = Dimension::new(248320)?;

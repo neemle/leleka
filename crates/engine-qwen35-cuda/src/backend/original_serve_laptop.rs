@@ -146,7 +146,7 @@ fn load_experts(binding: &mut ModelBinding, start: std::time::Instant) {
 }
 
 /// Experimental: a process geometry of N cells instead of the trained 262144 (the Original sizes its KV by
-/// --max-context). Unscaled RoPE; must precede the first CUDA context user.
+/// --max-context). Unscaled RoPE; must precede the model binding (which carries it) and the first CUDA context user.
 fn configure_cells() {
     if let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") {
         let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
@@ -266,8 +266,8 @@ fn close_context(context: Rc<leleka_cuda_driver::Context<'_>>) {
 fn original_serve_laptop_bench() {
     assert!(env::var("LELEKA_LAPTOP_BENCH").is_ok_and(|v| v == "yes"), "explicit laptop bench opt-in required");
     let start = std::time::Instant::now();
-    let loaded = bind_laptop(start);
     configure_cells();
+    let loaded = bind_laptop(start);
     let budget_gib = number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 15);
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");

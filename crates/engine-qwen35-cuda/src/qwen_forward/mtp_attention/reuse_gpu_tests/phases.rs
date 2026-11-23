@@ -23,7 +23,7 @@ pub(super) struct Tiny {
 impl Tiny {
     pub(super) fn new() -> Self {
         let (keys, values) = half_kv(1, false);
-        Self { query: vec![0.125; Q], gate: vec![0.25; Q], keys, values, shape: geometry(0).unwrap() }
+        Self { query: vec![0.125; Q], gate: vec![0.25; Q], keys, values, shape: geometry(0, 262_144).unwrap() }
     }
     /// The one-cell key and value window.
     fn window(&self) -> KvWindow<'_> {
@@ -47,7 +47,7 @@ fn pair_inputs(zero: bool) -> (Vec<f32>, Vec<f32>) {
 impl<'c> Env<'c> {
     fn pair_case(&self, matrix: &DeviceBuffer<'_>, position: u32, zero: bool) {
         let context = self.context;
-        let shape = geometry(u64::from(position)).unwrap();
+        let shape = geometry(u64::from(position), 262_144).unwrap();
         let (query, gate) = pair_inputs(zero);
         let (query_bits, gate_bits) = (bits(&query), bits(&gate));
         let (keys, values) = half_kv(shape.width, zero);

@@ -16,10 +16,10 @@ pub(super) struct MtpContinuation {
     /// Exactly target-committed IDs, never a speculative or merely emitted ID.
     pub(super) tokens: Vec<u32>,
 }
-pub(super) fn append_compatible(committed: &[u32], incoming: &[u32]) -> bool {
+pub(super) fn append_compatible(serving_cells: u64, committed: &[u32], incoming: &[u32]) -> bool {
     !committed.is_empty()
-        && committed.len() as u64 <= crate::qwen_forward::contract::serving_cells()
-        && incoming.len() as u64 <= crate::qwen_forward::contract::serving_cells()
+        && committed.len() as u64 <= serving_cells
+        && incoming.len() as u64 <= serving_cells
         && incoming.starts_with(committed)
 }
 

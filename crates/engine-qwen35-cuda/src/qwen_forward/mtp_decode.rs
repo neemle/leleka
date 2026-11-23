@@ -60,12 +60,12 @@ mod tests {
 
     #[test]
     fn window_never_exceeds_remaining_or_last_target_position() {
-        assert_eq!(window_limit(0, 4, 9), Ok(4));
-        assert_eq!(window_limit(0, 4, 2), Ok(2));
-        assert_eq!(window_limit(262140, 4, 9), Ok(3));
-        assert_eq!(window_limit(262142, 4, 9), Ok(1));
-        assert_eq!(window_limit(262143, 4, 9), Err(Error::InvalidPosition));
-        assert_eq!(window_limit(u64::MAX, 4, 9), Err(Error::Overflow));
+        assert_eq!(window_limit(0, 4, 9, 262_144), Ok(4));
+        assert_eq!(window_limit(0, 4, 2, 262_144), Ok(2));
+        assert_eq!(window_limit(262140, 4, 9, 262_144), Ok(3));
+        assert_eq!(window_limit(262142, 4, 9, 262_144), Ok(1));
+        assert_eq!(window_limit(262143, 4, 9, 262_144), Err(Error::InvalidPosition));
+        assert_eq!(window_limit(u64::MAX, 4, 9, 262_144), Err(Error::Overflow));
     }
 }
 
@@ -92,7 +92,7 @@ mod draft_bound_tests {
         for position in [0, 262140, 262142] {
             for depth in 1..=4 {
                 for remaining in 1..=6 {
-                    let limit = window_limit(position, depth, remaining).unwrap();
+                    let limit = window_limit(position, depth, remaining, 262_144).unwrap();
                     assert_capacity_cases(&predictions, limit);
                 }
             }

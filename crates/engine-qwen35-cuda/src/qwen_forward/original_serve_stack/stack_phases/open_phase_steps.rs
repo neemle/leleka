@@ -39,7 +39,7 @@ pub(super) fn check_open<'ctx>(
     config: &StackConfig,
 ) -> std::result::Result<(), ServeFailure> {
     crate::bringup_trace!("DBG[{:.0}s] OriginalServeStack::open begin", dbg_el());
-    config.validate().map_err(at("config.validate"))?;
+    config.validate(binding.input_constants().bound_cells()).map_err(at("config.validate"))?;
     // generate.cpp: qsa_set_kv_resident before any QSA state exists (every streamed owner sizes from it)
     leleka_cuda_driver::configure_kv_resident(config.kv_resident).map_err(|_| ServeFailure {
         error: Error::InvalidDimension,

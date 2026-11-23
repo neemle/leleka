@@ -11,8 +11,8 @@ impl VerifiedTargetPrefix {
 
 // Existing admission already charges one rolling state. Journal references
 // retain T-1 additional genuine states, PLE histories and QSA pointer vectors.
-pub(super) fn verification_extra_charge(tokens: usize, end: u64) -> Result<usize> {
-    if !(1..=4).contains(&tokens) || end > crate::qwen_forward::contract::serving_cells() {
+pub(super) fn verification_extra_charge(tokens: usize, end: u64, serving_cells: u64) -> Result<usize> {
+    if !(1..=4).contains(&tokens) || end > serving_cells {
         return Err(Error::InvalidDimension);
     }
     let extra = tokens - 1;

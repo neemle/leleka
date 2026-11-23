@@ -25,9 +25,9 @@ pub(super) fn needed_draft_predictions(capacity: usize, limit: usize) -> Result<
     capacity.min(limit).checked_sub(1).ok_or(Error::Overflow)
 }
 
-pub(super) fn window_limit(position: u64, depth: usize, remaining: usize) -> Result<usize> {
+pub(super) fn window_limit(position: u64, depth: usize, remaining: usize, serving_cells: u64) -> Result<usize> {
     let next = position.checked_add(1).ok_or(Error::Overflow)?;
-    let available = crate::qwen_forward::contract::serving_cells().checked_sub(next).ok_or(Error::InvalidPosition)?;
+    let available = serving_cells.checked_sub(next).ok_or(Error::InvalidPosition)?;
     let limit = depth.min(remaining).min(usize::try_from(available).map_err(|_| Error::Overflow)?);
     if limit == 0 { Err(Error::InvalidPosition) } else { Ok(limit) }
 }

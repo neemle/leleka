@@ -15,7 +15,7 @@ impl DenseKv {
             || !Rc::ptr_eq(&self.owner, &frame.epoch)
             || frame.generation != frame.epoch.get()
             || frame.position.get() != self.next_position
-            || self.next_position >= crate::qwen_forward::contract::serving_cells()
+            || self.next_position >= self.binding.bound_cells()
         {
             return Err(Error::IdentityMismatch);
         }

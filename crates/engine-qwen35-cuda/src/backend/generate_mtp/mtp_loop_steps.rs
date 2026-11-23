@@ -20,7 +20,7 @@ pub(super) fn begin_decoder<C: Clock>(
 ) -> Result<Resumed, GenerationFailure> {
     Ok(match resume {
         Some(old) => {
-            if !append_compatible(&old.tokens, prompt) {
+            if !append_compatible(run.binding.input_constants().bound_cells(), &old.tokens, prompt) {
                 return Err(invalid("resident MTP prefix mismatch").into());
             }
             old.decoder

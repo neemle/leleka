@@ -14,17 +14,17 @@ fn mtp_attention_new_causal_geometry_and_budget_boundaries() {
         (32768, 32768, 33554432, 12681472),
         (262143, 32768, 33554432, 12681472),
     ] {
-        let g = geometry(position).unwrap();
+        let g = geometry(position, 262_144).unwrap();
         assert_eq!((g.width, g.half_bytes, g.scratch), (width, half_bytes, scratch));
         assert_eq!(g.device_bytes, 2 * half_bytes + scratch + 49152 + 2097152);
     }
-    for position in [crate::qwen_forward::contract::serving_cells(), u32::MAX as u64, u64::MAX] {
-        assert!(matches!(geometry(position), Err(Error::InvalidPosition)));
+    for position in [262_144, u32::MAX as u64, u64::MAX] {
+        assert!(matches!(geometry(position, 262_144), Err(Error::InvalidPosition)));
     }
 }
 #[test]
 fn mtp_attention_new_window_shape_halfdomains_and_caller_preservation() {
-    let g = geometry(0).unwrap();
+    let g = geometry(0, 262_144).unwrap();
     let mut keys = vec![0u8; 1024];
     let mut values = vec![0u8; 1024];
     for (i, word) in [0x0001u16, 0x8000, 0x0400, 0x7bff].into_iter().enumerate() {

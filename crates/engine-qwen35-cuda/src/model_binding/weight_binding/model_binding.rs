@@ -24,12 +24,13 @@ impl ModelBinding {
         validate_ple_descriptor(&artifact)?;
         let layers = bind_layers(&artifact)?;
         let (expert_count, expert_used_count) = bind_expert_counts(&artifact)?;
+        let identity = BindingIdentity::new(constants.bound_cells());
         Ok(Self {
             artifact: RefCell::new(artifact),
             constants,
             embedding_kind,
             embedding_bytes,
-            identity: BindingIdentity(Rc::new(())),
+            identity,
             layers,
             expert_count,
             expert_used_count,

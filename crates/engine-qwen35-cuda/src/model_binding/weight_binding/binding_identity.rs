@@ -3,7 +3,7 @@
 //! the artifact (PLE head offsets and vocabularies, EOS, context length) with their validation.
 
 use super::{
-    BindingIdentity, BoundLayer, BoundLayerKind, InputBindingError, InputConstants, InputResult, PLE_ROWS,
+    BindingIdentity, BindingSeal, BoundLayer, BoundLayerKind, InputBindingError, InputConstants, InputResult, PLE_ROWS,
     Qwen4ExpArtifact, Rc, fmt,
 };
 
@@ -14,8 +14,15 @@ impl fmt::Display for InputBindingError {
 }
 impl std::error::Error for InputBindingError {}
 impl BindingIdentity {
+    pub(super) fn new(serving_cells: u64) -> Self {
+        Self(Rc::new(BindingSeal { serving_cells }))
+    }
     pub(crate) fn matches(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
+    }
+    /// The serving context in cells (the bound of every `Position`) the model was bound under.
+    pub(crate) fn bound_cells(&self) -> u64 {
+        self.0.serving_cells
     }
 }
 impl BoundLayer {
@@ -38,6 +45,8 @@ impl InputConstants {
             multipliers: t.ple_layer_multipliers().try_into().map_err(|_| InputBindingError::Metadata)?,
             eos: t.ple_eos_token_id(),
             context_length: t.context_length(),
+            serving_cells: u32::try_from(crate::qwen_forward::contract::serving_cells())
+                .map_err(|_| InputBindingError::Metadata)?,
         };
         constants.validate()?;
         Ok(constants)
@@ -68,7 +77,11 @@ impl InputConstants {
     /// The serving context in cells (the bound of every `Position`): 262144 unless the process configured a
     /// larger one. NOT the artifact's metadata value; that is [`Self::trained_context`].
     pub(crate) fn context_length(&self) -> u32 {
-        crate::qwen_forward::contract::serving_cells() as u32
+        self.serving_cells
+    }
+    /// The same bound as `u64`, the width of a sequence position.
+    pub(crate) fn bound_cells(&self) -> u64 {
+        u64::from(self.serving_cells)
     }
     /// The context the artifact was trained over (`context_length` metadata), validated to be 262144.
     #[allow(dead_code)]

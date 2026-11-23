@@ -180,11 +180,11 @@ fn prompt_origin(
     }
     Ok(origin)
 }
-/// The end position of the prompt, which must stay below the model context and the served cells.
+/// The end position of the prompt, which must stay below the served cells (the model context of the binding).
 fn prompt_end(session: &QwenSession<'_>, binding: &ModelBinding, count: usize) -> Result<(u64, Dimension)> {
     let end = session.next_position.checked_add(count as u64).ok_or(Error::Overflow)?;
     let context_bound = Dimension::new(u64::from(binding.input_constants().context_length()))?;
-    if end >= u64::from(context_bound.get()) || end >= crate::qwen_forward::contract::serving_cells() {
+    if end >= u64::from(context_bound.get()) {
         return Err(Error::InvalidPosition);
     }
     Ok((end, context_bound))
@@ -207,7 +207,12 @@ fn admit_prompt_host(
     (end, host_remaining, windowed): (u64, usize, bool),
 ) -> Result<()> {
     check_vocab(tokens, known_next)?;
-    let charge = if windowed { host_charge_bounded(tokens.len(), end, 256)? } else { host_charge(tokens.len(), end)? };
+    let cells = session.binding.bound_cells();
+    let charge = if windowed {
+        host_charge_bounded(tokens.len(), end, 256, cells)?
+    } else {
+        host_charge(tokens.len(), end, cells)?
+    };
     if charge > host_remaining {
         return Err(Error::InputAllocation);
     }

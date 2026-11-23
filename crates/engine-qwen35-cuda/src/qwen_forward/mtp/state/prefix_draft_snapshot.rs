@@ -65,7 +65,7 @@ impl MtpSession {
             || !Rc::ptr_eq(&self.kv.owner, &self.epoch)
             || self.kv.next_position != self.next_position
             || self.next_position == 0
-            || self.next_position > crate::qwen_forward::contract::serving_cells()
+            || self.next_position > binding.input_constants().bound_cells()
             || self.target_owner.as_ref().is_none_or(|old| !old.same_session(&current.origin))
         {
             return Err(Error::IdentityMismatch);

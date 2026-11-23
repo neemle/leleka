@@ -67,7 +67,7 @@ fn scalar_start(
     if Some(first) == spec.eos {
         return Ok(Err(true));
     }
-    let limit = window_limit(source_position, spec.depth, spec.remaining)?;
+    let limit = window_limit(source_position, spec.depth, spec.remaining, binding.input_constants().bound_cells())?;
     Ok(Ok((first, source_position, limit)))
 }
 
