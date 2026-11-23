@@ -3,7 +3,8 @@
 //!
 //! Threads: the engine's owner thread calls [`Governor::admit`], [`Governor::directive`] and the `note_*` methods
 //! (cheap, lock-light); one sampler thread ([`Governor::spawn_sampler`]) reads the host every `sample_interval`,
-//! updates the level and publishes the report; status queries read the published text from [`published_report`].
+//! updates the level and publishes the report; status queries read the published text from
+//! [`Governor::published_report`].
 
 use crate::census::Census;
 use crate::host::{HostFacts, ProcSource};
@@ -20,7 +21,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const NONE: u64 = u64::MAX;
@@ -142,6 +143,15 @@ impl TrimStats {
     }
 }
 
+/// What the governor keeps to tell about itself: the census of live mappings and pinned regions (filled by the
+/// loaders and the stack's owners) and the last report [`Governor::publish`] rendered (JSON text, for the status
+/// surface).
+#[derive(Default)]
+struct Reports {
+    inventory: Inventory,
+    published: Mutex<Option<String>>,
+}
+
 struct Inner {
     cfg: GovernorConfig,
     src: Arc<dyn MemoryPressure>,
@@ -163,6 +173,7 @@ struct Inner {
     transitions: Mutex<VecDeque<TransitionRecord>>,
     counters: Counters,
     ledger: Ledger,
+    reports: Reports,
     vram: Mutex<Option<crate::plan::VramPlan>>,
     /// (predicted available after the fixed footprint, available measured after the stack opened)
     post_load: Mutex<Option<(u64, u64)>>,
@@ -179,9 +190,6 @@ pub struct Governor {
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     pages: Option<crate::lock::SharedPageLocking>,
 }
-
-static GLOBAL: OnceLock<Governor> = OnceLock::new();
-static PUBLISHED: Mutex<Option<String>> = Mutex::new(None);
 
 /// Stops the sampler thread when dropped.
 pub struct SamplerGuard {
