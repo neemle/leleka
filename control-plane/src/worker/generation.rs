@@ -5,6 +5,7 @@ use std::{ops::ControlFlow, pin::Pin};
 use leleka_serving_policy::{reasoning::BudgetTracker, watchdog};
 use tokio::time::Sleep;
 
+use crate::{adapters::SystemClock, ports::Clock};
 use super::{
     AsyncWriteExt, BufReader, ChildStdin, Done, Duration, Event, Generate, GenerationCommand, RwLock, STALL_PREFIX,
     STOP_DRAIN_TIMEOUT, WorkerStatus, combine_done, deliver, finish, send_failure, wire,
@@ -35,7 +36,7 @@ async fn request_stop(pipe: &mut ChildStdin, deadline: Pin<&mut Sleep>) -> Resul
 
 /// Restart the 20 second clock a STOP has to be answered within.
 pub(super) fn arm_stop_deadline(deadline: Pin<&mut Sleep>) {
-    deadline.reset(tokio::time::Instant::now() + STOP_DRAIN_TIMEOUT);
+    deadline.reset(SystemClock.now() + STOP_DRAIN_TIMEOUT);
 }
 
 /// The stall watchdog seen from outside: one poll a second over the engine's lines.

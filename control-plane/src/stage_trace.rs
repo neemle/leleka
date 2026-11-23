@@ -6,6 +6,8 @@
 //! a per-stage accumulator that [`drain`] hands out (the replay harness `examples/cp_replay.rs` reads it after each
 //! request), and with `STRATA_STAGE_TRACE=log` each span also writes one `stage <name> <ms> t_unix_ms=<end>` line to
 //! stderr. Spans never carry request content, only names and durations.
+use crate::env_settings::StageTrace;
+use leleka_obs::time::{Clock, SystemClock};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -25,10 +27,10 @@ static MODE: AtomicU8 = AtomicU8::new(UNSET);
 fn mode() -> u8 {
     match MODE.load(Ordering::Relaxed) {
         UNSET => {
-            let value = match std::env::var("STRATA_STAGE_TRACE").as_deref() {
-                Ok("1") => ON,
-                Ok("log") => LOG,
-                _ => OFF,
+            let value = match crate::env_settings::stage_trace() {
+                StageTrace::Spans => ON,
+                StageTrace::SpansAndLog => LOG,
+                StageTrace::Off => OFF,
             };
             MODE.store(value, Ordering::Relaxed);
             value
@@ -99,7 +101,7 @@ impl Drop for Span {
 
 pub fn span(name: &'static str) -> Span {
     Span {
-        started: (mode() >= ON).then(|| (name, Instant::now())),
+        started: (mode() >= ON).then(|| (name, SystemClock.now())),
     }
 }
 

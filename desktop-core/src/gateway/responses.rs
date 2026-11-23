@@ -4,6 +4,7 @@
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
+use crate::clock::{Clock, RuntimeClock};
 use super::{
     AdmissionError, Body, Bytes, Config, Duration, Gateway, HashSet, HeaderMap, InFlight, IntoResponse, Response,
     State, StatusCode, StreamExt, Terminal, Value, error, required_caps,
@@ -35,7 +36,7 @@ async fn forward(g: Gateway, body: Bytes) -> Result<Response, Response> {
     v["model"] = Value::String(d.model.clone());
     let streaming = v.get("stream") == Some(&Value::Bool(true));
     let deadline =
-        tokio::time::Instant::now() + Duration::from_millis(g.0.config.request_timeout_ms);
+        RuntimeClock.now() + Duration::from_millis(g.0.config.request_timeout_ms);
     let response = send_upstream(&g, worker, &v, deadline).await?;
     let code = response.status();
     let is_sse = stream_kind(&response, code, streaming)?;

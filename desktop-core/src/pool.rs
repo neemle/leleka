@@ -1,4 +1,5 @@
 //! In-memory admission only: a lease covers the entire upstream request/stream.
+use crate::clock::{Clock, RuntimeClock};
 use serde::Serialize;
 use std::{
     collections::{HashMap, VecDeque},
@@ -135,7 +136,7 @@ impl Pool {
         eligible: Vec<usize>,
         wait: Duration,
     ) -> Result<Lease, AdmissionError> {
-        let deadline = Instant::now()
+        let deadline = RuntimeClock.now()
             .checked_add(wait)
             .ok_or(AdmissionError::Invalid)?;
         let (tx, rx) = oneshot::channel();
@@ -195,7 +196,7 @@ impl State {
         let mut i = 0;
         while i < self.pending.len() {
             let p = &self.pending[i];
-            if p.tx.is_closed() || p.deadline <= Instant::now() {
+            if p.tx.is_closed() || p.deadline <= RuntimeClock.now() {
                 let p = self.pending.remove(i).unwrap();
                 let _ = p.tx.send(Err(AdmissionError::Expired));
                 continue;

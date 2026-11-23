@@ -78,13 +78,6 @@ pub fn class_of_status(status: u16) -> &'static str {
     }
 }
 
-/// The serving profile named by `LELEKA_PROFILE`, when it is set and not empty.
-fn profile_from_env() -> Option<String> {
-    std::env::var("LELEKA_PROFILE")
-        .ok()
-        .filter(|p| !p.is_empty())
-}
-
 /// Who a request is: its id, the endpoint it asked for, its session tag and the model it was sent to.
 pub struct ReqIdentity {
     pub id: String,
@@ -106,7 +99,7 @@ impl ReqCtx {
                 endpoint: identity.endpoint,
                 stream: None,
                 model: identity.model,
-                profile: profile_from_env(),
+                profile: crate::env_settings::serving_profile(),
                 admitted: clock.now(),
                 engine_start: None,
                 first_token: None,

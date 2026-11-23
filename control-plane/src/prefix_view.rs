@@ -6,6 +6,7 @@
 //! shows it as `prefix_cache`, and `POST /v1/prefix_match` answers "how much of this prompt do you hold" from it. The
 //! answer is a hint about a snapshot, never a promise: the engine may have evicted a head since.
 
+use leleka_obs::time::{AnyClock, Clock};
 use std::{collections::HashMap, sync::RwLock, time::Instant};
 
 use serde_json::{Value, json};
@@ -16,6 +17,7 @@ pub const MAX_HASHES: usize = 16_384;
 #[derive(Default)]
 pub struct PrefixView {
     latest: RwLock<Option<(Value, Instant)>>,
+    clock: AnyClock,
 }
 
 /// Why a query was refused.
@@ -68,7 +70,7 @@ impl PrefixView {
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
             .filter(Value::is_object);
         if let Ok(mut latest) = self.latest.write() {
-            *latest = value.map(|value| (value, Instant::now()));
+            *latest = value.map(|value| (value, self.clock.now()));
         }
     }
 
@@ -80,7 +82,7 @@ impl PrefixView {
         match latest.as_ref() {
             Some((value, at)) => {
                 let mut value = value.clone();
-                value["age_ms"] = json!(at.elapsed().as_millis() as u64);
+                value["age_ms"] = json!(self.clock.since(*at).as_millis() as u64);
                 value
             }
             None => Value::Null,
@@ -117,7 +119,7 @@ impl PrefixView {
             "block_tokens": summary["block_tokens"],
             "cached_tokens": cached,
             "truncated": summary["truncated"],
-            "age_ms": at.elapsed().as_millis() as u64,
+            "age_ms": self.clock.since(*at).as_millis() as u64,
         }))
     }
 }

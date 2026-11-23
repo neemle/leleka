@@ -1,6 +1,7 @@
 //! The loop of one generation: what wakes the worker (the engine's events, the deadlines, the client going away,
 //! the shutdown) and what each wake-up does, ending with the terminal event for the HTTP layer.
 
+use crate::{adapters::SystemClock, ports::Clock};
 use super::{
     BackendWorkerConfig, Cancel, Conclusion, Duration, Engine, Event, GenerationCommand, Instant, RwLock,
     STOP_LITERALS, Served, WorkerStatus, api, conclude, deliver, fail_command, mpsc, text_tokens, trigger_cancel,
@@ -141,7 +142,7 @@ impl<'a> Run<'a> {
             cancel: None,
             first_delta: None,
             delivered: 0,
-            last_progress: Instant::now(),
+            last_progress: SystemClock.now(),
             deadline: ctx
                 .config
                 .generation_timeout
@@ -213,7 +214,7 @@ impl<'a> Run<'a> {
 
     async fn begin_cancel(&mut self, cause: Cancel) {
         self.cancel = Some(cause);
-        self.drain_deadline = Some(Instant::now() + self.ctx.config.cancel_drain_timeout);
+        self.drain_deadline = Some(SystemClock.now() + self.ctx.config.cancel_drain_timeout);
         trigger_cancel(self.ctx.engine, &self.id).await;
     }
 
@@ -230,7 +231,7 @@ impl<'a> Run<'a> {
     }
 
     async fn on_item(&mut self, item: Item) -> Option<Served> {
-        self.last_progress = Instant::now();
+        self.last_progress = SystemClock.now();
         match item {
             Some(Ok(event)) => self.on_event(event).await,
             Some(Err(api::StreamError::MissingTerminal)) | None => {

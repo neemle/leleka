@@ -4,6 +4,7 @@
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
+use crate::clock::{Clock, RuntimeClock};
 use super::{
     Body, Bytes, Duration, HeaderMap, IntoResponse, Json, Registry, Response, RuntimeClient, RuntimeGeneration, State,
     StatusCode, Trace, Value, error, json, proto, render, tool_responses,
@@ -146,7 +147,7 @@ pub(super) async fn accepted(
     client: &mut RuntimeClient,
     request: proto::GenerateRequest,
 ) -> Result<RuntimeGeneration, tonic::Status> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let deadline = RuntimeClock.now() + Duration::from_secs(2);
     for attempt in 0..3 {
         let result = tokio::time::timeout_at(deadline, client.generate(request.clone()))
             .await
