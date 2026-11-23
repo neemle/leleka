@@ -3,8 +3,8 @@
 
 use super::{
     BindingError, BindingIdentity, BoundLayer, EMBEDDING_VALUES, GlobalRole, InputBindingError, InputConstants,
-    InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, Rc, RefCell, TensorRole,
-    VOCABULARY, bind_layers, decode, mtp, validate_ple_descriptor,
+    InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, RefCell, TensorRole, VOCABULARY,
+    bind_layers, decode, mtp, validate_ple_descriptor,
 };
 use leleka_model_format::verify_stamp::VerifyPolicy;
 
