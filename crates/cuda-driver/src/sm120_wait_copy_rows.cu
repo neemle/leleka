@@ -1,7 +1,7 @@
 // verify window, FFN phase (docs/experiments/ffn-phase-loss-design.md, D3): LELEKA_SM120_WAIT_M_ROWS.
 //
 // The wait on flag M (the CPU leg's rows are in the mapped buffer) folded into the copy of those rows: upstream's
-// `copy_rows_from_mapped_after` (engine/strata/src/kernels/cuda/elementwise.cu 240-262, verify.cpp 2189), one kernel
+// `copy_rows_from_mapped_after` (Strata 41cf05a0, src/kernels/cuda/elementwise.cu 240-262, verify.cpp 2189), one kernel
 // node fewer a layer. It replaces the pair
 //     verify_wait_flag_ge_kernel (original_verify.cu: 1 block of 1 thread, `while (*flag < v) nanosleep(100);
 //                                 __threadfence_system();`)

@@ -1,5 +1,5 @@
 // claude/ffn-down-sub16, switch DOWN_SUB16 (D1 of docs/experiments/ffn-phase-loss-design.md; upstream's default down kernel on a compute capability 12.0 card,
-// engine/strata/src/kernels/cuda/iq_kernels.cu `native_down_multi_kernel<TD, SUB_DOWN = true>`, the `hb == 20` branches).
+// Strata 41cf05a0, src/kernels/cuda/iq_kernels.cu `native_down_multi_kernel<TD, SUB_DOWN = true>`, the `hb == 20` branches).
 //
 // The window's grouped routed-expert down projection (`window_moe_down_<T>`: one 32-lane warp per output row, 8 rows a block, grid.y = one block row per
 // possible group) is replaced for the two down formats the target uses, IQ4_NL (20) and Q2_0 (42), at n_ff 640 by upstream's sub-warp rows:
@@ -15,7 +15,7 @@
 // probe tools/decode-sm120/sm120_probe.cpp `down` compares every output float of this kernel with `window_moe_down_<T>` byte for byte). The store is
 // `s * sd` with sd = 1.0f (tail_off 0: no NVFP4 tail), which is exact.
 //
-// Source: engine/strata/src/kernels/cuda/iq_kernels.cu at the pinned upstream (docs/upstream.md), textually included (sm120_iq_prefix.cuh, see
+// Source: Strata 41cf05a0, src/kernels/cuda/iq_kernels.cu at the pinned upstream (third_party/strata/UPSTREAM.md), textually included (sm120_iq_prefix.cuh, see
 // sm120_gu_swiglu.cu): the traits, the two row dots and GRP_NC are upstream's. A `__global__` template cannot be called from another kernel, so the
 // body is repeated below as a `__device__` template, and one extern "C" kernel per down format wraps it. Only n_ff == 640 (hb == 20) is covered; the
 // planner keeps `window_moe_down_<T>` for any other layer.

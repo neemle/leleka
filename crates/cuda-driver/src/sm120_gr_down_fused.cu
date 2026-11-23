@@ -22,7 +22,7 @@
 // same text gives the same PTX shape (checked by a unit test that looks for the FMA chain of the sum of squares in the sealed PTX).
 //
 // Compile: nvcc -ptx -O3 -arch=sm_120 -std=c++17 --fmad=true --ftz=false (the recipe of chain_window.cu). Self-contained: the 112-byte FusedGrArgs
-// layout the sealed chain kernels use is repeated here (the header in engine/strata/include has later fields and is 168 bytes).
+// layout the sealed chain kernels use is repeated here (the header in Strata 41cf05a0 include/ has later fields and is 168 bytes).
 #include <cuda_runtime.h>
 #include <stdint.h>
 #include <stddef.h>

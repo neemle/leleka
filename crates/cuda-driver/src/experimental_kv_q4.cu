@@ -3,7 +3,7 @@
 // 256-point Walsh-Hadamard transform they rely on. Off by default; the driver refuses to open this program
 // without an explicit ExperimentalOptIn for a mode that needs it (experimental.rs).
 //
-// LITERAL PORT of engine/strata/src/kernels/cuda/kv_q4.cu (Original, PR #21). Every kernel BODY below is
+// LITERAL PORT of Strata 41cf05a0, src/kernels/cuda/kv_q4.cu (Original, PR #21). Every kernel BODY below is
 // byte-identical to the Original's (experimental_kv.rs::literal_bodies_match_the_original compares them).
 // The only edits:
 //   1. each `__global__` kernel became a `__device__ ..._body` function with the same parameters, called by

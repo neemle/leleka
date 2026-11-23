@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "purpose": "Assets Root must seal for the literal Verifier window recorder (OriginalVerifyWindowOps). Everything not listed under new_sources is an already sealed asset that the window producers merely bind (SHA-256 pinned in the AssetSpec constants of crates/cuda-driver/src/original_verify_window_*.rs).",
-  "toolkit": "deploy/cuda-toolkit.lock.json (CUDA 13.0.88), built through scripts/build-original-verify-ptx.sh",
+  "toolkit": "deploy/cuda-toolkit.lock.json (CUDA 13.0.88), built with the precise nvcc flags (--fmad=true --ftz=false)",
   "new_sources": [
     {
       "source": "crates/cuda-driver/src/original_verify_window_moe_experts.cu",
@@ -13,8 +13,8 @@
         "-arch=sm_120",
         "--fmad=true",
         "--ftz=false",
-        "-Iengine/strata/include",
-        "-Iengine/strata/third_party/ggml",
+        "-Istrata-41cf05a0/include",
+        "-Istrata-41cf05a0/third_party/ggml",
         "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
         "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-include",
         "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -37,7 +37,7 @@
         "window_moe_down_7",
         "window_moe_down_8"
       ],
-      "derived_from": "engine/strata/src/kernels/cuda/iq_kernels.cu (native_gu_kernel, native_gu_multi_kernel, native_down_kernel, native_down_multi_kernel via native_expert_grouped / launch_gu / launch_down; textually includes crates/cuda-driver/src/mtp_original_full_head_iq.cu, the sealed copy of iq_kernels.cu; engine/strata/CMakeLists.txt gives iq_kernels.cu no per-source COMPILE_OPTIONS)",
+      "derived_from": "Strata 41cf05a0, src/kernels/cuda/iq_kernels.cu (native_gu_kernel, native_gu_multi_kernel, native_down_kernel, native_down_multi_kernel via native_expert_grouped / launch_gu / launch_down; textually includes crates/cuda-driver/src/mtp_original_full_head_iq.cu, the sealed copy of iq_kernels.cu; Strata 41cf05a0, CMakeLists.txt gives iq_kernels.cu no per-source COMPILE_OPTIONS)",
       "notes": "NEW source: no sealed PTX instantiates the grouped gate/up and down templates for the target's formats. The rest of native_expert_grouped (swiglu_entries_kernel, quantize_q8_1_kernel) is sealed in mtp_original_full_head_iq.ptx under mangled names. The PTX will also carry the unused head_* / dequant entries of the included file. Update EXPERTS.sha in original_verify_window_moe.rs after sealing; the build script's required-exports check should list the exports above.",
       "install": "Compile, append exactly ONE terminal NUL byte (like the other sealed MTP assets), write over the placeholder .ptx, then replace the all-zero `sha` of the matching AssetSpec by sha256 of the bytes BEFORE the NUL."
     },
@@ -51,8 +51,8 @@
         "-arch=sm_120",
         "--fmad=true",
         "--use_fast_math",
-        "-Iengine/strata/include",
-        "-Iengine/strata/third_party/ggml",
+        "-Istrata-41cf05a0/include",
+        "-Istrata-41cf05a0/third_party/ggml",
         "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
         "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-include",
         "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -60,8 +60,8 @@
       "exports": [
         "verify_window_qsa_gate"
       ],
-      "derived_from": "engine/strata/src/kernels/cuda/native_qsa.cu (kernel `gate`; CMakeLists.txt compiles native_qsa.cu with --use_fast_math)",
-      "nvcc_note": "--use_fast_math (as engine/strata/CMakeLists.txt compiles native_qsa.cu) implies --ftz=true --prec-div=false --prec-sqrt=false --fmad=true; --ftz=false is deliberately NOT passed.",
+      "derived_from": "Strata 41cf05a0, src/kernels/cuda/native_qsa.cu (kernel `gate`; CMakeLists.txt compiles native_qsa.cu with --use_fast_math)",
+      "nvcc_note": "--use_fast_math (as Strata 41cf05a0, CMakeLists.txt compiles native_qsa.cu) implies --ftz=true --prec-div=false --prec-sqrt=false --fmad=true; --ftz=false is deliberately NOT passed.",
       "install": "Compile, append exactly ONE terminal NUL byte (like the other sealed MTP assets), write over the placeholder .ptx, then replace the all-zero `sha` of the matching AssetSpec by sha256 of the bytes BEFORE the NUL."
     }
   ],
@@ -160,7 +160,7 @@
       "native_qsa_indexer",
       "native_qsa_score"
     ],
-    "note": "engine/strata/CMakeLists.txt compiles these Original sources with --use_fast_math. The sealed Rust copies below were built with the precise flags of scripts/build-original-verify-ptx.sh (--fmad=true --ftz=false). Some copies reproduce the fast-math operations with explicit intrinsics in the .cu (e.g. mtp_original_full_shared.cu: __fdividef/__expf); the others are a numerics risk for bit-exact parity with the Original window until a per-kernel golden comparison on the GPU (or a re-seal with --use_fast_math) proves otherwise.",
+    "note": "Strata 41cf05a0, CMakeLists.txt compiles these Original sources with --use_fast_math. The sealed Rust copies below were built with the precise flags (--fmad=true --ftz=false). Some copies reproduce the fast-math operations with explicit intrinsics in the .cu (e.g. mtp_original_full_shared.cu: __fdividef/__expf); the others are a numerics risk for bit-exact parity with the Original window until a per-kernel golden comparison on the GPU (or a re-seal with --use_fast_math) proves otherwise.",
     "candidate_resealed_assets": [
       {
         "ptx": "mtp_original_full_head_native.ptx / mtp_original_tail.ptx / mtp_original_full_checks.ptx",
@@ -204,7 +204,7 @@
       }
     ],
     "audit": {
-      "method": "For each Original source in the fast-math list that the window launches, the fast-math-sensitive operations (/ , expf, sqrtf, powf, sinf, cosf, logf) were listed from engine/strata/src/kernels/cuda/*.cu and compared with the instruction mix of the sealed PTX. A precise nvcc compile emits div.rn/rcp.rn/sqrt.rn and the multi-instruction expf sequence (fma.rn + ex2.approx.ftz + mul); --use_fast_math emits div.full, rcp.approx.ftz, sqrt.approx.ftz, ex2.approx.ftz(x*log2e), sin/cos.approx.ftz and .ftz on the arithmetic. Only qsa_decode_postops.ptx carries .ftz on its arithmetic.",
+      "method": "For each Original source in the fast-math list that the window launches, the fast-math-sensitive operations (/ , expf, sqrtf, powf, sinf, cosf, logf) were listed from Strata 41cf05a0, src/kernels/cuda/*.cu and compared with the instruction mix of the sealed PTX. A precise nvcc compile emits div.rn/rcp.rn/sqrt.rn and the multi-instruction expf sequence (fma.rn + ex2.approx.ftz + mul); --use_fast_math emits div.full, rcp.approx.ftz, sqrt.approx.ftz, ex2.approx.ftz(x*log2e), sin/cos.approx.ftz and .ftz on the arithmetic. Only qsa_decode_postops.ptx carries .ftz on its arithmetic.",
       "sealed_precise_but_original_fast_math": [
         {
           "ptx": "mtp_original_full_head_native.ptx",
@@ -257,7 +257,7 @@
         "original_verify.ptx, mtp_original_full_fused_gr.ptx, mtp_original_kv.ptx, qsa_prompt_select.ptx, qsa_prompt_resolver.ptx, mtp_original_full_element.ptx, mtp_original_full_s2.ptx, mtp_original_full_head_iq.ptx, mtp_original_full_router_legacy.ptx (all precise in the Original)"
       ],
       "not_in_verify_window": "native_flash_attn.cu and native_qsa_score.cu are launched only by the single-token layer.cpp path, never by verify.cpp (qsa_decode_attn_batch / qsa_block_scores are precise)",
-      "action": "Re-seal the six assets above from their existing .cu with --use_fast_math (scripts/build-original-verify-ptx.sh compiles every source with the precise flags) and update their SHA pins; none of those sources contains hand-written intrinsics that a fast-math build would double-apply. The same assets back the MTP path, so the MTP golden comparisons must be redone after the re-seal."
+      "action": "Re-seal the six assets above from their existing .cu with --use_fast_math (every source was sealed with the precise flags) and update their SHA pins; none of those sources contains hand-written intrinsics that a fast-math build would double-apply. The same assets back the MTP path, so the MTP golden comparisons must be redone after the re-seal."
     },
     "not_candidates_original_is_precise": [
       {

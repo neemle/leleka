@@ -1,5 +1,5 @@
 // Original Strata fetch_blobs_kernel; arithmetic-free uint4 copy.
-// engine/strata/src/kernels/cuda/verify_kernels.cu, pinned upstream provenance.
+// Strata 41cf05a0, src/kernels/cuda/verify_kernels.cu, pinned upstream provenance.
 #include <cuda_runtime.h>
 #include <cstdint>
 extern "C" __global__ void fetch_blobs_kernel(const unsigned long long* __restrict__ src, const int32_t* __restrict__ n,

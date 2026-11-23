@@ -6,7 +6,7 @@
 // an explicit ExperimentalOptIn (experimental.rs). With the flag off and no pending write the kernel is a no-op;
 // with a pending write it applies the fused hyper-connection read's own arithmetic.
 //
-// LITERAL PORT of engine/strata/src/kernels/cuda/cvec.cu: `cvec_kernel`'s BODY and `sigmoidf_` are
+// LITERAL PORT of Strata 41cf05a0, src/kernels/cuda/cvec.cu: `cvec_kernel`'s BODY and `sigmoidf_` are
 // byte-identical to the Original's (experimental_cvec.rs::literal_bodies_match_the_original). Edits:
 // `__global__ cvec_kernel` became the `__device__ cvec_kernel_body` function called by the `extern "C" __global__`
 // entry; the host tables (g_dev, cvec_upload, cvec_apply) are Rust. A null `bo`/`inj` is a 64-bit zero argument.

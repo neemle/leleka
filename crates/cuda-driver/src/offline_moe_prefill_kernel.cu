@@ -1,6 +1,6 @@
 // STRA-169 candidate source: the Strata PREFILL MoE router / shared-expert / combine dispatches, verbatim.
 //
-// Origin: engine/strata/src/prefill/kernels.cu (Strata upstream commit recorded in docs/upstream.md):
+// Origin: Strata 41cf05a0, src/prefill/kernels.cu (Strata upstream commit recorded in third_party/strata/UPSTREAM.md):
 //   route_kernel<16> (the 512-expert instantiation chosen by route()), swiglu_pair_kernel, moe_combine_kernel,
 //   and the BF16/FP16 image tail of gr_mix_kernel (bf()/bf_lo()/hf()).
 // The decode/T1 router asset (moe_route_top10.cu, one token per launch, native_router.cu arithmetic) stays untouched
@@ -16,7 +16,7 @@
 //   nvcc -ptx -O3 -arch=sm_120 offline_moe_prefill_kernel.cu -o offline_moe_prefill.ptx
 // The PTX, its length and sha256 are produced and pinned by the toolchain owner (see moe_prefill_batch.rs).
 //
-// Strata is MIT-licensed upstream code of its authors; see engine/strata for the provenance record.
+// Strata is MIT-licensed upstream code of its authors; see third_party/strata/UPSTREAM.md for the provenance record.
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

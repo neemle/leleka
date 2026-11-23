@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Additions for the experimental Strata modes. None of these six .cu files has been compiled; PINS in experimental.rs are all zero and admit_ptx refuses every asset until Root builds the PTX and freezes the digests. Flags follow engine/strata/CMakeLists.txt: none of the six Original TUs is in the --use_fast_math list (native_* only) and the strata_kernels target adds no other CUDA flag besides CUDA_STANDARD 17, so the build is precise (no --use_fast_math) with default -fmad contraction.",
+  "note": "Additions for the experimental Strata modes. None of these six .cu files has been compiled; PINS in experimental.rs are all zero and admit_ptx refuses every asset until Root builds the PTX and freezes the digests. Flags follow Strata 41cf05a0, CMakeLists.txt: none of the six Original TUs is in the --use_fast_math list (native_* only) and the strata_kernels target adds no other CUDA flag besides CUDA_STANDARD 17, so the build is precise (no --use_fast_math) with default -fmad contraction.",
   "assets": [
     {
       "cu": "crates/cuda-driver/src/experimental_kv_q4.cu",
@@ -17,7 +17,7 @@
       ],
       "policy": "EXPERIMENTAL, off by default (OptIn). FWHT-256 + Q4_0 append (step/batched) + gather; Original kv_q4.cu precise (default flags, not in the fast-math list); K8V4's Q4_0 V half and rotated INT8's FWHT",
       "direct_original_headers": [],
-      "original": "engine/strata/src/kernels/cuda/kv_q4.cu",
+      "original": "Strata 41cf05a0, src/kernels/cuda/kv_q4.cu",
       "rust_consumers": {
         "experimental.rs": {
           "sha256": "efdff8bf38d53c7b3825316a86169a56c8d3ca166e39a2ed889872de52c15981",
@@ -53,7 +53,7 @@
       ],
       "policy": "EXPERIMENTAL, off by default (OptIn). INT8 append (K+V, K8V4 K half, V-only) + gather; Original kv_q8.cu precise",
       "direct_original_headers": [],
-      "original": "engine/strata/src/kernels/cuda/kv_q8.cu",
+      "original": "Strata 41cf05a0, src/kernels/cuda/kv_q8.cu",
       "rust_consumers": {
         "experimental.rs": {
           "sha256": "efdff8bf38d53c7b3825316a86169a56c8d3ca166e39a2ed889872de52c15981",
@@ -89,7 +89,7 @@
       ],
       "policy": "EXPERIMENTAL, off by default (OptIn). CLOCK residency resolver, block copy, ring table, u4 copy; Original kv_stream.cu precise; integer only",
       "direct_original_headers": [],
-      "original": "engine/strata/src/kernels/cuda/kv_stream.cu",
+      "original": "Strata 41cf05a0, src/kernels/cuda/kv_stream.cu",
       "rust_consumers": {
         "experimental.rs": {
           "sha256": "efdff8bf38d53c7b3825316a86169a56c8d3ca166e39a2ed889872de52c15981",
@@ -113,8 +113,8 @@
     {
       "cu": "crates/cuda-driver/src/experimental_keyless.cu",
       "cu_pin": {
-        "sha256": "77c50e5baff842e31f0d71624a5706f46ed74a56cdfc5e4211086d2ef08671c5",
-        "bytes": 1987
+        "sha256": "44304e967dc68e92233f6b78c25e6d80475ea4c0e94262cf928f7405cd553733",
+        "bytes": 1990
       },
       "ptx": "crates/cuda-driver/src/experimental_keyless.ptx",
       "flags": [
@@ -125,7 +125,7 @@
       ],
       "policy": "EXPERIMENTAL, off by default (OptIn). per-head query routing (fmaf-ordered 256x256); Original keyless.cu precise",
       "direct_original_headers": [],
-      "original": "engine/strata/src/kernels/cuda/keyless.cu",
+      "original": "Strata 41cf05a0, src/kernels/cuda/keyless.cu",
       "rust_consumers": {
         "experimental.rs": {
           "sha256": "efdff8bf38d53c7b3825316a86169a56c8d3ca166e39a2ed889872de52c15981",
@@ -161,7 +161,7 @@
       ],
       "policy": "EXPERIMENTAL, off by default (OptIn). experimental attention modes 2/3/4 + merge; Original qsa_decode_attn.cu precise (expf/exp2f exact, not in the fast-math list)",
       "direct_original_headers": [],
-      "original": "engine/strata/src/kernels/cuda/qsa_decode_attn.cu",
+      "original": "Strata 41cf05a0, src/kernels/cuda/qsa_decode_attn.cu",
       "rust_consumers": {
         "experimental.rs": {
           "sha256": "efdff8bf38d53c7b3825316a86169a56c8d3ca166e39a2ed889872de52c15981",
@@ -185,8 +185,8 @@
     {
       "cu": "crates/cuda-driver/src/experimental_cvec.cu",
       "cu_pin": {
-        "sha256": "d4fe221b11569db73247644bb79118b34d040b49c14897e0bac158dcd4ca356e",
-        "bytes": 4783
+        "sha256": "89038128664ea4688e20de69eb32f55dd17c3a51bb1d67ec7774cba97ec70686",
+        "bytes": 4786
       },
       "ptx": "crates/cuda-driver/src/experimental_cvec.ptx",
       "flags": [
@@ -197,7 +197,7 @@
       ],
       "policy": "EXPERIMENTAL, off by default (OptIn). control-vector apply; Original cvec.cu default flags (its own __expf in sigmoidf_ is explicit in the source)",
       "direct_original_headers": [],
-      "original": "engine/strata/src/kernels/cuda/cvec.cu",
+      "original": "Strata 41cf05a0, src/kernels/cuda/cvec.cu",
       "rust_consumers": {
         "experimental.rs": {
           "sha256": "efdff8bf38d53c7b3825316a86169a56c8d3ca166e39a2ed889872de52c15981",

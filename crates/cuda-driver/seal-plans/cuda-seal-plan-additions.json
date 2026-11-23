@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "note": "Additions to CUDA-SEAL-PLAN.json (schema 1, see stra169 plan) for the .cu assets added on claude/port-forward-leaves. Same fields; seal_sha256/seal_length are filled by the sealing session after nvcc. None of these needs -I/work/include (they include only cuda_fp16.h/cuda_runtime.h/libc headers). Verify each compiled entry list with `cuobjdump -sass`/`grep .entry` against `entries` before pinning. Flags follow engine/strata/CMakeLists.txt: --use_fast_math only for files in the native_* fast-math list.",
+ "note": "Additions to CUDA-SEAL-PLAN.json (schema 1, see stra169 plan) for the .cu assets added on claude/port-forward-leaves. Same fields; seal_sha256/seal_length are filled by the sealing session after nvcc. None of these needs -I/work/include (they include only cuda_fp16.h/cuda_runtime.h/libc headers). Verify each compiled entry list with `cuobjdump -sass`/`grep .entry` against `entries` before pinning. Flags follow Strata 41cf05a0, CMakeLists.txt: --use_fast_math only for files in the native_* fast-math list.",
  "assets": [
   {
    "cu": "crates/cuda-driver/src/qsa_prompt_attention_variants.cu",
@@ -81,8 +81,8 @@
   {
    "cu": "crates/cuda-driver/src/mmq_original_prefill_misc.cu",
    "cu_pin": {
-    "sha256": "da4cc72e19ca1ad694f4be807d6c0c1337ecfd8ca553fe31dd4c5185ed24cf4a",
-    "bytes": 3072
+    "sha256": "c5b2242dd01a48168052e4dd42ed5ab37bf44bd1bcc47a9bccb8f4ab7460faad",
+    "bytes": 3075
    },
    "ptx": "crates/cuda-driver/src/mmq_original_prefill_misc.ptx",
    "flags": [
@@ -154,8 +154,8 @@
   {
    "cu": "crates/cuda-driver/src/s_gemv_legacy.cu",
    "cu_pin": {
-    "sha256": "0922bb96ca3b2f1110509adab242cf76fa1f910cde859d1e4e4150c607b51952",
-    "bytes": 51423
+    "sha256": "0476de35304abd5149fc3b123e2a81855d79b37d36e0f4022433732fe94090ca",
+    "bytes": 51401
    },
    "ptx": "crates/cuda-driver/src/s_gemv_legacy.ptx",
    "flags": [
@@ -211,7 +211,7 @@
   }
  ],
  "flags_policy_audit": {
-  "audited": "2026-10-14 with scripts/cuda-stubs/literal_diff.py (SOURCES=1) over every crates/cuda-driver/src/*.cu, against engine/strata/CMakeLists.txt",
+  "audited": "2026-10-14 with a literal-diff check (SOURCES=1) over every crates/cuda-driver/src/*.cu, against Strata 41cf05a0, CMakeLists.txt",
   "cmake_policy": {
    "per_source_use_fast_math": [
     "native_mmvq",
@@ -229,7 +229,7 @@
     "native_qsa_indexer",
     "native_qsa_score"
    ],
-   "cmake_lines": "engine/strata/CMakeLists.txt:340-352 (strata_kernels), :965 (strata_mmq)",
+   "cmake_lines": "Strata 41cf05a0, CMakeLists.txt:340-352 (strata_kernels), :965 (strata_mmq)",
    "strata_mmq_extended_lambda_use_fast_math": [
     "src/prefill/moe_mmq.cu",
     "src/prefill/ggml_cuda_host.cu",
@@ -320,6 +320,6 @@
    "mtp_original_full_fused_gr (fused_gr)",
    "mtp_original_full_s2 / mtp_original_full_shared / mtp_original_full_verify / mtp_original_full_element / mtp_original_full_gr_write / mtp_original_full_head_iq / mtp_original_full_head_sampler / mtp_original_full_coupled / mtp_original_full_quant80"
   ],
-  "stale_toolkit_comments": "kar_decode_levels.cu, experimental_*.cu, mmq_original_group_*.cu, mmq_original_formats*.cu say nvcc 12.8.93; deploy/cuda-toolkit.lock.json and scripts/build-original-verify-ptx.sh pin 13.0.88"
+  "stale_toolkit_comments": "kar_decode_levels.cu, experimental_*.cu, mmq_original_group_*.cu, mmq_original_formats*.cu say nvcc 12.8.93; deploy/cuda-toolkit.lock.json pins 13.0.88"
  }
 }

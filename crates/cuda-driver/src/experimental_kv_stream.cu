@@ -5,7 +5,7 @@
 // bitwise equal to resident attention), but it is unqualified in this port and off by default; the driver
 // refuses this program without an explicit ExperimentalOptIn (experimental.rs).
 //
-// LITERAL PORT of engine/strata/src/kernels/cuda/kv_stream.cu (resolve_kernel, copy_kernel, reset_kernel,
+// LITERAL PORT of Strata 41cf05a0, src/kernels/cuda/kv_stream.cu (resolve_kernel, copy_kernel, reset_kernel,
 // ring_kernel, block_scan, Runs, RT). Bodies are byte-identical to the Original's
 // (experimental_stream.rs::literal_bodies_match_the_original). Edits: `__global__` kernels became
 // `__device__ ..._body` functions with the same parameters called by `extern "C" __global__` entries with a flat

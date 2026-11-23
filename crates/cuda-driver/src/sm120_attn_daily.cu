@@ -1,7 +1,7 @@
 // claude/decode-sm120-switches, switch ATTN_DAILY (upstream STRATA_ATTN_DAILY=1, one of the five bitwise switches that Strata 0.2.6 turns on by
-// default on a compute capability 12.0 card, engine/strata/include/strata/core/sm120_series.hpp).
+// default on a compute capability 12.0 card, Strata 41cf05a0, include/strata/core/sm120_series.hpp).
 //
-// Source: engine/strata/src/kernels/cuda/qsa_decode_attn.cu at the pinned upstream (docs/upstream.md):
+// Source: Strata 41cf05a0, src/kernels/cuda/qsa_decode_attn.cu at the pinned upstream (third_party/strata/UPSTREAM.md):
 //   attn_chunk_kernel_pre75<KV_MODE = 1, NC = 2, DPP = false>   (PR #540, the Daily's attn_chunk_kernel)  -> leleka_qsa_decode_chunk_daily
 //   attn_merge_v2_kernel<kMergeU = 16>                            (the Daily's 3effa9d5)                    -> leleka_qsa_decode_merge_v2
 // Same arithmetic, same operand order as the literal Original `attn_chunk_kernel<1>` / `attn_merge_kernel` of qsa_native_decode.cu that they

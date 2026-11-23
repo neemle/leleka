@@ -3,7 +3,7 @@
 // i.e. `fused_gdn_conv_l2` + `fused_gdn_ab` + `fused_gdn_step_norm` in place of the decomposed
 // conv / L2 / alpha-beta / gate / step / out-norm launches.
 //
-// Origin: engine/strata/src/kernels/cuda/fused_gdn.cu (Strata upstream commit recorded in docs/upstream.md):
+// Origin: Strata 41cf05a0, src/kernels/cuda/fused_gdn.cu (Strata upstream commit recorded in third_party/strata/UPSTREAM.md):
 //   gdn_conv_l2_kernel, gdn_ab_kernel, gdn_step_norm_kernel.
 // The bodies below are the original statements unchanged. The ONLY edits:
 //   * each original `__global__` kernel became a `__device__ __forceinline__` body of identical parameters and
@@ -19,7 +19,7 @@
 //   nvcc -ptx -O3 -arch=sm_120 offline_gdn_fused_t1_kernel.cu -o offline_gdn_fused_t1.ptx
 // The PTX, its length and sha256 are produced and pinned by the toolchain owner (see gdn_fused_t1.rs).
 //
-// Strata is MIT-licensed upstream code of its authors; see engine/strata for the provenance record.
+// Strata is MIT-licensed upstream code of its authors; see third_party/strata/UPSTREAM.md for the provenance record.
 
 #include <cuda_runtime.h>
 
