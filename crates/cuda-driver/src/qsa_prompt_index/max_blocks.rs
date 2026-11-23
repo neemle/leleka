@@ -2,14 +2,14 @@
 //! buffer sizes), the f32 little-endian encoder for uploads and the Context constructors.
 
 use super::{Context, Error, QsaPromptIndexWorkspace, Result};
+use leleka_context::geometry::QsaGeometry;
 
-/// Score row stride (blocks plus tail and spare) of the configured serving context: `65538` at 262144 cells.
-pub(super) fn max_blocks() -> usize {
-    crate::serving_context::geometry().max_blocks()
+/// Score row stride (blocks plus tail and spare) of the serving context `g`: `65538` at 262144 cells.
+pub(super) fn max_blocks(g: QsaGeometry) -> usize {
+    g.max_blocks()
 }
 // pooled,tail,dead,block_position,raw,K,V,Qfull,IndexQ,scores,status.
-pub(super) fn sizes() -> [usize; 11] {
-    let g = crate::serving_context::geometry();
+pub(super) fn sizes(g: QsaGeometry) -> [usize; 11] {
     [
         g.pooled_rows() * 128 * 4,
         384 * 4,

@@ -6,6 +6,7 @@ use super::{
     QsaIndexPrior, QsaPromptIndexWorkspace, QsaPromptSelection, RESERVE, Result, SELECT, SelectRequest, encode, ffi,
     max_blocks, sizes,
 };
+use leleka_context::geometry::QsaGeometry;
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
@@ -15,7 +16,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
-        let sizes = capacity_sizes(capacity)?;
+        let sizes = capacity_sizes(context.serving_geometry(), capacity)?;
         let output_bytes = capacity * (512 * 2 + 6144 + CAP + 4) * 4;
         check_assets_sealed()?;
         if context.is_poisoned() {
@@ -55,11 +56,11 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         }
         Ok(())
     }
-    pub fn prompt_device_bytes(capacity: usize) -> Result<usize> {
+    pub fn prompt_device_bytes(geometry: QsaGeometry, capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
-        let s = sizes();
+        let s = sizes(geometry);
         Ok(s[0]
             + s[1]
             + s[2]
@@ -67,7 +68,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             + 8
             + 64
             + capacity * (128 + 12288 + 512) * 4
-            + capacity.min(256) * max_blocks() * 4)
+            + capacity.min(256) * max_blocks(geometry) * 4)
     }
     pub fn prompt_output_bytes(capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
@@ -170,12 +171,12 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
 }
 
 /// Buffer sizes for a workspace of `capacity` rows.
-fn capacity_sizes(capacity: usize) -> Result<[usize; 11]> {
-    let mut sizes = sizes();
+fn capacity_sizes(geometry: QsaGeometry, capacity: usize) -> Result<[usize; 11]> {
+    let mut sizes = sizes(geometry);
     for i in [4, 7, 8] {
         sizes[i] = (sizes[i] / 64).checked_mul(capacity).ok_or(Error::BudgetExceeded)?;
     }
-    sizes[9] = capacity.min(256) * max_blocks() * 4;
+    sizes[9] = capacity.min(256) * max_blocks(geometry) * 4;
     Ok(sizes)
 }
 

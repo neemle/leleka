@@ -14,8 +14,8 @@ impl OriginalQsaMappedPrefix {
     pub fn owner_id(&self) -> QsaKvOwnerId {
         self.origin.clone()
     }
-    pub fn validate_retained(&self) -> Result<()> {
-        if self.end > crate::serving_context::geometry().cells() || self.end > self.coverage.end.get() {
+    pub fn validate_retained(&self, context: &Context<'_>) -> Result<()> {
+        if self.end > context.serving_geometry().cells() || self.end > self.coverage.end.get() {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())
@@ -112,7 +112,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
             || p.epoch != self.epoch
             || p.end > p.coverage.end.get()
             || p.end > self.end
-            || p.end > crate::serving_context::geometry().cells()
+            || p.end > self.owner.context.serving_geometry().cells()
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -170,7 +170,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     pub(crate) fn publish_window_rows(&mut self, position: usize, keep: usize) -> Result<()> {
         self.validate_context(self.owner.context)?;
         let end = position.checked_add(keep).ok_or(Error::InvalidSize)?;
-        if keep == 0 || self.end != position || end > crate::serving_context::geometry().cells() {
+        if keep == 0 || self.end != position || end > self.owner.context.serving_geometry().cells() {
             return Err(Error::InvalidQwenShape);
         }
         self.end = end;
@@ -214,9 +214,10 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
             return Ok(());
         }
         self.check_prefetch(workspace, stage, prior, read)?;
-        let stage_spans = crate::qsa_prompt_index::kv_stage_spans_of(read, read.rows())?;
+        let geometry = self.owner.context.serving_geometry();
+        let stage_spans = crate::qsa_prompt_index::kv_stage_spans_of(geometry, read, read.rows())?;
         for (i, h) in stage_spans.iter().enumerate() {
-            self.owner.reject_original_span(*h, stage_runs()?[i])?;
+            self.owner.reject_original_span(*h, stage_runs(geometry)?[i])?;
         }
         let hp = self.owner.host_addresses()?;
         stage.begin_prefix(workspace, hp, stage_spans, prior.end.div_ceil(4))

@@ -67,16 +67,19 @@ pub fn serving_context() -> ServingContext {
     SERVING.get().copied().unwrap_or_else(ServingContext::trained)
 }
 
-/// The geometry every context-linear size is derived from.
-#[inline]
-pub fn geometry() -> QsaGeometry {
-    serving_context().geometry
-}
-
 /// The resident KV window (cells per QSA layer kept in VRAM, `--kv-resident`) of the default configuration.
 pub const KV_RESIDENT_DEFAULT_CELLS: usize = leleka_context::geometry::KV_RESIDENT_DEFAULT_CELLS;
 /// `qsa_kv_resident_min()`.
 pub const KV_RESIDENT_MIN_CELLS: usize = leleka_context::geometry::KV_RESIDENT_MIN_CELLS;
+
+impl ServingContext {
+    /// Resident pages (VRAM slots) a streamed QSA owner allocates for a window of `cells` (`--kv-resident N`, the
+    /// Original's `qsa_set_kv_resident`). `0` keeps the whole context resident; a positive count is raised to
+    /// `qsa_kv_resident_min()` (20480) and rounded up to whole pages.
+    pub fn resident_pages_for(&self, cells: usize) -> Result<usize> {
+        self.geometry.resident_pages_for(cells).map_err(|_| Error::InvalidDriverValue("resident KV window"))
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -93,8 +96,8 @@ mod tests {
     #[test]
     fn the_default_resident_window_is_the_frozen_8192_page_pool() {
         assert_eq!(KV_RESIDENT_DEFAULT_CELLS, 32_768);
-        assert!(geometry().resident_pages_for(KV_RESIDENT_DEFAULT_CELLS) == Ok(8192));
-        assert!(geometry().resident_pages_for(MAX_CONTEXT_CELLS + 4).is_err());
+        assert!(ServingContext::trained().geometry.resident_pages_for(KV_RESIDENT_DEFAULT_CELLS) == Ok(8192));
+        assert!(ServingContext::trained().resident_pages_for(MAX_CONTEXT_CELLS + 4).is_err());
     }
 
     /// Wherever the Original streams a layer (`kv_plan` mode 1, golden-tested in `leleka-experimental-ref`)

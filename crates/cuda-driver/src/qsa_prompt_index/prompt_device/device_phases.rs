@@ -7,6 +7,7 @@ use super::{
     QsaPromptIndexWorkspace, RESERVE, Result, S, SCRATCH, SELECT, arena_span, combine, common, ffi, max_blocks,
     native_block, sizes,
 };
+use leleka_context::geometry::QsaGeometry;
 
 type Spans = Vec<(ffi::BufferHandle, usize)>;
 
@@ -30,11 +31,12 @@ pub(super) fn index_for<'ctx>(
     context: &'ctx Context<'ctx>,
     capacity: usize,
 ) -> ([usize; 11], QsaPromptIndexWorkspace<'ctx>) {
-    let mut sizes = sizes();
+    let geometry = context.serving_geometry();
+    let mut sizes = sizes(geometry);
     for i in [4, 5, 6, 7, 8] {
         sizes[i] = 4
     }
-    sizes[9] = capacity.min(256) * max_blocks() * 4;
+    sizes[9] = capacity.min(256) * max_blocks(geometry) * 4;
     let index = QsaPromptIndexWorkspace {
         capacity,
         sizes,
@@ -250,9 +252,9 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     }
 
     /// The prior image must have the lengths of a prompt starting at `p` and be finite.
-    pub(super) fn check_prior(t: usize, p: usize, prior: [&[f32]; 3]) -> Result<()> {
+    pub(super) fn check_prior(geometry: QsaGeometry, t: usize, p: usize, prior: [&[f32]; 3]) -> Result<()> {
         let [pooled, tail, dead] = prior;
-        if p.checked_add(t).is_none_or(|end| end > crate::serving_context::geometry().cells())
+        if p.checked_add(t).is_none_or(|end| end > geometry.cells())
             || pooled.len() != p / 4 * 128
             || tail.len() != 384
             || dead.len() != 128

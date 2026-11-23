@@ -7,9 +7,10 @@ use super::{
     OriginalQsaPromptWeights, QsaNativePacking, QsaPromptIndexWorkspace, RESERVE, Result, SCRATCH, ffi, max_blocks,
     sizes,
 };
+use leleka_context::geometry::QsaGeometry;
 
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
-    pub fn device_bytes(capacity: usize) -> Result<usize> {
+    pub fn device_bytes(geometry: QsaGeometry, capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
@@ -17,17 +18,19 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         // projection/normalized/IDs/attn/Out payloads are actual arena spans.
         (SCRATCH
             + {
-                let z = sizes();
+                let z = sizes(geometry);
                 z[0] + z[1] + z[2] + z[3]
             }
             + 5 * 4
             + 64)
-            .checked_add(capacity.min(256) * max_blocks() * 4)
+            .checked_add(capacity.min(256) * max_blocks(geometry) * 4)
             .and_then(|x| x.checked_add(capacity * 16))
             .ok_or(Error::BudgetExceeded)
     }
     pub(super) fn new(context: &'ctx Context<'ctx>, capacity: usize, packing: QsaNativePacking) -> Result<Self> {
-        let required = Self::device_bytes(capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        let required = Self::device_bytes(context.serving_geometry(), capacity)?
+            .checked_add(RESERVE)
+            .ok_or(Error::BudgetExceeded)?;
         check_assets()?;
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);

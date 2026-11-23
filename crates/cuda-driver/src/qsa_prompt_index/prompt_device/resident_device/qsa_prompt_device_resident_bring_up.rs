@@ -6,6 +6,7 @@ use super::{
     OriginalQsaResidentPromptDevice, POSTOPS, QsaNativePacking, QsaPromptIndexWorkspace, RESERVE, Result, SCRATCH,
     SELECT, combine, max_blocks, sizes,
 };
+use leleka_context::geometry::QsaGeometry;
 
 /// The sealed kernels must be the pinned ones.
 fn check_sealed() -> Result<()> {
@@ -22,15 +23,15 @@ fn check_sealed() -> Result<()> {
     Ok(())
 }
 /// The index image holds four 4-byte placeholders instead of the canonical image.
-fn resident_sizes(capacity: usize) -> [usize; 11] {
-    let mut sizes = sizes();
+fn resident_sizes(geometry: QsaGeometry, capacity: usize) -> [usize; 11] {
+    let mut sizes = sizes(geometry);
     for n in &mut sizes[..4] {
         *n = 4;
     }
     for i in [4, 5, 6, 7, 8] {
         sizes[i] = 4
     }
-    sizes[9] = capacity.min(256) * max_blocks() * 4;
+    sizes[9] = capacity.min(256) * max_blocks(geometry) * 4;
     sizes
 }
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
@@ -39,7 +40,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         capacity: usize,
         packing: QsaNativePacking,
     ) -> Result<Self> {
-        let required = OriginalQsaResidentPromptDevice::device_bytes(capacity)?
+        let required = OriginalQsaResidentPromptDevice::device_bytes(context.serving_geometry(), capacity)?
             .checked_add(RESERVE)
             .ok_or(Error::BudgetExceeded)?;
         check_sealed()?;
@@ -51,7 +52,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        let sizes = resident_sizes(capacity);
+        let sizes = resident_sizes(context.serving_geometry(), capacity);
         let mut owner = Self::unloaded(context, capacity, packing, sizes);
         if let Err(e) = owner.init_resident(sizes) {
             let _ = owner.close();

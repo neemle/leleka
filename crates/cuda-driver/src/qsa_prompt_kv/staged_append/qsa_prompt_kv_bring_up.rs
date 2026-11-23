@@ -4,16 +4,18 @@
 use super::{
     CompletedQsaKvAppend, Context, DeviceBuffer, Error, MappedAllocation, NativeBatchWorkspace, Origin, PAGE,
     PoolAddresses, Pools, QsaKvInputs, QsaKvOwnerId, QsaKvSnapshot, QsaPromptKv, QsaPromptStage, RESERVE, Rc, Resolver,
-    Result, SelectedRows, Snapshot, StagedAppend, admit, checked, combine, geometry, offsets, resident_runs,
-    stage_runs,
+    Result, SelectedRows, Snapshot, StagedAppend, admit, checked, combine, offsets, resident_runs, stage_runs,
 };
+use leleka_context::geometry::QsaGeometry;
 
 impl<'ctx> QsaPromptKv<'ctx> {
     pub(in super::super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
         let slots = c.kv_resident_pages()?;
         admit(
             c,
-            geometry().resident_bytes_with(slots, Resolver::map_bytes(slots)?).map_err(|_| Error::BudgetExceeded)?,
+            c.serving_geometry()
+                .resident_bytes_with(slots, Resolver::map_bytes(slots)?)
+                .map_err(|_| Error::BudgetExceeded)?,
         )?;
         let mut o = Self {
             context: c,
@@ -36,7 +38,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
     fn init_resources(&mut self, slots: usize) -> Result<()> {
         let c = self.context;
         self.resolver = Some(Resolver::new(c, slots)?);
-        check_host_memory()?;
+        check_host_memory(c.serving_geometry())?;
         self.map_host()?;
         self.pools.allocate(c, resident_runs(slots)?)?;
         if c.memory_info()?.0 < RESERVE {
@@ -48,7 +50,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
     fn map_host(&mut self) -> Result<()> {
         let c = self.context;
         let g = c.enter()?;
-        let mapped = MappedAllocation::new();
+        let mapped = MappedAllocation::new(c.serving_geometry());
         let pop = g.finish();
         match mapped {
             Ok(m) => {
@@ -106,10 +108,11 @@ impl<'ctx> QsaPromptKv<'ctx> {
     }
     pub fn validate_snapshot(&self, s: &QsaKvSnapshot) -> Result<()> {
         self.validate()?;
+        let geometry = self.context.serving_geometry();
         if !Rc::ptr_eq(&s.0.origin, &self.origin)
-            || s.0.end > geometry().cells()
+            || s.0.end > geometry.cells()
             || s.0.pages.len() < s.0.end.div_ceil(4)
-            || s.0.pages.len() > geometry().pages()
+            || s.0.pages.len() > geometry.pages()
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -124,7 +127,8 @@ impl<'ctx> QsaPromptKv<'ctx> {
     }
     pub(in super::super) fn host_addresses(&self) -> Result<[u64; 4]> {
         let m = self.mapped.as_ref().ok_or(Error::ContextPoisoned)?;
-        let (offsets, runs) = (offsets()?, stage_runs()?);
+        let geometry = self.context.serving_geometry();
+        let (offsets, runs) = (offsets(geometry)?, stage_runs(geometry)?);
         Ok([
             m.address(offsets[0], runs[0])?,
             m.address(offsets[1], runs[1])?,
@@ -135,7 +139,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
     /// Writes the pages of `s` that `previous` (the snapshot last written) does not already hold into the mapped host.
     fn write_pages(&mut self, previous: Option<&Rc<Snapshot>>, s: &QsaKvSnapshot) -> Result<()> {
         let m = self.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
-        let offsets = offsets()?;
+        let offsets = offsets(self.context.serving_geometry())?;
         for (p, page) in s.0.pages.iter().take(s.0.end.div_ceil(4)).enumerate() {
             if previous.is_some_and(|old| {
                 Rc::ptr_eq(&old.origin, &s.0.origin)
@@ -240,7 +244,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
 }
 
 /// The mapped host area plus 8 GiB of headroom must fit the available system memory.
-fn check_host_memory() -> Result<()> {
+fn check_host_memory(geometry: QsaGeometry) -> Result<()> {
     #[cfg(windows)]
     let available = libc::physical_memory()
         .and_then(|(_, available)| usize::try_from(available).ok())
@@ -253,7 +257,7 @@ fn check_host_memory() -> Result<()> {
         .find_map(|line| line.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<usize>().ok())
         .and_then(|n| n.checked_mul(1024))
         .ok_or(Error::HostAllocation)?;
-    let mapped_host = geometry().mapped_host_bytes().map_err(|_| Error::HostAllocation)?;
+    let mapped_host = geometry.mapped_host_bytes().map_err(|_| Error::HostAllocation)?;
     if available < mapped_host + 8 * 1024 * 1024 * 1024 {
         return Err(Error::HostAllocation);
     }

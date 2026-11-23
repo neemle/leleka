@@ -4,6 +4,7 @@
 use super::{
     Cell, Context, Device, Driver, Error, PoisonCell, PromptSyncTrace, Rc, Result, RoutedGateUpQ8, ffi, qwen_dispatch,
 };
+use leleka_cuda_model::serving_context::ServingContext;
 
 impl PromptSyncTrace {
     pub fn enter() -> Self {
@@ -50,7 +51,12 @@ impl Driver {
     }
 }
 impl<'driver> Device<'driver> {
+    /// A context for the serving context the process configured (the trained default when none was).
     pub fn create_context(&self, byte_budget: usize) -> Result<Context<'driver>> {
+        self.create_context_serving(byte_budget, crate::serving_context::serving_context())
+    }
+    /// A context whose buffers are sized and whose rotating kernels are parameterized for `serving`.
+    pub fn create_context_serving(&self, byte_budget: usize, serving: ServingContext) -> Result<Context<'driver>> {
         valid_size(byte_budget)?;
         let api = &self.driver.api;
         let handle = api.create(self.handle)?;
@@ -64,7 +70,9 @@ impl<'driver> Device<'driver> {
             }
             return combine(Err(error), cleanup);
         }
-        Ok(Context::fresh(self.driver, handle, self.ordinal, byte_budget))
+        let mut context = Context::fresh(self.driver, handle, self.ordinal, byte_budget);
+        context.retained.serving = serving;
+        Ok(context)
     }
 }
 impl<'driver> Context<'driver> {
@@ -95,7 +103,7 @@ impl<'driver> Context<'driver> {
             qwen_kernels: qwen_dispatch::Cache::new(),
             kar_levels: Cell::new(None),
             experimental: std::array::from_fn(|_| Cell::new(None)),
-            retained: crate::prompt_sync_trace_types::Retained::default(),
+            retained: crate::prompt_sync_trace_types::Retained::new(ServingContext::trained()),
         }
     }
 }

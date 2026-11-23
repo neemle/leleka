@@ -5,7 +5,7 @@ use super::{
     Arg, Arguments, CompletedQsaKvAppend, Context, DeviceBuffer, Error, LaunchGeometry, MappedAllocation,
     NativeBatchWorkspace, Origin, PAGE, Page, PoolAddresses, Pools, QsaKvInputs, QsaKvOwnerId, QsaKvSnapshot,
     QsaPromptKv, QsaPromptStage, RESERVE, Rc, Resolver, Result, SelectedRows, Snapshot, admit, checked, combine,
-    geometry, offsets, read_range, resident_runs, stage_runs,
+    offsets, read_range, resident_runs, stage_runs,
 };
 
 /// The stage one bounded append runs on and the snapshot it extends.

@@ -188,7 +188,7 @@ impl<'ctx> Resolver<'ctx> {
     }
     pub(crate) fn reset(&mut self, w: &mut NativeBatchWorkspace<'ctx>, table: u64) -> Result<()> {
         let mut values = self.addresses(table)?;
-        let pages = crate::serving_context::geometry().pages();
+        let pages = self.context.serving_geometry().pages();
         values.push(Arg::I64(pages as i64));
         values.push(Arg::I64(self.n_slots as i64));
         let a = Arguments::new(values)?;

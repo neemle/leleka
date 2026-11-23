@@ -6,6 +6,7 @@ use super::{
     OriginalQsaMappedJournal, OriginalQsaMappedPrefix, OriginalQsaResidentTransport, QSA_PROMPT_HOST_PAGE_BYTES, Rc,
     Result, checked,
 };
+use leleka_context::geometry::QsaGeometry;
 
 impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     pub fn append_resident_decode(
@@ -58,7 +59,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         stage.validate(self.owner.context)?;
         workspace.validate_context(self.owner.context)?;
         if !(1..=8192).contains(&t)
-            || prior.end.checked_add(t).is_none_or(|n| n > crate::serving_context::geometry().cells())
+            || prior.end.checked_add(t).is_none_or(|n| n > self.owner.context.serving_geometry().cells())
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -208,7 +209,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         }
         let _p = crate::host_profile::span("export.copy");
         let m = self.owner.mapped.as_ref().ok_or(Error::ContextPoisoned)?;
-        let offsets = super::super::offsets()?;
+        let offsets = super::super::offsets(self.owner.context.serving_geometry())?;
         let mut at = 0;
         for (i, &page) in super::super::PAGE.iter().enumerate() {
             let n = pages * page;
@@ -233,7 +234,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     pub fn export_pages_fast(&self, first_page: usize, pages: usize, out: &mut Vec<u8>) -> Result<()> {
         self.check_export(first_page, pages)?;
         let m = self.owner.mapped.as_ref().ok_or(Error::ContextPoisoned)?;
-        let offsets = super::super::offsets()?;
+        let offsets = super::super::offsets(self.owner.context.serving_geometry())?;
         let _p = crate::host_profile::span("export.copy_fast");
         crate::exact_fill::fill_exact(out, pages * Self::HOST_PAGE_BYTES, |dst| {
             let mut rest = dst;
@@ -252,8 +253,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     /// (as `QsaPromptKv::restore` does); with no span nothing is written and nothing is reset. The epoch does not
     /// change: prefixes minted before are fenced by the new coverage, exactly as after `rollback`.
     /// Every span is whole pages inside the serving context and below the new end.
-    fn check_import_spans(spans: &[(usize, &[u8])], end: usize) -> Result<()> {
-        let page_limit = crate::serving_context::geometry().pages();
+    fn check_import_spans(geometry: QsaGeometry, spans: &[(usize, &[u8])], end: usize) -> Result<()> {
+        let page_limit = geometry.pages();
         for (first, bytes) in spans {
             if bytes.is_empty()
                 || bytes.len() % Self::HOST_PAGE_BYTES != 0
@@ -267,7 +268,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     }
     /// Writes the spans into the host image and resets the resolver; any failure marks the journal failed.
     fn write_import_spans(&mut self, w: &mut NativeBatchWorkspace<'ctx>, spans: &[(usize, &[u8])]) -> Result<()> {
-        let offsets = super::super::offsets()?;
+        let offsets = super::super::offsets(self.owner.context.serving_geometry())?;
         let m = self.owner.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
         for (first, bytes) in spans {
             let pages = bytes.len() / Self::HOST_PAGE_BYTES;
@@ -297,10 +298,11 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     ) -> Result<OriginalQsaMappedPrefix> {
         self.validate_context(self.owner.context)?;
         w.validate_context(self.owner.context)?;
-        if end > crate::serving_context::geometry().cells() {
+        let geometry = self.owner.context.serving_geometry();
+        if end > geometry.cells() {
             return Err(Error::InvalidQwenShape);
         }
-        Self::check_import_spans(spans, end)?;
+        Self::check_import_spans(geometry, spans, end)?;
         // no CPU host write may race a stream use of the old cells
         self.owner.context.synchronize().map_err(|e| {
             self.failed = true;

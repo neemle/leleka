@@ -58,7 +58,7 @@ impl Context<'_> {
         if matches!(
             operation,
             Operation::QsaRopeQ | Operation::QsaRopeK | Operation::QsaRopeIndexQ | Operation::QsaIndexAppend
-        ) && crate::serving_context::serving_context().rope_is_scaled()
+        ) && self.serving().rope_is_scaled()
         {
             return Err(Error::UnsupportedQwenOperation);
         }

@@ -15,7 +15,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         self.validate_snapshot(prior)?;
         stage.validate(self.context)?;
         workspace.validate_context(self.context)?;
-        Self::check_rows(prior, t, 8192)?;
+        self.check_rows(prior, t, 8192)?;
         let (kh, vh) = inputs.kv_spans(self.context)?;
         self.reject_original_spans((workspace, stage), (kh, vh), t * 512 * 4)?;
         let addresses = (kh.qwen_address(), vh.qwen_address(), t);

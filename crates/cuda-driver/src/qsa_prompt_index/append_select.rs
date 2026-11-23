@@ -37,9 +37,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         Ok(())
     }
     fn select_bounds_ok(&self, p: usize, n: usize) -> bool {
-        n != 0
-            && n <= self.capacity
-            && p.checked_add(n).is_some_and(|e| e <= crate::serving_context::geometry().cells())
+        n != 0 && n <= self.capacity && p.checked_add(n).is_some_and(|e| e <= self.context.serving_geometry().cells())
     }
     /// Budget check, exact-size allocation and alias admission of the five outputs; releases them on failure.
     fn admit_outputs(

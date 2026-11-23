@@ -1,9 +1,10 @@
 //! Private fixed mapped-host allocation. Caller holds actual Context and drains before CPU access/free.
 use crate::{Error, Result};
-/// Original payload + four 256 B cursor alignment allowances, for the configured serving context
+use leleka_context::geometry::QsaGeometry;
+/// Original payload + four 256 B cursor alignment allowances, for the serving context of `geometry`
 /// (`276_825_088` at the trained 262144 cells).
-fn configured_bytes() -> Result<usize> {
-    crate::serving_context::geometry().mapped_host_bytes().map_err(|_| Error::InvalidSize)
+fn configured_bytes(geometry: QsaGeometry) -> Result<usize> {
+    geometry.mapped_host_bytes().map_err(|_| Error::InvalidSize)
 }
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled {
@@ -55,12 +56,12 @@ mod enabled {
         free: Free,
     }
     impl MappedAllocation {
-        pub(crate) fn new() -> Result<Self> {
+        pub(crate) fn new(geometry: QsaGeometry) -> Result<Self> {
             let library = open_library()?;
             let alloc = sym!(library, c"cuMemHostAlloc", Alloc);
             let address = sym!(library, c"cuMemHostGetDevicePointer_v2", Address);
             let free = sym!(library, c"cuMemFreeHost", Free);
-            let bytes = configured_bytes()?;
+            let bytes = configured_bytes(geometry)?;
             let mut ptr = std::ptr::null_mut();
             // SAFETY: valid out pointer; flags 3 = PORTABLE|DEVICEMAP; a context is current (the caller holds the
             // Context). On success the allocation is `bytes` long, page-aligned, and owned by `MappedAllocation`
@@ -173,11 +174,11 @@ pub(crate) struct MappedAllocation;
     target_pointer_width = "64"
 )))]
 impl MappedAllocation {
-    pub(crate) fn new() -> Result<Self> {
+    pub(crate) fn new(_: QsaGeometry) -> Result<Self> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn bytes(&self) -> usize {
-        configured_bytes().unwrap_or(0)
+        0
     }
     pub(crate) fn address(&self, _: usize, _: usize) -> Result<u64> {
         Err(Error::UnsupportedPlatform)

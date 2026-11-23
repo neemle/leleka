@@ -27,11 +27,11 @@ fn synthetic_image(rng: &mut Rng) -> [Vec<u8>; 4] {
 
 /// The real mapped host copy holding `image` and the device addresses of its four runs.
 fn map_host(c: &Context<'_>, image: &[Vec<u8>; 4]) -> (MappedAllocation, [u64; 4]) {
-    let geometry = crate::serving_context::geometry();
+    let geometry = c.serving_geometry();
     let offsets = geometry.stage_offsets().unwrap();
     let mut mapped = {
         let g = c.enter().unwrap();
-        let m = MappedAllocation::new();
+        let m = MappedAllocation::new(geometry);
         g.finish().unwrap();
         m.expect("pinned mapped host copy")
     };
@@ -61,7 +61,7 @@ impl<'c> Pools<'c> {
         let identity = upload(c, &i32s(&(0..N_BLOCKS as i32).collect::<Vec<_>>())).unwrap();
         let stage = PAGE.iter().map(|n| c.allocate(n * N_BLOCKS).unwrap()).collect();
         let resident = PAGE.iter().map(|n| c.allocate(n * slots).unwrap()).collect();
-        let table = c.allocate(crate::serving_context::geometry().page_table_bytes()).unwrap();
+        let table = c.allocate(c.serving_geometry().page_table_bytes()).unwrap();
         Self { reference, identity, stage, resident, table }
     }
 
@@ -205,7 +205,7 @@ impl<'c> Stream<'c> {
     fn new(c: &'c Context<'c>) -> Self {
         let mut w = c.native_batch_workspace().expect("workspace");
         let mut rng = Rng(0x2545_f491_4f6c_dd1d);
-        let slots = crate::serving_context::geometry().resident_pages_for(20_480).unwrap();
+        let slots = c.serving_geometry().resident_pages_for(20_480).unwrap();
         assert_eq!(slots, 5120);
         let image = synthetic_image(&mut rng);
         let (mapped, host) = map_host(c, &image);
@@ -257,7 +257,7 @@ impl<'c> Stream<'c> {
 
     /// Every block the call named is resident and holds the host bytes; nothing overflowed.
     fn check_resident(&mut self, call: usize, named: &BTreeSet<usize>) {
-        let bytes = crate::serving_context::geometry().page_table_bytes();
+        let bytes = self.pools.table.context.serving_geometry().page_table_bytes();
         let map = self.pools.table.copy_to_owned(bytes).unwrap();
         let map: Vec<i32> = map.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
         let slots = self.slots;
