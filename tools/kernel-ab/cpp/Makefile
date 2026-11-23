@@ -157,7 +157,7 @@ $(BUILD)/build-info.txt: $(BUILD)/kab Makefile
 	   printf 'ggml_pin\t%s\n' '$(GGML_PIN)'; \
 	   printf 'ggml_source\t%s\n' '$(GGML_URL)'; \
 	   printf 'strata_version\t%s\n' '$(STRATA_VERSION)'; \
-	   printf 'engine_strata_pin\t%s\n' "$$(grep -o 'Upstream commit SHA | `[0-9a-f]*`' $(REPO)/engine/upstream.md | head -1 | grep -o '[0-9a-f]\{40\}')"; \
+	   printf 'engine_strata_pin\t%s\n' "$$(grep -o 'Upstream commit SHA | `[0-9a-f]*`' $(REPO)/third_party/strata/UPSTREAM.md | head -1 | grep -o '[0-9a-f]\{40\}')"; \
 	   c=$$(git -C '$(REPO)' rev-parse HEAD 2>/dev/null || cat '$(REPO)/.source-commit' 2>/dev/null || echo unknown); \
 	   printf 'tools_commit\t%s\n' "$$c"; \
 	   d=unknown; if git -C '$(REPO)' rev-parse HEAD >/dev/null 2>&1; then d=$$(git -C '$(REPO)' status --porcelain -- tools/kernel-ab | wc -l); fi; \

@@ -11,7 +11,7 @@ pub fn version_text() -> String {
     format!(
         "leleka {}
 commit       {} ({})
-strata pin   {} (upstream commit of engine/upstream.md at build time)
+strata pin   {} (upstream commit of third_party/strata/UPSTREAM.md at build time)
 built for    {}, {} profile",
         env!("CARGO_PKG_VERSION"),
         env!("LELEKA_BUILD_COMMIT"),

@@ -236,12 +236,12 @@ fn shards_for(golden: &Golden) -> Vec<Shard> {
 #[test]
 fn real_golden_expert_tables_are_reproduced() {
     let goldens = [
-        include_str!("../../../engine/strata/tests/data/native_experts/iq3_s.txt"),
-        include_str!("../../../engine/strata/tests/data/native_experts/iq3_xxs.txt"),
-        include_str!("../../../engine/strata/tests/data/native_experts/iq2_xs.txt"),
-        include_str!("../../../engine/strata/tests/data/native_experts/q2_0.txt"),
-        include_str!("../../../engine/strata/tests/data/native_experts/coder-iq1_m.txt"),
-        include_str!("../../../engine/strata/tests/data/native_experts/swift-iq2_xs.txt"),
+        include_str!("../../../third_party/strata/tests/data/native_experts/iq3_s.txt"),
+        include_str!("../../../third_party/strata/tests/data/native_experts/iq3_xxs.txt"),
+        include_str!("../../../third_party/strata/tests/data/native_experts/iq2_xs.txt"),
+        include_str!("../../../third_party/strata/tests/data/native_experts/q2_0.txt"),
+        include_str!("../../../third_party/strata/tests/data/native_experts/coder-iq1_m.txt"),
+        include_str!("../../../third_party/strata/tests/data/native_experts/swift-iq2_xs.txt"),
     ];
     for text in goldens {
         let golden = parse_golden(text);

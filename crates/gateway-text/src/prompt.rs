@@ -1,6 +1,6 @@
 //! Chat prompt rendering: the model's real Jinja chat template, executed natively.
 //!
-//! The pinned Strata template (`engine/strata/serve/chat_template.jinja`, the Qwen3.8-Flash-Next template with
+//! The pinned Strata template (`third_party/strata/serve/chat_template.jinja`, the Qwen3.8-Flash-Next template with
 //! Unsloth's developer-role and tool fixes) is rendered with `minijinja`, configured like the Python server's
 //! `ChatTemplate` (`serve/frontend.py`): `trim_blocks` and `lstrip_blocks`, no autoescape, Python-style string
 //! methods, a `raise_exception` global, and Python-compatible `tojson` and `trim` filters. All ten cases of
@@ -32,7 +32,7 @@ use serde::{
 use serde_json::Value as Plain;
 
 /// The pinned chat template, embedded at build time.
-pub const PINNED_TEMPLATE: &str = include_str!("../../../engine/strata/serve/chat_template.jinja");
+pub const PINNED_TEMPLATE: &str = include_str!("../../../third_party/strata/serve/chat_template.jinja");
 
 // ---------------------------------------------------------------------------------------------------------------
 // ordered JSON

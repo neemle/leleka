@@ -51,7 +51,7 @@ def main(image):
         assert version.startswith('leleka-api '), version
         license_text = docker('run', '--rm', *common, '--network', 'none', image,
                               '--engine-license').stdout
-        assert license_text == (root / 'engine/strata/LICENSE').read_text()
+        assert license_text == (root / 'third_party/strata/LICENSE').read_text()
         info = json.loads(docker('run', '--rm', *common, '--network', 'none', image,
                                  'engine-info').stdout)
         assert info['embedded'] is False and info['model_bundled'] is False, info

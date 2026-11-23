@@ -36,9 +36,9 @@ set -eu
 
 # --- the release identity: change these only with the checklist ------------------------------------------------------------------
 RELEASE_TAG=leleka-5090-v0.1
-RELEASE_STRATA_PIN=41cf05a06a25dd29103b7b27a2279a3f60c21876   # engine/upstream.md; upstream 0.2.8 exists, the pin is NOT moved for this release
+RELEASE_STRATA_PIN=41cf05a06a25dd29103b7b27a2279a3f60c21876   # third_party/strata/UPSTREAM.md; upstream 0.2.8 exists, the pin is NOT moved for this release
 BINARIES="leleka leleka-api leleka-inference leleka-daemon leleka-cli leleka-seal-exec"
-DOCS="engine/upstream.md"
+DOCS="third_party/strata/UPSTREAM.md"
 UNATTENDED_DEFAULTS="scripts/ops/README.md scripts/ops/install-leleka-service.sh scripts/ops/leleka.service scripts/ops/owner-wifi-stability.sh"
 MAX_TRACKED_BYTES=20000000
 SECRET_RE='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|hf_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9]{32,}|xox[abp]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.'
@@ -111,14 +111,12 @@ else
   P_BRANCH=$(git rev-parse --abbrev-ref HEAD)
   P_DESCRIBE=$(git describe --always --abbrev=12 2>/dev/null || echo unknown)
   P_EPOCH=$(git log -1 --format=%ct HEAD)
-  P_SUBTREE=$(git rev-parse HEAD:engine/strata)
-  P_TOUCHING=$(git log --format=%h -- engine/strata | wc -l | tr -d ' ')
   P_TREE=$(git rev-parse 'HEAD^{tree}')
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then P_DIRTY=true; else P_DIRTY=false; fi
 fi
 release_version() { field version <crates/deploy/Cargo.toml; }
-upstream_pin() { grep 'Upstream commit SHA' engine/upstream.md | head -1 | sed -n 's/.*`\([0-9a-f]\{40\}\)`.*/\1/p'; }
-upstream_url() { grep 'Upstream repository URL' engine/upstream.md | head -1 | sed -n 's/.*| *\(https[^ |]*\) *|.*/\1/p'; }
+upstream_pin() { grep 'Upstream commit SHA' third_party/strata/UPSTREAM.md | head -1 | sed -n 's/.*`\([0-9a-f]\{40\}\)`.*/\1/p'; }
+upstream_url() { grep 'Upstream repository URL' third_party/strata/UPSTREAM.md | head -1 | sed -n 's/.*| *\(https[^ |]*\) *|.*/\1/p'; }
 ptx_sm120_list() { find crates/cuda-driver -name '*.ptx' -not -path '*/ptx-sm86/*' | LC_ALL=C sort; }
 ptx_all_list() { find crates -name '*.ptx' | LC_ALL=C sort; }
 
@@ -164,7 +162,7 @@ gate_toolchain() {
 
 gate_pin() {
   pin=$(upstream_pin)
-  if [ "$pin" = "$RELEASE_STRATA_PIN" ]; then ok "Strata pin is $RELEASE_STRATA_PIN (engine/upstream.md)"; else bad "engine/upstream.md pins '${pin:-nothing}', this release is defined for $RELEASE_STRATA_PIN: moving the pin needs the checklist section 3"; fi
+  if [ "$pin" = "$RELEASE_STRATA_PIN" ]; then ok "Strata pin is $RELEASE_STRATA_PIN (third_party/strata/UPSTREAM.md)"; else bad "third_party/strata/UPSTREAM.md pins '${pin:-nothing}', this release is defined for $RELEASE_STRATA_PIN: moving the pin needs the checklist section 3"; fi
 }
 
 gate_ptx() {
@@ -191,12 +189,12 @@ gate_lf() {
     if ! no_cr "$f"; then crlf=$((crlf + 1)); printf '      CRLF: %s\n' "$f"; fi
   done
   if [ "$mode" = repo ]; then
-    all=$(git ls-files --eol | grep -v 'engine/strata/' | awk '$2 ~ /w\/crlf/' | wc -l | tr -d ' ')
+    all=$(git ls-files --eol | awk '$2 ~ /w\/crlf/' | wc -l | tr -d ' ')
   fi
   if [ "$crlf" = 0 ]; then
     ok "the files copied into the archive or compiled in as text are LF"
   elif [ "$command" = check ] || [ "$command" = stage-source ]; then
-    note "$crlf of those files, and $all tracked files outside engine/strata in all, are CRLF in this working tree (core.autocrlf); build only from the LF export made by stage-source"
+    note "$crlf of those files, and $all tracked files in all, are CRLF in this working tree (core.autocrlf); build only from the LF export made by stage-source"
   else
     bad "$crlf files that are copied or compiled in are CRLF"
   fi
@@ -204,8 +202,8 @@ gate_lf() {
 
 gate_tracked_files() {
   [ "$mode" = repo ] || { note "tracked-file and secret gates ran at staging time (PROVENANCE.env)"; return 0; }
-  hits=$(git ls-files | grep -E "$FORBIDDEN_NAME_RE" | grep -vE '^(benchmarks/(results|quality)/|engine/strata/bench/results/)' || true)
-  if [ -z "$hits" ]; then ok "no weights, keys, credentials, logs or capture-type files are tracked (benchmarks/ result tables and upstream bench/results excluded; see the audit)"; else bad "forbidden file types are tracked:"; printf '%s\n' "$hits" | head -20; fi
+  hits=$(git ls-files | grep -E "$FORBIDDEN_NAME_RE" | grep -vE '^(benchmarks/(results|quality)/)' || true)
+  if [ -z "$hits" ]; then ok "no weights, keys, credentials, logs or capture-type files are tracked (benchmarks/ result tables and excluded; see the audit)"; else bad "forbidden file types are tracked:"; printf '%s\n' "$hits" | head -20; fi
   big=$(git ls-tree -r -l HEAD | awk -v m="$MAX_TRACKED_BYTES" '$4 > m { print $4, $5 }')
   if [ -z "$big" ]; then ok "no tracked file is larger than $MAX_TRACKED_BYTES bytes"; else bad "tracked files over $MAX_TRACKED_BYTES bytes:"; printf '%s\n' "$big"; fi
 }
@@ -224,7 +222,7 @@ gate_licence() {
     if ! grep -qE '^license(\.workspace)? *=' "$manifest"; then unlicensed="$unlicensed $(field name <"$manifest")"; fi
   done
   if [ -z "$unlicensed" ]; then ok "every workspace crate declares a licence"; else bad "workspace crates without a licence field:$unlicensed (these build the shipped binaries leleka-api, leleka-inference, leleka-daemon, leleka-cli, leleka-seal-exec)"; fi
-  for f in engine/strata/LICENSE engine/strata/third_party/ggml/LICENSE engine/strata/third_party/project-maya/LICENSE engine/strata/third_party/project-maya/NOTICE.md control-plane/third_party/ggml/LICENSE crates/native-cpu-expert/LICENSE.ggml crates/native-cpu-expert/LICENSE.strata crates/quant-core/LICENSE-GGML crates/cpu-sys/NOTICE.colibri; do
+  for f in third_party/strata/LICENSE third_party/strata/ggml/LICENSE third_party/strata/project-maya/LICENSE third_party/strata/project-maya/NOTICE.md control-plane/third_party/ggml/LICENSE crates/native-cpu-expert/LICENSE.ggml crates/native-cpu-expert/LICENSE.strata crates/quant-core/LICENSE-GGML crates/cpu-sys/NOTICE.colibri; do
     [ -f "$f" ] || bad "third-party licence text missing: $f"
   done
 }
@@ -257,7 +255,7 @@ run_stage() {
   mkdir -p "$dest"
   git -c core.autocrlf=false -c core.eol=lf archive --format=tar HEAD | tar -x -C "$dest"
   {
-    printf "P_COMMIT='%s'\nP_SHORT='%s'\nP_BRANCH='%s'\nP_DESCRIBE='%s'\nP_EPOCH='%s'\nP_SUBTREE='%s'\nP_TOUCHING='%s'\nP_TREE='%s'\n" "$P_COMMIT" "$P_SHORT" "$P_BRANCH" "$P_DESCRIBE" "$P_EPOCH" "$P_SUBTREE" "$P_TOUCHING" "$P_TREE"
+    printf "P_COMMIT='%s'\nP_SHORT='%s'\nP_BRANCH='%s'\nP_DESCRIBE='%s'\nP_EPOCH='%s'\nP_TREE='%s'\n" "$P_COMMIT" "$P_SHORT" "$P_BRANCH" "$P_DESCRIBE" "$P_EPOCH" "$P_TREE"
     printf "P_CHECK_FAILURES='%s'\nP_STAGED_UTC='%s'\n" "$failures" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } >"$dest/PROVENANCE.env"
   crlf_after=$(cd "$dest" && for f in $(ptx_all_list); do no_cr "$f" || echo "$f"; done | wc -l | tr -d ' ')
@@ -315,15 +313,15 @@ run_package() {
   ( cd "$stage/share/leleka/ptx/sm_120" && LC_ALL=C ls | grep -v '^SHA256SUMS$' | xargs sha256sum >SHA256SUMS )
   for d in $DOCS; do
     [ -f "$d" ] || die "$d is missing"
-    rel=${d#engine/}; mkdir -p "$stage/share/leleka/docs/$(dirname "$rel")"; cp "$d" "$stage/share/leleka/docs/$rel"
+    rel=${d#third_party/strata/}; mkdir -p "$stage/share/leleka/docs/$(dirname "$rel")"; cp "$d" "$stage/share/leleka/docs/$rel"
   done
   [ ! -f LICENSE ] || cp LICENSE "$stage/LICENSE"
-  cp engine/strata/LICENSE "$stage/share/leleka/licenses/strata-MIT.txt"
+  cp third_party/strata/LICENSE "$stage/share/leleka/licenses/strata-MIT.txt"
   cp crates/deploy/data/expert-profile.NOTICE "$stage/share/leleka/licenses/expert-profile-NOTICE.txt"
   cp crates/deploy/data/expert-profile.NOTICE "$stage/share/leleka/licenses/strata-expert-profile-NOTICE.txt"
-  cp engine/strata/third_party/ggml/LICENSE "$stage/share/leleka/licenses/ggml-MIT.txt"
-  cp engine/strata/third_party/project-maya/LICENSE "$stage/share/leleka/licenses/project-maya-MIT.txt"
-  cp engine/strata/third_party/project-maya/NOTICE.md "$stage/share/leleka/licenses/project-maya-NOTICE.md"
+  cp third_party/strata/ggml/LICENSE "$stage/share/leleka/licenses/ggml-MIT.txt"
+  cp third_party/strata/project-maya/LICENSE "$stage/share/leleka/licenses/project-maya-MIT.txt"
+  cp third_party/strata/project-maya/NOTICE.md "$stage/share/leleka/licenses/project-maya-NOTICE.md"
   cp crates/cpu-sys/NOTICE.colibri "$stage/share/leleka/licenses/colibri-NOTICE.txt"
   [ ! -f deploy/release/third-party-crates-5090-v0.1.tsv ] || cp deploy/release/third-party-crates-5090-v0.1.tsv "$stage/share/leleka/licenses/rust-crates.tsv"
   found_unattended=
@@ -355,7 +353,7 @@ run_package() {
   {
     printf '{\n  "schema_version": 1,\n  "release": "%s",\n  "git_commit": "%s",\n  "git_branch": "%s",\n  "git_describe": "%s",\n  "git_tree": "%s",\n  "dirty": %s,\n' "$RELEASE_TAG" "$P_COMMIT" "$P_BRANCH" "$P_DESCRIBE" "$P_TREE" "$dirty"
     printf '  "cargo_lock_sha256": "%s",\n  "rust_toolchain": "%s",\n  "built_in_mode": "%s",\n' "$cargo_lock" "$(field channel <rust-toolchain.toml)" "$mode"
-    printf '  "strata": {"upstream_url": "%s", "upstream_commit": "%s", "subtree_path": "engine/strata", "subtree_tree_at_head": "%s", "commits_touching_subtree": %s, "note": "engine/strata is the reference and is not modified by this release; see engine/upstream.md (local patches are listed there)"}\n}\n' "$(upstream_url)" "$(upstream_pin)" "$P_SUBTREE" "$P_TOUCHING"
+    printf '  "strata": {"upstream_url": "%s", "upstream_commit": "%s", "note": "the vendored Strata tree is not part of this release and was removed from the repository; see third_party/strata/UPSTREAM.md (pin, local patches, where the tree is in history)"}\n}\n' "$(upstream_url)" "$(upstream_pin)"
   } >"$stage/PROVENANCE.json"
   printf '%s\n' "$RELEASE_TAG" >"$stage/RELEASE"
 

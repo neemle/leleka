@@ -515,7 +515,7 @@ full payload and require memory and disk space proportional to its size.
 `leleka-api engine-help` materializes the embedded worker and runs its `--help`
 with no GPU visible; this checks loading and help output, not model readiness.
 `leleka-api --engine-license` prints the imported Strata MIT license. The
-upstream record in `engine/upstream.md` remains authoritative and unchanged.
+upstream record in `third_party/strata/UPSTREAM.md` remains authoritative and unchanged.
 Select the embedded worker explicitly in the usual configuration:
 
 ```json

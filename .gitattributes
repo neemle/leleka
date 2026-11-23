@@ -27,3 +27,6 @@ scripts/check-ci-coverage.py text eol=lf
 scripts/install-pinned-rustup.sh text eol=lf
 scripts/test-cuda-fixed-ptx.sh text eol=lf
 .github/workflows/*.yml text eol=lf
+
+# Strata files kept for the shipped product and the Rust tests (third_party/strata/UPSTREAM.md): embedded and hashed byte for byte, never converted.
+third_party/strata/** -text

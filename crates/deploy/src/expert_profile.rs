@@ -6,7 +6,7 @@
 //! It is Strata's `STRP` v1 table: all 48 x 512 = 24,576 (layer, expert) pairs of the Qwen3.8-Flash-Next model, ranked
 //! by how often a calibration workload routed to them, plus the inverse slot table (24 + 4 x 24,576 + 4 x 48 x 512 =
 //! 196,632 bytes). `--expert-cache auto` fills the VRAM expert slots in that order
-//! (`engine/strata/tools/make_profile.py`, header comment).
+//! (Strata 41cf05a0, `tools/make_profile.py`, header comment).
 //!
 //! * It cannot be derived from the model weights: it is a routing statistic. Producing one means running the model on
 //!   calibration prompts with `--dump-routing` and ranking the routed experts (`make_profile.py`, Python, offline). The
@@ -16,8 +16,8 @@
 //!   43 argmax flips in 1,660 rows (2.59 %), VRAM share 48 % against 90 %. Any other table needs its own quality
 //!   gate; none exists, so the product pins the upstream bytes.
 //! * Upstream publishes it at `data/expert-profile.bin` in https://github.com/Niko1221/Strata (MIT,
-//!   `engine/strata/LICENSE`), byte-identical at the pin `41cf05a0` and at the older pin `d9ab8435`
-//!   (`engine/upstream.md` lists it as left out of the import because `*.bin` is git-ignored). Commit-pinned raw
+//!   `third_party/strata/LICENSE`), byte-identical at the pin `41cf05a0` and at the older pin `d9ab8435`
+//!   (the removed vendored tree left it out because `*.bin` is git-ignored). Commit-pinned raw
 //!   URLs are immutable content; the SHA-256 is what is trusted, not the URL.
 //!
 //! * The 192 KiB file is small, so the exact upstream bytes are committed (`crates/deploy/data/expert-profile.bin`, the
@@ -47,7 +47,7 @@ pub static EMBEDDED: &[u8] = include_bytes!("../data/expert-profile.bin");
 
 /// Nothing larger is hashed or accepted (the pinned file is 192 KiB).
 pub const MAX_BYTES: u64 = 1 << 20;
-/// The Strata commit the sources below are pinned to (`engine/upstream.md`).
+/// The Strata commit the sources below are pinned to (`third_party/strata/UPSTREAM.md`).
 pub const UPSTREAM_COMMIT: &str = "41cf05a06a25dd29103b7b27a2279a3f60c21876";
 /// Download sources, tried in order. All serve the same bytes; each result is checked against [`PINNED_SHA256`].
 pub const SOURCES: [&str; 3] = [
