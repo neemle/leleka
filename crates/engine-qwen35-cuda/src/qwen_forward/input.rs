@@ -105,7 +105,7 @@ mod tests {
     fn validated_ids_cannot_substitute_another_vocabulary_or_context() {
         let constants = InputConstants::test_fixture();
         let vocabulary = Dimension::new(248320).unwrap();
-        let context = crate::qwen_forward::contract::position_dimension();
+        let context = crate::qwen_forward::contract::trained_dimension();
         let token = TokenId::new(0, vocabulary).unwrap();
         let pos = Position::new(0, context).unwrap();
         assert_eq!(validate_ids(&constants, token, pos), Ok(()));
@@ -194,7 +194,7 @@ mod ple_tests {
         let binding = BindingIdentity::test_identity();
         let owner = PleOwner::new();
         let prior = PlePrior::zero(binding.clone(), &owner).unwrap();
-        let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
+        let position = Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap();
         assert_eq!(prior.validate(&binding, &owner, position), Ok(()));
         assert_eq!(prior.validate(&binding, &PleOwner::new(), position), Err(Error::IdentityMismatch));
         let token = TokenId::new(0, Dimension::new(248320).unwrap()).unwrap();

@@ -154,7 +154,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         for witness in &self.witnesses {
             self.validate_row(witness)?;
         }
-        let end_position = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
+        let end_position = Position::new(self.end, self.session.binding.position_dimension())?;
         self.validate_publish_ple(end_position)?;
         for slot in 0..STATE_CAPACITY {
             self.validate_gdn_slot(slot, end_position)?;

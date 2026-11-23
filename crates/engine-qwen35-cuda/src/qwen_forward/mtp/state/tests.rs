@@ -14,7 +14,7 @@ fn draft() -> (MtpSession, MtpFrame) {
     let frame = MtpFrame {
         binding: binding.clone(),
         token: TokenId::new(1, Dimension::new(248320).unwrap()).unwrap(),
-        position: Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
+        position: Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap(),
         origin: target.target_origin().unwrap(),
         epoch: Rc::clone(&epoch),
         generation: 0,
@@ -56,7 +56,7 @@ fn arrange_first_seed(extra_prediction: bool) -> SeedRestore {
     let seed_residual = Rc::clone(seed.residual.as_ref().unwrap());
     if extra_prediction {
         let mut next = frame.clone();
-        next.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
+        next.position = Position::new(1, crate::qwen_forward::contract::trained_dimension()).unwrap();
         next.depth = 1;
         let tail = pending(&draft, &next);
         draft.commit(&next, tail, vec![2.0; 10240].into_boxed_slice()).unwrap();
@@ -237,7 +237,7 @@ fn ring_requires_exact_parent_epoch_and_branch() {
     assert!(first.ring_same(&first.clone(), &frame).unwrap());
     draft.commit(&frame, first.clone(), vec![0.0; 10240].into_boxed_slice()).unwrap();
     let mut next_frame = frame.clone();
-    next_frame.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
+    next_frame.position = Position::new(1, crate::qwen_forward::contract::trained_dimension()).unwrap();
     let next = pending(&draft, &next_frame);
     assert!(next.ring_append(&first, &next_frame).unwrap());
     let branch = pending(&draft, &next_frame);
@@ -258,7 +258,7 @@ fn ring_restore_requires_reload_for_old_numerical_mirror() {
     draft.commit(&frame, first.clone(), vec![0.0; 10240].into_boxed_slice()).unwrap();
     let checkpoint = draft.checkpoint().unwrap();
     let mut next_frame = frame.clone();
-    next_frame.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
+    next_frame.position = Position::new(1, crate::qwen_forward::contract::trained_dimension()).unwrap();
     let second = pending(&draft, &next_frame);
     draft.commit(&next_frame, second, vec![0.0; 10240].into_boxed_slice()).unwrap();
     draft.restore(&checkpoint).unwrap();

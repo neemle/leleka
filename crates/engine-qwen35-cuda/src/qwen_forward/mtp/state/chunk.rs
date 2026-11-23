@@ -73,7 +73,7 @@ mod tests {
             draft.stage_chunk_bound(
                 &target,
                 foreign_anchor,
-                Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap()
+                Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap()
             ),
             Err(Error::IdentityMismatch)
         ));
@@ -87,7 +87,7 @@ mod tests {
         MtpFrame {
             binding: stage.candidate.binding.clone(),
             token: TokenId::new(1, Dimension::new(248320).unwrap()).unwrap(),
-            position: Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
+            position: Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap(),
             origin: anchor,
             epoch: Rc::clone(&stage.candidate.epoch),
             generation: 0,
@@ -124,7 +124,7 @@ mod tests {
         let retained = draft.retained.get();
         let anchor = target.target_origin().unwrap();
         {
-            let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
+            let position = Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap();
             let mut stage = draft.stage_chunk_bound(&target, anchor.clone(), position).unwrap();
             let frame = probe_frame(&stage, anchor);
             commit_private_branch(&mut stage, &frame);
@@ -152,7 +152,7 @@ mod tests {
             draft.stage_chunk_bound(
                 &target,
                 anchor.clone(),
-                Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap()
+                Position::new(1, crate::qwen_forward::contract::trained_dimension()).unwrap()
             ),
             Err(Error::IdentityMismatch)
         ));
@@ -162,7 +162,7 @@ mod tests {
             draft.stage_chunk_bound(
                 &target,
                 anchor,
-                Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap()
+                Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap()
             ),
             Err(Error::IdentityMismatch)
         ));
@@ -209,7 +209,7 @@ mod branch_refusal {
             draft.stage_chunk_bound(
                 &target,
                 current,
-                Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap()
+                Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap()
             ),
             Err(Error::IdentityMismatch)
         ));

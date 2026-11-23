@@ -27,7 +27,7 @@ struct Ids {
 impl Ids {
     fn new() -> Self {
         let vocab = Dimension::new(248320).expect("vocabulary refused");
-        let bounds = crate::qwen_forward::contract::position_dimension();
+        let bounds = crate::qwen_forward::contract::trained_dimension();
         let fixed = |n| TokenId::new(n, vocab).expect("fixed token refused");
         let ids: Vec<_> = [0, 1, 0, 1].into_iter().map(fixed).collect();
         let next = TokenId::new(0, vocab).expect("known next refused");

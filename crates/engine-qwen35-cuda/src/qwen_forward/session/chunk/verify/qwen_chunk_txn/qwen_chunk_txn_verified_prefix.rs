@@ -73,7 +73,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if !leased {
             return Ok(());
         }
-        let end_position = Position::new(end, crate::qwen_forward::contract::position_dimension())?;
+        let end_position = Position::new(end, self.session.binding.position_dimension())?;
         for slot in 0..STATE_CAPACITY {
             if self.session.gdn_layers[slot] {
                 state.gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?.validate(

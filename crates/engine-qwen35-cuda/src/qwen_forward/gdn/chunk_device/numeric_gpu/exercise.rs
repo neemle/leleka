@@ -158,7 +158,7 @@ impl Fixture {
         )?;
         let position = super::super::super::super::contract::Position::new(
             65,
-            crate::qwen_forward::contract::position_dimension(),
+            crate::qwen_forward::contract::trained_dimension(),
         )?;
         canonical.validate(&self.binding, &self.gdn_owner, self.layer, position)?;
         counts.differences += difference(canonical.values(), &self.expected.state65)?

@@ -176,7 +176,7 @@ impl<'driver> QwenSession<'driver> {
         if end > limit {
             return Err(Error::InvalidPosition);
         }
-        Ok((end, Position::new(end, super::super::contract::position_dimension())?))
+        Ok((end, Position::new(end, self.binding.position_dimension())?))
     }
     fn check_qsa(&self, qsa: &[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY], end: u64) -> Result<()> {
         for slot in 0..STATE_CAPACITY {
@@ -270,7 +270,7 @@ impl<'driver> QwenSession<'driver> {
         if self.layer_count != 48 || self.state_lag.is_none() {
             return Err(Error::IdentityMismatch);
         }
-        let at = Position::new(self.next_position, super::super::contract::position_dimension())?;
+        let at = Position::new(self.next_position, self.binding.position_dimension())?;
         self.check_state(&gdn, &ple, at)?;
         self.complete_cuda()?;
         self.ple_state = ple;

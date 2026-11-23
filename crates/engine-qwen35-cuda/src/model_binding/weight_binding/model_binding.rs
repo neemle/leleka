@@ -183,6 +183,10 @@ impl ModelBinding {
     pub(crate) fn identity(&self) -> BindingIdentity {
         self.identity.clone()
     }
+    /// The `Position` dimension of the serving context this model was bound under.
+    pub(crate) fn position_dimension(&self) -> crate::qwen_forward::contract::Dimension {
+        self.identity.position_dimension()
+    }
     pub(crate) fn input_constants(&self) -> &InputConstants {
         &self.constants
     }

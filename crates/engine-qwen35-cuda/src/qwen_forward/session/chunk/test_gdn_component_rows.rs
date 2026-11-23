@@ -12,7 +12,7 @@ use super::{
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl TestGdnComponentRows {
     pub(in crate::qwen_forward) fn new(prior: GdnPrior, binding: BindingIdentity) -> Result<Self> {
-        let first = Position::new(prior.next_position(), crate::qwen_forward::contract::position_dimension())?;
+        let first = Position::new(prior.next_position(), crate::qwen_forward::contract::trained_dimension())?;
         let end = first.get().checked_add(65).ok_or(Error::Overflow)?;
         let start = GdnChunkStart(Rc::new(GdnChunkAnchor {
             binding,
@@ -40,7 +40,7 @@ impl TestGdnComponentRows {
                 TokenId::new(index as u64, Dimension::new(248320)?)?,
                 Position::new(
                     self.start.0.first.get().checked_add(index as u64).ok_or(Error::Overflow)?,
-                    crate::qwen_forward::contract::position_dimension(),
+                    crate::qwen_forward::contract::trained_dimension(),
                 )?,
                 self.start.0.layer,
             ),

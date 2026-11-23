@@ -40,7 +40,7 @@ mod tests {
         index[512..].fill(p as f32 + 0.5);
         let identity = TokenLayer::new(
             TokenId::new(0, Dimension::new(1).unwrap()).unwrap(),
-            Position::new(p, crate::qwen_forward::contract::position_dimension()).unwrap(),
+            Position::new(p, crate::qwen_forward::contract::trained_dimension()).unwrap(),
             prior.layer(),
         );
         QsaPending::new(prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior()
@@ -123,7 +123,7 @@ mod late_cpu {
         index[512..].fill(2.0);
         let identity = TokenLayer::new(
             TokenId::new(0, Dimension::new(1).unwrap()).unwrap(),
-            Position::new(190003, crate::qwen_forward::contract::position_dimension()).unwrap(),
+            Position::new(190003, crate::qwen_forward::contract::trained_dimension()).unwrap(),
             prior.layer(),
         );
         let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior();
@@ -169,7 +169,7 @@ mod gpu {
             index[512..].fill(2.0);
             let identity = TokenLayer::new(
                 TokenId::new(0, Dimension::new(1).unwrap()).unwrap(),
-                Position::new(p, crate::qwen_forward::contract::position_dimension()).unwrap(),
+                Position::new(p, crate::qwen_forward::contract::trained_dimension()).unwrap(),
                 prior.layer(),
             );
             let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior();

@@ -126,7 +126,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         let end = Position::new(
             row.position.get().checked_add(1).ok_or(Error::Overflow)?,
-            crate::qwen_forward::contract::position_dimension(),
+            self.session.binding.position_dimension(),
         )?;
         let state = journal_state(&self.verification, index)?;
         self.validate_state_ple(state, end)?;

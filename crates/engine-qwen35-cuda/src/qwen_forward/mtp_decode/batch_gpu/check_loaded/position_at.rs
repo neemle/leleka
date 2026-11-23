@@ -10,7 +10,7 @@ use crate::qwen_forward::executor::{StepCaches, StepRequest};
 use crate::qwen_forward::mtp_decode::{MtpWindowRequest, WindowOwners};
 
 pub(super) fn position_at(position: u64) -> Position {
-    Position::new(position, crate::qwen_forward::contract::position_dimension()).unwrap()
+    Position::new(position, crate::qwen_forward::contract::trained_dimension()).unwrap()
 }
 /// Ten complete snapshots + transaction peak and draft copies stay below
 /// this explicit host cap; production transaction remains exactly512MiB.

@@ -196,7 +196,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             owner.finish_verification(seal, binding, cache).map(|()| None)
         } else {
             owner.finish(seal, binding, cache).and_then(|prior| {
-                let end = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
+                let end = Position::new(self.end, self.session.binding.position_dimension())?;
                 prior.validate(&self.session.binding, &self.session.gdn_owner, layer, end)?;
                 Ok(Some(prior))
             })

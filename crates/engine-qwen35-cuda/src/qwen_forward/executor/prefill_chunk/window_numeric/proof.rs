@@ -119,7 +119,7 @@ impl<'a, 'driver, 'k, 'o, 'p, 'd> Proof<'a, 'driver, 'k, 'o, 'p, 'd> {
         devices: ProofDevices<'a, 'o, 'p, 'k, 'driver, 'd>,
     ) -> Result<Self> {
         let vocab = Dimension::new(248320)?;
-        let bounds = crate::qwen_forward::contract::position_dimension();
+        let bounds = binding.position_dimension();
         let ids = tokens(4, vocab)?;
         let (next, follow) = (TokenId::new(0, vocab)?, TokenId::new(1, vocab)?);
         if !session.test_reset_replay_snapshot(binding)?.has_prefix(0, [-1, -1]) {

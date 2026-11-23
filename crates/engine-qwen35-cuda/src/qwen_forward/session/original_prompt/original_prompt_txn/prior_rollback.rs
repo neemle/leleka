@@ -21,7 +21,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             &self.session.binding,
             &self.session.gdn_owner,
             layer,
-            Position::new(self.phase.first, crate::qwen_forward::contract::position_dimension())?,
+            Position::new(self.phase.first, self.session.binding.position_dimension())?,
         )?;
         Ok(prior)
     }
@@ -48,7 +48,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             &self.session.binding,
             &self.session.gdn_owner,
             layer,
-            Position::new(self.phase.end, crate::qwen_forward::contract::position_dimension())?,
+            Position::new(self.phase.end, self.session.binding.position_dimension())?,
         )?;
         self.next_gdn.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?[layer.get() as usize] = Some(next);
         self.gdn_completed.set(self.gdn_completed.get() | (1 << layer.get()));
@@ -59,7 +59,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         prior.validate(
             &self.session.binding,
             &self.session.ple_owner,
-            Position::new(at, crate::qwen_forward::contract::position_dimension())?,
+            Position::new(at, self.session.binding.position_dimension())?,
         )
     }
     /// The rolling PLE state at the window start: the session's prior, or the zero state at position 0.

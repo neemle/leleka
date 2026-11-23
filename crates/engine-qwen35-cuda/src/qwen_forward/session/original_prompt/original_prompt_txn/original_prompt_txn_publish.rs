@@ -156,7 +156,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         let PromptPublication { completed, draft_kv, sample } = publication;
         self.validate_publish_inputs(binding, completed, draft_kv, sample)?;
         let draft_permit = draft.prepare_publication(binding, self, draft_kv.completed())?;
-        let end = Position::new(self.phase.end, crate::qwen_forward::contract::position_dimension())?;
+        let end = Position::new(self.phase.end, self.session.binding.position_dimension())?;
         let ple = self.next_ple.get_mut().clone();
         let gdn = self.next_gdn.get_mut().clone();
         let mut qsa = std::mem::replace(self.next_qsa.get_mut(), std::array::from_fn(|_| None));

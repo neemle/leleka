@@ -139,7 +139,7 @@ fn pinned_artifact_refuses_missing_output_before_layers_without_state_commit() {
     let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
 
     let token = TokenId::new(0, Dimension::new(248_320).unwrap()).unwrap();
-    let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
+    let position = Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap();
     assert_eq!(QwenForward::step(&binding, token, position, &mut session), Err(Error::Unsupported(Stage::Output)));
 
     let state_probe = pinned::probe_fresh_state(&mut session, &binding, token, position);
@@ -162,7 +162,7 @@ fn pinned_artifact_two_tokens_finish_all_layers_and_commit_state() {
     let output = OutputStage::load(&binding, context.as_ref()).expect("output head load failed");
     let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
     let vocabulary = Dimension::new(248_320).unwrap();
-    let context_length = crate::qwen_forward::contract::position_dimension();
+    let context_length = crate::qwen_forward::contract::trained_dimension();
 
     // Synthetic public token IDs, never a captured user request. A finite
     // bounded result proves composition only, not independent model parity.

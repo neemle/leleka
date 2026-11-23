@@ -211,7 +211,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The replayed prior stands at the end of the first `count` rows.
     fn validate_replayed_prior(&self, prior: &GdnPrior, layer: LayerId, count: usize) -> Result<()> {
         let end = self.start_position().checked_add(count as u64).ok_or(Error::Overflow)?;
-        let end = Position::new(end, crate::qwen_forward::contract::position_dimension())?;
+        let end = Position::new(end, self.session.binding.position_dimension())?;
         prior.validate(&self.session.binding, &self.session.gdn_owner, layer, end)
     }
     /// Replay every GDN layer's device proofs; the other slots stay empty.
@@ -301,10 +301,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if row.position != position || self.gdn_chunk.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        Position::new(
-            position.get().checked_add(1).ok_or(Error::Overflow)?,
-            crate::qwen_forward::contract::position_dimension(),
-        )
+        Position::new(position.get().checked_add(1).ok_or(Error::Overflow)?, self.session.binding.position_dimension())
     }
     /// The chunk is the layer-one GDN chunk of this transaction, with the same extent and first row.
     fn ple_chunk_extent(&self, start: &GdnChunkAnchor) -> bool {
@@ -364,10 +361,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             return Err(Error::IdentityMismatch);
         }
         start.prior.validate(&self.session.binding, &self.session.gdn_owner, start.layer, start.first)?;
-        Position::new(
-            position.get().checked_add(1).ok_or(Error::Overflow)?,
-            crate::qwen_forward::contract::position_dimension(),
-        )
+        Position::new(position.get().checked_add(1).ok_or(Error::Overflow)?, self.session.binding.position_dimension())
     }
     pub(in super::super::super) fn record_verification_ple(&mut self, index: usize, position: Position) -> Result<()> {
         if self.verification.is_none() {

@@ -6,6 +6,7 @@ use super::{
     BindingIdentity, BindingSeal, BoundLayer, BoundLayerKind, InputBindingError, InputConstants, InputResult, PLE_ROWS,
     Qwen4ExpArtifact, Rc, fmt,
 };
+use crate::qwen_forward::contract::Dimension;
 
 impl fmt::Display for InputBindingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -23,6 +24,12 @@ impl BindingIdentity {
     /// The serving context in cells (the bound of every `Position`) the model was bound under.
     pub(crate) fn bound_cells(&self) -> u64 {
         self.0.serving_cells
+    }
+    /// The `Position` dimension of the serving context the model was bound under: every `Position` built for this
+    /// binding shares it.
+    pub(crate) fn position_dimension(&self) -> Dimension {
+        // The cell count was validated when the binding was made (positive, at most the charter ceiling).
+        Dimension::new(self.0.serving_cells).expect("serving cells are a validated positive i32")
     }
 }
 impl BoundLayer {

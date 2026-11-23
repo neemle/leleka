@@ -51,7 +51,7 @@ fn ple_gdn_fixture<'a>(session: &'a mut QwenSession<'static>) -> QwenChunkTxn<'a
     session.gdn_layers[1] = true;
     let binding = session.binding.clone();
     let origin = session.target_origin().unwrap();
-    let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
+    let position = Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap();
     let input = crate::qwen_forward::input::InputReady::test_fixture(token(3), position, binding);
     let row = Row { token: token(3), position, predecessors: [-1, -1], input: Some(Rc::new(input)), completed: 1 };
     let init = PromptInit { origin, rows: vec![row], witnesses: Vec::new() };
@@ -81,7 +81,7 @@ fn layer_of(index: u64) -> LayerId {
 }
 
 fn row_position() -> Position {
-    Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap()
+    Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap()
 }
 
 /// Stages the next PLE prior of `layer` as the transaction's own and returns it.
@@ -137,7 +137,7 @@ fn break_authority(txn: &mut Txn<'_>, refusal: u32, layer: LayerId, position: Po
     use crate::qwen_forward::input::{PleOwner, PlePending};
     match refusal {
         8 => txn.gdn_chunk.as_mut().unwrap().accepted = 1,
-        9 => txn.rows[0].position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap(),
+        9 => txn.rows[0].position = Position::new(1, crate::qwen_forward::contract::trained_dimension()).unwrap(),
         10 => {
             let foreign = PlePrior::zero(txn.session.binding.clone(), &PleOwner::new()).unwrap();
             txn.next_ple = Some(

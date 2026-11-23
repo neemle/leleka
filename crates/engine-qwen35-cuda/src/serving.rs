@@ -109,7 +109,6 @@ mod tests {
         assert_eq!(admit_context_tokens(262_144, 1), Ok(()));
         assert_eq!(admit_context_tokens(1, 1), Ok(()));
         assert_eq!(crate::qwen_forward::contract::serving_cells(), 262_144);
-        assert_eq!(crate::qwen_forward::contract::position_dimension().get(), 262_144);
     }
 
     #[test]
