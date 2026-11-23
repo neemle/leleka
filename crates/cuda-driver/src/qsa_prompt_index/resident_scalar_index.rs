@@ -5,20 +5,21 @@ use super::{
     NativeBatchWorkspace, OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, POSTOPS,
     QsaPromptIndexWorkspace, RESERVE, ResidentContinuation, Result, SELECT, combine, encode, ffi, max_blocks, sizes,
 };
+use leleka_context::geometry::QsaGeometry;
 type Outputs<'ctx> = [Option<DeviceBuffer<'ctx>>; 5];
 pub struct OriginalQsaResidentScalarIndex<'ctx> {
     workspace: QsaPromptIndexWorkspace<'ctx>,
 }
 /// The index buffers of a scalar index: the image is four 4-byte placeholders.
-fn scalar_index_sizes() -> [usize; 11] {
-    let mut sizes = sizes();
+fn scalar_index_sizes(geometry: QsaGeometry) -> [usize; 11] {
+    let mut sizes = sizes(geometry);
     for n in &mut sizes[..4] {
         *n = 4;
     }
     sizes[4] = 608;
     sizes[7] = 49152;
     sizes[8] = 2048;
-    sizes[9] = max_blocks() * 4;
+    sizes[9] = max_blocks(geometry) * 4;
     sizes
 }
 /// The sizes of the five outputs: K, V, the query, the selected ids and the finite flags.
@@ -33,7 +34,7 @@ impl<'ctx> Context<'ctx> {
         if [INDEX, SELECT, POSTOPS, DECODE_POSTOPS].iter().any(|x| x.starts_with(b"// UNSEALED")) {
             return Err(Error::UnsupportedQwenOperation);
         }
-        let sizes = scalar_index_sizes();
+        let sizes = scalar_index_sizes(self.serving_geometry());
         self.admit_scalar_index(&sizes)?;
         let mut workspace = QsaPromptIndexWorkspace {
             capacity: 1,
@@ -209,7 +210,7 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         if resident.in_flight
             || resident.unpublished
             || resident.next_position() != p
-            || p >= crate::serving_context::geometry().cells()
+            || p >= context.serving_geometry().cells()
             || !std::ptr::eq(resident.context, context)
         {
             return Err(Error::InvalidQwenShape);

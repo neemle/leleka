@@ -26,7 +26,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
             .rope
             .positions
             .as_ref()
-            .map(|b| whole(self.context, b, crate::serving_context::geometry().cells() * 12))
+            .map(|b| whole(self.context, b, self.context.serving_geometry().cells() * 12))
             .transpose()?
             .unwrap_or(0);
         Ok(Some(IndexImage { tail, dead, pooled, block_pos, gamma, positions, rope: index_rope(&self.rope) }))

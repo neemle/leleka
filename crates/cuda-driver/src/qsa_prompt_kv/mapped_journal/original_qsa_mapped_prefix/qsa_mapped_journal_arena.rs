@@ -72,7 +72,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         prior_end: usize,
     ) -> Result<()> {
         for (i, h) in stage_spans.iter().enumerate() {
-            self.owner.reject_original_span(*h, stage_runs()?[i])?;
+            self.owner.reject_original_span(*h, stage_runs(self.owner.context.serving_geometry())?[i])?;
         }
         let timed = crate::command_profile::enabled();
         let started = std::time::Instant::now();

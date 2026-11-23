@@ -7,6 +7,7 @@ use super::{
     OriginalQsaResidentIndex, OriginalQsaResidentSelection, PrefillPhase, ProjectionSpans, ProjectionWeight,
     QsaPromptIndexWorkspace, RESERVE, ResidentContinuation, Result, S, arena_span, combine, common, ffi,
 };
+use leleka_context::geometry::QsaGeometry;
 
 /// The spans the resident index program reads and writes for one chunk.
 struct ResidentSpans {
@@ -96,7 +97,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         if t == 0 || t > self.capacity {
             return Err(Error::InvalidQwenShape);
         }
-        if p.checked_add(t).is_none_or(|end| end > crate::serving_context::geometry().cells()) {
+        if p.checked_add(t).is_none_or(|end| end > self.context.serving_geometry().cells()) {
             return Err(Error::InvalidQwenShape);
         }
         self.admit_budget(t)?;
@@ -253,19 +254,20 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     }
     pub(crate) fn kv_stage_spans(&self, c: &Context<'_>) -> Result<[ffi::BufferHandle; 4]> {
         self.validate(c)?;
-        kv_stage_spans_of(&self.read, self.rows())
+        kv_stage_spans_of(c.serving_geometry(), &self.read, self.rows())
     }
 }
 /// The four KV stage spans of a read lease for `rows` rows (the arena's `kv_k_q`, `kv_v_q`, `kv_k_scale`,
 /// `kv_v_scale`), each checked against the layer's working spans. The stage is the same four arena spans for every QSA
 /// layer of a chunk, so they are known before the layer's indexer runs.
 pub(crate) fn kv_stage_spans_of(
+    geometry: QsaGeometry,
     read: &OriginalDeviceGrRead<'_, '_, '_>,
     rows: usize,
 ) -> Result<[ffi::BufferHandle; 4]> {
     let mut spans = Vec::new();
     spans.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
-    let runs = crate::serving_context::geometry().stage_runs().map_err(|_| Error::InvalidSize)?;
+    let runs = geometry.stage_runs().map_err(|_| Error::InvalidSize)?;
     for (name, bytes) in [("kv_k_q", runs[0]), ("kv_v_q", runs[1]), ("kv_k_scale", runs[2]), ("kv_v_scale", runs[3])] {
         let (h, n) = read.lease().span(PrefillPhase::Common, name)?;
         if n != bytes {

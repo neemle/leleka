@@ -200,7 +200,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.check_first_layer(residuals)?;
         let layer = LayerId::new(0, Dimension::new(48)?)?;
         let words = self.first_layer_words(residuals, layer)?;
-        let end = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
+        let end = Position::new(self.end, self.session.binding.position_dimension())?;
         self.validate_first_layer_prior(layer, end)?;
         self.micro.test_partial_words = words;
         Ok(())

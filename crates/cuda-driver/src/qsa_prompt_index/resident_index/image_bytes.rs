@@ -5,9 +5,10 @@ use super::{
     CHECKPOINT_BYTES, Context, DeviceBuffer, Error, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, POOLED,
     Result, Saved, sizes,
 };
+use leleka_context::geometry::QsaGeometry;
 
-pub(super) fn image_bytes() -> usize {
-    sizes()[0] + 1536 + 512 + 4
+pub(super) fn image_bytes(geometry: QsaGeometry) -> usize {
+    sizes(geometry)[0] + 1536 + 512 + 4
 }
 impl Drop for Saved<'_> {
     fn drop(&mut self) {
@@ -44,7 +45,7 @@ impl OriginalQsaIndexCheckpoint<'_> {
         if self.0.bytes.context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if self.0.end > crate::serving_context::geometry().cells()
+        if self.0.end > context.serving_geometry().cells()
             || self.0.end > self.0.coverage.end.get()
             || self.0.bytes.len() != CHECKPOINT_BYTES
         {

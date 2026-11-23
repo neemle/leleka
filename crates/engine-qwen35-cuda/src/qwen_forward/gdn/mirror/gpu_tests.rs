@@ -72,7 +72,7 @@ fn pair<'ctx>(
 fn identity(prior: &GdnPrior, seed: usize) -> TokenLayer {
     TokenLayer::new(
         TokenId::new(seed as u64, Dimension::new(248320).unwrap()).unwrap(),
-        Position::new(prior.next_position(), crate::qwen_forward::contract::position_dimension()).unwrap(),
+        Position::new(prior.next_position(), crate::qwen_forward::contract::trained_dimension()).unwrap(),
         prior.layer(),
     )
 }
@@ -136,7 +136,7 @@ impl<'c> Run<'c> {
         assert_eq!((self.mirror.hits, self.mirror.misses), (3, 3));
         let wrong_identity = TokenLayer::new(
             TokenId::new(5, Dimension::new(248320).unwrap()).unwrap(),
-            Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap(),
+            Position::new(1, crate::qwen_forward::contract::trained_dimension()).unwrap(),
             self.layer,
         );
         assert_eq!(

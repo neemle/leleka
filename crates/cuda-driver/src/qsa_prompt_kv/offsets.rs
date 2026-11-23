@@ -3,16 +3,17 @@
 
 use super::{
     CompletedQsaKvAppend, Context, DeviceBuffer, Error, Origin, Page, Pools, QSA_PROMPT_HOST_PAGE_BYTES, QsaKvInputs,
-    QsaKvOwnerId, QsaKvSnapshot, QsaPromptKv, QsaPromptStage, RESERVE, Rc, Result, Snapshot, combine, geometry,
+    QsaKvOwnerId, QsaKvSnapshot, QsaPromptKv, QsaPromptStage, RESERVE, Rc, Result, Snapshot, combine,
 };
+use leleka_context::geometry::QsaGeometry;
 
-/// Run offsets inside the mapped allocation for the configured context.
-pub(super) fn offsets() -> Result<[usize; 4]> {
-    geometry().stage_offsets().map_err(|_| Error::InvalidSize)
+/// Run offsets inside the mapped allocation for the serving context of `geometry`.
+pub(super) fn offsets(geometry: QsaGeometry) -> Result<[usize; 4]> {
+    geometry.stage_offsets().map_err(|_| Error::InvalidSize)
 }
-/// Run lengths of the full staging pool for the configured context.
-pub(super) fn stage_runs() -> Result<[usize; 4]> {
-    geometry().stage_runs().map_err(|_| Error::InvalidSize)
+/// Run lengths of the full staging pool for the serving context of `geometry`.
+pub(super) fn stage_runs(geometry: QsaGeometry) -> Result<[usize; 4]> {
+    geometry.stage_runs().map_err(|_| Error::InvalidSize)
 }
 /// The four resident runs of `slots` resident pages (`[16777216, 16777216, 524288, 524288]` at 8192).
 pub(super) fn resident_runs(slots: usize) -> Result<[usize; 4]> {
@@ -55,7 +56,7 @@ impl QsaKvSnapshot {
     /// Diagnostic comparison of actual encoded logical cells. Completed batch
     /// snapshots may retain future backing; it is excluded from causal equality.
     pub fn logical_payload_eq(&self, other: &Self) -> bool {
-        if self.0.end != other.0.end || self.0.end > geometry().cells() {
+        if self.0.end != other.0.end {
             return false;
         }
         let pages = self.0.end.div_ceil(4);
@@ -109,7 +110,7 @@ impl<'ctx> Pools<'ctx> {
         for (i, n) in sizes.into_iter().enumerate() {
             self.buffers[i] = Some(c.allocate(n)?);
         }
-        self.table = Some(c.allocate(geometry().page_table_bytes())?);
+        self.table = Some(c.allocate(c.serving_geometry().page_table_bytes())?);
         Ok(())
     }
     pub(super) fn addresses(&self) -> Result<[u64; 4]> {
@@ -126,7 +127,7 @@ impl<'ctx> Pools<'ctx> {
         for (b, n) in self.buffers.iter().zip(sizes) {
             checked(c, b.as_ref().ok_or(Error::ContextPoisoned)?, n)?;
         }
-        checked(c, self.table.as_ref().ok_or(Error::ContextPoisoned)?, geometry().page_table_bytes())?;
+        checked(c, self.table.as_ref().ok_or(Error::ContextPoisoned)?, c.serving_geometry().page_table_bytes())?;
         Ok(())
     }
     pub(super) fn close(&mut self) -> Result<()> {

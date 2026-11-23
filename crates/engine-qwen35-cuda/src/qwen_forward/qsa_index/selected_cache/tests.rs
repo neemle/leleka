@@ -10,7 +10,7 @@ use crate::qwen_forward::contract::{Dimension, TokenId};
 fn append(prior: &QsaPrior, word: u16) -> Result<QsaPrior> {
     let identity = TokenLayer::new(
         TokenId::new(7, Dimension::new(248320)?)?,
-        Position::new(prior.next_position(), crate::qwen_forward::contract::position_dimension())?,
+        Position::new(prior.next_position(), crate::qwen_forward::contract::trained_dimension())?,
         prior.layer(),
     );
     let mut index = [0.0; 640];

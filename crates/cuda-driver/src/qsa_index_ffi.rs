@@ -1,5 +1,6 @@
 //! Private fixed Original QSA entries. No stream/Blas ownership or public grid API.
 use crate::{Error, Result, combine, ffi::BufferHandle};
+use leleka_cuda_model::serving_context::ServingContext;
 use std::ffi::CStr;
 pub(crate) enum Arg {
     Address(BufferHandle),
@@ -21,9 +22,9 @@ pub(crate) struct Arguments {
 }
 impl Arguments {
     /// The arguments of `shape` followed, where its kernel takes them, by the serving context's RoPE constants.
-    pub(crate) fn for_launch(shape: Launch, mut values: Vec<Arg>) -> Result<Self> {
+    pub(crate) fn for_launch(serving: &ServingContext, shape: Launch, mut values: Vec<Arg>) -> Result<Self> {
+        shape.check_reach(serving)?;
         if shape.carries_rope() {
-            let serving = crate::serving_context::serving_context();
             values.extend(rope_tail(rope_abi()?, serving.rope_is_scaled(), serving.rope_args)?);
         }
         Self::new(values)
@@ -186,14 +187,19 @@ impl Launch {
     fn carries_rope(self) -> bool {
         matches!(self, Self::First | Self::Blocks(_) | Self::Rope(_) | Self::DecodeAppend | Self::DecodeRope(_))
     }
+    /// Refuses a ScoreTC reach past the score row of the serving context (checked where the arguments are built, which
+    /// is where the serving context is known).
+    fn check_reach(self, serving: &ServingContext) -> Result<()> {
+        match self {
+            Self::Tc { reach, .. } if reach as usize > serving.geometry.max_blocks() => Err(Error::InvalidQwenShape),
+            _ => Ok(()),
+        }
+    }
     /// Refuses the launches whose extents the Original fixes: the ScoreTC window and the decode norm/rope widths.
     fn check_extents(self) -> Result<()> {
         match self {
             Self::Tc { t, reach } => {
-                if !(1..=256).contains(&t)
-                    || reach == 0
-                    || reach as usize > crate::serving_context::geometry().max_blocks()
-                {
+                if !(1..=256).contains(&t) || reach == 0 {
                     return Err(Error::InvalidQwenShape);
                 }
             }

@@ -50,7 +50,7 @@ impl ResidentQsaPrior<'_> {
         let context = session.mtp_context()?;
         self.check_lineage(identity, layer, end)?;
         self.0.index.validate_retained(context).map_err(device_error)?;
-        self.0.kv.validate_retained().map_err(device_error)?;
+        self.0.kv.validate_retained(context).map_err(device_error)?;
         if context.is_poisoned() {
             return Err(Error::CudaExecution);
         }

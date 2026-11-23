@@ -62,7 +62,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         if !std::ptr::eq(self.context, w.context) {
             return Err(Error::ContextMismatch);
         }
-        let image_sizes = [sizes()[0], 1536, 512, 4];
+        let image_sizes = [sizes(self.context.serving_geometry())[0], 1536, 512, 4];
         let sizes = std::array::from_fn(|i| w.sizes[i]);
         for i in 0..4 {
             std::mem::swap(&mut self.image[i], &mut w.buffers[i]);
@@ -267,7 +267,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         if self.in_flight {
             return Err(Error::InvalidQwenShape);
         }
-        if tail.len() != CHECKPOINT_BYTES || end > crate::serving_context::geometry().cells() {
+        if tail.len() != CHECKPOINT_BYTES || end > self.context.serving_geometry().cells() {
             return Err(Error::InvalidQwenShape);
         }
         for (first, bytes) in spans {

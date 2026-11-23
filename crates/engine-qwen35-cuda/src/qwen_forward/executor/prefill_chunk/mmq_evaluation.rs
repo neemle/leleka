@@ -39,7 +39,7 @@ pub(in crate::qwen_forward) fn check_mmq_on_loaded(owners: LoadedTargetOwners<'_
 }
 
 pub(super) fn pos(n: u64) -> Position {
-    Position::new(n, crate::qwen_forward::contract::position_dimension()).unwrap()
+    Position::new(n, crate::qwen_forward::contract::trained_dimension()).unwrap()
 }
 
 /// The loaded model, caches and fixed four-token chunk that every phase of the observation shares.

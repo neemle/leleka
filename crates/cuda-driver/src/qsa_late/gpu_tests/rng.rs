@@ -31,7 +31,7 @@ pub(super) fn with_gpu(body: impl FnOnce(&Context<'_>, usize, usize)) {
     let context = device.create_context(6usize << 30).expect("context");
     let workspace = context.native_batch_workspace().expect("workspace");
     let stream = workspace.blas().expect("blas").stream();
-    let max_blocks = crate::serving_context::geometry().max_blocks();
+    let max_blocks = context.serving_geometry().max_blocks();
     body(&context, stream, max_blocks);
 }
 

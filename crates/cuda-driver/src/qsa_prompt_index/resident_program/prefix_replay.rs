@@ -4,6 +4,7 @@
 use super::{
     A, Arguments, CAP, DeviceBuffer, Error, Launch, NativeBatchWorkspace, QsaPromptIndexWorkspace, Result, combine, ffi,
 };
+use leleka_cuda_model::serving_context::ServingContext;
 
 /// The device spans one accepted-prefix replay reads and writes.
 struct ReplayIo {
@@ -15,6 +16,7 @@ struct ReplayIo {
     tail: ffi::BufferHandle,
     dead: ffi::BufferHandle,
     bp: ffi::BufferHandle,
+    serving: ServingContext,
 }
 /// The launches of a replay and the step rows they read.
 type ReplayWork<'ctx> = (Vec<(Launch, Arguments)>, DeviceBuffer<'ctx>);
@@ -54,6 +56,7 @@ fn replay_commands(p0: usize, t: usize, io: &ReplayIo) -> Result<Vec<(Launch, Ar
 }
 fn replay_append(io: &ReplayIo, key: ffi::BufferHandle, pos: ffi::BufferHandle, theta: f32) -> Result<Arguments> {
     Arguments::for_launch(
+        &io.serving,
         Launch::DecodeAppend,
         vec![
             A::Address(key),
@@ -65,7 +68,7 @@ fn replay_append(io: &ReplayIo, key: ffi::BufferHandle, pos: ffi::BufferHandle, 
             A::Address(io.dead),
             A::Address(io.pooled),
             A::Address(io.bp),
-            A::I32(crate::serving_context::geometry().cells() as i32),
+            A::I32(io.serving.geometry.cells() as i32),
             A::F32(theta),
         ],
     )
@@ -90,7 +93,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let [status, pooled, tail, dead, bp] = self.replay_handles()?;
         let step = self.upload_steps(p0, t)?;
         let sh = step.handle.ok_or(Error::ContextPoisoned)?;
-        let io = ReplayIo { raw, gamma, step: sh, status, pooled, tail, dead, bp };
+        let io = ReplayIo { raw, gamma, step: sh, status, pooled, tail, dead, bp, serving: *self.context.serving() };
         let commands = replay_commands(p0, t, &io)?;
         let mut flags = [0u8; 64];
         self.run_replay(ws, status, (commands, step), &mut flags)?;
@@ -118,8 +121,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         (raw, gamma): (ffi::BufferHandle, ffi::BufferHandle),
         ws: &NativeBatchWorkspace<'ctx>,
     ) -> Result<()> {
-        if !(1..=8192).contains(&t) || p0.checked_add(t).is_none_or(|x| x > crate::serving_context::geometry().cells())
-        {
+        if !(1..=8192).contains(&t) || p0.checked_add(t).is_none_or(|x| x > self.context.serving_geometry().cells()) {
             return Err(Error::InvalidQwenShape);
         }
         ws.validate_context(self.context)?;

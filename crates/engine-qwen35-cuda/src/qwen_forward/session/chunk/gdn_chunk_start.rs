@@ -163,7 +163,7 @@ impl GdnChunkStart {
             chunk: owner,
             prior: prior.clone(),
             layer,
-            first: Position::new(txn.start_position(), crate::qwen_forward::contract::position_dimension())?,
+            first: Position::new(txn.start_position(), txn.original_session().binding.position_dimension())?,
             end: txn.end_position(),
             count: txn.len(),
         }));

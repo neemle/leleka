@@ -2,6 +2,7 @@
 //! function; the submission and the checks stay in `qsa_prompt_index_workspace.rs`.
 
 use super::{A, Arguments, CAP, Error, Launch, QsaPromptIndexWorkspace, Result, ffi, max_blocks};
+use leleka_cuda_model::serving_context::ServingContext;
 
 /// A launch of `qsa_late.cu`: (position in `commands` it runs before, grid, entry, block, arguments).
 pub(super) type LateLaunch = (usize, u32, usize, u32, crate::ple_batch_ffi::KernelArguments);
@@ -56,6 +57,8 @@ pub(super) struct ArenaPlan {
     pub(super) commands: Vec<(Launch, Arguments)>,
     pub(super) late: Vec<LateLaunch>,
     pushed: usize,
+    /// The serving context of the Context the program is planned for (launch geometry and RoPE constants).
+    serving: ServingContext,
 }
 
 /// One 256-row tile of the score selection.
@@ -70,13 +73,13 @@ struct Tile {
 }
 
 impl ArenaPlan {
-    pub(super) fn new(n: usize) -> Result<Self> {
+    pub(super) fn new(n: usize, serving: ServingContext) -> Result<Self> {
         let mut commands = Vec::new();
         commands.try_reserve_exact(32 + 4 * n.div_ceil(256)).map_err(|_| Error::HostAllocation)?;
-        Ok(Self { commands, late: Vec::new(), pushed: 0 })
+        Ok(Self { commands, late: Vec::new(), pushed: 0, serving })
     }
     fn push(&mut self, shape: Launch, args: Vec<A>) -> Result<()> {
-        self.commands.push((shape, Arguments::for_launch(shape, args)?));
+        self.commands.push((shape, Arguments::for_launch(&self.serving, shape, args)?));
         self.pushed += 1;
         Ok(())
     }
@@ -215,7 +218,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
                 A::Address(io.dead),
                 A::Address(io.pooled),
                 A::Address(self.handle(3, 4)?),
-                A::I32(crate::serving_context::geometry().cells() as i32),
+                A::I32(plan.serving.geometry.cells() as i32),
                 A::F32(io.theta),
             ],
         )
@@ -262,7 +265,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     fn plan_tiles(&self, plan: &mut ArenaPlan, io: &ArenaIo, fast_select: bool) -> Result<()> {
         let n = io.t as usize;
         let tile_rows = if io.decode { 1 } else { n.min(256) };
-        let scores = self.handle(9, tile_rows * max_blocks() * 4)?;
+        let scores = self.handle(9, tile_rows * max_blocks(plan.serving.geometry) * 4)?;
         for first_row in (0..n).step_by(256) {
             let tile = Tile::new(io, scores, first_row)?;
             self.plan_scores(plan, io, &tile)?;
@@ -275,7 +278,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         Ok(())
     }
     fn plan_scores(&self, plan: &mut ArenaPlan, io: &ArenaIo, tile: &Tile) -> Result<()> {
-        let mb = max_blocks() as i64;
+        let mb = max_blocks(plan.serving.geometry) as i64;
         let (pooled, dead, iq, steps, scores) = (io.pooled, io.dead, tile.iq, tile.steps, tile.scores);
         let (pooled, dead, iq, steps, scores) =
             (A::Address(pooled), A::Address(dead), A::Address(iq), A::Address(steps), A::Address(scores));
@@ -291,7 +294,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     /// qsa_late.cu: the same flag over the blocks the tile can hold, and the same ids from coalesced reads.
     fn plan_late_select(plan: &mut ArenaPlan, io: &ArenaIo, tile: &Tile) {
         use crate::ple_batch_ffi::{BatchArg as B, KernelArguments as Args};
-        let mb = max_blocks() as i64;
+        let mb = max_blocks(plan.serving.geometry) as i64;
         let (scores, steps) = (B::Address(tile.scores), B::Address(tile.steps));
         plan.defer(
             (tile.count * tile.reach).div_ceil(256) as u32,
@@ -313,10 +316,10 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         plan.defer(tile.ct, topk_entry, topk_block, args);
     }
     fn plan_scan_select(plan: &mut ArenaPlan, io: &ArenaIo, tile: &Tile) -> Result<()> {
-        let mb = max_blocks() as i64;
+        let mb = max_blocks(plan.serving.geometry) as i64;
         let (scores, steps) = (A::Address(tile.scores), A::Address(tile.steps));
         plan.push(
-            Launch::ScoreScan((tile.count * max_blocks()) as u32),
+            Launch::ScoreScan((tile.count * max_blocks(plan.serving.geometry)) as u32),
             vec![scores, steps, A::I32(tile.count as i32), A::I64(mb), A::Address(io.status), A::U32(4)],
         )?;
         let (scores, steps) = (A::Address(tile.scores), A::Address(tile.steps));

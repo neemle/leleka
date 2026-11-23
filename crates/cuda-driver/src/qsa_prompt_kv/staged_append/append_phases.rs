@@ -2,7 +2,7 @@
 
 use super::{
     Arg, Arguments, CompletedQsaKvAppend, DeviceBuffer, Error, LaunchGeometry, NativeBatchWorkspace, PAGE, Page,
-    QsaKvSnapshot, QsaPromptKv, QsaPromptStage, Rc, Result, Snapshot, checked, geometry, read_range,
+    QsaKvSnapshot, QsaPromptKv, QsaPromptStage, Rc, Result, Snapshot, checked, read_range,
 };
 
 type Completed = Vec<Vec<Vec<u8>>>;
@@ -83,8 +83,9 @@ fn install_pages(pages: &mut Vec<Rc<Page>>, completed: Completed, first: usize, 
 
 impl<'ctx> QsaPromptKv<'ctx> {
     /// 1..=limit rows, ending within the context's cell count.
-    pub(in crate::qsa_prompt_kv) fn check_rows(prior: &QsaKvSnapshot, t: usize, limit: usize) -> Result<()> {
-        if !(1..=limit).contains(&t) || prior.0.end.checked_add(t).is_none_or(|n| n > geometry().cells()) {
+    pub(in crate::qsa_prompt_kv) fn check_rows(&self, prior: &QsaKvSnapshot, t: usize, limit: usize) -> Result<()> {
+        let cells = self.context.serving_geometry().cells();
+        if !(1..=limit).contains(&t) || prior.0.end.checked_add(t).is_none_or(|n| n > cells) {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())
@@ -98,7 +99,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         (keys, values, t): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, usize),
         limit: usize,
     ) -> Result<(u64, u64)> {
-        Self::check_rows(prior, t, limit)?;
+        self.check_rows(prior, t, limit)?;
         let k = checked(self.context, keys, t * 512 * 4)?;
         let v = checked(self.context, values, t * 512 * 4)?;
         let (kh, vh) = (keys.handle.ok_or(Error::ContextPoisoned)?, values.handle.ok_or(Error::ContextPoisoned)?);

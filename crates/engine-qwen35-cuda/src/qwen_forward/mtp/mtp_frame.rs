@@ -59,7 +59,7 @@ impl MtpInput {
         previous.frame.validate(binding, session)?;
         let position = Position::new(
             previous.frame.position.get().checked_add(1).ok_or(Error::Overflow)?,
-            crate::qwen_forward::contract::position_dimension(),
+            binding.position_dimension(),
         )?;
         let mut frame = draft.frame(binding, position, previous.predicted, previous.frame.origin.clone())?;
         frame.depth = previous.frame.depth.checked_add(1).ok_or(Error::Overflow)?;

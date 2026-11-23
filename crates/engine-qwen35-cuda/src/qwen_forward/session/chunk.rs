@@ -187,7 +187,7 @@ mod refusal_tests {
     fn fixture<'a>(session: &'a mut QwenSession<'static>) -> QwenChunkTxn<'a, 'static> {
         session.layer_count = 48;
         let origin = session.target_origin().unwrap();
-        let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
+        let position = Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap();
         let row = Row { token: token(3), position, predecessors: [-1, -1], input: None, completed: 0 };
         let init = PromptInit { origin, rows: vec![row], witnesses: Vec::new() };
         let mut txn = QwenChunkTxn::fresh(session, init, (Some(token(4)), 1, false));

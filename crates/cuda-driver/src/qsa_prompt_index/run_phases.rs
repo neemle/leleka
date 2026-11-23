@@ -6,6 +6,7 @@ use super::{
     QsaPromptIndexWorkspace, Result, encode, ffi,
 };
 use crate::ple_batch_ffi::Blas;
+use leleka_cuda_model::serving_context::ServingContext;
 
 pub(super) type Commands = Vec<(Launch, Arguments)>;
 
@@ -23,6 +24,8 @@ pub(super) struct RunPlan {
     pub(super) status: ffi::BufferHandle,
     pub(super) positions: Option<ffi::BufferHandle>,
     pub(super) theta: f32,
+    /// The serving context of the Context the run is built for (launch geometry and RoPE constants).
+    pub(super) serving: ServingContext,
 }
 
 #[derive(Default)]
@@ -52,8 +55,13 @@ impl HostStaging {
     }
 }
 
-pub(super) fn push_launch(commands: &mut Commands, shape: Launch, args: Vec<A>) -> Result<()> {
-    commands.push((shape, Arguments::for_launch(shape, args)?));
+pub(super) fn push_launch(
+    commands: &mut Commands,
+    serving: &ServingContext,
+    shape: Launch,
+    args: Vec<A>,
+) -> Result<()> {
+    commands.push((shape, Arguments::for_launch(serving, shape, args)?));
     Ok(())
 }
 
@@ -181,6 +189,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             status,
             positions,
             theta,
+            serving: *self.context.serving(),
         })
     }
 
@@ -200,7 +209,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             None => self.handle(7, n * 12288 * 4)?,
         };
         let split = vec![A::Address(qfull), A::Address(out[2]), A::I64(plan.t as i64)];
-        push_launch(commands, Launch::Split((n * 6144) as u32), split)?;
+        push_launch(commands, &plan.serving, Launch::Split((n * 6144) as u32), split)?;
         push_norm_rope(commands, plan, (out[2], gamma[0]), (24, 256, 6144))?;
         push_scan(commands, plan, out[2], n * 6144, 1)?;
         push_norm_rope(commands, plan, (plan.iq, gamma[2]), (4, 128, 512))?;
@@ -218,7 +227,12 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let n = plan.t as usize;
         self.push_pool(commands, plan, gamma, out[4])?;
         self.push_scores(commands, plan, out)?;
-        push_launch(commands, Launch::Round((n * 128) as u32), vec![A::Address(plan.raw), A::I64((n * 128) as i64)])?;
+        push_launch(
+            commands,
+            &plan.serving,
+            Launch::Round((n * 128) as u32),
+            vec![A::Address(plan.raw), A::I64((n * 128) as i64)],
+        )?;
         push_scan(commands, plan, plan.raw, n * 128, 5)
     }
 

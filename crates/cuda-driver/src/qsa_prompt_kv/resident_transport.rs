@@ -4,6 +4,7 @@ use super::{
     Arguments, Context, DeviceBuffer, Error, LaunchGeometry, Module, NativeBatchWorkspace, RESERVE, Result, admit,
     bytes_i32, checked, combine,
 };
+use leleka_context::geometry::QsaGeometry;
 pub struct OriginalQsaResidentTransport<'ctx> {
     context: &'ctx Context<'ctx>,
     table: Option<DeviceBuffer<'ctx>>,
@@ -19,11 +20,11 @@ impl<'ctx> Context<'ctx> {
     }
 }
 impl<'ctx> OriginalQsaResidentTransport<'ctx> {
-    pub fn device_bytes() -> usize {
-        crate::serving_context::geometry().page_table_bytes() + 4
+    pub fn device_bytes(geometry: QsaGeometry) -> usize {
+        geometry.page_table_bytes() + 4
     }
     fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
-        admit(context, Self::device_bytes())?;
+        admit(context, Self::device_bytes(context.serving_geometry()))?;
         let mut s =
             Self { context, table: None, status: None, module: None, transfer: None, failed: false, prefix: None };
         if let Err(e) = s.init() {
@@ -57,8 +58,9 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         Ok(())
     }
     fn init_table(&mut self) -> Result<()> {
-        let mut table = self.context.allocate(crate::serving_context::geometry().page_table_bytes())?;
-        table.copy_from(&bytes_i32((0..crate::serving_context::geometry().pages()).map(|p| p as i32))?)?;
+        let geometry = self.context.serving_geometry();
+        let mut table = self.context.allocate(geometry.page_table_bytes())?;
+        table.copy_from(&bytes_i32((0..geometry.pages()).map(|p| p as i32))?)?;
         self.table = Some(table);
         self.status = Some(self.context.allocate(4)?);
         Ok(())
@@ -76,11 +78,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         if self.is_failed() || self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        checked(
-            c,
-            self.table.as_ref().ok_or(Error::ContextPoisoned)?,
-            crate::serving_context::geometry().page_table_bytes(),
-        )?;
+        checked(c, self.table.as_ref().ok_or(Error::ContextPoisoned)?, c.serving_geometry().page_table_bytes())?;
         checked(c, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
         Ok(())
     }
@@ -88,7 +86,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         checked(
             self.context,
             self.table.as_ref().ok_or(Error::ContextPoisoned)?,
-            crate::serving_context::geometry().page_table_bytes(),
+            self.context.serving_geometry().page_table_bytes(),
         )
     }
     pub(crate) fn status(&mut self) -> Result<&mut DeviceBuffer<'ctx>> {
@@ -186,7 +184,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         pages: usize,
     ) -> Result<()> {
         self.validate(self.context)?;
-        if pages > crate::serving_context::geometry().pages() {
+        if pages > self.context.serving_geometry().pages() {
             return Err(Error::InvalidQwenShape);
         }
         self.cancel_pending()?;
@@ -226,7 +224,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         pages: usize,
     ) -> Result<()> {
         self.validate(self.context)?;
-        if pages > crate::serving_context::geometry().pages() {
+        if pages > self.context.serving_geometry().pages() {
             return Err(Error::InvalidQwenShape);
         }
         if pages == 0 {

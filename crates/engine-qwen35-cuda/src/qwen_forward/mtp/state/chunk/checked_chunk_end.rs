@@ -51,7 +51,7 @@ impl MtpSession {
     ) -> Result<MtpChunkStage<'a>> {
         let bound = ValidatedWarmEnd::from_txn(txn, binding.input_constants().bound_cells())?;
         let target = txn.original_session()?;
-        let start = Position::new(txn.start_position(), crate::qwen_forward::contract::position_dimension())?;
+        let start = Position::new(txn.start_position(), binding.position_dimension())?;
         binding
             .mtp_weights()
             .map_err(super::super::super::binding_error)?

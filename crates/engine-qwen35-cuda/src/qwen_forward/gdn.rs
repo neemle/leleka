@@ -64,7 +64,7 @@ mod tests {
     fn identity() -> TokenLayer {
         TokenLayer::new(
             TokenId::new(0, Dimension::new(248_320).unwrap()).unwrap(),
-            Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
+            Position::new(0, crate::qwen_forward::contract::trained_dimension()).unwrap(),
             LayerId::new(0, Dimension::new(48).unwrap()).unwrap(),
         )
     }

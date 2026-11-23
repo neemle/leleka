@@ -155,8 +155,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         }
         let index = self.inputs.len();
         let token = self.tokens[index];
-        let position =
-            Position::new(self.phase.first + index as u64, crate::qwen_forward::contract::position_dimension())?;
+        let position = Position::new(self.phase.first + index as u64, self.session.binding.position_dimension())?;
         let mut view = self.input_view(position);
         let operation = (|| {
             let mut step = view.begin(token, position)?;

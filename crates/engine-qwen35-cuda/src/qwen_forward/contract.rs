@@ -92,10 +92,11 @@ pub(crate) fn serving_cells() -> u64 {
     leleka_cuda_driver::serving_context().geometry.cells() as u64
 }
 
-/// The `Position` dimension of the current serving context; every `Position` of a run shares it.
-pub(crate) fn position_dimension() -> Dimension {
-    // The driver validated the cell count (positive, at most the charter ceiling) when it was configured.
-    Dimension::new(serving_cells()).expect("serving cells are a validated positive i32")
+/// The `Position` dimension of the trained serving context (262144 cells), for tests that build positions without
+/// a model binding. Production positions take their dimension from the binding they belong to.
+#[cfg(test)]
+pub(crate) fn trained_dimension() -> Dimension {
+    Dimension::new(262_144).expect("262144 is a positive i32")
 }
 
 // Retain the checked domain bound in each ID: equal numeric IDs from different

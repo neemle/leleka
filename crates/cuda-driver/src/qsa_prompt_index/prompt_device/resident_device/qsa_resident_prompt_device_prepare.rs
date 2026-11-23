@@ -11,6 +11,7 @@ use super::{
 };
 use crate::ple_batch_ffi::LinearLaunch;
 use crate::qsa_prompt_attention::OriginalQsaAttendedKv;
+use leleka_context::geometry::QsaGeometry;
 
 impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     OriginalQsaResidentSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
@@ -172,10 +173,10 @@ impl<'ctx> Context<'ctx> {
     }
 }
 impl<'ctx> OriginalQsaResidentPromptDevice<'ctx> {
-    pub fn device_bytes(capacity: usize) -> Result<usize> {
-        OriginalQsaPromptDevice::device_bytes(capacity)?
+    pub fn device_bytes(geometry: QsaGeometry, capacity: usize) -> Result<usize> {
+        OriginalQsaPromptDevice::device_bytes(geometry, capacity)?
             .checked_sub({
-                let z = sizes();
+                let z = sizes(geometry);
                 z[0] + z[1] + z[2] + z[3]
             })
             .and_then(|n| n.checked_add(16))

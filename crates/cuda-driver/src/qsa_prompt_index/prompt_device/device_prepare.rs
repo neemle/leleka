@@ -40,7 +40,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         let QsaChunkPrior { first_position: p0, image } = prior;
         let QsaIndexPrior { pooled, tail, dead } = image;
         let (t, p) = (read.rows(), p0 as usize);
-        Self::check_prior(t, p, [pooled, tail, dead])?;
+        Self::check_prior(self.context.serving_geometry(), t, p, [pooled, tail, dead])?;
         let (w, gamma) = self.admit(&read, &weights, ws)?;
         self.project_prior(&read, ws, &weights.kinds, w)?;
         let (out, [raw, qfull, iq]) = self.index_spans(&read, t)?;

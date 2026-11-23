@@ -3,8 +3,7 @@
 
 use super::{
     Arguments, Context, DeviceBuffer, Error, LaunchGeometry, NativeBatchWorkspace, PAGE, Pools, QsaKvSnapshot,
-    QsaPromptKv, QsaPromptStage, RESERVE, Rc, Result, Snapshot, admit, bytes_i32, checked, combine, geometry,
-    stage_runs,
+    QsaPromptKv, QsaPromptStage, RESERVE, Rc, Result, Snapshot, admit, bytes_i32, checked, combine, stage_runs,
 };
 
 impl Drop for QsaPromptKv<'_> {
@@ -14,7 +13,7 @@ impl Drop for QsaPromptKv<'_> {
 }
 impl<'ctx> QsaPromptStage<'ctx> {
     pub(super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
-        admit(c, geometry().stage_bytes().map_err(|_| Error::BudgetExceeded)?)?;
+        admit(c, c.serving_geometry().stage_bytes().map_err(|_| Error::BudgetExceeded)?)?;
         let ptx = include_bytes!("../qsa_prompt_kv.ptx");
         let entries = &[c"leleka_qsa_kv_guard", c"leleka_qsa_kv_append", c"leleka_qsa_kv_scale_guard"];
         let module = crate::qsa_prompt_attention_ffi::load_in_context(c, ptx, entries)?;
@@ -34,13 +33,13 @@ impl<'ctx> QsaPromptStage<'ctx> {
     /// The pools, the status word and the identity page table; the reserve of device memory must stay free.
     fn allocate_all(&mut self) -> Result<()> {
         let c = self.context;
-        self.pools.allocate(c, stage_runs()?)?;
+        self.pools.allocate(c, stage_runs(c.serving_geometry())?)?;
         self.status = Some(c.allocate(4)?);
         self.pools
             .table
             .as_mut()
             .ok_or(Error::ContextPoisoned)?
-            .copy_from(&bytes_i32((0..geometry().pages()).map(|x| x as i32))?)?;
+            .copy_from(&bytes_i32((0..c.serving_geometry().pages()).map(|x| x as i32))?)?;
         if c.memory_info()?.0 < RESERVE {
             return Err(Error::BudgetExceeded);
         }
@@ -59,7 +58,7 @@ impl<'ctx> QsaPromptStage<'ctx> {
         if self.is_failed() || self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        self.pools.validate(c, stage_runs()?)?;
+        self.pools.validate(c, stage_runs(c.serving_geometry())?)?;
         checked(c, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
         Ok(())
     }
@@ -78,8 +77,8 @@ impl<'ctx> QsaPromptStage<'ctx> {
         self.validate(self.context)?;
         owner.validate_context(self.context)?;
         owner.validate_snapshot(s)?;
-        if s.0.end > geometry().cells() || s.0.pages.len() < s.0.end.div_ceil(4) || s.0.pages.len() > geometry().pages()
-        {
+        let geometry = self.context.serving_geometry();
+        if s.0.end > geometry.cells() || s.0.pages.len() < s.0.end.div_ceil(4) || s.0.pages.len() > geometry.pages() {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())

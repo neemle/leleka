@@ -238,7 +238,7 @@ impl MtpDecoder {
         let binding = cx.binding;
         let position = cx.next_position(st.tokens.len())?;
         self.scalar_warm(binding, owners, cancelled, st)?;
-        let position = Position::new(position, crate::qwen_forward::contract::position_dimension())?;
+        let position = Position::new(position, binding.position_dimension())?;
         let request = StepRequest { binding, token: st.expected, position };
         let kar = owners.kar_cache.as_deref_mut();
         let caches = StepCaches { kar, moe: Some(&mut *owners.cache), dense: Some(cx.dense_cache) };

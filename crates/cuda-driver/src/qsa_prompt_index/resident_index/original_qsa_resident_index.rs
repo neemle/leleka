@@ -6,13 +6,14 @@ use super::{
     OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, RESERVE, Rc, RefCell, Result, Saved, Transfer, combine, ffi,
     image_bytes, sizes,
 };
+use leleka_context::geometry::QsaGeometry;
 
 impl<'ctx> OriginalQsaResidentIndex<'ctx> {
-    pub fn device_bytes() -> usize {
-        image_bytes()
+    pub fn device_bytes(geometry: QsaGeometry) -> usize {
+        image_bytes(geometry)
     }
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
-        let n = image_bytes().checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        let n = image_bytes(context.serving_geometry()).checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
@@ -48,7 +49,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         // One-time bounded initialization, never a whole host index image. Each
         // upload owns its actual staging until completion; no 33MiB host allocation.
         let zero = [0u8; 65536];
-        for (i, n) in [sizes()[0], 1536, 512, 4].into_iter().enumerate() {
+        for (i, n) in [sizes(context.serving_geometry())[0], 1536, 512, 4].into_iter().enumerate() {
             self.image[i] = Some(context.allocate(n)?);
             let b = self.image[i].as_mut().ok_or(Error::ContextPoisoned)?;
             for offset in (0..n).step_by(zero.len()) {
@@ -80,7 +81,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         if self.is_failed() || self.copy.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        for (i, n) in [sizes()[0], 1536, 512, 4].into_iter().enumerate() {
+        for (i, n) in [sizes(self.context.serving_geometry())[0], 1536, 512, 4].into_iter().enumerate() {
             let b = self.image[i].as_ref().ok_or(Error::ContextPoisoned)?;
             if !std::ptr::eq(b.context, self.context) || b.len() != n {
                 return Err(Error::InvalidQwenShape);
@@ -94,7 +95,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         if !Rc::ptr_eq(&self.origin, &s.0.origin)
             || self.epoch != s.0.epoch
             || s.0.end > s.0.coverage.end.get()
-            || s.0.end > crate::serving_context::geometry().cells()
+            || s.0.end > self.context.serving_geometry().cells()
             || !std::ptr::eq(self.context, s.0.bytes.context)
             || s.0.bytes.len() != CHECKPOINT_BYTES
         {

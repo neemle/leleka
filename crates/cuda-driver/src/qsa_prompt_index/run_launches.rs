@@ -20,6 +20,7 @@ pub(super) fn push_scan(
 ) -> Result<()> {
     push_launch(
         commands,
+        &plan.serving,
         Launch::Scan(count as u32),
         vec![A::Address(buf), A::I64(count as i64), A::Address(plan.status), A::U32(which)],
     )
@@ -45,7 +46,7 @@ fn push_decode_norm_rope(
     (heads, dim, _): (u32, i32, i64),
 ) -> Result<()> {
     let rms = vec![A::Address(buf), A::Address(gamma), A::Address(buf), A::I32(dim), A::F32(1e-6)];
-    push_launch(commands, Launch::DecodeRms(heads), rms)?;
+    push_launch(commands, &plan.serving, Launch::DecodeRms(heads), rms)?;
     let rope = vec![
         A::Address(buf),
         A::Address(buf),
@@ -54,7 +55,7 @@ fn push_decode_norm_rope(
         A::F32(plan.theta),
         A::Address(positions),
     ];
-    push_launch(commands, Launch::DecodeRope(heads), rope)
+    push_launch(commands, &plan.serving, Launch::DecodeRope(heads), rope)
 }
 
 fn push_prompt_norm_rope(
@@ -64,7 +65,7 @@ fn push_prompt_norm_rope(
     (heads, dim, stride): (u32, i32, i64),
 ) -> Result<()> {
     let rms = vec![A::Address(buf), A::Address(gamma), A::I64(dim as i64), A::I64(dim as i64), A::F32(1e-6)];
-    push_launch(commands, Launch::Rms(plan.t * heads), rms)?;
+    push_launch(commands, &plan.serving, Launch::Rms(plan.t * heads), rms)?;
     let rope = vec![
         A::Address(buf),
         A::I64(heads as i64),
@@ -73,7 +74,7 @@ fn push_prompt_norm_rope(
         A::I64(plan.p0 as i64),
         A::F32(plan.theta),
     ];
-    push_launch(commands, Launch::Rope(plan.t * heads), rope)
+    push_launch(commands, &plan.serving, Launch::Rope(plan.t * heads), rope)
 }
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
@@ -113,10 +114,10 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             A::Address(plan.dead),
             A::Address(plan.pooled),
             A::Address(self.handle(3, 4)?),
-            A::I32(crate::serving_context::geometry().cells() as i32),
+            A::I32(plan.serving.geometry.cells() as i32),
             A::F32(plan.theta),
         ];
-        push_launch(commands, Launch::DecodeAppend, args)
+        push_launch(commands, &plan.serving, Launch::DecodeAppend, args)
     }
 
     fn push_pool_prompt(&self, commands: &mut Commands, plan: &RunPlan, gamma: ffi::BufferHandle) -> Result<()> {
@@ -132,7 +133,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             self.push_pool_blocks(commands, plan, gamma, (first, hi))?;
         }
         let tail = vec![A::Address(plan.raw), A::I64(t as i64), A::I64(p0 as i64), A::Address(plan.tail)];
-        push_launch(commands, Launch::Tail, tail)
+        push_launch(commands, &plan.serving, Launch::Tail, tail)
     }
 
     fn push_pool_blocks(
@@ -157,7 +158,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             A::I64(hi as i64),
             A::F32(plan.theta),
         ];
-        push_launch(commands, Launch::Blocks((hi - first + 1) as u32), args)
+        push_launch(commands, &plan.serving, Launch::Blocks((hi - first + 1) as u32), args)
     }
 
     pub(super) fn push_scores(
@@ -170,7 +171,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         // Original prompt selection reuses one 256-row score tile. Every
         // offset is checked against the actual whole producer allocation.
         let tile_rows = if plan.decode { 1 } else { n.min(256) };
-        let scores = self.handle(9, tile_rows * max_blocks() * 4)?;
+        let scores = self.handle(9, tile_rows * max_blocks(plan.serving.geometry) * 4)?;
         for first_row in (0..n).step_by(256) {
             let count = (n - first_row).min(256);
             let tile = ScoreTile {
@@ -195,7 +196,7 @@ fn push_pool_first(commands: &mut Commands, plan: &RunPlan, gamma: ffi::BufferHa
         A::Address(plan.pooled),
         A::F32(plan.theta),
     ];
-    push_launch(commands, Launch::First, args)
+    push_launch(commands, &plan.serving, Launch::First, args)
 }
 
 fn push_tile_scores(
@@ -211,20 +212,20 @@ fn push_tile_scores(
             A::Address(tile.iq),
             A::Address(tile.steps),
             A::I32(1),
-            A::I64(max_blocks() as i64),
+            A::I64(max_blocks(plan.serving.geometry) as i64),
             A::Address(scores),
         ];
-        return push_launch(commands, Launch::DecodeScores, args);
+        return push_launch(commands, &plan.serving, Launch::DecodeScores, args);
     }
     push_tile_tc(commands, plan, scores, tile)?;
     let tail = vec![
         A::Address(plan.dead),
         A::Address(tile.iq),
         A::Address(tile.steps),
-        A::I64(max_blocks() as i64),
+        A::I64(max_blocks(plan.serving.geometry) as i64),
         A::Address(scores),
     ];
-    push_launch(commands, Launch::ScoreTail(tile.count as u32), tail)
+    push_launch(commands, &plan.serving, Launch::ScoreTail(tile.count as u32), tail)
 }
 
 fn push_tile_tc(commands: &mut Commands, plan: &RunPlan, scores: ffi::BufferHandle, tile: &ScoreTile) -> Result<()> {
@@ -233,11 +234,11 @@ fn push_tile_tc(commands: &mut Commands, plan: &RunPlan, scores: ffi::BufferHand
         A::Address(tile.iq),
         A::Address(tile.steps),
         A::I64(tile.count as i64),
-        A::I64(max_blocks() as i64),
+        A::I64(max_blocks(plan.serving.geometry) as i64),
         A::I64(tile.reach as i64),
         A::Address(scores),
     ];
-    push_launch(commands, Launch::Tc { t: tile.count as u32, reach: tile.reach as u32 }, tc)
+    push_launch(commands, &plan.serving, Launch::Tc { t: tile.count as u32, reach: tile.reach as u32 }, tc)
 }
 
 fn push_tile_select(
@@ -250,17 +251,22 @@ fn push_tile_select(
         A::Address(scores),
         A::Address(tile.steps),
         A::I32(tile.count as i32),
-        A::I64(max_blocks() as i64),
+        A::I64(max_blocks(plan.serving.geometry) as i64),
         A::Address(plan.status),
         A::U32(4),
     ];
-    push_launch(commands, Launch::ScoreScan((tile.count * max_blocks()) as u32), scan)?;
+    push_launch(
+        commands,
+        &plan.serving,
+        Launch::ScoreScan((tile.count * max_blocks(plan.serving.geometry)) as u32),
+        scan,
+    )?;
     let topk = vec![
         A::Address(scores),
         A::Address(tile.steps),
-        A::I64(max_blocks() as i64),
+        A::I64(max_blocks(plan.serving.geometry) as i64),
         A::I64(CAP as i64),
         A::Address(tile.ids),
     ];
-    push_launch(commands, Launch::Topk(tile.count as u32), topk)
+    push_launch(commands, &plan.serving, Launch::Topk(tile.count as u32), topk)
 }

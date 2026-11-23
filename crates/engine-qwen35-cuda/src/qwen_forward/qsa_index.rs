@@ -94,7 +94,7 @@ mod tests {
     fn identity(pos: u64) -> TokenLayer {
         TokenLayer::new(
             TokenId::new(7, Dimension::new(248320).unwrap()).unwrap(),
-            Position::new(pos, crate::qwen_forward::contract::position_dimension()).unwrap(),
+            Position::new(pos, crate::qwen_forward::contract::trained_dimension()).unwrap(),
             layer(),
         )
     }

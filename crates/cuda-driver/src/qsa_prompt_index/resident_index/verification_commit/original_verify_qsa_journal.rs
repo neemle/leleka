@@ -101,7 +101,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         let end = indices[0].next_position();
         check_aligned(context, &indices, &mapped, end)?;
         check_gamma(context, &gamma, &indices)?;
-        rope.validate(context, crate::serving_context::geometry().cells())?;
+        rope.validate(context, context.serving_geometry().cells())?;
         check_rope_clear(&rope, &indices)?;
         Ok(Rc::new(Self {
             context,

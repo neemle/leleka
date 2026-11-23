@@ -32,7 +32,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let n = call.t as usize;
         let steps = Self::arena_steps(call.p0 as usize, n)?;
         let status = self.handle(10, 64)?;
-        let mut plan = ArenaPlan::new(n)?;
+        let mut plan = ArenaPlan::new(n, *self.context.serving())?;
         let fast_select = !call.decode && crate::qsa_late::usable(self.context);
         let (io, decode_positions) = self.arena_io(call, status)?;
         self.plan_arena(&mut plan, &io, fast_select)?;
