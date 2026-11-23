@@ -102,7 +102,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         draft: ChunkDraft<'_, 'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<OriginalDraftKvPending> {
-        let draft_span = prof::span(PStage::DraftKv, Some(self.context as &dyn prof::Drain));
+        let draft_span = prof::span(PStage::DraftKv, Some(self.context));
         let draft_kv = self.draft_kv_in_ring(inputs, rows, draft, cancelled)?;
         trace_step("forward: draft kv ok");
         drop(draft_span);

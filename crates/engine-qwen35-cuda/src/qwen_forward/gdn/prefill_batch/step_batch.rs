@@ -5,9 +5,9 @@
 
 use super::{
     BoundLayerKind, Buffers, CHANNELS, ChunkReady, Context, DenseWeightCache, DeviceBuffer, Dimension, Error,
-    GDN_BATCH_EPSILON, GdnBatchResources, GdnChunkDevice, GdnChunkMicro, GdnMatrixKind, GdnMatrixRole, GdnNativeFormat,
-    GemmRef, LayerId, MIXED, ModelBinding, Result, Stage, TokenLayer, VALUE_HEADS, VALUES, download, driver_error,
-    f32_bytes, native_format, validate_values,
+    GDN_BATCH_EPSILON, GdnBatchResources, GdnChunkDevice, GdnChunkMicro, GdnGemm, GdnMatrixKind, GdnMatrixRole,
+    GdnNativeFormat, LayerId, MIXED, ModelBinding, Result, Stage, TokenLayer, VALUE_HEADS, VALUES, download,
+    driver_error, f32_bytes, native_format, validate_values,
 };
 use crate::qwen_forward::dense_weight_cache::GdnResident;
 use leleka_cuda_driver::GdnBatchPrefix;
@@ -160,9 +160,9 @@ pub(super) fn window_bytes<'a, 'ctx>(
 }
 
 /// Upload, run the closed GDN program and read back the next history and the Out projection.
-pub(super) fn run_gdn_program<'ctx>(
+pub(super) fn run_gdn_program<'ctx, G: GdnGemm>(
     resources: &mut GdnBatchResources<'ctx>,
-    gemm: GemmRef<'_>,
+    gemm: &G,
     tokens: usize,
     ops: &GdnOperands<'_, 'ctx>,
     bytes: &WindowBytes<'_, 'ctx>,

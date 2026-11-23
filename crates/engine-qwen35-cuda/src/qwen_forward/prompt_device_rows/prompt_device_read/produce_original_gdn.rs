@@ -111,10 +111,10 @@ pub(in super::super) fn produce_original_gdn<'arena, 'loan, 'ctx>(
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
     gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
-    use super::super::super::prefill_profile::{Drain, Stage as P, span};
+    use super::super::super::prefill_profile::{Stage as P, span};
     let PromptWeights { binding, dense } = weights;
     let context = site.context;
-    let drain = Some(context as &dyn Drain);
+    let drain = Some(context);
     let mut lap = Lap::new("gdn-host");
     let state_in = span(P::GdnStateIn, drain);
     let (mut state, rows) = GdnLayer::enter(weights, txn, site, &mut lap)?;
@@ -382,6 +382,6 @@ pub(super) fn produce_block<'arena, 'loan, 'ctx>(
 
 /// The profiling span of the GR injection, synchronized with the context when `LELEKA_PREFILL_PROFILE_SYNC` is set.
 pub(super) fn inject_span<'a>(context: &'a Context<'_>) -> super::super::super::prefill_profile::Span<'a> {
-    use super::super::super::prefill_profile::{Drain, Stage, span};
-    span(Stage::Inject, Some(context as &dyn Drain))
+    use super::super::super::prefill_profile::{Stage, span};
+    span(Stage::Inject, Some(context))
 }

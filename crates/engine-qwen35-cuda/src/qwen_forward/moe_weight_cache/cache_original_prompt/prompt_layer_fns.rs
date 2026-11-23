@@ -70,7 +70,7 @@ pub(super) fn run_prompt_layer<'arena, 'loan, 'ctx>(
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
     let PromptParts { io, scan, weights } = parts;
     let weights = *weights;
-    let drain = Some(io.context as &dyn prof::Drain);
+    let drain = Some(io.context);
     begin_stream(io.schedule, scan.bank, io.layer, &read)?;
     // High-only is the selected literal Original mixed BF16 policy.
     let prepare_span = prof::span(PStage::MoePrepare, drain);

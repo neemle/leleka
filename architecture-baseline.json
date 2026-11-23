@@ -3,7 +3,7 @@
  "violations": [],
  "oversize": {},
  "source": {
-  "dyn-trait:leleka-engine-qwen35-cuda": 9
+  "dyn-trait:leleka-engine-qwen35-cuda": 3
  },
  "mechanical_names": []
 }

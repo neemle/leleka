@@ -21,9 +21,6 @@ use leleka_cuda_driver::{
     MoeRouteBatch,
 };
 
-/// The shared exclusively loaned GEMM adapter every batched step receives.
-type GemmRef<'a> = &'a dyn GdnGemm;
-
 const MIXED: usize = 2560;
 const EXPERTS: usize = 512;
 const SELECTED: usize = 10;
@@ -110,10 +107,10 @@ pub(in crate::qwen_forward) struct CombineWindow<'a> {
 
 /// What the genuine caller lends a window: the actual device context, the persistent prefill resources and the
 /// exclusively loaned shared GEMM workspace adapter.
-pub(in crate::qwen_forward) struct PrefillLoans<'a, 'ctx> {
+pub(in crate::qwen_forward) struct PrefillLoans<'a, 'ctx, G: GdnGemm> {
     pub(in crate::qwen_forward) current: &'ctx Context<'ctx>,
     pub(in crate::qwen_forward) resources: &'a mut MoePrefillResources<'ctx>,
-    pub(in crate::qwen_forward) gemm: GemmRef<'a>,
+    pub(in crate::qwen_forward) gemm: &'a G,
 }
 
 /// Per-call device owners, released together unless handed to the caller.
