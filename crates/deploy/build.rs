@@ -1,9 +1,10 @@
-//! Build identity for `leleka version` (release checklist docs/release/5090-v0.1-checklist.md, section 3).
+//! Build identity for `leleka version`.
 //!
 //! Embeds the git commit of the tree the binary was built from, whether that tree had uncommitted changes, and the
-//! Strata upstream pin recorded in `docs/upstream.md`. The release packager (`scripts/release/package-5090.sh`) exports
-//! `LELEKA_GIT_COMMIT` and `LELEKA_GIT_DIRTY` so the values do not depend on `git` being callable from the build
-//! script; an ordinary developer build asks git itself and falls back to `unknown` (an exported tree has no `.git`).
+//! Strata upstream pin recorded in `engine/upstream.md`. The release packager (`scripts/release/package-5090.sh`)
+//! exports `LELEKA_GIT_COMMIT` and `LELEKA_GIT_DIRTY` so the values do not depend on `git` being callable from the
+//! build script; an ordinary developer build asks git itself and falls back to `unknown` (an exported tree has
+//! no `.git`).
 //! Nothing here reads the network or changes the generated code of the engine.
 
 use std::path::{Path, PathBuf};
@@ -21,7 +22,7 @@ fn git(repo: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-/// The 40-hex commit on the `Upstream commit SHA` row of the pin table in `docs/upstream.md`.
+/// The 40-hex commit on the `Upstream commit SHA` row of the pin table in `engine/upstream.md`.
 fn upstream_pin(doc: &Path) -> Option<String> {
     let text = std::fs::read_to_string(doc).ok()?;
     let line = text
@@ -39,7 +40,7 @@ fn main() {
         std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
     );
     let repo = manifest.join("..").join("..");
-    let doc = repo.join("docs").join("upstream.md");
+    let doc = repo.join("engine").join("upstream.md");
     emit_reruns(&repo, &doc);
     let commit = std::env::var("LELEKA_GIT_COMMIT")
         .ok()

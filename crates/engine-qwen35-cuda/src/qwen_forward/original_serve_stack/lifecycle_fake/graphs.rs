@@ -6,7 +6,7 @@
 //! exactly as a captured graph bakes addresses, and the first window of a request checks all of them: a graph set
 //! replayed for another key, over owners that moved, without a re-arm or over state the previous request left behind
 //! fails the request instead of passing silently. The bank's `park` / `rearm` and the journal's `lend` / `take_back`
-//! follow docs/experiments/decode-graph-reuse.md; the scenarios in `backend/lifecycle_tests/graphs.rs` are the ones the
+//! follow; the scenarios in `backend/lifecycle_tests/graphs.rs` are the ones the
 //! real implementation must pass.
 use super::super::decode_graph_reuse::{Armed, Began, DecodeGraphKey, Ended, GraphReuse, HeldAssembly};
 use crate::qwen_forward::contract::Error;

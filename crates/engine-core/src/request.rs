@@ -10,7 +10,7 @@
 
 /// `<|endoftext|>`: the Original's `--eos-ids` default is {248044, 248046}; the GGUF's `tokenizer.ggml.eos_token_id` is
 /// only 248046 (`<|im_end|>`), so a request that stops on the metadata id alone runs on past an `<|endoftext|>`
-/// (quality gate, docs/quality-gate.md).
+/// (quality gate).
 pub const ENDOFTEXT_TOKEN: i32 = 248_044;
 
 /// The stop set of a request on the Original serve path: generate.cpp's `eos_ids` ({248044, 248046}) plus the model's

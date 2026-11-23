@@ -55,5 +55,5 @@ pub struct Scratch {
     ranks: Vec<u32>,
 }
 
-mod unicode_ranges;
 mod piece_merging;
+mod unicode_ranges;

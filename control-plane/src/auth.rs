@@ -87,9 +87,7 @@ pub(crate) fn read_token(path: &Path) -> Result<String, Box<dyn std::error::Erro
     {
         use std::os::unix::fs::PermissionsExt;
         if metadata.permissions().mode() & 0o077 != 0 {
-            return Err(
-                "API key file must not grant group/other permissions (use chmod 600)".into(),
-            );
+            return Err("API key file must not grant group/other permissions (use chmod 600)".into());
         }
     }
     let mut bytes = Vec::new();
@@ -101,36 +99,20 @@ pub(crate) fn parse_token(bytes: &[u8]) -> Result<String, Box<dyn std::error::Er
     if bytes.len() > 514 {
         return Err("API key file exceeds 514 bytes".into());
     }
-    let value = std::str::from_utf8(bytes)
-        .map_err(|_| "API key must contain printable ASCII")?
-        .trim_end_matches(['\r', '\n']);
+    let value =
+        std::str::from_utf8(bytes).map_err(|_| "API key must contain printable ASCII")?.trim_end_matches(['\r', '\n']);
     ApiKey::from_token(value)?;
     Ok(value.to_owned())
 }
 
-pub async fn authorize(
-    State(key): State<Option<Arc<ApiKey>>>,
-    request: Request,
-    next: Next,
-) -> Response {
-    let messages = matches!(
-        request.uri().path(),
-        "/v1/messages" | "/v1/messages/count_tokens"
-    );
+pub async fn authorize(State(key): State<Option<Arc<ApiKey>>>, request: Request, next: Next) -> Response {
+    let messages = matches!(request.uri().path(), "/v1/messages" | "/v1/messages/count_tokens");
     if !matches!(request.uri().path(), "/health" | "/api/health")
         && key.as_ref().is_some_and(|key| {
-            if messages {
-                !key.accepts_messages(request.headers())
-            } else {
-                !key.accepts(request.headers())
-            }
+            if messages { !key.accepts_messages(request.headers()) } else { !key.accepts(request.headers()) }
         })
     {
-        return (
-            StatusCode::UNAUTHORIZED,
-            [(header::WWW_AUTHENTICATE, "Bearer")],
-            Json(invalid_key_body(messages)),
-        )
+        return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer")], Json(invalid_key_body(messages)))
             .into_response();
     }
     next.run(request).await
@@ -168,14 +150,8 @@ mod tests {
             headers.insert(header::AUTHORIZATION, value.parse().unwrap());
             assert!(!key.accepts(&headers));
         }
-        headers.insert(
-            header::AUTHORIZATION,
-            format!("Bearer {KEY}").parse().unwrap(),
-        );
-        headers.append(
-            header::AUTHORIZATION,
-            format!("Bearer {KEY}").parse().unwrap(),
-        );
+        headers.insert(header::AUTHORIZATION, format!("Bearer {KEY}").parse().unwrap());
+        headers.append(header::AUTHORIZATION, format!("Bearer {KEY}").parse().unwrap());
         assert!(!key.accepts(&headers));
     }
 
@@ -191,12 +167,7 @@ mod tests {
             "/admin/lifecycle",
             "/unknown",
         ] {
-            let response = client
-                .post(format!("{url}{path}"))
-                .body("not json")
-                .send()
-                .await
-                .unwrap();
+            let response = client.post(format!("{url}{path}")).body("not json").send().await.unwrap();
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
             assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
             assert!(!response.text().await.unwrap().contains(KEY));
@@ -204,12 +175,7 @@ mod tests {
     }
 
     async fn assert_authorized_requests_pass(client: &reqwest::Client, url: &str) {
-        let response = client
-            .get(format!("{url}/status"))
-            .bearer_auth(KEY)
-            .send()
-            .await
-            .unwrap();
+        let response = client.get(format!("{url}/status")).bearer_auth(KEY).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert!(!response.text().await.unwrap().contains(KEY));
         let response = client
@@ -234,19 +200,10 @@ mod tests {
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let server =
-            tokio::spawn(async move { axum::serve(listener, crate::app::router(state)).await });
+        let server = tokio::spawn(async move { axum::serve(listener, crate::app::router(state)).await });
         let client = reqwest::Client::new();
         assert_protected_paths_are_unauthorized(&client, &url).await;
-        assert_eq!(
-            client
-                .get(format!("{url}/health"))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::OK
-        );
+        assert_eq!(client.get(format!("{url}/health")).send().await.unwrap().status(), StatusCode::OK);
         assert_authorized_requests_pass(&client, &url).await;
         server.abort();
     }

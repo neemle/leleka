@@ -191,7 +191,7 @@ impl Passes {
         }
     }
 }
-/// LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR (quality gate, docs/quality-gate.md): `answer<N>.ids` (comma-separated)
+/// LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR (quality gate): `answer<N>.ids` (comma-separated)
 /// holds the tokens another engine answered to the N-token prompt; the request then decodes along that text
 /// (teacher forcing, see `quality_force`) for exactly that many tokens, with the port's own logits and
 /// `LELEKA_TRACE_LOGPROBS` rows.

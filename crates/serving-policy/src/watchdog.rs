@@ -26,9 +26,7 @@ pub fn atoi(text: &str) -> i64 {
         if !byte.is_ascii_digit() {
             break;
         }
-        value = value
-            .saturating_mul(10)
-            .saturating_add(i64::from(byte - b'0'));
+        value = value.saturating_mul(10).saturating_add(i64::from(byte - b'0'));
     }
     if negative { -value } else { value }
 }
@@ -72,10 +70,7 @@ impl StallWatchdog {
     /// `limit_s <= 0` builds a watchdog that never fires (the Original starts no thread then).
     pub fn new(limit_s: i64, now_ms: u64, counters: Counters) -> Self {
         Self {
-            limit_ms: u64::try_from(limit_s)
-                .ok()
-                .filter(|s| *s > 0)
-                .map(|s| s.saturating_mul(1000)),
+            limit_ms: u64::try_from(limit_s).ok().filter(|s| *s > 0).map(|s| s.saturating_mul(1000)),
             last_beats: counters.beats,
             ticks_at: counters.ticks,
             since_ms: now_ms,
@@ -101,10 +96,7 @@ impl StallWatchdog {
         if quiet < limit {
             return Verdict::Healthy;
         }
-        Verdict::Stalled {
-            quiet_ms: quiet,
-            layers_since: counters.ticks.wrapping_sub(self.ticks_at),
-        }
+        Verdict::Stalled { quiet_ms: quiet, layers_since: counters.ticks.wrapping_sub(self.ticks_at) }
     }
 }
 
@@ -130,11 +122,7 @@ mod tests {
     use super::*;
 
     fn busy(beats: u64, ticks: u64) -> Counters {
-        Counters {
-            beats,
-            busy: true,
-            ticks,
-        }
+        Counters { beats, busy: true, ticks }
     }
 
     #[test]
@@ -164,13 +152,7 @@ mod tests {
         assert_eq!(dog.poll(1000, busy(0, 0)), Verdict::Healthy);
         assert_eq!(dog.poll(2000, busy(0, 5)), Verdict::Healthy);
         assert_eq!(dog.poll(2999, busy(0, 9)), Verdict::Healthy);
-        assert_eq!(
-            dog.poll(3000, busy(0, 9)),
-            Verdict::Stalled {
-                quiet_ms: 3000,
-                layers_since: 9
-            }
-        );
+        assert_eq!(dog.poll(3000, busy(0, 9)), Verdict::Stalled { quiet_ms: 3000, layers_since: 9 });
     }
 
     #[test]
@@ -178,34 +160,21 @@ mod tests {
         let mut dog = StallWatchdog::new(2, 0, busy(0, 0));
         assert_eq!(dog.poll(1900, busy(1, 40)), Verdict::Healthy);
         assert_eq!(dog.poll(3800, busy(1, 40)), Verdict::Healthy);
-        assert_eq!(
-            dog.poll(3900, busy(1, 40)),
-            Verdict::Stalled {
-                quiet_ms: 2000,
-                layers_since: 0
-            }
-        );
+        assert_eq!(dog.poll(3900, busy(1, 40)), Verdict::Stalled { quiet_ms: 2000, layers_since: 0 });
     }
 
     #[test]
     fn idle_engine_never_stalls_and_resets_the_baseline() {
         let mut dog = StallWatchdog::new(2, 0, Counters::default());
         for second in 1..100 {
-            let idle = Counters {
-                beats: 0,
-                busy: false,
-                ticks: second,
-            };
+            let idle = Counters { beats: 0, busy: false, ticks: second };
             assert_eq!(dog.poll(second * 1000, idle), Verdict::Healthy);
         }
         // The clock restarts at the last idle poll (99 s), not at the request's start: the Original polls once a
         // second, so a request can be flagged up to one poll early.
         assert_eq!(dog.poll(100_000, busy(0, 100)), Verdict::Healthy);
         assert_eq!(dog.poll(100_999, busy(0, 100)), Verdict::Healthy);
-        assert!(matches!(
-            dog.poll(101_000, busy(0, 100)),
-            Verdict::Stalled { .. }
-        ));
+        assert!(matches!(dog.poll(101_000, busy(0, 100)), Verdict::Stalled { .. }));
     }
 
     #[test]
@@ -220,10 +189,7 @@ mod tests {
     #[test]
     fn stage_text_names_the_prompt_chunk() {
         assert_eq!(stage_text("layer", 12, -1), "layer 12");
-        assert_eq!(
-            stage_text("prefill", 3, 8192),
-            "prefill 3 of the prompt chunk from token 8192"
-        );
+        assert_eq!(stage_text("prefill", 3, 8192), "prefill 3 of the prompt chunk from token 8192");
         assert_eq!(
             stall_message(60, "layer 12"),
             "strata serve: no progress for 60 s during a request (layer 12) - stopping the engine so the server starts \

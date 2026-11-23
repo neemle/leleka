@@ -57,10 +57,7 @@ pub async fn inventory() -> Hardware {
         add_apple_accelerators(&mut h).await;
     } else {
         add_nvidia_accelerators(&mut h).await;
-        h.warnings.push(
-            "Non-NVIDIA GPU inventory is not implemented; an empty list does not mean no GPU."
-                .into(),
-        );
+        h.warnings.push("Non-NVIDIA GPU inventory is not implemented; an empty list does not mean no GPU.".into());
     }
     h
 }
@@ -70,17 +67,10 @@ fn read_host_figures(system: &sysinfo::System) -> Hardware {
     let total = system.total_memory();
     Hardware {
         schema_version: 1,
-        sampled_at_unix_ms: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|t| t.as_millis() as u64)
-            .unwrap_or(0),
+        sampled_at_unix_ms: SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_millis() as u64).unwrap_or(0),
         os: std::env::consts::OS.into(),
         architecture: std::env::consts::ARCH.into(),
-        cpu_name: system
-            .cpus()
-            .first()
-            .map(|c| c.brand().to_owned())
-            .unwrap_or_default(),
+        cpu_name: system.cpus().first().map(|c| c.brand().to_owned()).unwrap_or_default(),
         logical_cpus: system.cpus().len(),
         cpu_features: cpu_features(),
         memory: Memory {
@@ -88,20 +78,12 @@ fn read_host_figures(system: &sysinfo::System) -> Hardware {
             available_bytes: (total > 0).then_some(system.available_memory().min(total)),
         },
         accelerators: vec![],
-        warnings: vec![
-            "NPU and inference provider availability are not probed in this version.".into(),
-        ],
+        warnings: vec!["NPU and inference provider availability are not probed in this version.".into()],
     }
 }
 
 async fn add_apple_accelerators(h: &mut Hardware) {
-    match probe(
-        "/usr/sbin/system_profiler",
-        &["SPDisplaysDataType", "-json"],
-        Duration::from_secs(5),
-    )
-    .await
-    {
+    match probe("/usr/sbin/system_profiler", &["SPDisplaysDataType", "-json"], Duration::from_secs(5)).await {
         Ok(data) => match parse_macos(&data, cfg!(target_arch = "aarch64")) {
             Ok(gpus) => h.accelerators = gpus,
             Err(e) => h.warnings.push(e),
@@ -113,10 +95,7 @@ async fn add_apple_accelerators(h: &mut Hardware) {
 async fn add_nvidia_accelerators(h: &mut Hardware) {
     match probe(
         "nvidia-smi",
-        &[
-            "--query-gpu=name,memory.total,memory.free,driver_version",
-            "--format=csv,noheader,nounits",
-        ],
+        &["--query-gpu=name,memory.total,memory.free,driver_version", "--format=csv,noheader,nounits"],
         Duration::from_secs(3),
     )
     .await
@@ -125,9 +104,7 @@ async fn add_nvidia_accelerators(h: &mut Hardware) {
             Ok(gpus) => h.accelerators = gpus,
             Err(e) => h.warnings.push(e),
         },
-        Err(e) => h
-            .warnings
-            .push(format!("NVIDIA inventory unavailable: {e}")),
+        Err(e) => h.warnings.push(format!("NVIDIA inventory unavailable: {e}")),
     }
 }
 
@@ -163,11 +140,7 @@ async fn read_probe_output(
     data: &mut Vec<u8>,
     child: &mut tokio::process::Child,
 ) -> Result<(), &'static str> {
-    stdout
-        .take(65537)
-        .read_to_end(data)
-        .await
-        .map_err(|_| "probe read failed")?;
+    stdout.take(65537).read_to_end(data).await.map_err(|_| "probe read failed")?;
     if data.len() > 65536 {
         return Err("probe output too large");
     }
@@ -205,11 +178,7 @@ async fn probe(program: &str, args: &[&str], limit: Duration) -> Result<String, 
 }
 
 pub(crate) fn parse_nvidia(data: &str) -> Result<Vec<Accelerator>, String> {
-    data.lines()
-        .filter(|l| !l.trim().is_empty())
-        .enumerate()
-        .map(|(i, line)| nvidia_row(i, line))
-        .collect()
+    data.lines().filter(|l| !l.trim().is_empty()).enumerate().map(|(i, line)| nvidia_row(i, line)).collect()
 }
 
 /// One `nvidia-smi` CSV row (name, total MiB, free MiB, driver) as an accelerator.
@@ -218,11 +187,7 @@ fn nvidia_row(i: usize, line: &str) -> Result<Accelerator, String> {
     if parts.len() != 4 {
         return Err("invalid NVIDIA inventory row".into());
     }
-    let mib = |s: &str| {
-        s.parse::<u64>()
-            .ok()
-            .and_then(|n| n.checked_mul(1024 * 1024))
-    };
+    let mib = |s: &str| s.parse::<u64>().ok().and_then(|n| n.checked_mul(1024 * 1024));
     let total = mib(parts[1]);
     let free = mib(parts[2]);
     if let (Some(t), Some(f)) = (total, free)
@@ -235,52 +200,27 @@ fn nvidia_row(i: usize, line: &str) -> Result<Accelerator, String> {
         name: parts[0].into(),
         vendor: "NVIDIA".into(),
         memory_kind: MemoryKind::Dedicated,
-        memory: Memory {
-            total_bytes: total,
-            available_bytes: free,
-        },
+        memory: Memory { total_bytes: total, available_bytes: free },
         driver: (!parts[3].is_empty()).then(|| parts[3].into()),
         source: "nvidia-smi".into(),
     })
 }
 
 fn parse_macos(data: &str, apple_silicon: bool) -> Result<Vec<Accelerator>, String> {
-    let value: serde_json::Value =
-        serde_json::from_str(data).map_err(|_| "invalid display JSON")?;
-    let rows = value
-        .get("SPDisplaysDataType")
-        .and_then(|v| v.as_array())
-        .ok_or("missing display inventory")?;
-    Ok(rows
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| display_accelerator(i, r, apple_silicon))
-        .collect())
+    let value: serde_json::Value = serde_json::from_str(data).map_err(|_| "invalid display JSON")?;
+    let rows = value.get("SPDisplaysDataType").and_then(|v| v.as_array()).ok_or("missing display inventory")?;
+    Ok(rows.iter().enumerate().filter_map(|(i, r)| display_accelerator(i, r, apple_silicon)).collect())
 }
 
 /// One `system_profiler` display row as an accelerator; a row without a model name is skipped.
-fn display_accelerator(
-    i: usize,
-    row: &serde_json::Value,
-    apple_silicon: bool,
-) -> Option<Accelerator> {
-    let name = row
-        .get("sppci_model")
-        .or_else(|| row.get("_name"))?
-        .as_str()?;
+fn display_accelerator(i: usize, row: &serde_json::Value, apple_silicon: bool) -> Option<Accelerator> {
+    let name = row.get("sppci_model").or_else(|| row.get("_name"))?.as_str()?;
     Some(Accelerator {
         id: format!("display-{i}"),
         name: name.into(),
         vendor: if apple_silicon { "Apple" } else { "unknown" }.into(),
-        memory_kind: if apple_silicon {
-            MemoryKind::Shared
-        } else {
-            MemoryKind::Unknown
-        },
-        memory: Memory {
-            total_bytes: None,
-            available_bytes: None,
-        },
+        memory_kind: if apple_silicon { MemoryKind::Shared } else { MemoryKind::Unknown },
+        memory: Memory { total_bytes: None, available_bytes: None },
         driver: None,
         source: "system_profiler".into(),
     })
@@ -291,19 +231,14 @@ mod tests {
     use super::*;
     #[test]
     fn nvidia_unknown_is_not_zero_and_mib_is_binary() {
-        let g = parse_nvidia("RTX test, 8192, 7168, 580.65.06\nGPU test, [N/A], [N/A], unknown")
-            .unwrap();
+        let g = parse_nvidia("RTX test, 8192, 7168, 580.65.06\nGPU test, [N/A], [N/A], unknown").unwrap();
         assert_eq!(g[0].memory.total_bytes, Some(8 * 1024 * 1024 * 1024));
         assert_eq!(g[1].memory.available_bytes, None);
         assert!(parse_nvidia("GPU, 1, 2, v").is_err());
     }
     #[test]
     fn shared_gpu_does_not_invent_a_second_ram_pool() {
-        let g = parse_macos(
-            r#"{"SPDisplaysDataType":[{"sppci_model":"Apple test"}]}"#,
-            true,
-        )
-        .unwrap();
+        let g = parse_macos(r#"{"SPDisplaysDataType":[{"sppci_model":"Apple test"}]}"#, true).unwrap();
         assert_eq!(g[0].memory_kind, MemoryKind::Shared);
         assert_eq!(g[0].memory.available_bytes, None);
     }
@@ -311,12 +246,7 @@ mod tests {
     #[tokio::test]
     async fn command_timeout_is_bounded() {
         let start = std::time::Instant::now();
-        assert_eq!(
-            probe("/bin/sleep", &["5"], Duration::from_millis(20))
-                .await
-                .unwrap_err(),
-            "probe timed out"
-        );
+        assert_eq!(probe("/bin/sleep", &["5"], Duration::from_millis(20)).await.unwrap_err(), "probe timed out");
         assert!(start.elapsed() < Duration::from_secs(2));
     }
 }

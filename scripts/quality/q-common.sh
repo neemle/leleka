@@ -1,4 +1,4 @@
-# Sourced by the 99x-quality-*.sh holder jobs (docs/quality-gate.md). Defines orig_run (the unmodified Original,
+# Sourced by the 99x-quality-*.sh holder jobs. Defines orig_run (the unmodified Original,
 # teacher-forced reads + free requests) and port_run (the port's Original-serve smoke, forced pass + free pass).
 # Layout: $Q = ~/work/gpu-runs/quality (cases/, force/, runs/<label>/); scripts are copied there by the operator.
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}

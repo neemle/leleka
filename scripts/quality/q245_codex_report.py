@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report of the long-context Codex cells of the 245k study (docs/quality-gate.md). Offline; reads the cell directories written by q245_codex_job.sh
+"""Report of the long-context Codex cells of the 245k study. Offline; reads the cell directories written by q245_codex_job.sh
 (cell.json, proxy/rounds.jsonl and the gzip request / response bodies of the logging proxy). Python >= 3.8, stdlib only.
 
 usage: q245_codex_report.py RUN_DIR [RUN_DIR ...] [--json OUT] [--arms vanilla,reply,off]

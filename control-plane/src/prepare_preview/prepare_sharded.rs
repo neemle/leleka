@@ -83,13 +83,7 @@ pub fn prepare_sharded_streamed(
     destination: &Path,
     levels: u8,
 ) -> Result<PreviewSummary, String> {
-    prepare_sharded_streamed_with_limit(
-        manifest,
-        source_dir,
-        destination,
-        levels,
-        kar_shard_plan::MAX_PART_ELEMENTS,
-    )
+    prepare_sharded_streamed_with_limit(manifest, source_dir, destination, levels, kar_shard_plan::MAX_PART_ELEMENTS)
 }
 
 pub fn prepare_sharded_streamed_ple(
@@ -105,10 +99,7 @@ pub fn prepare_sharded_streamed_ple(
         source_dir,
         destination,
         levels,
-        PartLimits {
-            max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS,
-            ple_part_elements: Some(ple_part_elements),
-        },
+        PartLimits { max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS, ple_part_elements: Some(ple_part_elements) },
     )
 }
 
@@ -124,9 +115,6 @@ pub(super) fn prepare_sharded_streamed_with_limit(
         source_dir,
         destination,
         levels,
-        PartLimits {
-            max_part_elements,
-            ple_part_elements: None,
-        },
+        PartLimits { max_part_elements, ple_part_elements: None },
     )
 }

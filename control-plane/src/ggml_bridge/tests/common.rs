@@ -5,10 +5,7 @@ pub(super) fn with_source(len: usize, unaligned: bool, check: impl FnOnce(&mut [
     let mut storage = vec![0u8; len + 16];
     let start = storage.as_ptr().align_offset(16) + usize::from(unaligned);
     let source = &mut storage[start..start + len];
-    assert_eq!(
-        source.as_ptr().align_offset(16),
-        if unaligned { 15 } else { 0 }
-    );
+    assert_eq!(source.as_ptr().align_offset(16), if unaligned { 15 } else { 0 });
     check(source);
 }
 

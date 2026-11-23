@@ -3,14 +3,14 @@
 use crate::common;
 use leleka_backend_api::scripted::{ScriptedEngine, ScriptedHandle};
 use leleka_backend_api::{InferenceMode, RuntimeConfig, Usage};
-use serde_json::{Value, json};
-use std::sync::Arc;
-use std::time::Duration;
 use leleka_control_plane::app::{AppState, EngineLink, ModelView, router};
 use leleka_control_plane::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
 use leleka_control_plane::memory_view::MemoryView;
 use leleka_control_plane::tokenizer::Tokenizer;
 use leleka_control_plane::worker::{Control, GenerationCommand, WorkerState, WorkerStatus};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{RwLock, mpsc, watch};
 
 pub(super) struct Stack {
@@ -71,9 +71,7 @@ fn app_state(
         },
         model: ModelView {
             name: Some("fixture".into()),
-            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
-                tokenizer,
-            ))),
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(tokenizer))),
             memory,
             ..Default::default()
         },
@@ -81,12 +79,8 @@ fn app_state(
     }
 }
 
-type SpawnedWorker = (
-    watch::Sender<bool>,
-    mpsc::Sender<GenerationCommand>,
-    mpsc::Sender<Control>,
-    tokio::task::JoinHandle<()>,
-);
+type SpawnedWorker =
+    (watch::Sender<bool>, mpsc::Sender<GenerationCommand>, mpsc::Sender<Control>, tokio::task::JoinHandle<()>);
 
 /// Runs the backend worker over `engine`; returns its stop switch, its two channels and the task.
 fn spawn_worker(
@@ -102,10 +96,7 @@ fn spawn_worker(
         config,
         status,
         stop_rx,
-        WorkerInbox {
-            requests: requests_rx,
-            control: control_rx,
-        },
+        WorkerInbox { requests: requests_rx, control: control_rx },
     ));
     (stop, requests, control, worker)
 }
@@ -128,22 +119,9 @@ impl Stack {
         let config = worker_config(tokenizer.clone(), &memory);
         let status = Arc::new(RwLock::new(WorkerStatus::default()));
         let (stop, requests, control, worker) = spawn_worker(engine, config, status.clone());
-        let state = app_state(
-            status.clone(),
-            (requests, control),
-            (tokenizer, memory.clone()),
-        );
+        let state = app_state(status.clone(), (requests, control), (tokenizer, memory.clone()));
         let (base, server) = serve(state).await;
-        let stack = Self {
-            base,
-            client: reqwest::Client::new(),
-            engine: handle,
-            memory,
-            status,
-            stop,
-            worker,
-            server,
-        };
+        let stack = Self { base, client: reqwest::Client::new(), engine: handle, memory, status, stop, worker, server };
         stack.wait_ready().await;
         stack
     }
@@ -191,11 +169,7 @@ impl Stack {
 }
 
 pub(super) fn usage() -> Usage {
-    Usage {
-        input_tokens: 3,
-        output_tokens: 1,
-        reused_input_tokens: 0,
-    }
+    Usage { input_tokens: 3, output_tokens: 1, reused_input_tokens: 0 }
 }
 
 pub(super) fn request(stream: bool) -> Value {

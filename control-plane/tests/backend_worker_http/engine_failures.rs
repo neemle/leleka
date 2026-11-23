@@ -3,31 +3,20 @@
 use crate::harness::{Stack, assert_stream_invariants, body, sse_events, text_of, usage};
 use leleka_backend_api::ErrorCode;
 use leleka_backend_api::scripted::{Script, Step};
+use leleka_control_plane::worker::WorkerState;
 use serde_json::{Value, json};
 use std::time::Duration;
-use leleka_control_plane::worker::WorkerState;
 
 /// A failure after one piece ends the stream with `response.failed` carrying the engine's message.
 async fn assert_streamed_failure_ends_with_response_failed(stack: &Stack) {
-    stack.engine.push(Script::failing_after(
-        &["par"],
-        ErrorCode::ResourceExhausted,
-        "scripted engine failure",
-    ));
-    let (status, text) = stack
-        .post("/v1/responses", &body(json!({"stream": true})))
-        .await;
+    stack.engine.push(Script::failing_after(&["par"], ErrorCode::ResourceExhausted, "scripted engine failure"));
+    let (status, text) = stack.post("/v1/responses", &body(json!({"stream": true}))).await;
     assert_eq!(status, 200, "{text}");
     let events = sse_events(&text);
     assert_stream_invariants(&events);
     let last = events.last().unwrap();
     assert_eq!(last["type"], "response.failed");
-    assert!(
-        last["response"]["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("scripted engine failure")
-    );
+    assert!(last["response"]["error"]["message"].as_str().unwrap().contains("scripted engine failure"));
 }
 
 #[tokio::test]
@@ -35,17 +24,10 @@ async fn an_engine_failure_terminal_ends_the_stream_with_response_failed() {
     let stack = Stack::start("bw-fail").await;
     assert_streamed_failure_ends_with_response_failed(&stack).await;
 
-    stack.engine.push(Script::failing_after(
-        &[],
-        ErrorCode::Internal,
-        "scripted engine failure",
-    ));
+    stack.engine.push(Script::failing_after(&[], ErrorCode::Internal, "scripted engine failure"));
     let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
     assert_eq!(status, 502, "{text}");
-    assert_eq!(
-        serde_json::from_str::<Value>(&text).unwrap()["error"]["code"],
-        "generation_failed"
-    );
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["error"]["code"], "generation_failed");
     // The engine is healthy: the worker stays ready.
     assert_eq!(stack.status.read().await.state, WorkerState::Ready);
     stack.finish().await;
@@ -55,9 +37,7 @@ async fn an_engine_failure_terminal_ends_the_stream_with_response_failed() {
 async fn an_engine_that_dies_mid_stream_still_gets_a_terminal_event_and_the_worker_recovers() {
     let stack = Stack::start("bw-die").await;
     stack.engine.push(Script::dying_after(&["half"]));
-    let (status, text) = stack
-        .post("/v1/responses", &body(json!({"stream": true})))
-        .await;
+    let (status, text) = stack.post("/v1/responses", &body(json!({"stream": true}))).await;
     assert_eq!(status, 200, "{text}");
     let events = sse_events(&text);
     assert_stream_invariants(&events);
@@ -74,9 +54,7 @@ async fn an_engine_that_dies_mid_stream_still_gets_a_terminal_event_and_the_work
     // The runtime comes back with the model loaded again: the worker attaches by itself.
     stack.engine.reload_engine();
     stack.wait_state(WorkerState::Ready).await;
-    stack
-        .engine
-        .push(Script::stop_with(&["back"], usage(1, 1, 0)));
+    stack.engine.push(Script::stop_with(&["back"], usage(1, 1, 0)));
     let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
     assert_eq!(status, 200, "{text}");
     assert_eq!(text_of(&serde_json::from_str(&text).unwrap()), "back");
@@ -89,10 +67,7 @@ async fn a_dead_engine_fails_a_buffered_request_instead_of_hanging_it() {
     stack.engine.push(Script::dying_after(&["half"]));
     let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
     assert_eq!(status, 502, "{text}");
-    assert_eq!(
-        serde_json::from_str::<Value>(&text).unwrap()["error"]["type"],
-        "server_error"
-    );
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["error"]["type"], "server_error");
     stack.finish().await;
 }
 
@@ -135,9 +110,7 @@ async fn a_client_disconnect_cancels_the_engine_and_frees_it_for_the_next_reques
     drop(response);
     wait_until_cancelled(&stack).await;
     assert_eq!(stack.engine.cancels().len(), 1);
-    stack
-        .engine
-        .push(Script::stop_with(&["again"], usage(1, 1, 0)));
+    stack.engine.push(Script::stop_with(&["again"], usage(1, 1, 0)));
     let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
     assert_eq!(status, 200, "{text}");
     let metrics: Value = serde_json::from_str(&stack.get("/metrics").await.1).unwrap();
@@ -153,20 +126,13 @@ async fn the_generation_deadline_cancels_the_engine_and_fails_the_request() {
     })
     .await;
     stack.engine.push(Script::hanging_after(&["slow"]));
-    let (status, text) = stack
-        .post("/v1/responses", &body(json!({"stream": true})))
-        .await;
+    let (status, text) = stack.post("/v1/responses", &body(json!({"stream": true}))).await;
     assert_eq!(status, 200, "{text}");
     let events = sse_events(&text);
     assert_stream_invariants(&events);
     let last = events.last().unwrap();
     assert_eq!(last["type"], "response.failed");
-    assert!(
-        last["response"]["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("execution deadline")
-    );
+    assert!(last["response"]["error"]["message"].as_str().unwrap().contains("execution deadline"));
     assert_eq!(stack.engine.cancels().len(), 1);
     stack.finish().await;
 }
@@ -184,9 +150,7 @@ async fn an_engine_that_ignores_cancellation_is_treated_as_lost_after_the_drain_
         Step::Unresponsive(Duration::from_millis(1500)),
         Step::AwaitCancel,
     ]));
-    let (status, text) = stack
-        .post("/v1/responses", &body(json!({"stream": true})))
-        .await;
+    let (status, text) = stack.post("/v1/responses", &body(json!({"stream": true}))).await;
     assert_eq!(status, 200, "{text}");
     let events = sse_events(&text);
     assert_stream_invariants(&events);
@@ -195,9 +159,7 @@ async fn an_engine_that_ignores_cancellation_is_treated_as_lost_after_the_drain_
     // The engine is treated as lost; once it can serve again the worker attaches again by itself.
     stack.wait_state(WorkerState::Ready).await;
     tokio::time::sleep(Duration::from_millis(1600)).await;
-    stack
-        .engine
-        .push(Script::stop_with(&["fine"], usage(1, 1, 0)));
+    stack.engine.push(Script::stop_with(&["fine"], usage(1, 1, 0)));
     let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
     assert_eq!(status, 200, "{text}");
     stack.finish().await;
@@ -208,17 +170,10 @@ async fn a_native_tool_call_delta_from_the_engine_is_a_protocol_violation() {
     let stack = Stack::start("bw-toolviolation").await;
     stack.engine.push(Script::new(vec![
         Step::Text("x".into()),
-        Step::ToolCall {
-            index: 0,
-            id: Some("c".into()),
-            name: Some("lookup".into()),
-            arguments_delta: "{}".into(),
-        },
+        Step::ToolCall { index: 0, id: Some("c".into()), name: Some("lookup".into()), arguments_delta: "{}".into() },
         Step::AwaitCancel,
     ]));
-    let (status, text) = stack
-        .post("/v1/responses", &body(json!({"stream": true})))
-        .await;
+    let (status, text) = stack.post("/v1/responses", &body(json!({"stream": true}))).await;
     assert_eq!(status, 200);
     let events = sse_events(&text);
     assert_stream_invariants(&events);

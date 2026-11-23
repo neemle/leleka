@@ -20,10 +20,7 @@ pub struct Proxy {
     token: String,
 }
 impl Proxy {
-    pub async fn connect(
-        address: SocketAddr,
-        token: String,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    pub async fn connect(address: SocketAddr, token: String) -> Result<Self, Box<dyn std::error::Error>> {
         if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
             return Err("invalid node credential".into());
         }
@@ -48,11 +45,7 @@ impl Proxy {
     }
 }
 fn failure(status: StatusCode, kind: &str) -> Response {
-    (
-        status,
-        axum::Json(serde_json::json!({"error":{"type":kind,"message":kind}})),
-    )
-        .into_response()
+    (status, axum::Json(serde_json::json!({"error":{"type":kind,"message":kind}}))).into_response()
 }
 async fn models(State(p): State<Proxy>, h: HeaderMap) -> Response {
     if !p.auth(&h) {
@@ -90,47 +83,30 @@ async fn respond(State(p): State<Proxy>, h: HeaderMap, body: Bytes) -> Response 
 }
 
 fn respond_request(body: Bytes, token: &str) -> tonic::Request<proto::ResponseRequest> {
-    let mut request = node::authorized(
-        proto::ResponseRequest {
-            json: body.to_vec(),
-        },
-        token,
-    )
-    .expect("validated credential");
+    let mut request =
+        node::authorized(proto::ResponseRequest { json: body.to_vec() }, token).expect("validated credential");
     request.set_timeout(Duration::from_secs(86400));
     request
 }
 
 /// A node that is out of capacity is a 429 for the harness; every other refusal is a bad gateway.
 fn refusal_status(e: &tonic::Status) -> StatusCode {
-    if e.code() == tonic::Code::ResourceExhausted {
-        StatusCode::TOO_MANY_REQUESTS
-    } else {
-        StatusCode::BAD_GATEWAY
-    }
+    if e.code() == tonic::Code::ResourceExhausted { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::BAD_GATEWAY }
 }
 
 /// The first frame of a response must carry the headers.
-async fn read_headers(
-    stream: &mut tonic::Streaming<proto::ResponseFrame>,
-) -> Option<proto::ResponseHeaders> {
+async fn read_headers(stream: &mut tonic::Streaming<proto::ResponseFrame>) -> Option<proto::ResponseHeaders> {
     match stream.message().await {
-        Ok(Some(proto::ResponseFrame {
-            payload: Some(Payload::Headers(h)),
-        })) => Some(h),
+        Ok(Some(proto::ResponseFrame { payload: Some(Payload::Headers(h)) })) => Some(h),
         _ => None,
     }
 }
 
 fn node_status(headers: &proto::ResponseHeaders) -> Result<StatusCode, ()> {
-    u16::try_from(headers.status)
-        .ok()
-        .and_then(|s| StatusCode::from_u16(s).ok())
-        .ok_or(())
+    u16::try_from(headers.status).ok().and_then(|s| StatusCode::from_u16(s).ok()).ok_or(())
 }
 
-type ByteStream =
-    std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
+type ByteStream = std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
 
 /// The data frames up to exactly one end marker; a broken stream is never replayed.
 fn relay_body(mut stream: tonic::Streaming<proto::ResponseFrame>) -> ByteStream {
@@ -158,9 +134,7 @@ fn build_response(code: StatusCode, headers: proto::ResponseHeaders, body: ByteS
     if !headers.retry_after.is_empty() {
         response = response.header("retry-after", headers.retry_after);
     }
-    response
-        .body(Body::from_stream(body))
-        .unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "invalid_node_headers"))
+    response.body(Body::from_stream(body)).unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "invalid_node_headers"))
 }
 
 async fn connection_status(State(p): State<Proxy>, h: HeaderMap) -> Response {

@@ -9,9 +9,7 @@ fn fixture() -> Value {
 }
 
 fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2)
-        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
-        .collect()
+    (0..text.len() / 2).map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
 
 #[test]
@@ -36,20 +34,11 @@ fn wrap_up_points_equal_python_for_every_sequence_and_budget() {
     let mut wrapped = 0;
     let mut unwrapped = 0;
     for case in fixture["cases"].as_array().unwrap() {
-        let pieces: Vec<Vec<u8>> = case["pieces_hex"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| unhex(v.as_str().unwrap()))
-            .collect();
+        let pieces: Vec<Vec<u8>> =
+            case["pieces_hex"].as_array().unwrap().iter().map(|v| unhex(v.as_str().unwrap())).collect();
         for (budget, want) in case["wrap_at"].as_object().unwrap() {
             let got = first_wrap(budget.parse().unwrap(), &pieces);
-            assert_eq!(
-                got,
-                want.as_u64(),
-                "budget {budget} pieces {:?}",
-                case["pieces_hex"]
-            );
+            assert_eq!(got, want.as_u64(), "budget {budget} pieces {:?}", case["pieces_hex"]);
             if got.is_some() {
                 wrapped += 1;
             } else {
@@ -67,11 +56,7 @@ fn budget_parsing_equals_python() {
         let default = case["default"].clone();
         let got = parse_budget(request, Some(&default));
         match (case.get("ok"), case.get("error")) {
-            (Some(ok), None) => assert_eq!(
-                got.unwrap().map(Value::from).unwrap_or(Value::Null),
-                *ok,
-                "{case}"
-            ),
+            (Some(ok), None) => assert_eq!(got.unwrap().map(Value::from).unwrap_or(Value::Null), *ok, "{case}"),
             (None, Some(error)) => assert_eq!(got.unwrap_err(), error.as_str().unwrap(), "{case}"),
             _ => unreachable!(),
         }

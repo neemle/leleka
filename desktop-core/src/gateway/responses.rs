@@ -4,11 +4,11 @@
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-use crate::clock::{Clock, RuntimeClock};
 use super::{
     AdmissionError, Body, Bytes, Config, Duration, Gateway, HashSet, HeaderMap, InFlight, IntoResponse, Response,
     State, StatusCode, StreamExt, Terminal, Value, error, required_caps,
 };
+use crate::clock::{Clock, RuntimeClock};
 
 mod relay;
 mod request;
@@ -35,8 +35,7 @@ async fn forward(g: Gateway, body: Bytes) -> Result<Response, Response> {
     let d = &g.0.config.deployments[worker];
     v["model"] = Value::String(d.model.clone());
     let streaming = v.get("stream") == Some(&Value::Bool(true));
-    let deadline =
-        RuntimeClock.now() + Duration::from_millis(g.0.config.request_timeout_ms);
+    let deadline = RuntimeClock.now() + Duration::from_millis(g.0.config.request_timeout_ms);
     let response = send_upstream(&g, worker, &v, deadline).await?;
     let code = response.status();
     let is_sse = stream_kind(&response, code, streaming)?;
@@ -57,10 +56,7 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         leleka_obs::Level::Info,
         "gateway",
         "listening",
-        &[
-            ("addr", listener.local_addr()?.to_string().as_str().into()),
-            ("msg", "Strata pool listening".into()),
-        ],
+        &[("addr", listener.local_addr()?.to_string().as_str().into()), ("msg", "Strata pool listening".into())],
     );
     axum::serve(listener, g.router())
         .with_graceful_shutdown(async {

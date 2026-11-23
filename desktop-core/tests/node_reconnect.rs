@@ -1,5 +1,5 @@
-use std::{net::SocketAddr, process::Stdio, time::Duration};
 use leleka_engine_host::node_connection::{Connection, Phase, Timing};
+use std::{net::SocketAddr, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::{Child, Command},
@@ -16,13 +16,7 @@ fn timing() -> Timing {
 }
 fn spawn_node(address: SocketAddr) -> Child {
     Command::new(env!("CARGO_BIN_EXE_strata-desktop"))
-        .args([
-            "node",
-            "--listen",
-            &address.to_string(),
-            "--token-env",
-            "STRATA_TEST_NODE_TOKEN",
-        ])
+        .args(["node", "--listen", &address.to_string(), "--token-env", "STRATA_TEST_NODE_TOKEN"])
         .env("STRATA_TEST_NODE_TOKEN", TOKEN)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -34,24 +28,12 @@ fn spawn_node(address: SocketAddr) -> Child {
 async fn launch(address: SocketAddr) -> (Child, SocketAddr) {
     let mut child = spawn_node(address);
     let mut line = String::new();
-    tokio::time::timeout(
-        Duration::from_secs(3),
-        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), BufReader::new(child.stdout.take().unwrap()).read_line(&mut line))
+        .await
+        .unwrap()
+        .unwrap();
     let v: serde_json::Value = serde_json::from_str(&line).unwrap();
-    (
-        child,
-        v["endpoint"]
-            .as_str()
-            .unwrap()
-            .strip_prefix("http://")
-            .unwrap()
-            .parse()
-            .unwrap(),
-    )
+    (child, v["endpoint"].as_str().unwrap().strip_prefix("http://").unwrap().parse().unwrap())
 }
 async fn wait_phase(c: &Connection, p: Phase) {
     tokio::time::timeout(Duration::from_secs(3), async {
@@ -91,19 +73,8 @@ async fn killed_process_recovers_same_port_new_epoch_and_nodes_are_independent()
 #[tokio::test]
 async fn invalid_auth_stays_terminal_across_server_restart() {
     let (mut process, address) = launch("127.0.0.1:0".parse().unwrap()).await;
-    let c = Connection::with_timing(
-        address,
-        "incorrect-test-credential-32bytes-long".into(),
-        timing(),
-    )
-    .unwrap();
-    assert_eq!(
-        c.wait_ready(Duration::from_secs(2))
-            .await
-            .unwrap_err()
-            .code(),
-        tonic::Code::Unauthenticated
-    );
+    let c = Connection::with_timing(address, "incorrect-test-credential-32bytes-long".into(), timing()).unwrap();
+    assert_eq!(c.wait_ready(Duration::from_secs(2)).await.unwrap_err().code(), tonic::Code::Unauthenticated);
     process.kill().await.unwrap();
     process.wait().await.unwrap();
     let (mut replacement, _) = launch(address).await;

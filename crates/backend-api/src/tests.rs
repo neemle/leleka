@@ -3,28 +3,13 @@ use super::*;
 #[test]
 fn bounded_queue_backpressure_does_not_commit_terminal() {
     let (sink, mut stream) = GenerationSink::bounded_channel(1).unwrap();
-    sink.try_emit(GenerationEvent::TextDelta {
-        text: "synthetic".into(),
-    })
-    .unwrap();
+    sink.try_emit(GenerationEvent::TextDelta { text: "synthetic".into() }).unwrap();
     let terminal = GenerationEvent::Terminal(GenerationTerminal::Cancelled);
-    assert_eq!(
-        sink.try_emit(terminal.clone()),
-        Err(ContractError::GenerationBackpressure)
-    );
-    assert!(matches!(
-        stream.recv().unwrap(),
-        Some(GenerationEvent::TextDelta { .. })
-    ));
+    assert_eq!(sink.try_emit(terminal.clone()), Err(ContractError::GenerationBackpressure));
+    assert!(matches!(stream.recv().unwrap(), Some(GenerationEvent::TextDelta { .. })));
     sink.try_emit(terminal).unwrap();
-    assert_eq!(
-        sink.try_emit(GenerationEvent::Usage(Usage::default())),
-        Err(ContractError::GenerationAlreadyTerminal)
-    );
-    assert!(matches!(
-        stream.recv().unwrap(),
-        Some(GenerationEvent::Terminal(_))
-    ));
+    assert_eq!(sink.try_emit(GenerationEvent::Usage(Usage::default())), Err(ContractError::GenerationAlreadyTerminal));
+    assert!(matches!(stream.recv().unwrap(), Some(GenerationEvent::Terminal(_))));
     assert_eq!(stream.recv().unwrap(), None);
 }
 #[test]
@@ -56,10 +41,7 @@ fn descriptor_requires_exact_sha256_digest() {
     let mut descriptor = model();
     assert!(descriptor.validate().is_ok());
     descriptor.artifact_digest = "sha256:abc".into();
-    assert_eq!(
-        descriptor.validate(),
-        Err(ContractError::InvalidField("artifact_digest"))
-    );
+    assert_eq!(descriptor.validate(), Err(ContractError::InvalidField("artifact_digest")));
 }
 
 fn capabilities() -> BackendCapabilities {
@@ -112,18 +94,9 @@ fn count_admitted_combinations(capabilities: &BackendCapabilities) -> usize {
 /// Descriptors that differ from `model()` in exactly one field the capabilities do not list.
 fn unknown_descriptors() -> [ModelDescriptor; 3] {
     [
-        ModelDescriptor {
-            family: "fixture_unknown".into(),
-            ..model()
-        },
-        ModelDescriptor {
-            architecture: "fixture_arch_unknown".into(),
-            ..model()
-        },
-        ModelDescriptor {
-            weight_format: "fixture:unknown".into(),
-            ..model()
-        },
+        ModelDescriptor { family: "fixture_unknown".into(), ..model() },
+        ModelDescriptor { architecture: "fixture_arch_unknown".into(), ..model() },
+        ModelDescriptor { weight_format: "fixture:unknown".into(), ..model() },
     ]
 }
 
@@ -139,10 +112,7 @@ fn capabilities_admit_only_explicit_tuples_not_their_cartesian_product() {
 #[test]
 fn empty_capabilities_advertise_no_models() {
     assert!(!BackendCapabilities::default().supports(&model()));
-    let empty = BackendCapabilities {
-        supported_models: Vec::new(),
-        ..capabilities()
-    };
+    let empty = BackendCapabilities { supported_models: Vec::new(), ..capabilities() };
     assert!(!empty.supports(&model()));
 }
 
@@ -157,14 +127,8 @@ fn invalid_digests_are_refused_even_for_an_explicit_tuple() {
         format!("SHA256:{}", "a".repeat(64)),
         format!("sha256:{} ", "a".repeat(64)),
     ] {
-        let descriptor = ModelDescriptor {
-            artifact_digest: digest,
-            ..model()
-        };
-        assert_eq!(
-            descriptor.validate(),
-            Err(ContractError::InvalidField("artifact_digest"))
-        );
+        let descriptor = ModelDescriptor { artifact_digest: digest, ..model() };
+        assert_eq!(descriptor.validate(), Err(ContractError::InvalidField("artifact_digest")));
         assert!(!capabilities().supports(&descriptor));
     }
 }
@@ -194,21 +158,10 @@ fn with_malformed_field(field: &str, invalid: &str) -> (ModelDescriptor, Backend
 
 #[test]
 fn malformed_fields_cannot_be_admitted_even_if_a_backend_lists_them() {
-    for invalid in [
-        "",
-        " ",
-        "fixture alpha",
-        " fixture",
-        "fixture ",
-        "fixture\n",
-        "fixture\0",
-    ] {
+    for invalid in ["", " ", "fixture alpha", " fixture", "fixture ", "fixture\n", "fixture\0"] {
         for field in ["family", "architecture", "weight_format"] {
             let (descriptor, capabilities) = with_malformed_field(field, invalid);
-            assert_eq!(
-                descriptor.validate(),
-                Err(ContractError::InvalidField(field))
-            );
+            assert_eq!(descriptor.validate(), Err(ContractError::InvalidField(field)));
             assert!(!capabilities.supports(&descriptor), "{field}: {invalid:?}");
         }
     }
@@ -216,10 +169,7 @@ fn malformed_fields_cannot_be_admitted_even_if_a_backend_lists_them() {
 
 #[test]
 fn supported_tuple_does_not_pin_or_verify_artifact_bytes() {
-    let descriptor = ModelDescriptor {
-        artifact_digest: format!("sha256:{}", "b".repeat(64)),
-        ..model()
-    };
+    let descriptor = ModelDescriptor { artifact_digest: format!("sha256:{}", "b".repeat(64)), ..model() };
     assert!(capabilities().supports(&descriptor));
 }
 
@@ -233,10 +183,7 @@ fn backend_api_version_is_explicit_and_exact() {
     assert!(current.supports_current_api());
     assert_eq!(BACKEND_API_VERSION, 2);
     for api_version in [0, 1, 3, u16::MAX] {
-        let incompatible = BackendIdentity {
-            api_version,
-            ..current.clone()
-        };
+        let incompatible = BackendIdentity { api_version, ..current.clone() };
         assert!(!incompatible.supports_current_api());
     }
 }
@@ -244,18 +191,11 @@ fn backend_api_version_is_explicit_and_exact() {
 #[test]
 fn stream_accepts_deltas_then_exactly_one_terminal() {
     let (sink, mut stream) = GenerationSink::channel();
-    sink.emit(GenerationEvent::TextDelta { text: "hi".into() })
-        .unwrap();
+    sink.emit(GenerationEvent::TextDelta { text: "hi".into() }).unwrap();
     sink.complete(FinishReason::Stop, Usage::default()).unwrap();
     assert_eq!(sink.cancel(), Err(ContractError::GenerationAlreadyTerminal));
-    assert!(matches!(
-        stream.recv().unwrap(),
-        Some(GenerationEvent::TextDelta { .. })
-    ));
-    assert!(matches!(
-        stream.recv().unwrap(),
-        Some(GenerationEvent::Terminal(_))
-    ));
+    assert!(matches!(stream.recv().unwrap(), Some(GenerationEvent::TextDelta { .. })));
+    assert!(matches!(stream.recv().unwrap(), Some(GenerationEvent::Terminal(_))));
     assert_eq!(stream.recv().unwrap(), None);
 }
 
@@ -264,10 +204,7 @@ fn dropped_producer_without_terminal_is_detected() {
     let (sink, mut stream) = GenerationSink::channel();
     sink.emit(GenerationEvent::Usage(Usage::default())).unwrap();
     drop(sink);
-    assert!(matches!(
-        stream.recv().unwrap(),
-        Some(GenerationEvent::Usage(_))
-    ));
+    assert!(matches!(stream.recv().unwrap(), Some(GenerationEvent::Usage(_))));
     assert_eq!(stream.recv(), Err(StreamError::MissingTerminal));
 }
 
@@ -276,9 +213,7 @@ fn deltas_after_terminal_are_rejected() {
     let (sink, _stream) = GenerationSink::channel();
     sink.cancel().unwrap();
     assert_eq!(
-        sink.emit(GenerationEvent::TextDelta {
-            text: "late".into()
-        }),
+        sink.emit(GenerationEvent::TextDelta { text: "late".into() }),
         Err(ContractError::GenerationAlreadyTerminal)
     );
 }

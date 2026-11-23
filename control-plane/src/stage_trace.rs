@@ -65,25 +65,17 @@ pub fn record(name: &'static str, elapsed: Duration) {
         entry.1 += 1;
     }
     if current == LOG {
-        let unix_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis());
+        let unix_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         leleka_obs::trace_msg(
             "api",
-            &format!(
-                "stage {name} {:.3} t_unix_ms={unix_ms}",
-                elapsed.as_secs_f64() * 1000.0
-            ),
+            &format!("stage {name} {:.3} t_unix_ms={unix_ms}", elapsed.as_secs_f64() * 1000.0),
         );
     }
 }
 
 /// Everything recorded since the last call: stage -> (total ms, spans).
 pub fn drain() -> BTreeMap<&'static str, (f64, u32)> {
-    table()
-        .lock()
-        .map(|mut table| std::mem::take(&mut *table))
-        .unwrap_or_default()
+    table().lock().map(|mut table| std::mem::take(&mut *table)).unwrap_or_default()
 }
 
 /// A running span; it records on drop.
@@ -100,9 +92,7 @@ impl Drop for Span {
 }
 
 pub fn span(name: &'static str) -> Span {
-    Span {
-        started: (mode() >= ON).then(|| (name, SystemClock.now())),
-    }
+    Span { started: (mode() >= ON).then(|| (name, SystemClock.now())) }
 }
 
 /// Run `work` inside the span `name`.

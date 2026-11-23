@@ -2,6 +2,11 @@
 
 use leleka_backend_api::scripted::{ScriptedEngine, ScriptedHandle};
 use leleka_backend_api::{InferenceMode, RuntimeConfig, Usage};
+use leleka_control_plane::app::{AppState, EngineLink, ModelView, router};
+use leleka_control_plane::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
+use leleka_control_plane::tokenizer::Tokenizer;
+use leleka_control_plane::worker::{WorkerState, WorkerStatus};
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 use leleka_runtime_client::client::RuntimeClient;
 use leleka_runtime_client::convert::{config_to_proto, descriptor_to_proto};
 use leleka_runtime_client::proto;
@@ -9,24 +14,12 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use leleka_control_plane::app::{AppState, EngineLink, ModelView, router};
-use leleka_control_plane::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
-use leleka_control_plane::tokenizer::Tokenizer;
-use leleka_control_plane::worker::{WorkerState, WorkerStatus};
-use leleka_engine_host::runtime_rpc::RuntimeServer;
 use tokio::sync::{RwLock, mpsc, watch};
 
 pub(super) const TOKEN: &str = "synthetic-api-over-runtime-token-0000";
 
-pub(super) const SPECIALS: [&str; 7] = [
-    "<|im_start|>",
-    "<|im_end|>",
-    "<think>",
-    "</think>",
-    "<|vision_start|>",
-    "<|image_pad|>",
-    "<|vision_end|>",
-];
+pub(super) const SPECIALS: [&str; 7] =
+    ["<|im_start|>", "<|im_end|>", "<think>", "</think>", "<|vision_start|>", "<|image_pad|>", "<|vision_end|>"];
 
 pub(super) fn tokenizer(name: &str) -> Arc<Tokenizer> {
     let root = std::env::temp_dir().join(format!("api-over-runtime-{}-{name}", std::process::id()));
@@ -37,11 +30,7 @@ pub(super) fn tokenizer(name: &str) -> Arc<Tokenizer> {
     std::fs::write(root.join("merges.txt"), "").unwrap();
     let mut types = vec![1u8; total];
     types[256..].fill(3);
-    std::fs::write(
-        root.join("token_type.json"),
-        serde_json::to_vec(&types).unwrap(),
-    )
-    .unwrap();
+    std::fs::write(root.join("token_type.json"), serde_json::to_vec(&types).unwrap()).unwrap();
     std::fs::write(
         root.join("tokenizer.json"),
         serde_json::to_vec(&json!({
@@ -57,21 +46,13 @@ pub(super) fn tokenizer(name: &str) -> Arc<Tokenizer> {
 
 fn write_byte_vocabulary(root: &std::path::Path) {
     let mut vocabulary = serde_json::Map::new();
-    for (id, ch) in leleka_control_plane::tokenizer::byte_alphabet()
-        .0
-        .iter()
-        .enumerate()
-    {
+    for (id, ch) in leleka_control_plane::tokenizer::byte_alphabet().0.iter().enumerate() {
         vocabulary.insert(ch.to_string(), json!(id));
     }
     for (offset, token) in SPECIALS.iter().enumerate() {
         vocabulary.insert((*token).into(), json!(256 + offset));
     }
-    std::fs::write(
-        root.join("vocab.json"),
-        serde_json::to_vec(&vocabulary).unwrap(),
-    )
-    .unwrap();
+    std::fs::write(root.join("vocab.json"), serde_json::to_vec(&vocabulary).unwrap()).unwrap();
 }
 
 pub(super) fn leleka_tokenizer_pattern() -> &'static str {
@@ -98,14 +79,10 @@ pub(super) struct Runtime {
 impl Runtime {
     pub(super) async fn start(address: Option<SocketAddr>) -> Self {
         let (start, handle) = leleka_engine_fake::FakeStart::fixture();
-        let engine =
-            leleka_engine_core::family::spawn::<leleka_engine_fake::EngineFake>(start).unwrap();
+        let engine = leleka_engine_core::family::spawn::<leleka_engine_fake::EngineFake>(start).unwrap();
         let handle = handle.recv().unwrap();
         let server = RuntimeServer::new(engine, TOKEN.into()).unwrap();
-        let listener =
-            tokio::net::TcpListener::bind(address.unwrap_or("127.0.0.1:0".parse().unwrap()))
-                .await
-                .unwrap();
+        let listener = tokio::net::TcpListener::bind(address.unwrap_or("127.0.0.1:0".parse().unwrap())).await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let task = tokio::spawn(async move {
@@ -115,19 +92,12 @@ impl Runtime {
                 })
                 .await;
         });
-        Self {
-            address,
-            engine: handle,
-            stop: Some(stop),
-            task,
-        }
+        Self { address, engine: handle, stop: Some(stop), task }
     }
 
     /// What `leleka-cli load` does: one Load RPC for the current epoch, then wait for readiness.
     pub(super) async fn operator_loads_the_model(&self) {
-        let mut client = RuntimeClient::connect(self.address, TOKEN.into())
-            .await
-            .unwrap();
+        let mut client = RuntimeClient::connect(self.address, TOKEN.into()).await.unwrap();
         let epoch = client.snapshot().await.unwrap().epoch;
         let operation = uuid::Uuid::new_v4().to_string();
         client
@@ -175,21 +145,11 @@ impl Stack {
             config,
             status.clone(),
             stop_rx,
-            WorkerInbox {
-                requests: requests_rx,
-                control: control_rx,
-            },
+            WorkerInbox { requests: requests_rx, control: control_rx },
         ));
         let state = app_state(&status, requests, control, tokenizer, prefix_view);
         let (base, server) = serve_router(state).await;
-        Self {
-            base,
-            client: reqwest::Client::new(),
-            status,
-            stop,
-            worker,
-            server,
-        }
+        Self { base, client: reqwest::Client::new(), status, stop, worker, server }
     }
 
     pub(super) async fn wait_state(&self, wanted: WorkerState) {
@@ -257,9 +217,7 @@ fn app_state(
         },
         model: ModelView {
             name: Some("fixture".into()),
-            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
-                tokenizer,
-            ))),
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(tokenizer))),
             prefix_cache: prefix_view,
             ..Default::default()
         },
@@ -268,11 +226,7 @@ fn app_state(
 }
 
 fn grpc_backend(address: SocketAddr) -> leleka_runtime_client::backend::GrpcBackend {
-    leleka_runtime_client::backend::GrpcBackend::new(
-        tokio::runtime::Handle::current(),
-        address,
-        TOKEN.into(),
-    )
+    leleka_runtime_client::backend::GrpcBackend::new(tokio::runtime::Handle::current(), address, TOKEN.into())
 }
 
 /// The HTTP router over `state` on a free loopback port: its base URL and server task.
@@ -319,11 +273,7 @@ pub(super) fn body(extra: Value) -> Value {
 }
 
 pub(super) fn usage(input: u64, output: u64) -> Usage {
-    Usage {
-        input_tokens: input,
-        output_tokens: output,
-        reused_input_tokens: 0,
-    }
+    Usage { input_tokens: input, output_tokens: output, reused_input_tokens: 0 }
 }
 
 pub(super) fn assert_one_terminal(events: &[Value]) {
@@ -333,10 +283,7 @@ pub(super) fn assert_one_terminal(events: &[Value]) {
     let terminals = events
         .iter()
         .filter(|e| {
-            matches!(
-                e["type"].as_str().unwrap(),
-                "response.completed" | "response.failed" | "response.incomplete"
-            )
+            matches!(e["type"].as_str().unwrap(), "response.completed" | "response.failed" | "response.incomplete")
         })
         .count();
     assert_eq!(terminals, 1);

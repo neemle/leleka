@@ -34,7 +34,7 @@ pub(in crate::qwen_forward) struct OriginalSessionCheckpoint<'driver> {
     qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
 }
 
-/// A session point that belongs to no lineage (prefix cache, `docs/prefix-cache.md`): the position, the recurrent
+/// A session point that belongs to no lineage (prefix cache): the position, the recurrent
 /// and PLE host priors (immutable images, shared by reference) and, per resident QSA layer, the bytes of its index
 /// checkpoint tail. The K/V cells and pooled index rows below the position are parked separately as
 /// [`ParkedBlock`]s, because they are shared by every point of the same token prefix.

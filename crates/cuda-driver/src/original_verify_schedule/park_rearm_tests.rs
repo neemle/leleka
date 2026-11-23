@@ -1,6 +1,6 @@
 //! Unit tests of `park` and `rearm` on a verifier that holds no device state (`unopened`): the preconditions, the
 //! order of refusals and the counters a re-arm restores. What touches the device (the bank, the images) is checked by
-//! the identity job of `docs/experiments/verify-decode-graph-reuse-handles.md`.
+//! the identity job.
 use super::*;
 use crate::original_gpu_schedule::resources;
 

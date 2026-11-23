@@ -23,9 +23,7 @@
 //! Original's design rests on ("the output is a function of the seed alone").
 
 use crate::chain::{PENALTY_WINDOW_CAP, SamplerParams};
-use crate::coupled::{
-    COUPLED_HIST_CAP, coupled_draft_cell, coupled_draft_counter, coupled_hist_base, penalty_rows,
-};
+use crate::coupled::{COUPLED_HIST_CAP, coupled_draft_cell, coupled_draft_counter, coupled_hist_base, penalty_rows};
 
 /// Failures of the host logic (the Original would read unwritten slots or index out of range).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,11 +72,7 @@ impl ServeSampling {
         params.penalty_last_n = params.penalty_last_n.max(0);
         params.counter = 0;
         let hist_n = (params.penalty_last_n as usize).min(PENALTY_WINDOW_CAP);
-        Self {
-            params,
-            hist_n,
-            coupled_ready,
-        }
+        Self { params, hist_n, coupled_ready }
     }
 
     /// `req_sp`: for `ver.set_sampling` and `mtp.set_draft_sampling`.
@@ -108,26 +102,12 @@ impl ServeSampling {
 
     /// Stage one verify window at position `p`: `consumed` is what the session holds before it, `window[0]` the
     /// fed-back token and `window[1..]` the drafts.
-    pub fn window(
-        &self,
-        p: u64,
-        consumed: &[i32],
-        window: &[i32],
-    ) -> Result<WindowStage, ServeError> {
+    pub fn window(&self, p: u64, consumed: &[i32], window: &[i32]) -> Result<WindowStage, ServeError> {
         let rows = check_window(p, consumed, window)?;
         let mut params = self.params;
         params.counter = p;
-        let history = if self.hist_n > 0 {
-            penalty_rows(consumed, window, rows, self.hist_n)
-        } else {
-            Vec::new()
-        };
-        Ok(WindowStage {
-            params,
-            history,
-            hist_n: self.hist_n,
-            rows,
-        })
+        let history = if self.hist_n > 0 { penalty_rows(consumed, window, rows, self.hist_n) } else { Vec::new() };
+        Ok(WindowStage { params, history, hist_n: self.hist_n, rows })
     }
 
     /// Whether the serve loop stages the coupled draft history after a window:
@@ -160,12 +140,7 @@ impl ServeSampling {
 
 /// The number of rows of the next window (`T`): the full MTP window while each draft's confidence stays at or
 /// above `spec_min_p`, one row for the first window of a request.
-pub fn window_rows(
-    mtp_t: usize,
-    spec_min_p: f32,
-    draft_probs: &[f32],
-    first_window: bool,
-) -> usize {
+pub fn window_rows(mtp_t: usize, spec_min_p: f32, draft_probs: &[f32], first_window: bool) -> usize {
     if first_window {
         return 1;
     }
@@ -192,13 +167,7 @@ pub struct Settled {
 
 /// Acceptance, then emission: `a` from the exact-match rule; `commit(a + 1)`; emit picks `0..=a` while
 /// `produced < max_new` and no end-of-turn token was emitted.
-pub fn settle_window(
-    window: &[i32],
-    picks: &[i32],
-    eos_ids: &[i64],
-    produced: usize,
-    max_new: usize,
-) -> Settled {
+pub fn settle_window(window: &[i32], picks: &[i32], eos_ids: &[i64], produced: usize, max_new: usize) -> Settled {
     let t = window.len().min(picks.len());
     let mut a = 0;
     while a + 1 < t && window[a + 1] == picks[a] {
@@ -212,27 +181,21 @@ pub fn settle_window(
         emitted += 1;
         eos = eos_ids.contains(&i64::from(*pick));
     }
-    Settled {
-        accepted: a,
-        emitted,
-        eos,
-    }
+    Settled { accepted: a, emitted, eos }
 }
 
 /// The window checks of [`ServeSampling::window`]: the row count, the position range and the token ids.
 fn check_window(p: u64, consumed: &[i32], window: &[i32]) -> Result<usize, ServeError> {
-        let rows = window.len();
-        if rows == 0 || rows > MAX_WINDOW {
-            return Err(ServeError::WindowRows);
-        }
-        if p.checked_add(rows as u64)
-            .is_none_or(|end| end > i64::MAX as u64)
-        {
-            return Err(ServeError::Position);
-        }
-        if consumed.iter().chain(window).any(|&t| t < 0) {
-            return Err(ServeError::Token);
-        }
+    let rows = window.len();
+    if rows == 0 || rows > MAX_WINDOW {
+        return Err(ServeError::WindowRows);
+    }
+    if p.checked_add(rows as u64).is_none_or(|end| end > i64::MAX as u64) {
+        return Err(ServeError::Position);
+    }
+    if consumed.iter().chain(window).any(|&t| t < 0) {
+        return Err(ServeError::Token);
+    }
     Ok(rows)
 }
 

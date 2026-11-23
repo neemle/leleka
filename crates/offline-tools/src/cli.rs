@@ -21,17 +21,14 @@ impl<'a> Flags<'a> {
     fn value(&self, name: &str) -> Result<Option<&'a str>> {
         match self.args.iter().position(|a| a == name) {
             None => Ok(None),
-            Some(at) => self
-                .args
-                .get(at + 1)
-                .map(|v| Some(v.as_str()))
-                .ok_or_else(|| format!("{name} needs a value").into()),
+            Some(at) => {
+                self.args.get(at + 1).map(|v| Some(v.as_str())).ok_or_else(|| format!("{name} needs a value").into())
+            }
         }
     }
 
     fn required(&self, name: &str) -> Result<&'a str> {
-        self.value(name)?
-            .ok_or_else(|| format!("{name} is required").into())
+        self.value(name)?.ok_or_else(|| format!("{name} is required").into())
     }
 
     fn has(&self, name: &str) -> bool {
@@ -100,11 +97,7 @@ fn run_mtp_rt(flags: &Flags) -> Result<String> {
         },
         ..Default::default()
     };
-    mtp_rt::run(
-        Path::new(flags.required("--gguf")?),
-        Path::new(flags.required("--out")?),
-        &geometry,
-    )
+    mtp_rt::run(Path::new(flags.required("--gguf")?), Path::new(flags.required("--out")?), &geometry)
 }
 
 pub fn run(args: &[String]) -> Result<String> {
@@ -113,19 +106,15 @@ pub fn run(args: &[String]) -> Result<String> {
     };
     let flags = Flags { args: rest };
     match command.as_str() {
-        "embd-bf16-pack" => packs::embd_bf16_pack(
-            Path::new(flags.required("--model")?),
-            Path::new(flags.required("--out")?),
-        ),
-        "ple-fp8-pack" => packs::ple_fp8_pack(
-            Path::new(flags.required("--model")?),
-            Path::new(flags.required("--out")?),
-        ),
+        "embd-bf16-pack" => {
+            packs::embd_bf16_pack(Path::new(flags.required("--model")?), Path::new(flags.required("--out")?))
+        }
+        "ple-fp8-pack" => {
+            packs::ple_fp8_pack(Path::new(flags.required("--model")?), Path::new(flags.required("--out")?))
+        }
         "draft-vocab" => run_draft_vocab(&flags),
         "make-profile" => run_make_profile(&flags, rest),
         "mtp-rt" => run_mtp_rt(&flags),
-        other => {
-            Err(format!("unknown tools subcommand {other}; usage: leleka-api {USAGE}").into())
-        }
+        other => Err(format!("unknown tools subcommand {other}; usage: leleka-api {USAGE}").into()),
     }
 }

@@ -33,11 +33,7 @@ fn compare_blocks(source: &mut File, blocks: u64) -> Result<(), Failure> {
         source.read_exact(&mut block)?;
         let rust = iq3_s::decode_block(&block)?;
         ggml_bridge::decode_into(21, &block, &mut ggml)?;
-        if let Some(position) = rust
-            .iter()
-            .zip(&ggml)
-            .position(|(left, right)| left.to_bits() != right.to_bits())
-        {
+        if let Some(position) = rust.iter().zip(&ggml).position(|(left, right)| left.to_bits() != right.to_bits()) {
             return Err(format!(
                 "block {number}, value {position}: Rust={:#010x}, ggml={:#010x}",
                 rust[position].to_bits(),
@@ -53,11 +49,7 @@ fn main() -> Result<(), Failure> {
     let (path, requested) = parse_args()?;
     let path = Path::new(&path);
     let index = gguf::tensor_index(path)?;
-    let tensor = index
-        .tensors
-        .iter()
-        .find(|tensor| tensor.kind == 21)
-        .ok_or("GGUF has no IQ3_S tensor")?;
+    let tensor = index.tensors.iter().find(|tensor| tensor.kind == 21).ok_or("GGUF has no IQ3_S tensor")?;
     let blocks = requested.min(tensor.bytes / iq3_s::BLOCK_BYTES as u64);
     let mut source = File::open(path)?;
     source.seek(SeekFrom::Start(index.summary.data_start + tensor.offset))?;

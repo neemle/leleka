@@ -1,4 +1,4 @@
-//! Per-architecture module images (docs/sm86-assets.md).
+//! Per-architecture module images.
 //!
 //! Every PTX asset of this crate is sealed for sm_120 and every pin, length and digest check in the asset
 //! admission code is made on those bytes, unchanged. Without the cargo feature `sm86` this module is the identity

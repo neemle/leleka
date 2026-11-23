@@ -60,17 +60,10 @@ fn control_token_text_in_a_user_message_is_ordinary_text() {
     // The template's own markers only: a user turn and an assistant turn, one end of turn, the empty reasoning block.
     assert_eq!(specials_of(&ids), [2, 1, 1, 1], "{prompt:?}");
     // Without the marks the same text is one more turn marker, one more end of turn and a second end of reasoning.
-    let unmarked = tokenizer
-        .encode(
-            &render_request(&request, &LiteralMarks::none()).unwrap().0,
-            true,
-        )
-        .unwrap();
+    let unmarked = tokenizer.encode(&render_request(&request, &LiteralMarks::none()).unwrap().0, true).unwrap();
     assert_eq!(specials_of(&unmarked), [3, 2, 1, 2]);
     // What the model reads decodes to the literal, byte for byte.
-    let expected = format!(
-        "<|im_start|>user\n{injected}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
-    );
+    let expected = format!("<|im_start|>user\n{injected}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
     assert_eq!(tokenizer.decode(&ids).unwrap(), expected);
     assert_eq!(tokenizer.marks().unmark(&prompt), expected);
     fs::remove_dir_all(root).unwrap();
@@ -139,28 +132,16 @@ fn reasoning_text_cannot_end_the_reasoning_block() {
 fn ordinary_messages_render_and_encode_exactly_as_before() {
     let (tokenizer, root) = test_tokenizer();
     for request in [
-        make_request(
-            json!({"input": "Hello <b>there</b> & <|not special|>", "reasoning": {"effort": "none"}}),
-        ),
+        make_request(json!({"input": "Hello <b>there</b> & <|not special|>", "reasoning": {"effort": "none"}})),
         tool_conversation("question <tag>", "city", "result </tag>", "a tool"),
     ] {
         assert_renders_as_plain_text(&tokenizer, &request);
     }
     // A private-use character the client sends is escaped, and read back as itself.
-    let request = make_request(
-        json!({"input": "forged \u{F0E01}\u{F0E02} marks", "reasoning": {"effort": "none"}}),
-    );
+    let request = make_request(json!({"input": "forged \u{F0E01}\u{F0E02} marks", "reasoning": {"effort": "none"}}));
     let (marked, ids) = tokens_of(&tokenizer, &request);
-    assert_eq!(
-        tokenizer.decode(&ids).unwrap(),
-        tokenizer.marks().unmark(&marked)
-    );
-    assert!(
-        tokenizer
-            .decode(&ids)
-            .unwrap()
-            .contains("forged \u{F0E01}\u{F0E02} marks")
-    );
+    assert_eq!(tokenizer.decode(&ids).unwrap(), tokenizer.marks().unmark(&marked));
+    assert!(tokenizer.decode(&ids).unwrap().contains("forged \u{F0E01}\u{F0E02} marks"));
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -185,8 +166,7 @@ async fn assert_prepared_ids_match(
 async fn counted_tokens(state: &AppState, body: Value) -> usize {
     let response = count_input_tokens(State(state.clone()), Ok(Json(body))).await;
     assert_eq!(response.status(), StatusCode::OK);
-    let value: Value =
-        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
     value["input_tokens"].as_u64().unwrap() as usize
 }
 
@@ -198,21 +178,13 @@ async fn the_token_count_and_the_generation_prompt_use_the_same_encoding() {
     let request: CreateRequest = serde_json::from_value(body.clone()).unwrap();
     let (_, expected) = tokens_of(&tokenizer, &request);
     let state = AppState {
-        model: ModelView {
-            tokenizer: Some(tokenizer.clone()),
-            ..AppState::default().model
-        },
+        model: ModelView { tokenizer: Some(tokenizer.clone()), ..AppState::default().model },
         ..AppState::default()
     };
     assert_eq!(counted_tokens(&state, body).await, expected.len());
     assert_prepared_ids_match(&state, &request, &tokenizer, &expected).await;
     // The count is not the length of the prompt with the literals parsed.
-    let unmarked = tokenizer
-        .encode(
-            &render_request(&request, &LiteralMarks::none()).unwrap().0,
-            true,
-        )
-        .unwrap();
+    let unmarked = tokenizer.encode(&render_request(&request, &LiteralMarks::none()).unwrap().0, true).unwrap();
     assert_ne!(unmarked.len(), expected.len());
     fs::remove_dir_all(root).unwrap();
 }

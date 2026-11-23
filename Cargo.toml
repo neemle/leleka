@@ -14,7 +14,7 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = "warn"
 
-# Opt-in profile for paired A/B builds (STRA-245 parity audit, docs/experiments/parity-audit-5090.md item 10). The workspace has no
+# Opt-in profile for paired A/B builds (STRA-245 parity audit). The workspace has no
 # [profile] section, so every shipped binary (bin-e2e4, crates/deploy) is the cargo release default: opt-level 3, no LTO,
 # 16 codegen units, panic=unwind, no RUSTFLAGS and no target-cpu (the last on purpose: the CPU kernels select their GGML
 # arithmetic branches with cfg!(target_feature), see crates/native-cpu-expert/src/rust_ggml_native.rs, so target-cpu would change bits).

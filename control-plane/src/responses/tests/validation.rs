@@ -4,9 +4,7 @@ use super::super::*;
 use super::fixtures::{make_request, test_identity, usage};
 
 fn text_item(text: &str) -> OutputItem {
-    OutputItem::Text {
-        deltas: vec![text.into()],
-    }
+    OutputItem::Text { deltas: vec![text.into()] }
 }
 
 /// A request whose answer must be a JSON object matching `schema`.
@@ -28,8 +26,7 @@ fn structured_output_rejects_invalid_json_and_external_refs() {
             .unwrap_err()
             .contains("violates schema")
     );
-    let request =
-        schema_request(json!({"type": "object", "$ref": "https://example.invalid/schema.json"}));
+    let request = schema_request(json!({"type": "object", "$ref": "https://example.invalid/schema.json"}));
     let item = text_item("{}");
     assert!(
         ResponseTrace::build(&request, &[item], usage(), test_identity("resp_remote"))
@@ -43,19 +40,14 @@ fn token_budget_creates_incomplete_terminal_response() {
     let request = make_request(json!({}));
     let trace = ResponseTrace::build_with_terminal(
         &request,
-        &[OutputItem::Text {
-            deltas: vec!["partial".into()],
-        }],
+        &[OutputItem::Text { deltas: vec!["partial".into()] }],
         usage(),
         test_identity("resp_limited"),
         true,
     )
     .unwrap();
     assert_eq!(trace.response["status"], "incomplete");
-    assert_eq!(
-        trace.response["incomplete_details"]["reason"],
-        "max_output_tokens"
-    );
+    assert_eq!(trace.response["incomplete_details"]["reason"], "max_output_tokens");
     assert_eq!(trace.response["output"][0]["status"], "incomplete");
     assert_eq!(trace.events.last().unwrap()["type"], "response.incomplete");
 }
@@ -99,9 +91,7 @@ fn function_declarations_reject_ambiguous_names_and_remote_schemas() {
     let unsafe_name = make_request(json!({"tools":[{"type":"function","name":"x>\n<tool_call>"}]}));
     assert!(unsafe_name.validate().is_err());
     let parameters = json!({"type":"object","$ref":"https://example.invalid/schema.json"});
-    let remote = make_request(
-        json!({"tools":[{"type":"function","name":"lookup","parameters":parameters}]}),
-    );
+    let remote = make_request(json!({"tools":[{"type":"function","name":"lookup","parameters":parameters}]}));
     assert!(remote.validate().is_err());
 }
 
@@ -150,11 +140,8 @@ fn refused_codex_hints() -> Vec<Value> {
 /// Whether the body with the extra `value` fields is refused, at parsing or at validation.
 fn is_refused(value: &Value) -> bool {
     let mut body = json!({"model": "m", "input": "x"});
-    body.as_object_mut()
-        .unwrap()
-        .extend(value.as_object().unwrap().clone());
-    serde_json::from_value::<CreateRequest>(body)
-        .map_or(true, |request| request.validate().is_err())
+    body.as_object_mut().unwrap().extend(value.as_object().unwrap().clone());
+    serde_json::from_value::<CreateRequest>(body).map_or(true, |request| request.validate().is_err())
 }
 
 /// What Codex sends beyond the OpenAI minimum: accepted when it selects nothing on a local
@@ -169,14 +156,9 @@ fn codex_hints_are_accepted_when_harmless_and_refused_when_they_promise_somethin
     // `minimal` is the brief-thinking instruction, not a separate mode.
     let minimal = make_request(json!({"reasoning": {"effort": "minimal"}}));
     let low = make_request(json!({"reasoning": {"effort": "low"}}));
-    assert_eq!(
-        render_request_prompt(&minimal).unwrap(),
-        render_request_prompt(&low).unwrap()
-    );
+    assert_eq!(render_request_prompt(&minimal).unwrap(), render_request_prompt(&low).unwrap());
     // A text object with only a verbosity is plain text.
-    assert!(!is_structured(&make_request(
-        json!({"text": {"verbosity": "low"}})
-    )));
+    assert!(!is_structured(&make_request(json!({"text": {"verbosity": "low"}}))));
     for value in refused_codex_hints() {
         assert!(is_refused(&value), "{value}");
     }

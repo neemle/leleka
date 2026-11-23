@@ -40,9 +40,7 @@ pub(super) fn require_sharded_header(
     summary: &kar::Summary,
     source_count: usize,
 ) -> Result<(), String> {
-    let expected_count = archive_parts.map_or(identity.tensors.len(), |parts| {
-        parts.iter().map(Vec::len).sum()
-    });
+    let expected_count = archive_parts.map_or(identity.tensors.len(), |parts| parts.iter().map(Vec::len).sum());
     if summary.source_digest != identity.derived_sha256
         || summary.source_bytes != identity.derived_bytes
         || summary.source_total_elements.checked_mul(4) != Some(identity.derived_bytes)
@@ -79,10 +77,7 @@ pub(super) fn require_sharded_sources(
     Ok(())
 }
 
-fn require_part_source(
-    record: &kar::TensorSource,
-    part: &kar_shard_plan::PartIdentity,
-) -> Result<(), String> {
+fn require_part_source(record: &kar::TensorSource, part: &kar_shard_plan::PartIdentity) -> Result<(), String> {
     let record_bytes = record_source_bytes(record)?;
     if record.name != part.name
         || record.dimensions != part.dimensions
@@ -96,10 +91,7 @@ fn require_part_source(
     Ok(())
 }
 
-fn require_tensor_source(
-    record: &kar::TensorSource,
-    tensor: &derived_mixed::TensorIdentity,
-) -> Result<(), String> {
+fn require_tensor_source(record: &kar::TensorSource, tensor: &derived_mixed::TensorIdentity) -> Result<(), String> {
     let record_bytes = record_source_bytes(record)?;
     if record.name != tensor.name
         || record.dtype != 0
@@ -107,10 +99,7 @@ fn require_tensor_source(
         || record.offset != tensor.derived_offset
         || record_bytes != tensor.derived_bytes
     {
-        return Err(format!(
-            "{}: sharded KAR tensor source mismatch",
-            tensor.name
-        ));
+        return Err(format!("{}: sharded KAR tensor source mismatch", tensor.name));
     }
     Ok(())
 }
@@ -133,9 +122,7 @@ pub(super) fn require_sharded_provenance(
         apply_stream_policy(&mut expected, levels, parts, policy.ple_part_elements);
     }
     if recorded != expected {
-        return Err(
-            "sharded provenance differs from source, archive, or preparation policy".into(),
-        );
+        return Err("sharded provenance differs from source, archive, or preparation policy".into());
     }
     Ok(())
 }

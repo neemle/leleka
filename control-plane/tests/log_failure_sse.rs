@@ -30,9 +30,7 @@ impl Drop for Server {
 
 fn http(port: u16, request: &str) -> Option<String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
-        .ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(20))).ok()?;
     stream.write_all(request.as_bytes()).ok()?;
     let mut bytes = Vec::new();
     // A reset after partial data is part of what this test detects; keep what arrived.
@@ -41,10 +39,7 @@ fn http(port: u16, request: &str) -> Option<String> {
 }
 
 fn get(port: u16, path: &str) -> Option<String> {
-    http(
-        port,
-        &format!("GET {path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n"),
-    )
+    http(port, &format!("GET {path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n"))
 }
 
 /// Control: with a live log consumer the same failure ends the stream and revokes readiness.
@@ -108,10 +103,7 @@ fn wait_until_ready(port: u16) {
         if get(port, "/ready").is_some_and(|reply| reply.starts_with("HTTP/1.1 200")) {
             break;
         }
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "worker never became ready"
-        );
+        assert!(started.elapsed() < Duration::from_secs(30), "worker never became ready");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -124,14 +116,8 @@ fn post_failing_stream(port: u16) -> String {
 }
 
 fn assert_failed_stream(reply: &str) {
-    assert!(
-        reply.starts_with("HTTP/1.1 200"),
-        "unexpected reply: {reply}"
-    );
-    assert!(
-        reply.contains("event: response.created"),
-        "stream did not start: {reply}"
-    );
+    assert!(reply.starts_with("HTTP/1.1 200"), "unexpected reply: {reply}");
+    assert!(reply.contains("event: response.created"), "stream did not start: {reply}");
     assert!(
         reply.contains("event: response.failed"),
         "stream ended without a terminal event after the log sink failed: {reply}"
@@ -180,16 +166,11 @@ fn no_panicking_log_macros_in_the_serving_crate() {
         if path.extension().is_some_and(|ext| ext == "rs") {
             for (number, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
                 let code = line.trim_start();
-                if !code.starts_with("//")
-                    && (code.contains("eprintln!(") || code.contains("eprint!("))
-                {
+                if !code.starts_with("//") && (code.contains("eprintln!(") || code.contains("eprint!(")) {
                     offenders.push(format!("{}:{}", path.display(), number + 1));
                 }
             }
         }
     }
-    assert!(
-        offenders.is_empty(),
-        "use leleka_control_plane::elog!: {offenders:?}"
-    );
+    assert!(offenders.is_empty(), "use leleka_control_plane::elog!: {offenders:?}");
 }

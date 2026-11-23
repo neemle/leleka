@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Sparse-memfd A/B: the sealed KAR memfd that holds ONLY the byte ranges the serve path reads (the PLE rows, header, directory; about 16 GB of 55.3 GB, the rest is a hole)
 # against the full memfd, SAME binaries in both arms, paired 5-turn ~245k session on the frozen corpus, counterbalanced arm order. Shape copied from draftvocab-ab.sh /
-# speedtrain3-ab.sh (+ draftvocab-id.sh for the identity part). Design and the claims it tests: docs/kar-sparse-memfd.md, docs/design/memory-single-copy-and-elastic-state.md B0.
-# THIS IS NOT A HOLDER JOB. It makes its own sealed memfd per arm (`leleka seal-exec`), and the holder's 55 GB memfd would not fit next to it (55.3 + 16 + 54 GiB of bank
+# speedtrain3-ab.sh (+ draftvocab-id.sh for the identity part). Design and the claims it tests:.
+# It makes its own sealed memfd per arm (`leleka seal-exec`), and the holder's 55 GB memfd would not fit next to it (55.3 + 16 + 54 GiB of bank
 # on a 121 GiB host). Run it with the holder STOPPED: it refuses to start while $G/MODEL.lock exists or while Shmem is above 8 GiB, and it takes MODEL.lock itself.
 # It takes /data/leleka-e2e/gpu.lock per arm, one arm at a time, and skips an arm when something else uses the GPU. NOT QUEUED by its author: the orchestrator decides when.
 #
@@ -11,7 +11,7 @@
 #   binaries, built once from claude/sparse-memfd in release mode and frozen read-only (record their sha256 in dt/BUILD.md):
 #     dt/bin-sparsememfd/{leleka,leleka-inference,leleka-daemon,leleka-cli,leleka-api}      the same five for both arms
 #     dt/rt-sparsememfd                                                                      the leleka-runtime lib test binary (replay smoke) of the same commit
-#   EXTENTS_SHA256=<64 hex>  the pinned digest of the archive's extents, from `kar_census ARCHIVE --hash-extents` on the archive that matched its full SHA-256 (docs/kar-sparse-memfd.md)
+#   EXTENTS_SHA256=<64 hex> the pinned digest of the archive's extents, from `kar_census ARCHIVE --hash-extents` on the archive that matched its full SHA-256
 #
 #   EXTENTS_SHA256=... bash sparse-memfd-ab.sh                                    # PHASES="id e2e": identity, then the 4-arm session A/B (about 90 GPU-min)
 #   PHASES=id   EXTENTS_SHA256=... bash sparse-memfd-ab.sh                         # only the teacher-forced identity gate (2 processes, about 20 min)
@@ -69,7 +69,7 @@ need_pin=0
 case " $ARMS " in *" sparse "*) need_pin=1 ;; esac
 case " $PHASES " in *" id "*) need_pin=1 ;; esac
 if [ $need_pin = 1 ]; then
-  echo "$EXTENTS_SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo "EXTENTS_SHA256 must be the 64 hex digits printed by 'kar_census ARCHIVE --hash-extents' (docs/kar-sparse-memfd.md)" >&2; exit 3; }
+  echo "$EXTENTS_SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo "EXTENTS_SHA256 must be the 64 hex digits printed by 'kar_census ARCHIVE --hash-extents' (spec node kar-sparse-memfd.md)" >&2; exit 3; }
 fi
 [ "$(stat -c %s "$KAR")" = "$KAR_BYTES" ] || { echo "$KAR is not $KAR_BYTES bytes" >&2; exit 3; }
 if [ -d "$G/MODEL.lock" ]; then echo "refusing to start: $G/MODEL.lock exists (the holder is running). This job makes its own memfd; stop the holder first, a second 55 GB memfd does not fit" >&2; exit 3; fi

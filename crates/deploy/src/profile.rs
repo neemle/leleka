@@ -81,7 +81,7 @@ impl KarSource {
 
 /// What the sealed memfd of a `kar_source: memfd` profile holds. `ple_only` is the form of `rtx5090-32g` (one resident
 /// copy of every model byte: the memfd holds only what the serve path reads); `full` keeps the whole archive
-/// (docs/kar-sparse-memfd.md, scripts/e2e/decode/single-copy-ab.sh).
+/// (scripts/e2e/decode/single-copy-ab.sh).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemfdExtents {
@@ -160,7 +160,7 @@ impl ExpertSource {
     }
 }
 
-/// The memory-governor settings a profile carries (`docs/memory-safety.md`). Every field is optional: absent means the
+/// The memory-governor settings a profile carries. Every field is optional: absent means the
 /// engine's own default (floors from the host size, an `auto` cache sized from what is left, lock `try`). They become
 /// `--prefix-cache-mib` and `LELEKA_MEMORY_*` / `LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB` for the engine.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,7 +170,7 @@ pub struct MemoryBudget {
     #[serde(default)]
     pub prefix_cache_mib: Option<String>,
     /// `--prefix-cache-tail`: `off`, `prompt` (a checkpoint at the end of the prefill) or `reply` (also one at the end
-    /// of the decode, where the agent's next turn resumes: the slot-equivalent resume, `docs/prefix-cache.md`). Absent:
+    /// of the decode, where the agent's next turn resumes: the slot-equivalent resume). Absent:
     /// the engine's default (off).
     #[serde(default)]
     pub prefix_cache_tail: Option<String>,
@@ -262,7 +262,7 @@ pub struct Profile {
     /// Extra `LELEKA_ORIGINAL_SERVE_*` switches for the engine process.
     #[serde(default)]
     pub engine_env: BTreeMap<String, String>,
-    /// Memory budget settings (`docs/memory-safety.md`).
+    /// Memory budget settings.
     #[serde(default)]
     pub memory: MemoryBudget,
 }

@@ -9,13 +9,7 @@ fn assert_public_sequence(events: &[Value], id: &str) {
         assert_eq!(event["sequence_number"], sequence);
         assert_eq!(event["response_id"], id);
     }
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.created")
-            .count(),
-        1
-    );
+    assert_eq!(events.iter().filter(|e| e["type"] == "response.created").count(), 1);
 }
 
 fn count_of(events: &[Value], kind: &str) -> usize {
@@ -40,10 +34,7 @@ fn assert_single_function_call_terminal(events: &[Value], id: &str) {
     let call = &terminal["output"][0];
     assert_eq!(call["type"], "function_call");
     assert_eq!(call["name"], "read");
-    assert_eq!(
-        serde_json::from_str::<Value>(call["arguments"].as_str().unwrap()).unwrap(),
-        json!({"path":"fixture"})
-    );
+    assert_eq!(serde_json::from_str::<Value>(call["arguments"].as_str().unwrap()).unwrap(), json!({"path":"fixture"}));
     assert_eq!(count_of(events, "response.output_item.added"), 1);
     assert!(
         events
@@ -55,9 +46,7 @@ fn assert_single_function_call_terminal(events: &[Value], id: &str) {
 
 #[tokio::test]
 async fn completed_invalid_then_valid_uses_two_fresh_ids_one_public_response() {
-    if credential_child(
-        "retry::completed_invalid_then_valid_uses_two_fresh_ids_one_public_response",
-    ) {
+    if credential_child("retry::completed_invalid_then_valid_uses_two_fresh_ids_one_public_response") {
         return;
     }
     let f = Fixture::new(Behavior::InvalidThenValid, true).await;
@@ -87,32 +76,15 @@ async fn twice_completed_invalid_has_one_failure_and_no_third_attempt() {
     assert!(!raw.contains("NEVER_PUBLISH_INVALID_LITERAL"));
     let events = sse(&raw);
     assert_eq!(f.facts.requests.lock().unwrap().len(), 2);
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.failed")
-            .count(),
-        1
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.output_item.added")
-            .count(),
-        0
-    );
-    assert_eq!(
-        events.last().unwrap()["response"]["error"]["code"],
-        "tool_retry_exhausted"
-    );
+    assert_eq!(events.iter().filter(|e| e["type"] == "response.failed").count(), 1);
+    assert_eq!(events.iter().filter(|e| e["type"] == "response.output_item.added").count(), 0);
+    assert_eq!(events.last().unwrap()["response"]["error"]["code"], "tool_retry_exhausted");
     assert_eq!(events.last().unwrap()["response"]["output"], json!([]));
 }
 
 #[tokio::test]
 async fn accepted_backend_failure_never_regenerates_or_publishes_buffered_text() {
-    if credential_child(
-        "retry::accepted_backend_failure_never_regenerates_or_publishes_buffered_text",
-    ) {
+    if credential_child("retry::accepted_backend_failure_never_regenerates_or_publishes_buffered_text") {
         return;
     }
     let f = Fixture::new(Behavior::AcceptedFailure, true).await;
@@ -121,20 +93,8 @@ async fn accepted_backend_failure_never_regenerates_or_publishes_buffered_text()
     assert!(!raw.contains("NEVER_PUBLISH_PRIVATE_FAILURE"));
     let events = sse(&raw);
     assert_eq!(f.facts.requests.lock().unwrap().len(), 1);
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.failed")
-            .count(),
-        1
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.output_item.added")
-            .count(),
-        0
-    );
+    assert_eq!(events.iter().filter(|e| e["type"] == "response.failed").count(), 1);
+    assert_eq!(events.iter().filter(|e| e["type"] == "response.output_item.added").count(), 0);
     assert_eq!(events.last().unwrap()["response"]["output"], json!([]));
 }
 

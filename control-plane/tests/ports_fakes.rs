@@ -1,8 +1,8 @@
 //! The gateway handlers driven through the in-memory port adapters (STRA-338 S16): no engine process, no disk, no
 //! real clock and no MCP server. Each test names the port it covers.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use leleka_control_plane::app::Services;
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use axum::{
     Json,
@@ -11,22 +11,19 @@ use axum::{
     http::StatusCode,
     response::Response,
 };
-use serde_json::{Value, json};
 use leleka_control_plane::{
     app::{AppState, metrics_document},
     mcp::{Hub, Settings},
     ports::{
         Clock, ToolHub,
-        fakes::{
-            FakeToolHub, FakeVisionEncoder, ManualClock, MemoryResponseStore, Script,
-            ScriptedEngine,
-        },
+        fakes::{FakeToolHub, FakeVisionEncoder, ManualClock, MemoryResponseStore, Script, ScriptedEngine},
     },
     queue::Error as QueueError,
     responses::{create, delete, retrieve},
     server_api::mcp_status,
     worker::WorkerState,
 };
+use serde_json::{Value, json};
 
 mod common;
 
@@ -36,17 +33,14 @@ async fn state_with_tokenizer(name: &str) -> AppState {
     let tokenizer = common::tokenizer(&dir);
     let mut state = AppState::default();
     state.engine.worker.write().await.state = WorkerState::Ready;
-    state.model.tokenizer = Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
-        tokenizer,
-    )));
+    state.model.tokenizer = Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(tokenizer)));
     state
 }
 
 async fn json_body(response: Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let value = serde_json::from_slice(&bytes)
-        .unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}));
+    let value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}));
     (status, value)
 }
 
@@ -135,18 +129,14 @@ async fn store_port_keeps_a_response_and_feeds_the_follow_up_prompt() {
     let id = first["id"].as_str().unwrap().to_owned();
     assert_eq!(store.inserted(), vec![id.clone()]);
 
-    let mut follow_up =
-        json!({"model": "strata-local", "input": "Again", "reasoning": {"effort": "none"}});
+    let mut follow_up = json!({"model": "strata-local", "input": "Again", "reasoning": {"effort": "none"}});
     follow_up["previous_response_id"] = json!(id);
     let (status, _) = post(&state, follow_up).await;
     assert_eq!(status, StatusCode::OK);
     let codec = state.model.tokenizer.clone().unwrap();
     let ids = &engine.requests()[1].token_ids;
     let prompt = codec.qwen().unwrap().decode(ids).unwrap();
-    assert!(
-        prompt.contains("Hello") && prompt.contains("Again"),
-        "{prompt}"
-    );
+    assert!(prompt.contains("Hello") && prompt.contains("Again"), "{prompt}");
     assert_eq!(state.services.responses.count().await, 2);
 }
 
@@ -162,11 +152,7 @@ async fn store_port_serves_retrieve_and_delete_and_honours_store_false() {
     let mut unstored = hello();
     unstored["store"] = json!(false);
     post(&state, unstored).await;
-    assert_eq!(
-        store.inserted(),
-        vec![id.clone()],
-        "store:false must not be stored"
-    );
+    assert_eq!(store.inserted(), vec![id.clone()], "store:false must not be stored");
 
     let found = retrieve(State(state.clone()), Path(id.clone()), RawQuery(None)).await;
     let (status, body) = json_body(found).await;
@@ -217,13 +203,7 @@ async fn clock_port_stamps_the_response_and_the_uptime() {
 #[tokio::test]
 async fn tool_hub_port_backs_the_mcp_status_route() {
     let hub = Arc::new(FakeToolHub::new(&["search", "fetch"]));
-    let state = AppState {
-        services: Services {
-            mcp: Some(hub.clone()),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+    let state = AppState { services: Services { mcp: Some(hub.clone()), ..Default::default() }, ..Default::default() };
     let (status, body) = json_body(mcp_status(State(state)).await).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["tools"], 2);
@@ -238,11 +218,7 @@ async fn the_real_hub_is_a_tool_hub_and_reports_an_unknown_tool_as_text() {
     let hub: Arc<dyn ToolHub> = Arc::new(Hub::new(BTreeMap::new(), Settings::default()));
     let output = hub.call("nothing", json!({}), None).await.unwrap();
     assert!(!output.ok);
-    assert!(
-        output.text.starts_with("error: there is no tool named"),
-        "{}",
-        output.text
-    );
+    assert!(output.text.starts_with("error: there is no tool named"), "{}", output.text);
     assert_eq!(hub.status().await["tools"], 0);
     assert!(hub.template_tools(&[]).await.is_empty());
 }
@@ -270,13 +246,7 @@ async fn vision_port_expands_the_pictures_into_the_prompt() {
     assert_eq!(vision.encoded(), vec![PICTURE.to_owned()]);
     assert_eq!(vision.combined(), 1);
     let seen = &engine.requests()[0];
-    assert_eq!(
-        seen.token_ids
-            .iter()
-            .filter(|id| **id == common::PAD)
-            .count(),
-        3
-    );
+    assert_eq!(seen.token_ids.iter().filter(|id| **id == common::PAD).count(), 3);
     assert_eq!(seen.embeddings.as_deref(), Some("fake-request-0.sve"));
 }
 

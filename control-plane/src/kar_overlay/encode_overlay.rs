@@ -52,18 +52,12 @@ impl Encoder<'_> {
     fn encode_one(&self, candidate: &Candidate, ordinal: usize) -> Result<Prepared, String> {
         let selected = candidate_source(self.base, self.locations, &candidate.name)?;
         let location = &selected.location;
-        let elements =
-            shape_elements(&location.dimensions).ok_or("candidate tensor shape overflow")?;
+        let elements = shape_elements(&location.dimensions).ok_or("candidate tensor shape overflow")?;
         self.check_geometry(candidate, &selected, elements)?;
         let source_sha256 = parse_digest(selected.source_sha256)?;
         let f32_sha256 = parse_digest(selected.f32_sha256)?;
         let section_path = self.staging.0.join(format!("{ordinal:06}.section"));
-        let job = CandidateEncoding {
-            candidate,
-            selected: &selected,
-            elements,
-            source_sha256,
-        };
+        let job = CandidateEncoding { candidate, selected: &selected, elements, source_sha256 };
         let section = self.encode_selected(&job, &section_path)?;
         if section.source_digest != source_sha256 || section.derived_digest != f32_sha256 {
             return Err(format!("{}: candidate source changed", candidate.name));
@@ -80,26 +74,16 @@ impl Encoder<'_> {
         })
     }
 
-    fn check_geometry(
-        &self,
-        candidate: &Candidate,
-        selected: &CandidateSource,
-        elements: u64,
-    ) -> Result<(), String> {
-        let base_record = self
-            .base_records
-            .get(candidate.name.as_str())
-            .ok_or("candidate is missing from base KAR directory")?;
+    fn check_geometry(&self, candidate: &Candidate, selected: &CandidateSource, elements: u64) -> Result<(), String> {
+        let base_record =
+            self.base_records.get(candidate.name.as_str()).ok_or("candidate is missing from base KAR directory")?;
         if elements != candidate.elements
             || selected.derived_bytes != elements.checked_mul(4).ok_or("F32 size overflow")?
             || base_record.offset != selected.derived_offset
             || base_record.digest != parse_digest(selected.f32_sha256)?
             || base_record.dimensions != selected.location.dimensions
         {
-            return Err(format!(
-                "{}: candidate geometry differs from base",
-                candidate.name
-            ));
+            return Err(format!("{}: candidate geometry differs from base", candidate.name));
         }
         Ok(())
     }
@@ -109,8 +93,7 @@ impl Encoder<'_> {
         job: &CandidateEncoding<'_>,
         section_path: &Path,
     ) -> Result<kar_stream_encode::SectionResult, String> {
-        let mut source =
-            File::open(&job.selected.location.path).map_err(|error| error.to_string())?;
+        let mut source = File::open(&job.selected.location.path).map_err(|error| error.to_string())?;
         let calibration = self.fit_calibration(&mut source, job)?;
         kar_stream_encode::encode_section(&mut source, job.span(), &calibration, section_path)
     }
@@ -120,12 +103,8 @@ impl Encoder<'_> {
         source: &mut File,
         job: &CandidateEncoding<'_>,
     ) -> Result<kar_codec::Calibration, String> {
-        let sample = kar_sample::sample_normalized(
-            source,
-            job.span(),
-            job.source_sha256,
-            kar_sample::MAX_SAMPLE_VALUES,
-        )?;
+        let sample =
+            kar_sample::sample_normalized(source, job.span(), job.source_sha256, kar_sample::MAX_SAMPLE_VALUES)?;
         kar_codec::fit_topdown(&sample, self.candidates.proposed_levels)
             .map_err(|error| format!("{}: {error}", job.candidate.name))
     }
@@ -150,10 +129,7 @@ impl OverlayIdentity<'_> {
         prepared: &[Prepared],
     ) -> Result<Summary, String> {
         let archive = self.write_archive(destination, prepared)?;
-        let mut pending = PendingArchive {
-            path: destination.to_path_buf(),
-            committed: false,
-        };
+        let mut pending = PendingArchive { path: destination.to_path_buf(), committed: false };
         let archive_sha256 = hash_file(destination)?;
         verify_written(destination, &archive, prepared)?;
         let hashes = OverlayHashes {
@@ -167,11 +143,7 @@ impl OverlayIdentity<'_> {
         Ok(summarize(&archive, archive_sha256, prepared, sidecar))
     }
 
-    fn write_archive(
-        &self,
-        destination: &Path,
-        prepared: &[Prepared],
-    ) -> Result<kar::Summary, String> {
+    fn write_archive(&self, destination: &Path, prepared: &[Prepared]) -> Result<kar::Summary, String> {
         let tensors = overlay_tensors(prepared, self.levels);
         let builder = format!(
             "leleka-api/experimental-kar-overlay-v1:l{}:base{}:policy{}",
@@ -215,18 +187,12 @@ fn overlay_tensors(prepared: &[Prepared], levels: u8) -> Vec<kar_writer::Tensor<
         .collect()
 }
 
-fn verify_written(
-    destination: &Path,
-    archive: &kar::Summary,
-    prepared: &[Prepared],
-) -> Result<(), String> {
+fn verify_written(destination: &Path, archive: &kar::Summary, prepared: &[Prepared]) -> Result<(), String> {
     let (verified, records) = kar::verify_with_sources(destination)?;
     if verified != *archive
         || records.len() != prepared.len()
         || records.iter().zip(prepared).any(|(record, entry)| {
-            record.name != entry.name
-                || record.digest != entry.f32_sha256
-                || record.offset != entry.source_offset
+            record.name != entry.name || record.digest != entry.f32_sha256 || record.offset != entry.source_offset
         })
     {
         return Err("overlay archive source records failed verification".into());
@@ -261,20 +227,12 @@ fn provenance_json(hashes: &OverlayHashes, levels: u8, prepared: &[Prepared]) ->
     })
 }
 
-fn summarize(
-    archive: &kar::Summary,
-    archive_sha256: [u8; 32],
-    prepared: &[Prepared],
-    sidecar: PathBuf,
-) -> Summary {
+fn summarize(archive: &kar::Summary, archive_sha256: [u8; 32], prepared: &[Prepared], sidecar: PathBuf) -> Summary {
     Summary {
         archive_bytes: archive.archive_bytes,
         archive_sha256,
         record_count: prepared.len(),
-        maximum_relative_l2: prepared
-            .iter()
-            .map(|entry| entry.relative_l2)
-            .fold(0.0f64, f64::max),
+        maximum_relative_l2: prepared.iter().map(|entry| entry.relative_l2).fold(0.0f64, f64::max),
         provenance_path: sidecar,
     }
 }

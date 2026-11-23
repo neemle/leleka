@@ -52,20 +52,14 @@ fn classify_status(status: reqwest::StatusCode) -> Result<Option<bool>, String> 
         return Ok(Some(false));
     }
     if status != 200 {
-        return Err(format!(
-            "unexpected readiness HTTP status {}",
-            status.as_u16()
-        ));
+        return Err(format!("unexpected readiness HTTP status {}", status.as_u16()));
     }
     Ok(None)
 }
 
 /// The bounded body, or `None` when the connection broke mid-body (try again later).
 async fn read_probe_body(response: &mut reqwest::Response) -> Result<Option<Vec<u8>>, String> {
-    if response
-        .content_length()
-        .is_some_and(|n| n > MAX_BODY as u64)
-    {
+    if response.content_length().is_some_and(|n| n > MAX_BODY as u64) {
         return Err("readiness response exceeds 64 KiB".into());
     }
     let mut bytes = Vec::new();
@@ -83,37 +77,22 @@ async fn read_probe_body(response: &mut reqwest::Response) -> Result<Option<Vec<
     Ok(Some(bytes))
 }
 
-fn check_probe_identity(
-    value: &Value,
-    model: &str,
-    expected_pid: Option<u32>,
-) -> Result<(), String> {
+fn check_probe_identity(value: &Value, model: &str, expected_pid: Option<u32>) -> Result<(), String> {
     if value.get("service").and_then(Value::as_str) != Some("leleka-control-plane")
         || value.get("model").and_then(Value::as_str) != Some(model)
     {
         return Err("readiness service or model does not match the requested deployment".into());
     }
-    if expected_pid
-        .is_some_and(|pid| value.get("server_pid").and_then(Value::as_u64) != Some(u64::from(pid)))
-    {
+    if expected_pid.is_some_and(|pid| value.get("server_pid").and_then(Value::as_u64) != Some(u64::from(pid))) {
         return Err("readiness endpoint does not match the managed server PID".into());
     }
     Ok(())
 }
 
 fn readiness_flag(value: &Value) -> Result<bool, String> {
-    let ready = value
-        .get("ready")
-        .and_then(Value::as_bool)
-        .ok_or("invalid readiness flag")?;
-    let worker = value
-        .get("worker")
-        .and_then(Value::as_str)
-        .ok_or("invalid readiness worker state")?;
-    if !matches!(
-        worker,
-        "unconfigured" | "starting" | "ready" | "restarting" | "failed" | "stopping" | "stopped"
-    ) {
+    let ready = value.get("ready").and_then(Value::as_bool).ok_or("invalid readiness flag")?;
+    let worker = value.get("worker").and_then(Value::as_str).ok_or("invalid readiness worker state")?;
+    if !matches!(worker, "unconfigured" | "starting" | "ready" | "restarting" | "failed" | "stopping" | "stopped") {
         return Err("invalid readiness worker state".into());
     }
     if ready && worker != "ready" {
@@ -137,8 +116,7 @@ impl Waiter {
             .map(|file| {
                 let token = crate::auth::read_token(Path::new(file))
                     .map_err(|_| "unable to read a valid private API key file")?;
-                let mut header = HeaderValue::from_str(&format!("Bearer {token}"))
-                    .map_err(|_| "invalid API key")?;
+                let mut header = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| "invalid API key")?;
                 header.set_sensitive(true);
                 Ok::<_, String>(header)
             })
@@ -150,20 +128,14 @@ impl Waiter {
             .timeout(Duration::from_secs(3))
             .build()
             .map_err(|_| "unable to initialize readiness HTTP client")?;
-        Ok(Self {
-            options,
-            key,
-            client,
-        })
+        Ok(Self { options, key, client })
     }
 
     fn lifecycle_builder(&self, path: &str, mutation_pid: Option<u32>) -> reqwest::RequestBuilder {
         let mut url = self.options.url.clone();
         url.set_path(path);
         let request = if let Some(pid) = mutation_pid {
-            self.client
-                .post(url)
-                .header("x-strata-expected-pid", pid.to_string())
+            self.client.post(url).header("x-strata-expected-pid", pid.to_string())
         } else {
             self.client.get(url)
         };
@@ -173,21 +145,14 @@ impl Waiter {
         }
     }
 
-    async fn lifecycle_request(
-        &self,
-        path: &str,
-        mutation_pid: Option<u32>,
-    ) -> Result<Value, String> {
+    async fn lifecycle_request(&self, path: &str, mutation_pid: Option<u32>) -> Result<Value, String> {
         let mut response = self
             .lifecycle_builder(path, mutation_pid)
             .send()
             .await
             .map_err(|_| "lifecycle HTTP request failed; mutation outcome may be unknown")?;
         if response.status() != 200 {
-            return Err(format!(
-                "lifecycle HTTP status {}; no request replayed",
-                response.status().as_u16()
-            ));
+            return Err(format!("lifecycle HTTP status {}; no request replayed", response.status().as_u16()));
         }
         let bytes = read_lifecycle_body(&mut response).await?;
         serde_json::from_slice(&bytes).map_err(|_| "invalid lifecycle JSON".into())
@@ -216,9 +181,7 @@ impl Waiter {
     pub(crate) async fn admission(self, pid: u32, drain: bool) -> Result<Value, String> {
         tokio::time::timeout(self.options.timeout, self.admit(pid, drain))
             .await
-            .map_err(
-                |_| "admission deadline expired; inspect lifecycle before retrying or resuming",
-            )?
+            .map_err(|_| "admission deadline expired; inspect lifecycle before retrying or resuming")?
     }
 
     async fn admit(&self, pid: u32, drain: bool) -> Result<Value, String> {
@@ -226,11 +189,7 @@ impl Waiter {
         self.lifecycle_identity(&before, pid)?;
         // Never replay a mutation after a lost response. The operator can
         // explicitly reconcile or resume admission using the same PID check.
-        let path = if drain {
-            "/admin/drain"
-        } else {
-            "/admin/resume"
-        };
+        let path = if drain { "/admin/drain" } else { "/admin/resume" };
         let mut state = self.lifecycle_request(path, Some(pid)).await?;
         loop {
             self.lifecycle_identity(&state, pid)?;
@@ -243,11 +202,7 @@ impl Waiter {
     }
 
     pub(crate) async fn wait(self, expected_pid: Option<u32>) -> Result<Value, String> {
-        let Self {
-            options,
-            key,
-            client,
-        } = self;
+        let Self { options, key, client } = self;
         // Includes connect, headers, every body chunk, and all retry sleeps. A peer
         // sending bytes more often than a socket timeout cannot prolong this budget.
         tokio::time::timeout(options.timeout, async {
@@ -267,8 +222,7 @@ impl Waiter {
 }
 
 fn ready_result(model: &str, attempts: u64, expected_pid: Option<u32>) -> Value {
-    let mut result =
-        json!({"ready":true, "service":"leleka-control-plane", "model":model, "attempts":attempts});
+    let mut result = json!({"ready":true, "service":"leleka-control-plane", "model":model, "attempts":attempts});
     if let Some(pid) = expected_pid {
         result["server_pid"] = json!(pid);
     }
@@ -296,17 +250,12 @@ fn admission_settled(state: &Value, drain: bool) -> Result<bool, String> {
 }
 
 async fn read_lifecycle_body(response: &mut reqwest::Response) -> Result<Vec<u8>, String> {
-    if response
-        .content_length()
-        .is_some_and(|n| n > MAX_BODY as u64)
-    {
+    if response.content_length().is_some_and(|n| n > MAX_BODY as u64) {
         return Err("lifecycle response exceeds 64 KiB".into());
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| "lifecycle response interrupted; mutation outcome may be unknown")?
+    while let Some(chunk) =
+        response.chunk().await.map_err(|_| "lifecycle response interrupted; mutation outcome may be unknown")?
     {
         if chunk.len() > MAX_BODY - bytes.len() {
             return Err("lifecycle response exceeds 64 KiB".into());

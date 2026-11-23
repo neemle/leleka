@@ -7,7 +7,7 @@
 //! GPU smokes, whose output is their evidence) are exempt.
 //!
 //! This reads the sources; it does not execute anything and needs no GPU. It exists so that a new unguarded `DBG` line
-//! cannot slip into a release unnoticed (the review that gated the existing ones is in `docs/port-remaining.md`).
+//! cannot slip into a release unnoticed (the review that gated the existing ones is).
 use std::{
     fs,
     path::{Path, PathBuf},

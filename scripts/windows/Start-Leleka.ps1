@@ -13,7 +13,7 @@
     npu             leleka-npu-worker: long prompts are prefilled by the Intel NPU through leleka-npu-service
                     (experimental; needs -OpenVinoRoot, an unpacked OpenVINO runtime, and an Intel NPU driver).
 
-  Defaults that matter, with the reason (docs/windows-runtime.md has the measurements):
+  Defaults that matter, with the reason (spec node windows-runtime.md has the measurements):
     -Speculate on   exact prompt-lookup speculative decoding; the output equals plain decoding, copy-heavy output
                     (rewrites, patches) decodes up to 1.5x faster, other output is within noise.
     -CacheSlots 4   one worker keeps the KV caches of four conversations, so several agents sharing the runtime

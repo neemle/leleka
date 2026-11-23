@@ -14,8 +14,8 @@ use leleka_control_plane::{
 use super::Vision;
 
 pub(super) fn build_settings(config: &Config) -> Settings {
-    let mut settings = Settings::new(config.sampling.clone())
-        .with_reasoning_budget(config.reasoning_budget_tokens.clone());
+    let mut settings =
+        Settings::new(config.sampling.clone()).with_reasoning_budget(config.reasoning_budget_tokens.clone());
     if let Some(path) = config.shared_settings_file.clone() {
         settings = settings.with_shared_file(path);
     }
@@ -25,9 +25,7 @@ pub(super) fn build_settings(config: &Config) -> Settings {
 pub(super) fn http_policy(config: &Config) -> app::HttpPolicy {
     app::HttpPolicy {
         api_key: config.api_key.clone(),
-        cors: Arc::new(leleka_serving_policy::cors::Cors::new(
-            config.cors_origins.clone(),
-        )),
+        cors: Arc::new(leleka_serving_policy::cors::Cors::new(config.cors_origins.clone())),
         trusted_origins: Arc::new(config.trusted_origins.clone()),
     }
 }
@@ -36,24 +34,16 @@ pub(super) fn services(config: &Config, history: ResponseHistory) -> app::Servic
     app::Services {
         responses: HistoryResponseStore::shared(history),
         settings: Arc::new(build_settings(config)),
-        monitor: Arc::new(leleka_control_plane::request_monitor::RequestMonitor::new(
-            config.api_monitor,
-        )),
+        monitor: Arc::new(leleka_control_plane::request_monitor::RequestMonitor::new(config.api_monitor)),
         ..Default::default()
     }
 }
 
 /// The gateway state with the real adapters; the engine and the codec are attached by later phases.
-pub(super) fn build_state(
-    config: &Config,
-    history: ResponseHistory,
-) -> Result<app::AppState, BoxError> {
+pub(super) fn build_state(config: &Config, history: ResponseHistory) -> Result<app::AppState, BoxError> {
     Ok(app::AppState {
         lifecycle: leleka_control_plane::lifecycle::Lifecycle::new(config.max_in_flight_requests)?,
-        engine: app::EngineLink {
-            queue_timeout: config.queue_timeout,
-            ..Default::default()
-        },
+        engine: app::EngineLink { queue_timeout: config.queue_timeout, ..Default::default() },
         http: http_policy(config),
         model: app::ModelView {
             name: config.model.clone(),
@@ -79,26 +69,19 @@ pub(super) fn start_mcp(state: &mut app::AppState, config: &mut Config) {
 
 pub(super) fn warn_open_cors(config: &Config) {
     if config.cors_origins.iter().any(|o| o == "*") && config.api_key.is_none() {
-        leleka_control_plane::elog!(
-            "CORS on /v1/*: WARNING: any web page may use the model (no API key)"
-        );
+        leleka_control_plane::elog!("CORS on /v1/*: WARNING: any web page may use the model (no API key)");
     }
 }
 
 /// The model family: the Qwen tokenizer assets (with the chat template), or the gpt-oss GGUF.
 pub(super) fn attach_codec(state: &mut app::AppState, config: &Config) -> Result<(), BoxError> {
     if let Some(path) = config.tokenizer_dir.as_deref() {
-        state.model.tokenizer = Some(Arc::new(leleka_control_plane::codec::qwen_codec(
-            tokenizer::Tokenizer::from_assets(path)?,
-        )));
-        state.model.chat_template = std::fs::read_to_string(path.join("chat_template.jinja"))
-            .ok()
-            .map(Arc::from);
+        state.model.tokenizer =
+            Some(Arc::new(leleka_control_plane::codec::qwen_codec(tokenizer::Tokenizer::from_assets(path)?)));
+        state.model.chat_template = std::fs::read_to_string(path.join("chat_template.jinja")).ok().map(Arc::from);
     }
     if let Some(path) = config.gptoss_gguf.as_deref() {
-        state.model.tokenizer = Some(Arc::new(
-            leleka_control_plane::harmony_family::GptOssCodec::from_gguf(path)?,
-        ));
+        state.model.tokenizer = Some(Arc::new(leleka_control_plane::harmony_family::GptOssCodec::from_gguf(path)?));
     }
     Ok(())
 }
@@ -129,7 +112,7 @@ pub(super) fn apply_prompt_settings(config: &Config) {
     if config.tool_call_recovery {
         leleka_control_plane::elog!(
             "tool_call_recovery is ON (experimental): a declared tool's call written in a drifted form is run as \
-             that call; see docs/api-contract.md"
+             that call; see spec node api-contract.md"
         );
     }
     leleka_control_plane::responses::set_tool_call_recovery(config.tool_call_recovery);

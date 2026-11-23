@@ -1,5 +1,5 @@
 #!/bin/sh
-# Release packager for the RTX 5090 serve path of Leleka (docs/release/5090-v0.1-checklist.md).
+# Release packager for the RTX 5090 serve path of Leleka.
 #
 # Two kinds of host are involved, because the laptop's WSL2 git cannot open a worktree made by Windows git, while the Linux toolchain that builds
 # the binaries lives in WSL2 (the 5090 server has no Rust toolchain; every measured binary so far was built in WSL and copied):
@@ -9,7 +9,7 @@
 #        package-5090.sh stage-source [--out DIR]     gates, then `git archive HEAD` (LF bytes, no .git) into DIR/src/release-5090-src-COMMIT12
 #                                                     with PROVENANCE.env (commit, branch, epoch, subtree id, gate result) - clean tree only
 #   2. any Linux host with the pinned toolchain, run INSIDE the staged tree ("export mode": no git needed):
-#        package-5090.sh build   [--target-dir DIR]   the three cargo builds of docs/deploy.md section 8 (sm_120 only, no sm86); the commit and
+#        package-5090.sh build [--target-dir DIR] the three cargo builds (sm_120 only, no sm86); the commit and
 #                                                     the clean/dirty mark come from PROVENANCE.env and are embedded by crates/deploy/build.rs
 #        package-5090.sh package [--out DIR] [...]    git-free gates + build + assemble leleka-VERSION-COMMIT12-5090-linux-x86_64.tar.xz
 #        package-5090.sh verify TARBALL [--out DIR]   unpack beside the tarball, re-check digests, contents, CR bytes and `leleka version`
@@ -36,9 +36,9 @@ set -eu
 
 # --- the release identity: change these only with the checklist ------------------------------------------------------------------
 RELEASE_TAG=leleka-5090-v0.1
-RELEASE_STRATA_PIN=41cf05a06a25dd29103b7b27a2279a3f60c21876   # docs/upstream.md; upstream 0.2.8 exists, the pin is NOT moved for this release
+RELEASE_STRATA_PIN=41cf05a06a25dd29103b7b27a2279a3f60c21876   # engine/upstream.md; upstream 0.2.8 exists, the pin is NOT moved for this release
 BINARIES="leleka leleka-api leleka-inference leleka-daemon leleka-cli leleka-seal-exec"
-DOCS="docs/deploy.md docs/upstream.md docs/quality-gate.md docs/e2e-run.md docs/ledger.md docs/port-remaining.md docs/prefix-cache.md docs/rust-runtime-run.md docs/experiments/baseline-pair-5090.md docs/experiments/draft-round-5090.md docs/experiments/2026-10-28-s6-1-lossy-audit.md docs/experiments/window-policy-5090.md docs/unattended.md docs/kar-sparse-memfd.md"
+DOCS="engine/upstream.md"
 UNATTENDED_DEFAULTS="scripts/ops/README.md scripts/ops/install-leleka-service.sh scripts/ops/leleka.service scripts/ops/owner-wifi-stability.sh"
 MAX_TRACKED_BYTES=20000000
 SECRET_RE='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|hf_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9]{32,}|xox[abp]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.'
@@ -117,8 +117,8 @@ else
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then P_DIRTY=true; else P_DIRTY=false; fi
 fi
 release_version() { field version <crates/deploy/Cargo.toml; }
-upstream_pin() { grep 'Upstream commit SHA' docs/upstream.md | head -1 | sed -n 's/.*`\([0-9a-f]\{40\}\)`.*/\1/p'; }
-upstream_url() { grep 'Upstream repository URL' docs/upstream.md | head -1 | sed -n 's/.*| *\(https[^ |]*\) *|.*/\1/p'; }
+upstream_pin() { grep 'Upstream commit SHA' engine/upstream.md | head -1 | sed -n 's/.*`\([0-9a-f]\{40\}\)`.*/\1/p'; }
+upstream_url() { grep 'Upstream repository URL' engine/upstream.md | head -1 | sed -n 's/.*| *\(https[^ |]*\) *|.*/\1/p'; }
 ptx_sm120_list() { find crates/cuda-driver -name '*.ptx' -not -path '*/ptx-sm86/*' | LC_ALL=C sort; }
 ptx_all_list() { find crates -name '*.ptx' | LC_ALL=C sort; }
 
@@ -164,7 +164,7 @@ gate_toolchain() {
 
 gate_pin() {
   pin=$(upstream_pin)
-  if [ "$pin" = "$RELEASE_STRATA_PIN" ]; then ok "Strata pin is $RELEASE_STRATA_PIN (docs/upstream.md)"; else bad "docs/upstream.md pins '${pin:-nothing}', this release is defined for $RELEASE_STRATA_PIN: moving the pin needs the checklist section 3"; fi
+  if [ "$pin" = "$RELEASE_STRATA_PIN" ]; then ok "Strata pin is $RELEASE_STRATA_PIN (engine/upstream.md)"; else bad "engine/upstream.md pins '${pin:-nothing}', this release is defined for $RELEASE_STRATA_PIN: moving the pin needs the checklist section 3"; fi
 }
 
 gate_ptx() {
@@ -217,7 +217,7 @@ gate_secrets() {
 }
 
 gate_licence() {
-  if [ -f LICENSE ] || [ -f LICENSE.md ] || [ -f LICENSE-APACHE ]; then ok "the repository has a LICENSE file at its root"; else bad "no LICENSE file at the repository root (Cargo.toml declares Apache-2.0; the OWNER must confirm the licence and add the text; see docs/release/licence-and-secrets-audit-5090-v0.1.md)"; fi
+  if [ -f LICENSE ] || [ -f LICENSE.md ] || [ -f LICENSE-APACHE ]; then ok "the repository has a LICENSE file at its root"; else bad "no LICENSE file at the repository root (Cargo.toml declares Apache-2.0; the OWNER must confirm the licence and add the text; see spec node release/licence-and-secrets-audit-5090-v0.1.md)"; fi
   unlicensed=
   for manifest in crates/*/Cargo.toml control-plane/Cargo.toml desktop-core/Cargo.toml; do
     [ -f "$manifest" ] || continue
@@ -234,47 +234,13 @@ gate_profile() {
   [ -f "$p" ] || { bad "$p is missing"; return 0; }
   if grep -qiE 'TAIL_SKIP|LOSSY|APPROX|EXPERIMENTAL_' "$p" deploy/rust-runtime/runtime.env.example deploy/rust-runtime/*.service; then bad "a lossy or experimental switch is named in the profile or the unit templates"; else ok "the 5090 profile and unit templates enable no lossy or experimental switch"; fi
   if grep -q 'Not a formally quality-gated profile' "$p"; then ok "profile description keeps the 'Not a formally quality-gated profile' wording (release notes repeat it)"; else bad "profile description lost the quality-gate wording"; fi
-  budget=$(sed -n 's/.*"gpu_budget_bytes": *\([0-9]*\).*/\1/p' "$p")
-  fmt=$(printf '%s' "$budget" | sed ':a;s/\([0-9]\)\([0-9]\{3\}\)\($\|,\)/\1,\2\3/;ta')
-  if lf <docs/deploy.md | grep -q "$fmt"; then ok "docs/deploy.md names the profile GPU budget $fmt"; else bad "docs/deploy.md does not name the profile GPU budget $fmt (profile and docs disagree)"; fi
-  chunk=$(sed -n 's/.*"prefill_capacity": *\([0-9]*\).*/\1/p' "$p")
-  if lf <docs/deploy.md | grep -q "ships $chunk"; then ok "docs/deploy.md names the profile prefill chunk $chunk"; else bad "docs/deploy.md does not name the profile prefill chunk $chunk"; fi
-  if grep -q 'LELEKA_SM120_' crates/deploy/src/profile.rs && grep -q 'restricted to `LELEKA_ORIGINAL_SERVE_\*`)' docs/deploy.md; then bad "docs/deploy.md section 4 says engine_env is restricted to LELEKA_ORIGINAL_SERVE_*; crates/deploy/src/profile.rs also admits LELEKA_SM120_* and LELEKA_CHAIN (stale text)"; else ok "docs/deploy.md and profile.rs agree on the admitted engine_env keys"; fi
   if grep -q 'weighted decode 129-130 tok/s' "$p"; then bad "the profile description still quotes 129-130 tok/s (real Codex sessions of 2026-10-17, older code); the release notes quote the paired 245k series. Reword or date it"; else ok "the profile description quotes no stale speed"; fi
-}
-
-gate_docs_cli() {
-  usage=$(lf <crates/deploy/src/cli.rs | awk '/^pub const USAGE: &str = "\\$/ { f = 1; next } f && /^";$/ { exit } f')
-  [ -n "$usage" ] || { bad "cannot read USAGE from crates/deploy/src/cli.rs"; return 0; }
-  missing=0
-  doc_flags=$( { lf <docs/deploy.md | sed -n 's/^| `\(--[a-z0-9-]*\).*/\1/p'; lf <docs/deploy.md | grep -E '^ *(\./bin/)?leleka (up|reconfigure|preflight|run|status|down|verify|profiles)' | grep -oE ' --[a-z0-9-]+' | tr -d ' '; } | LC_ALL=C sort -u)
-  for flag in $doc_flags; do
-    printf '%s\n' "$usage" | grep -q -- "$flag" || { bad "docs/deploy.md names $flag, which leleka --help (USAGE in crates/deploy/src/cli.rs) does not"; missing=1; }
-  done
-  cmds_used=$(lf <docs/deploy.md | grep -oE '`leleka [a-z-]+' | awk '{print $2}' | LC_ALL=C sort -u)
-  for c in $cmds_used; do
-    case "$c" in exec-inherit) continue ;; esac   # internal: the supervisor re-enters through it; deliberately absent from --help
-    printf '%s\n' "$usage" | grep -qE "^  leleka $c( |\$)" || { bad "docs/deploy.md uses the command 'leleka $c', which leleka --help does not list"; missing=1; }
-  done
-  if [ "$missing" = 0 ]; then ok "every flag and command of docs/deploy.md exists in leleka --help ($(printf '%s\n' "$doc_flags" | wc -l | tr -d ' ') flags, $(printf '%s\n' "$cmds_used" | wc -l | tr -d ' ') commands)"; fi
-}
-
-gate_notes() {
-  for f in docs/release/5090-v0.1-checklist.md docs/release/RELEASE-NOTES-5090-v0.1.md docs/release/licence-and-secrets-audit-5090-v0.1.md; do
-    [ -f "$f" ] || bad "$f is missing"
-  done
-  if [ -f docs/release/RELEASE-NOTES-5090-v0.1.md ] && grep -qE 'TODO|TBD|FIXME|XXX' docs/release/RELEASE-NOTES-5090-v0.1.md; then
-    n=$(grep -cE 'TODO|TBD|FIXME|XXX' docs/release/RELEASE-NOTES-5090-v0.1.md)
-    bad "the release notes still contain $n line(s) with TODO/TBD/FIXME/XXX markers (Phase B fills them)"
-  else
-    ok "the release notes have no open markers"
-  fi
 }
 
 run_check() {
   failures=0
   say "== release gates on $P_SHORT ($P_BRANCH, $mode mode) =="
-  gate_tree; gate_versions; gate_toolchain; gate_pin; gate_ptx; gate_lf; gate_tracked_files; gate_secrets; gate_licence; gate_profile; gate_docs_cli; gate_notes
+  gate_tree; gate_versions; gate_toolchain; gate_pin; gate_ptx; gate_lf; gate_tracked_files; gate_secrets; gate_licence; gate_profile
   say "== $failures gate(s) failed =="
   [ "$failures" = 0 ]
 }
@@ -303,13 +269,13 @@ run_stage() {
 
 # --- build -------------------------------------------------------------------------------------------------------------------------
 run_build() {
-  command -v cargo >/dev/null 2>&1 || die "cargo not found (the 5090 server has none: build in WSL2/Linux, docs/deploy.md section 8)"
+  command -v cargo >/dev/null 2>&1 || die "cargo not found (the 5090 server has none: build in WSL2/Linux, spec node deploy.md section 8)"
   LELEKA_GIT_COMMIT=$P_COMMIT; export LELEKA_GIT_COMMIT
   if [ "$P_DIRTY" = true ]; then LELEKA_GIT_DIRTY=1; else LELEKA_GIT_DIRTY=0; fi
   export LELEKA_GIT_DIRTY
   CARGO_TARGET_DIR=$target_dir; export CARGO_TARGET_DIR
   say "building commit $LELEKA_GIT_COMMIT (dirty=$LELEKA_GIT_DIRTY) into $CARGO_TARGET_DIR"
-  # The same three commands as docs/deploy.md section 8 and the measured dt/bin-* binaries, minus --features sm86 (sm_120 only).
+  # The same three commands as measured dt/bin-* binaries, minus --features sm86 (sm_120 only).
   cargo build --release --locked -p leleka-engine-host --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec
   cargo build --release --locked -p leleka-control-plane --bin leleka-api
   cargo build --release --locked -p leleka-deploy --bin leleka
@@ -347,9 +313,9 @@ run_package() {
   cp deploy/rust-runtime/install.sh "$stage/install.sh"; chmod 0755 "$stage/install.sh"
   for f in $(ptx_sm120_list); do cp "$f" "$stage/share/leleka/ptx/sm_120/$(basename "$f")"; done
   ( cd "$stage/share/leleka/ptx/sm_120" && LC_ALL=C ls | grep -v '^SHA256SUMS$' | xargs sha256sum >SHA256SUMS )
-  for d in $DOCS docs/release/5090-v0.1-checklist.md docs/release/RELEASE-NOTES-5090-v0.1.md docs/release/licence-and-secrets-audit-5090-v0.1.md; do
+  for d in $DOCS; do
     [ -f "$d" ] || die "$d is missing"
-    rel=${d#docs/}; mkdir -p "$stage/share/leleka/docs/$(dirname "$rel")"; cp "$d" "$stage/share/leleka/docs/$rel"
+    rel=${d#engine/}; mkdir -p "$stage/share/leleka/docs/$(dirname "$rel")"; cp "$d" "$stage/share/leleka/docs/$rel"
   done
   [ ! -f LICENSE ] || cp LICENSE "$stage/LICENSE"
   cp engine/strata/LICENSE "$stage/share/leleka/licenses/strata-MIT.txt"
@@ -359,7 +325,7 @@ run_package() {
   cp engine/strata/third_party/project-maya/LICENSE "$stage/share/leleka/licenses/project-maya-MIT.txt"
   cp engine/strata/third_party/project-maya/NOTICE.md "$stage/share/leleka/licenses/project-maya-NOTICE.md"
   cp crates/cpu-sys/NOTICE.colibri "$stage/share/leleka/licenses/colibri-NOTICE.txt"
-  [ ! -f docs/release/third-party-crates-5090-v0.1.tsv ] || cp docs/release/third-party-crates-5090-v0.1.tsv "$stage/share/leleka/licenses/rust-crates.tsv"
+  [ ! -f deploy/release/third-party-crates-5090-v0.1.tsv ] || cp deploy/release/third-party-crates-5090-v0.1.tsv "$stage/share/leleka/licenses/rust-crates.tsv"
   found_unattended=
   for p in $UNATTENDED_DEFAULTS $extra_unattended; do
     if [ -e "$p" ]; then cp -R "$p" "$stage/share/leleka/unattended/"; found_unattended="$found_unattended $p"; fi
@@ -389,7 +355,7 @@ run_package() {
   {
     printf '{\n  "schema_version": 1,\n  "release": "%s",\n  "git_commit": "%s",\n  "git_branch": "%s",\n  "git_describe": "%s",\n  "git_tree": "%s",\n  "dirty": %s,\n' "$RELEASE_TAG" "$P_COMMIT" "$P_BRANCH" "$P_DESCRIBE" "$P_TREE" "$dirty"
     printf '  "cargo_lock_sha256": "%s",\n  "rust_toolchain": "%s",\n  "built_in_mode": "%s",\n' "$cargo_lock" "$(field channel <rust-toolchain.toml)" "$mode"
-    printf '  "strata": {"upstream_url": "%s", "upstream_commit": "%s", "subtree_path": "engine/strata", "subtree_tree_at_head": "%s", "commits_touching_subtree": %s, "note": "engine/strata is the reference and is not modified by this release; see docs/upstream.md (local patches are listed there)"}\n}\n' "$(upstream_url)" "$(upstream_pin)" "$P_SUBTREE" "$P_TOUCHING"
+    printf '  "strata": {"upstream_url": "%s", "upstream_commit": "%s", "subtree_path": "engine/strata", "subtree_tree_at_head": "%s", "commits_touching_subtree": %s, "note": "engine/strata is the reference and is not modified by this release; see engine/upstream.md (local patches are listed there)"}\n}\n' "$(upstream_url)" "$(upstream_pin)" "$P_SUBTREE" "$P_TOUCHING"
   } >"$stage/PROVENANCE.json"
   printf '%s\n' "$RELEASE_TAG" >"$stage/RELEASE"
 

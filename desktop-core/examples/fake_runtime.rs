@@ -22,13 +22,13 @@ use std::{
 };
 
 use leleka_backend_api as api;
+use leleka_control_plane::{reasoning_budget::Utf8Stream, tokenizer::Tokenizer, wire::Generate};
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 use leleka_runtime_client::{
     client::RuntimeClient,
     convert::{config_to_proto, descriptor_to_proto},
     proto,
 };
-use leleka_control_plane::{reasoning_budget::Utf8Stream, tokenizer::Tokenizer, wire::Generate};
-use leleka_engine_host::runtime_rpc::RuntimeServer;
 
 #[path = "fake_runtime/pump.rs"]
 mod pump;
@@ -55,11 +55,7 @@ struct StdioTokenBackend {
 }
 
 fn failure(code: api::ErrorCode, message: &str) -> api::BackendError {
-    api::BackendError {
-        code,
-        message: message.to_owned(),
-        retryable: false,
-    }
+    api::BackendError { code, message: message.to_owned(), retryable: false }
 }
 
 impl StdioTokenBackend {
@@ -80,10 +76,7 @@ impl StdioTokenBackend {
         loop {
             let mut line = String::new();
             if stdout.read_line(&mut line).unwrap_or(0) == 0 {
-                return Err(failure(
-                    api::ErrorCode::BackendUnavailable,
-                    "engine exited before READY",
-                ));
+                return Err(failure(api::ErrorCode::BackendUnavailable, "engine exited before READY"));
             }
             if line.starts_with("READY") {
                 break;
@@ -98,9 +91,7 @@ impl StdioTokenBackend {
         if active.is_some() {
             return Err(failure(api::ErrorCode::ResourceExhausted, "busy"));
         }
-        *active = Some(Active {
-            id: request_id.to_string(),
-        });
+        *active = Some(Active { id: request_id.to_string() });
         Ok(())
     }
 
@@ -110,14 +101,8 @@ impl StdioTokenBackend {
             .tokenizer
             .encode(&request.prompt, true)
             .map_err(|e| failure(api::ErrorCode::InvalidRequest, &e.to_string()))?;
-        let generate = Generate {
-            token_ids: ids,
-            max_new: request.max_output_tokens,
-            ..Default::default()
-        };
-        generate
-            .line()
-            .map_err(|e| failure(api::ErrorCode::InvalidRequest, e))
+        let generate = Generate { token_ids: ids, max_new: request.max_output_tokens, ..Default::default() };
+        generate.line().map_err(|e| failure(api::ErrorCode::InvalidRequest, e))
     }
 }
 
@@ -154,10 +139,7 @@ impl api::Backend for StdioTokenBackend {
         config: api::RuntimeConfig,
     ) -> Result<api::LoadedModel, api::BackendError> {
         if model != descriptor() {
-            return Err(failure(
-                api::ErrorCode::UnsupportedModel,
-                "unsupported model",
-            ));
+            return Err(failure(api::ErrorCode::UnsupportedModel, "unsupported model"));
         }
         let (child, stdin, stdout) = self.spawn_ready_engine()?;
         let child = Arc::new(Mutex::new(child));
@@ -233,9 +215,7 @@ impl Drop for StdioTokenBackend {
 }
 
 fn argument(args: &[String], name: &str) -> Option<String> {
-    args.iter()
-        .position(|a| a == name)
-        .and_then(|i| args.get(i + 1).cloned())
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
 fn engine_arguments(args: &[String]) -> Vec<String> {
@@ -247,10 +227,7 @@ fn engine_arguments(args: &[String]) -> Vec<String> {
 }
 
 /// What `leleka-cli load` does: one Load RPC for the current epoch, then wait for readiness.
-async fn load_the_model(
-    address: std::net::SocketAddr,
-    token: String,
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn load_the_model(address: std::net::SocketAddr, token: String) -> Result<(), Box<dyn std::error::Error>> {
     let mut client = RuntimeClient::connect(address, token).await?;
     let epoch = client.snapshot().await?.epoch;
     client
@@ -282,9 +259,7 @@ fn backend_from_args(args: &[String]) -> Result<(StdioTokenBackend, String, Stri
     let exe = argument(args, "--engine").ok_or("--engine is required")?;
     let tokenizer_dir = argument(args, "--tokenizer").ok_or("--tokenizer is required")?;
     let engine_args = engine_arguments(args);
-    let tokenizer = Arc::new(Tokenizer::from_assets(std::path::Path::new(
-        &tokenizer_dir,
-    ))?);
+    let tokenizer = Arc::new(Tokenizer::from_assets(std::path::Path::new(&tokenizer_dir))?);
     let backend = StdioTokenBackend {
         exe,
         args: engine_args,
@@ -302,8 +277,7 @@ fn backend_from_args(args: &[String]) -> Result<(StdioTokenBackend, String, Stri
 async fn main() -> Result<(), Failure> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (backend, listen, token) = backend_from_args(&args)?;
-    let server =
-        RuntimeServer::new(Box::new(backend), token.clone()).map_err(|e| e.message().to_owned())?;
+    let server = RuntimeServer::new(Box::new(backend), token.clone()).map_err(|e| e.message().to_owned())?;
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     let address = listener.local_addr()?;
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();

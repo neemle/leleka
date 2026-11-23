@@ -2,7 +2,7 @@
 # needed on the build machine. Build context: the repository root.
 #   docker build -f deploy/Dockerfile.windows-build -o type=local,dest=dist/windows .
 # The binaries are written to dist/windows (ignored by Git). The mingw runtime is linked statically; OpenVINO is
-# still loaded at run time from a separately obtained install (see docs/windows-runtime.md).
+# still loaded at run time from a separately obtained install.
 FROM rust:1.99-bookworm AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 cmake \

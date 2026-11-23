@@ -16,30 +16,14 @@ fn golden() -> Value {
 }
 
 fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap().to_owned())
-        .collect()
+    value.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect()
 }
 
 fn tokenizer() -> Tokenizer {
     let golden = golden();
-    let types = golden["token_types"]
-        .as_array()
+    let types = golden["token_types"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+    Tokenizer::from_vocabulary("gpt2", "qwen35", strings(&golden["tokens"]), strings(&golden["merges"]), Some(types))
         .unwrap()
-        .iter()
-        .map(|v| v.as_u64().unwrap() as u32)
-        .collect();
-    Tokenizer::from_vocabulary(
-        "gpt2",
-        "qwen35",
-        strings(&golden["tokens"]),
-        strings(&golden["merges"]),
-        Some(types),
-    )
-    .unwrap()
 }
 
 struct Rng(u64);
@@ -269,12 +253,8 @@ fn scanner_handles_the_regex_corner_cases() {
 
 /// The oracle cases plus fuzzed texts long enough that segments reach the cache threshold.
 fn encode_texts(rng: &mut Rng) -> Vec<String> {
-    let mut texts: Vec<String> = golden()["cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|case| case["text"].as_str().unwrap().to_owned())
-        .collect();
+    let mut texts: Vec<String> =
+        golden()["cases"].as_array().unwrap().iter().map(|case| case["text"].as_str().unwrap().to_owned()).collect();
     for _ in 0..3000 {
         let mut text = String::new();
         for _ in 0..rng.below(60) {
@@ -314,10 +294,7 @@ fn a_cache_hit_needs_the_same_text() {
     let first = tokenizer.encode(&long, false).unwrap();
     let again = tokenizer.encode(&long, false).unwrap();
     assert_eq!(first, again);
-    assert_eq!(
-        tokenizer.encode(&other, false).unwrap(),
-        tokenizer.encode_reference(&other, false).unwrap()
-    );
+    assert_eq!(tokenizer.encode(&other, false).unwrap(), tokenizer.encode_reference(&other, false).unwrap());
     assert_ne!(first, tokenizer.encode(&other, false).unwrap());
     let (segments, bytes) = tokenizer.segment_cache_stats();
     assert!(segments >= 2 && bytes > 0);
@@ -341,20 +318,16 @@ fn decode_helpers_agree() {
 /// tokens plus the tail (the cache never changes a boundary).
 #[test]
 fn real_assets_encode_like_the_reference() {
-    let (Some(assets), Some(texts)) = (
-        std::env::var_os("LELEKA_TOKENIZER_DIR"),
-        std::env::var_os("LELEKA_TOKENIZER_TEXTS"),
-    ) else {
+    let (Some(assets), Some(texts)) =
+        (std::env::var_os("LELEKA_TOKENIZER_DIR"), std::env::var_os("LELEKA_TOKENIZER_TEXTS"))
+    else {
         eprintln!("LELEKA_TOKENIZER_DIR / LELEKA_TOKENIZER_TEXTS not set: skipped");
         return;
     };
     let tokenizer = Tokenizer::from_assets(std::path::Path::new(&assets)).unwrap();
     assert!(tokenizer.has_fast_path());
-    let mut files: Vec<_> = std::fs::read_dir(texts)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file())
-        .collect();
+    let mut files: Vec<_> =
+        std::fs::read_dir(texts).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_file()).collect();
     files.sort();
     assert!(!files.is_empty());
     for path in files {
@@ -367,12 +340,7 @@ fn assert_real_file(tokenizer: &Tokenizer, path: &std::path::Path) {
     let text = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
     let reference = tokenizer.encode_reference(&text, true).unwrap();
     for pass in 0..2 {
-        assert_eq!(
-            tokenizer.encode(&text, true).unwrap(),
-            reference,
-            "{} pass {pass}",
-            path.display()
-        );
+        assert_eq!(tokenizer.encode(&text, true).unwrap(), reference, "{} pass {pass}", path.display());
     }
     assert!(tokenizer.decodes_to(&reference, text.as_bytes()));
     assert_eq!(
@@ -383,10 +351,5 @@ fn assert_real_file(tokenizer: &Tokenizer, path: &std::path::Path) {
     );
     // the pre-tokenizer on the real text, piece for piece
     assert_eq!(pre_tokenize(&text).unwrap(), pre_tokenize_fast(&text), "{}", path.display());
-    eprintln!(
-        "{}: {} bytes -> {} tokens ok",
-        path.display(),
-        text.len(),
-        reference.len()
-    );
+    eprintln!("{}: {} bytes -> {} tokens ok", path.display(), text.len(), reference.len());
 }

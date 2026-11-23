@@ -106,7 +106,7 @@ ports
   --assets/--state-dir/--prefix/--api-port/--json as for `up`; `leleka status` prints the settings in force
 
 WINDOWS
-  leleka.exe runs the engine in one of two ways (docs/windows.md):
+  leleka.exe runs the engine in one of two ways (spec node windows.md):
   --wsl / --native          route for up, preflight, verify, status, reconfigure, down: `--wsl` (the default for \
 `up`) runs the Linux
                             `leleka` inside WSL2 through wsl.exe and talks to it over loopback HTTP; `--native` \

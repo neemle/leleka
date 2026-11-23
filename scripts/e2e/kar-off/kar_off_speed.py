@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Speed tables of the KAR on / off replay A/B (docs/experiments/kar-off-ab-5090.md). Offline, stdlib only; test tooling.
+"""Speed tables of the KAR on / off replay A/B. Offline, stdlib only; test tooling.
 
     kar_off_speed.py RUN_DIR [--md OUT.md] [--json OUT.json]
 

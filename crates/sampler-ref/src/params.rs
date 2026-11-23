@@ -277,11 +277,7 @@ impl SamplingParams {
             Some(_) => 64,
         };
         let min_p = wire_f32(request.min_p.unwrap_or(0.0));
-        let min_p = if request.min_p.is_some_and(|m| m > 0.0 && m <= 1.0) {
-            min_p.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        let min_p = if request.min_p.is_some_and(|m| m > 0.0 && m <= 1.0) { min_p.clamp(0.0, 1.0) } else { 0.0 };
         let penalty_last_n = Self::resolve_last_n(request);
         Ok(Self {
             temperature,
@@ -346,24 +342,14 @@ impl SamplingParams {
 /// fixed notation for decimal exponents -4..=15, otherwise `d.ddde+XX`).
 pub fn py_float_repr(x: f64) -> String {
     if x == 0.0 {
-        return if x.is_sign_negative() {
-            "-0.0".into()
-        } else {
-            "0.0".into()
-        };
+        return if x.is_sign_negative() { "-0.0".into() } else { "0.0".into() };
     }
     let sign = if x < 0.0 { "-" } else { "" };
     let sci = format!("{:e}", x.abs());
-    let (mantissa, exponent) = sci
-        .split_once('e')
-        .expect("LowerExp always has an exponent");
+    let (mantissa, exponent) = sci.split_once('e').expect("LowerExp always has an exponent");
     let exp: i32 = exponent.parse().expect("integer exponent");
     let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let body = if (-4..16).contains(&exp) {
-        fixed_notation(&digits, exp)
-    } else {
-        scientific_notation(digits, exp)
-    };
+    let body = if (-4..16).contains(&exp) { fixed_notation(&digits, exp) } else { scientific_notation(digits, exp) };
     format!("{sign}{body}")
 }
 
@@ -382,11 +368,7 @@ fn fixed_notation(digits: &str, exp: i32) -> String {
 
 /// Scientific notation `d.ddde+XX` of `digits` times ten to `exp`.
 fn scientific_notation(digits: String, exp: i32) -> String {
-    let m = if digits.len() == 1 {
-        digits
-    } else {
-        format!("{}.{}", &digits[..1], &digits[1..])
-    };
+    let m = if digits.len() == 1 { digits } else { format!("{}.{}", &digits[..1], &digits[1..]) };
     format!("{m}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
 }
 

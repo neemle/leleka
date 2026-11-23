@@ -5,8 +5,8 @@
 //! with mapping arguments, tools, `enable_thinking` / `reasoning_effort` / `preserve_thinking`, no generation
 //! prompt) and 25 conversations the template refuses, with the exact `raise_exception` message.
 //! `scripts/offline/diff_chat_template.py` runs the same generator live over thousands of cases.
-use serde::Deserialize;
 use leleka_control_plane::prompt::{ChatInput, Json, pinned};
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Case {
@@ -30,10 +30,7 @@ fn render(case: &Case) -> Result<String, String> {
         _ => None, // null, or a mapping the template ignores
     };
     let kwargs = match &case.kwargs {
-        Json::Object(fields) => fields
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.clone()))
-            .collect(),
+        Json::Object(fields) => fields.iter().map(|(k, v)| (k.as_str(), v.clone())).collect(),
         _ => Vec::new(),
     };
     pinned().render(&ChatInput {
@@ -53,11 +50,7 @@ fn renders_are_byte_identical_to_jinja2() {
     let golden = golden();
     assert!(golden.ok.len() >= 90);
     for (at, case) in golden.ok.iter().enumerate() {
-        assert_eq!(
-            render(case),
-            Ok(case.rendered.clone().unwrap()),
-            "case {at}"
-        );
+        assert_eq!(render(case), Ok(case.rendered.clone().unwrap()), "case {at}");
     }
 }
 

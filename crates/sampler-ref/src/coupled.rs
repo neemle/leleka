@@ -52,10 +52,7 @@ pub fn coupled_hist_start(cap: i32, j: i32, h: i32) -> i32 {
 /// slots. `tail` is what the state consumed before the window, `window[0]`
 /// the fed-back token and `window[1..]` the drafts.
 pub fn penalty_rows(tail: &[i32], window: &[i32], rows: usize, h: usize) -> Vec<i32> {
-    assert!(
-        rows <= window.len(),
-        "penalty_rows: window shorter than rows"
-    );
+    assert!(rows <= window.len(), "penalty_rows: window shorter than rows");
     let n_tail = tail.len() as i64;
     let mut out = vec![-1i32; rows * h];
     for t in 0..rows {
@@ -64,11 +61,8 @@ pub fn penalty_rows(tail: &[i32], window: &[i32], rows: usize, h: usize) -> Vec<
         let take = (h as i64).min(avail);
         for j in 0..take {
             let i = avail - take + j;
-            row[(h as i64 - take + j) as usize] = if i < n_tail {
-                tail[i as usize]
-            } else {
-                window[(i - n_tail) as usize]
-            };
+            row[(h as i64 - take + j) as usize] =
+                if i < n_tail { tail[i as usize] } else { window[(i - n_tail) as usize] };
         }
     }
     out
@@ -128,12 +122,7 @@ pub struct DraftSample {
 /// distinct subset entry is penalised once, with the count of its token id over
 /// the whole window. A history token outside the subset has no logit here.
 pub fn coupled_penalize(logits: &mut [f32], head: &DraftHead<'_>, ring: &[i32], slot: RingSlot) {
-    let DraftHead {
-        id_to_sub,
-        id_vocab,
-        params: p,
-        ..
-    } = *head;
+    let DraftHead { id_to_sub, id_vocab, params: p, .. } = *head;
     let RingSlot { cap, j } = slot;
     let h = coupled_hist_len(p.penalty_last_n, cap);
     if h <= 0 {
@@ -189,23 +178,13 @@ pub fn coupled_draft_sample(
     let s = pick.token;
     let id = head.sub_to_id.map_or(s, |m| m[s as usize]);
     ring[(cap + j) as usize] = id;
-    DraftSample {
-        id,
-        prob: pick.prob,
-        sub_index: s,
-    }
+    DraftSample { id, prob: pick.prob, sub_index: s }
 }
 
 /// The draft's pick: entry 0 for greedy parameters, otherwise the chain tail over the selection.
 fn draft_pick(sel: &Selection, p: &SamplerParams) -> Pick {
     if p.greedy || p.temperature <= 0.0 {
-        Pick {
-            token: sel.ids[0],
-            index: 0,
-            n_keep: 1,
-            prob: 1.0,
-            uniform: 0.0,
-        }
+        Pick { token: sel.ids[0], index: 0, n_keep: 1, prob: 1.0, uniform: 0.0 }
     } else {
         pick_from_list(sel, p, p.counter)
     }
@@ -216,9 +195,7 @@ mod tests {
     use super::*;
 
     fn lcg(state: &mut u64) -> u32 {
-        *state = state
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+        *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (*state >> 33) as u32
     }
 
@@ -340,21 +317,13 @@ mod tests {
         ring[(cap - 3) as usize..cap as usize].copy_from_slice(&[3, 5, 3]);
         let cell = 99i64;
         let mut l = logits.clone();
-        let head = DraftHead {
-            sub_to_id: None,
-            id_to_sub: None,
-            id_vocab: nv,
-            params: &p,
-        };
+        let head = DraftHead { sub_to_id: None, id_to_sub: None, id_vocab: nv, params: &p };
         let slot = RingSlot { cap, j: 0 };
         let d = coupled_draft_sample(&mut l, &head, &mut ring, slot, cell as i32);
         assert_eq!(ring[cap as usize], d.id);
         // the target's verify row: history row = the same window, counter = cell + 1
         let hist = &ring[(cap - 4) as usize..cap as usize];
-        let target = SamplerParams {
-            counter: coupled_draft_counter(cell),
-            ..p
-        };
+        let target = SamplerParams { counter: coupled_draft_counter(cell), ..p };
         let want = crate::chain::sample_row(&logits, hist, &target, 0).unwrap();
         assert_eq!(d.id, want);
         assert!(d.prob > 0.0 && d.prob <= 1.0);

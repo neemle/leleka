@@ -29,9 +29,7 @@ use vocab::Codecs;
 static ONE_AT_A_TIME: Mutex<()> = Mutex::const_new(());
 
 fn fixture(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/golden")
-        .join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden").join(name)
 }
 
 fn cases() -> Vec<Case> {
@@ -53,14 +51,9 @@ async fn capture_all(codecs: &Codecs) -> Vec<(String, String)> {
 #[tokio::test(flavor = "multi_thread")]
 async fn gateway_answers_for_scripted_output_match_the_recorded_golden() {
     let _one = ONE_AT_A_TIME.lock().await;
-    let golden: Value =
-        serde_json::from_str(&fs::read_to_string(fixture("output_events.json")).unwrap()).unwrap();
+    let golden: Value = serde_json::from_str(&fs::read_to_string(fixture("output_events.json")).unwrap()).unwrap();
     let captures = capture_all(&Codecs::new()).await;
-    assert_eq!(
-        captures.len(),
-        golden.as_object().unwrap().len(),
-        "case count"
-    );
+    assert_eq!(captures.len(), golden.as_object().unwrap().len(), "case count");
     for (name, actual) in captures {
         assert_eq!(golden[&name].as_str(), Some(actual.as_str()), "{name}");
     }
@@ -72,18 +65,10 @@ const RECORDED_ON: &str = "08afbf216";
 /// Recording is refused on code that has the output module: a changed code must never pass by recording its own
 /// captures. Set `OUTPUT_GOLDEN_RECORD` to the commit of the pre-S23 tree the test runs in.
 fn assert_recording_is_allowed() {
-    let commit = std::env::var("OUTPUT_GOLDEN_RECORD")
-        .expect("set OUTPUT_GOLDEN_RECORD to the commit recorded on");
-    assert!(
-        commit.starts_with(RECORDED_ON),
-        "the golden is recorded on {RECORDED_ON}, not {commit}"
-    );
-    let output =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../crates/gateway-domain/src/output.rs");
-    assert!(
-        !output.exists(),
-        "this tree has the output module: record on {RECORDED_ON}, not on it"
-    );
+    let commit = std::env::var("OUTPUT_GOLDEN_RECORD").expect("set OUTPUT_GOLDEN_RECORD to the commit recorded on");
+    assert!(commit.starts_with(RECORDED_ON), "the golden is recorded on {RECORDED_ON}, not {commit}");
+    let output = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../crates/gateway-domain/src/output.rs");
+    assert!(!output.exists(), "this tree has the output module: record on {RECORDED_ON}, not on it");
 }
 
 /// Rewrites the expected captures. Only for recording on the code before the change, never to make changed code pass.
@@ -98,11 +83,7 @@ async fn regenerate_output_golden() {
     }
     let text = serde_json::to_string_pretty(&Value::Object(golden)).unwrap() + "\n";
     fs::write(fixture("output_events.json"), text).unwrap();
-    fs::write(
-        fixture("output_events.recorded_on"),
-        format!("{RECORDED_ON}\n"),
-    )
-    .unwrap();
+    fs::write(fixture("output_events.recorded_on"), format!("{RECORDED_ON}\n")).unwrap();
 }
 
 #[test]
@@ -123,10 +104,7 @@ async fn output_captures_are_deterministic() {
 fn call_ids(capture: &str) -> Vec<String> {
     let body: Value = serde_json::from_str(capture.split_once('\n').unwrap().1).unwrap();
     let items = body["output"].as_array().unwrap();
-    items
-        .iter()
-        .filter_map(|item| item["call_id"].as_str().map(str::to_owned))
-        .collect()
+    items.iter().filter_map(|item| item["call_id"].as_str().map(str::to_owned)).collect()
 }
 
 /// Codex pairs a tool output with its call by `call_id`: two calls of one response must not share one.
@@ -134,11 +112,7 @@ fn call_ids(capture: &str) -> Vec<String> {
 async fn two_calls_of_one_response_have_different_call_ids() {
     let _one = ONE_AT_A_TIME.lock().await;
     let codecs = Codecs::new();
-    for name in [
-        "q-tools-two-calls",
-        "g-preamble-and-two-calls",
-        "q-think-two-calls",
-    ] {
+    for name in ["q-tools-two-calls", "g-preamble-and-two-calls", "q-think-two-calls"] {
         let case = cases().into_iter().find(|case| case.name == name).unwrap();
         let ids = call_ids(&run_case(&case, false, &codecs).await);
         assert_eq!(ids.len(), 2, "{name}: {ids:?}");
@@ -151,18 +125,9 @@ async fn two_calls_of_one_response_have_different_call_ids() {
 async fn reasoning_tokens_end_at_the_token_that_completes_the_marker() {
     let _one = ONE_AT_A_TIME.lock().await;
     let codecs = Codecs::new();
-    for case in cases()
-        .into_iter()
-        .filter(|case| case.reasoning_tokens.is_some())
-    {
-        let body: Value = serde_json::from_str(
-            run_case(&case, false, &codecs)
-                .await
-                .split_once('\n')
-                .unwrap()
-                .1,
-        )
-        .unwrap();
+    for case in cases().into_iter().filter(|case| case.reasoning_tokens.is_some()) {
+        let body: Value =
+            serde_json::from_str(run_case(&case, false, &codecs).await.split_once('\n').unwrap().1).unwrap();
         let counted = body["usage"]["output_tokens_details"]["reasoning_tokens"].as_u64();
         assert_eq!(counted, case.reasoning_tokens, "{}", case.name);
     }
@@ -170,9 +135,7 @@ async fn reasoning_tokens_end_at_the_token_that_completes_the_marker() {
 
 #[test]
 fn ids_are_numbered_by_first_appearance_and_keep_their_suffix() {
-    let text =
-        r#"["resp_1a_2","call_1a_2_0","call_1a_2_1","call_1a_2_0","msg_1a_2_0","created_at":17]"#;
-    let expected =
-        r#"["resp_ID0","call_ID1_0","call_ID2_1","call_ID1_0","msg_ID3_0","created_at":0]"#;
+    let text = r#"["resp_1a_2","call_1a_2_0","call_1a_2_1","call_1a_2_0","msg_1a_2_0","created_at":17]"#;
+    let expected = r#"["resp_ID0","call_ID1_0","call_ID2_1","call_ID1_0","msg_ID3_0","created_at":0]"#;
     assert_eq!(normalize(text), expected);
 }

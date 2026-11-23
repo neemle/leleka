@@ -273,7 +273,7 @@ def seal(root: Path, ptx_dir: Path, *, allow_fake: bool, only: Optional[set], ru
         "after_sealing": [
             "These tests assert the placeholder state and WILL fail until updated (listed per file in followup_tests).",
             "Files in format_notes were not rustfmt-clean before; they are left as patched (do not run cargo fmt over the crate).",
-            "Sealing is not qualification: run the GPU smokes (docs/gpu-bringup.md step e) before trusting any pin.",
+            "Sealing is not qualification: run the GPU smokes (spec node gpu-bringup.md step e) before trusting any pin.",
         ],
     }
     return result, ws
@@ -289,7 +289,7 @@ def manifest_file(manifest: dict, asset_id: str) -> str:
 def _fill_plan_seal_fields(root: Path, ws: Workspace, asset: L.Asset, raw: bytes, out: dict) -> None:
     """Record the seal in the plan JSON itself (seal_sha256 / seal_length of the asset's entry), text-level so the
     file's formatting is untouched.  Assets without a Rust pin have no other in-tree record of their digest."""
-    rel = f"docs/{asset.plan}"
+    rel = f"{L.SEAL_PLAN_DIR}/{asset.plan}"
     if not (root / rel).is_file():
         return
     text = ws.read(rel)

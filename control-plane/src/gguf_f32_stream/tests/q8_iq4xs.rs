@@ -18,16 +18,11 @@ fn scaled_block(_kind: u32, number: usize, bytes: usize) -> Vec<u8> {
 /// A size one byte short of the tensor is refused before any chunk is delivered.
 fn check_short_size_refused(stream: &Stream) {
     let mut calls = 0;
-    let result = visit(
-        &mut Cursor::new(&stream.source),
-        PREFIX as u64,
-        stream.kind,
-        stream.requested() as u64 - 1,
-        |_, _| {
+    let result =
+        visit(&mut Cursor::new(&stream.source), PREFIX as u64, stream.kind, stream.requested() as u64 - 1, |_, _| {
             calls += 1;
             Ok(())
-        },
-    );
+        });
     assert!(result.is_err());
     assert_eq!(calls, 0);
 }
@@ -36,16 +31,10 @@ fn check_short_size_refused(stream: &Stream) {
 fn check_short_source_refused(stream: &Stream) {
     let mut calls = 0;
     let mut truncated = Cursor::new(&stream.source[..PREFIX + stream.bytes - 1]);
-    let result = visit(
-        &mut truncated,
-        PREFIX as u64,
-        stream.kind,
-        stream.bytes as u64,
-        |_, _| {
-            calls += 1;
-            Ok(())
-        },
-    );
+    let result = visit(&mut truncated, PREFIX as u64, stream.kind, stream.bytes as u64, |_, _| {
+        calls += 1;
+        Ok(())
+    });
     assert!(result.is_err());
     assert_eq!(calls, 0);
 }
@@ -54,22 +43,13 @@ fn check_short_source_refused(stream: &Stream) {
 fn check_first_chunk_abort(stream: &Stream) {
     let mut calls = 0;
     let mut cursor = Cursor::new(&stream.source);
-    let result = visit(
-        &mut cursor,
-        PREFIX as u64,
-        stream.kind,
-        stream.requested() as u64,
-        |_, _| {
-            calls += 1;
-            Err("owned callback abort".into())
-        },
-    );
+    let result = visit(&mut cursor, PREFIX as u64, stream.kind, stream.requested() as u64, |_, _| {
+        calls += 1;
+        Err("owned callback abort".into())
+    });
     assert_eq!(result.unwrap_err(), "owned callback abort");
     assert_eq!(calls, 1);
-    assert_eq!(
-        cursor.position(),
-        (PREFIX + stream.per_chunk * stream.bytes) as u64
-    );
+    assert_eq!(cursor.position(), (PREFIX + stream.per_chunk * stream.bytes) as u64);
 }
 
 #[test]
@@ -112,13 +92,6 @@ fn actual_target_quant_types_decode_one_block_each() {
         .unwrap();
         assert_eq!(count, elements * 4, "kind {kind}");
         assert_eq!(output.len() as u64, elements * 4, "kind {kind}");
-        assert!(
-            output
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|word| f32::from_le_bytes(*word).is_finite()),
-            "kind {kind}"
-        );
+        assert!(output.as_chunks::<4>().0.iter().all(|word| f32::from_le_bytes(*word).is_finite()), "kind {kind}");
     }
 }

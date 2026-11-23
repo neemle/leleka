@@ -51,11 +51,7 @@ fn assert_q8_finite_bits(scale: u16, position_codes: &mut [[bool; 256]; 32]) {
     assert!(scale_codes.into_iter().all(|seen| seen));
     for (element, (actual, reference)) in actual.iter().zip(&reference).enumerate() {
         assert!(actual.is_finite() && reference.is_finite());
-        assert_eq!(
-            actual.to_bits(),
-            reference.to_bits(),
-            "Q8_0 scale={scale:#06x} element={element}"
-        );
+        assert_eq!(actual.to_bits(), reference.to_bits(), "Q8_0 scale={scale:#06x} element={element}");
     }
 }
 
@@ -167,11 +163,7 @@ fn assert_iq4xs_finite_bits(block: &[u8; 136], scale: u16, group: usize) {
     let actual = iq4_xs::decode_block(block).unwrap();
     for (element, (actual, reference)) in actual.iter().zip(&reference).enumerate() {
         assert!(actual.is_finite() && reference.is_finite());
-        assert_eq!(
-            actual.to_bits(),
-            reference.to_bits(),
-            "IQ4_XS scale={scale:#06x} group={group} element={element}"
-        );
+        assert_eq!(actual.to_bits(), reference.to_bits(), "IQ4_XS scale={scale:#06x} group={group} element={element}");
     }
 }
 
@@ -206,8 +198,8 @@ fn pinned_ggml_iq4xs_matches_rust_bits_for_every_finite_scale_subscale_and_codep
 fn note_zero_subscales(block: &[u8; 136], zero_positions: &mut [bool; 8]) {
     let high = u16::from_le_bytes([block[2], block[3]]);
     for (subblock, zero) in zero_positions.iter_mut().enumerate() {
-        let six = ((block[4 + subblock / 2] >> (4 * (subblock % 2))) & 15)
-            | (((high >> (2 * subblock)) & 3) as u8) << 4;
+        let six =
+            ((block[4 + subblock / 2] >> (4 * (subblock % 2))) & 15) | (((high >> (2 * subblock)) & 3) as u8) << 4;
         *zero |= six == 32;
     }
 }
@@ -285,16 +277,13 @@ fn check_unaligned_batch(kind: u32, source: &mut [u8], scales: &[u16], elements:
 #[test]
 fn pinned_ggml_q8_and_iq4xs_unaligned_batches_match_rust_bits() {
     use leleka_quant_core::{iq4_xs, q8_0};
-    for (kind, block_bytes, elements) in [
-        (8, q8_0::BLOCK_BYTES, q8_0::BLOCK_ELEMENTS),
-        (23, iq4_xs::BLOCK_BYTES, iq4_xs::BLOCK_ELEMENTS),
-    ] {
+    for (kind, block_bytes, elements) in
+        [(8, q8_0::BLOCK_BYTES, q8_0::BLOCK_ELEMENTS), (23, iq4_xs::BLOCK_BYTES, iq4_xs::BLOCK_ELEMENTS)]
+    {
         let scales = [
-            0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3c00,
-            0xbc00, 0x7bff, 0xfbff,
+            0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3c00, 0xbc00, 0x7bff,
+            0xfbff,
         ];
-        with_source(scales.len() * block_bytes, true, |source| {
-            check_unaligned_batch(kind, source, &scales, elements)
-        });
+        with_source(scales.len() * block_bytes, true, |source| check_unaligned_batch(kind, source, &scales, elements));
     }
 }

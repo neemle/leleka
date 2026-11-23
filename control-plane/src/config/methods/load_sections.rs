@@ -47,8 +47,7 @@ fn prompt_date_setting(file: &FileConfig) -> Result<crate::responses::PromptDate
 }
 
 fn queue_timeout(file: &FileConfig) -> Result<Option<u64>, crate::BoxError> {
-    let queue_timeout_s = crate::env_settings::number::<u64>("STRATA_QUEUE_TIMEOUT_S")?
-        .or(file.queue_timeout_s);
+    let queue_timeout_s = crate::env_settings::number::<u64>("STRATA_QUEUE_TIMEOUT_S")?.or(file.queue_timeout_s);
     if queue_timeout_s.is_some_and(|seconds| !(1..=86400).contains(&seconds)) {
         return Err("queue_timeout_s must be between 1 and 86400 when configured".into());
     }
@@ -56,9 +55,8 @@ fn queue_timeout(file: &FileConfig) -> Result<Option<u64>, crate::BoxError> {
 }
 
 fn shutdown_grace(file: &FileConfig) -> Result<u64, crate::BoxError> {
-    let shutdown_grace_s = crate::env_settings::number::<u64>("STRATA_SHUTDOWN_GRACE_S")?
-        .or(file.shutdown_grace_s)
-        .unwrap_or(0);
+    let shutdown_grace_s =
+        crate::env_settings::number::<u64>("STRATA_SHUTDOWN_GRACE_S")?.or(file.shutdown_grace_s).unwrap_or(0);
     if shutdown_grace_s > 20 {
         return Err("shutdown_grace_s must be between 0 and 20".into());
     }
@@ -68,8 +66,7 @@ fn shutdown_grace(file: &FileConfig) -> Result<u64, crate::BoxError> {
 /// The servers of Claude Desktop's file: `mcpServers` (or `mcp_servers`) at the top.
 fn servers_of_file(path: &Path) -> Result<Servers, crate::BoxError> {
     let location = format!("mcp_config_file {}", path.display());
-    let text =
-        std::fs::read_to_string(path).map_err(|error| format!("[strata] {location}: {error}"))?;
+    let text = std::fs::read_to_string(path).map_err(|error| format!("[strata] {location}: {error}"))?;
     let data: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|error| format!("[strata] {location}: {error}"))?;
     let block = data
@@ -86,30 +83,17 @@ impl Config {
         let prompt_date = prompt_date_setting(file)?;
         let queue_timeout_s = queue_timeout(file)?;
         let shutdown_grace_s = shutdown_grace(file)?;
-        Ok(Limits {
-            bind,
-            max_in_flight_requests,
-            prompt_date,
-            queue_timeout_s,
-            shutdown_grace_s,
-        })
+        Ok(Limits { bind, max_in_flight_requests, prompt_date, queue_timeout_s, shutdown_grace_s })
     }
 
     pub(super) fn read_engine(file: &FileConfig) -> Result<EngineSection, crate::BoxError> {
-        let executable = crate::env_settings::os_string("STRATA_ENGINE_EXE").or_else(|| {
-            file.engine
-                .as_ref()
-                .map(|engine| OsString::from(&engine.executable))
-        });
+        let executable = crate::env_settings::os_string("STRATA_ENGINE_EXE")
+            .or_else(|| file.engine.as_ref().map(|engine| OsString::from(&engine.executable)));
         let knobs = engine::read_knobs(file)?;
         let idle_unload_s = knobs.idle_unload_s;
         let worker = engine::build_worker(executable, file.engine.as_ref(), knobs)?;
         let extra_workers = engine::extra_workers(file, worker.as_ref())?;
-        Ok(EngineSection {
-            worker,
-            extra_workers,
-            idle_unload_s,
-        })
+        Ok(EngineSection { worker, extra_workers, idle_unload_s })
     }
 
     /// The four MCP entries of the file: `mcp_servers`, `mcpServers`, `mcp_config_file` and the `mcp` settings block.
@@ -121,14 +105,8 @@ impl Config {
     ) -> Result<Mcp, crate::BoxError> {
         let mut mcp_servers = std::collections::BTreeMap::new();
         let null = serde_json::Value::Null;
-        mcp_servers.extend(crate::mcp::servers_from(
-            servers.unwrap_or(&null),
-            "config mcp_servers",
-        )?);
-        mcp_servers.extend(crate::mcp::servers_from(
-            desktop.unwrap_or(&null),
-            "config mcpServers",
-        )?);
+        mcp_servers.extend(crate::mcp::servers_from(servers.unwrap_or(&null), "config mcp_servers")?);
+        mcp_servers.extend(crate::mcp::servers_from(desktop.unwrap_or(&null), "config mcpServers")?);
         if let Some(path) = config_file {
             // Claude Desktop's format; a name in both takes this file's entry.
             mcp_servers.extend(servers_of_file(path)?);

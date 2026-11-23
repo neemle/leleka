@@ -37,8 +37,8 @@ Recorded in `manifest.json` (`provenance`) and printed by the build: compiler id
 strings (`strata_cxx_flags`, `strata_per_file_flags`, `ggml_c_flags`, `ggml_cxx_flags`, `ggml_cpu_arch_flags`),
 `GGML_NATIVE=ON` (ggml-cpu is built with `-march=native` for the **build host**, so build and run on the same machine),
 `STRATA_PORTABLE=OFF`, `STRATA_ISA_FLOOR` empty, `STRATA_ENABLE_CUDA=OFF`, the ggml commit (pin + the checkout's actual HEAD),
-the `engine/strata` pin from `docs/upstream.md`, and the tools commit. The comparator flags are the **pin's CMake flags**, not
-those of upstream's release packaging (`docs/upstream.md`: the packaging recipes were not run here).
+the `engine/strata` pin from `engine/upstream.md`, and the tools commit. The comparator flags are the **pin's CMake flags**, not
+those of upstream's release packaging (`engine/upstream.md`: the packaging recipes were not run here).
 
 The Makefile's `STRATA_AVXVNNI` define comes from running the engine's own probe (`cpp/avxvnni_probe.cpp`); ggml's own
 generated header `ggml-version.h` is regenerated from `ggml/CMakeLists.txt` and the pin.

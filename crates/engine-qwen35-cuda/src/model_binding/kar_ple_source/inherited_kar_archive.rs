@@ -3,8 +3,12 @@
 
 use super::{
     ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, PINNED_ARCHIVE_BYTES, PROVENANCE_DIGEST,
-    Path, PathBuf, SparseArchive, private_copy,
+    Path, PathBuf, SparseArchive,
 };
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+use super::private_copy;
+#[cfg(target_os = "windows")]
+use super::win_archive;
 use leleka_model_format::weight_source::{BackingKind, FileWeightSource, Verification, WeightIdentity};
 
 #[cfg(test)]

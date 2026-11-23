@@ -11,13 +11,7 @@ use std::{
     path::Path,
 };
 
-const STATUSES: [&str; 5] = [
-    "accepted",
-    "running",
-    "succeeded",
-    "failed",
-    "indeterminate",
-];
+const STATUSES: [&str; 5] = ["accepted", "running", "succeeded", "failed", "indeterminate"];
 
 /// The parent must be a real private directory; returns it.
 pub(super) fn check_parent(path: &Path) -> Result<&Path, String> {
@@ -62,8 +56,7 @@ pub(super) fn open_file(path: &Path) -> Result<File, String> {
 
 /// Takes the ownership lock, then checks mode, hard links and size.
 pub(super) fn lock_and_inspect(file: &File) -> Result<Metadata, String> {
-    file.try_lock()
-        .map_err(|_| "journal already owned or locking unavailable")?;
+    file.try_lock().map_err(|_| "journal already owned or locking unavailable")?;
     let meta = file.metadata().map_err(|_| "cannot inspect journal")?;
     #[cfg(unix)]
     {
@@ -80,10 +73,7 @@ pub(super) fn lock_and_inspect(file: &File) -> Result<Metadata, String> {
 
 pub(super) fn profile_digest(profile: &Profile) -> Result<String, String> {
     let bytes = serde_json::to_vec(profile).map_err(|_| "invalid profile")?;
-    Ok(Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>())
+    Ok(Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
 /// Header and records of a non-empty journal, with every transition checked.
@@ -92,8 +82,8 @@ pub(super) fn parse(text: &str, digest: &str) -> Result<Entries, String> {
         return Err("incomplete journal; preserve for reconciliation".into());
     }
     let mut lines = text.lines();
-    let header: Header = serde_json::from_str(lines.next().ok_or("missing journal header")?)
-        .map_err(|_| "invalid journal header")?;
+    let header: Header =
+        serde_json::from_str(lines.next().ok_or("missing journal header")?).map_err(|_| "invalid journal header")?;
     if header.version != 1 || header.profile_sha256 != digest {
         return Err("journal profile/version mismatch".into());
     }
@@ -130,11 +120,7 @@ fn pair_of(e: Entry) -> (WorkerCommand, WorkerOperation) {
         drain_timeout_ms: e.grace,
         expected_epoch: e.epoch,
     };
-    let r = WorkerOperation {
-        operation_id: e.id,
-        status: e.status,
-        reason: e.reason,
-    };
+    let r = WorkerOperation { operation_id: e.id, status: e.status, reason: e.reason };
     (c, r)
 }
 
@@ -145,8 +131,7 @@ fn check_history(records: &Entries, pair: &(WorkerCommand, WorkerOperation)) -> 
         if old != c
             || !matches!(
                 (previous.status.as_str(), r.status.as_str()),
-                ("accepted", "running" | "indeterminate")
-                    | ("running", "succeeded" | "failed" | "indeterminate")
+                ("accepted", "running" | "indeterminate") | ("running", "succeeded" | "failed" | "indeterminate")
             )
         {
             return Err("invalid journal transition".into());

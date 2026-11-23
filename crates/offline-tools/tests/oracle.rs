@@ -17,9 +17,7 @@ fn golden() -> Value {
 }
 
 fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2)
-        .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).unwrap())
-        .collect()
+    (0..text.len() / 2).map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).unwrap()).collect()
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -41,22 +39,14 @@ fn checkpoint(spec: &Value, root: &std::path::Path) -> PathBuf {
 #[test]
 fn embd_and_ple_packs_are_byte_identical() {
     let golden = golden();
-    for (kind, run) in [
-        (
-            "embd",
-            packs::embd_bf16_pack as fn(&std::path::Path, &std::path::Path) -> _,
-        ),
-        ("ple", packs::ple_fp8_pack),
-    ] {
+    for (kind, run) in
+        [("embd", packs::embd_bf16_pack as fn(&std::path::Path, &std::path::Path) -> _), ("ple", packs::ple_fp8_pack)]
+    {
         let root = scratch(kind);
         let model = checkpoint(&golden[kind], &root);
         let out = root.join("out.gguf");
         run(&model, &out).unwrap();
-        assert_eq!(
-            fs::read(&out).unwrap(),
-            unhex(golden[kind]["output"].as_str().unwrap()),
-            "{kind}"
-        );
+        assert_eq!(fs::read(&out).unwrap(), unhex(golden[kind]["output"].as_str().unwrap()), "{kind}");
         assert!(!root.join("out.gguf.part").exists());
         let _ = fs::remove_dir_all(root);
     }
@@ -84,10 +74,7 @@ fn embd_refuses_a_non_bf16_table() {
 fn write_draft_base(root: &Path, case: &Value) -> Option<PathBuf> {
     case["base"].as_array().map(|ids| {
         let path = root.join("base.bin");
-        let bytes: Vec<u8> = ids
-            .iter()
-            .flat_map(|i| (i.as_i64().unwrap() as i32).to_le_bytes())
-            .collect();
+        let bytes: Vec<u8> = ids.iter().flat_map(|i| (i.as_i64().unwrap() as i32).to_le_bytes()).collect();
         fs::write(&path, bytes).unwrap();
         path
     })
@@ -104,21 +91,9 @@ fn check_draft_case(root: &Path, gguf: &Path, case: &Value) {
         stats: true,
     })
     .unwrap();
-    assert_eq!(
-        fs::read(&out).unwrap(),
-        unhex(case["output"].as_str().unwrap()),
-        "{case}"
-    );
-    let lines: Vec<&str> = printed
-        .lines()
-        .filter(|l| !l.starts_with("wrote "))
-        .collect();
-    let wanted: Vec<&str> = case["printed"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| l.as_str().unwrap())
-        .collect();
+    assert_eq!(fs::read(&out).unwrap(), unhex(case["output"].as_str().unwrap()), "{case}");
+    let lines: Vec<&str> = printed.lines().filter(|l| !l.starts_with("wrote ")).collect();
+    let wanted: Vec<&str> = case["printed"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
     assert_eq!(lines, wanted, "{case}");
 }
 
@@ -127,11 +102,7 @@ fn draft_vocab_subsets_match_the_oracle() {
     let golden = golden();
     let root = scratch("draft");
     let gguf = root.join("vocab.gguf");
-    fs::write(
-        &gguf,
-        unhex(golden["draft_vocab"]["gguf"].as_str().unwrap()),
-    )
-    .unwrap();
+    fs::write(&gguf, unhex(golden["draft_vocab"]["gguf"].as_str().unwrap())).unwrap();
     for case in golden["draft_vocab"]["cases"].as_array().unwrap() {
         check_draft_case(&root, &gguf, case);
     }
@@ -149,14 +120,8 @@ fn check_profile_run(root: &Path, run: &Value, n_expert: usize) {
         n_expert,
     })
     .unwrap();
-    assert_eq!(
-        fs::read(&out).unwrap(),
-        unhex(run["output"].as_str().unwrap())
-    );
-    assert_eq!(
-        summary.split_once(": ").unwrap().1.trim(),
-        run["summary"].as_str().unwrap()
-    );
+    assert_eq!(fs::read(&out).unwrap(), unhex(run["output"].as_str().unwrap()));
+    assert_eq!(summary.split_once(": ").unwrap().1.trim(), run["summary"].as_str().unwrap());
 }
 
 #[test]
@@ -165,16 +130,8 @@ fn expert_profiles_match_the_oracle() {
     let spec = &golden["make_profile"];
     let n_expert = spec["n_expert"].as_u64().unwrap() as usize;
     let root = scratch("profile");
-    fs::write(
-        root.join("base.prof"),
-        unhex(spec["base"].as_str().unwrap()),
-    )
-    .unwrap();
-    fs::write(
-        root.join("trace.bin"),
-        unhex(spec["trace"].as_str().unwrap()),
-    )
-    .unwrap();
+    fs::write(root.join("base.prof"), unhex(spec["base"].as_str().unwrap())).unwrap();
+    fs::write(root.join("trace.bin"), unhex(spec["trace"].as_str().unwrap())).unwrap();
     for run in spec["runs"].as_array().unwrap() {
         check_profile_run(&root, run, n_expert);
     }
@@ -232,11 +189,7 @@ impl Fill {
         match *self {
             Fill::Bytes(n) => rng.bytes(n),
             Fill::Bf16(n) => rng.bf16(n).iter().flat_map(|v| v.to_le_bytes()).collect(),
-            Fill::F32(n) => rng
-                .bf16(n)
-                .iter()
-                .flat_map(|v| (u32::from(*v) << 16).to_le_bytes())
-                .collect(),
+            Fill::F32(n) => rng.bf16(n).iter().flat_map(|v| (u32::from(*v) << 16).to_le_bytes()).collect(),
         }
     }
 }
@@ -294,10 +247,8 @@ fn mtp_fixture(seed: u64, n_expert: usize) -> Vec<u8> {
     let mut rng = SplitMix(seed);
     let mut layout = mtp_leading_layout(n_expert);
     layout.extend(mtp_trailing_layout());
-    let tensors: Vec<(&str, Vec<u64>, u32, Vec<u8>)> = layout
-        .into_iter()
-        .map(|(name, dims, kind, fill)| (name, dims, kind, fill.draw(&mut rng)))
-        .collect();
+    let tensors: Vec<(&str, Vec<u64>, u32, Vec<u8>)> =
+        layout.into_iter().map(|(name, dims, kind, fill)| (name, dims, kind, fill.draw(&mut rng))).collect();
     let mut head = mtp_header(&tensors);
     for (_, _, _, data) in &tensors {
         head.extend_from_slice(data);
@@ -315,25 +266,13 @@ fn mtp_runtime_files_match_the_oracle() {
     let gguf = root.join("mtp.gguf");
     fs::write(&gguf, mtp_fixture(spec["seed"].as_u64().unwrap(), n_expert)).unwrap();
     let out = root.join("rt");
-    let geometry = mtp_rt::Geometry {
-        n_expert,
-        ..Default::default()
-    };
+    let geometry = mtp_rt::Geometry { n_expert, ..Default::default() };
     mtp_rt::run(&gguf, &out, &geometry).unwrap();
     let sha = |name: &str| hex(&Sha256::digest(fs::read(out.join(name)).unwrap()));
-    assert_eq!(
-        sha("experts.bin"),
-        spec["experts_bin_sha256"].as_str().unwrap()
-    );
+    assert_eq!(sha("experts.bin"), spec["experts_bin_sha256"].as_str().unwrap());
     assert_eq!(sha("dense.bin"), spec["dense_bin_sha256"].as_str().unwrap());
-    assert_eq!(
-        fs::read_to_string(out.join("dense.txt")).unwrap(),
-        spec["dense_txt"].as_str().unwrap()
-    );
-    assert_eq!(
-        fs::metadata(out.join("experts.bin")).unwrap().len() as usize,
-        n_expert * geometry.blob()
-    );
+    assert_eq!(fs::read_to_string(out.join("dense.txt")).unwrap(), spec["dense_txt"].as_str().unwrap());
+    assert_eq!(fs::metadata(out.join("experts.bin")).unwrap().len() as usize, n_expert * geometry.blob());
     let _ = fs::remove_dir_all(root);
 }
 

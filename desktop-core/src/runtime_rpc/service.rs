@@ -4,35 +4,20 @@ use super::{Request, Response, RuntimeServer, Status, WireStream, proto};
 
 #[tonic::async_trait]
 impl proto::runtime_server::Runtime for RuntimeServer {
-    async fn handshake(
-        &self,
-        request: Request<proto::Hello>,
-    ) -> Result<Response<proto::Snapshot>, Status> {
+    async fn handshake(&self, request: Request<proto::Hello>) -> Result<Response<proto::Snapshot>, Status> {
         self.handle_handshake(request).await
     }
-    async fn snapshot(
-        &self,
-        request: Request<proto::Empty>,
-    ) -> Result<Response<proto::Snapshot>, Status> {
+    async fn snapshot(&self, request: Request<proto::Empty>) -> Result<Response<proto::Snapshot>, Status> {
         self.handle_snapshot(request).await
     }
     type WatchStream = WireStream<proto::Snapshot>;
-    async fn watch(
-        &self,
-        request: Request<proto::Cursor>,
-    ) -> Result<Response<Self::WatchStream>, Status> {
+    async fn watch(&self, request: Request<proto::Cursor>) -> Result<Response<Self::WatchStream>, Status> {
         self.handle_watch(request).await
     }
-    async fn load(
-        &self,
-        request: Request<proto::LoadRequest>,
-    ) -> Result<Response<proto::OperationResult>, Status> {
+    async fn load(&self, request: Request<proto::LoadRequest>) -> Result<Response<proto::OperationResult>, Status> {
         self.handle_load(request).await
     }
-    async fn unload(
-        &self,
-        request: Request<proto::UnloadRequest>,
-    ) -> Result<Response<proto::OperationResult>, Status> {
+    async fn unload(&self, request: Request<proto::UnloadRequest>) -> Result<Response<proto::OperationResult>, Status> {
         self.handle_unload(request).await
     }
     async fn operation(
@@ -54,10 +39,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
     ) -> Result<Response<proto::ReconfigureReply>, Status> {
         self.handle_reconfigure(request).await
     }
-    async fn cancel(
-        &self,
-        request: Request<proto::CancelRequest>,
-    ) -> Result<Response<proto::CancelAck>, Status> {
+    async fn cancel(&self, request: Request<proto::CancelRequest>) -> Result<Response<proto::CancelAck>, Status> {
         self.handle_cancel(request).await
     }
 }

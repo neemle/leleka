@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared gates of the laptop GPU runs (source it; inside WSL2): the fairness flag, the build and memory gates, the lock, the preflight and the
-# guard. The protocol is the owner's safety protocol of 2026-11-13 (docs/laptop-profile.md "Update 2026-11-13"); lap_stretch.sh carries an older
+# guard. The protocol is the owner's safety protocol of 2026-11-13; lap_stretch.sh carries an older
 # copy of the same logic and is to be reduced to a user of this file once no stretch is waiting on it.
 #
 #   lap_want_gpu LABEL           create the flag C:\...\.git\laptop-gpu-wanted.flag (only at a moment the stretch can start at once; lap_done and the lock remove it)

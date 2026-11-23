@@ -30,21 +30,12 @@ fn fetch_client() -> Result<reqwest::Client, VisionError> {
 
 pub(super) async fn fetch(url: &str) -> Result<Vec<u8>, VisionError> {
     let client = fetch_client()?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| fail(&e))?
-        .error_for_status()
-        .map_err(|e| fail(&e))?;
+    let mut response = client.get(url).send().await.map_err(|e| fail(&e))?.error_for_status().map_err(|e| fail(&e))?;
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| fail(&e))? {
         data.extend_from_slice(&chunk);
         if data.len() > MAX_IMAGE_BYTES {
-            return Err(VisionError::Invalid(format!(
-                "the image is larger than {} MiB",
-                MAX_IMAGE_BYTES >> 20
-            )));
+            return Err(VisionError::Invalid(format!("the image is larger than {} MiB", MAX_IMAGE_BYTES >> 20)));
         }
     }
     Ok(data)

@@ -22,56 +22,16 @@ const REQUIRED: &[(&str, &str, u64, u64)] = &[
     ("mlp.shared_expert.gate_proj.weight", "q8_0", 640, 2560),
     ("mlp.shared_expert.up_proj.weight", "q8_0", 640, 2560),
     ("mlp.shared_expert.down_proj.weight", "q8_0", 2560, 640),
-    (
-        "attn_hyper_connection.block_inject_weight.weight",
-        "bf16",
-        4,
-        10240,
-    ),
-    (
-        "attn_hyper_connection.input_mix_weight_down.weight",
-        "bf16",
-        320,
-        10240,
-    ),
-    (
-        "attn_hyper_connection.input_mix_weight_up.weight",
-        "bf16",
-        10240,
-        320,
-    ),
-    (
-        "hyper_connection_mixer.input_mix_weight_down.weight",
-        "bf16",
-        320,
-        10240,
-    ),
-    (
-        "hyper_connection_mixer.input_mix_weight_up.weight",
-        "bf16",
-        10240,
-        320,
-    ),
+    ("attn_hyper_connection.block_inject_weight.weight", "bf16", 4, 10240),
+    ("attn_hyper_connection.input_mix_weight_down.weight", "bf16", 320, 10240),
+    ("attn_hyper_connection.input_mix_weight_up.weight", "bf16", 10240, 320),
+    ("hyper_connection_mixer.input_mix_weight_down.weight", "bf16", 320, 10240),
+    ("hyper_connection_mixer.input_mix_weight_up.weight", "bf16", 10240, 320),
     ("mlp.gate.weight", "bf16", 512, 2560),
     ("mlp.shared_expert_gate.weight", "bf16", 1, 2560),
-    (
-        "mlp_hyper_connection.block_inject_weight.weight",
-        "bf16",
-        4,
-        10240,
-    ),
-    (
-        "mlp_hyper_connection.input_mix_weight_down.weight",
-        "bf16",
-        320,
-        10240,
-    ),
-    (
-        "mlp_hyper_connection.input_mix_weight_up.weight",
-        "bf16",
-        10240,
-        320,
-    ),
+    ("mlp_hyper_connection.block_inject_weight.weight", "bf16", 4, 10240),
+    ("mlp_hyper_connection.input_mix_weight_down.weight", "bf16", 320, 10240),
+    ("mlp_hyper_connection.input_mix_weight_up.weight", "bf16", 10240, 320),
     ("attn_hyper_connection.hc_norm.weight", "f32", 1, 10240),
     ("hyper_connection_mixer.hc_norm.weight", "f32", 1, 10240),
     ("mlp_hyper_connection.hc_norm.weight", "f32", 1, 10240),
@@ -94,17 +54,10 @@ fn regular(path: &Path) -> Result<File, &'static str> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let file = options
-        .open(path)
-        .map_err(|_| "cannot open MTP runtime file")?;
-    let meta = file
-        .metadata()
-        .map_err(|_| "cannot inspect MTP runtime file")?;
+    let file = options.open(path).map_err(|_| "cannot open MTP runtime file")?;
+    let meta = file.metadata().map_err(|_| "cannot inspect MTP runtime file")?;
     if !meta.is_file()
-        || fs::symlink_metadata(path)
-            .map_err(|_| "cannot inspect MTP file path")?
-            .file_type()
-            .is_symlink()
+        || fs::symlink_metadata(path).map_err(|_| "cannot inspect MTP file path")?.file_type().is_symlink()
     {
         return Err("MTP runtime files must be regular files, not symlinks");
     }
@@ -114,19 +67,11 @@ fn regular(path: &Path) -> Result<File, &'static str> {
 /// The text of `dense.txt`, which must be a regular UTF-8 file of at most `INDEX_LIMIT` bytes.
 fn read_index(directory: &Path) -> Result<String, &'static str> {
     let index = regular(&directory.join("dense.txt"))?;
-    if index
-        .metadata()
-        .map_err(|_| "cannot inspect MTP index")?
-        .len()
-        > INDEX_LIMIT
-    {
+    if index.metadata().map_err(|_| "cannot inspect MTP index")?.len() > INDEX_LIMIT {
         return Err("MTP index exceeds 64 KiB limit");
     }
     let mut text = String::new();
-    index
-        .take(INDEX_LIMIT + 1)
-        .read_to_string(&mut text)
-        .map_err(|_| "cannot read UTF-8 MTP index")?;
+    index.take(INDEX_LIMIT + 1).read_to_string(&mut text).map_err(|_| "cannot read UTF-8 MTP index")?;
     if text.len() as u64 > INDEX_LIMIT {
         return Err("MTP index exceeds 64 KiB limit");
     }
@@ -139,14 +84,8 @@ pub fn check(directory: &Path) -> Result<(), &'static str> {
         return Err("MTP pack must be a directory, not a symlink");
     }
     let text = read_index(directory)?;
-    let dense = regular(&directory.join("dense.bin"))?
-        .metadata()
-        .map_err(|_| "cannot inspect MTP dense file")?
-        .len();
-    let experts = regular(&directory.join("experts.bin"))?
-        .metadata()
-        .map_err(|_| "cannot inspect MTP experts")?
-        .len();
+    let dense = regular(&directory.join("dense.bin"))?.metadata().map_err(|_| "cannot inspect MTP dense file")?.len();
+    let experts = regular(&directory.join("experts.bin"))?.metadata().map_err(|_| "cannot inspect MTP experts")?.len();
     if experts != EXPERT_BYTES {
         return Err("MTP Q2 experts size does not match the 512-expert runtime profile");
     }
@@ -179,9 +118,7 @@ fn check_row_head(fields: &[&str], tensors: &Shapes) -> Result<(), &'static str>
     }
     let name = fields[0];
     if name.len() > 180
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b))
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b))
         || tensors.contains_key(name)
     {
         return Err("invalid or duplicate MTP tensor name");
@@ -195,9 +132,7 @@ fn parse_row(fields: &[&str], dense_bytes: u64) -> Result<(u64, u64, (u64, u64))
     if row_size(fields[1], rows, cols)?.checked_mul(rows) != Some(bytes) {
         return Err("MTP tensor byte count mismatch");
     }
-    let end = offset
-        .checked_add(bytes)
-        .ok_or("MTP tensor range overflow")?;
+    let end = offset.checked_add(bytes).ok_or("MTP tensor range overflow")?;
     if end > dense_bytes {
         return Err("MTP dense tensor extends beyond file");
     }
@@ -212,12 +147,7 @@ fn row_numbers(fields: &[&str]) -> Result<(u64, u64, u64, u64), &'static str> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| "invalid MTP tensor dimensions or offsets")?;
     let (rows, cols, offset, bytes) = (numbers[0], numbers[1], numbers[2], numbers[3]);
-    if rows == 0
-        || cols == 0
-        || rows > i32::MAX as u64
-        || cols > i32::MAX as u64
-        || offset % 256 != 0
-    {
+    if rows == 0 || cols == 0 || rows > i32::MAX as u64 || cols > i32::MAX as u64 || offset % 256 != 0 {
         return Err("invalid MTP tensor dimensions or alignment");
     }
     Ok((rows, cols, offset, bytes))
@@ -242,10 +172,7 @@ fn check_shapes(tensors: &Shapes) -> Result<(), &'static str> {
         }
     }
     for &(name, kind, rows, cols) in OPTIONAL {
-        if tensors
-            .get(name)
-            .is_some_and(|shape| *shape != (kind, rows, cols))
-        {
+        if tensors.get(name).is_some_and(|shape| *shape != (kind, rows, cols)) {
             return Err("MTP optional tensor dtype or geometry does not match the current runtime");
         }
     }
@@ -309,10 +236,7 @@ mod tests {
         let (text, bytes) = fixture();
         for (name, _, _, _) in REQUIRED.iter().chain(OPTIONAL) {
             let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-            let line = lines
-                .iter_mut()
-                .find(|line| line.starts_with(&format!("{name} ")))
-                .unwrap();
+            let line = lines.iter_mut().find(|line| line.starts_with(&format!("{name} "))).unwrap();
             let mut fields: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
             let rows: u64 = fields[2].parse().unwrap();
             let cols: u64 = fields[3].parse().unwrap();
@@ -323,12 +247,7 @@ mod tests {
                 fields[5] = (fields[5].parse::<u64>().unwrap() / 2).to_string();
             }
             *line = fields.join(" ");
-            assert!(
-                validate_index(&lines.join("\n"), bytes)
-                    .unwrap_err()
-                    .contains("geometry"),
-                "{name}"
-            );
+            assert!(validate_index(&lines.join("\n"), bytes).unwrap_err().contains("geometry"), "{name}");
         }
     }
     /// Create `name` in `dir` as a sparse file of `len` bytes.
@@ -353,8 +272,7 @@ mod tests {
         #[cfg(unix)]
         {
             fs::remove_file(dir.join("dense.txt")).unwrap();
-            let path = std::ffi::CString::new(dir.join("dense.txt").as_os_str().as_encoded_bytes())
-                .unwrap();
+            let path = std::ffi::CString::new(dir.join("dense.txt").as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
             assert!(check(dir).is_err()); // Must return without waiting for a FIFO writer.
         }

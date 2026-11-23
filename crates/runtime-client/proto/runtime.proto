@@ -57,9 +57,9 @@ message Snapshot {
   bool transport_ready = 6; bool model_ready = 7;
   LoadedModel loaded = 8; Capabilities capabilities = 9;
   string active_request_id = 10;
-  // JSON pool summary of the runtime's cross-session prefix cache (docs/prefix-cache.md), empty when it has none.
+  // JSON pool summary of the runtime's cross-session prefix cache, empty when it has none.
   string prefix_cache_json = 11;
-  // JSON report of the runtime's memory governor (docs/memory-safety.md): pressure level, Retry-After, plan, inventory, counters. Empty when it has none.
+  // JSON report of the runtime's memory governor: pressure level, Retry-After, plan, inventory, counters. Empty when it has none.
   string memory_json = 12;
   // JSON telemetry of the runtime for the operator (leleka-memory telemetry): GPU load and VRAM, host RAM, CPU cores in use, prefill and decode tokens/s, prefix-cache hits, context in use. Empty when it has none.
   string telemetry_json = 13;

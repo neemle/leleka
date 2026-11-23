@@ -1,5 +1,5 @@
 //! `LELEKA_DRAFT_CHECK_MERGE` (off by default): the adjacent finite and Q8_1 scale guards of a draft step program are
-//! launched as one `mtp_original_check_batch` (docs/experiments/step-ledger.md, row O8). The grouping and the
+//! launched as one `mtp_original_check_batch`. The grouping and the
 //! descriptor are the pure `leleka_cuda_model::draft_check_batch`; this module classifies the commands of the two
 //! command lists (the scalar prefix and the tail), builds the batched commands, owns the batch module and launches it.
 //!

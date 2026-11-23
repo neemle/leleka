@@ -1,5 +1,5 @@
 //! Pure host-side half of the EXPERIMENTAL prompt copy-ring prefetch (`LELEKA_PREFILL_RING_PREFETCH`, off by
-//! default; docs/experiments/ring-prefetch.md).
+//! default).
 //!
 //! The per-layer copy ring of a prompt chunk below the expert stream's row minimum copies every routed expert the
 //! arena cache does not hold, but only after the layer's router ran. The PCIe link is idle during the layer's mixer

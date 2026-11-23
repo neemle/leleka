@@ -1,12 +1,11 @@
 //! The attach loop of the backend worker: wait for the engine to load the model, serve requests and control
 //! messages while it is there, and attach again when it is lost.
 
-use crate::{adapters::SystemClock, ports::Clock};
 use super::{
-    Arc, BackendWorkerConfig, Context, Control, Engine, GenerationCommand, LoadReply, RwLock, Served,
-    WorkerInbox, WorkerState, WorkerStatus, api, mpsc, on_engine, refresh_prefix_view, send_failure, serve_one, update,
-    watch,
+    Arc, BackendWorkerConfig, Context, Control, Engine, GenerationCommand, LoadReply, RwLock, Served, WorkerInbox,
+    WorkerState, WorkerStatus, api, mpsc, on_engine, refresh_prefix_view, send_failure, serve_one, update, watch,
 };
+use crate::{adapters::SystemClock, ports::Clock};
 
 /// How a stretch of serving ended.
 pub(super) enum Flow {
@@ -78,11 +77,7 @@ impl AttachLoop {
 
     pub(super) async fn run(&mut self) {
         loop {
-            let state = if self.attached_before {
-                WorkerState::Restarting
-            } else {
-                WorkerState::Starting
-            };
+            let state = if self.attached_before { WorkerState::Restarting } else { WorkerState::Starting };
             update(&self.status, state, None).await;
             // Fail what queued up while the engine was away; nothing is replayed.
             while let Ok(command) = self.requests.try_recv() {
@@ -114,26 +109,14 @@ impl AttachLoop {
         let model = self.config.model.clone();
         let runtime = self.config.runtime.clone();
         match on_engine(&self.engine, move |backend| backend.load(model, runtime)).await {
-            Ok(Ok(loaded))
-                if loaded
-                    .validate_for_load(&self.config.model, &self.config.runtime)
-                    .is_ok() =>
-            {
+            Ok(Ok(loaded)) if loaded.validate_for_load(&self.config.model, &self.config.runtime).is_ok() => {
                 return Some(loaded);
             }
             Ok(Ok(_)) => {
                 crate::elog!("the engine returned a load result that does not match the request")
             }
-            Ok(Err(error)) => leleka_obs::info(
-                "api",
-                "engine_wait",
-                &[("reason", error.to_string().as_str().into())],
-            ),
-            Err(error) => leleka_obs::info(
-                "api",
-                "engine_wait",
-                &[("reason", error.to_string().as_str().into())],
-            ),
+            Ok(Err(error)) => leleka_obs::info("api", "engine_wait", &[("reason", error.to_string().as_str().into())]),
+            Err(error) => leleka_obs::info("api", "engine_wait", &[("reason", error.to_string().as_str().into())]),
         }
         None
     }
@@ -161,10 +144,9 @@ impl AttachLoop {
     fn on_control_detached(&mut self, message: Option<Control>) {
         match message {
             Some(Control::Load { reply }) => self.waiting.push(reply),
-            Some(Control::Reconfigure { reply, .. }) => crate::worker::reconfigure_unavailable(
-                reply,
-                "the worker is not attached to the engine",
-            ),
+            Some(Control::Reconfigure { reply, .. }) => {
+                crate::worker::reconfigure_unavailable(reply, "the worker is not attached to the engine")
+            }
             Some(Control::Unload { reply, .. }) => {
                 let _ = reply.send(leleka_serving_policy::idle::Outcome::NotLoaded);
             }
@@ -192,12 +174,7 @@ impl AttachLoop {
 
     /// The status of a worker whose engine holds the model.
     async fn publish_ready_status(&self) {
-        update(
-            &self.status,
-            WorkerState::Ready,
-            Some(self.config.max_context),
-        )
-        .await;
+        update(&self.status, WorkerState::Ready, Some(self.config.max_context)).await;
         self.status.write().await.output_cap = Some(self.config.max_output_tokens);
         self.status.write().await.text_level_engine = true;
         self.status.write().await.last_activity = Some(SystemClock.now());
@@ -250,10 +227,7 @@ impl AttachLoop {
     /// Ask the engine whether the configured model is still loaded.
     async fn engine_reports_model(&self) -> bool {
         let wanted = self.config.model.clone();
-        let present = on_engine(&self.engine, move |backend| {
-            backend.capabilities().supports(&wanted)
-        })
-        .await;
+        let present = on_engine(&self.engine, move |backend| backend.capabilities().supports(&wanted)).await;
         present == Ok(true)
     }
 
@@ -273,9 +247,7 @@ impl AttachLoop {
             Some(Control::Load { reply }) => {
                 let _ = reply.send(Ok(()));
             }
-            Some(Control::Reconfigure { settings, reply }) => {
-                self.reconfigure(settings, reply).await
-            }
+            Some(Control::Reconfigure { settings, reply }) => self.reconfigure(settings, reply).await,
             Some(Control::Unload { reply, .. }) => {
                 // The runtime's lifecycle belongs to its operator (leleka-cli), not to HTTP.
                 let _ = reply.send(leleka_serving_policy::idle::Outcome::Unsupported);
@@ -284,28 +256,19 @@ impl AttachLoop {
         }
     }
 
-    async fn reconfigure(
-        &self,
-        settings: String,
-        reply: tokio::sync::oneshot::Sender<Result<String, (u16, String)>>,
-    ) {
+    async fn reconfigure(&self, settings: String, reply: tokio::sync::oneshot::Sender<Result<String, (u16, String)>>) {
         // Requests that arrive meanwhile wait in the queue: the engine reopens its serve stack in tens of seconds.
-        let answer =
-            match on_engine(&self.engine, move |backend| backend.reconfigure(&settings)).await {
-                Ok(Ok(effective)) => Ok(effective),
-                Ok(Err(error)) => Err((error_status(error.code), error.message)),
-                Err(message) => Err((500, message)),
-            };
+        let answer = match on_engine(&self.engine, move |backend| backend.reconfigure(&settings)).await {
+            Ok(Ok(effective)) => Ok(effective),
+            Ok(Err(error)) => Err((error_status(error.code), error.message)),
+            Err(message) => Err((500, message)),
+        };
         let _ = reply.send(answer);
         refresh_prefix_view(&self.engine, &self.config).await;
     }
 
     /// One queued request; `Some` ends the serving stretch.
-    async fn on_request(
-        &mut self,
-        command: Option<GenerationCommand>,
-        loaded: &api::LoadedModel,
-    ) -> Option<Flow> {
+    async fn on_request(&mut self, command: Option<GenerationCommand>, loaded: &api::LoadedModel) -> Option<Flow> {
         let Some(mut command) = command else {
             self.requests_closed = true;
             return None;
@@ -317,18 +280,10 @@ impl AttachLoop {
     }
 
     /// Serve a request nobody has abandoned and decide how the serving stretch goes on.
-    async fn serve_claimed(
-        &mut self,
-        mut command: GenerationCommand,
-        loaded: &api::LoadedModel,
-    ) -> Option<Flow> {
+    async fn serve_claimed(&mut self, mut command: GenerationCommand, loaded: &api::LoadedModel) -> Option<Flow> {
         self.status.write().await.last_activity = Some(command.request.obs.now());
         let _activity = command.activity.take();
-        let ctx = Context {
-            engine: &self.engine,
-            config: &self.config,
-            status: &self.status,
-        };
+        let ctx = Context { engine: &self.engine, config: &self.config, status: &self.status };
         let served = serve_one(ctx, &mut self.shutdown, &mut command, loaded).await;
         self.after_request(served, &command).await
     }

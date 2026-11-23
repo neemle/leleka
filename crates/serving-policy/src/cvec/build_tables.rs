@@ -36,25 +36,15 @@ pub fn build_tables(
 /// The first and last layer to steer.
 fn layer_bounds(options: &Options, layers: i64) -> (i32, i32) {
     let first = if options.first <= 0 { 1 } else { options.first };
-    let last = if options.last <= 0 || i64::from(options.last) >= layers {
-        (layers - 1) as i32
-    } else {
-        options.last
-    };
+    let last = if options.last <= 0 || i64::from(options.last) >= layers { (layers - 1) as i32 } else { options.last };
     (first, last)
 }
 
 /// The `single:L` layer (`-1` = per layer); it must have a direction.
 fn single_layer(options: &Options, layers: i64, have: &[bool]) -> Result<i32, String> {
-    let single = if options.mode == Mode::Project {
-        options.single
-    } else {
-        -1
-    };
+    let single = if options.mode == Mode::Project { options.single } else { -1 };
     if single >= 0 && (i64::from(single) >= layers || !have[single as usize]) {
-        return Err(format!(
-            "--cvec-dir single:{single}: the vector has no direction for that layer"
-        ));
+        return Err(format!("--cvec-dir single:{single}: the vector has no direction for that layer"));
     }
     Ok(single)
 }
@@ -69,26 +59,18 @@ struct Sums {
 
 impl Sums {
     fn new(n_layers: usize, n_embd: usize) -> Self {
-        Self {
-            data: vec![0.0f32; n_layers * n_embd],
-            have: vec![false; n_layers],
-            warnings: Vec::new(),
-            n_embd,
-        }
+        Self { data: vec![0.0f32; n_layers * n_embd], have: vec![false; n_layers], warnings: Vec::new(), n_embd }
     }
 
     /// Adds one vector file, scaled; marks the layers it has a direction for.
     fn add_file(&mut self, label: &str, file: &VectorFile, scale: f32) -> Result<(), String> {
         if file.architecture.as_deref() != Some("controlvector") {
-            return Err(format!(
-                "{label}: not a control vector GGUF (general.architecture is not 'controlvector')"
-            ));
+            return Err(format!("{label}: not a control vector GGUF (general.architecture is not 'controlvector')"));
         }
         if let Some(hint) = file.model_hint.as_deref()
             && hint != "qwen4exp"
         {
-            self.warnings
-                .push(format!("{label} was made for '{hint}', not qwen4exp"));
+            self.warnings.push(format!("{label} was made for '{hint}', not qwen4exp"));
         }
         let mut found = 0;
         for tensor in &file.tensors {
@@ -148,12 +130,7 @@ struct Steering {
 
 impl Steering {
     fn new(n_layers: usize, n_embd: usize) -> Self {
-        Self {
-            dir: vec![0.0f32; n_layers * n_embd],
-            s: vec![0.0f32; n_layers],
-            steered: 0,
-            n_embd,
-        }
+        Self { dir: vec![0.0f32; n_layers * n_embd], s: vec![0.0f32; n_layers], steered: 0, n_embd }
     }
 
     fn steer(&mut self, target: usize, d: &[f32], mode: Mode) {
@@ -182,11 +159,7 @@ fn tables_summary(mode: Mode, first: i32, last: i32, single: i32) -> String {
     format!(
         "{}:{first}-{last}{}",
         if mode == Mode::Project { "project" } else { "add" },
-        if single >= 0 {
-            format!(":single{single}")
-        } else {
-            String::new()
-        }
+        if single >= 0 { format!(":single{single}") } else { String::new() }
     )
 }
 

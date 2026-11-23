@@ -25,7 +25,7 @@ New-Item -ItemType Directory -Force (Join-Path $stage 'bin') | Out-Null
 Copy-Item (Join-Path $dist 'windows\*.exe') (Join-Path $stage 'bin')
 Copy-Item (Join-Path $PSScriptRoot 'Start-Leleka.ps1') $stage
 @"
-Leleka gpt-oss runtime for Windows x64 (experimental build, see docs/windows-runtime.md in the repository)
+Leleka gpt-oss runtime for Windows x64 (experimental build, see spec node windows-runtime.md in the repository)
 
   powershell -File Start-Leleka.ps1 -Model <path>\gpt-oss-20b-MXFP4.gguf
 

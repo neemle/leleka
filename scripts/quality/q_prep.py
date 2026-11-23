@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline data preparation for the quality gate (docs/quality-gate.md). Runs on the GPU server, writes only under OUT.
+"""Offline data preparation for the quality gate. Runs on the GPU server, writes only under OUT.
 
 usage: q_prep.py OUT [--orig-out FILE] [--requests FILE] [--port-log TAG=FILE[@ARM] ...] [--free-run TAG=RUNDIR ...]
 

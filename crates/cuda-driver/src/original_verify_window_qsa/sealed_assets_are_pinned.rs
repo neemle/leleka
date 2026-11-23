@@ -32,7 +32,7 @@ fn the_new_gate_asset_is_sealed_with_a_matching_source() {
     // the body is the Original `gate`: second half of each [head][2][head_dim] row
     assert!(source.contains("q_full[head * 2 * head_dim + head_dim + channel]"));
     assert!(source.contains("1.0f / (1.0f + expf(-raw))"));
-    assert!(include_str!("../../../../docs/cuda-seal-plan-additions-window.json").contains("--use_fast_math"));
+    assert!(include_str!("../../seal-plans/cuda-seal-plan-additions-window.json").contains("--use_fast_math"));
 }
 
 #[test]

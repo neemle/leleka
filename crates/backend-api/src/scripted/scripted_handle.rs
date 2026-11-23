@@ -34,11 +34,7 @@ impl Script {
     /// The deltas, then a failed terminal.
     pub fn failing_after(chunks: &[&str], code: ErrorCode, message: &str) -> Self {
         let mut steps: Vec<Step> = chunks.iter().map(|c| Step::Text((*c).to_owned())).collect();
-        steps.push(Step::Fail {
-            code,
-            message: message.to_owned(),
-            retryable: false,
-        });
+        steps.push(Step::Fail { code, message: message.to_owned(), retryable: false });
         Self { steps }
     }
 
@@ -69,12 +65,7 @@ impl ScriptedEngine {
             memory_report: Mutex::new(None),
             settings: Mutex::new(Vec::new()),
         });
-        (
-            Self {
-                shared: shared.clone(),
-            },
-            ScriptedHandle { shared },
-        )
+        (Self { shared: shared.clone() }, ScriptedHandle { shared })
     }
 
     /// A valid descriptor for tests that do not care which model they name.
@@ -96,10 +87,7 @@ impl ScriptedHandle {
 
     /// Every generation plays what `responder` returns for its request; the FIFO is used only
     /// while no responder is installed.
-    pub fn respond_with(
-        &self,
-        responder: impl FnMut(&GenerationRequest) -> Script + Send + 'static,
-    ) {
+    pub fn respond_with(&self, responder: impl FnMut(&GenerationRequest) -> Script + Send + 'static) {
         *self.shared.responder.lock().unwrap() = Some(Box::new(responder));
     }
 
@@ -153,11 +141,7 @@ impl ScriptedHandle {
 }
 
 pub(super) fn error(code: ErrorCode, message: &str, retryable: bool) -> BackendError {
-    BackendError {
-        code,
-        message: message.to_owned(),
-        retryable,
-    }
+    BackendError { code, message: message.to_owned(), retryable }
 }
 
 pub(super) fn handle_name(epoch: u64) -> String {

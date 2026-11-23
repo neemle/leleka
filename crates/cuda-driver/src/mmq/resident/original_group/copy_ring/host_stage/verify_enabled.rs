@@ -2,7 +2,8 @@
 //! experts, the LELEKA_STAGE_VERIFY switch and the optional Windows page-cache priority for the layers read first.
 
 use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
-// used only with some cargo features or targets of this crate
+#[cfg(windows)]
+use super::{LAYERS, LOW_PRIORITY};
 
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
 /// is released.

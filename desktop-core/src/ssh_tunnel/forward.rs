@@ -25,11 +25,7 @@ pub(super) async fn forward(
     let result = pump(&mut stream, input, output, cancel).await;
     let status = reap(&mut child).await;
     let _ = stream.shutdown().await;
-    if status.is_some_and(|s| !s.success()) {
-        Err(())
-    } else {
-        result
-    }
+    if status.is_some_and(|s| !s.success()) { Err(()) } else { result }
 }
 
 fn spawn(program: &str, args: &[String]) -> Result<(Child, ChildStdin, ChildStdout), ()> {

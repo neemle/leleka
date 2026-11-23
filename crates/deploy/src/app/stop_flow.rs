@@ -3,6 +3,8 @@
 #[cfg(windows)]
 use leleka_obs::time::{Clock as _, SystemClock};
 use super::{UnitScopeTag, UpOptions, installed_scope};
+#[cfg(windows)]
+use super::supervisor;
 
 pub(super) async fn down(opts: UpOptions) -> i32 {
     let paths = opts.dirs.paths();

@@ -10,10 +10,7 @@ fn unique_test_root(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "{prefix}-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     ))
 }
 
@@ -50,8 +47,7 @@ fn manager_status_is_limited_and_strict() {
     assert_eq!(value["active_state"], "active");
     assert_eq!(value["unit_file_state"], "disabled");
     assert_eq!(
-        parse_status("MainPID=0\nSubState=dead\nActiveState=inactive\nUnitFileState=enabled\n")
-            .unwrap()["main_pid"],
+        parse_status("MainPID=0\nSubState=dead\nActiveState=inactive\nUnitFileState=enabled\n").unwrap()["main_pid"],
         0
     );
     for bad in [
@@ -104,20 +100,11 @@ fn activation_link_conflicts_are_preserved() {
 
 #[tokio::test]
 async fn failed_and_timed_out_clients_are_reported_and_reaped() {
-    assert!(
-        bounded(
-            tokio::process::Command::new("false").kill_on_drop(true),
-            Duration::from_secs(1)
-        )
-        .await
-        .is_err()
-    );
+    assert!(bounded(tokio::process::Command::new("false").kill_on_drop(true), Duration::from_secs(1)).await.is_err());
     let mut command = tokio::process::Command::new("sleep");
     command.arg("30").kill_on_drop(true);
     let start = std::time::Instant::now();
-    let error = bounded(&mut command, Duration::from_millis(20))
-        .await
-        .unwrap_err();
+    let error = bounded(&mut command, Duration::from_millis(20)).await.unwrap_err();
     assert!(error.contains("killed and reaped"));
     assert!(start.elapsed() < Duration::from_secs(2));
 }

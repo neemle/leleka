@@ -1,4 +1,4 @@
-//! `LELEKA_SM120_HEAD_CHAIN_BATCH` (design note `docs/experiments/verify-tail-and-gaps.md`): the graph tail after the
+//! `LELEKA_SM120_HEAD_CHAIN_BATCH`: the graph tail after the
 //! last layer, for all window rows at once. The literal tail launches, per row `t`, the residual write of the last
 //! layer (`mtp_full_native_write`) and the five kernels of `lm_head_mix` (norm, down gemv, down-silu, up gemv,
 //! pre-final): `6 T` dependent launches, each a latency-bound kernel of a few microseconds. With the switch:

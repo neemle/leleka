@@ -164,7 +164,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         }
         Ok(ranges)
     }
-    /// `LELEKA_PREFILL_QSA_PREFETCH` (docs/upstream-port-plan.md, 256k prefill gap): the prior-KV prefix copy of a QSA
+    /// `LELEKA_PREFILL_QSA_PREFETCH` (256k prefill gap): the prior-KV prefix copy of a QSA
     /// layer starts on a side stream at the beginning of the layer, under its projections and indexer, instead of
     /// between the indexer and the attention. `1` on, `0` off; unset: `QSA_PREFETCH_DEFAULT`. A per-arm override wins.
     pub fn prefetch_enabled() -> bool {

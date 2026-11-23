@@ -36,7 +36,5 @@ async fn run_model_files(args: &[String]) -> Result<bool, BoxError> {
 
 /// The `model` commands on KAR files: inspect, verify and overlay.
 async fn run_kar(args: &[String]) -> Result<bool, BoxError> {
-    Ok(kar_inspect::run(args).await?
-        || kar_verify::run(args).await?
-        || kar_overlay::run(args).await?)
+    Ok(kar_inspect::run(args).await? || kar_verify::run(args).await? || kar_overlay::run(args).await?)
 }

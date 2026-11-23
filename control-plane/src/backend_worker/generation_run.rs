@@ -1,12 +1,12 @@
 //! The loop of one generation: what wakes the worker (the engine's events, the deadlines, the client going away,
 //! the shutdown) and what each wake-up does, ending with the terminal event for the HTTP layer.
 
-use crate::{adapters::SystemClock, ports::Clock};
 use super::{
     BackendWorkerConfig, Cancel, Conclusion, Duration, Engine, Event, GenerationCommand, Instant, RwLock,
     STOP_LITERALS, Served, WorkerStatus, api, conclude, deliver, fail_command, mpsc, text_tokens, trigger_cancel,
     watch,
 };
+use crate::{adapters::SystemClock, ports::Clock};
 
 type Item = Option<Result<api::GenerationEvent, api::StreamError>>;
 
@@ -143,10 +143,7 @@ impl<'a> Run<'a> {
             first_delta: None,
             delivered: 0,
             last_progress: SystemClock.now(),
-            deadline: ctx
-                .config
-                .generation_timeout
-                .map(|limit| request.started + limit),
+            deadline: ctx.config.generation_timeout.map(|limit| request.started + limit),
             drain_deadline: None,
         }
     }
@@ -282,9 +279,7 @@ impl<'a> Run<'a> {
     }
 
     async fn deliver_text(&mut self, emit: &str) -> Result<(), String> {
-        let ids = crate::stage_trace::time("delta_retokenize", || {
-            text_tokens(&self.ctx.config.tokenizer, emit)
-        })?;
+        let ids = crate::stage_trace::time("delta_retokenize", || text_tokens(&self.ctx.config.tokenizer, emit))?;
         for id in ids {
             self.delivered += 1;
             deliver(self.command, &mut self.buffered, Event::Token(id)).await;

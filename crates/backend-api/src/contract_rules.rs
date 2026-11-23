@@ -21,11 +21,7 @@ impl ModelDescriptor {
             ("architecture", self.architecture.as_str()),
             ("weight_format", self.weight_format.as_str()),
         ] {
-            if value.is_empty()
-                || value
-                    .chars()
-                    .any(|ch| ch.is_whitespace() || ch.is_control())
-            {
+            if value.is_empty() || value.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
                 return Err(ContractError::InvalidField(field));
             }
         }
@@ -61,9 +57,7 @@ impl fmt::Display for ContractError {
             Self::UnsupportedApiVersion(version) => {
                 write!(f, "backend API version {version} is unsupported")
             }
-            Self::GenerationAlreadyTerminal => {
-                f.write_str("generation already has a terminal event")
-            }
+            Self::GenerationAlreadyTerminal => f.write_str("generation already has a terminal event"),
             Self::GenerationBackpressure => f.write_str("generation event queue is full"),
             Self::GenerationClosed => f.write_str("generation event stream is closed"),
         }
@@ -90,11 +84,7 @@ impl GenerationSink {
                 receiver_closed: Arc::clone(&closed),
                 terminal_sent: Mutex::new(false),
             },
-            GenerationStream {
-                receiver,
-                receiver_closed: closed,
-                terminal_seen: false,
-            },
+            GenerationStream { receiver, receiver_closed: closed, terminal_seen: false },
         )
     }
 
@@ -112,11 +102,7 @@ impl GenerationSink {
                 receiver_closed: Arc::clone(&closed),
                 terminal_sent: Mutex::new(false),
             },
-            GenerationStream {
-                receiver,
-                receiver_closed: closed,
-                terminal_seen: false,
-            },
+            GenerationStream { receiver, receiver_closed: closed, terminal_seen: false },
         ))
     }
 
@@ -129,23 +115,16 @@ impl GenerationSink {
     /// has not been published and may be retried until capacity becomes available.
     pub fn try_emit(&self, event: GenerationEvent) -> Result<(), ContractError> {
         let is_terminal = matches!(event, GenerationEvent::Terminal(_));
-        let mut terminal_sent = self
-            .terminal_sent
-            .lock()
-            .map_err(|_| ContractError::GenerationClosed)?;
+        let mut terminal_sent = self.terminal_sent.lock().map_err(|_| ContractError::GenerationClosed)?;
         if *terminal_sent {
             return Err(ContractError::GenerationAlreadyTerminal);
         }
         match &self.sender {
-            EventSender::Unbounded(sender) => sender
-                .send(event)
-                .map_err(|_| ContractError::GenerationClosed)?,
-            EventSender::Bounded(sender) => {
-                sender.try_send(event).map_err(|error| match error {
-                    TrySendError::Full(_) => ContractError::GenerationBackpressure,
-                    TrySendError::Disconnected(_) => ContractError::GenerationClosed,
-                })?
-            }
+            EventSender::Unbounded(sender) => sender.send(event).map_err(|_| ContractError::GenerationClosed)?,
+            EventSender::Bounded(sender) => sender.try_send(event).map_err(|error| match error {
+                TrySendError::Full(_) => ContractError::GenerationBackpressure,
+                TrySendError::Disconnected(_) => ContractError::GenerationClosed,
+            })?,
         }
         if is_terminal {
             *terminal_sent = true;
@@ -171,23 +150,11 @@ impl GenerationSink {
     }
 
     pub fn complete(&self, reason: FinishReason, usage: Usage) -> Result<(), ContractError> {
-        self.emit(GenerationEvent::Terminal(GenerationTerminal::Completed {
-            reason,
-            usage,
-        }))
+        self.emit(GenerationEvent::Terminal(GenerationTerminal::Completed { reason, usage }))
     }
 
-    pub fn fail(
-        &self,
-        code: ErrorCode,
-        message: impl Into<String>,
-        retryable: bool,
-    ) -> Result<(), ContractError> {
-        self.emit(GenerationEvent::Terminal(GenerationTerminal::Failed {
-            code,
-            message: message.into(),
-            retryable,
-        }))
+    pub fn fail(&self, code: ErrorCode, message: impl Into<String>, retryable: bool) -> Result<(), ContractError> {
+        self.emit(GenerationEvent::Terminal(GenerationTerminal::Failed { code, message: message.into(), retryable }))
     }
 
     pub fn cancel(&self) -> Result<(), ContractError> {
@@ -221,9 +188,7 @@ impl GenerationStream {
 impl fmt::Display for StreamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MissingTerminal => {
-                f.write_str("generation stream closed without a terminal event")
-            }
+            Self::MissingTerminal => f.write_str("generation stream closed without a terminal event"),
         }
     }
 }

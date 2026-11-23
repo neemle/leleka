@@ -36,19 +36,12 @@ pub struct LiteralMarks {
 impl LiteralMarks {
     /// Marks for these literals. The order of the argument does not matter: the same set always gets the same marks.
     pub fn new<'a>(literals: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
-        let mut literals: Vec<String> = literals
-            .into_iter()
-            .filter(|literal| !literal.is_empty())
-            .map(str::to_owned)
-            .collect();
+        let mut literals: Vec<String> =
+            literals.into_iter().filter(|literal| !literal.is_empty()).map(str::to_owned).collect();
         literals.sort();
         literals.dedup();
         let count = literals.len();
-        if FIRST as usize + count > 0xFFFFD
-            || literals
-                .iter()
-                .any(|l| l.chars().any(|c| Self::owns_char(c, count)))
-        {
+        if FIRST as usize + count > 0xFFFFD || literals.iter().any(|l| l.chars().any(|c| Self::owns_char(c, count))) {
             return Err("special literals cannot be marked".to_owned());
         }
         let search = if literals.is_empty() {
@@ -67,10 +60,7 @@ impl LiteralMarks {
 
     /// No literals: `mark` only escapes, `unmark` only unescapes.
     pub fn none() -> Self {
-        Self {
-            literals: Vec::new(),
-            search: None,
-        }
+        Self { literals: Vec::new(), search: None }
     }
 
     /// The literals, in mark order: the `k`-th stands for the character `U+F0E01 + k`.
@@ -89,17 +79,13 @@ impl LiteralMarks {
 
     /// The literal a mark character stands for.
     fn literal_of(&self, c: char) -> Option<&str> {
-        (c as u32)
-            .checked_sub(FIRST)
-            .and_then(|index| self.literals.get(index as usize))
-            .map(String::as_str)
+        (c as u32).checked_sub(FIRST).and_then(|index| self.literals.get(index as usize)).map(String::as_str)
     }
 
     /// `text` with every special literal replaced by its mark, for a message's text before the template renders it.
     /// Borrowed when there is nothing to change.
     pub fn mark<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        let may_escape =
-            text.as_bytes().contains(&PLANE_15_LEAD) && text.chars().any(|c| self.owns(c));
+        let may_escape = text.as_bytes().contains(&PLANE_15_LEAD) && text.chars().any(|c| self.owns(c));
         let first = self.search.as_ref().and_then(|search| search.find(text));
         if first.is_none() && !may_escape {
             return Cow::Borrowed(text);
@@ -143,11 +129,7 @@ impl LiteralMarks {
                 out.push(c);
             }
         }
-        if changed {
-            Cow::Owned(out)
-        } else {
-            Cow::Borrowed(text)
-        }
+        if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
     }
 
     /// Resolve the character after an escape into `out`; whether it dropped the escape.
@@ -192,27 +174,13 @@ mod tests {
     use super::*;
 
     fn marks() -> LiteralMarks {
-        LiteralMarks::new([
-            "<think>",
-            "</think>",
-            "<|im_end|>",
-            "<|im_start|>",
-            "<tool_call>",
-        ])
-        .unwrap()
+        LiteralMarks::new(["<think>", "</think>", "<|im_end|>", "<|im_start|>", "<tool_call>"]).unwrap()
     }
 
     #[test]
     fn ordinary_text_is_borrowed_unchanged() {
         let marks = marks();
-        for text in [
-            "",
-            "hello",
-            "a < b > c",
-            "<|im_",
-            "think>",
-            "\u{F0001} plane 15 outside the range",
-        ] {
+        for text in ["", "hello", "a < b > c", "<|im_", "think>", "\u{F0001} plane 15 outside the range"] {
             assert!(matches!(marks.mark(text), Cow::Borrowed(_)), "{text:?}");
             assert_eq!(marks.unmark(text), text);
             assert!(!marks.has_marks(text));
@@ -249,13 +217,7 @@ mod tests {
     #[test]
     fn a_forged_mark_is_escaped_and_round_trips() {
         let marks = marks();
-        for forged in [
-            "\u{F0E01}",
-            "\u{F0E00}",
-            "\u{F0E00}\u{F0E01}x",
-            "\u{F0E05}",
-            "\u{F0E06}",
-        ] {
+        for forged in ["\u{F0E01}", "\u{F0E00}", "\u{F0E00}\u{F0E01}x", "\u{F0E05}", "\u{F0E06}"] {
             let marked = marks.mark(forged);
             assert_eq!(marks.unmark(&marked), forged, "{forged:?}");
         }

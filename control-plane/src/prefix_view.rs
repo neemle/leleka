@@ -1,5 +1,5 @@
 //! The engine's prefix-cache summary as this control plane last saw it, for a front router that places requests
-//! across many runtimes (`docs/prefix-cache.md`, "Pool protocol").
+//! across many runtimes.
 //!
 //! The engine publishes a JSON summary of the checkpoint heads its cache holds (block-hash-chain value and tokens
 //! covered, plus counters). The worker copies it here on its health tick and after every request; `GET /v1/status`
@@ -32,10 +32,7 @@ fn check_hashes(hashes: &[String]) -> Result<(), QueryError> {
     if hashes.len() > MAX_HASHES {
         return Err(QueryError::TooManyHashes);
     }
-    if hashes
-        .iter()
-        .any(|h| h.len() != 16 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
-    {
+    if hashes.iter().any(|h| h.len() != 16 || !h.bytes().all(|b| b.is_ascii_hexdigit())) {
         return Err(QueryError::BadHash);
     }
     Ok(())
@@ -45,30 +42,19 @@ fn check_hashes(hashes: &[String]) -> Result<(), QueryError> {
 fn heads_of(summary: &Value) -> HashMap<&str, u64> {
     summary["heads"]
         .as_array()
-        .map(|heads| {
-            heads
-                .iter()
-                .filter_map(|h| Some((h["h"].as_str()?, h["tokens"].as_u64()?)))
-                .collect()
-        })
+        .map(|heads| heads.iter().filter_map(|h| Some((h["h"].as_str()?, h["tokens"].as_u64()?))).collect())
         .unwrap_or_default()
 }
 
 /// The tokens cached for the longest prefix of the chain that the engine holds, 0 when none.
 fn longest_cached(hashes: &[String], heads: &HashMap<&str, u64>) -> u64 {
-    hashes
-        .iter()
-        .rev()
-        .find_map(|h| heads.get(h.to_ascii_lowercase().as_str()).copied())
-        .unwrap_or(0)
+    hashes.iter().rev().find_map(|h| heads.get(h.to_ascii_lowercase().as_str()).copied()).unwrap_or(0)
 }
 
 impl PrefixView {
     /// Replace the stored summary (`None`: the engine has no prefix cache, or is unreachable).
     pub fn set(&self, summary: Option<String>) {
-        let value = summary
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .filter(Value::is_object);
+        let value = summary.and_then(|text| serde_json::from_str::<Value>(&text).ok()).filter(Value::is_object);
         if let Ok(mut latest) = self.latest.write() {
             *latest = value.map(|value| (value, self.clock.now()));
         }
@@ -92,11 +78,7 @@ impl PrefixView {
     /// Tokens of the longest cached prefix of a prompt whose block chain values (hex, one per full block, in order)
     /// are `hashes`. `namespace`, when given, must equal the engine's or nothing matches (a different model, block
     /// size or chain version).
-    pub fn prefix_match(
-        &self,
-        namespace: Option<&str>,
-        hashes: &[String],
-    ) -> Result<Value, QueryError> {
+    pub fn prefix_match(&self, namespace: Option<&str>, hashes: &[String]) -> Result<Value, QueryError> {
         check_hashes(hashes)?;
         let Ok(latest) = self.latest.read() else {
             return Ok(json!({"available": false, "cached_tokens": 0}));
@@ -105,13 +87,8 @@ impl PrefixView {
             return Ok(json!({"available": false, "cached_tokens": 0}));
         };
         let engine_namespace = summary["namespace"].as_str().unwrap_or_default();
-        let compatible =
-            namespace.is_none_or(|wanted| wanted.eq_ignore_ascii_case(engine_namespace));
-        let cached = if compatible {
-            longest_cached(hashes, &heads_of(summary))
-        } else {
-            0
-        };
+        let compatible = namespace.is_none_or(|wanted| wanted.eq_ignore_ascii_case(engine_namespace));
+        let cached = if compatible { longest_cached(hashes, &heads_of(summary)) } else { 0 };
         Ok(json!({
             "available": true,
             "compatible": compatible,
@@ -148,28 +125,15 @@ mod tests {
     fn the_deepest_known_head_of_the_chain_wins() {
         let view = PrefixView::default();
         assert_eq!(view.status(), Value::Null);
-        assert_eq!(
-            view.prefix_match(None, &hashes(&["00000000000000a1"]))
-                .unwrap()["available"],
-            false
-        );
+        assert_eq!(view.prefix_match(None, &hashes(&["00000000000000a1"])).unwrap()["available"], false);
         view.set(Some(summary()));
         let status = view.status();
         assert_eq!(status["namespace"], "00000000000000ab");
         assert!(status["age_ms"].is_u64());
-        let chain = hashes(&[
-            "00000000000000a1",
-            "00000000000000ff",
-            "00000000000000a2",
-            "00000000000000ee",
-        ]);
+        let chain = hashes(&["00000000000000a1", "00000000000000ff", "00000000000000a2", "00000000000000ee"]);
         let reply = view.prefix_match(Some("00000000000000AB"), &chain).unwrap();
         assert_eq!(
-            (
-                reply["cached_tokens"].as_u64(),
-                reply["block_tokens"].as_u64(),
-                reply["compatible"].as_bool()
-            ),
+            (reply["cached_tokens"].as_u64(), reply["block_tokens"].as_u64(), reply["compatible"].as_bool()),
             (Some(12288), Some(2048), Some(true))
         );
         assert_shallow_prefix_is_cached(&view, &chain);
@@ -178,18 +142,11 @@ mod tests {
 
     /// A router that knows only the first blocks gets the shallow head; an unknown prefix matches nothing.
     fn assert_shallow_prefix_is_cached(view: &PrefixView, chain: &[String]) {
-        assert_eq!(
-            view.prefix_match(None, &chain[..2]).unwrap()["cached_tokens"],
-            4096
-        );
+        assert_eq!(view.prefix_match(None, &chain[..2]).unwrap()["cached_tokens"], 4096);
     }
 
     fn assert_unknown_prefix_is_not_cached(view: &PrefixView) {
-        assert_eq!(
-            view.prefix_match(None, &hashes(&["00000000000000ee"]))
-                .unwrap()["cached_tokens"],
-            0
-        );
+        assert_eq!(view.prefix_match(None, &hashes(&["00000000000000ee"])).unwrap()["cached_tokens"], 0);
         assert_eq!(view.prefix_match(None, &[]).unwrap()["cached_tokens"], 0);
     }
 
@@ -197,24 +154,10 @@ mod tests {
     fn another_namespace_matches_nothing_and_malformed_queries_are_refused() {
         let view = PrefixView::default();
         view.set(Some(summary()));
-        let reply = view
-            .prefix_match(Some("00000000000000cd"), &hashes(&["00000000000000a2"]))
-            .unwrap();
-        assert_eq!(
-            (
-                reply["compatible"].as_bool(),
-                reply["cached_tokens"].as_u64()
-            ),
-            (Some(false), Some(0))
-        );
-        assert_eq!(
-            view.prefix_match(None, &hashes(&["xyz"])),
-            Err(QueryError::BadHash)
-        );
-        assert_eq!(
-            view.prefix_match(None, &hashes(&["00000000000000gg"])),
-            Err(QueryError::BadHash)
-        );
+        let reply = view.prefix_match(Some("00000000000000cd"), &hashes(&["00000000000000a2"])).unwrap();
+        assert_eq!((reply["compatible"].as_bool(), reply["cached_tokens"].as_u64()), (Some(false), Some(0)));
+        assert_eq!(view.prefix_match(None, &hashes(&["xyz"])), Err(QueryError::BadHash));
+        assert_eq!(view.prefix_match(None, &hashes(&["00000000000000gg"])), Err(QueryError::BadHash));
         assert_eq!(
             view.prefix_match(None, &vec!["00000000000000a1".to_owned(); MAX_HASHES + 1]),
             Err(QueryError::TooManyHashes)

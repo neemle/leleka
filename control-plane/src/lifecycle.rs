@@ -21,11 +21,7 @@ use serde_json::json;
 pub const DEFAULT_MAX_IN_FLIGHT_REQUESTS: usize = 17;
 
 pub fn validate_capacity(value: usize) -> Result<(), &'static str> {
-    if (1..=256).contains(&value) {
-        Ok(())
-    } else {
-        Err("max_in_flight_requests must be between 1 and 256")
-    }
+    if (1..=256).contains(&value) { Ok(()) } else { Err("max_in_flight_requests must be between 1 and 256") }
 }
 
 #[derive(Clone)]
@@ -60,10 +56,7 @@ pub struct Guard {
 impl Lifecycle {
     pub fn new(max_in_flight_requests: usize) -> Result<Self, &'static str> {
         validate_capacity(max_in_flight_requests)?;
-        Ok(Self(Arc::new(Mutex::new(Snapshot {
-            max_in_flight_requests,
-            ..Snapshot::default()
-        }))))
+        Ok(Self(Arc::new(Mutex::new(Snapshot { max_in_flight_requests, ..Snapshot::default() }))))
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -107,20 +100,14 @@ impl Lifecycle {
             return Err(AdmissionError::Overloaded);
         }
         state.requests_in_flight += 1;
-        Ok(Guard {
-            lifecycle: self.clone(),
-            generation: false,
-        })
+        Ok(Guard { lifecycle: self.clone(), generation: false })
     }
 
     // Called only for requests that already passed admission. Drain must not
     // prevent those requests from entering the command queue later.
     pub fn generation(&self) -> Guard {
         self.0.lock().expect("admission mutex").generation_jobs += 1;
-        Guard {
-            lifecycle: self.clone(),
-            generation: true,
-        }
+        Guard { lifecycle: self.clone(), generation: true }
     }
 }
 
@@ -165,13 +152,7 @@ pub async fn admit(State(lifecycle): State<Lifecycle>, request: Request, next: N
     };
     let response = next.run(request).await;
     let (parts, body) = response.into_parts();
-    Response::from_parts(
-        parts,
-        Body::new(TrackedBody {
-            body,
-            guard: Some(guard),
-        }),
-    )
+    Response::from_parts(parts, Body::new(TrackedBody { body, guard: Some(guard) }))
 }
 
 struct TrackedBody {
@@ -183,10 +164,7 @@ impl HttpBody for TrackedBody {
     type Data = Bytes;
     type Error = axum::Error;
 
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
         let frame = Pin::new(&mut self.body).poll_frame(cx);
         if matches!(frame, Poll::Ready(None | Some(Err(_)))) {
             self.guard.take();
@@ -268,11 +246,7 @@ mod tests {
                     })
                 })
                 .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap())
-                .filter(|ok| *ok)
-                .count()
+            handles.into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count()
         })
     }
     impl futures_core::Stream for Frames {
@@ -297,19 +271,12 @@ mod tests {
     fn assert_admits_again_after_drain(lifecycle: &Lifecycle) {
         lifecycle.set_draining(false);
         let guard = lifecycle.admit().unwrap();
-        drop(TrackedBody {
-            body: Body::empty(),
-            guard: Some(guard),
-        });
+        drop(TrackedBody { body: Body::empty(), guard: Some(guard) });
         assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
     }
 
     /// The data frame and the trailers pass through; the request is released when the body ends.
-    async fn assert_frames_then_release(
-        lifecycle: &Lifecycle,
-        mut body: TrackedBody,
-        trailers: axum::http::HeaderMap,
-    ) {
+    async fn assert_frames_then_release(lifecycle: &Lifecycle, mut body: TrackedBody, trailers: axum::http::HeaderMap) {
         assert_eq!(
             body.frame().await.unwrap().unwrap().into_data().unwrap(),
             "data: terminal
@@ -317,15 +284,7 @@ mod tests {
 "
         );
         assert_eq!(lifecycle.snapshot().requests_in_flight, 1);
-        assert_eq!(
-            body.frame()
-                .await
-                .unwrap()
-                .unwrap()
-                .into_trailers()
-                .unwrap(),
-            trailers
-        );
+        assert_eq!(body.frame().await.unwrap().unwrap().into_trailers().unwrap(), trailers);
         assert!(body.frame().await.is_none());
         assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
     }
@@ -339,10 +298,7 @@ mod tests {
         // Already admitted work can enqueue after drain was requested.
         let command = lifecycle.generation();
         let (frames, trailers) = terminal_frame_and_trailers();
-        let body = TrackedBody {
-            body: Body::new(StreamBody::new(frames)),
-            guard: Some(request),
-        };
+        let body = TrackedBody { body: Body::new(StreamBody::new(frames)), guard: Some(request) };
         assert_frames_then_release(&lifecycle, body, trailers).await;
         assert_eq!(lifecycle.snapshot().generation_jobs, 1);
         drop(command);

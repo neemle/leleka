@@ -119,7 +119,7 @@ log=target/gpu-bringup/logs/build-\$(date -u +%Y%m%dT%H%M%SZ).log
 exec > >(tee -a "\$log") 2>&1
 echo "== host \$(hostname) user \$(id -un) \$(date -u +%FT%TZ)"
 [ -f "\$HOME/.cargo/env" ] && . "\$HOME/.cargo/env"
-command -v cargo >/dev/null || { echo "cargo not installed on the host: run scripts/install-pinned-rustup.sh (see docs/gpu-bringup.md step d)"; exit 3; }
+command -v cargo >/dev/null || { echo "cargo not installed on the host: run scripts/install-pinned-rustup.sh (see spec node gpu-bringup.md step d)"; exit 3; }
 command -v cc >/dev/null || { echo "no C compiler (cc): apt install build-essential"; exit 3; }
 echo "head: \$(cat .synced-from-head 2>/dev/null || echo unknown)"
 rustc --version; cargo --version; cc --version | head -1

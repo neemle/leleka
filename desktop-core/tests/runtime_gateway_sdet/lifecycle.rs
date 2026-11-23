@@ -23,10 +23,7 @@ async fn daemon_http_disconnect_cancels_one_runtime_generation() {
     }
     drop(body);
     while !f.facts[0].cancelled.load(Ordering::SeqCst) {
-        assert!(
-            tokio::time::Instant::now() < end,
-            "disconnect failed to cancel backend"
-        );
+        assert!(tokio::time::Instant::now() < end, "disconnect failed to cancel backend");
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     assert_eq!(f.facts[0].starts.load(Ordering::SeqCst), 1);
@@ -34,9 +31,7 @@ async fn daemon_http_disconnect_cancels_one_runtime_generation() {
 
 #[tokio::test]
 async fn completed_unload_duplicate_returns_retained_outcome_without_reexecution() {
-    if credential_child(
-        "lifecycle::completed_unload_duplicate_returns_retained_outcome_without_reexecution",
-    ) {
+    if credential_child("lifecycle::completed_unload_duplicate_returns_retained_outcome_without_reexecution") {
         return;
     }
     let f = Fixture::new(&[Behavior::Complete]).await;
@@ -51,10 +46,7 @@ async fn completed_unload_duplicate_returns_retained_outcome_without_reexecution
     assert_eq!(f.outcome(&command).await["state"], 2);
     assert_eq!(f.get("/v1/models", true).await.1["data"], json!([]));
     let (status, value) = f.post("/runtime/unload", command).await;
-    assert_eq!(
-        status, 200,
-        "completed operation UUID must retain its outcome after unload"
-    );
+    assert_eq!(status, 200, "completed operation UUID must retain its outcome after unload");
     assert_eq!(value["state"], 2);
     assert_eq!(f.facts[0].unloads.load(Ordering::SeqCst), 1);
 }

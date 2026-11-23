@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "leleka/docs/experiments/2026-10-28-s3-1-laptop-thresholds.schema.json",
+  "title": "Laptop GPU watchdog thresholds (STRA-256 S3.1)",
+  "description": "Schema of the thresholds file read by the native-Windows watchdog (STRA-291), validated by STRA-292 and filled with measured values by S3.7. Every numeric constraint is a FLOOR taken from scripts/laptop/monitor.sh (runtime) or scripts/laptop/lap_run.sh (preflight): a file may be stricter, never looser. Interpreted by scripts/laptop/win/thresholds/2026-10-28-s3-1-check_bootstrap.py (stdlib only). Extra keyword x-mustContain: the array must contain every listed value.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "thresholds_source", "power_limit_source", "unreadable", "sampling",
+    "idle_preflight", "under_load", "run", "cooldown", "retry", "halt", "resume", "lock",
+    "preconditions", "validity_band", "records"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "thresholds_source": {
+      "enum": ["BOOTSTRAP", "S3.7"],
+      "description": "BOOTSTRAP = the start-up instance of STRA-256 (cap 15 minutes per run, never countable); S3.7 = measured values."
+    },
+    "power_limit_source": {
+      "enum": ["enforced.power.limit"],
+      "default": "enforced.power.limit",
+      "description": "nvidia-smi field the power limit is read from. power.limit is N/A on the laptop GPU (commit 96484f0), so it is not an allowed value; the scripts monitor.sh and lap_run.sh read it and diverge here (page, section 'Divergence from the scripts')."
+    },
+    "unreadable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["preflight", "run"],
+      "description": "FAIL CLOSED: an N/A, empty or non-numeric reading of power_limit_source (or of any field a rule needs) refuses the run in preflight and aborts it during the run.",
+      "properties": {
+        "preflight": {"const": "REFUSE"},
+        "run": {"const": "ABORT"}
+      }
+    },
+    "sampling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interval_s", "nvidia_smi_timeout_s", "timeout_counts_as_missing_sample", "stall_check_off_sampler_thread", "confirm_samples"],
+      "properties": {
+        "interval_s": {"type": "integer", "minimum": 1, "maximum": 1, "description": "monitor.sh samples at 1 Hz (MON_INTERVAL default 1)."},
+        "nvidia_smi_timeout_s": {"type": "integer", "minimum": 1, "maximum": 5, "description": "Per-call nvidia-smi timeout; a timeout counts as a missing sample (fail closed)."},
+        "timeout_counts_as_missing_sample": {"const": true},
+        "stall_check_off_sampler_thread": {"const": true, "description": "The stall gap is checked by a thread other than the sampler, so a hung nvidia-smi cannot hide a stall."},
+        "confirm_samples": {"type": "integer", "minimum": 1, "default": 1, "description": "Consecutive samples a runtime condition must hold before the abort. 1 = monitor.sh's immediate trigger (default); S3.7 may raise it."}
+      }
+    },
+    "idle_preflight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit_min_w", "sw_power_cap_active_refuses", "sw_thermal_slowdown_active_refuses", "p5_refuses"],
+      "description": "Conditions checked at IDLE, before the run (lap_run.sh preflight). A violation REFUSES the run (exit 4 in the script).",
+      "properties": {
+        "limit_min_w": {"type": "number", "minimum": 100, "description": "Refuse unless enforced limit >= this (lap_run.sh: l+0 >= 100)."},
+        "sw_power_cap_active_refuses": {"const": true},
+        "sw_thermal_slowdown_active_refuses": {"const": true},
+        "p5_refuses": {"const": true, "description": "At idle a P5 state is a refusal."}
+      }
+    },
+    "under_load": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["power_limit_floor_w", "temperature_ceiling_c", "stall_gap_s", "oem_profile"],
+      "description": "Conditions checked WHILE the job runs (monitor.sh). A violation kills the job and writes the abort file.",
+      "properties": {
+        "power_limit_floor_w": {"type": "number", "minimum": 100, "description": "Abort when enforced limit < this (monitor.sh: l > 0 && l < 100). With N/A the script's test never fires; here an unreadable value aborts (unreadable.run)."},
+        "temperature_ceiling_c": {"type": "number", "maximum": 90, "exclusiveMinimum": 0, "description": "Abort when temperature > this (monitor.sh: -gt 90)."},
+        "stall_gap_s": {"type": "number", "maximum": 10, "exclusiveMinimum": 0, "description": "Abort and STALL when two consecutive samples are more than this far apart (monitor.sh: -gt 10)."},
+        "oem_profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pstate", "memory_clock_mhz_below", "throttle_reason_bits"],
+          "description": "Under load, P5 with a low memory clock and a SW power cap / SW thermal slowdown reason is the OEM profile signature.",
+          "properties": {
+            "pstate": {"const": "P5"},
+            "memory_clock_mhz_below": {"type": "integer", "minimum": 2000, "description": "monitor.sh: memory clock < 2000 MHz."},
+            "throttle_reason_bits": {
+              "type": "array",
+              "minItems": 2,
+              "items": {"type": "integer", "minimum": 1},
+              "x-mustContain": [4, 32],
+              "description": "clocks_throttle_reasons.active bits: 0x4 SW power cap, 0x20 SW thermal slowdown (mask 0x24)."
+            }
+          }
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeout_source"],
+      "properties": {
+        "timeout_source": {"const": "caller_parameter", "description": "lap_run.sh's RUN_TIMEOUT default 900 s would kill a ~1,300 s arm; the ported watchdog takes the timeout from its caller."},
+        "cap_minutes": {"type": "integer", "minimum": 1, "maximum": 15, "description": "Hard cap per run. Required for BOOTSTRAP (15)."}
+      }
+    },
+    "cooldown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["between_arms_s", "after_abort_s"],
+      "properties": {
+        "between_arms_s": {"type": "integer", "minimum": 120, "description": "lap_run.sh COOLDOWN default 120; SC3."},
+        "after_abort_s": {"type": "integer", "minimum": 600, "description": "SC3: 600 s after any abort."}
+      }
+    },
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_reruns_per_arm_slot", "consecutive_invalid_pairs_end_block"],
+      "properties": {
+        "max_reruns_per_arm_slot": {"type": "integer", "minimum": 0, "maximum": 1},
+        "consecutive_invalid_pairs_end_block": {"type": "integer", "minimum": 1, "maximum": 2}
+      }
+    },
+    "halt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on_events", "scope"],
+      "properties": {
+        "on_events": {"type": "array", "minItems": 3, "items": {"enum": ["BSOD", "UNEXPECTED_REBOOT", "STALL"]}, "x-mustContain": ["BSOD", "UNEXPECTED_REBOOT", "STALL"]},
+        "scope": {"const": "ALL_LAPTOP_GPU_WORK"}
+      }
+    },
+    "resume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requires_orchestrator_recorded_owner_inspection", "source", "interrupted_pair_invalid"],
+      "properties": {
+        "requires_orchestrator_recorded_owner_inspection": {"const": true},
+        "source": {"const": "pair_ledger"},
+        "interrupted_pair_invalid": {"const": true}
+      }
+    },
+    "lock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "path", "one_gpu_job_at_a_time"],
+      "properties": {
+        "method": {"enum": ["mkdir", "exclusive_create"], "description": "lap_run.sh: mkdir $HOME/LAPTOP_GPU.lock (atomic directory). The native-Windows port may use an exclusive create of the same name."},
+        "path": {"type": "string", "minLength": 1},
+        "one_gpu_job_at_a_time": {"const": true}
+      }
+    },
+    "preconditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on_unmet", "agent_may_change_settings"],
+      "properties": {
+        "on_unmet": {"const": "STOP_NO_CHANGE_RECORD_OWNER_PRECONDITION_NOT_MET"},
+        "agent_may_change_settings": {"const": false}
+      }
+    },
+    "validity_band": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit_floor_w", "arms_mean_limit_within_w", "spread_within_arm_w"],
+      "description": "E2 'stable limit' band (BA round 2 D7), applied to the sample series AFTER the run; it is validity, not safety.",
+      "properties": {
+        "limit_floor_w": {"type": "number", "minimum": 100},
+        "arms_mean_limit_within_w": {"type": "number", "exclusiveMinimum": 0, "maximum": 10},
+        "spread_within_arm_w": {"type": "number", "exclusiveMinimum": 0, "maximum": 20}
+      }
+    },
+    "records": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["must_carry", "countable_under_bootstrap"],
+      "properties": {
+        "must_carry": {"type": "array", "items": {"type": "string"}, "x-mustContain": ["thresholds_source", "thresholds_sha256"]},
+        "countable_under_bootstrap": {"const": false}
+      }
+    },
+    "basis": {
+      "type": "object",
+      "description": "Free text: where the numbers come from. Not interpreted."
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"thresholds_source": {"const": "BOOTSTRAP"}}, "required": ["thresholds_source"]},
+      "then": {
+        "properties": {
+          "run": {"required": ["cap_minutes"], "properties": {"cap_minutes": {"const": 15}}}
+        }
+      }
+    }
+  ]
+}

@@ -4,9 +4,10 @@
 use super::{
     Api, Begin, CStr, CopyBatch, CopyH2d, End, Error, EventCall, EventCreate, EventElapsed, EventRecord, GraphCall,
     GraphStream, Handle, Instantiate, LaunchHostFn, Library, Nodes, Result, StreamCall, StreamCreate, StreamPriority,
-    StreamWait, WriteValue, callback_warmup_enabled, check, noop_host_fn,
+    StreamWait, WriteValue, check,
 };
 #[cfg(target_os = "linux")]
+use super::{callback_warmup_enabled, noop_host_fn};
 
 fn symbol(l: &Library, n: &'static CStr) -> Result<Handle> {
     // SAFETY: live dlopen handle and a NUL-terminated static symbol name.

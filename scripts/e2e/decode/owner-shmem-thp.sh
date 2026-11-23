@@ -5,7 +5,7 @@
 # /sys/kernel/mm/transparent_hugepage/shmem_enabled is "never" (rnr5090 default): MADV_HUGEPAGE on shmem is ignored, MFD_HUGETLB needs reserved hugetlbfs pages
 # (vm.nr_hugepages=0). The serve path does NOT map that memfd during decode (the PLE rows are pread() copies through the kernel's own large-page direct map, and the
 # experts are read from the separate resident bank copy, which LELEKA_HUGEPAGES=on puts on huge pages from userspace), so this knob is not needed for the
-# decode path measured in docs/experiments/hugepages-5090.md. It only matters if a future path maps the memfd (e.g. a zero-copy KAR expert source).
+# decode path measured. It only matters if a future path maps the memfd (e.g. a zero-copy KAR expert source).
 #
 #   sudo bash owner-shmem-thp.sh show      # print the knobs (default action)
 #   sudo bash owner-shmem-thp.sh advise    # shmem_enabled=advise: shmem/memfd regions get THP where MADV_HUGEPAGE is asked (and on khugepaged collapse)

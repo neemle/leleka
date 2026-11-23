@@ -33,10 +33,7 @@ impl StreamEnv {
     /// No store, system clock.
     #[cfg(test)]
     pub(crate) fn none() -> Self {
-        Self {
-            store: None,
-            clock: crate::adapters::SystemClock::shared(),
-        }
+        Self { store: None, clock: crate::adapters::SystemClock::shared() }
     }
 
     /// Seconds since the epoch and the same moment with nanoseconds, the form response ids use.
@@ -68,10 +65,7 @@ pub(super) async fn send_stream_event(
     kind: &'static str,
     fields: Value,
 ) -> bool {
-    let mut value = fields
-        .as_object()
-        .cloned()
-        .expect("event fields are an object");
+    let mut value = fields.as_object().cloned().expect("event fields are an object");
     value.insert("type".to_owned(), json!(kind));
     value.insert("sequence_number".to_owned(), json!(*sequence));
     *sequence += 1;
@@ -80,21 +74,12 @@ pub(super) async fn send_stream_event(
 
 /// `resp_<nanoseconds>_<counter>`: the id a response gets when its stream starts.
 pub(super) fn response_id(now: std::time::Duration) -> String {
-    format!(
-        "resp_{:x}_{:x}",
-        now.as_nanos(),
-        NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
-    )
+    format!("resp_{:x}_{:x}", now.as_nanos(), NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed))
 }
 
 /// The usage of the in-progress envelope: nothing counted yet.
 pub(super) fn zero_usage() -> Usage {
-    Usage {
-        input_tokens: 0,
-        output_tokens: 0,
-        reasoning_tokens: 0,
-        cached_tokens: 0,
-    }
+    Usage { input_tokens: 0, output_tokens: 0, reasoning_tokens: 0, cached_tokens: 0 }
 }
 
 /// The usage a finished generation reports, without reasoning tokens.
@@ -109,17 +94,11 @@ pub(super) fn done_usage(done: &crate::wire::Done) -> Usage {
 
 /// The server-sent-event answer that streams `receiver` with the keep-alive comment.
 pub(super) fn sse_response(receiver: mpsc::Receiver<Value>) -> Response {
-    Sse::new(ResponseEventStream { receiver })
-        .keep_alive(crate::native_events::keep_alive())
-        .into_response()
+    Sse::new(ResponseEventStream { receiver }).keep_alive(crate::native_events::keep_alive()).into_response()
 }
 
 /// Send the first `count` events of the initial trace as they are; the number sent, or `None` when the client is gone.
-pub(super) async fn send_prelude(
-    sender: &mpsc::Sender<Value>,
-    events: Vec<Value>,
-    count: usize,
-) -> Option<usize> {
+pub(super) async fn send_prelude(sender: &mpsc::Sender<Value>, events: Vec<Value>, count: usize) -> Option<usize> {
     let mut sequence = 0;
     for event in events.into_iter().take(count) {
         if sender.send(event).await.is_err() {
@@ -160,9 +139,7 @@ pub(super) async fn store_response(
 ) -> Option<String> {
     if request.store != Some(false)
         && let Some(history) = &env.store
-        && let Err(error) = history
-            .insert(id, &request.model, &request.input, response)
-            .await
+        && let Err(error) = history.insert(id, &request.model, &request.input, response).await
     {
         return Some(error.to_owned());
     }
@@ -190,10 +167,7 @@ pub(super) struct Collected {
 
 impl Collected {
     pub(super) fn failed(message: String) -> Self {
-        Self {
-            done: None,
-            failure: Some(message),
-        }
+        Self { done: None, failure: Some(message) }
     }
 }
 
@@ -208,10 +182,7 @@ pub(super) enum Next {
 pub(super) fn classify(result: Result<Event, String>, text_ended: bool) -> Next {
     match result {
         Ok(Event::Token(token)) if !text_ended => Next::Token(token),
-        Ok(Event::Done(done)) => Next::Ended(Collected {
-            done: Some(done),
-            failure: None,
-        }),
+        Ok(Event::Done(done)) => Next::Ended(Collected { done: Some(done), failure: None }),
         Ok(Event::Error(message)) | Err(message) => Next::Ended(Collected::failed(message)),
         _ => Next::Skip,
     }

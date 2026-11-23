@@ -4,8 +4,12 @@
 use super::{
     BindingIdentity, File, InheritedKarArchive, InputBindingError, InputResult, KarError, KarPleBinding, KarRowPacket,
     KarRowReader, LoadPhase, NATIVE_DIGESTS, PINNED_ARCHIVE_BYTES, PLE_ROWS, PROVENANCE_DIGEST, RefCell,
-    VerifiedKarPleArtifact, open_sealed_archive_fd, pinned_profile, reopen_read_only_archive, verify_open_provenance,
+    VerifiedKarPleArtifact, pinned_profile,
 };
+#[cfg(target_os = "linux")]
+use super::{open_sealed_archive_fd, reopen_read_only_archive, verify_open_provenance};
+#[cfg(target_os = "windows")]
+use super::win_archive;
 
 /// The read handle of the inherited archive: a read-only reopen of the file, or the sealed memfd itself.
 #[cfg(target_os = "linux")]

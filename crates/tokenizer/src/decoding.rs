@@ -39,11 +39,7 @@ impl DecodeTable {
 
     #[cfg(test)]
     pub(super) fn empty() -> Self {
-        Self {
-            bytes: Vec::new(),
-            starts: vec![0],
-            outside: Vec::new(),
-        }
+        Self { bytes: Vec::new(), starts: vec![0], outside: Vec::new() }
     }
 
     #[inline]

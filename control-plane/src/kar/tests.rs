@@ -29,10 +29,7 @@ fn two_shard_manifest() -> Manifest {
         size: 3,
         sha256: sha(bytes),
     };
-    Manifest {
-        schema_version: 1,
-        files: vec![shard("b", b"def"), shard("a", b"abc")],
-    }
+    Manifest { schema_version: 1, files: vec![shard("b", b"def"), shard("a", b"abc")] }
 }
 
 fn abcdef_summary() -> Summary {
@@ -60,11 +57,7 @@ fn source_identity_uses_verified_shards_in_filename_order() {
     let summary = abcdef_summary();
     verify_source_files(&summary, &manifest, &root).unwrap();
     fs::write(root.join("b.gguf"), b"xyz").unwrap();
-    assert!(
-        verify_source_files(&summary, &manifest, &root)
-            .unwrap_err()
-            .contains("SHA-256")
-    );
+    assert!(verify_source_files(&summary, &manifest, &root).unwrap_err().contains("SHA-256"));
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -168,10 +161,7 @@ fn assert_raw_archive_summary(path: &std::path::Path) {
 fn assert_raw_archive_range_decodes(path: &std::path::Path) {
     let mut decoder = VerifiedRangeDecoder::open(path).unwrap();
     assert_eq!(decoder.element_count("weight").unwrap(), 64);
-    assert_eq!(
-        decoder.decode_range("weight", 0, 8, 4).unwrap(),
-        vec![0.0; 4]
-    );
+    assert_eq!(decoder.decode_range("weight", 0, 8, 4).unwrap(), vec![0.0; 4]);
 }
 
 fn assert_nested_archive_detects_payload_corruption(path: &std::path::Path, nested: &mut [u8]) {
@@ -249,10 +239,7 @@ fn bounded_archive_range_decode_crosses_scale_and_plane_groups() {
     write_range_fixture(&path);
     let full = decode_preview_tensor(&path, "expert", 2).unwrap();
     for (start, count) in [(0, 1), (27, 10), (31, 34), (64, 32), (95, 1)] {
-        assert_eq!(
-            decode_tensor_range(&path, "expert", 2, start, count).unwrap(),
-            full[start..start + count]
-        );
+        assert_eq!(decode_tensor_range(&path, "expert", 2, start, count).unwrap(), full[start..start + count]);
     }
     assert!(decode_tensor_range(&path, "expert", 2, 96, 1).is_err());
     assert!(decode_tensor_range(&path, "expert", 2, 0, 0).is_err());

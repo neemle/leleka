@@ -9,33 +9,18 @@ pub(super) fn log_status(event: &str, status: &tonic::Status) {
     leleka_obs::warn(
         "runtime-client",
         event,
-        &[
-            ("code", format!("{:?}", status.code()).as_str().into()),
-            ("reason", status.message().into()),
-        ],
+        &[("code", format!("{:?}", status.code()).as_str().into()), ("reason", status.message().into())],
     );
 }
 
-pub(super) fn error(
-    code: api::ErrorCode,
-    message: impl Into<String>,
-    retryable: bool,
-) -> api::BackendError {
-    api::BackendError {
-        code,
-        message: message.into(),
-        retryable,
-    }
+pub(super) fn error(code: api::ErrorCode, message: impl Into<String>, retryable: bool) -> api::BackendError {
+    api::BackendError { code, message: message.into(), retryable }
 }
 
 /// A transport or protocol failure is `BackendUnavailable` (the caller attaches again); a refusal
 /// that proves nothing was accepted keeps its meaning.
 pub(super) fn from_status(status: &tonic::Status) -> api::BackendError {
-    let proven_unaccepted = status
-        .metadata()
-        .get("x-leleka-accepted")
-        .and_then(|v| v.to_str().ok())
-        == Some("false");
+    let proven_unaccepted = status.metadata().get("x-leleka-accepted").and_then(|v| v.to_str().ok()) == Some("false");
     let (code, retryable) = match status.code() {
         Code::InvalidArgument => (api::ErrorCode::InvalidRequest, false),
         Code::FailedPrecondition => (api::ErrorCode::UnsupportedModel, false),
@@ -46,11 +31,7 @@ pub(super) fn from_status(status: &tonic::Status) -> api::BackendError {
         }
         _ => (api::ErrorCode::Internal, false),
     };
-    error(
-        code,
-        format!("runtime: {} ({:?})", status.message(), status.code()),
-        retryable,
-    )
+    error(code, format!("runtime: {} ({:?})", status.message(), status.code()), retryable)
 }
 
 impl GrpcBackend {
@@ -73,21 +54,14 @@ impl GrpcBackend {
     pub(super) fn snapshot(&mut self) -> Result<proto::Snapshot, api::BackendError> {
         if self.client.is_none() {
             let (address, token) = (self.address, self.token.clone());
-            let client = match self
-                .runtime
-                .block_on(RuntimeClient::connect(address, token))
-            {
+            let client = match self.runtime.block_on(RuntimeClient::connect(address, token)) {
                 Ok(client) => client,
                 Err(status) => {
                     log_status("connect_failed", &status);
                     return Err(from_status(&status));
                 }
             };
-            leleka_obs::info(
-                "runtime-client",
-                "connected",
-                &[("engine", address.to_string().as_str().into())],
-            );
+            leleka_obs::info("runtime-client", "connected", &[("engine", address.to_string().as_str().into())]);
             self.client = Some(client);
         }
         let client = self.client.as_mut().expect("client was just set");

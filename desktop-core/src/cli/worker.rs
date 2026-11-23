@@ -4,8 +4,7 @@ use leleka_engine_host::node::{self, proto::*};
 type Failure = Box<dyn std::error::Error>;
 type Client = node_client::NodeClient<tonic::transport::Channel>;
 
-const USAGE: &str =
-    "worker --node LOOPBACK:PORT --token-env ENV status|start UUID|stop UUID|operation UUID";
+const USAGE: &str = "worker --node LOOPBACK:PORT --token-env ENV status|start UUID|stop UUID|operation UUID";
 
 pub(crate) async fn run(args: &[String]) -> Result<(), Failure> {
     let (address, env, action, rest) = split_options(args)?;
@@ -48,53 +47,25 @@ fn worker_request<T>(message: T, token: &str) -> Result<tonic::Request<T>, tonic
 }
 
 async fn status(client: &mut Client, token: &str) -> Result<serde_json::Value, Failure> {
-    let s = client
-        .worker_status(worker_request(Empty {}, token)?)
-        .await?
-        .into_inner();
-    Ok(
-        serde_json::json!({"profile_id":s.profile_id,"model":s.model,"phase":s.phase,"pid":s.pid,"reason":s.reason}),
-    )
+    let s = client.worker_status(worker_request(Empty {}, token)?).await?.into_inner();
+    Ok(serde_json::json!({"profile_id":s.profile_id,"model":s.model,"phase":s.phase,"pid":s.pid,"reason":s.reason}))
 }
 
-async fn control(
-    client: &mut Client,
-    token: &str,
-    action: &str,
-    id: &str,
-) -> Result<serde_json::Value, Failure> {
-    let hello = Hello {
-        protocol_version: 1,
-    };
-    let epoch = client
-        .handshake(worker_request(hello, token)?)
-        .await?
-        .into_inner()
-        .agent_epoch;
+async fn control(client: &mut Client, token: &str, action: &str, id: &str) -> Result<serde_json::Value, Failure> {
+    let hello = Hello { protocol_version: 1 };
+    let epoch = client.handshake(worker_request(hello, token)?).await?.into_inner().agent_epoch;
     let command = WorkerCommand {
         operation_id: id.to_string(),
         expected_epoch: epoch,
         action: if action == "start" { 1 } else { 2 },
         drain_timeout_ms: if action == "stop" { 30000 } else { 0 },
     };
-    let s = client
-        .control_worker(worker_request(command, token)?)
-        .await?
-        .into_inner();
+    let s = client.control_worker(worker_request(command, token)?).await?.into_inner();
     Ok(serde_json::json!({"operation_id":s.operation_id,"status":s.status,"reason":s.reason}))
 }
 
-async fn operation(
-    client: &mut Client,
-    token: &str,
-    id: &str,
-) -> Result<serde_json::Value, Failure> {
-    let query = OperationQuery {
-        operation_id: id.to_string(),
-    };
-    let s = client
-        .operation_status(worker_request(query, token)?)
-        .await?
-        .into_inner();
+async fn operation(client: &mut Client, token: &str, id: &str) -> Result<serde_json::Value, Failure> {
+    let query = OperationQuery { operation_id: id.to_string() };
+    let s = client.operation_status(worker_request(query, token)?).await?.into_inner();
     Ok(serde_json::json!({"operation_id":s.operation_id,"status":s.status,"reason":s.reason}))
 }

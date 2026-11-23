@@ -39,12 +39,7 @@ pub(in crate::responses) fn stream_live_tools(
         tokenizer,
         source,
         env,
-        stream: ToolStream {
-            sender,
-            sequence: 0,
-            response_id: id,
-            items: Vec::new(),
-        },
+        stream: ToolStream { sender, sequence: 0, response_id: id, items: Vec::new() },
         created_at,
         keep_raw: debug_failed_output(),
     };
@@ -70,11 +65,7 @@ impl ToolsRun {
         };
         self.stream.sequence = sent;
         let catalog = Catalog::new(&self.request.tools).expect("validated tools");
-        let plan = LivePlan {
-            tools: Some(&catalog.flat),
-            recovery: tool_call_recovery(),
-            keep_raw: self.keep_raw,
-        };
+        let plan = LivePlan { tools: Some(&catalog.flat), recovery: tool_call_recovery(), keep_raw: self.keep_raw };
         let Some(mut decoder) = self.tokenizer.live_decoder(plan) else {
             return self.fail(Some(NO_LIVE_READING.to_owned()), None).await;
         };
@@ -116,20 +107,14 @@ impl ToolsRun {
     }
 
     /// Decode one token and publish the text and calls it makes whole.
-    async fn push_token(
-        &mut self,
-        decoder: &mut LiveDecoder<'_>,
-        token: u32,
-    ) -> Result<(), String> {
+    async fn push_token(&mut self, decoder: &mut LiveDecoder<'_>, token: u32) -> Result<(), String> {
         let events = decoder.push(token).map_err(|error| error.to_string())?;
         self.send_events(events).await
     }
 
     async fn send_events(&mut self, events: Vec<OutputEvent>) -> Result<(), String> {
         for event in events {
-            self.stream
-                .event_item(&self.request, event, self.created_at)
-                .await?;
+            self.stream.event_item(&self.request, event, self.created_at).await?;
         }
         Ok(())
     }
@@ -139,10 +124,7 @@ impl ToolsRun {
         let parsed = decoder.finish(done.finish);
         log_tool_notes(decoder.notes());
         let closed = match parsed {
-            Ok(events) => {
-                self.close_items(events, done.finish == Finish::Length)
-                    .await
-            }
+            Ok(events) => self.close_items(events, done.finish == Finish::Length).await,
             Err(error) => Err(error.to_string()),
         };
         match closed {
@@ -151,11 +133,7 @@ impl ToolsRun {
         }
     }
 
-    async fn close_items(
-        &mut self,
-        events: Vec<OutputEvent>,
-        incomplete: bool,
-    ) -> Result<(), String> {
+    async fn close_items(&mut self, events: Vec<OutputEvent>, incomplete: bool) -> Result<(), String> {
         self.send_events(events).await?;
         if self.stream.items.is_empty() {
             self.stream.text(String::new()).await?;
@@ -194,9 +172,6 @@ impl ToolsRun {
         }
         let error = json!({"code": crate::memory_view::failure_code(&message), "message": message});
         let failed = failed_response(self.pending_response, error);
-        let _ = self
-            .stream
-            .event("response.failed", json!({"response": failed}))
-            .await;
+        let _ = self.stream.event("response.failed", json!({"response": failed})).await;
     }
 }

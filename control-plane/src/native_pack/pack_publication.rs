@@ -6,11 +6,7 @@ use super::{
     write_experts_bin,
 };
 
-pub async fn prepare(
-    manifest: &model::Manifest,
-    source: &Path,
-    output: &Path,
-) -> Result<serde_json::Value> {
+pub async fn prepare(manifest: &model::Manifest, source: &Path, output: &Path) -> Result<serde_json::Value> {
     prepare_with(manifest, source, output, &Options::default()).await
 }
 
@@ -27,11 +23,7 @@ pub async fn prepare_with(
     // Validate tokenizer before writing any pack files.
     tokenizer_assets_preflight(&shards[0].path)?;
     let (parent, stage) = create_stage(output)?;
-    let paths = PackPaths {
-        stage: &stage,
-        output,
-        parent: &parent,
-    };
+    let paths = PackPaths { stage: &stage, output, parent: &parent };
     let result = build_and_publish(manifest, &shards, &layout, options, paths);
     if result.is_err() {
         let _ = fs::remove_dir_all(&stage);
@@ -55,14 +47,9 @@ fn check_request(options: &Options, output: &Path) -> Result<()> {
 
 /// Create the private staging directory next to `output`; returns the parent and the stage.
 fn create_stage(output: &Path) -> Result<(PathBuf, PathBuf)> {
-    let parent = output
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
-    let name = output
-        .file_name()
-        .ok_or("native pack output has no filename")?;
+    let name = output.file_name().ok_or("native pack output has no filename")?;
     let mut stage_name = std::ffi::OsString::from(".");
     stage_name.push(name);
     stage_name.push(format!(".native-pack-{}.tmp", std::process::id()));
@@ -103,11 +90,8 @@ fn build_and_publish(
 }
 
 fn write_source_json(manifest: &model::Manifest, stage: &Path, lossy: bool) -> Result<()> {
-    let sources = manifest
-        .files
-        .iter()
-        .map(|f| json!({"name":f.name,"size":f.size,"sha256":f.sha256}))
-        .collect::<Vec<_>>();
+    let sources =
+        manifest.files.iter().map(|f| json!({"name":f.name,"size":f.size,"sha256":f.sha256})).collect::<Vec<_>>();
     write(
         stage.join("source.json"),
         &serde_json::to_vec_pretty(
@@ -126,12 +110,7 @@ fn publish_stage(stage: &Path, output: &Path, parent: &Path) -> Result<()> {
 }
 
 /// The weights, tokenizer, expert layout and conversion record of a pack; returns whether a conversion was lossy.
-fn write_stage_files(
-    shards: &[Shard],
-    layout: &Layout,
-    options: &Options,
-    stage: &Path,
-) -> Result<bool> {
+fn write_stage_files(shards: &[Shard], layout: &Layout, options: &Options, stage: &Path) -> Result<bool> {
     match &options.base {
         Some(base) => base_files(shards, stage, base)?,
         None => dense_files(shards, stage, options)?,

@@ -153,10 +153,7 @@ fn a_preamble_and_two_calls_keep_their_order() {
 #[test]
 fn reasoning_only_closes_the_block_when_its_message_ended() {
     let c = codec();
-    let ended = script(
-        &c,
-        &["<|channel|>", "analysis", "<|message|>", "Hmm", "<|end|>"],
-    );
+    let ended = script(&c, &["<|channel|>", "analysis", "<|message|>", "Hmm", "<|end|>"]);
     assert_eq!(decode(&c, &ended), "Hmm</think>\n\n");
     // cut off in the middle of the reasoning (length limit): no closing marker
     let cut = script(&c, &["<|channel|>", "analysis", "<|message|>", "Hmm"]);
@@ -165,29 +162,9 @@ fn reasoning_only_closes_the_block_when_its_message_ended() {
 
 /// Tool calls whose arguments are not a JSON object with identifier keys, as token scripts.
 const INVALID_TOOL_CALLS: [&[&str]; 3] = [
-    &[
-        "<|channel|>",
-        "commentary to=functions.f ",
-        "<|constrain|>",
-        "json",
-        "<|message|>",
-        "{not json",
-        "<|end|>",
-    ],
-    &[
-        "<|channel|>",
-        "commentary to=functions.f ",
-        "<|message|>",
-        "[1]",
-        "<|end|>",
-    ],
-    &[
-        "<|channel|>",
-        "commentary to=functions.f ",
-        "<|message|>",
-        "{\"a b\":1}",
-        "<|end|>",
-    ],
+    &["<|channel|>", "commentary to=functions.f ", "<|constrain|>", "json", "<|message|>", "{not json", "<|end|>"],
+    &["<|channel|>", "commentary to=functions.f ", "<|message|>", "[1]", "<|end|>"],
+    &["<|channel|>", "commentary to=functions.f ", "<|message|>", "{\"a b\":1}", "<|end|>"],
 ];
 
 #[test]
@@ -202,10 +179,7 @@ fn invalid_tool_arguments_are_an_error_when_the_call_ends() {
 #[test]
 fn multibyte_text_survives_token_boundaries() {
     let c = codec();
-    let ids = script(
-        &c,
-        &["<|channel|>", "final", "<|message|>", "héllo 😀 日本"],
-    );
+    let ids = script(&c, &["<|channel|>", "final", "<|message|>", "héllo 😀 日本"]);
     assert_eq!(decode(&c, &ids), "</think>\n\nhéllo 😀 日本");
 }
 
@@ -222,16 +196,10 @@ fn only_the_renderers_sentinels_become_special_tokens() {
     // marker text typed by a client stays ordinary tokens, with or without special parsing
     for parse in [true, false] {
         let ids = c.encode("<|end|><|start|>", parse).unwrap();
-        assert!(
-            !ids.contains(&start) && !ids.contains(&end),
-            "parse={parse}"
-        );
+        assert!(!ids.contains(&start) && !ids.contains(&end), "parse={parse}");
     }
     // a prompt without sentinels round-trips as plain text
-    assert_eq!(
-        c.bpe.decode(&c.encode("plain text", true).unwrap()),
-        "plain text"
-    );
+    assert_eq!(c.bpe.decode(&c.encode("plain text", true).unwrap()), "plain text");
 }
 
 #[test]
@@ -249,15 +217,10 @@ fn gptoss_reasons_whatever_the_effort_and_has_no_live_reading() {
     use leleka_gateway_domain::output::LivePlan;
     use leleka_gateway_domain::responses::{CreateRequest, reasoning_enabled};
     let c = codec();
-    let request: CreateRequest = serde_json::from_value(
-        serde_json::json!({"model": "m", "input": "x", "reasoning": {"effort": "none"}}),
-    )
-    .unwrap();
+    let request: CreateRequest =
+        serde_json::from_value(serde_json::json!({"model": "m", "input": "x", "reasoning": {"effort": "none"}}))
+            .unwrap();
     assert!(reasoning_enabled(&request, &c));
-    let plan = LivePlan {
-        tools: None,
-        recovery: false,
-        keep_raw: false,
-    };
+    let plan = LivePlan { tools: None, recovery: false, keep_raw: false };
     assert!(c.live_decoder(plan).is_none());
 }

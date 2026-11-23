@@ -55,7 +55,12 @@ build_test_binary() { # label sha
 make_inputs() { # frozen corpus and the two prompts, from the BASE tree
   [ -s "$out/inputs/MANIFEST.sha256" ] && return 0
   local dir tok; dir=$(export_tree base "$base_sha"); tok="$HOME/leleka-assets/tokenizer-assets/tokenizer"
-  cat "$dir"/docs/laptop-profile.md "$dir"/docs/windows.md "$dir"/docs/deploy.md "$dir"/docs/laptop-vs-vanilla.md > "$out/inputs/corpus.txt"
+  # the corpus is prose of the BASE tree: the four docs pages when that tree still has them (older base commits), else the repository READMEs
+  if [ -f "$dir/docs/laptop-profile.md" ]; then
+    cat "$dir"/docs/laptop-profile.md "$dir"/docs/windows.md "$dir"/docs/deploy.md "$dir"/docs/laptop-vs-vanilla.md > "$out/inputs/corpus.txt"
+  else
+    cat "$dir"/README.md "$dir"/deploy/README.md "$dir"/PROJECT_CHARTER.md "$dir"/benchmarks/README.md > "$out/inputs/corpus.txt"
+  fi
   ( cd "$dir" && CARGO_TARGET_DIR="$dir/target" cargo run --release --locked -q -p leleka-tokenizer --example long_prompts -- "$tok" "$out/inputs/corpus.txt" "$out/inputs" 2048 3072 ) || return 1
   cat "$out/inputs/prompt-2048.ids" "$out/inputs/prompt-3072.ids" > "$out/inputs/prompts.ids"
   ( cd "$out/inputs" && sha256sum corpus.txt prompt-2048.ids prompt-3072.ids prompts.ids > MANIFEST.sha256 && chmod a-w ./* )

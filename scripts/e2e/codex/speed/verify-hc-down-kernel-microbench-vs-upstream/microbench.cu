@@ -1,6 +1,6 @@
 // Kernel micro-benchmark: upstream Strata's hyper-connection down kernel (gr_down_v3_kernel, STRATA_GR_V3_PF masks 0 / 5 / 133) against
 // our chain_gr_down_t2w8_nb4 (sealed PTX through the driver API, as the product loads it; and the same source built by nvcc), window
-// rows T = 1..8, same random inputs.  Method, inputs and how to read the result: docs/experiments/verify-hc-down-kernel-microbench-vs-upstream.md
+// rows T = 1..8, same random inputs.
 //
 // One translation unit: upstream's fused_gr.cu is #included whole (unmodified, from git object strata-upstream/main), so the kernels, the
 // geometry constants and the launch helpers are upstream's own.

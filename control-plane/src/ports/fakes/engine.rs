@@ -77,11 +77,7 @@ impl ScriptedEngine {
 }
 
 impl EngineClient for ScriptedEngine {
-    fn submit(
-        &self,
-        mut command: GenerationCommand,
-        budget: Option<Duration>,
-    ) -> BoxFuture<'_, Result<(), Error>> {
+    fn submit(&self, mut command: GenerationCommand, budget: Option<Duration>) -> BoxFuture<'_, Result<(), Error>> {
         self.budgets.lock().unwrap().push(budget);
         let script = self.next();
         Box::pin(async move {

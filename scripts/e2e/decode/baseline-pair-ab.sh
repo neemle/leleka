@@ -5,7 +5,7 @@
 # one line in jobs/PRIORITY (back PRIORITY up first). gpu.lock per arm; ~5 min an arm.
 #
 # Arms (one session each: the frozen 245k corpus, 5 turns, --max-output 300, final-turn input >= 200k tokens, the harness of speedtrain3-ab.sh):
-#   ours  dt/bin-footprint3b = code of main e381c3082 (git diff 9e13fc809 e381c3082 outside docs/ and scripts/ is empty), shipped lossless defaults: seed off (the profile
+#   ours  dt/bin-footprint3b = code of main e381c3082 (git diff 9e13fc809 e381c3082 outside scripts/ is empty), shipped lossless defaults: seed off (the profile
 #         default), upstream ranked profile, auto expert slots (12,192), budget 31,300 MiB, spec-min-p 0, prefix cache auto. Nothing experimental.
 #   v1    vanilla Strata 0.2.6 shipped defaults: route tail skip ON (rank 7, lossy), prefill CPU share ON (below 1024-token chunks).
 #   v2    vanilla with STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0 (lossless-comparable).

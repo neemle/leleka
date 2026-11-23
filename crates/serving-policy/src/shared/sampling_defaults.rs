@@ -20,12 +20,7 @@ pub fn sampling_defaults_from_config(block: &Value) -> Result<ConfigSampling, St
             continue;
         }
         let number = is_number(value);
-        let field = Field {
-            key,
-            value,
-            number,
-            f: as_f64(value).filter(|_| number),
-        };
+        let field = Field { key, value, number, f: as_f64(value).filter(|_| number) };
         apply_field(&mut out, &field)?;
     }
     // The request boundary of this port refuses temperatures above 2; a default must be usable.
@@ -78,21 +73,11 @@ fn store<T>(value: Option<T>, slot: &mut Option<T>, expected: &'static str) -> R
 fn range_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
     let (f, sampling) = (field.f, &mut out.sampling);
     let stored = match field.key {
-        "temperature" => store(
-            f.filter(|v| *v >= 0.0),
-            &mut sampling.temperature,
-            "expected a number >= 0 (0 = greedy)",
-        ),
-        "top_p" => store(
-            f.filter(|v| *v > 0.0 && *v <= 1.0),
-            &mut sampling.top_p,
-            "expected 0 < top_p <= 1",
-        ),
-        "min_p" => store(
-            f.filter(|v| (0.0..=1.0).contains(v)),
-            &mut sampling.min_p,
-            "expected 0 <= min_p <= 1",
-        ),
+        "temperature" => {
+            store(f.filter(|v| *v >= 0.0), &mut sampling.temperature, "expected a number >= 0 (0 = greedy)")
+        }
+        "top_p" => store(f.filter(|v| *v > 0.0 && *v <= 1.0), &mut sampling.top_p, "expected 0 < top_p <= 1"),
+        "min_p" => store(f.filter(|v| (0.0..=1.0).contains(v)), &mut sampling.min_p, "expected 0 <= min_p <= 1"),
         _ => return None,
     };
     Some(stored.map_err(|expected| field.error(expected)))
@@ -101,21 +86,13 @@ fn range_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(),
 fn penalty_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
     let (f, sampling) = (field.f, &mut out.sampling);
     let stored = match field.key {
-        "presence_penalty" => store(
-            f.filter(|v| *v >= 0.0),
-            &mut sampling.presence_penalty,
-            "expected a number >= 0",
-        ),
-        "frequency_penalty" => store(
-            f.filter(|v| *v >= 0.0),
-            &mut sampling.frequency_penalty,
-            "expected a number >= 0",
-        ),
-        "repetition_penalty" => store(
-            f.filter(|v| *v > 0.0),
-            &mut sampling.repetition_penalty,
-            "expected a number > 0 (1 = off)",
-        ),
+        "presence_penalty" => store(f.filter(|v| *v >= 0.0), &mut sampling.presence_penalty, "expected a number >= 0"),
+        "frequency_penalty" => {
+            store(f.filter(|v| *v >= 0.0), &mut sampling.frequency_penalty, "expected a number >= 0")
+        }
+        "repetition_penalty" => {
+            store(f.filter(|v| *v > 0.0), &mut sampling.repetition_penalty, "expected a number > 0 (1 = off)")
+        }
         _ => return None,
     };
     Some(stored.map_err(|expected| field.error(expected)))
@@ -190,9 +167,7 @@ pub fn normalize_aliases(value: &Value, model: &str) -> Result<Vec<String>, Stri
 pub fn merged_defaults(config: &ConfigSampling, shared: &SharedDefaults) -> MergedDefaults {
     MergedDefaults {
         sampling: RequestSampling::overlay(&config.sampling, &shared.sampling()),
-        experimental_speed_projection: shared
-            .experimental_speed_projection
-            .or(config.experimental_speed_projection),
+        experimental_speed_projection: shared.experimental_speed_projection.or(config.experimental_speed_projection),
     }
 }
 
@@ -215,10 +190,7 @@ impl MergedDefaults {
         put("presence_penalty", s.presence_penalty.map(float_value));
         put("frequency_penalty", s.frequency_penalty.map(float_value));
         put("repeat_last_n", s.penalty_last_n.map(Value::from));
-        params.insert(
-            "n_predict".into(),
-            shared.max_tokens.map_or(Value::from(-1), Value::from),
-        );
+        params.insert("n_predict".into(), shared.max_tokens.map_or(Value::from(-1), Value::from));
         Value::Object(params)
     }
 }

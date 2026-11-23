@@ -33,23 +33,16 @@ async fn await_ready(
         Ok(Ok(Some(line))) => line,
         Ok(Ok(None)) => String::new(),
         Ok(Err(e)) => {
-            return Err(VisionError::Failed(format!(
-                "the vision encoder did not start: {e}"
-            )));
+            return Err(VisionError::Failed(format!("the vision encoder did not start: {e}")));
         }
         Err(_) => {
             let _ = child.kill().await;
-            return Err(VisionError::Failed(
-                "the vision encoder did not start: no READY line in time".into(),
-            ));
+            return Err(VisionError::Failed("the vision encoder did not start: no READY line in time".into()));
         }
     };
     if !first.starts_with("READY") {
         let _ = child.kill().await;
-        return Err(VisionError::Failed(format!(
-            "the vision encoder did not start: {}",
-            first.trim()
-        )));
+        return Err(VisionError::Failed(format!("the vision encoder did not start: {}", first.trim())));
     }
     Ok(())
 }
@@ -94,11 +87,7 @@ impl Vision {
         let stdout = child.stdout.take().expect("piped encoder stdout");
         let mut lines = BufReader::new(stdout).lines();
         await_ready(&mut child, &mut lines).await?;
-        inner.proc = Some(Proc {
-            child,
-            stdin,
-            lines,
-        });
+        inner.proc = Some(Proc { child, stdin, lines });
         self.stopped.store(false, Ordering::Release);
         Ok(())
     }
@@ -116,10 +105,7 @@ impl Vision {
             command.env(name, value);
         }
         command.spawn().map_err(|e| {
-            VisionError::Failed(format!(
-                "the vision encoder did not start: {}: {e}",
-                self.config.exe.display()
-            ))
+            VisionError::Failed(format!("the vision encoder did not start: {}: {e}", self.config.exe.display()))
         })
     }
 
@@ -129,10 +115,7 @@ impl Vision {
             return false;
         }
         let mut inner = self.inner.lock().await;
-        inner
-            .proc
-            .as_mut()
-            .is_some_and(|proc| matches!(proc.child.try_wait(), Ok(None)))
+        inner.proc.as_mut().is_some_and(|proc| matches!(proc.child.try_wait(), Ok(None)))
     }
 
     pub(super) async fn close_inner(inner: &mut Inner) {
@@ -143,10 +126,7 @@ impl Vision {
             proc.stdin.write_all(b"QUIT\n").await.ok()?;
             proc.stdin.flush().await.ok()?;
             drop(proc.stdin);
-            timeout(Duration::from_secs(10), proc.child.wait())
-                .await
-                .ok()?
-                .ok()
+            timeout(Duration::from_secs(10), proc.child.wait()).await.ok()?.ok()
         };
         if quit.await.is_none() {
             let _ = proc.child.kill().await;
@@ -187,9 +167,9 @@ impl Vision {
     /// `Vision.load`: the bytes behind an image source (a `data:` URL, an http(s) URL or a local path).
     pub async fn load(source: &str) -> Result<Vec<u8>, VisionError> {
         if let Some(rest) = source.strip_prefix("data:") {
-            let (_, payload) = rest.split_once(',').ok_or_else(|| {
-                VisionError::Invalid("an image data: URL needs a comma before its data".into())
-            })?;
+            let (_, payload) = rest
+                .split_once(',')
+                .ok_or_else(|| VisionError::Invalid("an image data: URL needs a comma before its data".into()))?;
             return policy::b64decode(payload).map_err(VisionError::Invalid);
         }
         if source.starts_with("http://") || source.starts_with("https://") {
@@ -201,9 +181,7 @@ impl Vision {
                 .await
                 .map_err(|e| VisionError::Invalid(format!("the image could not be read ({e})")));
         }
-        Err(VisionError::Invalid(
-            "an image must be a data: URL, an http(s) URL or a local file path".into(),
-        ))
+        Err(VisionError::Invalid("an image must be a data: URL, an http(s) URL or a local file path".into()))
     }
 
     /// `Vision.normalize` without an image library: the formats `strata-vision`'s decoder reads pass through.
@@ -246,46 +224,33 @@ impl Vision {
     }
 
     /// One `ENC` line and its reply (`""` when the encoder's output ended).
-    pub(super) async fn exchange(
-        inner: &mut Inner,
-        image: &Path,
-        out: &Path,
-    ) -> Result<String, VisionError> {
-        let proc = inner
-            .proc
-            .as_mut()
-            .ok_or_else(|| VisionError::Failed("the vision encoder is not running".into()))?;
+    pub(super) async fn exchange(inner: &mut Inner, image: &Path, out: &Path) -> Result<String, VisionError> {
+        let proc =
+            inner.proc.as_mut().ok_or_else(|| VisionError::Failed("the vision encoder is not running".into()))?;
         let line = format!("ENC {} {}\n", image.display(), out.display());
         proc.stdin
             .write_all(line.as_bytes())
             .await
             .map_err(|e| VisionError::Failed(format!("the vision encoder is gone: {e}")))?;
-        proc.stdin
-            .flush()
-            .await
-            .map_err(|e| VisionError::Failed(format!("the vision encoder is gone: {e}")))?;
+        proc.stdin.flush().await.map_err(|e| VisionError::Failed(format!("the vision encoder is gone: {e}")))?;
         match proc.lines.next_line().await {
             Ok(Some(reply)) => Ok(reply.trim().to_owned()),
             Ok(None) => Ok(String::new()),
-            Err(e) => Err(VisionError::Failed(format!(
-                "the vision encoder is gone: {e}"
-            ))),
+            Err(e) => Err(VisionError::Failed(format!("the vision encoder is gone: {e}"))),
         }
     }
 
     /// The concatenation of the images' SVE1 files in prompt order: `GENI`'s embeddings file for one request.
     pub async fn combine(&self, images: &[Encoded]) -> Result<(PathBuf, Keep), VisionError> {
-        let name = format!(
-            "req-{:x}-{:x}.sve",
-            std::process::id(),
-            self.serial.fetch_add(1, Ordering::Relaxed)
-        );
+        let name = format!("req-{:x}-{:x}.sve", std::process::id(), self.serial.fetch_add(1, Ordering::Relaxed));
         let path = self.dir.join(name);
         let mut bytes = Vec::new();
         for image in images {
-            bytes.extend(tokio::fs::read(&image.path).await.map_err(|e| {
-                VisionError::Failed(format!("cannot read {}: {e}", image.path.display()))
-            })?);
+            bytes.extend(
+                tokio::fs::read(&image.path)
+                    .await
+                    .map_err(|e| VisionError::Failed(format!("cannot read {}: {e}", image.path.display())))?,
+            );
         }
         tokio::fs::write(&path, bytes)
             .await

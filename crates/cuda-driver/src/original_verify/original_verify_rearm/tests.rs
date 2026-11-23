@@ -1,6 +1,5 @@
 //! Unit tests of the pure half of the re-arm (no device): the seed shapes, the bookkeeping a bank resets and the
-//! memory a re-armed bank zeroes. The device half is exercised by the identity job (see
-//! `docs/experiments/verify-decode-graph-reuse-handles.md`).
+//! memory a re-armed bank zeroes. The device half is exercised by the identity job.
 use super::*;
 
 const STATE_WORDS: usize = 128 * 48 * 128;

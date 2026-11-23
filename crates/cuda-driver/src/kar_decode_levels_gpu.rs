@@ -16,8 +16,7 @@
 //!   product) and a host finite scan both gate every returned value.
 //!
 //! STATUS: compiled only by `cargo check --target x86_64-unknown-linux-gnu`.
-//! No PTX exists yet and no GPU run has happened; see
-//! `docs/experiments/2026-10-14-kar-levels-gpu-port.md`.
+//! No PTX exists yet and no GPU run has happened.
 
 use crate::{
     Context, DeviceBuffer, Error, combine, ffi,

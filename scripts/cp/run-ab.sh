@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Interleaved A/B of the host-side request path on the instant engine (docs/cp-latency.md), repeats alternating base and new so a shared
+# Interleaved A/B of the host-side request path on the instant engine, repeats alternating base and new so a shared
 # machine hurts both arms alike. Builds only; the model, the GPU and Python are not involved except for the summary table.
 #
 #   run-ab.sh BASE_TREE NEW_TREE TOKENIZER_DIR SESSION.json OUT_DIR [REPS] [cp_replay args...]

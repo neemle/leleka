@@ -51,20 +51,14 @@ pub(super) fn refresh_capabilities(inner: &Inner) {
             backend.telemetry_report(),
         ),
         Err(std::sync::TryLockError::WouldBlock) => return,
-        Err(std::sync::TryLockError::Poisoned(_)) => {
-            (api::BackendCapabilities::default(), None, None, None)
-        }
+        Err(std::sync::TryLockError::Poisoned(_)) => (api::BackendCapabilities::default(), None, None, None),
     };
     if let Ok(mut state) = inner.state.lock() {
         // the summary changes with every request; watchers are told about it only through a snapshot they ask for
         state.prefix_cache_json = summary.unwrap_or_default();
         state.memory_json = memory.unwrap_or_default();
         state.telemetry_json = telemetry.unwrap_or_default();
-        let capabilities = if state.loaded.is_some() {
-            capabilities
-        } else {
-            api::BackendCapabilities::default()
-        };
+        let capabilities = if state.loaded.is_some() { capabilities } else { api::BackendCapabilities::default() };
         if state.capabilities != capabilities {
             state.capabilities = capabilities;
             publish(inner, &mut state);
@@ -127,10 +121,7 @@ impl Stream for GenerationResponse {
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let result = Pin::new(&mut self.receiver).poll_next(context);
         if let Poll::Ready(Some(Ok(frame))) = &result
-            && matches!(
-                frame.payload,
-                Some(proto::generation_frame::Payload::Terminal(_))
-            )
+            && matches!(frame.payload, Some(proto::generation_frame::Payload::Terminal(_)))
         {
             self.terminal = true;
         }
@@ -145,18 +136,8 @@ impl Drop for GenerationResponse {
     }
 }
 /// A frame of the request's stream.
-fn frame_of(
-    id: &str,
-    epoch: &str,
-    sequence: u64,
-    payload: proto::generation_frame::Payload,
-) -> proto::GenerationFrame {
-    proto::GenerationFrame {
-        request_id: id.to_owned(),
-        epoch: epoch.to_owned(),
-        sequence,
-        payload: Some(payload),
-    }
+fn frame_of(id: &str, epoch: &str, sequence: u64, payload: proto::generation_frame::Payload) -> proto::GenerationFrame {
+    proto::GenerationFrame { request_id: id.to_owned(), epoch: epoch.to_owned(), sequence, payload: Some(payload) }
 }
 /// The next backend event and whether the backend really sent it; a closed channel yields a synthesized failure.
 fn next_event(source: &mut api::GenerationStream) -> (api::GenerationEvent, bool) {
@@ -189,11 +170,7 @@ fn encode_bounded_frame(
     event: api::GenerationEvent,
 ) -> (proto::GenerationFrame, bool) {
     let frame = frame_of(id, epoch, sequence, event_to_proto(event));
-    if frame.encoded_len() > FRAME_LIMIT {
-        (frame_limit_failure(id, epoch, sequence), true)
-    } else {
-        (frame, false)
-    }
+    if frame.encoded_len() > FRAME_LIMIT { (frame_limit_failure(id, epoch, sequence), true) } else { (frame, false) }
 }
 pub(super) fn pump(
     inner: Arc<Inner>,
@@ -204,10 +181,7 @@ pub(super) fn pump(
 ) {
     let mut sequence = 1;
     let accepted = proto::generation_frame::Payload::Accepted(proto::Accepted { accepted: true });
-    if sender
-        .blocking_send(Ok(frame_of(&id, &epoch, sequence, accepted)))
-        .is_err()
-    {
+    if sender.blocking_send(Ok(frame_of(&id, &epoch, sequence, accepted))).is_err() {
         cancel_and_drain(&inner, &id, &mut source);
         return;
     }

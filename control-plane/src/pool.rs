@@ -36,20 +36,13 @@ async fn choose(slots: &[Slot], prompt: &[u32]) -> Result<Option<usize>, ()> {
     let mut alive = false;
     for (index, slot) in slots.iter().enumerate() {
         let state = slot.member.status.read().await.state;
-        if !matches!(state, WorkerState::Failed | WorkerState::Stopping)
-            && !slot.member.requests.is_closed()
-        {
+        if !matches!(state, WorkerState::Failed | WorkerState::Stopping) && !slot.member.requests.is_closed() {
             alive = true;
         }
         if slot.busy || state != WorkerState::Ready {
             continue;
         }
-        let shared = slot
-            .last_prompt
-            .iter()
-            .zip(prompt)
-            .take_while(|(a, b)| a == b)
-            .count();
+        let shared = slot.last_prompt.iter().zip(prompt).take_while(|(a, b)| a == b).count();
         if best.is_none_or(|(_, longest)| shared > longest) {
             best = Some((index, shared));
         }
@@ -123,14 +116,8 @@ fn relay(command: &mut GenerationCommand, index: usize, done: mpsc::UnboundedSen
 /// Route commands from `incoming` to `members` until `incoming` closes and nothing is in flight.
 pub async fn dispatch(mut incoming: mpsc::Receiver<GenerationCommand>, members: Vec<Member>) {
     let (done_sender, mut done) = mpsc::unbounded_channel();
-    let mut slots: Vec<Slot> = members
-        .into_iter()
-        .map(|member| Slot {
-            member,
-            busy: false,
-            last_prompt: Vec::new(),
-        })
-        .collect();
+    let mut slots: Vec<Slot> =
+        members.into_iter().map(|member| Slot { member, busy: false, last_prompt: Vec::new() }).collect();
     let mut pending: VecDeque<GenerationCommand> = VecDeque::new();
     let mut incoming_open = true;
     let mut recheck = tokio::time::interval(RECHECK);
@@ -197,22 +184,13 @@ mod tests {
     use super::*;
     use crate::wire::{Event, Generate};
 
-    fn command(
-        prompt: &[u32],
-    ) -> (
-        GenerationCommand,
-        oneshot::Receiver<Result<Vec<Event>, String>>,
-    ) {
+    fn command(prompt: &[u32]) -> (GenerationCommand, oneshot::Receiver<Result<Vec<Event>, String>>) {
         let (result, received) = oneshot::channel();
         (
             GenerationCommand {
                 queue: None,
                 activity: None,
-                request: Generate {
-                    token_ids: prompt.to_vec(),
-                    max_new: 1,
-                    ..Default::default()
-                },
+                request: Generate { token_ids: prompt.to_vec(), max_new: 1, ..Default::default() },
                 result: GenerationResult::Buffered(result),
             },
             received,
@@ -227,12 +205,8 @@ mod tests {
     }
 
     fn answer(command: GenerationCommand, text: &str) {
-        let GenerationResult::Buffered(sender) = command.result else {
-            panic!("buffered expected")
-        };
-        sender
-            .send(Ok(vec![Event::Error(text.to_owned())]))
-            .unwrap();
+        let GenerationResult::Buffered(sender) = command.result else { panic!("buffered expected") };
+        sender.send(Ok(vec![Event::Error(text.to_owned())])).unwrap();
     }
 
     /// Two conversations start at once: one lands on each worker, and the results reach their requesters.
@@ -251,14 +225,8 @@ mod tests {
         assert_eq!(got_b.request.token_ids, [7, 8, 9]);
         answer(got_b, "b1");
         answer(got_a, "a1");
-        assert_eq!(
-            a1_result.await.unwrap().unwrap(),
-            [Event::Error("a1".into())]
-        );
-        assert_eq!(
-            b1_result.await.unwrap().unwrap(),
-            [Event::Error("b1".into())]
-        );
+        assert_eq!(a1_result.await.unwrap().unwrap(), [Event::Error("a1".into())]);
+        assert_eq!(b1_result.await.unwrap().unwrap(), [Event::Error("b1".into())]);
     }
 
     #[tokio::test]
@@ -275,14 +243,8 @@ mod tests {
         let (a2, _a2_result) = command(&[1, 2, 3, 4]);
         sender.send(b2).await.unwrap();
         sender.send(a2).await.unwrap();
-        assert_eq!(
-            second_queue.recv().await.unwrap().request.token_ids,
-            [7, 8, 9, 10]
-        );
-        assert_eq!(
-            first_queue.recv().await.unwrap().request.token_ids,
-            [1, 2, 3, 4]
-        );
+        assert_eq!(second_queue.recv().await.unwrap().request.token_ids, [7, 8, 9, 10]);
+        assert_eq!(first_queue.recv().await.unwrap().request.token_ids, [1, 2, 3, 4]);
         drop(sender);
         dispatcher.abort();
     }
@@ -319,9 +281,7 @@ mod tests {
         sender.send(first).await.unwrap();
         let taken = queue.recv().await.unwrap();
         drop(first_result);
-        let GenerationResult::Buffered(worker_side) = &taken.result else {
-            panic!("buffered expected")
-        };
+        let GenerationResult::Buffered(worker_side) = &taken.result else { panic!("buffered expected") };
         tokio::time::timeout(Duration::from_secs(1), async {
             while !worker_side.is_closed() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -345,12 +305,7 @@ mod tests {
         let dispatcher = tokio::spawn(dispatch(incoming, vec![only]));
         let (one, one_result) = command(&[1]);
         sender.send(one).await.unwrap();
-        assert!(
-            tokio::time::timeout(Duration::from_secs(2), one_result)
-                .await
-                .expect("answered")
-                .is_err()
-        );
+        assert!(tokio::time::timeout(Duration::from_secs(2), one_result).await.expect("answered").is_err());
         drop(sender);
         dispatcher.await.unwrap();
     }

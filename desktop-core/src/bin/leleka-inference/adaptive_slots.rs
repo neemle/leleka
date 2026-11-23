@@ -5,9 +5,7 @@ use super::{
     RETAINED_SCRATCH_FLAG, STREAMED_SPILL_FLAG, select_execution_flag,
 };
 
-pub(super) fn operator_adaptive_slots_execution(
-    args: &[String],
-) -> Result<(bool, Vec<String>), &'static str> {
+pub(super) fn operator_adaptive_slots_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
     select_execution_flag(
         args,
         ADAPTIVE_SLOTS_FLAG,

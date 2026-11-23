@@ -6,7 +6,7 @@ usage: arm_prof.py FULL_LOG [STAGE ...]        (default stages: gdn qsa moe inje
 Arms are split by `REPLAY-ARM start label=` lines; every `PREFILL-PROFILE first=F tokens=N total_ms=T <stage>=ms ...` line is one chunk of the arm that
 is running. Prints per arm: chunks, tokens, the sum of total_ms and of each stage, and the same for the chunks that start past 100,000 tokens (the
 position dependent part). The last table pools the arms by the label's letter (B1/B2/B3 -> B) and prints mean and spread over the pooled arms.
-(docs/upstream-port-plan.md rows 2.4 / 2.5.)
+
 """
 import re
 import statistics

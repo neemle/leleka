@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Counts of the status column of docs/experiments/step-ledger.md (offline tool, stdlib only): per status and per owner.
+"""Counts of the status column of the step ledger table (offline tool, stdlib only): per status and per owner.
 
     ledger_counts.py [LEDGER.md]
 """
@@ -7,7 +7,9 @@ import collections
 import re
 import sys
 
-path = sys.argv[1] if len(sys.argv) > 1 else "docs/experiments/step-ledger.md"
+if len(sys.argv) < 2:
+    sys.exit("usage: ledger_counts.py LEDGER.md (the ledger now lives in the LeaseVibe documentation, not in the repository)")
+path = sys.argv[1]
 by_status, by_owner = collections.Counter(), collections.Counter()
 for line in open(path, encoding="utf-8"):
     cells = [c.strip() for c in line.strip().strip("|").split("|")]

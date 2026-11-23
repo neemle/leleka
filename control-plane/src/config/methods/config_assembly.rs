@@ -24,8 +24,7 @@ pub(super) struct Surface {
     pub(super) trusted_origins: Vec<String>,
     pub(super) sampling: leleka_serving_policy::shared::ConfigSampling,
     pub(super) shared_settings_file: Option<PathBuf>,
-    pub(super) mcp_servers:
-        std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+    pub(super) mcp_servers: std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
     pub(super) mcp_settings: crate::mcp::Settings,
 }
 

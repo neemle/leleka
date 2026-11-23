@@ -2,12 +2,12 @@
 //! refused reconfigure) and the gate before a reload; also the methods of `GenerationResult` and the defaults of
 //! `WorkerStatus` and `WorkerConfig`.
 
-use crate::{adapters::SystemClock, ports::Clock};
 use super::{
     Arc, BeforeLoad, Command, Control, Duration, Event, GenerationCommand, GenerationResult, LoadError, LoadReply,
     OsString, RwLock, Stdio, Wake, WorkerConfig, WorkerState, WorkerStatus, mpsc, oneshot, run_supervised, timeout,
     watch,
 };
+use crate::{adapters::SystemClock, ports::Clock};
 
 impl GenerationResult {
     pub(crate) fn take(&mut self) -> Self {
@@ -74,11 +74,7 @@ pub fn reconfigure_unavailable(reply: oneshot::Sender<Result<String, (u16, Strin
     let _ = reply.send(Err((503, why.to_owned())));
 }
 
-pub async fn run(
-    config: WorkerConfig,
-    status: Arc<RwLock<WorkerStatus>>,
-    shutdown: watch::Receiver<bool>,
-) {
+pub async fn run(config: WorkerConfig, status: Arc<RwLock<WorkerStatus>>, shutdown: watch::Receiver<bool>) {
     let (sender, receiver) = mpsc::channel(1);
     run_with_requests(config, status, shutdown, receiver).await;
     drop(sender);
@@ -102,15 +98,9 @@ pub(super) async fn fail_loads(waiting: &mut Vec<LoadReply>, error: &LoadError) 
 }
 
 /// Answer one control message while the engine is unloaded; `true` when it is a load (the caller wakes up).
-fn answer_unloaded_control(
-    message: Option<Control>,
-    waiting: &mut Vec<LoadReply>,
-    control_closed: &mut bool,
-) -> bool {
+fn answer_unloaded_control(message: Option<Control>, waiting: &mut Vec<LoadReply>, control_closed: &mut bool) -> bool {
     match message {
-        Some(Control::Reconfigure { reply, .. }) => {
-            reconfigure_unavailable(reply, "the engine is not loaded")
-        }
+        Some(Control::Reconfigure { reply, .. }) => reconfigure_unavailable(reply, "the engine is not loaded"),
         Some(Control::Load { reply }) => {
             waiting.push(reply);
             return true;
@@ -185,9 +175,7 @@ async fn run_before_load(before: &BeforeLoad) {
 async fn check_free_vram(config: &WorkerConfig) -> Result<(), LoadError> {
     let deadline = SystemClock.now() + Duration::from_secs(15);
     let mut free = crate::cuda_memory::free_mib(config.cuda_memory.as_ref()).await;
-    while free.is_some_and(|f| f < config.min_free_vram_mib)
-        && SystemClock.now() < deadline
-    {
+    while free.is_some_and(|f| f < config.min_free_vram_mib) && SystemClock.now() < deadline {
         tokio::time::sleep(Duration::from_millis(500)).await;
         free = crate::cuda_memory::free_mib(config.cuda_memory.as_ref()).await;
     }

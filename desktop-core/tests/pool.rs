@@ -1,5 +1,5 @@
-use std::time::Duration;
 use leleka_engine_host::pool::*;
+use std::time::Duration;
 const WAIT: Duration = Duration::from_secs(3);
 fn pool(shared: bool, limit: usize) -> Pool {
     Pool::new(
@@ -11,13 +11,7 @@ fn pool(shared: bool, limit: usize) -> Pool {
                 request_bytes: 10,
             })
             .collect(),
-        (0..3)
-            .map(|i| ResourceGroup {
-                id: format!("g{i}"),
-                slots: 2,
-                available_bytes: 15,
-            })
-            .collect(),
+        (0..3).map(|i| ResourceGroup { id: format!("g{i}"), slots: 2, available_bytes: 15 }).collect(),
         limit,
     )
     .unwrap()
@@ -65,17 +59,11 @@ async fn cancel_timeout_and_queue_bound_release_every_reservation() {
     let pp = p.clone();
     let pending = tokio::spawn(async move { pp.acquire(vec![0], WAIT).await });
     tokio::task::yield_now().await;
-    assert!(matches!(
-        p.acquire(vec![0], WAIT).await,
-        Err(AdmissionError::Full)
-    ));
+    assert!(matches!(p.acquire(vec![0], WAIT).await, Err(AdmissionError::Full)));
     pending.abort();
     let _ = pending.await;
     assert_eq!(p.snapshot().queued, 0);
-    assert!(matches!(
-        p.acquire(vec![0], Duration::from_millis(10)).await,
-        Err(AdmissionError::Expired)
-    ));
+    assert!(matches!(p.acquire(vec![0], Duration::from_millis(10)).await, Err(AdmissionError::Expired)));
     assert_eq!(p.snapshot().queued, 0);
     drop(hold);
     let lease = p.acquire(vec![0], WAIT).await.unwrap();
@@ -86,10 +74,7 @@ async fn cancel_timeout_and_queue_bound_release_every_reservation() {
 async fn shared_memory_budget_prevents_alias_overbooking() {
     let p = pool(true, 2);
     let a = p.acquire(vec![0], WAIT).await.unwrap();
-    assert!(matches!(
-        p.acquire(vec![1], Duration::from_millis(10)).await,
-        Err(AdmissionError::Expired)
-    ));
+    assert!(matches!(p.acquire(vec![1], Duration::from_millis(10)).await, Err(AdmissionError::Expired)));
     drop(a);
     let b = p.acquire(vec![1], WAIT).await.unwrap();
     drop(b);

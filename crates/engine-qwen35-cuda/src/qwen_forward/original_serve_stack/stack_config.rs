@@ -39,7 +39,7 @@ impl StackConfig {
             coupled: crate::settings::process().decode.coupled,
             // LELEKA_ORIGINAL_SERVE_CPU_WORKERS: experiment knob (the Original's default on this host is 15)
             // LELEKA_CPU_POOL_PLAN=on: when the count is not set, the plan of `native-cpu-expert::pool_plan`
-            // (physical cores but the host's, hybrid and quota aware; docs/upstream-port-plan.md row 2.3) instead
+            // (physical cores but the host's, hybrid and quota aware) instead
             // of the constant 15 (opt-in: the same 15 on the server's 16-core CPU, not measured on any other)
             cpu_workers: serve.cpu_workers.unwrap_or_else(|| {
                 if serve.cpu_pool_plan { leleka_native_cpu_expert::pool_plan::default_workers() } else { CPU_WORKERS }

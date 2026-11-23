@@ -39,11 +39,8 @@ impl Utf8Stream {
 
     /// Flush an incomplete trailing character as U+FFFD.
     pub fn finish(&mut self) -> String {
-        let out = if self.pending.is_empty() {
-            String::new()
-        } else {
-            String::from_utf8_lossy(&self.pending).into_owned()
-        };
+        let out =
+            if self.pending.is_empty() { String::new() } else { String::from_utf8_lossy(&self.pending).into_owned() };
         self.pending.clear();
         out
     }

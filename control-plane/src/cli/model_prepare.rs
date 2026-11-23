@@ -33,24 +33,15 @@ fn print_archive_digest(result: &Preview) {
 }
 
 fn print_derived_digest(result: &Preview) {
-    println!(
-        "derived F32 SHA-256: {}",
-        hex::encode(result.archive.source_digest)
-    );
+    println!("derived F32 SHA-256: {}", hex::encode(result.archive.source_digest));
 }
 
 fn print_provenance(result: &Preview) {
-    println!(
-        "provenance: {}",
-        result.provenance_path.as_ref().unwrap().display()
-    );
+    println!("provenance: {}", result.provenance_path.as_ref().unwrap().display());
 }
 
 fn print_maximum_relative_l2(result: &Preview) {
-    println!(
-        "maximum tensor relative L2: {:.8}",
-        result.maximum_relative_l2
-    );
+    println!("maximum tensor relative L2: {:.8}", result.maximum_relative_l2);
 }
 
 const NOT_ELIGIBLE: &str = "not eligible for serving without a full-model quality gate";
@@ -77,13 +68,9 @@ fn prepare_single(action: &str, rest: &[String]) -> Outcome {
 }
 
 fn prepare_f32(source: &str, destination: &str, levels: &str) -> Result<(), BoxError> {
-    let result =
-        prepare_preview::prepare_f32(Path::new(source), Path::new(destination), levels.parse()?)?;
+    let result = prepare_preview::prepare_f32(Path::new(source), Path::new(destination), levels.parse()?)?;
     print_header("EXPERIMENTAL F32 preview KAR-2", destination, &result);
-    println!(
-        "source SHA-256: {}",
-        hex::encode(result.archive.source_digest)
-    );
+    println!("source SHA-256: {}", hex::encode(result.archive.source_digest));
     print_archive_digest(&result);
     print_maximum_relative_l2(&result);
     println!("{NOT_ELIGIBLE}");
@@ -101,20 +88,14 @@ fn print_derived_preview(header: &str, destination: &str, result: &Preview) {
 }
 
 fn prepare_iq3(source: &str, destination: &str, levels: &str) -> Result<(), BoxError> {
-    let result =
-        prepare_preview::prepare_iq3(Path::new(source), Path::new(destination), levels.parse()?)?;
+    let result = prepare_preview::prepare_iq3(Path::new(source), Path::new(destination), levels.parse()?)?;
     print_derived_preview("EXPERIMENTAL IQ3_S-derived F32 KAR-2", destination, &result);
     Ok(())
 }
 
 fn prepare_mixed(source: &str, destination: &str, levels: &str) -> Result<(), BoxError> {
-    let result =
-        prepare_preview::prepare_mixed(Path::new(source), Path::new(destination), levels.parse()?)?;
-    print_derived_preview(
-        "EXPERIMENTAL mixed GGUF-derived F32 KAR-2",
-        destination,
-        &result,
-    );
+    let result = prepare_preview::prepare_mixed(Path::new(source), Path::new(destination), levels.parse()?)?;
+    print_derived_preview("EXPERIMENTAL mixed GGUF-derived F32 KAR-2", destination, &result);
     Ok(())
 }
 
@@ -131,12 +112,7 @@ async fn prepare_sharded(action: &str, rest: &[String]) -> Outcome {
             Some(prepare_sharded_streamed(spec, dir, destination, levels).await)
         }
         ("prepare-sharded-streamed", [spec, sf, dir, of, destination, lf, levels, pf, limit])
-            if flags(&[
-                (sf, "--source-dir"),
-                (of, "--output"),
-                (lf, "--levels"),
-                (pf, "--ple-part-elements"),
-            ]) =>
+            if flags(&[(sf, "--source-dir"), (of, "--output"), (lf, "--levels"), (pf, "--ple-part-elements")]) =>
         {
             Some(prepare_sharded_streamed_ple(spec, dir, destination, levels, limit).await)
         }
@@ -151,17 +127,9 @@ async fn prepare_sharded_preview(
     levels: &str,
 ) -> Result<(), BoxError> {
     let manifest = model::Manifest::from_spec(manifest_spec).await?;
-    let result = prepare_preview::prepare_sharded(
-        &manifest,
-        Path::new(source_dir),
-        Path::new(destination),
-        levels.parse()?,
-    )?;
-    print_derived_preview(
-        "EXPERIMENTAL sharded GGUF-derived F32 KAR-2",
-        destination,
-        &result,
-    );
+    let result =
+        prepare_preview::prepare_sharded(&manifest, Path::new(source_dir), Path::new(destination), levels.parse()?)?;
+    print_derived_preview("EXPERIMENTAL sharded GGUF-derived F32 KAR-2", destination, &result);
     Ok(())
 }
 
@@ -179,11 +147,7 @@ async fn prepare_sharded_streamed(
         levels.parse()?,
     )?;
     let source_bytes = sharded_source_bytes(&manifest)?;
-    print_header(
-        "EXPERIMENTAL streamed sharded GGUF-derived F32 KAR-2",
-        destination,
-        &result,
-    );
+    print_header("EXPERIMENTAL streamed sharded GGUF-derived F32 KAR-2", destination, &result);
     print_streamed_sizes(&result, source_bytes);
     print_derived_digest(&result);
     print_archive_digest(&result);
@@ -197,14 +161,8 @@ async fn prepare_sharded_streamed(
 fn print_streamed_sizes(result: &Preview, source_bytes: u64) {
     println!("archive bytes: {}", result.archive.archive_bytes);
     println!("source GGUF bytes: {source_bytes}");
-    println!(
-        "archive/source ratio: {:.6}",
-        result.archive.archive_bytes as f64 / source_bytes as f64
-    );
-    println!(
-        "accounted bits per weight: {:.6}",
-        result.archive.accounted_bpw
-    );
+    println!("archive/source ratio: {:.6}", result.archive.archive_bytes as f64 / source_bytes as f64);
+    println!("accounted bits per weight: {:.6}", result.archive.accounted_bpw);
 }
 
 async fn prepare_sharded_streamed_ple(

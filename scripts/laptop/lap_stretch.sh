@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One GPU stretch of the laptop validation (docs/laptop-profile.md "Update 2026-11-13"): wait for the machine, take the lock, start the
+# One GPU stretch of the laptop validation: wait for the machine, take the lock, start the
 # engine with `leleka up --profile ARM.json`, replay one agent-shaped conversation, stop the engine, release the lock. Inside WSL2.
 #
 #   lap_stretch.sh LABEL ARM.json FIRST_TOKENS [FOLLOWUPS=3]

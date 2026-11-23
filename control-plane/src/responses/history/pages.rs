@@ -18,11 +18,7 @@ impl StoredResponse {
             .and_then(|s| s.parse::<usize>().ok())
             .filter(|i| *i < self.input_len && format!("{prefix}{i}") == cursor)
             .ok_or("after does not identify an input item of this response")?;
-        Ok(if descending {
-            self.input_len - index
-        } else {
-            index + 1
-        })
+        Ok(if descending { self.input_len - index } else { index + 1 })
     }
 
     /// Project rather than mutate the transcript used for prompt replay.
@@ -64,11 +60,7 @@ fn as_message(item: &mut Value) {
 /// A text part takes the type of its speaker; an assistant's part carries `annotations`.
 fn type_text_part(part: &mut Value, assistant: bool) {
     if part["type"] == "input_text" || part["type"] == "output_text" {
-        part["type"] = json!(if assistant {
-            "output_text"
-        } else {
-            "input_text"
-        });
+        part["type"] = json!(if assistant { "output_text" } else { "input_text" });
         if assistant && part.get("annotations").is_none() {
             part["annotations"] = json!([]);
         }

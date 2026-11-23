@@ -4,22 +4,14 @@
 // The error value is the finished HTTP response: it is returned as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-use crate::clock::{Clock, RuntimeClock};
 use super::{
     Body, Bytes, Duration, HeaderMap, IntoResponse, Json, Registry, Response, RuntimeClient, RuntimeGeneration, State,
     StatusCode, Trace, Value, error, json, proto, render, tool_responses,
 };
+use crate::clock::{Clock, RuntimeClock};
 
-pub(super) fn response_value(
-    id: &str,
-    model: &str,
-    text: &str,
-    status: &str,
-    usage: &proto::Usage,
-) -> Value {
-    let created_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |v| v.as_secs());
+pub(super) fn response_value(id: &str, model: &str, text: &str, status: &str, usage: &proto::Usage) -> Value {
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |v| v.as_secs());
     json!({
         "id":id, "object":"response", "created_at":created_at,
         "model":model, "status":status,
@@ -51,10 +43,7 @@ impl Trace {
         vec![
             self.event("response.created", json!({"response":initial})),
             self.event("response.in_progress", json!({"response":initial})),
-            self.event(
-                "response.output_item.added",
-                json!({"output_index":0,"item":item}),
-            ),
+            self.event("response.output_item.added", json!({"output_index":0,"item":item})),
             self.event(
                 "response.content_part.added",
                 json!({"item_id":item_id,"output_index":0,"content_index":0,"part":part}),
@@ -72,10 +61,7 @@ impl Trace {
         self.sequence += 1;
         Bytes::from(format!("event: {kind}\ndata: {value}\n\n"))
     }
-    pub(super) fn frame(
-        &mut self,
-        frame: proto::GenerationFrame,
-    ) -> Result<Vec<Bytes>, &'static str> {
+    pub(super) fn frame(&mut self, frame: proto::GenerationFrame) -> Result<Vec<Bytes>, &'static str> {
         match frame.payload.ok_or("missing_payload")? {
             proto::generation_frame::Payload::Accepted(_) => Ok(Vec::new()),
             proto::generation_frame::Payload::Text(delta) => self.text_delta(delta.text),
@@ -136,10 +122,7 @@ impl Trace {
                 "response.content_part.done",
                 json!({"item_id":item_id,"output_index":0,"content_index":0,"part":part}),
             ),
-            self.event(
-                "response.output_item.done",
-                json!({"output_index":0,"item":item}),
-            ),
+            self.event("response.output_item.done", json!({"output_index":0,"item":item})),
         ]
     }
 }
@@ -155,15 +138,8 @@ pub(super) async fn accepted(
         match result {
             Ok(stream) => return Ok(stream),
             Err(e) => {
-                let safe = e
-                    .metadata()
-                    .get("x-leleka-accepted")
-                    .and_then(|v| v.to_str().ok())
-                    == Some("false")
-                    && matches!(
-                        e.code(),
-                        tonic::Code::ResourceExhausted | tonic::Code::Unavailable
-                    );
+                let safe = e.metadata().get("x-leleka-accepted").and_then(|v| v.to_str().ok()) == Some("false")
+                    && matches!(e.code(), tonic::Code::ResourceExhausted | tonic::Code::Unavailable);
                 if !safe || attempt == 2 {
                     return Err(e);
                 }
@@ -223,9 +199,8 @@ async fn open_generation(
         ..Default::default()
     };
     crate::runtime_sampling::apply(&mut generate, &sampling);
-    let stream = accepted(&mut client, generate)
-        .await
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, "runtime_dispatch_failed"))?;
+    let stream =
+        accepted(&mut client, generate).await.map_err(|_| error(StatusCode::BAD_GATEWAY, "runtime_dispatch_failed"))?;
     let trace = Trace {
         id: format!("resp_{}", request_id.replace('-', "")),
         model: model.to_owned(),
@@ -242,10 +217,7 @@ pub(super) async fn ready_member(
     index: usize,
 ) -> Result<(RuntimeClient, String, proto::LoadedModel), Response> {
     let Some((client, snapshot)) = r.observe(index).await else {
-        return Err(error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "runtime_unavailable",
-        ));
+        return Err(error(StatusCode::SERVICE_UNAVAILABLE, "runtime_unavailable"));
     };
     let Some(loaded) = snapshot.loaded.filter(|_| snapshot.model_ready) else {
         return Err(error(StatusCode::SERVICE_UNAVAILABLE, "model_not_ready"));
@@ -255,10 +227,7 @@ pub(super) async fn ready_member(
 
 /// Feeds one runtime frame to the trace: the events to send and whether the stream ends here.
 fn relay_frame(trace: &mut Trace, frame: proto::GenerationFrame) -> (Vec<Bytes>, bool) {
-    let terminal = matches!(
-        frame.payload,
-        Some(proto::generation_frame::Payload::Terminal(_))
-    );
+    let terminal = matches!(frame.payload, Some(proto::generation_frame::Payload::Terminal(_)));
     match trace.frame(frame) {
         Ok(events) => (events, terminal),
         Err(_) => (vec![trace.interrupted()], true),
@@ -285,12 +254,8 @@ fn text_event_stream(mut trace: Trace, mut stream: RuntimeGeneration) -> Respons
 /// A response that carries server-sent events and is never cached.
 pub(super) fn event_stream_response(body: Body) -> Response {
     let mut response = body.into_response();
-    response
-        .headers_mut()
-        .insert("content-type", "text/event-stream".parse().unwrap());
-    response
-        .headers_mut()
-        .insert("cache-control", "no-store".parse().unwrap());
+    response.headers_mut().insert("content-type", "text/event-stream".parse().unwrap());
+    response.headers_mut().insert("cache-control", "no-store".parse().unwrap());
     response
 }
 
@@ -328,41 +293,20 @@ async fn text_json(mut trace: Trace, mut stream: RuntimeGeneration) -> Response 
     if t.state != 1 {
         return error(StatusCode::BAD_GATEWAY, "runtime_generation_failed");
     }
-    let status = if t.reason == "length" {
-        "incomplete"
-    } else {
-        "completed"
-    };
-    Json(response_value(
-        &trace.id,
-        &trace.model,
-        &trace.text,
-        status,
-        &trace.usage,
-    ))
-    .into_response()
+    let status = if t.reason == "length" { "incomplete" } else { "completed" };
+    Json(response_value(&trace.id, &trace.model, &trace.text, status, &trace.usage)).into_response()
 }
 
 pub(super) fn needs_tool_adapter(value: &Value) -> bool {
-    value
-        .get("tools")
-        .is_some_and(|tools| !tools.as_array().is_some_and(Vec::is_empty))
+    value.get("tools").is_some_and(|tools| !tools.as_array().is_some_and(Vec::is_empty))
         || value.get("tool_choice").is_some()
         || value.get("parallel_tool_calls").is_some()
-        || value
-            .get("input")
-            .and_then(Value::as_array)
-            .is_some_and(|items| {
-                items.iter().any(|item| {
-                    matches!(
-                        item.get("type").and_then(Value::as_str),
-                        Some(
-                            "function_call"
-                                | "function_call_output"
-                                | "custom_tool_call"
-                                | "custom_tool_call_output"
-                        )
-                    )
-                })
+        || value.get("input").and_then(Value::as_array).is_some_and(|items| {
+            items.iter().any(|item| {
+                matches!(
+                    item.get("type").and_then(Value::as_str),
+                    Some("function_call" | "function_call_output" | "custom_tool_call" | "custom_tool_call_output")
+                )
             })
+        })
 }

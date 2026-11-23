@@ -1,12 +1,12 @@
 //! The synthetic backend and the gateway fixture of the native tool retry tests.
 
 use leleka_backend_api as api;
+use leleka_engine_host::runtime_gateway::{Config, Member, Registry};
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use leleka_engine_host::runtime_gateway::{Config, Member, Registry};
-use leleka_engine_host::runtime_rpc::RuntimeServer;
 use tokio::task::JoinHandle;
 
 pub(super) const TOKEN: &str = "synthetic-tools-retry170-token-000000000000";
@@ -68,8 +68,7 @@ pub(super) fn descriptor() -> api::ModelDescriptor {
         family: "qwen4exp".into(),
         architecture: "qwen4exp".into(),
         weight_format: "gguf:iq3_s".into(),
-        artifact_digest: "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3"
-            .into(),
+        artifact_digest: "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3".into(),
     }
 }
 
@@ -145,29 +144,17 @@ fn script_attempt(sink: api::GenerationSink, behavior: Behavior, attempt: usize)
     if matches!(behavior, Behavior::MissingTerminal) {
         return;
     }
-    sink.emit(api::GenerationEvent::TextDelta {
-        text: scripted_raw(behavior, attempt).into(),
-    })
-    .unwrap();
+    sink.emit(api::GenerationEvent::TextDelta { text: scripted_raw(behavior, attempt).into() }).unwrap();
     if matches!(behavior, Behavior::AcceptedFailure) {
-        sink.fail(
-            api::ErrorCode::BackendUnavailable,
-            "NEVER_PUBLISH_PRIVATE_FAILURE",
-            true,
-        )
-        .unwrap();
+        sink.fail(api::ErrorCode::BackendUnavailable, "NEVER_PUBLISH_PRIVATE_FAILURE", true).unwrap();
     } else {
-        sink.complete(api::FinishReason::Stop, scripted_usage(behavior, attempt))
-            .unwrap();
+        sink.complete(api::FinishReason::Stop, scripted_usage(behavior, attempt)).unwrap();
     }
 }
 
 fn scripted_raw(behavior: Behavior, attempt: usize) -> &'static str {
     if matches!(behavior, Behavior::ValidOnly)
-        || (matches!(
-            behavior,
-            Behavior::InvalidThenValid | Behavior::AggregateOverflow
-        ) && attempt > 0)
+        || (matches!(behavior, Behavior::InvalidThenValid | Behavior::AggregateOverflow) && attempt > 0)
     {
         VALID_RAW
     } else {
@@ -177,26 +164,12 @@ fn scripted_raw(behavior: Behavior, attempt: usize) -> &'static str {
 
 fn scripted_usage(behavior: Behavior, attempt: usize) -> api::Usage {
     match behavior {
-        Behavior::InvalidUsageCached => api::Usage {
-            input_tokens: 11,
-            output_tokens: 7,
-            reused_input_tokens: 12,
-        },
-        Behavior::InvalidUsageTotal => api::Usage {
-            input_tokens: u64::MAX,
-            output_tokens: 1,
-            reused_input_tokens: 0,
-        },
-        Behavior::AggregateOverflow if attempt == 0 => api::Usage {
-            input_tokens: u64::MAX,
-            output_tokens: 0,
-            reused_input_tokens: 0,
-        },
-        _ => api::Usage {
-            input_tokens: 11,
-            output_tokens: 7,
-            reused_input_tokens: 0,
-        },
+        Behavior::InvalidUsageCached => api::Usage { input_tokens: 11, output_tokens: 7, reused_input_tokens: 12 },
+        Behavior::InvalidUsageTotal => api::Usage { input_tokens: u64::MAX, output_tokens: 1, reused_input_tokens: 0 },
+        Behavior::AggregateOverflow if attempt == 0 => {
+            api::Usage { input_tokens: u64::MAX, output_tokens: 0, reused_input_tokens: 0 }
+        }
+        _ => api::Usage { input_tokens: 11, output_tokens: 7, reused_input_tokens: 0 },
     }
 }
 
@@ -229,12 +202,8 @@ impl Fixture {
         let listen = listener.local_addr().unwrap();
         let registry = registry_for(listen, address, experimental);
         let daemon = serve_registry(listener, registry);
-        let fixture = Self {
-            base: format!("http://{listen}"),
-            http: http_client(5),
-            facts,
-            tasks: vec![runtime, daemon],
-        };
+        let fixture =
+            Self { base: format!("http://{listen}"), http: http_client(5), facts, tasks: vec![runtime, daemon] };
         fixture.load().await;
         fixture
     }
@@ -266,13 +235,7 @@ impl Fixture {
             "epoch": snapshot["runtimes"][0]["epoch"],
             "mode": "native",
         });
-        assert_eq!(
-            self.post("/runtime/load", command.clone())
-                .await
-                .status()
-                .as_u16(),
-            200
-        );
+        assert_eq!(self.post("/runtime/load", command.clone()).await.status().as_u16(), 200);
         self.wait_for_loaded(&command).await;
     }
     async fn wait_for_loaded(&self, command: &Value) {
@@ -311,22 +274,14 @@ impl Fixture {
     }
 }
 
-fn spawn_runtime_server(
-    rpc: tokio::net::TcpListener,
-    facts: Arc<Facts>,
-    behavior: Behavior,
-) -> JoinHandle<()> {
+fn spawn_runtime_server(rpc: tokio::net::TcpListener, facts: Arc<Facts>, behavior: Behavior) -> JoinHandle<()> {
     let server = RuntimeServer::new(Box::new(Synthetic { facts, behavior }), TOKEN.into()).unwrap();
     tokio::spawn(async move {
         server.serve(rpc, std::future::pending()).await.unwrap();
     })
 }
 
-fn registry_for(
-    listen: std::net::SocketAddr,
-    address: std::net::SocketAddr,
-    experimental: bool,
-) -> Registry {
+fn registry_for(listen: std::net::SocketAddr, address: std::net::SocketAddr, experimental: bool) -> Registry {
     Registry::new(Config {
         schema_version: 1,
         listen,
@@ -350,10 +305,7 @@ fn serve_registry(listener: tokio::net::TcpListener, registry: Registry) -> Join
 }
 
 fn http_client(seconds: u64) -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(seconds))
-        .build()
-        .unwrap()
+    reqwest::Client::builder().timeout(Duration::from_secs(seconds)).build().unwrap()
 }
 
 pub(super) fn sse(text: &str) -> Vec<Value> {

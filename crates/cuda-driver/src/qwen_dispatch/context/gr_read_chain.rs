@@ -3,11 +3,12 @@
 
 use super::fixed_operands::{GrReadInputs, GrReadOutputs};
 use super::{
-    Admission, Asset, Context, DeviceBuffer, Error, Operation, Result, admission, ffi, prepare_gr_read_set, qwen_ffi,
+    Admission, Asset, Context, DeviceBuffer, Error, Operation, Result, admission, ffi, qwen_ffi,
 };
 // used only with some cargo features or targets of this crate
 use super::{Arguments, FixedKernel, combine};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
+use super::prepare_gr_read_set;
 
 /// One admitted stage of the GR read chain: its sealed asset, layout and operand handles.
 type GrStage<'a> = (&'a Asset, qwen_ffi::Layout, [ffi::BufferHandle; 9]);

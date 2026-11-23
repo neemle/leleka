@@ -1,4 +1,4 @@
-# Synthetic model of a parked prefix-cache block (docs/experiments/async-park-compression-and-orchestrator-bench.md):
+# Synthetic model of a parked prefix-cache block:
 # the real layout (INT8 K/V codes with one fp16 scale per 64 values, run-major, plus f32 pooled index rows), filled with
 # SYNTHETIC activations (Gaussian, per-channel outliers, Student-t tails). It measures order-0 entropy per plane and
 # writes the planes as files so that `zstd -1/-3/-19` can be timed on the target CPU. It is NOT a measurement of the model:

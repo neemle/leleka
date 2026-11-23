@@ -16,10 +16,7 @@ pub async fn control(args: &[String]) -> Result<serde_json::Value, String> {
     if !cfg!(target_os = "linux") {
         return Err("service-control requires Linux with a running systemd user manager".into());
     }
-    let waiter = readiness_args
-        .as_ref()
-        .map(|args| crate::wait_ready::Waiter::new(args))
-        .transpose()?;
+    let waiter = readiness_args.as_ref().map(|args| crate::wait_ready::Waiter::new(args)).transpose()?;
     #[cfg(unix)]
     {
         controlled(action, &options, waiter).await
@@ -38,11 +35,7 @@ struct Managed<'a> {
 }
 
 #[cfg(unix)]
-async fn controlled(
-    action: &str,
-    options: &Options,
-    waiter: Option<Waiter>,
-) -> Result<Value, String> {
+async fn controlled(action: &str, options: &Options, waiter: Option<Waiter>) -> Result<Value, String> {
     let unit = Managed::open(action, options).await?;
     if matches!(action, "enable" | "disable") {
         unix::check_activation_link(&unit.path)?;
@@ -51,9 +44,9 @@ async fn controlled(
         return unit.drain_or_resume(waiter).await;
     }
     unit.request_action().await?;
-    let manager = unix::status(&options.unit).await.map_err(|e| {
-        format!("{e}; {action} outcome needs reconciliation; no action was replayed")
-    })?;
+    let manager = unix::status(&options.unit)
+        .await
+        .map_err(|e| format!("{e}; {action} outcome needs reconciliation; no action was replayed"))?;
     let mut result = json!({"unit":options.unit,"action":action,"manager":manager,
         "action_requested":action != "status", "model_readiness":"not_checked"});
     if let Some(waiter) = waiter {
@@ -76,28 +69,15 @@ impl<'a> Managed<'a> {
         unix::check_directory(&directory)?;
         let path = directory.join(&options.unit);
         unix::same_file(&path, content.as_bytes()).map_err(|e| {
-            format!(
-                "refusing service control: {e}; use the installed executable and exact unit configuration"
-            )
+            format!("refusing service control: {e}; use the installed executable and exact unit configuration")
         })?;
         unix::verify_loaded_unit(&options.unit, &path).await?;
-        Ok(Managed {
-            action,
-            options,
-            path,
-            content,
-        })
+        Ok(Managed { action, options, path, content })
     }
 
     /// The unit file, its loaded identity and the managed PID are still what they were.
-    async fn recheck(
-        &self,
-        pid: u32,
-        unit_message: &str,
-        pid_message: &str,
-    ) -> Result<Value, String> {
-        unix::same_file(&self.path, self.content.as_bytes())
-            .map_err(|_| unit_message.to_owned())?;
+    async fn recheck(&self, pid: u32, unit_message: &str, pid_message: &str) -> Result<Value, String> {
+        unix::same_file(&self.path, self.content.as_bytes()).map_err(|_| unit_message.to_owned())?;
         unix::verify_loaded_unit(&self.options.unit, &self.path).await?;
         let current = unix::status(&self.options.unit).await?;
         if active_pid(&current)? != pid {
@@ -111,29 +91,14 @@ impl<'a> Managed<'a> {
         let manager = unix::status(&self.options.unit).await?;
         let pid = active_pid(&manager)?;
         let admission = admit(waiter, pid, drain).await?;
-        let pid_message =
-            "managed process changed; no stop requested, reconcile admission explicitly";
-        let current = self
-            .recheck(
-                pid,
-                "unit changed during drain; no stop requested",
-                pid_message,
-            )
-            .await?;
-        let manager = if drain {
-            self.stop_unit().await?
-        } else {
-            current
-        };
+        let pid_message = "managed process changed; no stop requested, reconcile admission explicitly";
+        let current = self.recheck(pid, "unit changed during drain; no stop requested", pid_message).await?;
+        let manager = if drain { self.stop_unit().await? } else { current };
         if drain && (manager["main_pid"] != 0 || manager["active_state"] != "inactive") {
-            return Err(
-                "stop was requested but service is not inactive; reconcile explicitly".into(),
-            );
+            return Err("stop was requested but service is not inactive; reconcile explicitly".into());
         }
-        Ok(
-            json!({"unit":self.options.unit,"action":self.action,"manager":manager,
-            "action_requested":true,"model_readiness":"not_checked", "admission":admission}),
-        )
+        Ok(json!({"unit":self.options.unit,"action":self.action,"manager":manager,
+            "action_requested":true,"model_readiness":"not_checked", "admission":admission}))
     }
 
     async fn stop_unit(&self) -> Result<Value, String> {
@@ -152,33 +117,20 @@ impl<'a> Managed<'a> {
                 "restart-ready" => "restart",
                 other => other,
             };
-            unix::systemctl(manager_action, unit, Duration::from_secs(60))
-                .await
-                .map_err(|e| {
-                    format!(
-                        "{e}; manager action may be pending; inspect service-control status before retrying"
-                    )
-                })?;
+            unix::systemctl(manager_action, unit, Duration::from_secs(60)).await.map_err(|e| {
+                format!("{e}; manager action may be pending; inspect service-control status before retrying")
+            })?;
         }
         if matches!(action, "enable" | "disable") {
             unix::verify_loaded_unit(unit, &self.path)
                 .await
-                .map_err(|e| {
-                    format!(
-                        "{e}; {action} was requested; reconcile identity before further control"
-                    )
-                })?;
+                .map_err(|e| format!("{e}; {action} was requested; reconcile identity before further control"))?;
         }
         Ok(())
     }
 
     /// Wait for the model readiness of the managed process and record it in `result`.
-    async fn await_ready(
-        &self,
-        waiter: Waiter,
-        manager: &Value,
-        result: &mut Value,
-    ) -> Result<(), String> {
+    async fn await_ready(&self, waiter: Waiter, manager: &Value, result: &mut Value) -> Result<(), String> {
         let pid = active_pid(manager)?;
         let readiness = waiter.wait(Some(pid)).await.map_err(|error| {
             format!(
@@ -207,11 +159,7 @@ async fn admit(waiter: Option<Waiter>, pid: u32, drain: bool) -> Result<Value, S
         .ok_or("missing lifecycle client")?
         .admission(pid, drain)
         .await
-        .map_err(|e| {
-            format!(
-                "{e}; no manager stop requested; admission may have changed, reconcile explicitly"
-            )
-        })
+        .map_err(|e| format!("{e}; no manager stop requested; admission may have changed, reconcile explicitly"))
 }
 
 pub(super) fn active_pid(manager: &serde_json::Value) -> Result<u32, String> {
@@ -249,11 +197,7 @@ pub async fn run(args: &[String]) -> Result<serde_json::Value, String> {
 }
 
 #[cfg(unix)]
-async fn install(
-    options: &Options,
-    readiness: Option<Vec<String>>,
-    content: String,
-) -> Result<Value, String> {
+async fn install(options: &Options, readiness: Option<Vec<String>>, content: String) -> Result<Value, String> {
     let directory = unit_directory()?;
     let path = directory.join(&options.unit);
     let created = unix::publish(&directory, &options.unit, content.as_bytes())?;
@@ -264,14 +208,12 @@ async fn install(
         "daemon_reloaded":true,"start_requested":options.start,"model_readiness":"not_checked",
         "enable_requested":options.enable});
     if let Some(readiness) = readiness {
-        let started = control(&ready_control_args(options, &readiness))
-            .await
-            .map_err(|error| {
-                format!(
-                    "{error}; installed unit retained at {}; inspect status before another lifecycle action",
-                    path.display()
-                )
-            })?;
+        let started = control(&ready_control_args(options, &readiness)).await.map_err(|error| {
+            format!(
+                "{error}; installed unit retained at {}; inspect status before another lifecycle action",
+                path.display()
+            )
+        })?;
         result["model_readiness"] = started["model_readiness"].clone();
         result["manager"] = started["manager"].clone();
         result["readiness"] = started["readiness"].clone();
@@ -297,12 +239,7 @@ async fn install_action(options: &Options, path: &Path, action: &str) -> Result<
     if matches!(action, "start" | "enable") {
         unix::verify_loaded_unit(&options.unit, path)
             .await
-            .map_err(|e| {
-                format!(
-                    "{e}; unit retained at {}; {action} was not requested",
-                    path.display()
-                )
-            })?;
+            .map_err(|e| format!("{e}; unit retained at {}; {action} was not requested", path.display()))?;
     }
     if action == "enable" {
         unix::check_activation_link(path)?;
@@ -315,22 +252,16 @@ async fn install_action(options: &Options, path: &Path, action: &str) -> Result<
 }
 
 #[cfg(unix)]
-async fn request_install_action(
-    options: &Options,
-    path: &Path,
-    action: &str,
-) -> Result<(), String> {
-    unix::systemctl(action, &options.unit, Duration::from_secs(30))
-        .await
-        .map_err(|e| {
-            format!(
-                concat!(
-                    "{}; unit retained at {} for explicit retry. Activation may be pending; ",
-                    "inspect systemctl --user status {}. Model readiness has not been checked"
-                ),
-                e,
-                path.display(),
-                options.unit
-            )
-        })
+async fn request_install_action(options: &Options, path: &Path, action: &str) -> Result<(), String> {
+    unix::systemctl(action, &options.unit, Duration::from_secs(30)).await.map_err(|e| {
+        format!(
+            concat!(
+                "{}; unit retained at {} for explicit retry. Activation may be pending; ",
+                "inspect systemctl --user status {}. Model readiness has not been checked"
+            ),
+            e,
+            path.display(),
+            options.unit
+        )
+    })
 }

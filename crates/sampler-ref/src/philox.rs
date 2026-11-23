@@ -29,12 +29,7 @@ fn round(c: [u32; 4], k0: u32, k1: u32) -> [u32; 4] {
 /// The four raw state words after the ten rounds (counter low, counter high,
 /// seed low, seed high on entry).
 pub fn philox_words(seed: u64, counter: u64) -> [u32; 4] {
-    let mut c = [
-        counter as u32,
-        (counter >> 32) as u32,
-        seed as u32,
-        (seed >> 32) as u32,
-    ];
+    let mut c = [counter as u32, (counter >> 32) as u32, seed as u32, (seed >> 32) as u32];
     for i in 0..10u32 {
         c = round(c, i, 0);
     }
@@ -54,15 +49,7 @@ mod tests {
 
     #[test]
     fn uniform_is_in_unit_interval_and_deterministic() {
-        for counter in [
-            0u64,
-            1,
-            2,
-            u64::from(u32::MAX),
-            u64::MAX,
-            1 << 32,
-            (1 << 32) + 7,
-        ] {
+        for counter in [0u64, 1, 2, u64::from(u32::MAX), u64::MAX, 1 << 32, (1 << 32) + 7] {
             for seed in [0u64, 1, 123, u64::MAX, 1 << 40] {
                 let a = philox_uniform(seed, counter);
                 assert_eq!(a.to_bits(), philox_uniform(seed, counter).to_bits());

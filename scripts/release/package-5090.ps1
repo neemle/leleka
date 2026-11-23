@@ -1,4 +1,4 @@
-# Windows front of scripts/release/package-5090.sh (docs/release/5090-v0.1-checklist.md). ASCII only, PowerShell 5.1 compatible.
+# Windows front of scripts/release/package-5090.sh. ASCII only, PowerShell 5.1 compatible.
 #
 # Why two hosts: the pinned Linux toolchain lives in WSL2, but WSL2 git cannot open a worktree made by Windows git (its .git file names a C:/ path),
 # and a Windows checkout with core.autocrlf=true is CRLF. So the git work happens in Git Bash and the build happens in WSL2 on an LF export.

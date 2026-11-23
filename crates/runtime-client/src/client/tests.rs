@@ -82,19 +82,13 @@ impl FaultServer {
     /// 3: a stream error after it; 4: a terminal out of sequence).
     fn fault_frames(&self, id: &str) -> Vec<Result<proto::GenerationFrame, Status>> {
         let frame = |sequence, payload| fault_frame(id, &self.epoch, sequence, payload);
-        let accepted =
-            proto::generation_frame::Payload::Accepted(proto::Accepted { accepted: true });
+        let accepted = proto::generation_frame::Payload::Accepted(proto::Accepted { accepted: true });
         let mut frames = vec![Ok(frame(1, accepted))];
         if self.fault != 1 {
-            frames.push(Ok(frame(
-                if self.fault == 4 { 5 } else { 2 },
-                stop_terminal(),
-            )));
+            frames.push(Ok(frame(if self.fault == 4 { 5 } else { 2 }, stop_terminal())));
         }
         if self.fault == 2 {
-            let text = proto::TextDelta {
-                text: "must-not-publish".into(),
-            };
+            let text = proto::TextDelta { text: "must-not-publish".into() };
             frames.push(Ok(frame(3, proto::generation_frame::Payload::Text(text))));
         }
         if self.fault == 3 {
@@ -110,12 +104,7 @@ fn fault_frame(
     sequence: u64,
     payload: proto::generation_frame::Payload,
 ) -> proto::GenerationFrame {
-    proto::GenerationFrame {
-        request_id: id.to_owned(),
-        epoch: epoch.to_owned(),
-        sequence,
-        payload: Some(payload),
-    }
+    proto::GenerationFrame { request_id: id.to_owned(), epoch: epoch.to_owned(), sequence, payload: Some(payload) }
 }
 
 fn stop_terminal() -> proto::generation_frame::Payload {
@@ -129,41 +118,23 @@ fn stop_terminal() -> proto::generation_frame::Payload {
 }
 #[tonic::async_trait]
 impl proto::runtime_server::Runtime for FaultServer {
-    async fn handshake(
-        &self,
-        _: Request<proto::Hello>,
-    ) -> Result<Response<proto::Snapshot>, Status> {
+    async fn handshake(&self, _: Request<proto::Hello>) -> Result<Response<proto::Snapshot>, Status> {
         Ok(Response::new(self.snapshot()))
     }
-    async fn snapshot(
-        &self,
-        _: Request<proto::Empty>,
-    ) -> Result<Response<proto::Snapshot>, Status> {
+    async fn snapshot(&self, _: Request<proto::Empty>) -> Result<Response<proto::Snapshot>, Status> {
         Ok(Response::new(self.snapshot()))
     }
     type WatchStream = Pin<Box<dyn Stream<Item = Result<proto::Snapshot, Status>> + Send>>;
-    async fn watch(
-        &self,
-        _: Request<proto::Cursor>,
-    ) -> Result<Response<Self::WatchStream>, Status> {
+    async fn watch(&self, _: Request<proto::Cursor>) -> Result<Response<Self::WatchStream>, Status> {
         Err(Status::unimplemented("fixture"))
     }
-    async fn load(
-        &self,
-        _: Request<proto::LoadRequest>,
-    ) -> Result<Response<proto::OperationResult>, Status> {
+    async fn load(&self, _: Request<proto::LoadRequest>) -> Result<Response<proto::OperationResult>, Status> {
         Err(Status::unimplemented("fixture"))
     }
-    async fn unload(
-        &self,
-        _: Request<proto::UnloadRequest>,
-    ) -> Result<Response<proto::OperationResult>, Status> {
+    async fn unload(&self, _: Request<proto::UnloadRequest>) -> Result<Response<proto::OperationResult>, Status> {
         Err(Status::unimplemented("fixture"))
     }
-    async fn operation(
-        &self,
-        _: Request<proto::OperationQuery>,
-    ) -> Result<Response<proto::OperationResult>, Status> {
+    async fn operation(&self, _: Request<proto::OperationQuery>) -> Result<Response<proto::OperationResult>, Status> {
         Err(Status::unimplemented("fixture"))
     }
     async fn reconfigure(
@@ -172,10 +143,7 @@ impl proto::runtime_server::Runtime for FaultServer {
     ) -> Result<Response<proto::ReconfigureReply>, Status> {
         Err(Status::unimplemented("fixture"))
     }
-    async fn cancel(
-        &self,
-        request: Request<proto::CancelRequest>,
-    ) -> Result<Response<proto::CancelAck>, Status> {
+    async fn cancel(&self, request: Request<proto::CancelRequest>) -> Result<Response<proto::CancelAck>, Status> {
         self.cancels.fetch_add(1, Ordering::SeqCst);
         Ok(Response::new(proto::CancelAck {
             request_id: request.get_ref().request_id.clone(),
@@ -183,8 +151,7 @@ impl proto::runtime_server::Runtime for FaultServer {
             acknowledged: true,
         }))
     }
-    type GenerateStream =
-        Pin<Box<dyn Stream<Item = Result<proto::GenerationFrame, Status>> + Send>>;
+    type GenerateStream = Pin<Box<dyn Stream<Item = Result<proto::GenerationFrame, Status>> + Send>>;
     async fn generate(
         &self,
         request: Request<proto::GenerateRequest>,
@@ -193,9 +160,7 @@ impl proto::runtime_server::Runtime for FaultServer {
         let frames = self.fault_frames(&id);
         let stream = Box::pin(tokio_stream::iter(frames)) as Self::GenerateStream;
         let mut response = Response::new(stream);
-        response
-            .metadata_mut()
-            .insert("x-leleka-accepted", "true".parse().unwrap());
+        response.metadata_mut().insert("x-leleka-accepted", "true".parse().unwrap());
         Ok(response)
     }
 }
@@ -209,23 +174,16 @@ async fn runtime_client_requires_terminal_eof_and_rejects_trailing_data_or_statu
 /// Serves `service` on a loopback port until the returned sender fires.
 async fn serve_fault(
     service: FaultServer,
-) -> (
-    std::net::SocketAddr,
-    tokio::sync::oneshot::Sender<()>,
-    tokio::task::JoinHandle<()>,
-) {
+) -> (std::net::SocketAddr, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async move {
         tonic::transport::Server::builder()
             .add_service(proto::runtime_server::RuntimeServer::new(service))
-            .serve_with_incoming_shutdown(
-                tokio_stream::wrappers::TcpListenerStream::new(listener),
-                async {
-                    let _ = stopped.await;
-                },
-            )
+            .serve_with_incoming_shutdown(tokio_stream::wrappers::TcpListenerStream::new(listener), async {
+                let _ = stopped.await;
+            })
             .await
             .unwrap();
     });
@@ -275,11 +233,7 @@ async fn expect_one_cancel(cancels: &AtomicUsize) {
 async fn run_fault_case(fault: u8) {
     let epoch = uuid::Uuid::new_v4().to_string();
     let cancels = Arc::new(AtomicUsize::new(0));
-    let service = FaultServer {
-        epoch: epoch.clone(),
-        fault,
-        cancels: cancels.clone(),
-    };
+    let service = FaultServer { epoch: epoch.clone(), fault, cancels: cancels.clone() };
     let (address, stop, task) = serve_fault(service).await;
     let token = "synthetic-runtime-test-token-00000000".into();
     let mut client = RuntimeClient::connect(address, token).await.unwrap();

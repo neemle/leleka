@@ -29,24 +29,12 @@ pub(super) struct Totals {
 
 impl Totals {
     fn new() -> Self {
-        Totals {
-            elements: 0,
-            payload_bits: 0,
-            min_planes: u8::MAX,
-            max_planes: 0,
-        }
+        Totals { elements: 0, payload_bits: 0, min_planes: u8::MAX, max_planes: 0 }
     }
 
-    fn absorb(
-        &mut self,
-        layout: &NestedLayout,
-        planes_min: u8,
-        planes_max: u8,
-    ) -> Result<(), String> {
-        self.payload_bits = self
-            .payload_bits
-            .checked_add(layout.payload_bits)
-            .ok_or("KAR payload bit count overflow")?;
+    fn absorb(&mut self, layout: &NestedLayout, planes_min: u8, planes_max: u8) -> Result<(), String> {
+        self.payload_bits =
+            self.payload_bits.checked_add(layout.payload_bits).ok_or("KAR payload bit count overflow")?;
         self.min_planes = self.min_planes.min(planes_min);
         self.max_planes = self.max_planes.max(planes_max);
         Ok(())
@@ -63,17 +51,10 @@ struct Offsets {
 impl Offsets {
     fn compute(tensor_count: usize, names_len: usize) -> Result<Self, String> {
         let directory_offset = 256u64;
-        let directory_bytes = (tensor_count as u64)
-            .checked_mul(192)
-            .ok_or("KAR directory overflow")?;
+        let directory_bytes = (tensor_count as u64).checked_mul(192).ok_or("KAR directory overflow")?;
         let string_offset = round_up(directory_offset + directory_bytes, 64)?;
         let payload_offset = round_up(string_offset + names_len as u64, 256)?;
-        Ok(Offsets {
-            directory_offset,
-            directory_bytes,
-            string_offset,
-            payload_offset,
-        })
+        Ok(Offsets { directory_offset, directory_bytes, string_offset, payload_offset })
     }
 }
 
@@ -107,19 +88,11 @@ impl From<&NestedLayout> for Geometry {
     }
 }
 
-pub(super) fn plan<'a>(
-    tensors: &'a [Tensor<'a>],
-    source: &SourceIdentity<'_>,
-) -> Result<Plan<'a>, String> {
+pub(super) fn plan<'a>(tensors: &'a [Tensor<'a>], source: &SourceIdentity<'_>) -> Result<Plan<'a>, String> {
     let strings = build_strings(tensors, source)?;
     let offsets = Offsets::compute(tensors.len(), strings.names.len())?;
     let mut totals = Totals::new();
-    let (placed, archive_bytes) = place_all(
-        tensors,
-        &strings.tensor_offsets,
-        offsets.payload_offset,
-        &mut totals,
-    )?;
+    let (placed, archive_bytes) = place_all(tensors, &strings.tensor_offsets, offsets.payload_offset, &mut totals)?;
     if totals.elements > source.total_elements {
         return Err("KAR tensors exceed source element count".into());
     }
@@ -148,9 +121,7 @@ fn place_all<'a>(
     let mut placed = Vec::with_capacity(tensors.len());
     for (tensor, &name_offset) in tensors.iter().zip(name_offsets) {
         let entry = place(tensor, name_offset, cursor, totals)?;
-        cursor = cursor
-            .checked_add(entry.section_bytes)
-            .ok_or("KAR archive size overflow")?;
+        cursor = cursor.checked_add(entry.section_bytes).ok_or("KAR archive size overflow")?;
         placed.push(entry);
     }
     Ok((placed, cursor))
@@ -178,26 +149,12 @@ fn build_strings(tensors: &[Tensor<'_>], source: &SourceIdentity<'_>) -> Result<
     if names.len() > 64 * 1024 * 1024 {
         return Err("KAR string table exceeds inspector limit".into());
     }
-    Ok(Strings {
-        names,
-        tensor_offsets,
-        source_name,
-        source_arch,
-        builder_name,
-    })
+    Ok(Strings { names, tensor_offsets, source_name, source_arch, builder_name })
 }
 
-fn place<'a>(
-    tensor: &'a Tensor<'a>,
-    name_offset: u32,
-    cursor: u64,
-    totals: &mut Totals,
-) -> Result<Placed<'a>, String> {
+fn place<'a>(tensor: &'a Tensor<'a>, name_offset: u32, cursor: u64, totals: &mut Totals) -> Result<Placed<'a>, String> {
     let n_elements = validate_shape(tensor)?;
-    totals.elements = totals
-        .elements
-        .checked_add(n_elements)
-        .ok_or("KAR element count overflow")?;
+    totals.elements = totals.elements.checked_add(n_elements).ok_or("KAR element count overflow")?;
     let geometry = geometry(tensor, n_elements, cursor, totals)?;
     Ok(Placed {
         tensor,
@@ -214,40 +171,19 @@ fn place<'a>(
     })
 }
 
-fn geometry(
-    tensor: &Tensor<'_>,
-    n_elements: u64,
-    cursor: u64,
-    totals: &mut Totals,
-) -> Result<Geometry, String> {
+fn geometry(tensor: &Tensor<'_>, n_elements: u64, cursor: u64, totals: &mut Totals) -> Result<Geometry, String> {
     match &tensor.data {
-        TensorData::Raw(raw) => {
-            raw_geometry(tensor, n_elements, raw.len() as u64, "RAW byte count")
-        }
-        TensorData::RawFile { bytes, .. } => {
-            raw_geometry(tensor, n_elements, *bytes, "RAW file byte count")
-        }
+        TensorData::Raw(raw) => raw_geometry(tensor, n_elements, raw.len() as u64, "RAW byte count"),
+        TensorData::RawFile { bytes, .. } => raw_geometry(tensor, n_elements, *bytes, "RAW file byte count"),
         TensorData::Nested { .. } => nested_geometry(tensor, n_elements, cursor, totals),
         TensorData::NestedFile { .. } => nested_file_geometry(tensor, n_elements, cursor, totals),
     }
 }
 
-fn raw_geometry(
-    tensor: &Tensor<'_>,
-    n_elements: u64,
-    bytes: u64,
-    what: &str,
-) -> Result<Geometry, String> {
+fn raw_geometry(tensor: &Tensor<'_>, n_elements: u64, bytes: u64, what: &str) -> Result<Geometry, String> {
     let width = if tensor.source_dtype == 0 { 4 } else { 2 };
-    if bytes
-        != n_elements
-            .checked_mul(width)
-            .ok_or("KAR RAW byte count overflow")?
-    {
-        return Err(format!(
-            "{}: {} differs from tensor shape",
-            tensor.name, what
-        ));
+    if bytes != n_elements.checked_mul(width).ok_or("KAR RAW byte count overflow")? {
+        return Err(format!("{}: {} differs from tensor shape", tensor.name, what));
     }
     Ok(Geometry {
         n_padded: n_elements,
@@ -259,29 +195,15 @@ fn raw_geometry(
     })
 }
 
-fn nested_geometry(
-    tensor: &Tensor<'_>,
-    n_elements: u64,
-    cursor: u64,
-    totals: &mut Totals,
-) -> Result<Geometry, String> {
+fn nested_geometry(tensor: &Tensor<'_>, n_elements: u64, cursor: u64, totals: &mut Totals) -> Result<Geometry, String> {
     #[rustfmt::skip]
     let TensorData::Nested { group, nesting, planes_min, planes_max, scales, books, planes } =
         &tensor.data else { unreachable!() };
     let levels = u8::try_from(planes.len()).map_err(|_| "too many KAR planes")?;
-    let params = NestedGeometry {
-        group: *group,
-        nesting: *nesting,
-        planes_min: *planes_min,
-        planes_max: *planes_max,
-        levels,
-    };
+    let params =
+        NestedGeometry { group: *group, nesting: *nesting, planes_min: *planes_min, planes_max: *planes_max, levels };
     let layout = nested_layout(cursor, n_elements, params)?;
-    let slices = NestedSlices {
-        scales,
-        books,
-        planes,
-    };
+    let slices = NestedSlices { scales, books, planes };
     validate_nested_slices(tensor.name, &layout, *group, slices)?;
     totals.absorb(&layout, *planes_min, *planes_max)?;
     Ok(Geometry::from(&layout))
@@ -305,10 +227,7 @@ fn nested_file_geometry(
     };
     let layout = nested_layout(cursor, n_elements, params)?;
     if *bytes != layout.section_bytes {
-        return Err(format!(
-            "{}: nested file section size mismatch",
-            tensor.name
-        ));
+        return Err(format!("{}: nested file section size mismatch", tensor.name));
     }
     totals.absorb(&layout, *planes_min, *planes_max)?;
     Ok(Geometry::from(&layout))

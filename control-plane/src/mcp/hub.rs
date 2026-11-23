@@ -46,10 +46,7 @@ impl Hub {
             }
             for tool in &state.tools {
                 let own = tool["name"].as_str().unwrap_or_default().to_owned();
-                let mut name: String = format!("{}__{}", clean(&server.name), clean(&own))
-                    .chars()
-                    .take(64)
-                    .collect();
+                let mut name: String = format!("{}__{}", clean(&server.name), clean(&own)).chars().take(64).collect();
                 let mut n = 2;
                 while out.iter().any(|(existing, _, _)| *existing == name) {
                     // two names that differ only in cleaned characters
@@ -91,12 +88,7 @@ impl Hub {
     }
 
     /// Run one tool. Errors become text starting with `error:`; only a stop (`cancel`) is an `Err`.
-    pub async fn call(
-        &self,
-        name: &str,
-        arguments: Value,
-        cancel: Option<Cancel>,
-    ) -> Result<CallOutput, McpError> {
+    pub async fn call(&self, name: &str, arguments: Value, cancel: Option<Cancel>) -> Result<CallOutput, McpError> {
         let started = self.clock.now();
         let route = self.routes().await.into_iter().find(|(n, _, _)| n == name);
         let (server, tool) = match &route {
@@ -127,11 +119,7 @@ impl Hub {
         arguments: Value,
         cancel: Option<Cancel>,
     ) -> Result<(String, bool), McpError> {
-        let arguments = if arguments.is_object() {
-            arguments
-        } else {
-            json!({})
-        };
+        let arguments = if arguments.is_object() { arguments } else { json!({}) };
         let timeout = Duration::from_secs_f64(self.settings.timeout_s);
         match server.call(tool, arguments, timeout, cancel).await {
             Ok(result) => Ok(tool_outcome(&result)),
@@ -213,10 +201,6 @@ fn tool_outcome(result: &Value) -> (String, bool) {
     if !result.get("isError").is_some_and(|v| v == &json!(true)) {
         return (text, true);
     }
-    let detail = if text.is_empty() {
-        "the tool reported an error".to_owned()
-    } else {
-        text
-    };
+    let detail = if text.is_empty() { "the tool reported an error".to_owned() } else { text };
     (format!("error: {detail}"), false)
 }

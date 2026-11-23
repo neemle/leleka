@@ -12,20 +12,14 @@ fn host(vram: Option<u64>) -> Hardware {
         cpu_name: "test".into(),
         logical_cpus: 8,
         cpu_features: vec![],
-        memory: Memory {
-            total_bytes: Some(32 * G),
-            available_bytes: Some(24 * G),
-        },
+        memory: Memory { total_bytes: Some(32 * G), available_bytes: Some(24 * G) },
         warnings: vec![],
         accelerators: vec![Accelerator {
             id: "gpu".into(),
             name: "fixture".into(),
             vendor: "fixture".into(),
             memory_kind: MemoryKind::Dedicated,
-            memory: Memory {
-                total_bytes: vram,
-                available_bytes: vram,
-            },
+            memory: Memory { total_bytes: vram, available_bytes: vram },
             driver: None,
             source: "fixture".into(),
         }],
@@ -54,22 +48,13 @@ fn eight_gib_needs_offload_sixteen_fits() {
     assert_eq!(p.candidates[1].fit, "insufficient");
     assert_eq!(p.candidates.last().unwrap().fit, "fits_estimate");
     assert_eq!(p.candidates[1].device_peak_bytes, 13 * G);
-    assert_eq!(
-        plan(&host(Some(16 * G)), &req()).unwrap().candidates[1].fit,
-        "fits_estimate"
-    );
+    assert_eq!(plan(&host(Some(16 * G)), &req()).unwrap().candidates[1].fit, "fits_estimate");
 }
 #[test]
 fn cannot_offload_into_unavailable_ram() {
     let mut h = host(Some(8 * G));
     h.memory.available_bytes = Some(3 * G);
-    assert!(
-        plan(&h, &req())
-            .unwrap()
-            .candidates
-            .iter()
-            .all(|c| c.fit == "insufficient")
-    );
+    assert!(plan(&h, &req()).unwrap().candidates.iter().all(|c| c.fit == "insufficient"));
 }
 #[test]
 fn unknown_is_not_a_fit_and_offload_is_explicit() {
@@ -102,23 +87,14 @@ fn retained_host_copy_is_not_free() {
     assert_eq!(plan(&h, &r).unwrap().candidates[1].host_peak_bytes, 12 * G);
     let mut shared = h;
     shared.accelerators[0].memory_kind = MemoryKind::Shared;
-    assert_eq!(
-        plan(&shared, &r).unwrap().candidates[1].host_peak_bytes,
-        24 * G
-    );
+    assert_eq!(plan(&shared, &r).unwrap().candidates[1].host_peak_bytes, 24 * G);
 }
 #[test]
 fn equality_fits_reserve_and_concurrency_change_admission() {
     let mut r = req();
-    assert_eq!(
-        plan(&host(Some(14 * G)), &r).unwrap().candidates[1].fit,
-        "fits_estimate"
-    );
+    assert_eq!(plan(&host(Some(14 * G)), &r).unwrap().candidates[1].fit, "fits_estimate");
     r.concurrent_requests = 2;
-    assert_eq!(
-        plan(&host(Some(14 * G)), &r).unwrap().candidates[1].fit,
-        "insufficient"
-    );
+    assert_eq!(plan(&host(Some(14 * G)), &r).unwrap().candidates[1].fit, "insufficient");
 }
 #[test]
 fn overflow_invalid_versions_and_inconsistent_memory_rejected() {

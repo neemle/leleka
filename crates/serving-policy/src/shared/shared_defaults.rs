@@ -65,16 +65,10 @@ pub fn py_repr(value: &Value) -> String {
             },
         },
         Value::String(s) => py_str_repr(s),
-        Value::Array(items) => format!(
-            "[{}]",
-            items.iter().map(py_repr).collect::<Vec<_>>().join(", ")
-        ),
+        Value::Array(items) => format!("[{}]", items.iter().map(py_repr).collect::<Vec<_>>().join(", ")),
         Value::Object(map) => format!(
             "{{{}}}",
-            map.iter()
-                .map(|(k, v)| format!("{}: {}", py_str_repr(k), py_repr(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
+            map.iter().map(|(k, v)| format!("{}: {}", py_str_repr(k), py_repr(v))).collect::<Vec<_>>().join(", ")
         ),
     }
 }
@@ -99,11 +93,7 @@ fn push_escaped(out: &mut String, c: char, quote: char) {
 
 /// Python's `repr(str)`: single quotes unless the text has a single and no double quote.
 pub fn py_str_repr(s: &str) -> String {
-    let quote = if s.contains('\'') && !s.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
+    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
     let mut out = String::new();
     out.push(quote);
     for c in s.chars() {
@@ -145,9 +135,7 @@ fn set_reasoning_effort(out: &mut SharedDefaults, value: &Value) -> Result<(), S
 
 fn set_float_ranges(out: &mut SharedDefaults, key: &str, value: &Value) -> Result<(), String> {
     match (key, as_f64(value)) {
-        ("temperature", Some(t)) if is_number(value) && (0.0..=2.0).contains(&t) => {
-            out.temperature = Some(t)
-        }
+        ("temperature", Some(t)) if is_number(value) && (0.0..=2.0).contains(&t) => out.temperature = Some(t),
         ("temperature", _) => return Err("temperature: 0..2".into()),
         (_, Some(p)) if is_number(value) && p > 0.0 && p <= 1.0 => out.top_p = Some(p),
         _ => return Err("top_p: 0 < top_p <= 1".into()),
@@ -211,8 +199,5 @@ pub fn clean_shared_defaults(defaults: &Value) -> Result<SharedDefaults, String>
 }
 
 pub(super) fn config_error(key: &str, value: &Value, expected: &str) -> String {
-    format!(
-        "[strata] config sampling.{key}={}: {expected}",
-        py_repr(value)
-    )
+    format!("[strata] config sampling.{key}={}: {expected}", py_repr(value))
 }

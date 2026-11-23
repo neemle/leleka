@@ -3,30 +3,20 @@
 
 use std::{collections::BTreeMap, env, fs::File, path::Path};
 
-use sha2::{Digest, Sha256};
 use leleka_control_plane::{gguf, gguf_f32_stream};
+use sha2::{Digest, Sha256};
 
 type Failure = Box<dyn std::error::Error>;
 
 fn all_finite(values: &[u8]) -> bool {
-    values
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .all(|word| f32::from_le_bytes(*word).is_finite())
+    values.as_chunks::<4>().0.iter().all(|word| f32::from_le_bytes(*word).is_finite())
 }
 
 /// Decodes the first block of `tensor` and prints its element count and the SHA-256 of the decoded values.
-fn scan_kind(
-    source: &mut File,
-    data_start: u64,
-    (kind, tensor): (u32, &gguf::TensorInfo),
-) -> Result<(), Failure> {
+fn scan_kind(source: &mut File, data_start: u64, (kind, tensor): (u32, &gguf::TensorInfo)) -> Result<(), Failure> {
     let (expected_elements, bytes) =
         gguf::block_geometry(kind).ok_or_else(|| format!("unsupported source kind {kind}"))?;
-    let absolute = data_start
-        .checked_add(tensor.offset)
-        .ok_or("GGUF tensor offset overflow")?;
+    let absolute = data_start.checked_add(tensor.offset).ok_or("GGUF tensor offset overflow")?;
     let mut hasher = Sha256::new();
     let decoded_bytes = gguf_f32_stream::visit(source, absolute, kind, bytes, |_, values| {
         if !all_finite(values) {
@@ -48,9 +38,7 @@ fn scan_kind(
 }
 
 fn main() -> Result<(), Failure> {
-    let path = env::args()
-        .nth(1)
-        .ok_or("usage: scan-quant-blocks FILE.gguf")?;
+    let path = env::args().nth(1).ok_or("usage: scan-quant-blocks FILE.gguf")?;
     let path = Path::new(&path);
     let index = gguf::tensor_index(path)?;
     let mut first_by_kind = BTreeMap::new();

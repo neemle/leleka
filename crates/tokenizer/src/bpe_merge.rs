@@ -11,17 +11,8 @@ impl Tokenizer {
             if piece.start() != offset || piece.end() == offset {
                 return Err("qwen35 pre-tokenizer left an unmatched text span".into());
             }
-            let mapped: String = piece
-                .as_str()
-                .as_bytes()
-                .iter()
-                .map(|byte| self.byte_chars[*byte as usize])
-                .collect();
-            let parts = if mapped.chars().count() > 64 {
-                self.bpe_heap(&mapped)
-            } else {
-                self.bpe_scan(&mapped)
-            };
+            let mapped: String = piece.as_str().as_bytes().iter().map(|byte| self.byte_chars[*byte as usize]).collect();
+            let parts = if mapped.chars().count() > 64 { self.bpe_heap(&mapped) } else { self.bpe_scan(&mapped) };
             self.push_ids(parts, &mut ids)?;
             offset = piece.end();
         }
@@ -33,12 +24,7 @@ impl Tokenizer {
 
     fn push_ids(&self, parts: Vec<String>, ids: &mut Vec<u32>) -> Result<()> {
         for token in parts {
-            ids.push(
-                *self
-                    .vocab
-                    .get(&token)
-                    .ok_or("BPE produced a token outside the vocabulary")?,
-            );
+            ids.push(*self.vocab.get(&token).ok_or("BPE produced a token outside the vocabulary")?);
         }
         Ok(())
     }

@@ -1,4 +1,4 @@
-// verify-qsa-fused-prelude: model-free probe of the two fused QSA prelude kernels (docs/experiments/verify-qsa-fused-prelude.md).
+// verify-qsa-fused-prelude: model-free probe of the two fused QSA prelude kernels.
 // Each fused kernel runs next to the literal launches it replaces on real-size random inputs and EVERY output byte is compared:
 //   index: [verify_copy_from_mapped_kernel] + n x verify_qsa_append_analytic        (original_verify.ptx, original_verify_qsa.ptx)
 //          against leleka_verify_qsa_index_rows                                       (original_verify_window_qsa_index_rows.ptx)

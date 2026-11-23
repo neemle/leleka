@@ -32,12 +32,7 @@ impl RuntimeClient {
         client.handshake().await?;
         Ok(client)
     }
-    fn request<T: Message>(
-        &self,
-        value: T,
-        limit: usize,
-        timeout: Duration,
-    ) -> Result<Request<T>, Status> {
+    fn request<T: Message>(&self, value: T, limit: usize, timeout: Duration) -> Result<Request<T>, Status> {
         if value.encoded_len() > limit {
             return Err(Status::resource_exhausted("message_limit"));
         }
@@ -53,10 +48,7 @@ impl RuntimeClient {
     }
     pub async fn handshake(&mut self) -> Result<proto::Snapshot, Status> {
         let request = self.request(
-            proto::Hello {
-                protocol_version: PROTOCOL_VERSION,
-                backend_api_version: 2,
-            },
+            proto::Hello { protocol_version: PROTOCOL_VERSION, backend_api_version: 2 },
             FRAME_LIMIT,
             Duration::from_secs(2),
         )?;
@@ -70,17 +62,11 @@ impl RuntimeClient {
         validate_snapshot(&value)?;
         Ok(value)
     }
-    pub async fn watch(
-        &mut self,
-        cursor: proto::Cursor,
-    ) -> Result<tonic::Streaming<proto::Snapshot>, Status> {
+    pub async fn watch(&mut self, cursor: proto::Cursor) -> Result<tonic::Streaming<proto::Snapshot>, Status> {
         let request = self.request(cursor, FRAME_LIMIT, Duration::from_secs(3600))?;
         Ok(self.client.watch(request).await?.into_inner())
     }
-    pub async fn load(
-        &mut self,
-        command: proto::LoadRequest,
-    ) -> Result<proto::OperationResult, Status> {
+    pub async fn load(&mut self, command: proto::LoadRequest) -> Result<proto::OperationResult, Status> {
         let id = command.operation_id.clone();
         let epoch = command.expected_epoch.clone();
         let request = self.request(command, FRAME_LIMIT, Duration::from_secs(5))?;
@@ -88,10 +74,7 @@ impl RuntimeClient {
         validate_operation(&value, &id, &epoch, false)?;
         Ok(value)
     }
-    pub async fn unload(
-        &mut self,
-        command: proto::UnloadRequest,
-    ) -> Result<proto::OperationResult, Status> {
+    pub async fn unload(&mut self, command: proto::UnloadRequest) -> Result<proto::OperationResult, Status> {
         let id = command.operation_id.clone();
         let epoch = command.expected_epoch.clone();
         let request = self.request(command, FRAME_LIMIT, Duration::from_secs(5))?;
@@ -99,10 +82,7 @@ impl RuntimeClient {
         validate_operation(&value, &id, &epoch, false)?;
         Ok(value)
     }
-    pub async fn operation(
-        &mut self,
-        query: proto::OperationQuery,
-    ) -> Result<proto::OperationResult, Status> {
+    pub async fn operation(&mut self, query: proto::OperationQuery) -> Result<proto::OperationResult, Status> {
         let id = query.operation_id.clone();
         let epoch = query.expected_epoch.clone();
         let request = self.request(query, FRAME_LIMIT, Duration::from_secs(2))?;
@@ -110,10 +90,7 @@ impl RuntimeClient {
         validate_operation(&value, &id, &epoch, true)?;
         Ok(value)
     }
-    pub async fn cancel(
-        &mut self,
-        command: proto::CancelRequest,
-    ) -> Result<proto::CancelAck, Status> {
+    pub async fn cancel(&mut self, command: proto::CancelRequest) -> Result<proto::CancelAck, Status> {
         let id = command.request_id.clone();
         let epoch = command.expected_epoch.clone();
         let request = self.request(command, FRAME_LIMIT, Duration::from_secs(5))?;
@@ -125,10 +102,7 @@ impl RuntimeClient {
     }
     /// Change the settings of the loaded model (JSON document, `leleka_runtime::serve_tuning`); the engine reopens its
     /// serve stack, which takes tens of seconds, so the deadline is generous.
-    pub async fn reconfigure(
-        &mut self,
-        command: proto::ReconfigureRequest,
-    ) -> Result<proto::ReconfigureReply, Status> {
+    pub async fn reconfigure(&mut self, command: proto::ReconfigureRequest) -> Result<proto::ReconfigureReply, Status> {
         let epoch = command.expected_epoch.clone();
         let request = self.request(command, FRAME_LIMIT, Duration::from_secs(1800))?;
         let value = self.client.reconfigure(request).await?.into_inner();
@@ -137,20 +111,12 @@ impl RuntimeClient {
         }
         Ok(value)
     }
-    pub async fn generate(
-        &mut self,
-        command: proto::GenerateRequest,
-    ) -> Result<RuntimeGeneration, Status> {
+    pub async fn generate(&mut self, command: proto::GenerateRequest) -> Result<RuntimeGeneration, Status> {
         let id = command.request_id.clone();
         let epoch = command.expected_epoch.clone();
         let request = self.request(command, MESSAGE_LIMIT, Duration::from_secs(3600))?;
         let response = self.client.generate(request).await?;
-        if response
-            .metadata()
-            .get("x-leleka-accepted")
-            .and_then(|v| v.to_str().ok())
-            != Some("true")
-        {
+        if response.metadata().get("x-leleka-accepted").and_then(|v| v.to_str().ok()) != Some("true") {
             // Dispatch may already have occurred: never mark this retryable.
             return Err(Status::data_loss("missing_acceptance_state"));
         }
@@ -165,12 +131,7 @@ impl RuntimeClient {
         })
     }
 }
-fn validate_operation(
-    value: &proto::OperationResult,
-    id: &str,
-    epoch: &str,
-    query: bool,
-) -> Result<(), Status> {
+fn validate_operation(value: &proto::OperationResult, id: &str, epoch: &str, query: bool) -> Result<(), Status> {
     if value.operation_id != id
         || !matches!(value.state, 1..=4)
         || value.encoded_len() > FRAME_LIMIT
@@ -186,12 +147,7 @@ pub fn validate_snapshot(value: &proto::Snapshot) -> Result<(), Status> {
     if snapshot_is_malformed(value) {
         return Err(Status::data_loss("invalid_runtime_snapshot"));
     }
-    if !value.model_ready
-        && value
-            .capabilities
-            .as_ref()
-            .is_some_and(|c| !c.models.is_empty())
-    {
+    if !value.model_ready && value.capabilities.as_ref().is_some_and(|c| !c.models.is_empty()) {
         return Err(Status::data_loss("unloaded_capability_advertisement"));
     }
     if let Some(loaded) = &value.loaded {
@@ -214,10 +170,7 @@ fn snapshot_is_malformed(value: &proto::Snapshot) -> bool {
 // The loaded model a snapshot reports must be one the contract accepts for its own descriptor and mode.
 fn validate_loaded_identity(loaded: &proto::LoadedModel) -> Result<(), Status> {
     let descriptor = convert::descriptor_from_proto(
-        loaded
-            .descriptor
-            .as_ref()
-            .ok_or_else(|| Status::data_loss("missing_loaded_descriptor"))?,
+        loaded.descriptor.as_ref().ok_or_else(|| Status::data_loss("missing_loaded_descriptor"))?,
     )?;
     let config = convert::config_from_proto(&proto::LoadConfig {
         version: loaded.load_config_version,
@@ -232,9 +185,7 @@ fn validate_loaded_identity(loaded: &proto::LoadedModel) -> Result<(), Status> {
         effective_mode: config.inference_mode.clone(),
         mode_identity_digest: loaded.mode_identity_digest.clone(),
     };
-    result
-        .validate_for_load(&descriptor, &config)
-        .map_err(|_| Status::data_loss("invalid_loaded_identity"))
+    result.validate_for_load(&descriptor, &config).map_err(|_| Status::data_loss("invalid_loaded_identity"))
 }
 
 /// Validates request/epoch/sequence, initial acceptance and terminal completeness.
@@ -287,11 +238,7 @@ impl RuntimeGeneration {
             || value.encoded_len() > FRAME_LIMIT
             || value.payload.is_none()
             || (first && !is_acceptance(&value.payload))
-            || (!first
-                && matches!(
-                    value.payload,
-                    Some(proto::generation_frame::Payload::Accepted(_))
-                ))
+            || (!first && matches!(value.payload, Some(proto::generation_frame::Payload::Accepted(_))))
         {
             return Err(self.fail(Status::data_loss("invalid_generation_frame")));
         }
@@ -316,22 +263,14 @@ impl RuntimeGeneration {
 
 /// The payload is the `Accepted` frame with `accepted` set.
 fn is_acceptance(payload: &Option<proto::generation_frame::Payload>) -> bool {
-    matches!(
-        payload,
-        Some(proto::generation_frame::Payload::Accepted(
-            proto::Accepted { accepted: true }
-        ))
-    )
+    matches!(payload, Some(proto::generation_frame::Payload::Accepted(proto::Accepted { accepted: true })))
 }
 
 impl Drop for RuntimeGeneration {
     fn drop(&mut self) {
         if !self.terminal {
             let mut client = self.client.clone();
-            let command = proto::CancelRequest {
-                request_id: self.id.clone(),
-                expected_epoch: self.epoch.clone(),
-            };
+            let command = proto::CancelRequest { request_id: self.id.clone(), expected_epoch: self.epoch.clone() };
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
                 handle.spawn(async move {
                     let _ = client.cancel(command).await;

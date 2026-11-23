@@ -1,4 +1,4 @@
-//! The cross-session prefix cache bound to the Original serve stack (`docs/prefix-cache.md`).
+//! The cross-session prefix cache bound to the Original serve stack.
 //!
 //! Where the conversation cache (`original_serve_conversation`) keeps a chain of checkpoints of the ONE conversation
 //! whose K/V the positional buffer holds, this keeps content-addressed checkpoints of every prefix the stack has

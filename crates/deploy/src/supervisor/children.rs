@@ -4,6 +4,8 @@ use super::{
     BTreeMap, Child, Command, Duration, File, Flow, GATEWAY_TOKEN_ENV, Path, RUNTIME_TOKEN_ENV, ServiceSupervisor,
     Stdio, fail, interrupt, private_append, sleep, timeout,
 };
+#[cfg(windows)]
+use super::leleka_libc_shim_dll_dirs_env;
 
 /// Windows: the long-lived children (engine, gateway, API) get their own process group, so that Ctrl-C typed in the
 /// supervisor's terminal reaches only the supervisor, which then stops them in order with Ctrl-Break (`interrupt`).

@@ -41,18 +41,9 @@ const HEADERS_ATTEMPTS: u32 = 4;
 
 /// SHA-256 of every MTP tensor's bytes at [`PINNED_REVISION`] (verbatim from `mtp_fetch.py`).
 pub const SHA256: &[(&str, &str)] = &[
-    (
-        "mtp.fc_embedding.weight",
-        "241d6e87ded317a61b1aeb3ca4e28c53f1caba09ad5be66092e91fe5e3e14751",
-    ),
-    (
-        "mtp.fc_hidden.weight",
-        "97c8e427ad0177e2c713ed24a397d815b523eda15ef453f1ae6463f6c70a8f96",
-    ),
-    (
-        "mtp.hyper_connection_mixer.hc_norm.weight",
-        "ce948a398e15aeaa403c424cda34e6eed296ab2570d591bb5ff3da642b255d64",
-    ),
+    ("mtp.fc_embedding.weight", "241d6e87ded317a61b1aeb3ca4e28c53f1caba09ad5be66092e91fe5e3e14751"),
+    ("mtp.fc_hidden.weight", "97c8e427ad0177e2c713ed24a397d815b523eda15ef453f1ae6463f6c70a8f96"),
+    ("mtp.hyper_connection_mixer.hc_norm.weight", "ce948a398e15aeaa403c424cda34e6eed296ab2570d591bb5ff3da642b255d64"),
     (
         "mtp.hyper_connection_mixer.input_mix_weight_down.weight",
         "c633d2841fda463e82045e0b93fb8cb8d511ec0c9eda616020f01aca18d71947",
@@ -77,18 +68,9 @@ pub const SHA256: &[(&str, &str)] = &[
         "mtp.layers.0.attn_hyper_connection.input_mix_weight_up.weight",
         "f80f1fd44e1183e7764ea496b11ff89ead9dd758f861d4e79a770bf54956b1a5",
     ),
-    (
-        "mtp.layers.0.mlp.experts.down_proj",
-        "539c46234f73bac70450f731f40e715f77ac32faf77def0f3f800e58aaabbbc0",
-    ),
-    (
-        "mtp.layers.0.mlp.experts.gate_up_proj",
-        "839e98f9642ebc884b178abd2090b6dc8b0bcd81ed92d7f7a08314c6a68f96d5",
-    ),
-    (
-        "mtp.layers.0.mlp.gate.weight",
-        "f0d35fa41b360a08bc0c5b1e5766aa42df960291716ee189208b5d2599462c20",
-    ),
+    ("mtp.layers.0.mlp.experts.down_proj", "539c46234f73bac70450f731f40e715f77ac32faf77def0f3f800e58aaabbbc0"),
+    ("mtp.layers.0.mlp.experts.gate_up_proj", "839e98f9642ebc884b178abd2090b6dc8b0bcd81ed92d7f7a08314c6a68f96d5"),
+    ("mtp.layers.0.mlp.gate.weight", "f0d35fa41b360a08bc0c5b1e5766aa42df960291716ee189208b5d2599462c20"),
     (
         "mtp.layers.0.mlp.shared_expert.down_proj.weight",
         "d2ced8c81367cc494599d1a8cdc279c3dd6579b628ded05acd7495e99cee01d8",
@@ -101,10 +83,7 @@ pub const SHA256: &[(&str, &str)] = &[
         "mtp.layers.0.mlp.shared_expert.up_proj.weight",
         "172586861eea53efbff10afc43ded5b6e49c83879e9efc01e089c652bbb0a156",
     ),
-    (
-        "mtp.layers.0.mlp.shared_expert_gate.weight",
-        "acdd306d9996d356e4667a16ff63af6fef086fc7f570f1bc00bbe882a2a93f6e",
-    ),
+    ("mtp.layers.0.mlp.shared_expert_gate.weight", "acdd306d9996d356e4667a16ff63af6fef086fc7f570f1bc00bbe882a2a93f6e"),
     (
         "mtp.layers.0.mlp_hyper_connection.block_inject_weight.weight",
         "c5782dd92b479a1f8ef43d683fe9c917fd9e8fba81f23c1aae8817bfe4b476a6",
@@ -133,38 +112,14 @@ pub const SHA256: &[(&str, &str)] = &[
         "mtp.layers.0.self_attn.indexer.q_layernorm.weight",
         "afaf59f68e251939970ffdeacad0667dffc657a522bea62cdc44a52816fc49d6",
     ),
-    (
-        "mtp.layers.0.self_attn.k_norm.weight",
-        "8f924b0357cf936e14fc34518205d000e1423aa60626827df81b0804fae8cdfd",
-    ),
-    (
-        "mtp.layers.0.self_attn.k_proj.weight",
-        "1a295dc2d6e633e808aeb19e00c97856a1817bbfcc83f5b610e2bfcacfcb8c38",
-    ),
-    (
-        "mtp.layers.0.self_attn.o_proj.weight",
-        "9d2fcf0ac6ac19de87f638f710cfd1af6ad14141e75b7d3d5d29fbd06f374219",
-    ),
-    (
-        "mtp.layers.0.self_attn.q_norm.weight",
-        "57957aa1e7c5a3ac628bff0ec5522ad55a39b8c0b8bd2d324ae640e3771617ef",
-    ),
-    (
-        "mtp.layers.0.self_attn.q_proj.weight",
-        "5220aef3d288f40759f7356af9ef453e5ac0256a38749a9bb803a4e9db58150d",
-    ),
-    (
-        "mtp.layers.0.self_attn.v_proj.weight",
-        "39cb12f5424e965fa71fb81db0ee230c701b7b1e0b72c36641fde7e0e41bff41",
-    ),
-    (
-        "mtp.pre_fc_norm_embedding.weight",
-        "04c4a570850e06f2d8913da8220d54d4c7f87db6eb6d45480b938e8ba41d6a86",
-    ),
-    (
-        "mtp.pre_fc_norm_hidden.weight",
-        "b933b44559879449b1baf2af8385c5c237347307e3fd452394870cb53e6eab6d",
-    ),
+    ("mtp.layers.0.self_attn.k_norm.weight", "8f924b0357cf936e14fc34518205d000e1423aa60626827df81b0804fae8cdfd"),
+    ("mtp.layers.0.self_attn.k_proj.weight", "1a295dc2d6e633e808aeb19e00c97856a1817bbfcc83f5b610e2bfcacfcb8c38"),
+    ("mtp.layers.0.self_attn.o_proj.weight", "9d2fcf0ac6ac19de87f638f710cfd1af6ad14141e75b7d3d5d29fbd06f374219"),
+    ("mtp.layers.0.self_attn.q_norm.weight", "57957aa1e7c5a3ac628bff0ec5522ad55a39b8c0b8bd2d324ae640e3771617ef"),
+    ("mtp.layers.0.self_attn.q_proj.weight", "5220aef3d288f40759f7356af9ef453e5ac0256a38749a9bb803a4e9db58150d"),
+    ("mtp.layers.0.self_attn.v_proj.weight", "39cb12f5424e965fa71fb81db0ee230c701b7b1e0b72c36641fde7e0e41bff41"),
+    ("mtp.pre_fc_norm_embedding.weight", "04c4a570850e06f2d8913da8220d54d4c7f87db6eb6d45480b938e8ba41d6a86"),
+    ("mtp.pre_fc_norm_hidden.weight", "b933b44559879449b1baf2af8385c5c237347307e3fd452394870cb53e6eab6d"),
 ];
 
 /// One MTP tensor of the checkpoint: where its bytes are in which shard.
@@ -206,8 +161,8 @@ pub struct Fetcher {
 
 mod url_range_digest;
 pub use url_range_digest::*;
-mod fetcher;
 mod command_line;
+mod fetcher;
 pub use command_line::*;
 mod fetch_steps;
 use fetch_steps::{drop_foreign_file, write_manifest};

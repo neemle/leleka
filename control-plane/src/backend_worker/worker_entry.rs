@@ -15,29 +15,18 @@ pub async fn run_backend_worker(
     inbox: WorkerInbox,
 ) {
     let engine: Engine = Arc::new(Mutex::new(backend));
-    AttachLoop::new(engine, config, status, shutdown, inbox)
-        .run()
-        .await
+    AttachLoop::new(engine, config, status, shutdown, inbox).run().await
 }
 /// Copy the engine's prefix-cache summary into the view the status endpoint reads.
 pub(super) async fn refresh_prefix_view(engine: &Engine, config: &BackendWorkerConfig) {
     if let Some(view) = &config.prefix_view {
-        let summary = on_engine(engine, |backend| backend.prefix_cache_summary())
-            .await
-            .ok()
-            .flatten();
+        let summary = on_engine(engine, |backend| backend.prefix_cache_summary()).await.ok().flatten();
         view.set(summary);
     }
     if let Some(view) = &config.memory_view {
-        let report = on_engine(engine, |backend| backend.memory_report())
-            .await
-            .ok()
-            .flatten();
+        let report = on_engine(engine, |backend| backend.memory_report()).await.ok().flatten();
         view.set(report);
-        let telemetry = on_engine(engine, |backend| backend.telemetry_report())
-            .await
-            .ok()
-            .flatten();
+        let telemetry = on_engine(engine, |backend| backend.telemetry_report()).await.ok().flatten();
         view.set_telemetry(telemetry);
     }
 }

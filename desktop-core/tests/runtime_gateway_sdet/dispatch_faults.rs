@@ -7,17 +7,13 @@ use std::time::Duration;
 
 #[tokio::test]
 async fn proven_nonacceptance_retries_same_identity_then_succeeds() {
-    if credential_child("dispatch_faults::proven_nonacceptance_retries_same_identity_then_succeeds")
-    {
+    if credential_child("dispatch_faults::proven_nonacceptance_retries_same_identity_then_succeeds") {
         return;
     }
     let f = Fixture::new(&[Behavior::CapacityTwice]).await;
     f.native("native0").await;
     let (status, value) = decode(f.response(false).await).await;
-    assert_eq!(
-        status, 200,
-        "two positively nonaccepted capacity refusals must permit recovery"
-    );
+    assert_eq!(status, 200, "two positively nonaccepted capacity refusals must permit recovery");
     assert_eq!(value["status"], "completed");
     assert_eq!(f.facts[0].starts.load(Ordering::SeqCst), 3);
     let ids = f.facts[0].request_ids.lock().unwrap();
@@ -40,29 +36,17 @@ async fn uncertain_dispatch_never_replays_or_advertises_ready() {
 }
 
 fn assert_single_failed_terminal(events: &[serde_json::Value]) {
-    assert_eq!(
-        events
-            .iter()
-            .filter(|v| v["type"] == "response.failed")
-            .count(),
-        1
-    );
+    assert_eq!(events.iter().filter(|v| v["type"] == "response.failed").count(), 1);
     assert_eq!(events.last().unwrap()["type"], "response.failed");
     assert!(!events.iter().any(|v| v["type"] == "response.completed"));
 }
 
 #[tokio::test]
 async fn accepted_faults_missing_terminal_and_tool_reason_fail_without_retry() {
-    if credential_child(
-        "dispatch_faults::accepted_faults_missing_terminal_and_tool_reason_fail_without_retry",
-    ) {
+    if credential_child("dispatch_faults::accepted_faults_missing_terminal_and_tool_reason_fail_without_retry") {
         return;
     }
-    for behavior in [
-        Behavior::AcceptedFailure,
-        Behavior::MissingTerminal,
-        Behavior::ToolReason,
-    ] {
+    for behavior in [Behavior::AcceptedFailure, Behavior::MissingTerminal, Behavior::ToolReason] {
         let f = Fixture::new(&[behavior]).await;
         f.native("native0").await;
         let response = f.response(true).await;
@@ -83,28 +67,21 @@ async fn wait_until_not_advertised(f: &Fixture, end: tokio::time::Instant) {
         if catalog["data"] == json!([]) {
             break;
         }
-        assert!(
-            tokio::time::Instant::now() < end,
-            "uncertain acceptance stayed advertised ready"
-        );
+        assert!(tokio::time::Instant::now() < end, "uncertain acceptance stayed advertised ready");
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
 }
 
 async fn wait_until_cancelled(f: &Fixture, end: tokio::time::Instant) {
     while !f.facts[0].cancelled.load(Ordering::SeqCst) {
-        assert!(
-            tokio::time::Instant::now() < end,
-            "lost acknowledgement did not schedule cancellation"
-        );
+        assert!(tokio::time::Instant::now() < end, "lost acknowledgement did not schedule cancellation");
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
 }
 
 #[tokio::test]
 async fn lost_acknowledgement_withdraws_readiness_without_replay() {
-    if credential_child("dispatch_faults::lost_acknowledgement_withdraws_readiness_without_replay")
-    {
+    if credential_child("dispatch_faults::lost_acknowledgement_withdraws_readiness_without_replay") {
         return;
     }
     let f = Fixture::new(&[Behavior::DelayedAck]).await;

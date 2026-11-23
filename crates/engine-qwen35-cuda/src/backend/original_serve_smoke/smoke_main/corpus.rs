@@ -48,7 +48,7 @@ fn arm_order(prompts: usize) -> Vec<usize> {
         .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_SMOKE_ORDER: indices")).collect())
         .unwrap_or_else(|_| (0..prompts).collect())
 }
-/// LELEKA_SMOKE_FORCE_DIR=dir (quality gate, docs/quality-gate.md): `dir/c<index>.truth` is the comma-separated
+/// LELEKA_SMOKE_FORCE_DIR=dir (quality gate): `dir/c<index>.truth` is the comma-separated
 /// token list of this prompt followed by the tokens another engine produced for it. The first
 /// LELEKA_SMOKE_FORCE_PASSES (default 1) passes of this prompt decode along that text (teacher forcing: the
 /// picks are replaced by the text's tokens, the logits and the `LELEKA_TRACE_LOGPROBS` rows are the port's own);

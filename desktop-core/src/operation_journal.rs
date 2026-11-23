@@ -43,12 +43,8 @@ impl Journal {
         let meta = load::lock_and_inspect(&file)?;
         let digest = load::profile_digest(profile)?;
         let mut text = String::new();
-        file.read_to_string(&mut text)
-            .map_err(|_| "unreadable journal")?;
-        let mut journal = Self {
-            file,
-            bytes: meta.len(),
-        };
+        file.read_to_string(&mut text).map_err(|_| "unreadable journal")?;
+        let mut journal = Self { file, bytes: meta.len() };
         if text.is_empty() {
             return journal.initialise(parent, digest);
         }
@@ -58,14 +54,9 @@ impl Journal {
     }
     /// A new journal: write the header and sync the directory.
     fn initialise(mut self, parent: &Path, digest: String) -> Result<(Self, Entries), String> {
-        self.line(&Header {
-            version: 1,
-            profile_sha256: digest,
-        })?;
+        self.line(&Header { version: 1, profile_sha256: digest })?;
         #[cfg(unix)]
-        File::open(parent)
-            .and_then(|f| f.sync_all())
-            .map_err(|_| "journal directory sync failed")?;
+        File::open(parent).and_then(|f| f.sync_all()).map_err(|_| "journal directory sync failed")?;
         #[cfg(not(unix))]
         let _ = parent;
         Ok((self, HashMap::new()))
@@ -87,10 +78,7 @@ impl Journal {
         if self.bytes + bytes.len() as u64 > MAX_BYTES {
             return Err("journal size limit".into());
         }
-        self.file
-            .write_all(&bytes)
-            .and_then(|_| self.file.sync_all())
-            .map_err(|_| "journal sync failed")?;
+        self.file.write_all(&bytes).and_then(|_| self.file.sync_all()).map_err(|_| "journal sync failed")?;
         self.bytes += bytes.len() as u64;
         Ok(())
     }
@@ -139,9 +127,7 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             match Journal::open(path, profile) {
-                Err(error)
-                    if error.contains("already owned") && std::time::Instant::now() < deadline =>
-                {
+                Err(error) if error.contains("already owned") && std::time::Instant::now() < deadline => {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 other => return other,
@@ -169,11 +155,7 @@ mod tests {
         }
     }
     fn result(c: &WorkerCommand, status: &str) -> WorkerOperation {
-        WorkerOperation {
-            operation_id: c.operation_id.clone(),
-            status: status.into(),
-            reason: String::new(),
-        }
+        WorkerOperation { operation_id: c.operation_id.clone(), status: status.into(), reason: String::new() }
     }
     #[test]
     fn terminal_history_survives_and_incomplete_is_not_replayed() {
@@ -185,8 +167,7 @@ mod tests {
             j.append(&completed, &result(&completed, s)).unwrap();
         }
         let interrupted = command();
-        j.append(&interrupted, &result(&interrupted, "accepted"))
-            .unwrap();
+        j.append(&interrupted, &result(&interrupted, "accepted")).unwrap();
         drop(j);
         let (j, records) = reopen(&t.file(), &p).unwrap();
         assert_eq!(records[&completed.operation_id].1.status, "succeeded");
@@ -205,18 +186,9 @@ mod tests {
         let mut other = p.clone();
         other.args.push("changed".into());
         assert!(Journal::open(&t.file(), &other).is_err());
-        OpenOptions::new()
-            .append(true)
-            .open(t.file())
-            .unwrap()
-            .write_all(b"{torn")
-            .unwrap();
+        OpenOptions::new().append(true).open(t.file()).unwrap().write_all(b"{torn").unwrap();
         assert!(Journal::open(&t.file(), &p).is_err());
-        assert!(
-            std::fs::read_to_string(t.file())
-                .unwrap()
-                .ends_with("{torn")
-        );
+        assert!(std::fs::read_to_string(t.file()).unwrap().ends_with("{torn"));
     }
     #[test]
     fn impossible_history_and_limit_rejected() {
@@ -232,15 +204,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            f.set_permissions(std::fs::Permissions::from_mode(0o600))
-                .unwrap();
+            f.set_permissions(std::fs::Permissions::from_mode(0o600)).unwrap();
         }
         f.set_len(MAX_BYTES + 1).unwrap();
         drop(f);
-        assert_eq!(
-            Journal::open(&file, &p).err().unwrap(),
-            "journal size limit"
-        );
+        assert_eq!(Journal::open(&file, &p).err().unwrap(), "journal size limit");
     }
     #[test]
     // Windows byte-range locks make the open journal unreadable for the comparison read;
@@ -267,19 +235,11 @@ mod tests {
         j.append(&c, &result(&c, "accepted")).unwrap();
         drop(j);
         drop(reopen(&t.file(), &p).unwrap());
-        let g = p
-            .gateway("synthetic-journal-token-32-bytes-value".into())
-            .unwrap();
+        let g = p.gateway("synthetic-journal-token-32-bytes-value".into()).unwrap();
         let manager = crate::managed_worker::Manager::with_journal(p, g, Some(&t.file())).unwrap();
-        assert_eq!(
-            manager.operation(&c.operation_id).unwrap().status,
-            "indeterminate"
-        );
+        assert_eq!(manager.operation(&c.operation_id).unwrap().status, "indeterminate");
         assert_eq!(manager.state().reason, "reconciliation_required");
-        assert_eq!(
-            manager.submit(command()).unwrap_err().code(),
-            tonic::Code::FailedPrecondition
-        );
+        assert_eq!(manager.submit(command()).unwrap_err().code(), tonic::Code::FailedPrecondition);
         assert_eq!(manager.submit(c).unwrap().status, "indeterminate");
         drop(manager);
         tokio::task::yield_now().await;

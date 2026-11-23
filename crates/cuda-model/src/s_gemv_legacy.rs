@@ -5,7 +5,7 @@
 //! `oracle/fixtures/s_gemv_legacy_golden.json` (inputs and shim-kernel outputs) is checked bit-exactly by the models
 //! here.
 //!
-//! Canonical S-form (docs/pack-format.md): `value = cb[code] * scale + offset`, `y[o] = sum_i value[o][i] * x[i]`; a
+//! Canonical S-form: `value = cb[code] * scale + offset`, `y[o] = sum_i value[o][i] * x[i]`; a
 //! tensor is `[n_in, n_out]` with `n_in` contiguous, row `o` holds `n_in / (8 / bits)` code bytes and `n_in / group`
 //! scales (and offsets when the form has them). Activations are fp16, `block_q8_K` (292 B / 256 elements) or
 //! `block_q8_0` (34 B / 32 elements).
@@ -89,7 +89,7 @@ pub enum Error {
     OffsetMissing { who: &'static str },
     /// "s_gemv: unsupported code_bits <b>"
     UnsupportedCodeBits { who: &'static str, bits: i32 },
-    /// "s_gemv_q8k: code_bits <b> has no Q8_K contract (S2 uses Q8_0; see docs/activation-contract.md)" and the Q8_0
+    /// "s_gemv_q8k: code_bits <b> has no Q8_K contract (S2 uses Q8_0)" and the Q8_0
     /// twin
     NoActivationContract { who: &'static str, bits: i32 },
     /// "<who>: n_in <n> is not a multiple of the Q8_K block 256" (or of 32 for Q8_0 / the S2 launchers' 64 / 4)

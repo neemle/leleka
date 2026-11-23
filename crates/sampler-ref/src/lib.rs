@@ -17,7 +17,7 @@
 //! them. Everything integer/RNG (Philox, counters, list ordering, tie-breaks,
 //! window layout) is bit-exact against the Original by construction and by the
 //! committed oracle fixtures; the `f64::exp` / `f32::ln` calls use the platform
-//! libm exactly as the Original host reference does (see `docs/sampler-reference.md`).
+//! libm exactly as the Original host reference does.
 //!
 //! Nothing here claims a speed or model-quality result.
 

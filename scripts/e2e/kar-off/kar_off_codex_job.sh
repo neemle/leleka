@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KAR on / off at agent level (docs/experiments/kar-off-ab-5090.md): real Codex CLI sessions on the two frozen tasks of the codex-compare study, same cell runner (cell.py, logging proxy,
+# KAR on / off at agent level: real Codex CLI sessions on the two frozen tasks of the codex-compare study, same cell runner (cell.py, logging proxy,
 # temperature 0 injected, acceptance), arm by arm. Payload of a holder-free window (kar_off_window.sh). Variants: LELK = KAR (shipped rtx5090-32g, own sparse memfd), LELG = GGUF PLE
 # (rtx5090-32g-gguf-ple); both are STANDALONE stacks of the same package, so they differ only in the PLE source.
 #   KO_SEQ    space separated "arm:rep" blocks, default "kar:1 gguf:1 gguf:2 kar:2 kar:3 gguf:3" (balanced)   KO_TASKS (default "ttt nestng-crm")   KO_WALL (3000)  KO_ROUNDS (150)

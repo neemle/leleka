@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Row-by-row comparison of two port smoke logs of the SAME teacher-forced corpus (docs/quality-gate.md, scripts/quality/q-common.sh port_run).
+"""Row-by-row comparison of two port smoke logs of the SAME teacher-forced corpus (scripts/quality/q-common.sh port_run).
 
-The question it answers is the one of a change that must not alter normal output (docs/upstream-port-plan.md row 1.1): are the top-16
+The question it answers is the one of a change that must not alter normal output: are the top-16
 log-probability rows of build B equal to those of build A, bit for bit? A row is keyed by (position, the window's inputs up to the row),
 so two runs that cut their windows differently still meet on the rows whose context is the same. For rows that are not identical it
 prints the deviation of the reference's top-1 (d_top1), the argmax flips and the largest differences, so the same log pair can also be

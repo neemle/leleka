@@ -4,15 +4,11 @@
 use super::{Class, Classes, EMPTY, HirKind, LETTER, LETTER_OR_MARK, MARK, NUMBER, PairTable, ParserBuilder, SPACE};
 
 pub(super) fn unicode_ranges(pattern: &str) -> Result<Vec<(u32, u32)>, String> {
-    let hir = ParserBuilder::new()
-        .build()
-        .parse(pattern)
-        .map_err(|e| e.to_string())?;
+    let hir = ParserBuilder::new().build().parse(pattern).map_err(|e| e.to_string())?;
     match hir.kind() {
-        HirKind::Class(Class::Unicode(class)) => Ok(class
-            .iter()
-            .map(|range| (range.start() as u32, range.end() as u32))
-            .collect()),
+        HirKind::Class(Class::Unicode(class)) => {
+            Ok(class.iter().map(|range| (range.start() as u32, range.end() as u32)).collect())
+        }
         _ => Err(format!("{pattern} is not a Unicode class")),
     }
 }
@@ -25,9 +21,7 @@ pub(super) fn contains(ranges: &[(u32, u32)], code: u32) -> bool {
 type ClassSets = [(u8, Vec<(u32, u32)>); 4];
 
 fn class_flags(sets: &ClassSets, code: u32) -> u8 {
-    sets.iter()
-        .filter(|(_, ranges)| contains(ranges, code))
-        .fold(0u8, |bits, (flag, _)| bits | flag)
+    sets.iter().filter(|(_, ranges)| contains(ranges, code)).fold(0u8, |bits, (flag, _)| bits | flag)
 }
 
 /// Every code point where the class flags may change, sorted and without duplicates.
@@ -59,11 +53,7 @@ impl Classes {
         }
         let bounds = class_bounds(&sets);
         let flags = bounds.iter().map(|&start| class_flags(&sets, start)).collect();
-        Ok(Self {
-            ascii,
-            starts: bounds,
-            flags,
-        })
+        Ok(Self { ascii, starts: bounds, flags })
     }
 
     #[inline]
@@ -218,11 +208,7 @@ fn contraction_end(bytes: &[u8], i: usize) -> Option<usize> {
 impl PairTable {
     pub(super) fn with_capacity(entries: usize) -> Self {
         let slots = (entries * 2).max(16).next_power_of_two();
-        Self {
-            keys: vec![EMPTY; slots],
-            values: vec![(0, 0); slots],
-            shift: 64 - slots.trailing_zeros(),
-        }
+        Self { keys: vec![EMPTY; slots], values: vec![(0, 0); slots], shift: 64 - slots.trailing_zeros() }
     }
 
     #[inline]

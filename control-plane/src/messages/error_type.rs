@@ -25,22 +25,12 @@ pub async fn protocol(request: HttpRequest, next: Next) -> Response {
 }
 
 fn reject_headers(request: &HttpRequest) -> Option<Response> {
-    let versions: Vec<_> = request
-        .headers()
-        .get_all("anthropic-version")
-        .iter()
-        .collect();
+    let versions: Vec<_> = request.headers().get_all("anthropic-version").iter().collect();
     if versions.len() != 1 || versions[0] != "2023-06-01" {
-        return Some(error(
-            StatusCode::BAD_REQUEST,
-            "anthropic-version must be 2023-06-01",
-        ));
+        return Some(error(StatusCode::BAD_REQUEST, "anthropic-version must be 2023-06-01"));
     }
     if request.headers().contains_key("anthropic-beta") {
-        return Some(error(
-            StatusCode::BAD_REQUEST,
-            "anthropic-beta features are not supported",
-        ));
+        return Some(error(StatusCode::BAD_REQUEST, "anthropic-beta features are not supported"));
     }
     None
 }
@@ -50,21 +40,11 @@ async fn rewrap_failure(response: Response) -> Response {
     let status = response.status();
     let preserved: Vec<_> = [header::ALLOW, header::RETRY_AFTER, header::WWW_AUTHENTICATE]
         .into_iter()
-        .filter_map(|name| {
-            response
-                .headers()
-                .get(&name)
-                .cloned()
-                .map(|value| (name, value))
-        })
+        .filter_map(|name| response.headers().get(&name).cloned().map(|value| (name, value)))
         .collect();
-    let bytes = to_bytes(response.into_body(), 64 * 1024)
-        .await
-        .unwrap_or_default();
+    let bytes = to_bytes(response.into_body(), 64 * 1024).await.unwrap_or_default();
     let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    let message = value["error"]["message"]
-        .as_str()
-        .unwrap_or("Request failed");
+    let message = value["error"]["message"].as_str().unwrap_or("Request failed");
     let mut result = error(status, message);
     for (name, value) in preserved {
         result.headers_mut().insert(name, value);
@@ -72,10 +52,7 @@ async fn rewrap_failure(response: Response) -> Response {
     result
 }
 
-pub async fn create(
-    State(state): State<AppState>,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Response {
+pub async fn create(State(state): State<AppState>, body: Result<Json<Value>, JsonRejection>) -> Response {
     let (r, stream) = match native_request(body) {
         Ok(v) => v,
         Err(rejected) => return *rejected,
@@ -91,9 +68,7 @@ pub async fn create(
 }
 
 /// The Responses request for a Messages body, and whether the client asked for a stream.
-fn native_request(
-    body: Result<Json<Value>, JsonRejection>,
-) -> Result<(Value, bool), Box<Response>> {
+fn native_request(body: Result<Json<Value>, JsonRejection>) -> Result<(Value, bool), Box<Response>> {
     let Json(value) = match body {
         Ok(v) => v,
         Err(e) => return Err(Box::new(error(e.status(), &e.to_string()))),
@@ -118,10 +93,7 @@ async fn buffered_message(response: Response) -> Response {
     let bytes = match to_bytes(response.into_body(), MAX_EVENT).await {
         Ok(v) => v,
         Err(_) => {
-            return error(
-                StatusCode::BAD_GATEWAY,
-                "native response exceeds adapter limit",
-            );
+            return error(StatusCode::BAD_GATEWAY, "native response exceeds adapter limit");
         }
     };
     let value: Value = match serde_json::from_slice(&bytes) {
@@ -141,10 +113,7 @@ impl Stream for Events {
 }
 pub(super) async fn send(sender: &mpsc::Sender<Event>, value: Value) -> Result<(), &'static str> {
     let kind = value["type"].as_str().ok_or("missing event type")?;
-    sender
-        .send(Event::default().event(kind).data(value.to_string()))
-        .await
-        .map_err(|_| "client disconnected")
+    sender.send(Event::default().event(kind).data(value.to_string())).await.map_err(|_| "client disconnected")
 }
 pub(super) async fn close_text(
     sender: &mpsc::Sender<Event>,

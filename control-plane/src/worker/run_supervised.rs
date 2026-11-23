@@ -97,13 +97,7 @@ impl SessionSupervisor {
     /// Sit unloaded until a load or a request needs the engine; `true` when the supervisor is shutting down.
     async fn wait_until_wanted(&mut self) -> bool {
         update(&self.status, WorkerState::Unloaded, None).await;
-        let wake = wait_unloaded(
-            &mut self.shutdown,
-            &mut self.requests,
-            &mut self.control,
-            &mut self.waiting,
-        )
-        .await;
+        let wake = wait_unloaded(&mut self.shutdown, &mut self.requests, &mut self.control, &mut self.waiting).await;
         match wake {
             Wake::Shutdown => {
                 update(&self.status, WorkerState::Stopping, None).await;
@@ -199,11 +193,7 @@ impl SessionSupervisor {
         );
         self.attempt += 1;
         while let Ok(command) = self.requests.try_recv() {
-            send_failure(
-                command.result,
-                "worker failed; request was not replayed".to_owned(),
-            )
-            .await;
+            send_failure(command.result, "worker failed; request was not replayed".to_owned()).await;
         }
         delay
     }

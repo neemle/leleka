@@ -23,9 +23,7 @@ impl Gathered {
         let memory = state.model.memory.status();
         let (hardware, hardware_static, telemetry, history) = state.model.memory.hardware();
         let busy = generation.active_since.is_some();
-        let elapsed_ms = generation
-            .active_since
-            .map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64);
+        let elapsed_ms = generation.active_since.map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64);
         Self {
             worker,
             busy,
@@ -41,22 +39,14 @@ impl Gathered {
 
     /// The value while a request is running, `null` otherwise.
     fn while_busy(&self, value: &serde_json::Value) -> serde_json::Value {
-        if self.busy {
-            value.clone()
-        } else {
-            serde_json::Value::Null
-        }
+        if self.busy { value.clone() } else { serde_json::Value::Null }
     }
 
     fn engine_state(&self, phase: Option<&str>) -> serde_json::Value {
         if self.worker.state != WorkerState::Ready {
             serde_json::to_value(self.worker.state).unwrap_or(serde_json::Value::Null)
         } else if self.busy {
-            serde_json::json!(if phase == Some("prefill") {
-                "reading"
-            } else {
-                "generating"
-            })
+            serde_json::json!(if phase == Some("prefill") { "reading" } else { "generating" })
         } else {
             serde_json::json!("idle")
         }
@@ -92,16 +82,8 @@ impl Gathered {
 
     /// Identity, queue and memory gate of the process.
     fn process_block(&self, state: &AppState) -> serde_json::Value {
-        let queue_capacity = state
-            .engine
-            .client
-            .as_ref()
-            .map(|engine| engine.queue_capacity());
-        let queue_used = state
-            .engine
-            .client
-            .as_ref()
-            .map(|engine| engine.queue_used());
+        let queue_capacity = state.engine.client.as_ref().map(|engine| engine.queue_capacity());
+        let queue_used = state.engine.client.as_ref().map(|engine| engine.queue_used());
         serde_json::json!({
             "schema_version": 1,
             "scope": "control_plane_process",
@@ -122,8 +104,7 @@ impl Gathered {
 
     fn generation_block(&self, state: &AppState) -> serde_json::Value {
         let generation = self.worker.metrics;
-        let decode_rate =
-            crate::metrics::token_rate(generation.done_generated_tokens, generation.done_decode_ms);
+        let decode_rate = crate::metrics::token_rate(generation.done_generated_tokens, generation.done_decode_ms);
         serde_json::json!({
             "generation": generation,
             "done_decode_tokens_per_second": decode_rate,
@@ -134,11 +115,9 @@ impl Gathered {
 
     fn requests_block(&self, state: &AppState, all_requests: bool) -> serde_json::Value {
         let (requests, requests_kept, totals) = match self.worker.metrics.history {
-            Some(history) => (
-                history.requests((!all_requests).then_some(RECENT_REQUESTS)),
-                history.kept(),
-                history.totals(),
-            ),
+            Some(history) => {
+                (history.requests((!all_requests).then_some(RECENT_REQUESTS)), history.kept(), history.totals())
+            }
             None => (Vec::new(), 0, serde_json::Value::Null),
         };
         serde_json::json!({
@@ -182,8 +161,7 @@ pub async fn metrics_document(state: &AppState, all_requests: bool) -> serde_jso
 /// Seconds since the API started, on the state's clock.
 pub(crate) fn uptime_s(state: &AppState) -> u64 {
     let now = state.services.clock.system_time();
-    now.duration_since(state.services.started_at)
-        .map_or(0, |d| d.as_secs())
+    now.duration_since(state.services.started_at).map_or(0, |d| d.as_secs())
 }
 
 /// The supervisor's own account (`LELEKA_STATUS_FILE`, set by `leleka run`): restarts and uptime of the service.
@@ -198,9 +176,7 @@ pub(super) fn supervisor_block() -> serde_json::Value {
     let Ok(status) = serde_json::from_str::<serde_json::Value>(&text) else {
         return serde_json::Value::Null;
     };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     serde_json::json!({
         "phase": status["phase"],
         "restarts_total": status["restarts_total"],

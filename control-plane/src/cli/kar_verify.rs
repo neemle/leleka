@@ -27,10 +27,7 @@ pub async fn run(args: &[String]) -> Result<bool, BoxError> {
 fn print_preview_summary(kind: &str, archive: &str, summary: &kar::Summary) {
     println!("verified {kind}: {archive}");
     println!("tensors: {}", summary.tensor_count);
-    println!(
-        "derived F32 SHA-256: {}",
-        hex::encode(summary.source_digest)
-    );
+    println!("derived F32 SHA-256: {}", hex::encode(summary.source_digest));
 }
 
 fn print_preview_tail(identity: &str) {
@@ -41,9 +38,7 @@ fn print_preview_tail(identity: &str) {
 async fn verify_single(action: &str, rest: &[String]) -> Outcome {
     match (action, rest) {
         ("verify-kar", [path]) => Some(verify_kar(path)),
-        ("verify-kar", [path, mf, spec, sf, dir])
-            if flags(&[(mf, "--manifest"), (sf, "--source-dir")]) =>
-        {
+        ("verify-kar", [path, mf, spec, sf, dir]) if flags(&[(mf, "--manifest"), (sf, "--source-dir")]) => {
             Some(verify_kar_with_sources(path, spec, dir).await)
         }
         ("verify-iq3-preview", [archive, sf, source]) if flags(&[(sf, "--source")]) => {
@@ -58,27 +53,17 @@ async fn verify_single(action: &str, rest: &[String]) -> Outcome {
 
 fn verify_kar(path: &str) -> Result<(), BoxError> {
     let summary = kar::verify(Path::new(path))?;
-    println!(
-        "verified KAR-2 metadata and {} payload CRCs",
-        summary.tensor_count
-    );
+    println!("verified KAR-2 metadata and {} payload CRCs", summary.tensor_count);
     println!("source SHA-256: {}", hex::encode(summary.source_digest));
     println!("source files not checked; use --manifest SPEC --source-dir DIR");
     Ok(())
 }
 
-async fn verify_kar_with_sources(
-    path: &str,
-    manifest_spec: &str,
-    source_dir: &str,
-) -> Result<(), BoxError> {
+async fn verify_kar_with_sources(path: &str, manifest_spec: &str, source_dir: &str) -> Result<(), BoxError> {
     let summary = kar::verify(Path::new(path))?;
     let manifest = model::Manifest::from_spec(manifest_spec).await?;
     kar::verify_source_files(&summary, &manifest, Path::new(source_dir))?;
-    println!(
-        "verified KAR-2 metadata, {} payload CRCs, and source identity",
-        summary.tensor_count
-    );
+    println!("verified KAR-2 metadata, {} payload CRCs, and source identity", summary.tensor_count);
     Ok(())
 }
 
@@ -109,12 +94,7 @@ async fn verify_sharded(action: &str, rest: &[String]) -> Outcome {
             Some(verify_sharded_streamed(archive, spec, dir, levels).await)
         }
         ("verify-sharded-streamed", [archive, mf, spec, sf, dir, lf, levels, pf, limit])
-            if flags(&[
-                (mf, "--manifest"),
-                (sf, "--source-dir"),
-                (lf, "--levels"),
-                (pf, "--ple-part-elements"),
-            ]) =>
+            if flags(&[(mf, "--manifest"), (sf, "--source-dir"), (lf, "--levels"), (pf, "--ple-part-elements")]) =>
         {
             Some(verify_sharded_streamed_ple(archive, spec, dir, levels, limit).await)
         }
@@ -122,14 +102,9 @@ async fn verify_sharded(action: &str, rest: &[String]) -> Outcome {
     }
 }
 
-async fn verify_sharded_preview(
-    archive: &str,
-    manifest_spec: &str,
-    source_dir: &str,
-) -> Result<(), BoxError> {
+async fn verify_sharded_preview(archive: &str, manifest_spec: &str, source_dir: &str) -> Result<(), BoxError> {
     let manifest = model::Manifest::from_spec(manifest_spec).await?;
-    let summary =
-        prepare_preview::verify_sharded(&manifest, Path::new(source_dir), Path::new(archive))?;
+    let summary = prepare_preview::verify_sharded(&manifest, Path::new(source_dir), Path::new(archive))?;
     print_preview_summary("sharded preview", archive, &summary);
     print_preview_tail("manifest shards");
     Ok(())
@@ -143,12 +118,8 @@ async fn verify_sharded_streamed(
 ) -> Result<(), BoxError> {
     let manifest = model::Manifest::from_spec(manifest_spec).await?;
     let levels = levels.parse()?;
-    let summary = prepare_preview::verify_sharded_streamed(
-        &manifest,
-        Path::new(source_dir),
-        Path::new(archive),
-        levels,
-    )?;
+    let summary =
+        prepare_preview::verify_sharded_streamed(&manifest, Path::new(source_dir), Path::new(archive), levels)?;
     print_preview_summary("experimental streamed sharded KAR-2", archive, &summary);
     print_preview_tail("manifest shards");
     Ok(())
@@ -179,12 +150,7 @@ async fn verify_sharded_streamed_ple(
 async fn analyze_sharded(action: &str, rest: &[String]) -> Outcome {
     match (action, rest) {
         ("analyze-sharded-kar", [archive, mf, spec, sf, dir, lf, levels, of, report_path])
-            if flags(&[
-                (mf, "--manifest"),
-                (sf, "--source-dir"),
-                (lf, "--levels"),
-                (of, "--output"),
-            ]) =>
+            if flags(&[(mf, "--manifest"), (sf, "--source-dir"), (lf, "--levels"), (of, "--output")]) =>
         {
             Some(analyze_sharded_kar(archive, spec, dir, levels, report_path).await)
         }
@@ -211,12 +177,7 @@ async fn analyze_sharded_kar(
     report_path: &str,
 ) -> Result<(), BoxError> {
     let manifest = model::Manifest::from_spec(manifest_spec).await?;
-    let report = kar_quality::analyze(
-        &manifest,
-        Path::new(source_dir),
-        Path::new(archive),
-        levels.parse()?,
-    )?;
+    let report = kar_quality::analyze(&manifest, Path::new(source_dir), Path::new(archive), levels.parse()?)?;
     kar_quality::write_report(Path::new(report_path), &report)?;
     println!("sampled KAR reconstruction report: {report_path}");
     println!("records: {}", report.records.len());
@@ -242,10 +203,7 @@ async fn analyze_previously_verified(
     kar_quality::write_report(Path::new(report_path), &report)?;
     println!("sampled KAR reconstruction report: {report_path}");
     println!("records: {}", report.records.len());
-    println!(
-        "archive SHA-256 from previously verified provenance: {}",
-        report.archive_sha256
-    );
+    println!("archive SHA-256 from previously verified provenance: {}", report.archive_sha256);
     println!("full archive and source hashes were not recomputed in this run");
     println!("samples are not a full-tensor or model-quality gate");
     Ok(())

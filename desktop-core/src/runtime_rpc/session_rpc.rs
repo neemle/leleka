@@ -54,10 +54,7 @@ impl RuntimeServer {
         if hello.protocol_version != PROTOCOL_VERSION
             || hello.backend_api_version != u32::from(api::BACKEND_API_VERSION)
         {
-            return Err(refusal(
-                tonic::Code::FailedPrecondition,
-                "protocol_version_mismatch",
-            ));
+            return Err(refusal(tonic::Code::FailedPrecondition, "protocol_version_mismatch"));
         }
         Ok(Response::new(current_snapshot(&self.inner)?))
     }
@@ -92,9 +89,7 @@ impl RuntimeServer {
         let query = request.into_inner();
         uuid(&query.operation_id)?;
         let state = lock(&self.inner.state)?;
-        if query.expected_epoch != state.epoch
-            || !state.operations.contains_key(&query.operation_id)
-        {
+        if query.expected_epoch != state.epoch || !state.operations.contains_key(&query.operation_id) {
             return Ok(Response::new(proto::OperationResult {
                 operation_id: query.operation_id,
                 epoch: state.epoch.clone(),
@@ -103,9 +98,7 @@ impl RuntimeServer {
                 loaded: None,
             }));
         }
-        Ok(Response::new(
-            state.operations[&query.operation_id].result.clone(),
-        ))
+        Ok(Response::new(state.operations[&query.operation_id].result.clone()))
     }
     pub(super) async fn handle_cancel(
         &self,
@@ -140,9 +133,7 @@ impl RuntimeServer {
 /// Cancels `id` in the backend. The request may have reached its terminal between the active check and the backend
 /// call; a finished request is already cancelled as far as the caller can observe.
 fn cancel_in_backend(inner: &Inner, id: &str) -> Result<(), Status> {
-    let cancelled = lock(&inner.backend)?
-        .cancel(id)
-        .map_err(|_| Status::internal("cancel_uncertain"));
+    let cancelled = lock(&inner.backend)?.cancel(id).map_err(|_| Status::internal("cancel_uncertain"));
     if cancelled.is_err() && lock(&inner.state)?.active.as_deref() != Some(id) {
         return Ok(());
     }

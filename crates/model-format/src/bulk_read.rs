@@ -3,7 +3,7 @@
 //! A cold start reads two things that are tens of gigabytes long: the KAR archive (copied once into a sealed memfd) and
 //! the routed-expert tensors of shard 0 (copied into the page-locked bank). A plain `read()` loop asks the device for
 //! one 128 KiB readahead window at a time (queue depth 1-2); on the 5090 server's NVMe that ran at 8-35 MB/s while
-//! the same drive does well over 1 GB/s when many requests are in flight (`docs/unattended.md`, "Fast cold load").
+//! the same drive does well over 1 GB/s when many requests are in flight.
 //! Here several threads each read large aligned blocks, so the device sees a deep queue.
 //!
 //! Three strategies, one result (the bytes are the file's, in every strategy):

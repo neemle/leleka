@@ -87,7 +87,7 @@ mod resolver_tests {
     }
 }
 
-/// Model-free GPU proof of the prefix-cache transfer (`docs/prefix-cache.md`): parked host K/V pages and index rows
+/// Model-free GPU proof of the prefix-cache transfer: parked host K/V pages and index rows
 /// written back into a journal / index come out byte for byte, the ends and coverage follow, the resolver is reset
 /// when cells were written, and a span can be written back in pieces.
 #[cfg(all(

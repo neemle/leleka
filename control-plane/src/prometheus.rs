@@ -32,13 +32,8 @@ struct Series {
 const PHASES: [&str; 3] = ["idle", "prefill", "decode"];
 
 /// NVML `nvmlClocksThrottleReason*` bits that cost speed.
-const THROTTLE_REASONS: [(u64, &str); 5] = [
-    (0x4, "sw_power_cap"),
-    (0x8, "hw_slowdown"),
-    (0x20, "sw_thermal"),
-    (0x40, "hw_thermal"),
-    (0x80, "hw_power_brake"),
-];
+const THROTTLE_REASONS: [(u64, &str); 5] =
+    [(0x4, "sw_power_cap"), (0x8, "hw_slowdown"), (0x20, "sw_thermal"), (0x40, "hw_thermal"), (0x80, "hw_power_brake")];
 
 #[cfg(test)]
 mod tests;

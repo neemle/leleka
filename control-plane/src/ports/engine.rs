@@ -11,11 +11,7 @@ pub type SharedEngine = std::sync::Arc<dyn EngineClient>;
 pub trait EngineClient: Send + Sync {
     /// Hand one generation to the engine. `Ok` means the engine side took it (and, with a `budget`, claimed it before
     /// the queue deadline); the events then arrive through `command.result`. `Err` says why it was not taken.
-    fn submit(
-        &self,
-        command: GenerationCommand,
-        budget: Option<Duration>,
-    ) -> BoxFuture<'_, Result<(), Error>>;
+    fn submit(&self, command: GenerationCommand, budget: Option<Duration>) -> BoxFuture<'_, Result<(), Error>>;
 
     /// How many commands may wait in front of the engine (`/metrics`, `queue_capacity`).
     fn queue_capacity(&self) -> usize;

@@ -13,10 +13,7 @@ pub(super) fn parse(args: &[String]) -> Result<Options, String> {
             start = true;
         } else if flag == "--enable" && !enable {
             enable = true;
-        } else if matches!(
-            flag.as_str(),
-            "--config" | "--working-dir" | "--env-file" | "--unit"
-        ) {
+        } else if matches!(flag.as_str(), "--config" | "--working-dir" | "--env-file" | "--unit") {
             let value = args.next().ok_or(USAGE)?;
             if values.insert(flag.as_str(), value).is_some() {
                 return Err(USAGE.into());
@@ -25,10 +22,7 @@ pub(super) fn parse(args: &[String]) -> Result<Options, String> {
             return Err(USAGE.into());
         }
     }
-    let unit = values
-        .get("--unit")
-        .map(|s| s.as_str())
-        .unwrap_or("leleka-api.service");
+    let unit = values.get("--unit").map(|s| s.as_str()).unwrap_or("leleka-api.service");
     validate_name(unit)?;
     options_from(&values, unit, start, enable)
 }
@@ -51,17 +45,13 @@ fn options_from(
 }
 
 pub(super) fn validate_name(name: &str) -> Result<(), String> {
-    let suffix = name
-        .strip_prefix("leleka-api")
-        .and_then(|s| s.strip_suffix(".service"));
+    let suffix = name.strip_prefix("leleka-api").and_then(|s| s.strip_suffix(".service"));
     if name.len() <= 120
         && suffix.is_some_and(|s| {
             s.is_empty()
                 || (s.starts_with('-')
                     && s.len() > 1
-                    && s[1..]
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+                    && s[1..].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
         })
     {
         Ok(())
@@ -92,10 +82,7 @@ impl SplitFlags {
         ready_usage: &'static str,
         service_usage: &'static str,
     ) -> Result<(), String> {
-        if matches!(
-            flag,
-            "--ready-url" | "--ready-model" | "--ready-key-file" | "--ready-timeout-s"
-        ) {
+        if matches!(flag, "--ready-url" | "--ready-model" | "--ready-key-file" | "--ready-timeout-s") {
             self.readiness.push(flag.replacen("--ready-", "--", 1));
             self.readiness.push(args.next().ok_or(ready_usage)?.clone());
         } else {
@@ -181,9 +168,7 @@ fn check_control_readiness(ready: bool, readiness: &[String]) -> Result<(), Stri
     Ok(())
 }
 
-pub(super) fn control_options(
-    args: &[String],
-) -> Result<(&str, Options, Option<Vec<String>>), String> {
+pub(super) fn control_options(args: &[String]) -> Result<(&str, Options, Option<Vec<String>>), String> {
     let (action, args) = args.split_first().ok_or(CONTROL_USAGE)?;
     if !is_control_action(action) {
         return Err(CONTROL_USAGE.into());
@@ -193,13 +178,9 @@ pub(super) fn control_options(
     while let Some(flag) = args.next() {
         split.take(flag, &mut args, CONTROL_USAGE, CONTROL_USAGE)?;
     }
-    let ready = matches!(
-        action.as_str(),
-        "start-ready" | "restart-ready" | "drain-stop" | "resume"
-    );
+    let ready = matches!(action.as_str(), "start-ready" | "restart-ready" | "drain-stop" | "resume");
     check_control_readiness(ready, &split.readiness)?;
-    let options =
-        parse(&split.service).map_err(|e| if e == USAGE { CONTROL_USAGE.into() } else { e })?;
+    let options = parse(&split.service).map_err(|e| if e == USAGE { CONTROL_USAGE.into() } else { e })?;
     if options.start || options.enable {
         return Err(CONTROL_USAGE.into());
     }

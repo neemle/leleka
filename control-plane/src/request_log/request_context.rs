@@ -33,25 +33,12 @@ const ERROR_RULES: [(&str, &[&str], &[&str]); 7] = [
     ("deadline", &[], &["exceeded configured execution deadline"]),
     ("memory_pressure", &[], &["memory_pressure"]),
     ("engine_refused", &["engine refused the generation"], &[]),
-    (
-        "stream_ended",
-        &["engine stream ended"],
-        &["without a terminal event"],
-    ),
-    (
-        "cancel_timeout",
-        &["engine did not terminate the generation"],
-        &[],
-    ),
+    ("stream_ended", &["engine stream ended"], &["without a terminal event"]),
+    ("cancel_timeout", &["engine did not terminate the generation"], &[]),
     (
         "engine_lost",
         &[],
-        &[
-            "worker is restarting",
-            "not attached to the engine",
-            "runtime restarted",
-            "stopped before completing",
-        ],
+        &["worker is restarting", "not attached to the engine", "runtime restarted", "stopped before completing"],
     ),
 ];
 
@@ -59,9 +46,7 @@ const ERROR_RULES: [(&str, &[&str], &[&str]); 7] = [
 /// echo input.
 pub fn classify_error(message: &str) -> (&'static str, bool) {
     for (class, prefixes, fragments) in ERROR_RULES {
-        if prefixes.iter().any(|p| message.starts_with(p))
-            || fragments.iter().any(|f| message.contains(f))
-        {
+        if prefixes.iter().any(|p| message.starts_with(p)) || fragments.iter().any(|f| message.contains(f)) {
             return (class, true);
         }
     }
@@ -162,11 +147,8 @@ impl ReqCtx {
 
     pub fn error(&self, message: &str) {
         let (class, ours) = classify_error(message);
-        let shown = if ours {
-            leleka_obs::redact::clip(message, 160).to_owned()
-        } else {
-            format!("{} bytes", message.len())
-        };
+        let shown =
+            if ours { leleka_obs::redact::clip(message, 160).to_owned() } else { format!("{} bytes", message.len()) };
         self.with(|s| {
             if s.error.is_none() {
                 s.error = Some((class, shown));

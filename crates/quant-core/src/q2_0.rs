@@ -23,17 +23,12 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
 /// operation; decoding needs no alignment or heap buffer.
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
     if !blocks.len().is_multiple_of(BLOCK_BYTES)
-        || (blocks.len() / BLOCK_BYTES)
-            .checked_mul(BLOCK_ELEMENTS)
-            .is_none_or(|expected| expected != output.len())
+        || (blocks.len() / BLOCK_BYTES).checked_mul(BLOCK_ELEMENTS).is_none_or(|expected| expected != output.len())
     {
         return Err("Q2_0 block and output lengths do not match".into());
     }
-    for (block, values) in blocks
-        .as_chunks::<BLOCK_BYTES>()
-        .0
-        .iter()
-        .zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
+    for (block, values) in
+        blocks.as_chunks::<BLOCK_BYTES>().0.iter().zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
     {
         values.copy_from_slice(&decode_block(block)?);
     }
@@ -65,12 +60,7 @@ mod tests {
             assert!(decode_into(&source[..length], output).is_err());
             assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
         }
-        for length in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            2 * BLOCK_ELEMENTS,
-        ] {
+        for length in [0, BLOCK_ELEMENTS - 1, BLOCK_ELEMENTS + 1, 2 * BLOCK_ELEMENTS] {
             output.fill(123.0);
             assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..length]).is_err());
             assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
@@ -97,10 +87,9 @@ mod tests {
         assert_bad_shapes_rejected(source, &mut output);
     }
     fn assert_signed_zero_scales(block: &mut [u8; BLOCK_BYTES]) {
-        for (scale, expected) in [
-            (0x0000u16, [0x8000_0000u32, 0, 0, 0]),
-            (0x8000, [0, 0x8000_0000, 0x8000_0000, 0x8000_0000]),
-        ] {
+        for (scale, expected) in
+            [(0x0000u16, [0x8000_0000u32, 0, 0, 0]), (0x8000, [0, 0x8000_0000, 0x8000_0000, 0x8000_0000])]
+        {
             block[..2].copy_from_slice(&scale.to_le_bytes());
             for quartet in decode_block(block).unwrap().as_chunks::<4>().0 {
                 for (value, bits) in quartet.iter().zip(expected) {
@@ -122,10 +111,7 @@ mod tests {
                     assert!(quartet[1].is_nan()); // Infinity times quant zero.
                     for index in [0, 2, 3] {
                         assert!(quartet[index].is_infinite());
-                        assert_eq!(
-                            quartet[index].is_sign_negative(),
-                            (scale & 0x8000 != 0) ^ (index == 0)
-                        );
+                        assert_eq!(quartet[index].is_sign_negative(), (scale & 0x8000 != 0) ^ (index == 0));
                     }
                 }
             }

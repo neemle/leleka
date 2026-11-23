@@ -1,4 +1,4 @@
-// claude/tail-fusion: model-free probe of LELEKA_SM120_HEAD_CHAIN_BATCH (docs/experiments/verify-tail-and-gaps.md).
+// claude/tail-fusion: model-free probe of LELEKA_SM120_HEAD_CHAIN_BATCH.
 // The literal tail of the verify graph, per window row t,
 //     mtp_full_native_write   R_t = bo_t * (2 sigmoid(inject)) + R_t           (mtp_original_full_gr_post.ptx)
 //     mtp_full_gr_norm        xn_t = norm(R_t) * gamma                         (mtp_original_full_gr_norm.ptx)

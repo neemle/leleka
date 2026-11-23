@@ -1,5 +1,4 @@
-//! claude/verify-gdn-fused-kernels: the GDN layers of the verify window as fewer launches (`sm120_gdn_fused.cu`,
-//! design note `docs/experiments/verify-gdn-fused-kernels.md`).
+//! claude/verify-gdn-fused-kernels: the GDN layers of the verify window as fewer launches (`sm120_gdn_fused.cu`).
 //!
 //! Two independent opt-in switches (`original_verify_window_sm120.rs`, both off by default), one sealed sm_120-only
 //! asset:

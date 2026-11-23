@@ -23,35 +23,23 @@ pub struct GptOssCodec {
 
 impl GptOssCodec {
     pub fn new(bpe: GgufBpe) -> Result<Self, String> {
-        let terminal: Vec<u32> = TERMINAL_MARKERS
-            .iter()
-            .filter_map(|marker| bpe.token_id(marker))
-            .collect();
+        let terminal: Vec<u32> = TERMINAL_MARKERS.iter().filter_map(|marker| bpe.token_id(marker)).collect();
         if terminal.is_empty() {
             return Err("the vocabulary has no end-of-generation token".into());
         }
         let markers = SENTINELS
             .iter()
             .map(|(character, marker)| {
-                bpe.token_id(marker)
-                    .map(|id| (*character, id))
-                    .ok_or_else(|| format!("the vocabulary lacks {marker}"))
+                bpe.token_id(marker).map(|id| (*character, id)).ok_or_else(|| format!("the vocabulary lacks {marker}"))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self {
-            bpe: Arc::new(bpe),
-            terminal,
-            markers,
-        })
+        Ok(Self { bpe: Arc::new(bpe), terminal, markers })
     }
 
     /// Read the tokenizer from the vocabulary stored in a GGUF file.
     pub fn from_gguf(path: &Path) -> Result<Self, String> {
-        let size = std::fs::metadata(path)
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?
-            .len();
-        let file = std::fs::File::open(path)
-            .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+        let size = std::fs::metadata(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?.len();
+        let file = std::fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
         let gguf = leleka_gguf::Gguf::read(std::io::BufReader::with_capacity(1 << 20, file), size)
             .map_err(|e| format!("invalid GGUF {}: {e}", path.display()))?;
         Self::new(GgufBpe::from_gguf(&gguf).map_err(|e| e.to_string())?)

@@ -7,12 +7,7 @@ use crate::gguf;
 
 unsafe extern "C" {
     fn strata_ggml_block_bytes(kind: u32) -> u32;
-    fn strata_ggml_dequantize(
-        kind: u32,
-        source: *const u8,
-        destination: *mut f32,
-        elements: i64,
-    ) -> c_int;
+    fn strata_ggml_dequantize(kind: u32, source: *const u8, destination: *mut f32, elements: i64) -> c_int;
 }
 
 /// Checks the GGUF reader and the pinned C decoder agree on the kind and that `source` and `destination` are whole,
@@ -46,11 +41,7 @@ fn with_aligned_source<T>(source: &[u8], call: impl FnOnce(*const u8) -> T) -> T
         // SAFETY: `aligned` has at least `source.len()` initialized bytes and
         // the allocations do not overlap.
         unsafe {
-            std::ptr::copy_nonoverlapping(
-                source.as_ptr(),
-                aligned.as_mut_ptr().cast::<u8>(),
-                source.len(),
-            );
+            std::ptr::copy_nonoverlapping(source.as_ptr(), aligned.as_mut_ptr().cast::<u8>(), source.len());
         }
         aligned.as_ptr().cast::<u8>()
     };
@@ -62,13 +53,10 @@ pub fn decode_into(kind: u32, source: &[u8], destination: &mut [f32]) -> Result<
     let destination = destination.as_mut_ptr();
     // SAFETY: all lengths and alignment are checked above; the C switch calls
     // only the pinned ggml function for this kind and fills `destination`.
-    let status = with_aligned_source(source, |pointer| unsafe {
-        strata_ggml_dequantize(kind, pointer, destination, elements)
-    });
+    let status =
+        with_aligned_source(source, |pointer| unsafe { strata_ggml_dequantize(kind, pointer, destination, elements) });
     if status != 0 {
-        return Err(format!(
-            "ggml dequantization does not support GGUF kind {kind}"
-        ));
+        return Err(format!("ggml dequantization does not support GGUF kind {kind}"));
     }
     Ok(())
 }

@@ -5,9 +5,7 @@ use crate::iq3_s;
 
 #[test]
 fn pinned_ggml_block_sizes_match_gguf_geometry() {
-    for kind in [
-        2, 3, 6, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18, 20, 21, 22, 23, 29, 42,
-    ] {
+    for kind in [2, 3, 6, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18, 20, 21, 22, 23, 29, 42] {
         assert_eq!(
             u64::from(unsafe { strata_ggml_block_bytes(kind) }),
             gguf::block_geometry(kind).unwrap().1,
@@ -40,13 +38,8 @@ fn synthetic_iq3_block(scale_bits: u16, pattern: u32) -> [u8; iq3_s::BLOCK_BYTES
         // For any fixed high byte, odd multiplication, rotation and addition
         // form a bijection of all 256 low-byte values at every field position.
         let odd = (2 * field + 1) as u8;
-        let salt = high
-            .wrapping_mul(0x85eb_ca6b)
-            .wrapping_add((field as u32).wrapping_mul(0x9e37_79b9));
-        *byte = low
-            .wrapping_mul(odd)
-            .rotate_left((field % 8) as u32)
-            .wrapping_add((salt ^ (salt >> 16)) as u8);
+        let salt = high.wrapping_mul(0x85eb_ca6b).wrapping_add((field as u32).wrapping_mul(0x9e37_79b9));
+        *byte = low.wrapping_mul(odd).rotate_left((field % 8) as u32).wrapping_add((salt ^ (salt >> 16)) as u8);
     }
     block
 }
@@ -138,8 +131,7 @@ fn pinned_ggml_iq3_matches_rust_bits_for_every_finite_fp16_scale() {
 #[test]
 fn pinned_ggml_iq3_batch_bits_match_rust_with_unaligned_source() {
     let scales = [
-        0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3c00,
-        0xbc00, 0x7bff, 0xfbff,
+        0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
     ];
     let length = scales.len() * iq3_s::BLOCK_BYTES;
     let mut storage = vec![0u8; length + 16];
@@ -148,19 +140,14 @@ fn pinned_ggml_iq3_batch_bits_match_rust_with_unaligned_source() {
     assert_eq!(source.as_ptr().align_offset(16), 15);
     for (number, scale) in scales.into_iter().enumerate() {
         let block = synthetic_iq3_block(scale, number as u32 + 70_000);
-        source[number * iq3_s::BLOCK_BYTES..(number + 1) * iq3_s::BLOCK_BYTES]
-            .copy_from_slice(&block);
+        source[number * iq3_s::BLOCK_BYTES..(number + 1) * iq3_s::BLOCK_BYTES].copy_from_slice(&block);
     }
     let mut reference = vec![0.0f32; scales.len() * iq3_s::BLOCK_ELEMENTS];
     let mut actual = vec![0.0f32; reference.len()];
     decode_into(21, source, &mut reference).unwrap();
     iq3_s::decode_into(source, &mut actual).unwrap();
     for (element, (actual, reference)) in actual.iter().zip(&reference).enumerate() {
-        assert_eq!(
-            actual.to_bits(),
-            reference.to_bits(),
-            "batch element={element}"
-        );
+        assert_eq!(actual.to_bits(), reference.to_bits(), "batch element={element}");
     }
 }
 
@@ -173,10 +160,7 @@ fn independent_rust_iq3_refuses_every_nonfinite_fp16_scale() {
             continue;
         }
         let block = synthetic_iq3_block(scale_bits, u32::from(scale_bits));
-        assert_eq!(
-            iq3_s::decode_block(&block).unwrap_err(),
-            "IQ3_S block has a non-finite scale"
-        );
+        assert_eq!(iq3_s::decode_block(&block).unwrap_err(), "IQ3_S block has a non-finite scale");
         assert!(iq3_s::decode_into(&block, &mut [0.0; iq3_s::BLOCK_ELEMENTS]).is_err());
         rejected += 1;
     }

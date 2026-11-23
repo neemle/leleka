@@ -1,10 +1,10 @@
 //! Streamable HTTP servers, the configuration spellings and the hub report.
 
 use crate::harness::{fake_path, hub, names, python, stdio};
+use leleka_control_plane::mcp::{Hub, Settings, servers_from, settings_from};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
-use leleka_control_plane::mcp::{Hub, Settings, servers_from, settings_from};
 
 struct HttpFake(Child);
 
@@ -17,9 +17,7 @@ impl HttpFake {
             .spawn()
             .unwrap();
         let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         assert!(line.contains("listening"), "{line}");
         Self(child)
     }
@@ -42,44 +40,20 @@ fn http_hub(port: u16) -> Hub {
     let web = json!({"url": format!("http://127.0.0.1:{port}/mcp"), "headers": {"X-Test": "1"}});
     let down = json!({"url": "http://127.0.0.1:9/mcp"});
     hub(
-        vec![
-            ("web", web.as_object().unwrap().clone()),
-            ("down", down.as_object().unwrap().clone()),
-        ],
-        Settings {
-            timeout_s: 1.5,
-            ..Settings::default()
-        },
+        vec![("web", web.as_object().unwrap().clone()), ("down", down.as_object().unwrap().clone())],
+        Settings { timeout_s: 1.5, ..Settings::default() },
     )
 }
 
 fn server_of(name: &str, status: &Value) -> Value {
-    status["servers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["name"] == name)
-        .unwrap()
-        .clone()
+    status["servers"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap().clone()
 }
 
 /// tools/call answers as an event stream with a progress notification first
 async fn assert_web_calls(hub: &Hub) {
-    assert_eq!(
-        hub.call("web__echo", json!({"text": "over http"}), None)
-            .await
-            .unwrap()
-            .text,
-        "over http"
-    );
-    assert_eq!(
-        hub.call("web__fail", json!({}), None).await.unwrap().text,
-        "error: it failed on purpose"
-    );
-    let r = hub
-        .call("web__sleep", json!({"seconds": 4}), None)
-        .await
-        .unwrap();
+    assert_eq!(hub.call("web__echo", json!({"text": "over http"}), None).await.unwrap().text, "over http");
+    assert_eq!(hub.call("web__fail", json!({}), None).await.unwrap().text, "error: it failed on purpose");
+    let r = hub.call("web__sleep", json!({"seconds": 4}), None).await.unwrap();
     assert!(r.text.contains("timed out"), "{}", r.text);
 }
 
@@ -107,18 +81,9 @@ async fn streamable_http_servers_answer_as_json_or_as_an_event_stream() {
 fn bad_configs() -> [(Value, &'static str); 4] {
     [
         (json!({"a": {}}), "needs \"command\""),
-        (
-            json!({"a": {"command": "x", "args": "y"}}),
-            "\"args\" must be a list",
-        ),
-        (
-            json!({"a": {"url": "http://h", "type": "sse"}}),
-            "old SSE transport",
-        ),
-        (
-            json!({"a": {"url": "http://h", "headers": ["x"]}}),
-            "\"headers\" must be an object",
-        ),
+        (json!({"a": {"command": "x", "args": "y"}}), "\"args\" must be a list"),
+        (json!({"a": {"url": "http://h", "type": "sse"}}), "old SSE transport"),
+        (json!({"a": {"url": "http://h", "headers": ["x"]}}), "\"headers\" must be an object"),
     ]
 }
 
@@ -133,16 +98,9 @@ fn config_accepts_both_spellings_and_checks_every_entry() {
     for (bad, why) in bad_configs() {
         let error = servers_from(&bad, "config mcpServers").unwrap_err();
         assert!(error.contains(why), "{error}");
-        assert!(
-            error.starts_with("[strata] config mcpServers: MCP server 'a'"),
-            "{error}"
-        );
+        assert!(error.starts_with("[strata] config mcpServers: MCP server 'a'"), "{error}");
     }
-    assert!(
-        settings_from(&json!({"max_rounds": 0}))
-            .unwrap_err()
-            .contains("positive integer")
-    );
+    assert!(settings_from(&json!({"max_rounds": 0})).unwrap_err().contains("positive integer"));
 }
 
 async fn get_mcp(state: leleka_control_plane::app::AppState) -> Value {
@@ -160,25 +118,13 @@ async fn get_mcp(state: leleka_control_plane::app::AppState) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn get_mcp_reports_the_hub_or_an_empty_list() {
-    use std::sync::Arc;
     use leleka_control_plane::app::{AppState, Services};
+    use std::sync::Arc;
 
-    assert_eq!(
-        get_mcp(AppState::default()).await,
-        json!({"servers": [], "tools": 0})
-    );
-    let hub = Arc::new(hub(
-        vec![("broken", stdio(&["--crash-at-start"], None))],
-        Settings::default(),
-    ));
+    assert_eq!(get_mcp(AppState::default()).await, json!({"servers": [], "tools": 0}));
+    let hub = Arc::new(hub(vec![("broken", stdio(&["--crash-at-start"], None))], Settings::default()));
     hub.start().await;
-    let state = AppState {
-        services: Services {
-            mcp: Some(hub.clone()),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+    let state = AppState { services: Services { mcp: Some(hub.clone()), ..Default::default() }, ..Default::default() };
     let answer = get_mcp(state).await;
     assert_eq!(answer["servers"][0]["status"], "failed");
     assert_eq!(answer["tools"], 0);

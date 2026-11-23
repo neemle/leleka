@@ -4,11 +4,7 @@
 use super::{OpenOptions, Path, Write, fs};
 
 pub(super) fn write_provenance(path: &Path, value: &serde_json::Value) -> Result<(), String> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|error| error.to_string())?;
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(|error| error.to_string())?;
     let result = (|| -> Result<(), String> {
         serde_json::to_writer_pretty(&mut file, value).map_err(|error| error.to_string())?;
         file.write_all(b"\n").map_err(|error| error.to_string())?;

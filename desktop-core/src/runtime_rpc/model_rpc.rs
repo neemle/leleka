@@ -9,44 +9,24 @@ use std::ops::ControlFlow;
 
 type LoadResult = Result<(api::LoadedModel, api::BackendCapabilities), Status>;
 /// The final phase, reason and loaded model of a lifecycle operation.
-type Outcome = (
-    proto::operation_result::State,
-    &'static str,
-    Option<proto::LoadedModel>,
-);
+type Outcome = (proto::operation_result::State, &'static str, Option<proto::LoadedModel>);
 
 /// The descriptor and the config a load request names; each must be present and valid.
-fn load_arguments(
-    command: &proto::LoadRequest,
-) -> Result<(api::ModelDescriptor, api::RuntimeConfig), Status> {
+fn load_arguments(command: &proto::LoadRequest) -> Result<(api::ModelDescriptor, api::RuntimeConfig), Status> {
     let model = descriptor_from_proto(
-        command
-            .model
-            .as_ref()
-            .ok_or_else(|| refusal(tonic::Code::InvalidArgument, "missing_model"))?,
+        command.model.as_ref().ok_or_else(|| refusal(tonic::Code::InvalidArgument, "missing_model"))?,
     )?;
     let config = config_from_proto(
-        command
-            .config
-            .as_ref()
-            .ok_or_else(|| refusal(tonic::Code::InvalidArgument, "missing_config"))?,
+        command.config.as_ref().ok_or_else(|| refusal(tonic::Code::InvalidArgument, "missing_config"))?,
     )?;
     Ok((model, config))
 }
 
 /// Loads the model in the backend and validates what it returned against the request.
-fn backend_load(
-    inner: &Inner,
-    model: &api::ModelDescriptor,
-    config: &api::RuntimeConfig,
-) -> LoadResult {
+fn backend_load(inner: &Inner, model: &api::ModelDescriptor, config: &api::RuntimeConfig) -> LoadResult {
     let mut backend = lock(&inner.backend)?;
-    let loaded = backend
-        .load(model.clone(), config.clone())
-        .map_err(|e| backend_status(&e))?;
-    loaded
-        .validate_for_load(model, config)
-        .map_err(|_| Status::internal("invalid_backend_load_result"))?;
+    let loaded = backend.load(model.clone(), config.clone()).map_err(|e| backend_status(&e))?;
+    loaded.validate_for_load(model, config).map_err(|_| Status::internal("invalid_backend_load_result"))?;
     Ok((loaded, backend.capabilities()))
 }
 
@@ -70,17 +50,11 @@ fn judge_load(result: LoadResult) -> LoadVerdict {
 /// The operation's final phase, reason and loaded model for a verdict.
 fn describe_load_verdict(verdict: &LoadVerdict) -> Outcome {
     match verdict {
-        LoadVerdict::Accepted(accepted) => (
-            proto::operation_result::State::Completed,
-            "completed",
-            Some(loaded_to_proto(&accepted.0)),
-        ),
+        LoadVerdict::Accepted(accepted) => {
+            (proto::operation_result::State::Completed, "completed", Some(loaded_to_proto(&accepted.0)))
+        }
         LoadVerdict::Refused => (proto::operation_result::State::Failed, "load_failed", None),
-        LoadVerdict::Uncertain => (
-            proto::operation_result::State::Indeterminate,
-            "load_uncertain",
-            None,
-        ),
+        LoadVerdict::Uncertain => (proto::operation_result::State::Indeterminate, "load_uncertain", None),
     }
 }
 
@@ -100,12 +74,7 @@ fn apply_load_verdict(state: &mut State, verdict: LoadVerdict) {
 }
 
 /// Records the final result of the guarded operation, opens the lifecycle gate and publishes the change.
-fn finish_operation(
-    inner: &Inner,
-    state: &mut State,
-    guard: &mut LifecycleGuard,
-    outcome: Outcome,
-) {
+fn finish_operation(inner: &Inner, state: &mut State, guard: &mut LifecycleGuard, outcome: Outcome) {
     let (phase, reason, loaded) = outcome;
     if let Some(operation) = state.operations.get_mut(&guard.operation_id) {
         operation.result.state = phase as i32;
@@ -118,17 +87,8 @@ fn finish_operation(
 }
 
 /// The blocking part of a load: the backend call, then the state update under the same guard.
-fn run_load(
-    inner: Arc<Inner>,
-    operation_id: String,
-    model: api::ModelDescriptor,
-    config: api::RuntimeConfig,
-) {
-    let mut guard = LifecycleGuard {
-        inner: inner.clone(),
-        operation_id,
-        armed: true,
-    };
+fn run_load(inner: Arc<Inner>, operation_id: String, model: api::ModelDescriptor, config: api::RuntimeConfig) {
+    let mut guard = LifecycleGuard { inner: inner.clone(), operation_id, armed: true };
     let result = backend_load(&inner, &model, &config);
     if let Ok(mut state) = inner.state.lock() {
         let verdict = judge_load(result);
@@ -140,24 +100,15 @@ fn run_load(
 
 /// The blocking part of an unload; a failed or uncertain unload also closes model admission.
 fn run_unload(inner: Arc<Inner>, operation_id: String, loaded: api::LoadedModel) {
-    let mut guard = LifecycleGuard {
-        inner: inner.clone(),
-        operation_id,
-        armed: true,
-    };
-    let result =
-        lock(&inner.backend).and_then(|mut b| b.unload(loaded).map_err(|e| backend_status(&e)));
+    let mut guard = LifecycleGuard { inner: inner.clone(), operation_id, armed: true };
+    let result = lock(&inner.backend).and_then(|mut b| b.unload(loaded).map_err(|e| backend_status(&e)));
     if let Ok(mut state) = inner.state.lock() {
         state.loaded = None;
         state.capabilities = api::BackendCapabilities::default();
         let outcome = if result.is_ok() {
             (proto::operation_result::State::Completed, "completed", None)
         } else {
-            (
-                proto::operation_result::State::Indeterminate,
-                "unload_uncertain",
-                None,
-            )
+            (proto::operation_result::State::Indeterminate, "unload_uncertain", None)
         };
         finish_operation(&inner, &mut state, &mut guard, outcome);
     }
@@ -210,8 +161,7 @@ impl RuntimeServer {
         let mut canonical = command.clone();
         canonical.operation_id.clear();
         let digest = operation_digest(b"load\0", &canonical);
-        let (accepted, execute) =
-            self.reserve(&command.operation_id, &command.expected_epoch, digest)?;
+        let (accepted, execute) = self.reserve(&command.operation_id, &command.expected_epoch, digest)?;
         if execute {
             let inner = self.inner.clone();
             let id = command.operation_id;
@@ -232,8 +182,7 @@ impl RuntimeServer {
             ControlFlow::Break(result) => return Ok(Response::new(result)),
             ControlFlow::Continue(loaded) => loaded,
         };
-        let (accepted, execute) =
-            self.reserve(&command.operation_id, &command.expected_epoch, digest)?;
+        let (accepted, execute) = self.reserve(&command.operation_id, &command.expected_epoch, digest)?;
         if execute {
             let inner = self.inner.clone();
             let id = command.operation_id;

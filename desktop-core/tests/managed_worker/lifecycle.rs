@@ -1,10 +1,10 @@
 //! The owned worker over gRPC: start, stop, health and unexpected exit.
 
 use crate::harness::{OUTPUT, TOKEN, command, profile, remote_finish, req, serve};
-use std::time::Duration;
 use leleka_engine_host::managed_worker::Manager;
 use leleka_engine_host::node::proto::*;
 use leleka_engine_host::node::{self};
+use std::time::Duration;
 use tokio::net::TcpListener;
 
 async fn finish(m: &Manager, c: WorkerCommand) -> WorkerOperation {
@@ -26,61 +26,29 @@ async fn finish(m: &Manager, c: WorkerCommand) -> WorkerOperation {
 type Client = node_client::NodeClient<tonic::transport::Channel>;
 
 fn synthetic_input() -> ResponseRequest {
-    ResponseRequest {
-        json: br#"{"model":"fixture","input":"synthetic","stream":false}"#.to_vec(),
-    }
+    ResponseRequest { json: br#"{"model":"fixture","input":"synthetic","stream":false}"#.to_vec() }
 }
 
 async fn phase(c: &mut Client) -> String {
-    c.worker_status(req(Empty {}))
-        .await
-        .unwrap()
-        .into_inner()
-        .phase
+    c.worker_status(req(Empty {})).await.unwrap().into_inner().phase
 }
 
 async fn refused_before_start(c: &mut Client, input: &ResponseRequest) {
-    assert_eq!(
-        c.worker_status(Empty {}).await.unwrap_err().code(),
-        tonic::Code::Unauthenticated
-    );
+    assert_eq!(c.worker_status(Empty {}).await.unwrap_err().code(), tonic::Code::Unauthenticated);
     assert_eq!(phase(c).await, "stopped");
-    assert_eq!(
-        c.respond(req(input.clone())).await.unwrap_err().code(),
-        tonic::Code::Unavailable
-    );
+    assert_eq!(c.respond(req(input.clone())).await.unwrap_err().code(), tonic::Code::Unavailable);
     let mut stale = command(1, 0);
     stale.expected_epoch = "old-epoch".into();
-    assert_eq!(
-        c.control_worker(req(stale)).await.unwrap_err().code(),
-        tonic::Code::FailedPrecondition
-    );
+    assert_eq!(c.control_worker(req(stale)).await.unwrap_err().code(), tonic::Code::FailedPrecondition);
     assert_eq!(phase(c).await, "stopped");
 }
 
 async fn operation_survives_reconnect(c: &mut Client, op: WorkerCommand, pid: u32) {
-    assert_eq!(
-        c.control_worker(req(op.clone()))
-            .await
-            .unwrap()
-            .into_inner()
-            .status,
-        "succeeded"
-    );
-    assert_eq!(
-        c.worker_status(req(Empty {}))
-            .await
-            .unwrap()
-            .into_inner()
-            .pid,
-        pid
-    );
+    assert_eq!(c.control_worker(req(op.clone())).await.unwrap().into_inner().status, "succeeded");
+    assert_eq!(c.worker_status(req(Empty {})).await.unwrap().into_inner().pid, pid);
     let mut conflict = op;
     conflict.action = 2;
-    assert_eq!(
-        c.control_worker(req(conflict)).await.unwrap_err().code(),
-        tonic::Code::AlreadyExists
-    );
+    assert_eq!(c.control_worker(req(conflict)).await.unwrap_err().code(), tonic::Code::AlreadyExists);
 }
 
 async fn exact_streamed_response(c: &mut Client, input: &ResponseRequest) {
@@ -98,32 +66,21 @@ async fn exact_streamed_response(c: &mut Client, input: &ResponseRequest) {
     assert!(end);
 }
 
-async fn stop_refuses_then_restart_conflicts_on_old_response(
-    c: &mut Client,
-    input: ResponseRequest,
-) {
+async fn stop_refuses_then_restart_conflicts_on_old_response(c: &mut Client, input: ResponseRequest) {
     assert_eq!(remote_finish(c, command(2, 1000)).await.status, "succeeded");
     assert_eq!(phase(c).await, "stopped");
-    assert_eq!(
-        c.respond(req(input)).await.unwrap_err().code(),
-        tonic::Code::Unavailable
-    );
+    assert_eq!(c.respond(req(input)).await.unwrap_err().code(), tonic::Code::Unavailable);
     assert_eq!(remote_finish(c, command(1, 0)).await.status, "succeeded");
     let mut old = c
         .respond(req(ResponseRequest {
-            json:
-                br#"{"model":"fixture","input":"synthetic","previous_response_id":"resp_fixture"}"#
-                    .to_vec(),
+            json: br#"{"model":"fixture","input":"synthetic","previous_response_id":"resp_fixture"}"#.to_vec(),
         }))
         .await
         .unwrap()
         .into_inner();
     assert!(matches!(
         old.message().await.unwrap().unwrap().payload,
-        Some(response_frame::Payload::Headers(ResponseHeaders {
-            status: 409,
-            ..
-        }))
+        Some(response_frame::Payload::Headers(ResponseHeaders { status: 409, .. }))
     ));
     drop(old);
     assert_eq!(remote_finish(c, command(2, 1000)).await.status, "succeeded");
@@ -161,11 +118,7 @@ async fn wrong_health_and_occupied_endpoint_fail_closed() {
     let m = Manager::new(p.clone(), p.gateway(TOKEN.into()).unwrap()).unwrap();
     assert_eq!(finish(&m, command(1, 0)).await.reason, "endpoint_occupied");
     assert_eq!(m.state().pid, 0);
-    assert!(
-        tokio::net::TcpStream::connect(held.local_addr().unwrap())
-            .await
-            .is_ok()
-    );
+    assert!(tokio::net::TcpStream::connect(held.local_addr().unwrap()).await.is_ok());
 }
 
 #[tokio::test]

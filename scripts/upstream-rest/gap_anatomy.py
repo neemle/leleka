@@ -10,7 +10,6 @@ A gap is a stretch where NO kernel of any stream runs (union of all streams) of 
   launch-bound  launch API calls cover at least 30 % of the gap (the next kernel was being launched: chains of small kernels);
   host-gap      the rest (CPU work between calls, no API record).
 Output: totals per cause, then the top sites (previous kernel family -> next kernel family, cause) by total idle ms, and the top sites by blocking call.
-(docs/upstream-port-plan.md, 256k prefill gap.)
 """
 import argparse
 import bisect

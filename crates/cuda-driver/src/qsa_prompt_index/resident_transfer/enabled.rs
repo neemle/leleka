@@ -111,7 +111,7 @@ impl Transfer {
     }
     /// Start `ranges` on a side stream that first waits for everything queued on the compute stream so far, without a
     /// host wait: the copy then runs under the compute stream's next kernels. `wait_pending` makes the compute stream
-    /// wait for its end. Row "256k prefill gap" (docs/upstream-port-plan.md): the QSA layer's prior-KV prefix copy
+    /// wait for its end. Row "256k prefill gap": the QSA layer's prior-KV prefix copy
     /// overlapped with the layer's own projections and indexer.
     pub(crate) fn begin<'ctx>(
         &self,

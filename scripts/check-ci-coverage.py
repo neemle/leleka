@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a workspace package is not covered by a CI step (docs/ci-audit.md).
+"""Fail when a workspace package is not covered by a CI step.
 
 `scripts/ci-coverage.json` assigns every workspace member exactly one level:
 

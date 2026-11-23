@@ -1,14 +1,14 @@
 //! The pool routing surface of the prefix cache over HTTP: `GET /v1/status` carries the engine's summary and
-//! `POST /v1/prefix_match` answers from it (`docs/prefix-cache.md`, "Pool protocol").
+//! `POST /v1/prefix_match` answers from it.
 
-use std::sync::Arc;
 use leleka_control_plane::app::ModelView;
+use std::sync::Arc;
 
-use serde_json::{Value, json};
 use leleka_control_plane::{
     app::{AppState, router},
     prefix_view::PrefixView,
 };
+use serde_json::{Value, json};
 
 fn summary() -> String {
     json!({
@@ -26,26 +26,12 @@ async fn get_json(client: &reqwest::Client, url: &str) -> Value {
 }
 
 async fn post_json(client: &reqwest::Client, url: &str, body: Value) -> Value {
-    let text = client
-        .post(url)
-        .body(body.to_string())
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let text = client.post(url).body(body.to_string()).send().await.unwrap().text().await.unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
 async fn serve(view: Arc<PrefixView>) -> String {
-    let state = AppState {
-        model: ModelView {
-            prefix_cache: view,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+    let state = AppState { model: ModelView { prefix_cache: view, ..Default::default() }, ..Default::default() };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router(state)).await });
@@ -56,16 +42,9 @@ async fn serve(view: Arc<PrefixView>) -> String {
 async fn assert_unavailable_without_a_summary(client: &reqwest::Client, url: &str) {
     let status: Value = get_json(client, &format!("{url}/v1/status")).await;
     assert_eq!(status["prefix_cache"], Value::Null);
-    let none = post_json(
-        client,
-        &format!("{url}/v1/prefix_match"),
-        json!({"block_hashes": ["00000000000000a1"]}),
-    )
-    .await;
-    assert_eq!(
-        (none["available"].as_bool(), none["cached_tokens"].as_u64()),
-        (Some(false), Some(0))
-    );
+    let none =
+        post_json(client, &format!("{url}/v1/prefix_match"), json!({"block_hashes": ["00000000000000a1"]})).await;
+    assert_eq!((none["available"].as_bool(), none["cached_tokens"].as_u64()), (Some(false), Some(0)));
 }
 
 async fn assert_match_from_the_summary(client: &reqwest::Client, url: &str) {
@@ -87,17 +66,8 @@ async fn assert_match_from_the_summary(client: &reqwest::Client, url: &str) {
 
 /// refusals: not JSON, not hashes, a hash of the wrong shape
 async fn assert_bad_bodies_refused(client: &reqwest::Client, url: &str) {
-    for body in [
-        "not json",
-        r#"{"block_hashes": 5}"#,
-        r#"{"block_hashes": ["zz"]}"#,
-    ] {
-        let response = client
-            .post(format!("{url}/v1/prefix_match"))
-            .body(body.to_owned())
-            .send()
-            .await
-            .unwrap();
+    for body in ["not json", r#"{"block_hashes": 5}"#, r#"{"block_hashes": ["zz"]}"#] {
+        let response = client.post(format!("{url}/v1/prefix_match")).body(body.to_owned()).send().await.unwrap();
         assert_eq!(response.status().as_u16(), 400, "{body}");
     }
 }

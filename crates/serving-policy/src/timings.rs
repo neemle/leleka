@@ -30,11 +30,7 @@ fn rounded(x: f64, digits: usize) -> Value {
 
 /// `value` when `ok`, else `null` (the Python `x if cond else None`).
 fn rounded_if(ok: bool, digits: usize, value: impl FnOnce() -> f64) -> Value {
-    if ok {
-        rounded(value(), digits)
-    } else {
-        Value::Null
-    }
+    if ok { rounded(value(), digits) } else { Value::Null }
 }
 
 /// The prompt half of `timings`: `cache_n`, `prompt_n`, `prompt_ms` and the two rates.
@@ -42,15 +38,10 @@ fn insert_prompt_timings(out: &mut Map<String, Value>, cache_n: u64, prompt_n: u
     out.insert("cache_n".into(), cache_n.into());
     out.insert("prompt_n".into(), prompt_n.into());
     out.insert("prompt_ms".into(), rounded(prompt_ms, 1));
-    out.insert(
-        "prompt_per_token_ms".into(),
-        rounded_if(prompt_n > 0, 3, || prompt_ms / prompt_n as f64),
-    );
+    out.insert("prompt_per_token_ms".into(), rounded_if(prompt_n > 0, 3, || prompt_ms / prompt_n as f64));
     out.insert(
         "prompt_per_second".into(),
-        rounded_if(prompt_n > 0 && prompt_ms > 0.0, 1, || {
-            prompt_n as f64 / (prompt_ms / 1000.0)
-        }),
+        rounded_if(prompt_n > 0 && prompt_ms > 0.0, 1, || prompt_n as f64 / (prompt_ms / 1000.0)),
     );
 }
 
@@ -58,15 +49,10 @@ fn insert_prompt_timings(out: &mut Map<String, Value>, cache_n: u64, prompt_n: u
 fn insert_decode_timings(out: &mut Map<String, Value>, generated: u64, decoded: u64, decode_ms: f64) {
     out.insert("predicted_n".into(), generated.into());
     out.insert("predicted_ms".into(), rounded(decode_ms, 1));
-    out.insert(
-        "predicted_per_token_ms".into(),
-        rounded_if(decoded > 0, 3, || decode_ms / decoded as f64),
-    );
+    out.insert("predicted_per_token_ms".into(), rounded_if(decoded > 0, 3, || decode_ms / decoded as f64));
     out.insert(
         "predicted_per_second".into(),
-        rounded_if(decoded > 0 && decode_ms > 0.0, 1, || {
-            decoded as f64 / (decode_ms / 1000.0)
-        }),
+        rounded_if(decoded > 0 && decode_ms > 0.0, 1, || decoded as f64 / (decode_ms / 1000.0)),
     );
 }
 
@@ -75,20 +61,13 @@ fn insert_decode_timings(out: &mut Map<String, Value>, generated: u64, decoded: 
 pub fn request_timings(last: &Last, generated: u64) -> Value {
     let cache_n = last.reused.unwrap_or(0);
     let prompt_n = last.prompt_tokens.saturating_sub(cache_n);
-    let decoded = if last.generated > 0 {
-        last.generated
-    } else {
-        generated
-    };
+    let decoded = if last.generated > 0 { last.generated } else { generated };
     let mut out = Map::new();
     insert_prompt_timings(&mut out, cache_n, prompt_n, last.prompt_ms);
     insert_decode_timings(&mut out, generated, decoded, last.decode_ms);
     if let Some(offered) = last.drafts_offered {
         out.insert("draft_n".into(), offered.into());
-        out.insert(
-            "draft_n_accepted".into(),
-            last.drafts_accepted.unwrap_or(0).into(),
-        );
+        out.insert("draft_n_accepted".into(), last.drafts_accepted.unwrap_or(0).into());
     }
     Value::Object(out)
 }

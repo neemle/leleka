@@ -2,7 +2,7 @@
 //! [--gpu-min-tokens N] [--gpu-batch N] [--speculate] [--cache-slots N]` (experimental)
 //!
 //! The CPU worker's decoder and protocol with one addition: prompts that need at least `--gpu-min-tokens`
-//! tokens computed are prefilled on the integrated GPU (STRA-219, `docs/igpu-prefill.md`); decoding stays on
+//! tokens computed are prefilled on the integrated GPU (STRA-219); decoding stays on
 //! the CPU. If no GPU is usable the worker says so on standard error and serves from the CPU only; if a GPU
 //! prefill fails it is redone on the CPU and the GPU is not used again in that session.
 

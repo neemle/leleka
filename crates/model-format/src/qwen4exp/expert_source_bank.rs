@@ -4,8 +4,6 @@ use super::{
     VerifiedGgufFile, expert_roles, fmt, gguf, plan_stream_rows,
 };
 use std::{cell::Cell, mem::size_of, rc::Rc};
-#[cfg(target_os = "linux")]
-use std::{fs::File, io::Read};
 
 const BANKS: usize = 48 * 3;
 const SOURCE_CAP: u64 = 52 * 1024 * 1024 * 1024;

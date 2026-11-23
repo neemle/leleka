@@ -26,16 +26,13 @@ pub fn validate(bundles: &[AssetBundle]) -> Result<()> {
         for path in [&bundle.manifest, &bundle.directory] {
             if !path.is_absolute()
                 || path.file_name().is_none()
-                || path
-                    .components()
-                    .any(|part| matches!(part, Component::ParentDir))
+                || path.components().any(|part| matches!(part, Component::ParentDir))
             {
                 return Err("asset paths must be absolute, non-root paths without '..'".into());
             }
         }
         if bundles[..index].iter().any(|other| {
-            other.directory.starts_with(&bundle.directory)
-                || bundle.directory.starts_with(&other.directory)
+            other.directory.starts_with(&bundle.directory) || bundle.directory.starts_with(&other.directory)
         }) {
             return Err("asset bundle destinations must not overlap".into());
         }
@@ -58,15 +55,9 @@ pub async fn provision(bundles: &[AssetBundle]) -> Result<()> {
 }
 
 async fn ensure(bundle: &AssetBundle, manifest: &model::Manifest) -> Result<()> {
-    let parent = bundle
-        .directory
-        .parent()
-        .ok_or("asset directory has no parent")?;
+    let parent = bundle.directory.parent().ok_or("asset directory has no parent")?;
     fs::create_dir_all(parent)?;
-    let name = bundle
-        .directory
-        .file_name()
-        .ok_or("asset directory has no name")?;
+    let name = bundle.directory.file_name().ok_or("asset directory has no name")?;
     let sibling = |suffix: &str| sibling_path(parent, name, suffix);
     let _lock = lock_destination(&sibling(".strata-lock"))?;
     if directory_exists(&bundle.directory)? {
@@ -119,9 +110,7 @@ fn lock_destination(path: &Path) -> Result<File> {
     if !lock.metadata()?.is_file() {
         return Err("asset lock must be a regular file".into());
     }
-    lock.try_lock().map_err(
-        |_| "asset bundle is busy or cannot be locked; retry after preparation finishes",
-    )?;
+    lock.try_lock().map_err(|_| "asset bundle is busy or cannot be locked; retry after preparation finishes")?;
     Ok(lock)
 }
 
@@ -153,9 +142,7 @@ async fn verify_bundle(manifest: &model::Manifest, directory: &Path) -> Result<(
     for entry in fs::read_dir(directory)? {
         let name = entry?.file_name();
         if !manifest.files.iter().any(|file| name == file.name.as_str()) {
-            return Err(
-                "asset bundle contains files absent from its manifest; use a new directory".into(),
-            );
+            return Err("asset bundle contains files absent from its manifest; use a new directory".into());
         }
     }
     model::verify(manifest, directory).await

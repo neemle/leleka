@@ -1,15 +1,15 @@
 //! Overlap, queueing, affinity and fragmented SSE.
 
 use crate::harness::{
-    Counting, Server, TOKEN, config, gateway_server, held_server, request, server, status,
-    wait_one_queued, wait_started,
+    Counting, Server, TOKEN, config, gateway_server, held_server, request, server, status, wait_one_queued,
+    wait_started,
 };
 use axum::body::{Body, Bytes};
 use axum::routing::post;
 use axum::{Json, Router};
+use leleka_engine_host::gateway::Gateway;
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
-use leleka_engine_host::gateway::Gateway;
 
 fn spawn_text(r: reqwest::RequestBuilder) -> tokio::task::JoinHandle<String> {
     tokio::spawn(async move { r.send().await.unwrap().text().await.unwrap() })
@@ -30,24 +30,14 @@ async fn three_distinct_answers(jobs: Vec<tokio::task::JoinHandle<String>>) -> V
 }
 
 async fn continuation_keeps_its_worker(client: &reqwest::Client, g: &Server, old: &Value) {
-    let next = request(
-        client,
-        g,
-        json!({"model":"pool","input":"continuation","previous_response_id":old["id"]}),
-    )
-    .send()
-    .await
-    .unwrap();
+    let next = request(client, g, json!({"model":"pool","input":"continuation","previous_response_id":old["id"]}))
+        .send()
+        .await
+        .unwrap();
     let next: Value = serde_json::from_str(&next.text().await.unwrap()).unwrap();
     assert_eq!(next["model"], old["model"]);
-    let denied = request(
-        client,
-        g,
-        json!({"model":"pool","previous_response_id":"unknown","input":"x"}),
-    )
-    .send()
-    .await
-    .unwrap();
+    let denied =
+        request(client, g, json!({"model":"pool","previous_response_id":"unknown","input":"x"})).send().await.unwrap();
     assert_eq!(denied.status(), 409);
 }
 
@@ -72,11 +62,7 @@ async fn three_http_requests_overlap_fourth_queues_and_affinity_is_preserved() {
     let jobs = spawn_three_jobs(&client, &g);
     wait_started(&c, 3).await;
     assert_eq!(status(&client, &g).await["pool"]["active"], 3);
-    let fourth = spawn_text(request(
-        &client,
-        &g,
-        json!({"model":"pool","input":"fourth"}),
-    ));
+    let fourth = spawn_text(request(&client, &g, json!({"model":"pool","input":"fourth"})));
     wait_one_queued(&client, &g).await;
     assert_eq!(c.started.load(Ordering::SeqCst), 3);
     c.release.add_permits(4);
@@ -98,16 +84,9 @@ const FRAGMENTED_WIRE: &str = concat!(
 async fn fragmented_upstream(Json(v): Json<Value>) -> impl axum::response::IntoResponse {
     assert_eq!(v["model"], "m0");
     assert_eq!(v["tools"][0]["name"], "test");
-    let chunks: Vec<_> = FRAGMENTED_WIRE
-        .as_bytes()
-        .chunks(3)
-        .map(Bytes::copy_from_slice)
-        .map(Ok::<_, std::io::Error>)
-        .collect();
-    (
-        [("content-type", "text/event-stream")],
-        Body::from_stream(futures_util::stream::iter(chunks)),
-    )
+    let chunks: Vec<_> =
+        FRAGMENTED_WIRE.as_bytes().chunks(3).map(Bytes::copy_from_slice).map(Ok::<_, std::io::Error>).collect();
+    ([("content-type", "text/event-stream")], Body::from_stream(futures_util::stream::iter(chunks)))
 }
 
 #[tokio::test]
@@ -117,14 +96,8 @@ async fn fragmented_sse_tool_arguments_are_byte_identical() {
     let g = gateway_server(config(&[&a])).await;
     let client = reqwest::Client::new();
     let tool = json!({"type":"function","name":"test","parameters":{"type":"object"}});
-    let r = request(
-        &client,
-        &g,
-        json!({"model":"pool","stream":true,"input":"x","tools":[tool]}),
-    )
-    .send()
-    .await
-    .unwrap();
+    let r =
+        request(&client, &g, json!({"model":"pool","stream":true,"input":"x","tools":[tool]})).send().await.unwrap();
     assert_eq!(r.headers()["x-strata-deployment"], "d0");
     assert_eq!(r.text().await.unwrap(), wire);
     let s = status(&client, &g).await;

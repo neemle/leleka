@@ -26,10 +26,7 @@ struct ParentHashes {
 
 impl ParentHashes {
     fn new() -> Self {
-        Self {
-            source: Sha256::new(),
-            f32: Sha256::new(),
-        }
+        Self { source: Sha256::new(), f32: Sha256::new() }
     }
 
     fn matches(self, original: &derived_mixed::TensorIdentity) -> bool {
@@ -55,11 +52,7 @@ impl<'a> Planner<'a> {
         }
     }
 
-    pub(super) fn plan_shard(
-        &mut self,
-        source_dir: &Path,
-        shard: &derived_mixed::ShardIdentity,
-    ) -> Result<(), String> {
+    pub(super) fn plan_shard(&mut self, source_dir: &Path, shard: &derived_mixed::ShardIdentity) -> Result<(), String> {
         let path = source_dir.join(&shard.name);
         let index = gguf::tensor_index(&path).map_err(|error| error.to_string())?;
         if index.tensors.len() != shard.tensor_count {
@@ -90,10 +83,7 @@ impl<'a> Planner<'a> {
         source: &mut File,
     ) -> Result<(), String> {
         let identity = self.identity;
-        let original = identity
-            .tensors
-            .get(self.number)
-            .ok_or("GGUF tensor count differs from virtual source")?;
+        let original = identity.tensors.get(self.number).ok_or("GGUF tensor count differs from virtual source")?;
         if original.name != tensor.name || original.source_kind != tensor.kind {
             return Err("GGUF tensor differs from virtual source".into());
         }
@@ -129,20 +119,13 @@ impl<'a> Planner<'a> {
             parts.push(part_identity(tensor, part, hashes));
         }
         if split && !parent.matches(original) {
-            return Err(format!(
-                "{}: KAR part hashes differ from source",
-                tensor.name
-            ));
+            return Err(format!("{}: KAR part hashes differ from source", tensor.name));
         }
         Ok(parts)
     }
 
     /// The layouts under the part limit that applies to this tensor (the PLE tensor may have its own).
-    fn tensor_layouts(
-        &mut self,
-        tensor: &gguf::TensorInfo,
-        derived_offset: u64,
-    ) -> Result<Vec<Layout>, String> {
+    fn tensor_layouts(&mut self, tensor: &gguf::TensorInfo, derived_offset: u64) -> Result<Vec<Layout>, String> {
         let part_limit = if tensor.name == PLE_TENSOR_NAME {
             self.saw_ple = true;
             self.ple_part_elements.unwrap_or(self.max_part_elements)
@@ -168,30 +151,20 @@ fn part_hashes(
     let absolute = part_offset(index, tensor, part)?;
     let mut source_hash = Sha256::new();
     let mut f32_hash = Sha256::new();
-    let count = gguf_f32_stream::visit(
-        source,
-        absolute,
-        tensor.kind,
-        part.source_bytes,
-        |raw, f32_bytes| {
-            source_hash.update(raw);
-            f32_hash.update(f32_bytes);
-            parent.source.update(raw);
-            parent.f32.update(f32_bytes);
-            Ok(())
-        },
-    )?;
+    let count = gguf_f32_stream::visit(source, absolute, tensor.kind, part.source_bytes, |raw, f32_bytes| {
+        source_hash.update(raw);
+        f32_hash.update(f32_bytes);
+        parent.source.update(raw);
+        parent.f32.update(f32_bytes);
+        Ok(())
+    })?;
     if count != part.derived_bytes {
         return Err("GGUF part derived byte count mismatch".into());
     }
     Ok((source_hash.finalize().into(), f32_hash.finalize().into()))
 }
 
-fn part_offset(
-    index: &gguf::TensorIndex,
-    tensor: &gguf::TensorInfo,
-    part: &Layout,
-) -> Result<u64, String> {
+fn part_offset(index: &gguf::TensorIndex, tensor: &gguf::TensorInfo, part: &Layout) -> Result<u64, String> {
     index
         .summary
         .data_start
@@ -200,11 +173,7 @@ fn part_offset(
         .ok_or_else(|| "GGUF part offset overflow".into())
 }
 
-fn part_identity(
-    tensor: &gguf::TensorInfo,
-    part: Layout,
-    hashes: ([u8; 32], [u8; 32]),
-) -> PartIdentity {
+fn part_identity(tensor: &gguf::TensorInfo, part: Layout, hashes: ([u8; 32], [u8; 32])) -> PartIdentity {
     PartIdentity {
         name: part.name,
         parent_name: tensor.name.clone(),

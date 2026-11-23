@@ -25,8 +25,7 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
         for index in 0..16 {
             let packed = block[8 + 16 * subblock + index];
             output[32 * subblock + index] = scale * f32::from(VALUES[usize::from(packed & 15)]);
-            output[32 * subblock + index + 16] =
-                scale * f32::from(VALUES[usize::from(packed >> 4)]);
+            output[32 * subblock + index + 16] = scale * f32::from(VALUES[usize::from(packed >> 4)]);
         }
     }
     Ok(output)
@@ -37,17 +36,12 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
 /// zero-block operation. Each source block must have exactly 256 output values.
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
     if !blocks.len().is_multiple_of(BLOCK_BYTES)
-        || (blocks.len() / BLOCK_BYTES)
-            .checked_mul(BLOCK_ELEMENTS)
-            .is_none_or(|expected| expected != output.len())
+        || (blocks.len() / BLOCK_BYTES).checked_mul(BLOCK_ELEMENTS).is_none_or(|expected| expected != output.len())
     {
         return Err("IQ4_XS block and output lengths do not match".into());
     }
-    for (block, values) in blocks
-        .as_chunks::<BLOCK_BYTES>()
-        .0
-        .iter()
-        .zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
+    for (block, values) in
+        blocks.as_chunks::<BLOCK_BYTES>().0.iter().zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
     {
         values.copy_from_slice(&decode_block(block)?);
     }
@@ -80,19 +74,12 @@ mod tests {
         // unpacked with the decoder's shifts or shared table.
         let scales = [-16.0f32, -8.5, -8.0, -0.5, 0.0, 0.5, 8.0, 15.5];
         let codepoints = [
-            -127.0f32, -104.0, -83.0, -65.0, -49.0, -35.0, -22.0, -10.0, 1.0, 13.0, 25.0, 38.0,
-            53.0, 69.0, 89.0, 113.0,
+            -127.0f32, -104.0, -83.0, -65.0, -49.0, -35.0, -22.0, -10.0, 1.0, 13.0, 25.0, 38.0, 53.0, 69.0, 89.0, 113.0,
         ];
         for (subblock, scale) in scales.into_iter().enumerate() {
             for (index, codepoint) in codepoints.into_iter().enumerate() {
-                assert_eq!(
-                    actual[32 * subblock + index].to_bits(),
-                    (scale * codepoint).to_bits()
-                );
-                assert_eq!(
-                    actual[32 * subblock + 31 - index].to_bits(),
-                    (scale * codepoint).to_bits()
-                );
+                assert_eq!(actual[32 * subblock + index].to_bits(), (scale * codepoint).to_bits());
+                assert_eq!(actual[32 * subblock + 31 - index].to_bits(), (scale * codepoint).to_bits());
             }
         }
         assert_eq!(actual[0], 2032.0);
@@ -107,12 +94,7 @@ mod tests {
             assert!(decode_into(&source[..length], output).is_err());
             assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
         }
-        for length in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            2 * BLOCK_ELEMENTS,
-        ] {
+        for length in [0, BLOCK_ELEMENTS - 1, BLOCK_ELEMENTS + 1, 2 * BLOCK_ELEMENTS] {
             output.fill(123.0);
             assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..length]).is_err());
             assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
@@ -134,10 +116,7 @@ mod tests {
         for (number, block) in blocks.iter().enumerate() {
             let single = decode_block(block).unwrap();
             for (index, value) in single.into_iter().enumerate() {
-                assert_eq!(
-                    output[number * BLOCK_ELEMENTS + index].to_bits(),
-                    value.to_bits()
-                );
+                assert_eq!(output[number * BLOCK_ELEMENTS + index].to_bits(), value.to_bits());
             }
         }
         assert_bad_shapes_rejected(source, &mut output);
@@ -147,19 +126,11 @@ mod tests {
         for scale_bits in [0x0000u16, 0x8000] {
             let actual = decode_block(&known_block(scale_bits)).unwrap();
             for (subblock, multiplier_negative) in
-                [true, true, true, true, false, false, false, false]
-                    .into_iter()
-                    .enumerate()
+                [true, true, true, true, false, false, false, false].into_iter().enumerate()
             {
                 let negative_scale = (scale_bits == 0x8000) ^ multiplier_negative;
-                assert_eq!(
-                    actual[32 * subblock].to_bits(),
-                    if negative_scale { 0 } else { 0x8000_0000 }
-                );
-                assert_eq!(
-                    actual[32 * subblock + 16].to_bits(),
-                    if negative_scale { 0x8000_0000 } else { 0 }
-                );
+                assert_eq!(actual[32 * subblock].to_bits(), if negative_scale { 0 } else { 0x8000_0000 });
+                assert_eq!(actual[32 * subblock + 16].to_bits(), if negative_scale { 0x8000_0000 } else { 0 });
             }
         }
     }
@@ -178,9 +149,7 @@ mod tests {
                         assert!(output[index].is_nan() && single[index].is_nan());
                     } else {
                         assert!(output[index].is_infinite() && single[index].is_infinite());
-                        let negative = (scale_bits & 0x8000 != 0)
-                            ^ (subblock < 4)
-                            ^ !(8..24).contains(&element);
+                        let negative = (scale_bits & 0x8000 != 0) ^ (subblock < 4) ^ !(8..24).contains(&element);
                         assert_eq!(output[index].is_sign_negative(), negative);
                         assert_eq!(single[index].is_sign_negative(), negative);
                     }

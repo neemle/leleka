@@ -17,7 +17,8 @@ REPO = HERE.parents[1]
 MAX_PTX_BYTES = 16 * 1024 * 1024
 TOOLKIT_LOCK = "deploy/cuda-toolkit.lock.json"
 EXTRA_PLAN = "scripts/gpu-bringup/extra-seal-plan.json"
-ROPE_DOC = "docs/rope-and-memory-plan.md"
+SEAL_PLAN_DIR = "crates/cuda-driver/seal-plans"
+ROPE_DOC = "scripts/gpu-bringup/rope-regeneration.json"
 ABI_SOURCE = "crates/context/src/ptx_abi.rs"
 
 # -I set of scripts/build-original-verify-ptx.sh (repo-root relative).
@@ -215,7 +216,7 @@ def load_plan_file(path: Path) -> List[Asset]:
 
 def window_sealed_bound(root: Path) -> List[dict]:
     """sealed_assets_bound of the window plan: committed PTX the producers pin by sha256 (not to be rebuilt)."""
-    path = root / "docs/cuda-seal-plan-additions-window.json"
+    path = root / SEAL_PLAN_DIR / "cuda-seal-plan-additions-window.json"
     if not path.is_file():
         return []
     return list(json.loads(path.read_text(encoding="utf-8")).get("sealed_assets_bound", []))
@@ -224,34 +225,16 @@ def window_sealed_bound(root: Path) -> List[dict]:
 # ----------------------------------------------------------------------------------- rope doc / ABI
 
 
-def parse_rope_doc(text: str) -> Tuple[List[str], List[str], List[str]]:
-    """Return (nvcc flags, include dirs repo-relative, source basenames) from the Regeneration section."""
-    m = re.search(r"```sh\s*\n(nvcc .*?)```", text, re.S)
-    if not m:
-        raise PlanError("rope doc: no ```sh nvcc block found")
-    block = m.group(1).replace("\\\n", " ")
-    toks = block.split()
-    if toks[0] != "nvcc":
-        raise PlanError("rope doc: block does not start with nvcc")
-    toks = toks[1:]
-    # the trailing "<source>.cu -o ....ptx" part is a template
-    cut = [i for i, t in enumerate(toks) if "<source>" in t]
-    if not cut:
-        raise PlanError("rope doc: no <source> placeholder in the nvcc block")
-    toks = toks[: cut[0]]
-    flags, includes = split_nvcc_flags(toks)
-    rel = []
-    for inc in includes:
-        if not inc.startswith("$R/"):
-            raise PlanError(f"rope doc: include {inc!r} is not under $R")
-        rel.append(inc[3:])
-    sm = re.search(r"for `<source>` in ((?:`[^`]+`(?:,\s*)?)+)", text)
-    if not sm:
-        raise PlanError("rope doc: no 'for `<source>` in ...' list")
-    sources = re.findall(r"`([^`]+)`", sm.group(1))
-    if not sources:
-        raise PlanError("rope doc: empty source list")
-    return flags, rel, sources
+def parse_rope_recipe(text: str) -> Tuple[List[str], List[str], List[str]]:
+    """Return (nvcc flags, include dirs repo-relative, source basenames) from rope-regeneration.json."""
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise PlanError(f"rope recipe: not JSON: {exc}")
+    for key in ("flags", "includes", "sources"):
+        if not isinstance(data.get(key), list) or not data[key]:
+            raise PlanError(f"rope recipe: '{key}' must be a non-empty list")
+    return list(data["flags"]), list(data["includes"]), list(data["sources"])
 
 
 def parse_abi_tuples(text: str) -> Dict[str, Dict[str, Tuple[int, int]]]:
@@ -274,13 +257,13 @@ ROPE_REPIN_EXPECT = {
     "qsa_prompt_resolver": {"crates/cuda-driver/src/original_verify/qsa.rs": 1},
 }
 # hex pins in the window plan (sealed_assets_bound)
-ROPE_HEX_DOC = "docs/cuda-seal-plan-additions-window.json"
+ROPE_HEX_DOC = SEAL_PLAN_DIR + "/cuda-seal-plan-additions-window.json"
 
 
 def rope_assets(root: Path, variant: str) -> List[Asset]:
-    """The four QSA PTX that docs/rope-and-memory-plan.md says must be regenerated.
+    """The four QSA PTX that rope-regeneration.json lists for regeneration.
 
-    variant 'precise'  : the doc's flags verbatim (--fmad=true --ftz=false) for all four.
+    variant 'precise'  : the recipe's flags verbatim (--fmad=true --ftz=false) for all four.
     variant 'preserve' : same, except qsa_prompt_indexer / qsa_decode_postops keep --use_fast_math (how the
                          committed PTX were built; the Original compiles native_qsa_indexer/native_rope fast-math).
     """
@@ -288,7 +271,7 @@ def rope_assets(root: Path, variant: str) -> List[Asset]:
         raise PlanError(f"rope variant must be one of {ROPE_VARIANTS}")
     doc = root / ROPE_DOC
     abi = root / ABI_SOURCE
-    flags, includes, sources = parse_rope_doc(doc.read_text(encoding="utf-8"))
+    flags, includes, sources = parse_rope_recipe(doc.read_text(encoding="utf-8"))
     tuples = parse_abi_tuples(abi.read_text(encoding="utf-8"))
     out: List[Asset] = []
     for src in sources:
@@ -307,7 +290,7 @@ def rope_assets(root: Path, variant: str) -> List[Asset]:
             cu_pin=None,
             entries=sorted(entries),
             encoding="include_bytes",
-            plan=ROPE_DOC,
+            plan=Path(ROPE_DOC).name,
             group="rope",
             policy=f"rope regeneration, variant {variant}",
             params={e: fr + ex for e, (fr, ex) in entries.items()},
@@ -322,14 +305,14 @@ def rope_assets(root: Path, variant: str) -> List[Asset]:
 
 
 def load_all_assets(root: Path, rope_variant: Optional[str]) -> Tuple[List[Asset], List[str]]:
-    """Every docs/cuda-seal-plan*.json, the extra plan and (if rope_variant) the rope doc list.
+    """Every crates/cuda-driver/seal-plans/cuda-seal-plan*.json, the extra plan and (if rope_variant) the rope recipe.
 
     Returns (assets, warnings).  Duplicate asset ids across plans are an error."""
     assets: List[Asset] = []
     warnings: List[str] = []
-    plans = sorted((root / "docs").glob("cuda-seal-plan*.json"))
+    plans = sorted((root / SEAL_PLAN_DIR).glob("cuda-seal-plan*.json"))
     if not plans:
-        raise PlanError(f"no docs/cuda-seal-plan*.json under {root}")
+        raise PlanError(f"no {SEAL_PLAN_DIR}/cuda-seal-plan*.json under {root}")
     for p in plans:
         assets += load_plan_file(p)
     extra = root / EXTRA_PLAN
@@ -436,7 +419,7 @@ def entry_param_count(text: str, entry: str) -> Optional[int]:
 
 
 # CUDA 13.2.0 and 13.2.1 (nvcc 13.2.51) miscompile some sm_120 kernels (IQ2_S / IQ3_S products wrong, relative error 0.5-1.0;
-# upstream docs/TROUBLESHOOTING.md, #892, #968); 13.2.2 (nvcc 13.2.86) is right. Their PTX names the build in its header.
+# upstream engine/strata/docs/TROUBLESHOOTING.md, #892, #968); 13.2.2 (nvcc 13.2.86) is right. Their PTX names the build in its header.
 BAD_NVCC_BUILDS = ("13.2.0", "13.2.1", "13.2.51")
 _NVCC_HEADER = re.compile(r"Cuda compilation tools, release [0-9.]+, V([0-9]+\.[0-9]+\.[0-9]+)")
 

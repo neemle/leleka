@@ -8,11 +8,8 @@ use super::{
 
 /// Whether any recorded conversion rounded a weight (`exact: false`).
 pub(super) fn conversions_inexact(stage: &Path) -> Result<bool> {
-    let value: serde_json::Value =
-        serde_json::from_slice(&fs::read(stage.join("conversions.json"))?)?;
-    Ok(value["tensors"]
-        .as_array()
-        .is_some_and(|t| t.iter().any(|r| r["exact"] == false)))
+    let value: serde_json::Value = serde_json::from_slice(&fs::read(stage.join("conversions.json"))?)?;
+    Ok(value["tensors"].as_array().is_some_and(|t| t.iter().any(|r| r["exact"] == false)))
 }
 
 pub fn primary_shard(manifest: &model::Manifest, source: &Path) -> Result<PathBuf> {
@@ -25,9 +22,8 @@ pub(super) fn tokenizer_assets_preflight(source: &Path) -> Result<()> {
     // basis) with a `hadamard.txt` and a v5 `native_experts.txt` so that an engine which cannot rotate refuses them.
     // This packer writes neither, and a folded weight run on unrotated activations computes plausible garbage:
     // refuse the model.
-    if let Some((key, _)) = gguf::metadata_entries(source)?
-        .into_iter()
-        .find(|(key, _)| key.starts_with("prism.hadamard."))
+    if let Some((key, _)) =
+        gguf::metadata_entries(source)?.into_iter().find(|(key, _)| key.starts_with("prism.hadamard."))
     {
         return Err(format!(
             concat!(
@@ -72,20 +68,13 @@ pub(super) fn write_experts_bin(shards: &[Shard], layout: &Layout, output: &Path
         "native_experts_sha256": hex::encode(Sha256::digest(layout.text.as_bytes())),
         "bytes": layout.total,
     });
-    write(
-        output.join("experts.bin.src.json"),
-        &serde_json::to_vec_pretty(&sidecar)?,
-    )
+    write(output.join("experts.bin.src.json"), &serde_json::to_vec_pretty(&sidecar)?)
 }
 
 /// Write `experts.bin`: the raw gate, up and down slice of every expert of every layer, in layer order.
 fn copy_expert_blobs(shards: &[Shard], layout: &Layout, output: &Path) -> Result<()> {
-    let mut files = shards
-        .iter()
-        .map(|s| File::open(&s.path))
-        .collect::<std::io::Result<Vec<_>>>()?;
-    let mut out =
-        std::io::BufWriter::with_capacity(8 << 20, File::create(output.join("experts.bin"))?);
+    let mut files = shards.iter().map(|s| File::open(&s.path)).collect::<std::io::Result<Vec<_>>>()?;
+    let mut out = std::io::BufWriter::with_capacity(8 << 20, File::create(output.join("experts.bin"))?);
     let mut buffer = Vec::new();
     for roles in &layout.layers {
         for expert in 0..layout.n_expert {
@@ -119,12 +108,7 @@ type Named<'a> = BTreeMap<&'a str, &'a gguf::TensorInfo>;
 /// this model, checked), tensors that are float here but quantized there go to `extra.bin`, quantized ones are
 /// served natively. Rows follow the base index.
 pub(super) fn base_files(shards: &[Shard], output: &Path, base: &Path) -> Result<()> {
-    if shards.iter().skip(1).any(|s| {
-        s.index
-            .tensors
-            .iter()
-            .any(|t| t.name != "per_layer_token_embd.weight")
-    }) {
+    if shards.iter().skip(1).any(|s| s.index.tensors.iter().any(|t| t.name != "per_layer_token_embd.weight")) {
         return Err("--base needs a model whose tensors are all in shard 1".into());
     }
     let base_source = base_shard_one(base)?;
@@ -137,8 +121,7 @@ pub(super) fn base_files(shards: &[Shard], output: &Path, base: &Path) -> Result
 
 /// The base pack's shard 1, named by its `manifest.json`.
 fn base_shard_one(base: &Path) -> Result<PathBuf> {
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(base.join("manifest.json"))?)?;
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(base.join("manifest.json"))?)?;
     Ok(manifest["source"]["shard1"]
         .as_str()
         .map(PathBuf::from)
@@ -153,16 +136,8 @@ fn rebuild_from_base(
     base_source: &Path,
     base_index: &gguf::TensorIndex,
 ) -> Result<Rebuild> {
-    let new: Named = shards
-        .iter()
-        .flat_map(|s| s.index.tensors.iter())
-        .map(|t| (t.name.as_str(), t))
-        .collect();
-    let old: Named = base_index
-        .tensors
-        .iter()
-        .map(|t| (t.name.as_str(), t))
-        .collect();
+    let new: Named = shards.iter().flat_map(|s| s.index.tensors.iter()).map(|t| (t.name.as_str(), t)).collect();
+    let old: Named = base_index.tensors.iter().map(|t| (t.name.as_str(), t)).collect();
     let rows = base_index_rows(base)?;
     let mut rebuild = Rebuild {
         new_start: shards[0].index.summary.data_start,
@@ -200,10 +175,7 @@ fn base_index_rows(base: &Path) -> Result<Vec<Vec<String>>> {
         if line.starts_with('#') {
             continue;
         }
-        let fields = line
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        let fields = line.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
         if fields.len() < 9 {
             return Err("base pack index row is too short".into());
         }
@@ -257,16 +229,8 @@ impl Rebuild {
         if t.kind != bt.kind
             || t.dimensions != bt.dimensions
             || !same_bytes(
-                FileRun {
-                    file: &mut self.new_file,
-                    offset: self.new_start + t.offset,
-                    len: t.bytes,
-                },
-                FileRun {
-                    file: &mut self.old_file,
-                    offset: self.old_start + bt.offset,
-                    len: bt.bytes,
-                },
+                FileRun { file: &mut self.new_file, offset: self.new_start + t.offset, len: t.bytes },
+                FileRun { file: &mut self.old_file, offset: self.old_start + bt.offset, len: bt.bytes },
             )?
         {
             return Err(format!(
@@ -283,14 +247,9 @@ impl Rebuild {
         if t.kind != 30 {
             return Err(format!("unexpected float type {} for {name}", kind_name(t.kind)).into());
         }
-        let offset: usize = self
-            .extra
-            .iter()
-            .map(|b| b.len() + (64 - b.len() % 64) % 64)
-            .sum();
+        let offset: usize = self.extra.iter().map(|b| b.len() + (64 - b.len() % 64) % 64).sum();
         let mut bytes = vec![0u8; t.bytes as usize];
-        self.new_file
-            .seek(SeekFrom::Start(self.new_start + t.offset))?;
+        self.new_file.seek(SeekFrom::Start(self.new_start + t.offset))?;
         self.new_file.read_exact(&mut bytes)?;
         self.extra.push(bytes);
         self.rows.push(extra_row(name, fields, offset, t.bytes));

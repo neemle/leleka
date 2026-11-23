@@ -6,9 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use leleka_control_plane::mtp_fetch::{Fetcher, check_range};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use leleka_control_plane::mtp_fetch::{Fetcher, check_range};
 
 #[path = "mtp_fetch/mirror.rs"]
 mod mirror;
@@ -37,10 +37,7 @@ fn payloads() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 fn files() -> BTreeMap<String, Vec<u8>> {
     let (a, b, x) = payloads();
     BTreeMap::from([
-        (
-            "model-1.safetensors".to_owned(),
-            shard(&[("model.x", &x), ("mtp.a", &a)]),
-        ),
+        ("model-1.safetensors".to_owned(), shard(&[("model.x", &x), ("mtp.a", &a)])),
         ("model-2.safetensors".to_owned(), shard(&[("mtp.b", &b)])),
         (
             "model.safetensors.index.json".to_owned(),
@@ -68,10 +65,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn fetcher(mirror: &Mirror) -> Fetcher {
-    Fetcher::new(mirror.url.clone(), mirror.url.clone())
-        .unwrap()
-        .with_hashes(hashes())
-        .without_backoff()
+    Fetcher::new(mirror.url.clone(), mirror.url.clone()).unwrap().with_hashes(hashes()).without_backoff()
 }
 
 fn tensor(out: &Path, name: &str) -> Vec<u8> {
@@ -81,16 +75,10 @@ fn tensor(out: &Path, name: &str) -> Vec<u8> {
 #[test]
 fn a_range_read_needs_a_206_with_the_asked_content_range() {
     check_range(206, Some("bytes 10-19/100"), 10, 19).unwrap();
-    for (status, content_range) in [
-        (200, None),
-        (200, Some("bytes 10-19/100")),
-        (206, Some("bytes 0-9/100")),
-        (206, None),
-    ] {
-        assert!(
-            check_range(status, content_range, 10, 19).is_err(),
-            "{status} {content_range:?}"
-        );
+    for (status, content_range) in
+        [(200, None), (200, Some("bytes 10-19/100")), (206, Some("bytes 0-9/100")), (206, None)]
+    {
+        assert!(check_range(status, content_range, 10, 19).is_err(), "{status} {content_range:?}");
     }
 }
 
@@ -98,11 +86,7 @@ fn a_range_read_needs_a_206_with_the_asked_content_range() {
 async fn a_mirror_that_ignores_range_is_refused() {
     for cut in [false, true] {
         let mirror = serve();
-        *mirror.mode.lock().unwrap() = Mode {
-            ignore_range: true,
-            cut,
-            ..Mode::default()
-        };
+        *mirror.mode.lock().unwrap() = Mode { ignore_range: true, cut, ..Mode::default() };
         let error = fetcher(&mirror)
             .get(&format!("{}model-1.safetensors", mirror.url), Some((8, 15)))
             .await
@@ -120,18 +104,12 @@ async fn fetch_from_an_honest_mirror_then_verify() {
     f.fetch(&out, None).await.unwrap();
     let (a, b, _) = payloads();
     assert_eq!((tensor(&out, "mtp.a"), tensor(&out, "mtp.b")), (a, b));
-    let manifest: Value =
-        serde_json::from_slice(&fs::read(out.join("mtp-manifest.json")).unwrap()).unwrap();
+    let manifest: Value = serde_json::from_slice(&fs::read(out.join("mtp-manifest.json")).unwrap()).unwrap();
     let got: BTreeMap<String, String> = manifest
         .as_array()
         .unwrap()
         .iter()
-        .map(|r| {
-            (
-                r["name"].as_str().unwrap().to_owned(),
-                r["sha256"].as_str().unwrap().to_owned(),
-            )
-        })
+        .map(|r| (r["name"].as_str().unwrap().to_owned(), r["sha256"].as_str().unwrap().to_owned()))
         .collect();
     assert_eq!(got, hashes());
     assert!(f.verify(&out).is_empty());
@@ -169,20 +147,14 @@ fn age_inventory(out: &Path) {
         row["start"] = json!(row["start"].as_u64().unwrap() + 1);
         row["end"] = json!(row["end"].as_u64().unwrap() + 1);
     }
-    fs::write(
-        out.join("mtp-inventory.json"),
-        serde_json::to_vec(&inventory).unwrap(),
-    )
-    .unwrap();
+    fs::write(out.join("mtp-inventory.json"), serde_json::to_vec(&inventory).unwrap()).unwrap();
 }
 
 /// The ranges the mirror served that were the size of a whole tensor (`a` or `b`).
 fn whole_tensor_ranges(mirror: &Mirror, sizes: (usize, usize)) -> Vec<(String, u64, u64)> {
     let (a, b) = (sizes.0 as u64, sizes.1 as u64);
     let ranges = mirror.ranges.lock().unwrap();
-    let whole = ranges
-        .iter()
-        .filter(|(_, s, e)| e - s + 1 == a || e - s + 1 == b);
+    let whole = ranges.iter().filter(|(_, s, e)| e - s + 1 == a || e - s + 1 == b);
     whole.cloned().collect()
 }
 
@@ -199,10 +171,7 @@ async fn an_inventory_from_another_revision_is_read_again() {
     f.fetch(&out, None).await.unwrap();
     let again = read_json(&out.join("mtp-inventory.json"));
     assert_eq!(again["repo"].as_str().unwrap(), mirror.url);
-    assert_eq!(
-        (tensor(&out, "mtp.a"), tensor(&out, "mtp.b")),
-        (a.clone(), b.clone())
-    );
+    assert_eq!((tensor(&out, "mtp.a"), tensor(&out, "mtp.b")), (a.clone(), b.clone()));
     let fetched = whole_tensor_ranges(&mirror, (a.len(), b.len()));
     let (start, end) = span("model-2.safetensors", "mtp.b").unwrap();
     assert_eq!(
@@ -215,30 +184,19 @@ async fn an_inventory_from_another_revision_is_read_again() {
 /// Replaces `mtp.a` with wrong bytes of the same size and sets its modification time to `mtime`.
 fn overwrite_keeping_mtime(path: &Path, mtime: std::time::SystemTime) {
     fs::write(path, vec![9u8; 64]).unwrap();
-    fs::File::options()
-        .write(true)
-        .open(path)
-        .unwrap()
-        .set_modified(mtime)
-        .unwrap();
+    fs::File::options().write(true).open(path).unwrap().set_modified(mtime).unwrap();
 }
 
 fn assert_verdicts_were_stamped(out: &Path) {
     let stamps = read_json(&out.join("tensors/verified.json"));
-    assert_eq!(
-        stamps.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["mtp.a", "mtp.b"]
-    );
+    assert_eq!(stamps.as_object().unwrap().keys().collect::<Vec<_>>(), ["mtp.a", "mtp.b"]);
 }
 
 /// another revision (STRATA_MTP_REVISION): other hashes, nothing to check
 fn other_revision_fetcher(mirror: &Mirror) -> Fetcher {
-    Fetcher::new(
-        "https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/main/".to_owned(),
-        mirror.url.clone(),
-    )
-    .unwrap()
-    .with_hashes(hashes())
+    Fetcher::new("https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/main/".to_owned(), mirror.url.clone())
+        .unwrap()
+        .with_hashes(hashes())
 }
 
 #[tokio::test]
@@ -266,12 +224,7 @@ fn the_pinned_table_has_31_sha256_hashes_for_the_pinned_revision() {
     assert_eq!(leleka_control_plane::mtp_fetch::SHA256.len(), 31);
     for (name, hash) in leleka_control_plane::mtp_fetch::SHA256 {
         assert!(name.starts_with("mtp."));
-        assert!(
-            hash.len() == 64
-                && hash
-                    .bytes()
-                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        );
+        assert!(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
     }
     assert_eq!(leleka_control_plane::mtp_fetch::PINNED_REVISION.len(), 40);
 }

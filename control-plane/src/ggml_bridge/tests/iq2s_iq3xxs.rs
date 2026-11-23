@@ -6,13 +6,7 @@ use super::common::{assert_shape_refusals, with_source};
 fn pinned_c_table_bytes(name: &str, count: usize, width: usize) -> Vec<u8> {
     let source = include_str!("../../../third_party/ggml/ggml-common.h");
     let marker = format!(", {name}, {count})");
-    let body = source
-        .split_once(&marker)
-        .unwrap()
-        .1
-        .split_once("GGML_TABLE_END()")
-        .unwrap()
-        .0;
+    let body = source.split_once(&marker).unwrap().1.split_once("GGML_TABLE_END()").unwrap().0;
     let values: Vec<u64> = body
         .split(',')
         .map(str::trim)
@@ -26,38 +20,15 @@ fn pinned_c_table_bytes(name: &str, count: usize, width: usize) -> Vec<u8> {
         })
         .collect();
     assert_eq!(values.len(), count);
-    values
-        .iter()
-        .flat_map(|value| value.to_le_bytes()[..width].to_vec())
-        .collect()
+    values.iter().flat_map(|value| value.to_le_bytes()[..width].to_vec()).collect()
 }
 
 /// (table name, entries, bytes per entry, SHA-256 of the little-endian table bytes) recorded with the port.
 const PINNED_TABLES: [(&str, usize, usize, &str); 4] = [
-    (
-        "iq2s_grid",
-        1024,
-        8,
-        "e1aa1473412b0552c2174c30ef22ab4073f6a181b85a17056e8249bd2932fd88",
-    ),
-    (
-        "iq3xxs_grid",
-        256,
-        4,
-        "46e35f5a997efdee6c99ce57854c8a0d4f0ff8ca57e5e8a60c0793ea580acf5d",
-    ),
-    (
-        "ksigns_iq2xs",
-        128,
-        1,
-        "a76742a603f8beca5212ecce0f1f02f11a4887fd2f7c8b15aca0ea3eb3380c31",
-    ),
-    (
-        "kmask_iq2xs",
-        8,
-        1,
-        "5ac9831b2e30eb285ef34f8501620f878432d5c04331ad1ae47f977a83ba41a5",
-    ),
+    ("iq2s_grid", 1024, 8, "e1aa1473412b0552c2174c30ef22ab4073f6a181b85a17056e8249bd2932fd88"),
+    ("iq3xxs_grid", 256, 4, "46e35f5a997efdee6c99ce57854c8a0d4f0ff8ca57e5e8a60c0793ea580acf5d"),
+    ("ksigns_iq2xs", 128, 1, "a76742a603f8beca5212ecce0f1f02f11a4887fd2f7c8b15aca0ea3eb3380c31"),
+    ("kmask_iq2xs", 8, 1, "5ac9831b2e30eb285ef34f8501620f878432d5c04331ad1ae47f977a83ba41a5"),
 ];
 
 #[test]
@@ -84,8 +55,7 @@ fn synthetic_iq2s_iq3xxs_block(kind: u32, bits: u16, pattern: usize) -> Vec<u8> 
             block[34 + group] = (pattern + group * 29) as u8;
         }
         for subblock in 0..8 {
-            block[74 + subblock] =
-                (((pattern + subblock) & 15) | ((((pattern >> 4) + subblock) & 15) << 4)) as u8;
+            block[74 + subblock] = (((pattern + subblock) & 15) | ((((pattern >> 4) + subblock) & 15) << 4)) as u8;
         }
     } else {
         assert_eq!(kind, 18);
@@ -125,11 +95,7 @@ fn assert_iq2s_iq3xxs_c_bits(kind: u32, source: &[u8], finite: bool) {
         if expected.is_nan() {
             assert!(actual.is_nan(), "kind {kind} position {position}");
         } else {
-            assert_eq!(
-                actual.to_bits(),
-                expected.to_bits(),
-                "kind {kind} position {position}"
-            );
+            assert_eq!(actual.to_bits(), expected.to_bits(), "kind {kind} position {position}");
         }
     }
 }
@@ -142,11 +108,7 @@ fn pinned_ggml_iq2s_iq3xxs_every_finite_fp16_matches_c_bits() {
             continue;
         }
         for kind in [22, 18] {
-            assert_iq2s_iq3xxs_c_bits(
-                kind,
-                &synthetic_iq2s_iq3xxs_block(kind, bits, usize::from(bits)),
-                true,
-            );
+            assert_iq2s_iq3xxs_c_bits(kind, &synthetic_iq2s_iq3xxs_block(kind, bits, usize::from(bits)), true);
         }
         headers += 1;
     }
@@ -176,8 +138,7 @@ impl GridCoverage {
 
     /// Records the grid and sign of one IQ2_S group and returns the sign byte.
     fn record_iq2s_group(&mut self, block: &[u8], group: usize) -> u8 {
-        let grid = usize::from(block[2 + group])
-            | (usize::from((block[66 + group / 4] >> ((group % 4) * 2)) & 3) << 8);
+        let grid = usize::from(block[2 + group]) | (usize::from((block[66 + group / 4] >> ((group % 4) * 2)) & 3) << 8);
         self.grids[group][grid] = true;
         let sign = usize::from(block[34 + group]);
         self.signs[group][sign] = true;
@@ -187,11 +148,7 @@ impl GridCoverage {
     /// Records the two grids and the sign code of one IQ3_XXS group and returns the sign byte.
     fn record_iq3xxs_group(&mut self, block: &[u8], group: usize, c_signs: &[u8]) -> u8 {
         let subblock = group / 4;
-        let word = u32::from_le_bytes(
-            block[66 + subblock * 4..70 + subblock * 4]
-                .try_into()
-                .unwrap(),
-        );
+        let word = u32::from_le_bytes(block[66 + subblock * 4..70 + subblock * 4].try_into().unwrap());
         let code = ((word >> ((group % 4) * 7)) & 127) as usize;
         self.signs[group][code] = true;
         self.grids[group * 2][usize::from(block[2 + group * 2])] = true;
@@ -203,11 +160,7 @@ impl GridCoverage {
         let code = if kind == 22 {
             (block[74 + position / 2] >> ((position % 2) * 4)) & 15
         } else {
-            let word = u32::from_le_bytes(
-                block[66 + position * 4..70 + position * 4]
-                    .try_into()
-                    .unwrap(),
-            );
+            let word = u32::from_le_bytes(block[66 + position * 4..70 + position * 4].try_into().unwrap());
             (word >> 28) as u8
         };
         self.scale[position][usize::from(code)] = true;
@@ -300,29 +253,20 @@ fn check_iq2s_iq3xxs_bulk(kind: u32, edges: &[u16], source: &mut [u8]) {
     }
     assert_iq2s_iq3xxs_c_bits(kind, source, true);
     let outputs = edges.len() * 256;
-    let cases = [
-        (0, outputs),
-        (source.len() - 1, outputs),
-        (source.len(), outputs - 1),
-        (source.len(), outputs + 1),
-    ];
-    assert_shape_refusals(kind, source, &cases, |input, output| {
-        rust_iq2s_iq3xxs_into(kind, input, output)
-    });
+    let cases = [(0, outputs), (source.len() - 1, outputs), (source.len(), outputs - 1), (source.len(), outputs + 1)];
+    assert_shape_refusals(kind, source, &cases, |input, output| rust_iq2s_iq3xxs_into(kind, input, output));
 }
 
 #[test]
 fn pinned_ggml_iq2s_iq3xxs_aligned_unaligned_bulk_and_shape_sentinels_match() {
     let edges = [
-        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800,
-        0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
+        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800, 0xb800, 0x3c00,
+        0xbc00, 0x7bff, 0xfbff,
     ];
     for kind in [22, 18] {
         let bytes = if kind == 22 { 82 } else { 98 };
         for unaligned in [false, true] {
-            with_source(edges.len() * bytes, unaligned, |source| {
-                check_iq2s_iq3xxs_bulk(kind, &edges, source)
-            });
+            with_source(edges.len() * bytes, unaligned, |source| check_iq2s_iq3xxs_bulk(kind, &edges, source));
         }
     }
 }

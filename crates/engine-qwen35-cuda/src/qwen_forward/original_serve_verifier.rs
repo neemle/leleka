@@ -29,8 +29,7 @@ use std::rc::Rc;
 const PLE_HISTORY_VALUES: usize = 9 * 10240;
 pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES * 4;
 
-/// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates,
-/// docs/upstream-port-plan.md row 2.5).
+/// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates).
 const QSA_CLUSTER_DEFAULT: bool = true;
 
 /// Whether the decode top-k is asked to run as a thread-block cluster (`LELEKA_QSA_CLUSTER`, else the default): part of

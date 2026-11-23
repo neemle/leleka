@@ -9,11 +9,7 @@ pub(super) fn api_error(
     param: Option<&'static str>,
     message: &str,
 ) -> Response {
-    (
-        status,
-        Json(json!({"error": {"message": message, "type": kind, "param": param, "code": code}})),
-    )
-        .into_response()
+    (status, Json(json!({"error": {"message": message, "type": kind, "param": param, "code": code}}))).into_response()
 }
 
 pub(super) fn queue_error(error: crate::queue::Error) -> Response {
@@ -37,20 +33,12 @@ pub(super) fn queue_error(error: crate::queue::Error) -> Response {
 
 pub(super) fn vision_error(error: crate::vision::VisionError) -> Box<Response> {
     Box::new(match error {
-        crate::vision::VisionError::Invalid(message) => api_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_request_error",
-            "invalid_image",
-            Some("input"),
-            &message,
-        ),
-        crate::vision::VisionError::Failed(message) => api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "server_error",
-            "vision_encoder_failed",
-            None,
-            &message,
-        ),
+        crate::vision::VisionError::Invalid(message) => {
+            api_error(StatusCode::BAD_REQUEST, "invalid_request_error", "invalid_image", Some("input"), &message)
+        }
+        crate::vision::VisionError::Failed(message) => {
+            api_error(StatusCode::SERVICE_UNAVAILABLE, "server_error", "vision_encoder_failed", None, &message)
+        }
     })
 }
 

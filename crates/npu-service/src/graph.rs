@@ -2,7 +2,7 @@
 //! all half precision on the NPU, with the int8 weights and their group scales as run-time inputs
 //! (input 0 `x`, input 1 `w`, input 2 `s`; one output `y`).
 //!
-//! Measured on the reference NPU (docs/npu-service.md): this form reaches about 1.0 TOPS at 256 rows and 1.6 at
+//! Measured on the reference NPU: this form reaches about 1.0 TOPS at 256 rows and 1.6 at
 //! 1024 for a 2880 x 2880 weight, against 2.3 to 3.1 for per-channel scales, which cannot represent the
 //! per-block scales exactly.
 

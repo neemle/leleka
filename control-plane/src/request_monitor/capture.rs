@@ -1,19 +1,15 @@
 //! The request monitor: ring of records, the response tap that fills a record, and capture of a request.
 
-use leleka_obs::time::{Clock as _, SystemClock};
 use super::{
     Arc, BODY_LIMIT, Body, Bytes, Context, HeaderValue, IntoResponse, LINE_LIMIT, Mutex, Next, Pin, Poll,
     RESPONSE_LIMIT, RETENTION, Record, Request, RequestMonitor, Response, Shared, State, StatusCode, Stream, Tap,
     Value, VecDeque, clipped, header, json, now_unix,
 };
+use leleka_obs::time::{Clock as _, SystemClock};
 
 /// The model name the request asks for, `null` when it is absent or not a string.
 fn request_model(request: &Value) -> Value {
-    request
-        .get("model")
-        .filter(|m| m.is_string())
-        .cloned()
-        .unwrap_or(Value::Null)
+    request.get("model").filter(|m| m.is_string()).cloned().unwrap_or(Value::Null)
 }
 
 /// The response format type (`response_format.type` or `text.format.type`), `null` when there is none.
@@ -57,10 +53,7 @@ fn queued_record(path: &str, request: &Value, (input, input_truncated): (String,
 
 impl RequestMonitor {
     pub fn new(enabled: bool) -> Self {
-        Self {
-            enabled,
-            records: Mutex::new(VecDeque::new()),
-        }
+        Self { enabled, records: Mutex::new(VecDeque::new()) }
     }
 
     pub fn enabled(&self) -> bool {
@@ -86,26 +79,13 @@ impl RequestMonitor {
 
     /// Newest first, without prompts and answers.
     pub fn summaries(&self) -> Vec<Value> {
-        let records: Vec<Shared> = self
-            .records
-            .lock()
-            .map(|r| r.iter().rev().cloned().collect())
-            .unwrap_or_default();
-        records
-            .iter()
-            .filter_map(|record| record.lock().ok().map(|r| r.render(false)))
-            .collect()
+        let records: Vec<Shared> = self.records.lock().map(|r| r.iter().rev().cloned().collect()).unwrap_or_default();
+        records.iter().filter_map(|record| record.lock().ok().map(|r| r.render(false))).collect()
     }
 
     /// One whole record, `None` once it was evicted (or never existed).
     pub fn detail(&self, id: &str) -> Option<Value> {
-        let record = self
-            .records
-            .lock()
-            .ok()?
-            .iter()
-            .find(|r| r.lock().is_ok_and(|r| r.id == id))?
-            .clone();
+        let record = self.records.lock().ok()?.iter().find(|r| r.lock().is_ok_and(|r| r.id == id))?.clone();
         let rendered = record.lock().ok()?.render(true);
         Some(rendered)
     }
@@ -176,17 +156,12 @@ impl Drop for Tap {
 }
 
 pub(super) fn too_large() -> Response {
-    let body =
-        json!({"error": {"message": "request body too large", "type": "invalid_request_error"}});
+    let body = json!({"error": {"message": "request body too large", "type": "invalid_request_error"}});
     (StatusCode::PAYLOAD_TOO_LARGE, axum::Json(body)).into_response()
 }
 
 /// Middleware for the generation routes: record the request and its answer when the monitor is on; a no-op otherwise.
-pub async fn capture(
-    State(monitor): State<Arc<RequestMonitor>>,
-    request: Request,
-    next: Next,
-) -> Response {
+pub async fn capture(State(monitor): State<Arc<RequestMonitor>>, request: Request, next: Next) -> Response {
     if !monitor.enabled {
         return next.run(request).await;
     }
@@ -196,9 +171,7 @@ pub async fn capture(
         return too_large();
     };
     let record = monitor.begin(&path, &bytes);
-    let response = next
-        .run(Request::from_parts(parts, Body::from(bytes)))
-        .await;
+    let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
     let (parts, body) = response.into_parts();
     if let Ok(mut r) = record.lock() {
         r.http_status = Some(parts.status.as_u16());
@@ -211,12 +184,7 @@ pub async fn capture(
 
 /// A streamed response: the body passes through a tap that fills the record as the events go by.
 fn tapped_response(parts: axum::http::response::Parts, body: Body, record: Shared) -> Response {
-    let tap = Tap {
-        inner: body.into_data_stream(),
-        record,
-        pending: Vec::new(),
-        done: false,
-    };
+    let tap = Tap { inner: body.into_data_stream(), record, pending: Vec::new(), done: false };
     Response::from_parts(parts, Body::from_stream(tap))
 }
 
@@ -230,11 +198,7 @@ fn is_event_stream(parts: &axum::http::response::Parts) -> bool {
 }
 
 /// A response that is sent whole: read it (up to the limit), record it, and hand it on.
-async fn buffered_response(
-    mut parts: axum::http::response::Parts,
-    body: Body,
-    record: Shared,
-) -> Response {
+async fn buffered_response(mut parts: axum::http::response::Parts, body: Body, record: Shared) -> Response {
     match axum::body::to_bytes(body, RESPONSE_LIMIT).await {
         Ok(bytes) => {
             if let Ok(mut r) = record.lock() {
@@ -258,9 +222,5 @@ fn unreadable_response(record: &Shared, error: &axum::Error) -> Response {
         r.settle(Some("disconnected"));
     }
     crate::elog!("request monitor: could not read a response body: {error}");
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "response body unavailable",
-    )
-        .into_response()
+    (StatusCode::INTERNAL_SERVER_ERROR, "response body unavailable").into_response()
 }

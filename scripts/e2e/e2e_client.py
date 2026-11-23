@@ -771,7 +771,7 @@ def sc_long(ctx, sc):
     if s.comments:
         sc.note(f"long turn1: {len(s.comments)} keep-alive comment(s) during prefill")
     # Informational: the same long context with the Codex tool list. The model decides whether to call a tool; a malformed call
-    # ends the stream with response.failed (the model's format error, see docs/e2e-run.md), which is recorded, not scored.
+    # ends the stream with response.failed (the model's format error), which is recorded, not scored.
     body4 = codex_body(ctx.model, "Repository context follows.\n" + ctxt + "\n\n" + q1, tools=True, max_out=256, temperature=0)
     s4 = ctx.c.stream("/v1/responses", body4)
     r4 = s4.response()

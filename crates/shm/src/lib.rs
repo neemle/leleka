@@ -1,5 +1,5 @@
 //! File mappings: a read-only view of a model file, and a read-write region that two processes map from the
-//! same file to exchange activations (the NPU service protocol, `docs/npu-service.md`).
+//! same file to exchange activations (the NPU service protocol).
 //!
 //! The safe API of [`Shared`] copies bytes in and out (`write`, `read`) instead of lending references, because
 //! another process may write the same memory at any time: protocol rounds decide who owns which range when,

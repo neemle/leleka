@@ -91,7 +91,7 @@ fn plan_cpu(plan: &mut ResourcePlan, facts: &Facts, preset: Preset) {
     };
     let mut workers = cores.saturating_sub(leave).clamp(1, MAX_USEFUL_WORKERS);
     // The pool's workers spin while they wait: one without a core of its own steals cycles from one that has it, so a
-    // bigger count is slower, not just useless (docs/upstream-port-plan.md row 2.3). Where the platform reports the
+    // bigger count is slower, not just useless. Where the platform reports the
     // physical cores (Windows), the count never exceeds every physical core but the host thread's: 7 on the 8-core
     // laptop instead of 12 (the workstation preset's logical-core count); the 16-core server is unchanged (15).
     if facts.cpu_physical_cores > 0 {

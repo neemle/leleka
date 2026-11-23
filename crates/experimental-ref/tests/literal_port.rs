@@ -9,7 +9,7 @@
 //! that is neither in the port nor in the list fails the test: the upstream sync has to be looked at.
 //!
 //! History: the 2026-10-25 sync of `engine/strata` to upstream `41cf05a0` moved the Original kernels and the
-//! ports were re-synced on 2026-11-03 (`docs/experiments/2026-10-14-experimental-modes-port.md`, "Re-sync").
+//! ports were re-synced on 2026-11-03.
 
 use std::collections::HashSet;
 

@@ -15,31 +15,20 @@ pub(super) fn prepare_sharded_streamed_with_policy(
     levels: u8,
     limits: PartLimits,
 ) -> Result<PreviewSummary, String> {
-    require_levels(
-        levels,
-        "streamed sharded preparation requires 1..=8 KAR levels",
-    )?;
+    require_levels(levels, "streamed sharded preparation requires 1..=8 KAR levels")?;
     require_free_destination(destination)?;
     let identity = derived_mixed::fingerprint_shards(manifest, source_dir)?;
     let archive_parts = plan_stream_parts(&identity, source_dir, limits)?;
     let archive_tensor_count = archive_parts.iter().map(Vec::len).sum::<usize>();
     require_stream_budget(&archive_parts, archive_tensor_count, destination, levels)?;
     let staging = staging_dir(destination, "stream-parts")?;
-    let run = StreamedRun {
-        identity: &identity,
-        archive_parts: &archive_parts,
-        source_dir,
-        staging: &staging,
-        levels,
-    };
+    let run = StreamedRun { identity: &identity, archive_parts: &archive_parts, source_dir, staging: &staging, levels };
     let encoding = run.encode(archive_tensor_count)?;
     write_streamed_preview(destination, &run, limits.ple_part_elements, encoding)
 }
 
 fn require_free_destination(destination: &Path) -> Result<(), String> {
-    if fs::symlink_metadata(destination).is_ok()
-        || fs::symlink_metadata(provenance_path(destination)?).is_ok()
-    {
+    if fs::symlink_metadata(destination).is_ok() || fs::symlink_metadata(provenance_path(destination)?).is_ok() {
         return Err("KAR archive or provenance destination already exists".into());
     }
     Ok(())
@@ -70,17 +59,12 @@ fn require_stream_budget(
     // 32 values; a RAW fallback stores four bytes per value. The smaller of
     // these is a safe lower bound before section files are created. Passing
     // this gate does not guarantee enough space for scales and metadata.
-    let minimum_payload_bytes = archive_parts
-        .iter()
-        .flat_map(|parts| parts.iter())
-        .try_fold(0u64, |sum, part| {
-            sum.checked_add(minimum_part_payload_bytes(part.derived_bytes, levels)?)
-                .ok_or_else(|| "KAR minimum payload size overflow".to_string())
-        })?;
-    let destination_parent = destination
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let minimum_payload_bytes = archive_parts.iter().flat_map(|parts| parts.iter()).try_fold(0u64, |sum, part| {
+        sum.checked_add(minimum_part_payload_bytes(part.derived_bytes, levels)?)
+            .ok_or_else(|| "KAR minimum payload size overflow".to_string())
+    })?;
+    let destination_parent =
+        destination.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     model::require_space(destination_parent, minimum_payload_bytes)
         .map_err(|error| format!("KAR minimum payload does not fit: {error}"))
 }
@@ -112,9 +96,7 @@ fn streamed_tensors(prepared: &[StreamedTensor], levels: u8) -> Vec<kar_writer::
 
 fn stream_builder(levels: u8, ple_part_elements: Option<u64>) -> String {
     if let Some(limit) = ple_part_elements {
-        format!(
-            "leleka-api/experimental-sharded-stream-v5:g32:l{levels}:sample65536:plepart{limit}"
-        )
+        format!("leleka-api/experimental-sharded-stream-v5:g32:l{levels}:sample65536:plepart{limit}")
     } else {
         format!("leleka-api/experimental-sharded-stream-v4:g32:l{levels}:sample65536")
     }

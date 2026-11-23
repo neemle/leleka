@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analysis of a laptop-pair series (docs/experiments/laptop-pair-3080.md). Stdlib only, Python >= 3.9.
+"""Analysis of a laptop-pair series. Stdlib only, Python >= 3.9.
 
   laptop-pair-analyze.py SERIES_DIR [--csv OUT.csv] [--smoke]
 

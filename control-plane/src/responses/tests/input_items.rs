@@ -19,9 +19,7 @@ fn paged_history() -> (ResponseHistory, Value) {
     ]);
     let answer = json!([{"type":"message","role":"assistant","content":"new answer"}]);
     let response = json!({"id":"resp_page","model":"model","output":answer});
-    history
-        .insert("resp_page", "model", &input, &response)
-        .unwrap();
+    history.insert("resp_page", "model", &input, &response).unwrap();
     (history, response)
 }
 
@@ -32,9 +30,7 @@ fn page(entry: &StoredResponse, query: &str) -> Value {
 }
 
 fn assert_default_listing(entry: &StoredResponse) {
-    let desc = entry
-        .input_page("resp_page", &InputItemsQuery::default())
-        .unwrap();
+    let desc = entry.input_page("resp_page", &InputItemsQuery::default()).unwrap();
     assert_eq!(desc["data"].as_array().unwrap().len(), 3);
     assert_eq!(desc["data"][0]["output"], "exact result");
     assert_eq!(desc["data"][1]["arguments"], "{\"x\": 1}");
@@ -58,11 +54,7 @@ fn assert_cursor_paging(entry: &StoredResponse) {
 }
 
 fn assert_foreign_cursors_are_refused(entry: &StoredResponse) {
-    for cursor in [
-        "input_resp_other_0",
-        "input_resp_page_3",
-        "input_resp_page_00",
-    ] {
+    for cursor in ["input_resp_other_0", "input_resp_page_3", "input_resp_page_00"] {
         let query = InputItemsQuery::parse(Some(&format!("after={cursor}"))).unwrap();
         assert!(entry.input_page("resp_page", &query).is_err());
     }
@@ -97,12 +89,7 @@ fn input_items_query_rejects_ambiguous_or_unsupported_options() {
     ] {
         assert!(InputItemsQuery::parse(Some(query)).is_err(), "{query}");
     }
-    for query in [
-        "",
-        "limit=100",
-        "order=desc",
-        "order=asc&limit=1&after=input_resp_0",
-    ] {
+    for query in ["", "limit=100", "order=desc", "order=asc&limit=1&after=input_resp_0"] {
         assert!(InputItemsQuery::parse(Some(query)).is_ok(), "{query}");
     }
 }
@@ -114,17 +101,10 @@ async fn input_count_requires_tokenizer_but_not_worker_or_generation_channel() {
     let missing = count_input_tokens(State(state.clone()), Ok(Json(body.clone()))).await;
     assert_eq!(missing.status(), StatusCode::NOT_IMPLEMENTED);
     let (tokenizer, root) = test_tokenizer();
-    let state = AppState {
-        model: ModelView {
-            tokenizer: Some(tokenizer),
-            ..state.model
-        },
-        ..state
-    };
+    let state = AppState { model: ModelView { tokenizer: Some(tokenizer), ..state.model }, ..state };
     let response = count_input_tokens(State(state.clone()), Ok(Json(body))).await;
     assert_eq!(response.status(), StatusCode::OK);
-    let value: Value =
-        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(value["object"], "response.input_tokens");
     assert!(value["input_tokens"].as_u64().unwrap() > 0);
     assert!(state.services.responses.count().await == 0);

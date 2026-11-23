@@ -21,9 +21,9 @@ pub(super) fn byte_ids(ids: &HashMap<String, u32>, byte_char: &[char; 256]) -> R
     let mut byte_id = [u32::MAX; 256];
     for (b, c) in byte_char.iter().enumerate() {
         let mut buf = [0u8; 4];
-        byte_id[b] = *ids.get(c.encode_utf8(&mut buf) as &str).ok_or_else(|| {
-            TokenizerError::Invalid(format!("vocabulary lacks the token for byte {b}"))
-        })?;
+        byte_id[b] = *ids
+            .get(c.encode_utf8(&mut buf) as &str)
+            .ok_or_else(|| TokenizerError::Invalid(format!("vocabulary lacks the token for byte {b}")))?;
     }
     Ok(byte_id)
 }
@@ -34,9 +34,7 @@ pub(super) type MergeMap = HashMap<(u32, u32), (u32, u32)>;
 pub(super) fn merge_ranks(merges: &[&str], ids: &HashMap<String, u32>) -> Result<MergeMap, TokenizerError> {
     let mut merge_map = HashMap::with_capacity(merges.len());
     for (rank, merge) in merges.iter().enumerate() {
-        let (left, right) = merge
-            .split_once(' ')
-            .ok_or_else(|| TokenizerError::Invalid(format!("merge {merge:?}")))?;
+        let (left, right) = merge.split_once(' ').ok_or_else(|| TokenizerError::Invalid(format!("merge {merge:?}")))?;
         let (Some(l), Some(r)) = (ids.get(left), ids.get(right)) else {
             return Err(TokenizerError::Invalid(format!("merge {merge:?} names an unknown token")));
         };
@@ -98,10 +96,7 @@ pub(super) fn string_list<'a>(g: &'a Gguf, key: &str) -> Result<Vec<&'a str>, To
         .and_then(Value::as_array)
         .ok_or_else(|| TokenizerError::Missing(key.into()))?
         .iter()
-        .map(|v| {
-            v.as_str()
-                .ok_or_else(|| TokenizerError::Invalid(format!("{key}: not a string")))
-        })
+        .map(|v| v.as_str().ok_or_else(|| TokenizerError::Invalid(format!("{key}: not a string"))))
         .collect()
 }
 
@@ -138,13 +133,7 @@ pub(super) fn vocabulary(tokens: &[&str], types: &[i64], merges: &[&str]) -> Res
     let char_byte: HashMap<char, u8> = byte_char.iter().enumerate().map(|(b, c)| (*c, b as u8)).collect();
     let byte_id = byte_ids(&ids, &byte_char)?;
     let merges = merge_ranks(merges, &ids)?;
-    Ok(Vocabulary {
-        ids,
-        byte_char,
-        char_byte,
-        byte_id,
-        merges,
-    })
+    Ok(Vocabulary { ids, byte_char, char_byte, byte_id, merges })
 }
 
 /// Whether each token is a control or user-defined (special) token.

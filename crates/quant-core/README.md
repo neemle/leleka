@@ -41,7 +41,7 @@ the IQ3_S finite-scale rejection is unchanged. Finite-scale output is qualified
 against the pinned C oracle with zero bit tolerance. For NaN scales, classification
 and successful admission are checked, without claiming portable NaN payload/sign
 bits; infinity output signs and bits are checked. See
-[IQ4_NL reference parity](../../docs/iq4-reference-parity.md) for test scope and
+IQ4_NL reference parity (spec node `iq4-reference-parity.md`) for test scope and
 actual CPU results. This port removes IQ4_NL's computational C dependency in the
 preparation visitor; other legacy control-plane C paths and builds remain.
 
@@ -63,7 +63,7 @@ malformed shapes before writes, accept empty input/output, require no source
 alignment, and use no heap decoding buffer. The separate pinned C-oracle gates
 record exact finite bits and explicit nonfinite classification/infinity signs
 without implying portable NaN payload/sign bits, GPU behavior or complete model
-support. See [combined reference parity](../../docs/q8-iq4xs-reference-parity.md)
+support. See combined reference parity (spec node `q8-iq4xs-reference-parity.md`)
 for actual corpus, compiler and results.
 
 Q4_K accepts 144-byte blocks; Q5_K accepts 176-byte blocks. Both produce 256
@@ -86,7 +86,7 @@ shapes fail before output writes, empty input/output is valid, and decoding uses
 no heap allocation or source alignment requirement. Synthetic standalone tests
 check independently specified wire bytes/expected values, both scale-header
 branches, all Q5 high masks, bulk/shape handling and nonfinite/signed-zero cases.
-See [Q4_K/Q5_K reference parity](../../docs/q4-q5-k-reference-parity.md) for the
+See Q4_K/Q5_K reference parity (spec node `q4-q5-k-reference-parity.md`) for the
 separate pinned C-oracle scope and actual results. These CPU preparation ports
 do not remove all control-plane C builds or qualify serving/model/GPU behavior.
 
@@ -114,7 +114,7 @@ wire values, every Q6_K packed lane/quadrant mapping, bulk/bounds behavior,
 signed zero and nonfinite zero-factor cases. Separate pinned C oracles qualify
 finite output bits and explicit nonfinite classification/sign behavior; they
 do not imply portable NaN payloads, model/GPU support or performance results.
-See [Q6_K/Q2_0 reference parity](../../docs/q6-k-q2-0-reference-parity.md) for
+See Q6_K/Q2_0 reference parity (spec node `q6-k-q2-0-reference-parity.md`) for
 the recorded corpus, compiler and actual test results.
 
 IQ2_S accepts 82-byte blocks producing 256 values. After the little-endian FP16
@@ -154,7 +154,7 @@ Canonical byte SHA-256 values checked by standalone tests are:
 Standalone tests additionally check independent expected wire values, index
 highs, nibble halves, word/grid byte order, raw/codebook sign domains, signed
 zero/nonfinite admission and bulk/shape boundaries. See
-[IQ2_S/IQ3_XXS reference parity](../../docs/iq2-s-iq3-xxs-reference-parity.md)
+IQ2_S/IQ3_XXS reference parity (spec node `iq2-s-iq3-xxs-reference-parity.md`)
 for the separate pinned C-oracle corpus and actual results. No imported engine
 source is changed. CPU tensor-format coverage does not qualify complete model
 loading, readiness, GPU execution, quality or performance, and the existing

@@ -2,7 +2,7 @@
 //!
 //! No Python, no shell glue at run time: `leleka up` preflights the host, fetches and verifies the model, builds the
 //! KAR archive, installs the binaries, writes the configuration, starts the service and waits for readiness;
-//! `leleka run` is the supervisor that the systemd unit (or a terminal) executes. See `docs/deploy.md`.
+//! `leleka run` is the supervisor that the systemd unit (or a terminal) executes. 
 pub mod app;
 pub mod cli;
 pub mod config;

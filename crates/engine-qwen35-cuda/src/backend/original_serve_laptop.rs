@@ -1,4 +1,4 @@
-//! Opt-in real-model bench of the Original serve stack in the laptop profile (docs/laptop-profile.md): the
+//! Opt-in real-model bench of the Original serve stack in the laptop profile: the
 //! low-RAM sources instead of the server's resident ones, and fixed pre-tokenized prompts so the Original
 //! (`strata generate --serve`, `GEN <max_new> <ids>`) can be run on exactly the same token IDs.
 //!

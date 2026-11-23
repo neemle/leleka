@@ -17,9 +17,7 @@ fn random() -> Result<[u8; 32], String> {
     let mut offset = 0;
     while offset < bytes.len() {
         // Linux OS CSPRNG; no clock/PID/user-provided seed or fallback.
-        let n = unsafe {
-            libc::getrandom(bytes[offset..].as_mut_ptr().cast(), bytes.len() - offset, 0)
-        };
+        let n = unsafe { libc::getrandom(bytes[offset..].as_mut_ptr().cast(), bytes.len() - offset, 0) };
         if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
             continue;
         }
@@ -56,16 +54,11 @@ fn existing(directory: &File, name: &CString) -> Result<bool, String> {
     };
     let m = file.metadata().map_err(|_| "cannot inspect existing key")?;
     if !m.is_file() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
-        return Err(
-            "existing key must be an owned private regular file; no replacement performed".into(),
-        );
+        return Err("existing key must be an owned private regular file; no replacement performed".into());
     }
     let mut bytes = Vec::new();
-    file.take(515)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "cannot read existing key")?;
-    crate::auth::parse_token(&bytes)
-        .map_err(|_| "existing key is invalid; no replacement performed")?;
+    file.take(515).read_to_end(&mut bytes).map_err(|_| "cannot read existing key")?;
+    crate::auth::parse_token(&bytes).map_err(|_| "existing key is invalid; no replacement performed")?;
     Ok(true)
 }
 
@@ -87,13 +80,9 @@ fn open_private_parent(path: &Path) -> Result<File, String> {
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path.parent().ok_or(USAGE)?)
         .map_err(|_| "key parent must be an existing private directory, not a symlink")?;
-    let m = directory
-        .metadata()
-        .map_err(|_| "cannot inspect key parent")?;
+    let m = directory.metadata().map_err(|_| "cannot inspect key parent")?;
     if m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
-        return Err(
-            "key parent must be owned and private (mode 700); no permissions changed".into(),
-        );
+        return Err("key parent must be owned and private (mode 700); no permissions changed".into());
     }
     Ok(directory)
 }
@@ -112,10 +101,7 @@ fn create_temporary(directory: &File) -> Result<(Temporary<'_>, File), String> {
     if fd < 0 {
         return Err("cannot create private temporary key; no replacement performed".into());
     }
-    let guard = Temporary {
-        directory,
-        name: temporary,
-    };
+    let guard = Temporary { directory, name: temporary };
     let file = unsafe { File::from_raw_fd(fd) };
     // Only the newly created temporary inode; never change existing keys.
     if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
@@ -137,15 +123,8 @@ fn write_token(file: &mut File) -> Result<(), String> {
 fn publish(directory: &File, guard: &Temporary<'_>, name: &CString) -> Result<bool, String> {
     // linkat never replaces an existing target. Both names are scoped to the
     // opened directory, including when an ancestor path is renamed.
-    let linked = unsafe {
-        libc::linkat(
-            directory.as_raw_fd(),
-            guard.name.as_ptr(),
-            directory.as_raw_fd(),
-            name.as_ptr(),
-            0,
-        )
-    };
+    let linked =
+        unsafe { libc::linkat(directory.as_raw_fd(), guard.name.as_ptr(), directory.as_raw_fd(), name.as_ptr(), 0) };
     if linked == 0 {
         Ok(true)
     } else if std::io::Error::last_os_error().kind() == std::io::ErrorKind::AlreadyExists {
@@ -163,9 +142,7 @@ fn settle_existing(directory: &File, name: &CString) -> Result<bool, String> {
     if !existing(directory, name)? {
         return Ok(false);
     }
-    directory
-        .sync_all()
-        .map_err(|_| "key exists but directory synchronization failed")?;
+    directory.sync_all().map_err(|_| "key exists but directory synchronization failed")?;
     Ok(true)
 }
 
@@ -180,8 +157,6 @@ pub(super) fn init(path: &Path) -> Result<bool, String> {
     let created = publish(&directory, &guard, &name)?;
     drop(file);
     drop(guard);
-    directory.sync_all().map_err(
-        |_| "key published but directory synchronization failed; retry init to reconcile",
-    )?;
+    directory.sync_all().map_err(|_| "key published but directory synchronization failed; retry init to reconcile")?;
     Ok(created)
 }

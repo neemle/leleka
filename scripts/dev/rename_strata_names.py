@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 SKIP_PREFIXES = (
-    "engine/strata/", "experiments/", "artifacts/", "docs/experiments/", "docs/e2e-data/", "docs/upstream/",
+    "engine/strata/", "experiments/", "artifacts/", "docs/experiments/", "docs/e2e-data/", "benchmarks/e2e-data/", "docs/upstream/",
     "docs/ledger", "Cargo.lock", "scripts/dev/rename_strata_names.py",
 )
 HYPHEN = (("strata-next", "leleka-api"), ("strata-control", "leleka-control-plane"),

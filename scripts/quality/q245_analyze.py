@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analysis of the 245k equivalence test (docs/quality-gate.md, "245k equivalence"). Offline; no runtime use.
+"""Analysis of the 245k equivalence test. Offline; no runtime use.
 
 Inputs
   --data DIR                 q245_prep output (p<k>.ids, r_<source><k>.ids, meta.json)

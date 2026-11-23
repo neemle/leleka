@@ -159,14 +159,14 @@ fn check_memory_ceiling(config: &NativeBackendConfig, requested: &RuntimeConfig)
     Ok(())
 }
 
-/// What the memory governor hands back at startup (`docs/memory-safety.md`); nothing off the CUDA platforms.
+/// What the memory governor hands back at startup; nothing off the CUDA platforms.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) type Governed = Option<&'static leleka_memory::Governor>;
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) type Governed = ();
 
 // The memory budget, before a single model byte is read: refuse with numbers when the fixed footprint does not fit,
-// otherwise size the caches from what is left and keep the sealed KAR memfd resident (`docs/memory-safety.md`).
+// otherwise size the caches from what is left and keep the sealed KAR memfd resident.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn start_governor(env: &LoadEnv<'_>) -> Result<Governed, BackendError> {
     let Some(options) = env.original else {

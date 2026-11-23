@@ -22,7 +22,7 @@
 #
 # Environment: SMOKE_TIMEOUT (seconds per test, default 900), CARGO_PROFILE_FLAG (default empty = debug; use
 # --release only if remote_sync.sh built with it), RUN_DIR via --run-dir.
-# SMOKE_SM86=1 adds the `sm86` cargo feature (sm_86 companions of the sealed PTX, docs/sm86-assets.md) to the
+# SMOKE_SM86=1 adds the `sm86` cargo feature (sm_86 companions of the sealed PTX) to the
 # leleka-cuda-driver and leleka-engine-qwen35-cuda test builds: for an RTX 30-series card such as the laptop RTX 3080 (cc 8.6).
 set -euo pipefail
 

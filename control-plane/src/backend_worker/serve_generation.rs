@@ -35,10 +35,7 @@ async fn call_start(
 ) -> Result<Result<api::GenerationStream, api::BackendError>, String> {
     let _span = crate::stage_trace::span("engine_start");
     let model = loaded.clone();
-    on_engine(engine, move |backend| {
-        backend.start_generation(&model, request)
-    })
-    .await
+    on_engine(engine, move |backend| backend.start_generation(&model, request)).await
 }
 
 async fn count_failed_start(status: &RwLock<WorkerStatus>) {
@@ -58,11 +55,7 @@ async fn answer_refused_start(
 }
 
 /// The engine could not be asked at all: fail the request; the engine is lost.
-async fn answer_lost_start(
-    status: &RwLock<WorkerStatus>,
-    command: &mut GenerationCommand,
-    message: String,
-) -> Served {
+async fn answer_lost_start(status: &RwLock<WorkerStatus>, command: &mut GenerationCommand, message: String) -> Served {
     count_failed_start(status).await;
     fail_command(command, message.clone()).await;
     Served::Lost(message)
@@ -70,11 +63,7 @@ async fn answer_lost_start(
 
 /// How the worker goes on after the engine refused a generation: it is lost only when the engine itself is unavailable.
 fn served_after_refusal(error: &api::BackendError, message: String) -> Served {
-    if error.code == api::ErrorCode::BackendUnavailable {
-        Served::Lost(message)
-    } else {
-        Served::Done
-    }
+    if error.code == api::ErrorCode::BackendUnavailable { Served::Lost(message) } else { Served::Done }
 }
 
 fn log_generation_start(start_ms: u128, counted_input: u64, max_new: u32) {
@@ -105,14 +94,7 @@ async fn start_engine(
     let start = call_start(engine, loaded, request).await;
     log_generation_start(start_ms, counted_input, max_new);
     match start {
-        Ok(Ok(stream)) => Ok((
-            stream,
-            Started {
-                id,
-                counted_input,
-                started,
-            },
-        )),
+        Ok(Ok(stream)) => Ok((stream, Started { id, counted_input, started })),
         Ok(Err(error)) => Err(answer_refused_start(status, command, &error).await),
         Err(message) => Err(answer_lost_start(status, command, message).await),
     }
@@ -131,13 +113,10 @@ pub(super) async fn serve_one_inner(
             return Served::Done;
         }
     };
-    let (stream, started) =
-        match start_engine(ctx.engine, ctx.status, command, loaded, request).await {
-            Ok(started) => started,
-            Err(served) => return served,
-        };
+    let (stream, started) = match start_engine(ctx.engine, ctx.status, command, loaded, request).await {
+        Ok(started) => started,
+        Err(served) => return served,
+    };
     let events = pump_events(stream);
-    Run::new(ctx, shutdown, command, events, started)
-        .run()
-        .await
+    Run::new(ctx, shutdown, command, events, started).run().await
 }

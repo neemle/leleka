@@ -16,11 +16,7 @@ pub(super) fn fingerprint_inner(
     check_supported(&index.tensors, require_mixed)?;
     let gguf_sha256 = hash_file(path)?;
     let mut source = File::open(path).map_err(|error| error.to_string())?;
-    let mut run = Run {
-        derived: Sha256::new(),
-        derived_bytes: 0,
-        tensors: Vec::with_capacity(index.tensors.len()),
-    };
+    let mut run = Run { derived: Sha256::new(), derived_bytes: 0, tensors: Vec::with_capacity(index.tensors.len()) };
     for tensor in &index.tensors {
         run.add_tensor(&mut source, index.summary.data_start, tensor, &mut combined)?;
     }
@@ -37,12 +33,7 @@ fn check_supported(tensors: &[gguf::TensorInfo], require_mixed: bool) -> Result<
     let has_iq3 = || tensors.iter().any(|tensor| tensor.kind == 21);
     let has_other = || tensors.iter().any(|tensor| tensor.kind != 21);
     let unsupported = || {
-        tensors.iter().any(|tensor| {
-            !matches!(
-                tensor.kind,
-                0 | 1 | 8 | 12 | 13 | 14 | 18 | 20 | 21 | 22 | 23 | 30 | 42
-            )
-        })
+        tensors.iter().any(|tensor| !matches!(tensor.kind, 0 | 1 | 8 | 12 | 13 | 14 | 18 | 20 | 21 | 22 | 23 | 30 | 42))
     };
     if tensors.is_empty() || (require_mixed && (!has_iq3() || !has_other())) || unsupported() {
         return Err("mixed derivation requires IQ3_S and supported F32/quantized tensors".into());
@@ -50,15 +41,8 @@ fn check_supported(tensors: &[gguf::TensorInfo], require_mixed: bool) -> Result<
     Ok(())
 }
 
-fn ensure_unchanged(
-    source: &File,
-    path: &Path,
-    file_size: u64,
-    gguf_sha256: &[u8; 32],
-) -> Result<(), String> {
-    if source.metadata().map_err(|error| error.to_string())?.len() != file_size
-        || hash_file(path)? != *gguf_sha256
-    {
+fn ensure_unchanged(source: &File, path: &Path, file_size: u64, gguf_sha256: &[u8; 32]) -> Result<(), String> {
+    if source.metadata().map_err(|error| error.to_string())?.len() != file_size || hash_file(path)? != *gguf_sha256 {
         return Err("GGUF source changed during mixed derivation".into());
     }
     Ok(())
@@ -86,15 +70,11 @@ impl Run {
         tensor: &gguf::TensorInfo,
         combined: &mut Option<&mut Sha256>,
     ) -> Result<(), String> {
-        let absolute = data_start
-            .checked_add(tensor.offset)
-            .ok_or("GGUF tensor offset overflow")?;
+        let absolute = data_start.checked_add(tensor.offset).ok_or("GGUF tensor offset overflow")?;
         let offset = self.derived_bytes;
         let streamed = self.stream_tensor(source, absolute, tensor, combined)?;
-        self.derived_bytes = self
-            .derived_bytes
-            .checked_add(streamed.bytes)
-            .ok_or("mixed derived byte count overflow")?;
+        self.derived_bytes =
+            self.derived_bytes.checked_add(streamed.bytes).ok_or("mixed derived byte count overflow")?;
         check_shape(tensor, streamed.bytes)?;
         self.tensors.push(TensorIdentity {
             name: tensor.name.clone(),
@@ -117,26 +97,16 @@ impl Run {
     ) -> Result<Streamed, String> {
         let mut source_hash = Sha256::new();
         let mut f32_hash = Sha256::new();
-        let bytes = gguf_f32_stream::visit(
-            source,
-            absolute,
-            tensor.kind,
-            tensor.bytes,
-            |raw, f32_bytes| {
-                source_hash.update(raw);
-                f32_hash.update(f32_bytes);
-                self.derived.update(f32_bytes);
-                if let Some(combined) = combined {
-                    combined.update(f32_bytes);
-                }
-                Ok(())
-            },
-        )?;
-        Ok(Streamed {
-            bytes,
-            source_sha256: source_hash.finalize().into(),
-            f32_sha256: f32_hash.finalize().into(),
-        })
+        let bytes = gguf_f32_stream::visit(source, absolute, tensor.kind, tensor.bytes, |raw, f32_bytes| {
+            source_hash.update(raw);
+            f32_hash.update(f32_bytes);
+            self.derived.update(f32_bytes);
+            if let Some(combined) = combined {
+                combined.update(f32_bytes);
+            }
+            Ok(())
+        })?;
+        Ok(Streamed { bytes, source_sha256: source_hash.finalize().into(), f32_sha256: f32_hash.finalize().into() })
     }
 }
 
@@ -147,10 +117,7 @@ fn check_shape(tensor: &gguf::TensorInfo, tensor_bytes: u64) -> Result<(), Strin
         .try_fold(4u64, |product, dim| product.checked_mul(*dim))
         .ok_or("mixed derived tensor shape overflow")?;
     if tensor_bytes != shape_bytes {
-        return Err(format!(
-            "{}: derived tensor size differs from shape",
-            tensor.name
-        ));
+        return Err(format!("{}: derived tensor size differs from shape", tensor.name));
     }
     Ok(())
 }

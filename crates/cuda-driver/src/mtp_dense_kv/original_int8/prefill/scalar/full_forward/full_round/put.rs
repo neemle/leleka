@@ -217,7 +217,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
 /// The copies of `stage_first_residual_direct`, then the fence. `cuMemcpy` between device addresses is ordered only on
 /// the legacy default stream and does not block the host; the draft graph that reads the rows runs on a NON-blocking
 /// stream, which the legacy stream does not order against, so without the fence the graph could read a row before its
-/// copy finished (cross-stream race, docs/memory-safety-unsafe.md section 6.2). The fence is `cuStreamSynchronize(0)`:
+/// copy finished (cross-stream race). The fence is `cuStreamSynchronize(0)`:
 /// it waits for these copies only, not for a verifier commit queued on another stream. A failed copy skips the fence
 /// (the caller poisons the context); a failed fence is an error.
 pub(super) fn copy_rows_then_fence(

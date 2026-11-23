@@ -4,7 +4,7 @@
 //! `cargo run -p leleka-tokenizer --example chat_tokens -- TOKENIZER_DIR PROMPTS.txt`
 //!
 //! Used to feed the same token IDs to the Original (`strata generate --tokens-file`) and to the port in
-//! paired laptop runs (docs/laptop-profile.md). Blank lines and lines starting with `#` are skipped.
+//! paired laptop runs. Blank lines and lines starting with `#` are skipped.
 
 use std::{env, fs, path::Path, process::ExitCode};
 
@@ -32,12 +32,8 @@ fn run(args: &[String]) -> Result<(), String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let turn = format!(
-            "<|im_start|>user\n{line}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
-        );
-        let ids = tokenizer
-            .encode(&turn, true)
-            .map_err(|e| format!("encode: {e}"))?;
+        let turn = format!("<|im_start|>user\n{line}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
+        let ids = tokenizer.encode(&turn, true).map_err(|e| format!("encode: {e}"))?;
         let ids: Vec<String> = ids.iter().map(u32::to_string).collect();
         println!("{}", ids.join(","));
     }

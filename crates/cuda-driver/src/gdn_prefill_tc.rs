@@ -6,7 +6,7 @@
 //! device owner (`gdn_prompt_device`) loads the module, reads the device and executes the list.
 //!
 //! The scan is NOT bitwise equal to `leleka_prefill_gdn_rec_kh` (the reduction order changes; every product is an f16x3
-//! split on `mma.sync`). Whether it may ever be a default is decided by the lossy gate of docs/quality-gate.md.
+//! split on `mma.sync`). Whether it may ever be a default is decided by the lossy gate.
 use crate::kar_decode_levels::{KarDecodeError, PtxPin, admit_ptx};
 use crate::ple_batch_ffi::{BatchArg, DeviceGeometry};
 use crate::{Error, Result, ffi::BufferHandle};

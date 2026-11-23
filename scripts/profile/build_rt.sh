@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the leleka-engine-qwen35-cuda test binary of THIS worktree in WSL (never on the server) and print its path.
 #   scripts/profile/build_rt.sh TAG      (run from Windows Git Bash in the worktree; needs WSL distro "Ubuntu")
-# Result: WSL ~/ledger-bin/rt-TAG. Copy to the server with: scp (see docs/ledger.md).
+# Result: WSL ~/ledger-bin/rt-TAG. Copy to the server with: scp.
 set -euo pipefail
 tag=${1:?tag}
 root=$(git rev-parse --show-toplevel)

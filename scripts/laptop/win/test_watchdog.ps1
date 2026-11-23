@@ -166,7 +166,7 @@ function Test-AllDead {
 
 function New-S37File {
     param([string]$Path, [scriptblock]$Mutate)
-    $boot = [IO.File]::ReadAllText((Join-Path $script:TreeRoot 'docs\experiments\2026-10-28-s3-1-laptop-thresholds.bootstrap.json')) | ConvertFrom-Json
+    $boot = [IO.File]::ReadAllText((Join-Path $script:TreeRoot 'scripts\laptop\win\thresholds\2026-10-28-s3-1-laptop-thresholds.bootstrap.json')) | ConvertFrom-Json
     $boot.thresholds_source = 'S3.7'
     $boot.run.PSObject.Properties.Remove('cap_minutes')
     if ($null -ne $Mutate) { & $Mutate $boot }
@@ -180,7 +180,7 @@ function New-GoodSample {
     return $s
 }
 
-$bootstrapPath = Join-Path $script:TreeRoot 'docs\experiments\2026-10-28-s3-1-laptop-thresholds.bootstrap.json'
+$bootstrapPath = Join-Path $script:TreeRoot 'scripts\laptop\win\thresholds\2026-10-28-s3-1-laptop-thresholds.bootstrap.json'
 $thBoot = Read-Thresholds -Path $bootstrapPath
 $tStart = [Diagnostics.Stopwatch]::StartNew()
 Write-Host ('test root: ' + $TestRoot)
@@ -620,7 +620,7 @@ Case 'thresholds_source_s37' {
     New-S37File $s37 { param($t) $t.under_load.temperature_ceiling_c = 85; $t.idle_preflight.limit_min_w = 130; $t.under_load.power_limit_floor_w = 125 }
     $py = Get-Command py -ErrorAction SilentlyContinue
     if ($null -ne $py) {
-        $chk = & py -3 (Join-Path $script:TreeRoot 'docs\experiments\2026-10-28-s3-1-check_bootstrap.py') --validate $s37
+        $chk = & py -3 (Join-Path $script:TreeRoot 'scripts\laptop\win\thresholds\2026-10-28-s3-1-check_bootstrap.py') --validate $s37
         Check ($LASTEXITCODE -eq 0) ('the S3.7 fixture validates against the STRA-256 schema: ' + ($chk -join ' '))
     }
     # 87 C passes the bootstrap ceiling (90) and breaks the S3.7 one (85): proof that the S3.7 file is the one applied

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 /// at the same time the GPU kept about 59 tokens/s and the NPU about 48 (2048 tokens each, 2026-10-16).
 pub const DEFAULT_NPU_SHARE: f64 = 0.45;
 /// Prompts with fewer tokens to compute than this go to the GPU alone (below about 1024 tokens the NPU path is not
-/// faster than the CPU, see `docs/npu-service.md`).
+/// faster than the CPU).
 pub const DEFAULT_SPLIT_MIN_TOKENS: usize = 1024;
 
 /// Reports the memory that can be used without paging (the OS's "available" figure).

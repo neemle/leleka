@@ -2,8 +2,8 @@
 //!
 //! The lab holder (`scripts/e2e/decode/single-copy-holder.sh`, `kar_holder2.py`) seals the memfd before the engine
 //! starts. A holder that copies the whole 55.3 GB archive leaves 36.6 GiB of level-2 re-encodings in shmem that no
-//! reader touches, next to the 46.8 GiB resident expert bank (measured on the 5090, 2026-11-09:
-//! docs/design/single-copy-ram-2026-11-09.md). The engine still starts with such a memfd (the extents it hashes are
+//! reader touches, next to the 46.8 GiB resident expert bank (measured on the 5090, 2026-11-09:).
+//! The engine still starts with such a memfd (the extents it hashes are
 //! inside the full copy), so only this check can make the second copy visible.
 
 use crate::profile::{MemfdExtents, SPARSE_MEMFD_BYTES_ESTIMATE};

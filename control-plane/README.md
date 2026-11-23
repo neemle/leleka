@@ -19,4 +19,4 @@ cargo run --manifest-path control-plane/Cargo.toml --locked --bin replay-respons
 cargo run --manifest-path control-plane/Cargo.toml --locked --bin replay-responses -- --sse benchmarks/fixtures/responses/structured-tool.json
 ```
 
-See [API contract](../docs/api-contract.md) for the supported subset and remaining integration work.
+See API contract (spec node `api-contract.md`) for the supported subset and remaining integration work.

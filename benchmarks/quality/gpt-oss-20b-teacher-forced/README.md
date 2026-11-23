@@ -44,9 +44,9 @@ build) much larger than 0.005 mean KL is suspect.
 
 `cargo run --release -p leleka-gptoss-igpu --example dump_logprobs_gpu -- <model.gguf> ids.txt gpu.jsonl 20`
 prefills the ids on the integrated GPU (every position's hidden state), projects each on the CPU and writes the
-same format. Against `llama-reference.jsonl` (two kernel variants, see the table in `docs/igpu-prefill.md`): 97.1% / mean KL 0.0100 and 95.3% / 0.0121; first variant: best token agrees 97.1% (372/383), mean KL 0.0100, NLL 1.2976 vs
+same format. Against `llama-reference.jsonl` (two kernel variants, see the table in `spec node igpu-prefill.md`): 97.1% / mean KL 0.0100 and 95.3% / 0.0121; first variant: best token agrees 97.1% (372/383), mean KL 0.0100, NLL 1.2976 vs
 1.2828. Against the CPU decoder's own dump: 97.4% (373/383), mean KL 0.0067, NLL 1.2976 vs 1.2979. Details and
-caveats in `docs/igpu-prefill.md`.
+caveats in `spec node igpu-prefill.md`.
 
 ## Longer reference set (`set2/`, 2026-10-15)
 

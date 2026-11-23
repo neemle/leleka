@@ -7,11 +7,7 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 
 impl Fast {
     /// `None` when the vocabulary is not one the id-based merge reproduces exactly (see the module notes).
-    pub fn build(
-        vocab: &HashMap<String, u32>,
-        merges: &[(String, String)],
-        byte_chars: &[char; 256],
-    ) -> Option<Self> {
+    pub fn build(vocab: &HashMap<String, u32>, merges: &[(String, String)], byte_chars: &[char; 256]) -> Option<Self> {
         let mut byte_ids = [0u32; 256];
         for (byte, ch) in byte_chars.iter().enumerate() {
             byte_ids[byte] = *vocab.get(ch.to_string().as_str())?;
@@ -23,19 +19,10 @@ impl Fast {
             joined.push_str(left);
             joined.push_str(right);
             let merged = *vocab.get(joined.as_str())?;
-            pairs.insert(
-                *vocab.get(left.as_str())?,
-                *vocab.get(right.as_str())?,
-                u32::try_from(rank).ok()?,
-                merged,
-            );
+            pairs.insert(*vocab.get(left.as_str())?, *vocab.get(right.as_str())?, u32::try_from(rank).ok()?, merged);
         }
         let classes = Classes::new().ok()?;
-        Some(Self {
-            classes,
-            pairs,
-            byte_ids,
-        })
+        Some(Self { classes, pairs, byte_ids })
     }
 
     /// Byte-level BPE of one pre-token.
@@ -65,18 +52,13 @@ impl Fast {
 
     #[inline]
     fn rank_of(&self, left: u32, right: u32) -> u32 {
-        self.pairs
-            .get(left, right)
-            .map_or(NO_RANK, |(rank, _)| rank)
+        self.pairs.get(left, right).map_or(NO_RANK, |(rank, _)| rank)
     }
 
     /// Join the pair at `at` and refresh the ranks of its two new neighbours.
     #[inline]
     fn merge_at(&self, parts: &mut Vec<u32>, ranks: &mut Vec<u32>, at: usize) {
-        let (_, merged) = self
-            .pairs
-            .get(parts[at], parts[at + 1])
-            .expect("ranked pair is in the table");
+        let (_, merged) = self.pairs.get(parts[at], parts[at + 1]).expect("ranked pair is in the table");
         parts[at] = merged;
         parts.remove(at + 1);
         ranks.remove(at);
@@ -100,10 +82,7 @@ impl Fast {
             if links.is_stale(left, right, left_version, right_version) {
                 continue;
             }
-            let (_, merged) = self
-                .pairs
-                .get(parts[left], parts[right])
-                .expect("queued pair is in the table");
+            let (_, merged) = self.pairs.get(parts[left], parts[right]).expect("queued pair is in the table");
             parts[left] = merged;
             links.absorb(left, right);
             self.queue_pair(&mut links, parts, left);
@@ -120,13 +99,7 @@ impl Fast {
         if right < links.next.len()
             && let Some((rank, _)) = self.pairs.get(parts[left], parts[right])
         {
-            links.queue.push(Reverse((
-                rank,
-                left as u32,
-                right as u32,
-                links.version[left],
-                links.version[right],
-            )));
+            links.queue.push(Reverse((rank, left as u32, right as u32, links.version[left], links.version[right])));
         }
     }
 }

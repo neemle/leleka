@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compile every unsealed CUDA asset to PTX with the exact recipe of its seal plan (no GPU needed).
 
-Reads docs/cuda-seal-plan*.json (assets / new_sources formats), scripts/gpu-bringup/extra-seal-plan.json and the
-four-PTX rope regeneration list of docs/rope-and-memory-plan.md.  For each asset: verify the .cu pin, run nvcc with
+Reads crates/cuda-driver/seal-plans/cuda-seal-plan*.json (assets / new_sources formats), scripts/gpu-bringup/extra-seal-plan.json and the
+four-PTX rope regeneration list. For each asset: verify the .cu pin, run nvcc with
 the plan's flags, validate the PTX (ASCII, no NUL, sm_120, exported .entry names, ABI parameter counts) and write
 it to --out together with build-manifest.json.  The tree is NOT modified; scripts/gpu-bringup/seal_pins.py
 installs the PTX and patches the Rust pins.
@@ -284,7 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--ccbin", help="host compiler for nvcc (-ccbin), e.g. /usr/bin/g++-13 if the default is too new; PTX is unaffected")
     ap.add_argument("--expect-version", help="required nvcc version (default: cuda_nvcc of deploy/cuda-toolkit.lock.json; 'any' skips)")
     ap.add_argument("--rope-flags", choices=L.ROPE_VARIANTS,
-                    help="flag variant for the four rope PTX; required when they are selected (see docs/gpu-bringup.md D1)")
+                    help="flag variant for the four rope PTX; required when they are selected (see spec node gpu-bringup.md D1)")
     ap.add_argument("--no-rope", action="store_true", help="leave the four rope PTX out")
     ap.add_argument("--group", help="comma list of groups (additions, experimental, window, kar, rope, mmq_group, ...)")
     ap.add_argument("--only", help="comma list of asset ids")
@@ -328,7 +328,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.preflight:
         return preflight(root, selected, assets)
     if not args.no_rope and not args.rope_flags:
-        print("error: choose --rope-flags precise|preserve (or --no-rope); see docs/gpu-bringup.md decision D1", file=sys.stderr)
+        print("error: choose --rope-flags precise|preserve (or --no-rope); see spec node gpu-bringup.md decision D1", file=sys.stderr)
         return 2
     runnable = [a for a in selected if not a.deferred]
     deferred = [a for a in selected if a.deferred]

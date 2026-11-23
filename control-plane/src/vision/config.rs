@@ -27,20 +27,15 @@ impl VisionConfig {
     /// `vision_env`: the environment overrides of the encoder process.
     pub fn env(&self) -> Vec<(&'static str, String)> {
         match self.cuda_device {
-            Some(device) => vec![
-                ("CUDA_DEVICE_ORDER", "PCI_BUS_ID".to_owned()),
-                ("CUDA_VISIBLE_DEVICES", device.to_string()),
-            ],
+            Some(device) => {
+                vec![("CUDA_DEVICE_ORDER", "PCI_BUS_ID".to_owned()), ("CUDA_VISIBLE_DEVICES", device.to_string())]
+            }
             None => Vec::new(),
         }
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        for (name, path) in [
-            ("exe", &self.exe),
-            ("mmproj", &self.mmproj),
-            ("model", &self.model),
-        ] {
+        for (name, path) in [("exe", &self.exe), ("mmproj", &self.mmproj), ("model", &self.model)] {
             if path.as_os_str().is_empty() {
                 return Err(format!("vision.{name} must not be empty"));
             }

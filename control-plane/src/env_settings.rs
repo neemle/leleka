@@ -22,11 +22,7 @@
 //! * `XDG_CONFIG_HOME`, `HOME`: [`config_home`], where the user systemd unit goes;
 //! * every `STRATA_*`: [`strata_variable_names`], scrubbed from the environment of a provisioning child.
 
-use std::{
-    env::VarError,
-    ffi::OsString,
-    path::PathBuf,
-};
+use std::{env::VarError, ffi::OsString, path::PathBuf};
 
 /// The value of the variable; `Ok(None)` when it is unset, an error when it is set but not valid Unicode.
 pub fn text(name: &str) -> Result<Option<String>, VarError> {
@@ -75,9 +71,7 @@ pub fn cuda_visible_devices() -> Result<Option<String>, String> {
 pub fn hub_token() -> Result<Option<String>, crate::BoxError> {
     match std::env::var("HF_TOKEN") {
         Ok(token) if token.is_empty() => Ok(None),
-        Ok(token) if token.chars().any(char::is_whitespace) => {
-            Err("HF_TOKEN must not contain whitespace".into())
-        }
+        Ok(token) if token.chars().any(char::is_whitespace) => Err("HF_TOKEN must not contain whitespace".into()),
         Ok(token) => Ok(Some(token)),
         Err(VarError::NotPresent) => Ok(None),
         Err(VarError::NotUnicode(_)) => Err("HF_TOKEN must contain valid UTF-8".into()),
@@ -136,8 +130,5 @@ pub fn config_home() -> Result<PathBuf, String> {
 
 /// The names of the variables that start with `STRATA_` (a child that must not inherit the operator's overrides).
 pub fn strata_variable_names() -> Vec<OsString> {
-    std::env::vars_os()
-        .map(|(name, _)| name)
-        .filter(|name| name.to_string_lossy().starts_with("STRATA_"))
-        .collect()
+    std::env::vars_os().map(|(name, _)| name).filter(|name| name.to_string_lossy().starts_with("STRATA_")).collect()
 }

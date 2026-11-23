@@ -5,10 +5,7 @@ use super::{
     responses, to_bytes,
 };
 
-pub async fn count_tokens(
-    State(state): State<AppState>,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Response {
+pub async fn count_tokens(State(state): State<AppState>, body: Result<Json<Value>, JsonRejection>) -> Response {
     let value = match body {
         Ok(Json(value)) => value,
         Err(e) => return error(e.status(), &e.body_text()),

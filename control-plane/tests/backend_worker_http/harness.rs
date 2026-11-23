@@ -3,23 +3,19 @@
 use crate::common;
 use leleka_backend_api::scripted::{Script, ScriptedEngine, ScriptedHandle};
 use leleka_backend_api::{InferenceMode, RuntimeConfig, Usage};
-use serde_json::{Value, json};
-use std::sync::Arc;
-use std::time::Duration;
 use leleka_control_plane::app::{AppState, EngineLink, ModelView, Services, router};
 use leleka_control_plane::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
 use leleka_control_plane::tokenizer::Tokenizer;
 use leleka_control_plane::worker::{Control, GenerationCommand, WorkerState, WorkerStatus};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{RwLock, mpsc, watch};
 
 /// The byte alphabet, the specials and the merged tokens, with the vocabulary size.
 fn merging_vocabulary() -> (serde_json::Map<String, Value>, usize) {
     let mut vocabulary = serde_json::Map::new();
-    for (id, ch) in leleka_control_plane::tokenizer::byte_alphabet()
-        .0
-        .iter()
-        .enumerate()
-    {
+    for (id, ch) in leleka_control_plane::tokenizer::byte_alphabet().0.iter().enumerate() {
         vocabulary.insert(ch.to_string(), json!(id));
     }
     let mut next = 256;
@@ -38,16 +34,8 @@ fn merging_vocabulary() -> (serde_json::Map<String, Value>, usize) {
 /// Writes the vocabulary and the merges; returns the vocabulary size.
 fn write_merging_vocabulary(root: &std::path::Path) -> usize {
     let (vocabulary, next) = merging_vocabulary();
-    std::fs::write(
-        root.join("vocab.json"),
-        serde_json::to_vec(&vocabulary).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("merges.txt"),
-        "h e\nl l\nhe ll\no k\nt o\nto o\ntoo l",
-    )
-    .unwrap();
+    std::fs::write(root.join("vocab.json"), serde_json::to_vec(&vocabulary).unwrap()).unwrap();
+    std::fs::write(root.join("merges.txt"), "h e\nl l\nhe ll\no k\nt o\nto o\ntoo l").unwrap();
     next
 }
 
@@ -56,11 +44,7 @@ fn write_merging_metadata(root: &std::path::Path, next: usize) {
     for t in types[256..256 + common::SPECIALS.len()].iter_mut() {
         *t = 3;
     }
-    std::fs::write(
-        root.join("token_type.json"),
-        serde_json::to_vec(&types).unwrap(),
-    )
-    .unwrap();
+    std::fs::write(root.join("token_type.json"), serde_json::to_vec(&types).unwrap()).unwrap();
     std::fs::write(
         root.join("tokenizer.json"),
         serde_json::to_vec(&json!({
@@ -121,12 +105,8 @@ fn default_worker_config(tokenizer: Arc<Tokenizer>) -> BackendWorkerConfig {
     }
 }
 
-type SpawnedWorker = (
-    watch::Sender<bool>,
-    mpsc::Sender<GenerationCommand>,
-    mpsc::Sender<Control>,
-    tokio::task::JoinHandle<()>,
-);
+type SpawnedWorker =
+    (watch::Sender<bool>, mpsc::Sender<GenerationCommand>, mpsc::Sender<Control>, tokio::task::JoinHandle<()>);
 
 /// Runs the backend worker over `engine`; returns its stop switch, its two channels and the task.
 fn spawn_worker(
@@ -142,10 +122,7 @@ fn spawn_worker(
         config,
         status,
         stop_rx,
-        WorkerInbox {
-            requests: requests_rx,
-            control: control_rx,
-        },
+        WorkerInbox { requests: requests_rx, control: control_rx },
     ));
     (stop, requests, control, worker)
 }
@@ -164,15 +141,11 @@ fn app_state(
         },
         model: ModelView {
             name: Some("fixture".into()),
-            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
-                tokenizer,
-            ))),
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(tokenizer))),
             ..Default::default()
         },
         services: Services {
-            monitor: Arc::new(leleka_control_plane::request_monitor::RequestMonitor::new(
-                monitor,
-            )),
+            monitor: Arc::new(leleka_control_plane::request_monitor::RequestMonitor::new(monitor)),
             ..Default::default()
         },
         ..Default::default()
@@ -194,10 +167,7 @@ impl Stack {
         Self::start_with(name, |_| {}).await
     }
 
-    pub(super) async fn start_with(
-        name: &str,
-        tune: impl FnOnce(&mut BackendWorkerConfig),
-    ) -> Self {
+    pub(super) async fn start_with(name: &str, tune: impl FnOnce(&mut BackendWorkerConfig)) -> Self {
         Self::start_full(name, tune, false).await
     }
 
@@ -206,11 +176,7 @@ impl Stack {
         Self::start_full(name, |_| {}, true).await
     }
 
-    pub(super) async fn start_full(
-        name: &str,
-        tune: impl FnOnce(&mut BackendWorkerConfig),
-        monitor: bool,
-    ) -> Self {
+    pub(super) async fn start_full(name: &str, tune: impl FnOnce(&mut BackendWorkerConfig), monitor: bool) -> Self {
         let tokenizer = merging_tokenizer(&common::scratch(name));
         let (engine, handle) = ScriptedEngine::new(ScriptedEngine::fixture_descriptor());
         let mut config = default_worker_config(tokenizer.clone());
@@ -259,12 +225,7 @@ impl Stack {
     }
 
     pub(super) async fn get(&self, path: &str) -> (u16, String) {
-        let response = self
-            .client
-            .get(format!("{}{path}", self.base))
-            .send()
-            .await
-            .unwrap();
+        let response = self.client.get(format!("{}{path}", self.base)).send().await.unwrap();
         let status = response.status().as_u16();
         (status, response.text().await.unwrap())
     }
@@ -293,10 +254,7 @@ pub(super) fn sse_events(body: &str) -> Vec<Value> {
 }
 
 pub(super) fn types(events: &[Value]) -> Vec<&str> {
-    events
-        .iter()
-        .map(|event| event["type"].as_str().unwrap())
-        .collect()
+    events.iter().map(|event| event["type"].as_str().unwrap()).collect()
 }
 
 /// The protocol invariants every Responses stream must keep.
@@ -305,33 +263,15 @@ pub(super) fn assert_stream_invariants(events: &[Value]) {
     for (index, event) in events.iter().enumerate() {
         assert_eq!(event["sequence_number"], json!(index), "{event}");
     }
-    let terminal = [
-        "response.completed",
-        "response.failed",
-        "response.incomplete",
-    ];
-    let terminals: Vec<_> = types(events)
-        .into_iter()
-        .filter(|kind| terminal.contains(kind))
-        .collect();
-    assert_eq!(
-        terminals.len(),
-        1,
-        "exactly one terminal event: {terminals:?}"
-    );
-    assert!(
-        terminal.contains(&events.last().unwrap()["type"].as_str().unwrap()),
-        "the terminal event is last"
-    );
+    let terminal = ["response.completed", "response.failed", "response.incomplete"];
+    let terminals: Vec<_> = types(events).into_iter().filter(|kind| terminal.contains(kind)).collect();
+    assert_eq!(terminals.len(), 1, "exactly one terminal event: {terminals:?}");
+    assert!(terminal.contains(&events.last().unwrap()["type"].as_str().unwrap()), "the terminal event is last");
     assert_eq!(events[0]["type"], "response.created");
 }
 
 pub(super) fn usage(input: u64, output: u64, reused: u64) -> Usage {
-    Usage {
-        input_tokens: input,
-        output_tokens: output,
-        reused_input_tokens: reused,
-    }
+    Usage { input_tokens: input, output_tokens: output, reused_input_tokens: reused }
 }
 
 pub(super) fn body(extra: Value) -> Value {
@@ -356,9 +296,7 @@ pub(super) fn text_of(response: &Value) -> String {
 pub(super) fn tool_markup(name: &str, arguments: &Value) -> String {
     let mut out = format!("<tool_call>\n<function={name}>\n");
     for (key, value) in arguments.as_object().unwrap() {
-        let rendered = value
-            .as_str()
-            .map_or_else(|| value.to_string(), str::to_owned);
+        let rendered = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
         out.push_str(&format!("<parameter={key}>\n{rendered}\n</parameter>\n"));
     }
     out.push_str("</function>\n</tool_call>");
@@ -367,10 +305,7 @@ pub(super) fn tool_markup(name: &str, arguments: &Value) -> String {
 
 pub(super) fn chunks(text: &str, size: usize) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
-    chars
-        .chunks(size)
-        .map(|part| part.iter().collect())
-        .collect()
+    chars.chunks(size).map(|part| part.iter().collect()).collect()
 }
 
 pub(super) fn scripted_text(engine: &ScriptedHandle, text: &str, size: usize) {

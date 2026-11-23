@@ -20,7 +20,7 @@ import hashlib, json, sys
 m = json.load(open(sys.argv[1]))
 for b in ("leleka", "leleka-inference"):
     m["binaries"][b] = hashlib.sha256(open(sys.argv[3] + "/" + b, "rb").read()).hexdigest()
-m["kar_off_ab_note"] = "`leleka` and `leleka-inference` rebuilt from the kar_source=none commits (docs/experiments/kar-off-ab-5090.md); the other binaries are the release 17e3729 ones"
+m["kar_off_ab_note"] = "`leleka` and `leleka-inference` rebuilt from the kar_source=none commits (spec node experiments/kar-off-ab-5090.md); the other binaries are the release 17e3729 ones"
 json.dump(m, open(sys.argv[2], "w"), indent=2)
 PY
 ( cd "$K/pkg" && sha256sum bin/* MANIFEST.json > ../pkg.sha256 )

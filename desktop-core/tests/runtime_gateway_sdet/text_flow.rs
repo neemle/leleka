@@ -22,9 +22,7 @@ fn assert_native_then_ple_loads(configs: &[api::RuntimeConfig]) {
     assert_eq!(configs[0].inference_mode, api::InferenceMode::Native);
     assert!(!configs[0].allow_experimental);
     let mode = &configs[1].inference_mode;
-    assert!(
-        matches!(mode, api::InferenceMode::ExperimentalKarPle { profile_id } if profile_id == PLE_PROFILE)
-    );
+    assert!(matches!(mode, api::InferenceMode::ExperimentalKarPle { profile_id } if profile_id == PLE_PROFILE));
     assert!(configs[1].allow_experimental);
 }
 
@@ -37,8 +35,7 @@ async fn catalog_auth_explicit_load_refusal_preserves_other_members() {
     assert_eq!(f.get("/v1/models", false).await.0, 401);
     assert_eq!(f.get("/v1/models", true).await.1["data"], json!([]));
     let epoch = f.epoch("native0").await;
-    let absent =
-        json!({"model":"native0","operation_id":uuid::Uuid::new_v4().to_string(),"epoch":epoch});
+    let absent = json!({"model":"native0","operation_id":uuid::Uuid::new_v4().to_string(),"epoch":epoch});
     assert_eq!(f.post("/runtime/load", absent).await.0, 400);
     assert!(f.facts[0].loads.lock().unwrap().is_empty());
     f.native("native0").await;
@@ -48,12 +45,7 @@ async fn catalog_auth_explicit_load_refusal_preserves_other_members() {
     assert_eq!(f.outcome(&ple).await["state"], 3);
     assert_native_then_ple_loads(&f.facts[0].loads.lock().unwrap().clone());
     let catalog = f.get("/v1/models", true).await.1;
-    let ids = catalog["data"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v["id"].as_str().unwrap())
-        .collect::<Vec<_>>();
+    let ids = catalog["data"].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect::<Vec<_>>();
     assert_eq!(ids, ["native0", "native1"]);
     assert_eq!(f.facts[0].starts.load(Ordering::SeqCst), 0);
 }
@@ -81,10 +73,7 @@ async fn actual_http2_text_maps_single_ordered_sse_terminal() {
     assert_eq!(response.status(), 200);
     assert_eq!(response.headers()["content-type"], "text/event-stream");
     let events = sse(&response.text().await.unwrap());
-    let types = events
-        .iter()
-        .map(|v| v["type"].as_str().unwrap())
-        .collect::<Vec<_>>();
+    let types = events.iter().map(|v| v["type"].as_str().unwrap()).collect::<Vec<_>>();
     assert_eq!(types, TEXT_EVENT_TYPES);
     for (i, event) in events.iter().enumerate() {
         assert_eq!(event["sequence_number"], i);

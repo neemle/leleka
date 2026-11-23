@@ -3,8 +3,8 @@
 //! A file of its own: the per-request half of the governor, apart from its setup and its report.
 
 use super::{
-    Admission, Governor, HostFacts, Level, LockReport, NONE, Ordering, ProcSource, Refusal, Refuse,
-    RequestShape, ShedDirective, WORKING_SET_TRIM_EVERY, gib, lock,
+    Admission, Governor, HostFacts, Level, LockReport, NONE, Ordering, ProcSource, Refusal, Refuse, RequestShape,
+    ShedDirective, WORKING_SET_TRIM_EVERY, gib, lock,
 };
 
 impl Governor {

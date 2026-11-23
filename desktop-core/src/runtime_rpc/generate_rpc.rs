@@ -12,19 +12,12 @@ fn check_generation(command: &proto::GenerateRequest) -> Result<api::SamplingOpt
         || command.max_output_tokens == 0
         || command.max_output_tokens > api::MAX_OUTPUT_TOKENS
     {
-        return Err(refusal(
-            tonic::Code::InvalidArgument,
-            "unsupported_generation_request",
-        ));
+        return Err(refusal(tonic::Code::InvalidArgument, "unsupported_generation_request"));
     }
     // Sampling is served by the backend (Original sampler chain); the Original's documented
     // ranges are enforced here too, so an out-of-contract request never reaches a worker.
-    crate::runtime_sampling::to_backend(command).map_err(|()| {
-        refusal(
-            tonic::Code::InvalidArgument,
-            "unsupported_generation_request",
-        )
-    })
+    crate::runtime_sampling::to_backend(command)
+        .map_err(|()| refusal(tonic::Code::InvalidArgument, "unsupported_generation_request"))
 }
 
 /// No generation can start: one is in flight, a lifecycle operation runs, the server stops or the sequence ends.
@@ -33,10 +26,7 @@ fn generation_full(state: &State) -> bool {
 }
 
 /// The backend request for `command`; the prompt moves out of the command.
-fn backend_request(
-    command: &mut proto::GenerateRequest,
-    sampling: api::SamplingOptions,
-) -> api::GenerationRequest {
+fn backend_request(command: &mut proto::GenerateRequest, sampling: api::SamplingOptions) -> api::GenerationRequest {
     api::GenerationRequest {
         request_id: command.request_id.clone(),
         prompt: std::mem::take(&mut command.prompt),
@@ -47,10 +37,7 @@ fn backend_request(
 }
 
 /// Whether the request may take the generation slot; returns the model it would run on.
-fn admit_generation(
-    state: &State,
-    command: &proto::GenerateRequest,
-) -> Result<api::LoadedModel, Status> {
+fn admit_generation(state: &State, command: &proto::GenerateRequest) -> Result<api::LoadedModel, Status> {
     fence(state, &command.expected_epoch)?;
     if state.requests.contains(&command.request_id) {
         // An old ID may have accepted/visible effects. Its rejection
@@ -59,10 +46,7 @@ fn admit_generation(
         return Err(Status::already_exists("generation_not_replayed"));
     }
     if generation_full(state) {
-        return Err(refusal(
-            tonic::Code::ResourceExhausted,
-            "generation_capacity",
-        ));
+        return Err(refusal(tonic::Code::ResourceExhausted, "generation_capacity"));
     }
     let loaded = loaded_with_handle(state, &command.handle)?;
     if !state.capabilities.supports(&loaded.descriptor) {
@@ -82,27 +66,14 @@ impl RuntimeServer {
         let sampling = check_generation(&command)?;
         let loaded = self.reserve_generation(&command)?;
         let backend_request = backend_request(&mut command, sampling);
-        let mut acceptance_guard = AcceptanceGuard {
-            inner: self.inner.clone(),
-            id: command.request_id.clone(),
-            armed: true,
-        };
-        let stream = self
-            .start_backend(loaded, backend_request, &mut acceptance_guard)
-            .await?;
-        Ok(self.stream_response(
-            command.request_id,
-            command.expected_epoch,
-            stream,
-            &mut acceptance_guard,
-        ))
+        let mut acceptance_guard =
+            AcceptanceGuard { inner: self.inner.clone(), id: command.request_id.clone(), armed: true };
+        let stream = self.start_backend(loaded, backend_request, &mut acceptance_guard).await?;
+        Ok(self.stream_response(command.request_id, command.expected_epoch, stream, &mut acceptance_guard))
     }
 
     /// Takes the generation slot for the request and returns the model it runs on.
-    fn reserve_generation(
-        &self,
-        command: &proto::GenerateRequest,
-    ) -> Result<api::LoadedModel, Status> {
+    fn reserve_generation(&self, command: &proto::GenerateRequest) -> Result<api::LoadedModel, Status> {
         let mut state = lock(&self.inner.state)?;
         let loaded = admit_generation(&state, command)?;
         state.requests.insert(&command.request_id);
@@ -121,9 +92,7 @@ impl RuntimeServer {
         let inner = self.inner.clone();
         let id = backend_request.request_id.clone();
         let started = tokio::task::spawn_blocking(move || {
-            lock(&inner.backend)?
-                .start_generation(&loaded, backend_request)
-                .map_err(|e| backend_status(&e))
+            lock(&inner.backend)?.start_generation(&loaded, backend_request).map_err(|e| backend_status(&e))
         })
         .await;
         match started {
@@ -178,10 +147,7 @@ impl RuntimeServer {
             terminal: false,
         };
         let mut response = Response::new(Box::pin(guarded) as WireStream<proto::GenerationFrame>);
-        response.metadata_mut().insert(
-            "x-leleka-accepted",
-            "true".parse().expect("literal metadata"),
-        );
+        response.metadata_mut().insert("x-leleka-accepted", "true".parse().expect("literal metadata"));
         response
     }
 }

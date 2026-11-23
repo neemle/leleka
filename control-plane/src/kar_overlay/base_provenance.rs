@@ -26,18 +26,12 @@ pub(super) fn candidate_source<'a>(
     locations: &HashMap<String, Location>,
     name: &str,
 ) -> Result<CandidateSource<'a>, String> {
-    if let Some(parent) = base
-        .partitioned_tensors
-        .iter()
-        .find(|parent| parent.parts.iter().any(|part| part.name == name))
+    if let Some(parent) =
+        base.partitioned_tensors.iter().find(|parent| parent.parts.iter().any(|part| part.name == name))
     {
         return partition_source(base, parent, locations, name);
     }
-    if base
-        .partitioned_tensors
-        .iter()
-        .any(|parent| parent.parent_name == name)
-    {
+    if base.partitioned_tensors.iter().any(|parent| parent.parent_name == name) {
         return Err(format!("{name}: partition parent is not a KAR record"));
     }
     whole_source(base, locations, name)
@@ -48,14 +42,9 @@ fn whole_source<'a>(
     locations: &HashMap<String, Location>,
     name: &str,
 ) -> Result<CandidateSource<'a>, String> {
-    let original = base
-        .tensors
-        .iter()
-        .find(|tensor| tensor.name == name)
-        .ok_or("candidate absent from base provenance")?;
-    let location = locations
-        .get(name)
-        .ok_or("candidate absent from GGUF source")?;
+    let original =
+        base.tensors.iter().find(|tensor| tensor.name == name).ok_or("candidate absent from base provenance")?;
+    let location = locations.get(name).ok_or("candidate absent from GGUF source")?;
     if location.kind != original.source_kind {
         return Err(format!("{name}: source kind differs from base"));
     }
@@ -113,43 +102,22 @@ impl<'a, 'l> PartitionView<'a, 'l> {
             .iter()
             .find(|tensor| tensor.name == parent.parent_name)
             .ok_or("partition parent absent from base provenance")?;
-        let location = locations
-            .get(&parent.parent_name)
-            .ok_or("partition parent absent from GGUF source")?;
+        let location = locations.get(&parent.parent_name).ok_or("partition parent absent from GGUF source")?;
         let (block_elements, block_bytes) =
             gguf::block_geometry(parent.source_kind).ok_or("unsupported partition source kind")?;
-        Ok(Self {
-            parent,
-            part,
-            original,
-            location,
-            block_elements,
-            block_bytes,
-        })
+        Ok(Self { parent, part, original, location, block_elements, block_bytes })
     }
 
     fn extent(&self) -> Result<PartitionExtent, String> {
         let part = self.part;
-        let elements = part
-            .dimensions
-            .iter()
-            .try_fold(1u64, |n, dim| n.checked_mul(*dim))
-            .ok_or("partition shape overflow")?;
-        let raw_end = part
-            .source_byte_offset
-            .checked_add(part.source_bytes)
-            .ok_or("partition source offset overflow")?;
-        let derived_end = part
-            .derived_offset
-            .checked_add(part.derived_bytes)
-            .ok_or("partition derived offset overflow")?;
+        let elements =
+            part.dimensions.iter().try_fold(1u64, |n, dim| n.checked_mul(*dim)).ok_or("partition shape overflow")?;
+        let raw_end =
+            part.source_byte_offset.checked_add(part.source_bytes).ok_or("partition source offset overflow")?;
+        let derived_end =
+            part.derived_offset.checked_add(part.derived_bytes).ok_or("partition derived offset overflow")?;
         let expected_offset = self.expected_offset()?;
-        Ok(PartitionExtent {
-            elements,
-            raw_end,
-            derived_end,
-            expected_offset,
-        })
+        Ok(PartitionExtent { elements, raw_end, derived_end, expected_offset })
     }
 
     fn expected_offset(&self) -> Result<u64, String> {

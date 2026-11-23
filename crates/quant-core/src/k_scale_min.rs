@@ -20,19 +20,8 @@ mod tests {
 
     #[test]
     fn independent_packed_bytes_cover_both_scale_minimum_branches() {
-        let packed = [
-            0x41, 0x82, 0xc3, 0x04, 0x45, 0x86, 0xc7, 0x08, 0x21, 0x43, 0x65, 0x87,
-        ];
-        let expected = [
-            (1, 5),
-            (2, 6),
-            (3, 7),
-            (4, 8),
-            (17, 18),
-            (35, 36),
-            (53, 54),
-            (7, 8),
-        ];
+        let packed = [0x41, 0x82, 0xc3, 0x04, 0x45, 0x86, 0xc7, 0x08, 0x21, 0x43, 0x65, 0x87];
+        let expected = [(1, 5), (2, 6), (3, 7), (4, 8), (17, 18), (35, 36), (53, 54), (7, 8)];
         for (subblock, pair) in expected.into_iter().enumerate() {
             assert_eq!(scale_min(&packed, subblock), pair);
         }

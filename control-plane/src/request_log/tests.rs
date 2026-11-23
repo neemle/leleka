@@ -5,24 +5,15 @@
 use super::*;
 use leleka_obs::{Format, Level, Settings};
 
-const JSON: Settings = Settings {
-    min_level: Level::Info,
-    format: Format::Json,
-    debug: false,
-    legacy: false,
-};
+const JSON: Settings = Settings { min_level: Level::Info, format: Format::Json, debug: false, legacy: false };
 
 fn done(line: &str) -> Done {
-    let crate::wire::Event::Done(done) = crate::wire::parse_line(line).unwrap().unwrap() else {
-        panic!()
-    };
+    let crate::wire::Event::Done(done) = crate::wire::parse_line(line).unwrap().unwrap() else { panic!() };
     done
 }
 
 fn record_of(ctx: &ReqCtx) -> Record {
-    let record = ctx
-        .with(|s| Record::from_state(s, ctx.clock.now()))
-        .unwrap();
+    let record = ctx.with(|s| Record::from_state(s, ctx.clock.now())).unwrap();
     ctx.with(|s| s.emitted = true); // do not publish from the test
     record
 }
@@ -30,12 +21,7 @@ fn record_of(ctx: &ReqCtx) -> Record {
 fn line(record: &Record) -> String {
     leleka_obs::format_line(
         &JSON,
-        leleka_obs::EventHead {
-            ts_ms: 1_793_613_072_345,
-            level: Level::Info,
-            comp: "api",
-            ev: "request",
-        },
+        leleka_obs::EventHead { ts_ms: 1_793_613_072_345, level: Level::Info, comp: "api", ev: "request" },
         &record.fields(),
         0,
     )
@@ -54,12 +40,7 @@ fn ctx() -> ReqCtx {
 #[test]
 fn the_record_stamps_come_from_the_injected_clock() {
     let clock = crate::ports::fakes::ManualClock::new(1_700_000_000);
-    let identity = ReqIdentity {
-        id: "rid".into(),
-        endpoint: 0,
-        sid: None,
-        model: None,
-    };
+    let identity = ReqIdentity { id: "rid".into(), endpoint: 0, sid: None, model: None };
     let c = ReqCtx::new(identity, None, clock.clone());
     clock.advance(std::time::Duration::from_millis(40));
     c.engine_start();
@@ -79,10 +60,7 @@ fn a_completed_request_has_the_figures_an_analysis_needs() {
     c.done(&done("DONE 400 182341 900.0 5600.0 stop 0 0 181900"), false);
     let r = record_of(&c);
     assert_eq!(r.outcome, "stop");
-    assert_eq!(
-        (r.prompt_tokens, r.output_tokens),
-        (Some(182341), Some(400))
-    );
+    assert_eq!((r.prompt_tokens, r.output_tokens), (Some(182341), Some(400)));
     assert!(r.ttft_ms.unwrap() >= 15 && r.queue_ms.unwrap() < r.ttft_ms.unwrap());
     assert!(r.prefill_tps.is_some() && r.decode_tps.is_some());
     let text = line(&r);
@@ -148,11 +126,7 @@ fn the_line_is_one_json_object_under_a_kilobyte_even_when_every_field_is_present
     // the volume estimate quoted in the report: bytes per request, worst case and typical (cargo test -- --nocapture)
     let _ = std::io::Write::write_fmt(
         &mut std::io::stderr(),
-        format_args!(
-            "RECORD-BYTES worst={} typical={}\nRECORD-SAMPLE {typical}\n",
-            text.len(),
-            typical.len()
-        ),
+        format_args!("RECORD-BYTES worst={} typical={}\nRECORD-SAMPLE {typical}\n", text.len(), typical.len()),
     );
 }
 
@@ -166,10 +140,7 @@ fn neither_prompt_text_nor_credentials_can_reach_the_line() {
     let r = record_of(&c);
     let text = line(&r);
     assert_eq!(r.error_class, "other");
-    assert!(
-        !text.contains("sk-test") && !text.contains("password") && !text.contains("prompt text"),
-        "{text}"
-    );
+    assert!(!text.contains("sk-test") && !text.contains("password") && !text.contains("prompt text"), "{text}");
     assert!(text.contains("\"err_msg\":\"91 bytes\""), "{text}");
     // our own wording is kept
     let c = ctx();
@@ -193,10 +164,7 @@ fn rejections_abandonment_and_failures_are_told_apart() {
     c.error("engine stream ended without a terminal event");
     c.engine_restarted();
     let r = record_of(&c);
-    assert_eq!(
-        (r.outcome, r.error_class, r.restart),
-        ("error", "stream_ended", true)
-    );
+    assert_eq!((r.outcome, r.error_class, r.restart), ("error", "stream_ended", true));
     let c = ctx();
     c.engine_start();
     c.done(&done("DONE 3 10 1.0 4.0 stop"), true);
@@ -215,15 +183,9 @@ fn the_record_is_published_once() {
 fn the_session_header_is_hashed_not_copied() {
     let mut headers = HeaderMap::new();
     assert_eq!(session_tag(&headers), None);
-    headers.insert(
-        "session_id",
-        HeaderValue::from_static("user-4417-conversation"),
-    );
+    headers.insert("session_id", HeaderValue::from_static("user-4417-conversation"));
     let tag = session_tag(&headers).unwrap();
-    assert!(
-        tag.starts_with("s-") && tag.len() == 12 && !tag.contains("4417"),
-        "{tag}"
-    );
+    assert!(tag.starts_with("s-") && tag.len() == 12 && !tag.contains("4417"), "{tag}");
     assert_eq!(session_tag(&headers).unwrap(), tag);
 }
 
@@ -231,10 +193,7 @@ fn counted(endpoint: &str, outcome: &str) -> u64 {
     let mut text = String::new();
     render_prometheus(&mut text);
     let prefix = format!("leleka_requests_total{{endpoint=\"{endpoint}\",outcome=\"{outcome}\"}} ");
-    text.lines()
-        .find_map(|l| l.strip_prefix(prefix.as_str()))
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0)
+    text.lines().find_map(|l| l.strip_prefix(prefix.as_str())).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
 /// A router whose handler asserts it sees the request's record and answers 503, behind the `observe` middleware.
@@ -249,28 +208,19 @@ fn rejecting_router() -> axum::Router {
             "/v1/chat/completions",
             axum::routing::post(|| async {
                 let handle = ObsHandle::current();
-                assert!(
-                    handle.0.is_some(),
-                    "the handler must see the request's record"
-                );
+                assert!(handle.0.is_some(), "the handler must see the request's record");
                 handle.set_stream(false);
                 (axum::http::StatusCode::SERVICE_UNAVAILABLE, "busy")
             }),
         )
-        .layer(axum::middleware::from_fn_with_state(
-            observe,
-            super::observe,
-        ))
+        .layer(axum::middleware::from_fn_with_state(observe, super::observe))
 }
 
 /// Serves `rejecting_router` on a free port; returns its URL and the server task.
 async fn serve_rejecting_handler() -> (String, tokio::task::JoinHandle<std::io::Result<()>>) {
     let app = rejecting_router();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!(
-        "http://{}/v1/chat/completions",
-        listener.local_addr().unwrap()
-    );
+    let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, app).await });
     (url, server)
 }
@@ -293,25 +243,13 @@ async fn counted_after(before: u64) -> u64 {
 async fn the_middleware_names_the_request_hands_it_to_the_handler_and_records_a_rejection() {
     let (url, server) = serve_rejecting_handler().await;
     let before = counted("chat", "rejected");
-    let response = reqwest::Client::new()
-        .post(url)
-        .header("session_id", "conv-4417")
-        .body("{}")
-        .send()
-        .await
-        .unwrap();
+    let response = reqwest::Client::new().post(url).header("session_id", "conv-4417").body("{}").send().await.unwrap();
     assert_eq!(response.status(), 503);
-    let id = response.headers()[REQUEST_ID_HEADER]
-        .to_str()
-        .unwrap()
-        .to_owned();
+    let id = response.headers()[REQUEST_ID_HEADER].to_str().unwrap().to_owned();
     assert!(uuid::Uuid::parse_str(&id).is_ok(), "{id}");
     assert!(!id.contains("4417"));
     let after = counted_after(before).await;
-    assert!(
-        after > before,
-        "the rejection must be counted: {before} -> {after}"
-    );
+    assert!(after > before, "the rejection must be counted: {before} -> {after}");
     server.abort();
 }
 
@@ -324,21 +262,10 @@ fn the_prometheus_text_has_fixed_labels_and_valid_lines() {
     record_of(&c).publish();
     let mut text = String::new();
     render_prometheus(&mut text);
-    assert!(
-        text.contains("leleka_requests_total{endpoint=\"responses\",outcome=\"length\"}"),
-        "{text}"
-    );
+    assert!(text.contains("leleka_requests_total{endpoint=\"responses\",outcome=\"length\"}"), "{text}");
     assert!(text.contains("# TYPE leleka_request_ttft_seconds histogram"));
     for line in text.lines() {
-        assert!(
-            line.starts_with("# HELP ")
-                || line.starts_with("# TYPE ")
-                || line.starts_with("leleka_"),
-            "{line}"
-        );
-        assert!(
-            !line.contains("0b1c2d3e"),
-            "no request id in a metric: {line}"
-        );
+        assert!(line.starts_with("# HELP ") || line.starts_with("# TYPE ") || line.starts_with("leleka_"), "{line}");
+        assert!(!line.contains("0b1c2d3e"), "no request id in a metric: {line}");
     }
 }

@@ -4,6 +4,7 @@
 //! inspector, and every kernel-model window is compared bit-for-bit with the
 //! file-backed CPU oracle `kar::decode_tensor_range` (payload CRCs verified).
 //! This is a CPU-only check of the addressing specification; no CUDA is used.
+use leleka_control_plane::{kar, kar_writer};
 use leleka_model_format::kar::{KarInspection, KarNestedRecord};
 use leleka_model_format::kar_kernel_model::{
     MAX_LEVEL, MIN_LEVEL, MultiplyDims, expert_rows, f16_to_f32, kernel_decode, kernel_multiply, plan_rows,
@@ -11,7 +12,6 @@ use leleka_model_format::kar_kernel_model::{
 };
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
-use leleka_control_plane::{kar, kar_writer};
 
 struct Rng(u64);
 impl Rng {
@@ -54,9 +54,7 @@ fn encode(rng: &mut Rng, t: &Synthetic) -> Encoded {
     let group = u64::from(t.group);
     let padded = n.div_ceil(group) * group;
     let scales = (0..padded / group).map(|_| rng.finite_f16()).collect();
-    let books = (1..=t.planes)
-        .map(|level| (0..1u32 << level).map(|_| rng.finite_f16()).collect())
-        .collect();
+    let books = (1..=t.planes).map(|level| (0..1u32 << level).map(|_| rng.finite_f16()).collect()).collect();
     let planes = (0..t.planes)
         .map(|_| {
             (0..padded / 32)
@@ -73,18 +71,11 @@ fn encode(rng: &mut Rng, t: &Synthetic) -> Encoded {
                 .collect()
         })
         .collect();
-    Encoded {
-        scales,
-        books,
-        planes,
-    }
+    Encoded { scales, books, planes }
 }
 
 fn temp_path(tag: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "leleka-kar-kernel-model-{tag}-{}.kar",
-        std::process::id()
-    ))
+    std::env::temp_dir().join(format!("leleka-kar-kernel-model-{tag}-{}.kar", std::process::id()))
 }
 
 #[test]
@@ -92,10 +83,7 @@ fn f16_widening_matches_quant_core_for_every_bit_pattern() {
     for bits in 0..=u16::MAX {
         let ours = f16_to_f32(bits);
         let theirs = leleka_quant_core::f16_bits_to_f32(bits);
-        assert!(
-            ours.to_bits() == theirs.to_bits() || (ours.is_nan() && theirs.is_nan()),
-            "{bits:#06x}"
-        );
+        assert!(ours.to_bits() == theirs.to_bits() || (ours.is_nan() && theirs.is_nan()), "{bits:#06x}");
     }
 }
 
@@ -117,14 +105,7 @@ fn synthetic_tensors() -> [Synthetic; 3] {
             planes_min: 3,
             planes_max: 4,
         },
-        Synthetic {
-            name: "blk.2.attn.weight",
-            dims: vec![130],
-            group: 96,
-            planes: 3,
-            planes_min: 2,
-            planes_max: 3,
-        },
+        Synthetic { name: "blk.2.attn.weight", dims: vec![130], group: 96, planes: 3, planes_min: 2, planes_max: 3 },
     ]
 }
 
@@ -164,11 +145,7 @@ fn raw_norm_tensor(raw_norm: &[u8]) -> kar_writer::Tensor<'_> {
 }
 
 fn source_identity(synthetic: &[Synthetic]) -> kar_writer::SourceIdentity<'static> {
-    let total: u64 = synthetic
-        .iter()
-        .map(|t| t.dims.iter().product::<u64>())
-        .sum::<u64>()
-        + 64;
+    let total: u64 = synthetic.iter().map(|t| t.dims.iter().product::<u64>()).sum::<u64>() + 64;
     kar_writer::SourceIdentity {
         name: "kernel-model-synthetic",
         architecture: "synthetic",
@@ -181,17 +158,9 @@ fn source_identity(synthetic: &[Synthetic]) -> kar_writer::SourceIdentity<'stati
 
 /// Writes the synthetic archive (three NESTED tensors and one RAW norm) to `path`.
 fn write_synthetic_archive(path: &PathBuf, synthetic: &[Synthetic], encoded: &[Encoded]) {
-    let raw_norm: Vec<u8> = (0..64u32)
-        .flat_map(|i| (i as f32 * 0.25 - 4.0).to_le_bytes())
-        .collect();
-    let plane_refs: Vec<Vec<&[u32]>> = encoded
-        .iter()
-        .map(|e| e.planes.iter().map(Vec::as_slice).collect())
-        .collect();
-    let book_refs: Vec<Vec<&[u16]>> = encoded
-        .iter()
-        .map(|e| e.books.iter().map(Vec::as_slice).collect())
-        .collect();
+    let raw_norm: Vec<u8> = (0..64u32).flat_map(|i| (i as f32 * 0.25 - 4.0).to_le_bytes()).collect();
+    let plane_refs: Vec<Vec<&[u32]>> = encoded.iter().map(|e| e.planes.iter().map(Vec::as_slice).collect()).collect();
+    let book_refs: Vec<Vec<&[u16]>> = encoded.iter().map(|e| e.books.iter().map(Vec::as_slice).collect()).collect();
     let mut tensors: Vec<kar_writer::Tensor<'_>> = Vec::new();
     for (i, t) in synthetic.iter().enumerate() {
         tensors.push(nested_tensor(t, &encoded[i], &book_refs[i], &plane_refs[i]));
@@ -220,8 +189,7 @@ fn check_window(
     let mut out = vec![0f32; count as usize];
     assert_eq!(kernel_decode(&plan.params, &packet, &mut out), 0);
     let name = record.name.as_str();
-    let oracle =
-        kar::decode_tensor_range(path, name, level, start as usize, count as usize).unwrap();
+    let oracle = kar::decode_tensor_range(path, name, level, start as usize, count as usize).unwrap();
     match context {
         Some(c) => assert_eq!(bits(&out), bits(&oracle), "{name} L{level} {c}"),
         None => assert_eq!(bits(&out), bits(&oracle)),
@@ -233,19 +201,11 @@ fn assert_record_describes(record: &KarNestedRecord, t: &Synthetic) {
     assert_eq!(record.dimensions, t.dims);
     assert_eq!(record.group, u32::from(t.group));
     assert_eq!(record.planes_stored, t.planes);
-    assert_eq!(
-        (record.planes_min, record.planes_max),
-        (t.planes_min, t.planes_max)
-    );
+    assert_eq!((record.planes_min, record.planes_max), (t.planes_min, t.planes_max));
 }
 
 /// Forty random windows, the whole tensor and its last element alone at `level`.
-fn check_level_windows(
-    rng: &mut Rng,
-    archive: (&PathBuf, &[u8]),
-    record: &KarNestedRecord,
-    level: u8,
-) -> usize {
+fn check_level_windows(rng: &mut Rng, archive: (&PathBuf, &[u8]), record: &KarNestedRecord, level: u8) -> usize {
     let n = record.n_elements;
     let mut windows = 0usize;
     for _ in 0..40 {
@@ -272,11 +232,7 @@ fn check_record_windows(
     let mut windows = 0usize;
     for level in MIN_LEVEL..=MAX_LEVEL {
         if !(record.planes_min..=record.planes_max).contains(&level) {
-            assert!(
-                plan_window(record, level, 0, 1).is_err(),
-                "{} L{level}",
-                t.name
-            );
+            assert!(plan_window(record, level, 0, 1).is_err(), "{} L{level}", t.name);
             continue;
         }
         windows += check_level_windows(rng, archive, record, level);
@@ -295,14 +251,8 @@ fn check_expert_rows(archive: (&PathBuf, &[u8]), experts: &KarNestedRecord) {
             let packet = stage_packet(&plan.window, image).unwrap();
             let mut weights = vec![0f32; 140];
             assert_eq!(kernel_decode(&plan.window.params, &packet, &mut weights), 0);
-            let oracle = kar::decode_tensor_range(
-                path,
-                experts.name.as_str(),
-                level,
-                (expert * 140) as usize,
-                140,
-            )
-            .unwrap();
+            let oracle =
+                kar::decode_tensor_range(path, experts.name.as_str(), level, (expert * 140) as usize, 140).unwrap();
             let mut got = vec![0f32; 7];
             let mut want = vec![0f32; 7];
             assert_eq!(kernel_multiply(&weights, &x, MultiplyDims::new(20, 7, 1), &mut got), 0);

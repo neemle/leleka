@@ -20,11 +20,7 @@ pub fn extract(gguf_path: &Path, output: &Path) -> Result<PathBuf> {
     fs::create_dir_all(output)?;
     let destination = output.join("tokenizer");
     if destination.exists() || destination.is_symlink() {
-        return Err(format!(
-            "tokenizer destination already exists: {}",
-            destination.display()
-        )
-        .into());
+        return Err(format!("tokenizer destination already exists: {}", destination.display()).into());
     }
     let stage = output.join(format!(".tokenizer-{}.tmp", std::process::id()));
     fs::create_dir(&stage)?;
@@ -56,22 +52,10 @@ fn write_assets(metadata: &gguf::TokenizerMetadata, stage: &Path) -> Result<()> 
         vocab.insert(token, id);
     }
     write_synced(&stage.join("vocab.json"), &serde_json::to_vec(&vocab)?)?;
-    write_synced(
-        &stage.join("merges.txt"),
-        metadata.merges.join("\n").as_bytes(),
-    )?;
-    write_synced(
-        &stage.join("token_type.json"),
-        &serde_json::to_vec(&metadata.token_types)?,
-    )?;
-    write_synced(
-        &stage.join("tokenizer.json"),
-        &serde_json::to_vec_pretty(&tokenizer_config(metadata))?,
-    )?;
-    write_synced(
-        &stage.join("chat_template.jinja"),
-        metadata.chat_template.as_bytes(),
-    )
+    write_synced(&stage.join("merges.txt"), metadata.merges.join("\n").as_bytes())?;
+    write_synced(&stage.join("token_type.json"), &serde_json::to_vec(&metadata.token_types)?)?;
+    write_synced(&stage.join("tokenizer.json"), &serde_json::to_vec_pretty(&tokenizer_config(metadata))?)?;
+    write_synced(&stage.join("chat_template.jinja"), metadata.chat_template.as_bytes())
 }
 
 fn tokenizer_config(metadata: &gguf::TokenizerMetadata) -> serde_json::Value {
@@ -135,11 +119,7 @@ mod tests {
         gguf.extend_from_slice(&7u64.to_le_bytes());
         string_field(&mut gguf, "tokenizer.ggml.model", "gpt2");
         string_field(&mut gguf, "tokenizer.ggml.pre", "qwen35");
-        string_array(
-            &mut gguf,
-            "tokenizer.ggml.tokens",
-            &["a", "b", "ab", "<|im_end|>"],
-        );
+        string_array(&mut gguf, "tokenizer.ggml.tokens", &["a", "b", "ab", "<|im_end|>"]);
         string_array(&mut gguf, "tokenizer.ggml.merges", &["a b"]);
         gguf_string(&mut gguf, "tokenizer.ggml.token_type");
         gguf.extend_from_slice(&9u32.to_le_bytes());
@@ -165,12 +145,10 @@ mod tests {
         let source = root.join("tiny.gguf");
         fs::write(&source, &gguf).unwrap();
         let dir = extract(&source, &root).unwrap();
-        let vocab: BTreeMap<String, u32> =
-            serde_json::from_slice(&fs::read(dir.join("vocab.json")).unwrap()).unwrap();
+        let vocab: BTreeMap<String, u32> = serde_json::from_slice(&fs::read(dir.join("vocab.json")).unwrap()).unwrap();
         assert_eq!(vocab["<|im_end|>"], 3);
         assert_eq!(fs::read_to_string(dir.join("merges.txt")).unwrap(), "a b");
-        let config: serde_json::Value =
-            serde_json::from_slice(&fs::read(dir.join("tokenizer.json")).unwrap()).unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("tokenizer.json")).unwrap()).unwrap();
         assert_eq!(config["special_ids"]["tokenizer.ggml.eos_token_id"], 3);
         assert_eq!(config["pre_pattern"], QWEN35_PATTERN);
         assert!(extract(&source, &root).is_err());

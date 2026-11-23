@@ -60,11 +60,7 @@ impl Config {
         let mut args = self.ssh.arguments()?;
         args.truncate(args.len() - 4); // remove -- host sh -s; no remote shell command
         args.extend(TUNNEL_OPTIONS.into_iter().map(str::to_owned));
-        args.extend([
-            format!("127.0.0.1:{}", self.remote_port),
-            "--".into(),
-            self.ssh.host.clone(),
-        ]);
+        args.extend([format!("127.0.0.1:{}", self.remote_port), "--".into(), self.ssh.host.clone()]);
         Ok(args)
     }
 }
@@ -110,15 +106,8 @@ pub struct Tunnel {
 impl Tunnel {
     pub async fn bind(config: &Config) -> Result<Self, String> {
         let args = config.arguments()?;
-        let listener = TcpListener::bind(config.listen)
-            .await
-            .map_err(|_| "SSH tunnel local port unavailable")?;
-        Ok(Self {
-            listener,
-            args,
-            limit: config.max_connections,
-            counters: Counters::default(),
-        })
+        let listener = TcpListener::bind(config.listen).await.map_err(|_| "SSH tunnel local port unavailable")?;
+        Ok(Self { listener, args, limit: config.max_connections, counters: Counters::default() })
     }
     pub fn address(&self) -> SocketAddr {
         self.listener.local_addr().expect("bound listener")
@@ -129,18 +118,10 @@ impl Tunnel {
     pub async fn serve(self, shutdown: impl Future<Output = ()> + Send) -> Result<(), String> {
         self.run("ssh", shutdown).await
     }
-    async fn run(
-        self,
-        program: &str,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), String> {
+    async fn run(self, program: &str, shutdown: impl Future<Output = ()> + Send) -> Result<(), String> {
         let mut tasks = JoinSet::new();
         let (cancel_tx, cancel) = watch::channel(false);
-        let mut gate = Gate {
-            permits: Arc::new(Semaphore::new(self.limit)),
-            cancel,
-            next_start: RuntimeClock.now(),
-        };
+        let mut gate = Gate { permits: Arc::new(Semaphore::new(self.limit)), cancel, next_start: RuntimeClock.now() };
         tokio::pin!(shutdown);
         loop {
             tokio::select! {
@@ -280,12 +261,7 @@ mod tests {
         let task = tokio::spawn(t.run(program, async {
             let _ = rx.await;
         }));
-        Running {
-            addr,
-            stats,
-            stop,
-            task,
-        }
+        Running { addr, stats, stop, task }
     }
     /// Sends 300 kB, half-closes, and expects the same bytes back.
     #[cfg(unix)]
@@ -302,11 +278,8 @@ mod tests {
             r.read_to_end(&mut out).await.unwrap();
             out
         };
-        let (_, out) = tokio::time::timeout(Duration::from_secs(4), async {
-            tokio::join!(writer, reader)
-        })
-        .await
-        .unwrap();
+        let (_, out) =
+            tokio::time::timeout(Duration::from_secs(4), async { tokio::join!(writer, reader) }).await.unwrap();
         assert_eq!(out, data);
     }
     // A direct subprocess exercises backpressure, binary data, half-close, lifetime,
@@ -323,11 +296,7 @@ mod tests {
         let mut b = [0];
         a.read_exact(&mut b).await.unwrap();
         t.stop.send(()).unwrap();
-        tokio::time::timeout(Duration::from_secs(2), t.task)
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), t.task).await.unwrap().unwrap().unwrap();
         assert_eq!(t.stats.snapshot().active, 0);
         assert_eq!(t.stats.snapshot().accepted, 3);
         assert_eq!(a.read(&mut b).await.unwrap(), 0);
@@ -344,13 +313,7 @@ mod tests {
         let mut b = [0];
         first.read_exact(&mut b).await.unwrap();
         let mut second = TcpStream::connect(t.addr).await.unwrap();
-        assert_eq!(
-            tokio::time::timeout(Duration::from_secs(1), second.read(&mut b))
-                .await
-                .unwrap()
-                .unwrap(),
-            0
-        );
+        assert_eq!(tokio::time::timeout(Duration::from_secs(1), second.read(&mut b)).await.unwrap().unwrap(), 0);
         assert_eq!(t.stats.snapshot().rejected, 1);
         t.stop.send(()).unwrap();
         t.task.await.unwrap().unwrap();

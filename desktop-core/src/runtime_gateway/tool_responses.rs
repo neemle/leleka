@@ -10,14 +10,7 @@ use super::{
 };
 
 /// What a buffered tool generation yields: the validated segments, the summed usage and the finish reason.
-pub(super) type ToolOutcome = Result<
-    (
-        Vec<crate::runtime_tools::ValidatedSegment>,
-        proto::Usage,
-        String,
-    ),
-    &'static str,
->;
+pub(super) type ToolOutcome = Result<(Vec<crate::runtime_tools::ValidatedSegment>, proto::Usage, String), &'static str>;
 
 pub(super) async fn buffered_tool_generation(
     mut stream: RuntimeGeneration,
@@ -26,9 +19,7 @@ pub(super) async fn buffered_tool_generation(
     loop {
         match next_tool_payload(&mut stream).await? {
             proto::generation_frame::Payload::Accepted(_) => {}
-            proto::generation_frame::Payload::Text(delta) => {
-                append_tool_text(&mut text, &delta.text)?
-            }
+            proto::generation_frame::Payload::Text(delta) => append_tool_text(&mut text, &delta.text)?,
             proto::generation_frame::Payload::Usage(_) => {}
             proto::generation_frame::Payload::Tool(_) => return Err("runtime_protocol_failed"),
             proto::generation_frame::Payload::Terminal(terminal) => {
@@ -38,9 +29,7 @@ pub(super) async fn buffered_tool_generation(
     }
 }
 
-async fn next_tool_payload(
-    stream: &mut RuntimeGeneration,
-) -> Result<proto::generation_frame::Payload, &'static str> {
+async fn next_tool_payload(stream: &mut RuntimeGeneration) -> Result<proto::generation_frame::Payload, &'static str> {
     let frame = tokio::time::timeout(Duration::from_secs(3600), stream.message())
         .await
         .map_err(|_| "runtime_interrupted")?
@@ -69,11 +58,7 @@ fn finish_tool_terminal(
     if !matches!(terminal.reason.as_str(), "stop" | "length") {
         return Err("runtime_protocol_failed");
     }
-    Ok((
-        text,
-        terminal.usage.ok_or("runtime_protocol_failed")?,
-        terminal.reason,
-    ))
+    Ok((text, terminal.usage.ok_or("runtime_protocol_failed")?, terminal.reason))
 }
 
 /// Adds one attempt's usage to the running total; any inconsistency or overflow is a protocol failure.
@@ -81,22 +66,11 @@ fn add_usage(total: &mut proto::Usage, usage: &proto::Usage) -> Result<(), &'sta
     if usage.reused_input_tokens > usage.input_tokens {
         return Err("runtime_protocol_failed");
     }
-    total.input_tokens = total
-        .input_tokens
-        .checked_add(usage.input_tokens)
-        .ok_or("runtime_protocol_failed")?;
-    total.output_tokens = total
-        .output_tokens
-        .checked_add(usage.output_tokens)
-        .ok_or("runtime_protocol_failed")?;
-    total.reused_input_tokens = total
-        .reused_input_tokens
-        .checked_add(usage.reused_input_tokens)
-        .ok_or("runtime_protocol_failed")?;
-    total
-        .input_tokens
-        .checked_add(total.output_tokens)
-        .ok_or("runtime_protocol_failed")?;
+    total.input_tokens = total.input_tokens.checked_add(usage.input_tokens).ok_or("runtime_protocol_failed")?;
+    total.output_tokens = total.output_tokens.checked_add(usage.output_tokens).ok_or("runtime_protocol_failed")?;
+    total.reused_input_tokens =
+        total.reused_input_tokens.checked_add(usage.reused_input_tokens).ok_or("runtime_protocol_failed")?;
+    total.input_tokens.checked_add(total.output_tokens).ok_or("runtime_protocol_failed")?;
     Ok(())
 }
 
@@ -106,11 +80,7 @@ pub(super) async fn validated_tool_generation(
     plan: crate::runtime_tools::ToolPlan,
     dispatch: ToolDispatch,
 ) -> ToolOutcome {
-    let ToolDispatch {
-        request: initial_request,
-        stream: initial_stream,
-        mode_identity_digest,
-    } = dispatch;
+    let ToolDispatch { request: initial_request, stream: initial_stream, mode_identity_digest } = dispatch;
     let mut stream = initial_stream;
     let mut actual_usage = proto::Usage::default();
     for attempt in 0..2 {
@@ -136,10 +106,7 @@ async fn retry_stream(
     mode_identity_digest: &str,
 ) -> Result<RuntimeGeneration, &'static str> {
     let (mut client, snapshot) = registry.observe(index).await.ok_or("runtime_interrupted")?;
-    let loaded = snapshot
-        .loaded
-        .filter(|_| snapshot.model_ready)
-        .ok_or("runtime_interrupted")?;
+    let loaded = snapshot.loaded.filter(|_| snapshot.model_ready).ok_or("runtime_interrupted")?;
     if snapshot.epoch != initial_request.expected_epoch
         || loaded.handle != initial_request.handle
         || loaded.mode_identity_digest != mode_identity_digest
@@ -148,9 +115,7 @@ async fn retry_stream(
     }
     let mut request = initial_request.clone();
     request.request_id = uuid::Uuid::new_v4().to_string();
-    accepted(&mut client, request)
-        .await
-        .map_err(|_| "runtime_interrupted")
+    accepted(&mut client, request).await.map_err(|_| "runtime_interrupted")
 }
 
 /// A tool request that the runtime accepted: the request as sent, its stream and the mode the model was loaded in.
@@ -176,11 +141,7 @@ async fn dispatch_tool_request(
     };
     crate::runtime_sampling::apply(&mut request, &plan.sampling);
     match accepted(&mut client, request.clone()).await {
-        Ok(stream) => Ok(ToolDispatch {
-            request,
-            stream,
-            mode_identity_digest: loaded.mode_identity_digest,
-        }),
+        Ok(stream) => Ok(ToolDispatch { request, stream, mode_identity_digest: loaded.mode_identity_digest }),
         Err(_) => Err(error(StatusCode::BAD_GATEWAY, "runtime_dispatch_failed")),
     }
 }
@@ -207,10 +168,7 @@ pub(super) async fn tool_responses(registry: Registry, index: usize, value: Valu
 }
 
 /// The events that close a tool response: the completed one, or the failure the publisher reports.
-fn tool_events(
-    publisher: &mut crate::runtime_tool_response::ToolResponse,
-    result: ToolOutcome,
-) -> Vec<Bytes> {
+fn tool_events(publisher: &mut crate::runtime_tool_response::ToolResponse, result: ToolOutcome) -> Vec<Bytes> {
     match result {
         Ok((segments, usage, reason)) => match publisher.complete(segments, &usage, &reason) {
             Ok((events, _)) => events,
@@ -220,10 +178,7 @@ fn tool_events(
     }
 }
 
-fn tool_event_stream<F>(
-    mut publisher: crate::runtime_tool_response::ToolResponse,
-    completion: F,
-) -> Response
+fn tool_event_stream<F>(mut publisher: crate::runtime_tool_response::ToolResponse, completion: F) -> Response
 where
     F: std::future::Future<Output = ToolOutcome> + Send + 'static,
 {
@@ -245,21 +200,16 @@ where
     event_stream_response(Body::from_stream(output))
 }
 
-async fn tool_json<F>(
-    mut publisher: crate::runtime_tool_response::ToolResponse,
-    completion: F,
-) -> Response
+async fn tool_json<F>(mut publisher: crate::runtime_tool_response::ToolResponse, completion: F) -> Response
 where
     F: std::future::Future<Output = ToolOutcome>,
 {
     match completion.await {
         Ok((segments, usage, reason)) => match publisher.complete(segments, &usage, &reason) {
             Ok((_, body)) => Json(body).into_response(),
-            Err(_) => (
-                StatusCode::BAD_GATEWAY,
-                Json(publisher.failed("runtime_tool_output_invalid").1),
-            )
-                .into_response(),
+            Err(_) => {
+                (StatusCode::BAD_GATEWAY, Json(publisher.failed("runtime_tool_output_invalid").1)).into_response()
+            }
         },
         Err(code) => (StatusCode::BAD_GATEWAY, Json(publisher.failed(code).1)).into_response(),
     }

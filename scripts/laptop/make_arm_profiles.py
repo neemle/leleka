@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the arm profiles of the laptop A/B (docs/laptop-profile.md "Update 2026-11-13") next to each other, for `leleka up --profile FILE`.
+"""Writes the arm profiles of the laptop A/B next to each other, for `leleka up --profile FILE`.
 
   make_arm_profiles.py OUT_DIR [BASE_PROFILE.json]     (default base: deploy/rust-runtime/profiles/rtx3080-16g.json)
 

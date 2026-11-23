@@ -94,7 +94,7 @@ fn print_header(
         accel.device_name()
     );
     println!(
-        "date: {}  (hardware/driver/power state are not controlled; see docs/npu-service.md)",
+        "date: {}  (hardware/driver/power state are not controlled; see spec node npu-service.md)",
         std::env::var("LELEKA_AB_DATE").unwrap_or_else(|_| "unrecorded".into())
     );
 }

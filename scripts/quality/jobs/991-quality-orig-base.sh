@@ -1,5 +1,5 @@
 set -uo pipefail
-# Quality gate (docs/quality-gate.md), job 1: the unmodified Original, teacher-forced reads of 17 token paths (the Original's
+# Quality gate, job 1: the unmodified Original, teacher-forced reads of 17 token paths (the Original's
 # own pass 0 and 1, the port's static and adaptive paths) through the verify windows, top-16 logprobs per row (STRATA_LOGPOS),
 # then six free 128-token requests. Arm R1 = the port's configuration (spec 4 + suffix 3, 2048 per-layer slots from the
 # placeholder profile, pcie 0.55, int8 KV, KAR PLE L2) with the tier STATIC (placement independent of copy timing); the last

@@ -157,7 +157,7 @@ impl Bridge {
         if found.is_empty() {
             return Err(format!(
                 "the Linux `leleka` was not found in {}; build it there (`cargo build --release -p leleka-deploy` and \
-                the other five programs, see docs/windows.md) and pass --wsl-bin PATH",
+                the other five programs, see spec node windows.md) and pass --wsl-bin PATH",
                 self.distro
             ));
         }

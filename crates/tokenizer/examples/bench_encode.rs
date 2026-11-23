@@ -20,10 +20,7 @@ fn main() -> ExitCode {
     let tokenizer = Tokenizer::from_assets(Path::new(&args[1])).expect("tokenizer assets");
     let corpus = fs::read_to_string(&args[2]).expect("prompts");
     let repeat: usize = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(200);
-    let text: String = (0..repeat)
-        .map(|_| corpus.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let text: String = (0..repeat).map(|_| corpus.as_str()).collect::<Vec<_>>().join("\n");
     for _ in 0..2 {
         let started = Instant::now();
         let ids = tokenizer.encode(&text, true).expect("encode");

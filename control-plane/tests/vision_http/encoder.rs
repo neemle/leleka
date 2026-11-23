@@ -8,8 +8,7 @@ const NO_ENCODER_MESSAGE: &str = concat!(
     "(run setup again and choose 'vision'), so it cannot read images"
 );
 
-const BAD_SOURCE_MESSAGE: &str =
-    "an image must be a data: URL, an http(s) URL or a local file path";
+const BAD_SOURCE_MESSAGE: &str = "an image must be a data: URL, an http(s) URL or a local file path";
 
 /// One user turn whose content is the single `content` part.
 fn user_turn(content: Value) -> Value {
@@ -57,21 +56,12 @@ async fn pictures_need_the_encoder_and_a_readable_image() {
 
     // an encoder that cannot read the picture
     let h = Harness::start("bad-image", Some("err")).await;
-    let (status, body) = h
-        .post("/v1/chat/completions", chat_with_image(&data_url(1)))
-        .await;
+    let (status, body) = h.post("/v1/chat/completions", chat_with_image(&data_url(1))).await;
     assert_eq!(status, 400, "{body}");
-    assert!(
-        body.to_string()
-            .contains("the image could not be read: cannot read the image"),
-        "{body}"
-    );
+    assert!(body.to_string().contains("the image could not be read: cannot read the image"), "{body}");
     // unsupported formats and unreadable sources
     for (url, want) in [
-        (
-            "data:image/webp;base64,UklGRg==",
-            "this image format is not supported",
-        ),
+        ("data:image/webp;base64,UklGRg==", "this image format is not supported"),
         ("no/such/file.png", BAD_SOURCE_MESSAGE),
         ("", BAD_SOURCE_MESSAGE),
     ] {
@@ -87,8 +77,7 @@ async fn pictures_need_the_encoder_and_a_readable_image() {
 fn count_request(n: usize) -> Value {
     let images: Vec<Value> = (0..n)
         .map(|i| {
-            let source =
-                json!({"type": "base64", "media_type": "image/png", "data": base64(&png(i as u8))});
+            let source = json!({"type": "base64", "media_type": "image/png", "data": base64(&png(i as u8))});
             json!({"type": "image", "source": source})
         })
         .collect();
@@ -102,14 +91,9 @@ async fn token_counters_do_not_start_the_encoder_and_count_one_pad_per_picture()
     assert_eq!(status, 200, "{one}");
     let (_, three) = h.post("/v1/messages/count_tokens", count_request(3)).await;
     // three pictures add two more `<|vision_start|><|image_pad|><|vision_end|>` triples: 6 tokens
-    assert_eq!(
-        three["input_tokens"].as_u64().unwrap() - one["input_tokens"].as_u64().unwrap(),
-        6
-    );
+    assert_eq!(three["input_tokens"].as_u64().unwrap() - one["input_tokens"].as_u64().unwrap(), 6);
     assert!(h.lines("enc.log").is_empty(), "counting never encodes");
-    let (status, body) = h
-        .post("/v1/responses/input_tokens", responses_with_image())
-        .await;
+    let (status, body) = h.post("/v1/responses/input_tokens", responses_with_image()).await;
     assert_eq!(status, 200, "{body}");
     assert!(h.lines("enc.log").is_empty());
     h.finish().await;
@@ -121,20 +105,14 @@ async fn unload_stops_the_encoder_and_the_next_request_starts_it_before_the_engi
     assert_eq!(h.get("/props").await["modalities"]["vision"], true);
     assert_eq!(h.get("/v1/status").await["vision"]["available"], true);
     assert_eq!(h.get("/api/health").await["images"], true);
-    assert_eq!(
-        h.get("/v1/models").await["data"][0]["architecture"]["input_modalities"],
-        json!(["text", "image"])
-    );
+    assert_eq!(h.get("/v1/models").await["data"][0]["architecture"]["input_modalities"], json!(["text", "image"]));
     let vision = h.vision.clone().unwrap();
     let body = chat_with_image(&data_url(1));
     assert_eq!(h.post("/v1/chat/completions", body.clone()).await.0, 200);
     assert!(vision.alive().await);
     let (status, answer) = h.post("/unload", json!({})).await;
     assert_eq!(status, 200, "{answer}");
-    assert!(
-        !vision.alive().await,
-        "unloading the model unloads the encoder"
-    );
+    assert!(!vision.alive().await, "unloading the model unloads the encoder");
     // the cached picture needs no encoder, but the request restarts both
     assert_eq!(h.post("/v1/chat/completions", body).await.0, 200);
     assert!(vision.alive().await);

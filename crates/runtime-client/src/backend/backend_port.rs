@@ -22,10 +22,7 @@ impl api::Backend for GrpcBackend {
     /// The runtime's prefix-cache summary as of the last `capabilities` probe (one health tick old at most); `None`
     /// when the runtime is unreachable, restarted since the attach, or has no such cache.
     fn prefix_cache_summary(&self) -> Option<String> {
-        self.prefix_summary
-            .lock()
-            .ok()
-            .and_then(|cell| cell.clone())
+        self.prefix_summary.lock().ok().and_then(|cell| cell.clone())
     }
 
     /// The runtime's memory-governor report as of the last `capabilities` probe; `None` when unreachable or it has
@@ -36,10 +33,7 @@ impl api::Backend for GrpcBackend {
 
     /// The runtime's telemetry document as of the last `capabilities` probe; `None` when unreachable or it has none.
     fn telemetry_report(&self) -> Option<String> {
-        self.telemetry_report
-            .lock()
-            .ok()
-            .and_then(|cell| cell.clone())
+        self.telemetry_report.lock().ok().and_then(|cell| cell.clone())
     }
 
     fn load(
@@ -66,10 +60,7 @@ impl api::Backend for GrpcBackend {
                 false,
             )
         })?;
-        self.attached = Some(Attached {
-            epoch: snapshot.epoch,
-            handle: loaded.handle.clone(),
-        });
+        self.attached = Some(Attached { epoch: snapshot.epoch, handle: loaded.handle.clone() });
         Ok(loaded)
     }
 
@@ -88,10 +79,8 @@ impl api::Backend for GrpcBackend {
         };
         convert::apply_generation_request(&mut wire, &request);
         let generation = self.dispatch(wire)?;
-        *self.active.lock().expect("active lock") = Some(ActiveRequest {
-            id: request.request_id,
-            epoch: attached.epoch,
-        });
+        *self.active.lock().expect("active lock") =
+            Some(ActiveRequest { id: request.request_id, epoch: attached.epoch });
         let (sink, stream) = api::GenerationSink::channel();
         let active = Arc::clone(&self.active);
         self.runtime.spawn(pump(generation, sink, active));
@@ -100,35 +89,20 @@ impl api::Backend for GrpcBackend {
     fn cancel(&mut self, request_id: &str) -> Result<(), api::BackendError> {
         let active = self.active.lock().expect("active lock").clone();
         let Some(active) = active.filter(|a| a.id == request_id) else {
-            return Err(error(
-                api::ErrorCode::InvalidRequest,
-                "generation is not active",
-                false,
-            ));
+            return Err(error(api::ErrorCode::InvalidRequest, "generation is not active", false));
         };
         let Some(client) = self.client.as_mut() else {
-            return Err(error(
-                api::ErrorCode::BackendUnavailable,
-                "not connected",
-                true,
-            ));
+            return Err(error(api::ErrorCode::BackendUnavailable, "not connected", true));
         };
         self.runtime
-            .block_on(client.cancel(proto::CancelRequest {
-                request_id: active.id,
-                expected_epoch: active.epoch,
-            }))
+            .block_on(client.cancel(proto::CancelRequest { request_id: active.id, expected_epoch: active.epoch }))
             .map(|_| ())
             .map_err(|status| from_status(&status))
     }
 
     fn reconfigure(&mut self, settings_json: &str) -> Result<String, api::BackendError> {
         let Some(attached) = self.attached.clone() else {
-            return Err(error(
-                api::ErrorCode::BackendUnavailable,
-                "no model is attached",
-                true,
-            ));
+            return Err(error(api::ErrorCode::BackendUnavailable, "no model is attached", true));
         };
         let reply = self.send_reconfigure(attached.epoch, settings_json)?;
         if reply.ok {

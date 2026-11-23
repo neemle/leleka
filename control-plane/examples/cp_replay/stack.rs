@@ -47,9 +47,7 @@ fn app_state(
         },
         model: ModelView {
             name: Some("fixture".into()),
-            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
-                tokenizer.clone(),
-            ))),
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(tokenizer.clone()))),
             ..Default::default()
         },
         ..Default::default()
@@ -101,10 +99,7 @@ fn spawn_worker(
         config,
         status,
         stop_rx,
-        WorkerInbox {
-            requests: requests_rx,
-            control: control_rx,
-        },
+        WorkerInbox { requests: requests_rx, control: control_rx },
     ));
     (stop, requests, control, worker)
 }
@@ -122,13 +117,7 @@ where
     let state = app_state(&status, requests, control, &tokenizer);
     let (addr, server) = serve(router(state)).await;
     await_ready(&status).await;
-    Stack {
-        addr,
-        marks,
-        stop,
-        worker,
-        server,
-    }
+    Stack { addr, marks, stop, worker, server }
 }
 
 impl Stack {

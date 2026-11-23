@@ -64,8 +64,7 @@ pub struct ModelView {
     pub vision: Option<SharedVisionEncoder>,
     /// The engine's prefix-cache summary for a pool router (`GET /v1/status`, `POST /v1/prefix_match`).
     pub prefix_cache: Arc<crate::prefix_view::PrefixView>,
-    /// The engine's memory-governor report: the pressure gate and the numbers behind `GET /v1/status` `memory`
-    /// (`docs/memory-safety.md`).
+    /// The engine's memory-governor report: the pressure gate and the numbers behind `GET /v1/status` `memory`.
     pub memory: Arc<crate::memory_view::MemoryView>,
 }
 
@@ -107,11 +106,7 @@ impl Default for EngineLink {
 
 impl Default for HttpPolicy {
     fn default() -> Self {
-        Self {
-            api_key: None,
-            cors: Arc::new(Default::default()),
-            trusted_origins: Arc::new(Vec::new()),
-        }
+        Self { api_key: None, cors: Arc::new(Default::default()), trusted_origins: Arc::new(Vec::new()) }
     }
 }
 
@@ -133,9 +128,7 @@ impl Default for Services {
     fn default() -> Self {
         let clock = SystemClock::shared();
         Self {
-            responses: responses::HistoryResponseStore::shared(
-                responses::ResponseHistory::default(),
-            ),
+            responses: responses::HistoryResponseStore::shared(responses::ResponseHistory::default()),
             monitor: Arc::new(Default::default()),
             mcp: None,
             settings: Arc::new(crate::settings::Settings::default()),

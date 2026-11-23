@@ -7,11 +7,7 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 
 fn fixture_router(model: String) -> axum::Router {
-    let health_model = if model == "wrong" {
-        "unexpected".to_string()
-    } else {
-        model.clone()
-    };
+    let health_model = if model == "wrong" { "unexpected".to_string() } else { model.clone() };
     axum::Router::new()
         .route(
             "/health",
@@ -25,11 +21,7 @@ fn fixture_router(model: String) -> axum::Router {
 }
 
 fn responses_route(slow: bool) -> axum::routing::MethodRouter {
-    if slow {
-        axum::routing::post(respond_slowly)
-    } else {
-        axum::routing::post(respond_at_once)
-    }
+    if slow { axum::routing::post(respond_slowly) } else { axum::routing::post(respond_at_once) }
 }
 
 async fn respond_slowly() -> impl axum::response::IntoResponse {
@@ -38,10 +30,7 @@ async fn respond_slowly() -> impl axum::response::IntoResponse {
 }
 
 async fn respond_at_once() -> impl axum::response::IntoResponse {
-    (
-        [(axum::http::header::CONTENT_TYPE, "application/json")],
-        OUTPUT,
-    )
+    ([(axum::http::header::CONTENT_TYPE, "application/json")], OUTPUT)
 }
 
 async fn exit_route() -> &'static str {
@@ -60,14 +49,8 @@ fn fixture() {
     };
     assert!(std::env::var("STRATA_NODE_TOKEN").is_err());
     let model = std::env::var("STRATA_WORKER_MODEL").unwrap();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(async move {
-            let router = fixture_router(model);
-            axum::serve(TcpListener::bind(endpoint).await.unwrap(), router)
-                .await
-                .unwrap();
-        });
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
+        let router = fixture_router(model);
+        axum::serve(TcpListener::bind(endpoint).await.unwrap(), router).await.unwrap();
+    });
 }

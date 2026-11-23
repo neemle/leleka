@@ -25,8 +25,8 @@ pub(super) fn captures() -> (PathBuf, Vec<PathBuf>) {
     assert!(!files.is_empty(), "no captured requests selected");
     (dir, files)
 }
-/// LELEKA_KAR_SPARSE_EXTENTS_SHA256=<64 hex>: the descriptor is a sparse memfd (`leleka seal-exec --sparse-ple`,
-/// docs/kar-sparse-memfd.md); it is verified against the pinned digest of its extents instead of the archive's
+/// LELEKA_KAR_SPARSE_EXTENTS_SHA256=<64 hex>: the descriptor is a sparse memfd (`leleka seal-exec --sparse-ple`);
+/// it is verified against the pinned digest of its extents instead of the archive's
 /// SHA-256. Unset: the full archive, as always.
 fn open_inherited(fd: u32) -> InheritedKarArchive {
     match env::var("LELEKA_KAR_SPARSE_EXTENTS_SHA256") {
@@ -64,7 +64,7 @@ pub(super) fn pinned() -> (ModelBinding, u32) {
         .expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let eos = *artifact.tokenizer().special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    // LELEKA_REPLAY_GGUF_PLE=1 (quality / speed study of `kar_source: none`, docs/experiments/kar-off-ab-5090.md):
+    // LELEKA_REPLAY_GGUF_PLE=1 (quality / speed study of `kar_source: none`):
     // no KAR archive at all, the per-layer n-gram (PLE) rows are read from the GGUF shard by the native reader (the
     // binding of the `qwen4exp-native-mtp-v1` load). Unset: the inherited KAR descriptor, as always.
     let gguf_ple = env::var("LELEKA_REPLAY_GGUF_PLE").is_ok_and(|v| v == "1");

@@ -35,24 +35,17 @@ fn gen_keys_equal_the_originals_python_output() {
             Err(error) => {
                 // The Original silently emits keys for out-of-contract values; this port refuses them.
                 // Only the deliberately out-of-range temperatures may be refused.
-                assert!(
-                    req.temperature.is_some_and(|t| t > 2.0),
-                    "unexpected refusal: {error}"
-                );
+                assert!(req.temperature.is_some_and(|t| t > 2.0), "unexpected refusal: {error}");
                 rejected += 1;
             }
         }
     }
-    assert_eq!(
-        rejected, 1,
-        "exactly the temperature=1e16 case is out of the request contract"
-    );
+    assert_eq!(rejected, 1, "exactly the temperature=1e16 case is out of the request contract");
 }
 
 /// The float a key contributes to the wire text, as the engine's `strtof` reads it.
 fn wire_float(keys: &str, name: &str) -> Option<f32> {
-    keys.split(' ')
-        .find_map(|tok| tok.strip_prefix(name)?.strip_prefix('=')?.parse::<f32>().ok())
+    keys.split(' ').find_map(|tok| tok.strip_prefix(name)?.strip_prefix('=')?.parse::<f32>().ok())
 }
 
 #[test]

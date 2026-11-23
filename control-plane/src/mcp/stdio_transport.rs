@@ -10,11 +10,7 @@ use super::{
 
 impl StdioTransport {
     pub(super) async fn spawn(name: &str, config: &Map<String, Value>) -> Result<Self, McpError> {
-        let command = config
-            .get("command")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let command = config.get("command").and_then(Value::as_str).unwrap_or_default().to_owned();
         let mut child = server_command(&command, config)
             .spawn()
             .map_err(|error| failed(format!("could not start {command:?}: {error}")))?;
@@ -73,10 +69,7 @@ impl StdioTransport {
     ) -> Result<oneshot::Receiver<Result<Value, McpError>>, McpError> {
         let (slot, received) = oneshot::channel();
         self.pending.lock().expect("mcp pending").insert(id, slot);
-        if let Err(error) = self
-            .send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
-            .await
-        {
+        if let Err(error) = self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await {
             self.pending.lock().expect("mcp pending").remove(&id);
             return Err(error);
         }
@@ -111,12 +104,8 @@ impl StdioTransport {
 
     /// Tell the server to stop working on request `id`; a failure to tell is ignored.
     async fn notify_cancelled(&self, id: u64, outcome: &McpError) {
-        let _ = self
-            .notify(
-                "notifications/cancelled",
-                Some(json!({"requestId": id, "reason": outcome.to_string()})),
-            )
-            .await;
+        let _ =
+            self.notify("notifications/cancelled", Some(json!({"requestId": id, "reason": outcome.to_string()}))).await;
     }
 
     pub(super) async fn notify(&self, method: &str, params: Option<Value>) -> Result<(), McpError> {
@@ -132,25 +121,12 @@ impl StdioTransport {
         self.stdin.lock().await.take();
         let child = self.child.lock().await.take();
         let Some(mut child) = child else { return };
-        if tokio::time::timeout(Duration::from_secs(2), child.wait())
-            .await
-            .is_err()
-        {
+        if tokio::time::timeout(Duration::from_secs(2), child.wait()).await.is_err() {
             if let Some(pid) = self.pid {
-                let _ = Command::new("kill")
-                    .args(["-TERM", &format!("-{pid}")])
-                    .stderr(Stdio::null())
-                    .status()
-                    .await;
-                if tokio::time::timeout(Duration::from_secs(2), child.wait())
-                    .await
-                    .is_err()
-                {
-                    let _ = Command::new("kill")
-                        .args(["-KILL", &format!("-{pid}")])
-                        .stderr(Stdio::null())
-                        .status()
-                        .await;
+                let _ = Command::new("kill").args(["-TERM", &format!("-{pid}")]).stderr(Stdio::null()).status().await;
+                if tokio::time::timeout(Duration::from_secs(2), child.wait()).await.is_err() {
+                    let _ =
+                        Command::new("kill").args(["-KILL", &format!("-{pid}")]).stderr(Stdio::null()).status().await;
                 }
             }
             let _ = child.start_kill();
@@ -170,11 +146,7 @@ fn server_command(command: &str, config: &Map<String, Value>) -> Command {
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     set_environment(&mut process, config);
-    if let Some(dir) = config
-        .get("cwd")
-        .and_then(Value::as_str)
-        .filter(|d| !d.is_empty())
-    {
+    if let Some(dir) = config.get("cwd").and_then(Value::as_str).filter(|d| !d.is_empty()) {
         process.current_dir(dir);
     }
     #[cfg(unix)]
@@ -196,12 +168,7 @@ fn string_args(config: &Map<String, Value>) -> impl Iterator<Item = String> + '_
 fn set_environment(process: &mut Command, config: &Map<String, Value>) {
     let env = config.get("env").and_then(Value::as_object);
     for (key, value) in env.into_iter().flatten() {
-        process.env(
-            key,
-            value
-                .as_str()
-                .map_or_else(|| value.to_string(), str::to_owned),
-        );
+        process.env(key, value.as_str().map_or_else(|| value.to_string(), str::to_owned));
     }
 }
 
@@ -292,13 +259,7 @@ impl StdoutReader {
             .map(|l| format!(": {}", l.chars().take(300).collect::<String>()))
             .unwrap_or_default();
         let error = failed(format!("the server stopped{tail}"));
-        let slots: Vec<Slot> = self
-            .pending
-            .lock()
-            .expect("mcp pending")
-            .drain()
-            .map(|(_, s)| s)
-            .collect();
+        let slots: Vec<Slot> = self.pending.lock().expect("mcp pending").drain().map(|(_, s)| s).collect();
         for slot in slots {
             let _ = slot.send(Err(error.clone()));
         }

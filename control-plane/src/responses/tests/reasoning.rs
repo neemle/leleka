@@ -13,13 +13,7 @@ fn read_events(
     finish: Finish,
     tools: Option<Vec<Value>>,
 ) -> Result<(Vec<OutputEvent>, Vec<OutputEvent>), OutputError> {
-    let plan = AtEndPlan {
-        reasoning: true,
-        preview: true,
-        tools,
-        recovery: false,
-        keep_raw: false,
-    };
+    let plan = AtEndPlan { reasoning: true, preview: true, tools, recovery: false, keep_raw: false };
     let mut decoder = tokenizer.at_end_decoder(plan);
     let mut previews = Vec::new();
     for id in ids {
@@ -29,11 +23,7 @@ fn read_events(
 }
 
 fn reasoned(text: &str, complete: bool, tokens: u64) -> OutputEvent {
-    OutputEvent::Reasoned {
-        text: text.into(),
-        complete,
-        tokens,
-    }
+    OutputEvent::Reasoned { text: text.into(), complete, tokens }
 }
 
 #[test]
@@ -62,10 +52,8 @@ fn reasoning_marker_and_unicode_split_at_every_byte() {
     fs::remove_dir_all(root).unwrap();
 }
 
-const LOOKUP_CALL: &str = concat!(
-    "<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n",
-    "</tool_call>"
-);
+const LOOKUP_CALL: &str =
+    concat!("<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n", "</tool_call>");
 
 fn lookup_tools() -> Vec<Value> {
     vec![json!({"name":"lookup","parameters":{"properties":{"city":{"type":"string"}}}})]
@@ -81,10 +69,7 @@ fn assert_no_call_stays_the_old_failure(tokenizer: &QwenCodec, tools: &[Value]) 
 
 fn assert_plan_then_declared_call_items(events: Vec<OutputEvent>) {
     let (items, _) = output_items(events, "resp_x_1");
-    assert!(matches!(
-        items[0],
-        OutputItem::Reasoning { complete: true, .. }
-    ));
+    assert!(matches!(items[0], OutputItem::Reasoning { complete: true, .. }));
     assert!(matches!(&items[1], OutputItem::FunctionCall { name, .. } if name == "lookup"));
 }
 
@@ -92,9 +77,7 @@ fn assert_plan_then_declared_call_items(events: Vec<OutputEvent>) {
 fn a_stop_without_think_close_that_ends_on_a_declared_call_is_reasoning_then_the_call() {
     let (tokenizer, root) = test_tokenizer();
     let tools = lookup_tools();
-    let ids = tokenizer
-        .encode(&format!("Plan: look it up.\n\n{LOOKUP_CALL}"), false)
-        .unwrap();
+    let ids = tokenizer.encode(&format!("Plan: look it up.\n\n{LOOKUP_CALL}"), false).unwrap();
     assert_no_call_stays_the_old_failure(tokenizer.as_ref(), &tools);
     let (_, events) = read_events(&tokenizer, &ids, Finish::Stop, Some(tools.clone())).unwrap();
     let OutputEvent::Reasoned { text, tokens, .. } = &events[0] else {
@@ -105,16 +88,8 @@ fn a_stop_without_think_close_that_ends_on_a_declared_call_is_reasoning_then_the
     assert!(matches!(&events[1], OutputEvent::Call { name, .. } if name == "lookup"));
     let undeclared = read_events(&tokenizer, &ids, Finish::Stop, None);
     assert!(undeclared.is_err());
-    let limited = read_events(&tokenizer, &ids, Finish::Length, Some(tools))
-        .unwrap()
-        .1;
-    assert!(matches!(
-        limited[0],
-        OutputEvent::Reasoned {
-            complete: false,
-            ..
-        }
-    ));
+    let limited = read_events(&tokenizer, &ids, Finish::Length, Some(tools)).unwrap().1;
+    assert!(matches!(limited[0], OutputEvent::Reasoned { complete: false, .. }));
     assert_plan_then_declared_call_items(events);
     fs::remove_dir_all(root).unwrap();
 }
@@ -123,11 +98,7 @@ fn a_stop_without_think_close_that_ends_on_a_declared_call_is_reasoning_then_the
 fn reasoning_effort_uses_pinned_template_and_validates_options() {
     let default = make_request(json!({}));
     assert_eq!(reasoning_effort(&default).unwrap(), Effort::XHigh);
-    assert!(
-        render_request_prompt(&default)
-            .unwrap()
-            .ends_with("<think>\n")
-    );
+    assert!(render_request_prompt(&default).unwrap().ends_with("<think>\n"));
     for effort in ["none", "low", "medium", "high", "xhigh"] {
         let r = make_request(json!({"reasoning":{"effort":effort,"summary":"auto"}}));
         assert!(r.validate().is_ok());
@@ -137,12 +108,7 @@ fn reasoning_effort_uses_pinned_template_and_validates_options() {
             assert!(prompt.contains("Keep your thinking brief"));
         }
     }
-    for value in [
-        json!({"effort":"invalid"}),
-        json!({"effort":7}),
-        json!({"summary":"detailed"}),
-        json!("low"),
-    ] {
+    for value in [json!({"effort":"invalid"}), json!({"effort":7}), json!({"summary":"detailed"}), json!("low")] {
         assert!(make_request(json!({"reasoning":value})).validate().is_err());
     }
 }

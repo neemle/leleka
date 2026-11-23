@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates the S1/S2 tables of docs/quality-gate.md section 13 from the run directories under /data/leleka-e2e/quality-245k/runs (offline, CPU only).
+# Regenerates the S1/S2 tables from the run directories under /data/leleka-e2e/quality-245k/runs (offline, CPU only).
 # usage: q245_report_s12.sh [OUT_DIR]   (default analysis/)
 set -uo pipefail
 Q=/data/leleka-e2e/quality-245k

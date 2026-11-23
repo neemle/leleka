@@ -5,9 +5,7 @@ use super::*;
 use std::path::Path;
 
 fn fixture_config(mode: &str, timeout_s: u64) -> WorkerConfig {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/mock_engine.sh")
-        .into_os_string();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mock_engine.sh").into_os_string();
     WorkerConfig {
         cuda_memory: None,
         executable: script,
@@ -32,11 +30,7 @@ async fn wait_for(status: &RwLock<WorkerStatus>, wanted: WorkerState) {
     .expect("worker state transition");
 }
 
-fn restart_fixture(
-    mode: &str,
-    label: &str,
-    max_restarts: u32,
-) -> (WorkerConfig, std::path::PathBuf) {
+fn restart_fixture(mode: &str, label: &str, max_restarts: u32) -> (WorkerConfig, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("strata-restart-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir(&root).unwrap();
@@ -46,23 +40,13 @@ fn restart_fixture(
     (config, root)
 }
 
-fn command(
-    token_ids: Vec<u32>,
-    max_new: u32,
-) -> (
-    GenerationCommand,
-    oneshot::Receiver<Result<Vec<Event>, String>>,
-) {
+fn command(token_ids: Vec<u32>, max_new: u32) -> (GenerationCommand, oneshot::Receiver<Result<Vec<Event>, String>>) {
     let (sender, receiver) = oneshot::channel();
     (
         GenerationCommand {
             queue: None,
             activity: None,
-            request: Generate {
-                token_ids,
-                max_new,
-                ..Default::default()
-            },
+            request: Generate { token_ids, max_new, ..Default::default() },
             result: GenerationResult::Buffered(sender),
         },
         receiver,
@@ -95,42 +79,21 @@ fn supervise(config: WorkerConfig) -> Supervised {
     let (stop, stop_rx) = watch::channel(false);
     let (requests, requests_rx) = mpsc::channel(4);
     let (control, control_rx) = mpsc::channel(4);
-    let task = tokio::spawn(run_supervised(
-        config,
-        status.clone(),
-        stop_rx,
-        requests_rx,
-        control_rx,
-    ));
-    Supervised {
-        status,
-        requests,
-        control,
-        stop,
-        task,
-    }
+    let task = tokio::spawn(run_supervised(config, status.clone(), stop_rx, requests_rx, control_rx));
+    Supervised { status, requests, control, stop, task }
 }
 
 impl Supervised {
     async fn unload(&self, idle_for: Option<Duration>) -> leleka_serving_policy::idle::Outcome {
         let (reply, answer) = oneshot::channel();
-        self.control
-            .send(Control::Unload { idle_for, reply })
-            .await
-            .unwrap();
-        timeout(Duration::from_secs(10), answer)
-            .await
-            .unwrap()
-            .unwrap()
+        self.control.send(Control::Unload { idle_for, reply }).await.unwrap();
+        timeout(Duration::from_secs(10), answer).await.unwrap().unwrap()
     }
 
     async fn load(&self) -> Result<(), LoadError> {
         let (reply, answer) = oneshot::channel();
         self.control.send(Control::Load { reply }).await.unwrap();
-        timeout(Duration::from_secs(10), answer)
-            .await
-            .unwrap()
-            .unwrap()
+        timeout(Duration::from_secs(10), answer).await.unwrap().unwrap()
     }
 
     async fn generate(&self, request: Generate) -> Result<Vec<Event>, String> {
@@ -144,37 +107,24 @@ impl Supervised {
             })
             .await
             .unwrap();
-        timeout(Duration::from_secs(10), received)
-            .await
-            .expect("generation answer")
-            .unwrap()
+        timeout(Duration::from_secs(10), received).await.expect("generation answer").unwrap()
     }
 
     async fn shutdown(self) {
         self.stop.send(true).unwrap();
-        timeout(Duration::from_secs(25), self.task)
-            .await
-            .unwrap()
-            .unwrap();
+        timeout(Duration::from_secs(25), self.task).await.unwrap().unwrap();
     }
 }
 
 fn lifecycle_request() -> Generate {
-    Generate {
-        token_ids: vec![1, 2],
-        max_new: 2,
-        ..Default::default()
-    }
+    Generate { token_ids: vec![1, 2], max_new: 2, ..Default::default() }
 }
 
 fn budget_request(max_new: u32) -> Generate {
     Generate {
         token_ids: vec![10, 20],
         max_new,
-        sampling: leleka_sampler_ref::RequestSampling {
-            temperature: Some(0.7),
-            ..Default::default()
-        },
+        sampling: leleka_sampler_ref::RequestSampling { temperature: Some(0.7), ..Default::default() },
         reasoning: Some(crate::wire::ReasoningPlan {
             budget: 3,
             wrap_up: vec![90, 91],
@@ -194,6 +144,6 @@ mod reasoning;
 mod restart;
 
 use harness::{
-    Rig, answer_within, assert_one_request_cancelled, assert_worker_is_ready, first_streamed_token,
-    generate_command, join_within, marker_config, start_rig, wait_for_file,
+    Rig, answer_within, assert_one_request_cancelled, assert_worker_is_ready, first_streamed_token, generate_command,
+    join_within, marker_config, start_rig, wait_for_file,
 };

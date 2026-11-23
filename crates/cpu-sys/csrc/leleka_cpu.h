@@ -18,7 +18,7 @@
  *
  * Derived in part from Colibri c/idot.h (commit
  * bf2442915d6e3dd4cdfd2eb9c2a3d2aa44a25850), Apache-2.0, copyright 2026
- * Vincenzo Fornaro; see NOTICE.colibri and docs/upstream-colibri.md. */
+ * Vincenzo Fornaro; see NOTICE.colibri and spec node upstream-colibri.md. */
 #ifndef LELEKA_CPU_H
 #define LELEKA_CPU_H
 

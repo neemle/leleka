@@ -23,22 +23,16 @@ impl Store {
         let directory = prepare_directory(directory)?;
         let lock = lock_directory(&directory)?;
         let store = Self {
-            directory_handle: File::open(&directory)
-                .map_err(|_| "cannot open history directory")?,
+            directory_handle: File::open(&directory).map_err(|_| "cannot open history directory")?,
             directory,
             _lock: lock,
             failed: AtomicBool::new(false),
         };
         store.clean_stage()?;
         // Persist creation of the private directory before acknowledging any data.
-        File::open(
-            store
-                .directory
-                .parent()
-                .ok_or("history directory has no parent")?,
-        )
-        .and_then(|f| f.sync_all())
-        .map_err(|_| "cannot flush history parent directory")?;
+        File::open(store.directory.parent().ok_or("history directory has no parent")?)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| "cannot flush history parent directory")?;
         Ok(store)
     }
 
@@ -70,18 +64,11 @@ impl Store {
             Ok(_) => (),
         }
         let file = open_private(&path)?;
-        if file
-            .metadata()
-            .map_err(|_| "cannot inspect history snapshot")?
-            .len()
-            > MAX_SNAPSHOT_BYTES
-        {
+        if file.metadata().map_err(|_| "cannot inspect history snapshot")?.len() > MAX_SNAPSHOT_BYTES {
             return Err("history snapshot exceeds size limit");
         }
         let mut bytes = Vec::new();
-        file.take(MAX_SNAPSHOT_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "cannot read history snapshot")?;
+        file.take(MAX_SNAPSHOT_BYTES + 1).read_to_end(&mut bytes).map_err(|_| "cannot read history snapshot")?;
         if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
             return Err("history snapshot exceeds size limit");
         }
@@ -123,12 +110,8 @@ impl Store {
     #[cfg(unix)]
     fn check_directory_identity(&self) -> Result<(), &'static str> {
         use std::os::unix::fs::MetadataExt;
-        let current =
-            fs::symlink_metadata(&self.directory).map_err(|_| "history directory disappeared")?;
-        let original = self
-            .directory_handle
-            .metadata()
-            .map_err(|_| "cannot inspect history directory")?;
+        let current = fs::symlink_metadata(&self.directory).map_err(|_| "history directory disappeared")?;
+        let original = self.directory_handle.metadata().map_err(|_| "cannot inspect history directory")?;
         if current.dev() != original.dev()
             || current.ino() != original.ino()
             || !current.is_dir()
@@ -141,13 +124,7 @@ impl Store {
     }
 
     /// Writes and syncs the staged snapshot, renames it over `path` and syncs the directory.
-    fn write_stage(
-        &self,
-        file: &mut File,
-        bytes: &[u8],
-        stage: &Path,
-        path: &Path,
-    ) -> Result<(), &'static str> {
+    fn write_stage(&self, file: &mut File, bytes: &[u8], stage: &Path, path: &Path) -> Result<(), &'static str> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -155,9 +132,7 @@ impl Store {
                 .map_err(|_| "cannot set private history snapshot permissions")?;
             private_file(file)?;
         }
-        file.write_all(bytes)
-            .and_then(|_| file.sync_all())
-            .map_err(|_| "cannot flush response history snapshot")?;
+        file.write_all(bytes).and_then(|_| file.sync_all()).map_err(|_| "cannot flush response history snapshot")?;
         fs::rename(stage, path).map_err(|_| "cannot publish response history snapshot")?;
         self.directory_handle
             .sync_all()
@@ -174,9 +149,7 @@ fn create_stage(stage: &Path) -> Result<File, &'static str> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    options
-        .open(stage)
-        .map_err(|_| "cannot stage response history snapshot")
+    options.open(stage).map_err(|_| "cannot stage response history snapshot")
 }
 
 /// Creates (if absent) and validates the private history directory; returns its canonical path.
@@ -193,8 +166,7 @@ fn prepare_directory(directory: &Path) -> Result<PathBuf, &'static str> {
             return Err("cannot create private response history directory; parent must exist");
         }
     }
-    let metadata =
-        fs::symlink_metadata(directory).map_err(|_| "cannot inspect history directory")?;
+    let metadata = fs::symlink_metadata(directory).map_err(|_| "cannot inspect history directory")?;
     if !metadata.is_dir()
         || metadata.file_type().is_symlink()
         || metadata.uid() != unsafe { libc::geteuid() }
@@ -202,9 +174,7 @@ fn prepare_directory(directory: &Path) -> Result<PathBuf, &'static str> {
     {
         return Err("history directory must be owned by this user with mode 0700, not a symlink");
     }
-    directory
-        .canonicalize()
-        .map_err(|_| "cannot resolve history directory")
+    directory.canonicalize().map_err(|_| "cannot resolve history directory")
 }
 
 #[cfg(unix)]
@@ -220,8 +190,7 @@ fn lock_directory(directory: &Path) -> Result<File, &'static str> {
         .open(directory.join("history.lock"))
         .map_err(|_| "cannot open history lock")?;
     private_file(&lock)?;
-    lock.try_lock()
-        .map_err(|_| "response history is already in use or cannot be locked")?;
+    lock.try_lock().map_err(|_| "response history is already in use or cannot be locked")?;
     Ok(lock)
 }
 
@@ -229,14 +198,9 @@ fn lock_directory(directory: &Path) -> Result<File, &'static str> {
 fn private_file(file: &File) -> Result<(), &'static str> {
     use std::os::unix::fs::MetadataExt;
     let meta = file.metadata().map_err(|_| "cannot inspect history file")?;
-    if !meta.is_file()
-        || meta.uid() != unsafe { libc::geteuid() }
-        || meta.mode() & 0o777 != 0o600
-        || meta.nlink() != 1
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o777 != 0o600 || meta.nlink() != 1
     {
-        return Err(
-            "history files must be private owned regular files with mode 0600 and one link",
-        );
+        return Err("history files must be private owned regular files with mode 0600 and one link");
     }
     Ok(())
 }
@@ -249,9 +213,7 @@ fn open_private(path: &Path) -> Result<File, &'static str> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let file = options
-        .open(path)
-        .map_err(|_| "cannot open private history file")?;
+    let file = options.open(path).map_err(|_| "cannot open private history file")?;
     #[cfg(unix)]
     private_file(&file)?;
     Ok(file)

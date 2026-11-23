@@ -1,14 +1,12 @@
 //! Codex-shaped requests: reasoning, tool choice, parallel calls and known prompt text.
 
-use crate::harness::{
-    Stack, assert_stream_invariants, body, scripted_text, sse_events, text_of, tool_markup,
-};
+use crate::harness::{Stack, assert_stream_invariants, body, scripted_text, sse_events, text_of, tool_markup};
 use crate::second_worker::{self, SecondWorker};
 use leleka_backend_api::Usage;
 use leleka_backend_api::scripted::Script;
+use leleka_control_plane::wire::Generate;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use leleka_control_plane::wire::Generate;
 
 #[rustfmt::skip]
 fn shell_tool() -> Value {
@@ -49,10 +47,8 @@ fn turn_one_request() -> Value {
 fn turn_two_request(turn_one: &Value, output: Vec<Value>, call: &Value) -> Value {
     let mut input = turn_one["input"].as_array().unwrap().clone();
     input.extend(output);
-    input.push(
-        json!({"type": "function_call_output", "call_id": call["call_id"],
-        "output": "Cargo.toml\nsrc"}),
-    );
+    input.push(json!({"type": "function_call_output", "call_id": call["call_id"],
+        "output": "Cargo.toml\nsrc"}));
     let mut turn_two = turn_one.clone();
     turn_two["input"] = Value::Array(input);
     turn_two["reasoning"] = json!({"effort": "medium", "summary": "auto"});
@@ -65,24 +61,14 @@ fn assert_turn_one_stream(text: &str) -> (Value, Value) {
     assert_stream_invariants(&events);
     assert_eq!(events.last().unwrap()["type"], "response.completed");
     let kinds: Vec<&str> = events.iter().map(|e| e["type"].as_str().unwrap()).collect();
-    assert!(
-        kinds.contains(&"response.reasoning_text.delta"),
-        "{kinds:?}"
-    );
-    assert!(
-        kinds.contains(&"response.function_call_arguments.done"),
-        "{kinds:?}"
-    );
+    assert!(kinds.contains(&"response.reasoning_text.delta"), "{kinds:?}");
+    assert!(kinds.contains(&"response.function_call_arguments.done"), "{kinds:?}");
     let response = events.last().unwrap()["response"].clone();
     assert_eq!(response["store"], json!(false));
     let output = response["output"].as_array().unwrap();
     let reasoning = output.iter().find(|i| i["type"] == "reasoning").unwrap();
     assert_eq!(reasoning["content"][0]["text"], "The user wants a listing.");
-    let call = output
-        .iter()
-        .find(|i| i["type"] == "function_call")
-        .unwrap()
-        .clone();
+    let call = output.iter().find(|i| i["type"] == "function_call").unwrap().clone();
     assert_eq!(call["name"], "shell");
     assert_eq!(
         serde_json::from_str::<Value>(call["arguments"].as_str().unwrap()).unwrap(),
@@ -127,21 +113,12 @@ async fn a_codex_shaped_request_streams_reasoning_and_a_tool_call_and_replays_st
     assert_turn_one_prompt(&stack);
 
     // store:false really stores nothing.
-    let (status, _) = stack
-        .get(&format!(
-            "/v1/responses/{}",
-            response["id"].as_str().unwrap()
-        ))
-        .await;
+    let (status, _) = stack.get(&format!("/v1/responses/{}", response["id"].as_str().unwrap())).await;
     assert_eq!(status, 404);
 
     let output = response["output"].as_array().unwrap().clone();
     let turn_two = turn_two_request(&turn_one, output, &call);
-    scripted_text(
-        &stack.engine,
-        "There are two entries.</think>\n\nCargo.toml and src.",
-        13,
-    );
+    scripted_text(&stack.engine, "There are two entries.</think>\n\nCargo.toml and src.", 13);
     let (status, text) = stack.post("/v1/responses", &turn_two).await;
     assert_eq!(status, 200, "{text}");
     assert_turn_two_replayed(&stack, &text);
@@ -208,14 +185,7 @@ async fn codex_tool_choice_and_parallel_calls_are_enforced_on_the_generated_call
 async fn start_ok_worker(stack: &Stack) -> SecondWorker {
     let worker = second_worker::start(stack).await;
     worker.handle.respond_with(|_| {
-        Script::stop_with(
-            &["ok"],
-            Usage {
-                input_tokens: 1,
-                output_tokens: 1,
-                reused_input_tokens: 0,
-            },
-        )
+        Script::stop_with(&["ok"], Usage { input_tokens: 1, output_tokens: 1, reused_input_tokens: 0 })
     });
     worker
 }
@@ -228,9 +198,7 @@ async fn ask(worker: &SecondWorker, stack: &Stack, text: &str, claimed: Option<&
         prompt_text: claimed.map(Arc::from),
         ..Default::default()
     };
-    second_worker::submit(&worker.requests, request)
-        .await
-        .expect("served");
+    second_worker::submit(&worker.requests, request).await.expect("served");
 }
 
 #[tokio::test]
@@ -245,15 +213,7 @@ async fn a_known_prompt_text_is_sent_only_when_the_ids_decode_to_it() {
     ask(&worker, &stack, "hello tool", claim).await;
     // no claim: the ids are decoded and checked as before
     ask(&worker, &stack, "tool hello", None).await;
-    let prompts: Vec<String> = worker
-        .handle
-        .requests()
-        .into_iter()
-        .map(|r| r.prompt)
-        .collect();
-    assert_eq!(
-        prompts,
-        ["hello tool<|im_end|>\n", "hello tool", "tool hello"]
-    );
+    let prompts: Vec<String> = worker.handle.requests().into_iter().map(|r| r.prompt).collect();
+    assert_eq!(prompts, ["hello tool<|im_end|>\n", "hello tool", "tool hello"]);
     stack.finish().await;
 }

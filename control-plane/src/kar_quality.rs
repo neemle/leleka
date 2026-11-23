@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     derived_mixed, gguf, gguf_f32_stream,
     kar::{self, VerifiedRangeDecoder},
+    kar_shard_plan,
     model::Manifest,
-    prepare_preview, kar_shard_plan,
+    prepare_preview,
 };
 
 const SAMPLE_ELEMENTS: u64 = 4096;

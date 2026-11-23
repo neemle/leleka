@@ -6,19 +6,9 @@ use super::*;
 fn check_prompt_ids(reference: &Tokenizer, round: usize, prompt: &str, counted: usize) -> Vec<u32> {
     let fast = reference.encode(prompt, true).unwrap();
     let slow = reference.encode_reference(prompt, true).unwrap();
-    assert_eq!(
-        fast, slow,
-        "round {round}: fast path ids differ from the reference"
-    );
-    assert_eq!(
-        fast.len(),
-        counted,
-        "round {round}: input_tokens differs from the ids"
-    );
-    assert!(
-        reference.decodes_to(&fast, prompt.as_bytes()),
-        "round {round}: ids do not decode to the prompt"
-    );
+    assert_eq!(fast, slow, "round {round}: fast path ids differ from the reference");
+    assert_eq!(fast.len(), counted, "round {round}: input_tokens differs from the ids");
+    assert!(reference.decodes_to(&fast, prompt.as_bytes()), "round {round}: ids do not decode to the prompt");
     fast
 }
 
@@ -84,10 +74,7 @@ async fn verify_round(
         return false;
     }
     check_capture(reference, session, round, &fast);
-    println!(
-        "CAPTURE round={round} tokens={} identical to the captured prompt ids",
-        fast.len()
-    );
+    println!("CAPTURE round={round} tokens={} identical to the captured prompt ids", fast.len());
     true
 }
 
@@ -103,9 +90,7 @@ where
 {
     KEEP_PROMPT.store(true, Ordering::Relaxed);
     let reference = Tokenizer::from_assets(tokenizer_dir).expect("tokenizer assets");
-    let step: usize = arg(args, "--verify-step")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(1);
+    let step: usize = arg(args, "--verify-step").and_then(|v| v.parse().ok()).unwrap_or(1);
     let stack = start_stack(tokenizer_dir, make).await;
     let mut conn = connect(stack.addr).await;
     let mut checked = 0;

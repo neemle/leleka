@@ -1,6 +1,6 @@
 //! Local OpenAI gateway for an explicit set of authenticated gRPC runtimes.
-use std::path::Path;
 use leleka_engine_host::runtime_gateway::{Config, Registry};
+use std::path::Path;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -39,10 +39,7 @@ fn spawn_monitor(monitor: Registry) -> tokio::task::JoinHandle<()> {
 }
 
 /// Serve until the stop signal, then give the open streams ten seconds to drain.
-async fn serve_until_stopped(
-    listener: tokio::net::TcpListener,
-    registry: &Registry,
-) -> std::io::Result<()> {
+async fn serve_until_stopped(listener: tokio::net::TcpListener, registry: &Registry) -> std::io::Result<()> {
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let serving = axum::serve(listener, registry.router()).with_graceful_shutdown(async {
         let _ = stopped.await;

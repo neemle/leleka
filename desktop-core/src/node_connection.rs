@@ -88,30 +88,16 @@ impl Connection {
         {
             return Err("invalid observer timing".into());
         }
-        let (tx, state) = watch::channel(State {
-            phase: Phase::Connecting,
-            snapshot: None,
-            heard: None,
-            client: None,
-        });
+        let (tx, state) = watch::channel(State { phase: Phase::Connecting, snapshot: None, heard: None, client: None });
         let task = tokio::spawn(observe(address, token, timing, tx));
-        Ok(Self(Arc::new(Owner {
-            state,
-            task,
-            freshness: timing.freshness,
-        })))
+        Ok(Self(Arc::new(Owner { state, task, freshness: timing.freshness })))
     }
     pub fn status(&self) -> StatusView {
         let s = self.0.state.borrow();
         let snapshot = s.snapshot.as_ref();
-        let fresh =
-            s.phase == Phase::Ready && s.heard.is_some_and(|h| h.elapsed() < self.0.freshness);
+        let fresh = s.phase == Phase::Ready && s.heard.is_some_and(|h| h.elapsed() < self.0.freshness);
         StatusView {
-            phase: if s.phase == Phase::Ready && !fresh {
-                Phase::Disconnected
-            } else {
-                s.phase
-            },
+            phase: if s.phase == Phase::Ready && !fresh { Phase::Disconnected } else { s.phase },
             fresh,
             agent_epoch: snapshot.map(|s| s.agent_epoch.clone()),
             sequence: snapshot.map(|s| s.sequence),
@@ -124,16 +110,10 @@ impl Connection {
         if s.phase != Phase::Ready || !s.heard.is_some_and(|h| h.elapsed() < self.0.freshness) {
             return Err(Status::unavailable("node state is not fresh"));
         }
-        if !s
-            .snapshot
-            .as_ref()
-            .is_some_and(|s| s.capabilities.iter().any(|c| c == capability))
-        {
+        if !s.snapshot.as_ref().is_some_and(|s| s.capabilities.iter().any(|c| c == capability)) {
             return Err(Status::failed_precondition("node capability unavailable"));
         }
-        s.client
-            .clone()
-            .ok_or_else(|| Status::unavailable("node disconnected"))
+        s.client.clone().ok_or_else(|| Status::unavailable("node disconnected"))
     }
     pub async fn wait_ready(&self, timeout: Duration) -> Result<(), Status> {
         let mut state = self.0.state.clone();
@@ -149,10 +129,7 @@ impl Connection {
                     }
                     _ => {}
                 }
-                state
-                    .changed()
-                    .await
-                    .map_err(|_| Status::unavailable("node observer stopped"))?;
+                state.changed().await.map_err(|_| Status::unavailable("node observer stopped"))?;
             }
         })
         .await
@@ -162,9 +139,7 @@ impl Connection {
 fn terminal(code: Code) -> Option<Phase> {
     match code {
         Code::Unauthenticated | Code::PermissionDenied => Some(Phase::AuthError),
-        Code::FailedPrecondition | Code::Unimplemented | Code::InvalidArgument => {
-            Some(Phase::ProtocolError)
-        }
+        Code::FailedPrecondition | Code::Unimplemented | Code::InvalidArgument => Some(Phase::ProtocolError),
         _ => None,
     }
 }
@@ -184,29 +159,15 @@ fn validate(s: &proto::Snapshot, old: Option<&proto::Snapshot>) -> Result<(), St
     }
     Ok(())
 }
-async fn hello(
-    client: &mut NodeClient<Channel>,
-    token: &str,
-    timing: Timing,
-) -> Result<proto::Snapshot, Status> {
-    let mut r = node::authorized(
-        proto::Hello {
-            protocol_version: 1,
-        },
-        token,
-    )?;
+async fn hello(client: &mut NodeClient<Channel>, token: &str, timing: Timing) -> Result<proto::Snapshot, Status> {
+    let mut r = node::authorized(proto::Hello { protocol_version: 1 }, token)?;
     r.set_timeout(timing.deadline);
     tokio::time::timeout(timing.deadline, client.handshake(r))
         .await
         .map_err(|_| Status::deadline_exceeded("node heartbeat deadline"))?
         .map(|s| s.into_inner())
 }
-async fn session(
-    address: SocketAddr,
-    token: &str,
-    timing: Timing,
-    tx: &watch::Sender<State>,
-) -> Result<(), Status> {
+async fn session(address: SocketAddr, token: &str, timing: Timing, tx: &watch::Sender<State>) -> Result<(), Status> {
     let mut client = connect_client(address, timing).await?;
     let first = hello(&mut client, token, timing).await?;
     let previous = tx.borrow().snapshot.clone();
@@ -216,10 +177,7 @@ async fn session(
     follow_updates(&mut client, feed, token, timing, tx).await
 }
 
-async fn connect_client(
-    address: SocketAddr,
-    timing: Timing,
-) -> Result<NodeClient<Channel>, Status> {
+async fn connect_client(address: SocketAddr, timing: Timing) -> Result<NodeClient<Channel>, Status> {
     tokio::time::timeout(timing.deadline, node::connect(address))
         .await
         .map_err(|_| Status::unavailable("node connect timeout"))?
@@ -240,10 +198,7 @@ async fn open_watch_stream(
     timing: Timing,
     first: &proto::Snapshot,
 ) -> Result<WatchFeed, Status> {
-    let cursor = proto::Cursor {
-        agent_epoch: first.agent_epoch.clone(),
-        sequence: first.sequence,
-    };
+    let cursor = proto::Cursor { agent_epoch: first.agent_epoch.clone(), sequence: first.sequence };
     let r = node::authorized(cursor, token)?;
     let mut stream = tokio::time::timeout(timing.deadline, client.watch(r))
         .await
@@ -257,11 +212,7 @@ async fn open_watch_stream(
     Ok(WatchFeed { stream, current })
 }
 
-fn publish_ready(
-    tx: &watch::Sender<State>,
-    snapshot: &proto::Snapshot,
-    client: &NodeClient<Channel>,
-) {
+fn publish_ready(tx: &watch::Sender<State>, snapshot: &proto::Snapshot, client: &NodeClient<Channel>) {
     tx.send_replace(State {
         phase: Phase::Ready,
         snapshot: Some(snapshot.clone()),
@@ -278,10 +229,7 @@ async fn follow_updates(
     timing: Timing,
     tx: &watch::Sender<State>,
 ) -> Result<(), Status> {
-    let WatchFeed {
-        mut stream,
-        mut current,
-    } = feed;
+    let WatchFeed { mut stream, mut current } = feed;
     let mut heartbeat = tokio::time::interval(timing.heartbeat);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     heartbeat.tick().await;
@@ -304,20 +252,14 @@ async fn follow_updates(
 
 /// A handshake can overtake a buffered watch event. Ignore old buffered state;
 /// the independent handshake must itself never go backwards in an epoch.
-fn is_overtaken_watch_event(
-    next: &proto::Snapshot,
-    from_watch: bool,
-    current: &proto::Snapshot,
-) -> bool {
+fn is_overtaken_watch_event(next: &proto::Snapshot, from_watch: bool, current: &proto::Snapshot) -> bool {
     from_watch && next.agent_epoch == current.agent_epoch && next.sequence < current.sequence
 }
 async fn observe(address: SocketAddr, token: String, timing: Timing, tx: watch::Sender<State>) {
     let mut retry = timing.retry_min;
     loop {
         let started = Instant::now();
-        let error = session(address, &token, timing, &tx)
-            .await
-            .expect_err("subscriptions end with status");
+        let error = session(address, &token, timing, &tx).await.expect_err("subscriptions end with status");
         let phase = terminal(error.code()).unwrap_or(Phase::Disconnected);
         tx.send_modify(|s| {
             s.phase = phase;

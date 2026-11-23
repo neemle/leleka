@@ -4,8 +4,10 @@
 use super::{
     ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, KarPlePartProvenance, KarPleProfile,
     KarPleProfileSpec, LoadPhase, NATIVE_DIGESTS, PART0_F32_DIGEST, PART1_F32_DIGEST, PROVENANCE_DIGEST, Path,
-    VIRTUAL_F32_DIGEST, VerifiedKarPleArtifact, error, input_failure, kar_failure, private_copy,
+    VIRTUAL_F32_DIGEST, VerifiedKarPleArtifact, error, input_failure, kar_failure,
 };
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+use super::private_copy;
 
 /// Candidate expectations from independently verified v4 conversion receipts
 /// d51353be and 0d8a4a52. Construction reads no archive and grants no serving

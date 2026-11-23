@@ -6,15 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 fn fake(dir: &Path, mode: &str) -> VisionConfig {
     let exe = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_vision.sh");
     let wrapper = dir.join(format!("vision-{mode}.sh"));
-    std::fs::write(
-        &wrapper,
-        format!(
-            "#!/bin/sh\nexec '{}' {mode} '{}' \"$@\"\n",
-            exe.display(),
-            dir.display()
-        ),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{}' {mode} '{}' \"$@\"\n", exe.display(), dir.display()))
+        .unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     VisionConfig {
         exe: wrapper,
@@ -28,8 +21,7 @@ fn fake(dir: &Path, mode: &str) -> VisionConfig {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("strata-vision-test-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("strata-vision-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -45,10 +37,7 @@ fn data_url(bytes: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::from("data:image/png;base64,");
     for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -76,27 +65,14 @@ fn gpu_config() -> VisionConfig {
 fn assert_gpu_arguments(config: &VisionConfig) {
     assert_eq!(
         config.args(),
-        [
-            "--mmproj",
-            "/m/p.gguf",
-            "--model",
-            "/m/t.gguf",
-            "--gpu",
-            "--threads",
-            "6",
-            "--max-tokens",
-            "1024"
-        ]
+        ["--mmproj", "/m/p.gguf", "--model", "/m/t.gguf", "--gpu", "--threads", "6", "--max-tokens", "1024"]
     );
 }
 
 fn assert_gpu_environment(config: &VisionConfig) {
     assert_eq!(
         config.env(),
-        vec![
-            ("CUDA_DEVICE_ORDER", "PCI_BUS_ID".to_owned()),
-            ("CUDA_VISIBLE_DEVICES", "2".to_owned())
-        ]
+        vec![("CUDA_DEVICE_ORDER", "PCI_BUS_ID".to_owned()), ("CUDA_VISIBLE_DEVICES", "2".to_owned())]
     );
 }
 
@@ -109,15 +85,9 @@ fn arguments_and_environment_follow_the_python_server() {
     config.threads = Some(0);
     config.max_tokens = None;
     config.cuda_device = None;
-    assert_eq!(
-        config.args(),
-        ["--mmproj", "/m/p.gguf", "--model", "/m/t.gguf"]
-    );
+    assert_eq!(config.args(), ["--mmproj", "/m/p.gguf", "--model", "/m/t.gguf"]);
     assert!(config.env().is_empty());
-    assert!(
-        serde_json::from_str::<VisionConfig>(r#"{"exe":"a","mmproj":"b","model":"c","x":1}"#)
-            .is_err()
-    );
+    assert!(serde_json::from_str::<VisionConfig>(r#"{"exe":"a","mmproj":"b","model":"c","x":1}"#).is_err());
 }
 
 #[tokio::test]
@@ -126,28 +96,17 @@ async fn sources_load_like_the_python_server() {
     let file = dir.join("a.png");
     std::fs::write(&file, png(1)).unwrap();
     assert_eq!(Vision::load(file.to_str().unwrap()).await.unwrap(), png(1));
-    assert_eq!(
-        Vision::load(&format!("file://{}", file.display()))
-            .await
-            .unwrap(),
-        png(1)
-    );
+    assert_eq!(Vision::load(&format!("file://{}", file.display())).await.unwrap(), png(1));
     assert_eq!(Vision::load(&data_url(&png(2))).await.unwrap(), png(2));
     let nothing = "an image must be a data: URL, an http(s) URL or a local file path";
     for source in ["", "nope.png", dir.to_str().unwrap()] {
-        assert_eq!(
-            Vision::load(source).await.unwrap_err(),
-            VisionError::Invalid(nothing.into())
-        );
+        assert_eq!(Vision::load(source).await.unwrap_err(), VisionError::Invalid(nothing.into()));
     }
     assert_eq!(
         Vision::load("data:image/png;base64,QQ").await.unwrap_err(),
         VisionError::Invalid("Incorrect padding".into())
     );
-    assert!(matches!(
-        Vision::load("data:image/png").await,
-        Err(VisionError::Invalid(_))
-    ));
+    assert!(matches!(Vision::load("data:image/png").await, Err(VisionError::Invalid(_))));
     assert!(Vision::normalize(b"RIFF....WEBP".to_vec()).is_err());
     assert_eq!(Vision::normalize(png(3)).unwrap(), png(3));
 }
@@ -168,10 +127,7 @@ async fn serve_pictures(listener: tokio::net::TcpListener) -> Vec<String> {
                 .to_owned(),
         );
         let body = png(9);
-        let head = format!(
-            "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-            body.len()
-        );
+        let head = format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
         socket.write_all(head.as_bytes()).await.unwrap();
         socket.write_all(&body).await.unwrap();
     }
@@ -204,10 +160,7 @@ async fn encode_with_cache(vision: &Vision, dir: &Path) -> (Encoded, Encoded) {
 /// Combining a, b, a concatenates their embedding files in that order; the file goes with its `Keep`.
 async fn assert_combined_in_prompt_order(vision: &Vision, a: &Encoded, b: &Encoded) {
     // The fake writes one SVE1 record whose first float carries the image's first byte count.
-    let (combined, keep) = vision
-        .combine(&[a.clone(), b.clone(), a.clone()])
-        .await
-        .unwrap();
+    let (combined, keep) = vision.combine(&[a.clone(), b.clone(), a.clone()]).await.unwrap();
     let one = std::fs::read(&a.path).unwrap();
     let two = std::fs::read(&b.path).unwrap();
     let mut want = one.clone();
@@ -218,10 +171,7 @@ async fn assert_combined_in_prompt_order(vision: &Vision, a: &Encoded, b: &Encod
     assert_eq!(parsed.images.len(), 3);
     assert_eq!((parsed.images[0].nx, parsed.images[0].ny), (3, 2));
     drop(keep);
-    assert!(
-        !combined.exists(),
-        "the per-request file goes with the request"
-    );
+    assert!(!combined.exists(), "the per-request file goes with the request");
 }
 
 #[tokio::test]
@@ -256,13 +206,11 @@ async fn encoder_errors_and_death_are_reported_like_the_python_server() {
         VisionError::Invalid("the image could not be read: the vision encoder stopped".into())
     );
     assert!(!vision.alive().await, "the process ended");
-    assert!(std::fs::read_dir(vision.dir()).unwrap().all(|e| {
-        !e.unwrap()
-            .file_name()
-            .into_string()
+    assert!(
+        std::fs::read_dir(vision.dir())
             .unwrap()
-            .ends_with(".img")
-    }));
+            .all(|e| { !e.unwrap().file_name().into_string().unwrap().ends_with(".img") })
+    );
     let dir = scratch("bad");
     match Vision::start(fake(&dir, "badready")).await {
         Err(VisionError::Failed(m)) => assert_eq!(m, "the vision encoder did not start: NOPE"),
@@ -283,13 +231,7 @@ async fn unload_keeps_the_cache_and_restart_starts_the_encoder_again() {
     assert!(vision.alive().await);
     vision.ensure_running().await.unwrap();
     vision.encode(&data_url(&png(6))).await.unwrap();
-    assert_eq!(
-        std::fs::read_to_string(dir.join("starts.log"))
-            .unwrap()
-            .lines()
-            .count(),
-        2
-    );
+    assert_eq!(std::fs::read_to_string(dir.join("starts.log")).unwrap().lines().count(), 2);
     vision.close().await;
 }
 

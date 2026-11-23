@@ -12,10 +12,7 @@ async fn ready_requires_handshake_and_shutdown_sends_quit() {
     wait_for(&status, WorkerState::Ready).await;
     assert_eq!(status.read().await.max_context, Some(262144));
     stop_tx.send(true).unwrap();
-    timeout(Duration::from_secs(5), task)
-        .await
-        .unwrap()
-        .unwrap();
+    timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
     assert_eq!(status.read().await.state, WorkerState::Stopping);
 }
 

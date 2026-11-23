@@ -5,18 +5,16 @@
 //! 1-4 dimensional tensors of every block geometry) with the metadata and tensor directory it parses from each, and
 //! its `BLOCK_GEOMETRY` table. The live differential over thousands of files is
 //! `scripts/offline/diff_gguf_header.py`.
+use leleka_control_plane::{gguf, gguf_json};
 use serde_json::Value;
 use std::{fs, path::PathBuf};
-use leleka_control_plane::{gguf, gguf_json};
 
 fn golden() -> Value {
     serde_json::from_str(include_str!("fixtures/offline/gguf_headers.json")).unwrap()
 }
 
 fn decode_hex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2)
-        .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).unwrap())
-        .collect()
+    (0..text.len() / 2).map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).unwrap()).collect()
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -28,10 +26,7 @@ fn scratch(name: &str) -> PathBuf {
 /// Writes the case's header plus zero payload as a GGUF file.
 fn write_case(dir: &std::path::Path, number: usize, case: &Value) -> PathBuf {
     let mut bytes = decode_hex(case["header_hex"].as_str().unwrap());
-    bytes.resize(
-        bytes.len() + case["payload_bytes"].as_u64().unwrap() as usize,
-        0,
-    );
+    bytes.resize(bytes.len() + case["payload_bytes"].as_u64().unwrap() as usize, 0);
     let path = dir.join(format!("case{number}.gguf"));
     fs::write(&path, bytes).unwrap();
     path
@@ -39,12 +34,7 @@ fn write_case(dir: &std::path::Path, number: usize, case: &Value) -> PathBuf {
 
 fn assert_tensor_matches(got: &gguf::TensorInfo, want: &Value, data_start: u64, number: usize) {
     assert_eq!(got.name, want["name"].as_str().unwrap());
-    assert_eq!(
-        serde_json::to_value(&got.dimensions).unwrap(),
-        want["dimensions"],
-        "case {number} {}",
-        got.name
-    );
+    assert_eq!(serde_json::to_value(&got.dimensions).unwrap(), want["dimensions"], "case {number} {}", got.name);
     assert_eq!(u64::from(got.kind), want["type"].as_u64().unwrap());
     assert_eq!(data_start + got.offset, want["offset"].as_u64().unwrap());
     assert_eq!(got.bytes, want["bytes"].as_u64().unwrap(), "{}", got.name);
@@ -60,11 +50,7 @@ fn headers_parse_like_the_python_reader() {
         let path = write_case(&dir, number, case);
         let index = gguf::tensor_index(&path).unwrap_or_else(|e| panic!("case {number}: {e}"));
         let data_start = index.summary.data_start;
-        assert_eq!(
-            data_start,
-            case["data_start"].as_u64().unwrap(),
-            "case {number}"
-        );
+        assert_eq!(data_start, case["data_start"].as_u64().unwrap(), "case {number}");
         let wanted = case["tensors"].as_array().unwrap();
         assert_eq!(index.tensors.len(), wanted.len(), "case {number}");
         for (got, want) in index.tensors.iter().zip(wanted) {
@@ -87,10 +73,7 @@ fn block_geometry_matches_the_python_table() {
         let kind: u32 = id.parse().unwrap();
         assert_eq!(
             gguf::block_geometry(kind),
-            Some((
-                row["elements"].as_u64().unwrap(),
-                row["bytes"].as_u64().unwrap()
-            )),
+            Some((row["elements"].as_u64().unwrap(), row["bytes"].as_u64().unwrap())),
             "kind {kind} {}",
             row["name"]
         );

@@ -1,9 +1,9 @@
 //! Entry point of `service-switch`: sends `reconcile` to the reconcile command and every other call to the switch
 //! transaction; holds the argument parsing of `reconcile`.
 
-use super::{BTreeMap, Value, arguments, reconcile};
 #[cfg(unix)]
 use super::transaction;
+use super::{BTreeMap, Value, arguments, reconcile};
 
 pub async fn run(args: &[String]) -> Result<Value, String> {
     if args.first().is_some_and(|arg| arg == "reconcile") {
@@ -29,10 +29,8 @@ pub(super) fn reconcile_arguments(args: &[String]) -> Result<BTreeMap<String, St
         return Err(HELP.into());
     }
     for [flag, value] in pairs {
-        if !matches!(
-            flag.as_str(),
-            "--catalog" | "--state-dir" | "--expected-journal-sha"
-        ) || result.insert(flag.clone(), value.clone()).is_some()
+        if !matches!(flag.as_str(), "--catalog" | "--state-dir" | "--expected-journal-sha")
+            || result.insert(flag.clone(), value.clone()).is_some()
         {
             return Err(HELP.into());
         }
@@ -41,11 +39,7 @@ pub(super) fn reconcile_arguments(args: &[String]) -> Result<BTreeMap<String, St
         return Err(HELP.into());
     }
     let sha = &result["--expected-journal-sha"];
-    if sha.len() != 64
-        || !sha
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
+    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err("expected journal SHA must be 64 lowercase hex digits".into());
     }
     Ok(result)

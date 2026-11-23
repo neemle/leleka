@@ -1,4 +1,4 @@
-"""Parsers and metrics of the model quality gate (docs/quality-gate.md). Offline analysis only; no runtime use.
+"""Parsers and metrics of the model quality gate. Offline analysis only; no runtime use.
 
 A *row* is one engine's output at one position of one token path: the top-k log-probabilities of the next token given the
 tokens up to and including `pos`. Both engines print them in the same tab-separated form (verify.cpp `window_logprobs`):

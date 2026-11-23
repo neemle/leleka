@@ -30,10 +30,7 @@ pub fn resolve(executable: &OsStr) -> Result<Option<EmbeddedEngine>, crate::BoxE
         return Ok(None);
     }
     if payload::BYTES.is_empty() {
-        return Err(
-            "this binary has no embedded engine; use an external executable or a payload build"
-                .into(),
-        );
+        return Err("this binary has no embedded engine; use an external executable or a payload build".into());
     }
     materialize(payload::BYTES).map(Some)
 }
@@ -41,10 +38,8 @@ pub fn resolve(executable: &OsStr) -> Result<Option<EmbeddedEngine>, crate::BoxE
 /// Explicit loader/help probe; this is not an inference or readiness check.
 pub fn help() -> Result<(), crate::BoxError> {
     let engine = resolve(OsStr::new("@embedded"))?.ok_or("no embedded engine")?;
-    let status = std::process::Command::new(&engine.executable)
-        .arg("--help")
-        .env("CUDA_VISIBLE_DEVICES", "")
-        .status()?;
+    let status =
+        std::process::Command::new(&engine.executable).arg("--help").env("CUDA_VISIBLE_DEVICES", "").status()?;
     if !status.success() {
         return Err(format!("embedded engine help exited with {status}").into());
     }
@@ -75,15 +70,8 @@ fn materialize(bytes: &[u8]) -> Result<EmbeddedEngine, crate::BoxError> {
         return Err(std::io::Error::last_os_error().into());
     }
     // Use the parent's fd path: CLOEXEC does not need to leak a descriptor to children.
-    let executable = PathBuf::from(format!(
-        "/proc/{}/fd/{}",
-        std::process::id(),
-        file.as_raw_fd()
-    ));
-    Ok(EmbeddedEngine {
-        _file: file,
-        executable,
-    })
+    let executable = PathBuf::from(format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd()));
+    Ok(EmbeddedEngine { _file: file, executable })
 }
 
 /// The raw `memfd_create` result (negative on failure, errno set), retrying without `MFD_EXEC` on old kernels.
@@ -91,20 +79,12 @@ fn materialize(bytes: &[u8]) -> Result<EmbeddedEngine, crate::BoxError> {
 fn create_memfd() -> libc::c_int {
     // SAFETY: constant NUL-terminated name, supported flags, no borrowed pointers retained.
     let fd = unsafe {
-        libc::memfd_create(
-            c"strata-engine".as_ptr(),
-            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC,
-        )
+        libc::memfd_create(c"strata-engine".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC)
     };
     if fd < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL) {
         // Older kernels do not know MFD_EXEC. Do not retry EPERM/EACCES policy failures.
         // SAFETY: same constant name; legacy flags have been available since Linux 3.17.
-        return unsafe {
-            libc::memfd_create(
-                c"strata-engine".as_ptr(),
-                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
-            )
-        };
+        return unsafe { libc::memfd_create(c"strata-engine".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING) };
     }
     fd
 }

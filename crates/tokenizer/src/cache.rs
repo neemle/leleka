@@ -54,12 +54,7 @@ fn digest(text: &str) -> u64 {
 
 impl SegmentCache {
     pub fn new(budget: usize) -> Self {
-        Self {
-            inner: Mutex::new(Generations {
-                budget,
-                ..Default::default()
-            }),
-        }
+        Self { inner: Mutex::new(Generations { budget, ..Default::default() }) }
     }
 
     pub fn set_budget(&self, budget: usize) {
@@ -106,10 +101,7 @@ impl SegmentCache {
         if cache.budget == 0 {
             return;
         }
-        let entry = Entry {
-            text: text.into(),
-            ids: ids.into(),
-        };
+        let entry = Entry { text: text.into(), ids: ids.into() };
         if entry.cost() > cache.budget / 2 {
             return;
         }
@@ -123,12 +115,8 @@ impl SegmentCache {
         self.inner
             .lock()
             .map(|cache| {
-                let bytes =
-                    |map: &HashMap<u64, Entry>| map.values().map(Entry::cost).sum::<usize>();
-                (
-                    cache.young.len() + cache.old.len(),
-                    bytes(&cache.young) + bytes(&cache.old),
-                )
+                let bytes = |map: &HashMap<u64, Entry>| map.values().map(Entry::cost).sum::<usize>();
+                (cache.young.len() + cache.old.len(), bytes(&cache.young) + bytes(&cache.old))
             })
             .unwrap_or((0, 0))
     }

@@ -81,11 +81,7 @@ pub struct WorkerStatus {
 }
 
 impl Pool {
-    pub fn new(
-        workers: Vec<Worker>,
-        groups: Vec<ResourceGroup>,
-        queue_limit: usize,
-    ) -> Result<Self, AdmissionError> {
+    pub fn new(workers: Vec<Worker>, groups: Vec<ResourceGroup>, queue_limit: usize) -> Result<Self, AdmissionError> {
         check_pool_bounds(&workers, &groups, queue_limit)?;
         let groups = index_groups(groups)?;
         check_workers_fit_their_group(&workers, &groups)?;
@@ -117,28 +113,13 @@ impl Pool {
         }
         let id = s.next_id.checked_add(1).ok_or(AdmissionError::Closed)?;
         s.next_id = id;
-        s.pending.push_back(Pending {
-            id,
-            eligible,
-            deadline,
-            tx,
-        });
+        s.pending.push_back(Pending { id, eligible, deadline, tx });
         s.dispatch();
-        Ok(Lease {
-            pool: self.clone(),
-            id,
-            worker: 0,
-        })
+        Ok(Lease { pool: self.clone(), id, worker: 0 })
     }
 
-    pub async fn acquire(
-        &self,
-        eligible: Vec<usize>,
-        wait: Duration,
-    ) -> Result<Lease, AdmissionError> {
-        let deadline = RuntimeClock.now()
-            .checked_add(wait)
-            .ok_or(AdmissionError::Invalid)?;
+    pub async fn acquire(&self, eligible: Vec<usize>, wait: Duration) -> Result<Lease, AdmissionError> {
+        let deadline = RuntimeClock.now().checked_add(wait).ok_or(AdmissionError::Invalid)?;
         let (tx, rx) = oneshot::channel();
         let mut lease = self.enqueue(eligible, deadline, tx)?;
         // The guard exists before the first await, including the dispatch/cancel race.
@@ -182,15 +163,9 @@ impl State {
             return false;
         }
         let group = &self.groups[&w.group];
-        let active: Vec<_> = self
-            .active
-            .values()
-            .map(|j| &self.workers[*j])
-            .filter(|v| v.group == w.group)
-            .collect();
+        let active: Vec<_> = self.active.values().map(|j| &self.workers[*j]).filter(|v| v.group == w.group).collect();
         let bytes: u128 = active.iter().map(|v| u128::from(v.request_bytes)).sum();
-        active.len() < group.slots
-            && bytes + u128::from(w.request_bytes) <= u128::from(group.available_bytes)
+        active.len() < group.slots && bytes + u128::from(w.request_bytes) <= u128::from(group.available_bytes)
     }
     fn dispatch(&mut self) {
         let mut i = 0;
@@ -221,33 +196,18 @@ impl State {
     }
 }
 
-fn check_pool_bounds(
-    workers: &[Worker],
-    groups: &[ResourceGroup],
-    queue_limit: usize,
-) -> Result<(), AdmissionError> {
-    if workers.is_empty()
-        || workers.len() > 256
-        || groups.is_empty()
-        || queue_limit == 0
-        || queue_limit > 4096
-    {
+fn check_pool_bounds(workers: &[Worker], groups: &[ResourceGroup], queue_limit: usize) -> Result<(), AdmissionError> {
+    if workers.is_empty() || workers.len() > 256 || groups.is_empty() || queue_limit == 0 || queue_limit > 4096 {
         return Err(AdmissionError::Invalid);
     }
     Ok(())
 }
 
 /// The groups by id; a repeated id or an out-of-range slot count is invalid.
-fn index_groups(
-    groups: Vec<ResourceGroup>,
-) -> Result<HashMap<String, ResourceGroup>, AdmissionError> {
+fn index_groups(groups: Vec<ResourceGroup>) -> Result<HashMap<String, ResourceGroup>, AdmissionError> {
     let count = groups.len();
     let groups: HashMap<_, _> = groups.into_iter().map(|g| (g.id.clone(), g)).collect();
-    if groups.len() != count
-        || groups
-            .values()
-            .any(|g| g.id.is_empty() || g.slots == 0 || g.slots > 4096)
-    {
+    if groups.len() != count || groups.values().any(|g| g.id.is_empty() || g.slots == 0 || g.slots > 4096) {
         return Err(AdmissionError::Invalid);
     }
     Ok(groups)
@@ -263,9 +223,7 @@ fn check_workers_fit_their_group(
             || !ids.insert(&w.id)
             || w.slots == 0
             || w.slots > 4096
-            || !groups
-                .get(&w.group)
-                .is_some_and(|g| w.request_bytes <= g.available_bytes)
+            || !groups.get(&w.group).is_some_and(|g| w.request_bytes <= g.available_bytes)
         {
             return Err(AdmissionError::Invalid);
         }

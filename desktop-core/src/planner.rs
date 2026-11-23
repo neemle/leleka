@@ -48,9 +48,7 @@ pub struct Plan {
 }
 
 fn sum(values: &[u64]) -> Result<u64, String> {
-    values.iter().try_fold(0u64, |s, n| {
-        s.checked_add(*n).ok_or("memory size overflow".into())
-    })
+    values.iter().try_fold(0u64, |s, n| s.checked_add(*n).ok_or("memory size overflow".into()))
 }
 
 /// Refuses unsupported schemas, empty requirements and memory figures that contradict themselves.
@@ -58,11 +56,7 @@ fn validate(h: &Hardware, r: &Requirements) -> Result<(), String> {
     if h.schema_version != 1 || r.schema_version != 1 {
         return Err("unsupported schema version".into());
     }
-    if r.model.trim().is_empty()
-        || r.weights_bytes == 0
-        || r.context_tokens == 0
-        || r.concurrent_requests == 0
-    {
+    if r.model.trim().is_empty() || r.weights_bytes == 0 || r.context_tokens == 0 || r.concurrent_requests == 0 {
         return Err("model, weights, context and concurrency must be nonzero".into());
     }
     for m in std::iter::once(&h.memory).chain(h.accelerators.iter().map(|g| &g.memory)) {
@@ -78,11 +72,7 @@ fn validate(h: &Hardware, r: &Requirements) -> Result<(), String> {
 /// Device and host weight bytes when `percent` of the weights go to the device.
 fn split_weights(r: &Requirements, percent: u32) -> (u64, u64) {
     let device_weights = ((u128::from(r.weights_bytes) * u128::from(percent)).div_ceil(100)) as u64;
-    let host_weights = if r.retains_host_weights {
-        r.weights_bytes
-    } else {
-        r.weights_bytes - device_weights
-    };
+    let host_weights = if r.retains_host_weights { r.weights_bytes } else { r.weights_bytes - device_weights };
     (device_weights, host_weights)
 }
 
@@ -103,32 +93,17 @@ impl Sizing<'_> {
 
     /// The host budget and the device budget of `g`.
     fn budgets(&self, g: &Accelerator) -> Budgets {
-        Budgets {
-            host: self.host_budget,
-            device: self.device_budget(g),
-        }
+        Budgets { host: self.host_budget, device: self.device_budget(g) }
     }
 
     /// Memory the device shares with the host: weights and runtime are counted ONCE in the host peak, and the
     /// device ceiling is enforced as well.
     fn shared(&self, g: &Accelerator) -> Result<Candidate, String> {
         let r = self.r;
-        let retained = if r.retains_host_weights {
-            r.weights_bytes
-        } else {
-            0
-        };
+        let retained = if r.retains_host_weights { r.weights_bytes } else { 0 };
         let shared_peak = sum(&[self.cpu_peak, retained])?;
-        let placement = Placement {
-            device: &g.id,
-            kind: "shared",
-            percent: 100,
-            needs_device: true,
-        };
-        let peaks = Peaks {
-            host: shared_peak,
-            device: sum(&[r.weights_bytes, self.runtime])?,
-        };
+        let placement = Placement { device: &g.id, kind: "shared", percent: 100, needs_device: true };
+        let peaks = Peaks { host: shared_peak, device: sum(&[r.weights_bytes, self.runtime])? };
         let mut c = candidate(placement, peaks, self.budgets(g));
         if g.memory_kind == MemoryKind::Unknown {
             c.fit = "unknown".into();
@@ -140,11 +115,7 @@ impl Sizing<'_> {
     /// Dedicated device memory: the whole weights, or (when the backend allows it) a share of them, on the device.
     fn dedicated(&self, g: &Accelerator, out: &mut Vec<Candidate>) -> Result<(), String> {
         let r = self.r;
-        let splits: &[u32] = if r.allow_weight_offload {
-            &[100, 75, 50, 25]
-        } else {
-            &[100]
-        };
+        let splits: &[u32] = if r.allow_weight_offload { &[100, 75, 50, 25] } else { &[100] };
         for &percent in splits {
             let (device_weights, host_weights) = split_weights(r, percent);
             // Conservative: reserve scratch on host too for upload/decode staging.
@@ -156,10 +127,7 @@ impl Sizing<'_> {
                 percent,
                 needs_device: true,
             };
-            let peaks = Peaks {
-                host: host_peak,
-                device: device_peak,
-            };
+            let peaks = Peaks { host: host_peak, device: device_peak };
             out.push(candidate(placement, peaks, self.budgets(g)));
         }
         Ok(())
@@ -177,17 +145,9 @@ const PLAN_WARNINGS: [&str; 2] = [
 pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
     validate(h, r)?;
     let runtime = sum_runtime_bytes(r)?;
-    let host_budget = h
-        .memory
-        .available_bytes
-        .map(|n| n.saturating_sub(r.host_reserve_bytes));
+    let host_budget = h.memory.available_bytes.map(|n| n.saturating_sub(r.host_reserve_bytes));
     let cpu_peak = sum(&[r.weights_bytes, runtime, r.host_overhead_bytes])?;
-    let sizing = Sizing {
-        r,
-        runtime,
-        cpu_peak,
-        host_budget,
-    };
+    let sizing = Sizing { r, runtime, cpu_peak, host_budget };
     let mut candidates = vec![host_candidate(cpu_peak, host_budget)];
     add_accelerator_candidates(&sizing, h, &mut candidates)?;
     Ok(build_estimated_plan(r, candidates))
@@ -204,11 +164,7 @@ fn sum_runtime_bytes(r: &Requirements) -> Result<u64, String> {
 }
 
 /// One candidate per shared accelerator, and the dedicated ones through their own placements.
-fn add_accelerator_candidates(
-    sizing: &Sizing,
-    h: &Hardware,
-    candidates: &mut Vec<Candidate>,
-) -> Result<(), String> {
+fn add_accelerator_candidates(sizing: &Sizing, h: &Hardware, candidates: &mut Vec<Candidate>) -> Result<(), String> {
     for g in &h.accelerators {
         if g.memory_kind != MemoryKind::Dedicated {
             candidates.push(sizing.shared(g)?);
@@ -245,10 +201,7 @@ fn fit_name(insufficient: bool, unknown: bool) -> &'static str {
 
 /// What the budgets say about a placement: the reasons, whether a budget is unknown and whether one is too small.
 /// The device budget counts only when the placement needs a device.
-fn budget_findings(
-    needs: [(&str, u64, Option<u64>); 2],
-    needs_device: bool,
-) -> (Vec<String>, bool, bool) {
+fn budget_findings(needs: [(&str, u64, Option<u64>); 2], needs_device: bool) -> (Vec<String>, bool, bool) {
     let mut reasons = Vec::new();
     let mut unknown = false;
     let mut insufficient = false;
@@ -294,29 +247,15 @@ struct Budgets {
 
 /// The candidate that runs everything on the CPU.
 fn host_candidate(cpu_peak: u64, host_budget: Option<u64>) -> Candidate {
-    let placement = Placement {
-        device: "cpu",
-        kind: "host",
-        percent: 0,
-        needs_device: false,
-    };
-    let peaks = Peaks {
-        host: cpu_peak,
-        device: 0,
-    };
-    let budgets = Budgets {
-        host: host_budget,
-        device: None,
-    };
+    let placement = Placement { device: "cpu", kind: "host", percent: 0, needs_device: false };
+    let peaks = Peaks { host: cpu_peak, device: 0 };
+    let budgets = Budgets { host: host_budget, device: None };
     candidate(placement, peaks, budgets)
 }
 
 fn candidate(placement: Placement<'_>, peaks: Peaks, budgets: Budgets) -> Candidate {
     let (reasons, unknown, insufficient) = budget_findings(
-        [
-            ("host", peaks.host, budgets.host),
-            ("device", peaks.device, budgets.device),
-        ],
+        [("host", peaks.host, budgets.host), ("device", peaks.device, budgets.device)],
         placement.needs_device,
     );
     Candidate {

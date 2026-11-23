@@ -7,9 +7,7 @@ use std::{future::poll_fn, pin::Pin};
 /// Transport comments keep silent prefill/buffered output connections active.
 /// They carry no model data, usage, sequence number, or completion semantics.
 pub(crate) fn keep_alive() -> axum::response::sse::KeepAlive {
-    axum::response::sse::KeepAlive::new()
-        .interval(std::time::Duration::from_secs(15))
-        .text("keep-alive")
+    axum::response::sse::KeepAlive::new().interval(std::time::Duration::from_secs(15)).text("keep-alive")
 }
 
 pub(crate) const MAX_EVENT: usize = 64 * 1024 * 1024;
@@ -19,10 +17,7 @@ pub(crate) struct NativeEvents<'a> {
 }
 impl<'a> NativeEvents<'a> {
     pub(crate) fn new(body: &'a mut Body) -> Self {
-        Self {
-            body,
-            buffer: Vec::new(),
-        }
+        Self { body, buffer: Vec::new() }
     }
     pub(crate) async fn next(&mut self) -> Result<Value, &'static str> {
         loop {

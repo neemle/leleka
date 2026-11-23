@@ -22,11 +22,7 @@ pub fn copy_verified(
     digest: &str,
     revision: &str,
 ) -> io::Result<u64> {
-    let payload = ClaimedPayload {
-        arch,
-        digest,
-        revision,
-    };
+    let payload = ClaimedPayload { arch, digest, revision };
     copy_with_limit(source, destination, payload, MAX_BYTES)
 }
 
@@ -44,11 +40,7 @@ fn copy_with_limit(
     payload: ClaimedPayload<'_>,
     limit: u64,
 ) -> io::Result<u64> {
-    let ClaimedPayload {
-        arch,
-        digest,
-        revision,
-    } = payload;
+    let ClaimedPayload { arch, digest, revision } = payload;
     check_provenance(digest, revision)?;
     let machine = elf_machine(arch)?;
     let header = read_header(&mut source, machine)?;
@@ -73,14 +65,10 @@ fn is_hex_of_length(text: &str, length: usize) -> bool {
 
 fn check_provenance(digest: &str, revision: &str) -> io::Result<()> {
     if !is_hex_of_length(digest, 64) {
-        return Err(invalid(
-            "embedded engine SHA256 must be 64 hexadecimal characters",
-        ));
+        return Err(invalid("embedded engine SHA256 must be 64 hexadecimal characters"));
     }
     if !is_hex_of_length(revision, 40) {
-        return Err(invalid(
-            "embedded engine source revision must be a full 40-character Git SHA",
-        ));
+        return Err(invalid("embedded engine source revision must be a full 40-character Git SHA"));
     }
     Ok(())
 }
@@ -90,9 +78,7 @@ fn elf_machine(arch: &str) -> io::Result<u16> {
     match arch {
         "x86_64" => Ok(62),
         "aarch64" => Ok(183),
-        _ => Err(invalid(
-            "embedded engines support Linux x86_64 or aarch64 only",
-        )),
+        _ => Err(invalid("embedded engines support Linux x86_64 or aarch64 only")),
     }
 }
 
@@ -103,9 +89,7 @@ fn read_header(source: &mut impl Read, machine: u16) -> io::Result<[u8; 64]> {
         || !matches!(u16::from_le_bytes([header[16], header[17]]), 2 | 3)
         || u16::from_le_bytes([header[18], header[19]]) != machine
     {
-        return Err(invalid(
-            "embedded engine must be an ELF64 little-endian executable for the target architecture",
-        ));
+        return Err(invalid("embedded engine must be an ELF64 little-endian executable for the target architecture"));
     }
     Ok(header)
 }
@@ -172,15 +156,8 @@ mod tests {
         let rev = "a".repeat(40);
         let mut output = Vec::new();
         let mut input = io::Cursor::new(&elf);
-        let payload = ClaimedPayload {
-            arch: "x86_64",
-            digest: &digest,
-            revision: &rev,
-        };
-        assert_eq!(
-            copy_with_limit(&mut input, &mut output, payload, elf.len() as u64).unwrap(),
-            elf.len() as u64
-        );
+        let payload = ClaimedPayload { arch: "x86_64", digest: &digest, revision: &rev };
+        assert_eq!(copy_with_limit(&mut input, &mut output, payload, elf.len() as u64).unwrap(), elf.len() as u64);
         assert_eq!(output, elf);
         output.clear();
         input.set_position(0);
@@ -226,10 +203,7 @@ mod tests {
         let source = io::Read::by_ref(&mut input);
         assert!(
             copy_verified(
-                InterruptedOnce {
-                    inner: source,
-                    first: &mut interrupted
-                },
+                InterruptedOnce { inner: source, first: &mut interrupted },
                 io::sink(),
                 "x86_64",
                 &digest,

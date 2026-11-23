@@ -2,9 +2,9 @@
 
 use crate::harness::{Runtime, Stack, body, ready, usage};
 use leleka_backend_api::scripted::Script;
+use leleka_control_plane::worker::WorkerState;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use leleka_control_plane::worker::WorkerState;
 
 /// The runtime used to remember every accepted request identity for the life of an epoch and refuse new work
 /// after 256, so a long agent session ended with `generation_capacity` (found by the e2e run on the 5090 design
@@ -13,9 +13,7 @@ use leleka_control_plane::worker::WorkerState;
 async fn serves_more_than_256_generations_in_one_runtime_epoch() {
     let runtime = Runtime::start(None).await;
     runtime.operator_loads_the_model().await;
-    runtime
-        .engine
-        .respond_with(|_| Script::stop_with(&["x"], usage(1, 1)));
+    runtime.engine.respond_with(|_| Script::stop_with(&["x"], usage(1, 1)));
     let stack = Stack::start("chain-limit", runtime.address).await;
     stack.wait_state(WorkerState::Ready).await;
     for index in 0..300 {
@@ -27,15 +25,7 @@ async fn serves_more_than_256_generations_in_one_runtime_epoch() {
 }
 
 async fn get_status(stack: &Stack) -> Value {
-    let text = stack
-        .client
-        .get(format!("{}/v1/status", stack.base))
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let text = stack.client.get(format!("{}/v1/status", stack.base)).send().await.unwrap().text().await.unwrap();
     serde_json::from_str::<Value>(&text).unwrap()
 }
 
@@ -56,10 +46,7 @@ async fn wait_for_prefix_cache(stack: &Stack) -> Value {
         if status["prefix_cache"].is_object() {
             break status;
         }
-        assert!(
-            Instant::now() < deadline,
-            "the summary never reached /v1/status"
-        );
+        assert!(Instant::now() < deadline, "the summary never reached /v1/status");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -74,13 +61,7 @@ async fn prefix_match_answers_the_longest_cached_prefix(stack: &Stack) {
         .await;
     assert_eq!(code, 200, "{text}");
     let answer: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        (
-            answer["cached_tokens"].as_u64(),
-            answer["block_tokens"].as_u64()
-        ),
-        (Some(12288), Some(2048))
-    );
+    assert_eq!((answer["cached_tokens"].as_u64(), answer["block_tokens"].as_u64()), (Some(12288), Some(2048)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -91,9 +72,7 @@ async fn the_engines_prefix_summary_reaches_v1_status_and_answers_prefix_match()
     assert_eq!(get_status(&stack).await["prefix_cache"], Value::Null);
 
     // the engine's cache summary travels runtime -> snapshot (gRPC) -> worker health tick -> /v1/status
-    runtime
-        .engine
-        .set_prefix_summary(Some(engine_prefix_summary().to_string()));
+    runtime.engine.set_prefix_summary(Some(engine_prefix_summary().to_string()));
     let status = wait_for_prefix_cache(&stack).await;
     assert_eq!(status["prefix_cache"]["namespace"], "00000000000000ab");
     assert_eq!(status["prefix_cache"]["heads"].as_array().unwrap().len(), 2);

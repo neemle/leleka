@@ -47,14 +47,8 @@ fn an_image_shares_t_and_text_continues_after_its_larger_side() {
 fn every_failure_has_the_engines_words() {
     let one = record(1, 1, 1, 4, 1.0);
     let embed = |bytes: &[u8]| parse_embeddings(bytes, 4);
-    assert_eq!(
-        embed(&one[..12]).unwrap_err(),
-        "bad embeddings file (expected strata-vision records of width 4)"
-    );
-    assert_eq!(
-        embed(&one[..one.len() - 3]).unwrap_err(),
-        "short embeddings file"
-    );
+    assert_eq!(embed(&one[..12]).unwrap_err(), "bad embeddings file (expected strata-vision records of width 4)");
+    assert_eq!(embed(&one[..one.len() - 3]).unwrap_err(), "short embeddings file");
     assert!(embed(&record(1, 1, 1, 8, 1.0)).is_err());
     assert!(embed(&record(6, 3, 3, 4, 1.0)).is_err());
     assert_position_failures(&one);
@@ -72,10 +66,7 @@ fn assert_position_failures(one: &[u8]) {
         build_positions(&[1, 2], 16, &embeddings, 4, p).unwrap_err(),
         "the embeddings file has more images than the prompt"
     );
-    assert_eq!(
-        build_positions(&[1, p], 16, &embeddings, 4, p).unwrap_err(),
-        "the prompt cannot end in an image"
-    );
+    assert_eq!(build_positions(&[1, p], 16, &embeddings, 4, p).unwrap_err(), "the prompt cannot end in an image");
     let six = embed(&record(6, 3, 2, 4, 0.0)).unwrap();
     assert_eq!(
         build_positions(&[1, p, p, 2, 3], 16, &six, 4, p).unwrap_err(),
@@ -89,18 +80,9 @@ fn assert_position_failures(one: &[u8]) {
 
 #[test]
 fn sources_follow_the_frontends() {
-    assert_eq!(
-        image_source(&json!({"type": "image_url", "image_url": {"url": "https://x/y.png"}})),
-        "https://x/y.png"
-    );
-    assert_eq!(
-        image_source(&json!({"type": "image_url", "image_url": "data:abc"})),
-        "data:abc"
-    );
-    assert_eq!(
-        image_source(&json!({"type": "input_image", "image_url": "file:///a.png"})),
-        "file:///a.png"
-    );
+    assert_eq!(image_source(&json!({"type": "image_url", "image_url": {"url": "https://x/y.png"}})), "https://x/y.png");
+    assert_eq!(image_source(&json!({"type": "image_url", "image_url": "data:abc"})), "data:abc");
+    assert_eq!(image_source(&json!({"type": "input_image", "image_url": "file:///a.png"})), "file:///a.png");
     assert_eq!(
         image_source(
             &json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "QQ=="}})
@@ -116,14 +98,8 @@ fn sources_follow_the_frontends() {
 }
 
 fn assert_image_sources() {
-    assert_eq!(
-        image_source(&json!({"type": "image", "source": {"type": "url", "url": "http://u"}})),
-        "http://u"
-    );
-    assert_eq!(
-        image_source(&json!({"type": "image", "source": {"path": "/p.png"}})),
-        "/p.png"
-    );
+    assert_eq!(image_source(&json!({"type": "image", "source": {"type": "url", "url": "http://u"}})), "http://u");
+    assert_eq!(image_source(&json!({"type": "image", "source": {"path": "/p.png"}})), "/p.png");
     assert_eq!(image_source(&json!({"type": "image"})), "");
 }
 
@@ -139,10 +115,7 @@ fn only_markers_after_vision_start_are_images() {
     let out = expand_image_pads(&ids, pad, start, &[50, 51], &[3, 2]).unwrap();
     assert_eq!(out, vec![1, 8, 9, 9, 9, 7, 50, 51, 2, 8, 9, 9, 3]);
     // More markers than images: the surplus marker stays plain text (as in the Original).
-    assert_eq!(
-        expand_image_pads(&ids, pad, start, &[50], &[3]).unwrap(),
-        vec![1, 8, 9, 9, 9, 7, 50, 2, 8, 50, 3]
-    );
+    assert_eq!(expand_image_pads(&ids, pad, start, &[50], &[3]).unwrap(), vec![1, 8, 9, 9, 9, 7, 50, 2, 8, 50, 3]);
     // More images than markers is the error.
     assert_eq!(
         expand_image_pads(&ids, pad, start, &[50], &[1, 1, 1]).unwrap_err(),
@@ -168,9 +141,5 @@ fn base64_matches_pythons_lenient_decoder() {
     assert_eq!(b64decode("QU\nJD").unwrap(), b"ABC");
     assert_eq!(b64decode("").unwrap(), b"");
     assert_eq!(b64decode("QQ").unwrap_err(), "Incorrect padding");
-    assert!(
-        b64decode("Q")
-            .unwrap_err()
-            .contains("1 more than a multiple of 4")
-    );
+    assert!(b64decode("Q").unwrap_err().contains("1 more than a multiple of 4"));
 }

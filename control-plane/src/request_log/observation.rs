@@ -69,11 +69,7 @@ pub async fn observe(State(observe): State<Observe>, request: Request, next: Nex
         sid: session_tag(request.headers()),
         model: observe.model.clone(),
     };
-    let ctx = Arc::new(ReqCtx::new(
-        identity,
-        Some(observe.memory.clone()),
-        observe.clock.clone(),
-    ));
+    let ctx = Arc::new(ReqCtx::new(identity, Some(observe.memory.clone()), observe.clock.clone()));
     let id = ctx.id();
     let mut response = CURRENT.scope(ctx.clone(), next.run(request)).await;
     ctx.set_http_status(response.status().as_u16());
@@ -118,22 +114,14 @@ fn prefill_rate(s: &Live) -> Option<f64> {
 fn decode_rate(s: &Live) -> Option<f64> {
     s.done
         .as_ref()
-        .and_then(|d| {
-            (d.output_tokens > 1)
-                .then(|| crate::metrics::token_rate(d.output_tokens, d.decode_ms))
-                .flatten()
-        })
+        .and_then(|d| (d.output_tokens > 1).then(|| crate::metrics::token_rate(d.output_tokens, d.decode_ms)).flatten())
         .map(round1)
 }
 
 /// The prompt, cached and output token counts, once the engine reported them.
 fn token_counts(s: &Live) -> (Option<u64>, Option<u64>, Option<u64>) {
     match &s.done {
-        Some(d) => (
-            Some(d.prompt_tokens),
-            Some(d.cached_tokens),
-            Some(d.output_tokens),
-        ),
+        Some(d) => (Some(d.prompt_tokens), Some(d.cached_tokens), Some(d.output_tokens)),
         None => (None, None, None),
     }
 }
@@ -244,16 +232,10 @@ impl Record {
 
 impl Registry {
     pub(super) fn observe(&self, r: &Record) {
-        let outcome = OUTCOMES
-            .iter()
-            .position(|o| *o == r.outcome)
-            .unwrap_or(OUTCOMES.len() - 1);
+        let outcome = OUTCOMES.iter().position(|o| *o == r.outcome).unwrap_or(OUTCOMES.len() - 1);
         self.requests[r.endpoint * OUTCOMES.len() + outcome].fetch_add(1, Ordering::Relaxed);
         if r.error_class != "none" {
-            let class = ERROR_CLASSES
-                .iter()
-                .position(|c| *c == r.error_class)
-                .unwrap_or(ERROR_CLASSES.len() - 1);
+            let class = ERROR_CLASSES.iter().position(|c| *c == r.error_class).unwrap_or(ERROR_CLASSES.len() - 1);
             self.errors[class].fetch_add(1, Ordering::Relaxed);
         }
         if r.restart {

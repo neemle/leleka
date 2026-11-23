@@ -33,7 +33,7 @@ pub struct OriginalGdnPromptDevice<'ctx> {
 pub struct GdnPromptOptions {
     /// `LELEKA_PREFILL_GDN_TC` (EXPERIMENTAL, LOSSY): runs of 128 tokens and more take the chunked tensor-core scan
     /// of the recurrence when the device fits it (sm_120, 48 or more SMs, 97,808 bytes of shared memory a block);
-    /// anything else keeps the sequential kernel. Not bitwise equal to it; the lossy gate of docs/quality-gate.md
+    /// anything else keeps the sequential kernel. Not bitwise equal to it; the lossy gate
     /// decides.
     pub tensor_core_scan: bool,
 }

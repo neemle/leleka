@@ -151,8 +151,8 @@ pub struct RunConfig {
     pub request_limits: RequestLimits,
     #[serde(default)]
     pub logs: LogLimits,
-    /// Do not hash a shard or the archive again when it is unchanged since it last matched its pinned digest
-    /// (`docs/deploy.md`, "Fast restarts"). `leleka verify` hashes everything and renews the stamps.
+    /// Do not hash a shard or the archive again when it is unchanged since it last matched its pinned digest.
+    /// `leleka verify` hashes everything and renews the stamps.
     #[serde(default = "default_true")]
     pub verify_stamps: bool,
     /// `false` only after `leleka up --no-expert-tier`: the ranked VRAM expert tier is switched off on purpose. It is

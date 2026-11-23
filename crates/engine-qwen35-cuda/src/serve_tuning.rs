@@ -1,5 +1,5 @@
 //! Run-time tuning of the Original serve path: the settings an operator changes on a running engine, which reopens the
-//! serve stack (not the weights, the CUDA context or the KAR binding) with new values. `docs/deploy.md`, "Changing the
+//! serve stack (not the weights, the CUDA context or the KAR binding) with new values., "Changing the
 //! runtime settings".
 //!
 //! The document is a JSON object whose members are all optional; an absent member keeps its current value. What can

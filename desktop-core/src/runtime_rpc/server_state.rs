@@ -8,9 +8,7 @@ use super::{
 };
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, Status> {
-    mutex
-        .lock()
-        .map_err(|_| Status::internal("runtime_state_unavailable"))
+    mutex.lock().map_err(|_| Status::internal("runtime_state_unavailable"))
 }
 pub(super) fn uuid(value: &str) -> Result<(), Status> {
     if Uuid::parse_str(value).is_err() || value.len() != 36 {
@@ -28,10 +26,7 @@ pub(super) fn backend_status(error: &api::BackendError) -> Status {
     };
     // Unavailable/Internal can be a delivered-command acknowledgement failure.
     // Only the facade's validation/capacity errors prove nonacceptance.
-    if matches!(
-        error.code,
-        api::ErrorCode::BackendUnavailable | api::ErrorCode::Internal
-    ) {
+    if matches!(error.code, api::ErrorCode::BackendUnavailable | api::ErrorCode::Internal) {
         Status::new(code, reason)
     } else {
         refusal(code, reason)
@@ -63,16 +58,9 @@ pub(super) fn snapshot(state: &State) -> proto::Snapshot {
         sequence: state.sequence,
         full_snapshot: true,
         transport_ready: !state.stopping,
-        model_ready: state
-            .loaded
-            .as_ref()
-            .is_some_and(|m| state.capabilities.supports(&m.descriptor))
+        model_ready: state.loaded.as_ref().is_some_and(|m| state.capabilities.supports(&m.descriptor))
             && !state.stopping,
-        loaded: if state.stopping {
-            None
-        } else {
-            state.loaded.as_ref().map(loaded_to_proto)
-        },
+        loaded: if state.stopping { None } else { state.loaded.as_ref().map(loaded_to_proto) },
         capabilities: Some(if state.stopping {
             proto::Capabilities::default()
         } else {
@@ -86,11 +74,7 @@ pub(super) fn snapshot(state: &State) -> proto::Snapshot {
 }
 /// A report document of the snapshot: empty once the server is stopping.
 fn unless_stopping(state: &State, document: &str) -> String {
-    if state.stopping {
-        String::new()
-    } else {
-        document.to_owned()
-    }
+    if state.stopping { String::new() } else { document.to_owned() }
 }
 /// The loaded model when `handle` names it; any other handle is stale.
 pub(super) fn loaded_with_handle(state: &State, handle: &str) -> Result<api::LoadedModel, Status> {
@@ -103,11 +87,7 @@ pub(super) fn loaded_with_handle(state: &State, handle: &str) -> Result<api::Loa
 }
 /// The status proves the command was not accepted by the backend (so its identity may be retried).
 pub(super) fn proves_nonacceptance(status: &Status) -> bool {
-    status
-        .metadata()
-        .get("x-leleka-accepted")
-        .and_then(|v| v.to_str().ok())
-        == Some("false")
+    status.metadata().get("x-leleka-accepted").and_then(|v| v.to_str().ok()) == Some("false")
 }
 pub(super) fn publish(inner: &Inner, state: &mut State) {
     // Saturation closes future mutations rather than wrapping the cursor.

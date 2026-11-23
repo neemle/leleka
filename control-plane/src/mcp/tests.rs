@@ -22,10 +22,7 @@ fn results_read_as_text_with_other_blocks_named() {
         "hello\n[resource file:///a (image/png), not shown]\ninline\n[resource link: doc http://x]\n[image (image/png, \
         6 bytes): not shown to the model]\n{\"type\":\"weird\",\"k\":1}"
     );
-    assert_eq!(
-        result_text(&json!({"structuredContent": {"a": 1}})),
-        "{\"a\":1}"
-    );
+    assert_eq!(result_text(&json!({"structuredContent": {"a": 1}})), "{\"a\":1}");
     assert_eq!(result_text(&json!({})), "");
     assert_eq!(group_thousands(1234567), "1,234,567");
     assert_eq!(group_thousands(12), "12");
@@ -34,14 +31,10 @@ fn results_read_as_text_with_other_blocks_named() {
 #[test]
 fn json_rpc_errors_read_like_the_originals() {
     assert_eq!(
-        response_result(&json!({"error": {"code": -32602, "message": "unknown tool x"}}))
-            .unwrap_err(),
+        response_result(&json!({"error": {"code": -32602, "message": "unknown tool x"}})).unwrap_err(),
         failed("unknown tool x (code -32602)")
     );
-    assert_eq!(
-        response_result(&json!({"error": "plain"})).unwrap_err(),
-        failed("\"plain\" (code None)")
-    );
+    assert_eq!(response_result(&json!({"error": "plain"})).unwrap_err(), failed("\"plain\" (code None)"));
     assert_eq!(response_result(&json!({"id": 1})).unwrap(), json!({}));
 }
 
@@ -75,21 +68,10 @@ fn settings_block_is_checked() {
         &json!({"timeout_s": 5, "max_result_chars": 100, "max_rounds": 3, "start_timeout_s": 7.5, "x": 1}),
     )
     .unwrap();
-    assert_eq!(
-        s,
-        Settings {
-            timeout_s: 5.0,
-            max_result_chars: 100,
-            max_rounds: 3,
-            start_timeout_s: 7.5
-        }
-    );
-    for bad in [
-        json!({"timeout_s": 0}),
-        json!({"timeout_s": "5"}),
-        json!({"max_rounds": 0}),
-        json!({"max_result_chars": 1.5}),
-    ] {
+    assert_eq!(s, Settings { timeout_s: 5.0, max_result_chars: 100, max_rounds: 3, start_timeout_s: 7.5 });
+    for bad in
+        [json!({"timeout_s": 0}), json!({"timeout_s": "5"}), json!({"max_rounds": 0}), json!({"max_result_chars": 1.5})]
+    {
         assert!(settings_from(&bad).is_err(), "{bad}");
     }
     assert_eq!(settings_from(&Value::Null).unwrap(), Settings::default());

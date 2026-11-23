@@ -5,26 +5,18 @@ use super::{Cursor, Mode, Options, VectorFile, VectorTensor};
 
 impl<'a> Cursor<'a> {
     pub(super) fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let end = self
-            .at
-            .checked_add(n)
-            .filter(|end| *end <= self.bytes.len())
-            .ok_or("GGUF file is truncated")?;
+        let end = self.at.checked_add(n).filter(|end| *end <= self.bytes.len()).ok_or("GGUF file is truncated")?;
         let slice = &self.bytes[self.at..end];
         self.at = end;
         Ok(slice)
     }
 
     pub(super) fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("4 bytes"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes")))
     }
 
     pub(super) fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("8 bytes"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes")))
     }
 
     pub(super) fn string(&mut self) -> Result<String, String> {
@@ -80,12 +72,7 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<VectorFile, String> {
     let data_start = (cursor.at as u64).div_ceil(alignment) * alignment;
     for info in infos {
         let values = read_values(bytes, &info, data_start)?;
-        file.tensors.push(VectorTensor {
-            name: info.name,
-            kind: info.kind,
-            elements: info.elements,
-            values,
-        });
+        file.tensors.push(VectorTensor { name: info.name, kind: info.kind, elements: info.elements, values });
     }
     Ok(file)
 }
@@ -108,11 +95,7 @@ fn read_header(cursor: &mut Cursor<'_>) -> Result<(u64, u64), String> {
 }
 
 /// Reads the metadata entries into `file`; returns the data alignment.
-fn read_metadata(
-    cursor: &mut Cursor<'_>,
-    entries: u64,
-    file: &mut VectorFile,
-) -> Result<u64, String> {
+fn read_metadata(cursor: &mut Cursor<'_>, entries: u64, file: &mut VectorFile) -> Result<u64, String> {
     let mut alignment = 32u64;
     for _ in 0..entries {
         let key = cursor.string()?;
@@ -141,18 +124,11 @@ fn read_infos(cursor: &mut Cursor<'_>, tensors: u64) -> Result<Vec<Info>, String
         }
         let mut elements = 1u64;
         for _ in 0..dims {
-            elements = elements
-                .checked_mul(cursor.u64()?)
-                .ok_or("GGUF tensor is too large")?;
+            elements = elements.checked_mul(cursor.u64()?).ok_or("GGUF tensor is too large")?;
         }
         let kind = cursor.u32()?;
         let offset = cursor.u64()?;
-        infos.push(Info {
-            name,
-            kind,
-            elements,
-            offset,
-        });
+        infos.push(Info { name, kind, elements, offset });
     }
     Ok(infos)
 }
@@ -162,37 +138,20 @@ fn read_values(bytes: &[u8], info: &Info, data_start: u64) -> Result<Vec<f32>, S
     if info.kind != 0 {
         return Ok(Vec::new());
     }
-    let begin = data_start
-        .checked_add(info.offset)
-        .ok_or("GGUF tensor offset overflows")?;
-    let len = info
-        .elements
-        .checked_mul(4)
-        .ok_or("GGUF tensor is too large")?;
-    let end = begin
-        .checked_add(len)
-        .ok_or("GGUF tensor offset overflows")?;
+    let begin = data_start.checked_add(info.offset).ok_or("GGUF tensor offset overflows")?;
+    let len = info.elements.checked_mul(4).ok_or("GGUF tensor is too large")?;
+    let end = begin.checked_add(len).ok_or("GGUF tensor offset overflows")?;
     let data = usize::try_from(begin)
         .ok()
         .zip(usize::try_from(end).ok())
         .and_then(|(b, e)| bytes.get(b..e))
         .ok_or("GGUF tensor data is truncated")?;
-    Ok(data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| f32::from_le_bytes(*c))
-        .collect())
+    Ok(data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect())
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self {
-            first: -1,
-            last: -1,
-            mode: Mode::Add,
-            single: -1,
-        }
+        Self { first: -1, last: -1, mode: Mode::Add, single: -1 }
     }
 }
 
@@ -206,9 +165,7 @@ pub(super) fn strtol(text: &str) -> i64 {
     };
     let mut value: i64 = 0;
     for byte in digits.bytes().take_while(u8::is_ascii_digit) {
-        value = value
-            .saturating_mul(10)
-            .saturating_add(i64::from(byte - b'0'));
+        value = value.saturating_mul(10).saturating_add(i64::from(byte - b'0'));
     }
     if negative { -value } else { value }
 }

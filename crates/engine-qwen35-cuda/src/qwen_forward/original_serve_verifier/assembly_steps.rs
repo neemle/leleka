@@ -165,8 +165,8 @@ fn record_windows<'ctx>(
     Ok(verifier)
 }
 
-/// `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).
-/// docs/upstream-port-plan.md row 2.5: the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+,
+/// `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).:
+/// the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+,
 /// the driver
 /// turns it off again on an older card). `LELEKA_QSA_CLUSTER=1` / `0`; unset: QSA_CLUSTER_DEFAULT.
 fn window_policy(pcie_mode: u8) -> OriginalVerifyWindowPolicy {

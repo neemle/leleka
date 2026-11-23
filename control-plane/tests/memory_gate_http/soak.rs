@@ -9,9 +9,7 @@ use std::time::Duration;
 
 /// Deterministic mix without a random-number dependency.
 fn pick(i: u64) -> u64 {
-    i.wrapping_mul(6_364_136_223_846_793_005)
-        .wrapping_add(1_442_695_040_888_963_407)
-        >> 33
+    i.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407) >> 33
 }
 
 /// What the soak did, per kind of request.
@@ -43,18 +41,14 @@ async fn refuse(stack: &Stack, i: u64) {
 }
 
 async fn serve_buffered(stack: &Stack, i: u64) {
-    stack
-        .engine
-        .push(Script::stop_with(&["ok ", "done"], usage()));
+    stack.engine.push(Script::stop_with(&["ok ", "done"], usage()));
     let r = stack.post(&request(false)).await;
     assert_eq!(r.status().as_u16(), 200, "request {i}");
     let _ = r.bytes().await.unwrap();
 }
 
 async fn serve_streamed(stack: &Stack, i: u64) {
-    stack
-        .engine
-        .push(Script::stop_with(&["ok ", "done"], usage()));
+    stack.engine.push(Script::stop_with(&["ok ", "done"], usage()));
     let r = stack.post(&request(true)).await;
     assert_eq!(r.status().as_u16(), 200, "request {i}");
     let text = r.text().await.unwrap();
@@ -68,11 +62,7 @@ async fn abandon_stream(stack: &Stack, i: u64) {
     assert_eq!(r.status().as_u16(), 200, "request {i}");
     let mut seen = String::new();
     while !seen.contains("response.output_text.delta") {
-        match tokio::time::timeout(Duration::from_secs(10), r.chunk())
-            .await
-            .unwrap()
-            .unwrap()
-        {
+        match tokio::time::timeout(Duration::from_secs(10), r.chunk()).await.unwrap().unwrap() {
             Some(chunk) => seen.push_str(&String::from_utf8_lossy(&chunk)),
             None => break,
         }
@@ -89,11 +79,7 @@ async fn abandon_stream(stack: &Stack, i: u64) {
 
 /// An engine-side failure: the request ends as a failure, the worker lives on.
 async fn fail_in_engine(stack: &Stack, i: u64) {
-    stack.engine.push(Script::failing_after(
-        &["a"],
-        ErrorCode::Internal,
-        "scripted failure",
-    ));
+    stack.engine.push(Script::failing_after(&["a"], ErrorCode::Internal, "scripted failure"));
     let r = stack.post(&request(false)).await;
     let status = r.status().as_u16();
     assert!(status == 502 || status == 503, "request {i}: {status}");
@@ -156,26 +142,11 @@ async fn wait_engine_idle(stack: &Stack) {
 }
 
 fn assert_flat_and_exercised(series: &[Census], warmup: usize, tally: Tally) {
-    let tolerances = Tolerances {
-        rss: 96 << 20,
-        threads: 3,
-        fds: 6,
-        ..Tolerances::default()
-    };
+    let tolerances = Tolerances { rss: 96 << 20, threads: 3, fds: 6, ..Tolerances::default() };
     let flat = check_flat(series, warmup, &tolerances);
-    let Tally {
-        served,
-        refused,
-        abandoned,
-        failed,
-    } = tally;
-    eprintln!(
-        "soak: served={served} refused={refused} abandoned={abandoned} failed={failed}\n{flat}"
-    );
-    assert!(
-        served > 100 && refused > 20 && abandoned > 20,
-        "the mix did not exercise every path"
-    );
+    let Tally { served, refused, abandoned, failed } = tally;
+    eprintln!("soak: served={served} refused={refused} abandoned={abandoned} failed={failed}\n{flat}");
+    assert!(served > 100 && refused > 20 && abandoned > 20, "the mix did not exercise every path");
     assert!(flat.ok, "{flat}");
 }
 

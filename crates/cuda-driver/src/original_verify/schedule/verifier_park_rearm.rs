@@ -1,4 +1,4 @@
-//! Park and re-arm of a recorded verifier (ledger row Q7, `docs/experiments/verify-decode-graph-reuse-handles.md`).
+//! Park and re-arm of a recorded verifier (ledger row Q7).
 //!
 //! `park` ends a request without closing anything: both streams drained, a pending commit waited, every graph
 //! quiescent; the graphs, the bank, the streams and the event stay. `rearm` starts the next request over the same

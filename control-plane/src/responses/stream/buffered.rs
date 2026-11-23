@@ -37,17 +37,9 @@ pub(in crate::responses) fn stream_live_buffered(
     sse_response(receiver)
 }
 
-fn initial_trace(
-    request: &CreateRequest,
-    id: &str,
-    created_at: u64,
-    thinking: bool,
-) -> ResponseTrace {
+fn initial_trace(request: &CreateRequest, id: &str, created_at: u64, thinking: bool) -> ResponseTrace {
     let initial_item = if thinking {
-        OutputItem::Reasoning {
-            deltas: vec![],
-            complete: false,
-        }
+        OutputItem::Reasoning { deltas: vec![], complete: false }
     } else {
         OutputItem::Text { deltas: vec![] }
     };
@@ -65,10 +57,7 @@ fn initial_trace(
 
 /// The usage of a finished generation; the reasoning tokens counted from the output never exceed what was generated.
 fn usage_with_reasoning(done: &Done, reasoning_tokens: u64) -> Usage {
-    Usage {
-        reasoning_tokens: reasoning_tokens.min(done.generated),
-        ..done_usage(done)
-    }
+    Usage { reasoning_tokens: reasoning_tokens.min(done.generated), ..done_usage(done) }
 }
 
 impl BufferedRun {
@@ -111,8 +100,7 @@ impl BufferedRun {
 
     async fn run(mut self) {
         let initial_events = std::mem::take(&mut self.initial);
-        let Some(sent) = send_prelude(&self.sender, initial_events, self.prelude_len()).await
-        else {
+        let Some(sent) = send_prelude(&self.sender, initial_events, self.prelude_len()).await else {
             return;
         };
         self.sequence = sent;
@@ -181,13 +169,7 @@ impl BufferedRun {
             "response_id": self.id, "item_id": self.reasoning_id, "output_index": 0,
             "content_index": 0, "delta": delta,
         });
-        send_stream_event(
-            &self.sender,
-            &mut self.sequence,
-            "response.reasoning_text.delta",
-            fields,
-        )
-        .await
+        send_stream_event(&self.sender, &mut self.sequence, "response.reasoning_text.delta", fields).await
     }
 
     /// The worker is done: decode and validate the output, store the response and send the closing events.
@@ -233,20 +215,11 @@ impl BufferedRun {
     /// Store the assembled response and send the events the initial envelope did not carry.
     async fn publish(&mut self, trace: ResponseTrace) -> Flow {
         let _post_store = crate::stage_trace::span("post_store");
-        if let Some(error) =
-            store_response(&self.request, &self.env, &self.id, &trace.response).await
-        {
+        if let Some(error) = store_response(&self.request, &self.env, &self.id, &trace.response).await {
             return Flow::Failed(error);
         }
         let skip = self.prelude_len();
-        send_trace_tail(
-            &self.sender,
-            &mut self.sequence,
-            trace.events,
-            skip,
-            self.thinking,
-        )
-        .await;
+        send_trace_tail(&self.sender, &mut self.sequence, trace.events, skip, self.thinking).await;
         Flow::Finished
     }
 
@@ -255,13 +228,8 @@ impl BufferedRun {
         log_generation_failure(&failure);
         let error = json!({"code": "generation_failed", "message": failure});
         let failed = failed_response(self.pending, error);
-        let _ = send_stream_event(
-            &self.sender,
-            &mut self.sequence,
-            "response.failed",
-            json!({"response": failed}),
-        )
-        .await;
+        let _ =
+            send_stream_event(&self.sender, &mut self.sequence, "response.failed", json!({"response": failed})).await;
     }
 }
 

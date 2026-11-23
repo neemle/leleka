@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fit the RSS of an e2e run (docs/e2e-data/NNN-env.tsv + NNN-trace.csv) against the request count: fit_e2e_env.py ENV.tsv TRACE.csv (offline analysis)."""
+"""Fit the RSS of an e2e run (benchmarks/e2e-data/NNN-env.tsv + NNN-trace.csv) against the request count: fit_e2e_env.py ENV.tsv TRACE.csv (offline analysis)."""
 import csv,sys
 sys.path.insert(0,"/mnt/c/Users/pavel/work/leleka-memory/scripts/memory")
 import leak_fit as lf

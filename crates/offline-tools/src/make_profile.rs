@@ -13,11 +13,7 @@ const VERSION: u32 = 1;
 /// The `i`-th little-endian u32 word of the profile header (after the magic).
 fn profile_word(blob: &[u8], i: usize) -> Result<u32> {
     let at = 4 + 4 * i;
-    Ok(u32::from_le_bytes(
-        blob.get(at..at + 4)
-            .ok_or("truncated profile header")?
-            .try_into()?,
-    ))
+    Ok(u32::from_le_bytes(blob.get(at..at + 4).ok_or("truncated profile header")?.try_into()?))
 }
 
 pub fn read_profile(path: &Path, n_expert: usize) -> Result<Vec<(u16, u16)>> {
@@ -28,20 +24,13 @@ pub fn read_profile(path: &Path, n_expert: usize) -> Result<Vec<(u16, u16)>> {
     let word = |i: usize| profile_word(&blob, i);
     let (layers, experts, count) = (word(1)? as usize, word(2)? as usize, word(4)? as usize);
     if (layers, experts) != (N_LAYER, n_expert) {
-        return Err(format!(
-            "{}: {layers}x{experts}, not {N_LAYER}x{n_expert}",
-            path.display()
-        )
-        .into());
+        return Err(format!("{}: {layers}x{experts}, not {N_LAYER}x{n_expert}", path.display()).into());
     }
     (0..count)
         .map(|i| {
             let at = 24 + 4 * i;
             let pair = blob.get(at..at + 4).ok_or("truncated profile")?;
-            Ok((
-                u16::from_le_bytes([pair[0], pair[1]]),
-                u16::from_le_bytes([pair[2], pair[3]]),
-            ))
+            Ok((u16::from_le_bytes([pair[0], pair[1]]), u16::from_le_bytes([pair[2], pair[3]])))
         })
         .collect()
 }
@@ -77,13 +66,7 @@ pub fn write_profile(path: &Path, ranked: &[(u16, u16)], n_expert: usize) -> Res
             .ok_or("ranked pair outside the profile")? = slot as i32;
     }
     let mut out = MAGIC.to_vec();
-    for word in [
-        VERSION,
-        N_LAYER as u32,
-        n_expert as u32,
-        ranked.len() as u32,
-        ranked.len() as u32,
-    ] {
+    for word in [VERSION, N_LAYER as u32, n_expert as u32, ranked.len() as u32, ranked.len() as u32] {
         out.extend_from_slice(&word.to_le_bytes());
     }
     for &(layer, expert) in ranked {
@@ -140,22 +123,14 @@ fn rank_pairs(options: &Options) -> Result<Ranking> {
     let mut ranked: Vec<(u16, u16)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     if let Some(base) = options.base {
-        take(
-            &mut ranked,
-            &mut seen,
-            read_profile(base, options.n_expert)?.into_iter(),
-        );
+        take(&mut ranked, &mut seen, read_profile(base, options.n_expert)?.into_iter());
     }
     let n_base = ranked.len();
     let by_use = pairs_by_use(options.traces, options.n_expert)?;
     take(&mut ranked, &mut seen, by_use.into_iter());
     let n_trace = ranked.len() - n_base;
     // the rest, across the layers
-    take(
-        &mut ranked,
-        &mut seen,
-        (0..options.n_expert).flat_map(|e| (0..N_LAYER).map(move |l| (l as u16, e as u16))),
-    );
+    take(&mut ranked, &mut seen, (0..options.n_expert).flat_map(|e| (0..N_LAYER).map(move |l| (l as u16, e as u16))));
     Ok((ranked, n_base, n_trace))
 }
 

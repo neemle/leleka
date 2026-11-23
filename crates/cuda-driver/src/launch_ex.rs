@@ -1,5 +1,5 @@
-//! `cuLaunchKernelEx` ABI pieces shared by the module wrappers (thread-block clusters, sm_90+;
-//! docs/upstream-port-plan.md row 2.5). `CUlaunchConfig` / `CUlaunchAttribute` of cuda.h (CUDA 12.x/13.x): the
+//! `cuLaunchKernelEx` ABI pieces shared by the module wrappers (thread-block clusters, sm_90+).
+//! `CUlaunchConfig` / `CUlaunchAttribute` of cuda.h (CUDA 12.x/13.x): the
 //! attribute is an enum id, padding to 8 bytes and a 64-byte union.
 use std::ffi::{c_int, c_void};
 

@@ -65,16 +65,12 @@ fn api_key(args: &[String]) -> Result<(), BoxError> {
 
 async fn config_commands(command: &str, rest: &[String]) -> Outcome {
     match (command, rest) {
-        ("provision", [flag, path, defer])
-            if flags(&[(flag, "--config"), (defer, "--defer-memory-check")]) =>
-        {
+        ("provision", [flag, path, defer]) if flags(&[(flag, "--config"), (defer, "--defer-memory-check")]) => {
             Some(provision_deferred(path).await)
         }
         ("provision", [flag, path]) if flags(&[(flag, "--config")]) => Some(provision(path).await),
         ("check-config", []) => Some(check_config(None)),
-        ("check-config", [flag, config]) if flags(&[(flag, "--config")]) => {
-            Some(check_config(Some(Path::new(config))))
-        }
+        ("check-config", [flag, config]) if flags(&[(flag, "--config")]) => Some(check_config(Some(Path::new(config)))),
         _ => None,
     }
 }
@@ -164,18 +160,8 @@ fn service_unit_arguments(rest: &[String]) -> Result<(&String, &String, Option<&
         {
             Ok((config, working_dir, None))
         }
-        [
-            config_flag,
-            config,
-            work_flag,
-            working_dir,
-            env_flag,
-            env_file,
-        ] if flags(&[
-            (config_flag, "--config"),
-            (work_flag, "--working-dir"),
-            (env_flag, "--env-file"),
-        ]) =>
+        [config_flag, config, work_flag, working_dir, env_flag, env_file]
+            if flags(&[(config_flag, "--config"), (work_flag, "--working-dir"), (env_flag, "--env-file")]) =>
         {
             Ok((config, working_dir, Some(Path::new(env_file))))
         }

@@ -16,16 +16,10 @@ pub enum GpuRequirement {
 struct DriverVersion(u32, u32, u32);
 
 pub async fn report() -> Result<(), crate::BoxError> {
-    println!(
-        "platform: {} {}",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    );
+    println!("platform: {} {}", std::env::consts::OS, std::env::consts::ARCH);
     let version = check(GpuRequirement::Cuda13Linux).await?;
     println!("NVIDIA driver: {version}");
-    println!(
-        "CUDA 13.0 GA profile driver floor: met (>=580.65.06); GPU/model readiness not checked"
-    );
+    println!("CUDA 13.0 GA profile driver floor: met (>=580.65.06); GPU/model readiness not checked");
     Ok(())
 }
 
@@ -33,10 +27,7 @@ pub async fn check(_requirement: GpuRequirement) -> Result<String, crate::BoxErr
     if !cfg!(target_os = "linux") {
         return Err("cuda-13.0-linux requires Linux; select a compatible host/profile".into());
     }
-    let version = match fs::read_to_string("/proc/driver/nvidia/version")
-        .ok()
-        .and_then(|s| parse_driver_version(&s))
-    {
+    let version = match fs::read_to_string("/proc/driver/nvidia/version").ok().and_then(|s| parse_driver_version(&s)) {
         Some(version) => version,
         None => probe().await?,
     };
@@ -58,9 +49,7 @@ async fn probe() -> Result<DriverVersion, crate::BoxError> {
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(
-            |_| "NVIDIA driver unavailable; install the host driver and make nvidia-smi accessible",
-        )?;
+        .map_err(|_| "NVIDIA driver unavailable; install the host driver and make nvidia-smi accessible")?;
     let result = timeout(Duration::from_secs(5), read_probe(&mut child)).await;
     match result {
         Ok(Ok(version)) => Ok(version),
@@ -129,15 +118,9 @@ mod tests {
     #[test]
     fn csv_requires_only_versions_and_checks_the_oldest() {
         assert_eq!(parse_csv("580.65.06\n600.1.0\n"), Some(MIN_DRIVER));
-        for invalid in [
-            "",
-            "580.65.06\n\n",
-            "580.65.06\nheader",
-            "580.65",
-            "580.65.06.1",
-            "x580.65.06",
-            "580.65.06 secret",
-        ] {
+        for invalid in
+            ["", "580.65.06\n\n", "580.65.06\nheader", "580.65", "580.65.06.1", "x580.65.06", "580.65.06 secret"]
+        {
             assert_eq!(parse_csv(invalid), None, "{invalid:?}");
         }
     }
@@ -148,10 +131,7 @@ mod tests {
             parse_driver_version("NVRM version: NVIDIA UNIX x86_64 Kernel Module  580.65.06  Wed"),
             Some(DriverVersion(580, 65, 6))
         );
-        assert_eq!(
-            parse_driver_version("580.1.0\n"),
-            Some(DriverVersion(580, 1, 0))
-        );
+        assert_eq!(parse_driver_version("580.1.0\n"), Some(DriverVersion(580, 1, 0)));
         assert!(DriverVersion(579, 99, 99) < MIN_DRIVER);
         assert!(DriverVersion(580, 65, 5) < MIN_DRIVER);
         assert!(DriverVersion(580, 65, 6) >= MIN_DRIVER);

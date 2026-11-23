@@ -14,21 +14,14 @@ pub(super) fn write_archive_inner(
     check_request(destination, source, tensors)?;
     let mut plan = plan(tensors, source)?;
     let temporary = temporary_path(destination)?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|error| error.to_string())?;
+    let mut file =
+        OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(|error| error.to_string())?;
     let result = write_archive_file(&mut file, &mut plan, source, consume_files);
     drop(file);
     publish(&temporary, destination, result)
 }
 
-fn check_request(
-    destination: &Path,
-    source: &SourceIdentity<'_>,
-    tensors: &[Tensor<'_>],
-) -> Result<(), String> {
+fn check_request(destination: &Path, source: &SourceIdentity<'_>, tensors: &[Tensor<'_>]) -> Result<(), String> {
     if fs::symlink_metadata(destination).is_ok() || tensors.is_empty() || tensors.len() > 100_000 {
         return Err("KAR destination exists or tensor count is invalid".into());
     }
@@ -41,18 +34,11 @@ fn check_request(
 fn temporary_path(destination: &Path) -> Result<std::path::PathBuf, String> {
     Ok(destination.with_file_name(format!(
         "{}.part",
-        destination
-            .file_name()
-            .ok_or("KAR destination has no filename")?
-            .to_string_lossy()
+        destination.file_name().ok_or("KAR destination has no filename")?.to_string_lossy()
     )))
 }
 
-fn publish(
-    temporary: &Path,
-    destination: &Path,
-    written: Result<(), String>,
-) -> Result<kar::Summary, String> {
+fn publish(temporary: &Path, destination: &Path, written: Result<(), String>) -> Result<kar::Summary, String> {
     if let Err(error) = written {
         let _ = fs::remove_file(temporary);
         return Err(error);

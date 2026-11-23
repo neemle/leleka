@@ -1,4 +1,4 @@
-"""The tail of the verify graph and the idle gaps inside it (ledger rows R6, R7, R8; docs/experiments/verify-tail-and-gaps.md).
+"""The tail of the verify graph and the idle gaps inside it (ledger rows R6, R7, R8).
 
 Offline analysis of CUPTI trace directories (tools/cupti-trace, `lct.py`); host-side Python, stdlib only, no GPU.
 

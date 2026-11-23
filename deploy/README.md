@@ -4,7 +4,7 @@ Linux CI builds a statically linked musl CLI/control-plane preview and publishes
 
 For a local static CLI image smoke test, build `deploy/Dockerfile.static-cli` with a Linux/musl target. The final image is `scratch` plus the CLI binary. It is a packaging test, not the deployment image for inference.
 
-The Rust engine pair (`leleka-inference` behind `leleka-daemon`) is a separate runtime from `leleka-api` plus the C++ engine described below: its run recipe, example configuration and systemd templates are in [`docs/rust-runtime-run.md`](../docs/rust-runtime-run.md) and [`deploy/rust-runtime/`](rust-runtime/), and the open delivery items are in [`docs/delivery-gap-audit.md`](../docs/delivery-gap-audit.md). It needs CUDA 12 `libcublas.so.12` (not the `.so.13` named below) and a driver of 595 or newer.
+The Rust engine pair (`leleka-inference` behind `leleka-daemon`) is a separate runtime from `leleka-api` plus the C++ engine described below: its run recipe, example configuration and systemd templates are in spec node `rust-runtime-run.md` and [`deploy/rust-runtime/`](rust-runtime/), and the open delivery items are in spec node `delivery-gap-audit.md`. It needs CUDA 12 `libcublas.so.12` (not the `.so.13` named below) and a driver of 595 or newer.
 
 ## Worker recovery
 
@@ -15,7 +15,7 @@ POSTs receive 429 `runtime_overloaded` and `Retry-After: 1` before parsing;
 drain still returns 503. This covers queued requests and streaming bodies,
 not GPU concurrency. `/admin/lifecycle` exposes the limit and available request
 slots; `check-config` validates and reports the limit. See
-[admission lifecycle](../docs/api-contract.md#admission-lifecycle) for scope.
+admission lifecycle (spec node `api-contract.md`) for scope.
 
 The Rust supervisor defaults to three lifetime restarts after a post-READY
 worker failure, with 2/4/8-second backoff. Configure `engine.max_restarts` or
@@ -23,7 +23,7 @@ worker failure, with 2/4/8-second backoff. Configure `engine.max_restarts` or
 queued generations are not replayed. Readiness stays false until the new
 worker handshake completes. A startup failure or an exhausted budget leaves
 the service unhealthy for inference until an operator restarts it; `/health`
-remains available. See [the API contract](../docs/api-contract.md).
+remains available. See the API contract (spec node `api-contract.md`).
 
 Top-level `queue_timeout_s` (or `STRATA_QUEUE_TIMEOUT_S`, 1–86400 seconds) optionally
 bounds waiting for a worker to claim an inference command. It is disabled by
@@ -56,7 +56,7 @@ than attempting to reuse its unfinished protocol stream. The failed command
 and queued work are never replayed. The existing finite restart budget applies;
 model loading and caches must be rebuilt after restart. With zero restarts the
 worker remains failed. Connected clients receive the terminal failure described
-in [the API contract](../docs/api-contract.md#active-generation-deadline).
+in the API contract (spec node `api-contract.md`).
 
 ## Native Linux service lifecycle
 
@@ -283,7 +283,7 @@ whitespace, because systemd interprets that directive as a filename pattern.
 also set; other documented environment overrides still apply. Keep the API
 bound to loopback and use SSH forwarding; optional bearer authentication does
 not provide transport encryption. Set `STRATA_API_KEY_FILE` to a private key
-file to enable the [native auth gate](../docs/api-contract.md#optional-bearer-authentication).
+file to enable the native auth gate (spec node `api-contract.md`).
 
 Systemd process startup is not model readiness: check the configured `/ready`
 endpoint before connecting the console harness. `Restart=no` preserves the
@@ -515,7 +515,7 @@ full payload and require memory and disk space proportional to its size.
 `leleka-api engine-help` materializes the embedded worker and runs its `--help`
 with no GPU visible; this checks loading and help output, not model readiness.
 `leleka-api --engine-license` prints the imported Strata MIT license. The
-upstream record in `docs/upstream.md` remains authoritative and unchanged.
+upstream record in `engine/upstream.md` remains authoritative and unchanged.
 Select the embedded worker explicitly in the usual configuration:
 
 ```json
@@ -636,7 +636,7 @@ embedded identity verification and `engine-help` with `LD_LIBRARY_PATH` unset
 and no GPU visible. The outer musl executable has no ELF interpreter or
 DT_NEEDED entries; the embedded engine retains the glibc/driver requirements
 above. The earlier 63 MB combined preview remains a separate fallback containing
-the dynamic engine. See the [packaging report](../docs/experiments/2026-10-04-large-embedded-package.md).
+the dynamic engine. See the packaging report (spec node `experiments/2026-10-04-large-embedded-package.md`).
 No quality, numerical parity, speedup or production-ready claim follows from
 linking successfully. Keep the default profile until the model gates pass.
 
@@ -767,7 +767,7 @@ v3/v4 expert table against the unmodified pinned `tools/iq_pack.py` oracle on
 small single/split GGUF fixtures, including per-role shard offsets. Numerical
 and byte tolerance is zero. `scripts/offline/diff_native_pack.py` extends this to
 thousands of generated cases plus the full CLI with `--compat-bf16`, `--base` and
-`--experts-bin` (see `docs/offline-port.md`). Python/numpy are test-only dependencies. This does
+`--experts-bin` (see `spec node offline-port.md`). Python/numpy are test-only dependencies. This does
 not establish full-model GPU readiness: real-model pack parity and clean-node
 GPU startup still require their separate gates. Automatic fetch/prepare/start
 orchestration remains a subsequent integration step.

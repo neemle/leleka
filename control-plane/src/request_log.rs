@@ -13,11 +13,9 @@
 //!
 //! The same moment feeds the Prometheus histograms and counters of [`render_prometheus`], whose labels are enums of
 //! fixed size (endpoint x outcome, error class): there is no label whose value comes from a client.
-use std::{
-    sync::{
-        Arc, LazyLock, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+use std::sync::{
+    Arc, LazyLock, Mutex,
+    atomic::{AtomicU64, Ordering},
 };
 
 use tokio::time::Instant;
@@ -34,15 +32,7 @@ use sha2::{Digest, Sha256};
 use crate::wire::{Done, Finish};
 
 pub const ENDPOINTS: [&str; 4] = ["responses", "chat", "messages", "other"];
-pub const OUTCOMES: [&str; 7] = [
-    "stop",
-    "length",
-    "cancel",
-    "disconnect",
-    "error",
-    "rejected",
-    "abandoned",
-];
+pub const OUTCOMES: [&str; 7] = ["stop", "length", "cancel", "disconnect", "error", "rejected", "abandoned"];
 pub const ERROR_CLASSES: [&str; 12] = [
     "none",
     "stall",
@@ -61,12 +51,7 @@ pub const ERROR_CLASSES: [&str; 12] = [
 /// The header that names the request to the client, so that a user can quote it in a report.
 pub const REQUEST_ID_HEADER: &str = "x-leleka-request-id";
 /// Headers that carry a client session (Codex CLI sends `session_id`), in order of preference.
-const SESSION_HEADERS: [&str; 4] = [
-    "session_id",
-    "x-session-id",
-    "conversation_id",
-    "x-conversation-id",
-];
+const SESSION_HEADERS: [&str; 4] = ["session_id", "x-session-id", "conversation_id", "x-conversation-id"];
 
 #[derive(Clone, Debug, Default)]
 struct DoneInfo {
@@ -159,21 +144,13 @@ struct Registry {
 }
 
 static REGISTRY: LazyLock<Registry> = LazyLock::new(|| Registry {
-    requests: (0..ENDPOINTS.len() * OUTCOMES.len())
-        .map(|_| AtomicU64::new(0))
-        .collect(),
-    errors: (0..ERROR_CLASSES.len())
-        .map(|_| AtomicU64::new(0))
-        .collect(),
+    requests: (0..ENDPOINTS.len() * OUTCOMES.len()).map(|_| AtomicU64::new(0)).collect(),
+    errors: (0..ERROR_CLASSES.len()).map(|_| AtomicU64::new(0)).collect(),
     restarts: AtomicU64::new(0),
     engine_lost: AtomicU64::new(0),
     engine_attached: AtomicU64::new(0),
-    ttft: Histogram::new(&[
-        0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0,
-    ]),
-    duration: Histogram::new(&[
-        0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0,
-    ]),
+    ttft: Histogram::new(&[0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0]),
+    duration: Histogram::new(&[0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0]),
     queue: Histogram::new(&[0.001, 0.01, 0.1, 0.5, 1.0, 5.0, 15.0, 60.0]),
     prompt_tokens: Histogram::new(&[256.0, 1024.0, 4096.0, 16384.0, 65536.0, 131072.0, 262144.0]),
     output_tokens: Histogram::new(&[16.0, 64.0, 256.0, 1024.0, 4096.0, 16384.0, 65536.0]),

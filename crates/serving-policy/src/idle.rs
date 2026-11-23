@@ -64,12 +64,7 @@ mod tests {
     use super::*;
 
     fn situation(loaded: bool, busy: bool, idle_s: f64) -> Situation {
-        Situation {
-            supported: true,
-            loaded,
-            busy,
-            idle_s,
-        }
+        Situation { supported: true, loaded, busy, idle_s }
     }
 
     #[test]
@@ -85,36 +80,15 @@ mod tests {
     fn explicit_unload_ignores_idle_time_but_not_a_running_request() {
         assert_eq!(decide(situation(true, false, 0.0), None), Outcome::Unloaded);
         assert_eq!(decide(situation(true, true, 99.0), None), Outcome::Busy);
-        assert_eq!(
-            decide(situation(false, false, 99.0), None),
-            Outcome::NotLoaded
-        );
-        assert_eq!(
-            decide(
-                Situation {
-                    supported: false,
-                    ..situation(true, false, 0.0)
-                },
-                None
-            ),
-            Outcome::Unsupported
-        );
+        assert_eq!(decide(situation(false, false, 99.0), None), Outcome::NotLoaded);
+        assert_eq!(decide(Situation { supported: false, ..situation(true, false, 0.0) }, None), Outcome::Unsupported);
     }
 
     #[test]
     fn the_idle_thread_waits_for_the_full_idle_period() {
-        assert_eq!(
-            decide(situation(true, false, 59.9), Some(60.0)),
-            Outcome::Busy
-        );
-        assert_eq!(
-            decide(situation(true, false, 60.0), Some(60.0)),
-            Outcome::Unloaded
-        );
-        assert_eq!(
-            decide(situation(false, false, 1e9), Some(60.0)),
-            Outcome::NotLoaded
-        );
+        assert_eq!(decide(situation(true, false, 59.9), Some(60.0)), Outcome::Busy);
+        assert_eq!(decide(situation(true, false, 60.0), Some(60.0)), Outcome::Unloaded);
+        assert_eq!(decide(situation(false, false, 1e9), Some(60.0)), Outcome::NotLoaded);
         assert_eq!(Outcome::NotLoaded.as_str(), "not loaded");
     }
 }

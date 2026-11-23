@@ -32,44 +32,22 @@ impl<'a> FileSpan<'a> {
     /// The span of a tensor whose data is a file (RAW or NESTED).
     fn of(data: &TensorData<'a>) -> Self {
         match data {
-            TensorData::RawFile {
-                path,
-                offset,
-                bytes,
+            TensorData::RawFile { path, offset, bytes } | TensorData::NestedFile { path, offset, bytes, .. } => {
+                Self { path: *path, offset: *offset, bytes: *bytes }
             }
-            | TensorData::NestedFile {
-                path,
-                offset,
-                bytes,
-                ..
-            } => Self {
-                path: *path,
-                offset: *offset,
-                bytes: *bytes,
-            },
             _ => unreachable!(),
         }
     }
 }
 
 pub(super) fn write_section(file: &mut File, entry: &Placed<'_>) -> Result<u32, String> {
-    file.seek(SeekFrom::Start(entry.section_offset))
-        .map_err(|error| error.to_string())?;
-    let mut out = Out {
-        file,
-        crc: !0u32,
-        written: 0,
-    };
+    file.seek(SeekFrom::Start(entry.section_offset)).map_err(|error| error.to_string())?;
+    let mut out = Out { file, crc: !0u32, written: 0 };
     match &entry.tensor.data {
         TensorData::Raw(raw) => out.bytes(raw)?,
         TensorData::RawFile { .. } => write_raw_file(&mut out, entry)?,
         TensorData::NestedFile { .. } => write_nested_file(&mut out, entry)?,
-        TensorData::Nested {
-            scales,
-            books,
-            planes,
-            ..
-        } => write_nested(&mut out, entry, (*scales, *books, *planes))?,
+        TensorData::Nested { scales, books, planes, .. } => write_nested(&mut out, entry, (*scales, *books, *planes))?,
     }
     out.pad_to(entry.section_bytes)?;
     Ok(!out.crc)
@@ -79,33 +57,21 @@ pub(super) fn write_section(file: &mut File, entry: &Placed<'_>) -> Result<u32, 
 fn open_span(span: &FileSpan<'_>, truncated: &str) -> Result<File, String> {
     let source = File::open(span.path).map_err(|error| error.to_string())?;
     let source_len = source.metadata().map_err(|error| error.to_string())?.len();
-    if span
-        .offset
-        .checked_add(span.bytes)
-        .is_none_or(|end| end > source_len)
-    {
+    if span.offset.checked_add(span.bytes).is_none_or(|end| end > source_len) {
         return Err(truncated.into());
     }
     Ok(source)
 }
 
 /// Copy the span from the start offset of `source` into the section; returns the SHA-256 of the bytes copied.
-fn stream_span(
-    out: &mut Out<'_>,
-    source: &mut File,
-    span: &FileSpan<'_>,
-) -> Result<Vec<u8>, String> {
-    source
-        .seek(SeekFrom::Start(span.offset))
-        .map_err(|error| error.to_string())?;
+fn stream_span(out: &mut Out<'_>, source: &mut File, span: &FileSpan<'_>) -> Result<Vec<u8>, String> {
+    source.seek(SeekFrom::Start(span.offset)).map_err(|error| error.to_string())?;
     let mut remaining = span.bytes;
     let mut buffer = vec![0u8; 1024 * 1024];
     let mut digest = Sha256::new();
     while remaining > 0 {
         let count = remaining.min(buffer.len() as u64) as usize;
-        source
-            .read_exact(&mut buffer[..count])
-            .map_err(|error| error.to_string())?;
+        source.read_exact(&mut buffer[..count]).map_err(|error| error.to_string())?;
         digest.update(&buffer[..count]);
         out.bytes(&buffer[..count])?;
         remaining -= count as u64;
@@ -124,24 +90,13 @@ fn write_raw_file(out: &mut Out<'_>, entry: &Placed<'_>) -> Result<(), String> {
 }
 
 fn write_nested_file(out: &mut Out<'_>, entry: &Placed<'_>) -> Result<(), String> {
-    let TensorData::NestedFile {
-        group,
-        levels,
-        digest,
-        ..
-    } = &entry.tensor.data
-    else {
-        unreachable!()
-    };
+    let TensorData::NestedFile { group, levels, digest, .. } = &entry.tensor.data else { unreachable!() };
     let span = FileSpan::of(&entry.tensor.data);
     let mut source = open_span(&span, "KAR nested source file is truncated")?;
     validate_nested_file(&mut source, entry, span.offset, *group, *levels)?;
     let actual = stream_span(out, &mut source, &span)?;
     if actual[..] != *digest {
-        return Err(format!(
-            "{}: nested section digest mismatch",
-            entry.tensor.name
-        ));
+        return Err(format!("{}: nested section digest mismatch", entry.tensor.name));
     }
     Ok(())
 }
@@ -149,11 +104,7 @@ fn write_nested_file(out: &mut Out<'_>, entry: &Placed<'_>) -> Result<(), String
 /// The in-memory parts of a NESTED tensor: scales, per-level codebooks and bit planes.
 type NestedParts<'a> = (&'a [u16], &'a [&'a [u16]], &'a [&'a [u32]]);
 
-fn write_nested(
-    out: &mut Out<'_>,
-    entry: &Placed<'_>,
-    parts: NestedParts<'_>,
-) -> Result<(), String> {
+fn write_nested(out: &mut Out<'_>, entry: &Placed<'_>, parts: NestedParts<'_>) -> Result<(), String> {
     let (scales, books, planes) = parts;
     for value in scales {
         out.bytes(&value.to_le_bytes())?;
@@ -203,22 +154,13 @@ impl Regions<'_> {
         let planes_start = entry.planes_offset - entry.section_offset;
         let books_end = books_start + books_bytes;
         self.check(0, scales_bytes, RegionRule::FiniteScale)?;
-        self.check(
-            scales_bytes,
-            books_start - scales_bytes,
-            RegionRule::ZeroPadding,
-        )?;
+        self.check(scales_bytes, books_start - scales_bytes, RegionRule::ZeroPadding)?;
         self.check(books_start, books_bytes, RegionRule::FiniteBook)?;
         self.check(books_end, planes_start - books_end, RegionRule::ZeroPadding)
     }
 
     /// Every plane is followed by zero padding up to the plane stride.
-    fn plane_padding(
-        &mut self,
-        entry: &Placed<'_>,
-        planes_start: u64,
-        levels: u8,
-    ) -> Result<(), String> {
+    fn plane_padding(&mut self, entry: &Placed<'_>, planes_start: u64, levels: u8) -> Result<(), String> {
         let plane_bytes = (entry.n_padded / 32) * 4;
         let stride = u64::from(entry.plane_stride);
         for level in 0..u64::from(levels) {
@@ -237,36 +179,20 @@ pub(super) fn validate_nested_file(
     levels: u8,
 ) -> Result<(), String> {
     let planes_start = entry.planes_offset - entry.section_offset;
-    let mut region = Regions {
-        source,
-        base: source_offset,
-    };
+    let mut region = Regions { source, base: source_offset };
     region.head(entry, group, levels)?;
     region.plane_padding(entry, planes_start, levels)?;
     let used_end = planes_start + u64::from(levels) * u64::from(entry.plane_stride);
-    region.check(
-        used_end,
-        entry.section_bytes - used_end,
-        RegionRule::ZeroPadding,
-    )
+    region.check(used_end, entry.section_bytes - used_end, RegionRule::ZeroPadding)
 }
 
-pub(super) fn check_file_region(
-    source: &mut File,
-    offset: u64,
-    bytes: u64,
-    rule: RegionRule,
-) -> Result<(), String> {
-    source
-        .seek(SeekFrom::Start(offset))
-        .map_err(|error| error.to_string())?;
+pub(super) fn check_file_region(source: &mut File, offset: u64, bytes: u64, rule: RegionRule) -> Result<(), String> {
+    source.seek(SeekFrom::Start(offset)).map_err(|error| error.to_string())?;
     let mut remaining = bytes;
     let mut buffer = [0u8; 64 * 1024];
     while remaining > 0 {
         let count = remaining.min(buffer.len() as u64) as usize;
-        source
-            .read_exact(&mut buffer[..count])
-            .map_err(|error| error.to_string())?;
+        source.read_exact(&mut buffer[..count]).map_err(|error| error.to_string())?;
         check_chunk(&buffer[..count], rule)?;
         remaining -= count as u64;
     }
@@ -276,17 +202,9 @@ pub(super) fn check_file_region(
 fn check_chunk(chunk: &[u8], rule: RegionRule) -> Result<(), String> {
     match rule {
         RegionRule::FiniteScale | RegionRule::FiniteBook => {
-            let non_finite = chunk
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .any(|pair| u16::from_le_bytes(*pair) & 0x7c00 == 0x7c00);
+            let non_finite = chunk.as_chunks::<2>().0.iter().any(|pair| u16::from_le_bytes(*pair) & 0x7c00 == 0x7c00);
             if non_finite {
-                let name = if matches!(rule, RegionRule::FiniteScale) {
-                    "scale"
-                } else {
-                    "codebook"
-                };
+                let name = if matches!(rule, RegionRule::FiniteScale) { "scale" } else { "codebook" };
                 return Err(format!("non-finite f16 {name} in nested file"));
             }
         }
@@ -299,26 +217,14 @@ fn check_chunk(chunk: &[u8], rule: RegionRule) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn write_bytes(
-    file: &mut File,
-    bytes: &[u8],
-    crc: &mut u32,
-    written: &mut u64,
-) -> Result<(), String> {
+pub(super) fn write_bytes(file: &mut File, bytes: &[u8], crc: &mut u32, written: &mut u64) -> Result<(), String> {
     file.write_all(bytes).map_err(|error| error.to_string())?;
     *crc = kar::crc32_step(*crc, bytes);
-    *written = written
-        .checked_add(bytes.len() as u64)
-        .ok_or("KAR section write overflow")?;
+    *written = written.checked_add(bytes.len() as u64).ok_or("KAR section write overflow")?;
     Ok(())
 }
 
-pub(super) fn pad_to(
-    file: &mut File,
-    target: u64,
-    crc: &mut u32,
-    written: &mut u64,
-) -> Result<(), String> {
+pub(super) fn pad_to(file: &mut File, target: u64, crc: &mut u32, written: &mut u64) -> Result<(), String> {
     if *written > target {
         return Err("KAR section exceeds planned layout".into());
     }

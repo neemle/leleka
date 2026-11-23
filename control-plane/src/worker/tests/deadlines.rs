@@ -11,12 +11,7 @@ async fn execution_deadline_covers_blocked_engine_stdin() {
     config.generation_timeout = Some(Duration::from_millis(100));
     let rig = start_rig(config, 1).await;
     let (result, received) = oneshot::channel();
-    rig.send(generate_command(
-        vec![10000; 200000],
-        1,
-        GenerationResult::Buffered(result),
-    ))
-    .await;
+    rig.send(generate_command(vec![10000; 200000], 1, GenerationResult::Buffered(result))).await;
     let error = answer_within(received, 5).await.unwrap_err();
     assert_eq!(error, "generation exceeded configured execution deadline");
     join_within(rig.task, Duration::from_secs(5)).await;
@@ -59,19 +54,10 @@ async fn the_stall_watchdog_ends_a_request_that_makes_no_progress() {
     let worker = supervise(config);
     wait_for(&worker.status, WorkerState::Ready).await;
     let started = std::time::Instant::now();
-    let error = worker
-        .generate(Generate {
-            token_ids: vec![1],
-            max_new: 1,
-            ..Default::default()
-        })
-        .await;
+    let error = worker.generate(Generate { token_ids: vec![1], max_new: 1, ..Default::default() }).await;
     assert!(started.elapsed() < Duration::from_secs(8));
     let message = error.unwrap_err();
-    assert!(
-        message.starts_with("engine made no progress for"),
-        "{message}"
-    );
+    assert!(message.starts_with("engine made no progress for"), "{message}");
     // The engine is ended and marked failed (no restarts are configured here).
     wait_for(&worker.status, WorkerState::Failed).await;
     let _ = worker.stop.send(true);

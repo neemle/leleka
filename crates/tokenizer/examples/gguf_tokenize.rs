@@ -50,11 +50,8 @@ fn flag(args: &mut Vec<String>, name: &str) -> bool {
 fn load(path: &str) -> (Gguf, GgufBpe) {
     let size = std::fs::metadata(path).expect("model file").len();
     let t = Instant::now();
-    let gguf = Gguf::read(
-        BufReader::with_capacity(1 << 20, File::open(Path::new(path)).expect("open")),
-        size,
-    )
-    .expect("valid GGUF");
+    let gguf = Gguf::read(BufReader::with_capacity(1 << 20, File::open(Path::new(path)).expect("open")), size)
+        .expect("valid GGUF");
     let tok = GgufBpe::from_gguf(&gguf).expect("tokenizer");
     eprintln!(
         "tokenizer: {} tokens, loaded in {:.2} s (bos {:?}, eos {:?}, pad {:?})",
@@ -68,17 +65,10 @@ fn load(path: &str) -> (Gguf, GgufBpe) {
 }
 
 fn print_specials(gguf: &Gguf, tok: &GgufBpe) {
-    let types = gguf
-        .get("tokenizer.ggml.token_type")
-        .and_then(leleka_gguf::Value::as_array)
-        .expect("token types");
+    let types = gguf.get("tokenizer.ggml.token_type").and_then(leleka_gguf::Value::as_array).expect("token types");
     for id in 0..tok.vocab_size() as u32 {
         if tok.is_special(id) {
-            println!(
-                "{id}\t{:?}\t{}",
-                types[id as usize],
-                tok.token_text(id).unwrap_or("")
-            );
+            println!("{id}\t{:?}\t{}", types[id as usize], tok.token_text(id).unwrap_or(""));
         }
     }
 }
@@ -86,10 +76,7 @@ fn print_specials(gguf: &Gguf, tok: &GgufBpe) {
 fn print_ids(tok: &GgufBpe, text: &str, special: bool, json: bool) {
     let ids = tok.encode(text, special);
     if json {
-        println!(
-            "[{}]",
-            ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
-        );
+        println!("[{}]", ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
     } else {
         println!("{ids:?}  ->  {:?}", tok.decode(&ids));
     }

@@ -45,10 +45,7 @@ enum Choice {
     Auto,
     Required,
     Forced(String),
-    Allowed {
-        required: bool,
-        names: HashSet<String>,
-    },
+    Allowed { required: bool, names: HashSet<String> },
 }
 
 struct Count(usize);
@@ -62,8 +59,8 @@ struct Pending {
 
 mod tool_declarations;
 use tool_declarations::*;
-mod tool_policy;
 mod tool_plan;
+mod tool_policy;
 pub use tool_plan::*;
 mod history;
 use history::*;

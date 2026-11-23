@@ -1,4 +1,4 @@
-//! Adaptive speculative window (flag-gated, `LELEKA_SPEC_ADAPTIVE=on`; design in `docs/adaptive-spec.md`).
+//! Adaptive speculative window (flag-gated, `LELEKA_SPEC_ADAPTIVE=on`; design).
 //!
 //! The Original verifies a fixed window: the MTP chain stops at `--spec-min-p`, the suffix drafter is a yes/no
 //! alternative chosen by `DraftPolicy`. This policy instead picks, per round, the number of rows to verify and the
@@ -44,7 +44,7 @@ pub const FLOOR_CEILING_LEGACY: f32 = 0.90;
 const N0_BUCKET: f64 = 6.0;
 const N0_DEPTH: f64 = 10.0;
 const N0_SUFFIX: f64 = 4.0;
-/// Typical extra cost per verified row as a fraction of the one-row window (docs/roofline.md: chain 8 + 1.6 T ms plus
+/// Typical extra cost per verified row as a fraction of the one-row window (chain 8 + 1.6 T ms plus
 /// the expert misses; about 0.12-0.2 with a converged tier, more with a cold one). Only the prior of the slope fit.
 const PRIOR_SLOPE: f64 = 0.15;
 

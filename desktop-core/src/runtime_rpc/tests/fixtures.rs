@@ -58,22 +58,14 @@ fn run_script(prompt: &str, sink: api::GenerationSink, cancelled: &AtomicBool) {
         return;
     }
     let _ = sink.emit(api::GenerationEvent::TextDelta { text: "A".into() });
-    let usage = api::Usage {
-        input_tokens: 1,
-        output_tokens: 1,
-        reused_input_tokens: 0,
-    };
+    let usage = api::Usage { input_tokens: 1, output_tokens: 1, reused_input_tokens: 0 };
     let _ = sink.emit(api::GenerationEvent::Usage(usage.clone()));
     let _ = sink.complete(api::FinishReason::Stop, usage);
 }
 
 impl api::Backend for Mock {
     fn identity(&self) -> api::BackendIdentity {
-        api::BackendIdentity {
-            name: "fixture".into(),
-            implementation_version: "1".into(),
-            api_version: 2,
-        }
+        api::BackendIdentity { name: "fixture".into(), implementation_version: "1".into(), api_version: 2 }
     }
     fn capabilities(&self) -> api::BackendCapabilities {
         api::BackendCapabilities {
@@ -126,10 +118,7 @@ impl api::Backend for Mock {
 fn serve_in_background(
     server: RuntimeServer,
     listener: TcpListener,
-) -> (
-    tokio::sync::oneshot::Sender<()>,
-    tokio::task::JoinHandle<()>,
-) {
+) -> (tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async move {
         server
@@ -153,14 +142,8 @@ pub(in super::super) async fn fixture() -> (
 ) {
     let loads = Arc::new(AtomicUsize::new(0));
     let cancel = Arc::new(AtomicBool::new(false));
-    let server = RuntimeServer::new(
-        Box::new(Mock {
-            loads: loads.clone(),
-            cancel: cancel.clone(),
-        }),
-        TOKEN.into(),
-    )
-    .unwrap();
+    let server =
+        RuntimeServer::new(Box::new(Mock { loads: loads.clone(), cancel: cancel.clone() }), TOKEN.into()).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, task) = serve_in_background(server.clone(), listener);
@@ -184,10 +167,7 @@ pub(in super::super) async fn load_fixture(client: &mut RuntimeClient) -> (Strin
         .unwrap();
     for _ in 0..100 {
         let operation = client
-            .operation(proto::OperationQuery {
-                operation_id: id.clone(),
-                expected_epoch: snapshot.epoch.clone(),
-            })
+            .operation(proto::OperationQuery { operation_id: id.clone(), expected_epoch: snapshot.epoch.clone() })
             .await
             .unwrap();
         if operation.state == 2 {

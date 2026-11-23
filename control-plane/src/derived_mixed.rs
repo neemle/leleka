@@ -58,9 +58,7 @@ fn hash_file(path: &Path) -> Result<[u8; 32], String> {
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 1024 * 1024];
     loop {
-        let count = source
-            .read(&mut buffer)
-            .map_err(|error| error.to_string())?;
+        let count = source.read(&mut buffer).map_err(|error| error.to_string())?;
         if count == 0 {
             break;
         }
@@ -120,12 +118,7 @@ mod tests {
 
     /// The GGUF header of `mixed_gguf`, padded to the 32-byte data alignment.
     fn mixed_gguf_header() -> Vec<u8> {
-        let cases = [
-            ("bf16", 30u32, 192u64, 2u64),
-            ("f32", 0, 128, 2),
-            ("iq3", 21, 0, 256),
-            ("f16", 1, 160, 2),
-        ];
+        let cases = [("bf16", 30u32, 192u64, 2u64), ("f32", 0, 128, 2), ("iq3", 21, 0, 256), ("f16", 1, 160, 2)];
         let mut gguf = b"GGUF".to_vec();
         gguf.extend_from_slice(&3u32.to_le_bytes());
         gguf.extend_from_slice(&(cases.len() as u64).to_le_bytes());
@@ -161,8 +154,7 @@ mod tests {
         let mut iq3 = [0u8; iq3_s::BLOCK_BYTES];
         iq3[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
         let gguf = mixed_gguf(&iq3);
-        let path =
-            std::env::temp_dir().join(format!("strata-mixed-identity-{}.gguf", std::process::id()));
+        let path = std::env::temp_dir().join(format!("strata-mixed-identity-{}.gguf", std::process::id()));
         fs::write(&path, &gguf).unwrap();
         let identity = fingerprint(&path).unwrap();
         assert_eq!(identity.tensors.len(), 4);
@@ -172,14 +164,8 @@ mod tests {
         assert_eq!(identity.tensors[3].derived_offset, 1040);
         assert_eq!(identity.derived_bytes, 1048);
         let expected = mixed_expected_f32();
-        assert_eq!(
-            identity.derived_sha256.as_slice(),
-            Sha256::digest(&expected).as_slice()
-        );
-        assert_eq!(
-            identity.tensors[2].source_sha256.as_slice(),
-            Sha256::digest(iq3).as_slice()
-        );
+        assert_eq!(identity.derived_sha256.as_slice(), Sha256::digest(&expected).as_slice());
+        assert_eq!(identity.tensors[2].source_sha256.as_slice(), Sha256::digest(iq3).as_slice());
         assert!(crate::derived_iq3::fingerprint(&path).is_err());
         fs::remove_file(path).unwrap();
     }
@@ -224,16 +210,12 @@ mod tests {
         assert_eq!(identity.tensors[1].derived_offset, 128);
         assert_eq!(identity.derived_bytes, 1152);
         let expected = shard_stream_after(f32_payload);
-        assert_eq!(
-            identity.derived_sha256.as_slice(),
-            Sha256::digest(expected).as_slice()
-        );
+        assert_eq!(identity.derived_sha256.as_slice(), Sha256::digest(expected).as_slice());
     }
 
     #[test]
     fn sharded_identity_sorts_verified_files_and_offsets_tensors() {
-        let directory =
-            std::env::temp_dir().join(format!("strata-mixed-shards-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("strata-mixed-shards-{}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir(&directory).unwrap();
         let (f32_payload, f32, iq3) = write_shard_fixtures(&directory);
@@ -247,11 +229,7 @@ mod tests {
         let identity = fingerprint_shards(&manifest, &directory).unwrap();
         assert_sharded_identity(&identity, f32_payload);
         manifest.files[0].sha256 = "00".repeat(32);
-        assert!(
-            fingerprint_shards(&manifest, &directory)
-                .unwrap_err()
-                .contains("SHA-256 differs")
-        );
+        assert!(fingerprint_shards(&manifest, &directory).unwrap_err().contains("SHA-256 differs"));
         fs::remove_dir_all(directory).unwrap();
     }
 }

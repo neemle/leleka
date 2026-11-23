@@ -5,13 +5,13 @@
 
 use std::{fs, path::PathBuf, sync::Arc};
 
-use leleka_tokenizer::gguf_bpe::SpecialIds;
-use serde_json::{Map, json};
 use leleka_control_plane::{
     codec::{QwenCodec, qwen_codec},
     harmony_family::GptOssCodec,
     tokenizer::{Tokenizer, byte_alphabet},
 };
+use leleka_tokenizer::gguf_bpe::SpecialIds;
+use serde_json::{Map, json};
 
 /// Extra tokens: a name for the scripts and the bytes the token stands for.
 pub const EXTRA: [(&str, &[u8]); 5] = [
@@ -23,16 +23,8 @@ pub const EXTRA: [(&str, &[u8]); 5] = [
 ];
 
 const QWEN_SPECIALS: [&str; 4] = ["<|im_start|>", "<|im_end|>", "<think>", "</think>"];
-const OSS_MARKERS: [&str; 8] = [
-    "<|start|>",
-    "<|end|>",
-    "<|message|>",
-    "<|channel|>",
-    "<|call|>",
-    "<|return|>",
-    "<|constrain|>",
-    "<|endoftext|>",
-];
+const OSS_MARKERS: [&str; 8] =
+    ["<|start|>", "<|end|>", "<|message|>", "<|channel|>", "<|call|>", "<|return|>", "<|constrain|>", "<|endoftext|>"];
 
 /// The codecs of both families and what a script needs to name their tokens.
 pub struct Codecs {
@@ -107,29 +99,19 @@ fn gptoss_vocabulary() -> leleka_tokenizer::gguf_bpe::GgufBpe {
 
 impl Codecs {
     pub fn new() -> Self {
-        let root =
-            std::env::temp_dir().join(format!("strata-output-golden-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("strata-output-golden-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         write_qwen_assets(&root);
         let qwen = Arc::new(qwen_codec(Tokenizer::from_assets(&root).unwrap()));
         let gptoss = Arc::new(GptOssCodec::new(gptoss_vocabulary()).unwrap());
-        Self {
-            qwen,
-            gptoss,
-            gptoss_vocabulary: gptoss_vocabulary(),
-            root,
-        }
+        Self { qwen, gptoss, gptoss_vocabulary: gptoss_vocabulary(), root }
     }
 
     /// The id of extra token `name` under a family.
     pub fn extra_id(&self, gptoss: bool, name: &str) -> u32 {
         let index = EXTRA.iter().position(|(extra, _)| *extra == name).unwrap();
-        let base = if gptoss {
-            256 + OSS_MARKERS.len()
-        } else {
-            256 + QWEN_SPECIALS.len()
-        };
+        let base = if gptoss { 256 + OSS_MARKERS.len() } else { 256 + QWEN_SPECIALS.len() };
         (base + index) as u32
     }
 }

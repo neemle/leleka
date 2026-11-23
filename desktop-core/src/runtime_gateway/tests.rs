@@ -18,15 +18,11 @@ fn runtime_gateway_refuses_tools_state_and_out_of_contract_sampling() {
         json!({"max_output_tokens":0}),
     ] {
         let mut value = json!({"model":"native","input":"hello"});
-        value
-            .as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
+        value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         assert!(render(&value).is_err());
     }
     let (prompt, limit, greedy) =
-        render(&json!({"model":"native","input":"hello","max_output_tokens":2,"store":false}))
-            .unwrap();
+        render(&json!({"model":"native","input":"hello","max_output_tokens":2,"store":false})).unwrap();
     assert_eq!(limit, 2);
     assert_eq!(greedy, FixedPoint::default());
     assert!(prompt.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"));
@@ -67,27 +63,19 @@ fn trace() -> Trace {
 }
 fn text_frame(text: &str) -> proto::GenerationFrame {
     proto::GenerationFrame {
-        payload: Some(proto::generation_frame::Payload::Text(proto::TextDelta {
-            text: text.into(),
-        })),
+        payload: Some(proto::generation_frame::Payload::Text(proto::TextDelta { text: text.into() })),
         ..Default::default()
     }
 }
 
 fn length_terminal_frame() -> proto::GenerationFrame {
     proto::GenerationFrame {
-        payload: Some(proto::generation_frame::Payload::Terminal(
-            proto::Terminal {
-                state: 1,
-                reason: "length".into(),
-                usage: Some(proto::Usage {
-                    input_tokens: 3,
-                    output_tokens: 2,
-                    reused_input_tokens: 0,
-                }),
-                ..Default::default()
-            },
-        )),
+        payload: Some(proto::generation_frame::Payload::Terminal(proto::Terminal {
+            state: 1,
+            reason: "length".into(),
+            usage: Some(proto::Usage { input_tokens: 3, output_tokens: 2, reused_input_tokens: 0 }),
+            ..Default::default()
+        })),
         ..Default::default()
     }
 }
@@ -98,11 +86,7 @@ fn parse_events(events: &[Bytes]) -> Vec<Value> {
         .iter()
         .map(|b| {
             serde_json::from_str::<Value>(
-                std::str::from_utf8(b)
-                    .unwrap()
-                    .lines()
-                    .find_map(|l| l.strip_prefix("data: "))
-                    .unwrap(),
+                std::str::from_utf8(b).unwrap().lines().find_map(|l| l.strip_prefix("data: ")).unwrap(),
             )
             .unwrap()
         })
@@ -110,10 +94,7 @@ fn parse_events(events: &[Bytes]) -> Vec<Value> {
 }
 
 fn assert_lifecycle_kinds(parsed: &[Value]) {
-    let kinds = parsed
-        .iter()
-        .map(|v| v["type"].as_str().unwrap())
-        .collect::<Vec<_>>();
+    let kinds = parsed.iter().map(|v| v["type"].as_str().unwrap()).collect::<Vec<_>>();
     assert_eq!(
         kinds,
         [
@@ -141,14 +122,8 @@ fn runtime_gateway_sse_lifecycle_has_one_terminal_and_ordered_parts() {
     for (i, event) in parsed.iter().enumerate() {
         assert_eq!(event["sequence_number"], i);
     }
-    assert_eq!(
-        parsed.last().unwrap()["response"]["output"][0]["content"][0]["text"],
-        "ok"
-    );
-    assert_eq!(
-        parsed.last().unwrap()["response"]["usage"]["total_tokens"],
-        5
-    );
+    assert_eq!(parsed.last().unwrap()["response"]["output"][0]["content"][0]["text"], "ok");
+    assert_eq!(parsed.last().unwrap()["response"]["usage"]["total_tokens"], 5);
 }
 #[test]
 fn runtime_gateway_unadvertised_tool_is_terminal_failure_not_success() {
@@ -156,24 +131,14 @@ fn runtime_gateway_unadvertised_tool_is_terminal_failure_not_success() {
     assert!(
         trace
             .frame(proto::GenerationFrame {
-                payload: Some(proto::generation_frame::Payload::Tool(
-                    proto::ToolCallDelta::default()
-                )),
+                payload: Some(proto::generation_frame::Payload::Tool(proto::ToolCallDelta::default())),
                 ..Default::default()
             })
             .is_err()
     );
     let failure = trace.interrupted();
-    assert!(
-        std::str::from_utf8(&failure)
-            .unwrap()
-            .starts_with("event: response.failed\n")
-    );
-    assert!(
-        !std::str::from_utf8(&failure)
-            .unwrap()
-            .contains("response.completed")
-    );
+    assert!(std::str::from_utf8(&failure).unwrap().starts_with("event: response.failed\n"));
+    assert!(!std::str::from_utf8(&failure).unwrap().contains("response.completed"));
 }
 #[test]
 fn runtime_gateway_terminal_without_advertised_text_finish_is_refused() {
@@ -181,13 +146,11 @@ fn runtime_gateway_terminal_without_advertised_text_finish_is_refused() {
         assert!(
             trace()
                 .frame(proto::GenerationFrame {
-                    payload: Some(proto::generation_frame::Payload::Terminal(
-                        proto::Terminal {
-                            state: 1,
-                            reason: reason.into(),
-                            ..Default::default()
-                        }
-                    )),
+                    payload: Some(proto::generation_frame::Payload::Terminal(proto::Terminal {
+                        state: 1,
+                        reason: reason.into(),
+                        ..Default::default()
+                    })),
                     ..Default::default()
                 })
                 .is_err()

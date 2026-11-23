@@ -6,8 +6,6 @@ use super::{
     TensorIndex, TensorRole, VerifiedGgufFile, checked_descriptor, expert_roles, gguf, memory_available,
     retention_metadata_bytes, size_of, slot,
 };
-#[cfg(any(target_os="linux", windows, not(any(target_os="linux",windows))))]
-#[cfg(target_os="linux")]
 use std::{fs::File, path::Path};
 
 const RETAINED_KAR_BYTES: u64 = 55_295_529_472;

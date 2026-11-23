@@ -2,7 +2,7 @@
 //! (`PrefetchVirtualMemory` on the three matrices of each expert, then a touching phase on every worker), or leaves
 //! the page-ins to the compute itself.
 //!
-//! Measured on the 3080 laptop (docs/laptop-vs-vanilla.md sections 7 and 8): with a warm page cache the pass is pure
+//! Measured on the 3080 laptop: with a warm page cache the pass is pure
 //! overhead (decode at 233k tokens: 8.70 -> 10.58 tok/s without it); with a cold one the pass's parallel page-ins win
 //! (the first decode of a fresh engine: 6.85 tok/s with it, 5.22 without). So the choice is made by measurement: the
 //! cost per expert of each mode is tracked as a moving average, the faster mode is used, and the other one is tried

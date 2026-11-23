@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HOLDER JOB. 256k safety check of the slot lever PS (docs/experiments/vram-hit-share-gap.md experiment 1; ledger H4): the real Codex CLI at ~220-240k context (pad) through
+# HOLDER JOB. 256k safety check of the slot lever PS (ledger H4): the real Codex CLI at ~220-240k context (pad) through
 # `leleka up` of the release package of main 02c784249 with LELEKA_PROMPT_EMBED_ALIAS=1 + LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130 (12,384 expert slots against 12,192), arm reply, task fixbug-ledger, 3 repeats.
 # Pass criteria (memory owner, 2026-11-11): minimum free VRAM by 100 ms nvidia-smi sampling over the WHOLE job >= 315 MiB (vanilla's own floor), 0 request failures / CudaExecution / OOM, 3 repeats.
 # Output: $QC_RUN/vram-free.csv (memory.free MiB per 100 ms), $QC_RUN/vram-floor.txt (summary), the q245 cell dirs. Model-free of any lossy default; the profile of the package is main's as of 02c784249.

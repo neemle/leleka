@@ -25,9 +25,7 @@ impl Blocks<'_> {
             Some("response.created") => self.message_start(e).await,
             Some("response.output_text.delta") => self.text_delta(e).await,
             Some("response.output_text.done") => self.text_done(e).await,
-            Some("response.output_item.done") if e["item"]["type"] == "function_call" => {
-                self.tool_call(e).await
-            }
+            Some("response.output_item.done") if e["item"]["type"] == "function_call" => self.tool_call(e).await,
             Some("response.completed" | "response.incomplete") => self.finish(e).await,
             Some("response.failed") => self.fail(e).await,
             _ => NEXT,
@@ -70,20 +68,12 @@ impl Blocks<'_> {
         let mut block = tool(&e["item"])?;
         block["input"] = json!({});
         let index = self.index;
-        send(
-            self.sender,
-            json!({"type":"content_block_start","index":index,"content_block":block}),
-        )
-        .await?;
+        send(self.sender, json!({"type":"content_block_start","index":index,"content_block":block})).await?;
         let arguments = &e["item"]["arguments"];
         let json_delta = json!({"type":"input_json_delta","partial_json":arguments});
         let delta = json!({"type":"content_block_delta","index":index,"delta":json_delta});
         send(self.sender, delta).await?;
-        send(
-            self.sender,
-            json!({"type":"content_block_stop","index":index}),
-        )
-        .await?;
+        send(self.sender, json!({"type":"content_block_stop","index":index})).await?;
         self.index += 1;
         NEXT
     }
@@ -98,24 +88,15 @@ impl Blocks<'_> {
     }
 
     async fn fail(&mut self, e: &Value) -> Step {
-        let reason = e["response"]["error"]["message"]
-            .as_str()
-            .unwrap_or("Generation failed");
+        let reason = e["response"]["error"]["message"].as_str().unwrap_or("Generation failed");
         send(self.sender, error_value(StatusCode::BAD_GATEWAY, reason)).await?;
         END
     }
 }
 
-pub(super) async fn adapt(
-    body: &mut Body,
-    sender: &mpsc::Sender<Event>,
-) -> Result<(), &'static str> {
+pub(super) async fn adapt(body: &mut Body, sender: &mpsc::Sender<Event>) -> Result<(), &'static str> {
     let mut reader = NativeEvents::new(body);
-    let mut blocks = Blocks {
-        sender,
-        index: 0,
-        active: false,
-    };
+    let mut blocks = Blocks { sender, index: 0, active: false };
     loop {
         let e = tokio::select! {_=sender.closed()=>return Ok(()),e=reader.next()=>e?};
         if blocks.event(&e).await?.is_break() {
@@ -132,7 +113,5 @@ pub(super) fn stream_response(mut body: Body) -> Response {
             let _ = send(&sender, error_value(StatusCode::BAD_GATEWAY, message)).await;
         }
     });
-    Sse::new(Events(receiver))
-        .keep_alive(crate::native_events::keep_alive())
-        .into_response()
+    Sse::new(Events(receiver)).keep_alive(crate::native_events::keep_alive()).into_response()
 }

@@ -56,8 +56,7 @@ async fn console_envelope_namespaced_calls_preserve_identity_and_replay() {
         "<tool_call>\n<function={alias}>\n<parameter=path>\nanswer.txt\n</parameter>\n</function>\n</tool_call>"
     );
     let items = answer_items(&request, &markup, "resp_console", Finish::Length).unwrap();
-    let trace =
-        ResponseTrace::build(&request, &items, usage(), test_identity("resp_console")).unwrap();
+    let trace = ResponseTrace::build(&request, &items, usage(), test_identity("resp_console")).unwrap();
     let output = trace.response["output"][0].clone();
     assert_eq!(output["name"], "read");
     assert_eq!(output["namespace"], "files");
@@ -94,19 +93,10 @@ fn assert_custom_input_events(trace: &ResponseTrace, input: &str) {
         .map(|e| e["delta"].as_str().unwrap())
         .collect::<String>();
     assert_eq!(deltas, input);
-    let done = trace
-        .events
-        .iter()
-        .find(|e| e["type"] == "response.custom_tool_call_input.done")
-        .unwrap();
+    let done = trace.events.iter().find(|e| e["type"] == "response.custom_tool_call_input.done").unwrap();
     assert_eq!(done["input"], input);
     assert!(done.get("arguments").is_none());
-    assert!(trace.events.iter().all(|e| {
-        !e["type"]
-            .as_str()
-            .unwrap()
-            .contains("function_call_arguments")
-    }));
+    assert!(trace.events.iter().all(|e| { !e["type"].as_str().unwrap().contains("function_call_arguments") }));
 }
 
 fn assert_custom_replay(request: &CreateRequest, call: &Value, markup: &str) {
@@ -129,8 +119,7 @@ fn custom_text_tools_preserve_input_events_namespaces_and_replay() {
             "<tool_call>\n<function={alias}>\n<parameter=input>\n{input}\n</parameter>\n</function>\n</tool_call>"
         );
         let items = answer_items(&request, &markup, "resp_custom", Finish::Length).unwrap();
-        let trace =
-            ResponseTrace::build(&request, &items, usage(), test_identity("resp_custom")).unwrap();
+        let trace = ResponseTrace::build(&request, &items, usage(), test_identity("resp_custom")).unwrap();
         let call = trace.response["output"][0].clone();
         assert_custom_call_item(&call, input);
         assert_custom_input_events(&trace, input);
@@ -151,19 +140,13 @@ fn assert_bad_custom_declarations_are_refused() {
 
 fn assert_bad_custom_arguments_are_refused() {
     let request = make_request(json!({"tools":[{"type":"custom","name":"run"}]}));
-    for arguments in [
-        json!({}),
-        json!({"input":12}),
-        json!({"input":"x","extra":"discard me"}),
-    ] {
+    for arguments in [json!({}), json!({"input":12}), json!({"input":"x","extra":"discard me"})] {
         let item = OutputItem::FunctionCall {
             name: "run".into(),
             call_id: "c".into(),
             argument_deltas: vec![arguments.to_string()],
         };
-        assert!(
-            ResponseTrace::build(&request, &[item], usage(), test_identity("resp_bad")).is_err()
-        );
+        assert!(ResponseTrace::build(&request, &[item], usage(), test_identity("resp_bad")).is_err());
     }
 }
 
@@ -189,11 +172,7 @@ fn custom_tools_fail_closed_on_grammar_bad_envelopes_and_mixed_output_kinds() {
 }
 
 fn assert_plain_custom_input_events(events: &[Value], input: &str) {
-    assert!(
-        events
-            .iter()
-            .any(|e| e["type"] == "response.custom_tool_call_input.done" && e["input"] == input)
-    );
+    assert!(events.iter().any(|e| e["type"] == "response.custom_tool_call_input.done" && e["input"] == input));
     assert_eq!(
         events
             .iter()
@@ -202,22 +181,12 @@ fn assert_plain_custom_input_events(events: &[Value], input: &str) {
             .collect::<String>(),
         input
     );
-    assert!(!events.iter().any(|e| {
-        e["type"]
-            .as_str()
-            .unwrap()
-            .contains("function_call_arguments")
-    }));
+    assert!(!events.iter().any(|e| { e["type"].as_str().unwrap().contains("function_call_arguments") }));
 }
 
 /// A `DONE` line as the worker writes it, with the number of generated tokens set.
 fn parsed_done(generated: u64) -> Done {
-    let Event::Done(mut done) = crate::wire::parse_line("DONE 1 7 1.0 2.0 stop")
-        .unwrap()
-        .unwrap()
-    else {
-        panic!()
-    };
+    let Event::Done(mut done) = crate::wire::parse_line("DONE 1 7 1.0 2.0 stop").unwrap().unwrap() else { panic!() };
     done.generated = generated;
     done
 }
@@ -226,13 +195,10 @@ fn parsed_done(generated: u64) -> Done {
 async fn custom_live_stream_emits_plain_input_before_done_and_preserves_terminal() {
     let (tokenizer, root) = test_tokenizer();
     let (sender, source) = mpsc::channel(4096);
-    let request = make_request(
-        json!({"reasoning":{"effort":"none"},"tools":[{"type":"custom","name":"run"}]}),
-    );
+    let request = make_request(json!({"reasoning":{"effort":"none"},"tools":[{"type":"custom","name":"run"}]}));
     let input = "  print(\"🌍\")\n";
-    let markup = format!(
-        "<tool_call>\n<function=run>\n<parameter=input>\n{input}\n</parameter>\n</function>\n</tool_call>"
-    );
+    let markup =
+        format!("<tool_call>\n<function=run>\n<parameter=input>\n{input}\n</parameter>\n</function>\n</tool_call>");
     let ids = tokenizer.encode(&markup, false).unwrap();
     let generated = ids.len() as u64;
     let mut body = stream_live_text(request, tokenizer, source, Env::none()).into_body();

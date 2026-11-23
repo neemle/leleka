@@ -4,8 +4,8 @@
 //! computes every output with the same operations in the same order (bit-identical; probed model-free by
 //! `tools/chain-probe/chain_probe.cpp`). They are OFF unless selected, so the default window is the Original's:
 //!
-//! * `LELEKA_CHAIN=all` (or `1`, `on`) turns every group on except `qsa` (measured slower, section 6 of
-//!   docs/chain-kernels.md); a comma list (`glue,ab,gr,qsa`) selects some; `LELEKA_CHAIN_<GROUP>=0|1` overrides one
+//! * `LELEKA_CHAIN=all` (or `1`, `on`) turns every group on except `qsa` (measured slower, section 6);
+//! a comma list (`glue,ab,gr,qsa`) selects some; `LELEKA_CHAIN_<GROUP>=0|1` overrides one
 //!   group (`GLUE`, `AB`, `GR`, `QSA`, `TINY`, `HEAD`, `MTP`).
 //! * `glue`: plan copy (`wait flag A` + `copy_i32_from_mapped` in one launch), CPU-row copy, doorbell publish.
 //! * `ab`: GDN alpha/beta gates with the weight loads hoisted.

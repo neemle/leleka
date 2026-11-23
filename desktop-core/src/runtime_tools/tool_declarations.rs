@@ -27,9 +27,7 @@ pub(super) fn local_refs(value: &Value) -> Result<(), &'static str> {
         Value::Object(object) => {
             for (key, child) in object {
                 if matches!(key.as_str(), "$ref" | "$dynamicRef" | "$recursiveRef")
-                    && child
-                        .as_str()
-                        .is_none_or(|reference| !reference.starts_with('#'))
+                    && child.as_str().is_none_or(|reference| !reference.starts_with('#'))
                 {
                     return Err("schema_references_must_be_local");
                 }
@@ -59,11 +57,7 @@ pub(super) fn add_identity(
     check_tool_fields(tool, custom)?;
     let name = tool["name"].as_str().ok_or("tool_name_required")?;
     let flat_name = alias(name, namespace)?;
-    let identity = Identity {
-        name: name.to_owned(),
-        namespace: namespace.map(str::to_owned),
-        custom,
-    };
+    let identity = Identity { name: name.to_owned(), namespace: namespace.map(str::to_owned), custom };
     if identities.len() >= TOOL_LIMIT || identities.insert(flat_name, identity).is_some() {
         return Err("tool_limit_or_duplicate_identity");
     }

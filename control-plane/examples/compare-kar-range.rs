@@ -45,13 +45,7 @@ fn parse_args() -> Result<Args, Failure> {
     if args.next().is_some() || count == 0 || count > 1_000_000 {
         return Err(USAGE.into());
     }
-    Ok(Args {
-        source_path,
-        archive_path,
-        level,
-        start,
-        count,
-    })
+    Ok(Args { source_path, archive_path, level, start, count })
 }
 
 /// `(elements, bytes)` of one block of the supported source kinds.
@@ -94,11 +88,7 @@ impl ErrorSums {
     }
 
     fn relative_l2(&self) -> f64 {
-        if self.reference == 0.0 {
-            self.error.sqrt()
-        } else {
-            (self.error / self.reference).sqrt()
-        }
+        if self.reference == 0.0 { self.error.sqrt() } else { (self.error / self.reference).sqrt() }
     }
 }
 

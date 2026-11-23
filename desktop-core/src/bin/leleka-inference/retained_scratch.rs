@@ -7,18 +7,11 @@ use super::{
 #[cfg(test)]
 use super::{operator_optimized_execution, operator_queued_owners_execution, operator_streamed_spill_execution};
 
-pub(super) fn operator_retained_scratch_execution(
-    args: &[String],
-) -> Result<(bool, Vec<String>), &'static str> {
+pub(super) fn operator_retained_scratch_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
     select_execution_flag(
         args,
         RETAINED_SCRATCH_FLAG,
-        &[
-            STREAMED_SPILL_FLAG,
-            QUEUED_OWNERS_FLAG,
-            OPTIMIZED_FLAG,
-            INTEGER_WINDOWED_FLAG,
-        ],
+        &[STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG],
         "duplicate_retained_scratch_execution_flag",
         STREAMED_SPILL_FLAG,
     )
@@ -29,28 +22,15 @@ mod retained_scratch_operator_tests {
     use super::*;
 
     fn assert_mixed_modes_refused() {
-        for flag in [
-            STREAMED_SPILL_FLAG,
-            QUEUED_OWNERS_FLAG,
-            OPTIMIZED_FLAG,
-            INTEGER_WINDOWED_FLAG,
-            RETAINED_SCRATCH_FLAG,
-        ] {
-            assert!(
-                operator_retained_scratch_execution(&[RETAINED_SCRATCH_FLAG.into(), flag.into()])
-                    .is_err()
-            );
+        for flag in
+            [STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG, RETAINED_SCRATCH_FLAG]
+        {
+            assert!(operator_retained_scratch_execution(&[RETAINED_SCRATCH_FLAG.into(), flag.into()]).is_err());
         }
     }
 
     fn assert_values_stay_opaque() {
-        let opaque = [
-            "--kar-archive",
-            RETAINED_SCRATCH_FLAG,
-            "--kar-staging",
-            "sanitized",
-        ]
-        .map(String::from);
+        let opaque = ["--kar-archive", RETAINED_SCRATCH_FLAG, "--kar-staging", "sanitized"].map(String::from);
         let (selected, unchanged) = operator_retained_scratch_execution(&opaque).unwrap();
         assert!(!selected);
         assert_eq!(unchanged, opaque);

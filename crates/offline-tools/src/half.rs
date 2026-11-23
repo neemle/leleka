@@ -19,8 +19,7 @@ pub fn f32_to_f16_bits(value: f32) -> u16 {
         }
         let significand = mantissa | 0x80_0000;
         let shift = (14 - half_exponent) as u32;
-        let rounded =
-            (significand + ((1u32 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
+        let rounded = (significand + ((1u32 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
         return sign | rounded as u16;
     }
     let rounded = mantissa + 0x0fff + ((mantissa >> 13) & 1);
@@ -37,8 +36,7 @@ mod tests {
     /// The same numpy/gguf-py vectors the native packer is checked against.
     #[test]
     fn matches_numpy_on_the_committed_vectors() {
-        let vectors =
-            include_bytes!("../../../control-plane/tests/fixtures/offline/f16_bf16_vectors.golden");
+        let vectors = include_bytes!("../../../control-plane/tests/fixtures/offline/f16_bf16_vectors.golden");
         for record in vectors.as_chunks::<8>().0 {
             let bits = u32::from_le_bytes(record[0..4].try_into().unwrap());
             let f16 = u16::from_le_bytes(record[4..6].try_into().unwrap());

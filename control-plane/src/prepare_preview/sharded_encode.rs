@@ -50,20 +50,13 @@ struct TensorSlot<'a> {
 
 impl<'a> TensorSlot<'a> {
     fn new(tensors: &'a [derived_mixed::TensorIdentity], number: usize, data_start: u64) -> Self {
-        Self {
-            tensors,
-            number,
-            data_start,
-        }
+        Self { tensors, number, data_start }
     }
 }
 
 fn require_preview_shape(tensor: &gguf::TensorInfo) -> Result<u64, String> {
     if tensor.dimensions.len() > 4 {
-        return Err(format!(
-            "{}: KAR preview supports up to four dimensions",
-            tensor.name
-        ));
+        return Err(format!("{}: KAR preview supports up to four dimensions", tensor.name));
     }
     let elements = tensor_elements(&tensor.dimensions)?;
     if elements > MAX_TENSOR_ELEMENTS {
@@ -83,17 +76,11 @@ fn decode_sharded_tensor(
         || Sha256::digest(raw).as_slice() != derived.source_sha256
         || derived.derived_bytes != elements * 4
     {
-        return Err(format!(
-            "{}: sharded source tensor identity mismatch",
-            tensor.name
-        ));
+        return Err(format!("{}: sharded source tensor identity mismatch", tensor.name));
     }
     let weights = decode_source_tensor(tensor.kind, raw, elements as usize)?;
     if f32_digest(&weights) != derived.f32_sha256 {
-        return Err(format!(
-            "{}: sharded derived F32 tensor mismatch",
-            tensor.name
-        ));
+        return Err(format!("{}: sharded derived F32 tensor mismatch", tensor.name));
     }
     Ok(weights)
 }
@@ -107,11 +94,7 @@ fn encode_sharded_tensor(
 ) -> Result<(PreparedTensor, f64), String> {
     let elements = require_preview_shape(tensor)?;
     let derived = &slot.tensors[slot.number];
-    let absolute = checked_offset(
-        slot.data_start,
-        tensor.offset,
-        "GGUF tensor offset overflow",
-    )?;
+    let absolute = checked_offset(slot.data_start, tensor.offset, "GGUF tensor offset overflow")?;
     let raw = read_raw_tensor(source, absolute, tensor.bytes)?;
     let weights = decode_sharded_tensor(tensor, derived, &raw, elements)?;
     let source_tensor = SourceTensorRef {

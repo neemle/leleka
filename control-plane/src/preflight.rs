@@ -13,8 +13,7 @@ pub fn check(path: Option<&Path>) -> Result<serde_json::Value, &'static str> {
     // so a malformed config/tokenizer cannot echo credentials into deployment logs.
     let config = Config::load_with_path(path).map_err(|_| CONFIG_INVALID)?;
     let engine = engine_kind(&config)?;
-    let tokenizer_pending =
-        config.native_model.is_some() && config.tokenizer_dir.as_ref().is_some_and(|p| !p.exists());
+    let tokenizer_pending = config.native_model.is_some() && config.tokenizer_dir.as_ref().is_some_and(|p| !p.exists());
     if let Some(path) = &config.tokenizer_dir
         && !tokenizer_pending
     {
@@ -38,9 +37,7 @@ fn engine_kind(config: &Config) -> Result<&'static str, &'static str> {
         }
         Some(worker) => {
             if !executable_available(&worker.executable) {
-                return Err(
-                    "engine executable is not an accessible executable file; check its path or PATH",
-                );
+                return Err("engine executable is not an accessible executable file; check its path or PATH");
             }
             "external"
         }
@@ -50,11 +47,7 @@ fn engine_kind(config: &Config) -> Result<&'static str, &'static str> {
 /// The validation report: what the configuration says and which checks were not run.
 fn report(config: &Config, engine: &str, tokenizer_pending: bool) -> serde_json::Value {
     let mut report = serde_json::Map::new();
-    for part in [
-        service_fields(config, engine),
-        model_fields(config, tokenizer_pending),
-        unchecked_fields(config),
-    ] {
+    for part in [service_fields(config, engine), model_fields(config, tokenizer_pending), unchecked_fields(config)] {
         if let serde_json::Value::Object(fields) = part {
             report.extend(fields);
         }
@@ -85,8 +78,7 @@ fn service_fields(config: &Config, engine: &str) -> serde_json::Value {
 
 /// The fields about the model: tokenizer, native model, MTP pack and whether inference can be served.
 fn model_fields(config: &Config, tokenizer_pending: bool) -> serde_json::Value {
-    let tokenizer_ready =
-        (config.tokenizer_dir.is_some() && !tokenizer_pending) || config.gptoss_gguf.is_some();
+    let tokenizer_ready = (config.tokenizer_dir.is_some() && !tokenizer_pending) || config.gptoss_gguf.is_some();
     serde_json::json!({
         "tokenizer_validated": tokenizer_ready,
         "native_model_configured":config.native_model.is_some(),
@@ -119,11 +111,8 @@ fn executable_available(executable: &OsStr) -> bool {
         return executable_file(path);
     }
     // A missing PATH is deliberately not guessed. An explicit path is portable.
-    crate::env_settings::search_path().is_some_and(|directories| {
-        directories
-            .iter()
-            .any(|directory| executable_file(&directory.join(path)))
-    })
+    crate::env_settings::search_path()
+        .is_some_and(|directories| directories.iter().any(|directory| executable_file(&directory.join(path))))
 }
 
 fn executable_file(path: &Path) -> bool {

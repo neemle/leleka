@@ -23,13 +23,7 @@ fn vector(layers: &[(u32, [f32; 3])]) -> VectorFile {
 fn add_mode_sums_scaled_files() {
     let a = vector(&[(1, [1.0, 2.0, 3.0])]);
     let b = vector(&[(1, [10.0, 10.0, 10.0]), (2, [1.0, 0.0, 0.0])]);
-    let tables = build_tables(
-        &[("a".into(), a, 1.0), ("b".into(), b, 0.5)],
-        4,
-        3,
-        Options::default(),
-    )
-    .unwrap();
+    let tables = build_tables(&[("a".into(), a, 1.0), ("b".into(), b, 0.5)], 4, 3, Options::default()).unwrap();
     assert_eq!(&tables.dir[3..6], &[6.0, 7.0, 8.0]);
     assert_eq!(&tables.dir[6..9], &[0.5, 0.0, 0.0]);
     assert_eq!(tables.s, vec![0.0, 1.0, 1.0, 0.0]);
@@ -43,10 +37,7 @@ fn project_mode_stores_the_unit_vector_and_its_norm() {
         &[("a".into(), vector(&[(1, [3.0, 4.0, 0.0])]), 1.0)],
         2,
         3,
-        Options {
-            mode: Mode::Project,
-            ..Default::default()
-        },
+        Options { mode: Mode::Project, ..Default::default() },
     )
     .unwrap();
     assert_eq!(tables.s[1], 5.0);
@@ -57,18 +48,12 @@ fn project_mode_stores_the_unit_vector_and_its_norm() {
 #[test]
 fn loader_errors_use_the_engines_words() {
     let ok = vector(&[(1, [1.0, 1.0, 1.0])]);
-    let not_cvec = VectorFile {
-        architecture: Some("llama".into()),
-        ..ok.clone()
-    };
+    let not_cvec = VectorFile { architecture: Some("llama".into()), ..ok.clone() };
     assert_eq!(
         build_tables(&[("f".into(), not_cvec, 1.0)], 4, 3, Options::default()).unwrap_err(),
         "f: not a control vector GGUF (general.architecture is not 'controlvector')"
     );
-    let none = VectorFile {
-        tensors: vec![],
-        ..ok.clone()
-    };
+    let none = VectorFile { tensors: vec![], ..ok.clone() };
     assert_eq!(
         build_tables(&[("f".into(), none, 1.0)], 4, 3, Options::default()).unwrap_err(),
         "f: no direction.<layer> tensors"
@@ -79,34 +64,16 @@ fn loader_errors_use_the_engines_words() {
 
 fn assert_empty_layer_range_is_refused(ok: VectorFile) {
     assert_eq!(
-        build_tables(
-            &[("f".into(), ok.clone(), 1.0)],
-            4,
-            3,
-            Options {
-                first: 3,
-                last: 3,
-                ..Default::default()
-            }
-        )
-        .unwrap_err(),
+        build_tables(&[("f".into(), ok.clone(), 1.0)], 4, 3, Options { first: 3, last: 3, ..Default::default() })
+            .unwrap_err(),
         "the control vector has no direction in layers 3..3"
     );
 }
 
 fn assert_missing_single_layer_is_refused(ok: VectorFile) {
     assert_eq!(
-        build_tables(
-            &[("f".into(), ok, 1.0)],
-            4,
-            3,
-            Options {
-                mode: Mode::Project,
-                single: 2,
-                ..Default::default()
-            }
-        )
-        .unwrap_err(),
+        build_tables(&[("f".into(), ok, 1.0)], 4, 3, Options { mode: Mode::Project, single: 2, ..Default::default() })
+            .unwrap_err(),
         "--cvec-dir single:2: the vector has no direction for that layer"
     );
 }

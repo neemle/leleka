@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by the stubs of the confirmation series of the DEFAULT 5090 profile with the lossy route tail skip ON (owner decision 2026-11-13, docs/deploy.md section 4,
-# step-ledger H9) and the tier swap bursts ON (owner decision 2026-11-13, step-ledger 6c paragraph). Everything comes from the profile keys of the package ONLY: the stub unsets every
+# Sourced by the stubs of the confirmation series of the DEFAULT 5090 profile with the lossy route tail skip ON (owner decision 2026-11-13)
+# and the tier swap bursts ON (owner decision 2026-11-13, step-ledger 6c paragraph). Everything comes from the profile keys of the package ONLY: the stub unsets every
 # route/placement/adapt variable of the shell, so a pass proves the profile alone delivers `LELEKA_ROUTE_TAIL_SKIP=7`, `..._MAX_CACHED=100`, `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2`, `..._ADAPT_SWAPS=48`, pcie_frac=0.65 and expert_per_layer=0.
 TBD_TOOLS=/data/leleka-e2e/prefill-latency/tools
 TBD_TAG=26647522b115

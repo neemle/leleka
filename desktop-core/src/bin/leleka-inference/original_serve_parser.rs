@@ -30,10 +30,7 @@ impl OriginalServeParser {
     /// Handle the group at `offset` and return where the next one starts.
     pub(super) fn consume(&mut self, args: &[String], offset: usize) -> Result<usize, Fault> {
         let flag = args[offset].as_str();
-        let value = args
-            .get(offset + 1)
-            .map(String::as_str)
-            .ok_or("original_serve_option_value_required");
+        let value = args.get(offset + 1).map(String::as_str).ok_or("original_serve_option_value_required");
         if self.apply_option(flag, value)? {
             return Ok(offset + 2);
         }
@@ -48,22 +45,13 @@ impl OriginalServeParser {
     }
 
     /// Keep `width` items from `offset` for the later parsers.
-    fn pass_through(
-        &mut self,
-        args: &[String],
-        offset: usize,
-        width: usize,
-        fault: Fault,
-    ) -> Result<usize, Fault> {
+    fn pass_through(&mut self, args: &[String], offset: usize, width: usize, fault: Fault) -> Result<usize, Fault> {
         let end = offset.checked_add(width).ok_or(fault)?;
-        self.ordinary
-            .extend_from_slice(args.get(offset..end).ok_or(fault)?);
+        self.ordinary.extend_from_slice(args.get(offset..end).ok_or(fault)?);
         Ok(end)
     }
 
-    pub(super) fn finish(
-        mut self,
-    ) -> (Option<OriginalServeMode>, OriginalServeOptions, Vec<String>) {
+    pub(super) fn finish(mut self) -> (Option<OriginalServeMode>, OriginalServeOptions, Vec<String>) {
         if let Some(mode) = self.mode {
             self.options.mode = mode;
         }
@@ -131,8 +119,7 @@ impl OriginalServeParser {
         let flag = ORIGINAL_PREFILL_CAPACITY_FLAG;
         self.first_use(flag, "duplicate_original_prefill_capacity")?;
         let capacity = value?.parse();
-        self.options.prefill_capacity =
-            Some(capacity.map_err(|_| "invalid_original_prefill_capacity")?);
+        self.options.prefill_capacity = Some(capacity.map_err(|_| "invalid_original_prefill_capacity")?);
         Ok(())
     }
 
@@ -191,21 +178,15 @@ impl OriginalServeParser {
     fn turn_token(&mut self, value: OptionValue<'_>) -> Result<(), Fault> {
         self.first_use(TURN_TOKEN_FLAG, "duplicate_turn_token")?;
         let id: i64 = value?.parse().map_err(|_| "invalid_turn_token")?;
-        self.options.turn_token = if id < 0 {
-            None
-        } else {
-            Some(u32::try_from(id).map_err(|_| "invalid_turn_token")?)
-        };
+        self.options.turn_token =
+            if id < 0 { None } else { Some(u32::try_from(id).map_err(|_| "invalid_turn_token")?) };
         Ok(())
     }
 
     fn prefix_cache_budget(&mut self, value: OptionValue<'_>) -> Result<(), Fault> {
         self.first_use(PREFIX_CACHE_MIB_FLAG, "duplicate_prefix_cache_mib")?;
         let budget = leleka_runtime::prefix_cache::budget::parse_mib(value?)?;
-        let cache = self
-            .options
-            .prefix_cache
-            .get_or_insert_with(Default::default);
+        let cache = self.options.prefix_cache.get_or_insert_with(Default::default);
         cache.budget_bytes = budget;
         Ok(())
     }
@@ -213,20 +194,14 @@ impl OriginalServeParser {
     fn prefix_cache_tail(&mut self, value: OptionValue<'_>) -> Result<(), Fault> {
         self.first_use(PREFIX_CACHE_TAIL_FLAG, "duplicate_prefix_cache_tail")?;
         let tail = leleka_runtime::backend::PrefixTail::parse(value?);
-        let cache = self
-            .options
-            .prefix_cache
-            .get_or_insert_with(Default::default);
+        let cache = self.options.prefix_cache.get_or_insert_with(Default::default);
         cache.tail = tail.ok_or("invalid_prefix_cache_tail")?;
         Ok(())
     }
 
     fn prefix_cache_block(&mut self, value: OptionValue<'_>) -> Result<(), Fault> {
         self.first_use(PREFIX_CACHE_BLOCK_FLAG, "duplicate_prefix_cache_block")?;
-        let cache = self
-            .options
-            .prefix_cache
-            .get_or_insert_with(Default::default);
+        let cache = self.options.prefix_cache.get_or_insert_with(Default::default);
         cache.block_tokens = value?.parse().map_err(|_| "invalid_prefix_cache_block")?;
         Ok(())
     }

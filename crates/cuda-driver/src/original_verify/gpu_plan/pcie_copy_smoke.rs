@@ -7,7 +7,7 @@
 //! memory raised CUDA error 700 (illegal address) in the first decode window of every request that staged a PCIe share.
 //! The batch call faults there for a single 16-byte piece, for every source access order and every registration flag;
 //! the same pieces copied one call each are exact, and pageable sources are exact either way. `dma_options` therefore
-//! leaves the batch call off on Windows and WSL2 (docs/windows.md, "PCIe tier on the laptop"). The `raw_batch_*` cases
+//! leaves the batch call off on Windows and WSL2. The `raw_batch_*` cases
 //! call the batch whatever the platform default is: they are the check to repeat on a new driver, and FAIL on that
 //! laptop.
 //!

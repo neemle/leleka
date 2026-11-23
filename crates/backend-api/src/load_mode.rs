@@ -38,10 +38,7 @@ pub enum KarPrefillMode {
 
 impl RuntimeConfig {
     /// The sole legacy adapter refuses ambiguous experimental permission.
-    pub fn legacy_native(
-        gpu_memory_limit_bytes: Option<u64>,
-        allow_experimental: bool,
-    ) -> Result<Self, ContractError> {
+    pub fn legacy_native(gpu_memory_limit_bytes: Option<u64>, allow_experimental: bool) -> Result<Self, ContractError> {
         if allow_experimental {
             return Err(ContractError::InvalidField("legacy_experimental_mode"));
         }
@@ -69,9 +66,7 @@ impl RuntimeConfig {
         }
         match &self.inference_mode {
             InferenceMode::Native => Ok(()),
-            InferenceMode::ExperimentalKarPle { profile_id } => {
-                validate_name(profile_id, "profile_id")
-            }
+            InferenceMode::ExperimentalKarPle { profile_id } => validate_name(profile_id, "profile_id"),
             InferenceMode::ExperimentalMtp { profile_id } => match profile_id.as_str() {
                 "qwen4exp-native-mtp-v1" | "qwen4exp-kar-ple-mtp-v1" => Ok(()),
                 _ => Err(ContractError::InvalidField("profile_id")),
@@ -109,11 +104,7 @@ impl KarExpertLoad {
 impl LoadedModel {
     /// A backend must validate its completed result against the exact request.
     /// This cannot replace its physical digest/qualification checks or registry.
-    pub fn validate_for_load(
-        &self,
-        requested: &ModelDescriptor,
-        config: &RuntimeConfig,
-    ) -> Result<(), ContractError> {
+    pub fn validate_for_load(&self, requested: &ModelDescriptor, config: &RuntimeConfig) -> Result<(), ContractError> {
         config.validate()?;
         requested.validate()?;
         self.descriptor.validate()?;
@@ -133,9 +124,7 @@ impl LoadedModel {
     }
 
     fn validate_effective_mode(&self, config: &RuntimeConfig) -> Result<(), ContractError> {
-        if self.load_config_version != config.load_config_version
-            || self.effective_mode != config.inference_mode
-        {
+        if self.load_config_version != config.load_config_version || self.effective_mode != config.inference_mode {
             return Err(ContractError::InvalidField("loaded_inference_mode"));
         }
         Ok(())
@@ -156,9 +145,7 @@ fn validate_name(value: &str, field: &'static str) -> Result<(), ContractError> 
     if value.is_empty()
         || value.len() > 128
         || matches!(value, "." | "..")
-        || !value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
     {
         return Err(ContractError::InvalidField(field));
     }

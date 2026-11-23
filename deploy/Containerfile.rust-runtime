@@ -6,7 +6,7 @@
 #   * secrets - the tokens and the API key are generated into the /state volume on the first start;
 #   * the sealed PTX is embedded in the binaries (sm_120, and the sm_86 companions when built with `sm86`).
 #
-# Build context = an unpacked release tarball (it holds bin/ and MANIFEST.json), see docs/deploy.md:
+# Build context = an unpacked release tarball (it holds bin/ and MANIFEST.json),:
 #   tar -xJf leleka-VERSION-linux-x86_64.tar.xz && cd leleka-VERSION-linux-x86_64
 #   docker build -f /path/to/deploy/Containerfile.rust-runtime -t leleka-runtime:VERSION .
 #

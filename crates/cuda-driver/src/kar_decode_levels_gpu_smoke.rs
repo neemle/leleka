@@ -298,7 +298,7 @@ fn time_experts(program: &KarDecodeLevels<'_>, fixture: &ExpertFixture, input: &
     began.elapsed().as_secs_f64() * 1e6 / f64::from(n)
 }
 
-/// Cost probe (docs/design/memory-single-copy-and-elastic-state.md, candidate B): the time of one routed-expert MLP of
+/// Cost probe: the time of one routed-expert MLP of
 /// the real shape (hidden 2560, ff 640, three matrices of 1,638,400 elements) through the existing KAR level-decode
 /// program: decode to F32 scratch, multiply, SwiGLU, down, copy the result to the host. It includes the host-to-device
 /// copy of the packets of each call and one synchronisation, so it is an upper bound of the on-device cost and a lower

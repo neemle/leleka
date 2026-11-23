@@ -55,10 +55,7 @@ fn assert_iq4_finite_bits(block: &[u8; 18], scale_bits: u16) {
 
 #[test]
 fn pinned_ggml_iq4_matches_rust_bits_for_every_finite_fp16_scale() {
-    let mut coverage = Iq4Coverage {
-        packed_fields: [[false; 256]; 16],
-        codepoints: [[false; 16]; 32],
-    };
+    let mut coverage = Iq4Coverage { packed_fields: [[false; 256]; 16], codepoints: [[false; 16]; 32] };
     let mut compared = 0;
     for scale_bits in 0..=u16::MAX {
         if scale_bits & 0x7c00 == 0x7c00 {
@@ -78,8 +75,7 @@ fn pinned_ggml_iq4_matches_rust_bits_for_every_finite_fp16_scale() {
 fn pinned_ggml_iq4_batch_bits_match_rust_with_unaligned_source() {
     use leleka_quant_core::iq4_nl;
     let scales = [
-        0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3c00,
-        0xbc00, 0x7bff, 0xfbff,
+        0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
     ];
     let length = scales.len() * iq4_nl::BLOCK_BYTES;
     let mut storage = vec![0u8; length + 16];
@@ -95,11 +91,7 @@ fn pinned_ggml_iq4_batch_bits_match_rust_with_unaligned_source() {
     decode_into(20, source, &mut reference).unwrap();
     iq4_nl::decode_into(source, &mut actual).unwrap();
     for (element, (actual, reference)) in actual.iter().zip(&reference).enumerate() {
-        assert_eq!(
-            actual.to_bits(),
-            reference.to_bits(),
-            "IQ4_NL batch element={element}"
-        );
+        assert_eq!(actual.to_bits(), reference.to_bits(), "IQ4_NL batch element={element}");
     }
 }
 
@@ -112,9 +104,7 @@ fn assert_iq4_nonfinite_block(scale_bits: u16) {
     decode_into(20, &block, &mut reference).unwrap();
     iq4_nl::decode_into(&block, &mut actual).unwrap();
     let single = iq4_nl::decode_block(&block).unwrap();
-    for (element, ((actual, single), reference)) in
-        actual.iter().zip(&single).zip(&reference).enumerate()
-    {
+    for (element, ((actual, single), reference)) in actual.iter().zip(&single).zip(&reference).enumerate() {
         if scale_bits & 0x03ff == 0 {
             assert!(actual.is_infinite() && reference.is_infinite());
             assert_eq!(actual.to_bits(), reference.to_bits());

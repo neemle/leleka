@@ -9,9 +9,7 @@ use crate::f16_bits_to_f32;
 pub const BLOCK_BYTES: usize = 18;
 pub const BLOCK_ELEMENTS: usize = 32;
 
-pub(crate) const VALUES: [i8; 16] = [
-    -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113,
-];
+pub(crate) const VALUES: [i8; 16] = [-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113];
 
 /// Decode one complete block. Every FP16 scale encoding is admitted, including
 /// NaN and infinity; consumers retain responsibility for their value policy.
@@ -30,17 +28,12 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
 /// valid zero-block operation. No alignment requirement or heap buffer is used.
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
     if !blocks.len().is_multiple_of(BLOCK_BYTES)
-        || (blocks.len() / BLOCK_BYTES)
-            .checked_mul(BLOCK_ELEMENTS)
-            .is_none_or(|expected| expected != output.len())
+        || (blocks.len() / BLOCK_BYTES).checked_mul(BLOCK_ELEMENTS).is_none_or(|expected| expected != output.len())
     {
         return Err("IQ4_NL block and output lengths do not match".into());
     }
-    for (block, values) in blocks
-        .as_chunks::<BLOCK_BYTES>()
-        .0
-        .iter()
-        .zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
+    for (block, values) in
+        blocks.as_chunks::<BLOCK_BYTES>().0.iter().zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
     {
         values.copy_from_slice(&decode_block(block)?);
     }
@@ -59,9 +52,8 @@ mod tests {
             *packed = index as u8 | ((15 - index as u8) << 4);
         }
         let expected = [
-            -63.5, -52.0, -41.5, -32.5, -24.5, -17.5, -11.0, -5.0, 0.5, 6.5, 12.5, 19.0, 26.5,
-            34.5, 44.5, 56.5, 56.5, 44.5, 34.5, 26.5, 19.0, 12.5, 6.5, 0.5, -5.0, -11.0, -17.5,
-            -24.5, -32.5, -41.5, -52.0, -63.5,
+            -63.5, -52.0, -41.5, -32.5, -24.5, -17.5, -11.0, -5.0, 0.5, 6.5, 12.5, 19.0, 26.5, 34.5, 44.5, 56.5, 56.5,
+            44.5, 34.5, 26.5, 19.0, 12.5, 6.5, 0.5, -5.0, -11.0, -17.5, -24.5, -32.5, -41.5, -52.0, -63.5,
         ];
         let actual = decode_block(&block).unwrap();
         assert_eq!(actual, expected);
@@ -80,12 +72,7 @@ mod tests {
             assert!(decode_into(&blocks[..source_len], &mut output).is_err());
             assert_eq!(output, [123.0; BLOCK_ELEMENTS * 2]);
         }
-        for output_len in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            BLOCK_ELEMENTS * 2,
-        ] {
+        for output_len in [0, BLOCK_ELEMENTS - 1, BLOCK_ELEMENTS + 1, BLOCK_ELEMENTS * 2] {
             let mut output = [123.0; BLOCK_ELEMENTS * 2];
             assert!(decode_into(&blocks[..BLOCK_BYTES], &mut output[..output_len]).is_err());
             assert_eq!(output, [123.0; BLOCK_ELEMENTS * 2]);

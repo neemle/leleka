@@ -95,7 +95,7 @@ mod tests {
 
     /// The committed PTX is the frozen ABI. After regeneration from the edited `.cu` sources, the entries
     /// listed with `extra > 0` must report `AbiState::Extended`; this test then needs its expected state
-    /// updated together with the PTX (see docs/rope-and-memory-plan.md).
+    /// updated together with the PTX.
     #[test]
     fn committed_ptx_has_the_frozen_argument_lists() {
         for (file, entry, frozen, extra) in [

@@ -21,13 +21,8 @@ pub(super) fn reasoning_plan(
         state.services.settings.reasoning_budget_default(),
     )
     .ok()??;
-    let wrap_up = tokenizer
-        .encode(leleka_serving_policy::reasoning::WRAP_UP, true)
-        .ok()?;
-    let stop_ids = ["<|im_end|>", "<|endoftext|>"]
-        .into_iter()
-        .filter_map(|name| tokenizer.special_id(name))
-        .collect();
+    let wrap_up = tokenizer.encode(leleka_serving_policy::reasoning::WRAP_UP, true).ok()?;
+    let stop_ids = ["<|im_end|>", "<|endoftext|>"].into_iter().filter_map(|name| tokenizer.special_id(name)).collect();
     let bytes_of = tokenizer.clone();
     Some(crate::wire::ReasoningPlan {
         budget,

@@ -20,9 +20,7 @@ impl Config {
         self.prepare_assets().await
     }
 
-    pub(in super::super) async fn prepare_assets(
-        &mut self,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    pub(in super::super) async fn prepare_assets(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.probe_engine().await?;
         // Parse all manifests before any acquisition, including the source model.
         if let Some(native) = &self.native_model {
@@ -35,10 +33,7 @@ impl Config {
 
     async fn probe_engine(&self) -> Result<(), Box<dyn std::error::Error>> {
         if self.engine_probe {
-            let worker = self
-                .worker
-                .as_ref()
-                .ok_or("engine_probe requires an engine executable")?;
+            let worker = self.worker.as_ref().ok_or("engine_probe requires an engine executable")?;
             crate::engine_probe::check(&worker.executable).await?;
         }
         Ok(())
@@ -53,10 +48,7 @@ impl Config {
                 .as_mut()
                 .ok_or("mtp_pack requires worker")?
                 .args
-                .extend([
-                    "--mtp".to_owned(),
-                    mtp.to_str().ok_or("MTP path must be UTF-8")?.to_owned(),
-                ]);
+                .extend(["--mtp".to_owned(), mtp.to_str().ok_or("MTP path must be UTF-8")?.to_owned()]);
         }
         Ok(())
     }
@@ -67,16 +59,12 @@ impl Config {
             let primary = native.ensure().await?;
             let output = native.output.to_str().ok_or("pack path must be UTF-8")?;
             let source = primary.to_str().ok_or("source path must be UTF-8")?;
-            self.worker
-                .as_mut()
-                .ok_or("native_model requires worker")?
-                .args
-                .extend([
-                    "--pack".to_owned(),
-                    output.to_owned(),
-                    "--native".to_owned(),
-                    source.to_owned(),
-                ]);
+            self.worker.as_mut().ok_or("native_model requires worker")?.args.extend([
+                "--pack".to_owned(),
+                output.to_owned(),
+                "--native".to_owned(),
+                source.to_owned(),
+            ]);
         }
         Ok(())
     }
@@ -94,10 +82,7 @@ impl Config {
                     policy.required_mib,
                     policy.reserve_mib
                 );
-                self.worker
-                    .as_mut()
-                    .ok_or("cuda_memory requires worker")?
-                    .cuda_memory = Some(selected);
+                self.worker.as_mut().ok_or("cuda_memory requires worker")?.cuda_memory = Some(selected);
             }
             self.host_checked = true;
         }

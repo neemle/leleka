@@ -7,17 +7,9 @@ pub(super) fn event_to_proto(value: api::GenerationEvent) -> proto::generation_f
     use proto::generation_frame::Payload;
     match value {
         api::GenerationEvent::TextDelta { text } => Payload::Text(proto::TextDelta { text }),
-        api::GenerationEvent::ToolCallDelta {
-            index,
-            id,
-            name,
-            arguments_delta,
-        } => Payload::Tool(proto::ToolCallDelta {
-            index,
-            id,
-            name,
-            arguments_delta,
-        }),
+        api::GenerationEvent::ToolCallDelta { index, id, name, arguments_delta } => {
+            Payload::Tool(proto::ToolCallDelta { index, id, name, arguments_delta })
+        }
         api::GenerationEvent::Usage(usage) => Payload::Usage(usage_to_proto(usage)),
         api::GenerationEvent::Terminal(terminal) => Payload::Terminal(terminal_to_proto(terminal)),
     }

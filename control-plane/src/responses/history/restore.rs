@@ -12,8 +12,7 @@ struct Snapshot {
 
 /// The entries of a snapshot whose schema, entry count and checksum are right.
 pub(super) fn decode_snapshot(bytes: &[u8]) -> Result<Vec<StoredResponse>, &'static str> {
-    let snapshot: Snapshot =
-        serde_json::from_slice(bytes).map_err(|_| "invalid history snapshot")?;
+    let snapshot: Snapshot = serde_json::from_slice(bytes).map_err(|_| "invalid history snapshot")?;
     if snapshot.schema != 1 || snapshot.entries.len() > MAX_STORED_RESPONSES {
         return Err("unsupported history snapshot schema or entry count");
     }
@@ -27,9 +26,7 @@ pub(super) fn decode_snapshot(bytes: &[u8]) -> Result<Vec<StoredResponse>, &'sta
 }
 
 fn valid_id(id: &str) -> bool {
-    id.starts_with("resp_")
-        && id.len() <= 180
-        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    id.starts_with("resp_") && id.len() <= 180 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn valid_metadata(entry: &StoredResponse, id: &str) -> bool {
@@ -38,21 +35,13 @@ fn valid_metadata(entry: &StoredResponse, id: &str) -> bool {
         && entry.model.len() <= 180
         && entry.input_len <= entry.transcript.len()
         && entry.response["object"] == "response"
-        && matches!(
-            entry.response["status"].as_str(),
-            Some("completed" | "incomplete")
-        )
+        && matches!(entry.response["status"].as_str(), Some("completed" | "incomplete"))
 }
 
 /// Check one persisted entry, rebuild it through `insert` and compare, never trusting persisted size or transcript
 /// bounds.
-pub(super) fn restore_entry(
-    history: &mut ResponseHistory,
-    entry: StoredResponse,
-) -> Result<(), &'static str> {
-    let id = entry.response["id"]
-        .as_str()
-        .ok_or("invalid stored response ID")?;
+pub(super) fn restore_entry(history: &mut ResponseHistory, entry: StoredResponse) -> Result<(), &'static str> {
+    let id = entry.response["id"].as_str().ok_or("invalid stored response ID")?;
     if !valid_metadata(&entry, id) {
         return Err("invalid stored response metadata");
     }
@@ -63,10 +52,7 @@ pub(super) fn restore_entry(
     let count = history.entries.len();
     history.insert(id, &entry.model, &input, &entry.response)?;
     let rebuilt = &history.entries[id];
-    if history.entries.len() != count + 1
-        || rebuilt.bytes != entry.bytes
-        || rebuilt.transcript != entry.transcript
-    {
+    if history.entries.len() != count + 1 || rebuilt.bytes != entry.bytes || rebuilt.transcript != entry.transcript {
         return Err("inconsistent or oversized history snapshot");
     }
     Ok(())

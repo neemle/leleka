@@ -14,7 +14,7 @@
 //! `KNOWN_FAILURES` lists the specimens this parser does not read as upstream does by default,
 //! `KNOWN_FAILURES_WITH_RECOVERY` the ones it still does not read with recovery on. The test is strict both ways: a
 //! specimen that fails and is not listed fails the test, and so does a listed specimen that now passes (remove it from
-//! the list and update `docs/tool-call-corpus.md`). Set `TOOL_CORPUS_TABLE=1` and run with `--nocapture` to print the
+//! the list and update). Set `TOOL_CORPUS_TABLE=1` and run with `--nocapture` to print the
 //! table.
 
 mod corpus;

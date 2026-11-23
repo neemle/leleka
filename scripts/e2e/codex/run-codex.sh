@@ -13,7 +13,7 @@ W=$HOME/work/codex-e2e
 CODEX_BIN=${CODEX_BIN:-$W/bin/codex}
 OUT=${E2E_OUT_DIR:?run through run-e2e.sh}
 TIMEOUT_S=${CODEX_TIMEOUT_S:-5400}
-[ -x "$CODEX_BIN" ] || { echo "codex binary not installed at $CODEX_BIN (see docs/e2e-run.md, Codex runs)"; exit 7; }
+[ -x "$CODEX_BIN" ] || { echo "codex binary not installed at $CODEX_BIN (see spec node e2e-run.md, Codex runs)"; exit 7; }
 [ -n "${E2E_API_KEY:-}" ] || { echo "E2E_API_KEY not set"; exit 7; }
 
 case "$TASK" in

@@ -1,4 +1,4 @@
-//! The block hash chain of the prefix cache (`docs/prefix-cache.md`, "Protocol").
+//! The block hash chain of the prefix cache.
 //!
 //! A prompt is cut into blocks of `block_tokens` tokens; the chain value after block `j` covers tokens
 //! `0 .. (j + 1) * block_tokens` and depends on every one of them, so two prompts have the same value at block `j`

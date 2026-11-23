@@ -10,9 +10,7 @@ fn reopen_history(root: &std::path::Path) -> ResponseHistory {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         match ResponseHistory::open(Some(root)) {
-            Err(error)
-                if error.contains("already in use") && std::time::Instant::now() < deadline =>
-            {
+            Err(error) if error.contains("already in use") && std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             other => return other.unwrap(),
@@ -39,46 +37,28 @@ fn insert_durable_responses(history: &mut ResponseHistory, input: &Value) {
 }
 
 #[cfg(unix)]
-fn assert_evicted_history_survived_the_reopen(
-    history: &ResponseHistory,
-    input: &Value,
-    before: &Value,
-) {
+fn assert_evicted_history_survived_the_reopen(history: &ResponseHistory, input: &Value, before: &Value) {
     assert_eq!(history.entries.len(), 63);
     assert!(history.get("resp_0", "model").is_none());
     assert!(history.get("resp_1", "model").is_none());
     assert!(history.get("resp_64", "other-model").is_none());
     assert_eq!(&history.entries["resp_64"].response, before);
-    assert_eq!(
-        &history.entries["resp_64"].transcript[..3],
-        input.as_array().unwrap()
-    );
+    assert_eq!(&history.entries["resp_64"].transcript[..3], input.as_array().unwrap());
 }
 
 /// A non-file destination fails closed without mutating memory or committed bytes.
 #[cfg(unix)]
-fn assert_blocked_commit_fails_closed(
-    root: &std::path::Path,
-    history: &mut ResponseHistory,
-    committed: &[u8],
-) {
+fn assert_blocked_commit_fails_closed(root: &std::path::Path, history: &mut ResponseHistory, committed: &[u8]) {
     std::fs::create_dir(root.join("history-v1.pending")).unwrap();
     assert!(history.delete_committed("resp_64").is_err());
     assert!(history.get("resp_64", "model").is_some());
-    assert_eq!(
-        std::fs::read(root.join("history-v1.json")).unwrap(),
-        committed
-    );
+    assert_eq!(std::fs::read(root.join("history-v1.json")).unwrap(), committed);
     std::fs::remove_dir(root.join("history-v1.pending")).unwrap();
     assert!(history.delete_committed("resp_64").is_err()); // failed store stays fenced
 }
 
 #[cfg(unix)]
-fn assert_corrupt_snapshots_are_refused(
-    root: &std::path::Path,
-    snapshot: &std::path::Path,
-    committed: &[u8],
-) {
+fn assert_corrupt_snapshots_are_refused(root: &std::path::Path, snapshot: &std::path::Path, committed: &[u8]) {
     for corruption in [b"{".to_vec(), b"{\"schema\":2,\"entries\":[]}".to_vec()] {
         std::fs::write(snapshot, &corruption).unwrap();
         assert!(ResponseHistory::open(Some(root)).is_err());
@@ -116,12 +96,8 @@ fn assert_symlinked_root_is_refused(root: &std::path::Path) {
 }
 
 fn assert_damaged_snapshots_are_refused(root: &std::path::Path, snapshot: &std::path::Path) {
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .open(snapshot)
-        .unwrap();
-    file.set_len(crate::history_store::MAX_SNAPSHOT_BYTES + 1)
-        .unwrap();
+    let file = std::fs::OpenOptions::new().write(true).open(snapshot).unwrap();
+    file.set_len(crate::history_store::MAX_SNAPSHOT_BYTES + 1).unwrap();
     drop(file);
     assert!(ResponseHistory::open(Some(root)).is_err());
     std::fs::remove_file(snapshot).unwrap();
@@ -184,19 +160,12 @@ fn history_counts_response_and_transcript_and_reclaims_deleted_entries() {
     let first = json!({"id":"resp_a","model":"model","output":[],"metadata":{"tag":"kept"}});
     let input = json!("hi");
     history.insert("resp_a", "model", &input, &first).unwrap();
-    let expected = serde_json::to_vec(&json!([{"role":"user","content":"hi"}]))
-        .unwrap()
-        .len()
+    let expected = serde_json::to_vec(&json!([{"role":"user","content":"hi"}])).unwrap().len()
         + serde_json::to_vec(&first).unwrap().len();
     assert_eq!(history.bytes, expected);
     assert_eq!(history.entries["resp_a"].response, first);
     let second = json!({"id":"resp_b", "model":"model","output":[],"metadata":{"tag":"kept"}});
-    let exchange = Exchange {
-        id: "resp_b",
-        model: "model",
-        input: &input,
-        response: &second,
-    };
+    let exchange = Exchange { id: "resp_b", model: "model", input: &input, response: &second };
     assert!(history.insert_with_limit(exchange, expected - 1).is_err());
     assert!(history.get("resp_a", "model").is_some());
     history.insert_with_limit(exchange, expected).unwrap();

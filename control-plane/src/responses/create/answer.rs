@@ -36,10 +36,7 @@ pub(super) async fn submit_streaming(
         request,
         tokenizer.clone(),
         received,
-        StreamEnv {
-            store: Some(state.services.responses.clone()),
-            clock: state.services.clock.clone(),
-        },
+        StreamEnv { store: Some(state.services.responses.clone()), clock: state.services.clock.clone() },
     )
 }
 
@@ -49,13 +46,7 @@ fn generation_failed(message: &str) -> Response {
         return crate::memory_view::refusal_response(retry_after, message);
     }
     log_generation_failure(message);
-    api_error(
-        StatusCode::BAD_GATEWAY,
-        "server_error",
-        "generation_failed",
-        None,
-        message,
-    )
+    api_error(StatusCode::BAD_GATEWAY, "server_error", "generation_failed", None, message)
 }
 
 /// Hand the request to the engine and wait for all of its events.
@@ -71,10 +62,7 @@ pub(super) async fn generate_buffered(
         request: generate,
         result: GenerationResult::Buffered(result),
     };
-    engine
-        .submit(command, state.engine.queue_timeout)
-        .await
-        .map_err(queue_error)?;
+    engine.submit(command, state.engine.queue_timeout).await.map_err(queue_error)?;
     match received.await {
         Ok(Ok(events)) => Ok(events),
         Ok(Err(message)) => Err(generation_failed(&message)),
@@ -121,21 +109,11 @@ fn generated_ids(events: &[Event], tokenizer: &SharedCodec) -> Vec<u32> {
         })
         .collect::<Vec<_>>();
     let terminal = tokenizer.terminal_ids();
-    output_ids
-        .split(|id| terminal.contains(id))
-        .next()
-        .unwrap_or(&[])
-        .to_vec()
+    output_ids.split(|id| terminal.contains(id)).next().unwrap_or(&[]).to_vec()
 }
 
 fn detokenization_failed(status: StatusCode, message: &str) -> Response {
-    api_error(
-        status,
-        "server_error",
-        "detokenization_failed",
-        None,
-        message,
-    )
+    api_error(status, "server_error", "detokenization_failed", None, message)
 }
 
 /// The ids read as output events, off the async threads. A decode failure is a 502, so is a tool call that is not
@@ -158,42 +136,22 @@ async fn read_output(
     .await;
     match read {
         Ok(Ok(events)) => Ok(events),
-        Ok(Err(OutputError::Decode(message))) => {
-            Err(detokenization_failed(StatusCode::BAD_GATEWAY, &message))
-        }
+        Ok(Err(OutputError::Decode(message))) => Err(detokenization_failed(StatusCode::BAD_GATEWAY, &message)),
         Ok(Err(OutputError::Parse(message))) => Err(tool_call_parse_failed(&message)),
-        Err(error) => Err(detokenization_failed(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &error.to_string(),
-        )),
+        Err(error) => Err(detokenization_failed(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string())),
     }
 }
 
 /// A tool call the model wrote is not acceptable: a 502.
 fn tool_call_parse_failed(message: &str) -> Response {
     log_generation_failure(message);
-    api_error(
-        StatusCode::BAD_GATEWAY,
-        "server_error",
-        "tool_call_parse_failed",
-        None,
-        message,
-    )
+    api_error(StatusCode::BAD_GATEWAY, "server_error", "tool_call_parse_failed", None, message)
 }
 
 /// Remember the response unless the request asked not to.
-async fn store_response(
-    state: &AppState,
-    request: &CreateRequest,
-    id: &str,
-    response: &Value,
-) -> Result<(), Response> {
+async fn store_response(state: &AppState, request: &CreateRequest, id: &str, response: &Value) -> Result<(), Response> {
     if request.store != Some(false)
-        && let Err(message) = state
-            .services
-            .responses
-            .insert(id, &request.model, &request.input, response)
-            .await
+        && let Err(message) = state.services.responses.insert(id, &request.model, &request.input, response).await
     {
         return Err(api_error(
             StatusCode::INSUFFICIENT_STORAGE,
@@ -228,13 +186,7 @@ fn assemble_trace(
     let (secs, length) = when;
     let identity = ResponseIdentity::new(id, secs, secs);
     ResponseTrace::build_with_terminal(request, items, usage, identity, length).map_err(|message| {
-        api_error(
-            StatusCode::BAD_GATEWAY,
-            "server_error",
-            "response_assembly_failed",
-            None,
-            &message,
-        )
+        api_error(StatusCode::BAD_GATEWAY, "server_error", "response_assembly_failed", None, &message)
     })
 }
 
@@ -250,21 +202,11 @@ pub(super) async fn finish_buffered(
     let finish = done.finish;
     let events = read_output(request, tokenizer, output_ids, finish).await?;
     let now = state.services.clock.unix_time();
-    let id = format!(
-        "resp_{:x}_{:x}",
-        now.as_nanos(),
-        NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
-    );
+    let id = format!("resp_{:x}_{:x}", now.as_nanos(), NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed));
     let (items, reasoning_tokens) = output_items(events, &id);
     let usage = response_usage(done, reasoning_tokens);
     let secs = now.as_secs();
-    let trace = assemble_trace(
-        request,
-        &items,
-        usage,
-        &id,
-        (secs, done.finish == Finish::Length),
-    )?;
+    let trace = assemble_trace(request, &items, usage, &id, (secs, done.finish == Finish::Length))?;
     store_response(state, request, &id, &trace.response).await?;
     Ok(Json(trace.response).into_response())
 }

@@ -4,10 +4,7 @@
 use super::*;
 
 fn request(f: impl FnOnce(&mut SamplerParams)) -> SamplerParams {
-    let mut p = SamplerParams {
-        temperature: 0.8,
-        ..SamplerParams::default()
-    };
+    let mut p = SamplerParams { temperature: 0.8, ..SamplerParams::default() };
     f(&mut p);
     p
 }
@@ -15,11 +12,7 @@ fn request(f: impl FnOnce(&mut SamplerParams)) -> SamplerParams {
 #[test]
 fn request_parameters_follow_the_serve_loop() {
     let s = ServeSampling::new(&request(|p| p.counter = 77), 555, true);
-    assert_eq!(
-        (s.params().seed, s.params().counter),
-        (555, 0),
-        "seed 0 takes the clock; counter restarts"
-    );
+    assert_eq!((s.params().seed, s.params().counter), (555, 0), "seed 0 takes the clock; counter restarts");
     let s = ServeSampling::new(&request(|p| p.seed = 9), 555, true);
     assert_eq!(s.params().seed, 9);
     let s = ServeSampling::new(&request(|p| p.min_p = 3.0), 1, true);
@@ -39,12 +32,9 @@ fn request_parameters_follow_the_serve_loop() {
 
 #[test]
 fn coupled_drafting_needs_setup_and_a_sampled_request() {
-    for (ready, temperature, active) in [
-        (true, 0.8, true),
-        (false, 0.8, false),
-        (true, 0.0, false),
-        (false, 0.0, false),
-    ] {
+    for (ready, temperature, active) in
+        [(true, 0.8, true), (false, 0.8, false), (true, 0.0, false), (false, 0.0, false)]
+    {
         let s = ServeSampling::new(&request(|p| p.temperature = temperature), 1, ready);
         assert_eq!(s.coupled_active(), active);
         assert_eq!(s.draft_params().is_some(), active);
@@ -62,31 +52,19 @@ fn a_window_draws_counter_p_plus_row_over_the_literal_histories() {
     let off = ServeSampling::new(&request(|_| {}), 1, true);
     assert!(off.window(0, &[], &[5]).unwrap().history.is_empty());
     assert_eq!(off.window(0, &[], &[]).unwrap_err(), ServeError::WindowRows);
-    assert_eq!(
-        off.window(0, &[], &[0; 9]).unwrap_err(),
-        ServeError::WindowRows
-    );
+    assert_eq!(off.window(0, &[], &[0; 9]).unwrap_err(), ServeError::WindowRows);
     assert_eq!(off.window(0, &[-1], &[5]).unwrap_err(), ServeError::Token);
-    assert_eq!(
-        off.window(u64::MAX, &[], &[5]).unwrap_err(),
-        ServeError::Position
-    );
+    assert_eq!(off.window(u64::MAX, &[], &[5]).unwrap_err(), ServeError::Position);
 }
 
 #[test]
 fn the_draft_history_is_staged_only_when_it_will_be_read() {
     let s = ServeSampling::new(&request(|p| p.penalty_last_n = 4), 1, true);
     assert!(s.draft_history_due(false, 3, 10));
-    assert!(
-        !s.draft_history_due(true, 3, 10),
-        "the request ended on a stop token"
-    );
+    assert!(!s.draft_history_due(true, 3, 10), "the request ended on a stop token");
     assert!(!s.draft_history_due(false, 10, 10), "max_new reached");
     let off = ServeSampling::new(&request(|_| {}), 1, true);
-    assert!(
-        !off.draft_history_due(false, 0, 10),
-        "no penalties, no history"
-    );
+    assert!(!off.draft_history_due(false, 0, 10), "no penalties, no history");
     let no_setup = ServeSampling::new(&request(|p| p.penalty_last_n = 4), 1, false);
     assert!(!no_setup.draft_history_due(false, 0, 10));
     assert_eq!(s.draft_history(&[1, 2, 3], 9).unwrap(), vec![1, 2, 3, 9]);
@@ -101,22 +79,12 @@ fn draft_counters_are_the_verifying_rows() {
     for p in [0i64, 1, 17, 1000] {
         for a in 0..8usize {
             for j in 0..7usize {
-                assert_eq!(
-                    ServeSampling::draft_counter(p, a, j).unwrap(),
-                    (p + a as i64 + 1) as u64 + j as u64
-                );
+                assert_eq!(ServeSampling::draft_counter(p, a, j).unwrap(), (p + a as i64 + 1) as u64 + j as u64);
             }
         }
     }
-    assert_eq!(
-        ServeSampling::draft_counter(-1, 0, 0).unwrap(),
-        0,
-        "draft_first for a window at p = 0"
-    );
-    assert_eq!(
-        ServeSampling::draft_counter(-2, 0, 0).unwrap_err(),
-        ServeError::Position
-    );
+    assert_eq!(ServeSampling::draft_counter(-1, 0, 0).unwrap(), 0, "draft_first for a window at p = 0");
+    assert_eq!(ServeSampling::draft_counter(-2, 0, 0).unwrap_err(), ServeError::Position);
 }
 
 #[test]
@@ -130,11 +98,7 @@ fn window_rows_follow_the_confidence_floor() {
 }
 
 fn settled(accepted: usize, emitted: usize, eos: bool) -> Settled {
-    Settled {
-        accepted,
-        emitted,
-        eos,
-    }
+    Settled { accepted, emitted, eos }
 }
 
 #[test]

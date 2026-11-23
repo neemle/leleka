@@ -3,7 +3,7 @@
 
     mock_subagent_server.py PORT CAPTURE.jsonl [N_CHILDREN] [CHILD_DELAY_S]
 
-Step P0 of docs/experiments/orchestrator-subagents-smoke.md. The root thread (the thread of the first request) is scripted: its first request is
+Step P0. The root thread (the thread of the first request) is scripted: its first request is
 answered with N_CHILDREN `multi_agent_v1.spawn_agent` calls in one response, the next request with a `wait_agent` call on the agent ids that
 the spawn outputs returned, the last one with a final text. Every other thread (a sub-agent) answers with a one-line message after
 CHILD_DELAY_S seconds. CAPTURE.jsonl gets one line per request: arrival and finish time, thread id, agent name, input and tool counts, the

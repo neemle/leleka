@@ -5,11 +5,7 @@ type Failure = Box<dyn std::error::Error>;
 
 pub(crate) async fn run(file: &str) -> Result<(), Failure> {
     let stdio_lifetime = file == "--stdio-lifetime";
-    let config = if stdio_lifetime {
-        read_bootstrap()?
-    } else {
-        super::read_json(file)?
-    };
+    let config = if stdio_lifetime { read_bootstrap()? } else { super::read_json(file)? };
     let tunnel = leleka_engine_host::ssh_tunnel::Tunnel::bind(&config).await?;
     let closed = stdio_lifetime.then(super::stdin_closed);
     let endpoint = format!("http://{}", tunnel.address());
@@ -29,10 +25,7 @@ pub(crate) async fn run(file: &str) -> Result<(), Failure> {
 /// One newline-terminated JSON line on stdin, at most 1 MiB.
 fn read_bootstrap<T: serde::de::DeserializeOwned>() -> Result<T, Failure> {
     let mut line = Vec::new();
-    std::io::stdin()
-        .lock()
-        .take(1024 * 1024 + 1)
-        .read_until(b'\n', &mut line)?;
+    std::io::stdin().lock().take(1024 * 1024 + 1).read_until(b'\n', &mut line)?;
     if line.len() > 1024 * 1024 || line.last() != Some(&b'\n') {
         return Err("invalid tunnel bootstrap size or framing".into());
     }

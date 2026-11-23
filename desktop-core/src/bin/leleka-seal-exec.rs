@@ -51,10 +51,7 @@ mod linux {
     };
 
     pub const SEALS: SealFlags = SealFlags::from_bits_truncate(
-        SealFlags::WRITE.bits()
-            | SealFlags::GROW.bits()
-            | SealFlags::SHRINK.bits()
-            | SealFlags::SEAL.bits(),
+        SealFlags::WRITE.bits() | SealFlags::GROW.bits() | SealFlags::SHRINK.bits() | SealFlags::SEAL.bits(),
     );
     const PLACEHOLDER: &str = "{FD}";
     const CHUNK: usize = 16 << 20;
@@ -72,9 +69,7 @@ mod linux {
         while index < args.len() {
             match args[index].as_str() {
                 "--file" if file.is_none() => {
-                    file = Some(PathBuf::from(
-                        args.get(index + 1).ok_or("--file needs a path")?,
-                    ));
+                    file = Some(PathBuf::from(args.get(index + 1).ok_or("--file needs a path")?));
                     index += 2;
                 }
                 "--expect-bytes" if expect_bytes.is_none() => {
@@ -97,20 +92,12 @@ mod linux {
     }
 
     /// The plan, once the `--` separator and the command behind it are in.
-    fn finish_plan(
-        file: Option<PathBuf>,
-        expect_bytes: Option<u64>,
-        command: &[String],
-    ) -> Result<Plan, String> {
+    fn finish_plan(file: Option<PathBuf>, expect_bytes: Option<u64>, command: &[String]) -> Result<Plan, String> {
         let command = command.to_vec();
         if command.is_empty() || !command.iter().any(|arg| arg.contains(PLACEHOLDER)) {
             return Err("the command must be given after -- and use {FD} at least once".into());
         }
-        Ok(Plan {
-            file: file.ok_or("--file is required")?,
-            expect_bytes,
-            command,
-        })
+        Ok(Plan { file: file.ok_or("--file is required")?, expect_bytes, command })
     }
 
     /// Copy `source` into a new sealed memfd. `expect_bytes` pins the exact length.
@@ -123,19 +110,14 @@ mod linux {
 
     /// The length of the regular file `source`, which must equal `expect_bytes` when given.
     fn checked_length(source: &File, expect_bytes: Option<u64>) -> Result<u64, String> {
-        let metadata = source
-            .metadata()
-            .map_err(|e| format!("cannot inspect the file: {e}"))?;
+        let metadata = source.metadata().map_err(|e| format!("cannot inspect the file: {e}"))?;
         if !metadata.is_file() {
             return Err("the archive must be a regular file".into());
         }
         if let Some(expected) = expect_bytes
             && metadata.len() != expected
         {
-            return Err(format!(
-                "the file has {} bytes, expected {expected}",
-                metadata.len()
-            ));
+            return Err(format!("the file has {} bytes, expected {expected}", metadata.len()));
         }
         Ok(metadata.len())
     }
@@ -149,15 +131,11 @@ mod linux {
         let mut buffer = vec![0u8; CHUNK];
         let mut copied = 0u64;
         loop {
-            let count = source
-                .read(&mut buffer)
-                .map_err(|e| format!("read failed: {e}"))?;
+            let count = source.read(&mut buffer).map_err(|e| format!("read failed: {e}"))?;
             if count == 0 {
                 break;
             }
-            memory
-                .write_all(&buffer[..count])
-                .map_err(|e| format!("write to memfd failed: {e}"))?;
+            memory.write_all(&buffer[..count]).map_err(|e| format!("write to memfd failed: {e}"))?;
             copied += count as u64;
         }
         if copied != length {
@@ -169,10 +147,7 @@ mod linux {
     /// Add every seal and check that the kernel applied all of them.
     fn seal(memory: &File) -> Result<(), String> {
         fcntl_add_seals(memory, SEALS).map_err(|e| format!("sealing failed: {e}"))?;
-        if !fcntl_get_seals(memory)
-            .map_err(|e| format!("cannot read seals: {e}"))?
-            .contains(SEALS)
-        {
+        if !fcntl_get_seals(memory).map_err(|e| format!("cannot read seals: {e}"))?.contains(SEALS) {
             return Err("the kernel did not apply every seal".into());
         }
         Ok(())
@@ -180,27 +155,22 @@ mod linux {
 
     pub fn run(args: &[String]) -> Result<Infallible, String> {
         let plan = parse(args)?;
-        let mut source =
-            File::open(&plan.file).map_err(|e| format!("cannot open the file: {e}"))?;
+        let mut source = File::open(&plan.file).map_err(|e| format!("cannot open the file: {e}"))?;
         let started = SystemClock.now();
         let memory = sealed_copy(&mut source, plan.expect_bytes)?;
         drop(source);
         let number = memory.as_raw_fd();
         if number < 3 {
             // A closed stdio slot would hand out 0..=2, which the consumer rejects and a child would treat as stdio.
-            return Err(
-                "the sealed descriptor landed on a standard stream; start with stdio open".into(),
-            );
+            return Err("the sealed descriptor landed on a standard stream; start with stdio open".into());
         }
         eprintln!(
             "leleka-seal-exec: sealed memfd fd={number} bytes={} in {:.1}s",
             memory.metadata().map(|m| m.len()).unwrap_or(0),
             started.elapsed().as_secs_f32()
         );
-        let arguments: Vec<String> = plan.command[1..]
-            .iter()
-            .map(|arg| arg.replace(PLACEHOLDER, &number.to_string()))
-            .collect();
+        let arguments: Vec<String> =
+            plan.command[1..].iter().map(|arg| arg.replace(PLACEHOLDER, &number.to_string())).collect();
         let error = Command::new(&plan.command[0]).args(arguments).exec();
         // `memory` stays open across a successful exec by design; only a failed exec returns here.
         Err(format!("cannot execute {:?}: {error}", plan.command[0]))
@@ -215,8 +185,7 @@ mod linux {
         };
 
         fn temp_file(name: &str, bytes: &[u8]) -> (PathBuf, File) {
-            let path = std::env::temp_dir()
-                .join(format!("leleka-seal-exec-{}-{name}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("leleka-seal-exec-{}-{name}", std::process::id()));
             std::fs::write(&path, bytes).unwrap();
             let file = File::open(&path).unwrap();
             (path, file)
@@ -261,21 +230,8 @@ mod linux {
 
         #[test]
         fn arguments_need_file_separator_and_placeholder() {
-            let plan = parse(&strings(&[
-                "--file",
-                "/a",
-                "--expect-bytes",
-                "7",
-                "--",
-                "cmd",
-                "--fd",
-                "{FD}",
-            ]))
-            .unwrap();
-            assert_eq!(
-                (plan.file, plan.expect_bytes),
-                (PathBuf::from("/a"), Some(7))
-            );
+            let plan = parse(&strings(&["--file", "/a", "--expect-bytes", "7", "--", "cmd", "--fd", "{FD}"])).unwrap();
+            assert_eq!((plan.file, plan.expect_bytes), (PathBuf::from("/a"), Some(7)));
             assert_eq!(plan.command, strings(&["cmd", "--fd", "{FD}"]));
             for bad in [
                 strings(&["--", "cmd", "{FD}"]),
@@ -298,20 +254,11 @@ mod linux {
             let output = Command::new(exe)
                 .env("LELEKA_SEAL_EXEC_TEST_LAUNCH", path.to_str().unwrap())
                 .env("LELEKA_SEAL_EXEC_TEST_SCRIPT", "cat /proc/self/fd/{FD}")
-                .args([
-                    "--exact",
-                    "linux::tests::launch_child",
-                    "--nocapture",
-                    "--include-ignored",
-                ])
+                .args(["--exact", "linux::tests::launch_child", "--nocapture", "--include-ignored"])
                 .output()
                 .unwrap();
             let text = String::from_utf8_lossy(&output.stdout);
-            assert!(
-                text.contains("payload-through-exec"),
-                "{text} / {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+            assert!(text.contains("payload-through-exec"), "{text} / {}", String::from_utf8_lossy(&output.stderr));
             std::fs::remove_file(path).unwrap();
         }
 

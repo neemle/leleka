@@ -1,7 +1,7 @@
 # TEMPLATE, not run with the real model: user unit for the engine process (gRPC on loopback).
 # Replace @PREFIX@ (binaries), @ASSETS@ (model assets), @STATE@ (private state dir) and install runtime.env
 # next to it (mode 0600). The 55 GB KAR archive is copied into a sealed memfd at every start (RAM, minutes);
-# nothing loads the model afterwards: run `leleka-cli ... load-mtp` (docs/rust-runtime-run.md).
+# nothing loads the model afterwards: run `leleka-cli ... load-mtp`.
 [Unit]
 Description=Leleka inference engine (Original serve path, gRPC on loopback)
 

@@ -5,9 +5,7 @@ use serde_json::{Value, json};
 
 #[tokio::test]
 async fn usage_accounting_sums_both_completed_attempts_before_publication() {
-    if credential_child(
-        "usage_accounting::usage_accounting_sums_both_completed_attempts_before_publication",
-    ) {
+    if credential_child("usage_accounting::usage_accounting_sums_both_completed_attempts_before_publication") {
         return;
     }
     let f = Fixture::new(Behavior::InvalidThenValid, true).await;
@@ -26,8 +24,7 @@ async fn usage_accounting_sums_both_completed_attempts_before_publication() {
 
 #[tokio::test]
 async fn usage_accounting_single_completed_attempt_is_unchanged() {
-    if credential_child("usage_accounting::usage_accounting_single_completed_attempt_is_unchanged")
-    {
+    if credential_child("usage_accounting::usage_accounting_single_completed_attempt_is_unchanged") {
         return;
     }
     let f = Fixture::new(Behavior::ValidOnly, true).await;
@@ -55,8 +52,7 @@ async fn malformed_usage_refuses_without_regeneration(behavior: Behavior) {
 
 #[tokio::test]
 async fn usage_accounting_cached_greater_than_input_fences_retry() {
-    if credential_child("usage_accounting::usage_accounting_cached_greater_than_input_fences_retry")
-    {
+    if credential_child("usage_accounting::usage_accounting_cached_greater_than_input_fences_retry") {
         return;
     }
     malformed_usage_refuses_without_regeneration(Behavior::InvalidUsageCached).await;
@@ -64,8 +60,7 @@ async fn usage_accounting_cached_greater_than_input_fences_retry() {
 
 #[tokio::test]
 async fn usage_accounting_individual_total_overflow_fences_retry() {
-    if credential_child("usage_accounting::usage_accounting_individual_total_overflow_fences_retry")
-    {
+    if credential_child("usage_accounting::usage_accounting_individual_total_overflow_fences_retry") {
         return;
     }
     malformed_usage_refuses_without_regeneration(Behavior::InvalidUsageTotal).await;
@@ -73,9 +68,7 @@ async fn usage_accounting_individual_total_overflow_fences_retry() {
 
 #[tokio::test]
 async fn usage_accounting_aggregate_overflow_refuses_after_two_known_attempts() {
-    if credential_child(
-        "usage_accounting::usage_accounting_aggregate_overflow_refuses_after_two_known_attempts",
-    ) {
+    if credential_child("usage_accounting::usage_accounting_aggregate_overflow_refuses_after_two_known_attempts") {
         return;
     }
     let f = Fixture::new(Behavior::AggregateOverflow, true).await;

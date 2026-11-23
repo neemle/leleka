@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replace named .entry blocks of a sealed PTX with the same entries compiled from the modified .cu (docs/upstream-port-plan.md row 1.1).
+"""Replace named .entry blocks of a sealed PTX with the same entries compiled from the modified .cu.
 
 Why a splice and not a re-seal: three of the sealed files were built with CUDA 13.0.88 (no such toolkit is installed), and every
 file's anonymous-namespace entry names embed a hash of the compile command, so a fresh full compile renames entries the Rust side

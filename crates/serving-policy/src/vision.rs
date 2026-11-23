@@ -50,15 +50,9 @@ pub fn parse_embeddings(bytes: &[u8], n_embd: i64) -> Result<Embeddings, String>
             return Err("short embeddings file".to_owned());
         };
         let offset = out.rows.len();
-        out.rows
-            .extend(data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)));
+        out.rows.extend(data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)));
         at += count * 4;
-        out.images.push(Image {
-            n: i64::from(n),
-            nx: i64::from(nx),
-            ny: i64::from(ny),
-            offset,
-        });
+        out.images.push(Image { n: i64::from(n), nx: i64::from(nx), ny: i64::from(ny), offset });
     }
     Ok(out)
 }
@@ -170,11 +164,7 @@ impl Walk<'_> {
         for c in n..cells as i64 {
             put_position(&mut self.table, c, p + (c - n), p + (c - n), p + (c - n))?;
         }
-        Ok(Positions {
-            table: self.table,
-            row_offset: self.row_offset,
-            images: self.keys,
-        })
+        Ok(Positions { table: self.table, row_offset: self.row_offset, images: self.keys })
     }
 
     /// Places the text token or the whole image at the current cell.
@@ -214,16 +204,11 @@ fn put_position(table: &mut [[i32; 3]], c: i64, t: i64, h: i64, w: i64) -> Resul
 
 /// The key of the picture starting at prompt cell `start`: a hash of its grid and its embedding floats.
 fn image_key(embeddings: &Embeddings, image: &Image, start: i64, n_embd: i64) -> Result<ImageKey, String> {
-    let grid: Vec<u8> = [image.n, image.nx, image.ny]
-        .iter()
-        .flat_map(|v| v.to_le_bytes())
-        .collect();
+    let grid: Vec<u8> = [image.n, image.nx, image.ny].iter().flat_map(|v| v.to_le_bytes()).collect();
     let mut hash = fnv1a(&grid, FNV_OFFSET);
     let count = usize::try_from(image.n * n_embd).map_err(|_| "bad image size".to_owned())?;
-    let floats: Vec<u8> = embeddings.rows[image.offset..image.offset + count]
-        .iter()
-        .flat_map(|f| f.to_le_bytes())
-        .collect();
+    let floats: Vec<u8> =
+        embeddings.rows[image.offset..image.offset + count].iter().flat_map(|f| f.to_le_bytes()).collect();
     hash = fnv1a(&floats, hash);
     Ok(ImageKey { start, hash })
 }
@@ -244,9 +229,7 @@ fn check_pad_rows(ids: &[i64], image: &Image, i: i64, k: usize, image_pad: i64) 
 pub const IMAGE_PARTS: [&str; 3] = ["image_url", "input_image", "image"];
 
 pub fn is_image_part(part: &Value) -> bool {
-    part.get("type")
-        .and_then(Value::as_str)
-        .is_some_and(|kind| IMAGE_PARTS.contains(&kind))
+    part.get("type").and_then(Value::as_str).is_some_and(|kind| IMAGE_PARTS.contains(&kind))
 }
 
 /// `_image_source`: an image part's source as one string - a `data:` URL, an http(s) URL or a local
@@ -275,11 +258,7 @@ pub fn image_source(part: &Value) -> String {
 /// (and `\r`, `\n`, space) are skipped; a complete pad sequence ends the data; what is left over
 /// is an error with CPython's wording.
 pub fn b64decode(text: &str) -> Result<Vec<u8>, String> {
-    let mut decoder = B64Decoder {
-        out: Vec::with_capacity(text.len() / 4 * 3),
-        quad: 0,
-        left: 0,
-    };
+    let mut decoder = B64Decoder { out: Vec::with_capacity(text.len() / 4 * 3), quad: 0, left: 0 };
     let mut pads = 0u8;
     for byte in text.bytes() {
         if byte > 0x7f || matches!(byte, b'\r' | b'\n' | b' ') {

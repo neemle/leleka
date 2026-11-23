@@ -1,4 +1,4 @@
-//! Opt-in GPU measurement and proof of the cross-session prefix cache (`docs/prefix-cache.md`) on the real model.
+//! Opt-in GPU measurement and proof of the cross-session prefix cache on the real model.
 //!
 //! One process loads the pinned model once and serves a scripted workload of agent-shaped sessions, interleaved:
 //! every session starts with the same system + tools + repository prefix, then has its own task and a growing history
@@ -26,7 +26,7 @@
 //! * `LELEKA_PFX_CAPACITY` (2048) prompt chunk; `LELEKA_ORIGINAL_SERVE_MAX_CONTEXT` (262144),
 //!   `LELEKA_ORIGINAL_SERVE_KV_RESIDENT` (20480).
 //!
-//! * `LELEKA_PFX_LAPTOP=yes`           the laptop profile (docs/laptop-profile.md): the KAR archive as a read-only file
+//! * `LELEKA_PFX_LAPTOP=yes` the laptop profile: the KAR archive as a read-only file
 //!   (`LELEKA_LAPTOP_KAR_FILE`, else the sealed memfd), the routed experts mapped from the shard instead of copied into
 //!   RAM, `LELEKA_LAPTOP_CPU_WORKERS` (7), the `auto` prefix budget of the laptop profile, `LELEKA_LAPTOP_CELLS` (a
 //!   smaller process geometry).

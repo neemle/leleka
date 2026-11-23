@@ -23,11 +23,7 @@ impl RecentIds {
     /// `capacity` must be at least 1.
     pub fn new(capacity: usize) -> Self {
         let capacity = capacity.max(1);
-        Self {
-            set: HashSet::new(),
-            order: VecDeque::new(),
-            capacity,
-        }
+        Self { set: HashSet::new(), order: VecDeque::new(), capacity }
     }
 
     pub fn capacity(&self) -> usize {

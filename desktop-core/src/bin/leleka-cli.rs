@@ -1,7 +1,7 @@
 //! Configuration and typed lifecycle control through the local daemon.
+use leleka_engine_host::runtime_gateway::Config;
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
-use leleka_engine_host::runtime_gateway::Config;
 
 type Failure = Box<dyn std::error::Error>;
 /// The daemon route of a command and the JSON body it posts (none: a GET).
@@ -48,14 +48,7 @@ fn read_config(args: &[String]) -> Result<Config, Failure> {
 }
 
 fn check_mtp_profile(command: &[&str]) -> Result<(), Failure> {
-    let known = matches!(
-        command,
-        [
-            "load-mtp",
-            _,
-            "qwen4exp-native-mtp-v1" | "qwen4exp-kar-ple-mtp-v1"
-        ]
-    );
+    let known = matches!(command, ["load-mtp", _, "qwen4exp-native-mtp-v1" | "qwen4exp-kar-ple-mtp-v1"]);
     if command.first() == Some(&"load-mtp") && !known {
         return Err("invalid_mtp_profile".into());
     }
@@ -63,19 +56,14 @@ fn check_mtp_profile(command: &[&str]) -> Result<(), Failure> {
 }
 
 /// The route and body a command maps to.
-async fn command_route(
-    link: &DaemonLink,
-    config: &Config,
-    command: &[&str],
-) -> Result<Route, Failure> {
+async fn command_route(link: &DaemonLink, config: &Config, command: &[&str]) -> Result<Route, Failure> {
     match command {
         ["models"] => Ok(("/v1/models", None)),
         ["status"] => Ok(("/runtime/status", None)),
         ["operation", model, id, epoch] => operation_route(model, id, epoch),
-        ["load", model, "native"]
-        | ["load", model, "kar-ple", _]
-        | ["load-mtp", model, _]
-        | ["unload", model] => runtime_command(link, config, command, model).await,
+        ["load", model, "native"] | ["load", model, "kar-ple", _] | ["load-mtp", model, _] | ["unload", model] => {
+            runtime_command(link, config, command, model).await
+        }
         _ => Err("invalid_cli_arguments".into()),
     }
 }
@@ -83,19 +71,11 @@ async fn command_route(
 fn operation_route(model: &str, id: &str, epoch: &str) -> Result<Route, Failure> {
     uuid::Uuid::parse_str(id).map_err(|_| "invalid_operation_id")?;
     uuid::Uuid::parse_str(epoch).map_err(|_| "invalid_epoch")?;
-    Ok((
-        "/runtime/operation",
-        Some(json!({"model":model,"operation_id":id,"epoch":epoch})),
-    ))
+    Ok(("/runtime/operation", Some(json!({"model":model,"operation_id":id,"epoch":epoch}))))
 }
 
 /// A load or unload: names an operation id first, so the operator can reconcile a lost response.
-async fn runtime_command(
-    link: &DaemonLink,
-    config: &Config,
-    command: &[&str],
-    model: &str,
-) -> Result<Route, Failure> {
+async fn runtime_command(link: &DaemonLink, config: &Config, command: &[&str], model: &str) -> Result<Route, Failure> {
     if !config.runtimes.iter().any(|m| m.id == model) {
         return Err("unknown_model".into());
     }
@@ -115,12 +95,7 @@ async fn runtime_command(
 }
 
 /// A string field of the status entry of runtime `model`.
-fn runtime_field<'a>(
-    state: &'a Value,
-    model: &str,
-    field: &str,
-    fault: &'static str,
-) -> Result<&'a str, &'static str> {
+fn runtime_field<'a>(state: &'a Value, model: &str, field: &str, fault: &'static str) -> Result<&'a str, &'static str> {
     state["runtimes"]
         .as_array()
         .and_then(|states| states.iter().find(|s| s["id"] == model))
@@ -150,16 +125,9 @@ struct DaemonLink {
 impl DaemonLink {
     fn new(config: &Config) -> Result<Self, Failure> {
         let token = config.credential()?;
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(10))
-            .build()?;
+        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build()?;
         let base = format!("http://{}", config.listen);
-        Ok(Self {
-            client,
-            base,
-            token,
-        })
+        Ok(Self { client, base, token })
     }
 
     async fn request(&self, route: &str, body: Option<Value>) -> Result<Value, Failure> {
@@ -177,18 +145,12 @@ impl DaemonLink {
     async fn send(&self, route: &str, body: Option<Value>) -> Result<reqwest::Response, Failure> {
         let url = format!("{}{route}", self.base);
         let request = match body {
-            Some(body) => self
-                .client
-                .post(url)
-                .header("content-type", "application/json")
-                .body(serde_json::to_vec(&body)?),
+            Some(body) => {
+                self.client.post(url).header("content-type", "application/json").body(serde_json::to_vec(&body)?)
+            }
             None => self.client.get(url),
         };
-        Ok(request
-            .bearer_auth(&self.token)
-            .send()
-            .await
-            .map_err(|_| "daemon_request_outcome_unknown")?)
+        Ok(request.bearer_auth(&self.token).send().await.map_err(|_| "daemon_request_outcome_unknown")?)
     }
 }
 

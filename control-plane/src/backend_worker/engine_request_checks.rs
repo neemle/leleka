@@ -17,9 +17,7 @@ pub(super) async fn on_engine<T: Send + 'static>(
 ) -> Result<T, String> {
     let engine = Arc::clone(engine);
     tokio::task::spawn_blocking(move || {
-        let mut guard = engine
-            .lock()
-            .map_err(|_| "engine state is poisoned".to_owned())?;
+        let mut guard = engine.lock().map_err(|_| "engine state is poisoned".to_owned())?;
         Ok(call(&mut **guard))
     })
     .await
@@ -29,15 +27,13 @@ pub(super) async fn on_engine<T: Send + 'static>(
 /// The prompt as text, or why the engine would not see exactly these tokens.
 pub(super) fn prompt_text(tokenizer: &Tokenizer, ids: &[u32]) -> Result<String, String> {
     let bytes = tokenizer.decode_bytes(ids).map_err(|e| e.to_string())?;
-    let text = String::from_utf8(bytes)
-        .map_err(|_| "the prompt tokens do not decode to valid UTF-8 text".to_owned())?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| "the prompt tokens do not decode to valid UTF-8 text".to_owned())?;
     let again = tokenizer.encode(&text, true).map_err(|e| e.to_string())?;
     if again != ids {
-        return Err(
-            "the prompt tokens are not the canonical encoding of their text, so a text-level engine \
+        return Err("the prompt tokens are not the canonical encoding of their text, so a text-level engine \
              would tokenize the prompt differently; refusing to serve different tokens than were counted"
-                .to_owned(),
-        );
+            .to_owned());
     }
     Ok(text)
 }
@@ -65,16 +61,10 @@ fn refuse_unsupported(request: &Generate) -> Result<(), String> {
         .to_owned());
     }
     if request.tune.is_some() {
-        return Err(
-            "strata_tune is an engine-process setting and is not part of the engine contract"
-                .to_owned(),
-        );
+        return Err("strata_tune is an engine-process setting and is not part of the engine contract".to_owned());
     }
     if request.cvec.is_some() {
-        return Err(
-            "experimental_speed_projection (control vectors) is not part of the engine contract"
-                .to_owned(),
-        );
+        return Err("experimental_speed_projection (control vectors) is not part of the engine contract".to_owned());
     }
     Ok(())
 }
@@ -112,9 +102,7 @@ async fn marked_or_decoded_prompt(
     tokio::task::spawn_blocking(move || match marked {
         Some(text)
             if tokenizer.marks().has_marks(&text)
-                && tokenizer
-                    .encode_marked(&text)
-                    .is_ok_and(|encoded| encoded == ids) =>
+                && tokenizer.encode_marked(&text).is_ok_and(|encoded| encoded == ids) =>
         {
             Ok(text.to_string())
         }
@@ -130,13 +118,7 @@ async fn engine_prompt(config: &BackendWorkerConfig, request: &Generate) -> Resu
     let prompt = match &request.prompt_text {
         // The HTTP layer produced the ids from this very text; the engine is given the text if the ids still
         // decode to it (a table walk over the ids, well under a millisecond for a whole conversation).
-        Some(text)
-            if config
-                .tokenizer
-                .decodes_to(&request.token_ids, text.as_bytes()) =>
-        {
-            text.to_string()
-        }
+        Some(text) if config.tokenizer.decodes_to(&request.token_ids, text.as_bytes()) => text.to_string(),
         // Control-token text inside a message travels marked (`LiteralMarks`), and the engine reads the marks
         // (`encode_marked`): the text is handed over if that encoding is exactly the ids that were counted.
         // Anything else is decoded and must be the canonical encoding of its own text, or it is refused.

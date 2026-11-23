@@ -16,10 +16,7 @@ pub(super) fn require_levels(levels: u8, message: &str) -> Result<(), String> {
 pub(super) fn staging_dir(destination: &Path, infix: &str) -> Result<StagingDir, String> {
     let staging_path = destination.with_file_name(format!(
         "{}.{infix}-{}",
-        destination
-            .file_name()
-            .ok_or("KAR destination has no file name")?
-            .to_string_lossy(),
+        destination.file_name().ok_or("KAR destination has no file name")?.to_string_lossy(),
         std::process::id()
     ));
     fs::create_dir(&staging_path).map_err(|error| error.to_string())?;
@@ -38,18 +35,10 @@ pub(super) fn checked_offset(base: u64, add: u64, message: &str) -> Result<u64, 
     base.checked_add(add).ok_or_else(|| message.to_string())
 }
 
-pub(super) fn read_raw_tensor(
-    source: &mut File,
-    absolute: u64,
-    bytes: u64,
-) -> Result<Vec<u8>, String> {
-    source
-        .seek(SeekFrom::Start(absolute))
-        .map_err(|error| error.to_string())?;
+pub(super) fn read_raw_tensor(source: &mut File, absolute: u64, bytes: u64) -> Result<Vec<u8>, String> {
+    source.seek(SeekFrom::Start(absolute)).map_err(|error| error.to_string())?;
     let mut raw = vec![0u8; bytes as usize];
-    source
-        .read_exact(&mut raw)
-        .map_err(|error| error.to_string())?;
+    source.read_exact(&mut raw).map_err(|error| error.to_string())?;
     Ok(raw)
 }
 
@@ -62,11 +51,7 @@ pub(super) fn f32_digest(weights: &[f32]) -> [u8; 32] {
 }
 
 pub(super) fn f32_from_le(raw: &[u8]) -> Vec<f32> {
-    raw.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|chunk| f32::from_le_bytes(*chunk))
-        .collect()
+    raw.as_chunks::<4>().0.iter().map(|chunk| f32::from_le_bytes(*chunk)).collect()
 }
 
 pub(super) fn nested_file_data(tensor: &PreparedTensor, levels: u8) -> kar_writer::TensorData<'_> {
@@ -83,10 +68,7 @@ pub(super) fn nested_file_data(tensor: &PreparedTensor, levels: u8) -> kar_write
     }
 }
 
-pub(super) fn nested_tensors(
-    prepared: &[PreparedTensor],
-    levels: u8,
-) -> Vec<kar_writer::Tensor<'_>> {
+pub(super) fn nested_tensors(prepared: &[PreparedTensor], levels: u8) -> Vec<kar_writer::Tensor<'_>> {
     prepared
         .iter()
         .map(|tensor| kar_writer::Tensor {
@@ -107,17 +89,11 @@ pub(super) struct OpenShard {
     pub(super) source: File,
 }
 
-fn require_same_architecture(
-    architecture: &mut Option<String>,
-    index: &gguf::TensorIndex,
-) -> Result<(), String> {
+fn require_same_architecture(architecture: &mut Option<String>, index: &gguf::TensorIndex) -> Result<(), String> {
     let Some(shard_architecture) = index.summary.architecture.as_deref() else {
         return Ok(());
     };
-    if architecture
-        .as_deref()
-        .is_some_and(|expected| expected != shard_architecture)
-    {
+    if architecture.as_deref().is_some_and(|expected| expected != shard_architecture) {
         return Err("GGUF shard architectures differ".into());
     }
     architecture.get_or_insert_with(|| shard_architecture.to_owned());
@@ -136,27 +112,13 @@ pub(super) fn open_shard(
         return Err("GGUF shard changed after identity derivation".into());
     }
     let source = File::open(&path).map_err(|error| error.to_string())?;
-    Ok(OpenShard {
-        path,
-        index,
-        source,
-    })
+    Ok(OpenShard { path, index, source })
 }
 
-pub(super) fn require_shard_unchanged(
-    open: &OpenShard,
-    shard: &derived_mixed::ShardIdentity,
-) -> Result<(), String> {
-    let size = open
-        .source
-        .metadata()
-        .map_err(|error| error.to_string())?
-        .len();
+pub(super) fn require_shard_unchanged(open: &OpenShard, shard: &derived_mixed::ShardIdentity) -> Result<(), String> {
+    let size = open.source.metadata().map_err(|error| error.to_string())?.len();
     if size != shard.gguf_bytes || hash_file(&open.path)? != shard.gguf_sha256 {
-        return Err(format!(
-            "{}: GGUF shard changed during preparation",
-            shard.name
-        ));
+        return Err(format!("{}: GGUF shard changed during preparation", shard.name));
     }
     Ok(())
 }
@@ -189,10 +151,7 @@ pub(super) fn read_recorded_provenance(archive_path: &Path) -> Result<serde_json
 }
 
 /// Writes the provenance next to the archive and removes the archive when that fails.
-pub(super) fn write_sibling_provenance(
-    destination: &Path,
-    provenance: &serde_json::Value,
-) -> Result<PathBuf, String> {
+pub(super) fn write_sibling_provenance(destination: &Path, provenance: &serde_json::Value) -> Result<PathBuf, String> {
     let path = provenance_path(destination)?;
     if let Err(error) = write_provenance(&path, provenance) {
         let _ = fs::remove_file(destination);
@@ -202,8 +161,6 @@ pub(super) fn write_sibling_provenance(
 }
 
 pub(super) fn require_architecture(architecture: &Option<String>) -> Result<&str, String> {
-    let name = architecture
-        .as_deref()
-        .ok_or("GGUF shards have no architecture")?;
+    let name = architecture.as_deref().ok_or("GGUF shards have no architecture")?;
     Ok(name)
 }

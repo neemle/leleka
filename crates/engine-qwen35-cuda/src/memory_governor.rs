@@ -3,7 +3,7 @@
 //! ledger, registers the allocation classes in the inventory and hands the report to the status surface.
 //!
 //! The decisions live in `leleka-memory` (pure, tested on fixtures); this file only gathers the facts and applies the
-//! answers. See `docs/memory-safety.md`.
+//! answers. 
 
 use crate::settings::{EnvSource, Settings};
 use leleka_backend_api::BackendError;
@@ -19,9 +19,9 @@ mod page_cache;
 pub(crate) use page_cache::drop_file_cache;
 
 /// Bytes of a conversation checkpoint (the GDN/PLE images, the draft ring and the index tails): 118 MB measured by the
-/// conversation-cache work (`docs/original-serve.md`), used to size `--prompt-cache` against the budget.
+/// conversation-cache work, used to size `--prompt-cache` against the budget.
 pub(crate) const CHECKPOINT_BYTES: u64 = 118 << 20;
-/// The routed-expert bank as a RAM copy (`--expert-source resident`): `docs/deploy.md`, "page-locked RAM copy (50.3
+/// The routed-expert bank as a RAM copy (`--expert-source resident`):, "page-locked RAM copy (50.3
 /// GB)". Replaced by the loader's own report once it has run (`ResidentExpertSourceReport::charged_bytes`).
 pub(crate) const RESIDENT_BANK_BYTES: u64 = 50_300_000_000;
 /// Pinned staging rings, the MTP pack staging, the CPU pool scratch and the empty-prompt checkpoints taken at open.
@@ -29,7 +29,7 @@ pub(crate) const RESIDENT_BANK_BYTES: u64 = 50_300_000_000;
 /// MiB of `MemAvailable` from the idle holder (68,762 -> 13,991 MiB); minus the 46.85 GiB bank and the 3.09 GiB K/V
 /// image that is 3.55 GiB for everything else.
 pub(crate) const OTHER_FIXED_ESTIMATE_RESIDENT: u64 = 3686 << 20;
-/// Measured on the 5090 (job 911, `docs/memory-safety.md` section 3): the opening steps other than the bank and the K/V
+/// Measured on the 5090 (job 911): the opening steps other than the bank and the K/V
 /// image took 2,192 MiB of `MemAvailable` (dense weights 946, MTP/executor pins 3,061 minus the 3,168 K/V already
 /// counted, native head 487, MoE arena 426, pool 38, ...). 2.5 GiB keeps a margin.
 pub(crate) const OTHER_FIXED_ESTIMATE: u64 = 2560 << 20;
@@ -133,7 +133,7 @@ fn fixed_items(g: &Governor, args: &StartArgs, settings: &Settings) -> Vec<Fixed
         if args.expert_source_mapped { OTHER_FIXED_ESTIMATE } else { OTHER_FIXED_ESTIMATE_RESIDENT },
         Space::HostPinned,
         "dense weights host side, native head, MoE arena, MTP pins, CPU pool, empty-prompt checkpoints (measured, \
-         docs/memory-safety.md section 3)",
+         spec node memory-safety.md section 3)",
     ));
     fixed
 }

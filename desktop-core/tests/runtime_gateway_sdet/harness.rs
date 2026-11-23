@@ -1,12 +1,12 @@
 //! The literal backend and the gateway fixture of the runtime gateway tests.
 
 use leleka_backend_api as api;
+use leleka_engine_host::runtime_gateway::{Config, Member, Registry};
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use leleka_engine_host::runtime_gateway::{Config, Member, Registry};
-use leleka_engine_host::runtime_rpc::RuntimeServer;
 use tokio::task::JoinHandle;
 
 pub(super) const TOKEN: &str = "synthetic-sdet170-token-0000000000000000";
@@ -65,17 +65,12 @@ pub(super) fn descriptor() -> api::ModelDescriptor {
         family: "qwen4exp".into(),
         architecture: "qwen4exp".into(),
         weight_format: "gguf:iq3_s".into(),
-        artifact_digest: "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3"
-            .into(),
+        artifact_digest: "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3".into(),
     }
 }
 
 pub(super) fn failure(code: api::ErrorCode) -> api::BackendError {
-    api::BackendError {
-        code,
-        message: PRIVATE_ERROR.into(),
-        retryable: true,
-    }
+    api::BackendError { code, message: PRIVATE_ERROR.into(), retryable: true }
 }
 
 impl api::Backend for LiteralBackend {
@@ -135,11 +130,7 @@ impl api::Backend for LiteralBackend {
         request: api::GenerationRequest,
     ) -> Result<api::GenerationStream, api::BackendError> {
         let attempt = self.facts.starts.fetch_add(1, Ordering::SeqCst);
-        self.facts
-            .request_ids
-            .lock()
-            .unwrap()
-            .push(request.request_id);
+        self.facts.request_ids.lock().unwrap().push(request.request_id);
         self.refuse_before_acceptance(attempt)?;
         if matches!(self.behavior, Behavior::DelayedAck) {
             // Exceed the daemon's two-second dispatch budget. Its HTTP/2
@@ -204,12 +195,7 @@ impl Fixture {
         })
         .unwrap();
         tasks.push(serve_registry(listener, registry));
-        Self {
-            base: format!("http://{listen}"),
-            http: http_client(4),
-            facts,
-            tasks,
-        }
+        Self { base: format!("http://{listen}"), http: http_client(4), facts, tasks }
     }
     pub(super) async fn get(&self, route: &str, authorized: bool) -> (u16, Value) {
         let mut request = self.http.get(format!("{}{route}", self.base));
@@ -234,12 +220,7 @@ impl Fixture {
     pub(super) async fn epoch(&self, model: &str) -> String {
         let (status, value) = self.get("/runtime/status", true).await;
         assert_eq!(status, 200);
-        value["runtimes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|v| v["id"] == model)
-            .unwrap()["epoch"]
+        value["runtimes"].as_array().unwrap().iter().find(|v| v["id"] == model).unwrap()["epoch"]
             .as_str()
             .unwrap()
             .into()
@@ -257,10 +238,7 @@ impl Fixture {
             if value["state"] != 1 {
                 return value;
             }
-            assert!(
-                tokio::time::Instant::now() < end,
-                "operation did not finish"
-            );
+            assert!(tokio::time::Instant::now() < end, "operation did not finish");
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
     }
@@ -291,9 +269,7 @@ impl Fixture {
     }
 }
 
-async fn spawn_runtimes(
-    behaviors: &[Behavior],
-) -> (Vec<Member>, Vec<Arc<Facts>>, Vec<JoinHandle<()>>) {
+async fn spawn_runtimes(behaviors: &[Behavior]) -> (Vec<Member>, Vec<Arc<Facts>>, Vec<JoinHandle<()>>) {
     let (mut runtimes, mut facts, mut tasks) = (Vec::new(), Vec::new(), Vec::new());
     for (index, behavior) in behaviors.iter().copied().enumerate() {
         let (member, observed, task) = spawn_runtime(index, behavior).await;
@@ -307,14 +283,8 @@ async fn spawn_runtimes(
 /// One runtime server over a literal backend of `behavior`: its gateway member, observed facts and task.
 async fn spawn_runtime(index: usize, behavior: Behavior) -> (Member, Arc<Facts>, JoinHandle<()>) {
     let observed = Arc::new(Facts::default());
-    let server = RuntimeServer::new(
-        Box::new(LiteralBackend {
-            facts: observed.clone(),
-            behavior,
-        }),
-        TOKEN.into(),
-    )
-    .unwrap();
+    let server =
+        RuntimeServer::new(Box::new(LiteralBackend { facts: observed.clone(), behavior }), TOKEN.into()).unwrap();
     let rpc = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = rpc.local_addr().unwrap();
     let task = tokio::spawn(async move {
@@ -336,10 +306,7 @@ fn serve_registry(listener: tokio::net::TcpListener, registry: Registry) -> Join
 }
 
 fn http_client(seconds: u64) -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(seconds))
-        .build()
-        .unwrap()
+    reqwest::Client::builder().timeout(Duration::from_secs(seconds)).build().unwrap()
 }
 
 pub(super) async fn decode(response: reqwest::Response) -> (u16, Value) {
@@ -353,10 +320,7 @@ pub(super) fn sse(text: &str) -> Vec<Value> {
     text.split("\n\n")
         .filter(|v| !v.is_empty())
         .map(|record| {
-            let data = record
-                .lines()
-                .find_map(|line| line.strip_prefix("data: "))
-                .unwrap();
+            let data = record.lines().find_map(|line| line.strip_prefix("data: ")).unwrap();
             serde_json::from_str(data).unwrap()
         })
         .collect()

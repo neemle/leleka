@@ -5,7 +5,7 @@ OFFLINE TEST DRIVER, stdlib only, Python >= 3.9; never part of serving. It launc
 `leleka-serve` instances on the 5090 (not at the same time as other GPU jobs) and this script talks to both over /v1/responses.
 
 THE QUESTION. With `--prefix-cache-tail reply` the next turn of an agent session resumes from a checkpoint taken after the committed reply, so the
-cells past the prompt were written by the DECODE kernels, not by prefill (docs/prefix-cache.md, "Request-end checkpoints"). A cold prefill of the
+cells past the prompt were written by the DECODE kernels, not by prefill. A cold prefill of the
 very same tokens writes them with the prefill kernels. The two states are not bit-identical by construction; the existing evidence (job 9d4,
 flips 1.45 % vs a chunk-cut control 1.45 %) shows only that `reply` sits at the noise floor and could not score `reply` itself (a replay's greedy
 replies diverge from the recorded ones). This script scores it live: the SAME input goes to both arms at every request of a multi-turn agent
@@ -14,7 +14,7 @@ session, the history being built from the reply-arm's own output (so the reply a
 ARMS (identical in everything except the cache; the operator starts them, this script only checks what it can see)
   cold   `--prefix-cache-mib 0` (no prefix cache, every request prefilled from token 0)  [or a fresh process per request: see --cold-note]
   reply  `--prefix-cache-mib <N or auto> --prefix-cache-tail reply`
-  Same model digest, context, KV type, speculation settings, seed policy and `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0` (docs/prefix-cache.md: the
+  Same model digest, context, KV type, speculation settings, seed policy and `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0` (the
   static tier, so the expert placement does not move between arms). Greedy: every request carries temperature 0.
 
 PER REQUEST (one pair = the same body to both arms; request order inside a pair is reply first, then cold, so the reply arm's cache state is the

@@ -1,8 +1,8 @@
 mod cli;
 
 use cli::read_json;
-use std::env;
 use leleka_engine_host::{gateway, hardware, planner, remote};
+use std::env;
 
 type Failure = Box<dyn std::error::Error>;
 
@@ -49,9 +49,9 @@ async fn run_command(args: &[String]) -> Output {
     match args {
         [cmd] => single_command(cmd).await,
         [cmd, file] => file_command(cmd, file).await,
-        [cmd, file, flag, snapshot] if cmd == "plan" && flag == "--hardware" => Ok(Some(
-            serde_json::to_value(planner::plan(&read_json(snapshot)?, &read_json(file)?)?)?,
-        )),
+        [cmd, file, flag, snapshot] if cmd == "plan" && flag == "--hardware" => {
+            Ok(Some(serde_json::to_value(planner::plan(&read_json(snapshot)?, &read_json(file)?)?)?))
+        }
         _ => Err(USAGE.into()),
     }
 }
@@ -98,9 +98,7 @@ fn validate_worker_command(file: &str) -> Output {
 }
 
 async fn remote_inspect_command(file: &str) -> Output {
-    Ok(Some(serde_json::to_value(
-        remote::inspect(&read_json(file)?).await?,
-    )?))
+    Ok(Some(serde_json::to_value(remote::inspect(&read_json(file)?).await?)?))
 }
 
 async fn gateway_command(file: &str) -> Output {

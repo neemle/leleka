@@ -11,13 +11,13 @@
 #   -TimeoutSeconds is REQUIRED and is the caller's: lap_run.sh's 900 s default would kill a ~1,300 s arm, a 256k arm needs
 #   at least 1800. Under the BOOTSTRAP thresholds a run is capped at 15 minutes, so such a run is refused (exit 2) until the
 #   S3.7 thresholds file exists (use per-process -ExecutionPolicy Bypass as above; never Set-ExecutionPolicy).
-#   Other parameters: -ThresholdsFile <json> | -ThresholdsDir <dir> (default docs\experiments of this tree; picks
+#   Other parameters: -ThresholdsFile <json> | -ThresholdsDir <dir> (default scripts\laptop\win\thresholds of this tree; picks
 #   *-s3-7-laptop-thresholds*.json when present, else the S3.1 BOOTSTRAP instance), -ArtifactsRoot <dir> (default: artifacts\
 #   of the MAIN checkout, never inside .git\wt), -RunRoot <dir> (default <artifacts>\runs\<RunId>), -NvidiaSmi <path>,
 #   -TimeScale <x> (clock speed-up for tests: every second below is a CLOCK second, real time = clock time / x; default 1),
 #   -PreflightOnly (idle checks only, no child), -Library (dot-source: define the functions, run nothing; used by the tests).
 #   Laptop precondition at real use (owner actions, never agent actions): OEM Turbo scheme, enforced power limit above 100 W,
-#   charger connected, screen unlocked, recorded confirmation of the BSOD 0x19C history (docs/experiments/2026-10-28-s3-1-*).
+#   charger connected, screen unlocked, recorded confirmation of the BSOD 0x19C history.
 #
 # WHAT IT DOES (thresholds come from the thresholds file: S3.7 when present, else the BOOTSTRAP instance)
 #   1. Machine lock (SC13, one GPU job at a time): artifacts\locks\LAPTOP_GPU.lock, created EXCLUSIVELY (CreateNew + FileShare.None)
@@ -583,7 +583,7 @@ function Invoke-Main {
         $tf = $ThresholdsFile
         if ([string]::IsNullOrWhiteSpace($tf)) {
             $td = $ThresholdsDir
-            if ([string]::IsNullOrWhiteSpace($td)) { $td = Join-Path (Resolve-TreeRoot) 'docs\experiments' }
+            if ([string]::IsNullOrWhiteSpace($td)) { $td = Join-Path (Resolve-TreeRoot) 'scripts\laptop\win\thresholds' }
             $tf = Find-ThresholdsFile -Dir $td
             if ($null -eq $tf) { throw ('no thresholds file in ' + $td + ' (S3.7 file or the S3.1 BOOTSTRAP instance)') }
         }

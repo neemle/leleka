@@ -127,15 +127,15 @@ fn check_an_unmeasured_pin_needs_an_explicit_value() {
         error.contains("kar_census") && error.contains("--hash-extents"),
         "{error}"
     );
-    assert!(extents_sha256(&with("zz")).unwrap_err().contains("64 hex"));
+    assert!(extents_sha256(with("zz")).unwrap_err().contains("64 hex"));
     assert!(
-        extents_sha256(&with("abcd"))
+        extents_sha256(with("abcd"))
             .unwrap_err()
             .contains("64 hex")
     );
     let zeros = "00".repeat(32);
-    assert!(extents_sha256(&with(&zeros)).unwrap_err().contains("zero"));
-    let (pin, source) = extents_sha256(&with(&"ab".repeat(32))).unwrap();
+    assert!(extents_sha256(with(&zeros)).unwrap_err().contains("zero"));
+    let (pin, source) = extents_sha256(with(&"ab".repeat(32))).unwrap();
     assert_eq!((pin, source), ([0xab; 32], PinSource::Operator));
 }
 
@@ -146,7 +146,7 @@ fn check_a_measured_pin_wins_over_the_environment(compiled: [u8; 32]) {
         (compiled, PinSource::Compiled)
     );
     assert_eq!(
-        extents_sha256(&pin_environment(&"ab".repeat(32))).unwrap(),
+        extents_sha256(pin_environment(&"ab".repeat(32))).unwrap(),
         (compiled, PinSource::Compiled)
     );
 }

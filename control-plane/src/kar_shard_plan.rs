@@ -79,12 +79,7 @@ pub fn plan_shards_with_ple_limit(
     ple_part_elements: u64,
 ) -> Result<Vec<Vec<PartIdentity>>, String> {
     validate_ple_limit(ple_part_elements)?;
-    plan_shards_with_limits(
-        identity,
-        source_dir,
-        MAX_PART_ELEMENTS,
-        Some(ple_part_elements),
-    )
+    plan_shards_with_limits(identity, source_dir, MAX_PART_ELEMENTS, Some(ple_part_elements))
 }
 
 fn plan_shards_with_limits(
@@ -124,10 +119,7 @@ mod tests {
         assert_eq!(parts[1].source_bytes, 10_800_138_240);
         assert_eq!(parts[0].derived_offset, 17);
         assert_eq!(parts[1].derived_offset, 17 + parts[0].derived_bytes);
-        assert_eq!(
-            parts[1].derived_offset + parts[1].derived_bytes,
-            17 + 204_800_983_040
-        );
+        assert_eq!(parts[1].derived_offset + parts[1].derived_bytes, 17 + 204_800_983_040);
     }
 
     #[test]
@@ -145,18 +137,9 @@ mod tests {
         assert_eq!(parts.last().unwrap().dimensions, [160, 1_536]);
         assert!(parts.iter().all(|part| part.dimensions[0] == 160));
         for pair in parts.windows(2) {
-            assert_eq!(
-                pair[0].source_byte_offset + pair[0].source_bytes,
-                pair[1].source_byte_offset
-            );
-            assert_eq!(
-                pair[0].derived_offset + pair[0].derived_bytes,
-                pair[1].derived_offset
-            );
+            assert_eq!(pair[0].source_byte_offset + pair[0].source_bytes, pair[1].source_byte_offset);
+            assert_eq!(pair[0].derived_offset + pair[0].derived_bytes, pair[1].derived_offset);
         }
-        assert_eq!(
-            parts.last().unwrap().source_byte_offset + parts.last().unwrap().source_bytes,
-            tensor.bytes
-        );
+        assert_eq!(parts.last().unwrap().source_byte_offset + parts.last().unwrap().source_bytes, tensor.bytes);
     }
 }

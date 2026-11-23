@@ -18,10 +18,8 @@ pub(super) async fn dispatch(
         }
         return;
     }
-    let slot = message
-        .get("id")
-        .and_then(Value::as_u64)
-        .and_then(|id| pending.lock().expect("mcp pending").remove(&id));
+    let slot =
+        message.get("id").and_then(Value::as_u64).and_then(|id| pending.lock().expect("mcp pending").remove(&id));
     if let Some(slot) = slot {
         let _ = slot.send(Ok(message.clone()));
     } // an answer to a call that timed out is simply dropped

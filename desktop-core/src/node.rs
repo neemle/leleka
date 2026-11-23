@@ -119,16 +119,9 @@ impl Agent {
         }
     }
     async fn inventory(&self, refresh: bool) -> Result<hardware::Hardware, Status> {
-        let mut cached = self
-            .0
-            .hardware
-            .try_lock()
-            .map_err(|_| Status::resource_exhausted("inventory already in progress"))?;
-        if refresh
-            || cached
-                .as_ref()
-                .is_none_or(|(at, _)| self.0.clock.since(*at) > Duration::from_secs(5))
-        {
+        let mut cached =
+            self.0.hardware.try_lock().map_err(|_| Status::resource_exhausted("inventory already in progress"))?;
+        if refresh || cached.as_ref().is_none_or(|(at, _)| self.0.clock.since(*at) > Duration::from_secs(5)) {
             *cached = Some((self.0.clock.now(), hardware::inventory().await));
         }
         Ok(cached.as_ref().expect("inventory populated").1.clone())
@@ -139,23 +132,12 @@ impl Agent {
     fn count(&self, entering: bool) {
         self.0.state.send_modify(|s| {
             s.sequence += 1;
-            if entering {
-                s.active_responses += 1
-            } else {
-                s.active_responses -= 1
-            }
+            if entering { s.active_responses += 1 } else { s.active_responses -= 1 }
         });
     }
-    async fn dispatch(
-        &self,
-        path: &str,
-        body: Vec<u8>,
-    ) -> Result<axum::response::Response, Status> {
-        let router = self
-            .0
-            .router
-            .clone()
-            .ok_or_else(|| Status::failed_precondition("no inference gateway configured"))?;
+    async fn dispatch(&self, path: &str, body: Vec<u8>) -> Result<axum::response::Response, Status> {
+        let router =
+            self.0.router.clone().ok_or_else(|| Status::failed_precondition("no inference gateway configured"))?;
         let req = http::Request::builder()
             .method(if path == "/v1/models" { "GET" } else { "POST" })
             .uri(path)
@@ -163,10 +145,7 @@ impl Agent {
             .header("content-type", "application/json")
             .body(Body::from(body))
             .map_err(|_| Status::internal("request construction failed"))?;
-        Ok(router
-            .oneshot(req)
-            .await
-            .expect("Router errors are Infallible"))
+        Ok(router.oneshot(req).await.expect("Router errors are Infallible"))
     }
     pub async fn serve(
         self,
@@ -179,9 +158,7 @@ impl Agent {
         Server::builder()
             .max_concurrent_streams(128)
             .add_service(
-                NodeServer::new(self)
-                    .max_decoding_message_size(MAX_MESSAGE)
-                    .max_encoding_message_size(MAX_MESSAGE),
+                NodeServer::new(self).max_decoding_message_size(MAX_MESSAGE).max_encoding_message_size(MAX_MESSAGE),
             )
             .serve_with_incoming_shutdown(TcpListenerStream::new(listener), shutdown)
             .await?;
@@ -199,21 +176,12 @@ impl Node for Agent {
     async fn worker_status(&self, r: Request<Empty>) -> Result<Response<WorkerState>, Status> {
         self.auth(&r)?;
         Ok(Response::new(
-            self.0
-                .manager
-                .as_ref()
-                .ok_or_else(|| Status::failed_precondition("no managed profile"))?
-                .state(),
+            self.0.manager.as_ref().ok_or_else(|| Status::failed_precondition("no managed profile"))?.state(),
         ))
     }
-    async fn control_worker(
-        &self,
-        r: Request<WorkerCommand>,
-    ) -> Result<Response<WorkerOperation>, Status> {
+    async fn control_worker(&self, r: Request<WorkerCommand>) -> Result<Response<WorkerOperation>, Status> {
         self.auth(&r)?;
-        if !r.get_ref().expected_epoch.is_empty()
-            && r.get_ref().expected_epoch != self.snapshot().agent_epoch
-        {
+        if !r.get_ref().expected_epoch.is_empty() && r.get_ref().expected_epoch != self.snapshot().agent_epoch {
             return Err(Status::failed_precondition("node epoch changed"));
         }
         self.0
@@ -223,10 +191,7 @@ impl Node for Agent {
             .submit(r.into_inner())
             .map(Response::new)
     }
-    async fn operation_status(
-        &self,
-        r: Request<OperationQuery>,
-    ) -> Result<Response<WorkerOperation>, Status> {
+    async fn operation_status(&self, r: Request<OperationQuery>) -> Result<Response<WorkerOperation>, Status> {
         self.auth(&r)?;
         self.0
             .manager
@@ -253,11 +218,11 @@ impl Node for Agent {
         if r.get_ref().json.len() > 1024 * 1024 {
             return Err(Status::resource_exhausted("plan exceeds 1 MiB"));
         }
-        let requirements = serde_json::from_slice(&r.get_ref().json)
-            .map_err(|_| Status::invalid_argument("invalid requirements"))?;
+        let requirements =
+            serde_json::from_slice(&r.get_ref().json).map_err(|_| Status::invalid_argument("invalid requirements"))?;
         let h = self.inventory(false).await?;
-        let plan = planner::plan(&h, &requirements)
-            .map_err(|_| Status::invalid_argument("invalid memory requirements"))?;
+        let plan =
+            planner::plan(&h, &requirements).map_err(|_| Status::invalid_argument("invalid memory requirements"))?;
         document(&plan).map(Response::new)
     }
     type WatchStream = RpcStream<Snapshot>;
@@ -266,12 +231,8 @@ impl Node for Agent {
         if r.get_ref().agent_epoch.len() > 128 {
             return Err(Status::invalid_argument("invalid cursor"));
         }
-        let permit = self
-            .0
-            .observers
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Status::resource_exhausted("observer limit"))?;
+        let permit =
+            self.0.observers.clone().try_acquire_owned().map_err(|_| Status::resource_exhausted("observer limit"))?;
         let mut receiver = self.0.state.subscribe();
         // Full snapshot is authoritative even for future cursors or a replaced epoch.
         let stream = async_stream::try_stream! {
@@ -297,18 +258,11 @@ impl Node for Agent {
         Ok(Response::new(JsonDocument { json }))
     }
     type RespondStream = RpcStream<ResponseFrame>;
-    async fn respond(
-        &self,
-        r: Request<ResponseRequest>,
-    ) -> Result<Response<Self::RespondStream>, Status> {
+    async fn respond(&self, r: Request<ResponseRequest>) -> Result<Response<Self::RespondStream>, Status> {
         self.auth(&r)?;
         self.check_respond_admission(&r)?;
-        let permit = self
-            .0
-            .responses
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Status::resource_exhausted("response limit"))?;
+        let permit =
+            self.0.responses.clone().try_acquire_owned().map_err(|_| Status::resource_exhausted("response limit"))?;
         self.count(true);
         let active = Active(self.clone());
         let response = self.dispatch("/v1/responses", r.into_inner().json).await?;
@@ -332,10 +286,8 @@ pub async fn connect(
     if !address.ip().is_loopback() {
         return Err("node connection must use loopback or SSH tunnel".into());
     }
-    let channel = Endpoint::from_shared(format!("http://{address}"))?
-        .connect_timeout(Duration::from_secs(5))
-        .connect()
-        .await?;
+    let channel =
+        Endpoint::from_shared(format!("http://{address}"))?.connect_timeout(Duration::from_secs(5)).connect().await?;
     Ok(proto::node_client::NodeClient::new(channel)
         .max_decoding_message_size(MAX_MESSAGE)
         .max_encoding_message_size(MAX_MESSAGE))
@@ -344,9 +296,7 @@ pub fn authorized<T>(message: T, token: &str) -> Result<Request<T>, Status> {
     let mut r = Request::new(message);
     r.metadata_mut().insert(
         "authorization",
-        format!("Bearer {token}")
-            .parse()
-            .map_err(|_| Status::invalid_argument("invalid credential"))?,
+        format!("Bearer {token}").parse().map_err(|_| Status::invalid_argument("invalid credential"))?,
     );
     Ok(r)
 }

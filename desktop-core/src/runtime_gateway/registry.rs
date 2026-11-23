@@ -12,8 +12,7 @@ pub(super) fn credential(name: &str) -> Result<String, String> {
         return Err("invalid_credential_name".into());
     }
     let token = crate::env_settings::credential(name).ok_or("missing_credential")?;
-    if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| (0x21..=0x7e).contains(&b))
-    {
+    if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
         return Err("invalid_credential".into());
     }
     Ok(token)
@@ -23,9 +22,7 @@ impl Config {
         use std::io::Read;
         let file = std::fs::File::open(path).map_err(|_| "configuration_read_failed")?;
         let mut bytes = Vec::new();
-        file.take(1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "configuration_read_failed")?;
+        file.take(1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| "configuration_read_failed")?;
         if bytes.len() > 1024 * 1024 {
             return Err("configuration_limit".into());
         }
@@ -55,10 +52,7 @@ impl Config {
     fn check_members(&self) -> Result<HashSet<&String>, String> {
         let mut ids = HashSet::new();
         for m in &self.runtimes {
-            let digest = m
-                .artifact_digest
-                .strip_prefix("sha256:")
-                .ok_or("invalid_model_digest")?;
+            let digest = m.artifact_digest.strip_prefix("sha256:").ok_or("invalid_model_digest")?;
             if !id_syntax_valid(&m.id)
                 || !ids.insert(&m.id)
                 || !m.address.ip().is_loopback()
@@ -82,11 +76,7 @@ impl Config {
     }
 }
 fn id_syntax_valid(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 fn digest_valid(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
@@ -103,24 +93,12 @@ impl Registry {
                 Ok(Peer {
                     token: credential(&m.token_env)?,
                     config: m,
-                    state: Mutex::new(MemberState {
-                        client: None,
-                        snapshot: None,
-                        blocked: false,
-                    }),
+                    state: Mutex::new(MemberState { client: None, snapshot: None, blocked: false }),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let fallback = config
-            .http_pool
-            .map(|p| gateway::Gateway::with_token(p, token.clone()))
-            .transpose()?;
-        Ok(Self(Arc::new(Inner {
-            token,
-            peers,
-            fallback,
-            experimental_native_tools,
-        })))
+        let fallback = config.http_pool.map(|p| gateway::Gateway::with_token(p, token.clone())).transpose()?;
+        Ok(Self(Arc::new(Inner { token, peers, fallback, experimental_native_tools })))
     }
     pub(super) fn authorized(&self, h: &HeaderMap) -> bool {
         h.get("authorization")
@@ -174,24 +152,14 @@ pub(super) async fn control_peer(
     r: &Registry,
     c: &Control,
 ) -> Result<(RuntimeClient, proto::Snapshot), (StatusCode, &'static str)> {
-    let i =
-        r.0.peers
-            .iter()
-            .position(|p| p.config.id == c.model)
-            .ok_or((StatusCode::NOT_FOUND, "unknown_model"))?;
-    let pair = r
-        .observe(i)
-        .await
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "runtime_unavailable"))?;
+    let i = r.0.peers.iter().position(|p| p.config.id == c.model).ok_or((StatusCode::NOT_FOUND, "unknown_model"))?;
+    let pair = r.observe(i).await.ok_or((StatusCode::SERVICE_UNAVAILABLE, "runtime_unavailable"))?;
     if pair.1.epoch != c.epoch {
         return Err((StatusCode::CONFLICT, "runtime_epoch_changed"));
     }
     Ok(pair)
 }
-pub(super) fn operation_value(
-    c: &Control,
-    result: Result<proto::OperationResult, tonic::Status>,
-) -> Response {
+pub(super) fn operation_value(c: &Control, result: Result<proto::OperationResult, tonic::Status>) -> Response {
     match result {
         Ok(v) => Json(json!({
             "operation_id":c.operation_id,
@@ -214,10 +182,7 @@ pub(super) fn operation_value(
     }
 }
 /// Connects (or reuses the connection) and reads the member's snapshot, refusing a regression or another model.
-async fn fetch_snapshot(
-    peer: &Peer,
-    state: &MemberState,
-) -> Result<(RuntimeClient, proto::Snapshot), tonic::Status> {
+async fn fetch_snapshot(peer: &Peer, state: &MemberState) -> Result<(RuntimeClient, proto::Snapshot), tonic::Status> {
     let mut client = match &state.client {
         Some(c) => c.clone(),
         None => RuntimeClient::connect(peer.config.address, peer.token.clone()).await?,
@@ -226,11 +191,7 @@ async fn fetch_snapshot(
     check_snapshot(peer, state, &snap)?;
     Ok((client, snap))
 }
-fn check_snapshot(
-    peer: &Peer,
-    state: &MemberState,
-    snap: &proto::Snapshot,
-) -> Result<(), tonic::Status> {
+fn check_snapshot(peer: &Peer, state: &MemberState, snap: &proto::Snapshot) -> Result<(), tonic::Status> {
     if let Some(prior) = &state.snapshot
         && prior.epoch == snap.epoch
         && prior.sequence > snap.sequence
@@ -238,10 +199,7 @@ fn check_snapshot(
         return Err(tonic::Status::data_loss("snapshot_regression"));
     }
     if let Some(loaded) = &snap.loaded
-        && loaded
-            .descriptor
-            .as_ref()
-            .is_none_or(|d| d.artifact_digest != peer.config.artifact_digest)
+        && loaded.descriptor.as_ref().is_none_or(|d| d.artifact_digest != peer.config.artifact_digest)
     {
         return Err(tonic::Status::data_loss("runtime_model_identity_mismatch"));
     }

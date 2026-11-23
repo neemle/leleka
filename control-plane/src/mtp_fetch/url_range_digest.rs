@@ -28,10 +28,7 @@ pub fn check_range(status: u16, content_range: Option<&str>, start: u64, end: u6
     }
     let want = format!("bytes {start}-{end}/");
     if !content_range.unwrap_or("").trim().starts_with(&want) {
-        return Err(format!(
-            "range request answered with Content-Range {content_range:?}, not {want}..."
-        )
-        .into());
+        return Err(format!("range request answered with Content-Range {content_range:?}, not {want}...").into());
     }
     Ok(())
 }

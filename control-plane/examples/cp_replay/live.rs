@@ -4,20 +4,11 @@ use super::*;
 
 /// The key (read from a file, never printed), the model name and the output cap of the `--live` requests.
 fn set_live_credentials(args: &[String]) {
-    let key = std::fs::read_to_string(arg(args, "--key-file").expect("--key-file"))
-        .expect("key file")
-        .trim()
-        .to_owned();
+    let key =
+        std::fs::read_to_string(arg(args, "--key-file").expect("--key-file")).expect("key file").trim().to_owned();
     AUTH.set(key).ok();
-    MODEL
-        .set(arg(args, "--model").unwrap_or_else(|| "qwen-iq3".into()))
-        .ok();
-    MAX_OUTPUT.store(
-        arg(args, "--max-output-tokens")
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(48),
-        Ordering::Relaxed,
-    );
+    MODEL.set(arg(args, "--model").unwrap_or_else(|| "qwen-iq3".into())).ok();
+    MAX_OUTPUT.store(arg(args, "--max-output-tokens").and_then(|v| v.parse().ok()).unwrap_or(48), Ordering::Relaxed);
 }
 
 async fn connect_all(urls: &[String]) -> Vec<TcpStream> {
@@ -32,18 +23,11 @@ async fn connect_all(urls: &[String]) -> Vec<TcpStream> {
 }
 
 /// `--first-round R`, or the round whose prompt is closest to `--size N` tokens.
-async fn first_live_round(
-    conn: &mut TcpStream,
-    session: &Session,
-    args: &[String],
-    turns: usize,
-) -> usize {
+async fn first_live_round(conn: &mut TcpStream, session: &Session, args: &[String], turns: usize) -> usize {
     match arg(args, "--first-round").and_then(|v| v.parse::<usize>().ok()) {
         Some(round) => round,
         None => {
-            let size: usize = arg(args, "--size")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(60000);
+            let size: usize = arg(args, "--size").and_then(|v| v.parse().ok()).unwrap_or(60000);
             closest_round(conn, session, size, turns).await
         }
     }
@@ -76,9 +60,7 @@ pub(super) async fn live(targets: &str, session: Session, args: &[String]) {
     let names: Vec<String> = arg(args, "--names")
         .map(|v| v.split(',').map(str::to_owned).collect())
         .unwrap_or_else(|| (0..urls.len()).map(|i| format!("arm{i}")).collect());
-    let turns: usize = arg(args, "--turns")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(24);
+    let turns: usize = arg(args, "--turns").and_then(|v| v.parse().ok()).unwrap_or(24);
     let mut conns = connect_all(&urls).await;
     let first = first_live_round(&mut conns[0], &session, args, turns).await;
     let first = first.min(session.rounds.len().saturating_sub(turns));

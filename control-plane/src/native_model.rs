@@ -28,12 +28,7 @@ const FILES: &[&str] = &[
 
 /// Files only the opt-in `iq_pack.py` modes write (`--compat-bf16`, `--base`, `--experts-bin`). A receipt lists the
 /// ones present; the default pack has none.
-const OPTIONAL_FILES: &[&str] = &[
-    "compat-bf16.json",
-    "extra.bin",
-    "experts.bin",
-    "experts.bin.src.json",
-];
+const OPTIONAL_FILES: &[&str] = &["compat-bf16.json", "extra.bin", "experts.bin", "experts.bin.src.json"];
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -54,10 +49,7 @@ pub struct NativeModel {
 fn check_manifests_outside(all: &[AssetBundle], directories: &[PathBuf]) -> Result<()> {
     for asset in all {
         let manifest = resolved(&asset.manifest)?;
-        if directories
-            .iter()
-            .any(|directory| manifest.starts_with(directory))
-        {
+        if directories.iter().any(|directory| manifest.starts_with(directory)) {
             return Err("asset manifests must be outside generated directories".into());
         }
     }
@@ -67,10 +59,7 @@ fn check_manifests_outside(all: &[AssetBundle], directories: &[PathBuf]) -> Resu
 /// No directory contains another, after every filesystem alias has been resolved.
 fn check_no_overlap(directories: &[PathBuf]) -> Result<()> {
     for (i, directory) in directories.iter().enumerate() {
-        if directories[..i]
-            .iter()
-            .any(|other| directory.starts_with(other) || other.starts_with(directory))
-        {
+        if directories[..i].iter().any(|other| directory.starts_with(other) || other.starts_with(directory)) {
             return Err("native model directories overlap through filesystem aliases".into());
         }
     }
@@ -80,24 +69,12 @@ fn check_no_overlap(directories: &[PathBuf]) -> Result<()> {
 impl NativeModel {
     pub fn validate(&self, assets: &[AssetBundle]) -> Result<()> {
         let mut all = vec![
-            AssetBundle {
-                manifest: self.manifest.clone(),
-                directory: self.source_dir.clone(),
-            },
-            AssetBundle {
-                manifest: self.manifest.clone(),
-                directory: self.output.clone(),
-            },
+            AssetBundle { manifest: self.manifest.clone(), directory: self.source_dir.clone() },
+            AssetBundle { manifest: self.manifest.clone(), directory: self.output.clone() },
         ];
-        all.extend(assets.iter().map(|a| AssetBundle {
-            manifest: a.manifest.clone(),
-            directory: a.directory.clone(),
-        }));
+        all.extend(assets.iter().map(|a| AssetBundle { manifest: a.manifest.clone(), directory: a.directory.clone() }));
         asset_bundle::validate(&all)?;
-        let directories = all
-            .iter()
-            .map(|a| resolved(&a.directory))
-            .collect::<Result<Vec<_>>>()?;
+        let directories = all.iter().map(|a| resolved(&a.directory)).collect::<Result<Vec<_>>>()?;
         check_no_overlap(&directories)?;
         check_manifests_outside(&all, &directories)
     }
@@ -105,11 +82,8 @@ impl NativeModel {
     pub async fn ensure(&self) -> Result<PathBuf> {
         let manifest = model::Manifest::load(&self.manifest).await?;
         // Source acquisition uses the existing private resumable stage and lock.
-        asset_bundle::provision(&[AssetBundle {
-            manifest: self.manifest.clone(),
-            directory: self.source_dir.clone(),
-        }])
-        .await?;
+        asset_bundle::provision(&[AssetBundle { manifest: self.manifest.clone(), directory: self.source_dir.clone() }])
+            .await?;
         let primary = native_pack::primary_shard(&manifest, &self.source_dir)?;
         if let Some(RuntimeProfile::Qwen4expFlashNext) = self.runtime_profile {
             crate::gguf::check_flash_next_profile(&primary)?;
@@ -150,8 +124,7 @@ impl NativeModel {
         if !lock.metadata()?.is_file() {
             return Err("native model lock must be a regular file".into());
         }
-        lock.try_lock()
-            .map_err(|_| "native model preparation is busy; retry when it finishes")?;
+        lock.try_lock().map_err(|_| "native model preparation is busy; retry when it finishes")?;
         Ok(lock)
     }
 }
@@ -188,15 +161,7 @@ fn sources(manifest: &model::Manifest) -> BTreeMap<String, Entry> {
     manifest
         .files
         .iter()
-        .map(|f| {
-            (
-                f.name.clone(),
-                Entry {
-                    size: f.size,
-                    sha256: f.sha256.to_ascii_lowercase(),
-                },
-            )
-        })
+        .map(|f| (f.name.clone(), Entry { size: f.size, sha256: f.sha256.to_ascii_lowercase() }))
         .collect()
 }
 fn digest(path: &Path) -> Result<Entry> {
@@ -216,28 +181,13 @@ fn digest(path: &Path) -> Result<Entry> {
         hash.update(&buffer[..n]);
         size += n as u64;
     }
-    Ok(Entry {
-        size,
-        sha256: hex::encode(hash.finalize()),
-    })
+    Ok(Entry { size, sha256: hex::encode(hash.finalize()) })
 }
-const PACK_TOP: &[&str] = &[
-    "dense.bin",
-    "index.txt",
-    "native_experts.txt",
-    "conversions.json",
-    "source.json",
-    "receipt.json",
-    "tokenizer",
-];
+const PACK_TOP: &[&str] =
+    &["dense.bin", "index.txt", "native_experts.txt", "conversions.json", "source.json", "receipt.json", "tokenizer"];
 
-const TOKENIZER_FILES: &[&str] = &[
-    "vocab.json",
-    "merges.txt",
-    "token_type.json",
-    "tokenizer.json",
-    "chat_template.jinja",
-];
+const TOKENIZER_FILES: &[&str] =
+    &["vocab.json", "merges.txt", "token_type.json", "tokenizer.json", "chat_template.jinja"];
 
 fn exact_tree(output: &Path, optional: &[&str]) -> Result<()> {
     let mut top = PACK_TOP.to_vec();
@@ -252,14 +202,9 @@ fn exact_dir(dir: &Path, expected: Vec<&str>) -> Result<()> {
     if !md.is_dir() || md.file_type().is_symlink() {
         return Err("pack must contain real directories".into());
     }
-    let mut actual = fs::read_dir(dir)?
-        .map(|r| r.map(|e| e.file_name()))
-        .collect::<std::io::Result<Vec<_>>>()?;
+    let mut actual = fs::read_dir(dir)?.map(|r| r.map(|e| e.file_name())).collect::<std::io::Result<Vec<_>>>()?;
     actual.sort();
-    let mut expected = expected
-        .into_iter()
-        .map(std::ffi::OsString::from)
-        .collect::<Vec<_>>();
+    let mut expected = expected.into_iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
     expected.sort();
     if actual != expected {
         return Err("pack file set differs from receipt schema".into());
@@ -272,12 +217,7 @@ pub fn write_receipt(manifest: &model::Manifest, output: &Path) -> Result<()> {
         .chain(OPTIONAL_FILES.iter().filter(|n| output.join(n).exists()))
         .map(|name| Ok((name.to_string(), digest(&output.join(name))?)))
         .collect::<Result<BTreeMap<_, _>>>()?;
-    let receipt = Receipt {
-        schema: 1,
-        converter: 1,
-        sources: sources(manifest),
-        files,
-    };
+    let receipt = Receipt { schema: 1, converter: 1, sources: sources(manifest), files };
     use std::io::Write;
     let mut file = File::create(output.join("receipt.json"))?;
     file.write_all(&serde_json::to_vec_pretty(&receipt)?)?;
@@ -286,11 +226,7 @@ pub fn write_receipt(manifest: &model::Manifest, output: &Path) -> Result<()> {
 }
 pub fn verify_receipt(manifest: &model::Manifest, output: &Path) -> Result<()> {
     let r = read_receipt(output)?;
-    let optional = OPTIONAL_FILES
-        .iter()
-        .copied()
-        .filter(|n| r.files.contains_key(*n))
-        .collect::<Vec<_>>();
+    let optional = OPTIONAL_FILES.iter().copied().filter(|n| r.files.contains_key(*n)).collect::<Vec<_>>();
     check_receipt_pins(manifest, &r, optional.len())?;
     exact_tree(output, &optional)?;
     for name in FILES.iter().chain(optional.iter()) {

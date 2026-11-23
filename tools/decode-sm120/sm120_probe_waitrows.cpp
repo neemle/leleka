@@ -1,4 +1,4 @@
-// claude/ffn-wait-m-rows: model-free probe of LELEKA_SM120_WAIT_M_ROWS (docs/experiments/ffn-phase-loss-design.md, D3).
+// claude/ffn-wait-m-rows: model-free probe of LELEKA_SM120_WAIT_M_ROWS (D3).
 // The folded kernel leleka_verify_wait_copy_rows (crates/cuda-driver/src/sm120_wait_copy_rows.ptx) is run next to the pair it
 // replaces, verify_wait_flag_ge_kernel + verify_copy_rows_from_mapped_kernel (original_verify.ptx) and the glue copy
 // chain_copy_rows_from_mapped_kernel (chain_window.ptx), on real-size mapped rows (T x 10 rows of 2560 floats, T = 1..8).

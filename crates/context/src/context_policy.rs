@@ -17,7 +17,7 @@
 //! The rope table has `ctx_per_slot` rows and is shared by the slots.
 //!
 //! This module changes no existing behaviour. In particular the runtime still pins serving context at 262144
-//! (`backend.rs:91`, `model_binding/qwen4exp_input.rs:133`, ...); see `docs/rope-and-memory-plan.md` for the
+//! (`backend.rs:91`, `model_binding/qwen4exp_input.rs:133`, ...), the
 //! exact sites a lift must touch. Admission here is `strata-plan`'s arithmetic, which is a planning estimate:
 //! the advisory [`EffectiveContext::engine_estimate`] shows what `layer.cpp` would allocate for the KV pools,
 //! the fp32 indexer store and the rope table. Nothing here is a performance or quality claim.

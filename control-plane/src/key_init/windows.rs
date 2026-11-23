@@ -21,14 +21,10 @@ fn existing(path: &Path) -> Result<bool, String> {
         }
         Ok(_) => (),
     }
-    let file = File::open(path)
-        .map_err(|_| "cannot open existing key safely; no replacement performed")?;
+    let file = File::open(path).map_err(|_| "cannot open existing key safely; no replacement performed")?;
     let mut bytes = Vec::new();
-    file.take(515)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "cannot read existing key")?;
-    crate::auth::parse_token(&bytes)
-        .map_err(|_| "existing key is invalid; no replacement performed")?;
+    file.take(515).read_to_end(&mut bytes).map_err(|_| "cannot read existing key")?;
+    crate::auth::parse_token(&bytes).map_err(|_| "existing key is invalid; no replacement performed")?;
     Ok(true)
 }
 
@@ -40,8 +36,7 @@ impl Drop for Temporary {
 }
 
 fn check_parent(directory: &Path) -> Result<(), String> {
-    let m = std::fs::symlink_metadata(directory)
-        .map_err(|_| "key parent must be an existing directory, not a link")?;
+    let m = std::fs::symlink_metadata(directory).map_err(|_| "key parent must be an existing directory, not a link")?;
     if !m.is_dir() || m.file_type().is_symlink() {
         return Err("key parent must be an existing directory, not a link".into());
     }
@@ -76,9 +71,7 @@ fn publish(guard: &Temporary, path: &Path) -> Result<bool, String> {
             }
             Ok(false)
         }
-        Err(_) => {
-            Err("cannot publish key (the volume must be NTFS); no replacement performed".into())
-        }
+        Err(_) => Err("cannot publish key (the volume must be NTFS); no replacement performed".into()),
     }
 }
 

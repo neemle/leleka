@@ -24,22 +24,11 @@ pub(super) fn write_record(record: &mut [u8], entry: &Placed<'_>) -> Result<(), 
 /// Name, shape, storage kind and source dtype of the tensor.
 fn write_identity(record: &mut [u8], name_offset: u32, tensor: &Tensor<'_>) -> Result<(), String> {
     put_u32(record, 0, name_offset);
-    put_u16(
-        record,
-        4,
-        u16::try_from(tensor.name.len()).map_err(|_| "KAR tensor name too long")?,
-    );
+    put_u16(record, 4, u16::try_from(tensor.name.len()).map_err(|_| "KAR tensor name too long")?);
     record[6] = tensor.dims.len() as u8;
-    record[7] = u8::from(matches!(
-        tensor.data,
-        TensorData::Raw(_) | TensorData::RawFile { .. }
-    ));
+    record[7] = u8::from(matches!(tensor.data, TensorData::Raw(_) | TensorData::RawFile { .. }));
     for index in 0..4 {
-        put_u64(
-            record,
-            8 + index * 8,
-            tensor.dims.get(index).copied().unwrap_or(1),
-        );
+        put_u64(record, 8 + index * 8, tensor.dims.get(index).copied().unwrap_or(1));
     }
     record[41] = tensor.source_dtype;
     Ok(())
@@ -47,28 +36,12 @@ fn write_identity(record: &mut [u8], name_offset: u32, tensor: &Tensor<'_>) -> R
 
 fn nested_params(data: &TensorData<'_>) -> Option<NestedParams> {
     match data {
-        TensorData::Nested {
-            group,
-            nesting,
-            planes_min,
-            planes_max,
-            planes,
-            ..
-        } => Some((
-            *group,
-            *nesting,
-            *planes_min,
-            *planes_max,
-            planes.len() as u8,
-        )),
-        TensorData::NestedFile {
-            group,
-            nesting,
-            planes_min,
-            planes_max,
-            levels,
-            ..
-        } => Some((*group, *nesting, *planes_min, *planes_max, *levels)),
+        TensorData::Nested { group, nesting, planes_min, planes_max, planes, .. } => {
+            Some((*group, *nesting, *planes_min, *planes_max, planes.len() as u8))
+        }
+        TensorData::NestedFile { group, nesting, planes_min, planes_max, levels, .. } => {
+            Some((*group, *nesting, *planes_min, *planes_max, *levels))
+        }
         _ => None,
     }
 }
@@ -84,9 +57,7 @@ fn write_nested_fields(
     record[45] = nesting;
     put_u16(record, 46, group);
     put_u64(record, 64, entry.scales_offset);
-    let scales_bytes = (entry.n_padded / u64::from(group))
-        .checked_mul(2)
-        .ok_or("KAR scales overflow")?;
+    let scales_bytes = (entry.n_padded / u64::from(group)).checked_mul(2).ok_or("KAR scales overflow")?;
     put_u64(record, 72, scales_bytes);
     put_u64(record, 80, entry.books_offset);
     put_u64(record, 88, (1u64 << (u32::from(levels) + 2)) - 4);

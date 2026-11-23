@@ -43,8 +43,7 @@ impl Profile {
                         (a file-backed archive has no memfd to make sparse)"
                 .into());
         }
-        // Freed RAM must not be refilled "on purpose" by an `auto` cache
-        // (docs/design/memory-single-copy-and-elastic-state.md section B).
+        // Freed RAM must not be refilled "on purpose" by an `auto` cache.
         if self.memory.prefix_cache_cap_mib().is_none() && self.memory.prefix_cache_on() {
             return Err(
                 "memfd_extents=ple_only needs an explicit memory.prefix_cache_mib (or 0): \
@@ -150,11 +149,11 @@ impl Profile {
 /// `mtp_original_check_batch_program.rs` and `validate_scalar_prefix.rs`.
 const KEYS_WITHOUT_AN_SM86_COMPANION: [&str; 2] = ["LELEKA_DRAFT_CHECK_MERGE", "LELEKA_SM120_ATTN_DAILY_MTP"];
 
-/// LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md), LELEKA_SM120_* the compute-capability-12
-/// kernel switches, LELEKA_DRAFT_* the draft-round ones (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the
-/// GGUF PLE row reader (`kar_source: none`), LELEKA_PREFILL_* the prompt-prefill switches (the loan ladder,
-/// docs/prefill-throughput.md), LELEKA_PREFIX_* the prefix-cache parking and LELEKA_DECODE_* the decode graph reuse
-/// (docs/experiments/step-ledger.md rows B3, Q7), STRATA_PREFILL_STREAM_MIN the chunk size from which the prompt
+/// LELEKA_CHAIN selects the chain-kernel group, LELEKA_SM120_* the compute-capability-12
+/// kernel switches, LELEKA_DRAFT_* the draft-round ones, LELEKA_PLE_* the
+/// GGUF PLE row reader (`kar_source: none`), LELEKA_PREFILL_* the prompt-prefill switches (the loan ladder),
+/// LELEKA_PREFIX_* the prefix-cache parking and LELEKA_DECODE_* the decode graph reuse,
+/// STRATA_PREFILL_STREAM_MIN the chunk size from which the prompt
 /// streams every non-resident expert (row Q5); every other switch is a serve-stack one.
 /// The name prefixes a profile `engine_env` key may start with.
 const ENGINE_ENV_PREFIXES: [&str; 9] = [
@@ -170,7 +169,7 @@ const ENGINE_ENV_PREFIXES: [&str; 9] = [
 ];
 
 /// Exact engine_env keys let through besides the prefixes. Only the two switches of the LOSSY route tail skip: the
-/// 5090 profiles turn it on by default (owner decision 2026-11-13, docs/deploy.md "Route tail skip"), so a profile
+/// 5090 profiles turn it on by default (owner decision 2026-11-13), so a profile
 /// must be able to carry them. The whole `LELEKA_ROUTE_` prefix stays closed on purpose: any other route switch
 /// would reach the engine only through the shell, as before.
 const ENGINE_ENV_EXACT_KEYS: [&str; 2] = [

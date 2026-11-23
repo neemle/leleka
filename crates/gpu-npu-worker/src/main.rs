@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const DEFAULT_CONTEXT: usize = 32_768;
-/// Below this many tokens the CPU is as fast or faster than the GPU (see docs/igpu-prefill.md).
+/// Below this many tokens the CPU is as fast or faster than the GPU.
 const DEFAULT_GPU_MIN_TOKENS: usize = 256;
 
 struct Args {

@@ -43,17 +43,9 @@ pub(super) fn stream_kind(
 }
 
 pub(super) fn response_headers(result: &mut Response, is_sse: bool, deployment: &str) {
-    let content_type = if is_sse {
-        "text/event-stream"
-    } else {
-        "application/json"
-    };
-    result
-        .headers_mut()
-        .insert("content-type", content_type.parse().unwrap());
-    result
-        .headers_mut()
-        .insert("cache-control", "no-store".parse().unwrap());
+    let content_type = if is_sse { "text/event-stream" } else { "application/json" };
+    result.headers_mut().insert("content-type", content_type.parse().unwrap());
+    result.headers_mut().insert("cache-control", "no-store".parse().unwrap());
     // IDs are validated as HTTP values instead of panicking on administrator input.
     if let Ok(id) = deployment.parse() {
         result.headers_mut().insert("x-strata-deployment", id);

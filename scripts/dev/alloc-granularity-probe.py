@@ -4,7 +4,7 @@
 Offline experiment (Python is allowed for experiments): allocates N buffers of each size through the CUDA driver API
 (ctypes, no toolkit needed) and prints the drop of cuMemGetInfo free memory per allocation. The leleka dense weights are
 ~700 separate cuMemAlloc calls of 0.5-10 MiB; if the driver rounds each one above 1 MiB up to a multiple of 2 MiB, about
-0.7 GiB of the fixed footprint is rounding (docs/experiments/vram-footprint-5090.md).
+0.7 GiB of the fixed footprint is rounding.
 
     python3 -I scripts/dev/alloc-granularity-probe.py
 

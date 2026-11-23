@@ -3,12 +3,12 @@
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
+use leleka_engine_host::gateway::{Config, Deployment, Gateway, Group};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use leleka_engine_host::gateway::{Config, Deployment, Gateway, Group};
 use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinHandle;
 
@@ -44,21 +44,12 @@ pub(super) fn config(nodes: &[&Server]) -> Config {
         request_timeout_ms: 3000,
         groups: groups_for(nodes),
         deployments: deployments_for(nodes),
-        aliases: BTreeMap::from([(
-            "pool".into(),
-            (0..nodes.len()).map(|i| format!("d{i}")).collect(),
-        )]),
+        aliases: BTreeMap::from([("pool".into(), (0..nodes.len()).map(|i| format!("d{i}")).collect())]),
     }
 }
 
 fn groups_for(nodes: &[&Server]) -> Vec<Group> {
-    (0..nodes.len())
-        .map(|i| Group {
-            id: format!("g{i}"),
-            slots: 1,
-            available_bytes: 100,
-        })
-        .collect()
+    (0..nodes.len()).map(|i| Group { id: format!("g{i}"), slots: 1, available_bytes: 100 }).collect()
 }
 
 fn deployments_for(nodes: &[&Server]) -> Vec<Deployment> {
@@ -83,11 +74,7 @@ pub(super) async fn gateway_server(cfg: Config) -> Server {
     server(Gateway::with_token(cfg, TOKEN.into()).unwrap().router()).await
 }
 
-pub(super) fn request(
-    client: &reqwest::Client,
-    g: &Server,
-    value: Value,
-) -> reqwest::RequestBuilder {
+pub(super) fn request(client: &reqwest::Client, g: &Server, value: Value) -> reqwest::RequestBuilder {
     client
         .post(format!("{}/v1/responses", g.url))
         .bearer_auth(TOKEN)
@@ -96,15 +83,8 @@ pub(super) fn request(
 }
 
 pub(super) async fn status(client: &reqwest::Client, g: &Server) -> Value {
-    let text = client
-        .get(format!("{}/pool/status", g.url))
-        .bearer_auth(TOKEN)
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let text =
+        client.get(format!("{}/pool/status", g.url)).bearer_auth(TOKEN).send().await.unwrap().text().await.unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
@@ -118,9 +98,7 @@ pub(super) async fn held(State(c): State<Arc<Counting>>, Json(v): Json<Value>) -
     let id = c.started.fetch_add(1, Ordering::SeqCst);
     c.notify.notify_one();
     c.release.acquire().await.unwrap().forget();
-    Json(
-        json!({"id":format!("response-{id}"),"status":"completed","model":v["model"],"output":v["input"]}),
-    )
+    Json(json!({"id":format!("response-{id}"),"status":"completed","model":v["model"],"output":v["input"]}))
 }
 
 pub(super) async fn wait_started(c: &Counting, n: usize) {
@@ -139,22 +117,13 @@ pub(super) async fn wait_started(c: &Counting, n: usize) {
 
 impl Counting {
     pub(super) fn shared() -> Arc<Counting> {
-        Arc::new(Counting {
-            started: AtomicUsize::new(0),
-            notify: Notify::new(),
-            release: Semaphore::new(0),
-        })
+        Arc::new(Counting { started: AtomicUsize::new(0), notify: Notify::new(), release: Semaphore::new(0) })
     }
 }
 
 /// A node whose `/v1/responses` holds every request until a permit is released.
 pub(super) async fn held_server(c: &Arc<Counting>) -> Server {
-    server(
-        Router::new()
-            .route("/v1/responses", post(held))
-            .with_state(c.clone()),
-    )
-    .await
+    server(Router::new().route("/v1/responses", post(held)).with_state(c.clone())).await
 }
 
 /// Waits until exactly one request of the pool is queued.

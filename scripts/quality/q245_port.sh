@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 245k equivalence test, port side: teacher-forced replay of a q245_prep capture dir by the port's replay smoke, production shape, top-16 logprobs of every row.
 # HOLDER JOB payload (the stub in ~/work/gpu-runs/holder2/jobs/<name>.sh only sets the knobs and execs this; the holder passes the sealed KAR descriptor).
-# Copy of the shape of windowpolicy-id.sh (docs/experiments/window-policy-5090.md): shipped `rtx5090-32g` engine environment, adaptive window, adaptive tier,
+# Copy of the shape of windowpolicy-id.sh: shipped `rtx5090-32g` engine environment, adaptive window, adaptive tier,
 # upstream ranked expert profile, seed OFF, PCIe share 0.45, prefix cache 6144 MiB with the tail mode of the arm.
 #   Q_LABEL      run name (output $Q/runs/$Q_LABEL/port.full)                 (required)
 #   Q_CAP        capture dir name under $Q/inputs/$Q_DATA (cap-<name>)        (required)

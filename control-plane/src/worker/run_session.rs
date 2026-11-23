@@ -1,12 +1,12 @@
 //! One engine process from spawn to exit: start, wait for READY, then serve requests and control messages.
 
-use crate::{adapters::SystemClock, ports::Clock};
 use super::engine_io::{EngineLines, EnginePipes, generate_within_deadline, spawn_engine};
 use super::{
     AsyncBufReadExt, BufReader, Child, ChildStdin, Control, Duration, GenerationCommand, LoadReply, RwLock,
     STALL_PREFIX, SessionExit, WorkerConfig, WorkerState, WorkerStatus, mpsc, oneshot, parse_ready,
     reconfigure_unavailable, send_failure, stop, stop_active, terminate, timeout, update, watch,
 };
+use crate::{adapters::SystemClock, ports::Clock};
 
 /// The command parked in the inbox, or else the next one from the queue.
 async fn next_command(
@@ -145,9 +145,7 @@ impl Session<'_> {
 
     fn answer_starting_control(&mut self, message: Option<Control>) {
         match message {
-            Some(Control::Reconfigure { reply, .. }) => {
-                reconfigure_unavailable(reply, "the engine is starting")
-            }
+            Some(Control::Reconfigure { reply, .. }) => reconfigure_unavailable(reply, "the engine is starting"),
             // A load that arrives while the engine starts is answered at READY.
             Some(Control::Load { reply }) => self.waiting.push(reply),
             Some(Control::Unload { reply, .. }) => {
@@ -168,10 +166,7 @@ impl Session<'_> {
     }
 
     /// One line before READY: `Ok(Some(context))` when the engine is ready.
-    async fn on_startup_line(
-        &mut self,
-        line: std::io::Result<Option<String>>,
-    ) -> Result<Option<usize>, SessionExit> {
+    async fn on_startup_line(&mut self, line: std::io::Result<Option<String>>) -> Result<Option<usize>, SessionExit> {
         match line {
             Ok(Some(line)) if line.starts_with("READY") => self.on_ready(&line).await.map(Some),
             Ok(Some(_)) => Ok(None),
@@ -262,16 +257,8 @@ impl Session<'_> {
     }
 
     /// What the idle policy decides about unloading right now.
-    async fn unload_outcome(
-        &self,
-        idle_for: Option<Duration>,
-    ) -> leleka_serving_policy::idle::Outcome {
-        let idle_s = self
-            .status
-            .read()
-            .await
-            .last_activity
-            .map_or(f64::MAX, |at| at.elapsed().as_secs_f64());
+    async fn unload_outcome(&self, idle_for: Option<Duration>) -> leleka_serving_policy::idle::Outcome {
+        let idle_s = self.status.read().await.last_activity.map_or(f64::MAX, |at| at.elapsed().as_secs_f64());
         leleka_serving_policy::idle::decide(
             leleka_serving_policy::idle::Situation {
                 supported: true,
@@ -284,17 +271,12 @@ impl Session<'_> {
     }
 
     /// One request: run it on the engine unless the client left or the queue ticket was lost.
-    async fn serve_command(
-        &mut self,
-        command: Option<GenerationCommand>,
-        max_context: usize,
-    ) -> Option<SessionExit> {
+    async fn serve_command(&mut self, command: Option<GenerationCommand>, max_context: usize) -> Option<SessionExit> {
         let Some(mut command) = command else {
             self.requests_closed = true;
             return None;
         };
-        if command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim())
-        {
+        if command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim()) {
             return None;
         }
         self.status.write().await.last_activity = Some(command.request.obs.now());

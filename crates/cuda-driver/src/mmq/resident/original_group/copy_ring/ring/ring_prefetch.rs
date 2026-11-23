@@ -1,5 +1,5 @@
-//! The copy ring's side of the EXPERIMENTAL prefetch (`LELEKA_PREFILL_RING_PREFETCH`,
-//! docs/experiments/ring-prefetch.md): one prefetch copy into a stage slot, the miss history a ring feeds, and the
+//! The copy ring's side of the EXPERIMENTAL prefetch (`LELEKA_PREFILL_RING_PREFETCH`):
+//! one prefetch copy into a stage slot, the miss history a ring feeds, and the
 //! adoption of the prefetched set when the router result is known. A prefetched expert is read by the same gather from
 //! the same bytes; only the time of its copy changes.
 

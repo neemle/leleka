@@ -1,4 +1,4 @@
-//! Opt-in GPU measurement of the memory governor on the real model (`docs/memory-safety.md`): the allocation inventory
+//! Opt-in GPU measurement of the memory governor on the real model: the allocation inventory
 //! and the load ledger at idle, after a long request and with the prefix cache full; a soak of mixed requests (cancels,
 //! refusals, long prompts, prefix-cache churn) judged flat after warm-up; and the shed path (prefix cache evicted,
 //! requests refused, budget restored) driven by floors moved next to the memory the host has now, so the real limit is

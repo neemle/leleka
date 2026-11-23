@@ -1,37 +1,25 @@
 //! Explicit failures: auth, saturation, interruption, binding and disconnect quarantine.
 
 use crate::harness::{
-    Counting, Server, TOKEN, config, gateway_server, held_server, request, server, status,
-    wait_one_queued, wait_started,
+    Counting, Server, TOKEN, config, gateway_server, held_server, request, server, status, wait_one_queued,
+    wait_started,
 };
 use axum::body::{Body, Bytes};
 use axum::routing::post;
 use axum::{Json, Router};
 use futures_util::StreamExt;
+use leleka_engine_host::gateway::Gateway;
 use serde_json::json;
 use std::time::Duration;
-use leleka_engine_host::gateway::Gateway;
 
 async fn refuses_missing_token_and_unsupported_input(client: &reqwest::Client, g: &Server) {
+    assert_eq!(client.get(format!("{}/v1/models", g.url)).send().await.unwrap().status(), 401);
     assert_eq!(
-        client
-            .get(format!("{}/v1/models", g.url))
+        request(client, g, json!({"model":"pool","input":[{"type":"input_image","image_url":"x"}]}))
             .send()
             .await
             .unwrap()
             .status(),
-        401
-    );
-    assert_eq!(
-        request(
-            client,
-            g,
-            json!({"model":"pool","input":[{"type":"input_image","image_url":"x"}]})
-        )
-        .send()
-        .await
-        .unwrap()
-        .status(),
         409
     );
 }
@@ -52,14 +40,7 @@ async fn auth_capabilities_and_queue_saturation_fail_explicitly() {
     let r = request(&client, &g, json!({"model":"d0","input":"wait"}));
     let wait = tokio::spawn(async move { r.send().await.unwrap() });
     wait_one_queued(&client, &g).await;
-    assert_eq!(
-        request(&client, &g, json!({"model":"d0","input":"overflow"}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        429
-    );
+    assert_eq!(request(&client, &g, json!({"model":"d0","input":"overflow"})).send().await.unwrap().status(), 429);
     assert_eq!(wait.await.unwrap().status(), 504);
     c.release.add_permits(1);
     assert_eq!(hold.await.unwrap().status(), 200);
@@ -68,22 +49,14 @@ async fn auth_capabilities_and_queue_saturation_fail_explicitly() {
 async fn created_only_upstream() -> Server {
     server(Router::new().route(
         "/v1/responses",
-        post(|| async {
-            (
-                [("content-type", "text/event-stream")],
-                "data: {\"type\":\"response.created\"}\n\n",
-            )
-        }),
+        post(|| async { ([("content-type", "text/event-stream")], "data: {\"type\":\"response.created\"}\n\n") }),
     ))
     .await
 }
 
 async fn healthy_upstream() -> Server {
-    server(Router::new().route(
-        "/v1/responses",
-        post(|| async { Json(json!({"id":"healthy","status":"completed"})) }),
-    ))
-    .await
+    server(Router::new().route("/v1/responses", post(|| async { Json(json!({"id":"healthy","status":"completed"})) })))
+        .await
 }
 
 #[tokio::test]
@@ -92,23 +65,14 @@ async fn interrupted_upstream_is_quarantined_without_stalling_other_nodes() {
     let b = healthy_upstream().await;
     let g = gateway_server(config(&[&a, &b])).await;
     let client = reqwest::Client::new();
-    let r = request(&client, &g, json!({"model":"d0","stream":true,"input":"x"}))
-        .send()
-        .await;
+    let r = request(&client, &g, json!({"model":"d0","stream":true,"input":"x"})).send().await;
     if let Ok(r) = r {
         assert!(r.text().await.is_err());
     }
     let s = status(&client, &g).await;
     assert_eq!(s["pool"]["workers"][0]["ready"], false);
     assert_eq!(s["pool"]["active"], 0);
-    assert_eq!(
-        request(&client, &g, json!({"model":"pool","input":"healthy"}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        200
-    );
+    assert_eq!(request(&client, &g, json!({"model":"pool","input":"healthy"})).send().await.unwrap().status(), 200);
 }
 
 #[tokio::test]
@@ -130,14 +94,9 @@ async fn hanging_upstream() -> Server {
         "/v1/responses",
         post(|| async {
             let initial = futures_util::stream::once(async {
-                Ok::<_, std::io::Error>(Bytes::from_static(
-                    b"data: {\"type\":\"response.created\"}\n\n",
-                ))
+                Ok::<_, std::io::Error>(Bytes::from_static(b"data: {\"type\":\"response.created\"}\n\n"))
             });
-            (
-                [("content-type", "text/event-stream")],
-                Body::from_stream(initial.chain(futures_util::stream::pending())),
-            )
+            ([("content-type", "text/event-stream")], Body::from_stream(initial.chain(futures_util::stream::pending())))
         }),
     ))
     .await
@@ -148,10 +107,7 @@ async fn client_disconnect_quarantines_worker_until_verified_recovery() {
     let a = hanging_upstream().await;
     let g = gateway_server(config(&[&a])).await;
     let client = reqwest::Client::new();
-    let r = request(&client, &g, json!({"model":"d0","stream":true,"input":"x"}))
-        .send()
-        .await
-        .unwrap();
+    let r = request(&client, &g, json!({"model":"d0","stream":true,"input":"x"})).send().await.unwrap();
     let mut stream = r.bytes_stream();
     assert!(stream.next().await.unwrap().is_ok());
     drop(stream);

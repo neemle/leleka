@@ -41,32 +41,21 @@ fn parallel_results_replay_by_call_identity_not_arrival_order() {
     let ordered = render_request_prompt(&request).unwrap();
     request.input.as_array_mut().unwrap().swap(3, 4);
     let reversed = render_request_prompt(&request).unwrap();
-    assert_eq!(
-        ordered, reversed,
-        "arrival order must not swap city temperatures"
-    );
-    assert!(reversed.contains(
-        "<tool_response>\n3°C\n</tool_response>\n<tool_response>\n17°C\n</tool_response>"
-    ));
+    assert_eq!(ordered, reversed, "arrival order must not swap city temperatures");
+    assert!(reversed.contains("<tool_response>\n3°C\n</tool_response>\n<tool_response>\n17°C\n</tool_response>"));
 }
 
 #[test]
 fn commentary_reasoning_and_tools_match_pinned_template_as_one_assistant_turn() {
-    let golden: Value = serde_json::from_str(include_str!(
-        "../../../../benchmarks/fixtures/responses/commentary-tool-prompt.json"
-    ))
-    .unwrap();
+    let golden: Value =
+        serde_json::from_str(include_str!("../../../../benchmarks/fixtures/responses/commentary-tool-prompt.json"))
+            .unwrap();
     let request: CreateRequest = serde_json::from_value(golden["request"].clone()).unwrap();
     assert_eq!(render_request_prompt(&request).unwrap(), golden["rendered"]);
 }
 
 fn plain_message(role: Role, content: &str) -> Message<'_> {
-    Message {
-        role,
-        content,
-        reasoning: None,
-        parts: None,
-    }
+    Message { role, content, reasoning: None, parts: None }
 }
 
 #[test]

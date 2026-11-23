@@ -3,8 +3,8 @@
 use super::super::*;
 use super::fixtures::{parse_sse, test_tokenizer};
 use super::live::{
-    assert_sequence, deliver_until_closed, done, drain_sse, next_event, read_json, read_sse,
-    ready_state, spawn_worker, token_events,
+    assert_sequence, deliver_until_closed, done, drain_sse, next_event, read_json, read_sse, ready_state, spawn_worker,
+    token_events,
 };
 use crate::wire::Done;
 use axum::body::Body;
@@ -40,23 +40,16 @@ fn weather_payload() -> Value {
 async fn nonstreaming_tool_call_keeps_typed_arguments() {
     let (tokenizer, root) = test_tokenizer();
     let (state, received) = ready_state(&tokenizer).await;
-    let worker = spawn_worker(
-        received,
-        tokenizer,
-        WEATHER_CALL.to_owned(),
-        Finish::Stop,
-        |prompt| {
-            assert!(prompt.contains("# Tools"));
-            assert!(prompt.contains("lookup"));
-        },
-    );
+    let worker = spawn_worker(received, tokenizer, WEATHER_CALL.to_owned(), Finish::Stop, |prompt| {
+        assert!(prompt.contains("# Tools"));
+        assert!(prompt.contains("lookup"));
+    });
     let response = create(State(state), Ok(Json(weather_payload()))).await;
     assert_eq!(response.status(), StatusCode::OK);
     let response = read_json(response).await;
     assert_eq!(response["output"][0]["type"], "function_call");
     assert_eq!(response["output"][0]["name"], "lookup");
-    let args: Value =
-        serde_json::from_str(response["output"][0]["arguments"].as_str().unwrap()).unwrap();
+    let args: Value = serde_json::from_str(response["output"][0]["arguments"].as_str().unwrap()).unwrap();
     assert_eq!(args, json!({"city":"Oslo","days":2}));
     worker.await.unwrap();
     fs::remove_dir_all(root).unwrap();
@@ -87,17 +80,10 @@ fn nullable_prompt(payload: &Value) -> String {
 
 fn check_nullable_events(events: &[Value], valid: bool) {
     assert_sequence(events);
-    let terminal = if valid {
-        "response.completed"
-    } else {
-        "response.failed"
-    };
+    let terminal = if valid { "response.completed" } else { "response.failed" };
     assert_eq!(events.last().unwrap()["type"], terminal);
     assert_eq!(events.iter().filter(|e| e["type"] == terminal).count(), 1);
-    let calls = events
-        .iter()
-        .filter(|e| e["type"] == "response.function_call_arguments.done")
-        .collect::<Vec<_>>();
+    let calls = events.iter().filter(|e| e["type"] == "response.function_call_arguments.done").collect::<Vec<_>>();
     if valid {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0]["arguments"], NULLABLE_ARGS);
@@ -105,8 +91,7 @@ fn check_nullable_events(events: &[Value], valid: bool) {
         assert!(calls.is_empty());
         assert!(!events.iter().any(|e| {
             e["type"] == "response.function_call_arguments.delta"
-                || (e["type"] == "response.output_item.added"
-                    && e["item"]["type"] == "function_call")
+                || (e["type"] == "response.output_item.added" && e["item"]["type"] == "function_call")
         }));
     }
 }
@@ -118,14 +103,7 @@ async fn read_nullable_response(response: Response, stream: bool, valid: bool) -
         check_nullable_events(&events, valid);
         return events.last().unwrap()["response"].clone();
     }
-    assert_eq!(
-        response.status(),
-        if valid {
-            StatusCode::OK
-        } else {
-            StatusCode::BAD_GATEWAY
-        }
-    );
+    assert_eq!(response.status(), if valid { StatusCode::OK } else { StatusCode::BAD_GATEWAY });
     read_json(response).await
 }
 
@@ -138,10 +116,7 @@ fn spawn_nullable_worker(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let command = received.recv().await.unwrap();
-        assert_eq!(
-            tokenizer.decode(&command.request.token_ids).unwrap(),
-            expected_prompt
-        );
+        assert_eq!(tokenizer.decode(&command.request.token_ids).unwrap(), expected_prompt);
         let ids = tokenizer.encode(&output, false).unwrap();
         let events = token_events(ids, command.request.token_ids.len(), Finish::Stop);
         deliver_until_closed(command.result, events).await;
@@ -150,10 +125,7 @@ fn spawn_nullable_worker(
 
 fn assert_one_call_with_nullable_arguments(final_response: &Value) {
     let output = final_response["output"].as_array().unwrap();
-    let calls = output
-        .iter()
-        .filter(|i| i["type"] == "function_call")
-        .collect::<Vec<_>>();
+    let calls = output.iter().filter(|i| i["type"] == "function_call").collect::<Vec<_>>();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0]["arguments"], NULLABLE_ARGS);
 }
@@ -161,10 +133,7 @@ fn assert_one_call_with_nullable_arguments(final_response: &Value) {
 async fn run_nullable_case(stream: bool, thinking: bool, valid: bool) {
     let (tokenizer, root) = test_tokenizer();
     let (state, received) = ready_state(&tokenizer).await;
-    let output = format!(
-        "{}{NULLABLE_CALL}",
-        if thinking { "Think.</think>\n\n" } else { "" }
-    );
+    let output = format!("{}{NULLABLE_CALL}", if thinking { "Think.</think>\n\n" } else { "" });
     let payload = nullable_payload(stream, thinking, valid);
     let expected_prompt = nullable_prompt(&payload);
     let worker = spawn_nullable_worker(received, tokenizer, output, expected_prompt);
@@ -202,19 +171,9 @@ async fn assert_streamed_in_order(state: &AppState, observed: &[Value]) {
     assert_eq!(observed.first().unwrap()["type"], "response.created");
     let final_event = observed.last().unwrap();
     assert_eq!(final_event["type"], "response.completed");
-    assert_eq!(
-        final_event["response"]["output"][0]["content"][0]["text"],
-        "OK"
-    );
+    assert_eq!(final_event["response"]["output"][0]["content"][0]["text"], "OK");
     let id = final_event["response"]["id"].as_str().unwrap();
-    assert!(
-        state
-            .services
-            .responses
-            .transcript(id, "strata-local")
-            .await
-            .is_some()
-    );
+    assert!(state.services.responses.transcript(id, "strata-local").await.is_some());
 }
 
 #[tokio::test]
@@ -238,10 +197,7 @@ async fn streaming_endpoint_sends_text_before_done_and_finishes_in_order() {
     assert_eq!(early["delta"], "O");
     observed.push(early);
     engine_events.send(Ok(Event::Token(75))).await.unwrap();
-    let finished = Done {
-        reused: Some(0),
-        ..done(2, prompt_tokens, Finish::Stop)
-    };
+    let finished = Done { reused: Some(0), ..done(2, prompt_tokens, Finish::Stop) };
     engine_events.send(Ok(Event::Done(finished))).await.unwrap();
     drop(engine_events);
     observed.extend(drain_sse(&mut body).await);

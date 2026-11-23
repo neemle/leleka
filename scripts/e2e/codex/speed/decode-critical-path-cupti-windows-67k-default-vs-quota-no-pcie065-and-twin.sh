@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HOLDER JOB. Plan 6b step A (critical path of the decode round, docs/experiments/step-ledger.md, "Critical path of the verify graph").
+# HOLDER JOB. Plan 6b step A (critical path of the decode round).
 # 67k replay (cell nestng-crm-r2, 30 requests), release package 02c784249a7e (own package/state/prefix directories, SPD_TAG), arm profile per arm (SPD_ARM_PROFILE):
 #   RP  final profile set, shipped placement (EXPERT_PER_LAYER=yes, PCIe share 0.45)      3 CUPTI windows per session (after requests 10, 19, 28)
 #   RC  hex-finish candidate: EXPERT_PER_LAYER=no + LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.65  3 windows

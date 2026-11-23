@@ -4,10 +4,7 @@
 use super::*;
 
 fn p() -> SamplerParams {
-    SamplerParams {
-        seed: 7,
-        ..SamplerParams::default()
-    }
+    SamplerParams { seed: 7, ..SamplerParams::default() }
 }
 
 #[test]
@@ -23,18 +20,11 @@ fn sampled_k_rules() {
 
 #[test]
 fn repeat_penalty_multiplies_negative_and_divides_positive() {
-    let q = SamplerParams {
-        penalty_repeat: 2.0,
-        ..p()
-    };
+    let q = SamplerParams { penalty_repeat: 2.0, ..p() };
     assert_eq!(apply_penalties(-3.0, 1, &q), -6.0);
     assert_eq!(apply_penalties(4.0, 1, &q), 2.0);
     assert_eq!(apply_penalties(4.0, 0, &q), 4.0);
-    let r = SamplerParams {
-        penalty_freq: 0.5,
-        penalty_present: 1.5,
-        ..p()
-    };
+    let r = SamplerParams { penalty_freq: 0.5, penalty_present: 1.5, ..p() };
     // count 3: 3*0.5 + 1*1.5 = 3.0 off the (unchanged) logit
     assert_eq!(apply_penalties(10.0, 3, &r), 7.0);
 }
@@ -72,41 +62,20 @@ fn penalty_window_is_the_tail() {
 
 #[test]
 fn history_is_required_when_penalising() {
-    let q = SamplerParams {
-        penalty_last_n: 4,
-        ..p()
-    };
-    assert_eq!(
-        sample_row(&[0.0, 1.0], &[], &q, 0),
-        Err(SamplerError::HistoryRequired)
-    );
-    assert_eq!(
-        sample_tokens(&[0.0, 1.0], 1, 2, None, &q),
-        Err(SamplerError::HistoryRequired)
-    );
+    let q = SamplerParams { penalty_last_n: 4, ..p() };
+    assert_eq!(sample_row(&[0.0, 1.0], &[], &q, 0), Err(SamplerError::HistoryRequired));
+    assert_eq!(sample_tokens(&[0.0, 1.0], 1, 2, None, &q), Err(SamplerError::HistoryRequired));
 }
 
 #[test]
 fn shapes_are_checked() {
-    assert_eq!(
-        sample_tokens(&[0.0; 5], 2, 3, None, &p()),
-        Err(SamplerError::LogitsLength {
-            expected: 6,
-            actual: 5
-        })
-    );
+    assert_eq!(sample_tokens(&[0.0; 5], 2, 3, None, &p()), Err(SamplerError::LogitsLength { expected: 6, actual: 5 }));
     assert_eq!(
         sample_tokens(&[0.0; 6], 2, 3, Some((&[0; 5], 3)), &p()),
-        Err(SamplerError::HistoryShape {
-            expected: 6,
-            actual: 5
-        })
+        Err(SamplerError::HistoryShape { expected: 6, actual: 5 })
     );
     assert_eq!(sample_tokens(&[], 0, 3, None, &p()), Ok(vec![]));
-    assert_eq!(
-        sample_tokens(&[], 1, 0, None, &p()),
-        Err(SamplerError::EmptyVocabulary)
-    );
+    assert_eq!(sample_tokens(&[], 1, 0, None, &p()), Err(SamplerError::EmptyVocabulary));
 }
 
 #[test]
@@ -114,57 +83,31 @@ fn counter_advances_per_row_and_batch_equals_singles() {
     let vocab = 16;
     let count = 32;
     let logits = vec![0.0f32; count * vocab];
-    let q = SamplerParams {
-        top_k: 16,
-        top_p: 1.0,
-        seed: 123,
-        counter: (1 << 32) + 7,
-        ..p()
-    };
+    let q = SamplerParams { top_k: 16, top_p: 1.0, seed: 123, counter: (1 << 32) + 7, ..p() };
     let batch = sample_tokens(&logits, count, vocab, None, &q).unwrap();
     let singles: Vec<i32> = (0..count)
         .map(|i| {
-            let one = SamplerParams {
-                counter: q.counter + i as u64,
-                ..q
-            };
+            let one = SamplerParams { counter: q.counter + i as u64, ..q };
             sample_tokens(&logits[..vocab], 1, vocab, None, &one).unwrap()[0]
         })
         .collect();
     assert_eq!(batch, singles);
-    assert!(
-        batch.iter().any(|&t| t != batch[0]),
-        "uniform logits must vary across draws"
-    );
+    assert!(batch.iter().any(|&t| t != batch[0]), "uniform logits must vary across draws");
 }
 
 #[test]
 fn temperature_zero_or_greedy_flag_is_argmax() {
     let l = [0.0, 2.0, 1.0];
-    let q = SamplerParams {
-        temperature: 0.0,
-        ..p()
-    };
+    let q = SamplerParams { temperature: 0.0, ..p() };
     assert_eq!(sample_row(&l, &[], &q, 0), Ok(1));
-    let g = SamplerParams {
-        greedy: true,
-        temperature: 1.0,
-        ..p()
-    };
+    let g = SamplerParams { greedy: true, temperature: 1.0, ..p() };
     assert_eq!(sample_row(&l, &[], &g, 0), Ok(1));
 }
 
 #[test]
 fn min_p_cuts_a_prefix_of_the_list() {
-    let sel = Selection {
-        ids: vec![3, 1, 2],
-        logits: vec![5.0, 4.9, 0.0],
-    };
-    let q = SamplerParams {
-        top_p: 1.0,
-        min_p: 0.5,
-        ..p()
-    };
+    let sel = Selection { ids: vec![3, 1, 2], logits: vec![5.0, 4.9, 0.0] };
+    let q = SamplerParams { top_p: 1.0, min_p: 0.5, ..p() };
     let pick = pick_from_list(&sel, &q, 0);
     assert_eq!(pick.n_keep, 2);
 }

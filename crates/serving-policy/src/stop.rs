@@ -29,11 +29,7 @@ impl LiteralStops {
     /// Markers must be nonempty.
     pub fn new(markers: &[&str]) -> Self {
         assert!(markers.iter().all(|m| !m.is_empty()));
-        Self {
-            markers: markers.iter().map(|m| (*m).to_owned()).collect(),
-            held: String::new(),
-            stopped: false,
-        }
+        Self { markers: markers.iter().map(|m| (*m).to_owned()).collect(), held: String::new(), stopped: false }
     }
 
     pub fn stopped(&self) -> bool {
@@ -42,10 +38,7 @@ impl LiteralStops {
 
     /// The earliest marker in the held text, if any.
     fn earliest_marker(&self) -> Option<usize> {
-        self.markers
-            .iter()
-            .filter_map(|marker| self.held.find(marker.as_str()))
-            .min()
+        self.markers.iter().filter_map(|marker| self.held.find(marker.as_str())).min()
     }
 
     /// Length of the longest tail of the held text that is a proper prefix of some marker.
@@ -64,10 +57,7 @@ impl LiteralStops {
     /// Feed the next delta. After a stop, later deltas produce nothing.
     pub fn push(&mut self, text: &str) -> Piece {
         if self.stopped {
-            return Piece {
-                emit: String::new(),
-                stopped: true,
-            };
+            return Piece { emit: String::new(), stopped: true };
         }
         self.held.push_str(text);
         if let Some(at) = self.earliest_marker() {
@@ -150,13 +140,7 @@ mod tests {
     fn the_earliest_marker_wins_and_later_deltas_are_ignored() {
         let mut stops = LiteralStops::new(&MARKERS);
         let piece = stops.push("x<|endoftext|>y<|im_end|>");
-        assert_eq!(
-            piece,
-            Piece {
-                emit: "x".into(),
-                stopped: true
-            }
-        );
+        assert_eq!(piece, Piece { emit: "x".into(), stopped: true });
         assert!(stops.stopped());
         assert_eq!(stops.push("more").emit, "");
         assert_eq!(stops.finish(), "");
