@@ -13,7 +13,6 @@ engine/strata/*
 engine/strata/serve/*
 !engine/strata/serve/chat_template.jinja
 benchmarks/
-docs/
 target/
 dist/
 **/target/

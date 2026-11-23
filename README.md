@@ -3,11 +3,11 @@
 Leleka is a Rust/CUDA inference runtime for coding agents. Release **0.1** serves one model, **Qwen3.8-Flash-Next IQ3_S** (KAR level-2 PLE, MTP speculative
 decode), on **one RTX 5090 (32 GB)** at **262,144 tokens of context**, to Codex CLI and other clients over the Responses, Chat Completions and Messages APIs.
 It is a Rust/CUDA port of the Original mode17 serve path of [Strata](https://github.com/Niko1221/Strata) (reference copy in `engine/strata/`, pinned at
-upstream `41cf05a0`, see `docs/upstream.md`). Serving needs no Python and no CUDA toolkit on the host.
+upstream `41cf05a0`, see `engine/upstream.md`). Serving needs no Python and no CUDA toolkit on the host.
 
 **Status of 0.1.** It runs real Codex sessions to completion and decodes about 155 tok/s on the 245k-token benchmark of the 5090 server (section "Numbers").
-It is **not a formally quality-gated profile**, only the RTX 5090 is supported, and the limits below are real. Release notes: `docs/release/RELEASE-NOTES-5090-v0.1.md`;
-every gate and its evidence: `docs/release/5090-v0.1-checklist.md`.
+It is **not a formally quality-gated profile**, only the RTX 5090 is supported, and the limits below are real. Release notes: `spec node release/RELEASE-NOTES-5090-v0.1.md`;
+every gate and its evidence: `spec node release/5090-v0.1-checklist.md`.
 
 ## Requirements
 
@@ -30,21 +30,21 @@ curl -H "Authorization: Bearer $(cat STATE/api-key)" http://127.0.0.1:8081/v1/mo
 ```
 
 The API listens on loopback only (use an SSH tunnel); the key is in `STATE/api-key`. Codex CLI: `wire_api = "responses"`, `base_url = "http://127.0.0.1:8081/v1"`, `web_search = "disabled"`.
-Details, every flag, upgrade and rollback: `docs/deploy.md`, `docs/unattended.md` (running it as a boot-time service: `scripts/ops/`, installed by the owner of the machine, never by the release).
+Details, every flag, upgrade and rollback: `spec node deploy.md`, `spec node unattended.md` (running it as a boot-time service: `scripts/ops/`, installed by the owner of the machine, never by the release).
 Upgrade: stop the service, keep a copy of `STATE/*.json`, unpack the new release, run its `install.sh` with the same flags. Rollback: restore the copies and run the previous release's `install.sh`.
 
 ## Numbers (measured, paired, one workload)
 
 Decode tok/s on the frozen 245k-token corpus (5 turns x 300 output tokens, greedy, RTX 5090, Ryzen 9 9950X3D), ours against vanilla Strata 0.2.6 on fresh boots, vanilla in its good
-huge-page state (`docs/experiments/baseline-pair-5090.md`, section 10, 3 balanced blocks): **ours 155.4** (sd 2.4), vanilla v1 (its shipped lossy defaults) 137.0 (ahead of it in 3 of 3 blocks, +13.5 %),
+huge-page state (`spec node experiments/baseline-pair-5090.md`, section 10, 3 balanced blocks): **ours 155.4** (sd 2.4), vanilla v1 (its shipped lossy defaults) 137.0 (ahead of it in 3 of 3 blocks, +13.5 %),
 vanilla v2 (lossless-comparable) 144.7 (ahead in **2 of 3** blocks, +9.2 %; vanilla v2 is bimodal and ran 171.2 once, 10.8 % faster than ours). Later changes: the faster draft attention is bitwise identical and
 shortens a round by 2.7 % (tok/s +0.5 % +- 0.6 %, not significant); the window policy default +1.1 % +- 1.2 % (not resolved, no speedup claimed); the single-copy memory layout
-(`docs/kar-sparse-memfd.md`) is identical in output (2057/2057 logprob rows, 1036/1036 draft traces) and frees 36.6 GiB of RAM at 245k (MemAvailable 8.5 to 45.1 GiB; tok/s +0.58 %, n.s.).
+(`spec node kar-sparse-memfd.md`) is identical in output (2057/2057 logprob rows, 1036/1036 draft traces) and frees 36.6 GiB of RAM at 245k (MemAvailable 8.5 to 45.1 GiB; tok/s +0.58 %, n.s.).
 These are decode speeds of a benchmark, not agent-task times.
 
 ## Quality and limits
 
-* Not bit-identical to the Original; deviations are inside the Original's own rounding envelope where tested (`docs/quality-gate.md`), and **there is no 245k port-versus-Original equality gate yet** (STRA-337).
+* Not bit-identical to the Original; deviations are inside the Original's own rounding envelope where tested (`spec node quality-gate.md`), and **there is no 245k port-versus-Original equality gate yet** (STRA-337).
   KAR level-2 PLE, chain kernels, prefill chunk 8192, request-end prefix checkpoints and the adaptive expert tier have no 256k gate. All evidence is greedy.
 * Lossy modes are **off**: route tail skip gave +15 % decode but failed its quality gate; keyless KV failed too. Tool calls are the model's: malformed ones are refused, not repaired.
 * One generation at a time (queue of 16); images and `reasoning_budget_tokens` are refused; RTX 3080 and Windows are not part of 0.1; no multi-hour soak on the release commit (post-release feedback).
@@ -78,7 +78,7 @@ What the service is doing, and why a request was slow or failed, is in its logs;
 - `control-plane/`, `desktop-core/` — the HTTP/Responses gateway (`leleka-api`) and the engine/daemon processes.
 - `engine/strata/` — the pinned upstream Strata, the reference (unmodified by Leleka).
 - `deploy/`, `scripts/` — profiles, service templates, release packager (`scripts/release/`), test and measurement tooling (Python is allowed there, never in serving).
-- `PROJECT_CHARTER.md`, `docs/` — requirements, provenance, decisions, gates and measurements. Architecture: `docs/architecture/hexagonal.md`.
+- `PROJECT_CHARTER.md`, the LeaseVibe spec (imported repository documentation) — requirements, provenance, decisions, gates and measurements. Architecture: spec node `architecture/hexagonal.md`.
 
 Model weights, request captures, credentials, logs and generated artifacts stay outside Git.
 
@@ -87,9 +87,9 @@ Model weights, request captures, credentials, logs and generated artifacts stay 
 ```sh
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --all-features -- -D warnings
-scripts/release/package-5090.sh check        # the release gates; `package` builds the release set (docs/release/5090-v0.1-checklist.md)
+scripts/release/package-5090.sh check        # the release gates; `package` builds the release set (spec node release/5090-v0.1-checklist.md)
 ```
 
 ## Licence
 
-MIT (`LICENSE`). A commercial licence is available on request. Third-party notices: `docs/release/licence-and-secrets-audit-5090-v0.1.md`; the Strata reference is MIT (`engine/strata/LICENSE`).
+MIT (`LICENSE`). A commercial licence is available on request. Third-party notices: `spec node release/licence-and-secrets-audit-5090-v0.1.md`; the Strata reference is MIT (`engine/strata/LICENSE`).
