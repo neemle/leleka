@@ -56,10 +56,11 @@ the complete tree, so `git archive 81039bb40 engine/strata` restores it. The rem
 the tree (so `1a4d4a73^` no longer has all of them) and `1a4d4a73` ("Remove the vendored Strata tree engine/strata and its provenance
 files (STRA-406)") deleted the rest.
 The local patches as a diff (old pin to old subtree, and new pin to new subtree) were `engine/upstream/local-patches-on-0.1.35.patch`
-and `engine/upstream/local-patches-on-0.1.50.patch`; they are in the same history.
-The `scripts/gpu-bringup` recipes name the include directories of an upstream checkout as `strata-41cf05a0/{include,src,third_party/ggml}`:
-to recompile an asset that includes `strata/` headers, extract `git archive 81039bb40 engine/strata` and place it at `strata-41cf05a0/`. The upstream remote is
+and `engine/upstream/local-patches-on-0.1.50.patch`; they are in the same history. The upstream remote is
 `git remote add strata-upstream https://github.com/Niko1221/Strata.git`; the pin commit is fetched from there.
+
+The `scripts/gpu-bringup` recipes name the include directories of an upstream checkout as `strata-41cf05a0/{include,src,third_party/ggml}`:
+to recompile an asset that includes `strata/` headers, extract `git archive 81039bb40 engine/strata` and place it at `strata-41cf05a0/`.
 
 Why it was removed (owner decision, 2026-11-23): Leleka never builds or runs it (no `Cargo.toml` or `build.rs` depends on it), the vanilla
 reference build for benchmarks is made from its own checkout on the benchmark server, the comparison measurements are finished and the
