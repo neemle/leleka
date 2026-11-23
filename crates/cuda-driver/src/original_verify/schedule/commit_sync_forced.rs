@@ -9,8 +9,7 @@ use super::{
 
 /// `STRATA_COMMIT_SYNC`, read once (it sat on the per-round commit path).
 pub(super) fn commit_sync_forced() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var_os("STRATA_COMMIT_SYNC").is_some())
+    crate::settings::STRATA_COMMIT_SYNC.get()
 }
 impl OriginalVerifyCpuSink<'_, '_> {
     pub fn with_output<R>(&mut self, produce: impl FnOnce(&mut [f32]) -> Result<R>) -> Result<R> {

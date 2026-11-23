@@ -36,6 +36,7 @@ impl Core {
         if self.depth == 0 {
             return self.issue_until(k + 1);
         }
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let started = Instant::now();
         while self.issued.load(Ordering::Acquire) <= k {
             if self.failed.load(Ordering::Acquire) || started.elapsed() > Duration::from_secs(60) {

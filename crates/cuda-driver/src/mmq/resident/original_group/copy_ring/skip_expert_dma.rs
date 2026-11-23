@@ -9,8 +9,7 @@ use super::{
 /// `LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA=1` (EXPERIMENTAL, diagnostic, wrong outputs): the copy ring issues no
 /// expert copies, so a profile shows the ring's compute alone. Never set in serving.
 pub(super) fn skip_expert_dma() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var_os("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").is_some_and(|v| v == "1"))
+    crate::settings::PREFILL_DIAG_SKIP_EXPERT_DMA.get()
 }
 #[cfg(not(all(
     feature = "cuda-driver",
@@ -62,12 +61,11 @@ impl RingArena for crate::OriginalDeviceGrRead<'_, '_, '_> {
 }
 pub(super) fn serialize_ring(which: Drain) -> bool {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-    static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 3]> = std::sync::OnceLock::new();
     static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
     static PRESENT: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
-    if *FIXED.get_or_init(|| crate::settings::var_os("LELEKA_RING_SERIALIZE").is_some_and(|v| v != "0")) {
+    if crate::settings::RING_SERIALIZE.get() {
         return true;
     }
     let paths = PATHS.get_or_init(|| {

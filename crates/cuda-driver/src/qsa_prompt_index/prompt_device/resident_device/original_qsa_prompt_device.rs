@@ -35,6 +35,7 @@ struct ResidentRollback<'a, 'ctx> {
 pub(super) fn lap(mark: &mut Option<std::time::Instant>, index: usize, label: &'static str) {
     if let Some(at) = mark {
         crate::command_profile::add("qsa", index, label, at.elapsed());
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         *at = std::time::Instant::now();
     }
 }

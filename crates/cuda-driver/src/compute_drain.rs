@@ -96,9 +96,8 @@ pub(crate) fn note_alloc(what: &str, bytes: usize) {
     if background() == 0 {
         return;
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static SEEN: AtomicUsize = AtomicUsize::new(0);
-    if !*ON.get_or_init(|| crate::settings::var_os("LELEKA_PREFILL_ALLOC_TRACE").is_some_and(|v| v == "1")) {
+    if !crate::settings::PREFILL_ALLOC_TRACE.get() {
         return;
     }
     if SEEN.fetch_add(1, Ordering::Relaxed) < 64 {
@@ -123,6 +122,7 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     if background() == 0 {
         return f();
     }
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let started = std::time::Instant::now();
     let out = f();
     let took = started.elapsed();
@@ -141,8 +141,7 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
 /// LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 40 per chunk) with its callers, and a
 /// per-call-site histogram of the host-to-device / device-to-host / memset / device-to-device calls
 fn stall_trace() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
+    crate::settings::PREFILL_STALL_TRACE.get()
 }
 /// The driver and runtime frames of a backtrace taken in `timed`, past `timed` itself.
 fn stall_frames(trace: &str) -> String {
@@ -190,12 +189,11 @@ pub fn set_zero_memset(on: bool) {
 /// Whether all-zero host-to-device uploads become device memsets while a chunk stream is in flight (the upload is a
 /// copy-engine transfer that waits behind the expert copies; the memset is not).
 pub(crate) fn zero_memset() -> bool {
-    static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     background() != 0
         && match ZERO_MEMSET.load(Ordering::Relaxed) {
             0 => false,
             1 => true,
-            _ => *ENV.get_or_init(|| crate::settings::var_os("LELEKA_PREFILL_ZERO_MEMSET").is_none_or(|v| v != "0")),
+            _ => crate::settings::PREFILL_ZERO_MEMSET.get(),
         }
 }
 

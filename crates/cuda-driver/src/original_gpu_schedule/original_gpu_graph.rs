@@ -201,6 +201,7 @@ impl<R: OriginalGraphResources> OriginalGraphFlight<'_, '_, R> {
     /// Registry's wait polls actual driver completion on a real monotonic deadline,
     /// with64 pauses between polls. Timeout keeps the graph pending; it never means ready.
     pub fn wait_ms(mut self, timeout: Duration) -> Result<OriginalWait> {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let start = Instant::now();
         loop {
             if self.query()? {

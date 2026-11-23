@@ -163,6 +163,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     ) {
         // from here the compute path's drains stop waiting for the copy stream (end_prompt_stream restores them)
         crate::compute_drain::set_background(copy);
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         self.stream_started = Some(std::time::Instant::now());
         self.stream = Some(stream);
         self.stream_bank = Some(Rc::clone(bank));

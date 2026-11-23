@@ -85,6 +85,7 @@ fn iq_gate_up(c: &mut Case) -> Fail<usize> {
 
 fn time_ggml_gu(c: &Case) -> Fail<f64> {
     let (f, a) = (c.f, &c.act[0]);
+    // Measurement timer, not decision logic (instant-now exception in architecture.json).
     let start = Instant::now();
     for _ in 0..50 {
         for r in 0..FF {

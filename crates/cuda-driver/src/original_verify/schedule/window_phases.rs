@@ -117,6 +117,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let layer = k / groups;
         let group = k % groups;
         let want = window_plan::ring(layer, groups, group);
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let start = Instant::now();
         if let Some(r) = &self.registration {
             r.layer_step(want)

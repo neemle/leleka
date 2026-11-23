@@ -1,9 +1,10 @@
 //! The MoE and tail blocks of `OriginalMtpFullForward::plan` (STRA-338), recorded in the order of the former single
 //! function: router, experts, shared expert and combine; then the final GR, the head and the sampler.
 
+use crate::native_head_dispatch::head_dispatch;
 use super::{
     DeviceBuffer, Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape,
-    OriginalMtpFullForward, OriginalMtpFullPolicy, Result, SamplerParams, fixed_entry, head_dispatch, push, symbols,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, Result, SamplerParams, fixed_entry, push, symbols,
 };
 
 /// What the coupled sampler needs besides the logits.
@@ -242,7 +243,7 @@ impl OriginalMtpFullForward<'_> {
     }
     fn plan_head(&self, v: &mut Vec<FullCommand>, p: &ForwardPrefix<'_, '_>) -> Result<()> {
         let w = &self.inner.weights;
-        let (name, grid, block, iq) = head_dispatch::head_dispatch(w.head_kind, 2560, w.vocab, 1, w.dispatch)?;
+        let (name, grid, block, iq) = head_dispatch(w.head_kind, 2560, w.vocab, 1, w.dispatch)?;
         let asset = if iq { 14 } else { 13 };
         let index = fixed_entry(asset, name)?;
         push(v, asset, index, LaunchShape::new(grid, block, 0), self.head_args(p.q, iq)?)?;

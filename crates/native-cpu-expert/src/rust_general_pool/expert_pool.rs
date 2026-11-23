@@ -183,6 +183,7 @@ impl ExpertPool {
         if jobs.len() > 65535 {
             return Err(Error::Shape);
         }
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let a = Instant::now();
         self.load(jobs, None)?;
         if self.shared.n == 1 {

@@ -1,5 +1,7 @@
-use super::*;
-use crate::NativeHeadDispatch;
+//! Kernel names and launch geometry of the native and IQ head projections of the MTP draft and of the window verifier:
+//! one table shared by the two (it used to be compiled twice, once under each of them).
+
+use crate::{Error, NativeHeadDispatch, Result};
 
 /// Kernel names of the IQ head kernels: `[old, c1, c2, c4, c8]` (kind 7 has the old kernel only).
 const IQ_NAMES: [(u32, &[&str]); 7] = [
@@ -344,7 +346,7 @@ fn native_head_rows(small: bool, upstream: bool) -> usize {
     }
 }
 
-pub(super) fn head_dispatch(
+pub(crate) fn head_dispatch(
     kind: u32,
     n: usize,
     v: usize,

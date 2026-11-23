@@ -163,7 +163,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     pub fn diag(&self) -> Option<OriginalVerifyDiag> {
         self.registration.as_ref().map(diag::Registration::snapshot)
     }
-    pub fn write_diag(&self, f: &mut dyn Write) -> std::io::Result<()> {
+    pub fn write_diag(&self, f: &mut (impl Write + ?Sized)) -> std::io::Result<()> {
         match self.diag() {
             Some(d) => d.write_to(f),
             None => Ok(()),
@@ -184,6 +184,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             r.mark_released()
         }
         let mut result = self.bank.as_mut().map_or(Ok(()), OriginalVerifyBank::release_gpu_waits);
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let start = Instant::now();
         let mut drained = true;
         for stream in [self.compute.as_ref(), self.copy.as_ref()].into_iter().flatten() {

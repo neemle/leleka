@@ -8,6 +8,7 @@ impl Shared {
         self.state(self.n, -12);
         let mut spins = 0u32;
         let mut seen = 0;
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let mut t = Instant::now();
         loop {
             let d = self.done.0.load(Ordering::Acquire);

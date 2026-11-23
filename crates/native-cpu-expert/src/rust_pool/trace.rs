@@ -56,6 +56,7 @@ impl TraceState {
     /// `n` workers and the host.
     pub(super) fn new(n: usize) -> Self {
         Self {
+            // Measurement timer, not decision logic (instant-now exception in architecture.json).
             start: Instant::now(),
             slots: (0..=n).map(|_| Slot::default()).collect(),
             task_ns: (0..TASK_TABLE).map(|_| AtomicU32::new(0)).collect(),

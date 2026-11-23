@@ -158,6 +158,5 @@ impl MappedExpertBank<'_> {
 }
 /// `LELEKA_PREFILL_ALIGNED_COPY=0` turns the page-aligned expert copies off (the A/B switch; default on).
 pub(crate) fn aligned_copy_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var("LELEKA_PREFILL_ALIGNED_COPY").map_or(true, |v| v != "0"))
+    crate::settings::PREFILL_ALIGNED_COPY.get()
 }

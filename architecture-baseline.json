@@ -3,18 +3,11 @@
  "violations": [],
  "oversize": {},
  "source": {
-  "dyn-trait:leleka-cuda-driver": 45,
   "dyn-trait:leleka-engine-qwen35-cuda": 9,
   "env-read:leleka-control-plane": 3,
-  "glob-super-import:leleka-cuda-driver": 2,
   "instant-now:leleka-control-plane": 15,
-  "instant-now:leleka-cuda-driver": 25,
   "instant-now:leleka-engine-host": 4,
-  "instant-now:leleka-native-cpu-expert": 27,
-  "path-include:leleka-cuda-driver": 1,
-  "process-global:leleka-control-plane": 2,
-  "process-global:leleka-cuda-driver": 96,
-  "process-global:leleka-native-cpu-expert": 27
+  "process-global:leleka-control-plane": 2
  },
  "mechanical_names": []
 }

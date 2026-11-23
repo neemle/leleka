@@ -63,6 +63,7 @@ impl Shared {
     }
     /// Spin (then sleep) until the epoch moves past `seen`; false when the pool is stopping.
     fn await_epoch(&self, id: usize, seen: u32) -> bool {
+        // Measurement timer, not decision logic (instant-now exception in architecture.json).
         let at = Instant::now();
         let mut spins = 0u32;
         while self.epoch.0.load(Ordering::Acquire) == seen {

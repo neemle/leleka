@@ -124,6 +124,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let mut late = LateQueue { launches: &mut plan.late, next: 0 };
         for (i, (shape, args)) in plan.commands.iter_mut().enumerate() {
             self.run_late(blas, &mut late, i, timed)?;
+            // Measurement timer, not decision logic (instant-now exception in architecture.json).
             let started = std::time::Instant::now();
             module.launch(*shape, blas.stream(), args)?;
             if timed {

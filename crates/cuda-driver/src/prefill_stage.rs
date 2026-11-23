@@ -41,13 +41,9 @@ pub(crate) const GDN_REC: usize = 16;
 pub(crate) const GDN_REC_KH: usize = 17;
 pub(crate) const GDN_OUT_NORM_Y16: usize = 18;
 
-fn switch(name: &'static str, cell: &'static std::sync::OnceLock<bool>) -> bool {
-    *cell.get_or_init(|| crate::settings::var(name).map_or(true, |v| v != "0"))
-}
 /// `LELEKA_PREFILL_FUSED_SCANS=0`: the separate finite-guard kernels of the GR read/inject and the GDN chain (A/B arm).
 pub(crate) fn fused_scans() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    switch("LELEKA_PREFILL_FUSED_SCANS", &ON)
+    crate::settings::PREFILL_FUSED_SCANS.get()
 }
 /// `LELEKA_PREFILL_FAST_REC=1` (EXPERIMENTAL, off by default): the two-barrier recurrence kernel. Bit-identical to the
 /// original on the 3080 probe but not faster there, so it is not the default until a 5090 A/B shows a gain.
@@ -57,8 +53,7 @@ pub(crate) fn fast_rec() -> bool {
         2 => return true,
         _ => {}
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var("LELEKA_PREFILL_FAST_REC").is_ok_and(|v| v == "1"))
+    crate::settings::PREFILL_FAST_REC.get()
 }
 /// Per-arm override of the prompt recurrence for paired A/B passes in one process (-1: none, 0: the sealed Original
 /// kernel, 1: the kh kernel, 2: the two-barrier kernel).
@@ -75,8 +70,7 @@ pub(crate) fn gdn_nostore() -> bool {
         1 => return true,
         _ => {}
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var("LELEKA_PREFILL_GDN_NOSTORE").map_or(GDN_NOSTORE_DEFAULT, |v| v != "0"))
+    crate::settings::PREFILL_GDN_NOSTORE.get()
 }
 /// Default of `LELEKA_PREFILL_GDN_NOSTORE` (flipped after its identity gate).
 pub(crate) const GDN_NOSTORE_DEFAULT: bool = true;
@@ -95,12 +89,7 @@ pub(crate) fn gdn_kh_requested() -> bool {
         0 | 2 => return false,
         _ => {}
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| match crate::settings::var("LELEKA_PREFILL_GDN_KH").ok().as_deref() {
-        Some("1") => true,
-        Some(_) => false,
-        None => GDN_KH_DEFAULT,
-    })
+    crate::settings::PREFILL_GDN_KH.get()
 }
 /// Default of `LELEKA_PREFILL_GDN_KH` (flipped only after its gates, see the plan).
 pub(crate) const GDN_KH_DEFAULT: bool = false;
@@ -129,8 +118,7 @@ pub(crate) fn gdn_kh_usable(context: &crate::Context<'_>) -> bool {
 }
 /// `LELEKA_PREFILL_FAST_DEQUANT=0`: the original one-thread-per-32-values GDN weight dequantization (A/B arm).
 pub(crate) fn fast_dequant() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    switch("LELEKA_PREFILL_FAST_DEQUANT", &ON)
+    crate::settings::PREFILL_FAST_DEQUANT.get()
 }
 /// Frozen by `scripts/gpu-bringup/seal_pins.py` after `compile_assets.py` (extra-seal-plan.json, group prefill-stage).
 pub(crate) const PIN: PtxPin = PtxPin {

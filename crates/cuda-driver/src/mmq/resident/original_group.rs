@@ -146,6 +146,7 @@ use kind::kind;
 use kind::layout;
 use kind::shared;
 mod copy_ring_layer;
+mod copy_ring_projection;
 mod mmq_workspace;
 mod original_mmq_layer;
 mod original_mmq_output;

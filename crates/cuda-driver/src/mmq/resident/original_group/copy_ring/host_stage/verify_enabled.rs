@@ -7,8 +7,7 @@ use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
 /// is released.
 pub(super) fn verify_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::bringup_trace_enabled() && crate::settings::var_os("LELEKA_STAGE_VERIFY").is_some())
+    crate::bringup_trace_enabled() && crate::settings::STAGE_VERIFY.get()
 }
 
 /// Memory priority for the page-cache pages of the experts a layer's helpers read (Windows only,
