@@ -10,7 +10,7 @@
 use super::contract::{Error, Result};
 use super::original_spec_adaptive::AdaptiveConfig;
 use super::original_spec_controller::{
-    NanGuard, OriginalSpecController, OriginalSpecEngine, SpecConfig, SpecError, SpecWindow,
+    NanGuard, OriginalSpecController, OriginalSpecEngine, SpecConfig, SpecContext, SpecError, SpecWindow,
 };
 use super::original_spec_draft::{DraftPick, OriginalDraftEngine, OriginalFirstDraftEngine, TargetSeedRow};
 use super::original_spec_policy::MAX_T;
@@ -164,6 +164,8 @@ pub(crate) struct OriginalServeSettings {
     pub(crate) max_t: usize,
     pub(crate) mtp_max_t: usize,
     pub(crate) max_context: i64,
+    /// The serving cells of the model binding the settings are made for (the bound of every cell position).
+    pub(crate) serving_cells: i64,
     pub(crate) vocabulary: u32,
     pub(crate) suffix_min_match: usize,
     pub(crate) coupled: bool,

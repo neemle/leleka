@@ -77,17 +77,17 @@ fn check_model_shape(binding: &ModelBinding) -> std::result::Result<(), ServeFai
 }
 
 /// The window policies the environment names: the first arm is live, the rest are parked with their controllers.
-pub(super) fn serve_policies(config: &StackConfig) -> std::result::Result<Policies, ServeFailure> {
+pub(super) fn serve_policies(config: &StackConfig, serving_cells: u64) -> std::result::Result<Policies, ServeFailure> {
     let env = crate::settings::process().env();
-    let mut settings = OriginalServeSettings::from_environment(config.max_context, VOCABULARY, config.coupled, env);
+    let context = crate::qwen_forward::original_spec_controller::SpecContext::new(config.max_context, serving_cells);
+    let mut settings = OriginalServeSettings::from_environment(context, VOCABULARY, config.coupled, env);
     let mut arm_label = String::from("env");
-    let arm_order: Vec<String> =
-        OriginalServeSettings::arms_from_environment(config.max_context, VOCABULARY, config.coupled, env)
-            .into_iter()
-            .map(|(l, _)| l)
-            .collect();
+    let arm_order: Vec<String> = OriginalServeSettings::arms_from_environment(context, VOCABULARY, config.coupled, env)
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
     let mut parked = Vec::new();
-    let arms = OriginalServeSettings::arms_from_environment(config.max_context, VOCABULARY, config.coupled, env);
+    let arms = OriginalServeSettings::arms_from_environment(context, VOCABULARY, config.coupled, env);
     let verifier_max_t = arms.iter().map(|(_, s)| s.max_t).chain([settings.max_t]).max().unwrap_or(settings.max_t);
     if let Some(((label, first), rest)) = arms.split_first() {
         settings = *first;

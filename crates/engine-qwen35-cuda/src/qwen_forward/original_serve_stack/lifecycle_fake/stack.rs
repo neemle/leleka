@@ -11,6 +11,7 @@ use crate::qwen_forward::contract::Error;
 use crate::qwen_forward::original_serve_engine::{
     OriginalServeEngine, OriginalServeSettings, ServeCallbacks, ServeOutcome, SpeculativeRequest, serve_request,
 };
+use crate::qwen_forward::original_spec_controller::SpecContext;
 use crate::qwen_forward::original_spec_controller::{OriginalSpecController, SpecError};
 use leleka_obs::time::{Clock, ManualClock};
 
@@ -49,8 +50,10 @@ pub(crate) struct FakeStack {
 impl FakeStack {
     /// A stack over `dev`, with the cross-session prefix cache on a `GRID` grid when `prefix` is set.
     pub(crate) fn new(dev: FakeDevice, clock: ManualClock, prefix: bool) -> Self {
-        let settings =
-            OriginalServeSettings { suffix_min_match: 0, ..OriginalServeSettings::mode17(4096, VOCAB, false) };
+        let settings = OriginalServeSettings {
+            suffix_min_match: 0,
+            ..OriginalServeSettings::mode17(SpecContext::trained(4096), VOCAB, false)
+        };
         let cache = prefix.then(|| {
             let cfg = PrefixConfig { block_tokens: GRID, ..PrefixConfig::auto() };
             PrefixServe::new(cfg, 1024, 1 << 30, "fake").with_clock(clock.clone().into())

@@ -9,6 +9,7 @@
 
 use super::super::super::original_spec_adaptive::AdaptiveConfig;
 use super::{Fake, OriginalSpecController, SpecConfig, SpecWindow, VOCAB, drive, next, prompt};
+use crate::qwen_forward::original_spec_controller::SpecContext;
 use std::path::PathBuf;
 
 fn golden_path(name: &str) -> PathBuf {
@@ -73,8 +74,14 @@ impl Scenario {
         let p = prompt(self.prompt_len);
         let mut e = Fake::new(&p[..self.prompt_len - 1]);
         e.bad_draft = self.bad_draft;
-        let mut cfg =
-            SpecConfig::new(SpecWindow { max_t: self.max_t, mtp_max_t: self.mtp }, 64, VOCAB, 0, false).unwrap();
+        let mut cfg = SpecConfig::new(
+            SpecWindow { max_t: self.max_t, mtp_max_t: self.mtp },
+            SpecContext::trained(64),
+            VOCAB,
+            0,
+            false,
+        )
+        .unwrap();
         cfg.max_context = self.max_context;
         if self.adaptive {
             cfg = cfg.with_adaptive(Some(AdaptiveConfig::new(self.max_t, self.max_t - 1)));

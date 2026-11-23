@@ -4,12 +4,18 @@
 use super::super::original_spec_adaptive::{AdaptiveConfig, FLOOR_CEILING_LEGACY};
 use super::super::original_spec_controller::NanGuard;
 use super::{MAX_T, OriginalServeSettings};
+use crate::qwen_forward::original_spec_controller::SpecContext;
 use crate::settings::MapEnv;
 
 const VOCAB: u32 = 1000;
 
+/// The context of an unconfigured process, with the usual 4096-token ceiling.
+fn ctx() -> SpecContext {
+    SpecContext::trained(4096)
+}
+
 fn engine(pairs: &[(&str, &str)]) -> OriginalServeSettings {
-    OriginalServeSettings::from_environment(4096, VOCAB, false, &MapEnv::of(pairs))
+    OriginalServeSettings::from_environment(ctx(), VOCAB, false, &MapEnv::of(pairs))
 }
 
 #[test]
@@ -114,7 +120,7 @@ fn the_legacy_policy_lowers_the_ceiling_before_an_explicit_ceiling_overrides_it(
 
 fn arms(list: &str) -> Vec<(String, OriginalServeSettings)> {
     let env = MapEnv::of(&[("LELEKA_SPEC_ARMS", list)]);
-    OriginalServeSettings::arms_from_environment(4096, VOCAB, false, &env)
+    OriginalServeSettings::arms_from_environment(ctx(), VOCAB, false, &env)
 }
 
 fn arm_labels(list: &str) -> Vec<String> {
@@ -124,7 +130,7 @@ fn arm_labels(list: &str) -> Vec<String> {
 #[test]
 #[rustfmt::skip]
 fn the_arm_list_builds_one_setting_per_known_arm() {
-    assert!(OriginalServeSettings::arms_from_environment(4096, VOCAB, false, &MapEnv::new()).is_empty());
+    assert!(OriginalServeSettings::arms_from_environment(ctx(), VOCAB, false, &MapEnv::new()).is_empty());
     assert_eq!(arm_labels("fixed3, fixed6 ,adaptive@0.5,bogus,"), ["fixed3", "fixed6", "adaptive@0.5"]);
     let fixed = arms("fixed3").remove(0).1;
     assert_eq!((fixed.max_t, fixed.mtp_max_t, fixed.suffix_min_match, fixed.adaptive), (5, 3, 3, None));

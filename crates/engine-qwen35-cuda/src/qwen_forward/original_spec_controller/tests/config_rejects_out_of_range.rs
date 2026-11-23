@@ -9,14 +9,14 @@ use super::{
 
 #[test]
 fn config_rejects_out_of_range_and_mtp_zero_means_max_t() {
-    assert!(SpecConfig::new(SpecWindow { max_t: 0, mtp_max_t: 0 }, 4096, VOCAB, 0, false).is_err());
-    assert!(SpecConfig::new(SpecWindow { max_t: 9, mtp_max_t: 0 }, 4096, VOCAB, 0, false).is_err());
-    assert!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 0, VOCAB, 0, false).is_err());
-    assert!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 262145, VOCAB, 0, false).is_err());
-    assert!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, 0, 0, false).is_err());
-    assert_eq!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 4);
-    assert_eq!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 9 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 4);
-    assert_eq!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 2 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 2);
+    assert!(SpecConfig::new_trained(SpecWindow { max_t: 0, mtp_max_t: 0 }, 4096, VOCAB, 0, false).is_err());
+    assert!(SpecConfig::new_trained(SpecWindow { max_t: 9, mtp_max_t: 0 }, 4096, VOCAB, 0, false).is_err());
+    assert!(SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 0 }, 0, VOCAB, 0, false).is_err());
+    assert!(SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 0 }, 262145, VOCAB, 0, false).is_err());
+    assert!(SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, 0, 0, false).is_err());
+    assert_eq!(SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 4);
+    assert_eq!(SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 9 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 4);
+    assert_eq!(SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 2 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 2);
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn max_new_ends_inside_a_window_without_overshooting_output() {
 fn a_window_near_the_context_end_takes_only_the_rows_that_fit() {
     let p = prompt(4);
     let mut e = Fake::new(&p[..3]);
-    let mut cfg = SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 4 }, 6, VOCAB, 0, false).unwrap();
+    let mut cfg = SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 4 }, 6, VOCAB, 0, false).unwrap();
     cfg.max_context = 6;
     let mut c = OriginalSpecController::new(cfg).unwrap();
     begin(&mut c, &p, 100, &[]);
@@ -236,7 +236,7 @@ fn the_chain_is_shortened_near_the_end_and_restored_after_it() {
 fn a_chain_clamped_by_one_request_is_restored_for_the_next() {
     let p = prompt(10);
     let mut e = Fake::new(&p[..9]);
-    let mut cfg = SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 4 }, 64, VOCAB, 0, false).unwrap();
+    let mut cfg = SpecConfig::new_trained(SpecWindow { max_t: 4, mtp_max_t: 4 }, 64, VOCAB, 0, false).unwrap();
     cfg.max_context = 20;
     let mut c = OriginalSpecController::new(cfg).unwrap();
     c.begin_request(&p, 1000, 0.0, &[]).unwrap();

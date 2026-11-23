@@ -118,13 +118,15 @@ pub(crate) struct DraftPreparation {
     max_t: usize,
     max_drafts: usize,
     vocabulary: u32,
+    /// The serving cells of the binding: no draft cell lies at or past it.
+    serving_cells: i64,
 }
 impl DraftPreparation {
-    pub(crate) fn new(max_t: usize, max_drafts: usize, vocabulary: u32) -> Result<Self> {
+    pub(crate) fn new(max_t: usize, max_drafts: usize, vocabulary: u32, serving_cells: i64) -> Result<Self> {
         if !(1..=MAX_T).contains(&max_t) || max_drafts > max_t - 1 || vocabulary == 0 || vocabulary > 262144 {
             return Err(Error::InvalidDimension);
         }
-        Ok(Self { max_t, max_drafts, vocabulary })
+        Ok(Self { max_t, max_drafts, vocabulary, serving_cells })
     }
     /// Target receipts stay borrowed until catch-up, selection, chain and drain
     /// complete. Ordinary confidence truncation leaves the rest of IDs/probs 0.
@@ -150,8 +152,7 @@ impl DraftPreparation {
             || outputs.len() > self.max_t
             || a >= outputs.len()
             || p < 0
-            || p.checked_add(outputs.len() as i64)
-                .is_none_or(|end| end > (crate::qwen_forward::contract::serving_cells() as i64))
+            || p.checked_add(outputs.len() as i64).is_none_or(|end| end > self.serving_cells)
             || !min_p.is_finite()
         {
             return Err(Error::InvalidDimension);
@@ -239,9 +240,7 @@ impl DraftPreparation {
     ) -> Result<DraftBatch> {
         let FirstSeedPoint { cell, token } = point;
         if cell < 0
-            || cell
-                .checked_add(self.max_t as i64)
-                .is_none_or(|end| end > (crate::qwen_forward::contract::serving_cells() as i64))
+            || cell.checked_add(self.max_t as i64).is_none_or(|end| end > self.serving_cells)
             || token < 0
             || token as u32 >= self.vocabulary
             || !sampling.min_p.is_finite()

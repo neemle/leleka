@@ -5,7 +5,7 @@ use super::{
     ADAPTIVE_DEFAULT, AdaptiveConfig, CommittedWindow, DraftCompletion, DraftLimits, DraftPick, DraftStage, EnvSource,
     Error, FirstDraftSeed, FirstStage, MAX_T, NanGuard, OriginalFirstDraftEngine, OriginalServeEngine,
     OriginalServePort, OriginalServeSettings, OriginalSpecController, OriginalSpecEngine, Result, ServeOutcome,
-    ServeStop, SpecConfig, SpecError, SpecWindow, TracePort,
+    ServeStop, SpecConfig, SpecContext, SpecError, SpecWindow, TracePort,
 };
 
 /// The produced-token and round counters of one served request, and why it stopped if a round decided that.

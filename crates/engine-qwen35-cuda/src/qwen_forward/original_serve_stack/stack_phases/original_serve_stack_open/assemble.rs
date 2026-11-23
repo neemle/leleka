@@ -34,7 +34,7 @@ pub(super) struct Assembly<'a, 'ctx> {
 /// in the order `open` computed them.
 pub(super) fn prepare(binding: &ModelBinding, config: &StackConfig) -> std::result::Result<Prepared, ServeFailure> {
     let max_cells = usize::try_from(binding.input_constants().bound_cells()).map_err(|_| failure(Error::Overflow))?;
-    let policies = serve_policies(config)?;
+    let policies = serve_policies(config, binding.input_constants().bound_cells())?;
     let rope = RopeConstants::from_serving_context();
     let blobs = ExpertBlobSizes::from_binding(binding).map_err(at("ExpertBlobSizes::from_binding"))?;
     let formats = expert_formats(binding).map_err(at("expert_formats"))?;
