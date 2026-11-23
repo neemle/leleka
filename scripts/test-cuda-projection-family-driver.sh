@@ -15,7 +15,7 @@ cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -ffp-contract=off 
 sha256sum "$work/family/libcuda.so.1"
 echo '341abbd0113919d573241b1dc47886514ea7aa1d4d3f1a867024e7664b501a0a  crates/cuda-driver/src/q8_0_q8_1.ptx' | sha256sum --check
 echo '294f3ad5fdddf796941346c9144fc49d4cff5478a88daad6b8941fbd4bb240cb  crates/cuda-driver/src/q4_k_q8_1.ptx' | sha256sum --check
-echo '94f798c00813c2fb860b4bf77be9225767d408955e3421330ac34a4ebd43978f  crates/cuda-driver/src/iq3_s_q8_1.ptx' | sha256sum --check
+echo 'ebfcabd456b8cf16608c529b906849e4391096322a88e5a665ac87657a91dde6  crates/cuda-driver/src/iq3_s_q8_1.ptx' | sha256sum --check
 echo 'f9c10814f37b75babcaee1028b4a1375e530220f863ab3801beb8fcb5a19733f  crates/cuda-driver/src/iq3_xxs_q8_1.ptx' | sha256sum --check
 echo 'a31e653da8c222e1671cf25ed19017eeb0b3ef4d890c0142b181f3d5bcfcfb2c  crates/cuda-driver/src/iq2_s_q8_1.ptx' | sha256sum --check
 echo '189b02cee8186379fb7b0bd07a831e1fb2764d29a98a17fd2b516c5459f9d4ce  crates/cuda-driver/src/iq4_nl_q8_1.ptx' | sha256sum --check

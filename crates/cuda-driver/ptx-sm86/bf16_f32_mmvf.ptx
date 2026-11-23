@@ -1,5 +1,5 @@
 // Adapted from the pinned native operation:
-// engine/strata/src/kernels/cuda/native_bf16.cu
+// Strata 41cf05a0, src/kernels/cuda/native_bf16.cu
 // SHA-256 70b44795528fb73d636be5914d60f0adaa849a48cc38f309d327a2976c3ed3da
 // and exact BF16 bit expansion in bf16_bits.hpp
 // SHA-256 813b51f17c5c264d642f4d77b3d6e5f35e7ea7310ba87b18b3a2a5bc9185198f.

@@ -124,13 +124,13 @@
      "count": 3
     }
    ],
-   "sm120_bytes": 5980,
+   "sm120_bytes": 5983,
    "sm120_nvcc": null,
    "sm120_path": "crates/cuda-driver/src/bf16_f32_mmvf.ptx",
-   "sm120_sha256": "044543f681bb23eb9cae602b1a16aa7b2386d6d5c3b15cc41987338bd613b1c3",
+   "sm120_sha256": "8b0d71f343f2b2b34b0e742e3bb08c2192be33e8016c2136e63fc7f34f477aaa",
    "sm120_stored_nul": false,
-   "sm86_bytes": 5874,
-   "sm86_sha256": "54a33146558ef76c817fc8e556f709228f90e2ccd6565f57c4f8ec4646e6c442"
+   "sm86_bytes": 5877,
+   "sm86_sha256": "29e6a266d9608df5ff00c87ca8296c55f4ea53ed4d1fe01f0b785b76984d4318"
   },
   {
    "entries": 19,
@@ -476,13 +476,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 24712,
+   "sm120_bytes": 24718,
    "sm120_nvcc": "13.0.88",
    "sm120_path": "crates/cuda-driver/src/iq3_s_q8_1.ptx",
-   "sm120_sha256": "94f798c00813c2fb860b4bf77be9225767d408955e3421330ac34a4ebd43978f",
+   "sm120_sha256": "ebfcabd456b8cf16608c529b906849e4391096322a88e5a665ac87657a91dde6",
    "sm120_stored_nul": false,
-   "sm86_bytes": 24711,
-   "sm86_sha256": "b19860070e69dccd5e98d1e6bc7cddcda2928efbd3f0bd21568fd1ae7d4ae927"
+   "sm86_bytes": 24717,
+   "sm86_sha256": "46a64e151bbdfe0e5b3a4b36e6abab396aeed026872b608e76b9a482bea8240a"
   },
   {
    "entries": 1,
@@ -916,13 +916,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 25114,
+   "sm120_bytes": 25120,
    "sm120_nvcc": "13.0.88",
    "sm120_path": "crates/cuda-driver/src/moe_group_iq3_s.ptx",
-   "sm120_sha256": "58d068ff3acc4211614f70ab04703a40858e148f9aef8503ed66f7640ae2e2aa",
+   "sm120_sha256": "46b0d5365a1529c65f478aa5335089e56eb624370f9c17c87e79b7369f0e7b8a",
    "sm120_stored_nul": false,
-   "sm86_bytes": 25113,
-   "sm86_sha256": "36c2f68c0d3a3c524787ecf03a1f33e2da930a4917419ea5893ccaa28c33a88c"
+   "sm86_bytes": 25119,
+   "sm86_sha256": "0e5e0434421077516213079c02d9f98ff4bcfa46347903786e1decd520bbfd14"
   },
   {
    "entries": 2,
@@ -936,13 +936,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 36382,
+   "sm120_bytes": 36388,
    "sm120_nvcc": "13.0.88",
    "sm120_path": "crates/cuda-driver/src/moe_group_iq3_s_nc4.ptx",
-   "sm120_sha256": "be6ee907c0b370cb99894a03419466f1aa465ba9b8e2e8cf603887f534450d0c",
+   "sm120_sha256": "7a13911f998d38bba5c52862f92799d17a662e8427c1cdff24f01c1f30a7fd94",
    "sm120_stored_nul": false,
-   "sm86_bytes": 36381,
-   "sm86_sha256": "23b702aaf1278dd3d436142b9c27321921f36dda7606d1f756973e5dfcbd4537"
+   "sm86_bytes": 36387,
+   "sm86_sha256": "e12dea8f921efd99c9483012f8da00c5ba1ba66b0444ff4ba98fed4903ed51e5"
   },
   {
    "entries": 1,
@@ -1635,12 +1635,12 @@
     "-std=c++17",
     "--fmad=true",
     "--ftz=false",
-    "-Iengine/strata/include",
-    "-Iengine/strata/third_party/ggml",
+    "-Istrata-41cf05a0/include",
+    "-Istrata-41cf05a0/third_party/ggml",
     "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "-Iengine/strata/src"
+    "-Istrata-41cf05a0/src"
    ],
    "isa": "9.2",
    "method": "recompile",

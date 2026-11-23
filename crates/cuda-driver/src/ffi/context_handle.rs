@@ -121,7 +121,7 @@ fn routed_ptx(format: RoutedFormat) -> &'static [u8] {
         // standalone installed-Driver proof is distinct from composition.
         RoutedFormat::IQ3_XXS => concat!(include_str!("../iq3_xxs_q8_1.ptx"), "\0").as_bytes(),
         // Root-delivered STRA-149 frozen routed artifact
-        // 94f798c00813c2fb860b4bf77be9225767d408955e3421330ac34a4ebd43978f.
+        // ebfcabd456b8cf16608c529b906849e4391096322a88e5a665ac87657a91dde6.
         RoutedFormat::IQ3_S => concat!(include_str!("../iq3_s_q8_1.ptx"), "\0").as_bytes(),
         // Root-delivered STRA-150 frozen routed artifact a31e653d.
         RoutedFormat::IQ2_S => concat!(include_str!("../iq2_s_q8_1.ptx"), "\0").as_bytes(),
