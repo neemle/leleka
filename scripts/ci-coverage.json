@@ -1,5 +1,5 @@
 {
- "_comment": "Read by scripts/check-ci-coverage.py (CI job 'Product' and check-local.sh --product). Every workspace member appears exactly once. 'tested' = built and cargo-tested by a CI step that names it; 'typechecked' = cargo check only; 'exempt' = deliberately not covered, with the reason. Adding a crate to the workspace without a line here fails CI. What a green CI cannot prove: docs/ci-audit.md.",
+ "_comment": "Read by scripts/check-ci-coverage.py (CI job 'Product' and check-local.sh --product). Every workspace member appears exactly once. 'tested' = built and cargo-tested by a CI step that names it; 'typechecked' = cargo check only; 'exempt' = deliberately not covered, with the reason. Adding a crate to the workspace without a line here fails CI. What a green CI cannot prove: spec node ci-audit.md.",
  "tested": [
   "leleka-backend-api",
   "leleka-tokenizer",
@@ -48,6 +48,6 @@
   "leleka-native-parity-bench"
  ],
  "exempt": {
-  "leleka-libc-shim": "Windows-only (dlopen family -> LoadLibrary for leleka-cuda-driver on Windows); it compiles to nothing on Linux, so no Linux CI step can build it. Covered by the Windows laptop runs recorded in docs/ci-audit.md."
+  "leleka-libc-shim": "Windows-only (dlopen family -> LoadLibrary for leleka-cuda-driver on Windows); it compiles to nothing on Linux, so no Linux CI step can build it. Covered by the Windows laptop runs recorded in spec node ci-audit.md."
  }
 }

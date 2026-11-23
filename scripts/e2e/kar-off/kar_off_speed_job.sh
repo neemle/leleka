@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KAR on / off speed A/B (docs/experiments/kar-off-ab-5090.md). Payload of a holder-free window (kar_off_window.sh), NOT a holder job.
+# KAR on / off speed A/B. Payload of a holder-free window (kar_off_window.sh), NOT a holder job.
 # The SAME recorded Codex prompts (the VANL cells nestng-crm-r2 and ttt-r3 of the codex-compare run, 59 requests, 10-120k tokens) are replayed through each arm's service by replay_fwd.py,
 # one request at a time, temperature 0; the vanilla `encrypted_content` is stripped by the tool. One stack start per pass; the arms are interleaved (KO_ORDER, default a balanced
 # K G G K K G = three passes of each arm, every arm first, second and last in turn). Speed per request is the stack's own record (engine.log `ev:request`: prefill / decode ms,

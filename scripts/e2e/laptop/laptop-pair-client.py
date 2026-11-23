@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Client of the 3080 laptop pair series (docs/experiments/laptop-pair-3080.md). Stdlib only, Python >= 3.9, offline.
+"""Client of the 3080 laptop pair series. Stdlib only, Python >= 3.9, offline.
 
 Two modes:
 

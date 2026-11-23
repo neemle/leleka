@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Codex + runtime + model comparison, vanilla Strata against Leleka, on the owner's two tasks (docs/experiments/codex-compare-5090.md). Test tooling, never in serving.
+# Codex + runtime + model comparison, vanilla Strata against Leleka, on the owner's two tasks. Test tooling, never in serving.
 #
 # ONE BLOCK = one stack start of one arm, then the warm-up cell and the requested cells of ONE repetition. A queue stub sets CMP_ARM / CMP_REPS / CMP_TASKS:
 #   CMP_ARM=ours     HOLDER JOB (inherits the sealed KAR memfd): the release package, `leleka up --foreground --kar-fd`, shipped configuration (KAR PLE, prefix cache auto / tail reply).

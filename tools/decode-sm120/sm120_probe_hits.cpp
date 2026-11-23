@@ -1,4 +1,4 @@
-// claude/ffn-hits-combine: model-free probe of LELEKA_SM120_HITS_IN_COMBINE (docs/experiments/ffn-phase-loss-design.md, D2).
+// claude/ffn-hits-combine: model-free probe of LELEKA_SM120_HITS_IN_COMBINE (D2).
 // The window's two launches per layer
 //     add_hits_kernel      parts[row] += hit_out[row]  for the rows listed in dst[0..count)     (mtp_original_full_s2.ptx)
 //     combine              mtp_full_combine (scalar, the literal Original) or leleka_verify_combine_k10_vec4

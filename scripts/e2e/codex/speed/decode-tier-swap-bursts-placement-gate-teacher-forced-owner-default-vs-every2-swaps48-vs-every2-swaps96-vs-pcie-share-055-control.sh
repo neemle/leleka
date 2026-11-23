@@ -7,7 +7,7 @@
 #   idP3 candidate TW              LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2                      (twice the throughput; the "PW" arm)
 #   idP4 control                   LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.55  (an ordinary placement change of 0.10 in the share; the 2026-11-12 controls 0.35 / 0.55 on the old placement gave
 #                                  p99 0.224 / 0.215, max 0.746 / 0.665, flips 2.23 / 2.56 %)
-# Rule (docs/quality-gate.md, q_tail_gate --control): p99, max and flip rate of a candidate each <= 1.25 x the control's, read from the q_pair lines "idP2/idP3 against the reference"
+# Rule (q_tail_gate --control): p99, max and flip rate of a candidate each <= 1.25 x the control's, read from the q_pair lines "idP2/idP3 against the reference"
 # next to "idP4 against the reference". A candidate that fails it is not a default.
 ( cd /data/leleka-e2e/prefill-latency/host-round && sha256sum --quiet -c MANIFEST.sha256 ) || { echo "host-round inputs do not match MANIFEST.sha256" >&2; exit 3; }
 unset ID_BIN P1_ENV P2_ENV P3_ENV P4_ENV ID_OUT MAX_NEW ADAPT SKIP_P1 D DR

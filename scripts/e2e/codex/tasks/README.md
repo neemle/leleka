@@ -1,6 +1,6 @@
 # Codex task set for the lossy-vs-lossless delta study
 
-Task set of the study `claude/codex-lossy-delta` (runner: `scripts/e2e/codex/delta/`, plan: `docs/experiments/codex-lossy-delta.md`).
+Task set of the study `claude/codex-lossy-delta` (runner: `scripts/e2e/codex/delta/`, plan: `spec node experiments/codex-lossy-delta.md`).
 Every task is run by the real Codex CLI 0.163.0 against four stacks (vanilla Strata lossy / lossless, our port lossy / lossless).
 The prompt, the seed workspace and the acceptance script are byte-identical for all four variants and are checked against `MANIFEST.sha256`
 before every run (`scripts/e2e/codex/delta/verify_tasks.py`); a mismatch stops the runner.

@@ -1,4 +1,4 @@
-// Shared helpers for the model-free roofline microbenchmarks (docs/roofline.md).
+// Shared helpers for the model-free roofline microbenchmarks.
 // Every program prints "RESULT <name> key=value ..." lines so the numbers can be grepped into the docs.
 #pragma once
 #include <algorithm>

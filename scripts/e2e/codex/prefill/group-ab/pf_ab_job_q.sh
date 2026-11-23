@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prefill fixed-latency A/B driver (docs/prefill-throughput.md, "Prefill fixed latency per request"): a copy of the speed program's spd_ab_job.sh
+# Prefill fixed-latency A/B driver: a copy of the speed program's spd_ab_job.sh
 # (scripts/e2e/codex/speed) that runs against its own package, state and prefix directories, so it never touches the codex-compare release state.
 # The SAME recorded Codex prompts are replayed through the packaged stack; a variant is named NAME or NAME.BLOCK (A.1 L.1 L.2 A.2 ...), BLOCK only names the output directory.
 # replay_hash.py (next to this file in the server tools dir) records the sha256 of each request's output.

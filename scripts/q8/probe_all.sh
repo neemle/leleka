@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the q8_1 quantizer identity / extreme-activation probe over every sealed asset that carries one (docs/upstream-port-plan.md row 1.1).
+# Run the q8_1 quantizer identity / extreme-activation probe over every sealed asset that carries one.
 #   bash scripts/q8/probe_all.sh OLD_DIR NEW_DIR      OLD_DIR/NEW_DIR hold the PTX files before and after (same file names)
 # Needs the GPU (one small context, a few hundred MB) and tools/q8-probe built (tools/q8-probe/build.sh).
 set -u

@@ -11,7 +11,7 @@ After a request the `reply` tail stores a checkpoint at the end of prompt + comm
 kernels. The next agent turn resumes from there; a cold prefill of the same tokens would write them with the prefill kernels. The states are not
 bit-identical by construction, so the question is whether the continuation is the same and whether tool calls stay intact.
 
-Existing evidence (`docs/prefix-cache.md`, job 9d4/9d5, `scripts/quality/q_tail_gate.py`): d_top1 p99 0.401 and flips 1.45 % for `reply` against 0.394 and
+Existing evidence (`spec node prefix-cache.md`, job 9d4/9d5, `scripts/quality/q_tail_gate.py`): d_top1 p99 0.401 and flips 1.45 % for `reply` against 0.394 and
 1.45 % for a chunk-cut control, teacher-forced on 40 requests. That shows the noise floor only. A replay cannot score `reply` itself (an arm's own greedy
 replies diverge from the recorded ones, so the next recorded prompt no longer extends them) and no tool-call integrity check was recorded.
 
@@ -64,7 +64,7 @@ sessions of job 9e3. Until then this plan gives the greedy-identity and tool-cal
 ## Decision rule
 
 * `PASS` on all sessions and the numeric gate within the control: keep `reply` as the default; add the evidence (verdict JSONs, command lines,
-  hardware / software / digest) to `docs/prefix-cache.md`.
+  hardware / software / digest) to `spec node prefix-cache.md`.
 * Any `FAIL_*`: make `prompt` (or `off`) the profile default and mark `reply` as an explicitly experimental mode. That is a separate change that
   needs the owner.
 * `INCONCLUSIVE_*`: fix the setup and re-run; the default stays as it is, flagged as unproven.

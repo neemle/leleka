@@ -519,7 +519,7 @@ def build_cases():
              one_pair("laptop", {"ours": pw(99.9, 112.0, 105.0), "vanilla_default": pw(100.5, 112.0, 105.0), "vanilla_noskip": pw(100.5, 112.0, 105.0)}),
              pairs_expected((1, X(False, ["POWER"])))))
     add(case("power_51w_recorded_run", "POWER", "pairs",
-             "The recorded run of docs/laptop-vs-vanilla.md section 14 (the run with the prefix-checkpoint fix: 'the GPU power limit read 51 W (P3) for the whole run'): ours min = max = mean = 51.0 W. 51.0 < 100 -> POWER (also: mean difference to the 122.0 W arms = 71.0 > 10). The other two arms keep the clean template band 118.0..126.5.",
+             "The recorded run of spec node laptop-vs-vanilla.md section 14 (the run with the prefix-checkpoint fix: 'the GPU power limit read 51 W (P3) for the whole run'): ours min = max = mean = 51.0 W. 51.0 < 100 -> POWER (also: mean difference to the 122.0 W arms = 71.0 > 10). The other two arms keep the clean template band 118.0..126.5.",
              one_pair("laptop", {"ours": pw(51.0, 51.0, 51.0)}),
              pairs_expected((1, X(False, ["POWER"])))))
     add(case("power_sample_above_max_limit", "POWER", "pairs",
@@ -547,7 +547,7 @@ def build_cases():
              one_pair("laptop", {"ours": pw(110.0, 130.0, 120.0)}),
              pairs_expected((1, X(True)))))
     add(case("clean_laptop_run", "POWER", "pairs",
-             "The recorded clean run g2-vanilla-noskip of docs/laptop-vs-vanilla.md section 11: limit 110.0 rising to 126.6 W over the whole run. Spread 126.6 - 110.0 = 16.6 <= 20; floor 110.0 >= 100; max 126.6 <= 150.0; all three arms 110.0..126.6 mean 118.3 so the mean difference is 0.0. The limit changed during the run (start 110.0, end 126.6, power_limit_changed true) and the pair MUST stay valid (SDET remark H, QA-2).",
+             "The recorded clean run g2-vanilla-noskip of spec node laptop-vs-vanilla.md section 11: limit 110.0 rising to 126.6 W over the whole run. Spread 126.6 - 110.0 = 16.6 <= 20; floor 110.0 >= 100; max 126.6 <= 150.0; all three arms 110.0..126.6 mean 118.3 so the mean difference is 0.0. The limit changed during the run (start 110.0, end 126.6, power_limit_changed true) and the pair MUST stay valid (SDET remark H, QA-2).",
              one_pair("laptop", {a: pw(110.0, 126.6, 118.3) for a in ARMS}),
              pairs_expected((1, X(True)))))
     # ---- POWER (server) ----

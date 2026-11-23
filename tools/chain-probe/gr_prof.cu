@@ -1,6 +1,6 @@
 // Instrumented copy of the chain GR down kernel (clock64 per phase of block 3); probe-only, never sealed.
-// claude/chain-kernels: latency-hoisted, bit-identical variants of the verify-window kernels that sit on the decode chain
-// (docs/chain-kernels.md).  Every kernel here computes EVERY output with the same operations in the same order as the
+// claude/chain-kernels: latency-hoisted, bit-identical variants of the verify-window kernels that sit on the decode chain.
+// Every kernel here computes EVERY output with the same operations in the same order as the
 // kernel it replaces (original_verify.cu, mtp_original_full_fused_gr.cu); only the issue order of independent loads, the
 // block shape and the number of launches change.  Selected at record time by LELEKA_CHAIN_* switches.
 //

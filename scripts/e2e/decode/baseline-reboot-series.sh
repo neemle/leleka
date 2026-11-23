@@ -12,7 +12,7 @@
 # leaves ~50 GB of page cache that makes vanilla find no free 2 MiB blocks and run without huge pages; record MemFree and the free 2 MiB blocks; (6) queue ONE holder job (the arm) via
 # ENTRIES, wait for its .done, read VALIDITY.txt; (7) a vanilla arm must show AnonHugePages >= 46.4 GiB (baseline-thpcheck.py), otherwise the run is moved to _poor/ and the cycle is
 # repeated ONCE (a second poor run is kept and flagged); an invalid run is moved to _invalid/ and the cycle repeated once, a second failure STOPs the series; (8) next reboot.
-# Arms: ours = dt/bin-main-ffd9322 (main d29e3dba2 has the same code outside docs/scripts), PCIe 0.45 pinned, defaults; v1 = vanilla shipped defaults; v2 = tail skip off + prefill CPU share 0.
+# Arms: ours = dt/bin-main-ffd9322 (main d29e3dba2 has the same code outside), PCIe 0.45 pinned, defaults; v1 = vanilla shipped defaults; v2 = tail skip off + prefill CPU share 0.
 # The job (baseline-pair-ab.sh) records settle.txt, pre.jsonl (uptime = time since boot, buddyinfo, meminfo), state.jsonl, post.jsonl, hook.txt (cycle-hook.sh: boot id/time, safety net, nvme dmesg hits).
 set -uo pipefail
 BLOCKS=${1:-"1 2 3"}

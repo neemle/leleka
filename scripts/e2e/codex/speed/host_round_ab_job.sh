@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host-round A/B driver (plan stage 6c, docs/experiments/host-round.md): the decode round's host work between verify graphs.
+# Host-round A/B driver (plan stage 6c): the decode round's host work between verify graphs.
 # Derived from prefill/group-ab/pf_ab_job_q.sh (own package, state and prefix directories under the task root, release identity by PROVENANCE
 # git_commit + SHA256SUMS), with CUPTI windows over chosen requests and the arms of this stage. The SAME recorded Codex prompts are replayed
 # (67k cell nestng-crm-r2, 30 requests); a variant is NAME or NAME.BLOCK, BLOCK only names the output directory.

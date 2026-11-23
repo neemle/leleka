@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Long-context pad for the Codex cells of the 245k study (docs/quality-gate.md): concatenates source files of the frozen corpus
+"""Long-context pad for the Codex cells of the 245k study: concatenates source files of the frozen corpus
 (/data/leleka-e2e/decode/corpus/src/crates, read-only) in path order, each under a header line, up to about --chars characters
 (whole files only). Codex reads $CODEX_HOME/AGENTS.md without the 32 KiB cap of the project document and sends it in the first request
 as a user message (verified: an 810 kB file arrives whole), so every request of the session carries the pad: the same long-context

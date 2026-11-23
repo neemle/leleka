@@ -4,7 +4,7 @@
 #
 #   lap_guard.sh OUT.tsv ENGINE_LOG LELEKA_BIN [INTERVAL_S=15]       (stop it with: touch OUT.tsv.done)
 #
-# Trips (the owner's safety protocol, docs/laptop-profile.md "Update 2026-11-13"):
+# Trips (the owner's safety protocol):
 #   TEMP     GPU temperature >= 85 C
 #   P5CAP    performance state P5 with the SW power cap / SW thermal slowdown reasons (0x4 | 0x20) and the memory clock under 2 GHz
 #            (the OEM profile of the 0x19C blue screens); a plain P5 at idle is not a trip

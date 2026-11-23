@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One laptop run of the integrated head (docs/laptop-profile.md, claude/laptop-opt): production-like configuration of the
+# One laptop run of the integrated head (claude/laptop-opt): production-like configuration of the
 # Original serve stack on the RTX 3080 laptop (mapped experts, VRAM tier auto + profile, KAR level 2 as a read-only file,
 # MTP depth 4 with the draft vocabulary bound, spec-min-p 0.5, INT8 KV, seed on by default), holding ~/LAPTOP_GPU.lock.
 #

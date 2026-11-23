@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inputs of the 245k equivalence test (docs/quality-gate.md, section "245k equivalence"). Offline; no runtime use.
+"""Inputs of the 245k equivalence test. Offline; no runtime use.
 
   q245_prep.py prep CAPTURE_DIR OUT          split a capture dir (req-NNNNNN.json with prompt_ids / generated_ids) into
                                               OUT/p<k>.ids (prompt), OUT/r_port<k>.ids (the recorded reply) and OUT/meta.json

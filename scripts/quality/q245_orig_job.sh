@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 245k equivalence test, Original side: a holder-free window payload (rnr5090). The Original (vanilla Strata 0.2.6 engine 0.1.50, the pin's code) needs the
-# host RAM the lab holder's sealed archive occupies, so it never runs beside the holder (docs/quality-gate.md, "245k equivalence").
+# host RAM the lab holder's sealed archive occupies, so it never runs beside the holder.
 #
 #   stub  ~/work/gpu-runs/holder2/jobs/<name>.sh:
 #       eval "exec ${LELEKA_STRA169_KAR_FD:-9}>&-"

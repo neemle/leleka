@@ -74,15 +74,15 @@ class PlanParsing(unittest.TestCase):
     def test_duplicate_ids_across_plans_are_an_error(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            (root / "docs").mkdir()
+            (root / L.SEAL_PLAN_DIR).mkdir(parents=True)
             entry = {"cu": "a.cu", "ptx": "x/a.ptx", "flags": ["-ptx"]}
             for n in ("a", "b"):
-                (root / "docs" / f"cuda-seal-plan-{n}.json").write_text(json.dumps({"assets": [entry]}))
+                (root / L.SEAL_PLAN_DIR / f"cuda-seal-plan-{n}.json").write_text(json.dumps({"assets": [entry]}))
             with self.assertRaises(L.PlanError):
                 L.load_all_assets(root, None)
 
-    def test_rope_list_and_abi_are_read_from_the_docs_not_hardcoded(self):
-        flags, incs, sources = L.parse_rope_doc((REPO / L.ROPE_DOC).read_text())
+    def test_rope_list_and_abi_are_read_from_the_recipe_not_hardcoded(self):
+        flags, incs, sources = L.parse_rope_recipe((REPO / L.ROPE_DOC).read_text())
         self.assertEqual(sources, ["qsa_prompt_indexer", "qsa_prompt_postops", "qsa_decode_postops", "qsa_prompt_resolver"])
         self.assertEqual(flags, ["--ptx", "-std=c++17", "-O3", "-arch=sm_120", "--fmad=true", "--ftz=false"])
         self.assertEqual(incs, L.STANDARD_INCLUDES)
@@ -361,7 +361,7 @@ class RustPinForms(unittest.TestCase):
 def mini_repo(root: Path, cu_pin=True):
     src = root / "crates/cuda-driver/src"
     src.mkdir(parents=True)
-    (root / "docs").mkdir()
+    (root / L.SEAL_PLAN_DIR).mkdir(parents=True, exist_ok=True)
     (root / "deploy").mkdir()
     (root / "deploy/cuda-toolkit.lock.json").write_text(json.dumps({"components": [{"component": "cuda_nvcc", "version": "13.2.86"}]}))
     cu = 'extern "C" __global__ void leleka_a(int x){}\nextern "C" __global__ void leleka_b(int x){}\n'
@@ -378,7 +378,7 @@ def mini_repo(root: Path, cu_pin=True):
          "policy": "fastmath", "encoding": "concat_include_str",
          "rust_fields_to_fill": {"cons.rs": ["B_PIN.source_sha256", "B_PIN.ptx_sha256"]}},
     ]}
-    (root / "docs/cuda-seal-plan-mini.json").write_text(json.dumps(plan))
+    (root / L.SEAL_PLAN_DIR / "cuda-seal-plan-mini.json").write_text(json.dumps(plan))
     (src / "cons.rs").write_text(
         "const A_LEN: usize = 0;\nconst A_SHA: [u8; 32] = [0; 32];\n"
         "pub const B_PIN: PtxPin = PtxPin {\n    source_sha256: [0; 32],\n    ptx_sha256: [0; 32],\n};\n")
@@ -512,9 +512,9 @@ class EndToEnd(unittest.TestCase):
 
     def test_stale_plan_pin_at_seal_time_is_refused(self):
         self.assertEqual(self.compile()[0], 0)
-        plan = json.loads((self.root / "docs/cuda-seal-plan-mini.json").read_text())
+        plan = json.loads((self.root / L.SEAL_PLAN_DIR / "cuda-seal-plan-mini.json").read_text())
         plan["assets"][0]["cu_pin"]["sha256"] = "1" * 64
-        (self.root / "docs/cuda-seal-plan-mini.json").write_text(json.dumps(plan))
+        (self.root / L.SEAL_PLAN_DIR / "cuda-seal-plan-mini.json").write_text(json.dumps(plan))
         code, _, err = run_quiet(S.main, ["--ptx-dir", str(self.out), "--root", str(self.root), "--allow-fake"])
         self.assertEqual(code, 1)
         self.assertIn("stale source", err)
@@ -572,10 +572,10 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("contradicts itself", out)
 
     def test_atomic_groups_must_move_together(self):
-        plan = json.loads((self.root / "docs/cuda-seal-plan-mini.json").read_text())
+        plan = json.loads((self.root / L.SEAL_PLAN_DIR / "cuda-seal-plan-mini.json").read_text())
         for a in plan["assets"]:
             a["atomic_group"] = "g"
-        (self.root / "docs/cuda-seal-plan-mini.json").write_text(json.dumps(plan))
+        (self.root / L.SEAL_PLAN_DIR / "cuda-seal-plan-mini.json").write_text(json.dumps(plan))
         self.assertEqual(self.compile()[0], 0)
         code, _, err = run_quiet(S.main, ["--ptx-dir", str(self.out), "--root", str(self.root), "--allow-fake", "--only", "a"])
         self.assertEqual(code, 1)
@@ -589,7 +589,7 @@ class RealTreeFakeSeal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             scratch = Path(d) / "tree"
             ignore = shutil.ignore_patterns(".git", "target", "*.gguf")
-            for sub in ("crates", "docs", "deploy", "engine/strata/include", "engine/strata/third_party", "scripts/gpu-bringup"):
+            for sub in ("crates", "deploy", "engine/strata/include", "engine/strata/third_party", "scripts/gpu-bringup"):
                 shutil.copytree(REPO / sub, scratch / sub, ignore=ignore)
             out = Path(d) / "ptx"
             code, _, err = run_quiet(C.main, ["--root", str(scratch), "--fake-nvcc", "--out", str(out), "--rope-flags", "preserve",
@@ -669,17 +669,6 @@ class SmokeInventory(unittest.TestCase):
             SI.select_order(data, ["model-assets"], [], False)
         self.assertNotIn("model-assets", SI.select_order(data, None, [], False))
         self.assertIn("model-assets", SI.select_order(data, None, [], True))
-
-    def test_doc_table_is_current(self):
-        doc = REPO / "docs/gpu-bringup.md"
-        if not doc.exists():
-            self.skipTest("docs/gpu-bringup.md not written yet")
-        smokes = SI.scan(REPO)
-        SI.assign(smokes, SI.load_groups())
-        text = doc.read_text()
-        start, end = text.index(SI.TABLE_START) + len(SI.TABLE_START), text.index(SI.TABLE_END)
-        self.assertEqual(text[start:end].strip("\n"), SI.emit_table(smokes, markdown=True),
-                         "run: python3 scripts/gpu-bringup/smoke_inventory.py --update-doc docs/gpu-bringup.md")
 
     def test_synthetic_tree(self):
         with tempfile.TemporaryDirectory() as d:

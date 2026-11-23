@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize an e2e results.json as text (offline helper for docs/e2e-run.md; not shipped)."""
+"""Summarize an e2e results.json as text (offline helper; not shipped)."""
 import json
 import sys
 

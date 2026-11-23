@@ -78,7 +78,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ANALYZE = os.path.normpath(os.path.join(HERE, "..", "analyze_session.py"))
-DEFAULT_UPSTREAM_DOC = os.path.normpath(os.path.join(HERE, "..", "..", "..", "docs", "upstream.md"))
+DEFAULT_UPSTREAM_DOC = os.path.normpath(os.path.join(HERE, "..", "..", "..", "engine", "upstream.md"))
 
 EXIT_OK, EXIT_NO_CPU, EXIT_INPUT, EXIT_POWER_NA, EXIT_ANALYZE, EXIT_USAGE = 0, 2, 3, 4, 5, 64
 GAP_S = 10.0  # a sample gap above this is counted (scripts/laptop/monitor.sh uses 10 s)
@@ -492,10 +492,10 @@ def upstream_commit(doc_path):
         with open(doc_path, encoding="utf-8") as f:
             text = f.read()
     except OSError as exc:
-        raise fail_input("docs/upstream.md not readable (%s): %s" % (doc_path, exc.strerror or exc))
+        raise fail_input("engine/upstream.md not readable (%s): %s" % (doc_path, exc.strerror or exc))
     m = re.search(r"\|\s*Upstream commit SHA\s*\|\s*`([0-9a-f]{40})`", text)
     if not m:
-        raise fail_input("docs/upstream.md: no `Upstream commit SHA` row with a 40-hex commit")
+        raise fail_input("engine/upstream.md: no `Upstream commit SHA` row with a 40-hex commit")
     return m.group(1)
 
 
@@ -655,7 +655,7 @@ def main(argv=None):
     ap.add_argument("--power-series", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--analyze-session", default=DEFAULT_ANALYZE, help="path of analyze_session.py (default: the sibling in scripts/e2e)")
-    ap.add_argument("--upstream-doc", default=DEFAULT_UPSTREAM_DOC, help="docs/upstream.md (default: this checkout's)")
+    ap.add_argument("--upstream-doc", default=DEFAULT_UPSTREAM_DOC, help="engine/upstream.md (default: this checkout's)")
     args = ap.parse_args(argv)
     try:
         return run(args)

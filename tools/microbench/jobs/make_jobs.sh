@@ -6,7 +6,7 @@ set -euo pipefail
 dir="${1:?jobs dir}"
 gen() {  # number name suite
   cat > "$dir/$1-roofline-$2.sh" <<EOF
-# claude/schedule: model-free roofline microbenchmark "$3" (tools/microbench), not a model process. See docs/roofline.md.
+# claude/schedule: model-free roofline microbenchmark "$3" (tools/microbench), not a model process. 
 set -uo pipefail
 cd \$HOME/work/roofline-bin
 G=/home/para/work/leleka/models/leleka-gates/assets/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf

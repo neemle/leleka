@@ -1,6 +1,6 @@
 set -uo pipefail
 # Quality gate job 3: R5 = the Original with the GGUF PLE source instead of KAR level 2 (the context for the KAR model-quality
-# status of docs/model-assets.md); F1 = the Original's default prompt flow (batched prompt read, short-read 64) free-running the
+# status); F1 = the Original's default prompt flow (batched prompt read, short-read 64) free-running the
 # corpus at three speculation draft floors (spec_min_p 0.5 = the 809 configuration, 0, 0.8), tier static.
 source ~/work/gpu-runs/quality/q-common.sh
 mem_ok 60 || { echo "abort: MemAvailable < 60 GiB"; exit 3; }

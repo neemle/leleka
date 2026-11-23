@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # RERUN 2026-11-12: the first run's arms were all refused by a faulty A/A guard (it looked for the engine-log switch line at ready, which appears with the first request); guard fixed, no data from the first run.
-# Group A/B of two env-only tier levers against the final profile set PG (placement class, experiments 1 and 2 of docs/experiments/vram-hit-share-gap.md), n = 5 pairs each, one binary bin-pcie-auto (both switches off in it):
+# Group A/B of two env-only tier levers against the final profile set PG (placement class, experiments 1 and 2), n = 5 pairs each, one binary bin-pcie-auto (both switches off in it):
 # PS = PG + LELEKA_PROMPT_EMBED_ALIAS=1 + LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130 (12,384 slots against 12,192; free VRAM at decode must stay >= 315 MiB: read DBG vram lines / status), PW = PG + LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=2.
 # Report: ab_report.py RUN_DIR PG PS ; ab_report.py RUN_DIR PG PW ; plus `expert cache N slots` from each engine.log.
 # A/A control: PH (twin of PG) / QQ (twin of QP) run under the same conditions; the report compares the twin with its control as well as the variants with it.

@@ -1,10 +1,10 @@
-# Trace-driven model of N agent sessions through the gateway's FIFO queue (docs/experiments/async-park-compression-and-orchestrator-bench.md,
-# section B.4): every request of a recorded single-agent session keeps its recorded service time (t_done - t_start) and the recorded
+# Trace-driven model of N agent sessions through the gateway's FIFO queue:
+# every request of a recorded single-agent session keeps its recorded service time (t_done - t_start) and the recorded
 # gap before the next one (agent think + tools); one engine serves one request at a time in arrival order; a session change costs a
 # switch time. Prints the makespan of the sessions run concurrently against the sum of their solo walls. Offline, standard library,
 # no GPU; run from the repository root:  python scripts/memory/queue_gap_sim.py
 import csv, itertools, heapq, statistics
-F={'943b':'docs/e2e-data/943b-trace.csv','945':'docs/e2e-data/945-trace.csv','943d':'docs/e2e-data/943d-codex-ttt-trace.csv','945d':'docs/e2e-data/945d-codex-crm-trace.csv'}
+F={'943b':'benchmarks/e2e-data/943b-trace.csv','945':'benchmarks/e2e-data/945-trace.csv','943d':'benchmarks/e2e-data/943d-codex-ttt-trace.csv','945d':'benchmarks/e2e-data/945d-codex-crm-trace.csv'}
 def load(p):
     rows=list(csv.DictReader(open(p)))
     out=[]

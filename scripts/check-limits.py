@@ -7,7 +7,7 @@
             shrink.
   census    the legacy that exists today is counted per crate in limits-baseline.json; a total may only fall.
 
-Measures and rules: docs/architecture/limits-gate.md. Stdlib Python, no network, no GPU.
+Stdlib Python, no network, no GPU.
 
 Usage: scripts/check-limits.py [--base REF] [--update-baseline [--allow-increase]]
                                [--allowlist-add --reason R --owner K] [--skip-diff] [--skip-census] [--report]

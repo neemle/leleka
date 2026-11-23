@@ -19,7 +19,7 @@ Exit codes
   4   the ENFORCED GPU power limit is N/A, empty or not a positive number in a sample (fail closed, as capture.py)
   64  usage error (`ours` is refused here: it is captured by capture.py)
 
-The vanilla engine log (the lines STRA-247 names, docs/experiments/2026-10-28-s0-7-vanilla-arms.md section 6; stderr of `strata --serve`, one set of lines
+The vanilla engine log (the lines STRA-247 names; stderr of `strata --serve`, one set of lines
 per request, the warm-up request of the launcher first):
   strata decode timing: N windows, avg T x, y tokens/window, z ms/window = verify v (GPU-reach wait ..) ...     STRATA_DECODE_TIMING=1, per request
   strata decode GPU stages (ms/window): GDN layers: ... | QSA layers: ... | total t ms/window over n windows   STRATA_VERIFY_PROFILE=1, per request
@@ -34,7 +34,7 @@ fit the S0.1 turn object (additionalProperties false): it is parsed and written 
   synthetic, long_session_argv, source_snapshot_sha256, owner_attestation, foreign_load) PLUS the facts a vanilla log cannot carry:
     model {digest, digest_mapping}, configuration {context_tokens, kv, slots, batch, speculation}, cache {state, metric, value, unit},
     hardware {cpu_model, gpu_name (optional: sampler or nvidia-smi), os (optional: this machine)}, software {cuda_version, driver_version (optional),
-    strata_upstream_commit (optional: docs/upstream.md)}, vanilla_noskip_environment [NAME=VALUE, ...] (vanilla_noskip only: the environment the engine
+    strata_upstream_commit (optional: engine/upstream.md)}, vanilla_noskip_environment [NAME=VALUE, ...] (vanilla_noskip only: the environment the engine
     was started with), vanilla_family {control_printed [lines], predicate {tool, output} | "unavailable: <blocker>", binary_identity {engine_version, sha256}}
     (the fallback of --family-dir).
 --family-dir: control.log (the engine log of the start-up with STRATA_FORCE_AVX2=1), predicate.json ({tool, output}; absent and not in --meta =
@@ -611,8 +611,8 @@ def main(argv=None):
         ap.add_argument("--out", required=True)
         ap.add_argument("--family-dir", default=None, help="control.log, predicate.json, binary_identity.json")
         ap.add_argument("--parsed-out", default=None, help="write the parsed per-turn engine values and per-round timing here (not part of the record)")
-        ap.add_argument("--upstream-doc", default=os.path.normpath(os.path.join(HERE, "..", "..", "..", "docs", "upstream.md")),
-                        help="docs/upstream.md (default: this checkout's)")
+        ap.add_argument("--upstream-doc", default=os.path.normpath(os.path.join(HERE, "..", "..", "..", "engine", "upstream.md")),
+                        help="engine/upstream.md (default: this checkout's)")
         return run_capture(ap.parse_args(argv))
     except Fail as exc:
         sys.stderr.write("capture_vanilla: %s\n" % exc.message)

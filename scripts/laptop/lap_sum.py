@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarise laptop bench runs (scripts/laptop/lap_run.sh output, docs/laptop-profile.md).
+"""Summarise laptop bench runs (scripts/laptop/lap_run.sh output).
 
     lap_sum.py [--skip-pass0] OUT/LABEL.timing [...]
 

@@ -4,7 +4,7 @@
 #   scripts/check-local.sh            fast path, Linux type-check, port oracles, then the full legacy suite
 #   scripts/check-local.sh --fast     only the fast path (seconds to a few minutes, works on macOS)
 #   scripts/check-local.sh --port     fast path, Linux type-check and the CPU oracle differentials of the Rust port
-#   scripts/check-local.sh --product  what ships (docs/ci-audit.md): the CI coverage gate, a build of every default-member,
+#   scripts/check-local.sh --product what ships: the CI coverage gate, a build of every default-member,
 #                                     the release build of the six product binaries (leleka, leleka-api, leleka-inference,
 #                                     leleka-daemon, leleka-cli, leleka-seal-exec), the tests of the product crates, the
 #                                     type-check of the CUDA-feature crates, Clippy and rustfmt (known debt is reported)
@@ -15,7 +15,7 @@
 #   STRICT_DEBT=1               fail on the known format/Clippy debt listed below instead of warning
 #   SKIP_LINUX_TYPECHECK=1      skip the x86_64-unknown-linux-gnu type-check (needs `rustup target add` otherwise)
 #   OFFLINE_ORACLE_PYTHON, STRATA_GGUF_PY
-#                               enable the live Python-oracle differentials (docs/offline-port.md)
+#                               enable the live Python-oracle differentials
 #   LELEKA_LINUX_TESTS=1        also run scripts/linux-tests/run.sh (Docker Linux harness, branch claude/port-linux-tests)
 #
 # No model weights, tokens or network access to model hosts are used by any step.
@@ -67,7 +67,7 @@ fast_path() {
   cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-experimental-ref --all-targets --no-deps -- -D warnings
   debt cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-model-format --all-targets --no-deps -- -D warnings
   # leleka-experimental-ref includes tests/literal_port.rs, the drift guard between engine/strata/src/kernels/cuda and the checked-in
-  # experimental ports (re-synced to the upstream 41cf05a0 kernels on 2026-11-03, docs/experiments/2026-10-14-experimental-modes-port.md).
+  # experimental ports (re-synced to the upstream 41cf05a0 kernels on 2026-11-03).
   cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-experimental-ref -p leleka-model-format
 }
 
@@ -94,7 +94,7 @@ port_oracles() {
   offline_oracles
 }
 
-# Live differentials against the unmodified Python oracle (docs/offline-port.md). Opt in with a venv that has
+# Live differentials against the unmodified Python oracle. Opt in with a venv that has
 # numpy, pyyaml, tqdm, jinja2 and regex, and the pinned llama.cpp gguf-py:
 #   OFFLINE_ORACLE_PYTHON=/venv/bin/python STRATA_GGUF_PY=/llama.cpp/gguf-py scripts/check-local.sh
 offline_oracles() {
@@ -123,7 +123,7 @@ linux_harness() {
 }
 
 # What ships. Everything here runs without a GPU, model weights or network access to model hosts; the CUDA crates are built and
-# their Linux-gated tests run, but no kernel is executed (docs/ci-audit.md lists what this cannot prove).
+# their Linux-gated tests run, but no kernel is executed (lists what this cannot prove).
 product_path() {
   # A failing step is recorded and the rest still runs, so one red run lists everything that is broken.
   local failed=()
@@ -144,7 +144,7 @@ product_path() {
   local manifest=(--manifest-path "${repo_root}/Cargo.toml" --locked)
   echo "== product: build every default-member"
   gate cargo build "${manifest[@]}"
-  echo "== product: release build of the six shipped binaries (docs/deploy.md section 8)"
+  echo "== product: release build of the six shipped binaries (spec node deploy.md section 8)"
   gate cargo build "${manifest[@]}" --release -p leleka-deploy --bin leleka
   gate cargo build "${manifest[@]}" --release -p leleka-control-plane --bin leleka-api
   gate cargo build "${manifest[@]}" --release -p leleka-engine-host --features sm86 \
@@ -163,7 +163,7 @@ product_path() {
   [[ "${LELEKA_REAL_NVIDIA_SMI:-0}" == 1 ]] || smi_path="${repo_root}/scripts/ci:${PATH}"
   # Two end-to-end tests depend on the class of the host GPU, on >= 142 GiB free disk and on the default loopback ports, and expect
   # opposite GPUs (dry_run wants a 5090-class host, a_failing_preflight wants one that cannot hold the 5090 profile): they cannot both
-  # pass on one stand-in. They are reported as debt until the tests carry their own nvidia-smi (docs/ci-audit.md, finding 7).
+  # pass on one stand-in. They are reported as debt until the tests carry their own nvidia-smi.
   local host_tests=(dry_run_prints_the_plan_and_changes_nothing a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it)
   PATH="${smi_path}" gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-deploy --features test-fakes --     --skip "${host_tests[0]}" --skip "${host_tests[1]}"
   PATH="${smi_path}" gate debt cargo test "${manifest[@]}" -p leleka-deploy --features test-fakes --test e2e -- "${host_tests[@]}"
@@ -184,7 +184,7 @@ product_path() {
   for crate in leleka-memory leleka-memory-os leleka-runtime-client leleka-control-plane leleka-engine-host leleka-deploy; do
     gate cargo clippy "${manifest[@]}" -p "${crate}" --all-targets --no-deps -- -D warnings
   done
-  # Known debt (docs/ci-audit.md lists the counts); STRICT_DEBT=1 makes it fatal. Other agents own these sources.
+  # Known debt (lists the counts); STRICT_DEBT=1 makes it fatal. Other agents own these sources.
   gate debt cargo fmt -p leleka-deploy -p leleka-memory -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
   gate debt cargo clippy "${manifest[@]}" -p leleka-cuda-driver --all-targets --all-features --no-deps -- -D warnings
   gate debt cargo clippy "${manifest[@]}" -p leleka-engine-qwen35-cuda --all-targets --no-deps -- -D warnings
@@ -233,7 +233,7 @@ if [[ "${host_os}" == Linux ]]; then
   cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver
   # Stale since leleka-cuda-driver gained path dependencies (leleka-context, -model-format, -experimental-ref): the script builds a
   # synthetic workspace of the crate alone (cargo metadata fails) and also runs `cargo fmt --check` / Clippy `-D warnings` on it, which
-  # carry the debt of finding 9 in docs/ci-audit.md. scripts/linux-tests/run.sh --mocks runs the same mock-ELF gates on the real tree.
+  # carry the debt of finding 9. scripts/linux-tests/run.sh --mocks runs the same mock-ELF gates on the real tree.
   debt "${repo_root}/scripts/test-cuda-driver-bootstrap.sh"
 else
   echo "== Linux-only crate tests skipped on ${host_os}"

@@ -7,6 +7,7 @@
 #   LELEKA_TEST_FILTER=conversation:: scripts/linux-tests/run.sh -p leleka-engine-qwen35-cuda
 #   scripts/linux-tests/run.sh --mocks         # also run the CPU fake-libcuda #[ignore]d mock gates
 #   LELEKA_TEST_CLEAN=1 ...                    # wipe the cached target volume first
+#   LELEKA_TEST_COPY_SOURCE=1 ...              # copy the repo into the container instead of bind-mounting it (CI)
 #
 # Requirements: Docker; on Apple Silicon, x86_64 emulation (Docker Desktop
 # Rosetta, or qemu binfmt). No GPU is needed or used: #[ignore]d tests stay
@@ -53,18 +54,35 @@ docker volume create "$target_vol" >/dev/null
 # CARGO_MANIFEST_DIR/../../target). The repo is mounted read-only, so that path is
 # a throw-away tmpfs inside the container; the mount point must exist on the host
 # (target/ is gitignored).
-mkdir -p "$repo/target"
+#
+# LELEKA_TEST_COPY_SOURCE=1 (the CI job): when this script itself runs inside a container (a Gitea or GitHub
+# runner job) and talks to the host's Docker daemon, "$repo" is a path of the job container and does not exist on
+# the daemon's host. A bind mount then yields an empty read-only /src, and Docker cannot create the /src/target
+# mount point in it ("read-only file system"). The source is therefore streamed into a fresh container with
+# `docker cp` (tar, without target/.git/models/garbage) and runs on its writable layer; no bind mount or /src/target
+# tmpfs is involved. Persistent caches stay in the two named volumes, which the daemon owns.
+copy_source="${LELEKA_TEST_COPY_SOURCE:-}"
+if [[ -z "$copy_source" ]]; then
+  mkdir -p "$repo/target"
+fi
 mount_mode="ro"; [[ -n "${LELEKA_TEST_RW:-}" ]] && mount_mode="rw"
 logdir="${LELEKA_TEST_LOGDIR:-${TMPDIR:-/tmp}/leleka-linux-tests}"
 mkdir -p "$logdir"; rm -f "$logdir"/*.failed
 
 docker_run() {
-  docker run --rm --platform linux/amd64 \
-    -v "$repo:/src:$mount_mode" -v "$cargo_vol:/cargo-cache" -v "$target_vol:/target" \
-    --tmpfs /tmp:exec,size=2g --tmpfs /src/target:exec,size=2g \
-    -e RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}" \
-    -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}" \
-    "$image" "$@"
+  if [[ -n "$copy_source" ]]; then
+    local cid status
+    cid="$(docker create --platform linux/amd64       -v "$cargo_vol:/cargo-cache" -v "$target_vol:/target"       --tmpfs /tmp:exec,size=2g       -e RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"       -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"       "$image" "$@")" || return 125
+    if ! tar -C "$repo" --exclude=./target --exclude=./.git --exclude=./models --exclude=./garbage --exclude=./dist -cf - .       | docker cp - "$cid:/src"; then
+      docker rm -f "$cid" >/dev/null 2>&1
+      return 125
+    fi
+    docker start -a "$cid"
+    status=$?
+    docker rm -f "$cid" >/dev/null 2>&1
+    return "$status"
+  fi
+  docker run --rm --platform linux/amd64     -v "$repo:/src:$mount_mode" -v "$cargo_vol:/cargo-cache" -v "$target_vol:/target"     --tmpfs /tmp:exec,size=2g --tmpfs /src/target:exec,size=2g     -e RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"     -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"     "$image" "$@"
 }
 
 if (( mocks )); then

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Model quality gate report (docs/quality-gate.md): Original vs port, with the Original's own envelope.
+"""Model quality gate report: Original vs port, with the Original's own envelope.
 
 usage: q_analyze.py QUALITY_DIR [--md OUT.md] [--json OUT.json]
 

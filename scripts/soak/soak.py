@@ -15,7 +15,7 @@ What it does (offline test tooling, stdlib only, Python 3.9+; the service itself
   bounded, the logs hold no secret, and `restarts_total` of the supervisor matches what was injected.
 * RESULT: `soak-result.json` (every criterion with its measured value), `events.jsonl` (bounded), exit code 0 only if all hold.
 
-Pass criteria (defaults, all flags):  see docs/unattended.md "Soak test".
+Pass criteria (defaults, all flags): see the soak test chapter of the unattended-operation spec node.
 
   soak.py --state-dir STATE --out OUT --duration-s 5400 \
           --faults "engine@900,hang@1800,api@2700,gateway@3000,abort@3300,logs@3500,burst@3800,supervisor@4200"

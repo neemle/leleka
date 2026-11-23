@@ -24,5 +24,5 @@ ENG=$(ls -d /home/para/.local/share/strata/components/engine/*/strata | head -1)
 } >"$BP/MANIFEST.sha256.new"
 mv "$BP/MANIFEST.sha256.new" "$BP/MANIFEST.sha256"
 cat "$D/bin-footprint3b/COMMIT.txt" "$D/bin-cpuservice/COMMIT.txt" >"$BP/PROVENANCE.txt"
-{ echo "vanilla engine component: $ENG"; echo "vanilla launcher: $HOME/work/vanilla-strata/control/bin/strata (Strata 0.2.6 per docs/upstream.md)"; date -u +%FT%TZ; } >>"$BP/PROVENANCE.txt"
+{ echo "vanilla engine component: $ENG"; echo "vanilla launcher: $HOME/work/vanilla-strata/control/bin/strata (Strata 0.2.6 per engine/upstream.md)"; date -u +%FT%TZ; } >>"$BP/PROVENANCE.txt"
 echo "installed; $(wc -l <"$BP/MANIFEST.sha256") inputs in $BP/MANIFEST.sha256"

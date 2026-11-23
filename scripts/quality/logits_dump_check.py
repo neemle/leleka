@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline reader guard for the Original's `--dump-logits PATH` file (docs/upstream-port-plan.md row 0.2).
+"""Offline reader guard for the Original's `--dump-logits PATH` file.
 
 Layout: int32 n_vocab, int32 n_rows, then n_rows x n_vocab float32 (little endian). Builds before upstream `504579da` wrote that header
 when the file was OPENED, so on a native pack (which never reaches the per-token dump site) the file held a header that promised

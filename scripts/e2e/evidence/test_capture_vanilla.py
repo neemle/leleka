@@ -21,7 +21,6 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAPTURE_VANILLA = os.path.join(HERE, "capture_vanilla.py")
 VALIDATE = os.path.join(HERE, "validate.py")
-PAGE = os.path.normpath(os.path.join(HERE, "..", "..", "..", "docs", "experiments", "2026-10-28-s0-7-vanilla-arms.md"))
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 PROFILE = "f467e6a6af8f3bc29f37fe326d5dd922ebcf260e69561d160a1637fe8cd04dd0"
@@ -592,45 +591,6 @@ class TestCheckSet(Base):
         self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
         v = validate(os.path.join(d, "ours.json"))
         self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
-
-
-class TestS07Page(Base):
-    def test_s0_7_block_validates(self):  # AC6
-        """The sample vanilla_cpu_family block quoted on the STRA-247 page (read from the page text), wrapped into an otherwise valid sanitized vanilla
-        S0.1 record, must pass validate.py. KNOWN DRIFT, reported not hidden: the page quotes control.printed as one string where the STRA-246
-        schema wants a list of lines (or "none printed"); that single difference is normalised below, loudly, so the test still checks every other key,
-        type and rule. When the page is corrected the as-quoted validation passes and the notice disappears."""
-        with open(PAGE, encoding="utf-8") as f:
-            text = f.read()
-        blocks = re.findall(r"```json\n(.*?)```", text, re.S)
-        quoted = [json.loads(b) for b in blocks if "vanilla_cpu_family" in b]
-        self.assertEqual(len(quoted), 1, "expected one fenced json block with vanilla_cpu_family on the page")
-        block = quoted[0]["vanilla_cpu_family"]
-        with open(os.path.join(HERE, "sample_vanilla_default.json"), encoding="utf-8") as f:
-            rec = json.load(f)
-        rec["vanilla_cpu_family"] = block
-        d = tempfile.mkdtemp(prefix="capv-page-")
-        self.addCleanup(lambda: shutil.rmtree(d, ignore_errors=True))
-        path = os.path.join(d, "page-block-record.json")
-        write_json(path, rec)
-        v = validate(path)
-        if v.returncode != 0:
-            self.assertEqual(v.returncode, 1, v.stdout + v.stderr)
-            self.assertIsInstance(block["control"]["printed"], str, "rejected for a reason other than the known drift: " + v.stdout)
-            self.assertIn("/vanilla_cpu_family/control/printed", v.stdout)
-            sys.stderr.write("\nNOTICE test_s0_7_block_validates: the STRA-247 page quotes control.printed as a bare string, validate.py wants a list: %s\n"
-                             % v.stdout.strip().splitlines()[0][:160])
-            block["control"]["printed"] = [block["control"]["printed"]]
-            write_json(path, rec)
-            v = validate(path)
-        self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
-        self.assertTrue(v.stdout.startswith("OK vanilla_default"), v.stdout)
-        # the key set of the block equals what capture_vanilla.py writes
-        r = Run(self)
-        self.ok(r.run())
-        self.assertEqual(set(r.record()["vanilla_cpu_family"]), set(block))
-        self.assertEqual(set(r.record()["vanilla_cpu_family"]["control"]), set(block["control"]))
-        self.assertEqual(set(r.record()["vanilla_cpu_family"]["binary_identity"]), set(block["binary_identity"]))
 
 
 if __name__ == "__main__":

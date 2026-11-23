@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HOLDER JOB. Plan 6b step A (critical path of the decode round, docs/experiments/step-ledger.md, "Critical path of the verify graph").
+# HOLDER JOB. Plan 6b step A (critical path of the decode round).
 # RERUN: the first run (…/decode-critical-path-cupti-windows-67k-default-vs-quota-no-pcie065-and-twin) never started an engine: release 02c784249a7e rejects LELEKA_SPEC_STATS in a profile engine_env (profile_limits.rs ENGINE_ENV_PREFIXES); spd_arm_guard.py make now keeps only allowed prefixes in the profile.
 # 67k replay (cell nestng-crm-r2, 30 requests), release package 02c784249a7e (own package/state/prefix directories, SPD_TAG), arm profile per arm (SPD_ARM_PROFILE):
 #   RP  final profile set, shipped placement (EXPERT_PER_LAYER=yes, PCIe share 0.45)      3 CUPTI windows per session (after requests 10, 19, 28)

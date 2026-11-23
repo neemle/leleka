@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by the stubs of the route-tail-skip quality gate (docs/experiments/step-ledger.md, plan stage 6f). EXPERIMENTAL, LOSSY, OFF in every shipped profile.
+# Sourced by the stubs of the route-tail-skip quality gate (plan stage 6f). EXPERIMENTAL, LOSSY, OFF in every shipped profile.
 # Package: the owner-default release 83bdd85bb482 (release-s22). The mode is switched by the SHELL environment of the job, not by a profile key: the profile key
 # allow-list (crates/deploy/src/profile/profile_limits.rs) has no LELEKA_ROUTE_ prefix, and the built-in profile only overrides the keys it holds, so
 # LELEKA_ROUTE_TAIL_SKIP / ..._MAX_CACHED pass through to the engine (as in the earlier lever 7 gate, jobs spd-g1..g9). Proof = the engine log line

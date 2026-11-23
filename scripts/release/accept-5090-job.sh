@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HOLDER JOB (rnr5090): acceptance of a release package on the real model (docs/release/5090-v0.1-checklist.md section 7). Queue protocol:
+# HOLDER JOB (rnr5090): acceptance of a release package on the real model. Queue protocol:
 #   mkdir -p /data/leleka-e2e/release-5090/jobs && cp accept-5090-job.sh there; stub in ~/work/gpu-runs/holder2/jobs/rel5090-accept.sh:
 #       REL_TARBALL=/data/leleka-e2e/release-5090/<name>.tar.xz exec bash /data/leleka-e2e/release-5090/jobs/accept-5090-job.sh
 # It inherits the holder's sealed KAR memfd (LELEKA_STRA169_KAR_FD) and holds /data/leleka-e2e/gpu.lock for its whole life. Everything it writes

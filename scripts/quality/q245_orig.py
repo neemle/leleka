@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Driver of the Original (vanilla Strata at the pin) for the 245k equivalence test (docs/quality-gate.md, "245k equivalence").
+"""Driver of the Original (vanilla Strata at the pin) for the 245k equivalence test.
 Runs on the 5090 server inside a holder-free window; offline measurement tool, nothing here is part of serving.
 
 One engine process (`strata --serve`, the launch line of the vanilla launcher, both lossy defaults switched off) is fed request by request
@@ -37,7 +37,7 @@ class Engine:
     def __init__(self, out, prefill, extra, engine, env_extra, kind="vanilla", ple="gguf"):
         self.out = out
         if kind == "old":
-            # the reference build of the earlier gate (docs/quality-gate.md): Strata engine 0.1.35 + local patches, static tier, 2048 per-layer slots from the placeholder
+            # the reference build of the earlier gate: Strata engine 0.1.35 + local patches, static tier, 2048 per-layer slots from the placeholder
             # profile, the flags of scripts/quality/q-common.sh orig_serve; PLE from the GGUF shard 2 (--ple gguf) or from the KAR archive file, level 2 (--ple kar)
             assets = "/home/para/work/leleka/models/leleka-gates/assets"
             cmd = [engine, "--pack", assets + "/data/iq3_s", "--native", SHARDS % 1, "--ple-gguf", SHARDS % 2, "--serve", "--mtp", assets + "/data/mtp-rt", "--kv", "int8",

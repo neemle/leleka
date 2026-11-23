@@ -10,11 +10,11 @@ the plan names (`rust_fields_to_fill`) with the SHA-256 of the .cu bytes and of 
   reseal_own.py --ptx-dir DIR ASSET_ID [ASSET_ID ...]            # dry run: prints what would change
   reseal_own.py --ptx-dir DIR --write ASSET_ID [ASSET_ID ...]
 
-`--plan docs/cuda-seal-plan-additions-experimental.json` names another plan file (default: extra-seal-plan.json). The six
+`--plan crates/cuda-driver/seal-plans/cuda-seal-plan-additions-experimental.json` names another plan file (default: extra-seal-plan.json). The six
 experimental programs (`experimental_{kv_q4,kv_q8,kv_stream,keyless,qsa_attn,cvec}`, group `experimental`) live there; when the
 plan entry has `seal_sha256` / `seal_length` slots they are refreshed too (text-level, formatting untouched).
 
-The sm_86 companions and the generated table are rebuilt afterwards with `scripts/gpu-bringup/sm86_assets.py build` (docs/sm86-assets.md).
+The sm_86 companions and the generated table are rebuilt afterwards with `scripts/gpu-bringup/sm86_assets.py build`.
 """
 import argparse
 import json

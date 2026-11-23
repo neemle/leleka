@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline roofline model for docs/roofline.md (Python is allowed offline: it is not part of serving).
+"""Offline roofline model for (Python is allowed offline: it is not part of serving).
 
 Constants of the model files are counted (data/iq3_s/index.txt, native_experts.txt); ceilings come from the microbenchmark logs
 (tools/microbench, parsed by --logs) or the defaults below; every other input is labelled A (assumption) in the output notes.

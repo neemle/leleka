@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Owner-run (needs sudo for --install and --remove): put the Leleka runtime under systemd on the 5090 server, so that it
-# starts at boot and is restarted when it fails. Nothing here is run by an agent. Read docs/unattended.md first.
+# starts at boot and is restarted when it fails. Nothing here is run by an agent. first.
 #
 #   sudo scripts/ops/install-leleka-service.sh --install [--no-start] [--force]
 #   sudo scripts/ops/install-leleka-service.sh --remove
@@ -31,7 +31,7 @@ lab_holder_running() { pgrep -f 'kar_holder' >/dev/null 2>&1; }
 
 checks() {
   [ -f "$SRC" ] || die "missing $SRC"
-  [ -f "$STATE/leleka.json" ] && [ -f "$STATE/runtime.env" ] || die "the service state is not prepared ($STATE/leleka.json, runtime.env): run the prepare step of docs/unattended.md first"
+  [ -f "$STATE/leleka.json" ] && [ -f "$STATE/runtime.env" ] || die "the service state is not prepared ($STATE/leleka.json, runtime.env): run the prepare step of spec node unattended.md first"
   [ -x "$PREFIX/bin/leleka" ] || die "missing $PREFIX/bin/leleka"
   for b in leleka-inference leleka-daemon leleka-cli leleka-api; do
     [ -x "$PREFIX/bin/$b" ] || die "missing $PREFIX/bin/$b"

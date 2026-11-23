@@ -94,7 +94,7 @@ def main():
         with open(file, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(new_text)
     docs = subprocess.run(
-        ["git", "-C", root, "grep", "-l", "-F", old_name + ".rs", "--", "docs", "scripts", "*.md", "*.json"],
+        ["git", "-C", root, "grep", "-l", "-F", old_name + ".rs", "--", "scripts", "*.md", "*.json"],
         capture_output=True, text=True,
     ).stdout.split()
     if docs:

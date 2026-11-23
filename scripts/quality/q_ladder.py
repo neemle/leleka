@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Layer-by-layer comparison of the port's and the Original's residual stream on one token path (docs/quality-gate.md).
+"""Layer-by-layer comparison of the port's and the Original's residual stream on one token path.
 
 usage: q_ladder.py LADDER_DIR TARGET_POS [CASE_IDS_FILE]
 

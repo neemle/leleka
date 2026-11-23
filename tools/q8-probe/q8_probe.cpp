@@ -1,4 +1,4 @@
-// tools/q8-probe/q8_probe.cpp - identity and extreme-activation probe of the sealed q8_1 quantizers (docs/upstream-port-plan.md row 1.1).
+// tools/q8-probe/q8_probe.cpp - identity and extreme-activation probe of the sealed q8_1 quantizers.
 //
 // Model-free, one GPU, driver API only. It loads the sealed PTX before the change (OLD) and after it (NEW), runs the same quantizer entry of
 // both on the same activations and compares every output byte:

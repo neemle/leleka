@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # KAR file source A/B: the 5090 profile with the level-2 KAR archive as a sealed memfd (today, 55.3 GB of shmem made by a holder) against the same archive as an ordinary
-# READ-ONLY FILE served through the page cache (profile rtx5090-32g-file, engine flag --kar-archive-file; docs/kar-file-source.md). Same binary, same frozen corpus, same
+# READ-ONLY FILE served through the page cache (profile rtx5090-32g-file, engine flag --kar-archive-file). Same binary, same frozen corpus, same
 # 5-turn ~245k session as speedtrain3-ab.sh, seed OFF, upstream ranked profile, alternating arms.
 #
 # NOT A HOLDER JOB. The file arms need the RAM that the holder's memfd pins, so the holder must be stopped first (and MODEL.lock free): this script takes MODEL.lock and gpu.lock

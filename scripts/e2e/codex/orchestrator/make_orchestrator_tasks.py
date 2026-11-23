@@ -54,7 +54,7 @@ def orchestrator_task_md(control_md, control_prompt):
     head, rest = control_md.split("## Prompt", 1)
     head = head.replace("id: nestng-crm\n", "id: %s\n" % ORCH_ID).replace("title: Simple NestJS + Angular CRM", "title: Simple NestJS + Angular CRM, orchestrator with two sub-agents")
     ext = rest.split("<!-- PROMPT END -->", 1)[1]
-    note = "\nOrchestrator variant of nestng-crm (docs/experiments/orchestrator-subagents-smoke.md): same seed and acceptance, prompt built by make_orchestrator_tasks.py.\n\n"
+    note = "\nOrchestrator variant of nestng-crm (spec node experiments/orchestrator-subagents-smoke.md): same seed and acceptance, prompt built by make_orchestrator_tasks.py.\n\n"
     return head.rstrip("\n") + "\n" + note + "## Prompt\n<!-- PROMPT BEGIN -->\n" + orchestrator_prompt(control_prompt) + "\n<!-- PROMPT END -->" + ext
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KAR level-2 PLE against GGUF PLE in the Leleka serve stack, teacher forced (docs/experiments/kar-off-ab-5090.md section "Quality (a)"; the method of docs/quality-gate.md section 1 and 6).
+# KAR level-2 PLE against GGUF PLE in the Leleka serve stack, teacher forced (section "Quality (a)"; the method).
 # HOLDER JOB (the KAR arm inherits the sealed memfd; the GGUF arm does not need it: LELEKA_REPLAY_GGUF_PLE=1 binds the model without any archive).
 # Both arms run the SAME test executable (rt-kar-off = the replay smoke of this branch), the same capture (quality-245k data/cap-both: five prompts of 45k-243k tokens, each with the recorded
 # Original reply and the recorded port reply, 300 tokens) forced along the recorded text, top-16 log-probabilities of every row (LELEKA_TRACE_LOGPROBS=16), STATIC expert tier (adapt-every 0:

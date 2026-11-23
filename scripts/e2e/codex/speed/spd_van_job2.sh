@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Vanilla Strata 0.2.6 on the same recorded prompts as spd_replay_job.sh, with the verifier step profile on (STRATA_VERIFY_PROFILE=1), for the step-by-step comparison with the release
-# (docs/experiments/codex-compare-speed-gap.md). Holder-free window payload (started by spd_window.sh). Test tooling, never in serving.
+# Vanilla Strata 0.2.6 on the same recorded prompts as spd_replay_job.sh, with the verifier step profile on (STRATA_VERIFY_PROFILE=1), for the step-by-step comparison with the release.
+# Holder-free window payload (started by spd_window.sh). Test tooling, never in serving.
 #   SPD_LOSSY=0 (default) lossy defaults off (VANL); 1 = shipped defaults (VAN)   SPD_MAX (requests per cell, default 30)   SPD_CELLS   SPD_RUN (result dir)
 set -uo pipefail
 SPD=/data/leleka-e2e/spd-gap

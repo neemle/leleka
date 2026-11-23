@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Orchestrator sub-agent smoke job (docs/experiments/orchestrator-subagents-smoke.md). Test tooling, never in serving. Runs ON the 5090 server inside a holder
+# Orchestrator sub-agent smoke job. Test tooling, never in serving. Runs ON the 5090 server inside a holder
 # job (inherits the sealed KAR memfd), derived from cmp_codex_job_profile.sh (arm "ours" only): the release package, `leleka up --foreground --kar-fd`,
 # shipped configuration, the cell runner of the Codex comparison (logging proxy, temperature 0, real Codex CLI 0.163.0, task acceptance).
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prefill fixed-latency program: restart the lab holder with a SPARSE sealed memfd (docs/design/single-copy-ram-2026-11-09.md, step 1) and record what it frees.
+# Prefill fixed-latency program: restart the lab holder with a SPARSE sealed memfd and record what it frees.
 # A holder-free window started DETACHED by a queue stub that has touched jobs/STOP and closed the holder's descriptor. Test tooling, never in serving.  pf_holder_window.sh LABEL [full]
 #   1. waits until the lab holder has ended and its memfd is gone; 2. records the host memory (before); 3. starts the holder with the sparse seal (the `full` argument: the old full copy);
 #   4. waits for jobs/READY and records the host memory (after) and the holder's `ready ... allocated=` line. Records: $PL/runs/holder/LABEL.txt, notes.md.

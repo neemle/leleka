@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rounds of a captured Codex session as a teacher-forced probe set (docs/quality-gate.md, "245k equivalence", set S3). Offline; no runtime use.
+"""Rounds of a captured Codex session as a teacher-forced probe set. Offline; no runtime use.
 
   q245_s3.py CAPTURE_DIR OUT [--first N] [--count M] [--step S] [--max-reply T]
 Takes the requests N, N+S, ... (1-based index in CAPTURE_DIR/req-NNNNNN.json, M of them) of a `LELEKA_CAPTURE_DIR` capture of the port (prompt_ids and

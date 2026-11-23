@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KAR on / off A/B (docs/experiments/kar-off-ab-5090.md): shared shell functions. Test tooling, never in serving. Source it, do not run it.
+# KAR on / off A/B: shared shell functions. Test tooling, never in serving. Source it, do not run it.
 # Both arms run STANDALONE (holder-free window): the lab holder's sealed memfd is the FULL 51.5 GiB archive and leaves ~66 GiB, which cannot hold the 50 GB expert bank AND the 28.8 GB
 # PLE table in the page cache. Arm KAR = the shipped profile rtx5090-32g (own sparse memfd of 16 GB, as `leleka run` makes it); arm GGUF = rtx5090-32g-gguf-ple (no archive, PLE rows from
 # GGUF shard 1 through the page cache, LELEKA_PLE_DIRECT=0). Same binaries (engine, gateway, API), same assets, same expert profile, same flags otherwise.

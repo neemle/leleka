@@ -10,7 +10,7 @@ first token's own step). The reply text is never stored, only its hash.
   lap_replay.py --label A-30k --first-tokens 30000 --followups 3 --out RESULTS.jsonl
   E2E_BASE_URL (default http://127.0.0.1:8081), E2E_API_KEY or --key-file, E2E_MODEL (default: the first /v1/models id)
 
-Test tooling for docs/laptop-profile.md; it reuses the streaming client of scripts/e2e/long_session.py.
+Test tooling: it reuses the streaming client of scripts/e2e/long_session.py.
 """
 import argparse
 import hashlib

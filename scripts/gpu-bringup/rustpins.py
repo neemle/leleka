@@ -1,7 +1,7 @@
 """Text-level readers/patchers for the Rust pin constants that guard sealed PTX.
 
 Every patcher either performs exactly one replacement or raises PinError; none guesses.  The forms handled
-are the ones that exist in crates/cuda-driver (see docs/gpu-bringup.md, "Pin forms"):
+are the ones that exist in crates/cuda-driver:
 
   FIELD SPEC                                   DECLARATION IT PATCHES
   -------------------------------------------  ----------------------------------------------------------------

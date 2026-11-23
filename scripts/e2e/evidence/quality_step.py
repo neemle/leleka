@@ -14,7 +14,7 @@ The result is written into the `quality` block of the S0.1 record (schema.json, 
 verdict is one of: identical | within recorded tolerance | differs. If --record does not exist, a fragment {"quality": {...}} is created.
 This step is called AFTER a FASTER verdict of a 30-pair series (round 5, BA D10), never inside a screening stage.
 
-Non-lossy check (the logs are port smoke logs, docs/quality-gate.md). Each kind of evidence that BOTH logs carry is compared:
+Non-lossy check (the logs are port smoke logs). Each kind of evidence that BOTH logs carry is compared:
   q_pair      scripts/quality/q_pair.py LOG_A LOG_B by subprocess (needs forced rows): exit 0 = every common forced row bit-identical.
   r_chunk     the `PREFILL-R first=F rows=N fnv1a64=H` lines (LELEKA_TRACE_PREFILL_R, executor_original_prompt.rs): the (first, rows, hash)
               sequence per `REPLAY-ARM start label=` arm (one sequence when the log has none) must be equal.
@@ -22,7 +22,7 @@ Non-lossy check (the logs are port smoke logs, docs/quality-gate.md). Each kind 
 At least one kind must be present in both logs, else exit 2. All present kinds equal -> identical.
 Tolerance x (needs --basis): the only measured quantity is q_pair's d_top1 over the differing rows. Verdict `within recorded tolerance`
 needs q_pair present, 0 argmax flips and max d_top1 <= x. An r_chunk difference alone is then accepted (a chunk-size change alters the
-rounding order, docs/prefill-throughput.md; its effect is what d_top1 measures); a greedy-id difference never is (the output changed).
+rounding order; its effect is what d_top1 measures); a greedy-id difference never is (the output changed).
 Hashes and ids have no measure, so without q_pair a difference is `differs` whatever x is.
 
 --lossy: the candidate log is the replay log of scripts/quality/q_tail_gate.py (arms = passes; --ref N is the reference pass, default 0),

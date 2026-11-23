@@ -1,6 +1,6 @@
 # Roofline microbenchmarks
 
-Model-free programs that measure the hardware ceilings used by `docs/roofline.md` and `docs/schedule-design.md`.
+Model-free programs that measure the hardware ceilings used by `spec node roofline.md` and `spec node schedule-design.md`.
 They load no model and run no engine code. Build in WSL only (never on the server); run on the 5090 only through the holder queue.
 
 | program | measures |

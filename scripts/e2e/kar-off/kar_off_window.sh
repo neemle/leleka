@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Holder-free window for the KAR on / off payloads (docs/experiments/kar-off-ab-5090.md), started DETACHED by a queue stub that has touched jobs/STOP and closed the holder's descriptor
+# Holder-free window for the KAR on / off payloads, started DETACHED by a queue stub that has touched jobs/STOP and closed the holder's descriptor
 # (the mechanism of cmp_window.sh):   kar_off_window.sh LABEL PAYLOAD.sh
 # 1. waits until the lab holder has ended and its memfd is gone; 2. runs the payload; 3. ALWAYS restarts the lab holder afterwards, so the queue goes on.
 set -u

@@ -141,12 +141,12 @@ class NonLossy(Base):
     def test_within_tolerance_carries_tolerance_and_basis(self):
         a = self.write("a.log", port_log(rchunks=[(0, 2048, "00000000000000aa")]))
         b = self.write("b.log", port_log(shift=0.01, rchunks=[(0, 2048, "00000000000000bb")]))
-        code, out, err = self.run_step(a, b, "--tolerance", "0.05", "--basis", "chunk 2048 vs 4096 changes rounding order (docs/prefill-throughput.md)")
+        code, out, err = self.run_step(a, b, "--tolerance", "0.05", "--basis", "chunk 2048 vs 4096 changes rounding order (spec node prefill-throughput.md)")
         self.assertEqual(code, 0, out + err)
         q = self.quality()
         self.assertEqual(q["verdict"], "within recorded tolerance")
         self.assertEqual(q["tolerance"], 0.05)
-        self.assertEqual(q["basis"], "chunk 2048 vs 4096 changes rounding order (docs/prefill-throughput.md)")
+        self.assertEqual(q["basis"], "chunk 2048 vs 4096 changes rounding order (spec node prefill-throughput.md)")
         self.assertEqual(self.validate()[0], 0)
 
     def test_difference_beyond_tolerance_differs(self):

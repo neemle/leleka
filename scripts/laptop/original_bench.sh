@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the unmodified Original (`strata generate --serve`) on the laptop-profile prompts and record its timings,
-# outputs and memory (docs/laptop-profile.md).
+# outputs and memory.
 #   original_bench.sh LABEL [extra engine args...]
 # Environment: STRATA (engine binary), MODEL_DIR (the two GGUF shards), PACK (data/iq3_s), MTP (data/mtp-rt),
 # PROFILE (expert-profile.bin), PROMPTS (one comma-separated token-ID line per prompt), OUT (results dir),

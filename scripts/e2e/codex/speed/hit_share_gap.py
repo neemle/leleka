@@ -1,4 +1,4 @@
-"""VRAM hit share of the routed experts, ours against vanilla (docs/experiments/vram-hit-share-gap.md).
+"""VRAM hit share of the routed experts, ours against vanilla.
 
 Read-only, stdlib only, no GPU; run on the server with `nice python3 -I - SUBCOMMAND ... < hit_share_gap.py`.
   arms                         hit share per experiment and arm: token-weighted, unweighted, time-weighted, tok/round

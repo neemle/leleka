@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the spliced PTX of every q8_1-quantizer asset from the modified .cu (docs/upstream-port-plan.md row 1.1).
+# Build the spliced PTX of every q8_1-quantizer asset from the modified .cu.
 # Linux, CUDA 13.2.2 at ~/cuda-toolkits/13.2.2, run from the repository root: `bash scripts/q8/rebuild_quantizer_ptx.sh`.
 # Output in $W/out (default /tmp/q8new/out); nothing is installed.
 set -e

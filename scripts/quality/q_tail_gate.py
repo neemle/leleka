@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agreement gate of the request-end prefix checkpoints (docs/prefix-cache.md, "Request-end checkpoints").
+"""Agreement gate of the request-end prefix checkpoints.
 
 Input: the full log of the replay smoke run with LELEKA_REPLAY_FORCE=1, LELEKA_TRACE_LOGPROBS=16, LELEKA_BRINGUP_TRACE=1 and
 LELEKA_REPLAY_ARMS=G=off,P=prompt,R=reply (arm index = "pass" of the corpus markers), and the capture directory the replay read.
@@ -7,7 +7,7 @@ Every request of every arm decodes along the same recorded path; arm G (grid nod
 For each other arm the per-position deviation of the top-16 log-probabilities is summarised.
 
 Two yardsticks:
-* the Original's own envelope (docs/quality-gate.md section 1), measured on ~100-token prompts: d_top1 p99 <= 0.22, max <= 0.43, flips <= 2.8 %;
+* the Original's own envelope, measured on ~100-token prompts: d_top1 p99 <= 0.22, max <= 0.43, flips <= 2.8 %;
 * with `--control LOG`, the same measurement for a change that is NOT a checkpoint: the grid-only path with another chunk cut (a second
   replay run with LELEKA_REPLAY_CAPACITY changed, one arm G). A tail arm that deviates no more than that is within the rounding noise of
   any chunk-cut change (the prompt cells it resumes from were computed with other chunk boundaries), whatever the context length.

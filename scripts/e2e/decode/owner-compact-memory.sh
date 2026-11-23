@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OWNER-RUN, NOT RUN BY THE AGENT. Needs root. Hypothesis test for docs/experiments/baseline-pair-5090.md section 5: a vanilla run that follows an ours run gets fewer transparent
+# OWNER-RUN, NOT RUN BY THE AGENT. Needs root. Hypothesis test: a vanilla run that follows an ours run gets fewer transparent
 # huge pages (free memory in blocks of 2 MiB or more is 40-46 GiB instead of 49 GiB), so compact memory before every vanilla launch and see whether the "after ours" penalty disappears.
 # It changes no setting: it only asks the kernel to compact free memory once (writes 1 to /proc/sys/vm/compact_memory) and prints the free 2 MiB-or-larger blocks before and after.
 #

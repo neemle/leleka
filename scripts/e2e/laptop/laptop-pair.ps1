@@ -1,5 +1,5 @@
 # laptop-pair.ps1 - paired, interleaved ours-vs-vanilla series on the RTX 3080 laptop (native Windows), guarded.
-# Plan, preconditions and owner actions: docs/experiments/laptop-pair-3080.md. Windows PowerShell 5.1, stdlib only.
+# Plan, preconditions and owner actions:. Windows PowerShell 5.1, stdlib only.
 #
 # Every GPU arm runs as   guard.ps1 (lock, STOP file, crash check, Job Object containment, post-abort check, cool-down)
 #                           -> watchdog.ps1 (idle preflight, 1 Hz nvidia-smi: P5 + power cap / thermal slowdown, enforced limit < 100 W,
@@ -162,7 +162,7 @@ function Invoke-Install {
     $toolFiles = @(
         @{ From = 'scripts\e2e\laptop\laptop-pair.ps1' }, @{ From = 'scripts\e2e\laptop\laptop-pair-client.py' }, @{ From = 'scripts\e2e\laptop\laptop-pair-analyze.py' },
         @{ From = 'scripts\laptop\win\guard.ps1' }, @{ From = 'scripts\laptop\win\watchdog.ps1' }, @{ From = 'scripts\laptop\win\state.ps1' },
-        @{ From = 'docs\experiments\laptop-pair-3080.thresholds.json' })
+        @{ From = 'scripts\e2e\laptop\laptop-pair-3080.thresholds.json' })
     foreach ($t in $toolFiles) { Copy-Item -LiteralPath (Join-Path $src $t.From) -Destination $Tools }
     foreach ($n in 'leleka.exe', 'leleka-api.exe', 'leleka-inference.exe', 'leleka-daemon.exe', 'leleka-cli.exe') { Copy-Item -LiteralPath (Join-Path $OursBinSrc $n) -Destination $OursBin }
     $rustc = (& rustc --version) -join ' '

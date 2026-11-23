@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Assemble the Leleka release tarball (offline build tooling; production serving has no Python dependency).
 
-Inputs: a release build of the seven binaries (`cargo build --release --locked ...`, see docs/deploy.md), the
+Inputs: a release build of the seven binaries (`cargo build --release --locked ...`), the
 repository tree (for templates, sealed PTX and docs) and a provenance record. Output, in --out:
 
     leleka-VERSION-COMMIT12-linux-x86_64.tar.xz       bin/ share/ MANIFEST.json PROVENANCE.json SHA256SUMS install.sh
     leleka-VERSION-COMMIT12-linux-x86_64.tar.xz.sha256
 
 The provenance record names the git commit, whether the tree was clean, and the local changes to the imported
-Strata source relative to the upstream commit in docs/upstream.md. Builds happen in WSL/Linux from an exported tree
+Strata source relative to the upstream commit in engine/upstream.md. Builds happen in WSL/Linux from an exported tree
 (no .git there), so the record is produced where git exists:
 
     python3 scripts/package-release.py provenance --repo . --out provenance.json
@@ -36,7 +36,7 @@ TEMPLATES = [
     'deploy/rust-runtime/leleka-inference.service',
     'deploy/rust-runtime/runtime.env.example',
 ]
-UPSTREAM_DOC = 'docs/upstream.md'
+UPSTREAM_DOC = 'engine/upstream.md'
 SUBTREE = 'engine/strata'
 
 
@@ -168,7 +168,7 @@ def package(args):
     for binary in RUNTIME_BINARIES:
         path = target / binary
         if not path.is_file():
-            raise RuntimeError(f'{path} is missing; build it first (docs/deploy.md, "Build a release")')
+            raise RuntimeError(f'{path} is missing; build it first (spec node deploy.md, "Build a release")')
         data = path.read_bytes()
         members[f'bin/{binary}'] = (data, True)
         binaries[binary] = hashlib.sha256(data).hexdigest()
@@ -176,7 +176,7 @@ def package(args):
         members[f'share/leleka/templates/{Path(template).name}'] = ((repo / template).read_bytes(), False)
     for profile in sorted((repo / 'deploy/rust-runtime/profiles').glob('*.json')):
         members[f'share/leleka/profiles/{profile.name}'] = (profile.read_bytes(), False)
-    for doc in ['docs/deploy.md', 'docs/upstream.md', 'docs/rust-runtime-run.md', 'docs/laptop-profile.md', 'docs/sm86-assets.md']:
+    for doc in ['engine/upstream.md']:
         if (repo / doc).is_file():
             members[f'share/leleka/docs/{Path(doc).name}'] = ((repo / doc).read_bytes(), False)
     members['install.sh'] = ((repo / 'deploy/rust-runtime/install.sh').read_bytes(), True)

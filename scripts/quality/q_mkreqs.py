@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Request file for one Original `--serve` process of the quality gate (docs/quality-gate.md).
+"""Request file for one Original `--serve` process of the quality gate.
 
 usage: q_mkreqs.py CASES_DIR OUT --read SPEC[,SPEC...] [--free N] [--free-keys SET[/SET...]]
 

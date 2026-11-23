@@ -1,0 +1,12 @@
+{
+  "note": "Regeneration recipe of the four QSA PTX files that carry the RoPE scaling arguments (flags, include set, sources). It replaces the nvcc block that used to be parsed out of the rope and memory plan document; scripts/gpu-bringup/bringup_lib.py rope_assets() reads it. The include set is bringup_lib.STANDARD_INCLUDES (the test pins the equality).",
+  "flags": ["--ptx", "-std=c++17", "-O3", "-arch=sm_120", "--fmad=true", "--ftz=false"],
+  "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+  ],
+  "sources": ["qsa_prompt_indexer", "qsa_prompt_postops", "qsa_decode_postops", "qsa_prompt_resolver"]
+}

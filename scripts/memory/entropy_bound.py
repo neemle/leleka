@@ -1,4 +1,4 @@
-# Synthetic entropy bound of int8 absmax-quantized K/V-like vectors and of fp32 state, for docs/design/memory-single-copy-and-elastic-state.md section C.5.
+# Synthetic entropy bound of int8 absmax-quantized K/V-like vectors and of fp32 state.
 # Offline experiment (Python is allowed offline): NOT a measurement of the model; real parked blocks are measured by task T8. Pure standard library.
 import random, math, zlib, struct, collections
 random.seed(1)

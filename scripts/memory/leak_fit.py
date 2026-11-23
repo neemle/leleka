@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline fit of the TSV written by the `leak` scenario of the memory smoke (docs/memory-safety.md, section 5.6).
+"""Offline fit of the TSV written by the `leak` scenario of the memory smoke.
 
   leak_fit.py RUN.tsv [--warmup-pct 25] [--tmax SECONDS] [--label NAME]
   leak_fit.py --compare control.tsv:NAME arm.tsv:NAME ... [--tmax 2700] [--warmup-pct 25]

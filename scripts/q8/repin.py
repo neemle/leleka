@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Move every Rust pin and doc digest of a re-sealed PTX from its old body to its new one (docs/upstream-port-plan.md row 1.1).
+"""Move every Rust pin and doc digest of a re-sealed PTX from its old body to its new one.
 
   repin.py OLD_DIR NEW_DIR NAME [NAME ...]        OLD_DIR/NAME.ptx = the sealed file before, NEW_DIR/NAME.ptx = after
 
@@ -27,7 +27,7 @@ def arr(digest, sep=', '):
 
 def main(old_dir, new_dir, names):
     rs = {f: open(f, encoding='utf-8', newline='').read() for f in glob.glob('crates/**/*.rs', recursive=True)}
-    docs = {f: open(f, encoding='utf-8', newline='').read() for f in ['docs/cuda-seal-plan-additions-window.json']}
+    docs = {f: open(f, encoding='utf-8', newline='').read() for f in ['crates/cuda-driver/seal-plans/cuda-seal-plan-additions-window.json']}
     changed = set()
     for name in names:
         ob, nb = body(f'{old_dir}/{name}.ptx'), body(f'{new_dir}/{name}.ptx')

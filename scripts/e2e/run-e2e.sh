@@ -80,7 +80,7 @@ chmod 600 "$KEYFILE"
 export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=${LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS:-2048}
 export LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=${LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER:-yes}
 export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=${LELEKA_ORIGINAL_SERVE_PCIE_FRAC:-0.45}
-# MTP draft attention = upstream pre75 chunk + merge v2 (bitwise identical to the Original, docs/experiments/draft-round-5090.md): on in the rtx5090-32g profile's
+# MTP draft attention = upstream pre75 chunk + merge v2 (bitwise identical to the Original): on in the rtx5090-32g profile's
 # engine_env, so on in the harness too (set LELEKA_SM120_ATTN_DAILY_MTP=0 for the old kernels; only the value 1 enables it).
 export LELEKA_SM120_ATTN_DAILY_MTP=${LELEKA_SM120_ATTN_DAILY_MTP:-1}
 # The ranked upstream profile (data/expert-profile.bin, the file crates/deploy pins as EXPERT_PROFILE_SHA256 and vanilla Strata runs) is the default.
@@ -157,7 +157,7 @@ ls "$TOK" "$TOK/tokenizer" 2>&1 | head -5
 log "starting leleka-inference (sm: $(sha256sum "$BIN/leleka-inference" | cut -c1-16))"
 # The sealed KAR descriptor is inherited by the engine only: close it for the other processes started below.
 # Optional on-demand kernel tracing of the live engine (tools/cupti-trace of claude/ledger): the library is injected at process
-# start, idle until a trigger file appears (docs/e2e-run.md, "CUPTI hook"). Not set -> nothing changes.
+# start, idle until a trigger file appears. Not set -> nothing changes.
 if [ -n "${LELEKA_CUPTI_LIB:-}" ]; then
   [ -r "$LELEKA_CUPTI_LIB" ] || { echo "LELEKA_CUPTI_LIB not readable"; exit 3; }
   export CUDA_INJECTION64_PATH=$LELEKA_CUPTI_LIB LELEKA_CUPTI_TRIGGER=${LELEKA_CUPTI_TRIGGER:-$OUT/cupti.trigger}

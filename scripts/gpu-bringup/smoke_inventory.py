@@ -5,11 +5,11 @@ Scans crates/**/*.rs for `#[ignore]` attributes (real attributes only, not doc c
 LELEKA_* variables each test reads, classifies it and assigns it to a group of scripts/gpu-bringup/smoke-groups.json.
 
   smoke_inventory.py --emit table        # human table
-  smoke_inventory.py --emit markdown     # the table embedded in docs/gpu-bringup.md
+  smoke_inventory.py --emit markdown     # the table as markdown
   smoke_inventory.py --emit plan         # TSV consumed by run_gpu_smokes.sh
   smoke_inventory.py --emit groups       # TSV: group, deps, kind, description
   smoke_inventory.py --emit json
-  smoke_inventory.py --update-doc docs/gpu-bringup.md   # rewrite the table between the markers
+  smoke_inventory.py --update-doc FILE   # rewrite the table between the markers of FILE
 
 Classes: device (needs only the GPU and a flag), assets (reads model/pack/oracle paths: never run without
 --allow-model-runs), mock (isolated CPU harness, not a GPU test).
