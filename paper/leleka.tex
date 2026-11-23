@@ -479,10 +479,10 @@ on interactive performance.
 \begin{description}
 \item[Source history.] The source revisions and weight digests are
   listed in Table~\ref{tab:revisions}. The local Strata import and patch
-  set are documented in \path{docs/upstream.md}.
+  set are documented in \path{engine/upstream.md}.
 \item[Weights.] The model-pair SHA-256 is the identity recorded by the
   KAR/GGUF PLE comparison. The records and aggregate results are listed in
-  \path{docs/build-validation.md}, \path{docs/kar-sparse-memfd.md}
+  \path{spec node build-validation.md}, \path{spec node kar-sparse-memfd.md}
   and the release checklist (\texttt{Q12}, \texttt{A6}).
 \item[Sparse/full comparison.] The three-arm harness
   \path{scripts/e2e/decode/single-copy-ab.sh} compares the pre-change
@@ -492,7 +492,7 @@ on interactive performance.
   disabled placement seeding and the same resident GGUF expert bank.
 \item[KAR/GGUF A/B.] Same rebuilt release package in both arms, based
   on \texttt{17e372944279} with opt-in native PLE changes and
-  results in \path{docs/experiments/kar-off-ab-5090.md}
+  results in \path{spec node experiments/kar-off-ab-5090.md}
   (evidence commits \texttt{740d84113}, \texttt{5cc2257ea}).
   Ubuntu 26.04, Linux 7.0.0-38, CUDA toolkit 13.2.2,
   cuBLAS 12.9.1.4, NVIDIA driver 595.99.02 and Codex CLI 0.163.0.
@@ -502,11 +502,11 @@ on interactive performance.
   GGUF PLE is prewarmed in the page cache and KAR PLE uses a sparse
   sealed memory file. The paired numerical check uses a static expert
   tier. Aggregate tables and analysis are under
-  \path{docs/e2e-data/kar-off-ab/}.
+  \path{spec node e2e-data/kar-off-ab/}.
 \item[Session-cache controlled tests.] Generator introduced in
   \texttt{d53db650f}, policy introduced in \texttt{8ad4dd5d7}.
   Jobs 923 and 927 are the legacy and grid-cache four-session runs.
-  \path{docs/prefix-cache.md} sections 2 and 3 report the four-session
+  \path{spec node prefix-cache.md} sections 2 and 3 report the four-session
   and alternating long-context results. The harness uses greedy decoding,
   16--24 tokens for the reported equality checks, MTP, static expert
   placement with seeding disabled, INT8 K/V and a 20,480-token

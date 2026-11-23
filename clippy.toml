@@ -1,4 +1,4 @@
-# Thresholds of the Clippy limits ratchet (STRA-367, lawbook 301, docs/architecture/limits-gate.md).
+# Thresholds of the Clippy limits ratchet (STRA-367, lawbook 301).
 # too_many_lines and cognitive_complexity are allow-by-default lints: these two numbers change nothing for the default
 # `cargo clippy ... -D warnings` gates, and no source enables the lints. scripts/check-clippy-limits.sh turns them on as
 # warnings and ratchets the count per crate.

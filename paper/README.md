@@ -27,9 +27,9 @@
 
 ```powershell
 New-Item -ItemType Directory -Force dist/leleka-arxiv | Out-Null
-pdflatex -interaction=nonstopmode -halt-on-error -output-directory=dist/leleka-arxiv docs/paper/leleka.tex
-pdflatex -interaction=nonstopmode -halt-on-error -output-directory=dist/leleka-arxiv docs/paper/leleka.tex
-tar.exe -czf dist/leleka-arxiv/leleka-source.tar.gz -C docs/paper leleka.tex
+pdflatex -interaction=nonstopmode -halt-on-error -output-directory=dist/leleka-arxiv spec node paper/leleka.tex
+pdflatex -interaction=nonstopmode -halt-on-error -output-directory=dist/leleka-arxiv spec node paper/leleka.tex
+tar.exe -czf dist/leleka-arxiv/leleka-source.tar.gz -C spec node paper leleka.tex
 ```
 
 Робоча основна категорія `cs.DC`. Ім’я **Pavlo Ratushnyi** взято з історії Git. Перед поданням узгодьте список авторів, афіліації й контакт, а також посилання на матеріали, які можна відкрити читачам. Пакет вихідного коду містить лише `leleka.tex`. [Вимоги arXiv до TeX](https://info.arxiv.org/help/submit_tex.html), [інструкції з подання](https://info.arxiv.org/help/submit/index.html).

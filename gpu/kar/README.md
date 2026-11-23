@@ -172,7 +172,7 @@ private trace contains one batch per line with up to 128 space-separated,
 part-local decimal row IDs. The cache refuses to run if its allocation would
 leave less than 512 MiB or one sixteenth of total VRAM free, whichever is
 greater. Keep traces and models outside Git. See
-`docs/experiments/2026-10-03-bounded-ple-cache-smoke.md` for the first real
+`spec node experiments/2026-10-03-bounded-ple-cache-smoke.md` for the first real
 archive checks.
 
 ## Selective row transfer prototype

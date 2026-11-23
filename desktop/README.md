@@ -78,7 +78,7 @@ No inference code changed; no speed or model-quality claim is made.
 - STRA-50–53: remote SSH preflight, provisioning, tunnel and UI lifecycle.
 - STRA-47: signed platform distributions and native release gates.
 
-See [product architecture](../docs/cross-platform-application.md) for boundaries.
+See product architecture (spec node `cross-platform-application.md`) for boundaries.
 
 The Rust CLI now also has an experimental [pool gateway](../desktop-core/POOL.md)
 and [SSH preflight](../desktop-core/REMOTE.md). They are separate CLI capabilities;
