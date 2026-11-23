@@ -1,7 +1,7 @@
 //! Host half of Original `MtpDrafter::load` (core/mtp.cpp:143-205) and the file
 //! reads of `bind` (:380-415): the `tools/mtp_rt.py` runtime directory.
 //!
-//! Directory layout (engine/strata/tools/mtp_rt.py): `dense.txt` one line per
+//! Directory layout (Strata 41cf05a0, tools/mtp_rt.py): `dense.txt` one line per
 //! tensor `name kind rows cols offset bytes` (kind q8_0|bf16|f32), `dense.bin`
 //! every indexed tensor 256-aligned, `experts.bin` 512 routed expert blobs,
 //! optional `draft_vocab.bin` int32 token ids.

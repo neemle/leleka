@@ -1,6 +1,6 @@
 //! RoPE scaling (none / linear / YaRN) and the host-side cos/sin table builder.
 //!
-//! Literal port of the Original (pinned Strata under `engine/strata/`):
+//! Literal port of the Original (pinned Strata, upstream commit 41cf05a0):
 //! - `include/strata/kernels/rope_scaling.hpp` (`RopeScaling`, `rope_yarn_ramp`, `rope_scaled_angle`,
 //!   `rope_scaling_invalid`, `RopeKernelArgs`),
 //! - `src/kernels/cuda/rope.cu` (`build_rope_table`, both overloads),

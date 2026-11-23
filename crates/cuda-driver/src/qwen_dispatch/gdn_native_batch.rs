@@ -5,7 +5,7 @@
 //! BF16 alpha / beta GEMMs -> `gdn_gates` -> `gdn_conv` (+history) -> `gdn_l2`
 //! -> `gdn_rec_cols_pipe` -> `gdn_out_norm` (f32 `y` and half `y16`) -> native
 //! Out GEMM from `y16`. The kernels are the verbatim text of
-//! `engine/strata/src/prefill/kernels.cu` (see `offline_gdn_prefill_kernel.cu`);
+//! `Strata 41cf05a0, src/prefill/kernels.cu` (see `offline_gdn_prefill_kernel.cu`);
 //! the dequantizers are those of `dequant_bf16.cu`; the GEMMs are cuBLAS calls
 //! made by a closed adapter behind [`GdnGemm`]. This is NOT the pinned decode
 //! T1 arithmetic of `offline_gdn_kernel.cu`, which stays untouched for decode

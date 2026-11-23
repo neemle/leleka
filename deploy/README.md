@@ -606,6 +606,9 @@ libraries. HIP and non-Linux/GNU configurations reject this option.
 
 On a Linux builder with the toolkit and CMake already installed:
 
+> **Retired (STRA-406).** `scripts/build-static-cuda.sh` built the engine from the vendored Strata tree, which was removed from the repository
+> (`third_party/strata/UPSTREAM.md`). Build the engine from an upstream checkout at the pin and pass the binary to `scripts/build-linux-package.py`.
+
 ```sh
 export CUDACXX=/absolute/path/to/cuda/bin/nvcc
 export CUDAToolkit_ROOT=/absolute/path/to/cuda
@@ -762,12 +765,10 @@ fail without publishing a pack. `conversions.json` records the changes
 and source tensor hashes; `source.json` records the verified shard identities;
 the receipt lists the optional files that are present.
 
-`scripts/smoke-native-pack.py` compares dense bytes, index rows and the complete
-v3/v4 expert table against the unmodified pinned `tools/iq_pack.py` oracle on
-small single/split GGUF fixtures, including per-role shard offsets. Numerical
-and byte tolerance is zero. `scripts/offline/diff_native_pack.py` extends this to
-thousands of generated cases plus the full CLI with `--compat-bf16`, `--base` and
-`--experts-bin` (see `spec node offline-port.md`). Python/numpy are test-only dependencies. This does
+The pack bytes (dense bytes, index rows and the complete v3/v4 expert table) were compared against the unmodified pinned `tools/iq_pack.py` oracle
+on small single/split GGUF fixtures, including per-role shard offsets, with zero numerical and byte tolerance (`scripts/smoke-native-pack.py` and
+`scripts/offline/diff_native_pack.py`, retired with the vendored Strata tree in STRA-406; the Rust tests and the checked-in goldens remain; see
+`spec node offline-port.md`). Python/numpy are test-only dependencies. This does
 not establish full-model GPU readiness: real-model pack parity and clean-node
 GPU startup still require their separate gates. Automatic fetch/prepare/start
 orchestration remains a subsequent integration step.
@@ -895,7 +896,7 @@ readiness**. It neither converts a raw MTP GGUF nor quantizes new weights. The
 existing offline `mtp_rt.py` conversion remains separate; its dense Q8 conversion
 must not be described as lossless. MTP activation stays explicit and real-model
 qualification is still required. CPU verification:
-`python3 scripts/smoke-mtp-pack.py /path/to/leleka-api` (synthetic sparse layout).
+`scripts/smoke-mtp-pack.py` (synthetic sparse layout; retired with the vendored Strata tree in STRA-406, the Rust tests of `mtp_pack` remain).
 
 
 `scripts/smoke-native-bootstrap.py` verifies real HTTP acquisition, exact pack
@@ -988,6 +989,8 @@ separate qualification step.
 
 On a Linux x86_64 build host with the CUDA toolkit, GNU toolchain, `musl-gcc`,
 Python 3.11+, `readelf`, and the pinned Rust toolchain/target installed:
+
+> `scripts/build-static-cuda.sh` is retired (STRA-406, see above): produce the engine binary and `BUILD-FEATURES.json` from an upstream build.
 
 ```sh
 scripts/build-static-cuda.sh

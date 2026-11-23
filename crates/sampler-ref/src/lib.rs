@@ -1,4 +1,4 @@
-//! CPU reference of the Original Strata sampler (`engine/strata`), in safe Rust.
+//! CPU reference of the Original Strata sampler (Strata 41cf05a0), in safe Rust.
 //!
 //! This crate is a *literal transcription* of the Original host/device sampler
 //! logic, not a re-design:

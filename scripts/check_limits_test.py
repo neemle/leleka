@@ -19,7 +19,7 @@ from limits import allow, baseline, census, cli, clippy_ratchet, diffs, files, g
 from limits import model, policy, pyscan, rscan  # noqa: E402
 
 POLICY = policy.Policy({"fn_lines": 30, "complexity": 10, "nesting": 4, "width": 120, "params": 5}, 4,
-                       ("engine/strata/",),
+                       ("third_party/strata/",),
                        ("scripts/limits/",), ("claude/hexagonal-integ", "main"))
 LIMITS = POLICY.limits
 
@@ -298,7 +298,7 @@ class TempRepo(unittest.TestCase):
         self.root = pathlib.Path(self.tmp.name)
         git(self.root, "init", "-q", "-b", "main")
         (self.root / "limits.json").write_text(json.dumps({
-            "limits": LIMITS, "tab_width": 4, "exclude": ["engine/strata/"], "python_include": [],
+            "limits": LIMITS, "tab_width": 4, "exclude": ["third_party/strata/"], "python_include": [],
             "base_candidates": ["claude/hexagonal-integ", "main"]}), encoding="utf-8")
         self.write("old.rs", LONG)
         git(self.root, "add", "-A")
@@ -344,7 +344,7 @@ class GateOnARepository(TempRepo):
         self.assertEqual(self.run_gate(), 1)
 
     def test_excluded_paths_are_ignored(self):
-        self.write("engine/strata/x.rs", LONG)
+        self.write("third_party/strata/x.rs", LONG)
         self.assertEqual(self.run_gate(), 0)
 
     def test_base_resolution(self):
@@ -393,7 +393,7 @@ class BaselineRatchet(unittest.TestCase):
 class Policy(unittest.TestCase):
     def test_scope_of_files(self):
         self.assertEqual(policy.language(POLICY, "crates/x/src/a.rs"), "rust")
-        self.assertIsNone(policy.language(POLICY, "engine/strata/src/a.rs"))
+        self.assertIsNone(policy.language(POLICY, "third_party/strata/src/a.rs"))
         self.assertIsNone(policy.language(POLICY, "crates/x/target/debug/build.rs"))
         self.assertEqual(policy.language(POLICY, "scripts/limits/cli.py"), "python")
         self.assertIsNone(policy.language(POLICY, "scripts/other.py"))

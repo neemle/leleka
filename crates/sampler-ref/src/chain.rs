@@ -4,7 +4,7 @@
 //! penalties -> top_k -> top_p -> min_p -> temperature -> inverse-CDF pick
 //! ```
 //!
-//! Source of truth: `engine/strata/src/kernels/cuda/sampler.cu`
+//! Source of truth: `Strata 41cf05a0, src/kernels/cuda/sampler.cu`
 //! (`sampler_greedy_kernel`, `sampler_kernel`, `sampler_one_block_kernel`,
 //! `sampled_tail_warp`) and the host mirrors `mirror_select` / `mirror_pick`
 //! in `sampler_parity.cpp`. The three sampled kernels of the Original (old,

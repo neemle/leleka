@@ -1,7 +1,7 @@
 //! Closed batched MoE router + shared-expert program of the Strata PREFILL path
 //! (STRA-169, option B), whole micro-window of `T` rows per drain.
 //!
-//! Original program (engine/strata/src/prefill/prefill.cpp, MoE half):
+//! Original program (Strata 41cf05a0, src/prefill/prefill.cpp, MoE half):
 //!   BF16 router GEMM over the whole window (`bf16_proj(wr, mixed_bf, logits)`, + lo pass when enabled)
 //!   -> `route()` = `route_kernel<16>` (warp per token, plain `expf`) -> ids/weights
 //!   -> shared expert: native gate / up (dequantized GGUF blocks -> FP16 GEMM from `mixed_h`),

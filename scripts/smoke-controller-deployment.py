@@ -27,7 +27,7 @@ def module(name, file):
 
 
 m = module('switcher', 'strata-model-switch.py')
-fixture = module('pack_fixture', 'smoke-native-pack.py')
+fixture = module('pack_fixture', 'native-pack-fixture.py')
 helper = module('cancel_fixture', 'smoke-worker-cancel.py')
 NATIVE = {'backend':'native'}
 BAD = {'backend':'agent','profile':'failed-cpu-fixture'}

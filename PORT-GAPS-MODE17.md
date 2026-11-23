@@ -2,7 +2,7 @@
 
 Read-only snapshot, 2026-10-12. Audit artifact only; no builds, tests, GPU,
 Strata, model or daemon execution. Paths below are relative to this source-port
-tree or to the imported `engine/strata/`. Root integration remains mutable.
+tree or to the Strata tree that was imported (removed, see `third_party/strata/UPSTREAM.md`). Root integration remains mutable.
 This is a bounded core-path ledger, not a whole-project completion certificate.
 
 ## Actionable remaining boundaries

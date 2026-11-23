@@ -1,7 +1,7 @@
 //! The Original's counter-based uniform generator.
 //!
 //! Transcribed from `philox4x32_round` / `philox_uniform` in
-//! `engine/strata/src/kernels/cuda/sampler.cu` (host twin: `host_philox_uniform`
+//! `Strata 41cf05a0, src/kernels/cuda/sampler.cu` (host twin: `host_philox_uniform`
 //! in `sampler_parity.cpp`). NOTE: this is "Philox-shaped", not the textbook
 //! Philox4x32-10: the multipliers are the golden-ratio constants
 //! `0x9E3779B9` / `0xBB67AE85` and the round key is the bare round index

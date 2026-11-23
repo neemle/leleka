@@ -1,5 +1,5 @@
 //! `mtp_fetch` against a local HTTP mirror of a fake checkpoint: the behavioural spec is
-//! `engine/strata/tools/test_mtp_fetch.py` (#327), ported case for case. Nothing leaves the machine.
+//! `Strata 41cf05a0, tools/test_mtp_fetch.py` (#327), ported case for case. Nothing leaves the machine.
 use std::{
     collections::BTreeMap,
     fs,

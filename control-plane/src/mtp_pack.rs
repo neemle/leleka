@@ -8,10 +8,10 @@ use std::{
 };
 
 const INDEX_LIMIT: u64 = 64 * 1024;
-// engine/strata/include/strata/kernels/cpu/expert.hpp: NE * BLOB.
+// Strata 41cf05a0, include/strata/kernels/cpu/expert.hpp: NE * BLOB.
 const EXPERT_BYTES: u64 = 512 * 1_382_400;
 // Shapes from pinned upstream mtp-manifest.json, normalized by tools/mtp_rt.py.
-// Consumer: engine/strata/src/core/mtp.cpp (N=2560, HC=4, NH=24, HD=256).
+// Consumer: Strata 41cf05a0, src/core/mtp.cpp (N=2560, HC=4, NH=24, HD=256).
 const REQUIRED: &[(&str, &str, u64, u64)] = &[
     ("fc_embedding.weight", "q8_0", 2560, 2560),
     ("fc_hidden.weight", "q8_0", 2560, 2560),

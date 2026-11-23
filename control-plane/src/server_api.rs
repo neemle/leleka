@@ -1,4 +1,4 @@
-//! The operational HTTP surface of the Original's Python server (`engine/strata/serve/server.py`)
+//! The operational HTTP surface of the Original's Python server (`Strata 41cf05a0, serve/server.py`)
 //! that is not an inference API: `GET /props`, `GET /slots`, `GET /v1/status`, `GET /api/health`,
 //! `GET|POST /settings`, `POST /load`, `POST /unload`, `POST /v1/load`, `POST /v1/unload`, CORS and
 //! the own-page guard. Behaviour is checked against the real Python handlers in
