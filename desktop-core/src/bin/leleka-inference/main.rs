@@ -33,7 +33,7 @@ use leleka_engine_host::evaluation_measurement;
 use leleka_engine_host::runtime_rpc::RuntimeServer;
 use leleka_runtime::backend::{
     InheritedKarArchive, NativeBackendConfig, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, Qwen35Cuda,
-    Qwen35CudaStart, RankedExpertProfileSource, original_serve_choice, set_archive_attested, set_verify_stamps,
+    Qwen35CudaStart, RankedExpertProfileSource, VerifyPolicy, VerifyStamps, original_serve_choice,
     spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr,
     spawn_backend_experimental_optimized_windowed256, spawn_backend_experimental_optimized_windowed256_adaptive_slots,
     spawn_backend_experimental_optimized_windowed256_queued_owners,
@@ -81,13 +81,13 @@ type Failure = Box<dyn std::error::Error>;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Failure> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let (verify_only, sparse_extents) = take_verification_flags(&mut args)?;
+    let flags = take_verification_flags(&mut args)?;
     if args.as_slice() == ["--help"] {
         println!("{HELP}");
         return Ok(());
     }
-    let operator = parse_operator(&args, sparse_extents)?;
-    if verify_only {
+    let operator = parse_operator(&args, &flags)?;
+    if flags.verify_only {
         return verify_sources(operator.config);
     }
     let (address, token) = (operator.address, operator.token.clone());

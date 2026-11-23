@@ -6,6 +6,7 @@ use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{KarArchiveRef, KarExpertLevels, KarExpertSourceConfig};
 pub use crate::model_binding::kar_ple_source::InheritedKarArchive;
+pub use leleka_model_format::verify_stamp::{VerifyPolicy, VerifyStamps};
 pub use original_serve::{
     ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PrefixCacheOptions, PrefixTail,
 };

@@ -1,13 +1,15 @@
 //! The pinned KAR PLE profile: the conversion receipts it expects, the partition of the rows, and the verification of
 //! the archive against them. Linux freezes a private inode before inspection; other platforms refuse the path form.
 
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+use super::private_copy;
+use leleka_model_format::verify_stamp::VerifyPolicy;
+
 use super::{
     ARCHIVE_DIGEST, File, InheritedKarArchive, InputBindingError, InputResult, KarPlePartProvenance, KarPleProfile,
     KarPleProfileSpec, LoadPhase, NATIVE_DIGESTS, PART0_F32_DIGEST, PART1_F32_DIGEST, PROVENANCE_DIGEST, Path,
     VIRTUAL_F32_DIGEST, VerifiedKarPleArtifact, error, input_failure, kar_failure,
 };
-#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
-use super::private_copy;
 
 /// Candidate expectations from independently verified v4 conversion receipts
 /// d51353be and 0d8a4a52. Construction reads no archive and grants no serving
@@ -51,7 +53,11 @@ pub(super) fn pinned_profile_spec() -> InputResult<KarPleProfileSpec> {
 /// Freeze a fresh private inode before inspection; never admit the shared source
 /// inode as owner-controlled. Only the Linux provisioning path is supported.
 #[cfg(target_os = "linux")]
-pub(crate) fn load_pinned_archive(source: &Path, owner_root: &Path) -> InputResult<VerifiedKarPleArtifact> {
+pub(crate) fn load_pinned_archive(
+    source: &Path,
+    owner_root: &Path,
+    verify: &VerifyPolicy,
+) -> InputResult<VerifiedKarPleArtifact> {
     let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
     let mut source_file =
         private_copy::open_regular(source, Some(55_295_529_472)).map_err(|e| input_failure(LoadPhase::Source, e))?;
@@ -62,7 +68,7 @@ pub(crate) fn load_pinned_archive(source: &Path, owner_root: &Path) -> InputResu
         leleka_model_format::kar::KarInspection::inspect(reader).map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
     // freeze() returns an owner-controlled immutable snapshot: Linux verifies
     // irrevocable seals; the macOS test path closes its writer and detaches names.
-    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
+    VerifiedKarPleArtifact::verify_under(inspection.into_owner_controlled(), profile, verify)
         .map_err(|e| kar_failure(LoadPhase::Verify, e))
 }
 
@@ -106,7 +112,11 @@ fn hash_stream(file: &mut File, length: u64) -> InputResult<(sha2::Sha256, u64)>
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn load_pinned_archive(_source: &Path, _owner_root: &Path) -> InputResult<VerifiedKarPleArtifact> {
+pub(crate) fn load_pinned_archive(
+    _source: &Path,
+    _owner_root: &Path,
+    _verify: &VerifyPolicy,
+) -> InputResult<VerifiedKarPleArtifact> {
     Err(InputBindingError::UnsupportedKind)
 }
 

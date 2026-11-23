@@ -2,8 +2,7 @@
 //! Apart from `admission`: observation of the state the other files change.
 
 use super::{
-    Counters, Duration, Governor, HostFacts, Inner, Level, Monitor, NONE, Ordering, PUBLISHED, Policy, SamplerGuard,
-    json, lock,
+    Counters, Duration, Governor, HostFacts, Inner, Level, Monitor, NONE, Ordering, Policy, SamplerGuard, json, lock,
 };
 
 impl Governor {
@@ -84,11 +83,16 @@ impl Governor {
         })
     }
 
-    /// Render the report into the cell [`published_report`] reads.
+    /// Render the report into the cell [`Self::published_report`] reads.
     pub fn publish(&self) {
         if let Ok(text) = serde_json::to_string(&self.report()) {
-            *PUBLISHED.lock().unwrap_or_else(|p| p.into_inner()) = Some(text);
+            *lock(&self.inner.reports.published) = Some(text);
         }
+    }
+
+    /// The last report the sampler published (JSON text), for the status surface.
+    pub fn published_report(&self) -> Option<String> {
+        lock(&self.inner.reports.published).clone()
     }
 
     // ---- sampler -----------------------------------------------------------------------------------------------

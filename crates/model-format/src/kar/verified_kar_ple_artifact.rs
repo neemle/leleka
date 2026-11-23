@@ -10,11 +10,21 @@ use super::{
 };
 
 mod verify;
+use crate::verify_stamp::VerifyPolicy;
 use verify::verify_archive;
 
 impl VerifiedKarPleArtifact {
     pub fn verify(source: KarImmutableSource, profile: KarPleProfile) -> Result<Self, KarError> {
-        Self::verify_with(source, profile, None)
+        Self::verify_with(source, profile, (None, &VerifyPolicy::default()))
+    }
+    /// [`Self::verify`], except that a stamp of `policy` for this very file in this very state, or the parent's
+    /// attestation of an unlinked sealed memfd, stands in for the whole-archive SHA-256 and payload CRC pass.
+    pub fn verify_under(
+        source: KarImmutableSource,
+        profile: KarPleProfile,
+        policy: &VerifyPolicy,
+    ) -> Result<Self, KarError> {
+        Self::verify_with(source, profile, (None, policy))
     }
     /// `verify` for a sealed memfd that holds only the bytes the serve path reads (holes elsewhere, same file offsets
     /// and
@@ -27,15 +37,17 @@ impl VerifiedKarPleArtifact {
         profile: KarPleProfile,
         extents_sha256: &[u8; 32],
     ) -> Result<Self, KarError> {
-        Self::verify_with(source, profile, Some(extents_sha256))
+        Self::verify_with(source, profile, (Some(extents_sha256), &VerifyPolicy::default()))
     }
+    /// `how`: the pinned digest of a sparse copy's extents (`None`: a whole archive) and what vouches for the file.
     pub(super) fn verify_with(
         source: KarImmutableSource,
         profile: KarPleProfile,
-        sparse_pin: Option<&[u8; 32]>,
+        how: (Option<&[u8; 32]>, &VerifyPolicy),
     ) -> Result<Self, KarError> {
+        let (sparse_pin, policy) = how;
         let mut reader = source.inspection;
-        let checked = verify_archive(&mut reader, &profile, sparse_pin)?;
+        let checked = verify_archive(&mut reader, &profile, (sparse_pin, policy))?;
         Ok(Self {
             reader,
             profile,

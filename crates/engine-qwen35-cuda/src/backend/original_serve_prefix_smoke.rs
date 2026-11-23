@@ -67,7 +67,7 @@ impl Rng {
 }
 
 fn mem_available_mib() -> u64 {
-    crate::conversation::memory::available_memory().map_or(0, |b| b >> 20)
+    crate::conversation::memory::available_memory(&leleka_memory::MemoryServices::new()).map_or(0, |b| b >> 20)
 }
 fn rss_mib() -> u64 {
     std::fs::read_to_string("/proc/self/status")

@@ -167,6 +167,8 @@ pub fn session_spec(facts: &OriginalSessionFacts) -> SessionSpec {
 /// A session whose bytes are reached through the CUDA-driver owners.
 pub struct OriginalDevice<T> {
     pub session: T,
+    /// The memory services whose governor the free-memory reading follows.
+    pub memory: leleka_memory::MemoryServices,
 }
 
 fn text(e: leleka_cuda_driver::Error) -> String {
@@ -213,7 +215,7 @@ impl<T: OriginalSessionBytes + OriginalSessionControl> SessionDevice for Origina
     }
 
     fn available_memory(&mut self) -> Option<u64> {
-        super::memory::available_memory()
+        super::memory::available_memory(&self.memory)
     }
 
     fn set_steering(&mut self, enabled: bool) {

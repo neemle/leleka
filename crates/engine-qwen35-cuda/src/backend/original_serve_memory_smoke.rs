@@ -33,7 +33,7 @@ use crate::qwen_forward::{
     original_serve_stack::{OriginalServeStack, PrefixBudget, PrefixConfig, StackConfig},
 };
 use leleka_memory::census::{Census, Tolerances, check_flat};
-use leleka_memory::{Admission, Governor, Level, RequestShape};
+use leleka_memory::{Admission, Governor, Level, MemoryServices, RequestShape};
 use leleka_memory_os::HostProc;
 use std::env;
 
@@ -150,8 +150,8 @@ fn census(context: &leleka_cuda_driver::Context<'_>) -> Census {
 }
 
 /// Abort (never go on) when the host is short of memory: the operator's rule for this server.
-fn guard(floor_gib: u64, what: &str) {
-    if let Some(avail) = crate::conversation::memory::available_memory() {
+fn guard(memory: &MemoryServices, floor_gib: u64, what: &str) {
+    if let Some(avail) = crate::conversation::memory::available_memory(memory) {
         assert!(
             avail >= floor_gib << 30,
             "ABORT {what}: MemAvailable {} MiB is below the {floor_gib} GiB guard",
@@ -160,11 +160,11 @@ fn guard(floor_gib: u64, what: &str) {
     }
 }
 
-fn print_report(tag: &str) {
-    if let Some(text) = crate::memory_governor::report() {
+fn print_report(memory: &MemoryServices, tag: &str) {
+    if let Some(text) = crate::memory_governor::report(memory) {
         eprintln!("MEM-REPORT {tag} {text}");
     }
-    if let Some(g) = Governor::global() {
+    if let Some(g) = memory.governor() {
         eprintln!("MEM-TABLE {tag}\n{}", g.inventory().table());
         eprintln!("MEM-LEDGER {tag}\n{}", g.ledger().table());
     }

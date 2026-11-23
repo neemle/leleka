@@ -95,7 +95,7 @@ impl Mem<'_, '_> {
             t.served, t.cancelled, t.refused, t.bigs
         );
         eprintln!("MEM-SOAK-SERIES {}", serde_json::to_string(series).unwrap());
-        print_report("soak-end");
+        print_report(&self.memory, "soak-end");
         if !flat.ok {
             self.failed.push("process memory not flat after warm-up".into());
         }

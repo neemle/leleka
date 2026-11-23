@@ -6,18 +6,25 @@ use super::{
     VerifiedGgufFile, ensure_size, open_regular_file, parse_artifact_digest, read_file_span_into, read_index_file,
     read_metadata_snapshot, read_split_metadata_snapshot, sha256_pipelined, stream_file_span,
 };
+use crate::verify_stamp::VerifyPolicy;
 
 /// `VerifiedGgufFile` as a `WeightSource` (private fields: the impl must live below `gguf`).
 mod port;
 
 impl VerifiedGgufFile {
-    /// Verify `sha256:<64 hex digits>` and strictly index the same opened file.
+    /// Verify `sha256:<64 hex digits>` and strictly index the same opened file; the whole file is hashed.
     /// The opened file's contents must remain stable until this handle is dropped.
     pub fn open(path: &Path, expected_digest: &str) -> Result<Self> {
+        Self::open_with(path, expected_digest, &VerifyPolicy::default())
+    }
+
+    /// [`Self::open`], except that a verification stamp of `policy` for this very file in this very state stands in
+    /// for the hash (and a full hash records one).
+    pub fn open_with(path: &Path, expected_digest: &str, policy: &VerifyPolicy) -> Result<Self> {
         let expected = parse_artifact_digest(expected_digest)?;
         let (mut file, metadata) = open_regular_file(path)?;
         let size = metadata.len();
-        let actual = verify_digest(&file, &metadata, &expected)?;
+        let actual = verify_digest(&file, &metadata, (&expected, policy))?;
         let index = read_index_file(&mut file, size, true)?;
         ensure_size(&file, size, "GGUF source size changed during indexing")?;
         Ok(Self { file, index, artifact_sha256: actual, resident_source_id: None })
@@ -161,10 +168,14 @@ impl VerifiedGgufFile {
 }
 
 /// Hash the whole file against `expected`, or trust a verification stamp for this very file in this very state.
-fn verify_digest(file: &File, metadata: &std::fs::Metadata, expected: &[u8; 32]) -> Result<[u8; 32]> {
+fn verify_digest(
+    file: &File,
+    metadata: &std::fs::Metadata,
+    (expected, policy): (&[u8; 32], &VerifyPolicy),
+) -> Result<[u8; 32]> {
     let size = metadata.len();
     let identity = crate::verify_stamp::FileIdentity::of(metadata);
-    let stamps = crate::verify_stamp::global();
+    let stamps = policy.stamps();
     // A stamp skips the hash only for this very file in this very state, keyed by the pinned digest.
     let trusted = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("gguf", expected, id));
     let actual: [u8; 32] = if trusted { *expected } else { sha256_pipelined(file, size)? };

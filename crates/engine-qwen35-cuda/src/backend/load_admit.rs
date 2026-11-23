@@ -161,7 +161,7 @@ fn check_memory_ceiling(config: &NativeBackendConfig, requested: &RuntimeConfig)
 
 /// What the memory governor hands back at startup; nothing off the CUDA platforms.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(super) type Governed = Option<&'static leleka_memory::Governor>;
+pub(super) type Governed = Option<leleka_memory::Governor>;
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) type Governed = ();
 
@@ -173,9 +173,10 @@ pub(super) fn start_governor(env: &LoadEnv<'_>) -> Result<Governed, BackendError
         return Ok(None);
     };
     let fail = |e| load_failure(LoadPhase::Config, e);
-    let governor = crate::memory_governor::startup(&governor_args(env.config, options), env.settings).map_err(fail)?;
+    let args = governor_args(env.config, options);
+    let governor = crate::memory_governor::startup(env.memory, &args, env.settings).map_err(fail)?;
     if let Some(archive) = env.config.kar_ple_inherited.as_ref() {
-        crate::memory_governor::guard_archive(governor, archive).map_err(fail)?;
+        crate::memory_governor::guard_archive(&governor, archive).map_err(fail)?;
     }
     Ok(Some(governor))
 }

@@ -64,7 +64,7 @@ pub(super) fn load_core<'a, 'ctx>(
     let (binding, context, config) = (ctx.binding, ctx.context, ctx.config);
     let weights = load_weights(binding, context, config, ctx.layout)?;
     let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
-    let executor_stage = crate::memory_governor::begin("prompt executor + MTP drafter", Some(context));
+    let executor_stage = crate::memory_governor::begin(&config.memory, "prompt executor + MTP drafter", Some(context));
     let opening = ExecutorOpening::new(config, verifier.0, verifier.1);
     let opened = open_executor(binding, context, &opening, &weights, &mut session)?;
     let (executor, draft) = opened;
@@ -82,30 +82,33 @@ pub(super) fn load_buffers<'a, 'ctx>(
     core: &mut Core<'ctx>,
 ) -> std::result::Result<Buffers<'a, 'ctx>, ServeFailure> {
     let (binding, context, config) = (ctx.binding, ctx.context, ctx.config);
-    let tier = config.expert_tier.enabled();
-    let arena = staged!(
-        "prefill arena",
-        context,
-        if tier {
-            None
-        } else {
-            Some(context.original_prefill_arena(ctx.layout).map_err(at("original_prefill_arena"))?)
-        }
-    );
+    let arena = staged!(&config.memory, "prefill arena", context, prefill_arena(ctx)?);
     vram_note(context, "before cache");
     let history = staged!(
+        &config.memory,
         "penalty history",
         context,
         OriginalNativePenaltyHistory::new(binding, context).map_err(at("OriginalNativePenaltyHistory::new"))?
     );
     let (ple_history, ple_scratch) = ple_buffers(context)?;
     let pool = staged!(
+        &config.memory,
         "CPU expert pool",
         context,
         CpuExpertPool::new(binding, config.cpu_workers).map_err(at("CpuExpertPool::new"))?
     );
     let (empty_session, empty_draft) = empty_checkpoints(ctx, core)?;
     Ok(Buffers { arena, history, ple_history, ple_scratch, pool, empty_session, empty_draft })
+}
+
+/// The prompt path's own arena; with the expert tier on it is opened after the tier instead.
+fn prefill_arena<'ctx>(
+    ctx: &OpenCtx<'_, '_, 'ctx>,
+) -> std::result::Result<Option<OriginalPrefillArena<'ctx, 'ctx>>, ServeFailure> {
+    if ctx.config.expert_tier.enabled() {
+        return Ok(None);
+    }
+    Ok(Some(ctx.context.original_prefill_arena(ctx.layout).map_err(at("original_prefill_arena"))?))
 }
 
 fn ple_buffers<'ctx>(
@@ -120,13 +123,15 @@ fn empty_checkpoints<'ctx>(
     ctx: &OpenCtx<'_, '_, 'ctx>,
     core: &mut Core<'ctx>,
 ) -> std::result::Result<(OriginalSessionCheckpoint<'ctx>, OriginalDraftCheckpoint), ServeFailure> {
-    let (binding, context) = (ctx.binding, ctx.context);
+    let (binding, context, memory) = (ctx.binding, ctx.context, &ctx.config.memory);
     let empty_session = staged!(
+        memory,
         "empty-prompt session checkpoint",
         context,
         core.executor.checkpoint_session(binding, &mut core.session).map_err(at("checkpoint_session"))?
     );
     let empty_draft = staged!(
+        memory,
         "empty-prompt draft checkpoint",
         context,
         core.draft.checkpoint(binding, &core.session).map_err(at("draft.checkpoint"))?
@@ -156,6 +161,7 @@ pub(super) fn open_tier<'ctx>(
         .unwrap_or_default();
     if arena.is_none() && loan.is_none() {
         *arena = Some(staged!(
+            &config.memory,
             "prefill arena (after the expert tier)",
             context,
             context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?

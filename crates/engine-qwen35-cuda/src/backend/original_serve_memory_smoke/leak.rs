@@ -97,7 +97,7 @@ impl Mem<'_, '_> {
             let _ = std::fs::write(path, &run.tsv);
         }
         leak_fit(&run, plan.warm_frac);
-        print_report("leak-end");
+        print_report(&self.memory, "leak-end");
     }
     fn leak_request(&mut self, plan: &Leak, kind: &str, session: &mut Vec<u32>, run: &mut Run) {
         let (req, t) = (run.req, &mut run.tally);

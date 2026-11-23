@@ -1,19 +1,19 @@
 //! The runtime's side of `leleka-memory`: builds the startup plan from what this process is about to allocate, installs
-//! the process-wide governor, locks/guards the sealed KAR memfd, brackets the stack's opening steps with the load
-//! ledger, registers the allocation classes in the inventory and hands the report to the status surface.
+//! the engine's governor (one per engine, held by its `MemoryServices`), locks/guards the sealed KAR memfd, brackets
+//! the stack's opening steps with the load ledger, registers the allocation classes in the inventory and hands the
+//! report to the status surface.
 //!
 //! The decisions live in `leleka-memory` (pure, tested on fixtures); this file only gathers the facts and applies the
-//! answers. 
+//! answers.
 
 use crate::settings::{EnvSource, Settings};
 use leleka_backend_api::BackendError;
 use leleka_memory::ledger::{DeviceSample, OpenStage};
 use leleka_memory::{
-    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, SamplerGuard, Space,
+    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, MemoryServices, PlanInput, Space,
     VramFacts, When,
 };
 use leleka_memory_os::{HostProc, real_governor};
-use std::sync::Mutex;
 
 mod page_cache;
 pub(crate) use page_cache::drop_file_cache;
@@ -49,7 +49,6 @@ pub(crate) struct StartArgs {
     pub prompt_cache: usize,
 }
 
-static SAMPLER: Mutex<Option<SamplerGuard>> = Mutex::new(None);
 /// RAM kept for the hot part of a file-mapped expert bank (set by `startup`, read when the prefix budget is resolved at
 /// open).
 static MAPPED_WORKING_SET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -66,9 +65,9 @@ fn refusal_error(text: String) -> BackendError {
     BackendError { code: leleka_backend_api::ErrorCode::ResourceExhausted, message: text, retryable: false }
 }
 
-/// Create (once) and return the process-wide governor.
-pub(crate) fn install(laptop: bool, settings: &Settings) -> Result<&'static Governor, BackendError> {
-    if let Some(g) = Governor::global() {
+/// Create (once) and return the governor of `memory`, and start its sampler.
+pub(crate) fn install(memory: &MemoryServices, laptop: bool, settings: &Settings) -> Result<Governor, BackendError> {
+    if let Some(g) = memory.governor() {
         return Ok(g);
     }
     let facts = HostFacts::probe(&HostProc::default());
@@ -78,12 +77,7 @@ pub(crate) fn install(laptop: bool, settings: &Settings) -> Result<&'static Gove
         message: e,
         retryable: false,
     })?;
-    let g = real_governor(cfg).install();
-    let mut sampler = SAMPLER.lock().unwrap_or_else(|p| p.into_inner());
-    if sampler.is_none() {
-        *sampler = Some(g.spawn_sampler());
-    }
-    Ok(g)
+    Ok(memory.install(real_governor(cfg)))
 }
 
 /// The expert bank's line of the fixed footprint; also publishes the mapped working set the cache budgets subtract.
@@ -157,21 +151,29 @@ fn prefix_wish(prefix: Option<Option<u64>>) -> CacheWish {
 }
 
 /// Plan the host budget before a single model byte is read; refuse with numbers when the fixed footprint does not fit.
-pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static Governor, BackendError> {
+pub(crate) fn startup(
+    memory: &MemoryServices,
+    args: &StartArgs,
+    settings: &Settings,
+) -> Result<Governor, BackendError> {
     let laptop = args.expert_source_mapped || args.kar_file_backed == Some(true);
-    let g = install(laptop, settings)?;
+    let g = install(memory, laptop, settings)?;
+    g.startup(&plan_input(&g, args, settings)).map_err(|r| refusal_error(r.to_string()))?;
+    Ok(g)
+}
+
+/// What the startup plan is made from: the fixed footprint, the host as it reads now and the operator's cache wishes.
+fn plan_input(g: &Governor, args: &StartArgs, settings: &Settings) -> PlanInput {
     let fixed = fixed_items(g, args, settings);
-    let kar = kar_form(args);
-    let host = g.probe();
     let resident_complement = settings
         .serve
         .resident_budget_gib
         .filter(|_| args.expert_source_mapped)
         .map(|v| (v * (1u64 << 30) as f64) as u64);
-    let input = PlanInput {
-        host,
+    PlanInput {
+        host: g.probe(),
         policy: g.policy(),
-        kar,
+        kar: kar_form(args),
         fixed,
         prefix: prefix_wish(args.prefix),
         conversation_checkpoints: if args.prefix.is_some_and(|p| p != Some(0)) { 0 } else { args.prompt_cache as u64 },
@@ -180,9 +182,7 @@ pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static 
         vram: None,
         vram_budget: args.gpu_budget_bytes,
         vram_fixed_estimate: None,
-    };
-    g.startup(&input).map_err(|r| refusal_error(r.to_string()))?;
-    Ok(g)
+    }
 }
 
 /// Lock the sealed memfd (when the limits allow) and keep the residency guard on it; a no-op for the file-backed
@@ -252,10 +252,13 @@ pub(crate) fn check_vram(
 }
 
 /// A ledger stage around one opening step of the stack (a no-op without a governor).
-pub(crate) struct Stage(Option<(&'static Governor, OpenStage)>);
+pub(crate) struct Stage(Option<(Governor, OpenStage)>);
 
-pub(crate) fn begin(name: &str, context: Option<&leleka_cuda_driver::Context<'_>>) -> Stage {
-    Stage(Governor::global().map(|g| (g, g.ledger().begin(name, g.source(), context.and_then(device_sample)))))
+pub(crate) fn begin(memory: &MemoryServices, name: &str, context: Option<&leleka_cuda_driver::Context<'_>>) -> Stage {
+    Stage(memory.governor().map(|g| {
+        let open = g.ledger().begin(name, g.source(), context.and_then(device_sample));
+        (g, open)
+    }))
 }
 
 pub(crate) fn end(stage: Stage, context: Option<&leleka_cuda_driver::Context<'_>>) {
@@ -283,24 +286,24 @@ pub(crate) struct InventoryClass<'a> {
 }
 
 /// Register or update one inventory class (a no-op without a governor).
-pub(crate) fn account(class: InventoryClass<'_>, bytes: u64) {
-    if let Some(g) = Governor::global() {
+pub(crate) fn account(memory: &MemoryServices, class: InventoryClass<'_>, bytes: u64) {
+    if let Some(g) = memory.governor() {
         let InventoryClass { component, class, space, when, formula } = class;
         g.inventory().set(Entry::new(component, class, space, when, formula).bytes(bytes));
     }
 }
 
 /// Update the bytes of a registered class.
-pub(crate) fn set_bytes(id: &str, bytes: u64) {
-    if let Some(g) = Governor::global() {
+pub(crate) fn set_bytes(memory: &MemoryServices, id: &str, bytes: u64) {
+    if let Some(g) = memory.governor() {
         g.inventory().set_bytes(id, bytes);
     }
 }
 
 /// After the stack opened: compare the plan with the real post-load availability (logged, and in the report as
 /// `plan_check`).
-pub(crate) fn post_open() {
-    if let Some(g) = Governor::global() {
+pub(crate) fn post_open(memory: &MemoryServices) {
+    if let Some(g) = memory.governor() {
         g.note_post_load(g.available_now());
     }
 }
@@ -308,20 +311,21 @@ pub(crate) fn post_open() {
 /// The report, freshly rendered (`None` before the governor exists). The status surface serves the sampler's published
 /// copy; the smokes want the state at this very moment.
 #[allow(dead_code)]
-pub(crate) fn report() -> Option<String> {
-    let g = Governor::global()?;
+pub(crate) fn report(memory: &MemoryServices) -> Option<String> {
+    let g = memory.governor()?;
     g.publish();
-    leleka_memory::published_report()
+    g.published_report()
 }
 
 /// The `auto` prefix budget at stack open, or the explicit one clamped to what the host has now.
 pub(crate) fn resolve_prefix_budget(
+    memory: &MemoryServices,
     budget: crate::qwen_forward::original_serve_stack::PrefixBudget,
     available: Option<u64>,
     complement_pending: u64,
 ) -> Option<u64> {
     use crate::qwen_forward::original_serve_stack::PrefixBudget as View;
-    let g = Governor::global()?;
+    let g = memory.governor()?;
     let policy = g.policy();
     let complement_pending =
         complement_pending.saturating_add(MAPPED_WORKING_SET.load(std::sync::atomic::Ordering::Acquire));
@@ -374,8 +378,8 @@ fn budget_line(
 }
 
 /// Room for the page-locked resident complement: available memory less the soft floor and the reserve.
-pub(crate) fn complement_room(available: u64) -> u64 {
-    match Governor::global() {
+pub(crate) fn complement_room(memory: &MemoryServices, available: u64) -> u64 {
+    match memory.governor() {
         Some(g) => {
             let p = g.policy();
             available.saturating_sub(p.soft_floor + p.reserve)

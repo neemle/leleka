@@ -7,6 +7,7 @@ use super::{
 };
 
 type FileIdentity = crate::verify_stamp::FileIdentity;
+type VerifyPolicy = crate::verify_stamp::VerifyPolicy;
 
 /// What a successful verification leaves behind.
 pub(super) struct Checked {
@@ -18,9 +19,9 @@ pub(super) struct Checked {
 }
 
 /// How the archive is vouched for: a stamp for this very file, or the parent's attestation of a memfd.
-struct Admission {
+struct Admission<'p> {
     identity: Option<FileIdentity>,
-    stamps: Option<&'static crate::verify_stamp::VerifyStamps>,
+    stamps: Option<&'p crate::verify_stamp::VerifyStamps>,
     attested_memfd: bool,
     stamped: bool,
 }
@@ -29,14 +30,14 @@ fn current_identity(reader: &KarInspection) -> Option<FileIdentity> {
     reader.file.metadata().ok().and_then(|m| FileIdentity::of(&m))
 }
 
-impl Admission {
-    fn decide(reader: &KarInspection, profile: &KarPleProfile) -> Self {
+impl<'p> Admission<'p> {
+    fn decide(reader: &KarInspection, profile: &KarPleProfile, policy: &'p VerifyPolicy) -> Self {
         // A stamp for exactly this file in exactly this state (see verify_stamp.rs) stands in for the full
         // SHA-256 + CRC pass; a sealed memfd has no stable identity and always takes the full pass.
         let identity = current_identity(reader);
-        let stamps = crate::verify_stamp::global();
-        // An unlinked sealed memfd: only if the parent attested the copy (see `set_attested_archive`).
-        let attested_memfd = identity.is_none() && crate::verify_stamp::attested_archive() && is_unlinked(&reader.file);
+        let stamps = policy.stamps();
+        // An unlinked sealed memfd: only if the parent attested the copy (see `VerifyPolicy::new`).
+        let attested_memfd = identity.is_none() && policy.archive_attested() && is_unlinked(&reader.file);
         let stamped = match (stamps, identity.as_ref()) {
             (Some(s), Some(id)) => s.trusts("kar", &profile.spec.archive_sha256, id),
             _ => false,
@@ -89,10 +90,10 @@ impl Admission {
 pub(super) fn verify_archive(
     reader: &mut KarInspection,
     profile: &KarPleProfile,
-    sparse_pin: Option<&[u8; 32]>,
+    (sparse_pin, policy): (Option<&[u8; 32]>, &VerifyPolicy),
 ) -> Result<Checked, KarError> {
     check_archive_identity(reader, profile)?;
-    let admission = Admission::decide(reader, profile);
+    let admission = Admission::decide(reader, profile, policy);
     admission.full_pass(reader, profile, sparse_pin.is_some())?;
     let (parts, books, book_at_list) = verified_parts(reader, profile)?;
     let serve_extents = normalize_extents(

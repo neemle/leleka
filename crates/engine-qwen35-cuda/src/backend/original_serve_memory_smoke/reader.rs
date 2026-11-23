@@ -85,7 +85,7 @@ impl Mem<'_, '_> {
         self.reader_phase(ReaderPhase { label: "C-after", prompt: &prompt }, &cfg, &mut c, &|| true);
         NO_STOP.store(false, Ordering::Relaxed);
         print_means(&a, &b, &c);
-        print_report("reader-end");
+        print_report(&self.memory, "reader-end");
     }
     fn swap_counters(&self) -> (u64, u64) {
         let f = self.governor.probe();
@@ -122,7 +122,7 @@ impl Mem<'_, '_> {
                     swapped >> 20,
                     in1 - in0,
                     out1 - out0,
-                    crate::conversation::memory::available_memory().unwrap_or(0) >> 20
+                    crate::conversation::memory::available_memory(&self.memory).unwrap_or(0) >> 20
                 );
             }
             Err(e) => self.failed.push(format!("reader {label} {i}: {e:?}")),

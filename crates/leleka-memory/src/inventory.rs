@@ -9,7 +9,7 @@
 
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
 
 /// Where the bytes live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -118,7 +118,7 @@ impl Entry {
     }
 }
 
-/// The registry. `Inventory::global()` is the process-wide one; tests make their own.
+/// The registry. Each governor owns one; a test makes its own.
 #[derive(Debug, Default)]
 pub struct Inventory {
     entries: Mutex<BTreeMap<String, Entry>>,
@@ -127,10 +127,6 @@ pub struct Inventory {
 impl Inventory {
     pub fn new() -> Self {
         Self::default()
-    }
-    pub fn global() -> &'static Inventory {
-        static GLOBAL: OnceLock<Inventory> = OnceLock::new();
-        GLOBAL.get_or_init(Inventory::new)
     }
     fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Entry>> {
         // A panic while holding the lock cannot leave a half-written entry (each update is one assignment).

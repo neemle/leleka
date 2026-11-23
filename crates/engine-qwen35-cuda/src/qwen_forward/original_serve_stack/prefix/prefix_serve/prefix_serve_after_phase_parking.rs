@@ -25,9 +25,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     ) -> Result<ChunkOutcome, Error> {
         // a long prefill can outlast a change of memory pressure: follow the governor between chunks, not only
         // between requests
-        if let Some(governor) = leleka_memory::Governor::global() {
+        if let Some(governor) = self.memory.governor() {
             let directive = governor.directive(self.store.bytes() as u64);
-            self.apply_shed(directive.prefix_budget, governor);
+            self.apply_shed(directive.prefix_budget, &governor);
         }
         if self.live.len() <= end {
             let have = self.live.len();
@@ -58,7 +58,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let verdict = self.timed(|store| store.consider(&prompt[..end], end == last_grid, est_state, est_block));
         let candidate = self.resolve(verdict, Point::Grid(end))?;
         let additional = (est_state + candidate.missing.len() * est_block) as u64;
-        let available = admission_reading(device.available_memory(), additional, self.cfg.memory_floor);
+        let available = admission_reading(&self.memory, device.available_memory(), additional, self.cfg.memory_floor);
         if !budget::admit_growth(available, additional, self.cfg.memory_floor) {
             self.store.abort(candidate);
             self.note = Some(format!(
@@ -257,7 +257,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let verdict = self.timed(|store| store.consider_tail(tokens, true, est_state, est_block));
         let candidate = self.resolve(verdict, Point::Tail(tokens.len()))?;
         let additional = (est_state + candidate.missing.len() * est_block + est_block) as u64;
-        let available = admission_reading(device.available_memory(), additional, self.cfg.memory_floor);
+        let available = admission_reading(&self.memory, device.available_memory(), additional, self.cfg.memory_floor);
         let missing = candidate.missing.len();
         if !budget::admit_growth(available, additional, self.cfg.memory_floor) {
             self.store.abort(candidate);

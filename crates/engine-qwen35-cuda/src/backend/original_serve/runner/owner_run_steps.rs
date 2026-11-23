@@ -10,6 +10,7 @@ use super::{
 };
 use leleka_backend_api::GenerationStream;
 use leleka_cuda_driver::Context;
+use leleka_memory::MemoryServices;
 use std::sync::Arc;
 
 type Stack<'a, 'ctx> = OriginalServeStack<'a, 'ctx>;
@@ -25,12 +26,12 @@ pub(super) struct RecordedModel<'a> {
 pub(super) fn open_run_stack<'a, 'ctx>(
     binding: &'a ModelBinding,
     context: &'ctx Rc<Context<'ctx>>,
-    options: &OriginalServeOptions,
-    context_tokens: u32,
+    (options, context_tokens): (&OriginalServeOptions, u32),
     model: RecordedModel<'_>,
+    memory: &MemoryServices,
 ) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
     let RecordedModel { artifact_digest, files: model_files } = model;
-    let config = stack_config(options, context_tokens)?;
+    let config = stack_config(options, context_tokens, memory)?;
     let workers = config.cpu_workers;
     // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only;
     // reads nothing the stack uses)
@@ -76,14 +77,14 @@ pub(super) fn emit_cache_line(stack: &Stack<'_, '_>) {
 /// those pages back too, so that no model byte is held twice (clean pages only, POSIX_FADV_DONTNEED, never
 /// drop_caches; best effort).
 #[cfg(target_os = "linux")]
-pub(super) fn drop_model_page_cache(options: &OriginalServeOptions, model_files: &[PathBuf]) {
+pub(super) fn drop_model_page_cache(memory: &MemoryServices, options: &OriginalServeOptions, model_files: &[PathBuf]) {
     if options.expert_source == crate::backend::ExpertSource::Resident {
         let mut files: Vec<PathBuf> = model_files.to_vec();
         if let Some(dir) = options.mtp_rt_directory.as_ref() {
             files.extend(["experts.bin", "dense.bin"].map(|name| dir.join(name)));
         }
         let paths: Vec<&std::path::Path> = files.iter().map(PathBuf::as_path).collect();
-        crate::memory_governor::drop_file_cache(&paths);
+        crate::memory_governor::drop_file_cache(memory, &paths);
     }
 }
 
@@ -126,6 +127,7 @@ pub(super) struct GenerateEnv<'r> {
     pub(super) clock: &'r SystemClock,
     pub(super) spec_min_p: f32,
     pub(super) context_tokens: u32,
+    pub(super) memory: &'r MemoryServices,
 }
 
 impl<'r> GenerateEnv<'r> {
@@ -141,8 +143,13 @@ impl<'r> GenerateEnv<'r> {
 
 /// Memory admission: refuse before the first byte of work when the host is under pressure (the front end
 /// answers 503 `memory_pressure` with Retry-After; the text is the contract: `<code>: retry_after=<s>: <why>`)
-fn memory_refusal(prompt_tokens: usize, request: &GenerationRequest, context_tokens: u32) -> Option<BackendError> {
-    let governor = leleka_memory::Governor::global()?;
+fn memory_refusal(
+    memory: &MemoryServices,
+    prompt_tokens: usize,
+    request: &GenerationRequest,
+    context_tokens: u32,
+) -> Option<BackendError> {
+    let governor = memory.governor()?;
     let shape = leleka_memory::RequestShape {
         prompt_tokens: prompt_tokens as u64,
         max_new_tokens: u64::from(request.max_output_tokens),
@@ -174,7 +181,7 @@ fn admit_generate(
     if !context_fits(prompt.len(), request.max_output_tokens as usize, env.context_tokens) {
         return Err(exhausted("prompt and output exceed configured context"));
     }
-    match memory_refusal(prompt.len(), request, env.context_tokens) {
+    match memory_refusal(env.memory, prompt.len(), request, env.context_tokens) {
         Some(refusal) => Err(refusal),
         None => Ok(prompt),
     }
@@ -284,6 +291,7 @@ pub(super) fn publish_open(
     shared: &Shared,
     state: (&OriginalServeOptions, &[PathBuf]),
     sizes: (u32, i32),
+    memory: &MemoryServices,
 ) {
     let (options, model_files) = state;
     let (context_tokens, workers) = sizes;
@@ -291,9 +299,9 @@ pub(super) fn publish_open(
     publish_prefix_summary(stack, shared);
     crate::load_clock::lap("serve_stack_open_total");
     #[cfg(target_os = "linux")]
-    drop_model_page_cache(options, model_files);
+    drop_model_page_cache(memory, options, model_files);
     #[cfg(not(target_os = "linux"))]
-    let _ = model_files;
+    let _ = (model_files, memory);
     leleka_memory::telemetry::set_settings(crate::serve_tuning::describe(options, context_tokens, workers, None));
     // operator telemetry: GPU/RAM/CPU once a second, throughput and cache hits recorded per request
     leleka_memory::telemetry::set_context_max(u64::from(context_tokens));

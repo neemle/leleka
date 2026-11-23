@@ -1,7 +1,7 @@
 //! Governor configuration: GovernorConfig defaults, the LELEKA_MEMORY_* environment overrides (validated, a typo is an
 //! error rather than a silent default) and the Policy floors/PSI overrides; also the published report and lock helpers.
 
-use super::{GIB, GovernorConfig, LockMode, MIB, Mutex, MutexGuard, PUBLISHED, Policy};
+use super::{GIB, GovernorConfig, LockMode, MIB, Mutex, MutexGuard, Policy};
 
 /// The `LELEKA_MEMORY_*` overrides over any lookup `Fn(&str) -> Option<String>`.
 trait EnvLookup {
@@ -143,11 +143,6 @@ impl GovernorConfig {
         }
         Ok(cfg)
     }
-}
-
-/// The last report the sampler published (JSON text), for the status surface.
-pub fn published_report() -> Option<String> {
-    PUBLISHED.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
 pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

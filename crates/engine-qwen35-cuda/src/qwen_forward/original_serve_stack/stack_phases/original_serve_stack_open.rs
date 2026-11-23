@@ -38,8 +38,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let tier = open_tier(&ctx, &core.moe, &mut buffers.arena)?;
         let this = Self::assemble(Assembly { binding, context, config, prepared, core, buffers, tier });
         this.register_memory_classes();
-        crate::memory_governor::post_open();
-        log_open_inventory();
+        crate::memory_governor::post_open(&this.config.memory);
+        log_open_inventory(&this.config.memory);
         if let Some(line) = decode_graph_reuse::enabled_line(crate::settings::process().serve.decode_graph_reuse) {
             operator_text(line);
         }

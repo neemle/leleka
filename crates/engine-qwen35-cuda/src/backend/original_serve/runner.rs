@@ -47,6 +47,8 @@ pub(in super::super) struct Run<'a, 'd> {
     pub(in super::super) options: &'a OriginalServeOptions,
     /// The model files, for the start-up report only (size and mtime are read; the content never is).
     pub(in super::super) model_files: Vec<PathBuf>,
+    /// The engine's memory services (the governor the load installed).
+    pub(in super::super) memory: &'a leleka_memory::MemoryServices,
     pub(in super::super) clock: SystemClock,
     pub(in super::super) gpu_ordinal: u32, // for the telemetry sampler (NVML indexes the same physical order)
 }

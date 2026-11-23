@@ -102,6 +102,10 @@ pub(super) trait ResumeDevice {
     fn restore_draft(&mut self, point: &Self::Point, resume: usize) -> Result<(), Error>;
     /// Live continuation: the session's recurrent state is settled and the draft ring stands at its position.
     fn live_in_step(&self) -> bool;
+    /// Host memory available now; unknown (`None`) unless the device reads it, and an unknown reading fails closed.
+    fn available_memory(&self) -> Option<u64> {
+        None
+    }
 }
 
 struct Saved<P> {
@@ -204,7 +208,7 @@ impl<D: ResumeDevice> SessionEngine for Engine<'_, D> {
     }
     fn set_steering(&mut self, _enabled: bool) {}
     fn available_memory(&mut self) -> Option<u64> {
-        crate::conversation::memory::available_memory()
+        self.device.available_memory()
     }
 }
 

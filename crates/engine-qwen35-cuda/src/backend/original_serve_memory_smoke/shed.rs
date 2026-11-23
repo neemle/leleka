@@ -3,10 +3,10 @@
 use super::{Admission, Level, Mem, RequestShape, number, print_report};
 use std::time::Duration;
 
-fn available() -> u64 {
-    crate::conversation::memory::available_memory().unwrap_or(0)
-}
 impl Mem<'_, '_> {
+    fn available(&self) -> u64 {
+        crate::conversation::memory::available_memory(&self.memory).unwrap_or(0)
+    }
     fn shape(&self, n: usize) -> RequestShape {
         RequestShape { prompt_tokens: n as u64, max_new_tokens: 8, max_context: self.max_context as u64 }
     }
@@ -23,7 +23,7 @@ impl Mem<'_, '_> {
     /// Moves the floors next to the memory the host has now; the real limits are never approached. Returns the
     /// ballast to push the host with.
     fn shed_floors(&self) -> usize {
-        let a0 = crate::conversation::memory::available_memory().expect("MemAvailable unknown");
+        let a0 = crate::conversation::memory::available_memory(&self.memory).expect("MemAvailable unknown");
         let soft_below = (number("LELEKA_MEM_SOFT_BELOW_MIB", 1536) as u64) << 20;
         let hard_below = (number("LELEKA_MEM_HARD_BELOW_MIB", 3072) as u64) << 20;
         let ballast_mib = number("LELEKA_MEM_BALLAST_MIB", 3584);
@@ -72,7 +72,7 @@ impl Mem<'_, '_> {
             "MEM-SHED grow i={i} level={} prefix_used_mib={} available_mib={}",
             level.as_str(),
             used >> 20,
-            available() >> 20
+            self.available() >> 20
         );
         self.guard("growing the prefix cache");
         Some((used, level))
@@ -84,10 +84,10 @@ impl Mem<'_, '_> {
             self.failed.push("shedding must still admit requests".into());
         }
         let used_before = self.stack.prefix_bytes();
-        let (avail_before, rss_before) = (available(), self.census().rss);
+        let (avail_before, rss_before) = (self.available(), self.census().rss);
         let _ = self.serve(&prompt, 4, None, None);
         let used_after = self.stack.prefix_bytes();
-        let (avail_after, rss_after) = (available(), self.census().rss);
+        let (avail_after, rss_after) = (self.available(), self.census().rss);
         eprintln!(
             "MEM-SHED evicted: prefix {} MiB -> {} MiB (level {}); MemAvailable {} -> {} MiB, RSS {} -> {} MiB",
             used_before >> 20,
@@ -121,7 +121,7 @@ impl Mem<'_, '_> {
             "MEM-SHED ballast {} MiB level={} available_mib={}",
             ballast.len() >> 20,
             self.governor.level().as_str(),
-            available() >> 20
+            self.available() >> 20
         );
         ballast
     }
@@ -137,14 +137,14 @@ impl Mem<'_, '_> {
         if self.stack.prefix_bytes() != 0 {
             self.failed.push(format!("the prefix cache still holds {} MiB at reject", self.stack.prefix_bytes() >> 20));
         }
-        print_report("reject");
+        print_report(&self.memory, "reject");
     }
     /// The baseline drifted while the test ran (mapped expert pages warmed up): re-centre the floors on what the
     /// host has now, so the hysteresis margin (1 GiB above the soft floor) can be met; the recovery path itself is
     /// what is under test.
     fn recenter_floors(&self) {
         std::thread::sleep(Duration::from_millis(500));
-        let a_now = crate::conversation::memory::available_memory().expect("MemAvailable unknown");
+        let a_now = crate::conversation::memory::available_memory(&self.memory).expect("MemAvailable unknown");
         self.governor.set_floors(a_now - (2048u64 << 20), a_now - (3584u64 << 20)).expect("floors");
     }
     fn shed_recover(&mut self, prompt: &[u32]) {
@@ -175,6 +175,6 @@ impl Mem<'_, '_> {
         if r.is_err() || restored < (1 << 30) {
             self.failed.push("the prefix budget was not restored".into());
         }
-        print_report("recovered");
+        print_report(&self.memory, "recovered");
     }
 }

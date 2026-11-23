@@ -105,6 +105,7 @@ fn native_config(base: &BaseArguments<'_>, sources: OperatorSources) -> Result<N
         mtp_source: sources.mtp,
         kar_expert_source: None,
         experimental: Default::default(),
+        verification: Default::default(),
     })
 }
 

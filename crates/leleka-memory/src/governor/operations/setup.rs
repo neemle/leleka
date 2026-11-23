@@ -1,23 +1,23 @@
-//! Construction of `Governor` (inventory, ledger, plan, host source), the process-wide instance, the startup budget log
+//! Construction of `Governor` (inventory, ledger, plan, host source), the startup budget log
 //! and the read accessors of its state.
 //! Apart from `admission`, which holds what runs per request.
 
 use super::{
-    AnyClock, Arc, AtomicBool, AtomicU8, AtomicU64, Census, Clock, Counters, GLOBAL, Governor, GovernorConfig,
-    HostFacts, Inner, Inventory, Ledger, Level, MIB, MemoryPressure, Monitor, Mutex, NONE, Ordering, Plan, Policy,
-    ProcPressure, ProcSource, Refusal, Sample, Transition, TransitionRecord, TrimStats, VecDeque, gib, lock,
+    AnyClock, Arc, AtomicBool, AtomicU8, AtomicU64, Census, Clock, Counters, Governor, GovernorConfig, HostFacts,
+    Inner, Inventory, Ledger, Level, MIB, MemoryPressure, Monitor, Mutex, NONE, Ordering, Plan, Policy, ProcPressure,
+    ProcSource, Refusal, Reports, Sample, Transition, TransitionRecord, TrimStats, VecDeque, gib, lock,
 };
 
 impl Inner {
     fn new(cfg: GovernorConfig, src: impl MemoryPressure + 'static, clock: AnyClock) -> Self {
-        let policy0 = cfg.policy;
         Self {
-            monitor: Mutex::new(Monitor::new(policy0)),
-            policy: Mutex::new(policy0),
+            monitor: Mutex::new(Monitor::new(cfg.policy)),
+            policy: Mutex::new(cfg.policy),
             cfg,
             src: Arc::new(src),
             epoch: clock.now(),
             ledger: Ledger::with_clock(clock.clone()),
+            reports: Reports::default(),
             clock,
             plan: Mutex::new(None),
             level: AtomicU8::new(Level::Normal as u8),
@@ -71,14 +71,6 @@ impl Governor {
         Self { pages: Some(pages), ..Self::with_parts(cfg, pressure, clock) }
     }
 
-    /// Make this the process-wide governor (the first install wins; later ones are returned unchanged).
-    pub fn install(self) -> &'static Governor {
-        GLOBAL.get_or_init(|| self)
-    }
-    pub fn global() -> Option<&'static Governor> {
-        GLOBAL.get()
-    }
-
     /// Replace the pressure floors at run time (diagnostics and the shed tests: move the thresholds next to the memory
     /// the host has now, so the whole shed path runs without ever approaching the real limit). `hard < soft` is
     /// required.
@@ -101,8 +93,8 @@ impl Governor {
     pub fn policy(&self) -> Policy {
         *lock(&self.inner.policy)
     }
-    pub fn inventory(&self) -> &'static Inventory {
-        Inventory::global()
+    pub fn inventory(&self) -> &Inventory {
+        &self.inner.reports.inventory
     }
     pub fn ledger(&self) -> &Ledger {
         &self.inner.ledger

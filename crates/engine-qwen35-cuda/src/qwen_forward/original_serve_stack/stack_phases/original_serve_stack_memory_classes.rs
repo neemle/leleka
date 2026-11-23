@@ -6,6 +6,7 @@ use super::{
     Result, SeedReport, ServeError, ServeOutcome, ServeRequest, TtftMarks, operator_note, original_serve_residency,
     original_serve_seed, prefill_bytes, run_request,
 };
+use crate::memory_governor::InventoryClass;
 
 // The formulas the inventory classes of `register_memory_classes` carry (reported next to their bytes).
 const KV_HOST_FORMULA: &str =
@@ -48,12 +49,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// when the pressure is over), and the conversation checkpoints are dropped. Cheap: a few atomics when nothing
     /// changed.
     pub(in super::super) fn apply_memory_directive(&mut self) {
-        let Some(governor) = leleka_memory::Governor::global() else { return };
+        let Some(governor) = self.config.memory.governor() else { return };
         let used = self.prefix.as_ref().map_or(0, |p| p.bytes() as u64);
         let directive = governor.directive(used);
         if let Some(prefix) = self.prefix.as_mut() {
             let before = prefix.bytes();
-            let freed = prefix.apply_shed(directive.prefix_budget, governor);
+            let freed = prefix.apply_shed(directive.prefix_budget, &governor);
             if freed > 0 {
                 operator_note(&format!(
                     "memory pressure ({}): prefix cache evicted {} MiB ({} -> {} MiB), budget {} MiB",
@@ -76,17 +77,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
     /// Keep the inventory's elastic classes current (the prefix store and the conversation checkpoints).
     pub(in super::super) fn note_memory(&self) {
-        if leleka_memory::Governor::global().is_none() {
-            return;
-        }
+        let Some(governor) = self.config.memory.governor() else { return };
         if let Some(prefix) = self.prefix.as_ref() {
-            crate::memory_governor::set_bytes("prefix.store", prefix.bytes() as u64);
-            if let Some(g) = leleka_memory::Governor::global() {
-                g.note_prefix_used(prefix.bytes() as u64);
-            }
+            crate::memory_governor::set_bytes(&self.config.memory, "prefix.store", prefix.bytes() as u64);
+            governor.note_prefix_used(prefix.bytes() as u64);
         }
         if let Some(conversation) = self.conversation.as_ref() {
             crate::memory_governor::set_bytes(
+                &self.config.memory,
                 "conversation.checkpoints",
                 conversation.checkpoint_count() as u64 * crate::memory_governor::CHECKPOINT_BYTES,
             );
@@ -95,15 +93,19 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
     /// Register the stack's allocation classes with the inventory (sizes from the owners' own formulas and counters).
     pub(in super::super) fn register_memory_classes(&self) {
-        let Some(governor) = leleka_memory::Governor::global() else { return };
-        let _ = governor;
+        if self.config.memory.governor().is_none() {
+            return;
+        }
         self.register_kv_classes();
         self.register_device_classes();
         self.register_tier_classes();
         self.register_elastic_classes();
     }
+    /// Register or update one inventory class of the engine's governor (a no-op without one).
+    fn account(&self, class: InventoryClass<'_>, bytes: u64) {
+        crate::memory_governor::account(&self.config.memory, class, bytes);
+    }
     fn register_kv_classes(&self) {
-        use crate::memory_governor::{InventoryClass, account};
         use leleka_memory::{Space, When};
         if let Some(f) = self.config.kv_footprint() {
             let host_class = InventoryClass {
@@ -113,7 +115,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 when: When::Startup,
                 formula: KV_HOST_FORMULA,
             };
-            account(host_class, f.pinned_host_bytes as u64);
+            self.account(host_class, f.pinned_host_bytes as u64);
             let window_class = InventoryClass {
                 component: "kv",
                 class: "vram_window",
@@ -121,7 +123,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 when: When::Startup,
                 formula: KV_WINDOW_FORMULA,
             };
-            account(window_class, f.vram_bytes as u64);
+            self.account(window_class, f.vram_bytes as u64);
             let stage_class = InventoryClass {
                 component: "kv",
                 class: "prompt_stage",
@@ -129,11 +131,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 when: When::Startup,
                 formula: KV_STAGE_FORMULA,
             };
-            account(stage_class, f.stage_bytes as u64);
+            self.account(stage_class, f.stage_bytes as u64);
         }
     }
     fn register_device_classes(&self) {
-        use crate::memory_governor::{InventoryClass, account};
         use leleka_memory::{Space, When};
         if let Ok(bytes) = prefill_bytes(self.tier.layout) {
             let (class, formula) = if self.tier.loan.is_some() {
@@ -143,11 +144,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             };
             let arena_class =
                 InventoryClass { component: "prefill", class, space: Space::Device, when: When::Startup, formula };
-            account(arena_class, if self.tier.loan.is_some() { 0 } else { bytes as u64 });
+            self.account(arena_class, if self.tier.loan.is_some() { 0 } else { bytes as u64 });
         }
     }
     fn register_tier_classes(&self) {
-        use crate::memory_governor::{InventoryClass, account};
         use leleka_memory::{Space, When};
         if let Some(cache) = self.expert_cache.as_ref() {
             let slots_class = InventoryClass {
@@ -157,7 +157,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 when: When::Startup,
                 formula: SLOTS_FORMULA,
             };
-            account(slots_class, cache.bytes() as u64);
+            self.account(slots_class, cache.bytes() as u64);
         }
         let ple_class = InventoryClass {
             component: "ple",
@@ -166,7 +166,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             when: When::Startup,
             formula: PLE_FORMULA,
         };
-        account(ple_class, (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64);
+        self.account(ple_class, (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64);
         let total_class = InventoryClass {
             component: "context",
             class: "accounted_total",
@@ -174,10 +174,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             when: When::Lazy,
             formula: TOTAL_FORMULA,
         };
-        account(total_class, 0);
+        self.account(total_class, 0);
     }
     fn register_elastic_classes(&self) {
-        use crate::memory_governor::{InventoryClass, account};
         use leleka_memory::{Space, When};
         if let Some(prefix) = self.prefix.as_ref() {
             let store_class = InventoryClass {
@@ -187,7 +186,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 when: When::Elastic,
                 formula: STORE_FORMULA,
             };
-            account(store_class, prefix.bytes() as u64);
+            self.account(store_class, prefix.bytes() as u64);
         }
         if self.conversation.is_some() {
             let checkpoints_class = InventoryClass {
@@ -197,7 +196,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 when: When::Elastic,
                 formula: CHECKPOINTS_FORMULA,
             };
-            account(checkpoints_class, 0);
+            self.account(checkpoints_class, 0);
         }
     }
 

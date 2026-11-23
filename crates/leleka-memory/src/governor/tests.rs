@@ -136,7 +136,7 @@ fn counters_and_report_json_describe_the_decisions() {
     assert_eq!(j["transitions"].as_array().unwrap().len(), 1);
     assert_eq!(j["policy"]["soft_floor"], 4 * GIB);
     g.publish();
-    assert!(published_report().unwrap().contains("\"gate\""));
+    assert!(g.published_report().unwrap().contains("\"gate\""));
 }
 
 #[test]

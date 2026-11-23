@@ -279,8 +279,8 @@ fn pinned_model_binding() -> ModelBinding {
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned reset/replay artifact binding failed");
     ModelBinding::from_artifact_with_pinned_kar_ple(
         artifact,
-        &path("LELEKA_STRA169_KAR_ARCHIVE"),
-        &path("LELEKA_STRA169_KAR_STAGING"),
+        (&path("LELEKA_STRA169_KAR_ARCHIVE"), &path("LELEKA_STRA169_KAR_STAGING")),
+        &leleka_model_format::verify_stamp::VerifyPolicy::default(),
     )
     .expect("pinned reset/replay KAR binding failed")
 }

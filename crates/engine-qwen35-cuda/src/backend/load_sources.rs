@@ -6,6 +6,7 @@ use super::{
     load_failure, selected_binding_failure, unsupported, verify_sources_parallel,
 };
 use leleka_model_format::qwen4exp::ProvisionalExpertSource;
+use leleka_model_format::verify_stamp::VerifyPolicy;
 use std::path::Path;
 
 /// The two verified shards, plus what the capture variants of the optimized modes took from shard 0 and the
@@ -62,7 +63,7 @@ fn open_shard0(config: &NativeBackendConfig, prefetched: Option<&mut VerifiedSou
     if flags.streamed_spill {
         return captured_shard0(config, false);
     }
-    VerifiedGgufFile::open(&config.shard0, SHARD0).map(|shard| (shard, None)).map_err(|_| ())
+    VerifiedGgufFile::open_with(&config.shard0, SHARD0, &config.verification).map(|shard| (shard, None)).map_err(|_| ())
 }
 
 // Borrow metadata only from the operator's actual owned sealed archive.
@@ -81,7 +82,7 @@ fn captured_shard0(config: &NativeBackendConfig, incremental: bool) -> Shard0 {
 fn open_shard1(config: &NativeBackendConfig, prefetched: Option<&mut VerifiedSources>) -> Result<VerifiedGgufFile, ()> {
     match prefetched {
         Some(sources) => std::mem::replace(&mut sources.shard1, Err(String::new())).map_err(|_| ()),
-        None => VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|_| ()),
+        None => VerifiedGgufFile::open_with(&config.shard1, SHARD1, &config.verification).map_err(|_| ()),
     }
 }
 
@@ -152,11 +153,11 @@ pub(super) fn bind_selected(
 
 fn bind_kar_ple(config: &NativeBackendConfig, artifact: Qwen4ExpArtifact) -> Result<Binding, BackendError> {
     if let Some(source) = config.kar_ple_inherited.as_ref() {
-        return Ok(ModelBinding::from_artifact_with_inherited_kar_ple(artifact, source));
+        return Ok(ModelBinding::from_artifact_with_inherited_kar_ple(artifact, source, &config.verification));
     }
     let (source, staging) =
         config.kar_ple_source.as_ref().ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
-    Ok(ModelBinding::from_artifact_with_pinned_kar_ple(artifact, source, staging))
+    Ok(ModelBinding::from_artifact_with_pinned_kar_ple(artifact, (source, staging), &config.verification))
 }
 
 fn bind_mtp(
@@ -179,11 +180,16 @@ fn bind_kar_mtp(
     (source, staging): (&Path, &Path),
 ) -> Result<Binding, BackendError> {
     if let Some(inherited) = config.kar_ple_inherited.as_ref() {
-        return Ok(bind_inherited_kar_mtp(artifact, inherited, kar, (source, staging)));
+        return Ok(bind_inherited_kar_mtp(artifact, inherited, kar, (source, staging), &config.verification));
     }
     let (kar_source, kar_staging) =
         config.kar_ple_source.as_ref().ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
-    Ok(ModelBinding::from_artifact_with_pinned_kar_mtp(artifact, kar_source, kar_staging, source, staging))
+    Ok(ModelBinding::from_artifact_with_pinned_kar_mtp(
+        artifact,
+        (kar_source, kar_staging),
+        (source, staging),
+        &config.verification,
+    ))
 }
 
 /// The archive verified at the same time as the shards when it was, otherwise verified by the binding itself.
@@ -192,12 +198,13 @@ fn bind_inherited_kar_mtp(
     inherited: &InheritedKarArchive,
     prefetched: Option<InputResultKar>,
     (source, staging): (&Path, &Path),
+    verify: &VerifyPolicy,
 ) -> Binding {
     match prefetched {
         Some(verified) => verified.and_then(|verified| {
             ModelBinding::from_artifact_with_verified_kar_mtp(artifact, verified, source, staging)
         }),
-        None => ModelBinding::from_artifact_with_inherited_kar_mtp(artifact, inherited, source, staging),
+        None => ModelBinding::from_artifact_with_inherited_kar_mtp(artifact, inherited, source, staging, verify),
     }
 }
 

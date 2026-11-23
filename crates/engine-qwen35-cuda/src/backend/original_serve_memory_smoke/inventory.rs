@@ -13,7 +13,7 @@ impl Mem<'_, '_> {
         }
         self.fill_prefix_cache();
         self.governor.sample_now();
-        print_report("prefix-full");
+        print_report(&self.memory, "prefix-full");
         self.census_line("prefix-full");
     }
     fn long_request(&mut self, target: usize) {
@@ -31,7 +31,7 @@ impl Mem<'_, '_> {
         }
         self.governor.sample_now();
         self.guard("after a long request");
-        print_report(&format!("after-{target}"));
+        print_report(&self.memory, &format!("after-{target}"));
         self.census_line(&format!("after-{target}"));
     }
     /// Fills the prefix cache: distinct sessions until the store is at its budget.

@@ -258,6 +258,7 @@ fn native_proxy(tx: SyncSender<Command>, shared: Arc<Shared>) -> Proxy {
     Proxy {
         tx,
         shared,
+        memory: leleka_memory::MemoryServices::new(),
         seen: RecentIds::default(),
         kar_configured: false,
         mtp_configured: false,
@@ -337,6 +338,7 @@ fn preview_and_the_auto_fallback_are_refused_without_the_preview_path_feature() 
         mtp_source: None,
         kar_expert_source: None,
         experimental: Default::default(),
+        verification: Default::default(),
     };
     // No KAR/MTP source: `auto` cannot start the Original path and would have fallen back to the preview path.
     for mode in [OriginalServeMode::Preview, OriginalServeMode::Auto] {

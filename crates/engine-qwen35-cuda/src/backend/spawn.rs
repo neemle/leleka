@@ -1,5 +1,7 @@
 //! The common owner-thread spawn of every backend (Original serve and preview alike). The preview factories
 //! (Native and evaluation-only backends) live in `spawn_preview.rs`, behind the `preview-path` feature.
+use leleka_memory::MemoryServices;
+
 use super::{
     Arc, AtomicBool, Backend, BackendError, Command, ErrorCode, EvaluationExecution, EvaluationObserver, INSTANCE,
     MODE_DIGEST, Mutex, NativeBackendConfig, Ordering, OwnerExecution, OwnerGuard, OwnerThread, PolicyFlags, Proxy,
@@ -58,10 +60,11 @@ fn proxy_facts(config: &NativeBackendConfig, selection: &OwnerExecution) -> Prox
 }
 
 impl ProxyFacts {
-    fn into_proxy(self, tx: SyncSender<Command>, shared: Arc<Shared>) -> Proxy {
+    fn into_proxy(self, tx: SyncSender<Command>, shared: Arc<Shared>, memory: MemoryServices) -> Proxy {
         Proxy {
             tx,
             shared,
+            memory,
             seen: RecentIds::default(),
             kar_configured: self.kar_configured,
             mtp_configured: self.mtp_configured,
@@ -89,14 +92,16 @@ pub(super) fn spawn_backend_configured(
     let shared =
         Arc::new(Shared { ready: AtomicBool::new(false), shutdown: AtomicBool::new(false), active: Mutex::new(None) });
     let facts = proxy_facts(&config, &selection);
-    let worker_shared = Arc::clone(&shared);
+    // The memory services of this engine: one governor, installed by the first Load, shared by every owner below.
+    let memory = MemoryServices::new();
+    let (worker_shared, proxy_memory) = (Arc::clone(&shared), memory.clone());
     let instance = INSTANCE.fetch_add(1, Ordering::Relaxed);
     thread::Builder::new()
         .name("leleka-cuda-owner".into())
         .spawn(move || {
             let _guard = OwnerGuard(Arc::clone(&worker_shared));
-            OwnerThread { selection, observer, commands: rx, config, shared: &worker_shared, instance }.run();
+            OwnerThread { selection, observer, commands: rx, config, shared: &worker_shared, instance, memory }.run();
         })
         .map_err(|_| unavailable("native owner thread unavailable"))?;
-    Ok(Box::new(facts.into_proxy(tx, shared)))
+    Ok(Box::new(facts.into_proxy(tx, shared, proxy_memory)))
 }

@@ -29,6 +29,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let store = Self::new_store(&cfg, block_tokens, budget_bytes);
         Self {
             cfg,
+            memory: leleka_memory::MemoryServices::new(),
             block_tokens,
             namespace,
             store,
@@ -61,6 +62,13 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     /// The same cache on another clock: the retention scale and the phase timers follow it from now on.
     pub(in super::super::super) fn with_clock(mut self, clock: AnyClock) -> Self {
         self.clock = Stopwatch::start(clock);
+        self
+    }
+
+    /// The same cache under the memory services of the engine: its governor's directives shed it and its relief
+    /// re-judges a refused checkpoint.
+    pub(in super::super::super) fn with_memory(mut self, memory: leleka_memory::MemoryServices) -> Self {
+        self.memory = memory;
         self
     }
 

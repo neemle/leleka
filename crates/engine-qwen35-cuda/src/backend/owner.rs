@@ -60,6 +60,8 @@ pub(super) struct OwnerThread<'a> {
     pub(super) config: NativeBackendConfig,
     pub(super) shared: &'a Shared,
     pub(super) instance: u64,
+    /// The engine's memory services, created at spawn and dropped (the sampler stopped) with the owner thread.
+    pub(super) memory: leleka_memory::MemoryServices,
 }
 impl OwnerThread<'_> {
     /// Serve the commands of the owner thread until shutdown: every Load runs its generations until Unload.
@@ -96,6 +98,7 @@ impl OwnerThread<'_> {
             optimized: self.selection.optimized.as_ref(),
             original: self.selection.original.as_ref(),
             settings: crate::settings::process(),
+            memory: &self.memory,
             clock: SystemClock,
         };
         if let Err(error) = serve_load(&env, model, requested) {

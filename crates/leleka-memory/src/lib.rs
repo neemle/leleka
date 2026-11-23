@@ -4,7 +4,7 @@
 //! tests.
 //!
 //! Model-free and CUDA-free by design: the runtime feeds it numbers (what it will allocate, what the device reports)
-//! and acts on its decisions (evict, refuse, lock). 
+//! and acts on its decisions (evict, refuse, lock).
 
 pub mod census;
 pub mod governor;
@@ -16,6 +16,7 @@ pub mod plan;
 pub mod pressure;
 pub mod pressure_port;
 pub mod procfs;
+mod services;
 mod settings;
 pub mod smi;
 pub mod telemetry;
@@ -23,7 +24,6 @@ pub mod winproc;
 
 pub use governor::{
     Admission, Governor, GovernorConfig, LockReport, Refuse, RequestShape, SamplerGuard, ShedDirective,
-    published_report,
 };
 pub use host::{FakeProc, HostFacts, ProcSource, RealProc};
 pub use inventory::{Entry, Inventory, Space, When};
@@ -32,3 +32,4 @@ pub use plan::{
 };
 pub use pressure::Level;
 pub use pressure_port::{MemoryPressure, ProcPressure, ScriptedPressure};
+pub use services::MemoryServices;

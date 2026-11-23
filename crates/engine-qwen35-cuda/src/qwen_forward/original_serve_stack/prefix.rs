@@ -98,9 +98,7 @@ pub(super) trait PrefixDevice {
     /// After `import`: re-anchor the draft ring at the state's snapshot and resynchronise the drafter.
     fn restore_draft(&mut self, state: &Self::State, resume: usize) -> Result<(), Error>;
     /// Host memory available now (`None` = unknown: insertion fails closed).
-    fn available_memory(&self) -> Option<u64> {
-        crate::conversation::memory::available_memory()
-    }
+    fn available_memory(&self) -> Option<u64>;
 }
 
 /// Where a request starts reading.
@@ -154,6 +152,8 @@ struct Req {
 /// The policy, the store and the live-prefix bookkeeping, over the stack's payload types.
 pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     cfg: PrefixConfig,
+    /// The engine's memory services: the governor whose shed directives and relief this cache follows.
+    memory: leleka_memory::MemoryServices,
     block_tokens: usize,
     namespace: u64,
     store: PrefixStore<S, B>,

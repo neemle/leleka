@@ -72,6 +72,9 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         }
         result
     }
+    fn available_memory(&self) -> Option<u64> {
+        crate::conversation::memory::available_memory(&self.config.memory)
+    }
 }
 
 impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {

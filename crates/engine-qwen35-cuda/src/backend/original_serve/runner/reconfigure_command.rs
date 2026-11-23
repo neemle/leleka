@@ -7,6 +7,7 @@ use super::{
     unavailable,
 };
 use leleka_cuda_driver::Context;
+use leleka_memory::MemoryServices;
 use std::time::Instant;
 
 type Stack<'a, 'ctx> = OriginalServeStack<'a, 'ctx>;
@@ -25,14 +26,15 @@ pub(super) struct ReopenEnv<'a, 'ctx, 'r> {
     pub(super) context: &'ctx Rc<Context<'ctx>>,
     pub(super) shared: &'r Shared,
     pub(super) clock: &'r SystemClock,
+    pub(super) memory: &'r MemoryServices,
 }
 
 /// The old stack is closed before the new one opens, so the new one's pinned host memory (K/V, rings, pools) must fit
 /// in
 /// what is free now. Refuse up front on a starved host instead of leaving the engine without a stack (live native run
 /// 2026-10-25).
-fn refuse_starved_host() -> Result<(), BackendError> {
-    if let Some(governor) = leleka_memory::Governor::global() {
+fn refuse_starved_host(memory: &MemoryServices) -> Result<(), BackendError> {
+    if let Some(governor) = memory.governor() {
         let need = governor.policy().soft_floor.saturating_add(RECONFIGURE_HEADROOM_BYTES);
         if let Some(available) = governor.probe().effective_available().filter(|available| *available < need) {
             return Err(starved_host_error(available, need));
@@ -60,7 +62,7 @@ fn open_stack<'a, 'ctx>(
     options: &OriginalServeOptions,
     tokens: u32,
 ) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
-    let config = stack_config(options, tokens)?;
+    let config = stack_config(options, tokens, env.memory)?;
     let workers = config.cpu_workers;
     let opened = OriginalServeStack::open(env.binding, env.context.as_ref(), Rc::clone(env.context), config)
         .map_err(|failure| open_error(&failure))?;
@@ -152,7 +154,7 @@ pub(super) fn reconfigure<'a, 'ctx>(
         return Ok(crate::serve_tuning::describe(live.options, *live.context_tokens, *live.workers, None).to_string());
     }
     use std::io::Write;
-    refuse_starved_host()?;
+    refuse_starved_host(env.memory)?;
     let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure: {changed:?}; reopening the serve stack");
     let started = env.clock.now();
     env.shared.ready.store(false, Ordering::Release);

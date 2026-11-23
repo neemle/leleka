@@ -29,6 +29,7 @@ impl<'r> LoopCtx<'r, '_, '_> {
             clock: self.clock,
             spec_min_p: live.options.spec_min_p,
             context_tokens: *live.context_tokens,
+            memory: self.reopen.memory,
         }
     }
 }

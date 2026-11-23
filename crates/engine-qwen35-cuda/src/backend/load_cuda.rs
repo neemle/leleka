@@ -48,7 +48,7 @@ pub(super) fn open_checked_context<'d>(
 fn check_vram(governed: Governed, context: &Context<'_>, budget: u64) -> Result<(), BackendError> {
     match governed {
         Some(g) => {
-            crate::memory_governor::check_vram(g, context, budget).map_err(|e| load_failure(LoadPhase::Context, e))
+            crate::memory_governor::check_vram(&g, context, budget).map_err(|e| load_failure(LoadPhase::Context, e))
         }
         None => Ok(()),
     }
@@ -96,6 +96,7 @@ pub(super) fn launch_original<'d>(
         reply: env.reply,
         options,
         model_files: vec![env.config.shard0.clone(), env.config.shard1.clone()],
+        memory: env.memory,
         clock: env.clock,
         gpu_ordinal: env.config.gpu_device_ordinal,
     })
