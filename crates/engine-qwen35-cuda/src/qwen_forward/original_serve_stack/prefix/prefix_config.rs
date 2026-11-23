@@ -54,14 +54,19 @@ impl PrefixConfig {
 /// 0.2 GiB, was refused at 8.9 GiB against a floor of 9.2 GiB, and turn 2 re-read 2,753 tokens from the last grid
 /// point). So a refusal is
 /// re-judged once after the governor hands the trimmable pages back.
-pub(super) fn admission_reading(reading: Option<u64>, additional: u64, floor: u64) -> Option<u64> {
+pub(super) fn admission_reading(
+    memory: &leleka_memory::MemoryServices,
+    reading: Option<u64>,
+    additional: u64,
+    floor: u64,
+) -> Option<u64> {
     let needed = additional.saturating_add(floor);
     // unknown telemetry stays closed
     let Some(have) = reading else { return None };
     if have >= needed {
         return reading;
     }
-    match leleka_memory::Governor::global() {
+    match memory.governor() {
         Some(governor) => governor.available_after_relief(needed).or(reading),
         None => reading,
     }

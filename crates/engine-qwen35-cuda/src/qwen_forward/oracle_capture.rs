@@ -294,16 +294,18 @@ fn pinned_binding() -> ModelBinding {
     )
     .expect("shard1");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact");
+    let verify = leleka_model_format::verify_stamp::VerifyPolicy::default();
     if let Some(fd) = std::env::var_os("LELEKA_STRA169_KAR_FD") {
         let fd = fd.to_str().expect("fd utf8").parse::<u32>().expect("operator fd");
         let source = crate::backend::InheritedKarArchive::open(fd, operator_path("LELEKA_STRA169_KAR_PROVENANCE"))
             .expect("sealed source");
-        ModelBinding::from_artifact_with_inherited_kar_ple(artifact, &source).expect("sealed pinned KAR")
+        ModelBinding::from_artifact_with_inherited_kar_ple(artifact, &source, &verify).expect("sealed pinned KAR")
     } else {
+        let archive = operator_path("LELEKA_STRA169_KAR_ARCHIVE");
         ModelBinding::from_artifact_with_pinned_kar_ple(
             artifact,
-            &operator_path("LELEKA_STRA169_KAR_ARCHIVE"),
-            &operator_path("LELEKA_STRA169_KAR_STAGING"),
+            (&archive, &operator_path("LELEKA_STRA169_KAR_STAGING")),
+            &verify,
         )
         .expect("pinned KAR")
     }

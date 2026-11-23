@@ -1,9 +1,9 @@
 //! Loads the pinned model under the memory governor, opens the serve stack as production starts it and runs the
 //! scenario of `LELEKA_MEM_SCENARIO` on it.
 use super::{
-    CancelAt, Census, Driver, Governor, InheritedKarArchive, ModelBinding, OriginalServeStack, PathBuf, PrefixBudget,
-    PrefixConfig, Qwen4ExpArtifact, Rc, Rng, SHARD0, SHARD1, ServeError, StackConfig, Tokenizer, VerifiedGgufFile,
-    census, dbg_el, env, filler, guard, number, print_report, required_path, serve_one, text,
+    CancelAt, Census, Driver, Governor, InheritedKarArchive, MemoryServices, ModelBinding, OriginalServeStack, PathBuf,
+    PrefixBudget, PrefixConfig, Qwen4ExpArtifact, Rc, Rng, SHARD0, SHARD1, ServeError, StackConfig, Tokenizer,
+    VerifiedGgufFile, census, dbg_el, env, filler, guard, number, print_report, required_path, serve_one, text,
 };
 
 /// What the operator asked for.
@@ -42,7 +42,8 @@ struct Loaded {
     _inherited: InheritedKarArchive,
     tokenizer: Tokenizer,
     eos: u32,
-    governor: &'static Governor,
+    memory: MemoryServices,
+    governor: Governor,
     budget_gib: usize,
 }
 fn pinned_artifact() -> Qwen4ExpArtifact {
@@ -80,8 +81,14 @@ fn open_archive() -> InheritedKarArchive {
     }
 }
 /// The production startup sequence: plan (or refuse), then lock/guard the memfd, before any model byte is read.
-fn start_governor(plan: &Plan, inherited: &InheritedKarArchive, budget_gib: usize) -> &'static Governor {
+fn start_governor(
+    memory: &MemoryServices,
+    plan: &Plan,
+    inherited: &InheritedKarArchive,
+    budget_gib: usize,
+) -> Governor {
     let governor = crate::memory_governor::startup(
+        memory,
         &crate::memory_governor::StartArgs {
             kv_resident: plan.resident,
             gpu_budget_bytes: (budget_gib as u64) << 30,
@@ -94,16 +101,17 @@ fn start_governor(plan: &Plan, inherited: &InheritedKarArchive, budget_gib: usiz
         crate::settings::process(),
     )
     .unwrap_or_else(|e| panic!("memory plan refused: {}", e.message));
-    crate::memory_governor::guard_archive(governor, inherited)
+    crate::memory_governor::guard_archive(&governor, inherited)
         .unwrap_or_else(|e| panic!("memory guard refused: {}", e.message));
     governor
 }
-fn load_bank(binding: &mut ModelBinding, mapped: bool) {
-    let bank_stage = crate::memory_governor::begin("expert bank (resident copy or mappings)", None);
+fn load_bank(memory: &MemoryServices, binding: &mut ModelBinding, mapped: bool) {
+    let bank_stage = crate::memory_governor::begin(memory, "expert bank (resident copy or mappings)", None);
     let bank = if mapped { binding.load_mapped_expert_source() } else { binding.load_resident_expert_source() }
         .expect("expert source load failed");
     crate::memory_governor::end(bank_stage, None);
     crate::memory_governor::account(
+        memory,
         crate::memory_governor::InventoryClass {
             component: "expert_bank",
             class: if mapped { "file_mapped" } else { "resident" },
@@ -114,28 +122,29 @@ fn load_bank(binding: &mut ModelBinding, mapped: bool) {
         bank.charged_bytes,
     );
     if !mapped {
-        crate::memory_governor::drop_file_cache(&[
-            &required_path("LELEKA_STRA169_IQ3S_SHARD0"),
-            &required_path("LELEKA_STRA169_IQ3S_SHARD1"),
-        ]);
+        crate::memory_governor::drop_file_cache(
+            memory,
+            &[&required_path("LELEKA_STRA169_IQ3S_SHARD0"), &required_path("LELEKA_STRA169_IQ3S_SHARD1")],
+        );
     }
 }
-fn load(plan: &Plan) -> Loaded {
+fn load(plan: &Plan, memory: MemoryServices) -> Loaded {
     let artifact = pinned_artifact();
     let (tokenizer, eos) = pinned_tokenizer(&artifact);
     let inherited = open_archive();
     let budget_gib = number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 28);
-    let governor = start_governor(plan, &inherited, budget_gib);
+    let governor = start_governor(&memory, plan, &inherited, budget_gib);
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
+        &leleka_model_format::verify_stamp::VerifyPolicy::default(),
     )
     .expect("actual pinned KAR+MTP binding failed");
-    load_bank(&mut binding, plan.experts_mapped);
-    guard(plan.abort_gib, "after the expert bank");
-    Loaded { binding, _inherited: inherited, tokenizer, eos, governor, budget_gib }
+    load_bank(&memory, &mut binding, plan.experts_mapped);
+    guard(&memory, plan.abort_gib, "after the expert bank");
+    Loaded { binding, _inherited: inherited, tokenizer, eos, memory, governor, budget_gib }
 }
 fn stack_config(plan: &Plan) -> StackConfig {
     let mut config = StackConfig::new(plan.max_context as i64);
@@ -162,7 +171,8 @@ fn stack_config(plan: &Plan) -> StackConfig {
 pub(super) struct Mem<'a, 'ctx> {
     pub(super) stack: OriginalServeStack<'a, 'ctx>,
     pub(super) context: &'a Rc<leleka_cuda_driver::Context<'ctx>>,
-    pub(super) governor: &'static Governor,
+    pub(super) memory: MemoryServices,
+    pub(super) governor: Governor,
     tokenizer: &'a Tokenizer,
     pub(super) eos: u32,
     pub(super) abort_gib: u64,
@@ -188,7 +198,7 @@ impl Mem<'_, '_> {
         serve_one(&mut self.stack, prompt, max_new, self.eos, CancelAt { probes: cancel_probes, rounds: cancel_rounds })
     }
     pub(super) fn guard(&self, what: &str) {
-        guard(self.abort_gib, what);
+        guard(&self.memory, self.abort_gib, what);
     }
     pub(super) fn census(&self) -> Census {
         census(self.context.as_ref())
@@ -233,7 +243,8 @@ fn new_mem<'a, 'ctx>(
     let mut mem = Mem {
         stack,
         context,
-        governor: loaded.governor,
+        memory: loaded.memory.clone(),
+        governor: loaded.governor.clone(),
         tokenizer: &loaded.tokenizer,
         eos: loaded.eos,
         abort_gib: plan.abort_gib,
@@ -251,22 +262,23 @@ fn new_mem<'a, 'ctx>(
 }
 /// Opens the stack, takes the idle measurements, runs the scenario and the closing measurements.
 fn measure(plan: &Plan, loaded: &Loaded, context: &Rc<leleka_cuda_driver::Context<'_>>) -> Vec<String> {
-    let config = stack_config(plan);
+    let mut config = stack_config(plan);
+    config.memory = loaded.memory.clone();
     let stack = match OriginalServeStack::open(&loaded.binding, context.as_ref(), Rc::clone(context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
     };
-    guard(plan.abort_gib, "after the stack opened");
-    let governor = loaded.governor;
+    guard(&loaded.memory, plan.abort_gib, "after the stack opened");
+    let governor = &loaded.governor;
     governor.sample_now();
-    print_report("idle");
+    print_report(&loaded.memory, "idle");
     eprintln!("MEM-CENSUS idle {}", serde_json::to_string(&census(context.as_ref())).unwrap());
     // the stack opens in the "plan -> open -> report" order production uses; also the residency of the memfd right now
     let swapped = governor.residency_tick();
     eprintln!("MEM-ARCHIVE swapped_bytes={swapped}");
     let mut mem = new_mem(plan, loaded, stack, context);
     mem.scenario(&plan.scenario);
-    guard(plan.abort_gib, "end");
+    guard(&loaded.memory, plan.abort_gib, "end");
     mem.census_line("end");
     eprintln!("MEM-RESULT scenario={} failed={:?}", plan.scenario, mem.failed);
     mem.stack.close().expect("stack cleanup failed");
@@ -276,13 +288,14 @@ pub(super) fn run() {
     let _ = dbg_el();
     assert!(env::var("LELEKA_MEM_SMOKE").is_ok_and(|v| v == "yes"), "explicit memory smoke opt-in required");
     let plan = Plan::from_env();
-    guard(plan.abort_gib, "before the load");
-    let loaded = load(&plan);
+    let memory = MemoryServices::new();
+    guard(&memory, plan.abort_gib, "before the load");
+    let loaded = load(&plan, memory);
     let budget_gib = loaded.budget_gib;
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
-    crate::memory_governor::check_vram(loaded.governor, context.as_ref(), (budget_gib as u64) << 30)
+    crate::memory_governor::check_vram(&loaded.governor, context.as_ref(), (budget_gib as u64) << 30)
         .unwrap_or_else(|e| panic!("vram refused: {}", e.message));
     let failed = measure(&plan, &loaded, &context);
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");

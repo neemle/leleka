@@ -6,6 +6,7 @@ use super::{
     InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, Rc, RefCell, TensorRole,
     VOCABULARY, bind_layers, decode, mtp, validate_ple_descriptor,
 };
+use leleka_model_format::verify_stamp::VerifyPolicy;
 
 impl ModelBinding {
     pub(crate) fn bind() -> Result<Self, BindingError> {
@@ -75,10 +76,10 @@ impl ModelBinding {
     /// The private loader retains an exclusively owned unnamed read-only inode.
     pub(crate) fn from_artifact_with_pinned_kar_ple(
         artifact: Qwen4ExpArtifact,
-        source: &std::path::Path,
-        owner_root: &std::path::Path,
+        (source, owner_root): (&std::path::Path, &std::path::Path),
+        verify: &VerifyPolicy,
     ) -> InputResult<Self> {
-        let kar = super::super::kar_ple_source::load_pinned_archive(source, owner_root)?;
+        let kar = super::super::kar_ple_source::load_pinned_archive(source, owner_root, verify)?;
         Self::from_artifact_with_kar_ple(artifact, kar)
     }
     pub(crate) fn expert_count(&self) -> u32 {
@@ -88,8 +89,9 @@ impl ModelBinding {
     pub(crate) fn from_artifact_with_inherited_kar_ple(
         artifact: Qwen4ExpArtifact,
         source: &super::super::kar_ple_source::InheritedKarArchive,
+        verify: &VerifyPolicy,
     ) -> InputResult<Self> {
-        let kar = super::super::kar_ple_source::load_pinned_inherited_archive(source)?;
+        let kar = super::super::kar_ple_source::load_pinned_inherited_archive(source, verify)?;
         Self::from_artifact_with_kar_ple(artifact, kar)
     }
 
@@ -120,12 +122,11 @@ impl ModelBinding {
     /// Both providers are admitted before this fresh binding is published.
     pub(crate) fn from_artifact_with_pinned_kar_mtp(
         artifact: Qwen4ExpArtifact,
-        kar_source: &std::path::Path,
-        kar_root: &std::path::Path,
-        mtp_source: &std::path::Path,
-        mtp_root: &std::path::Path,
+        kar: (&std::path::Path, &std::path::Path),
+        (mtp_source, mtp_root): (&std::path::Path, &std::path::Path),
+        verify: &VerifyPolicy,
     ) -> InputResult<Self> {
-        let mut binding = Self::from_artifact_with_pinned_kar_ple(artifact, kar_source, kar_root)?;
+        let mut binding = Self::from_artifact_with_pinned_kar_ple(artifact, kar, verify)?;
         let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
         weights.validate_binding(&binding)?;
         binding.mtp = Some(weights);
@@ -143,8 +144,9 @@ impl ModelBinding {
         source: &super::super::kar_ple_source::InheritedKarArchive,
         mtp_source: &std::path::Path,
         mtp_root: &std::path::Path,
+        verify: &VerifyPolicy,
     ) -> InputResult<Self> {
-        let mut binding = Self::from_artifact_with_inherited_kar_ple(artifact, source)?;
+        let mut binding = Self::from_artifact_with_inherited_kar_ple(artifact, source, verify)?;
         crate::load_clock::lap("kar_inspect_verify_and_bind");
         let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
         weights.validate_binding(&binding)?;

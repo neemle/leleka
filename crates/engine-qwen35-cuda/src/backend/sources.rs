@@ -4,6 +4,7 @@ use super::{
     RANKED_EXPERT_PROFILE_BYTES, RANKED_EXPERT_PROFILE_SHA, RankedExpertProfileSource, SHARD0, SHARD1, Sha256,
     SystemClock, VerifiedGgufFile, exhausted, invalid,
 };
+use leleka_model_format::verify_stamp::VerifyPolicy;
 use leleka_model_format::weight_source::{BackingKind, FileWeightSource, WeightError, WeightSource};
 
 /// What the three source verifications returned. Errors are reduced to text because the verifying threads hand
@@ -19,14 +20,14 @@ pub(super) type InputResultKar = Result<leleka_model_format::kar::VerifiedKarPle
 
 fn verify_shard1(config: &NativeBackendConfig, clock: &impl Clock) -> Result<VerifiedGgufFile, String> {
     let started = clock.now();
-    let result = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|e| e.to_string());
+    let result = VerifiedGgufFile::open_with(&config.shard1, SHARD1, &config.verification).map_err(|e| e.to_string());
     crate::load_clock::span("shard1_sha256_and_index", started);
     result
 }
 
-fn verify_kar_archive(archive: &InheritedKarArchive, clock: &impl Clock) -> InputResultKar {
+fn verify_kar_archive(archive: &InheritedKarArchive, verify: &VerifyPolicy, clock: &impl Clock) -> InputResultKar {
     let started = clock.now();
-    let result = crate::model_binding::kar_ple_source::load_pinned_inherited_archive(archive);
+    let result = crate::model_binding::kar_ple_source::load_pinned_inherited_archive(archive, verify);
     crate::load_clock::span("kar_inspect_verify", started);
     result
 }
@@ -47,9 +48,10 @@ pub(super) fn verify_sources_parallel(
             .kar_ple_inherited
             .as_ref()
             .filter(|_| want_kar)
-            .map(|archive| scope.spawn(move || verify_kar_archive(archive, clock)));
+            .map(|archive| scope.spawn(move || verify_kar_archive(archive, &config.verification, clock)));
         let started = clock.now();
-        let shard0 = VerifiedGgufFile::open(&config.shard0, SHARD0).map_err(|e| e.to_string());
+        let shard0 =
+            VerifiedGgufFile::open_with(&config.shard0, SHARD0, &config.verification).map_err(|e| e.to_string());
         crate::load_clock::span("shard0_sha256_and_index", started);
         VerifiedSources {
             shard0,
@@ -76,19 +78,6 @@ pub fn verify_sources_only(config: NativeBackendConfig) -> Result<(), BackendErr
     Ok(())
 }
 
-/// `leleka-inference --kar-attested-by-stamp`: the parent copied the sealed archive from a file whose verification
-/// stamp matched and was unchanged while it was copied; skip hashing the memfd again. Never implied.
-pub fn set_archive_attested() {
-    leleka_model_format::verify_stamp::set_attested_archive();
-}
-
-/// Operator switch of `leleka-inference --verify-stamps DIR [--verify-rehash]`: a file that matched its pinned
-/// digest before and is unchanged (device, inode, size, mtime, ctime) is not hashed again. Set once, before Load.
-pub fn set_verify_stamps(directory: PathBuf, rehash: bool) -> bool {
-    leleka_model_format::verify_stamp::set_global(leleka_model_format::verify_stamp::VerifyStamps::new(
-        directory, rehash,
-    ))
-}
 const PROFILE_UNAVAILABLE: &str = "ranked expert profile unavailable";
 
 /// The pinned ranked expert profile: opened once through the `WeightSource` port, read into the one profile buffer

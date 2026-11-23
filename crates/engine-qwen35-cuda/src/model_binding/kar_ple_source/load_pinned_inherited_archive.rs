@@ -1,6 +1,10 @@
 //! Loads the verified PLE artifact from the inherited archive: the read handle, the startup log line of what was read,
 //! and the row packets and readers the PLE cache takes its rows from. Windows keeps only the file-backed form.
 
+#[cfg(target_os = "windows")]
+use super::win_archive;
+use leleka_model_format::verify_stamp::VerifyPolicy;
+
 use super::{
     BindingIdentity, File, InheritedKarArchive, InputBindingError, InputResult, KarError, KarPleBinding, KarRowPacket,
     KarRowReader, LoadPhase, NATIVE_DIGESTS, PINNED_ARCHIVE_BYTES, PLE_ROWS, PROVENANCE_DIGEST, RefCell,
@@ -8,8 +12,6 @@ use super::{
 };
 #[cfg(target_os = "linux")]
 use super::{open_sealed_archive_fd, reopen_read_only_archive, verify_open_provenance};
-#[cfg(target_os = "windows")]
-use super::win_archive;
 
 /// The read handle of the inherited archive: a read-only reopen of the file, or the sealed memfd itself.
 #[cfg(target_os = "linux")]
@@ -24,7 +26,10 @@ fn open_archive_reader(source: &InheritedKarArchive) -> InputResult<File> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> InputResult<VerifiedKarPleArtifact> {
+pub(crate) fn load_pinned_inherited_archive(
+    source: &InheritedKarArchive,
+    verify: &VerifyPolicy,
+) -> InputResult<VerifiedKarPleArtifact> {
     let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
     let reader = open_archive_reader(source)?;
     verify_open_provenance(&source.provenance, PROVENANCE_DIGEST)
@@ -33,7 +38,7 @@ pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> Inp
         leleka_model_format::kar::KarInspection::inspect(reader).map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
     // Only an independently owned, detached, fully sealed inode reaches this boundary.
     let Some(sparse) = source.sparse.as_ref() else {
-        let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
+        let artifact = VerifiedKarPleArtifact::verify_under(inspection.into_owner_controlled(), profile, verify)
             .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
         log_startup_read(source, &artifact);
         return Ok(artifact);
@@ -70,7 +75,10 @@ pub(super) fn log_startup_read(source: &InheritedKarArchive, artifact: &Verified
 
 /// Windows: only the file-backed form exists (`open_read_only_file`); the archive is shared read-only while open.
 #[cfg(target_os = "windows")]
-pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> InputResult<VerifiedKarPleArtifact> {
+pub(crate) fn load_pinned_inherited_archive(
+    source: &InheritedKarArchive,
+    verify: &VerifyPolicy,
+) -> InputResult<VerifiedKarPleArtifact> {
     let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
     if !source.file_backed {
         return Err(input_failure(LoadPhase::Source, InputBindingError::UnsupportedKind));
@@ -81,14 +89,17 @@ pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> Inp
         .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
     let inspection =
         leleka_model_format::kar::KarInspection::inspect(reader).map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
-    let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
+    let artifact = VerifiedKarPleArtifact::verify_under(inspection.into_owner_controlled(), profile, verify)
         .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
     log_startup_read(source, &artifact);
     Ok(artifact)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-pub(crate) fn load_pinned_inherited_archive(_source: &InheritedKarArchive) -> InputResult<VerifiedKarPleArtifact> {
+pub(crate) fn load_pinned_inherited_archive(
+    _source: &InheritedKarArchive,
+    _verify: &VerifyPolicy,
+) -> InputResult<VerifiedKarPleArtifact> {
     Err(InputBindingError::UnsupportedKind)
 }
 impl KarRowPacket {

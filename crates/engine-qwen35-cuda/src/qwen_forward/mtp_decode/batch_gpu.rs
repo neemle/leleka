@@ -78,6 +78,7 @@ fn open_binding() -> (ModelBinding, InheritedKarArchive) {
         &inherited,
         &path("LELEKA_STRA169_MTP_PACK"),
         &path("LELEKA_STRA169_MTP_STAGING"),
+        &leleka_model_format::verify_stamp::VerifyPolicy::default(),
     )
     .unwrap();
     (binding, inherited)

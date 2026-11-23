@@ -150,6 +150,9 @@ impl<'a, 'ctx> ResumeDevice for OriginalServeStack<'a, 'ctx> {
             && self.session.original_state_lag().is_none()
             && self.draft.in_step(self.binding, &self.session)
     }
+    fn available_memory(&self) -> Option<u64> {
+        crate::conversation::memory::available_memory(&self.config.memory)
+    }
 }
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {

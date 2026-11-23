@@ -21,6 +21,8 @@ pub(super) struct Shared {
 pub(super) struct Proxy {
     pub(super) tx: SyncSender<Command>,
     pub(super) shared: Arc<Shared>,
+    /// The engine's memory services; the status surface reads the governor's published report from them.
+    pub(super) memory: leleka_memory::MemoryServices,
     pub(super) seen: RecentIds,
     pub(super) kar_configured: bool,
     pub(super) mtp_configured: bool,
@@ -151,7 +153,7 @@ impl Backend for Proxy {
         if self.shared.shutdown.load(Ordering::Acquire) {
             return None;
         }
-        leleka_memory::published_report()
+        self.memory.published_report()
     }
     fn telemetry_report(&self) -> Option<String> {
         if self.shared.shutdown.load(Ordering::Acquire) {

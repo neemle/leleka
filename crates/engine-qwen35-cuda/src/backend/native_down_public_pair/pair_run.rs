@@ -97,6 +97,7 @@ fn bind_model(fd: u32, artifact: Qwen4ExpArtifact) -> (InheritedKarArchive, Mode
         &inherited,
         &path("LELEKA_STRA169_MTP_PACK"),
         &path("LELEKA_STRA169_MTP_STAGING"),
+        &leleka_model_format::verify_stamp::VerifyPolicy::default(),
     )
     .expect("actual KAR MTP binding failed");
     (inherited, binding)

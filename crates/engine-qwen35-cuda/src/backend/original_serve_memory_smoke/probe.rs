@@ -1,8 +1,8 @@
 //! Model-free probe of the sealed KAR memfd under the governor's residency guard.
-use super::{Governor, InheritedKarArchive, env, guard, number, required_path};
+use super::{Governor, InheritedKarArchive, MemoryServices, env, guard, number, required_path};
 
 /// One second of the probe: the memfd's swapped bytes, the cost of looking, and the swap counters since the last.
-fn probe_second(governor: &Governor, t: u64, last_in: &mut Option<(u64, u64)>) {
+fn probe_second(memory: &MemoryServices, governor: &Governor, t: u64, last_in: &mut Option<(u64, u64)>) {
     let before = std::time::Instant::now();
     let swapped = governor.residency_tick();
     let facts = governor.probe();
@@ -18,7 +18,7 @@ fn probe_second(governor: &Governor, t: u64, last_in: &mut Option<(u64, u64)>) {
         facts.meminfo.shmem.unwrap_or(0) >> 20,
         (facts.meminfo.swap_total.unwrap_or(0) - facts.meminfo.swap_free.unwrap_or(0)) >> 20,
     );
-    guard(number("LELEKA_MEM_ABORT_GIB", 15) as u64, "probe");
+    guard(memory, number("LELEKA_MEM_ABORT_GIB", 15) as u64, "probe");
     std::thread::sleep(std::time::Duration::from_secs(1));
 }
 pub(super) fn run() {
@@ -29,9 +29,10 @@ pub(super) fn run() {
         .expect("invalid descriptor");
     let provenance = required_path("LELEKA_STRA169_KAR_PROVENANCE");
     let inherited = InheritedKarArchive::open(fd, provenance).expect("inherited KAR admission failed");
-    let governor = crate::memory_governor::install(false, crate::settings::process()).expect("governor");
+    let memory = MemoryServices::new();
+    let governor = crate::memory_governor::install(&memory, false, crate::settings::process()).expect("governor");
     let started = std::time::Instant::now();
-    let report = crate::memory_governor::guard_archive(governor, &inherited);
+    let report = crate::memory_governor::guard_archive(&governor, &inherited);
     eprintln!(
         "PROBE guard result: {:?} in {:.1} s",
         report.as_ref().map(|_| "ok").map_err(|e| e.message.clone()),
@@ -40,7 +41,7 @@ pub(super) fn run() {
     let secs = number("LELEKA_MEM_PROBE_SECS", 60);
     let mut last_in = None;
     for t in 0..secs {
-        probe_second(governor, t as u64, &mut last_in);
+        probe_second(&memory, &governor, t as u64, &mut last_in);
     }
-    eprintln!("PROBE report {}", crate::memory_governor::report().unwrap_or_default());
+    eprintln!("PROBE report {}", crate::memory_governor::report(&memory).unwrap_or_default());
 }

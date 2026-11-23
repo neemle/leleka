@@ -33,6 +33,7 @@ impl StackConfig {
     pub(crate) fn new(max_context: i64) -> Self {
         let serve = &crate::settings::process().serve;
         Self {
+            memory: leleka_memory::MemoryServices::new(),
             capacity: DEFAULT_CAPACITY,
             max_context,
             rt_directory: None,

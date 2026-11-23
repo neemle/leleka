@@ -55,6 +55,9 @@ pub struct NativeBackendConfig {
     /// `Default` is all-off and changes nothing; an enabled mode is admitted, digest-mixed and probed, and is
     /// refused at Load until the forward pass consumes it (`experimental::FORWARD_CONSUMER_WIRED`).
     pub experimental: ExperimentalConfig,
+    /// What vouches for the pinned files at Load (`--verify-stamps`, `--kar-attested-by-stamp`): a stamp or the
+    /// parent's attestation stands in for hashing a file again. `Default` vouches for nothing: every file is hashed.
+    pub verification: leleka_model_format::verify_stamp::VerifyPolicy,
 }
 
 /// Operator-owned immutable metadata; no file path or policy enters RPCs.

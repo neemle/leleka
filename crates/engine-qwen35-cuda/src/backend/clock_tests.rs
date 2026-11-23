@@ -132,6 +132,7 @@ fn source_verification_reads_the_clock_once_per_phase_and_reports_missing_files_
         mtp_source: None,
         kar_expert_source: None,
         experimental: Default::default(),
+        verification: Default::default(),
     };
     let clock = ManualClock::ticking(Duration::from_secs(1));
     let before = clock.now();

@@ -111,14 +111,16 @@ pub(super) fn load_weights<'ctx>(
 ) -> std::result::Result<Weights<'ctx>, ServeFailure> {
     vram_note(context, "open begin");
     let output = staged!(
+        &config.memory,
         "native head + embedding",
         context,
         OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true)
             .map_err(at("OriginalNativeOutput::load"))?
     );
-    let embedding = staged!("embedding table", context, load_embedding(binding, context, &output)?);
-    let kar = staged!("KAR PLE cache", context, load_kar(binding, context)?);
+    let embedding = staged!(&config.memory, "embedding table", context, load_embedding(binding, context, &output)?);
+    let kar = staged!(&config.memory, "KAR PLE cache", context, load_kar(binding, context)?);
     let dense = staged!(
+        &config.memory,
         "dense weights",
         context,
         DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity)
@@ -163,6 +165,7 @@ fn load_moe<'ctx>(
     layout: PrefillLayoutOptions,
 ) -> std::result::Result<MoeWeightCache<'ctx>, ServeFailure> {
     let moe = staged!(
+        &config.memory,
         "MoE arena cache",
         context,
         MoeWeightCache::new_original_prompt_arena(

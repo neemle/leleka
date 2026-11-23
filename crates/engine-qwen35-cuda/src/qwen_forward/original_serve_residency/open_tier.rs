@@ -9,6 +9,7 @@ use super::{
     VERIFIER_ASSEMBLY_MIB, driver_error, original_cache_startup, span_cache_enabled,
 };
 use leleka_cuda_driver::RefillBatchOptions;
+use leleka_memory::MemoryServices;
 
 /// generate.cpp startup of the tier for the serve stack: size and open the cache after every other owner,
 /// fill it from the profile through the registered bank (blocking, rank order; per-layer skips a full
@@ -18,8 +19,8 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
     binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
     moe: &MoeWeightCache<'ctx>,
-    config: &ExpertTierConfig,
-    prefill_capacity: usize,
+    (config, prefill_capacity): (&ExpertTierConfig, usize),
+    memory: &MemoryServices,
 ) -> Result<Option<(OriginalExpertCache<'ctx>, usize)>> {
     config.validate()?;
     if !config.enabled() {
@@ -33,7 +34,7 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
     let Some(mut cache) = original_cache_startup::open(binding, context, options, profile.as_ref(), 0)? else {
         return Ok(None);
     };
-    let filled = fill_and_pin(binding, moe, (&bank, &mut cache), (config, profile.as_ref()))?;
+    let filled = fill_and_pin(binding, moe, (&bank, &mut cache), (config, profile.as_ref()), memory)?;
     Ok(Some((cache, filled)))
 }
 /// Fills the opened cache from a non-empty profile and pins the complement within the resident budget.
@@ -42,11 +43,12 @@ fn fill_and_pin<'ctx>(
     moe: &MoeWeightCache<'ctx>,
     (bank, cache): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, &mut OriginalExpertCache<'ctx>),
     (config, profile): (&ExpertTierConfig, Option<&OriginalRankedExperts>),
+    memory: &MemoryServices,
 ) -> Result<usize> {
     let Some(profile) = profile.filter(|p| !p.is_empty()) else { return Ok(0) };
     let filled = fill_from_profile(binding, moe, bank, cache, profile)?;
     if config.resident_budget_gib > 0.0 && bank.pageable() {
-        pin_resident_complement(bank, cache, profile, config.resident_budget_gib)?;
+        pin_resident_complement(memory, bank, cache, profile, config.resident_budget_gib)?;
     }
     Ok(filled)
 }
@@ -125,19 +127,21 @@ fn fill_ranked<'ctx>(
     Ok(filled)
 }
 
+const GIB: f64 = 1_073_741_824.0;
+
 /// generate.cpp `--resident-budget-gib N` over the low-RAM (file-mapped) bank: the experts the VRAM cache does
 /// not hold, in profile order, page-locked in RAM while they fit N GiB, clamped like
 /// `FileExpertSource::pin_cache_complement` to `MemAvailable` less the 4 GiB headroom and a 0.25 GiB margin.
 pub(super) fn pin_resident_complement(
+    memory: &MemoryServices,
     bank: &leleka_cuda_driver::MappedExpertBank<'_>,
     cache: &OriginalExpertCache<'_>,
     profile: &OriginalRankedExperts,
     budget_gib: f64,
 ) -> Result<()> {
-    const GIB: f64 = 1_073_741_824.0;
     let available = mem_available_bytes();
     // the governor's soft floor + reserve (4 GiB headroom and a 0.25 GiB margin without one)
-    let room = crate::memory_governor::complement_room(available);
+    let room = crate::memory_governor::complement_room(memory, available);
     let budget = ((budget_gib * GIB) as u64).min(room);
     let ranked = ranked_complement(cache, profile);
     let started = leleka_obs::time::Clock::now(&leleka_obs::time::SystemClock);

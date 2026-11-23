@@ -55,8 +55,17 @@ fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forwa
     prefix_config
 }
 
-/// The serve stack's configuration for these settings (everything except the weights, which stay loaded).
-pub(super) fn stack_config(options: &OriginalServeOptions, context_tokens: u32) -> Result<StackConfig, BackendError> {
+/// The serve stack's configuration for these settings (everything except the weights, which stay loaded), over the
+/// engine's memory services.
+pub(super) fn stack_config(
+    options: &OriginalServeOptions,
+    context_tokens: u32,
+    memory: &leleka_memory::MemoryServices,
+) -> Result<StackConfig, BackendError> {
+    Ok(StackConfig { memory: memory.clone(), ..options_config(options, context_tokens)? })
+}
+
+fn options_config(options: &OriginalServeOptions, context_tokens: u32) -> Result<StackConfig, BackendError> {
     let mut config = StackConfig::new(i64::from(context_tokens));
     if let Some(capacity) = options.prefill_capacity {
         config.capacity = capacity;

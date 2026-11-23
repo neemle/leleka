@@ -60,7 +60,7 @@ fn adopt_bank(
     if env.optimized.is_none() && env.original.is_none() {
         return Ok(());
     }
-    let bank_stage = crate::memory_governor::begin("expert bank (resident copy or mappings)", None);
+    let bank_stage = crate::memory_governor::begin(env.memory, "expert bank (resident copy or mappings)", None);
     admit_expert_bank(env, binding, capture, flags)?;
     crate::memory_governor::end(bank_stage, None);
     drop_shard_page_cache(env);
@@ -101,7 +101,10 @@ fn expert_bank_refusal(error: InputBindingError) -> BackendError {
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn drop_shard_page_cache(env: &LoadEnv<'_>) {
     if env.original.is_some_and(|options| options.expert_source == original_serve::ExpertSource::Resident) {
-        crate::memory_governor::drop_file_cache(&[env.config.shard0.as_path(), env.config.shard1.as_path()]);
+        crate::memory_governor::drop_file_cache(
+            env.memory,
+            &[env.config.shard0.as_path(), env.config.shard1.as_path()],
+        );
     }
 }
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]

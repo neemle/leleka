@@ -118,6 +118,7 @@ fn bind_model(root: &Path, baseline: &Baseline) -> Bound {
         &inherited,
         &path("LELEKA_STRA169_MTP_PACK"),
         &path("LELEKA_STRA169_MTP_STAGING"),
+        &leleka_model_format::verify_stamp::VerifyPolicy::default(),
     )
     .expect("actual KAR MTP binding failed");
     Bound { binding, inherited, tokenizer, eos, capture, capture_ns }

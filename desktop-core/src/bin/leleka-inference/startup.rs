@@ -2,8 +2,8 @@
 
 use super::{
     Failure, InheritedKarArchive, NativeBackendConfig, OperatorSources, OriginalServeMode, OriginalServeOptions,
-    PathBuf, Selection, SocketAddr, operator_original_serve, operator_sources_with_inherited, parse_sha256,
-    select_execution, set_archive_attested, set_verify_stamps, take_option,
+    PathBuf, Selection, SocketAddr, VerifyPolicy, VerifyStamps, operator_original_serve,
+    operator_sources_with_inherited, parse_sha256, select_execution, take_option,
 };
 
 /// The operator's whole command line, parsed and checked; nothing is started yet.
@@ -37,38 +37,42 @@ fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
     given
 }
 
-/// `--verify-only`: run the load-time source verification (shards, KAR archive) and exit; no CUDA is touched.
-///
-/// Also applies the verification flags of the process (`--kar-attested-by-stamp`, `--verify-stamps`) and returns
-/// `--verify-only` and the digest of `--kar-sparse-extents-sha256`.
-pub(super) fn take_verification_flags(args: &mut Vec<String>) -> Result<(bool, Option<[u8; 32]>), Failure> {
+/// What the verification flags of the command line decided.
+pub(super) struct VerificationFlags {
+    /// `--verify-only`: run the load-time source verification (shards, KAR archive) and exit; no CUDA is touched.
+    pub(super) verify_only: bool,
+    /// `--kar-sparse-extents-sha256`: the digest of the extents a sparse sealed memfd holds.
+    pub(super) sparse_extents: Option<[u8; 32]>,
+    /// `--verify-stamps`, `--verify-rehash` and `--kar-attested-by-stamp`: what vouches for a pinned file at Load.
+    pub(super) policy: VerifyPolicy,
+}
+
+/// Take the verification flags (`--verify-only`, `--kar-attested-by-stamp`, `--verify-stamps`, `--verify-rehash`,
+/// `--kar-sparse-extents-sha256`) off the command line.
+pub(super) fn take_verification_flags(args: &mut Vec<String>) -> Result<VerificationFlags, Failure> {
     let verify_only = take_flag(args, "--verify-only");
     // `--verify-stamps DIR [--verify-rehash]`: a file that already matched its pinned digest and is unchanged
     // (device, inode, size, mtime, ctime) is not hashed again; `--verify-rehash` hashes everything and renews
     // the stamps. Without `--verify-stamps` every start verifies in full.
     let verify_rehash = take_flag(args, "--verify-rehash");
-    if take_flag(args, "--kar-attested-by-stamp") {
-        // Only `leleka run` passes this, after matching the stamp of the archive file it copied the memfd from.
-        set_archive_attested();
-    }
+    // Only `leleka run` passes `--kar-attested-by-stamp`, after matching the stamp of the archive file it copied the
+    // memfd from.
+    let archive_attested = take_flag(args, "--kar-attested-by-stamp");
     // `--kar-sparse-extents-sha256 HEX` (only `leleka run` passes it, `memfd_extents: ple_only`, the form of
     // rtx5090-32g): the sealed memfd holds only the byte ranges the serve path reads, and is verified against
     // the pinned digest of those ranges.
     let sparse_extents =
         take_option(args, "--kar-sparse-extents-sha256")?.map(|text| parse_sha256(&text)).transpose()?;
-    configure_verify_stamps(args, verify_rehash)?;
-    Ok((verify_only, sparse_extents))
+    let stamps = verify_stamps(args, verify_rehash)?;
+    Ok(VerificationFlags { verify_only, sparse_extents, policy: VerifyPolicy::new(stamps, archive_attested) })
 }
 
-fn configure_verify_stamps(args: &mut Vec<String>, rehash: bool) -> Result<(), Failure> {
+fn verify_stamps(args: &mut Vec<String>, rehash: bool) -> Result<Option<VerifyStamps>, Failure> {
     match take_option(args, "--verify-stamps")? {
         Some(directory) if directory.is_empty() => Err("invalid_verify_stamps".into()),
-        Some(directory) => {
-            set_verify_stamps(PathBuf::from(directory), rehash);
-            Ok(())
-        }
+        Some(directory) => Ok(Some(VerifyStamps::new(PathBuf::from(directory), rehash))),
         None if rehash => Err("verify_rehash_requires_verify_stamps".into()),
-        None => Ok(()),
+        None => Ok(None),
     }
 }
 
@@ -78,7 +82,7 @@ pub(super) fn split_arguments(args: &[String]) -> Result<(&[String], &[String]),
 }
 
 /// Parse and check the whole command line (the part after the process flags).
-pub(super) fn parse_operator(args: &[String], sparse_extents: Option<[u8; 32]>) -> Result<Operator, Failure> {
+pub(super) fn parse_operator(args: &[String], flags: &VerificationFlags) -> Result<Operator, Failure> {
     let (base, extra) = split_arguments(args)?;
     let (requested_mode, original_options, extra) = operator_original_serve(extra)?;
     let (selection, source_args) = select_execution(&extra)?;
@@ -86,7 +90,7 @@ pub(super) fn parse_operator(args: &[String], sparse_extents: Option<[u8; 32]>) 
     let base = base_arguments(base)?;
     let address = listen_address(base.address)?;
     let token = runtime_credential(base.token_env)?;
-    let config = native_config(&base, sources, sparse_extents)?;
+    let config = native_config(&base, sources, flags)?;
     Ok(Operator { address, token, config, requested_mode, original_options, selection })
 }
 
@@ -133,7 +137,7 @@ fn runtime_credential(name: &str) -> Result<String, Failure> {
 fn native_config(
     base: &BaseArguments<'_>,
     sources: OperatorSources,
-    sparse_extents: Option<[u8; 32]>,
+    flags: &VerificationFlags,
 ) -> Result<NativeBackendConfig, Failure> {
     Ok(NativeBackendConfig {
         shard0: PathBuf::from(base.shard0),
@@ -142,11 +146,12 @@ fn native_config(
         gpu_budget_bytes: base.budget.parse().map_err(|_| "invalid_gpu_budget")?,
         context_tokens: base.context.parse().map_err(|_| "invalid_context_bound")?,
         kar_ple_source: sources.kar,
-        kar_ple_inherited: inherited_archive(sources.inherited, sources.kar_file, sparse_extents)?,
+        kar_ple_inherited: inherited_archive(sources.inherited, sources.kar_file, flags.sparse_extents)?,
         mtp_source: sources.mtp,
         // The routed-expert KAR source has no operator flag in this binary yet.
         kar_expert_source: None,
         experimental: Default::default(),
+        verification: flags.policy.clone(),
     })
 }
 

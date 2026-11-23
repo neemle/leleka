@@ -79,6 +79,7 @@ fn load_sweep_binding() -> Loaded {
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
+        &leleka_model_format::verify_stamp::VerifyPolicy::default(),
     )
     .expect("actual pinned KAR+MTP binding failed");
     binding.load_resident_expert_source().expect("resident expert source load failed");

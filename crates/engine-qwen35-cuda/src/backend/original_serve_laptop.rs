@@ -116,6 +116,7 @@ fn bind_laptop(start: std::time::Instant) -> Loaded {
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
+        &leleka_model_format::verify_stamp::VerifyPolicy::default(),
     )
     .expect("actual pinned KAR+MTP binding failed");
     eprintln!(

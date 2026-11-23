@@ -1,6 +1,8 @@
 //! The caches `open` sizes from what the host has: the cross-session prefix cache (budget from the memory governor),
 //! the VRAM expert tier with its loan ladder, and the governor's startup inventory log.
 
+use crate::qwen_forward::original_serve_stack::PrefixConfig;
+
 use super::{
     Context, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache, PARKED_BYTES_PER_TOKEN,
     PARKED_STATE_ESTIMATE, PINNED_MODEL, PrefillLayoutOptions, PrefixServe, ServeFailure, StackBlock, StackConfig,
@@ -11,18 +13,9 @@ use super::{
 /// no budget.
 pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState, StackBlock>> {
     let prefix_config = config.prefix.as_ref()?;
-    let available = crate::conversation::memory::available_memory();
-    // the budget comes from the memory governor (what is left above the floors), not from an independent default
-    let complement_pending = (config.expert_tier.resident_budget_gib.max(0.0) * (1u64 << 30) as f64) as u64;
-    let bytes = crate::memory_governor::resolve_prefix_budget(prefix_config.budget, available, complement_pending)
-        .unwrap_or_else(|| prefix_config.resolve_budget(available));
-    let mut prefix_config = prefix_config.clone();
-    if let Some(g) = leleka_memory::Governor::global() {
-        // stop admitting before anything has to be shed: soft floor + reserve (the real CRM session sat 4.4 GiB above
-        // a 3 GiB floor)
-        prefix_config.memory_floor = prefix_config.memory_floor.max(g.policy().admit_floor());
-    }
-    let prefix_config = &prefix_config;
+    let available = crate::conversation::memory::available_memory(&config.memory);
+    let bytes = prefix_budget(config, prefix_config, available);
+    let prefix_config = &governed_floor(prefix_config, &config.memory);
     if bytes == 0 {
         operator_note(&format!(
             "prefix cache off (budget {:?}, available host memory {:?} MiB)",
@@ -33,9 +26,29 @@ pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState
     }
     let identity = format!("qwen4exp:{PINNED_MODEL}:kv={:?}:resident={}", config.kv_format, config.kv_resident);
     let clock = config.clock.clone();
-    let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity).with_clock(clock);
+    let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity)
+        .with_clock(clock)
+        .with_memory(config.memory.clone());
     note_prefix_on(&serve, bytes, available);
     Some(serve)
+}
+
+/// The budget comes from the memory governor (what is left above the floors), not from an independent default.
+fn prefix_budget(config: &StackConfig, prefix_config: &PrefixConfig, available: Option<u64>) -> u64 {
+    let complement_pending = (config.expert_tier.resident_budget_gib.max(0.0) * (1u64 << 30) as f64) as u64;
+    let memory = &config.memory;
+    crate::memory_governor::resolve_prefix_budget(memory, prefix_config.budget, available, complement_pending)
+        .unwrap_or_else(|| prefix_config.resolve_budget(available))
+}
+
+/// The prefix config with the floor the governor sets: stop admitting before anything has to be shed, at the soft
+/// floor + reserve (the real CRM session sat 4.4 GiB above a 3 GiB floor).
+fn governed_floor(prefix_config: &PrefixConfig, memory: &leleka_memory::MemoryServices) -> PrefixConfig {
+    let mut prefix_config = prefix_config.clone();
+    if let Some(g) = memory.governor() {
+        prefix_config.memory_floor = prefix_config.memory_floor.max(g.policy().admit_floor());
+    }
+    prefix_config
 }
 
 fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, available: Option<u64>) {
@@ -61,13 +74,7 @@ pub(super) fn open_expert_cache<'ctx>(
     layout: PrefillLayoutOptions,
 ) -> std::result::Result<(Option<OriginalExpertCache<'ctx>>, Option<usize>), ServeFailure> {
     let mut loan = None;
-    let tier_open = staged!(
-        "expert tier (VRAM slots + profile fill)",
-        context,
-        original_serve_residency::open_tier(binding, context, moe, &config.expert_tier, config.capacity)
-            .map_err(at("expert tier"))?
-    );
-    let expert_cache = match tier_open {
+    let expert_cache = match open_tier_staged(binding, context, moe, config)? {
         Some((cache, filled)) => {
             if config.expert_tier.prefill_borrow && config.expert_tier.profile.is_some() {
                 loan =
@@ -84,6 +91,22 @@ pub(super) fn open_expert_cache<'ctx>(
 }
 
 /// The tier's adaptation settings on the operator log (an A/B arm that sets them can show the engine got them).
+/// The tier's cache with its profile fill, as one measured opening step.
+fn open_tier_staged<'ctx>(
+    binding: &ModelBinding,
+    context: &'ctx Context<'ctx>,
+    moe: &MoeWeightCache<'ctx>,
+    config: &StackConfig,
+) -> std::result::Result<Option<(OriginalExpertCache<'ctx>, usize)>, ServeFailure> {
+    let tier = (&config.expert_tier, config.capacity);
+    Ok(staged!(
+        &config.memory,
+        "expert tier (VRAM slots + profile fill)",
+        context,
+        original_serve_residency::open_tier(binding, context, moe, tier, &config.memory).map_err(at("expert tier"))?
+    ))
+}
+
 fn note_tier_adaptation(tier: &original_serve_residency::ExpertTierConfig) {
     operator_note(&format!(
         "expert tier adaptation: every {} rounds, up to {} swaps",
@@ -140,8 +163,8 @@ fn note_loan_ladder(loan_tiers: &[LoanTier], full: usize, capacity: usize) {
 }
 
 /// The governor's startup log: the inventory of allocation classes and the load ledger.
-pub(super) fn log_open_inventory() {
-    if let Some(governor) = leleka_memory::Governor::global() {
+pub(super) fn log_open_inventory(memory: &leleka_memory::MemoryServices) {
+    if let Some(governor) = memory.governor() {
         governor.log(&format!(
             "stack open; inventory of allocation classes (accounted by their owners):
 {}",

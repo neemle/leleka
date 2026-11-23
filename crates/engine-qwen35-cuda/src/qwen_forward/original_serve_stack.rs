@@ -67,8 +67,8 @@ use std::{path::PathBuf, rc::Rc, time::Instant};
 
 /// One timed, measured step of opening the stack: the load ledger records what it cost in host and device memory.
 macro_rules! staged {
-    ($name:expr, $ctx:expr, $body:expr) => {{
-        let __stage = crate::memory_governor::begin($name, Some($ctx));
+    ($memory:expr, $name:expr, $ctx:expr, $body:expr) => {{
+        let __stage = crate::memory_governor::begin($memory, $name, Some($ctx));
         let __result = $body;
         crate::memory_governor::end(__stage, Some($ctx));
         __result
@@ -112,6 +112,9 @@ const VOCABULARY: u32 = 248_320;
 /// Operator-visible choices of the stack.
 #[derive(Clone, Debug)]
 pub(crate) struct StackConfig {
+    /// The engine's memory services (the governor, its inventory and ledger): every owner of the stack asks them.
+    /// Empty (no governor) for a stack that is opened without a memory-governed start, as in the smokes.
+    pub(crate) memory: leleka_memory::MemoryServices,
     pub(crate) capacity: usize,
     /// The request ceiling (`--max-context`): at most the process serving cell count.
     pub(crate) max_context: i64,
