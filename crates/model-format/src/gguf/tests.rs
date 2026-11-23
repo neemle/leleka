@@ -82,3 +82,4 @@ mod admits_flash_metadata_and_rejects;
 mod buffered_cursor_preserves_offsets_parsin;
 mod empty_owned_tensor_validation_preserves;
 mod original_first_source_fence_retains;
+mod stamp_policy_stands_in_for_the_hash;

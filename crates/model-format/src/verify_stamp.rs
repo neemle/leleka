@@ -14,7 +14,7 @@
 //!
 //! What a stamp does not defend against: someone who can write both the stamp directory and the model file and
 //! forge the identity fields. That actor already owns the service account, which also owns the archive the engine
-//! maps; the stamp directory is created 0700 by the same account. 
+//! maps; the stamp directory is created 0700 by the same account.
 use std::{
     fmt::Write as _,
     fs::{self, File, Metadata},
@@ -58,30 +58,33 @@ impl FileIdentity {
     }
 }
 
-static GLOBAL: std::sync::OnceLock<VerifyStamps> = std::sync::OnceLock::new();
-
-/// Process-wide stamps, set once by the operator binary (`leleka-inference --verify-stamps DIR`). Without it
-/// nothing is ever skipped.
-pub fn set_global(stamps: VerifyStamps) -> bool {
-    GLOBAL.set(stamps).is_ok()
+/// How a start vouches for the files it verifies: the stamp directory (`leleka-inference --verify-stamps DIR`) and the
+/// parent's attestation of the sealed archive (`--kar-attested-by-stamp`). The operator binary builds it from its
+/// flags once and hands it to the loaders with the sources; `Default` vouches for nothing, so every file is hashed in
+/// full.
+#[derive(Clone, Debug, Default)]
+pub struct VerifyPolicy {
+    stamps: Option<VerifyStamps>,
+    archive_attested: bool,
 }
 
-pub fn global() -> Option<&'static VerifyStamps> {
-    GLOBAL.get()
-}
+impl VerifyPolicy {
+    /// `archive_attested`: the parent process (`leleka run`) copied the sealed archive from a file whose stamp
+    /// (device, inode, size, mtime, ctime of the source, kind `kar-source`) matched, and checked that the source did
+    /// not change while it was copied. An unlinked sealed memfd has no identity of its own, so the engine takes the
+    /// parent's word for the content instead of hashing 55 GB again. Never set by default.
+    pub fn new(stamps: Option<VerifyStamps>, archive_attested: bool) -> Self {
+        Self { stamps, archive_attested }
+    }
 
-static ATTESTED_ARCHIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    /// The stamps that may stand in for a full hash; `None`: nothing is ever skipped.
+    pub fn stamps(&self) -> Option<&VerifyStamps> {
+        self.stamps.as_ref()
+    }
 
-/// `leleka-inference --kar-attested-by-stamp`: the parent process (`leleka run`) copied the sealed archive from a
-/// file whose stamp (device, inode, size, mtime, ctime of the source, kind `kar-source`) matched, and checked that
-/// the source did not change while it was copied. An unlinked sealed memfd has no identity of its own, so the
-/// engine takes the parent's word for the content instead of hashing 55 GB again. Never set by default.
-pub fn set_attested_archive() {
-    ATTESTED_ARCHIVE.store(true, std::sync::atomic::Ordering::Release);
-}
-
-pub fn attested_archive() -> bool {
-    ATTESTED_ARCHIVE.load(std::sync::atomic::Ordering::Acquire)
+    pub fn archive_attested(&self) -> bool {
+        self.archive_attested
+    }
 }
 
 /// SHA-256 of a whole file, read ahead by a second thread while the first hashes.
@@ -288,6 +291,18 @@ mod tests {
         assert!(!rehash.trusts("gguf", &digest, &id));
         rehash.record("gguf", &digest, &id).unwrap();
         assert!(stamps.trusts("gguf", &digest, &id));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_default_policy_vouches_for_nothing() {
+        let policy = VerifyPolicy::default();
+        assert!(policy.stamps().is_none());
+        assert!(!policy.archive_attested());
+        let (root, _file, stamps) = setup("policy");
+        let policy = VerifyPolicy::new(Some(stamps), true);
+        assert_eq!(policy.stamps().map(VerifyStamps::dir), Some(root.join("stamps").as_path()));
+        assert!(policy.archive_attested());
         fs::remove_dir_all(root).unwrap();
     }
 
