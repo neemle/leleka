@@ -2,7 +2,7 @@
 //! bound layers with their kinds. Also the test fixtures for `InputConstants` and `BindingIdentity`.
 
 #[cfg(test)]
-use super::{BindingIdentity, InputConstants, Rc};
+use super::{BindingIdentity, InputConstants};
 use super::{
     BoundLayer, BoundLayerKind, GlobalRole, InputBindingError, InputResult, LayerRole, PLE_ROWS, Qwen4ExpArtifact,
     TensorRole,
