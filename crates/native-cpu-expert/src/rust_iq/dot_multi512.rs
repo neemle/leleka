@@ -113,8 +113,7 @@ pub(super) unsafe fn dot_multi512_impl<const T: i32, const N: usize>(
 /// `LELEKA_IQ_SINGLE=legacy` keeps the generic single-token tree for IQ3_S / IQ3_XXS (A/B arm); the default is the
 /// register-built tree below (`dot_single_iq3`), the same integer lanes and float operations, so the same bits.
 pub(super) fn iq3_single_fast() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::settings::var("LELEKA_IQ_SINGLE").as_deref() != Ok("legacy"))
+    crate::settings::IQ3_SINGLE_FAST.get()
 }
 // GGML AVX2 T1: two alternating exact integer accumulators, factor AFTER final reduction.
 #[target_feature(enable = "avx2,fma,f16c")]

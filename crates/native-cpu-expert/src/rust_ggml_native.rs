@@ -2,7 +2,6 @@
 //! The integration patch keeps the original AVX2 bodies as the unselected branch.
 use super::rust_ggml::Kind;
 use std::arch::{asm, x86_64::*};
-use std::sync::OnceLock;
 
 // These correspond to actual GGML compiler macros, not a runtime highest-ISA
 // heuristic. Root must seal compiler features together with the Original build.
@@ -14,8 +13,7 @@ const V256: bool = cfg!(target_feature = "avxvnni");
 const SIGNED: bool = cfg!(target_feature = "avxvnniint8");
 
 pub(super) fn compiled_admitted() -> bool {
-    static ADMITTED: OnceLock<bool> = OnceLock::new();
-    *ADMITTED.get_or_init(probe)
+    crate::settings::GGML_ADMITTED.get()
 }
 /// The baseline AVX2 gate: CPUID leaf 7 present, AVX/OSXSAVE/FMA/F16C bits, XCR0 enabling XMM+YMM, AVX2 bit.
 /// Returns XCR0 and the leaf-7 registers when it holds.
@@ -66,7 +64,7 @@ fn leaf1_ok(p: &CpuidResult) -> bool {
     let p1 = __cpuid_count(7, 1);
     !(BF && p1.eax & (1 << 5) == 0 || V256 && p1.eax & (1 << 4) == 0 || SIGNED && p1.edx & (1 << 4) == 0)
 }
-fn probe() -> bool {
+pub(super) fn probe() -> bool {
     // SAFETY: CPUID is available on x86_64; XGETBV follows OSXSAVE.
     // No STRATA_FORCE_AVX2 read here: that flag only controls Original explicit
     // IQ/Q2 dispatch and does not change compiled GGML type-trait arithmetic.
