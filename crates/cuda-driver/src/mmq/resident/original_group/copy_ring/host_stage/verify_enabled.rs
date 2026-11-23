@@ -26,16 +26,7 @@ pub(super) fn verify_enabled() -> bool {
 pub(in super::super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> u8 {
     #[cfg(windows)]
     {
-        use std::sync::OnceLock;
-        static MODE: OnceLock<Option<Option<u64>>> = OnceLock::new();
-        let mode = *MODE.get_or_init(|| match crate::settings::var("LELEKA_STAGE_PRIORITY").ok().as_deref() {
-            Some("on") | Some("auto") | Some("1") => Some(None),
-            Some(other) => {
-                other.parse::<f64>().ok().filter(|g| *g > 0.0).map(|g| Some((g * (1u64 << 30) as f64) as u64))
-            }
-            None => None,
-        });
-        let Some(fixed) = mode else { return 0 };
+        let Some(fixed) = crate::settings::STAGE_PRIORITY.get() else { return 0 };
         let budget = match fixed {
             Some(bytes) => bytes,
             None => match libc::physical_memory() {

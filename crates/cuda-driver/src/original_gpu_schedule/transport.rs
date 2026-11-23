@@ -58,17 +58,11 @@ pub(super) fn call_unless<T>(
 /// instantiation of the process fail once with the driver's out-of-memory code, so the fallback can be exercised on a
 /// card with room.
 pub(super) fn injected_window_oom(policy: OriginalCapturePolicy) -> bool {
-    static AT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     static SEEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     if policy != OriginalCapturePolicy::VerifierWindow {
         return false;
     }
-    let at = *AT.get_or_init(|| {
-        crate::settings::var("LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT")
-            .ok()
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0)
-    });
+    let at = crate::settings::TEST_WINDOW_INSTANTIATE_OOM_AT.get();
     at != 0 && SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1 == at
 }
 impl Stream<'_> {

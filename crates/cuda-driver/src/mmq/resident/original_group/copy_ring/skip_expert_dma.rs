@@ -60,31 +60,16 @@ impl RingArena for crate::OriginalDeviceGrRead<'_, '_, '_> {
     }
 }
 pub(super) fn serialize_ring(which: Drain) -> bool {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 3]> = std::sync::OnceLock::new();
-    static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
-    static PRESENT: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
     if crate::settings::RING_SERIALIZE.get() {
         return true;
     }
-    let paths = PATHS.get_or_init(|| {
-        ["LELEKA_RING_SERIALIZE_FILE", "LELEKA_RING_SERIALIZE_COPY_FILE", "LELEKA_RING_SERIALIZE_CMD_FILE"]
-            .map(|name| crate::settings::var_os(name).map(std::path::PathBuf::from))
-    });
-    if paths.iter().all(Option::is_none) {
+    let markers = &crate::settings::RING_SERIALIZE_MARKERS;
+    if !markers.any_named() {
         return false;
     }
-    let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
-    let last = LAST_MS.load(Relaxed);
-    if last == u64::MAX || now.saturating_sub(last) >= 250 {
-        LAST_MS.store(now, Relaxed);
-        for (path, present) in paths.iter().zip(&PRESENT) {
-            present.store(path.as_ref().is_some_and(|p| p.exists()), Relaxed);
-        }
-    }
-    let both = PRESENT[0].load(Relaxed);
-    both || PRESENT[which.index()].load(Relaxed)
+    let present = markers.all_present();
+    let both = present[0];
+    both || present[which.index()]
 }
 impl Drain {
     fn index(self) -> usize {

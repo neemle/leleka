@@ -71,10 +71,12 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
 /// (`pcie_copy_gpu_raw_batch_page_locked` repeats the check). The stream write of flag B is also opt-in under WSL2
 /// only. `=on` / `=write` force either call.
 pub(crate) fn dma_options() -> (bool, bool, bool) {
-    static OPTIONS: std::sync::OnceLock<(bool, bool, bool)> = std::sync::OnceLock::new();
-    *OPTIONS.get_or_init(|| {
-        let wsl = std::fs::read_to_string("/proc/sys/kernel/osrelease")
-            .is_ok_and(|v| v.to_ascii_lowercase().contains("microsoft"));
-        dma_options_for(wsl, cfg!(windows), |name| crate::settings::var(name).unwrap_or_default())
-    })
+    crate::settings::DMA_OPTIONS.get()
+}
+
+/// The options as this host and the process environment give them (what `settings::DMA_OPTIONS` caches).
+pub(crate) fn dma_options_from_host() -> (bool, bool, bool) {
+    let wsl = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .is_ok_and(|v| v.to_ascii_lowercase().contains("microsoft"));
+    dma_options_for(wsl, cfg!(windows), |name| crate::settings::var(name).unwrap_or_default())
 }

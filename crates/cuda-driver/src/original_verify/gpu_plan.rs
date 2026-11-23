@@ -59,5 +59,6 @@ mod plan_phases;
 mod plan_tier_tally;
 #[cfg(test)]
 pub(crate) use cpu_sink_publish_gpu_plan::dma_options;
+pub(crate) use cpu_sink_publish_gpu_plan::dma_options_from_host;
 mod dma_options_for;
 use dma_options_for::dma_options_for;

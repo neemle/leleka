@@ -79,14 +79,7 @@ impl Context<'_> {
             list.push((handle, bytes));
             list.iter().map(|b| b.1).sum::<usize>()
         };
-        static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        let limit = *LIMIT.get_or_init(|| {
-            crate::settings::var("LELEKA_PREFILL_DEFER_FREE_MIB")
-                .ok()
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(512)
-                << 20
-        });
+        let limit = crate::settings::PREFILL_DEFER_FREE_LIMIT.get();
         if pending > limit { self.flush_deferred_frees() } else { Ok(()) }
     }
     /// Free every deferred buffer (one device synchronization).
