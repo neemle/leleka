@@ -1,7 +1,7 @@
 ﻿# paired prefill A/B (warm)
 model: gpt-oss-20b-MXFP4.gguf (12109565632 bytes, sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB)
 cpu: 14 threads, kernels avx-vnni; npu service device: Intel(R) AI Boost, batch 2048; context capacity = prompt + 1
-date: 2026-10-15 12:22  (hardware/driver/power state are not controlled; see docs/npu-service.md)
+date: 2026-10-15 12:22  (hardware/driver/power state are not controlled; see spec node npu-service.md)
 
 ## 1024 prompt tokens, 3 pairs
 pair  first      cpu s      npu s  speed-up  next tokens

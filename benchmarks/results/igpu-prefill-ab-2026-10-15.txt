@@ -1,7 +1,7 @@
 # paired prefill A/B (warm)
 model: gpt-oss-20b-MXFP4.gguf (12109565632 bytes, sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB)
 cpu: 14 threads, kernels avx-vnni; gpu: Intel(R) Graphics (Vulkan), batch 512; context capacity = prompt + 1
-date: 2026-10-15 00:50  (hardware/driver/power state are not controlled; see docs/igpu-prefill.md)
+date: 2026-10-15 00:50  (hardware/driver/power state are not controlled; see spec node igpu-prefill.md)
 
 ## 512 prompt tokens, 5 pairs
 pair  first      cpu s      gpu s  speed-up  next tokens
@@ -28,7 +28,7 @@ paired speed-up cpu/gpu: mean 3.40x, 95% CI [2.77, 4.04], median 3.26x (5 pairs)
 # paired prefill A/B (warm)
 model: gpt-oss-20b-MXFP4.gguf (12109565632 bytes, sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB)
 cpu: 14 threads, kernels avx-vnni; gpu: Intel(R) Graphics (Vulkan), batch 512; context capacity = prompt + 1
-date: 2026-10-15 00:50  (hardware/driver/power state are not controlled; see docs/igpu-prefill.md)
+date: 2026-10-15 00:50  (hardware/driver/power state are not controlled; see spec node igpu-prefill.md)
 
 ## 2048 prompt tokens, 3 pairs
 pair  first      cpu s      gpu s  speed-up  next tokens

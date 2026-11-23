@@ -1,5 +1,5 @@
 # ttt browser checks (Chromium 1148 via playwright 1.49.1, software GL, laptop; each page one run at a time, 2026-11-05)
-# first column: check_ttt.mjs (thirds probe, scripts/e2e/codex/tasks/ttt/hidden), second: check_ttt_v2.mjs (gap-clustering probe, docs/e2e-data/codex-compare)
+# first column: check_ttt.mjs (thirds probe, scripts/e2e/codex/tasks/ttt/hidden), second: check_ttt_v2.mjs (gap-clustering probe)
 LELK-r1 check_ttt.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6
 LELK-r1 check_ttt_v2.mjs rc=1 3 pass, 3 fail, SUMMARY 3/6
 LELK-r2 check_ttt.mjs rc=0 6 pass, 0 fail, SUMMARY 6/6

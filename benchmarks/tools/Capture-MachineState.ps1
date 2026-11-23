@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Read-only. Uses the same locale-independent forms as the command catalogue in
-  docs/reference-hardware/win-core-ultra-7-265u-npu.md (C04, C07, C08, C09, C11, C13, C14, C15, C17, C18):
+  spec node reference-hardware/win-core-ultra-7-265u-npu.md (C04, C07, C08, C09, C11, C13, C14, C15, C17, C18):
   CIM classes, setting GUIDs and ISO-8601 UTC times, no parsing of translated labels. Every benchmark run
   calls this before and after and stores both objects with its results.
 
