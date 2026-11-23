@@ -1,5 +1,5 @@
 {
- "generator": "strata-plan built from engine/strata/src/plan/plan_main.cpp (unmodified) + extracted layer.cpp kv_pool_bytes",
+ "generator": "strata-plan built from Strata 41cf05a0, src/plan/plan_main.cpp (unmodified) + extracted layer.cpp kv_pool_bytes",
  "state_bytes_default": 117669888,
  "cli": [
   {

@@ -41,7 +41,7 @@
         "--use_fast_math",
         "--extended-lambda"
       ],
-      "policy": "fast-math, flags quoted from the sibling mmq_original_group_{mul,fixup}.cu header ('ROOT must compile sm120 --use_fast_math'); swiglu itself uses explicit __expf. UNVERIFIED against engine/strata CMake: decide before sealing.",
+      "policy": "fast-math, flags quoted from the sibling mmq_original_group_{mul,fixup}.cu header ('ROOT must compile sm120 --use_fast_math'); swiglu itself uses explicit __expf. UNVERIFIED against the CMake of Strata 41cf05a0: decide before sealing.",
       "entries": [
         "leleka_original_mmq_swiglu",
         "leleka_original_mmq_gather",
@@ -142,7 +142,7 @@
         "--fmad=true",
         "--use_fast_math"
       ],
-      "policy": "fast-math RESEAL: the Original compiles native_mmvq.cu quantize_q8_1 (head_quant) with --use_fast_math (native_mmvq on the CMake fast-math list); the copy sealed by scripts/build-original-verify-ptx.sh used the non-fast flags. Audit: head_quant has two div.rn.f32 where the Original emits div.full.f32.",
+      "policy": "fast-math RESEAL: the Original compiles native_mmvq.cu quantize_q8_1 (head_quant) with --use_fast_math (native_mmvq on the CMake fast-math list); the copy sealed earlier used the non-fast flags. Audit: head_quant has two div.rn.f32 where the Original emits div.full.f32.",
       "encoding": "include_bytes",
       "group": "reseal-fastmath",
       "atomic_group": "reseal-fastmath",
@@ -164,7 +164,7 @@
         "--fmad=true",
         "--use_fast_math"
       ],
-      "policy": "fast-math RESEAL: the Original compiles native_qsa_indexer.cu append<false> with --use_fast_math (native_qsa_indexer on the CMake fast-math list); the copy sealed by scripts/build-original-verify-ptx.sh used the non-fast flags. Audit: powf/cosf/sinf are the libm forms here, __powf/cos.approx/sin.approx in the Original.",
+      "policy": "fast-math RESEAL: the Original compiles native_qsa_indexer.cu append<false> with --use_fast_math (native_qsa_indexer on the CMake fast-math list); the copy sealed earlier used the non-fast flags. Audit: powf/cosf/sinf are the libm forms here, __powf/cos.approx/sin.approx in the Original.",
       "encoding": "concat_include_str",
       "group": "reseal-fastmath",
       "atomic_group": "reseal-fastmath",
@@ -189,7 +189,7 @@
         "--fmad=true",
         "--use_fast_math"
       ],
-      "policy": "fast-math RESEAL: the Original compiles native_router.cu route with --use_fast_math (native_router on the CMake fast-math list); the copy sealed by scripts/build-original-verify-ptx.sh used the non-fast flags. Audit: expf and reciprocal.",
+      "policy": "fast-math RESEAL: the Original compiles native_router.cu route with --use_fast_math (native_router on the CMake fast-math list); the copy sealed earlier used the non-fast flags. Audit: expf and reciprocal.",
       "encoding": "include_bytes",
       "group": "reseal-fastmath",
       "atomic_group": "reseal-fastmath",
@@ -211,7 +211,7 @@
         "--fmad=true",
         "--use_fast_math"
       ],
-      "policy": "fast-math RESEAL: the Original compiles native_gr_postops.cu with --use_fast_math (native_gr_postops on the CMake fast-math list); the copy sealed by scripts/build-original-verify-ptx.sh used the non-fast flags. Audit: sigmoid/silu expf and division.",
+      "policy": "fast-math RESEAL: the Original compiles native_gr_postops.cu with --use_fast_math (native_gr_postops on the CMake fast-math list); the copy sealed earlier used the non-fast flags. Audit: sigmoid/silu expf and division.",
       "encoding": "include_bytes",
       "group": "reseal-fastmath",
       "atomic_group": "reseal-fastmath",
@@ -233,7 +233,7 @@
         "--fmad=true",
         "--use_fast_math"
       ],
-      "policy": "fast-math RESEAL: the Original compiles native_gr_norm.cu weighted_rms_norm with --use_fast_math (native_gr_norm on the CMake fast-math list); the copy sealed by scripts/build-original-verify-ptx.sh used the non-fast flags. Audit: mean = partial / n_cols.",
+      "policy": "fast-math RESEAL: the Original compiles native_gr_norm.cu weighted_rms_norm with --use_fast_math (native_gr_norm on the CMake fast-math list); the copy sealed earlier used the non-fast flags. Audit: mean = partial / n_cols.",
       "encoding": "include_bytes",
       "group": "reseal-fastmath",
       "atomic_group": "reseal-fastmath",
@@ -253,7 +253,7 @@
         "-arch=sm_120",
         "--use_fast_math"
       ],
-      "policy": "fast-math RESEAL: the Original compiles native_ple_postops.cu with --use_fast_math (native_ple_postops on the CMake fast-math list); the copy sealed by scripts/build-original-verify-ptx.sh used the non-fast flags. Audit: sqrtf/expf/division. Only with a PLE block. Recipe: the stra169 plan's flags plus --use_fast_math (no -std, no includes).",
+      "policy": "fast-math RESEAL: the Original compiles native_ple_postops.cu with --use_fast_math (native_ple_postops on the CMake fast-math list); the copy sealed earlier used the non-fast flags. Audit: sqrtf/expf/division. Only with a PLE block. Recipe: the stra169 plan's flags plus --use_fast_math (no -std, no includes).",
       "encoding": "concat_include_str",
       "group": "reseal-fastmath",
       "atomic_group": "reseal-fastmath",
@@ -278,7 +278,7 @@
         "-std=c++17",
         "--use_fast_math"
       ],
-      "policy": "native_mmvq.cu/native_bf16.cu are --use_fast_math in engine/strata/CMakeLists.txt; native head kernels adapt ggml mmvq/quantize",
+      "policy": "native_mmvq.cu/native_bf16.cu are --use_fast_math in Strata 41cf05a0, CMakeLists.txt; native head kernels adapt ggml mmvq/quantize",
       "entries": [
         "head_n11_s0",
         "head_n11_s1",
@@ -857,7 +857,7 @@
         "-std=c++17",
         "--fmad=true",
         "--ftz=false",
-        "-Iengine/strata/src/kernels/cuda"
+        "-Istrata-41cf05a0/src/kernels/cuda"
       ],
       "include_profile": "standard",
       "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify_window_moe_experts.cu; upstream STRATA_GU_SWIGLU, bitwise the three kernels it replaces)",
@@ -888,7 +888,7 @@
         "-std=c++17",
         "--fmad=true",
         "--ftz=false",
-        "-Iengine/strata/src/kernels/cuda"
+        "-Istrata-41cf05a0/src/kernels/cuda"
       ],
       "include_profile": "standard",
       "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify_window_moe_experts.cu; claude/ffn-down-sub16: LELEKA_SM120_DOWN_SUB16, upstream native_down_multi_kernel<TD, SUB_DOWN>, bitwise window_moe_down_<T>)",
@@ -966,7 +966,7 @@
         "--fmad=true",
         "--ftz=false"
       ],
-      "policy": "precise (the recipe of scripts/build-original-verify-ptx.sh, which built the single-check kernels this one batches; the predicate is the same abs + setp.ne inf)",
+      "policy": "precise (the recipe that built the single-check kernels this one batches; the predicate is the same abs + setp.ne inf)",
       "entries": [
         "mtp_original_check_batch"
       ],

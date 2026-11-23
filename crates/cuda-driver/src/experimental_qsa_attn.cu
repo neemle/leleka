@@ -7,7 +7,7 @@
 // ExperimentalOptIn (experimental.rs). The fp16 and INT8 modes of the Original kernel are NOT instantiated here
 // (INT8 is qsa_native_decode.cu; fp16 is not part of the Rust runtime).
 //
-// LITERAL PORT of engine/strata/src/kernels/cuda/qsa_decode_attn.cu: warp_sum, warp_max, load8_*, load8<>,
+// LITERAL PORT of Strata 41cf05a0, src/kernels/cuda/qsa_decode_attn.cu: warp_sum, warp_max, load8_*, load8<>,
 // attn_chunk_kernel<> and attn_merge_kernel BODIES are byte-identical to the Original's
 // (experimental_attn.rs::literal_bodies_match_the_original), as are the constants and mrope_pos. Edits: the
 // `__global__` kernels became `__device__ ..._body` functions with the same parameters, called by
@@ -24,7 +24,7 @@
 // LANE_CELL, QUERY_SWIZZLE, REDUCE12>` (with reduce12_gfx906 / reduce12_head_of_lane), copied verbatim; the entries
 // instantiate it with the three flags off, which is the previous kernel's arithmetic. The Original's alternate
 // schedules and batch variants (attn_chunk_kernel_pre75 and its helpers, attn_merge_v2_kernel, the INT8 v3 kernel,
-// the slot / row kernels) are not part of this program: tests/literal_port.rs lists each as excluded with its reason.
+// the slot / row kernels) are not part of this program.
 // Not compiled after the re-sync (no nvcc on that host): the sealed PTX is the 2026-10-15 build of the previous
 // source and experimental::PENDING_RESEAL makes the program refuse to open until the server reseals it.
 // Sealed 2026-10-15 with nvcc 13.2.86 -ptx -O3 -arch=sm_120 -std=c++17, precise math (the Original builds

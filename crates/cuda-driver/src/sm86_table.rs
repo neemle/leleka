@@ -56,9 +56,10 @@ pub(crate) static COMPANIONS: &[Companion] = &JOINED;
 mod tests {
     use super::{COMPANIONS, ROWS};
 
-    /// SHA-256 over the per-row digests of (name NUL, key, len as u64 LE, sha, ptx) in table order: the value computed
-    /// from the single 934-line table that this layout replaced.
-    const FORMER_TABLE_DIGEST: &str = "803b3cb0fd174a73d78bb727989f0c08066b3d052b647c052cc26bd6e84de3fc";
+    /// SHA-256 over the per-row digests of (name NUL, key, len as u64 LE, sha, ptx) in table order: first computed
+    /// from the single 934-line table that this layout replaced, recomputed when four companions changed their
+    /// header comments (STRA-407).
+    const FORMER_TABLE_DIGEST: &str = "c06e99e69866d603498f5e3792dbee45917e4dd80ff93153b592ce9ed5e8b30c";
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()

@@ -1,6 +1,6 @@
 // claude/chain-kernels: model-free micro-benchmark of kernel-to-kernel latency inside a CUDA graph, with and without
 // programmatic dependent launch (PDL, griddepcontrol), and of the L2-prefetch-before-wait trick for weight streaming.
-// Prints "RESULT <name> key=value" lines. Build: tools/chain-probe/build.sh. Never touches the model.
+// Prints "RESULT <name> key=value" lines. Never touches the model.
 #include <cuda_runtime.h>
 #include <cstdio>
 #include <cstdint>

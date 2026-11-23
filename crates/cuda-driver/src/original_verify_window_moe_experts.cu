@@ -1,7 +1,7 @@
 // src/original_verify_window_moe_experts.cu - the grouped native-expert gate/up and down kernels of the
 // Verifier window (child of `original_verify`, producer family MoE / FFN).
 //
-// Original: engine/strata/src/kernels/cuda/iq_kernels.cu, `native_expert_grouped`:
+// Original: Strata 41cf05a0, src/kernels/cuda/iq_kernels.cu, `native_expert_grouped`:
 //
 //     launch_gu<T>   -> native_gu_kernel<T> | native_gu_multi_kernel<T>      (kSplit<T> selects the second)
 //     swiglu_entries_kernel, quantize_q8_1_kernel                            (sealed in mtp_original_full_head_iq.ptx)
@@ -18,8 +18,8 @@
 // STRATA_D_FMTS). The split/non-split choice of `launch_gu` / `launch_down` is made at compile time per type,
 // exactly as in the Original with STRATA_OLD_IQ_MMVQ unset (the default).
 //
-// Build: scripts/build-original-verify-ptx.sh flags (nvcc --ptx -std=c++17 -O3 -arch=sm_120 --fmad=true --ftz=false);
-// engine/strata/CMakeLists.txt gives iq_kernels.cu no per-source options (it is not in the --use_fast_math list).
+// Build: precise flags (nvcc --ptx -std=c++17 -O3 -arch=sm_120 --fmad=true --ftz=false);
+// Strata 41cf05a0, CMakeLists.txt gives iq_kernels.cu no per-source options (it is not in the --use_fast_math list).
 #include "mtp_original_full_head_iq.cu"
 
 namespace strata::kernels {

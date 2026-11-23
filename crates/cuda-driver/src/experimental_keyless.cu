@@ -5,7 +5,7 @@
 // model-quality gate (docs/keyless-runtime.md): this is an unqualified experiment, off by default, and the driver
 // refuses the program without an explicit ExperimentalOptIn (experimental.rs).
 //
-// LITERAL PORT of engine/strata/src/kernels/cuda/keyless.cu: the kernel BODY is byte-identical to the Original's
+// LITERAL PORT of Strata 41cf05a0, src/kernels/cuda/keyless.cu: the kernel BODY is byte-identical to the Original's
 // (experimental_attn.rs::literal_bodies_match_the_original). Edits: `__global__ route_kernel` became the
 // `__device__ route_kernel_body` function called by the `extern "C" __global__` entry; the host wrapper
 // `keyless_route_query` (argument checks and launch geometry) is Rust.

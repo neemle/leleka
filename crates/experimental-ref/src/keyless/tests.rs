@@ -114,7 +114,7 @@ fn write_artifact(m: &Model, matrix_value: f32) -> Vec<u8> {
     for v in [1u32, m.g.qsa_layers.len() as u32, m.g.n_head, m.g.head_dim] {
         out.extend_from_slice(&v.to_le_bytes());
     }
-    // layout of scripts/prepare-keyless-routing.py: "<8s4I", then per layer "<I", 3 x "<IQQ", f32 matrices
+    // layout of the keyless routing file: "<8s4I", then per layer "<I", 3 x "<IQQ", f32 matrices
     for layer in &m.g.qsa_layers {
         out.extend_from_slice(&layer.to_le_bytes());
         for role in ["q", "k", "v"] {

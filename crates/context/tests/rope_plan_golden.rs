@@ -1,5 +1,5 @@
 //! Golden tests for `rope_scaling` and `memory_plan` against fixtures produced by the ORIGINAL's host code
-//! (see `rope_plan_golden/gen_rope_golden.sh` and `gen_plan_golden.sh`; clang++ on macOS, arm64).
+//! (clang++ on macOS, arm64).
 //!
 //! Rope: the C++ side links `rope_scaling.hpp` unmodified and the two `build_rope_table` definitions extracted
 //! verbatim from `rope.cu`, compiled `-O2 -ffp-contract=off`. Tables are checked bit-for-bit through FNV-1a 64

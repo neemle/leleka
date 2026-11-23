@@ -10,7 +10,7 @@
 // The host launchers (argument checks, geometry, cudaDeviceSynchronize) are not carried: see s_gemv_legacy.rs.
 // Original build flags: default (none of these files is in CMakeLists' fast-math list). STATUS: NOT COMPILED OR RUN
 // (no nvcc here); executed on the host through oracle/shim (drivers/s_gemv_legacy.cpp).
-// Original sources (Strata upstream tree as imported under engine/strata):
+// Original sources (Strata upstream tree, 41cf05a0):
 //   s_gemv.cu          sha256 46c946cff34b50f252a5d4a6b2f99e0d30b78a6ad741919417566ccb43017e40
 //   s2_gemv.cu         sha256 4d21a4e14e166b02652719c095b25fa7f346c3d0b3dd1009e050e793b2167b9b
 //   s2_gemv_quads.cu   sha256 3633ad7b7006fdfc96e7b1aa06733168e2292a5b700c49ece60e121c3db4280c

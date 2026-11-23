@@ -1,5 +1,5 @@
 //! Differential test of [`ConversationManager`] against the conversation
-//! block of `generate.cpp` (transliterated in `golden/gen_manager_golden.cpp`
+//! block of `generate.cpp` (transliterated into a host program
 //! over the real C++ cache, eviction policy and memory admission): 28 random
 //! serving traces of 30 requests each, with parking budgets, memory telemetry,
 //! steering flips, cancelled prompts, invalid parked images and the

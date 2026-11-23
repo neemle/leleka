@@ -36,7 +36,7 @@ pub const QWEN35_PATTERN: &str = concat!(
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// The `qwen35` pre-tokenizer alone: the pieces `text` is split into before byte-level BPE. Exposed so the split can
-/// be compared with Python's `regex` for every Unicode scalar value (scripts/offline/diff_tokenizer.py).
+/// be compared with Python's `regex` for every Unicode scalar value.
 pub fn pre_tokenize(text: &str) -> Result<Vec<&str>> {
     static PATTERN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let pattern = match PATTERN.get() {

@@ -56,9 +56,9 @@ MANIFEST_NAME = "MANIFEST.json"
 ARCH = "sm_86"
 SRC_ARCH = "sm_120"
 
-# Union of the include sets used by the repo's recipes (the retired scripts/build-original-verify-ptx.sh, the seal plans and the
+# Union of the include sets used by the repo's recipes (the precise-flags original-verify build, the seal plans and the
 # scalar-MTP recipe); a missing directory is dropped, and the round trip proves the choice.
-INCLUDES = L.STANDARD_INCLUDES + ["engine/strata/src", "engine/strata/third_party/ggml/src"]
+INCLUDES = L.STANDARD_INCLUDES + ["strata-41cf05a0/src", "strata-41cf05a0/third_party/ggml/src"]
 
 # PTX name -> source stem when the .cu does not share the PTX's name.  Each mapping is only used if the round trip
 # reproduces the sealed entry set; otherwise the asset has no verified recipe.

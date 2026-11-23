@@ -150,10 +150,11 @@ impl TimeDoc<'_> {
 
     fn clock_json(&self) -> String {
         format!(
-            "  \"clock_calibration\": {{\"method\": {}, \"source\": \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp \
-            --bench: core_ghz() lines 273-284, time_slice() lines 290-304; the dependent-add chain needs inline \
-            assembly, so the safe Rust twin chains multiplies\", \"drop_rule\": {{\"source_file\": \
-            \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp\", \"source_line\": 303, \"source_text\": \"std::fabs(g1 \
+            "  \"clock_calibration\": {{\"method\": {}, \"source\": \"Strata 41cf05a0, \
+            src/kernels/cpu/tq_cpu_parity.cpp --bench: core_ghz() lines 273-284, time_slice() lines 290-304; the \
+            dependent-add chain needs inline assembly, so the safe Rust twin chains multiplies\", \"drop_rule\": \
+            {{\"source_file\": \"Strata 41cf05a0, src/kernels/cpu/tq_cpu_parity.cpp\", \"source_line\": 303, \
+            \"source_text\": \"std::fabs(g1 \
             - g0) > 0.05 * g0\", \"fraction\": {}, \"meaning\": \"a slice whose calibrated clock moved by more than 5 \
             percent between its before and after calibration is dropped\"}}, \"slice_ms_source\": \
             \"tq_cpu_parity.cpp:461 slice_ms = quick ? 40 : 60\", \"ghz_at_start\": {}, \"ghz_at_end\": {}, \

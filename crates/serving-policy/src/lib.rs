@@ -2,7 +2,7 @@
 //! host-side parts of `src/program/generate.cpp`). No I/O, no async runtime, no `unsafe`.
 //!
 //! Each module cites the Original code it transcribes and is tested against fixtures produced by running
-//! that code (see `control-plane/tests/golden/gen_goldens.py` and `oracle/`).
+//! that code offline from Strata 41cf05a0.
 
 pub mod cors;
 pub mod cvec;

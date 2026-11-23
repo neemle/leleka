@@ -2,11 +2,11 @@
   "schema": "stra161-independent-reference-v1",
   "provenance": "Original source and preexisting independent PLE literal vectors, no candidate imports",
   "sources": {
-    "engine/strata/src/kernels/ngram.cpp": "111c0ef89403af9d4a7ab2ce45bd5fc95291fca326be46e83652b2fba65bead0",
-    "engine/strata/src/kernels/ple_oracle_vectors.inc": "81db49806af4a3c8d333cb00ad0353a322b61f34f62e96a1eaffe4b782611fd3",
+    "Strata 41cf05a0, src/kernels/ngram.cpp": "111c0ef89403af9d4a7ab2ce45bd5fc95291fca326be46e83652b2fba65bead0",
+    "Strata 41cf05a0, src/kernels/ple_oracle_vectors.inc": "81db49806af4a3c8d333cb00ad0353a322b61f34f62e96a1eaffe4b782611fd3",
     "crates/model-format/src/qwen4exp.rs": "8b3361c89c197a8c98baff83505e2158f17362be622bc2b39c77b5589d34d120",
-    "engine/strata/src/kernels/cuda/ple.cu": "afcd6efac591acf6c7ff95d8c756a782cfa6dbb4490146f924cb32a55d9d6262",
-    "engine/strata/src/kernels/cuda/native_ple_postops.cu": "91849f4257d6ee9c85b1dc04cb16397963eac51d725aa31575e63c8f0d0f56f4"
+    "Strata 41cf05a0, src/kernels/cuda/ple.cu": "afcd6efac591acf6c7ff95d8c756a782cfa6dbb4490146f924cb32a55d9d6262",
+    "Strata 41cf05a0, src/kernels/cuda/native_ple_postops.cu": "91849f4257d6ee9c85b1dc04cb16397963eac51d725aa31575e63c8f0d0f56f4"
   },
   "multipliers": [
     23703573157769,

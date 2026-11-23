@@ -8,7 +8,7 @@
 // Both are lossy/unqualified and off by default; the driver refuses this program without an explicit
 // ExperimentalOptIn (experimental.rs). The production INT8 path of the Rust runtime does not use this file.
 //
-// LITERAL PORT of engine/strata/src/kernels/cuda/kv_q8.cu. Kernel BODIES are byte-identical to the Original's
+// LITERAL PORT of Strata 41cf05a0, src/kernels/cuda/kv_q8.cu. Kernel BODIES are byte-identical to the Original's
 // (experimental_kv.rs::literal_bodies_match_the_original). Edits: each `__global__` kernel became a
 // `__device__ ..._body` function with the same parameters called by an `extern "C" __global__` entry with a
 // flat pointer/integer ABI (KvHostPools rebuilt from pointers; a null pointer argument is a 64-bit zero);
@@ -22,7 +22,7 @@
 // `cur_stride` (the Original's S26 multi-token append); the body is copied verbatim and the entry instantiates the
 // single-token form (MULTI = false, strides 0), the old behaviour bit for bit, with its ABI unchanged. The MULTI
 // branch is therefore not instantiated here. The Original's 8-wide gather (kv_gather_q8_wide_kernel) exists only
-// under STRATA_EXPERIMENTAL_SM60 and is not part of this sm_120 program (tests/literal_port.rs lists it as excluded).
+// under STRATA_EXPERIMENTAL_SM60 and is not part of this sm_120 program.
 // Not compiled after the re-sync (no nvcc on that host): the sealed PTX is the 2026-10-15 build of the previous source
 // and experimental::PENDING_RESEAL makes the program refuse to open until the server reseals it.
 // Sealed 2026-10-15 with nvcc 13.2.86 -ptx -O3 -arch=sm_120 -std=c++17, precise math (the Original builds kv_q8.cu with

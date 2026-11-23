@@ -4,7 +4,7 @@
 //! (`derived_factor`, `setup_resolve_rope`); this module holds the rest: which contexts the RAM allows
 //! ([`ram_ctx`], [`ctx_ram_need`]), how many GiB of experts to keep resident ([`resident_budget_gib`]) and the
 //! low-RAM mode's arithmetic (`low_ram_*`). Every function is checked against `import setup` over a grid by
-//! `tests/setup_policy_oracle.rs` (golden from `scripts/offline/gen_goldens.py setup_policy`).
+//! `tests/setup_policy_oracle.rs` (golden recorded from the Original's `setup.py`).
 //!
 //! Floating point is IEEE double on both sides, evaluated in the same order; Python's `round()` is round-half-even
 //! (`f64::round_ties_even`).

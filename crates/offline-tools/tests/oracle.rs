@@ -1,8 +1,8 @@
 //! The ported tools against the Python originals' exact outputs.
 //!
-//! `tests/fixtures/tools_oracle.json` is written by `scripts/offline/gen_goldens.py tools_oracle`, which runs the
+//! `tests/fixtures/tools_oracle.json` was recorded by running the
 //! unmodified `Strata 41cf05a0, tools/{embd_bf16_pack,ple_fp8_pack,draft_vocab,make_profile,mtp_rt}.py` on tiny
-//! synthetic inputs. `scripts/offline/diff_tools.py` is the live differential over more cases.
+//! synthetic inputs.
 use std::{
     fs,
     path::{Path, PathBuf},

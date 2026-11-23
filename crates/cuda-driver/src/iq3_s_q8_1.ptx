@@ -1,7 +1,7 @@
 // IQ3_S Q8_1 routed projection; derived from llama.cpp/ggml native Fmt21.
 // Copyright (c) 2023-2026 The ggml authors. MIT License.
-// Native source: engine/strata/src/kernels/cuda/iq_kernels.cu SHA256 07fe5567a7fc75a079dcc7887975dffe490607564c16ad884423b903ab08a537
-// Grid source: engine/strata/third_party/ggml/ggml-common.h SHA256 0061131b615c5721fc88a78feeb22c1f8c450f1c2646a317d80796a653bf595c
+// Native source: Strata 41cf05a0, src/kernels/cuda/iq_kernels.cu SHA256 07fe5567a7fc75a079dcc7887975dffe490607564c16ad884423b903ab08a537
+// Grid source: Strata 41cf05a0, third_party/ggml/ggml-common.h SHA256 0061131b615c5721fc88a78feeb22c1f8c450f1c2646a317d80796a653bf595c
 // Full MIT notice is retained in crates/quant-core/LICENSE-GGML.
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy

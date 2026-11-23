@@ -2,7 +2,7 @@
 //! that is not an inference API: `GET /props`, `GET /slots`, `GET /v1/status`, `GET /api/health`,
 //! `GET|POST /settings`, `POST /load`, `POST /unload`, `POST /v1/load`, `POST /v1/unload`, CORS and
 //! the own-page guard. Behaviour is checked against the real Python handlers in
-//! `tests/http_surface.rs` (fixtures from `tests/golden/gen_goldens.py http`).
+//! `tests/http_surface.rs` (fixtures recorded from the Original's Python server).
 //!
 //! One engine at a time: `total_slots` is 1 and `/slots` lists one slot while the engine is loaded.
 

@@ -1,4 +1,4 @@
-//! The KV streaming planner against `layer.cpp`'s own functions (`oracle/gen_stream_golden.sh` extracts them
+//! The KV streaming planner against `layer.cpp`'s own functions (the golden host build extracts them
 //! verbatim and drives them over a grid of formats, contexts, rings and `--kv-resident` values).
 
 mod common;

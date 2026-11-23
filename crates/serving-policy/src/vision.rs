@@ -4,7 +4,7 @@
 //!
 //! * [`parse_embeddings`] and [`build_positions`] are transcriptions of the verbatim block of
 //!   `generate.cpp` (`if (geni || !mrope_identity)`), golden-tested against that block compiled on
-//!   the host (`oracle/gen_vision_fixtures.cpp`).
+//!   the host.
 //! * Qwen's interleaved M-RoPE gives each rotated pair a position from one of three streams (time
 //!   `t`, height `h`, width `w`): text has `t = h = w`, an image's tokens share `t = p` and differ in
 //!   `h = p + y`, `w = p + x`, and the text after it continues at `p + max(nx, ny)`.

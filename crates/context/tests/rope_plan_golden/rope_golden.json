@@ -1,5 +1,5 @@
 {
-  "generator": "gen_rope_golden.cpp over rope_scaling.hpp + rope.cu build_rope_table (verbatim)",
+  "generator": "host build over rope_scaling.hpp + rope.cu build_rope_table (verbatim)",
   "cases": [
     {
       "name": "none_default", "desc": "default-constructed RopeScaling (today's engine)", "n_rot": 64,

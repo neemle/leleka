@@ -3,7 +3,7 @@
 // Literal Original prefill/moe_mmq.cu kernels that the Rust MMQ owners did not carry: copy1_kernel (the
 // unaligned branch of gather_native), strata_q2_kernel (a Strata-pack Q2_0 expert blob -> GGUF Q2_0 blocks) and
 // iota_kernel (the identity row map `ids_identity`, written by Prefill::run at the start of every prompt).
-// Bodies are copied verbatim from engine/strata/src/prefill/moe_mmq.cu; only the export names change
+// Bodies are copied verbatim from Strata 41cf05a0, src/prefill/moe_mmq.cu; only the export names change
 // (leleka_original_mmq_*), the anonymous namespace is dropped. Original build flags for this file:
 // --extended-lambda -use_fast_math (no arithmetic here, so precise/fast-math PTX is identical).
 // Launch geometry (Original): 256 threads, ceil(n / 256) blocks, n = elements below.

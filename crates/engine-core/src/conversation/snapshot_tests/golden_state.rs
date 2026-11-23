@@ -4,7 +4,7 @@
 use super::{ConversationCheckpoint, ConversationKv, SavedConversation};
 
 // ---------------------------------------------------------------------------------------------------------------
-// Differential tests against the ORIGINAL C++ (golden/gen_state_golden.cpp).
+// Differential tests against the ORIGINAL C++ (Strata 41cf05a0 host build).
 
 pub(super) fn golden_state() -> serde_json::Value {
     serde_json::from_str(include_str!("../golden/state_golden.json")).expect("state golden parses")

@@ -4,7 +4,7 @@
 //!
 //! This is the host side: reading the files and building the `dir` / `s` tables the kernel
 //! uploads. The tables are bit-exact against the Original's loader (golden fixture compiled from
-//! the verbatim function, `oracle/gen_cvec_fixtures.cpp`). The device side
+//! the verbatim function). The device side
 //! (`h <- h + d` / `h <- h - s (h.v) v`) is a kernel and stays with the engine.
 //!
 //! * `add`:     `d_l` = sum over files of `scale * direction.<l>`; the table row is `d_l`, `s_l = 1`.

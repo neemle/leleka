@@ -1,5 +1,5 @@
 //! `BudgetTracker` and `parse_budget` against the Original's real `Detokenizer` + `OutputParser` loop and
-//! `Service.reasoning_budget` (fixture from `control-plane/tests/golden/gen_goldens.py reasoning`).
+//! `Service.reasoning_budget` (fixture recorded from the Original's Python code).
 
 use leleka_serving_policy::reasoning::{BudgetTracker, Verdict, WRAP_UP, parse_budget};
 use serde_json::Value;

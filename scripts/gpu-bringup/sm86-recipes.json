@@ -13,12 +13,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.964,
@@ -36,12 +36,12 @@
      ],
      "ftz_ratio": 0.036,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -63,12 +63,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/assets/qwen_qsa_attention.ptx",
@@ -88,12 +88,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -111,12 +111,12 @@
      ],
      "ftz_ratio": 0.071,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.929,
@@ -137,12 +137,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/assets/qwen_qsa_attention_native.ptx",
@@ -162,12 +162,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -185,12 +185,12 @@
      ],
      "ftz_ratio": 0.009,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.991,
@@ -211,12 +211,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/assets/qwen_qsa_native.ptx",
@@ -236,12 +236,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -259,12 +259,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -286,12 +286,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/assets/qwen_qsa_select.ptx",
@@ -563,12 +563,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -586,12 +586,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -612,12 +612,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/gdn_fixed.ptx",
@@ -637,12 +637,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -660,12 +660,12 @@
      ],
      "ftz_ratio": 0.012,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.988,
@@ -686,12 +686,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/gr_batch_preview.ptx",
@@ -711,12 +711,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -734,12 +734,12 @@
      ],
      "ftz_ratio": 0.012,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.988,
@@ -760,12 +760,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/gr_fixed.ptx",
@@ -785,12 +785,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -808,12 +808,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -835,12 +835,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/gr_native_batch.ptx",
@@ -860,12 +860,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -883,12 +883,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -910,12 +910,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/gr_prompt_device.ptx",
@@ -953,12 +953,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -976,12 +976,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1003,12 +1003,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/iq3_native_integer_mma.ptx",
@@ -1107,12 +1107,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -1130,12 +1130,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1157,12 +1157,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/kar_ple_fixed.ptx",
@@ -1209,12 +1209,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1232,12 +1232,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -1258,12 +1258,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mmq-original-formats-fixup.ptx",
@@ -1283,12 +1283,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1306,12 +1306,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -1332,12 +1332,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mmq-original-formats.ptx",
@@ -1366,12 +1366,12 @@
      ],
      "ftz_ratio": null,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1389,12 +1389,12 @@
      ],
      "ftz_ratio": null,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1416,12 +1416,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mmq_native_resident_d4.ptx",
@@ -1474,12 +1474,12 @@
      ],
      "ftz_ratio": null,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1497,12 +1497,12 @@
      ],
      "ftz_ratio": null,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1524,12 +1524,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mmq_resident_helpers.ptx",
@@ -1549,12 +1549,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -1572,12 +1572,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1599,12 +1599,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/moe_fixed.ptx",
@@ -1705,12 +1705,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.932,
@@ -1728,12 +1728,12 @@
      ],
      "ftz_ratio": 0.068,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1755,12 +1755,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/moe_route_top10.ptx",
@@ -1780,12 +1780,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -1803,12 +1803,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1830,12 +1830,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_attention_fixed.ptx",
@@ -1855,12 +1855,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1878,12 +1878,12 @@
      ],
      "ftz_ratio": 0.038,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.962,
@@ -1904,12 +1904,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_fixed.ptx",
@@ -1929,12 +1929,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -1952,12 +1952,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -1979,12 +1979,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_gr_fixed.ptx",
@@ -2004,12 +2004,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -2027,12 +2027,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2054,12 +2054,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_attention.ptx",
@@ -2079,12 +2079,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -2102,12 +2102,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2129,12 +2129,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_bf16.ptx",
@@ -2154,12 +2154,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.998,
@@ -2177,12 +2177,12 @@
      ],
      "ftz_ratio": 0.002,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2204,12 +2204,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_checks.ptx",
@@ -2229,12 +2229,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -2252,12 +2252,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2279,12 +2279,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_combine.ptx",
@@ -2304,12 +2304,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -2327,12 +2327,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2354,12 +2354,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_coupled.ptx",
@@ -2379,12 +2379,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.988,
@@ -2402,12 +2402,12 @@
      ],
      "ftz_ratio": 0.012,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2429,12 +2429,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_element.ptx",
@@ -2454,12 +2454,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -2477,12 +2477,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2513,8 +2513,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -2539,8 +2539,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -2564,8 +2564,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -2590,8 +2590,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -2614,12 +2614,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.976,
@@ -2637,12 +2637,12 @@
      ],
      "ftz_ratio": 0.024,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2664,12 +2664,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_gr_write.ptx",
@@ -2689,12 +2689,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -2712,12 +2712,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2748,8 +2748,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -2782,12 +2782,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -2805,12 +2805,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2840,12 +2840,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.995,
@@ -2863,12 +2863,12 @@
      ],
      "ftz_ratio": 0.005,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2890,12 +2890,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_qnorm.ptx",
@@ -2915,12 +2915,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.984,
@@ -2938,12 +2938,12 @@
      ],
      "ftz_ratio": 0.016,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -2965,12 +2965,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_qsa_gate.ptx",
@@ -2990,12 +2990,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3013,12 +3013,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3040,12 +3040,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_quant80.ptx",
@@ -3066,8 +3066,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -3092,8 +3092,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -3116,12 +3116,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3139,12 +3139,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3166,12 +3166,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_router_legacy.ptx",
@@ -3191,12 +3191,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.997,
@@ -3214,12 +3214,12 @@
      ],
      "ftz_ratio": 0.003,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3241,12 +3241,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_s2.ptx",
@@ -3266,12 +3266,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3289,12 +3289,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3316,12 +3316,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_shared.ptx",
@@ -3341,12 +3341,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3364,12 +3364,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3391,12 +3391,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_full_verify.ptx",
@@ -3416,12 +3416,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3439,12 +3439,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3466,12 +3466,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_kv.ptx",
@@ -3491,12 +3491,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.996,
@@ -3514,12 +3514,12 @@
      ],
      "ftz_ratio": 0.004,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3541,12 +3541,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_prefill.ptx",
@@ -3566,12 +3566,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3589,12 +3589,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3616,12 +3616,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_prefill_embedding.ptx",
@@ -3641,12 +3641,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3664,12 +3664,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3691,12 +3691,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_prefill_fixup.ptx",
@@ -3716,12 +3716,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3739,12 +3739,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3766,12 +3766,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_prefill_mmq.ptx",
@@ -3791,12 +3791,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -3814,12 +3814,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -3841,12 +3841,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_prefill_quant.ptx",
@@ -3866,8 +3866,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -3891,8 +3891,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -3915,8 +3915,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -3940,8 +3940,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -3964,12 +3964,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.998,
@@ -3987,12 +3987,12 @@
      ],
      "ftz_ratio": 0.002,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4014,12 +4014,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_original_tail.ptx",
@@ -4039,12 +4039,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -4062,12 +4062,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4097,12 +4097,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -4120,12 +4120,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4147,12 +4147,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/mtp_s2_full_fixed.ptx",
@@ -4207,8 +4207,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4241,8 +4241,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4274,8 +4274,8 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4308,12 +4308,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -4331,12 +4331,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4358,12 +4358,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/offline_gdn_fused_t1.ptx",
@@ -4383,12 +4383,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -4406,12 +4406,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4433,12 +4433,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/offline_gdn_prefill.ptx",
@@ -4458,12 +4458,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.938,
@@ -4481,12 +4481,12 @@
      ],
      "ftz_ratio": 0.062,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4508,12 +4508,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/offline_moe_prefill.ptx",
@@ -4533,12 +4533,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -4556,12 +4556,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4583,12 +4583,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/offline_native_dequant_f16.ptx",
@@ -4607,8 +4607,8 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4631,8 +4631,8 @@
     "-std=c++17"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4655,12 +4655,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -4678,12 +4678,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4705,12 +4705,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/original_verify.ptx",
@@ -4731,8 +4731,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4757,8 +4757,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4782,8 +4782,8 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4808,8 +4808,8 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4833,8 +4833,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4859,8 +4859,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -4883,12 +4883,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -4906,12 +4906,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -4933,12 +4933,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/ple_bf16_pack.ptx",
@@ -4958,12 +4958,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.98,
@@ -4981,12 +4981,12 @@
      ],
      "ftz_ratio": 0.02,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -5008,12 +5008,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/ple_fixed.ptx",
@@ -5068,12 +5068,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.974,
@@ -5091,12 +5091,12 @@
      ],
      "ftz_ratio": 0.026,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -5118,12 +5118,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/ple_prompt_device.ptx",
@@ -5143,12 +5143,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -5166,12 +5166,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -5193,12 +5193,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/ple_value_full_fixed.ptx",
@@ -5281,8 +5281,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -5306,8 +5306,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -5330,12 +5330,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.909,
@@ -5353,12 +5353,12 @@
      ],
      "ftz_ratio": 0.091,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -5380,12 +5380,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/qsa_native_batch.ptx",
@@ -5405,12 +5405,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -5428,12 +5428,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -5455,12 +5455,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/qsa_native_decode.ptx",
@@ -5480,12 +5480,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -5503,12 +5503,12 @@
      ],
      "ftz_ratio": 0.1,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.9,
@@ -5529,12 +5529,12 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/qsa_native_gate.ptx",
@@ -5554,12 +5554,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.97,
@@ -5577,12 +5577,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.03,
@@ -5604,12 +5604,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/qsa_prompt_attention.ptx",
@@ -5662,12 +5662,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.9,
@@ -5685,12 +5685,12 @@
      ],
      "ftz_ratio": 0.1,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -5712,12 +5712,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/qsa_prompt_device_gate.ptx",
@@ -5737,8 +5737,8 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -5762,8 +5762,8 @@
     "--use_fast_math"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -5786,12 +5786,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -5809,12 +5809,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -5836,12 +5836,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/qsa_prompt_kv.ptx",
@@ -5862,8 +5862,8 @@
      ],
      "ftz_ratio": 0.007,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -5888,8 +5888,8 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -5913,8 +5913,8 @@
      ],
      "ftz_ratio": null,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -5939,8 +5939,8 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
@@ -5963,12 +5963,12 @@
      ],
      "ftz_ratio": 1.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 1.0,
@@ -5986,12 +5986,12 @@
      ],
      "ftz_ratio": 0.0,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -6021,12 +6021,12 @@
      ],
      "ftz_ratio": null,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -6044,12 +6044,12 @@
      ],
      "ftz_ratio": null,
      "includes": [
-      "engine/strata/include",
-      "engine/strata/third_party/ggml",
+      "strata-41cf05a0/include",
+      "strata-41cf05a0/third_party/ggml",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
       "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-      "engine/strata/src"
+      "strata-41cf05a0/src"
      ],
      "masked_exact": false,
      "mode_error": 0.0,
@@ -6071,12 +6071,12 @@
     "--ftz=false"
    ],
    "includes": [
-    "engine/strata/include",
-    "engine/strata/third_party/ggml",
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
     "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
-    "engine/strata/src"
+    "strata-41cf05a0/src"
    ],
    "method": "recompile",
    "ptx": "crates/cuda-driver/src/qsa_selected_kv.ptx",

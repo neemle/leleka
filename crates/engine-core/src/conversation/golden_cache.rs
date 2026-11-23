@@ -1,5 +1,5 @@
 //! Differential tests against fixtures produced by compiling the ORIGINAL
-//! C++ headers (`golden/gen_cache_golden.cpp`, rebuilt by `golden/gen.sh`):
+//! C++ headers:
 //! random buffer/eviction/meminfo/admission cases and long cache operation
 //! traces. Every observable of the C++ run is compared to this port.
 

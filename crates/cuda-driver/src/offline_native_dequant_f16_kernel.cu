@@ -1,6 +1,6 @@
 // STRA-169 candidate source: native GGUF blocks -> FP16 dequantization of the Strata prompt path.
 //
-// Origin: engine/strata/src/kernels/cuda/dequant_bf16.cu (group32<TYPE>, dequant_kernel, the H16 output of
+// Origin: Strata 41cf05a0, src/kernels/cuda/dequant_bf16.cu (group32<TYPE>, dequant_kernel, the H16 output of
 // dequant_f16), itself transcribed from ggml/src/ggml-quants.c at the pinned llama.cpp (MIT License,
 // Copyright (c) 2023-2026 The ggml authors): dequantize_row_q8_0/q4_K/q5_K/q6_K/iq4_nl/iq4_xs.
 // Only the GGUF types the GDN projections (attn_qkv, attn_gate, ssm_out) can carry are instantiated:

@@ -2,7 +2,7 @@
 //! The operational HTTP surface (`/props`, `/slots`, `/settings`, `/load`, `/unload`, `/v1/load`,
 //! `/v1/unload`, `/v1/status`, `/api/health`, CORS, own-page guard) against the real Python
 //! handlers: every scenario in `tests/fixtures/golden/http_surface.json` was recorded from
-//! `Strata 41cf05a0, serve/server.py` by `tests/golden/gen_goldens.py http`, and is replayed here
+//! `Strata 41cf05a0, serve/server.py`, and is replayed here
 //! against the Rust router with a real worker supervisor and the mock engine.
 //!
 //! Deliberate differences, skipped in the comparison: the chat template text, the build/version

@@ -1,5 +1,5 @@
 {
-"meta":{"generator":"crates/sampler-ref/oracle/gen_fixtures.cpp","oracle":"Original engine/strata sampler_parity.cpp host reference, included unmodified; sampler.hpp + coupled_draft.hpp headers","compile":"-std=c++17 -O1 -ffp-contract=off -fno-fast-math","encoding":"floats are IEEE-754 binary32 bit patterns (u32)"},
+"meta":{"generator":"host build of the Original's sampler (Strata 41cf05a0)","oracle":"Original sampler_parity.cpp host reference (Strata 41cf05a0), included unmodified; sampler.hpp + coupled_draft.hpp headers","compile":"-std=c++17 -O1 -ffp-contract=off -fno-fast-math","encoding":"floats are IEEE-754 binary32 bit patterns (u32)"},
 "philox":[
 [0,0,1064655353],
 [0,1,1050774260],

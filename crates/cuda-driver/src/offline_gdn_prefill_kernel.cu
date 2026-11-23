@@ -1,6 +1,6 @@
 // STRA-169 candidate source: the Strata PREFILL GDN kernels, transcribed verbatim.
 //
-// Origin: engine/strata/src/prefill/kernels.cu (Strata upstream commit recorded in docs/upstream.md):
+// Origin: Strata 41cf05a0, src/prefill/kernels.cu (Strata upstream commit recorded in third_party/strata/UPSTREAM.md):
 //   gdn_gates_kernel, gdn_conv_kernel, gdn_conv_tiled_kernel, gdn_conv_hist_kernel, gdn_l2_kernel,
 //   gdn_rec_cols_pipe_kernel, gdn_out_norm_kernel, and the BF16/FP16 image tail of gr_mix_kernel.
 // This is NOT the pinned native/decode T1 arithmetic of offline_gdn_kernel.cu (that one stays untouched and keeps
@@ -22,7 +22,7 @@
 //   nvcc -ptx -O3 -arch=sm_120 offline_gdn_prefill_kernel.cu -o offline_gdn_prefill.ptx
 // The PTX, its length and sha256 are produced and pinned by the toolchain owner (see gdn_native_batch.rs).
 //
-// Strata is MIT-licensed upstream code of its authors; see engine/strata for the provenance record.
+// Strata is MIT-licensed upstream code of its authors; see third_party/strata/UPSTREAM.md for the provenance record.
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
