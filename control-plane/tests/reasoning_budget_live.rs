@@ -21,16 +21,13 @@ use std::{
 
 mod common;
 
-use serde::Deserialize;
-use serde_json::Value;
 use leleka_control_plane::{
     reasoning_budget::{Utf8Stream, reasoning_budget},
     wire::{Event, Finish, Generate, ReasoningPlan},
-    worker::{
-        GenerationCommand, GenerationResult, WorkerConfig, WorkerState, WorkerStatus,
-        run_with_requests,
-    },
+    worker::{GenerationCommand, GenerationResult, WorkerConfig, WorkerState, WorkerStatus, run_with_requests},
 };
+use serde::Deserialize;
+use serde_json::Value;
 use tokio::sync::{RwLock, mpsc, oneshot, watch};
 
 #[derive(Deserialize)]
@@ -62,20 +59,16 @@ struct Golden {
 }
 
 fn decode_hex(hex: &str) -> Vec<u8> {
-    (0..hex.len() / 2)
-        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
-        .collect()
+    (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
 
 fn engine() -> &'static Path {
     static ENGINE: OnceLock<PathBuf> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let dir =
-            std::env::temp_dir().join(format!("strata-scripted-engine-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("strata-scripted-engine-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("scripted_engine");
-        let source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scripted_engine.rs");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scripted_engine.rs");
         let status = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
             .args(["--edition", "2021", "-O", "-o"])
             .arg(&out)
@@ -91,21 +84,11 @@ fn engine() -> &'static Path {
 fn spawn_worker(
     config: WorkerConfig,
     capacity: usize,
-) -> (
-    Arc<RwLock<WorkerStatus>>,
-    watch::Sender<bool>,
-    mpsc::Sender<GenerationCommand>,
-    tokio::task::JoinHandle<()>,
-) {
+) -> (Arc<RwLock<WorkerStatus>>, watch::Sender<bool>, mpsc::Sender<GenerationCommand>, tokio::task::JoinHandle<()>) {
     let status = Arc::new(RwLock::new(WorkerStatus::default()));
     let (stop, stop_rx) = watch::channel(false);
     let (requests, requests_rx) = mpsc::channel(capacity);
-    let worker = tokio::spawn(run_with_requests(
-        config,
-        status.clone(),
-        stop_rx,
-        requests_rx,
-    ));
+    let worker = tokio::spawn(run_with_requests(config, status.clone(), stop_rx, requests_rx));
     (status, stop, requests, worker)
 }
 
@@ -120,14 +103,7 @@ fn write_script(dir: &Path, case: &RunCase) {
     let script: String = case
         .streams
         .iter()
-        .map(|stream| {
-            stream
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(",")
-                + "\n"
-        })
+        .map(|stream| stream.iter().map(u32::to_string).collect::<Vec<_>>().join(",") + "\n")
         .collect();
     std::fs::write(dir.join("script"), script).unwrap();
 }
@@ -135,11 +111,7 @@ fn write_script(dir: &Path, case: &RunCase) {
 /// The `ReasoningPlan` the Responses path builds for the case (none when it does not think).
 fn reasoning_plan(case: &RunCase, golden: &Golden) -> Option<ReasoningPlan> {
     let pieces: Vec<Vec<u8>> = golden.vocab.iter().map(|hex| decode_hex(hex)).collect();
-    let budget = if case.thinking {
-        reasoning_budget(Some(&case.sampling), &case.default).unwrap()
-    } else {
-        None
-    };
+    let budget = if case.thinking { reasoning_budget(Some(&case.sampling), &case.default).unwrap() } else { None };
     budget.map(|budget| ReasoningPlan {
         budget,
         wrap_up: golden.wrap_up_ids.clone(),
@@ -177,25 +149,15 @@ async fn submit_case(
 }
 
 fn read_request_log(dir: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join("requests"))
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_owned)
-        .collect()
+    std::fs::read_to_string(dir.join("requests")).unwrap_or_default().lines().map(str::to_owned).collect()
 }
 
 async fn play(case: &RunCase, golden: &Golden, index: usize) -> (Vec<Event>, Vec<String>) {
-    let dir =
-        std::env::temp_dir().join(format!("strata-budget-live-{}-{index}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("strata-budget-live-{}-{index}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     write_script(&dir, case);
-    let stops = golden
-        .stop_ids
-        .iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join(",");
+    let stops = golden.stop_ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     let config = WorkerConfig {
         executable: engine().as_os_str().to_owned(),
         args: vec![dir.to_string_lossy().into_owned(), stops],
@@ -217,13 +179,7 @@ fn engine_calls(log: &[String]) -> Vec<(Vec<u32>, usize)> {
     log.iter()
         .map(|line| {
             let (max_new, ids) = line.split_once(' ').unwrap();
-            (
-                ids.split(',')
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.parse().unwrap())
-                    .collect(),
-                max_new.parse().unwrap(),
-            )
+            (ids.split(',').filter(|s| !s.is_empty()).map(|s| s.parse().unwrap()).collect(), max_new.parse().unwrap())
         })
         .collect()
 }
@@ -256,32 +212,17 @@ fn delivered_text(events: &[Event], golden: &Golden) -> (usize, String) {
 
 /// What the client received: the finish, the completion tokens and the text.
 fn assert_client_received(events: &[Event], case: &RunCase, golden: &Golden, index: usize) {
-    let Some(Event::Done(done)) = events.last() else {
-        panic!("case {index}: no DONE")
-    };
-    assert_eq!(
-        finish_name(&done.finish),
-        case.expect.finish,
-        "case {index}: finish"
-    );
-    assert_eq!(
-        done.generated as usize, case.expect.completion_tokens,
-        "case {index}: completion tokens"
-    );
+    let Some(Event::Done(done)) = events.last() else { panic!("case {index}: no DONE") };
+    assert_eq!(finish_name(&done.finish), case.expect.finish, "case {index}: finish");
+    assert_eq!(done.generated as usize, case.expect.completion_tokens, "case {index}: completion tokens");
     let (delivered, text) = delivered_text(events, golden);
-    assert_eq!(
-        delivered, case.expect.completion_tokens,
-        "case {index}: delivered tokens"
-    );
+    assert_eq!(delivered, case.expect.completion_tokens, "case {index}: delivered tokens");
     assert_eq!(text, case.expect.text, "case {index}: text");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_live_worker_matches_python_service_run() {
-    let golden: Golden = serde_json::from_str(include_str!(
-        "fixtures/offline/reasoning_budget_oracle.json"
-    ))
-    .unwrap();
+    let golden: Golden = serde_json::from_str(include_str!("fixtures/offline/reasoning_budget_oracle.json")).unwrap();
     let (mut played, mut wrapped) = (0, 0);
     for (index, case) in golden.run.iter().enumerate() {
         if case.cancel || case.prompt.is_empty() {
@@ -295,10 +236,7 @@ async fn the_live_worker_matches_python_service_run() {
         assert_client_received(&events, case, &golden, index);
     }
     assert!(played >= 250, "played {played}");
-    assert!(
-        wrapped >= 30,
-        "the golden should exercise the wrap-up often, saw {wrapped}"
-    );
+    assert!(wrapped >= 30, "the golden should exercise the wrap-up often, saw {wrapped}");
 }
 
 /// The whole HTTP path with a budget: `/v1/responses` (streamed and not) over the real tokenizer, template, router

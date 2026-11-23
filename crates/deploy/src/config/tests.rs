@@ -31,7 +31,6 @@ fn config(profile: &str) -> RunConfig {
 fn server_engine_command_matches_the_documented_one() {
     let args = config("rtx5090-32g").engine_args(KarArg::Fd);
     let text = flat(&args);
-    // docs/rust-runtime-run.md, step 1.
     assert!(
         text.starts_with(
             "--listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN --shard0 \
@@ -303,7 +302,7 @@ fn the_switches_that_passed_the_bitwise_gate_are_on_for_the_5090_profiles_only()
 
 #[test]
 fn the_ple_rows_on_the_draft_chain_are_on_for_the_5090_profiles_only() {
-    // bitwise gate: docs/experiments/host-round.md; the GGUF PLE profile carries the key too (no KAR cache: a no-op)
+    // bitwise gate:; the GGUF PLE profile carries the key too (no KAR cache: a no-op)
     let key = "LELEKA_PLE_ON_CHAIN";
     let on = |name| config(name).engine_environment().get(key).cloned();
     for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {

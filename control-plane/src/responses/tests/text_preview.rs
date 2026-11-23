@@ -26,26 +26,15 @@ async fn endpoint_reports_unavailable_and_missing_adapter_truthfully() {
     assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
     assert_eq!(error_code(response).await, "inference_adapter_missing");
 
-    let response = create(
-        State(state),
-        Ok(Json(json!({"model": "", "input": "Hello"}))),
-    )
-    .await;
+    let response = create(State(state), Ok(Json(json!({"model": "", "input": "Hello"})))).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 /// The token ids the worker must receive for the "Hello" request with reasoning off.
 fn hello_prompt_ids(state: &AppState) -> Vec<u32> {
-    let prompt = prompt::render(
-        &[Message {
-            role: Role::User,
-            content: "Hello",
-            reasoning: None,
-            parts: None,
-        }],
-        Effort::None,
-    )
-    .unwrap();
+    let prompt =
+        prompt::render(&[Message { role: Role::User, content: "Hello", reasoning: None, parts: None }], Effort::None)
+            .unwrap();
     let tokenizer = state.model.tokenizer.as_ref().unwrap();
     tokenizer.encode(&prompt, true).unwrap()
 }
@@ -62,16 +51,8 @@ fn spawn_ok_worker(
         let GenerationResult::Buffered(result) = command.result else {
             panic!("expected buffered generation");
         };
-        let finished = Done {
-            reused: Some(0),
-            ..done(3, prompt_tokens, Finish::Stop)
-        };
-        let events = vec![
-            Event::Token(79),
-            Event::Token(75),
-            Event::Token(257),
-            Event::Done(finished),
-        ];
+        let finished = Done { reused: Some(0), ..done(3, prompt_tokens, Finish::Stop) };
+        let events = vec![Event::Token(79), Event::Token(75), Event::Token(257), Event::Done(finished)];
         result.send(Ok(events)).unwrap();
     })
 }
@@ -81,8 +62,7 @@ async fn text_preview_encodes_prompt_and_returns_live_worker_tokens() {
     let (tokenizer, root) = test_tokenizer();
     let (state, receiver) = ready_state(&tokenizer).await;
     let worker = spawn_ok_worker(receiver, hello_prompt_ids(&state));
-    let payload =
-        json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}});
+    let payload = json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}});
     let response = create(State(state.clone()), Ok(Json(payload))).await;
     assert_eq!(response.status(), StatusCode::OK);
     let response = read_json(response).await;
@@ -90,14 +70,7 @@ async fn text_preview_encodes_prompt_and_returns_live_worker_tokens() {
     assert_eq!(response["output"][0]["content"][0]["text"], "OK");
     assert_eq!(response["usage"]["output_tokens"], 3);
     let id = response["id"].as_str().unwrap();
-    assert!(
-        state
-            .services
-            .responses
-            .transcript(id, "strata-local")
-            .await
-            .is_some()
-    );
+    assert!(state.services.responses.transcript(id, "strata-local").await.is_some());
     worker.await.unwrap();
     fs::remove_dir_all(root).unwrap();
 }

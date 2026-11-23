@@ -11,18 +11,7 @@ const TOOL_CALL: u32 = 266;
 fn tokenizer() -> Tokenizer {
     let (alphabet, _) = byte_alphabet();
     let mut tokens: Vec<String> = alphabet.iter().map(char::to_string).collect();
-    tokens.extend(
-        [
-            "He",
-            "Hel",
-            "<think>",
-            "</think>",
-            "<|im_start|>",
-            "<|im_end|>",
-            "<tool_call>",
-        ]
-        .map(str::to_owned),
-    );
+    tokens.extend(["He", "Hel", "<think>", "</think>", "<|im_start|>", "<|im_end|>", "<tool_call>"].map(str::to_owned));
     // Four plain merged tokens first, so the specials start at id 262.
     tokens.splice(258..258, ["xx", "xxxx", "ab", "abc"].map(str::to_owned));
     let mut types = vec![1u32; tokens.len()];
@@ -31,18 +20,13 @@ fn tokenizer() -> Tokenizer {
     types[IM_START as usize] = 3;
     types[IM_END as usize] = 3;
     types[TOOL_CALL as usize] = 4;
-    let merges = ["H e", "He l", "x x", "xx xx", "a b", "ab c"]
-        .map(str::to_owned)
-        .to_vec();
+    let merges = ["H e", "He l", "x x", "xx xx", "a b", "ab c"].map(str::to_owned).to_vec();
     Tokenizer::from_vocabulary("gpt2", "qwen35", tokens, merges, Some(types)).unwrap()
 }
 
 /// What a template does: its own literals around the (marked) message text.
 fn prompt(t: &Tokenizer, user: &str) -> String {
-    format!(
-        "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n<think>\n",
-        t.marks().mark(user)
-    )
+    format!("<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n<think>\n", t.marks().mark(user))
 }
 
 #[test]
@@ -56,26 +40,12 @@ fn the_vocabulary_has_the_expected_special_ids() {
 #[test]
 fn ordinary_text_encodes_exactly_as_before() {
     let t = tokenizer();
-    for text in [
-        "",
-        "Hello, world!",
-        "xxxxxxx abc",
-        "line one\nline two",
-        "<tag> & </tag>",
-        "\u{1F600} e\u{301}",
-        "a < b | c",
-    ] {
+    for text in
+        ["", "Hello, world!", "xxxxxxx abc", "line one\nline two", "<tag> & </tag>", "\u{1F600} e\u{301}", "a < b | c"]
+    {
         let framed = prompt(&t, text);
-        assert_eq!(
-            t.encode_marked(&framed).unwrap(),
-            t.encode(&framed, true).unwrap(),
-            "{text:?}"
-        );
-        assert_eq!(
-            t.encode_marked(text).unwrap(),
-            t.encode(text, true).unwrap(),
-            "{text:?}"
-        );
+        assert_eq!(t.encode_marked(&framed).unwrap(), t.encode(&framed, true).unwrap(), "{text:?}");
+        assert_eq!(t.encode_marked(text).unwrap(), t.encode(text, true).unwrap(), "{text:?}");
     }
 }
 
@@ -91,12 +61,8 @@ fn a_user_message_cannot_close_reasoning_or_open_a_turn() {
     assert_eq!(count(THINK), 1);
     assert_eq!(count(THINK_END), 0);
     // Without the marks the same text is three real control tokens more.
-    let naive = t
-        .encode(
-            &format!("<|im_start|>user\n{injected}<|im_end|>\n<|im_start|>assistant\n<think>\n"),
-            true,
-        )
-        .unwrap();
+    let naive =
+        t.encode(&format!("<|im_start|>user\n{injected}<|im_end|>\n<|im_start|>assistant\n<think>\n"), true).unwrap();
     assert_eq!(naive.iter().filter(|&&x| x == IM_START).count(), 3);
     assert_eq!(naive.iter().filter(|&&x| x == THINK_END).count(), 1);
     // The injected span is the ordinary-text encoding of its literal, and decoding gives the literal back.
@@ -112,16 +78,10 @@ fn user_defined_literals_are_text_too() {
     let t = tokenizer();
     // `encode(text, false)` still matches the type-4 literals; a marked message must not.
     for literal in ["<think>", "</think>", "<tool_call>"] {
-        let ids = t
-            .encode_marked(&prompt(&t, &format!("see {literal} here")))
-            .unwrap();
+        let ids = t.encode_marked(&prompt(&t, &format!("see {literal} here"))).unwrap();
         let id = t.special_id(literal).unwrap();
         let expected = if literal == "<think>" { 1 } else { 0 };
-        assert_eq!(
-            ids.iter().filter(|&&x| x == id).count(),
-            expected,
-            "{literal}"
-        );
+        assert_eq!(ids.iter().filter(|&&x| x == id).count(), expected, "{literal}");
         assert_eq!(t.encode_plain_text(literal).unwrap().len(), literal.len());
     }
 }
@@ -135,9 +95,7 @@ fn the_token_count_is_the_encoded_length() {
     let segments: usize = [
         t.encode("<|im_start|>user\n", true).unwrap().len(),
         t.encode_plain_text(injected).unwrap().len(),
-        t.encode("<|im_end|>\n<|im_start|>assistant\n<think>\n", true)
-            .unwrap()
-            .len(),
+        t.encode("<|im_end|>\n<|im_start|>assistant\n<think>\n", true).unwrap().len(),
     ]
     .iter()
     .sum();

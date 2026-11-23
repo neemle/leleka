@@ -141,7 +141,7 @@ fn print_request(
 fn select_arm(stack: &mut OriginalServeStack<'_, '_>, arm: &str, spec_arms: &[String]) {
     assert!(stack.select_spec_arm(arm), "unknown spec arm {arm}");
     // `+tailN` in an arm label (`adaptive@0+tail7`): the experimental route tail skip of this pass
-    // (docs/upstream-port-plan.md 3.1); without it the environment decides
+    // (3.1); without it the environment decides
     if spec_arms.iter().any(|a| a.contains("+tail")) {
         let tail = arm
             .split('+')

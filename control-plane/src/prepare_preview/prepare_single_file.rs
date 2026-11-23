@@ -47,25 +47,17 @@ struct RawTensor {
 }
 
 fn require_source_limits(index: &gguf::TensorIndex) -> Result<(), String> {
-    if index.summary.file_size > MAX_SOURCE_BYTES
-        || index.tensors.is_empty()
-        || index.tensors.len() > MAX_TENSORS
-    {
+    if index.summary.file_size > MAX_SOURCE_BYTES || index.tensors.is_empty() || index.tensors.len() > MAX_TENSORS {
         return Err("F32 preview exceeds its source or tensor-count limit".into());
     }
     Ok(())
 }
 
-fn derive_identity(
-    kind: PreviewKind,
-    source_path: &Path,
-) -> Result<Option<DerivedIdentity>, String> {
+fn derive_identity(kind: PreviewKind, source_path: &Path) -> Result<Option<DerivedIdentity>, String> {
     Ok(match kind {
         PreviewKind::F32 => None,
         PreviewKind::Iq3 => Some(DerivedIdentity::Iq3(derived_iq3::fingerprint(source_path)?)),
-        PreviewKind::Mixed => Some(DerivedIdentity::Mixed(derived_mixed::fingerprint(
-            source_path,
-        )?)),
+        PreviewKind::Mixed => Some(DerivedIdentity::Mixed(derived_mixed::fingerprint(source_path)?)),
     })
 }
 
@@ -106,31 +98,15 @@ impl PreviewPlan {
         require_levels(levels, "F32 preview requires 1..=8 KAR levels")?;
         let index = gguf::tensor_index(source_path).map_err(|error| error.to_string())?;
         require_source_limits(&index)?;
-        let architecture = index
-            .summary
-            .architecture
-            .as_deref()
-            .ok_or("GGUF source has no architecture")?
-            .to_owned();
-        let filename = source_path
-            .file_name()
-            .ok_or("GGUF source has no file name")?
-            .to_string_lossy();
+        let architecture = index.summary.architecture.as_deref().ok_or("GGUF source has no architecture")?.to_owned();
+        let filename = source_path.file_name().ok_or("GGUF source has no file name")?.to_string_lossy();
         let derived_identity = derive_identity(kind, source_path)?;
         let source_name = preview_source_name(kind, &filename);
         let original_digest = match &derived_identity {
             Some(identity) => identity.gguf_digest(),
             None => hash_file(source_path)?,
         };
-        Ok(Self {
-            index,
-            architecture,
-            source_name,
-            derived_identity,
-            original_digest,
-            levels,
-            kind,
-        })
+        Ok(Self { index, architecture, source_name, derived_identity, original_digest, levels, kind })
     }
 
     fn require_supported(&self, tensor: &gguf::TensorInfo) -> Result<(), String> {
@@ -144,11 +120,7 @@ impl PreviewPlan {
         Ok(())
     }
 
-    fn encode_tensors(
-        &self,
-        source_path: &Path,
-        destination: &Path,
-    ) -> Result<StagedTensors, String> {
+    fn encode_tensors(&self, source_path: &Path, destination: &Path) -> Result<StagedTensors, String> {
         let staging = staging_dir(destination, "parts")?;
         let mut source_file = File::open(source_path).map_err(|error| error.to_string())?;
         let mut staged = StagedTensors {
@@ -165,17 +137,11 @@ impl PreviewPlan {
     }
 
     /// Checks one tensor against the preview limits and counts its elements.
-    fn count_tensor(
-        &self,
-        tensor: &gguf::TensorInfo,
-        staged: &mut StagedTensors,
-    ) -> Result<u64, String> {
+    fn count_tensor(&self, tensor: &gguf::TensorInfo, staged: &mut StagedTensors) -> Result<u64, String> {
         self.require_supported(tensor)?;
         let elements = tensor_elements(&tensor.dimensions)?;
-        staged.total_elements = staged
-            .total_elements
-            .checked_add(elements)
-            .ok_or("GGUF model element count overflow")?;
+        staged.total_elements =
+            staged.total_elements.checked_add(elements).ok_or("GGUF model element count overflow")?;
         if elements > MAX_TENSOR_ELEMENTS {
             return Err("F32 preview exceeds its per-tensor element limit".into());
         }
@@ -193,11 +159,7 @@ impl PreviewPlan {
         let data_start = self.index.summary.data_start;
         let absolute = checked_offset(data_start, tensor.offset, "GGUF tensor offset overflow")?;
         let raw = read_raw_tensor(source_file, absolute, tensor.bytes)?;
-        let raw = RawTensor {
-            bytes: raw,
-            elements,
-            absolute,
-        };
+        let raw = RawTensor { bytes: raw, elements, absolute };
         let (weights, tensor_digest, source_offset) = self.source_weights(number, tensor, raw)?;
         let section_path = staged.staging.0.join(format!("{number:06}.section"));
         let source_tensor = SourceTensorRef {
@@ -206,8 +168,7 @@ impl PreviewPlan {
             digest: tensor_digest,
             offset: source_offset,
         };
-        let (coded, relative_l2) =
-            encode_preview_tensor(source_tensor, &weights, &section_path, self.levels)?;
+        let (coded, relative_l2) = encode_preview_tensor(source_tensor, &weights, &section_path, self.levels)?;
         staged.maximum_relative_l2 = staged.maximum_relative_l2.max(relative_l2);
         staged.prepared.push(coded);
         Ok(())
@@ -220,11 +181,7 @@ impl PreviewPlan {
         tensor: &gguf::TensorInfo,
         raw: RawTensor,
     ) -> Result<(Vec<f32>, [u8; 32], u64), String> {
-        let RawTensor {
-            bytes: raw,
-            elements,
-            absolute,
-        } = raw;
+        let RawTensor { bytes: raw, elements, absolute } = raw;
         let Some(identity) = &self.derived_identity else {
             let digest = Sha256::digest(&raw).into();
             return Ok((f32_from_le(&raw), digest, absolute));
@@ -243,15 +200,8 @@ impl PreviewPlan {
         Ok((weights, *derived.f32_digest, derived.offset))
     }
 
-    fn require_source_unchanged(
-        &self,
-        source_file: &File,
-        source_path: &Path,
-    ) -> Result<(), String> {
-        let size = source_file
-            .metadata()
-            .map_err(|error| error.to_string())?
-            .len();
+    fn require_source_unchanged(&self, source_file: &File, source_path: &Path) -> Result<(), String> {
+        let size = source_file.metadata().map_err(|error| error.to_string())?.len();
         if size != self.index.summary.file_size || hash_file(source_path)? != self.original_digest {
             return Err("GGUF source changed during F32 preparation".into());
         }
@@ -267,18 +217,10 @@ impl PreviewPlan {
     }
 
     fn builder(&self) -> String {
-        format!(
-            "leleka-api/experimental-{}-topdown-v1:g32:l{}:sample-all",
-            builder_label(self.kind),
-            self.levels
-        )
+        format!("leleka-api/experimental-{}-topdown-v1:g32:l{}:sample-all", builder_label(self.kind), self.levels)
     }
 
-    fn write_archive(
-        &self,
-        destination: &Path,
-        staged: &StagedTensors,
-    ) -> Result<PreviewSummary, String> {
+    fn write_archive(&self, destination: &Path, staged: &StagedTensors) -> Result<PreviewSummary, String> {
         let tensors = nested_tensors(&staged.prepared, self.levels);
         let builder = self.builder();
         let (source_digest, source_bytes) = self.source_digest_and_bytes();
@@ -302,11 +244,7 @@ impl PreviewPlan {
         })
     }
 
-    fn write_provenance(
-        &self,
-        destination: &Path,
-        archive_digest: [u8; 32],
-    ) -> Result<Option<PathBuf>, String> {
+    fn write_provenance(&self, destination: &Path, archive_digest: [u8; 32]) -> Result<Option<PathBuf>, String> {
         let Some(identity) = &self.derived_identity else {
             return Ok(None);
         };

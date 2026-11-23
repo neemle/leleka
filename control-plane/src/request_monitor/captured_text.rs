@@ -4,9 +4,7 @@
 use super::{CAP, Instant, SystemTime, UNIX_EPOCH};
 
 pub(super) fn now_unix() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
 pub(super) fn seconds(since: Instant) -> f64 {

@@ -11,10 +11,9 @@ use std::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    derived_iq3, derived_mixed, gguf, gguf_f32_stream, iq3_s, kar, kar_codec, kar_sample,
+    derived_iq3, derived_mixed, gguf, gguf_f32_stream, iq3_s, kar, kar_codec, kar_sample, kar_shard_plan,
     kar_stream_encode, kar_writer,
     model::{self, Manifest},
-    kar_shard_plan,
 };
 
 const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;

@@ -23,8 +23,7 @@ pub(super) fn write_archive_file(
 
 fn write_sections(file: &mut File, plan: &mut Plan<'_>, consume_files: bool) -> Result<(), String> {
     file.set_len(plan.payload_offset).map_err(io_error)?;
-    file.seek(SeekFrom::Start(plan.string_offset))
-        .map_err(io_error)?;
+    file.seek(SeekFrom::Start(plan.string_offset)).map_err(io_error)?;
     file.write_all(&plan.names).map_err(io_error)?;
     for entry in &mut plan.placed {
         entry.payload_crc32 = write_section(file, entry)?;
@@ -53,18 +52,12 @@ fn write_directory(file: &mut File, plan: &Plan<'_>) -> Result<Vec<u8>, String> 
     for (entry, record) in plan.placed.iter().zip(records) {
         write_record(record, entry)?;
     }
-    file.seek(SeekFrom::Start(plan.directory_offset))
-        .map_err(io_error)?;
+    file.seek(SeekFrom::Start(plan.directory_offset)).map_err(io_error)?;
     file.write_all(&directory).map_err(io_error)?;
     Ok(directory)
 }
 
-fn write_header(
-    file: &mut File,
-    plan: &Plan<'_>,
-    source: &SourceIdentity<'_>,
-    directory: &[u8],
-) -> Result<(), String> {
+fn write_header(file: &mut File, plan: &Plan<'_>, source: &SourceIdentity<'_>, directory: &[u8]) -> Result<(), String> {
     let mut digest = Sha256::new();
     digest.update(&plan.names);
     digest.update(directory);
@@ -100,13 +93,8 @@ fn fill_geometry(header: &mut [u8; 256], plan: &Plan<'_>) {
 fn fill_identity(header: &mut [u8; 256], plan: &Plan<'_>, source: &SourceIdentity<'_>) {
     let totals = &plan.totals;
     put_u64(header, 88, source.total_elements);
-    header[96..104]
-        .copy_from_slice(&(plan.archive_bytes as f64 * 8.0 / totals.elements as f64).to_le_bytes());
-    header[104] = if totals.min_planes == u8::MAX {
-        0
-    } else {
-        totals.min_planes
-    };
+    header[96..104].copy_from_slice(&(plan.archive_bytes as f64 * 8.0 / totals.elements as f64).to_le_bytes());
+    header[104] = if totals.min_planes == u8::MAX { 0 } else { totals.min_planes };
     header[105] = totals.max_planes;
     header[106] = 1;
     put_u32(header, 108, plan.source_name);

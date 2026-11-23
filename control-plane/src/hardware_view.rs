@@ -22,16 +22,8 @@ const MIN_GAP: Duration = Duration::from_millis(900);
 const MIB: f64 = 1_048_576.0;
 
 /// The series the Monitor charts, in the Python service's names.
-pub const SERIES: [&str; 8] = [
-    "gpu_util",
-    "gpu_mem_used",
-    "gpu_temp",
-    "gpu_power",
-    "cpu",
-    "ram_used",
-    "tok_s",
-    "prefill_tok_s_mean",
-];
+pub const SERIES: [&str; 8] =
+    ["gpu_util", "gpu_mem_used", "gpu_temp", "gpu_power", "cpu", "ram_used", "tok_s", "prefill_tok_s_mean"];
 
 fn number(value: &Value) -> Option<f64> {
     value.as_f64().filter(|v| v.is_finite())
@@ -59,10 +51,7 @@ pub fn hardware_now(document: &Value) -> Value {
     let cpu = &document["cpu"];
     if cpu.is_object() {
         now.insert("cpu".into(), cpu["system_busy_pct"].clone());
-        now.insert(
-            "cpu_process_cores".into(),
-            cpu["process_busy_cores"].clone(),
-        );
+        now.insert("cpu_process_cores".into(), cpu["process_busy_cores"].clone());
     }
     if document["throughput"].is_object() {
         insert_throughput(&mut now, document);
@@ -90,29 +79,16 @@ fn insert_ram(now: &mut Map<String, Value>, ram: &Value) {
     now.insert("ram_used".into(), used);
     now.insert("ram_total".into(), bytes(&ram["total_mib"]));
     now.insert("ram_process_rss".into(), bytes(&ram["process_rss_mib"]));
-    now.insert(
-        "ram_process_pinned".into(),
-        bytes(&ram["process_pinned_mib"]),
-    );
+    now.insert("ram_process_pinned".into(), bytes(&ram["process_pinned_mib"]));
     now.insert("swap_used".into(), bytes(&ram["swap_used_mib"]));
 }
 
 fn insert_throughput(now: &mut Map<String, Value>, document: &Value) {
     let throughput = &document["throughput"];
     let decoding = document["phase"] == "decode";
-    now.insert(
-        "tok_s".into(),
-        if decoding {
-            throughput["decode_tok_s_live"].clone()
-        } else {
-            json!(0.0)
-        },
-    );
+    now.insert("tok_s".into(), if decoding { throughput["decode_tok_s_live"].clone() } else { json!(0.0) });
     now.insert("tok_s_mean".into(), throughput["decode_tok_s_avg"].clone());
-    now.insert(
-        "prefill_tok_s_mean".into(),
-        throughput["prefill_tok_s_avg"].clone(),
-    );
+    now.insert("prefill_tok_s_mean".into(), throughput["prefill_tok_s_avg"].clone());
 }
 
 /// `hardware_static`: what does not change while the engine runs.
@@ -148,10 +124,7 @@ impl Series {
             return;
         };
         let at = self.clock.now();
-        if inner
-            .last
-            .is_some_and(|last| at.duration_since(last) < MIN_GAP)
-        {
+        if inner.last.is_some_and(|last| at.duration_since(last) < MIN_GAP) {
             return;
         }
         inner.last = Some(at);
@@ -170,10 +143,7 @@ impl Series {
         };
         let mut out = Map::new();
         for (key, row) in &inner.rows {
-            out.insert(
-                (*key).to_owned(),
-                Value::Array(row.iter().cloned().collect()),
-            );
+            out.insert((*key).to_owned(), Value::Array(row.iter().cloned().collect()));
         }
         Value::Object(out)
     }
@@ -210,10 +180,7 @@ mod tests {
         assert_eq!(now["prefill_tok_s_mean"], 5050.0);
         let fixed = hardware_static(&document("decode"));
         assert_eq!(fixed["gpu_name"], "NVIDIA GeForce RTX 5090");
-        assert_eq!(
-            (fixed["gpu_count"].clone(), fixed["threads"].clone()),
-            (json!(1), json!(32))
-        );
+        assert_eq!((fixed["gpu_count"].clone(), fixed["threads"].clone()), (json!(1), json!(32)));
     }
 
     #[test]
@@ -249,19 +216,9 @@ mod tests {
 
     fn assert_every_series_is_bounded(snapshot: &Value) {
         for key in SERIES {
-            assert_eq!(
-                snapshot[key].as_array().unwrap().len(),
-                HISTORY_SAMPLES,
-                "{key}"
-            );
+            assert_eq!(snapshot[key].as_array().unwrap().len(), HISTORY_SAMPLES, "{key}");
         }
         // a series the engine did not report is null, not zero
-        assert!(
-            snapshot["gpu_temp"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|v| v == 61)
-        );
+        assert!(snapshot["gpu_temp"].as_array().unwrap().iter().all(|v| v == 61));
     }
 }

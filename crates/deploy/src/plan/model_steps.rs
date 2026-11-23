@@ -71,7 +71,7 @@ fn windows_model_state(ctx: &Context) -> StepState {
     } else {
         StepState::Blocked(format!(
             "the two shards must already be in {} with their pinned sizes \
-             (the Windows tool does not download or build; copy them from the WSL volume, see docs/windows.md)",
+             (the Windows tool does not download or build; copy them from the WSL volume, see spec node windows.md)",
             ctx.paths.model_dir().display()
         ))
     }
@@ -127,7 +127,7 @@ fn windows_kar_state(ctx: &Context, fs: &FsState) -> StepState {
     } else {
         StepState::Blocked(format!(
             "{} (pinned length {ARCHIVE_BYTES}) and its .provenance.json must already be on the model volume; \
-             the Windows tool does not build the archive (build it in WSL and copy it, see docs/windows.md)",
+             the Windows tool does not build the archive (build it in WSL and copy it, see spec node windows.md)",
             ctx.paths.kar().display()
         ))
     }

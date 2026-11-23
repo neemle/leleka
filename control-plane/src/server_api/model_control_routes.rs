@@ -9,10 +9,7 @@ use super::{
 };
 
 pub(super) fn model_busy() -> Response {
-    reply(
-        StatusCode::CONFLICT,
-        error_body(Some("model_busy"), "a request is running or queued"),
-    )
+    reply(StatusCode::CONFLICT, error_body(Some("model_busy"), "a request is running or queued"))
 }
 
 pub async fn v1_unload(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
@@ -55,11 +52,7 @@ pub async fn v1_load(State(state): State<AppState>, headers: HeaderMap, body: By
 /// `prefix_cache_block`, `prefix_retention_min`, `cpu_workers` (1..=15), `spec_min_p`. The call waits for the request
 /// in flight, the engine reopens its serve stack (about 7 s on the 5090; requests meanwhile wait in the queue) and
 /// the answer carries the effective settings; a refused change leaves the previous settings in place.
-pub async fn v1_reconfigure(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+pub async fn v1_reconfigure(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     if let Err(response) = own_page_check(&state, &headers, "the engine settings can be changed") {
         return *response;
     }
@@ -68,16 +61,10 @@ pub async fn v1_reconfigure(
         Err(response) => return response,
     };
     let Some(control) = &state.engine.control else {
-        return reply(
-            StatusCode::NOT_IMPLEMENTED,
-            error_body(None, "this server has no engine to reconfigure"),
-        );
+        return reply(StatusCode::NOT_IMPLEMENTED, error_body(None, "this server has no engine to reconfigure"));
     };
     let (answer, response) = tokio::sync::oneshot::channel();
-    let command = Control::Reconfigure {
-        settings: settings.to_string(),
-        reply: answer,
-    };
+    let command = Control::Reconfigure { settings: settings.to_string(), reply: answer };
     if control.send(command).await.is_err() {
         return worker_gone();
     }
@@ -85,10 +72,7 @@ pub async fn v1_reconfigure(
 }
 
 fn worker_gone() -> Response {
-    reply(
-        StatusCode::SERVICE_UNAVAILABLE,
-        error_body(None, "the worker is gone"),
-    )
+    reply(StatusCode::SERVICE_UNAVAILABLE, error_body(None, "the worker is gone"))
 }
 
 /// The request body of a reconfigure: a JSON object of settings, or the 400 that says so.
@@ -99,34 +83,23 @@ fn parse_settings(body: &[u8]) -> Result<Value, Response> {
         Ok(settings) if settings.is_object() => Ok(settings),
         _ => Err(reply(
             StatusCode::BAD_REQUEST,
-            error_body(
-                Some("invalid_request_error"),
-                "send a JSON object of settings",
-            ),
+            error_body(Some("invalid_request_error"), "send a JSON object of settings"),
         )),
     }
 }
 
 /// Wait for the engine's answer to a reconfigure (the engine reopens its serve stack) and shape the reply.
-async fn reconfigure_answer(
-    response: tokio::sync::oneshot::Receiver<Result<String, (u16, String)>>,
-) -> Response {
+async fn reconfigure_answer(response: tokio::sync::oneshot::Receiver<Result<String, (u16, String)>>) -> Response {
     match tokio::time::timeout(std::time::Duration::from_secs(1900), response).await {
         Ok(Ok(Ok(effective))) => {
             let settings: Value = serde_json::from_str(&effective).unwrap_or(Value::Null);
-            reply(
-                StatusCode::OK,
-                json!({"status": "reconfigured", "settings": settings}),
-            )
+            reply(StatusCode::OK, json!({"status": "reconfigured", "settings": settings}))
         }
         Ok(Ok(Err((status, message)))) => reply(
             StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             error_body(Some("reconfigure_refused"), &message),
         ),
-        _ => reply(
-            StatusCode::GATEWAY_TIMEOUT,
-            error_body(None, "the engine did not answer the reconfigure in time"),
-        ),
+        _ => reply(StatusCode::GATEWAY_TIMEOUT, error_body(None, "the engine did not answer the reconfigure in time")),
     }
 }
 
@@ -137,18 +110,13 @@ pub async fn api_requests(State(state): State<AppState>, RawQuery(query): RawQue
     if !state.services.monitor.enabled() {
         return not_found().await;
     }
-    let id = query.as_deref().and_then(|query| {
-        query
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("id=").map(|id| id.to_owned()))
-    });
+    let id = query
+        .as_deref()
+        .and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("id=").map(|id| id.to_owned())));
     if let Some(id) = id {
         return match state.services.monitor.detail(&id) {
             Some(record) => reply(StatusCode::OK, record),
-            None => reply(
-                StatusCode::NOT_FOUND,
-                error_body(None, "request no longer retained"),
-            ),
+            None => reply(StatusCode::NOT_FOUND, error_body(None, "request no longer retained")),
         };
     }
     let worker = *state.engine.worker.read().await;
@@ -170,10 +138,8 @@ pub async fn not_found() -> Response {
 /// CORS for `/v1/*` (config `cors_origins`) and the preflight: the outermost layer, so a browser's
 /// credential-less `OPTIONS` is answered before authentication, as the Original does.
 pub async fn cors_layer(State(cors): State<Arc<Cors>>, request: Request, next: Next) -> Response {
-    let target = request.uri().path_and_query().map_or_else(
-        || request.uri().path().to_owned(),
-        |p| p.as_str().to_owned(),
-    );
+    let target =
+        request.uri().path_and_query().map_or_else(|| request.uri().path().to_owned(), |p| p.as_str().to_owned());
     let headers = cors.headers(
         &target,
         header_str(request.headers(), "origin"),
@@ -181,18 +147,13 @@ pub async fn cors_layer(State(cors): State<Arc<Cors>>, request: Request, next: N
     );
     let mut response = if request.method() == Method::OPTIONS {
         let mut response = StatusCode::NO_CONTENT.into_response();
-        response
-            .headers_mut()
-            .insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
+        response.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
         response
     } else {
         next.run(request).await
     };
     for (name, value) in headers {
-        if let (Ok(name), Ok(value)) = (
-            HeaderName::from_bytes(name.as_bytes()),
-            HeaderValue::from_str(&value),
-        ) {
+        if let (Ok(name), Ok(value)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(&value)) {
             response.headers_mut().insert(name, value);
         }
     }

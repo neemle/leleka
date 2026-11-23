@@ -262,8 +262,7 @@ copy!(
     a2
 );
 // cuMemcpyBatchAsync_v2(dsts, srcs, sizes, count, attrs, attrsIdxs, numAttrs, stream): the batched PCIe copy of a
-// verify window (driver 617.42 on the RTX 3080 laptop faults on it from page-locked memory, docs/windows.md "PCIe tier
-// on the laptop")
+// verify window (driver 617.42 on the RTX 3080 laptop faults on it from page-locked memory)
 copy!(
     w_batch_async,
     21,

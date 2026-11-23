@@ -38,32 +38,18 @@ fn collect_output(response: &Value) -> (String, Vec<Value>) {
 
 pub(super) fn completion(response: &Value) -> Value {
     let (text, calls) = collect_output(response);
-    let content = if text.is_empty() && !calls.is_empty() {
-        Value::Null
-    } else {
-        json!(text)
-    };
+    let content = if text.is_empty() && !calls.is_empty() { Value::Null } else { json!(text) };
     let mut message = json!({"role":"assistant","content":content,"refusal":null});
     if !calls.is_empty() {
         message["tool_calls"] = json!(calls);
     }
     let mut value = identity(response, "chat.completion");
-    value["choices"] =
-        json!([{"index":0,"message":message,"finish_reason":finish(response),"logprobs":null}]);
+    value["choices"] = json!([{"index":0,"message":message,"finish_reason":finish(response),"logprobs":null}]);
     value["usage"] = usage(response);
     value
 }
-pub(super) fn error(
-    status: StatusCode,
-    code: &str,
-    param: Option<&str>,
-    message: &str,
-) -> Response {
-    let kind = if status.is_server_error() {
-        "server_error"
-    } else {
-        "invalid_request_error"
-    };
+pub(super) fn error(status: StatusCode, code: &str, param: Option<&str>, message: &str) -> Response {
+    let kind = if status.is_server_error() { "server_error" } else { "invalid_request_error" };
     let body = json!({"error":{"type":kind,"code":code,"param":param,"message":message}});
     (status, Json(body)).into_response()
 }
@@ -74,28 +60,15 @@ fn refuse(status: StatusCode, code: &str, param: Option<&str>, message: &str) ->
 }
 
 /// The chat request as a native request, with its sampling extensions, and whether to stream with usage.
-fn parse_request(
-    body: Result<Json<Value>, JsonRejection>,
-) -> Result<(Value, bool, bool), Box<Response>> {
+fn parse_request(body: Result<Json<Value>, JsonRejection>) -> Result<(Value, bool, bool), Box<Response>> {
     let Json(body) = body.map_err(|e| refuse(e.status(), "invalid_json", None, &e.to_string()))?;
     // Sampling extensions (top_k, min_p, penalties, seed, ...) are validated once, by the native request.
     let (body, extensions) = crate::sampling::split_extensions(body);
-    let request: Request = serde_json::from_value(body).map_err(|e| {
-        refuse(
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            None,
-            &e.to_string(),
-        )
-    })?;
-    let (mut request, stream, include_usage) = request.into_responses().map_err(|(p, m)| {
-        refuse(
-            StatusCode::BAD_REQUEST,
-            "unsupported_chat_feature",
-            Some(p),
-            m,
-        )
-    })?;
+    let request: Request = serde_json::from_value(body)
+        .map_err(|e| refuse(StatusCode::BAD_REQUEST, "invalid_request", None, &e.to_string()))?;
+    let (mut request, stream, include_usage) = request
+        .into_responses()
+        .map_err(|(p, m)| refuse(StatusCode::BAD_REQUEST, "unsupported_chat_feature", Some(p), m))?;
     for (key, value) in extensions {
         request[key] = value;
     }
@@ -112,22 +85,12 @@ async fn native_json(body: Body) -> Result<Value, Box<Response>> {
             "native response could not be read within the adapter limit",
         )
     })?;
-    serde_json::from_slice(&bytes).map_err(|_| {
-        refuse(
-            StatusCode::BAD_GATEWAY,
-            "invalid_native_response",
-            None,
-            "native response was not JSON",
-        )
-    })
+    serde_json::from_slice(&bytes)
+        .map_err(|_| refuse(StatusCode::BAD_GATEWAY, "invalid_native_response", None, "native response was not JSON"))
 }
 
 /// A native refusal with the chat names of the parameters, keeping the `Retry-After` of the original.
-fn refusal(
-    status: StatusCode,
-    mut value: Value,
-    retry_after: Option<axum::http::HeaderValue>,
-) -> Response {
+fn refusal(status: StatusCode, mut value: Value, retry_after: Option<axum::http::HeaderValue>) -> Response {
     if let Some(param) = value["error"]["param"].as_str() {
         let mapped = match param {
             "input" => "messages",
@@ -139,17 +102,12 @@ fn refusal(
     }
     let mut refusal = (status, Json(value)).into_response();
     if let Some(retry_after) = retry_after {
-        refusal
-            .headers_mut()
-            .insert(axum::http::header::RETRY_AFTER, retry_after);
+        refusal.headers_mut().insert(axum::http::header::RETRY_AFTER, retry_after);
     }
     refusal
 }
 
-pub async fn create(
-    State(state): State<AppState>,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Response {
+pub async fn create(State(state): State<AppState>, body: Result<Json<Value>, JsonRejection>) -> Response {
     let (request, stream, include_usage) = match parse_request(body) {
         Ok(parsed) => parsed,
         Err(response) => return *response,
@@ -161,10 +119,7 @@ pub async fn create(
     let status = response.status();
     // a refusal that tells the client when to come back (503 memory_pressure) keeps its Retry-After through the
     // re-wrapping below
-    let retry_after = response
-        .headers()
-        .get(axum::http::header::RETRY_AFTER)
-        .cloned();
+    let retry_after = response.headers().get(axum::http::header::RETRY_AFTER).cloned();
     let value = match native_json(response.into_body()).await {
         Ok(value) => value,
         Err(response) => return *response,
@@ -181,10 +136,7 @@ impl Stream for Events {
     }
 }
 pub(super) async fn send(sender: &mpsc::Sender<Event>, value: Value) -> Result<(), &'static str> {
-    sender
-        .send(Event::default().data(value.to_string()))
-        .await
-        .map_err(|_| "client disconnected")
+    sender.send(Event::default().data(value.to_string())).await.map_err(|_| "client disconnected")
 }
 pub(super) fn chunk(base: &Value, delta: Value, reason: Value, include_usage: bool) -> Value {
     let mut v = base.clone();
@@ -212,10 +164,7 @@ impl Adapter<'_> {
     }
 
     async fn done_marker(&self) -> Result<(), &'static str> {
-        self.sender
-            .send(Event::default().data("[DONE]"))
-            .await
-            .map_err(|_| "client disconnected")
+        self.sender.send(Event::default().data("[DONE]")).await.map_err(|_| "client disconnected")
     }
 
     async fn created(&mut self, event: &Value) -> Result<(), &'static str> {
@@ -242,8 +191,7 @@ impl Adapter<'_> {
     /// The finish chunk, the usage chunk when asked for, and the end marker.
     async fn completed(&self, event: &Value) -> Result<(), &'static str> {
         let base = self.base()?;
-        self.push(base, json!({}), json!(finish(&event["response"])))
-            .await?;
+        self.push(base, json!({}), json!(finish(&event["response"]))).await?;
         if self.include_usage {
             let mut v = base.clone();
             v["choices"] = json!([]);
@@ -266,9 +214,7 @@ impl Adapter<'_> {
             Some("response.output_item.done") if event["item"]["type"] == "function_call" => {
                 self.tool_call(event).await.map(|()| false)
             }
-            Some("response.completed" | "response.incomplete") => {
-                self.completed(event).await.map(|()| true)
-            }
+            Some("response.completed" | "response.incomplete") => self.completed(event).await.map(|()| true),
             Some("response.failed") => self.failed(event).await.map(|()| true),
             _ => Ok(false),
         }
@@ -281,15 +227,9 @@ pub(super) async fn adapt(
     include_usage: bool,
 ) -> Result<(), &'static str> {
     let mut reader = NativeEvents::new(body);
-    let mut adapter = Adapter {
-        sender,
-        include_usage,
-        base: None,
-        calls: 0,
-    };
+    let mut adapter = Adapter { sender, include_usage, base: None, calls: 0 };
     loop {
-        let event =
-            tokio::select! { _=sender.closed()=>return Ok(()), event=reader.next()=>event? };
+        let event = tokio::select! { _=sender.closed()=>return Ok(()), event=reader.next()=>event? };
         if adapter.on_event(&event).await? {
             return Ok(());
         }

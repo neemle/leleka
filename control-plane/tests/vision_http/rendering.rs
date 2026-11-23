@@ -14,10 +14,7 @@ fn the_expansion_matches_the_engine_side_position_table() {
     }
     record.extend(std::iter::repeat_n(0u8, 6 * 4 * 4));
     let embeddings = policy::parse_embeddings(&record, 4).unwrap();
-    let ids: Vec<i64> = [1, PAD, PAD, PAD, PAD, PAD, PAD, 9]
-        .iter()
-        .map(|v| i64::from(*v))
-        .collect();
+    let ids: Vec<i64> = [1, PAD, PAD, PAD, PAD, PAD, PAD, 9].iter().map(|v| i64::from(*v)).collect();
     let positions = policy::build_positions(&ids, 16, &embeddings, 4, i64::from(PAD)).unwrap();
     assert_eq!(positions.images.len(), 1);
 }
@@ -54,10 +51,7 @@ fn tags_of(sources: &Value) -> Vec<String> {
         .iter()
         .map(|source| {
             let payload = source.as_str().unwrap().split_once(',').unwrap().1;
-            format!(
-                "tag={}",
-                policy::b64decode(payload).unwrap().last().unwrap()
-            )
+            format!("tag={}", policy::b64decode(payload).unwrap().last().unwrap())
         })
         .collect()
 }
@@ -78,17 +72,10 @@ async fn check_case(h: &Harness, index: usize, case: &Value, encoded: usize) -> 
     let geni: Vec<&String> = lines.iter().filter(|l| l.starts_with("GENI")).collect();
     assert_eq!(geni.len(), index + 1, "case {index}");
     let (_, _, ids) = geni_line(geni[index]);
-    assert_eq!(
-        prompt_of(&ids, 6),
-        case["prompt"].as_str().unwrap(),
-        "case {index}"
-    );
+    assert_eq!(prompt_of(&ids, 6), case["prompt"].as_str().unwrap(), "case {index}");
     let want = tags_of(&case["images"]);
     let log = h.lines("enc.log");
-    let got: Vec<String> = log[encoded..]
-        .iter()
-        .map(|l| l.rsplit(' ').next().unwrap().to_owned())
-        .collect();
+    let got: Vec<String> = log[encoded..].iter().map(|l| l.rsplit(' ').next().unwrap().to_owned()).collect();
     assert_eq!(got, want, "case {index}: pictures in prompt order");
     log.len()
 }
@@ -98,8 +85,7 @@ async fn check_case(h: &Harness, index: usize, case: &Value, encoded: usize) -> 
 /// the same pictures in the same order.
 #[tokio::test]
 async fn pictures_render_and_order_like_the_python_handlers() {
-    let golden: Value =
-        serde_json::from_str(include_str!("../fixtures/golden/vision_dialects.json")).unwrap();
+    let golden: Value = serde_json::from_str(include_str!("../fixtures/golden/vision_dialects.json")).unwrap();
     let cases = golden["cases"].as_array().unwrap();
     assert!(cases.len() >= 14);
     let h = Harness::start("golden", Some("ok")).await;

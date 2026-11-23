@@ -113,17 +113,12 @@ fn read_tokens(path: &Path, config: &Config) -> Result<Vec<String>> {
     }
     let mut ordered = vec![None; vocab.len()];
     for (token, &id) in &vocab {
-        let slot = ordered
-            .get_mut(id as usize)
-            .ok_or("tokenizer ID exceeds vocabulary length")?;
+        let slot = ordered.get_mut(id as usize).ok_or("tokenizer ID exceeds vocabulary length")?;
         if slot.replace(token.clone()).is_some() {
             return Err("duplicate tokenizer ID".into());
         }
     }
-    let tokens = ordered
-        .into_iter()
-        .collect::<Option<Vec<_>>>()
-        .ok_or("tokenizer IDs are not contiguous")?;
+    let tokens = ordered.into_iter().collect::<Option<Vec<_>>>().ok_or("tokenizer IDs are not contiguous")?;
     if tokens.iter().any(|token| token.contains('\0')) {
         return Err("tokenizer vocabulary contains a NUL character".into());
     }
@@ -131,11 +126,7 @@ fn read_tokens(path: &Path, config: &Config) -> Result<Vec<String>> {
 }
 
 fn split_merges(merge_text: &str, n_merges: usize) -> Result<Vec<&str>> {
-    let merges: Vec<&str> = if merge_text.is_empty() {
-        Vec::new()
-    } else {
-        merge_text.split('\n').collect()
-    };
+    let merges: Vec<&str> = if merge_text.is_empty() { Vec::new() } else { merge_text.split('\n').collect() };
     if merges.len() != n_merges {
         return Err("tokenizer merge count mismatch".into());
     }
@@ -193,11 +184,7 @@ fn literal_sets(
 
 fn marks_of(tokens: &[String], types: &[u32]) -> Result<LiteralMarks> {
     Ok(LiteralMarks::new(
-        types
-            .iter()
-            .enumerate()
-            .filter(|(_, kind)| matches!(**kind, 3 | 4))
-            .map(|(id, _)| tokens[id].as_str()),
+        types.iter().enumerate().filter(|(_, kind)| matches!(**kind, 3 | 4)).map(|(id, _)| tokens[id].as_str()),
     )?)
 }
 

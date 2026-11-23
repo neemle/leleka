@@ -1,10 +1,10 @@
 //! Every ported Qwen specimen is read as listed, whole and streamed.
 
-use serde_json::Value;
 use leleka_control_plane::{
     tool_output::{Incremental, Options, Segment, parse_with},
     wire::Finish,
 };
+use serde_json::Value;
 
 struct Specimen {
     name: String,
@@ -25,18 +25,12 @@ fn specimen_calls(specimen: &Value) -> Vec<(String, Value)> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| {
-            (
-                c["name"].as_str().unwrap().to_owned(),
-                c["arguments"].clone(),
-            )
-        })
+        .map(|c| (c["name"].as_str().unwrap().to_owned(), c["arguments"].clone()))
         .collect()
 }
 
 fn specimens() -> Vec<Specimen> {
-    let doc: Value =
-        serde_json::from_str(include_str!("../fixtures/tool_corpus/specimens.json")).unwrap();
+    let doc: Value = serde_json::from_str(include_str!("../fixtures/tool_corpus/specimens.json")).unwrap();
     doc["specimens"]
         .as_array()
         .unwrap()
@@ -69,17 +63,8 @@ fn split_reasoning(spec: &Specimen, recovery: bool) -> Result<(String, String), 
     if !spec.thinking {
         return Ok((String::new(), spec.text.clone()));
     }
-    let finish = if spec.length {
-        Finish::Length
-    } else {
-        Finish::Stop
-    };
-    leleka_gateway_domain::output::cut_reasoning_for_corpus(
-        &spec.text,
-        finish,
-        &spec.tools,
-        recovery,
-    )
+    let finish = if spec.length { Finish::Length } else { Finish::Stop };
+    leleka_gateway_domain::output::cut_reasoning_for_corpus(&spec.text, finish, &spec.tools, recovery)
 }
 
 fn seen(reasoning: String, segments: Vec<Segment>) -> Seen {
@@ -91,33 +76,17 @@ fn seen(reasoning: String, segments: Vec<Segment>) -> Seen {
             Segment::Call { name, arguments } => calls.push((name, arguments)),
         }
     }
-    Seen {
-        calls,
-        content,
-        reasoning,
-    }
+    Seen { calls, content, reasoning }
 }
 
 fn whole(spec: &Specimen, recovery: bool) -> Result<Seen, String> {
     let (reasoning, answer) = split_reasoning(spec, recovery)?;
-    let options = Options {
-        natural_stop: !spec.length,
-        recovery,
-    };
-    Ok(seen(
-        reasoning,
-        parse_with(&answer, &spec.tools, options)?.segments,
-    ))
+    let options = Options { natural_stop: !spec.length, recovery };
+    Ok(seen(reasoning, parse_with(&answer, &spec.tools, options)?.segments))
 }
 
 fn streamed(spec: &Specimen, cuts: &[usize], recovery: bool) -> Result<Seen, String> {
-    let mut parser = Incremental::with_options(
-        &spec.tools,
-        Options {
-            natural_stop: false,
-            recovery,
-        },
-    );
+    let mut parser = Incremental::with_options(&spec.tools, Options { natural_stop: false, recovery });
     let mut segments = Vec::new();
     let mut from = 0;
     for &to in cuts.iter().chain(std::iter::once(&spec.text.len())) {
@@ -141,16 +110,8 @@ fn compare(spec: &Specimen, got: &Result<Seen, String>) -> Option<String> {
     if got.calls != spec.calls {
         return Some(format!(
             "calls: got {} want {}",
-            got.calls
-                .iter()
-                .map(|c| c.0.as_str())
-                .collect::<Vec<_>>()
-                .join("+"),
-            spec.calls
-                .iter()
-                .map(|c| c.0.as_str())
-                .collect::<Vec<_>>()
-                .join("+")
+            got.calls.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join("+"),
+            spec.calls.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join("+")
         ));
     }
     if let Some(content) = &spec.content
@@ -191,7 +152,7 @@ fn verdict(spec: &Specimen, recovery: bool) -> Option<String> {
     None
 }
 
-/// Specimens this parser does not read as upstream does. Keep `docs/tool-call-corpus.md` in step.
+/// Specimens this parser does not read as upstream does. Keep in step.
 const KNOWN_FAILURES: &[&str] = &[
     "4427-todos-stray-items",
     "4427-todos-trailing-comma-and-open-bracket",
@@ -227,20 +188,11 @@ const KNOWN_FAILURES_WITH_RECOVERY: &[&str] = &[
     "qwen-prose-names-the-format",
 ];
 
-fn check_listed(
-    spec: &Specimen,
-    result: &Option<String>,
-    list: &[&str],
-    which: &str,
-    unexpected: &mut Vec<String>,
-) {
+fn check_listed(spec: &Specimen, result: &Option<String>, list: &[&str], which: &str, unexpected: &mut Vec<String>) {
     let known = list.contains(&spec.name.as_str());
     match (result, known) {
         (Some(why), false) => unexpected.push(format!("{} fails ({which}): {why}", spec.name)),
-        (None, true) => unexpected.push(format!(
-            "{} passes ({which}) but is listed as a known failure",
-            spec.name
-        )),
+        (None, true) => unexpected.push(format!("{} passes ({which}) but is listed as a known failure", spec.name)),
         _ => {}
     }
 }
@@ -273,13 +225,7 @@ fn every_qwen_specimen_is_read_as_listed() {
         passed_off += off.is_none() as usize;
         passed_on += on.is_none() as usize;
         check_listed(&spec, &off, KNOWN_FAILURES, "recovery off", &mut unexpected);
-        check_listed(
-            &spec,
-            &on,
-            KNOWN_FAILURES_WITH_RECOVERY,
-            "recovery on",
-            &mut unexpected,
-        );
+        check_listed(&spec, &on, KNOWN_FAILURES_WITH_RECOVERY, "recovery on", &mut unexpected);
     }
     if table {
         println!("TABLE passed: recovery off {passed_off}, recovery on {passed_on}");

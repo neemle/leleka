@@ -18,10 +18,7 @@ pub fn literal_loopback(address: SocketAddr) -> Result<(), Status> {
 /// Only this marker is positive evidence of nonacceptance. Absence is uncertain.
 pub fn refusal(code: tonic::Code, reason: &'static str) -> Status {
     let mut status = Status::new(code, reason);
-    status.metadata_mut().insert(
-        "x-leleka-accepted",
-        "false".parse().expect("literal metadata"),
-    );
+    status.metadata_mut().insert("x-leleka-accepted", "false".parse().expect("literal metadata"));
     status
 }
 
@@ -33,28 +30,17 @@ pub fn descriptor_to_proto(value: &api::ModelDescriptor) -> proto::ModelDescript
         weight_format: value.weight_format.clone(),
     }
 }
-pub fn descriptor_from_proto(
-    value: &proto::ModelDescriptor,
-) -> Result<api::ModelDescriptor, Status> {
+pub fn descriptor_from_proto(value: &proto::ModelDescriptor) -> Result<api::ModelDescriptor, Status> {
     let model = api::ModelDescriptor {
         family: value.family.clone(),
         architecture: value.architecture.clone(),
         artifact_digest: value.artifact_digest.clone(),
         weight_format: value.weight_format.clone(),
     };
-    if [
-        model.family.len(),
-        model.architecture.len(),
-        model.weight_format.len(),
-    ]
-    .into_iter()
-    .any(|n| n > 128)
+    if [model.family.len(), model.architecture.len(), model.weight_format.len()].into_iter().any(|n| n > 128)
         || model.validate().is_err()
     {
-        return Err(refusal(
-            tonic::Code::InvalidArgument,
-            "invalid_model_descriptor",
-        ));
+        return Err(refusal(tonic::Code::InvalidArgument, "invalid_model_descriptor"));
     }
     Ok(model)
 }
@@ -63,20 +49,14 @@ pub fn mode_to_proto(mode: &api::InferenceMode) -> proto::InferenceMode {
     let selection = match mode {
         api::InferenceMode::Native => Selection::Native(proto::NativeMode {}),
         api::InferenceMode::ExperimentalKarPle { profile_id } => {
-            Selection::KarPle(proto::KarPleMode {
-                profile_id: profile_id.clone(),
-            })
+            Selection::KarPle(proto::KarPleMode { profile_id: profile_id.clone() })
         }
-        api::InferenceMode::ExperimentalMtp { profile_id } => Selection::Mtp(proto::MtpMode {
-            profile_id: profile_id.clone(),
-        }),
-        api::InferenceMode::ExperimentalKarExperts(e) => {
-            Selection::KarExperts(kar_experts_to_proto(e))
+        api::InferenceMode::ExperimentalMtp { profile_id } => {
+            Selection::Mtp(proto::MtpMode { profile_id: profile_id.clone() })
         }
+        api::InferenceMode::ExperimentalKarExperts(e) => Selection::KarExperts(kar_experts_to_proto(e)),
     };
-    proto::InferenceMode {
-        selection: Some(selection),
-    }
+    proto::InferenceMode { selection: Some(selection) }
 }
 fn kar_experts_to_proto(e: &api::KarExpertLoad) -> proto::KarExpertsMode {
     proto::KarExpertsMode {
@@ -109,31 +89,18 @@ pub fn config_from_proto(config: &proto::LoadConfig) -> Result<api::RuntimeConfi
         gpu_memory_limit_bytes: config.gpu_memory_limit_bytes,
         allow_experimental: config.allow_experimental,
     };
-    value
-        .validate()
-        .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_load_config"))?;
+    value.validate().map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_load_config"))?;
     Ok(value)
 }
-fn mode_from_proto(
-    selection: Option<&proto::inference_mode::Selection>,
-) -> Result<api::InferenceMode, Status> {
+fn mode_from_proto(selection: Option<&proto::inference_mode::Selection>) -> Result<api::InferenceMode, Status> {
     use proto::inference_mode::Selection;
     Ok(match selection {
         Some(Selection::Native(_)) => api::InferenceMode::Native,
-        Some(Selection::KarPle(p)) => api::InferenceMode::ExperimentalKarPle {
-            profile_id: p.profile_id.clone(),
-        },
-        Some(Selection::Mtp(p)) => api::InferenceMode::ExperimentalMtp {
-            profile_id: p.profile_id.clone(),
-        },
-        Some(Selection::KarExperts(e)) => {
-            api::InferenceMode::ExperimentalKarExperts(kar_experts_from_proto(e)?)
-        }
+        Some(Selection::KarPle(p)) => api::InferenceMode::ExperimentalKarPle { profile_id: p.profile_id.clone() },
+        Some(Selection::Mtp(p)) => api::InferenceMode::ExperimentalMtp { profile_id: p.profile_id.clone() },
+        Some(Selection::KarExperts(e)) => api::InferenceMode::ExperimentalKarExperts(kar_experts_from_proto(e)?),
         None => {
-            return Err(refusal(
-                tonic::Code::InvalidArgument,
-                "missing_inference_mode",
-            ));
+            return Err(refusal(tonic::Code::InvalidArgument, "missing_inference_mode"));
         }
     })
 }
@@ -143,17 +110,13 @@ fn kar_experts_from_proto(e: &proto::KarExpertsMode) -> Result<api::KarExpertLoa
         archive_file: e.archive_file.clone(),
         binding_file: e.binding_file.clone(),
         provenance_file: e.provenance_file.clone(),
-        levels: u8::try_from(e.levels)
-            .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_expert_levels"))?,
+        levels: u8::try_from(e.levels).map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_expert_levels"))?,
         cache_mib: e.cache_mib,
         prefill_mode: match e.prefill_mode {
             1 => api::KarPrefillMode::DecodeOnly,
             2 => api::KarPrefillMode::AllRoutedBatched,
             _ => {
-                return Err(refusal(
-                    tonic::Code::InvalidArgument,
-                    "invalid_expert_prefill",
-                ));
+                return Err(refusal(tonic::Code::InvalidArgument, "invalid_expert_prefill"));
             }
         },
     })
@@ -173,10 +136,7 @@ pub fn loaded_to_proto(value: &api::LoadedModel) -> proto::LoadedModel {
 /// reads what the runtime says, it does not authorise a load.
 pub fn loaded_from_proto(value: &proto::LoadedModel) -> Result<api::LoadedModel, Status> {
     let descriptor = descriptor_from_proto(
-        value
-            .descriptor
-            .as_ref()
-            .ok_or_else(|| Status::data_loss("missing_loaded_descriptor"))?,
+        value.descriptor.as_ref().ok_or_else(|| Status::data_loss("missing_loaded_descriptor"))?,
     )?;
     let config = config_from_proto(&proto::LoadConfig {
         version: value.load_config_version,
@@ -220,9 +180,7 @@ fn usage_from_proto(value: &proto::Usage) -> api::Usage {
 
 /// One generation frame as a backend event. A frame the contract cannot express is an error: the
 /// caller must end the generation without a terminal event rather than invent one.
-pub fn event_from_proto(
-    payload: proto::generation_frame::Payload,
-) -> Result<api::GenerationEvent, Status> {
+pub fn event_from_proto(payload: proto::generation_frame::Payload) -> Result<api::GenerationEvent, Status> {
     use proto::generation_frame::Payload;
     Ok(match payload {
         Payload::Accepted(_) => return Err(Status::data_loss("unexpected_accepted_frame")),
@@ -234,9 +192,7 @@ pub fn event_from_proto(
             arguments_delta: tool.arguments_delta,
         },
         Payload::Usage(usage) => api::GenerationEvent::Usage(usage_from_proto(&usage)),
-        Payload::Terminal(terminal) => {
-            api::GenerationEvent::Terminal(terminal_from_proto(terminal)?)
-        }
+        Payload::Terminal(terminal) => api::GenerationEvent::Terminal(terminal_from_proto(terminal)?),
     })
 }
 
@@ -261,12 +217,7 @@ fn completed_from_proto(terminal: &proto::Terminal) -> Result<api::GenerationTer
             "tool_calls" => api::FinishReason::ToolCalls,
             _ => return Err(Status::data_loss("unknown_finish_reason")),
         },
-        usage: usage_from_proto(
-            terminal
-                .usage
-                .as_ref()
-                .ok_or_else(|| Status::data_loss("missing_terminal_usage"))?,
-        ),
+        usage: usage_from_proto(terminal.usage.as_ref().ok_or_else(|| Status::data_loss("missing_terminal_usage"))?),
     })
 }
 
@@ -281,10 +232,7 @@ fn error_code_from_wire(code: &str) -> api::ErrorCode {
 }
 
 /// The prompt and sampling controls of a backend request as wire fields.
-pub fn apply_generation_request(
-    wire: &mut proto::GenerateRequest,
-    request: &api::GenerationRequest,
-) {
+pub fn apply_generation_request(wire: &mut proto::GenerateRequest, request: &api::GenerationRequest) {
     wire.prompt = request.prompt.clone();
     wire.max_output_tokens = request.max_output_tokens;
     wire.temperature_milli = request.temperature_milli;

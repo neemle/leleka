@@ -9,14 +9,8 @@ use super::{
 
 impl Server {
     pub(super) fn new(name: String, config: Map<String, Value>, settings: Settings, clock: AnyClock) -> Self {
-        let kind = if config
-            .get("url")
-            .is_some_and(|u| u.as_str().is_some_and(|s| !s.is_empty()))
-        {
-            "http"
-        } else {
-            "stdio"
-        };
+        let kind =
+            if config.get("url").is_some_and(|u| u.as_str().is_some_and(|s| !s.is_empty())) { "http" } else { "stdio" };
         Self {
             name,
             config,
@@ -62,12 +56,7 @@ impl Server {
         }
     }
 
-    async fn record_failure(
-        &self,
-        state: &mut State,
-        error: McpError,
-        transport: Option<Arc<Transport>>,
-    ) {
+    async fn record_failure(&self, state: &mut State, error: McpError, transport: Option<Arc<Transport>>) {
         state.status = Status::Failed;
         state.error = Some(error.to_string());
         state.tools = Vec::new();
@@ -86,9 +75,7 @@ impl Server {
         let transport = if self.kind == "http" {
             Ok(Transport::Http(Http::new(&self.config)))
         } else {
-            StdioTransport::spawn(&self.name, &self.config)
-                .await
-                .map(Transport::Stdio)
+            StdioTransport::spawn(&self.name, &self.config).await.map(Transport::Stdio)
         };
         let transport = Arc::new(transport.map_err(|e| (e, None))?);
         match handshake(&transport, timeout).await {
@@ -98,23 +85,14 @@ impl Server {
     }
 
     fn log_started(&self, tools: &[Value]) {
-        let names = tools
-            .iter()
-            .take(8)
-            .filter_map(|t| t["name"].as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
+        let names = tools.iter().take(8).filter_map(|t| t["name"].as_str()).collect::<Vec<_>>().join(", ")
             + if tools.len() > 8 { ", ..." } else { "" };
         crate::elog!(
             "MCP server {:?}: {} tool{}{}",
             self.name,
             tools.len(),
             if tools.len() == 1 { "" } else { "s" },
-            if tools.is_empty() {
-                String::new()
-            } else {
-                format!(" ({names})")
-            }
+            if tools.is_empty() { String::new() } else { format!(" ({names})") }
         );
     }
 
@@ -124,9 +102,7 @@ impl Server {
         let mut state = self.state.lock().await;
         if state.transport.as_ref().is_none_or(|t| !t.alive()) {
             if state.status == Status::Failed
-                && state
-                    .last_start
-                    .is_some_and(|at| self.clock.since(at) < Duration::from_secs(10))
+                && state.last_start.is_some_and(|at| self.clock.since(at) < Duration::from_secs(10))
             {
                 return Err(failed(format!(
                     "the server is not running ({})",
@@ -152,14 +128,8 @@ impl Server {
         cancel: Option<Cancel>,
     ) -> Result<Value, McpError> {
         let transport = self.running_transport().await?;
-        let result = transport
-            .request(
-                "tools/call",
-                json!({"name": tool, "arguments": arguments}),
-                timeout,
-                cancel,
-            )
-            .await;
+        let result =
+            transport.request("tools/call", json!({"name": tool, "arguments": arguments}), timeout, cancel).await;
         if let Err(error) = &result
             && !transport.alive()
         {
@@ -182,20 +152,14 @@ impl Server {
 }
 
 /// `initialize`, `notifications/initialized` and `tools/list` on a fresh transport.
-async fn handshake(
-    transport: &Transport,
-    timeout: Duration,
-) -> Result<(Vec<Value>, Map<String, Value>), McpError> {
+async fn handshake(transport: &Transport, timeout: Duration) -> Result<(Vec<Value>, Map<String, Value>), McpError> {
     let info = initialize(transport, timeout).await?;
     let tools = list_tools(transport, timeout).await?;
     Ok((tools, info))
 }
 
 /// The `initialize` exchange; the server's name, title, version and the protocol it agreed to.
-async fn initialize(
-    transport: &Transport,
-    timeout: Duration,
-) -> Result<Map<String, Value>, McpError> {
+async fn initialize(transport: &Transport, timeout: Duration) -> Result<Map<String, Value>, McpError> {
     let init = transport
         .request(
             "initialize",
@@ -205,12 +169,8 @@ async fn initialize(
             None,
         )
         .await?;
-    let protocol = init
-        .get("protocolVersion")
-        .and_then(Value::as_str)
-        .filter(|p| !p.is_empty())
-        .unwrap_or(PROTOCOL)
-        .to_owned();
+    let protocol =
+        init.get("protocolVersion").and_then(Value::as_str).filter(|p| !p.is_empty()).unwrap_or(PROTOCOL).to_owned();
     if let Transport::Http(http) = transport {
         *http.protocol.lock().expect("mcp http") = Some(protocol.clone());
     }
@@ -239,11 +199,7 @@ fn page_tools(page: &Value) -> impl Iterator<Item = Value> + '_ {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|t| {
-            t.get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|n| !n.is_empty())
-        })
+        .filter(|t| t.get("name").and_then(Value::as_str).is_some_and(|n| !n.is_empty()))
         .cloned()
 }
 
@@ -253,9 +209,7 @@ async fn list_tools(transport: &Transport, timeout: Duration) -> Result<Vec<Valu
     let mut cursor: Option<String> = None;
     for _ in 0..100 {
         // pages; a server that never stops paging is cut off
-        let params = cursor
-            .as_ref()
-            .map_or_else(|| json!({}), |c| json!({"cursor": c}));
+        let params = cursor.as_ref().map_or_else(|| json!({}), |c| json!({"cursor": c}));
         let page = match transport.request("tools/list", params, timeout, None).await {
             Ok(page) => page,
             // a server without tools (prompts/resources only)
@@ -263,11 +217,7 @@ async fn list_tools(transport: &Transport, timeout: Duration) -> Result<Vec<Valu
             Err(e) => return Err(e),
         };
         tools.extend(page_tools(&page));
-        cursor = page
-            .get("nextCursor")
-            .and_then(Value::as_str)
-            .filter(|c| !c.is_empty())
-            .map(str::to_owned);
+        cursor = page.get("nextCursor").and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_owned);
         if cursor.is_none() {
             break;
         }

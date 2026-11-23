@@ -8,8 +8,7 @@ async fn a_restarted_runtime_is_refused_before_dispatch_and_reattach_follows_the
     let server = Server::start(Some(loaded("h-1"))).await;
     let (backend, attached) = blocking(server.backend(), |b| b.load(descriptor(), config())).await;
     let attached = attached.unwrap();
-    let (backend, empty) =
-        blocking(backend, |b| b.capabilities().supported_models.is_empty()).await;
+    let (backend, empty) = blocking(backend, |b| b.capabilities().supported_models.is_empty()).await;
     assert!(!empty, "a healthy attached runtime advertises its model");
 
     let backend = assert_a_restarted_runtime_is_refused(&server, backend, attached).await;
@@ -25,10 +24,7 @@ async fn assert_a_restarted_runtime_is_refused(
     // The runtime process restarts and loads the same model again: same handle, new epoch.
     server.fake.restart();
     server.fake.set_loaded(Some(loaded("h-1")));
-    let (backend, result) = blocking(backend, move |b| {
-        b.start_generation(&attached, request(&id()))
-    })
-    .await;
+    let (backend, result) = blocking(backend, move |b| b.start_generation(&attached, request(&id()))).await;
     let error = result.err().expect("a stale epoch must not be dispatched");
     assert_eq!(error.code, ErrorCode::BackendUnavailable);
     assert!(error.retryable);
@@ -38,14 +34,12 @@ async fn assert_a_restarted_runtime_is_refused(
 
 async fn assert_reattach_follows_the_new_epoch(server: &Server, backend: GrpcBackend) {
     // The health probe reports the model as gone until the caller attaches again.
-    let (backend, empty) =
-        blocking(backend, |b| b.capabilities().supported_models.is_empty()).await;
+    let (backend, empty) = blocking(backend, |b| b.capabilities().supported_models.is_empty()).await;
     assert!(empty);
     let (backend, again) = blocking(backend, |b| b.load(descriptor(), config())).await;
     let again = again.unwrap();
     server.fake.push(vec![Ok(terminal(1, "stop", true))]);
-    let (_backend, stream) =
-        blocking(backend, move |b| b.start_generation(&again, request(&id()))).await;
+    let (_backend, stream) = blocking(backend, move |b| b.start_generation(&again, request(&id()))).await;
     assert!(stream.is_ok());
 }
 

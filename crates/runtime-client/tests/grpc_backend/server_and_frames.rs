@@ -13,48 +13,29 @@ impl Server {
         let task = tokio::spawn(async move {
             tonic::transport::Server::builder()
                 .add_service(proto::runtime_server::RuntimeServer::new(service))
-                .serve_with_incoming_shutdown(
-                    tokio_stream::wrappers::TcpListenerStream::new(listener),
-                    async {
-                        let _ = stopped.await;
-                    },
-                )
+                .serve_with_incoming_shutdown(tokio_stream::wrappers::TcpListenerStream::new(listener), async {
+                    let _ = stopped.await;
+                })
                 .await
                 .unwrap();
         });
-        Self {
-            address,
-            fake,
-            stop: Some(stop),
-            task,
-        }
+        Self { address, fake, stop: Some(stop), task }
     }
 
     pub(super) fn backend(&self) -> GrpcBackend {
-        GrpcBackend::new(
-            tokio::runtime::Handle::current(),
-            self.address,
-            TOKEN.into(),
-        )
+        GrpcBackend::new(tokio::runtime::Handle::current(), self.address, TOKEN.into())
     }
 
     pub(super) async fn finish(mut self) {
         let _ = self.stop.take().unwrap().send(());
-        if tokio::time::timeout(Duration::from_millis(300), &mut self.task)
-            .await
-            .is_err()
-        {
+        if tokio::time::timeout(Duration::from_millis(300), &mut self.task).await.is_err() {
             self.task.abort();
         }
     }
 }
 
 pub(super) fn usage(i: u64, o: u64, r: u64) -> proto::Usage {
-    proto::Usage {
-        input_tokens: i,
-        output_tokens: o,
-        reused_input_tokens: r,
-    }
+    proto::Usage { input_tokens: i, output_tokens: o, reused_input_tokens: r }
 }
 
 pub(super) fn terminal(state: i32, reason: &str, with_usage: bool) -> Payload {
@@ -62,11 +43,7 @@ pub(super) fn terminal(state: i32, reason: &str, with_usage: bool) -> Payload {
         state,
         reason: reason.into(),
         usage: with_usage.then(|| usage(10, 3, 2)),
-        error_code: if state == 2 {
-            "resource_exhausted".into()
-        } else {
-            String::new()
-        },
+        error_code: if state == 2 { "resource_exhausted".into() } else { String::new() },
         retryable: false,
     })
 }
@@ -111,9 +88,7 @@ pub(super) fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-pub(super) fn drain(
-    stream: &mut leleka_backend_api::GenerationStream,
-) -> (Vec<GenerationEvent>, bool) {
+pub(super) fn drain(stream: &mut leleka_backend_api::GenerationStream) -> (Vec<GenerationEvent>, bool) {
     let mut events = Vec::new();
     loop {
         match stream.recv() {

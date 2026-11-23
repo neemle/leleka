@@ -22,10 +22,7 @@ impl Terminal {
             )
         {
             self.complete = true;
-            self.response_id = v
-                .pointer("/response/id")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            self.response_id = v.pointer("/response/id").and_then(Value::as_str).map(str::to_owned);
         }
         self.data.clear();
         self.overflow = false;

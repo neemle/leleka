@@ -61,7 +61,7 @@ mod qsa_decode_index;
 mod qsa_native_resources;
 
 pub(crate) mod original_sampler;
-// Sampled mode-17 serve glue: called by the serve port once it implements run_window (docs/port-remaining.md item 3).
+// Sampled mode-17 serve glue: called by the serve port once it implements run_window.
 #[allow(dead_code)]
 pub(crate) mod original_sampled_serve;
 
@@ -98,7 +98,7 @@ mod original_mtp_full_owner;
 mod original_mtp_verified_adapter;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_serve_native;
-// Teacher forcing for the quality gate (docs/quality-gate.md): nothing installs a sequence outside the smoke.
+// Teacher forcing for the quality gate: nothing installs a sequence outside the smoke.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod quality_force;
 

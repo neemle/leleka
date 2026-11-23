@@ -19,34 +19,24 @@ pub(super) fn refuse(
 
 /// A tokenization failure that is the server's, not the client's.
 fn tokenization_failed(message: String) -> Box<Response> {
-    refuse(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "server_error",
-        "tokenization_failed",
-        None,
-        &message,
-    )
+    refuse(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "tokenization_failed", None, &message)
 }
 
 /// The body as the request type, timed as the stage `request_decode`.
 pub(super) fn decode_request(body: Value) -> Result<CreateRequest, Box<Response>> {
     let _decode = crate::stage_trace::span("request_decode");
     serde_json::from_value(body).map_err(|error| {
-        refuse(
-            StatusCode::BAD_REQUEST,
-            "invalid_request_error",
-            "invalid_request",
-            None,
-            &error.to_string(),
-        )
+        refuse(StatusCode::BAD_REQUEST, "invalid_request_error", "invalid_request", None, &error.to_string())
     })
 }
 
 /// The request names a model this runtime does not serve.
 pub(super) fn check_model(state: &AppState, request: &CreateRequest) -> Result<(), Box<Response>> {
-    let unserved = state.model.name.as_ref().is_some_and(|model| {
-        model != &request.model && !state.model.aliases.contains(&request.model)
-    });
+    let unserved = state
+        .model
+        .name
+        .as_ref()
+        .is_some_and(|model| model != &request.model && !state.model.aliases.contains(&request.model));
     if unserved {
         return Err(refuse(
             StatusCode::NOT_FOUND,
@@ -60,18 +50,11 @@ pub(super) fn check_model(state: &AppState, request: &CreateRequest) -> Result<(
 }
 
 /// With `previous_response_id`, the stored transcript goes in front of the new input.
-pub(super) async fn resolve_previous(
-    state: &AppState,
-    request: &mut CreateRequest,
-) -> Result<(), Box<Response>> {
+pub(super) async fn resolve_previous(state: &AppState, request: &mut CreateRequest) -> Result<(), Box<Response>> {
     let Some(previous) = &request.previous_response_id else {
         return Ok(());
     };
-    let saved = state
-        .services
-        .responses
-        .transcript(previous, &request.model)
-        .await;
+    let saved = state.services.responses.transcript(previous, &request.model).await;
     let Some(mut transcript) = saved else {
         return Err(refuse(
             StatusCode::NOT_FOUND,
@@ -94,21 +77,13 @@ pub(super) fn render_prompt(
 ) -> Result<(String, Vec<String>), Box<Response>> {
     let rendered = crate::stage_trace::time("render", || match tokenizer.family() {
         Family::Qwen35 => {
-            let qwen = tokenizer
-                .qwen()
-                .ok_or_else(|| "the Qwen family needs the Qwen tokenizer".to_owned())?;
+            let qwen = tokenizer.qwen().ok_or_else(|| "the Qwen family needs the Qwen tokenizer".to_owned())?;
             render_request(request, qwen.marks())
         }
         Family::GptOss => harmony_prompt::render(request).map(|prompt| (prompt, Vec::new())),
     });
     rendered.map_err(|message| {
-        refuse(
-            StatusCode::BAD_REQUEST,
-            "invalid_request_error",
-            "invalid_prompt",
-            Some("input"),
-            &message,
-        )
+        refuse(StatusCode::BAD_REQUEST, "invalid_request_error", "invalid_prompt", Some("input"), &message)
     })
 }
 
@@ -119,10 +94,7 @@ pub(super) async fn tokenize_prompt(
     prompt: String,
 ) -> Result<(Vec<u32>, String), Box<Response>> {
     let _tokenize = crate::stage_trace::span("tokenize");
-    let joined = tokio::task::spawn_blocking(move || {
-        tokenizer.encode_prompt(&prompt).map(|ids| (ids, prompt))
-    })
-    .await;
+    let joined = tokio::task::spawn_blocking(move || tokenizer.encode_prompt(&prompt).map(|ids| (ids, prompt))).await;
     match joined {
         Ok(Ok(encoded)) => Ok(encoded),
         Ok(Err(message)) => Err(refuse(
@@ -145,22 +117,14 @@ pub(super) struct ImageMarks {
 
 fn first_token(tokenizer: &Tokenizer, text: &str) -> Result<u32, String> {
     let ids = tokenizer.encode(text, true).map_err(|e| e.to_string())?;
-    ids.first()
-        .copied()
-        .ok_or_else(|| format!("{text} has no token"))
+    ids.first().copied().ok_or_else(|| format!("{text} has no token"))
 }
 
 pub(super) fn image_marks(tokenizer: &Tokenizer) -> Result<ImageMarks, Box<Response>> {
     let pad = first_token(tokenizer, IMAGE_PAD).map_err(tokenization_failed)?;
     let start = first_token(tokenizer, VISION_START).map_err(tokenization_failed)?;
-    let literal = tokenizer
-        .encode(IMAGE_PAD, false)
-        .map_err(|e| tokenization_failed(e.to_string()))?;
-    Ok(ImageMarks {
-        pad,
-        start,
-        literal,
-    })
+    let literal = tokenizer.encode(IMAGE_PAD, false).map_err(|e| tokenization_failed(e.to_string()))?;
+    Ok(ImageMarks { pad, start, literal })
 }
 
 /// The request carries pictures and no vision encoder is configured.
@@ -179,11 +143,5 @@ pub(super) fn no_encoder() -> Box<Response> {
 
 /// The expansion of the picture pads refused the prompt.
 pub(super) fn invalid_prompt(message: &str) -> Box<Response> {
-    refuse(
-        StatusCode::BAD_REQUEST,
-        "invalid_request_error",
-        "invalid_prompt",
-        Some("input"),
-        message,
-    )
+    refuse(StatusCode::BAD_REQUEST, "invalid_request_error", "invalid_prompt", Some("input"), message)
 }

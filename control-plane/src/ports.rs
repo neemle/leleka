@@ -10,7 +10,7 @@
 //! `ToolHub::call`) or once per process. None of them is called per token or per stream event: the streaming loops
 //! read the plain `mpsc` channel of the command and never go through a trait object.
 //!
-//! `docs/architecture/gateway-ports.md` has the port list and the dependency picture.
+//! has the port list and the dependency picture.
 
 pub mod clock;
 pub mod engine;

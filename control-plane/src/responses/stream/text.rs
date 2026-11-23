@@ -85,11 +85,7 @@ impl TextRun {
             return;
         };
         self.sequence = sent;
-        let plan = LivePlan {
-            tools: None,
-            recovery: false,
-            keep_raw: false,
-        };
+        let plan = LivePlan { tools: None, recovery: false, keep_raw: false };
         let Some(mut decoder) = self.tokenizer.live_decoder(plan) else {
             return self.fail(Some(NO_LIVE_READING.to_owned())).await;
         };
@@ -130,11 +126,7 @@ impl TextRun {
     }
 
     /// Decode one token and stream the text it completes; `Ok(false)`: the client is gone.
-    async fn push_token(
-        &mut self,
-        decoder: &mut LiveDecoder<'_>,
-        token: u32,
-    ) -> Result<bool, String> {
+    async fn push_token(&mut self, decoder: &mut LiveDecoder<'_>, token: u32) -> Result<bool, String> {
         let events = decoder.push(token).map_err(|error| error.to_string())?;
         Ok(self.send_events(events).await)
     }
@@ -158,13 +150,7 @@ impl TextRun {
             "response_id": self.id, "item_id": self.item_id, "output_index": 0,
             "content_index": 0, "delta": delta, "logprobs": [],
         });
-        send_stream_event(
-            &self.sender,
-            &mut self.sequence,
-            "response.output_text.delta",
-            fields,
-        )
-        .await
+        send_stream_event(&self.sender, &mut self.sequence, "response.output_text.delta", fields).await
     }
 
     /// The worker is done: flush the text, assemble and store the response and send the closing events.
@@ -180,9 +166,7 @@ impl TextRun {
             Ok(trace) => trace,
             Err(message) => return Flow::Failed(message),
         };
-        if let Some(error) =
-            store_response(&self.request, &self.env, &self.id, &trace.response).await
-        {
+        if let Some(error) = store_response(&self.request, &self.env, &self.id, &trace.response).await {
             return Flow::Failed(error);
         }
         send_trace_tail(&self.sender, &mut self.sequence, trace.events, 5, false).await;
@@ -193,9 +177,7 @@ impl TextRun {
         let completed_at = self.env.now().as_secs();
         ResponseTrace::build_with_terminal(
             &self.request,
-            &[OutputItem::Text {
-                deltas: vec![std::mem::take(&mut self.output)],
-            }],
+            &[OutputItem::Text { deltas: vec![std::mem::take(&mut self.output)] }],
             done_usage(done),
             ResponseIdentity::new(&self.id, self.created_at, completed_at),
             done.finish == Finish::Length,
@@ -207,13 +189,8 @@ impl TextRun {
         log_generation_failure(&message);
         let error = json!({"code": crate::memory_view::failure_code(&message), "message": message});
         let failed = failed_response(self.pending_response, error);
-        let _ = send_stream_event(
-            &self.sender,
-            &mut self.sequence,
-            "response.failed",
-            json!({"response": failed}),
-        )
-        .await;
+        let _ =
+            send_stream_event(&self.sender, &mut self.sequence, "response.failed", json!({"response": failed})).await;
     }
 }
 

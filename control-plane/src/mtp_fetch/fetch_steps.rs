@@ -8,10 +8,7 @@ fn stored_row(t: &Value) -> Result<Row> {
         name: t["name"].as_str().ok_or("name")?.to_owned(),
         shard: t["shard"].as_str().ok_or("shard")?.to_owned(),
         dtype: t["dtype"].as_str().unwrap_or_default().to_owned(),
-        shape: t["shape"]
-            .as_array()
-            .map(|s| s.iter().filter_map(Value::as_u64).collect())
-            .unwrap_or_default(),
+        shape: t["shape"].as_array().map(|s| s.iter().filter_map(Value::as_u64).collect()).unwrap_or_default(),
         start: t["start"].as_u64().ok_or("start")?,
         end: t["end"].as_u64().ok_or("end")?,
         bytes: t["bytes"].as_u64().ok_or("bytes")?,
@@ -24,12 +21,9 @@ impl Fetcher {
     /// The byte ranges belong to one revision: an inventory read from another repository or revision is read again,
     /// and a tensor fetched from there is not resumed - it is kept only when it is the pinned revision's (sha256).
     pub(super) async fn fetch_rows(&self, out: &Path) -> Result<(Vec<Row>, bool)> {
-        let stored: Option<Value> = fs::read(out.join("mtp-inventory.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        let same = stored
-            .as_ref()
-            .is_some_and(|inv| inv["repo"].as_str() == Some(self.repo.as_str()));
+        let stored: Option<Value> =
+            fs::read(out.join("mtp-inventory.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let same = stored.as_ref().is_some_and(|inv| inv["repo"].as_str() == Some(self.repo.as_str()));
         let rows: Vec<Row> = match (&stored, same) {
             (Some(inv), true) => inv["tensors"]
                 .as_array()
@@ -44,20 +38,11 @@ impl Fetcher {
 
     /// The checkpoint's SHA-256 of a tensor, known only for the pinned revision.
     pub(super) fn wanted_hash(&self, row: &Row) -> Option<String> {
-        if self.pinned() {
-            self.sha256.get(&row.name).cloned()
-        } else {
-            None
-        }
+        if self.pinned() { self.sha256.get(&row.name).cloned() } else { None }
     }
 
     /// Fetch one tensor into `path` (resuming a partial file) until it matches `want`; returns its SHA-256.
-    pub(super) async fn download_verified(
-        &self,
-        row: &Row,
-        path: &Path,
-        want: Option<&str>,
-    ) -> Result<String> {
+    pub(super) async fn download_verified(&self, row: &Row, path: &Path, want: Option<&str>) -> Result<String> {
         let mut digest = String::new();
         for attempt in 0..2 {
             self.download_tensor(row, path).await?;
@@ -69,11 +54,7 @@ impl Fetcher {
             if attempt > 0 {
                 return Err(wrong_data_message(row, &digest, want).into());
             }
-            crate::elog!(
-                "{}: wrong bytes (sha256 {}...), fetching it again",
-                row.name,
-                &digest[..12]
-            );
+            crate::elog!("{}: wrong bytes (sha256 {}...), fetching it again", row.name, &digest[..12]);
         }
         Ok(digest)
     }
@@ -89,12 +70,7 @@ impl Fetcher {
         let mut position = row.start + have;
         while position <= row.end {
             let end = (position + CHUNK - 1).min(row.end);
-            let data = self
-                .get(
-                    &format!("{}{}", self.repo, row.shard),
-                    Some((position, end)),
-                )
-                .await?;
+            let data = self.get(&format!("{}{}", self.repo, row.shard), Some((position, end))).await?;
             file.write_all(&data)?;
             position = end + 1;
             crate::elog!("{} {:.0}%", row.name, percent_done(row, position));
@@ -110,17 +86,10 @@ impl Fetcher {
 }
 
 /// Remove a tensor left by another revision unless it is the pinned revision's (size and sha256).
-pub(super) fn drop_foreign_file(
-    path: &Path,
-    row: &Row,
-    same: bool,
-    want: Option<&str>,
-) -> Result<()> {
+pub(super) fn drop_foreign_file(path: &Path, row: &Row, same: bool, want: Option<&str>) -> Result<()> {
     if path.exists()
         && !same
-        && (want.is_none()
-            || fs::metadata(path)?.len() != row.bytes
-            || Some(sha256_of(path)?.as_str()) != want)
+        && (want.is_none() || fs::metadata(path)?.len() != row.bytes || Some(sha256_of(path)?.as_str()) != want)
     {
         fs::remove_file(path)?;
     }
@@ -129,14 +98,8 @@ pub(super) fn drop_foreign_file(
 
 /// `mtp-manifest.json`: the fetched tensors with their file names and hashes.
 pub(super) fn write_manifest(out: &Path, manifest: &[(&Row, String, String)]) -> Result<()> {
-    let rows: Vec<ManifestRow> = manifest
-        .iter()
-        .map(|(row, file, sha)| ManifestRow {
-            row,
-            file: file.clone(),
-            sha256: sha.clone(),
-        })
-        .collect();
+    let rows: Vec<ManifestRow> =
+        manifest.iter().map(|(row, file, sha)| ManifestRow { row, file: file.clone(), sha256: sha.clone() }).collect();
     fs::write(out.join("mtp-manifest.json"), json_indent1(&rows)?)?;
     Ok(())
 }

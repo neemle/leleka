@@ -3,9 +3,7 @@
 //! behind the port and decides which calls may block (a durable commit runs on the blocking pool).
 
 use super::{Arc, ResponseHistory, RwLock, Value};
-use crate::ports::{
-    BoxFuture, ResponseStore, SharedResponseStore, response_store::InputItemsQuery,
-};
+use crate::ports::{BoxFuture, ResponseStore, SharedResponseStore, response_store::InputItemsQuery};
 
 pub struct HistoryResponseStore {
     history: Arc<RwLock<ResponseHistory>>,
@@ -13,9 +11,7 @@ pub struct HistoryResponseStore {
 
 impl HistoryResponseStore {
     pub fn new(history: ResponseHistory) -> Self {
-        Self {
-            history: Arc::new(RwLock::new(history)),
-        }
+        Self { history: Arc::new(RwLock::new(history)) }
     }
 
     pub fn shared(history: ResponseHistory) -> SharedResponseStore {
@@ -25,13 +21,7 @@ impl HistoryResponseStore {
 
 impl ResponseStore for HistoryResponseStore {
     fn transcript<'a>(&'a self, id: &'a str, model: &'a str) -> BoxFuture<'a, Option<Vec<Value>>> {
-        Box::pin(async move {
-            self.history
-                .read()
-                .await
-                .get(id, model)
-                .map(<[Value]>::to_vec)
-        })
+        Box::pin(async move { self.history.read().await.get(id, model).map(<[Value]>::to_vec) })
     }
 
     fn response<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<Value>> {
@@ -65,12 +55,7 @@ impl ResponseStore for HistoryResponseStore {
             if guard.store.is_none() {
                 return guard.insert(id, model, input, response);
             }
-            let (id, model, input, response) = (
-                id.to_owned(),
-                model.to_owned(),
-                input.clone(),
-                response.clone(),
-            );
+            let (id, model, input, response) = (id.to_owned(), model.to_owned(), input.clone(), response.clone());
             tokio::task::spawn_blocking(move || guard.insert(&id, &model, &input, &response))
                 .await
                 .map_err(|_| "history storage task failed")?

@@ -1,4 +1,4 @@
-//! What a runtime tells a front router about its prefix cache (`docs/prefix-cache.md`, "Pool protocol").
+//! What a runtime tells a front router about its prefix cache.
 //!
 //! The summary is the list of the cache's checkpoint heads: for each node, the hash-chain value after its last
 //! block ([`super::hash`]) and the tokens it covers. A router that hashes a request's prompt with the same chain

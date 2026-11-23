@@ -194,7 +194,7 @@ fn wsl_finding(inputs: &Inputs) -> Finding {
                 --features sm86 --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec && \
                 cargo build --release --locked -p leleka-control-plane --bin leleka-api && \
                 cargo build --release --locked -p leleka-deploy --bin leleka\" \
-                (docs\\windows.md, \"Linux binaries for route A\")".into(),
+                (spec node windows.md, \"Linux binaries for route A\")".into(),
             ),
             _ => None,
         },

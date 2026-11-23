@@ -22,8 +22,7 @@ pub(crate) use leleka_runtime_client::convert::{literal_loopback, refusal, valid
 pub use leleka_runtime_client::{
     FRAME_LIMIT, MESSAGE_LIMIT, PROTOCOL_VERSION,
     convert::{
-        config_from_proto, config_to_proto, descriptor_from_proto, descriptor_to_proto,
-        loaded_to_proto, mode_to_proto,
+        config_from_proto, config_to_proto, descriptor_from_proto, descriptor_to_proto, loaded_to_proto, mode_to_proto,
     },
     proto,
 };
@@ -95,8 +94,8 @@ pub use server_state::*;
 mod server;
 #[allow(unused_imports)]
 pub use server::*;
-mod generation_lifecycle;
 mod generate_rpc;
+mod generation_lifecycle;
 mod model_rpc;
 mod service;
 mod session_rpc;

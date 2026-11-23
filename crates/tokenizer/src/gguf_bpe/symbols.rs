@@ -8,11 +8,7 @@ pub(super) struct Symbols {
 
 impl Symbols {
     pub(super) fn new(n: usize) -> Self {
-        Self {
-            prev: (0..n).map(|i| i.wrapping_sub(1)).collect(),
-            next: (1..=n).collect(),
-            alive: vec![true; n],
-        }
+        Self { prev: (0..n).map(|i| i.wrapping_sub(1)).collect(), next: (1..=n).collect(), alive: vec![true; n] }
     }
 
     /// Whether the pair starting at `left` is gone: a symbol died since the pair was queued.

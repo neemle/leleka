@@ -22,7 +22,7 @@ pub async fn slots(State(state): State<AppState>) -> Response {
 
 /// `POST /v1/prefix_match`: how many tokens of a prompt this runtime's prefix cache holds, for a pool router. Body
 /// `{"block_hashes": ["<16 hex>", ...], "namespace": "<16 hex>"}`: the chain values of the prompt's full blocks in
-/// order (see `docs/prefix-cache.md`); `namespace` is optional. The answer comes from the engine's last summary.
+/// order; `namespace` is optional. The answer comes from the engine's last summary.
 pub async fn v1_prefix_match(State(state): State<AppState>, body: Bytes) -> Response {
     let parsed: Result<Value, _> = serde_json::from_slice(&body);
     let Ok(request) = parsed else {
@@ -34,11 +34,7 @@ pub async fn v1_prefix_match(State(state): State<AppState>, body: Bytes) -> Resp
     let Some(hashes) = hashes else {
         return invalid_request("block_hashes must be an array of hex strings");
     };
-    match state
-        .model
-        .prefix_cache
-        .prefix_match(request["namespace"].as_str(), &hashes)
-    {
+    match state.model.prefix_cache.prefix_match(request["namespace"].as_str(), &hashes) {
         Ok(answer) => reply(StatusCode::OK, answer),
         Err(error) => invalid_request(&format!(
             "{error:?}: at most {} lowercase-hex 16-digit chain values",
@@ -49,10 +45,7 @@ pub async fn v1_prefix_match(State(state): State<AppState>, body: Bytes) -> Resp
 
 /// The 400 of the prefix-match route.
 fn invalid_request(message: &str) -> Response {
-    reply(
-        StatusCode::BAD_REQUEST,
-        json!({"error": {"message": message, "type": "invalid_request"}}),
-    )
+    reply(StatusCode::BAD_REQUEST, json!({"error": {"message": message, "type": "invalid_request"}}))
 }
 
 /// `GET /v1/status`: what this server is and does, for a client that would rather ask than guess.
@@ -63,11 +56,7 @@ pub async fn v1_status(State(state): State<AppState>) -> Response {
 pub(super) async fn status_value(state: &AppState) -> Value {
     let worker = *state.engine.worker.read().await;
     let context = context_of(&worker);
-    let started = state
-        .services
-        .started_at
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let started = state.services.started_at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let mut body = json!({
         "service": "strata", "model": state.model.name,
         "loaded": is_loaded(&worker), "auto_load": state.engine.control.is_some(),
@@ -95,9 +84,7 @@ fn activity_value(state: &AppState, worker: &WorkerStatus) -> Value {
     let lifecycle = state.lifecycle.snapshot();
     let busy = worker.metrics.active_since.is_some();
     let queued = lifecycle.generation_jobs.saturating_sub(usize::from(busy));
-    let last_at = worker
-        .last_activity
-        .map(|at| now_s().saturating_sub(at.elapsed().as_secs()));
+    let last_at = worker.last_activity.map(|at| now_s().saturating_sub(at.elapsed().as_secs()));
     json!({"requests": worker.metrics.started, "in_flight": usize::from(busy) + queued,
            "last_request_at": last_at})
 }
@@ -133,17 +120,10 @@ fn add_prefix_cache(body: &mut Value, state: &AppState) {
 /// `GET /settings`.
 pub async fn settings_get(State(state): State<AppState>) -> Response {
     let shared = state.services.settings.shared();
-    reply(
-        StatusCode::OK,
-        json!({"shared": !shared.is_empty(), "defaults": shared.to_json()}),
-    )
+    reply(StatusCode::OK, json!({"shared": !shared.is_empty(), "defaults": shared.to_json()}))
 }
 
-pub(super) fn own_page_check(
-    state: &AppState,
-    headers: &HeaderMap,
-    what: &str,
-) -> Result<(), Box<Response>> {
+pub(super) fn own_page_check(state: &AppState, headers: &HeaderMap, what: &str) -> Result<(), Box<Response>> {
     own_page(
         what,
         header_str(headers, "content-type"),
@@ -166,19 +146,12 @@ fn shared_reply(shared: &leleka_serving_policy::shared::SharedDefaults) -> Respo
     } else {
         crate::elog!("other apps now use the Chat settings: {}", shared.to_json());
     }
-    reply(
-        StatusCode::OK,
-        json!({"shared": !shared.is_empty(), "defaults": shared.to_json()}),
-    )
+    reply(StatusCode::OK, json!({"shared": !shared.is_empty(), "defaults": shared.to_json()}))
 }
 
 /// `POST /settings`: replace the Chat settings every client gets for what it leaves out. They change
 /// what every client gets, so only the app's own page may set them.
-pub async fn settings_post(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+pub async fn settings_post(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     if let Err(response) = own_page_check(&state, &headers, "settings can be changed") {
         return *response;
     }
@@ -189,10 +162,7 @@ pub async fn settings_post(
     let defaults = value.get("defaults").cloned().unwrap_or(Value::Null);
     match state.services.settings.set_shared(&defaults) {
         Ok(shared) => shared_reply(&shared),
-        Err(message) => reply(
-            StatusCode::BAD_REQUEST,
-            error_body(Some("invalid_request_error"), &message),
-        ),
+        Err(message) => reply(StatusCode::BAD_REQUEST, error_body(Some("invalid_request_error"), &message)),
     }
 }
 
@@ -200,11 +170,7 @@ pub async fn settings_post(
 pub async fn unload_post(State(state): State<AppState>) -> Response {
     let outcome = unload(&state, None).await;
     reply(
-        if outcome == Outcome::Busy {
-            StatusCode::CONFLICT
-        } else {
-            StatusCode::OK
-        },
+        if outcome == Outcome::Busy { StatusCode::CONFLICT } else { StatusCode::OK },
         json!({"status": outcome.as_str()}),
     )
 }
@@ -227,20 +193,13 @@ fn optional_json_body(body: &Bytes) -> Result<Value, Box<Response>> {
         return Ok(json!({}));
     }
     serde_json::from_slice(body).map_err(|error| {
-        Box::new(reply(
-            StatusCode::BAD_REQUEST,
-            error_body(Some("invalid_request_error"), &error.to_string()),
-        ))
+        Box::new(reply(StatusCode::BAD_REQUEST, error_body(Some("invalid_request_error"), &error.to_string())))
     })
 }
 
 /// The shared prelude of `POST /v1/load` and `/v1/unload`: a JSON object body, own page only, and
 /// the right model.
-pub(super) fn model_control_prelude(
-    state: &AppState,
-    headers: &HeaderMap,
-    body: &Bytes,
-) -> Result<(), Box<Response>> {
+pub(super) fn model_control_prelude(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<(), Box<Response>> {
     let value = optional_json_body(body)?;
     let Some(object) = value.as_object() else {
         return Err(Box::new(reply(
@@ -253,10 +212,7 @@ pub(super) fn model_control_prelude(
         None | Some(Value::Null) => {}
         Some(Value::String(name)) if state.model.name.as_deref() == Some(name.as_str()) => {}
         Some(_) => {
-            return Err(Box::new(reply(
-                StatusCode::NOT_FOUND,
-                error_body(None, "model not found"),
-            )));
+            return Err(Box::new(reply(StatusCode::NOT_FOUND, error_body(None, "model not found"))));
         }
     }
     Ok(())

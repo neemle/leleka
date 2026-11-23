@@ -120,7 +120,7 @@ fn check_the_container_start_command(lines: &[String]) {
 }
 
 #[test]
-fn the_cublas_pin_matches_the_tool_and_the_documentation() {
+fn the_cublas_pin_matches_the_tool_and_the_recipe() {
     let recipe = read("deploy/Containerfile.rust-runtime");
     let plan = read("crates/deploy/src/plan.rs");
     for pinned in [
@@ -131,7 +131,6 @@ fn the_cublas_pin_matches_the_tool_and_the_documentation() {
             recipe.contains(pinned) && plan.contains(pinned),
             "{pinned} differs between the recipe and plan.rs"
         );
-        assert!(read("docs/rust-runtime-run.md").contains(pinned));
     }
 }
 

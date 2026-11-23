@@ -1,7 +1,7 @@
 //! GPU parity of the EXPERIMENTAL tensor-core scan of the prompt GDN recurrence (`gdn_prefill_tc.cu`, ledger row U1)
 //! against the sequential `leleka_prefill_gdn_rec` kernel (bit-identical to the Original's recurrence). The scan is
 //! LOSSY by design: this test is the upstream harness's gate (1e-4 absolute / relative, `gdn_rec_parity`), not an
-//! identity probe, and the quality gate of docs/quality-gate.md decides whether it may ever be used. Needs a CUDA
+//! identity probe, and the quality gate decides whether it may ever be used. Needs a CUDA
 //! device with compute capability 12 and no model:
 //!   LELEKA_PREFILL_STAGE_GPU=yes cargo test -p leleka-cuda-driver --features cuda-driver --release --lib \
 //!     gdn_tensor_core_scan -- --ignored --nocapture

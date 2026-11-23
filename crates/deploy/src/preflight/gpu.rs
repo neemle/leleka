@@ -172,8 +172,8 @@ fn vram_check(facts: &Facts, profile: &Profile, gpu: &Gpu) -> Check {
 fn vram_taken(facts: &Facts, profile: &Profile, gpu: &Gpu, need_mib: u64) -> Check {
     let fix = if facts.lab_holder {
         "the lab KAR holder (kar_holder*.py) is running and its jobs use the GPU: the service and the lab queue \
-         exclude each other (docs/unattended.md, \"Lab mode\"); stop the holder (touch STOP in its jobs directory) \
-         or run the lab jobs instead"
+         exclude each other (spec node unattended.md, \"Lab mode\"); stop the holder (touch STOP in its jobs \
+         directory) or run the lab jobs instead"
     } else {
         "stop the other GPU users (`nvidia-smi` lists them), or lower the budget with --gpu-budget-gib N"
     };

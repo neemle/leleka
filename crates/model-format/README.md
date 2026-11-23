@@ -9,7 +9,7 @@ their public paths.
 
 The original parser geometry and its three tests were moved unchanged from `control-plane/src/gguf.rs`.
 Tensor block geometry and the legacy Flash-Next metadata guard retain their
-upstream references; see [the provenance record](../../docs/upstream.md).
+upstream references; see the provenance record (`engine/upstream.md`).
 Those helpers inspect metadata and byte layout, not tensor values or inference.
 Recognizing a quantization block size is not support for decoding or serving it.
 

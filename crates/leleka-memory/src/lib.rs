@@ -4,7 +4,7 @@
 //! tests.
 //!
 //! Model-free and CUDA-free by design: the runtime feeds it numbers (what it will allocate, what the device reports)
-//! and acts on its decisions (evict, refuse, lock). See `docs/memory-safety.md`.
+//! and acts on its decisions (evict, refuse, lock). 
 
 pub mod census;
 pub mod governor;

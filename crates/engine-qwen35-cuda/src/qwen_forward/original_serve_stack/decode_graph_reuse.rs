@@ -1,5 +1,4 @@
-//! When the assembled decode graphs may be kept for the next request (`LELEKA_DECODE_GRAPH_REUSE`, off by default;
-//! docs/experiments/decode-graph-reuse.md).
+//! When the assembled decode graphs may be kept for the next request (`LELEKA_DECODE_GRAPH_REUSE`, off by default).
 //!
 //! A captured graph holds the device and mapped-host ADDRESSES of every buffer its kernels touch, never the data, so a
 //! graph set recorded for one request replays correctly in the next only when every address and every shape it was
@@ -203,7 +202,7 @@ impl<A> GraphReuse<A> {
 pub(crate) fn enabled_line(requested: bool) -> Option<&'static str> {
     requested.then_some(concat!(
         "decode graph reuse (LELEKA_DECODE_GRAPH_REUSE) on: the assembled decode graphs are kept across requests ",
-        "while their key is unchanged and the verify bank re-arms (docs/experiments/decode-graph-reuse.md)",
+        "while their key is unchanged and the verify bank re-arms (spec node experiments/decode-graph-reuse.md)",
     ))
 }
 

@@ -18,20 +18,12 @@ pub fn parse_stride(text: &str) -> Option<i64> {
 
 /// Zero-based multiples of `stride`, followed by the final input position once.
 pub fn selected(position: i64, total: i64, stride: i64) -> bool {
-    total > 0
-        && stride > 0
-        && position >= 0
-        && position < total
-        && (position % stride == 0 || position == total - 1)
+    total > 0 && stride > 0 && position >= 0 && position < total && (position % stride == 0 || position == total - 1)
 }
 
 /// How many positions [`selected`] keeps.
 pub fn row_count(total: i64, stride: i64) -> i64 {
-    if total > 0 && stride > 0 {
-        (total - 1) / stride + 1 + i64::from((total - 1) % stride != 0)
-    } else {
-        0
-    }
+    if total > 0 && stride > 0 { (total - 1) / stride + 1 + i64::from((total - 1) % stride != 0) } else { 0 }
 }
 
 #[cfg(test)]
@@ -43,19 +35,7 @@ mod tests {
         assert_eq!(parse_stride("1"), Some(1));
         assert_eq!(parse_stride("128"), Some(128));
         assert_eq!(parse_stride("9223372036854775807"), Some(i64::MAX));
-        for bad in [
-            "",
-            "0",
-            "00",
-            "-1",
-            "+1",
-            " 1",
-            "1 ",
-            "1x",
-            "x",
-            "9223372036854775808",
-            "１",
-        ] {
+        for bad in ["", "0", "00", "-1", "+1", " 1", "1 ", "1x", "x", "9223372036854775808", "１"] {
             assert_eq!(parse_stride(bad), None, "{bad:?}");
         }
     }

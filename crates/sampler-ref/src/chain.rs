@@ -125,11 +125,7 @@ pub struct Pick {
 /// Top_k request -> list length: 1..=63 as given, anything else 64, never more
 /// than the vocabulary (`sampled_k`).
 pub fn sampled_k(top_k: i32, n_vocab: usize) -> usize {
-    let k = if top_k > 0 && (top_k as usize) < MAX_SELECT {
-        top_k as usize
-    } else {
-        MAX_SELECT
-    };
+    let k = if top_k > 0 && (top_k as usize) < MAX_SELECT { top_k as usize } else { MAX_SELECT };
     k.min(n_vocab)
 }
 
@@ -154,9 +150,7 @@ pub fn apply_penalties(mut logit: f32, count: i32, p: &SamplerParams) -> f32 {
 /// The counted window of one history row: its last `min(penalty_last_n,
 /// history_len)` entries (`hrow += history_len - hlen`).
 pub fn penalty_window(history_row: &[i32], penalty_last_n: i32) -> &[i32] {
-    let hlen = usize::try_from(penalty_last_n.max(0))
-        .unwrap_or(0)
-        .min(history_row.len());
+    let hlen = usize::try_from(penalty_last_n.max(0)).unwrap_or(0).min(history_row.len());
     &history_row[history_row.len() - hlen..]
 }
 
@@ -165,11 +159,8 @@ pub fn penalty_window(history_row: &[i32], penalty_last_n: i32) -> &[i32] {
 /// outside `[0, n_vocab)` are ignored.
 pub fn penalised_logits(logits: &[f32], window: &[i32], p: &SamplerParams) -> Vec<f32> {
     let mut s = logits.to_vec();
-    let mut ids: Vec<usize> = window
-        .iter()
-        .filter_map(|&h| usize::try_from(h).ok())
-        .filter(|&h| h < logits.len())
-        .collect();
+    let mut ids: Vec<usize> =
+        window.iter().filter_map(|&h| usize::try_from(h).ok()).filter(|&h| h < logits.len()).collect();
     ids.sort_unstable();
     let mut i = 0;
     while i < ids.len() {
@@ -228,11 +219,7 @@ pub fn select_topk(scores: &[f32], k: usize) -> Selection {
 /// `sampled_tail_warp` / `mirror_pick`, instruction for instruction.
 pub fn pick_from_list(sel: &Selection, p: &SamplerParams, counter: u64) -> Pick {
     let l = &sel.logits;
-    let inv_t: f32 = if p.temperature > 0.0 {
-        1.0f32 / p.temperature
-    } else {
-        0.0
-    };
+    let inv_t: f32 = if p.temperature > 0.0 { 1.0f32 / p.temperature } else { 0.0 };
     let mut n_keep = sel.ids.len();
     let mut mx = l[0];
     for &x in &l[1..] {
@@ -246,24 +233,13 @@ pub fn pick_from_list(sel: &Selection, p: &SamplerParams, counter: u64) -> Pick 
     }
     let u = philox_uniform(p.seed, counter);
     let (pi, prob) = draw_scaled(l, n_keep, inv_t, u);
-    Pick {
-        token: sel.ids[pi],
-        index: pi,
-        n_keep,
-        prob,
-        uniform: u,
-    }
+    Pick { token: sel.ids[pi], index: pi, n_keep, prob, uniform: u }
 }
 
 /// One row through the whole chain. `history_row` is that row's history slice
 /// (`history_len` slots, unused ones `-1`, most recent last); pass `&[]` when
 /// no penalties apply. `row` offsets the Philox counter.
-pub fn sample_row(
-    logits: &[f32],
-    history_row: &[i32],
-    p: &SamplerParams,
-    row: u64,
-) -> Result<i32, SamplerError> {
+pub fn sample_row(logits: &[f32], history_row: &[i32], p: &SamplerParams, row: u64) -> Result<i32, SamplerError> {
     if logits.is_empty() {
         return Err(SamplerError::EmptyVocabulary);
     }

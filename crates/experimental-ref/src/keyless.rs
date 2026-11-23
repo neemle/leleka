@@ -1,4 +1,4 @@
-//! Keyless / V-only QSA (`STRATA_KEYLESS_ROUTING`, charter G7, `docs/keyless-runtime.md`): the routing-matrix
+//! Keyless / V-only QSA (`STRATA_KEYLESS_ROUTING`, charter G7): the routing-matrix
 //! artifact (`SKLROUT1`, `src/core/keyless.cpp`), the in-place query routing kernel (`keyless.cu`) and the
 //! positional key reconstruction the V-only attention performs (`attn_chunk_kernel<4>`).
 //!
@@ -6,7 +6,7 @@
 //! routed by an explicit per-head 256x256 matrix, then position-encoded; scores are taken against RoPE(V) at
 //! each cell's position and the value sum retrieves the raw, unrotated V.
 //!
-//! EXPERIMENTAL with a FAILED model-quality gate (`docs/experiments/2026-10-04-keyless-runtime.md`): off by
+//! EXPERIMENTAL with a FAILED model-quality gate: off by
 //! default, never silently enabled; initial support requires INT8, no Hadamard rotation, one GPU stage and zero
 //! position base.
 

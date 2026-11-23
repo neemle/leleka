@@ -30,7 +30,7 @@ pub enum ExpertSource {
     /// smoke does.
     #[cfg_attr(not(target_os = "windows"), default)]
     Resident,
-    /// Read-only shared mappings of shard 0, nothing copied: the low-RAM (laptop) form, `docs/laptop-profile.md`.
+    /// Read-only shared mappings of shard 0, nothing copied: the low-RAM (laptop) form.
     /// The only form on Windows (the 50 GB resident copy is not offered there).
     #[cfg_attr(target_os = "windows", default)]
     Mapped,
@@ -40,8 +40,7 @@ pub enum ExpertSource {
 /// thread answers a status query. One backend per process, so one cell.
 static PREFIX_SUMMARY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// `--prefix-cache-tail`: checkpoints at the end of a request, where the agent's next turn resumes
-/// (`docs/prefix-cache.md`).
+/// `--prefix-cache-tail`: checkpoints at the end of a request, where the agent's next turn resumes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PrefixTail {
     /// Grid checkpoints only: a hit equals a full read on the chunk grid (the default).
@@ -54,7 +53,7 @@ pub enum PrefixTail {
     Reply,
 }
 
-/// `--prefix-cache-mib` / `--prefix-cache-block`: the cross-session prefix cache (`docs/prefix-cache.md`).
+/// `--prefix-cache-mib` / `--prefix-cache-block`: the cross-session prefix cache.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PrefixCacheOptions {
     /// Checkpoints at the end of a request (`--prefix-cache-tail`).
@@ -95,7 +94,7 @@ pub struct OriginalServeOptions {
     /// `--expert-source resident|mapped`: how the routed-expert bank is admitted before the stack opens.
     pub expert_source: ExpertSource,
     /// `--prefix-cache-mib`: the cross-session prefix cache. `None` leaves the conversation cache above in charge;
-    /// `Some` replaces it (the prompt is then read on a token grid, `docs/prefix-cache.md`).
+    /// `Some` replaces it (the prompt is then read on a token grid).
     pub prefix_cache: Option<PrefixCacheOptions>,
     /// CPU expert workers (1..=64); `None` takes `LELEKA_ORIGINAL_SERVE_CPU_WORKERS` or the stack default.
     pub cpu_workers: Option<i32>,

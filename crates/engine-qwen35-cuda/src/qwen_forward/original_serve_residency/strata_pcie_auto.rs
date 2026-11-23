@@ -9,7 +9,7 @@
 //! A new share must differ from the current one by 0.025 or more to be taken.
 //!
 //! Opt-in `LELEKA_ORIGINAL_SERVE_PCIE_AUTO`. The share decides which misses a CPU computes and which a GPU computes,
-//! and the two round differently (docs/original-serve.md), so this is a placement-class change.
+//! and the two round differently, so this is a placement-class change.
 
 /// Strata's `PcieAuto::kPoolFactor`: how many times the CPU pool's byte rate the balance counts for.
 pub(crate) const POOL_FACTOR: f64 = 1.85;

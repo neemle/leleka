@@ -131,7 +131,7 @@ fn check_ple_reader_family_only(ggufp: &Profile) {
 
 #[test]
 fn only_the_server_profile_turns_the_prompt_routing_seed_off() {
-    // placement-class setting (docs/experiments/decode-tail-5090.md): off for the 5090 profile, the engine default and
+    // placement-class setting: off for the 5090 profile, the engine default and
     // the laptop profile are unchanged
     let server = Profile::builtin("rtx5090-32g").unwrap();
     assert_eq!(
@@ -147,7 +147,7 @@ fn only_the_server_profile_turns_the_prompt_routing_seed_off() {
 
 #[test]
 fn only_the_server_profile_enables_the_mtp_draft_attention_switch() {
-    // bitwise draft-attention kernels of the compute capability 12 card (docs/experiments/draft-round-5090.md); the
+    // bitwise draft-attention kernels of the compute capability 12 card; the
     // laptop (sm_86) has no companion for them
     let server = Profile::builtin("rtx5090-32g").unwrap();
     assert_eq!(
@@ -176,7 +176,7 @@ fn only_the_server_profile_enables_the_mtp_draft_attention_switch() {
 #[test]
 fn only_the_5090_profiles_enable_the_sm120_main_attention_and_swiglu_kernels() {
     // lever 1 of the speed program: the main attention and the gate/up SwiGLU kernels of the same card, bitwise
-    // identical on the teacher-forced gate (docs/experiments/codex-compare-speed-gap.md), decode +1.85 % paired
+    // identical on the teacher-forced gate, decode +1.85 % paired
     let laptop = Profile::builtin("rtx3080-16g").unwrap();
     for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {
         let profile = Profile::builtin(name).unwrap();
@@ -200,14 +200,14 @@ fn only_the_5090_profiles_default_to_global_rank_fill_and_pcie_share_065() {
         assert_eq!(env.get("LELEKA_ORIGINAL_SERVE_PCIE_FRAC").map(String::as_str), Some("0.65"), "{name}");
     }
     // the laptop pins the global rank fill, which is also the engine's own default (`ExpertTierConfig::off`), and takes
-    // no PCIe share: a pageable mapped bank pays more for the copies than the CPU pool does (docs/windows.md)
+    // no PCIe share: a pageable mapped bank pays more for the copies than the CPU pool does
     assert!(!laptop.engine_env.contains_key("LELEKA_ORIGINAL_SERVE_PCIE_FRAC"));
     assert_eq!(laptop.engine_env.get("LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER").map(String::as_str), Some("no"));
 }
 
 #[test]
 fn the_laptop_profile_carries_exactly_the_audited_engine_env() {
-    // docs/laptop-profile.md "Update 2026-11-13": one pin, nothing else of the 5090 set. A new key here needs its own
+    // "Update 2026-11-13": one pin, nothing else of the 5090 set. A new key here needs its own
     // laptop measurement in that section.
     let laptop = Profile::builtin("rtx3080-16g").unwrap();
     let keys: Vec<&str> = laptop.engine_env.keys().map(String::as_str).collect();
@@ -216,7 +216,7 @@ fn the_laptop_profile_carries_exactly_the_audited_engine_env() {
 
 #[test]
 fn only_the_5090_profiles_default_to_tier_swap_bursts_every_2_rounds_of_48_swaps() {
-    // placement-class default of the owner (2026-11-13, docs/experiments/host-round.md section 5): the engine's own
+    // placement-class default of the owner (2026-11-13): the engine's own
     // defaults are 4 rounds and 96 swaps (`tail_skip_rank.rs` `off()`), the same swap throughput per round; the laptop
     // profile keeps them
     let laptop = Profile::builtin("rtx3080-16g").unwrap();
@@ -230,7 +230,7 @@ fn only_the_5090_profiles_default_to_tier_swap_bursts_every_2_rounds_of_48_swaps
 
 #[test]
 fn only_the_5090_profiles_turn_the_lossy_route_tail_skip_on() {
-    // LOSSY, on by the owner's decision of 2026-11-13 (docs/deploy.md, step-ledger H9): rank 7, off once the VRAM tier
+    // LOSSY, on by the owner's decision of 2026-11-13: rank 7, off once the VRAM tier
     // holds 100 % of the experts; the laptop profile keeps the engine default (off)
     let laptop = Profile::builtin("rtx3080-16g").unwrap();
     for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx5090-32g-gguf-ple"] {

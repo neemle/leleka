@@ -9,10 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 async fn runtime_rpc_unconfirmed_terminal_after_client_loss_keeps_slot_owned() {
     let (mut client, server, stop, task, _, _, _) = fixture().await;
     let (epoch, handle) = load_fixture(&mut client).await;
-    let mut stream = client
-        .generate(request(&epoch, &handle, "slow-missing"))
-        .await
-        .unwrap();
+    let mut stream = client.generate(request(&epoch, &handle, "slow-missing")).await.unwrap();
     assert!(stream.message().await.unwrap().is_some());
     drop(stream);
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
@@ -45,43 +42,24 @@ fn seed_completed_and_accepted(server: &RuntimeServer, first: &str, second: &str
     // The first worker already published its completion and disarmed
     // nothing yet; a second operation then took the lifecycle gate.
     let mut state = server.inner.state.lock().unwrap();
-    state.operations.insert(
-        first.to_owned(),
-        operation_entry(first, proto::operation_result::State::Completed),
-    );
-    state.operations.insert(
-        second.to_owned(),
-        operation_entry(second, proto::operation_result::State::Accepted),
-    );
+    state.operations.insert(first.to_owned(), operation_entry(first, proto::operation_result::State::Completed));
+    state.operations.insert(second.to_owned(), operation_entry(second, proto::operation_result::State::Accepted));
     state.lifecycle_busy = true;
     state.loaded = Some(loaded());
 }
 
 /// Drops a guard for `operation_id`, armed or not.
 fn drop_guard(server: &RuntimeServer, operation_id: &str, armed: bool) {
-    drop(LifecycleGuard {
-        inner: server.inner.clone(),
-        operation_id: operation_id.to_owned(),
-        armed,
-    });
+    drop(LifecycleGuard { inner: server.inner.clone(), operation_id: operation_id.to_owned(), armed });
 }
 
 /// The second operation ended as indeterminate; the finished first one is untouched.
 fn assert_second_ended_first_kept(server: &RuntimeServer, first: &str, second: &str) {
     let state = server.inner.state.lock().unwrap();
     assert!(!state.lifecycle_busy && state.loaded.is_none());
-    assert_eq!(
-        state.operations[second].result.state,
-        proto::operation_result::State::Indeterminate as i32
-    );
-    assert_eq!(
-        state.operations[second].result.reason,
-        "lifecycle_worker_failed"
-    );
-    assert_eq!(
-        state.operations[first].result.state,
-        proto::operation_result::State::Completed as i32
-    );
+    assert_eq!(state.operations[second].result.state, proto::operation_result::State::Indeterminate as i32);
+    assert_eq!(state.operations[second].result.reason, "lifecycle_worker_failed");
+    assert_eq!(state.operations[first].result.state, proto::operation_result::State::Completed as i32);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -94,10 +72,7 @@ async fn lifecycle_guard_ends_only_its_own_unresolved_operation() {
     {
         let state = server.inner.state.lock().unwrap();
         assert!(state.lifecycle_busy && state.loaded.is_some());
-        assert_eq!(
-            state.operations[&second].result.state,
-            proto::operation_result::State::Accepted as i32
-        );
+        assert_eq!(state.operations[&second].result.state, proto::operation_result::State::Accepted as i32);
     }
     // A disarmed guard is inert even for its own unresolved operation.
     drop_guard(&server, &second, false);
@@ -114,13 +89,7 @@ async fn lifecycle_guard_ends_only_its_own_unresolved_operation() {
 /// Waits until the client sees no active request, for at most about 200 ms.
 async fn wait_until_idle(client: &mut RuntimeClient) {
     for _ in 0..100 {
-        if client
-            .snapshot()
-            .await
-            .unwrap()
-            .active_request_id
-            .is_empty()
-        {
+        if client.snapshot().await.unwrap().active_request_id.is_empty() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(2)).await;
@@ -132,13 +101,7 @@ async fn assert_synthesized_terminal(missing: &mut RuntimeGeneration) {
     let terminal = missing.message().await.unwrap().unwrap();
     assert!(matches!(
         terminal.payload,
-        Some(proto::generation_frame::Payload::Terminal(
-            proto::Terminal {
-                state: 2,
-                retryable: false,
-                ..
-            }
-        ))
+        Some(proto::generation_frame::Payload::Terminal(proto::Terminal { state: 2, retryable: false, .. }))
     ));
     assert!(missing.message().await.unwrap().is_none());
 }
@@ -154,30 +117,13 @@ async fn assert_disconnect_cancels(
     drop(stream);
     wait_until_idle(client).await;
     assert!(cancelled.load(Ordering::SeqCst));
-    assert!(
-        client
-            .snapshot()
-            .await
-            .unwrap()
-            .active_request_id
-            .is_empty()
-    );
-    assert_eq!(
-        client.generate(command).await.err().unwrap().code(),
-        tonic::Code::AlreadyExists
-    );
+    assert!(client.snapshot().await.unwrap().active_request_id.is_empty());
+    assert_eq!(client.generate(command).await.err().unwrap().code(), tonic::Code::AlreadyExists);
 }
 
 /// A stream that ends without a backend terminal gets a synthesized one and closes admission.
-async fn assert_missing_terminal_closes_admission(
-    client: &mut RuntimeClient,
-    epoch: &str,
-    handle: &str,
-) {
-    let mut missing = client
-        .generate(request(epoch, handle, "missing"))
-        .await
-        .unwrap();
+async fn assert_missing_terminal_closes_admission(client: &mut RuntimeClient, epoch: &str, handle: &str) {
+    let mut missing = client.generate(request(epoch, handle, "missing")).await.unwrap();
     missing.message().await.unwrap();
     assert_synthesized_terminal(&mut missing).await;
     let closed = client.snapshot().await.unwrap();
@@ -210,16 +156,8 @@ fn fill_request_ledger(server: &RuntimeServer, accepted_id: &str) {
 }
 
 /// A new identity meets the busy slot, not a full ledger, and is proven unaccepted.
-async fn assert_fresh_request_meets_busy_slot(
-    client: &mut RuntimeClient,
-    epoch: &str,
-    handle: &str,
-) {
-    let fresh = client
-        .generate(request(epoch, handle, "A"))
-        .await
-        .err()
-        .unwrap();
+async fn assert_fresh_request_meets_busy_slot(client: &mut RuntimeClient, epoch: &str, handle: &str) {
+    let fresh = client.generate(request(epoch, handle, "A")).await.err().unwrap();
     assert_eq!(fresh.code(), tonic::Code::ResourceExhausted);
     assert_eq!(fresh.metadata().get("x-leleka-accepted").unwrap(), "false");
 }

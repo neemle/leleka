@@ -60,13 +60,7 @@ fn load_interrupted(args: &BTreeMap<String, String>, state: &Path) -> Result<Int
         return Err("reconciliation requires a known interrupted phase".into());
     }
     let catalog = recorded_catalog(Path::new(&args["--catalog"]), &prior)?;
-    Ok(Interrupted {
-        path,
-        bytes,
-        sha,
-        prior,
-        catalog,
-    })
+    Ok(Interrupted { path, bytes, sha, prior, catalog })
 }
 
 /// The catalog file, which must be the one the interrupted transaction recorded.
@@ -76,8 +70,7 @@ fn recorded_catalog(path: &Path, prior: &Value) -> Result<Catalog, String> {
     if prior["catalog_sha256"] != hex::encode(Sha256::digest(&catalog_bytes)) {
         return Err("catalog differs from interrupted transaction".into());
     }
-    let catalog: Catalog =
-        serde_json::from_slice(&catalog_bytes).map_err(|_| "invalid native catalog")?;
+    let catalog: Catalog = serde_json::from_slice(&catalog_bytes).map_err(|_| "invalid native catalog")?;
     if catalog.schema_version != 1 || catalog.profiles.is_empty() || catalog.profiles.len() > 16 {
         return Err("invalid catalog schema/count".into());
     }
@@ -108,10 +101,7 @@ impl Interrupted {
             .and_then(|id| self.catalog.profiles.get(id))
             .ok_or("journal target absent from catalog")?;
         let digests = validate_auto(&self.catalog, target)?;
-        for (id_field, sha_field) in [
-            ("from", "previous_config_sha256"),
-            ("to", "target_config_sha256"),
-        ] {
+        for (id_field, sha_field) in [("from", "previous_config_sha256"), ("to", "target_config_sha256")] {
             self.check_recorded(id_field, sha_field, &digests)?;
         }
         Ok((target, digests))
@@ -125,14 +115,8 @@ impl Interrupted {
     ) -> Result<(), String> {
         let prior = &self.prior;
         if let Some(id) = prior[id_field].as_str() {
-            if !digests
-                .get(id)
-                .is_some_and(|digest| prior[sha_field].as_str() == Some(digest.as_str()))
-            {
-                return Err(
-                    "recorded configuration differs; reconcile configuration explicitly first"
-                        .into(),
-                );
+            if !digests.get(id).is_some_and(|digest| prior[sha_field].as_str() == Some(digest.as_str())) {
+                return Err("recorded configuration differs; reconcile configuration explicitly first".into());
             }
         } else if !prior[id_field].is_null() {
             return Err("invalid recorded profile identity".into());
@@ -167,10 +151,7 @@ impl Interrupted {
 
 /// Wait for the readiness of the service that is running, if any.
 #[cfg(unix)]
-async fn current_readiness(
-    catalog: &Catalog,
-    current: &Option<(String, u32)>,
-) -> Result<Option<Value>, String> {
+async fn current_readiness(catalog: &Catalog, current: &Option<(String, u32)>) -> Result<Option<Value>, String> {
     let Some((id, pid)) = current else {
         return Ok(None);
     };

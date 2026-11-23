@@ -1,7 +1,7 @@
 //! `leleka reconfigure` for the settings the running engine cannot reopen by itself, and `--persist` for all of them.
 //!
 //! The engine reopens its serve stack with a new context, prefill chunk, caches, workers or draft floor without
-//! reloading anything (`POST /v1/reconfigure`, `docs/deploy.md` 4d). What is fixed when the CUDA context is created
+//! reloading anything (`POST /v1/reconfigure`, 4d). What is fixed when the CUDA context is created
 //! (the VRAM budget `--gpu-budget-gib` and the resource preset `--preset`, which sets the budget, the host-RAM floors
 //! and the CPU workers) needs a new engine process. The supervisor (`supervisor.rs`) restarts only that process: the
 //! sealed archive memfd it holds is handed to the new engine as it is to a crash-restarted one, and the gateway and the

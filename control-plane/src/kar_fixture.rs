@@ -21,10 +21,8 @@ const BOUNDARIES: [f32; 3] = [-0.5, 0.0, 0.5];
 const BOOK1: [u16; 2] = [0xb800, 0x3800];
 const BOOK2: [u16; 4] = [0xba00, 0xb400, 0x3400, 0x3a00];
 const BOOKS: [&[u16]; 2] = [&BOOK1, &BOOK2];
-const PLE_PART_NAMES: [&str; 2] = [
-    "per_layer_token_embd.weight#strata-part-001-of-002",
-    "per_layer_token_embd.weight#strata-part-002-of-002",
-];
+const PLE_PART_NAMES: [&str; 2] =
+    ["per_layer_token_embd.weight#strata-part-001-of-002", "per_layer_token_embd.weight#strata-part-002-of-002"];
 
 fn raw_bytes(weights: &[f32]) -> Vec<u8> {
     let mut raw = Vec::with_capacity(weights.len() * 4);
@@ -50,12 +48,7 @@ fn nested<'a>(scales: &'a [u16], planes: &'a [&'a [u32]]) -> kar_writer::TensorD
     }
 }
 
-fn identity<'a>(
-    name: &'a str,
-    builder: &'a str,
-    weights: &[f32],
-    raw: &[u8],
-) -> kar_writer::SourceIdentity<'a> {
+fn identity<'a>(name: &'a str, builder: &'a str, weights: &[f32], raw: &[u8]) -> kar_writer::SourceIdentity<'a> {
     kar_writer::SourceIdentity {
         name,
         architecture: "synthetic",
@@ -100,25 +93,16 @@ fn ple_part<'a>(
 }
 
 fn ple_source<'a>(weights: &[f32], raw: &[u8]) -> kar_writer::SourceIdentity<'a> {
-    identity(
-        "leleka-api-ple-smoke-f32",
-        "leleka-api/ple-smoke-topdown-g32-l2-v1",
-        weights,
-        raw,
-    )
+    identity("leleka-api-ple-smoke-f32", "leleka-api/ple-smoke-topdown-g32-l2-v1", weights, raw)
 }
 
 fn ple_summary(destination: &Path) -> Result<PleFixtureSummary, String> {
     let mut row_fnv1a64 = [0; 4];
     for (row, checksum) in row_fnv1a64.iter_mut().enumerate() {
-        let values =
-            kar::decode_tensor_row(destination, PLE_PART_NAMES[row / 2], 2, (row % 2) as u32)?;
+        let values = kar::decode_tensor_row(destination, PLE_PART_NAMES[row / 2], 2, (row % 2) as u32)?;
         *checksum = kar::f32_fnv1a64(&values);
     }
-    Ok(PleFixtureSummary {
-        archive_digest: file_digest(destination)?,
-        row_fnv1a64,
-    })
+    Ok(PleFixtureSummary { archive_digest: file_digest(destination)?, row_fnv1a64 })
 }
 
 /// Four PLE-shaped rows in two KAR parts, for the optional Strata PLE reader.
@@ -131,20 +115,8 @@ pub fn write_ple(destination: &Path) -> Result<PleFixtureSummary, String> {
     let first_planes = plane_slices(&first.planes);
     let second_planes = plane_slices(&second.planes);
     let tensors = [
-        ple_part(
-            PLE_PART_NAMES[0],
-            0,
-            &raw[..1280],
-            &first.scales,
-            &first_planes,
-        ),
-        ple_part(
-            PLE_PART_NAMES[1],
-            1280,
-            &raw[1280..],
-            &second.scales,
-            &second_planes,
-        ),
+        ple_part(PLE_PART_NAMES[0], 0, &raw[..1280], &first.scales, &first_planes),
+        ple_part(PLE_PART_NAMES[1], 1280, &raw[1280..], &second.scales, &second_planes),
     ];
     kar_writer::write_archive(destination, &source, &tensors)?;
     ple_summary(destination)
@@ -155,12 +127,7 @@ pub fn write(destination: &Path) -> Result<FixtureSummary, String> {
     let encoded = kar_codec::encode_with_boundaries(&weights, 32, &BOUNDARIES, 2)?;
     let planes = plane_slices(&encoded.planes);
     let raw = raw_bytes(&weights);
-    let source = identity(
-        "leleka-api-smoke-f32",
-        "leleka-api/smoke-topdown-g32-l2-v1",
-        &weights,
-        &raw,
-    );
+    let source = identity("leleka-api-smoke-f32", "leleka-api/smoke-topdown-g32-l2-v1", &weights, &raw);
     let tensor = [kar_writer::Tensor {
         name: "smoke.expert",
         dims: &[32],
@@ -188,20 +155,14 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "strata-kar-fixture-{}-{}.kar",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         let created = write(&path).unwrap();
         assert_eq!(created.archive.tensor_count, 1);
         let decoded = kar::decode_preview_tensor(&path, "smoke.expert", 2).unwrap();
         assert_eq!(&decoded[..4], &[-0.75, -0.25, 0.25, 0.75]);
         assert_eq!(created.decoded_fnv1a64, kar::f32_fnv1a64(&decoded));
-        assert_eq!(
-            kar::decode_tensor_row(&path, "smoke.expert", 2, 0).unwrap(),
-            decoded
-        );
+        assert_eq!(kar::decode_tensor_row(&path, "smoke.expert", 2, 0).unwrap(), decoded);
         assert!(kar::decode_tensor_row(&path, "smoke.expert", 2, 1).is_err());
         assert!(write(&path).is_err());
         std::fs::remove_file(path).unwrap();
@@ -209,8 +170,7 @@ mod tests {
 
     #[test]
     fn ple_fixture_has_two_ordered_parts_and_four_rows() {
-        let path =
-            std::env::temp_dir().join(format!("strata-ple-fixture-{}.kar", std::process::id()));
+        let path = std::env::temp_dir().join(format!("strata-ple-fixture-{}.kar", std::process::id()));
         let created = write_ple(&path).unwrap();
         assert_eq!(kar::verify(&path).unwrap().tensor_count, 2);
         assert_ne!(created.row_fnv1a64[0], created.row_fnv1a64[1]);

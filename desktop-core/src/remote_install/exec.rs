@@ -38,10 +38,8 @@ const REJECTIONS: &[&str] = &[
     "profile_size",
     "release_missing",
 ];
-const INTERRUPTED: &str = concat!(
-    "SSH installation interrupted; ",
-    "activation outcome unknown, retry with the same pins"
-);
+const INTERRUPTED: &str =
+    concat!("SSH installation interrupted; ", "activation outcome unknown, retry with the same pins");
 const FAILED: &str = concat!(
     "remote installation failed; inspect target permissions, capacity, platform and worker profile; ",
     "activation may require reconciliation"
@@ -62,21 +60,9 @@ pub(super) struct Pins<'a> {
 
 /// The `sh -c` line the remote end runs.
 pub(super) fn remote_command(target: &Target, pins: &Pins, prepared: Option<&Prepared>) -> String {
-    let Pins {
-        os,
-        arch,
-        binary_hash,
-        profile_hash,
-        release,
-    } = pins;
-    let action = if prepared.is_some() {
-        "install"
-    } else {
-        "activate"
-    };
-    let (size, profile_size) = prepared
-        .map(|p| (p.size, p.profile.len()))
-        .unwrap_or_default();
+    let Pins { os, arch, binary_hash, profile_hash, release } = pins;
+    let action = if prepared.is_some() { "install" } else { "activate" };
+    let (size, profile_size) = prepared.map(|p| (p.size, p.profile.len())).unwrap_or_default();
     format!(
         "sh -c {} strata-install {action} {} {os} {arch} {binary_hash} {profile_hash} {release} {size} {profile_size}",
         quote(SCRIPT),
@@ -116,10 +102,7 @@ async fn receive(stdout: ChildStdout) -> std::io::Result<Vec<u8>> {
 }
 
 /// Runs `ssh`, streams the artifacts and returns the installer's reply with its exit status.
-pub(super) async fn run(
-    args: Vec<String>,
-    prepared: Option<Prepared>,
-) -> Result<(Vec<u8>, ExitStatus), String> {
+pub(super) async fn run(args: Vec<String>, prepared: Option<Prepared>) -> Result<(Vec<u8>, ExitStatus), String> {
     let mut child = Command::new("ssh")
         .args(args)
         .stdin(Stdio::piped())
@@ -135,9 +118,7 @@ pub(super) async fn run(
     })
     .await;
     match result {
-        Ok((uploaded, Ok(bytes), Ok(status))) if uploaded.is_ok() || !status.success() => {
-            Ok((bytes, status))
-        }
+        Ok((uploaded, Ok(bytes), Ok(status))) if uploaded.is_ok() || !status.success() => Ok((bytes, status)),
         _ => {
             let _ = child.kill().await;
             let _ = child.wait().await;

@@ -1,10 +1,10 @@
 //! Fake servers and hub builders of the MCP hub tests.
 
+use leleka_control_plane::mcp::{Hub, Settings};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use leleka_control_plane::mcp::{Hub, Settings};
 
 pub(super) fn fake_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/strata/serve/mcp_fake_server.py")
@@ -31,22 +31,11 @@ pub(super) fn stdio(args: &[&str], log: Option<&PathBuf>) -> Map<String, Value> 
 }
 
 pub(super) fn hub(servers: Vec<(&str, Map<String, Value>)>, settings: Settings) -> Hub {
-    Hub::new(
-        servers
-            .into_iter()
-            .map(|(n, c)| (n.to_owned(), c))
-            .collect::<BTreeMap<_, _>>(),
-        settings,
-    )
+    Hub::new(servers.into_iter().map(|(n, c)| (n.to_owned(), c)).collect::<BTreeMap<_, _>>(), settings)
 }
 
 pub(super) fn names(status: &Value, server: &str) -> Vec<String> {
-    status["servers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["name"] == server)
-        .unwrap()["tools"]
+    status["servers"].as_array().unwrap().iter().find(|s| s["name"] == server).unwrap()["tools"]
         .as_array()
         .unwrap()
         .iter()

@@ -33,9 +33,7 @@ fn header_block(bytes: usize, bits: u16, zero_fields: bool) -> Vec<u8> {
 fn iq2s_iq3xxs_streams_preserve_nonfinite_signed_zero_and_zero_packed_fields() {
     for kind in [22, 18] {
         let bytes = crate::gguf::block_geometry(kind).unwrap().1 as usize;
-        for bits in [
-            0x0000u16, 0x8000, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00,
-        ] {
+        for bits in [0x0000u16, 0x8000, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00] {
             for zero_fields in [false, true] {
                 check_block_matches_oracle(kind, &header_block(bytes, bits, zero_fields));
             }

@@ -100,9 +100,9 @@ enum RegionRule {
 #[cfg(test)]
 mod tests;
 
+mod archive_entry_points;
 mod archive_file;
 mod archive_plan;
-mod archive_entry_points;
 #[allow(unused_imports)]
 pub use archive_entry_points::*;
 mod archive_write_steps;

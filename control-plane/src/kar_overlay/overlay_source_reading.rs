@@ -9,15 +9,12 @@ pub(super) fn sidecar_of(archive: &Path, missing_name: &'static str) -> Result<P
 }
 
 pub(super) fn read_json<T: serde::de::DeserializeOwned>(path: PathBuf) -> Result<T, String> {
-    serde_json::from_reader(File::open(path).map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())
+    serde_json::from_reader(File::open(path).map_err(|error| error.to_string())?).map_err(|error| error.to_string())
 }
 
 /// The element count of a shape, or `None` on overflow.
 pub(super) fn shape_elements(dimensions: &[u64]) -> Option<u64> {
-    dimensions
-        .iter()
-        .try_fold(1u64, |n, dim| n.checked_mul(*dim))
+    dimensions.iter().try_fold(1u64, |n, dim| n.checked_mul(*dim))
 }
 
 /// The F32 byte size of a shape, or `None` on overflow.
@@ -38,11 +35,7 @@ pub(super) fn add_locations(
     index: gguf::TensorIndex,
 ) -> Result<(), String> {
     for tensor in index.tensors {
-        let absolute = index
-            .summary
-            .data_start
-            .checked_add(tensor.offset)
-            .ok_or("GGUF tensor offset overflow")?;
+        let absolute = index.summary.data_start.checked_add(tensor.offset).ok_or("GGUF tensor offset overflow")?;
         let location = Location {
             path: path.to_path_buf(),
             absolute,
@@ -59,8 +52,5 @@ pub(super) fn add_locations(
 
 /// The directory entries of a KAR archive by tensor name.
 pub(super) fn index_by_name(sources: &[kar::TensorSource]) -> HashMap<&str, &kar::TensorSource> {
-    sources
-        .iter()
-        .map(|record| (record.name.as_str(), record))
-        .collect()
+    sources.iter().map(|record| (record.name.as_str(), record)).collect()
 }

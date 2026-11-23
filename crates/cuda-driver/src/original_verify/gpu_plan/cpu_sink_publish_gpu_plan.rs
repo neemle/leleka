@@ -67,8 +67,8 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
 ///
 /// The batch call is off by default on native Windows and under WSL2: on the RTX 3080 laptop `cuMemcpyBatchAsync_v2`
 /// from page-locked host memory raises CUDA error 700 for any piece, source access order or registration flag, which
-/// killed the first decode window of every request with a PCIe share (docs/windows.md, "PCIe tier on the laptop";
-/// `pcie_copy_gpu_raw_batch_page_locked` repeats the check). The stream write of flag B is also opt-in under WSL2
+/// killed the first decode window of every request with a PCIe share
+/// (`pcie_copy_gpu_raw_batch_page_locked` repeats the check). The stream write of flag B is also opt-in under WSL2
 /// only. `=on` / `=write` force either call.
 pub(crate) fn dma_options() -> (bool, bool, bool) {
     static OPTIONS: std::sync::OnceLock<(bool, bool, bool)> = std::sync::OnceLock::new();

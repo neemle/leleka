@@ -82,15 +82,13 @@ struct Geometry {
 }
 
 fn checked_geometry(source_kind: u32, source_bytes: u64) -> Result<Geometry, String> {
-    let (block_elements, block_bytes) = gguf::block_geometry(source_kind)
-        .ok_or_else(|| format!("unsupported GGUF source kind {source_kind}"))?;
+    let (block_elements, block_bytes) =
+        gguf::block_geometry(source_kind).ok_or_else(|| format!("unsupported GGUF source kind {source_kind}"))?;
     let rust = RUST_GEOMETRY.iter().find(|entry| entry.0 == source_kind);
     if let Some(&(_, elements, bytes, format)) = rust
         && (block_elements != elements as u64 || block_bytes != bytes as u64)
     {
-        return Err(format!(
-            "{format} decoder geometry differs from GGUF source kind {source_kind}"
-        ));
+        return Err(format!("{format} decoder geometry differs from GGUF source kind {source_kind}"));
     }
     let block_bytes = usize::try_from(block_bytes).map_err(|_| "GGUF block is too large")?;
     if block_bytes > SOURCE_CHUNK_BYTES {
@@ -99,10 +97,7 @@ fn checked_geometry(source_kind: u32, source_bytes: u64) -> Result<Geometry, Str
     if source_bytes == 0 || !source_bytes.is_multiple_of(block_bytes as u64) {
         return Err("GGUF source tensor is empty or not block-aligned".into());
     }
-    Ok(Geometry {
-        elements: block_elements,
-        bytes: block_bytes,
-    })
+    Ok(Geometry { elements: block_elements, bytes: block_bytes })
 }
 
 /// Reusable buffers of the chunk loop.
@@ -112,12 +107,7 @@ struct Scratch {
 }
 
 /// Fills `scratch.derived` with the F32 bytes of a non-F32 source chunk.
-fn derive_chunk(
-    source_kind: u32,
-    geometry: &Geometry,
-    source: &[u8],
-    scratch: &mut Scratch,
-) -> Result<(), String> {
+fn derive_chunk(source_kind: u32, geometry: &Geometry, source: &[u8], scratch: &mut Scratch) -> Result<(), String> {
     match source_kind {
         1 | 30 => {
             for pair in source.as_chunks::<2>().0 {
@@ -167,10 +157,7 @@ impl Decoder {
         Ok(Self {
             source_kind,
             geometry: checked_geometry(source_kind, source_bytes)?,
-            scratch: Scratch {
-                derived: Vec::with_capacity(512 * 1024),
-                decoded: Vec::new(),
-            },
+            scratch: Scratch { derived: Vec::with_capacity(512 * 1024), decoded: Vec::new() },
         })
     }
 
@@ -190,14 +177,8 @@ impl Decoder {
     }
 }
 
-fn read_chunk<R: Read>(
-    reader: &mut R,
-    raw: &mut AlignedSource,
-    count: usize,
-) -> Result<(), String> {
-    reader
-        .read_exact(&mut raw.0[..count])
-        .map_err(|error| error.to_string())
+fn read_chunk<R: Read>(reader: &mut R, raw: &mut AlignedSource, count: usize) -> Result<(), String> {
+    reader.read_exact(&mut raw.0[..count]).map_err(|error| error.to_string())
 }
 
 pub fn visit<R, F>(
@@ -212,9 +193,7 @@ where
     F: FnMut(&[u8], &[u8]) -> Result<(), String>,
 {
     let mut decoder = Decoder::new(source_kind, source_bytes)?;
-    reader
-        .seek(SeekFrom::Start(absolute_offset))
-        .map_err(|error| error.to_string())?;
+    reader.seek(SeekFrom::Start(absolute_offset)).map_err(|error| error.to_string())?;
     let mut raw = Box::new(AlignedSource([0u8; SOURCE_CHUNK_BYTES]));
     let chunk_bytes = SOURCE_CHUNK_BYTES / decoder.geometry.bytes * decoder.geometry.bytes;
     let mut remaining = source_bytes;
@@ -223,9 +202,7 @@ where
         let count = remaining.min(chunk_bytes as u64) as usize;
         read_chunk(reader, &mut raw, count)?;
         let output_count = decoder.emit(&raw.0[..count], &mut callback)?;
-        derived_bytes = derived_bytes
-            .checked_add(output_count as u64)
-            .ok_or("GGUF derived F32 byte count overflow")?;
+        derived_bytes = derived_bytes.checked_add(output_count as u64).ok_or("GGUF derived F32 byte count overflow")?;
         remaining -= count as u64;
     }
     Ok(derived_bytes)

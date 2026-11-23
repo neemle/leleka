@@ -17,7 +17,7 @@
 //! * `OriginalServePort::draft_committed(.., coupled)`: `coupled` is `sampled.coupled_active()`.
 //!
 //! `backend.rs` then replaces its `sampling is unavailable with MTP` refusal by building a `SampledServe` from the
-//! same `request_sampler` result and giving it to the port (see `docs/port-remaining.md`, item 3).
+//! same `request_sampler` result and giving it to the port.
 use super::contract::{Error, Result};
 use leleka_cuda_driver::SamplerParams as DriverParams;
 use leleka_sampler_ref::chain::SamplerParams;

@@ -12,14 +12,13 @@
 //!   calibration prompts with `--dump-routing` and ranking the routed experts (`make_profile.py`, Python, offline). The
 //!   upstream calibration set is not published; the file is a binary that upstream ships in its repository.
 //! * A locally generated table is a different table. Placement of experts between the GPU and the CPU changes the
-//!   rounding of the routed experts, so greedy output moves with it: the measured control (`docs/original-serve.md`,
-//!   "placeholder-profile placement against upstream placement") is 0/6 identical outputs, 43 argmax flips in 1,660
-//!   rows (2.59 %), VRAM share 48 % against 90 %. Any other table needs its own quality gate; none exists, so the
-//!   product pins the upstream bytes.
+//!   rounding of the routed experts, so greedy output moves with it: the measured control is 0/6 identical outputs,
+//!   43 argmax flips in 1,660 rows (2.59 %), VRAM share 48 % against 90 %. Any other table needs its own quality
+//!   gate; none exists, so the product pins the upstream bytes.
 //! * Upstream publishes it at `data/expert-profile.bin` in https://github.com/Niko1221/Strata (MIT,
-//!   `engine/strata/LICENSE`), byte-identical at the pin `41cf05a0` and at the older pin `d9ab8435` (`docs/upstream.md`
-//!   lists it as left out of the import because `*.bin` is git-ignored). Commit-pinned raw URLs are immutable content;
-//!   the SHA-256 is what is trusted, not the URL.
+//!   `engine/strata/LICENSE`), byte-identical at the pin `41cf05a0` and at the older pin `d9ab8435`
+//!   (`engine/upstream.md` lists it as left out of the import because `*.bin` is git-ignored). Commit-pinned raw
+//!   URLs are immutable content; the SHA-256 is what is trusted, not the URL.
 //!
 //! * The 192 KiB file is small, so the exact upstream bytes are committed (`crates/deploy/data/expert-profile.bin`, the
 //!   one `*.bin` exception in `.gitignore`; MIT notice in `crates/deploy/data/expert-profile.NOTICE`) and embedded in
@@ -48,7 +47,7 @@ pub static EMBEDDED: &[u8] = include_bytes!("../data/expert-profile.bin");
 
 /// Nothing larger is hashed or accepted (the pinned file is 192 KiB).
 pub const MAX_BYTES: u64 = 1 << 20;
-/// The Strata commit the sources below are pinned to (`docs/upstream.md`).
+/// The Strata commit the sources below are pinned to (`engine/upstream.md`).
 pub const UPSTREAM_COMMIT: &str = "41cf05a06a25dd29103b7b27a2279a3f60c21876";
 /// Download sources, tried in order. All serve the same bytes; each result is checked against [`PINNED_SHA256`].
 pub const SOURCES: [&str; 3] = [

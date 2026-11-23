@@ -130,34 +130,12 @@ mod tests {
     }
 
     fn assert_three_level_oracle() {
-        let varied = [
-            -1.0, -0.93, -0.8, -0.65, -0.49, -0.3, -0.15, -0.05, 0.05, 0.14, 0.29, 0.43, 0.6, 0.77,
-            0.91, 1.0,
-        ];
+        let varied =
+            [-1.0, -0.93, -0.8, -0.65, -0.49, -0.3, -0.15, -0.05, 0.05, 0.14, 0.29, 0.43, 0.6, 0.77, 0.91, 1.0];
         let calibration = fit_topdown(&varied, 3).unwrap();
-        let bits = calibration
-            .boundaries
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            bits,
-            [
-                0xbf5d_70a4,
-                0xbf11_eb85,
-                0xbe66_6667,
-                0,
-                0x3e5c_28f6,
-                0x3f03_d70a,
-                0x3f57_0a3e
-            ]
-        );
-        assert_eq!(
-            calibration.books[2],
-            [
-                0xbbb8, 0xb9cd, 0xb652, 0xae66, 0x2e14, 0x35c3, 0x397b, 0x3ba4
-            ]
-        );
+        let bits = calibration.boundaries.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits, [0xbf5d_70a4, 0xbf11_eb85, 0xbe66_6667, 0, 0x3e5c_28f6, 0x3f03_d70a, 0x3f57_0a3e]);
+        assert_eq!(calibration.books[2], [0xbbb8, 0xb9cd, 0xb652, 0xae66, 0x2e14, 0x35c3, 0x397b, 0x3ba4]);
     }
 
     #[test]

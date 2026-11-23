@@ -27,11 +27,8 @@ impl Backend for ScriptedEngine {
     /// Accepts any document that looks like a JSON object unless it names a member `"bad"` (refused as an invalid
     /// request) and echoes it.
     fn reconfigure(&mut self, settings_json: &str) -> Result<String, BackendError> {
-        let invalid = |message: &str| BackendError {
-            code: ErrorCode::InvalidRequest,
-            message: message.into(),
-            retryable: false,
-        };
+        let invalid =
+            |message: &str| BackendError { code: ErrorCode::InvalidRequest, message: message.into(), retryable: false };
         let trimmed = settings_json.trim();
         if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
             return Err(invalid("not an object"));
@@ -39,11 +36,7 @@ impl Backend for ScriptedEngine {
         if trimmed.contains("\"bad\"") {
             return Err(invalid("bad setting"));
         }
-        self.shared
-            .settings
-            .lock()
-            .unwrap()
-            .push(trimmed.to_owned());
+        self.shared.settings.lock().unwrap().push(trimmed.to_owned());
         Ok(trimmed.to_owned())
     }
 
@@ -65,16 +58,8 @@ impl Backend for ScriptedEngine {
         }
     }
 
-    fn load(
-        &mut self,
-        model: ModelDescriptor,
-        config: RuntimeConfig,
-    ) -> Result<LoadedModel, BackendError> {
-        self.shared
-            .loads
-            .lock()
-            .unwrap()
-            .push((model.clone(), config.clone()));
+    fn load(&mut self, model: ModelDescriptor, config: RuntimeConfig) -> Result<LoadedModel, BackendError> {
+        self.shared.loads.lock().unwrap().push((model.clone(), config.clone()));
         check_loadable(&self.shared, &model, &config)?;
         self.shared.kill.store(false, Ordering::Release);
         let epoch = self.shared.epoch.fetch_add(1, Ordering::AcqRel) + 1;
@@ -106,31 +91,19 @@ impl Backend for ScriptedEngine {
     }
 
     fn cancel(&mut self, request_id: &str) -> Result<(), BackendError> {
-        self.shared
-            .cancels
-            .lock()
-            .unwrap()
-            .push(request_id.to_owned());
+        self.shared.cancels.lock().unwrap().push(request_id.to_owned());
         match self.shared.active.lock().unwrap().as_ref() {
             Some(active) if active.id == request_id => {
                 active.cancel.store(true, Ordering::Release);
                 Ok(())
             }
-            _ => Err(error(
-                ErrorCode::InvalidRequest,
-                "generation is not active",
-                false,
-            )),
+            _ => Err(error(ErrorCode::InvalidRequest, "generation is not active", false)),
         }
     }
 
     fn unload(&mut self, model: LoadedModel) -> Result<(), BackendError> {
         if model.handle != handle_name(self.shared.epoch.load(Ordering::Acquire)) {
-            return Err(error(
-                ErrorCode::InvalidRequest,
-                "stale model handle",
-                false,
-            ));
+            return Err(error(ErrorCode::InvalidRequest, "stale model handle", false));
         }
         self.shared.ready.store(false, Ordering::Release);
         Ok(())
@@ -138,50 +111,24 @@ impl Backend for ScriptedEngine {
 }
 
 /// The refusals of a load, in order: invalid configuration, engine down, unsupported model.
-fn check_loadable(
-    shared: &Shared,
-    model: &ModelDescriptor,
-    config: &RuntimeConfig,
-) -> Result<(), BackendError> {
-    config.validate().map_err(|_| {
-        error(
-            ErrorCode::InvalidRequest,
-            "invalid load configuration",
-            false,
-        )
-    })?;
+fn check_loadable(shared: &Shared, model: &ModelDescriptor, config: &RuntimeConfig) -> Result<(), BackendError> {
+    config.validate().map_err(|_| error(ErrorCode::InvalidRequest, "invalid load configuration", false))?;
     if shared.down.load(Ordering::Acquire) {
         return Err(error(ErrorCode::BackendUnavailable, "engine is down", true));
     }
     if model != &shared.descriptor {
-        return Err(error(
-            ErrorCode::UnsupportedModel,
-            "unsupported model",
-            false,
-        ));
+        return Err(error(ErrorCode::UnsupportedModel, "unsupported model", false));
     }
     Ok(())
 }
 
 /// The refusals of a generation before it takes the slot: not loaded, stale handle, invalid request.
-fn admit(
-    shared: &Shared,
-    model: &LoadedModel,
-    request: &GenerationRequest,
-) -> Result<(), BackendError> {
+fn admit(shared: &Shared, model: &LoadedModel, request: &GenerationRequest) -> Result<(), BackendError> {
     if !shared.ready.load(Ordering::Acquire) {
-        return Err(error(
-            ErrorCode::BackendUnavailable,
-            "model is not loaded",
-            true,
-        ));
+        return Err(error(ErrorCode::BackendUnavailable, "model is not loaded", true));
     }
     if model.handle != handle_name(shared.epoch.load(Ordering::Acquire)) {
-        return Err(error(
-            ErrorCode::BackendUnavailable,
-            "stale model handle",
-            true,
-        ));
+        return Err(error(ErrorCode::BackendUnavailable, "stale model handle", true));
     }
     if request.request_id.is_empty() || request.max_output_tokens == 0 {
         return Err(error(ErrorCode::InvalidRequest, "invalid request", false));
@@ -190,23 +137,12 @@ fn admit(
 }
 
 /// Takes the one generation slot for `request`, or refuses when a generation is already running.
-fn claim_slot(
-    shared: &Shared,
-    request: &GenerationRequest,
-    cancel: &Arc<AtomicBool>,
-) -> Result<(), BackendError> {
+fn claim_slot(shared: &Shared, request: &GenerationRequest, cancel: &Arc<AtomicBool>) -> Result<(), BackendError> {
     let mut active = shared.active.lock().unwrap();
     if active.is_some() {
-        return Err(error(
-            ErrorCode::ResourceExhausted,
-            "a generation is already running",
-            true,
-        ));
+        return Err(error(ErrorCode::ResourceExhausted, "a generation is already running", true));
     }
-    *active = Some(ActiveGeneration {
-        id: request.request_id.clone(),
-        cancel: cancel.clone(),
-    });
+    *active = Some(ActiveGeneration { id: request.request_id.clone(), cancel: cancel.clone() });
     Ok(())
 }
 

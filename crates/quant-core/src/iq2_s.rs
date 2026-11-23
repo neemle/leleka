@@ -13,10 +13,8 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
     let mut output = [0.0; BLOCK_ELEMENTS];
     for subblock in 0..8 {
         let packed_scale = block[74 + subblock];
-        let scales = [
-            base * (0.5 + f32::from(packed_scale & 15)) * 0.25,
-            base * (0.5 + f32::from(packed_scale >> 4)) * 0.25,
-        ];
+        let scales =
+            [base * (0.5 + f32::from(packed_scale & 15)) * 0.25, base * (0.5 + f32::from(packed_scale >> 4)) * 0.25];
         for group in 0..4 {
             let low = usize::from(block[2 + 4 * subblock + group]);
             let high = usize::from((block[66 + subblock] >> (2 * group)) & 3) << 8;
@@ -24,8 +22,7 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
             let signs = block[34 + 4 * subblock + group];
             for (lane, magnitude) in grid.into_iter().enumerate() {
                 let sign = if signs & (1 << lane) != 0 { -1.0 } else { 1.0 };
-                output[32 * subblock + 8 * group + lane] =
-                    scales[group / 2] * f32::from(magnitude) * sign;
+                output[32 * subblock + 8 * group + lane] = scales[group / 2] * f32::from(magnitude) * sign;
             }
         }
     }
@@ -36,17 +33,12 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
 /// operation; no alignment requirement or heap decoding buffer is used.
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
     if !blocks.len().is_multiple_of(BLOCK_BYTES)
-        || (blocks.len() / BLOCK_BYTES)
-            .checked_mul(BLOCK_ELEMENTS)
-            .is_none_or(|expected| expected != output.len())
+        || (blocks.len() / BLOCK_BYTES).checked_mul(BLOCK_ELEMENTS).is_none_or(|expected| expected != output.len())
     {
         return Err("IQ2_S block and output lengths do not match".into());
     }
-    for (block, values) in blocks
-        .as_chunks::<BLOCK_BYTES>()
-        .0
-        .iter()
-        .zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
+    for (block, values) in
+        blocks.as_chunks::<BLOCK_BYTES>().0.iter().zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
     {
         values.copy_from_slice(&decode_block(block)?);
     }
@@ -64,10 +56,7 @@ mod tests {
         for entry in IQ2S_GRID {
             digest.update(entry.to_le_bytes());
         }
-        assert_eq!(
-            hex::encode(digest.finalize()),
-            "e1aa1473412b0552c2174c30ef22ab4073f6a181b85a17056e8249bd2932fd88"
-        );
+        assert_eq!(hex::encode(digest.finalize()), "e1aa1473412b0552c2174c30ef22ab4073f6a181b85a17056e8249bd2932fd88");
     }
 
     #[test]
@@ -80,9 +69,8 @@ mod tests {
         block[81] = 0x0f; // Last subblock first16 scale3.875.
         let output = decode_block(&block).unwrap();
         let expected = [
-            -1.0f32, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3.125, 3.125, 3.125, 3.125, 3.125, 1.0,
-            3.125, -1.0, -15.625, 15.625, -26.875, 5.0, -15.625, 5.0, -5.0, 15.625, 5.0, -26.875,
-            5.0, -15.625, 5.0, -5.0, 26.875, -15.625,
+            -1.0f32, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3.125, 3.125, 3.125, 3.125, 3.125, 1.0, 3.125, -1.0, -15.625,
+            15.625, -26.875, 5.0, -15.625, 5.0, -5.0, 15.625, 5.0, -26.875, 5.0, -15.625, 5.0, -5.0, 26.875, -15.625,
         ];
         assert_eq!(&output[..32], &expected);
         assert_eq!(&output[32..224], &[1.0; 192]);
@@ -96,9 +84,7 @@ mod tests {
     }
 
     fn assert_scale_policy(block: &mut [u8; BLOCK_BYTES]) {
-        for scale in [
-            0x0000u16, 0x8000, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00,
-        ] {
+        for scale in [0x0000u16, 0x8000, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00] {
             block[..2].copy_from_slice(&scale.to_le_bytes());
             let mut output = [0.0; BLOCK_ELEMENTS];
             decode_into(block, &mut output).unwrap();
@@ -153,12 +139,7 @@ mod tests {
             assert!(decode_into(&source[..len], &mut output).is_err());
             assert_eq!(output, [123.0; BLOCK_ELEMENTS * 2]);
         }
-        for len in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            BLOCK_ELEMENTS * 2,
-        ] {
+        for len in [0, BLOCK_ELEMENTS - 1, BLOCK_ELEMENTS + 1, BLOCK_ELEMENTS * 2] {
             output.fill(123.0);
             assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..len]).is_err());
             assert_eq!(output, [123.0; BLOCK_ELEMENTS * 2]);

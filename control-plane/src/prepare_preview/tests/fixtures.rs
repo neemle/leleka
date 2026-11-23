@@ -50,13 +50,7 @@ pub(in super::super) fn header_with_arch(tensors: u64) -> Vec<u8> {
     gguf
 }
 
-pub(in super::super) fn tensor_entry(
-    gguf: &mut Vec<u8>,
-    name: &str,
-    elements: u64,
-    kind: u32,
-    offset: u64,
-) {
+pub(in super::super) fn tensor_entry(gguf: &mut Vec<u8>, name: &str, elements: u64, kind: u32, offset: u64) {
     string(gguf, name);
     gguf.extend_from_slice(&1u32.to_le_bytes());
     gguf.extend_from_slice(&elements.to_le_bytes());
@@ -100,10 +94,7 @@ pub(in super::super) fn write_manifest(directory: &Path, shards: Vec<(&str, Vec<
             pinned_file(name, "https://example.invalid/source", &bytes)
         })
         .collect();
-    Manifest {
-        schema_version: 1,
-        files,
-    }
+    Manifest { schema_version: 1, files }
 }
 
 /// A fresh scratch directory named after the test and the process.

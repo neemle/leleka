@@ -83,18 +83,10 @@ async fn post_responses_picture(h: &Harness) {
 /// Chat: two pictures, six rows each, in prompt order, text before them
 fn assert_chat_geni(line: &str) {
     let (max_new, path, ids) = geni_line(line);
-    assert!(
-        max_new > 0 && path.contains("/req-") && path.ends_with(".sve"),
-        "{line}"
-    );
+    assert!(max_new > 0 && path.contains("/req-") && path.ends_with(".sve"), "{line}");
     assert_eq!(pad_runs(&ids), vec![(START, 6, END), (START, 6, END)]);
-    let text = String::from_utf8_lossy(
-        &ids.iter()
-            .filter(|id| **id < 256)
-            .map(|id| *id as u8)
-            .collect::<Vec<_>>(),
-    )
-    .into_owned();
+    let text = String::from_utf8_lossy(&ids.iter().filter(|id| **id < 256).map(|id| *id as u8).collect::<Vec<_>>())
+        .into_owned();
     assert!(text.contains("what is this?"), "{text}");
 }
 
@@ -104,11 +96,7 @@ fn assert_messages_geni(line: &str) {
     assert_eq!(pad_runs(&ids), vec![(START, 6, END)]);
     let at = ids.iter().position(|id| *id == START).unwrap();
     let after = String::from_utf8_lossy(
-        &ids[at + 8..]
-            .iter()
-            .take_while(|id| **id < 256)
-            .map(|id| *id as u8)
-            .collect::<Vec<_>>(),
+        &ids[at + 8..].iter().take_while(|id| **id < 256).map(|id| *id as u8).collect::<Vec<_>>(),
     )
     .into_owned();
     assert!(after.starts_with("and this?"), "{after}");
@@ -124,20 +112,14 @@ fn assert_geni_lines(lines: &[String]) {
     let (_, _, ids) = geni_line(sent[2]);
     assert_eq!(pad_runs(&ids), vec![(START, 6, END)]);
     // the engine saw a non-empty embeddings file for each (the mock checks at request time)
-    assert_eq!(
-        lines.iter().filter(|l| *l == "embeddings-present").count(),
-        3,
-        "{lines:?}"
-    );
+    assert_eq!(lines.iter().filter(|l| *l == "embeddings-present").count(), 3, "{lines:?}");
 }
 
 /// the per-request files go with their requests
 async fn wait_for_request_files_removed(h: &Harness) {
     let vision_dir = h.vision.as_ref().unwrap().dir().to_path_buf();
     wait_for("req files removed", || {
-        fs::read_dir(&vision_dir)
-            .unwrap()
-            .all(|e| !e.unwrap().file_name().to_string_lossy().starts_with("req-"))
+        fs::read_dir(&vision_dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with("req-"))
     })
     .await;
 }
@@ -146,10 +128,7 @@ async fn assert_text_requests_stay_gen(h: &Harness) {
     let body = json!({"model": "strata-test", "max_tokens": 5, "messages": [{"role": "user", "content": "plain"}]});
     let (status, _) = h.post("/v1/chat/completions", body).await;
     assert_eq!(status, 200);
-    assert!(
-        h.engine_lines().last().unwrap().starts_with("GEN "),
-        "text requests stay GEN"
-    );
+    assert!(h.engine_lines().last().unwrap().starts_with("GEN "), "text requests stay GEN");
 }
 
 /// streaming Chat with a picture
@@ -168,13 +147,7 @@ async fn assert_streaming_picture_reaches_the_engine(h: &Harness) {
     assert_eq!(response.status(), 200);
     let text = response.text().await.unwrap();
     assert!(text.contains("\"Hi\"") || text.contains("H"), "{text}");
-    assert!(
-        h.engine_lines()
-            .iter()
-            .filter(|l| l.starts_with("GENI"))
-            .count()
-            == 4
-    );
+    assert!(h.engine_lines().iter().filter(|l| l.starts_with("GENI")).count() == 4);
 }
 
 #[tokio::test]

@@ -13,10 +13,7 @@ pub(super) async fn consumer_gone(sink: &api::GenerationSink) {
 
 /// The next frame of the runtime, or none when the stream failed or ended, or the consumer went away while the
 /// runtime is silent (a long prefill).
-async fn next_frame(
-    generation: &mut RuntimeGeneration,
-    sink: &api::GenerationSink,
-) -> Option<proto::GenerationFrame> {
+async fn next_frame(generation: &mut RuntimeGeneration, sink: &api::GenerationSink) -> Option<proto::GenerationFrame> {
     tokio::select! {
         frame = generation.message() => match frame {
             Ok(Some(frame)) => Some(frame),
@@ -27,10 +24,7 @@ async fn next_frame(
 }
 
 /// The next event for the consumer; none when the stream ends or breaks first, or the consumer is gone.
-async fn next_event(
-    generation: &mut RuntimeGeneration,
-    sink: &api::GenerationSink,
-) -> Option<api::GenerationEvent> {
+async fn next_event(generation: &mut RuntimeGeneration, sink: &api::GenerationSink) -> Option<api::GenerationEvent> {
     loop {
         // A consumer that dropped the stream is a cancellation the runtime must hear about.
         if sink.is_closed() {

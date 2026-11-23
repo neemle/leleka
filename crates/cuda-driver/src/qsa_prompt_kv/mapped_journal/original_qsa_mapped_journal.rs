@@ -182,7 +182,7 @@ pub(super) struct AppendPlan {
     pub(super) t: usize,
 }
 
-/// Prefix-cache transfer of the host K/V image (`docs/prefix-cache.md`). The host image is the authority for every
+/// Prefix-cache transfer of the host K/V image. The host image is the authority for every
 /// reachable cell (every writer writes it), so a prefix parked in host RAM is a byte copy of whole 4-cell pages
 /// and putting it back is a byte copy plus one invalidation of the VRAM resident window.
 ///

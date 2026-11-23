@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates docs/cuda-seal-plan-additions-experimental.json (sha256 + bytes of the six experimental .cu assets
+"""Regenerates crates/cuda-driver/seal-plans/cuda-seal-plan-additions-experimental.json (sha256 + bytes of the six experimental .cu assets
 and their Rust consumers). Run from the repository root after any edit to those files:
     python3 crates/experimental-ref/oracle/gen_seal_additions.py
 Flags follow engine/strata/CMakeLists.txt: none of the six Original TUs is in the --use_fast_math list and the
@@ -40,6 +40,6 @@ doc = {
     "note": "Additions for the experimental Strata modes. None of these six .cu files has been compiled; PINS in experimental.rs are all zero and admit_ptx refuses every asset until Root builds the PTX and freezes the digests. Flags follow engine/strata/CMakeLists.txt: none of the six Original TUs is in the --use_fast_math list (native_* only) and the strata_kernels target adds no other CUDA flag besides CUDA_STANDARD 17, so the build is precise (no --use_fast_math) with default -fmad contraction.",
     "assets": assets,
 }
-with open("docs/cuda-seal-plan-additions-experimental.json", "w") as f:
+with open("crates/cuda-driver/seal-plans/cuda-seal-plan-additions-experimental.json", "w") as f:
     json.dump(doc, f, indent=2)
     f.write("\n")

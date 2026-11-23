@@ -5,12 +5,7 @@ use super::{McpError, Settings, Value, json};
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            timeout_s: 60.0,
-            max_result_chars: 20_000,
-            max_rounds: 8,
-            start_timeout_s: 120.0,
-        }
+        Self { timeout_s: 60.0, max_result_chars: 20_000, max_rounds: 8, start_timeout_s: 120.0 }
     }
 }
 
@@ -32,26 +27,13 @@ pub(super) fn response_result(message: &Value) -> Result<Value, McpError> {
     if let Some(error) = message.get("error") {
         let (text, code) = match error {
             Value::Object(object) => (
-                object
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or("error")
-                    .to_owned(),
+                object.get("message").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or("error").to_owned(),
                 object.get("code").cloned().unwrap_or(Value::Null),
             ),
             other => (other.to_string(), Value::Null),
         };
-        let code = if code.is_null() {
-            "None".to_owned()
-        } else {
-            code.to_string()
-        };
+        let code = if code.is_null() { "None".to_owned() } else { code.to_string() };
         return Err(failed(format!("{text} (code {code})")));
     }
-    Ok(message
-        .get("result")
-        .filter(|v| !v.is_null())
-        .cloned()
-        .unwrap_or_else(|| json!({})))
+    Ok(message.get("result").filter(|v| !v.is_null()).cloned().unwrap_or_else(|| json!({})))
 }

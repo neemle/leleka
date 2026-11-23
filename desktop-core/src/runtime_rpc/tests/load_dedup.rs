@@ -8,14 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// The id of the one operation the fixture load recorded.
 fn recorded_operation_id(server: &RuntimeServer) -> String {
     let state = server.inner.state.lock().unwrap();
-    state
-        .operations
-        .values()
-        .next()
-        .unwrap()
-        .result
-        .operation_id
-        .clone()
+    state.operations.values().next().unwrap().result.operation_id.clone()
 }
 
 /// The frames of a generation, read until the stream ends.
@@ -29,27 +22,13 @@ async fn read_frames(stream: &mut RuntimeGeneration) -> Vec<proto::GenerationFra
 
 /// A complete generation is accepted, one text delta, usage, then one completed terminal.
 fn assert_complete_generation(frames: &[proto::GenerationFrame]) {
-    assert_eq!(
-        frames.iter().map(|f| f.sequence).collect::<Vec<_>>(),
-        vec![1, 2, 3, 4]
-    );
-    assert!(matches!(
-        frames[0].payload,
-        Some(proto::generation_frame::Payload::Accepted(_))
-    ));
-    assert!(matches!(
-        frames[1].payload,
-        Some(proto::generation_frame::Payload::Text(_))
-    ));
-    assert!(matches!(
-        frames[2].payload,
-        Some(proto::generation_frame::Payload::Usage(_))
-    ));
+    assert_eq!(frames.iter().map(|f| f.sequence).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+    assert!(matches!(frames[0].payload, Some(proto::generation_frame::Payload::Accepted(_))));
+    assert!(matches!(frames[1].payload, Some(proto::generation_frame::Payload::Text(_))));
+    assert!(matches!(frames[2].payload, Some(proto::generation_frame::Payload::Usage(_))));
     assert!(matches!(
         frames[3].payload,
-        Some(proto::generation_frame::Payload::Terminal(
-            proto::Terminal { state: 1, .. }
-        ))
+        Some(proto::generation_frame::Payload::Terminal(proto::Terminal { state: 1, .. }))
     ));
 }
 
@@ -57,9 +36,7 @@ fn assert_complete_generation(frames: &[proto::GenerationFrame]) {
 async fn load_unqualified_mode(client: &mut RuntimeClient, epoch: &str) {
     let mut ple = config();
     ple.allow_experimental = true;
-    ple.inference_mode = api::InferenceMode::ExperimentalKarPle {
-        profile_id: "unqualified".into(),
-    };
+    ple.inference_mode = api::InferenceMode::ExperimentalKarPle { profile_id: "unqualified".into() };
     let operation = Uuid::new_v4().to_string();
     client
         .load(proto::LoadRequest {
@@ -71,10 +48,7 @@ async fn load_unqualified_mode(client: &mut RuntimeClient, epoch: &str) {
         .await
         .unwrap();
     for _ in 0..100 {
-        let query = proto::OperationQuery {
-            operation_id: operation.clone(),
-            expected_epoch: epoch.to_owned(),
-        };
+        let query = proto::OperationQuery { operation_id: operation.clone(), expected_epoch: epoch.to_owned() };
         if client.operation(query).await.unwrap().state == 3 {
             break;
         }
@@ -83,12 +57,7 @@ async fn load_unqualified_mode(client: &mut RuntimeClient, epoch: &str) {
 }
 
 /// The load is recorded once; the same operation with another config is refused.
-async fn assert_load_is_deduplicated(
-    client: &mut RuntimeClient,
-    loads: &AtomicUsize,
-    command: String,
-    epoch: &str,
-) {
+async fn assert_load_is_deduplicated(client: &mut RuntimeClient, loads: &AtomicUsize, command: String, epoch: &str) {
     let load = proto::LoadRequest {
         operation_id: command,
         expected_epoch: epoch.to_owned(),
@@ -99,10 +68,7 @@ async fn assert_load_is_deduplicated(
     assert_eq!(loads.load(Ordering::SeqCst), 1);
     let mut conflict = load;
     conflict.config.as_mut().unwrap().gpu_memory_limit_bytes = Some(2048);
-    assert_eq!(
-        client.load(conflict).await.unwrap_err().code(),
-        tonic::Code::AlreadyExists
-    );
+    assert_eq!(client.load(conflict).await.unwrap_err().code(), tonic::Code::AlreadyExists);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -111,10 +77,7 @@ async fn runtime_rpc_load_dedup_preserves_mode_and_generation_order() {
     let (epoch, handle) = load_fixture(&mut client).await;
     let command = recorded_operation_id(&server);
     assert_load_is_deduplicated(&mut client, &loads, command, &epoch).await;
-    let mut stream = client
-        .generate(request(&epoch, &handle, "normal"))
-        .await
-        .unwrap();
+    let mut stream = client.generate(request(&epoch, &handle, "normal")).await.unwrap();
     assert_complete_generation(&read_frames(&mut stream).await);
     load_unqualified_mode(&mut client, &epoch).await;
     let current = client.snapshot().await.unwrap();

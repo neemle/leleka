@@ -11,17 +11,17 @@ fn spawn_help(executable: &OsStr) -> Result<tokio::process::Child, crate::BoxErr
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "engine loader probe could not start; check executable permissions, ELF architecture and \
-            loader/shared-library dependencies")?)
+        .map_err(|_| {
+            "engine loader probe could not start; check executable permissions, ELF architecture and \
+            loader/shared-library dependencies"
+        })?)
 }
 
 pub async fn check(executable: &OsStr) -> Result<(), crate::BoxError> {
     // Keep the memfd alive until the help process has exited. Serving may have already resolved the payload and keeps
     // its own lifetime guard.
     let embedded = crate::embedded_engine::resolve(executable)?;
-    let executable = embedded
-        .as_ref()
-        .map_or(executable, |e| e.executable.as_os_str());
+    let executable = embedded.as_ref().map_or(executable, |e| e.executable.as_os_str());
     let mut child = spawn_help(executable)?;
     match timeout(Duration::from_secs(10), child.wait()).await {
         Ok(Ok(status)) if status.success() => Ok(()),
@@ -33,10 +33,13 @@ pub async fn check(executable: &OsStr) -> Result<(), crate::BoxError> {
         failure => {
             let _ = child.kill().await;
             Err(match failure {
-                Err(_) => "engine --help probe timed out after 10 seconds; check the selected engine before preparing \
-                    the model",
+                Err(_) => {
+                    "engine --help probe timed out after 10 seconds; check the selected engine before preparing \
+                    the model"
+                }
                 _ => "engine --help probe could not be collected; check the selected engine",
-            }.into())
+            }
+            .into())
         }
     }
 }

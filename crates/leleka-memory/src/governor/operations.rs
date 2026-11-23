@@ -3,11 +3,13 @@
 
 use super::{
     Admission, AnyClock, Arc, AtomicBool, AtomicU8, AtomicU64, Census, Clock, Counters, Duration, GIB, GLOBAL,
-    Governor, GovernorConfig, Guarded, HostFacts, Inner, Instant, Inventory, Ledger, Level, LockDecision, LockMode,
-    LockOutcome, LockReport, MIB, MemoryPressure, Monitor, Mutex, NONE, OnceLock, Ordering, PUBLISHED, Plan, Policy,
-    ProcPressure, ProcSource, Refusal, Refuse, RequestShape, Sample, SamplerGuard, ShedDirective, Transition,
-    TransitionRecord, TrimStats, VecDeque, WORKING_SET_TRIM_EVERY, gib, json, lock, plan_lock, residency_from_smaps,
+    Governor, GovernorConfig, HostFacts, Inner, Instant, Inventory, Ledger, Level, LockDecision, LockMode, LockOutcome,
+    LockReport, MIB, MemoryPressure, Monitor, Mutex, NONE, Ordering, PUBLISHED, Plan, Policy, ProcPressure, ProcSource,
+    Refusal, Refuse, RequestShape, Sample, SamplerGuard, ShedDirective, Transition, TransitionRecord, TrimStats,
+    VecDeque, WORKING_SET_TRIM_EVERY, gib, json, lock,
 };
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+use super::{Guarded, plan_lock, residency_from_smaps};
 
 mod admission;
 mod archive_guard;

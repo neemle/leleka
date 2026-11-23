@@ -19,12 +19,8 @@ pub(crate) fn write_archive_consuming_files(
     source: &SourceIdentity<'_>,
     tensors: &[Tensor<'_>],
 ) -> Result<kar::Summary, String> {
-    if tensors.iter().any(|tensor| {
-        !matches!(
-            &tensor.data,
-            TensorData::RawFile { .. } | TensorData::NestedFile { .. }
-        )
-    }) {
+    if tensors.iter().any(|tensor| !matches!(&tensor.data, TensorData::RawFile { .. } | TensorData::NestedFile { .. }))
+    {
         return Err("consuming KAR writer requires file-backed tensors".into());
     }
     write_archive_inner(destination, source, tensors, true)

@@ -11,7 +11,7 @@
 //! STATUS: the six PTX assets were compiled with nvcc 13.2.86 and sealed on 2026-10-15; every PTX digest below
 //! matches the checked-in bytes, and [`admit_ptx`] still refuses any zero pin, malformed bytes or digest mismatch.
 //! On 2026-11-03 the `.cu` of four programs ([`PENDING_RESEAL`]) was re-synced to the upstream Original (Strata pin
-//! `41cf05a0`, `docs/experiments/2026-10-14-experimental-modes-port.md`, "Re-sync") on a host without nvcc: their
+//! `41cf05a0`) on a host without nvcc: their
 //! PTX was not rebuilt, so `source_sha256` still names the previous source and [`admit`] refuses those programs
 //! ([`source_is_sealed`]) until the server reseals them. Loading on a GPU is verified separately by the host
 //! smokes; no numerical claim is made here.
@@ -169,7 +169,8 @@ pub const PINS: [PtxPin; 6] = [
 /// Programs whose checked-in `.cu` was re-synced to the upstream Original after their PTX was sealed, and whose PTX
 /// has not been rebuilt (the re-sync host has no nvcc). Their `PINS[..].source_sha256` is the digest of the
 /// previous source, so [`admit`] refuses them. The server-side reseal (nvcc 13.2.86, group `experimental`,
-/// `scripts/gpu-bringup/reseal_own.py --plan docs/cuda-seal-plan-additions-experimental.json`) refreshes both pin
+/// `scripts/gpu-bringup/reseal_own.py --plan
+/// crates/cuda-driver/seal-plans/cuda-seal-plan-additions-experimental.json`) refreshes both pin
 /// fields and empties this list; the unit test `pending_reseal_lists_exactly_the_unsealed_sources` forces that.
 pub const PENDING_RESEAL: &[Program] = &[Program::KvQ4, Program::KvQ8, Program::KvStream, Program::QsaAttn];
 

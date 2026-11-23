@@ -31,11 +31,7 @@ fn unit(x: u64) -> f32 {
 
 /// Logits after the context `ctx`: a few strong tokens depend on the last three tokens, the rest is a long tail.
 fn target_logits(ctx: &[i32]) -> Vec<f32> {
-    let key = ctx
-        .iter()
-        .rev()
-        .take(3)
-        .fold(7u64, |k, &t| mix(k ^ (t as u64 + 1)));
+    let key = ctx.iter().rev().take(3).fold(7u64, |k, &t| mix(k ^ (t as u64 + 1)));
     (0..V as u64)
         .map(|i| {
             let r = unit(key ^ (i * 0x1_0000_0001));
@@ -68,11 +64,7 @@ fn plain(sampling: &ServeSampling, prompt: &[i32], n: usize) -> Vec<i32> {
         let fed = ctx.len() as u64 - 1;
         let mut p = *sampling.params();
         p.counter = fed;
-        let history = if sampling.hist_n() > 0 {
-            last_n(&ctx, sampling.hist_n())
-        } else {
-            Vec::new()
-        };
+        let history = if sampling.hist_n() > 0 { last_n(&ctx, sampling.hist_n()) } else { Vec::new() };
         let pick = sample_row(&target_logits(&ctx), &history, &p, 0).unwrap();
         out.push(pick);
         ctx.push(pick);
@@ -94,13 +86,7 @@ struct Spec {
 }
 
 const fn spec(mtp_t: usize, max_drafts: usize, spec_min_p: f32, noise: f32, subset: bool) -> Spec {
-    Spec {
-        mtp_t,
-        max_drafts,
-        spec_min_p,
-        noise,
-        subset,
-    }
+    Spec { mtp_t, max_drafts, spec_min_p, noise, subset }
 }
 
 #[derive(Default)]
@@ -130,9 +116,7 @@ struct SpecLoop<'a> {
 
 /// The uncoupled proposal: the argmax with its softmax confidence.
 fn argmax_draft(logits: &[f32]) -> (i32, f32) {
-    let best = (0..V)
-        .max_by(|&i, &k| logits[i].total_cmp(&logits[k]).then(k.cmp(&i)))
-        .unwrap();
+    let best = (0..V).max_by(|&i, &k| logits[i].total_cmp(&logits[k]).then(k.cmp(&i))).unwrap();
     let z: f32 = logits.iter().map(|l| (l - logits[best]).exp()).sum();
     (best as i32, 1.0 / z)
 }
@@ -172,11 +156,8 @@ impl<'a> SpecLoop<'a> {
             .map(|r| {
                 let mut ctx = self.consumed.clone();
                 ctx.extend_from_slice(&window[..=r]);
-                let hist = if stage.hist_n > 0 {
-                    &stage.history[r * stage.hist_n..(r + 1) * stage.hist_n]
-                } else {
-                    &[][..]
-                };
+                let hist =
+                    if stage.hist_n > 0 { &stage.history[r * stage.hist_n..(r + 1) * stage.hist_n] } else { &[][..] };
                 sample_row(&target_logits(&ctx), hist, &stage.params, r as u64).unwrap()
             })
             .collect();
@@ -261,18 +242,12 @@ fn speculative(sampling: &ServeSampling, prompt: &[i32], n: usize, spec: Spec) -
 
 fn param_sets() -> Vec<SamplerParams> {
     let mut sets = Vec::new();
-    for (temperature, top_k, top_p, min_p) in [
-        (0.8, 20, 0.95, 0.0),
-        (1.0, 0, 1.0, 0.0),
-        (0.6, 5, 0.9, 0.05),
-        (1.3, 70, 0.8, 0.0),
-    ] {
-        for (last_n, repeat, freq, present) in [
-            (0, 1.0, 0.0, 0.0),
-            (8, 1.3, 0.0, 0.0),
-            (6, 1.0, 0.2, 0.3),
-            (5000, 1.15, 0.05, 0.1),
-        ] {
+    for (temperature, top_k, top_p, min_p) in
+        [(0.8, 20, 0.95, 0.0), (1.0, 0, 1.0, 0.0), (0.6, 5, 0.9, 0.05), (1.3, 70, 0.8, 0.0)]
+    {
+        for (last_n, repeat, freq, present) in
+            [(0, 1.0, 0.0, 0.0), (8, 1.3, 0.0, 0.0), (6, 1.0, 0.2, 0.3), (5000, 1.15, 0.05, 0.1)]
+        {
             sets.push(SamplerParams {
                 temperature,
                 top_k,
@@ -296,28 +271,18 @@ fn check_speculation(
     (spec_no, spec): (usize, Spec),
 ) {
     // seed 0 exercises the clock fallback: the same tick drives both loops
-    let seed = if seed_no == 0 && spec_no == 0 {
-        0
-    } else {
-        1000 * index as u64 + 10 * seed_no as u64 + spec_no as u64 + 1
-    };
+    let seed =
+        if seed_no == 0 && spec_no == 0 { 0 } else { 1000 * index as u64 + 10 * seed_no as u64 + spec_no as u64 + 1 };
     let sampling = ServeSampling::new(&SamplerParams { seed, ..*params }, 0xC10C_C10C, coupled);
     let want = plain(&sampling, prompt, 40);
     let got = speculative(&sampling, prompt, 40, spec);
-    assert_eq!(
-        got.tokens, want,
-        "params {index} coupled {coupled} prompt {seed_no} spec {spec_no}"
-    );
+    assert_eq!(got.tokens, want, "params {index} coupled {coupled} prompt {seed_no} spec {spec_no}");
 }
 
 #[test]
 fn sampled_speculation_equals_plain_sampling_for_every_window_draft_and_penalty() {
-    let prompts: [&[i32]; 4] = [
-        &[3],
-        &[3, 9],
-        &[1, 2, 3, 4, 5, 6],
-        &[7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8],
-    ];
+    let prompts: [&[i32]; 4] =
+        [&[3], &[3, 9], &[1, 2, 3, 4, 5, 6], &[7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8]];
     let specs = [
         spec(2, 1, 0.0, 0.0, false),
         spec(4, 3, 0.0, 0.5, false),
@@ -361,40 +326,21 @@ fn a_coupled_draft_close_to_the_target_is_accepted_far_more_often_than_an_argmax
         }
     }
     // identical distributions, history and uniform: every coupled draft is the target's own pick
-    assert_eq!(
-        coupled_rate.0, coupled_rate.1,
-        "coupled drafts equal the verifying pick: {coupled_rate:?}"
-    );
-    assert!(
-        (argmax_rate.0 as f64) < 0.8 * argmax_rate.1 as f64,
-        "argmax drafts under sampling: {argmax_rate:?}"
-    );
+    assert_eq!(coupled_rate.0, coupled_rate.1, "coupled drafts equal the verifying pick: {coupled_rate:?}");
+    assert!((argmax_rate.0 as f64) < 0.8 * argmax_rate.1 as f64, "argmax drafts under sampling: {argmax_rate:?}");
 }
 
 #[test]
 fn greedy_requests_never_arm_the_coupled_drafter() {
-    let sampling = ServeSampling::new(
-        &SamplerParams {
-            temperature: 0.0,
-            seed: 5,
-            ..SamplerParams::default()
-        },
-        1,
-        true,
-    );
+    let sampling =
+        ServeSampling::new(&SamplerParams { temperature: 0.0, seed: 5, ..SamplerParams::default() }, 1, true);
     assert!(sampling.draft_params().is_none());
     let want = plain(&sampling, &[1, 2, 3], 30);
     let got = speculative(
         &sampling,
         &[1, 2, 3],
         30,
-        Spec {
-            mtp_t: 5,
-            max_drafts: 4,
-            spec_min_p: 0.0,
-            noise: 0.5,
-            subset: false,
-        },
+        Spec { mtp_t: 5, max_drafts: 4, spec_min_p: 0.0, noise: 0.5, subset: false },
     );
     assert_eq!(got.tokens, want);
 }

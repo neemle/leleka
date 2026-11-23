@@ -4,24 +4,8 @@
 
 use super::{HashSet, ITEM_LIMIT, Pending, Role, ToolPolicy, Value, alias, content, fields, json, valid_id};
 
-const CUSTOM_CALL_FIELDS: [&str; 7] = [
-    "type",
-    "id",
-    "status",
-    "call_id",
-    "name",
-    "namespace",
-    "input",
-];
-const FUNCTION_CALL_FIELDS: [&str; 7] = [
-    "type",
-    "id",
-    "status",
-    "call_id",
-    "name",
-    "namespace",
-    "arguments",
-];
+const CUSTOM_CALL_FIELDS: [&str; 7] = ["type", "id", "status", "call_id", "name", "namespace", "input"];
+const FUNCTION_CALL_FIELDS: [&str; 7] = ["type", "id", "status", "call_id", "name", "namespace", "arguments"];
 
 /// The replay of an input item list: the messages it owns and the tool calls still waiting for results.
 struct Replay<'a> {
@@ -32,11 +16,7 @@ struct Replay<'a> {
     item_ids: HashSet<String>,
 }
 
-pub(super) fn history(
-    input: &Value,
-    policy: &ToolPolicy,
-    owned: &mut Vec<(Role, String)>,
-) -> Result<(), &'static str> {
+pub(super) fn history(input: &Value, policy: &ToolPolicy, owned: &mut Vec<(Role, String)>) -> Result<(), &'static str> {
     if let Some(text) = input.as_str() {
         owned.push((Role::User, text.to_owned()));
         return Ok(());
@@ -45,13 +25,7 @@ pub(super) fn history(
     if items.is_empty() || items.len() > ITEM_LIMIT {
         return Err("input_item_limit");
     }
-    let mut replay = Replay {
-        policy,
-        owned,
-        pending: Vec::new(),
-        seen: HashSet::new(),
-        item_ids: HashSet::new(),
-    };
+    let mut replay = Replay { policy, owned, pending: Vec::new(), seen: HashSet::new(), item_ids: HashSet::new() };
     for item in items {
         replay.item(item)?;
     }
@@ -68,17 +42,11 @@ impl Replay<'_> {
         {
             return Err("duplicate_item_id");
         }
-        let kind = item
-            .get("type")
-            .map(|v| v.as_str().ok_or("invalid_item_type"))
-            .transpose()?
-            .unwrap_or("message");
+        let kind = item.get("type").map(|v| v.as_str().ok_or("invalid_item_type")).transpose()?.unwrap_or("message");
         match kind {
             "message" => self.message(item),
             "function_call" | "custom_tool_call" => self.call(item, kind == "custom_tool_call"),
-            "function_call_output" | "custom_tool_call_output" => {
-                self.output(item, kind == "custom_tool_call_output")
-            }
+            "function_call_output" | "custom_tool_call_output" => self.output(item, kind == "custom_tool_call_output"),
             _ => Err("unsupported_input_item"),
         }
     }
@@ -115,12 +83,7 @@ impl Replay<'_> {
         let arguments = call_arguments(item, custom)?;
         self.policy.validated_call(&name, &arguments)?;
         let markup = call_markup(&name, &arguments)?;
-        self.pending.push(Pending {
-            id: id.to_owned(),
-            custom,
-            markup,
-            output: None,
-        });
+        self.pending.push(Pending { id: id.to_owned(), custom, markup, output: None });
         Ok(())
     }
 
@@ -128,11 +91,7 @@ impl Replay<'_> {
         fields(item, &["type", "id", "status", "call_id", "output"])?;
         completed_item(item)?;
         let id = valid_id(&item["call_id"])?;
-        let call = self
-            .pending
-            .iter_mut()
-            .find(|call| call.id == id)
-            .ok_or("orphan_tool_result")?;
+        let call = self.pending.iter_mut().find(|call| call.id == id).ok_or("orphan_tool_result")?;
         if call.custom != custom || call.output.is_some() {
             return Err("tool_result_identity_or_duplicate");
         }
@@ -145,21 +104,11 @@ impl Replay<'_> {
 
     /// Every pending call has its result: the calls join the assistant text, the results become a user turn.
     fn flush_exchange(&mut self) {
-        let call_text = self
-            .pending
-            .iter()
-            .map(|call| call.markup.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
+        let call_text = self.pending.iter().map(|call| call.markup.as_str()).collect::<Vec<_>>().join("\n");
         let output_text = self
             .pending
             .iter()
-            .map(|call| {
-                format!(
-                    "<tool_response>\n{}\n</tool_response>",
-                    call.output.as_deref().unwrap_or_default()
-                )
-            })
+            .map(|call| format!("<tool_response>\n{}\n</tool_response>", call.output.as_deref().unwrap_or_default()))
             .collect::<Vec<_>>()
             .join("\n");
         if let Some((Role::Assistant, text)) = self.owned.last_mut() {
@@ -177,11 +126,7 @@ impl Replay<'_> {
 }
 
 fn call_fields(custom: bool) -> &'static [&'static str] {
-    if custom {
-        &CUSTOM_CALL_FIELDS
-    } else {
-        &FUNCTION_CALL_FIELDS
-    }
+    if custom { &CUSTOM_CALL_FIELDS } else { &FUNCTION_CALL_FIELDS }
 }
 
 fn call_arguments(item: &Value, custom: bool) -> Result<Value, &'static str> {
@@ -214,10 +159,7 @@ pub(super) fn completed_item(item: &Value) -> Result<(), &'static str> {
     if let Some(id) = item.get("id") {
         valid_id(id)?;
     }
-    if item
-        .get("status")
-        .is_some_and(|status| status != "completed")
-    {
+    if item.get("status").is_some_and(|status| status != "completed") {
         return Err("incomplete_history_item");
     }
     Ok(())

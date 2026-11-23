@@ -82,23 +82,12 @@ struct Measured {
 }
 
 impl Measured {
-    fn of(
-        source: &kar::TensorSource,
-        level: u8,
-        peak_overflow: &'static str,
-    ) -> Result<Self, String> {
+    fn of(source: &kar::TensorSource, level: u8, peak_overflow: &'static str) -> Result<Self, String> {
         let compressed = source.gpu_resident_bytes(level)?;
         let scratch = source.gpu_decode_bytes()?;
         let peak = compressed.checked_add(scratch).ok_or(peak_overflow)?;
-        let one_row_peak = source
-            .gpu_one_row_decode_bytes()
-            .and_then(|row_bytes| compressed.checked_add(row_bytes));
-        Ok(Self {
-            compressed,
-            scratch,
-            peak,
-            one_row_peak,
-        })
+        let one_row_peak = source.gpu_one_row_decode_bytes().and_then(|row_bytes| compressed.checked_add(row_bytes));
+        Ok(Self { compressed, scratch, peak, one_row_peak })
     }
 
     fn record(&self, name: String) -> RecordMemory {
@@ -123,13 +112,7 @@ struct Tally {
 
 impl Tally {
     fn new(budget: u64) -> Self {
-        Self {
-            budget,
-            scratch_max: 0,
-            peak_max: 0,
-            exceeding: 0,
-            row_fits: 0,
-        }
+        Self { budget, scratch_max: 0, peak_max: 0, exceeding: 0, row_fits: 0 }
     }
 
     fn observe(&mut self, measured: &Measured) {
@@ -138,20 +121,14 @@ impl Tally {
         if measured.peak > self.budget {
             self.exceeding += 1;
         }
-        if measured.peak > self.budget
-            && measured
-                .one_row_peak
-                .is_some_and(|bytes| bytes <= self.budget)
-        {
+        if measured.peak > self.budget && measured.one_row_peak.is_some_and(|bytes| bytes <= self.budget) {
             self.row_fits += 1;
         }
     }
 }
 
 fn by_peak_then_name(a: &RecordMemory, b: &RecordMemory) -> std::cmp::Ordering {
-    b.single_record_peak_bytes
-        .cmp(&a.single_record_peak_bytes)
-        .then_with(|| a.name.cmp(&b.name))
+    b.single_record_peak_bytes.cmp(&a.single_record_peak_bytes).then_with(|| a.name.cmp(&b.name))
 }
 
 fn keep_largest<T>(list: &mut Vec<T>, memory: impl Fn(&T) -> &RecordMemory) {
@@ -168,26 +145,18 @@ struct SelectedSources {
 }
 
 impl SelectedSources {
-    fn lookup(
-        &self,
-        selected: &kar_overlay::ResolvedRecord,
-    ) -> Result<(&kar::TensorSource, u8), String> {
+    fn lookup(&self, selected: &kar_overlay::ResolvedRecord) -> Result<(&kar::TensorSource, u8), String> {
         let (list, level) = match selected.archive {
             "base" => (&self.base, self.base_level),
             "overlay" => (&self.overlay, self.overlay_level),
             _ => return Err("unknown KAR selection archive".into()),
         };
-        let source = list
-            .get(selected.archive_index)
-            .ok_or("selected KAR record index is out of bounds")?;
+        let source = list.get(selected.archive_index).ok_or("selected KAR record index is out of bounds")?;
         Ok((source, level))
     }
 }
 
-fn check_selected_unchanged(
-    source: &kar::TensorSource,
-    selected: &kar_overlay::ResolvedRecord,
-) -> Result<(), String> {
+fn check_selected_unchanged(source: &kar::TensorSource, selected: &kar_overlay::ResolvedRecord) -> Result<(), String> {
     if source.name != selected.name
         || source.offset != selected.source_offset
         || source.dimensions != selected.dimensions
@@ -208,21 +177,13 @@ struct SelectedTotals {
 
 impl SelectedTotals {
     fn add_compressed(&mut self, from_base: bool, compressed: u64) -> Result<(), String> {
-        let total = if from_base {
-            &mut self.base_bytes
-        } else {
-            &mut self.overlay_bytes
-        };
-        *total = total
-            .checked_add(compressed)
-            .ok_or("selected KAR compressed total overflow")?;
+        let total = if from_base { &mut self.base_bytes } else { &mut self.overlay_bytes };
+        *total = total.checked_add(compressed).ok_or("selected KAR compressed total overflow")?;
         Ok(())
     }
 
     fn selected_bytes(&self) -> Result<u64, String> {
-        self.base_bytes
-            .checked_add(self.overlay_bytes)
-            .ok_or_else(|| "selected KAR compressed total overflow".into())
+        self.base_bytes.checked_add(self.overlay_bytes).ok_or_else(|| "selected KAR compressed total overflow".into())
     }
 
     fn all_plus_scratch(&self, selected_bytes: u64) -> Result<u64, String> {
@@ -274,12 +235,7 @@ pub fn plan_selected(
     let selection = kar_overlay::resolve_verified(base_path, overlay_path)?;
     let (_, base) = kar::inspect_with_sources(base_path)?;
     let (_, overlay) = kar::inspect_with_sources(overlay_path)?;
-    let sources = SelectedSources {
-        base,
-        overlay,
-        base_level,
-        overlay_level,
-    };
+    let sources = SelectedSources { base, overlay, base_level, overlay_level };
     let totals = walk_selected(&selection, &sources, budget_bytes)?;
     selected_report(selection, totals, &sources, budget_bytes)
 }
@@ -313,11 +269,7 @@ struct ArchiveTotals {
     largest: Vec<RecordMemory>,
 }
 
-fn walk_archive(
-    records: Vec<kar::TensorSource>,
-    level: u8,
-    budget_bytes: u64,
-) -> Result<ArchiveTotals, String> {
+fn walk_archive(records: Vec<kar::TensorSource>, level: u8, budget_bytes: u64) -> Result<ArchiveTotals, String> {
     let mut totals = ArchiveTotals {
         compressed_total: 0,
         tally: Tally::new(budget_bytes),
@@ -325,10 +277,8 @@ fn walk_archive(
     };
     for record in records {
         let measured = Measured::of(&record, level, "KAR single-record GPU peak overflow")?;
-        totals.compressed_total = totals
-            .compressed_total
-            .checked_add(measured.compressed)
-            .ok_or("KAR total GPU residency overflow")?;
+        totals.compressed_total =
+            totals.compressed_total.checked_add(measured.compressed).ok_or("KAR total GPU residency overflow")?;
         totals.tally.observe(&measured);
         totals.largest.push(measured.record(record.name));
     }
@@ -342,10 +292,8 @@ pub fn plan(path: &Path, level: u8, budget_bytes: u64) -> Result<Report, String>
     }
     let (summary, records) = kar::inspect_with_sources(path)?;
     let totals = walk_archive(records, level, budget_bytes)?;
-    let all_plus_scratch = totals
-        .compressed_total
-        .checked_add(totals.tally.scratch_max)
-        .ok_or("KAR all-resident GPU peak overflow")?;
+    let all_plus_scratch =
+        totals.compressed_total.checked_add(totals.tally.scratch_max).ok_or("KAR all-resident GPU peak overflow")?;
     Ok(Report {
         schema: "leleka-api/kar-gpu-memory-plan-v1",
         level,
@@ -369,14 +317,8 @@ mod tests {
 
     #[test]
     fn smoke_fixture_has_bounded_single_record_peak() {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "strata-kar-memory-{}-{nonce}.kar",
-            std::process::id()
-        ));
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("strata-kar-memory-{}-{nonce}.kar", std::process::id()));
         crate::kar_fixture::write(&path).unwrap();
         let report = plan(&path, 2, 1 << 20).unwrap();
         assert_eq!(report.record_count, 1);

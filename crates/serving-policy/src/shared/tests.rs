@@ -8,10 +8,7 @@ use serde_json::json;
 fn unknown_keys_are_refused_unless_their_value_is_empty() {
     let d = clean_shared_defaults(&json!({"top_p": null, "x": null, "min_p": ""})).unwrap();
     assert!(d.is_empty());
-    assert_eq!(
-        clean_shared_defaults(&json!({"min_p": 0.1})),
-        Err("unknown setting 'min_p'".to_owned())
-    );
+    assert_eq!(clean_shared_defaults(&json!({"min_p": 0.1})), Err("unknown setting 'min_p'".to_owned()));
 }
 
 #[test]
@@ -63,10 +60,7 @@ fn config_block_checks_the_originals_ranges() {
         ("seed", json!(true)),
         ("experimental_speed_projection", json!(1)),
     ] {
-        assert!(
-            sampling_defaults_from_config(&json!({ key: bad.clone() })).is_err(),
-            "{key}={bad}"
-        );
+        assert!(sampling_defaults_from_config(&json!({ key: bad.clone() })).is_err(), "{key}={bad}");
     }
 }
 
@@ -78,10 +72,7 @@ fn shared_wins_over_config_and_the_request_wins_over_both() {
     assert_eq!(merged.sampling.temperature, Some(0.9));
     assert_eq!(merged.sampling.min_p, Some(0.1));
     assert_eq!(merged.sampling.seed, Some(4));
-    let request = RequestSampling {
-        temperature: Some(0.0),
-        ..Default::default()
-    };
+    let request = RequestSampling { temperature: Some(0.0), ..Default::default() };
     let effective = RequestSampling::overlay(&merged.sampling, &request);
     assert_eq!(effective.temperature, Some(0.0), "explicit 0 stays greedy");
     assert_eq!(effective.min_p, Some(0.1));
@@ -89,15 +80,10 @@ fn shared_wins_over_config_and_the_request_wins_over_both() {
 
 #[test]
 fn props_params_use_llama_server_names() {
-    let config =
-        sampling_defaults_from_config(&json!({"repetition_penalty": 1.1, "penalty_last_n": 64}))
-            .unwrap();
+    let config = sampling_defaults_from_config(&json!({"repetition_penalty": 1.1, "penalty_last_n": 64})).unwrap();
     let shared = clean_shared_defaults(&json!({"max_tokens": 512})).unwrap();
     let params = merged_defaults(&config, &shared).props_params(&shared);
-    assert_eq!(
-        params,
-        json!({"repeat_penalty": 1.1, "repeat_last_n": 64, "n_predict": 512})
-    );
+    assert_eq!(params, json!({"repeat_penalty": 1.1, "repeat_last_n": 64, "n_predict": 512}));
 }
 
 #[test]
@@ -106,15 +92,9 @@ fn aliases_are_trimmed_deduplicated_and_never_the_model() {
         normalize_aliases(&json!([" gpt ", "gpt", "", "m", "claude"]), "m"),
         Ok(vec!["gpt".to_owned(), "claude".to_owned()])
     );
-    assert_eq!(
-        normalize_aliases(&json!("a, b ,a,,m"), "m"),
-        Ok(vec!["a".to_owned(), "b".to_owned()])
-    );
+    assert_eq!(normalize_aliases(&json!("a, b ,a,,m"), "m"), Ok(vec!["a".to_owned(), "b".to_owned()]));
     assert_eq!(normalize_aliases(&Value::Null, "m"), Ok(vec![]));
-    assert_eq!(
-        normalize_aliases(&json!([1]), "m").unwrap_err(),
-        "aliases=[1]: expected a list of model names"
-    );
+    assert_eq!(normalize_aliases(&json!([1]), "m").unwrap_err(), "aliases=[1]: expected a list of model names");
     assert!(normalize_aliases(&json!({"a": 1}), "m").is_err());
 }
 

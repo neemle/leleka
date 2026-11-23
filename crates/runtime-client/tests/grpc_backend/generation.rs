@@ -18,9 +18,7 @@ async fn a_generation_sends_the_identity_and_every_sampling_field_and_maps_frame
     let sent = request(&request_id);
     let (_backend, stream) = blocking(backend, move |b| b.start_generation(&attached, sent)).await;
     let mut stream = stream.unwrap();
-    let (events, terminated) = tokio::task::spawn_blocking(move || drain(&mut stream))
-        .await
-        .unwrap();
+    let (events, terminated) = tokio::task::spawn_blocking(move || drain(&mut stream)).await.unwrap();
     assert!(terminated);
     assert_eq!(events, mapped_events());
     assert_sent_request(&server, &request_id);
@@ -29,15 +27,8 @@ async fn a_generation_sends_the_identity_and_every_sampling_field_and_maps_frame
 
 /// The events the scripted frames map to.
 fn mapped_events() -> Vec<GenerationEvent> {
-    let counts = |output_tokens| Usage {
-        input_tokens: 10,
-        output_tokens,
-        reused_input_tokens: 2,
-    };
-    let completed = GenerationTerminal::Completed {
-        reason: FinishReason::Stop,
-        usage: counts(3),
-    };
+    let counts = |output_tokens| Usage { input_tokens: 10, output_tokens, reused_input_tokens: 2 };
+    let completed = GenerationTerminal::Completed { reason: FinishReason::Stop, usage: counts(3) };
     vec![
         GenerationEvent::TextDelta { text: "hel".into() },
         GenerationEvent::TextDelta { text: "lo".into() },
@@ -67,13 +58,9 @@ fn assert_sent_request(server: &Server, request_id: &str) {
 #[tokio::test(flavor = "multi_thread")]
 async fn failed_and_cancelled_terminals_keep_their_meaning() {
     let server = Server::start(Some(loaded("h-1"))).await;
-    server.fake.push(vec![
-        Ok(text("x")),
-        Ok(terminal(2, "engine exploded", false)),
-    ]);
+    server.fake.push(vec![Ok(text("x")), Ok(terminal(2, "engine exploded", false))]);
     server.fake.push(vec![Ok(terminal(3, "cancelled", false))]);
-    let (mut backend, attached) =
-        blocking(server.backend(), |b| b.load(descriptor(), config())).await;
+    let (mut backend, attached) = blocking(server.backend(), |b| b.load(descriptor(), config())).await;
     let attached = attached.unwrap();
     for expected in ["failed", "cancelled"] {
         let (b, events, terminated) = generate_to_the_end(backend, &attached).await;
@@ -90,14 +77,9 @@ async fn generate_to_the_end(
     attached: &LoadedModel,
 ) -> (GrpcBackend, Vec<GenerationEvent>, bool) {
     let attached = attached.clone();
-    let (backend, stream) = blocking(backend, move |b| {
-        b.start_generation(&attached, request(&id()))
-    })
-    .await;
+    let (backend, stream) = blocking(backend, move |b| b.start_generation(&attached, request(&id()))).await;
     let mut stream = stream.unwrap();
-    let (events, terminated) = tokio::task::spawn_blocking(move || drain(&mut stream))
-        .await
-        .unwrap();
+    let (events, terminated) = tokio::task::spawn_blocking(move || drain(&mut stream)).await.unwrap();
     (backend, events, terminated)
 }
 

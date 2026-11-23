@@ -1,12 +1,12 @@
 //! Linux CUDA inference process. Operator-owned artifact paths never enter RPCs.
+use leleka_engine_host::evaluation_measurement;
+use leleka_engine_host::runtime_rpc::RuntimeServer;
 use leleka_runtime::backend::{
     InheritedKarArchive, NativeBackendConfig, spawn_backend_observed,
-    spawn_backend_observed_native_integer_iq3_windowed256_retained_gr,
-    spawn_backend_observed_resident_mmq, spawn_backend_observed_windowed256_retained_gr,
+    spawn_backend_observed_native_integer_iq3_windowed256_retained_gr, spawn_backend_observed_resident_mmq,
+    spawn_backend_observed_windowed256_retained_gr,
 };
 use std::{net::SocketAddr, path::PathBuf};
-use leleka_engine_host::runtime_rpc::RuntimeServer;
-use leleka_engine_host::evaluation_measurement;
 
 const HELP: &str = concat!(
     "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ",
@@ -27,15 +27,8 @@ struct BaseArguments<'a> {
     context: &'a str,
 }
 
-const BASE_FLAGS: [&str; 7] = [
-    "--listen",
-    "--token-env",
-    "--shard0",
-    "--shard1",
-    "--gpu",
-    "--gpu-budget",
-    "--context-tokens",
-];
+const BASE_FLAGS: [&str; 7] =
+    ["--listen", "--token-env", "--shard0", "--shard1", "--gpu", "--gpu-budget", "--context-tokens"];
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Failure> {
@@ -59,10 +52,7 @@ async fn main() -> Result<(), Failure> {
 
 fn flags_in_order(base: &[String]) -> bool {
     let flags = BASE_FLAGS.iter().enumerate();
-    base.len() == 14
-        && flags
-            .into_iter()
-            .all(|(index, flag)| base[2 * index] == *flag)
+    base.len() == 14 && flags.into_iter().all(|(index, flag)| base[2 * index] == *flag)
 }
 
 fn base_arguments(base: &[String]) -> Result<BaseArguments<'_>, Failure> {
@@ -100,10 +90,7 @@ fn runtime_credential(name: &str) -> Result<String, Failure> {
     Ok(token)
 }
 
-fn native_config(
-    base: &BaseArguments<'_>,
-    sources: OperatorSources,
-) -> Result<NativeBackendConfig, Failure> {
+fn native_config(base: &BaseArguments<'_>, sources: OperatorSources) -> Result<NativeBackendConfig, Failure> {
     Ok(NativeBackendConfig {
         shard0: PathBuf::from(base.shard0),
         shard1: PathBuf::from(base.shard1),
@@ -122,18 +109,12 @@ fn native_config(
 }
 
 /// Start the engine with the observer of the evaluation policy named by the environment.
-fn spawn_observed(
-    config: NativeBackendConfig,
-) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
+fn spawn_observed(config: NativeBackendConfig) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
     let policy = evaluation_measurement::EvaluationPolicy::from_environment()?;
     let observer = evaluation_measurement::observer(policy)?;
     let backend = match policy {
-        evaluation_measurement::EvaluationPolicy::Native => {
-            spawn_backend_observed(config, observer)
-        }
-        evaluation_measurement::EvaluationPolicy::ResidentMmq => {
-            spawn_backend_observed_resident_mmq(config, observer)
-        }
+        evaluation_measurement::EvaluationPolicy::Native => spawn_backend_observed(config, observer),
+        evaluation_measurement::EvaluationPolicy::ResidentMmq => spawn_backend_observed_resident_mmq(config, observer),
         evaluation_measurement::EvaluationPolicy::Windowed256RetainedGr => {
             spawn_backend_observed_windowed256_retained_gr(config, observer)
         }
@@ -187,11 +168,7 @@ fn operator_sources_with_inherited(args: &[String]) -> Result<OperatorSources, &
     if kar.is_some() && inherited.is_some() {
         return Err("conflicting_kar_sources");
     }
-    Ok(OperatorSources {
-        kar,
-        mtp,
-        inherited,
-    })
+    Ok(OperatorSources { kar, mtp, inherited })
 }
 
 /// `--kar-archive-fd N --kar-provenance PATH`: a descriptor in 3..=1048576 and the provenance path.
@@ -312,11 +289,7 @@ mod inherited_source_tests {
         assert_malformed_refused(&inherited);
         assert_eq!(
             operator_sources_with_inherited(&[]).unwrap(),
-            OperatorSources {
-                kar: None,
-                mtp: None,
-                inherited: None,
-            }
+            OperatorSources { kar: None, mtp: None, inherited: None }
         );
     }
 }
@@ -328,20 +301,11 @@ mod tests {
     fn mtp_operator_pairs_are_distinct_closed_and_nonselecting() {
         let mtp = ["--mtp-pack", "pack", "--mtp-staging", "private"].map(String::from);
         let kar = ["--kar-archive", "archive", "--kar-staging", "kar-private"].map(String::from);
-        assert_eq!(
-            operator_sources(&mtp).unwrap(),
-            (None, Some(("pack".into(), "private".into())))
-        );
-        for args in [
-            mtp.iter().chain(&kar).cloned().collect::<Vec<_>>(),
-            kar.iter().chain(&mtp).cloned().collect(),
-        ] {
+        assert_eq!(operator_sources(&mtp).unwrap(), (None, Some(("pack".into(), "private".into()))));
+        for args in [mtp.iter().chain(&kar).cloned().collect::<Vec<_>>(), kar.iter().chain(&mtp).cloned().collect()] {
             assert_eq!(
                 operator_sources(&args).unwrap(),
-                (
-                    Some(("archive".into(), "kar-private".into())),
-                    Some(("pack".into(), "private".into()))
-                )
+                (Some(("archive".into(), "kar-private".into())), Some(("pack".into(), "private".into())))
             );
         }
         assert!(operator_sources(&mtp.iter().chain(&mtp).cloned().collect::<Vec<_>>()).is_err());
@@ -359,10 +323,7 @@ mod tests {
     fn kar_operator_paths_are_paired_and_never_select_a_load_mode() {
         assert_eq!(kar_source(&[]).unwrap(), None);
         let args = ["--kar-archive", "synthetic.kar", "--kar-staging", "private"].map(String::from);
-        assert_eq!(
-            kar_source(&args).unwrap(),
-            Some(("synthetic.kar".into(), "private".into()))
-        );
+        assert_eq!(kar_source(&args).unwrap(), Some(("synthetic.kar".into(), "private".into())));
         for length in [1, 2, 3] {
             assert!(kar_source(&args[..length]).is_err());
         }

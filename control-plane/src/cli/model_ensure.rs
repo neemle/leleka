@@ -35,12 +35,7 @@ async fn ensure_sharded(action: &str, rest: &[String]) -> Outcome {
             Some(ensure_streamed(spec, dir, destination, levels).await)
         }
         ("ensure-sharded-streamed", [spec, sf, dir, of, destination, lf, levels, pf, limit])
-            if flags(&[
-                (sf, "--source-dir"),
-                (of, "--output"),
-                (lf, "--levels"),
-                (pf, "--ple-part-elements"),
-            ]) =>
+            if flags(&[(sf, "--source-dir"), (of, "--output"), (lf, "--levels"), (pf, "--ple-part-elements")]) =>
         {
             Some(ensure_streamed_ple(spec, dir, destination, levels, limit).await)
         }
@@ -49,10 +44,7 @@ async fn ensure_sharded(action: &str, rest: &[String]) -> Outcome {
 }
 
 fn print_maximum_relative_l2(result: &Preview) {
-    println!(
-        "maximum tensor relative L2: {:.8}",
-        result.maximum_relative_l2
-    );
+    println!("maximum tensor relative L2: {:.8}", result.maximum_relative_l2);
 }
 
 fn print_archive_digest(result: &Preview) {
@@ -104,12 +96,8 @@ async fn ensure_streamed(
     .await?;
     let source_bytes = sharded_source_bytes(&manifest)?;
     match outcome {
-        model_pipeline::PreviewOutcome::Created(result) => {
-            print_streamed_created(destination, source_bytes, &result)
-        }
-        model_pipeline::PreviewOutcome::Reused(summary) => {
-            print_streamed_reused(destination, source_bytes, &summary)
-        }
+        model_pipeline::PreviewOutcome::Created(result) => print_streamed_created(destination, source_bytes, &result),
+        model_pipeline::PreviewOutcome::Reused(summary) => print_streamed_reused(destination, source_bytes, &summary),
     }
     println!("{NOT_ELIGIBLE}");
     Ok(())
@@ -119,14 +107,8 @@ fn print_streamed_created(destination: &str, source_bytes: u64, result: &Preview
     println!("created and verified experimental streamed KAR-2: {destination}");
     println!("archive bytes: {}", result.archive.archive_bytes);
     println!("source GGUF bytes: {source_bytes}");
-    println!(
-        "archive/source ratio: {:.6}",
-        result.archive.archive_bytes as f64 / source_bytes as f64
-    );
-    println!(
-        "accounted bits per weight: {:.6}",
-        result.archive.accounted_bpw
-    );
+    println!("archive/source ratio: {:.6}", result.archive.archive_bytes as f64 / source_bytes as f64);
+    println!("accounted bits per weight: {:.6}", result.archive.accounted_bpw);
     print_archive_digest(result);
     print_maximum_relative_l2(result);
     print_top_tensor_distortions(&result.tensor_distortions);
@@ -136,10 +118,7 @@ fn print_streamed_reused(destination: &str, source_bytes: u64, summary: &kar::Su
     println!("reused verified experimental streamed KAR-2: {destination}");
     println!("archive bytes: {}", summary.archive_bytes);
     println!("source GGUF bytes: {source_bytes}");
-    println!(
-        "archive/source ratio: {:.6}",
-        summary.archive_bytes as f64 / source_bytes as f64
-    );
+    println!("archive/source ratio: {:.6}", summary.archive_bytes as f64 / source_bytes as f64);
     println!("accounted bits per weight: {:.6}", summary.accounted_bpw);
     println!("tensors: {}", summary.tensor_count);
 }

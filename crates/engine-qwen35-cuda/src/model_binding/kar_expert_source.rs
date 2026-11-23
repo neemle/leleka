@@ -18,7 +18,7 @@
 //!   remaining device budget before any allocation;
 //! - the CUDA program refuses to load while its PTX pin is zero.
 //!
-//! Not verified on a GPU: see `docs/experiments/2026-10-14-kar-levels-gpu-port.md`.
+//! Not verified on a GPU:.
 #![allow(dead_code)]
 
 use super::kar_levels::{

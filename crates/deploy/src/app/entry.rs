@@ -6,12 +6,12 @@ use super::{
 };
 
 /// What `leleka version` prints: the first line stays `leleka VERSION` (scripts parse it); the rest is the build
-/// identity embedded by `build.rs` (docs/release/5090-v0.1-checklist.md, section 3).
+/// identity embedded by `build.rs`.
 pub fn version_text() -> String {
     format!(
         "leleka {}
 commit       {} ({})
-strata pin   {} (upstream commit of docs/upstream.md at build time)
+strata pin   {} (upstream commit of engine/upstream.md at build time)
 built for    {}, {} profile",
         env!("CARGO_PKG_VERSION"),
         env!("LELEKA_BUILD_COMMIT"),

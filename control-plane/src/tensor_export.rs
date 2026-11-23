@@ -24,17 +24,10 @@ pub struct Export {
 
 pub fn export(source: &Path, name: &str, destination: &Path) -> Result<Export, String> {
     let index = gguf::tensor_index(source).map_err(|e| e.to_string())?;
-    let tensor = index
-        .tensors
-        .iter()
-        .find(|t| t.name == name)
-        .ok_or_else(|| format!("GGUF tensor not found: {name}"))?;
+    let tensor =
+        index.tensors.iter().find(|t| t.name == name).ok_or_else(|| format!("GGUF tensor not found: {name}"))?;
     let expected = expected_f32_bytes(tensor)?;
-    let offset = index
-        .summary
-        .data_start
-        .checked_add(tensor.offset)
-        .ok_or("tensor offset overflow")?;
+    let offset = index.summary.data_start.checked_add(tensor.offset).ok_or("tensor offset overflow")?;
     let mut input = File::open(source).map_err(|e| e.to_string())?;
     let mut output = create_output(destination)?;
     let result = stream_export(&mut input, offset, tensor, expected, &mut output);
@@ -47,14 +40,9 @@ pub fn export(source: &Path, name: &str, destination: &Path) -> Result<Export, S
 
 /// The byte count of the tensor decoded to F32, from its dimensions.
 fn expected_f32_bytes(tensor: &gguf::TensorInfo) -> Result<u64, String> {
-    let elements = tensor
-        .dimensions
-        .iter()
-        .try_fold(1u64, |n, d| n.checked_mul(*d))
-        .ok_or("tensor element count overflow")?;
-    elements
-        .checked_mul(4)
-        .ok_or_else(|| "F32 byte count overflow".to_owned())
+    let elements =
+        tensor.dimensions.iter().try_fold(1u64, |n, d| n.checked_mul(*d)).ok_or("tensor element count overflow")?;
+    elements.checked_mul(4).ok_or_else(|| "F32 byte count overflow".to_owned())
 }
 
 /// The new, private output file (it must not exist yet).
@@ -100,11 +88,7 @@ fn stream_export(
 }
 
 /// The export description: the source tensor, the decoded byte count and the hashes of both streams.
-fn export_record(
-    tensor: &gguf::TensorInfo,
-    f32_bytes: u64,
-    hashes: (Sha256, Sha256, u64),
-) -> Export {
+fn export_record(tensor: &gguf::TensorInfo, f32_bytes: u64, hashes: (Sha256, Sha256, u64)) -> Export {
     let (source_hash, decoded_hash, source_fnv) = hashes;
     Export {
         tensor: tensor.name.clone(),
@@ -120,8 +104,5 @@ fn export_record(
 }
 
 fn has_nonfinite(f32: &[u8]) -> bool {
-    f32.as_chunks::<4>()
-        .0
-        .iter()
-        .any(|bits| !f32::from_le_bytes(*bits).is_finite())
+    f32.as_chunks::<4>().0.iter().any(|bits| !f32::from_le_bytes(*bits).is_finite())
 }

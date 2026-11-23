@@ -46,16 +46,9 @@ fn assert_k_c_reference(kind: u32, block: &[u8], finite: bool) -> [f32; 256] {
             assert!(actual.is_finite() && reference.is_finite());
         }
         if reference.is_nan() {
-            assert!(
-                actual.is_nan(),
-                "kind={kind} element={element} block={block:?}"
-            );
+            assert!(actual.is_nan(), "kind={kind} element={element} block={block:?}");
         } else {
-            assert_eq!(
-                actual.to_bits(),
-                reference.to_bits(),
-                "kind={kind} element={element} block={block:?}"
-            );
+            assert_eq!(actual.to_bits(), reference.to_bits(), "kind={kind} element={element} block={block:?}");
         }
     }
     actual
@@ -70,11 +63,7 @@ fn pinned_ggml_q4_q5_k_exhaust_each_finite_fp16_scale_role_separately() {
                 if bits & 0x7c00 == 0x7c00 {
                     continue;
                 }
-                let (d, dmin) = if vary_min {
-                    (0xbc00, bits)
-                } else {
-                    (bits, 0x3800)
-                };
+                let (d, dmin) = if vary_min { (0xbc00, bits) } else { (bits, 0x3800) };
                 let block = synthetic_k_block(kind, d, dmin, u32::from(bits));
                 assert_k_c_reference(kind, &block, true);
                 compared += 1;
@@ -162,11 +151,7 @@ impl KCoverage {
         assert!(self.minima.iter().flatten().all(|seen| *seen));
         assert!(self.packed_quants.iter().flatten().all(|seen| *seen));
         let limit = if kind == 12 { 16 } else { 32 };
-        assert!(
-            self.codes
-                .iter()
-                .all(|position| position[..limit].iter().all(|seen| *seen))
-        );
+        assert!(self.codes.iter().all(|position| position[..limit].iter().all(|seen| *seen)));
         if kind == 13 {
             assert!(self.high_bytes.iter().flatten().all(|seen| *seen));
         }
@@ -190,8 +175,8 @@ fn pinned_ggml_q4_q5_k_packed_fields_and_subscale_positions_match_rust_bits() {
 #[test]
 fn pinned_ggml_q4_q5_k_joint_finite_edges_and_exact_cancellation_match_rust_bits() {
     let edges = [
-        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800,
-        0xb800, 0x3bff, 0xbbff, 0x3c00, 0xbc00, 0x3c01, 0xbc01, 0x7bff, 0xfbff,
+        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800, 0xb800, 0x3bff,
+        0xbbff, 0x3c00, 0xbc00, 0x3c01, 0xbc01, 0x7bff, 0xfbff,
     ];
     for kind in [12, 13] {
         for (left, d) in edges.into_iter().enumerate() {
@@ -222,11 +207,7 @@ fn check_nonfinite_role(kind: u32, vary_min: bool) {
         if bits & 0x7c00 != 0x7c00 {
             continue;
         }
-        let (d, dmin) = if vary_min {
-            (0x3c00, bits)
-        } else {
-            (bits, 0xbc00)
-        };
+        let (d, dmin) = if vary_min { (0x3c00, bits) } else { (bits, 0xbc00) };
         let mut block = synthetic_k_block(kind, d, dmin, u32::from(bits));
         assert_k_c_reference(kind, &block, false);
         // Explicit all-zero packed scale/minimum/quant values exercise
@@ -240,9 +221,7 @@ fn check_nonfinite_role(kind: u32, vary_min: bool) {
 
 #[test]
 fn pinned_ggml_q4_q5_k_nonfinite_scale_roles_and_joint_edges_preserve_c_values() {
-    let special = [
-        0x0000u16, 0x8000, 0x3c00, 0xbc00, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00,
-    ];
+    let special = [0x0000u16, 0x8000, 0x3c00, 0xbc00, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00];
     for kind in [12, 13] {
         for vary_min in [false, true] {
             check_nonfinite_role(kind, vary_min);
@@ -259,11 +238,7 @@ fn pinned_ggml_q4_q5_k_nonfinite_scale_roles_and_joint_edges_preserve_c_values()
 /// The Rust decoder of `kind` (Q4_K or Q5_K).
 fn rust_k_decode(kind: u32, source: &[u8], output: &mut [f32]) -> Result<(), String> {
     use leleka_quant_core::{q4_k, q5_k};
-    if kind == 12 {
-        q4_k::decode_into(source, output)
-    } else {
-        q5_k::decode_into(source, output)
-    }
+    if kind == 12 { q4_k::decode_into(source, output) } else { q5_k::decode_into(source, output) }
 }
 
 /// Decodes `edges.len()` blocks of edge scales in `source` with both decoders and checks the shape refusals.
@@ -281,28 +256,20 @@ fn check_k_bulk(kind: u32, edges: &[u16], source: &mut [u8]) {
     for (actual, reference) in actual.iter().zip(&reference) {
         assert_eq!(actual.to_bits(), reference.to_bits());
     }
-    let cases = [
-        (source.len() - 1, actual.len()),
-        (source.len(), actual.len() - 1),
-        (source.len(), actual.len() + 1),
-    ];
-    assert_shape_refusals(kind, source, &cases, |input, output| {
-        rust_k_decode(kind, input, output)
-    });
+    let cases = [(source.len() - 1, actual.len()), (source.len(), actual.len() - 1), (source.len(), actual.len() + 1)];
+    assert_shape_refusals(kind, source, &cases, |input, output| rust_k_decode(kind, input, output));
 }
 
 #[test]
 fn pinned_ggml_q4_q5_k_aligned_unaligned_bulk_and_shape_contracts_match_rust() {
     use leleka_quant_core::{q4_k, q5_k};
     let edges = [
-        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800,
-        0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
+        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800, 0xb800, 0x3c00,
+        0xbc00, 0x7bff, 0xfbff,
     ];
     for (kind, block_bytes) in [(12, q4_k::BLOCK_BYTES), (13, q5_k::BLOCK_BYTES)] {
         for unaligned in [false, true] {
-            with_source(edges.len() * block_bytes, unaligned, |source| {
-                check_k_bulk(kind, &edges, source)
-            });
+            with_source(edges.len() * block_bytes, unaligned, |source| check_k_bulk(kind, &edges, source));
         }
     }
 }

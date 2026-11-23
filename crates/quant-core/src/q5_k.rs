@@ -40,17 +40,12 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
 /// operation; arbitrary source alignment is supported without a heap buffer.
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
     if !blocks.len().is_multiple_of(BLOCK_BYTES)
-        || (blocks.len() / BLOCK_BYTES)
-            .checked_mul(BLOCK_ELEMENTS)
-            .is_none_or(|expected| expected != output.len())
+        || (blocks.len() / BLOCK_BYTES).checked_mul(BLOCK_ELEMENTS).is_none_or(|expected| expected != output.len())
     {
         return Err("Q5_K block and output lengths do not match".into());
     }
-    for (block, values) in blocks
-        .as_chunks::<BLOCK_BYTES>()
-        .0
-        .iter()
-        .zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
+    for (block, values) in
+        blocks.as_chunks::<BLOCK_BYTES>().0.iter().zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
     {
         values.copy_from_slice(&decode_block(block)?);
     }
@@ -64,9 +59,7 @@ mod tests {
     fn known_block() -> [u8; BLOCK_BYTES] {
         let mut block = [0u8; BLOCK_BYTES];
         block[..4].copy_from_slice(&[0x00, 0x38, 0x00, 0x34]); // d=0.5, dmin=0.25
-        block[4..16].copy_from_slice(&[
-            0x41, 0x82, 0xc3, 0x04, 0x45, 0x86, 0xc7, 0x08, 0x21, 0x43, 0x65, 0x87,
-        ]);
+        block[4..16].copy_from_slice(&[0x41, 0x82, 0xc3, 0x04, 0x45, 0x86, 0xc7, 0x08, 0x21, 0x43, 0x65, 0x87]);
         for lane in 0..32 {
             block[16 + lane] = 1 << (lane % 8);
         }
@@ -85,11 +78,7 @@ mod tests {
         let minimum = [1.25f32, 1.5, 1.75, 2.0, 4.5, 9.0, 13.5, 2.0];
         for subblock in 0..8 {
             for lane in 0..32 {
-                let nibble = if subblock % 2 == 0 {
-                    lane % 16
-                } else {
-                    15 - lane % 16
-                };
+                let nibble = if subblock % 2 == 0 { lane % 16 } else { 15 - lane % 16 };
                 let high = if lane % 8 == subblock { 16 } else { 0 };
                 let expected = scale[subblock] * (nibble + high) as f32 - minimum[subblock];
                 assert_eq!(actual[32 * subblock + lane].to_bits(), expected.to_bits());
@@ -134,12 +123,7 @@ mod tests {
             assert!(decode_into(&source[..length], &mut output).is_err());
             assert_eq!(output, [123.0; 2 * BLOCK_ELEMENTS]);
         }
-        for length in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            2 * BLOCK_ELEMENTS,
-        ] {
+        for length in [0, BLOCK_ELEMENTS - 1, BLOCK_ELEMENTS + 1, 2 * BLOCK_ELEMENTS] {
             output.fill(123.0);
             assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..length]).is_err());
             assert_eq!(output, [123.0; 2 * BLOCK_ELEMENTS]);
@@ -153,42 +137,25 @@ mod tests {
     }
 
     fn assert_signed_zero_products(block: &mut [u8; BLOCK_BYTES]) {
-        for (d, min, expected) in [
-            (0u16, 0u16, 0u32),
-            (0x8000, 0, 0x8000_0000),
-            (0, 0x8000, 0),
-            (0x8000, 0x8000, 0),
-        ] {
+        for (d, min, expected) in [(0u16, 0u16, 0u32), (0x8000, 0, 0x8000_0000), (0, 0x8000, 0), (0x8000, 0x8000, 0)] {
             set_scales(block, d, min);
             assert!(decode_block(block).unwrap().iter().all(|v| v.to_bits() == expected));
         }
     }
 
     fn assert_infinite_scales(block: &mut [u8; BLOCK_BYTES]) {
-        for (d, min, expected_sign) in [
-            (0x7c00u16, 0x3c00u16, false),
-            (0xfc00, 0x3c00, true),
-            (0x3c00, 0x7c00, true),
-            (0x3c00, 0xfc00, false),
-        ] {
+        for (d, min, expected_sign) in
+            [(0x7c00u16, 0x3c00u16, false), (0xfc00, 0x3c00, true), (0x3c00, 0x7c00, true), (0x3c00, 0xfc00, false)]
+        {
             set_scales(block, d, min);
             let mut output = [0.0; BLOCK_ELEMENTS];
             decode_into(block, &mut output).unwrap();
-            assert!(
-                output
-                    .iter()
-                    .all(|v| v.is_infinite() && v.is_sign_negative() == expected_sign)
-            );
+            assert!(output.iter().all(|v| v.is_infinite() && v.is_sign_negative() == expected_sign));
         }
     }
 
     fn assert_nan_scales(block: &mut [u8; BLOCK_BYTES]) {
-        for (d, min) in [
-            (0x7c00u16, 0x7c00u16),
-            (0xfc00, 0xfc00),
-            (0x7c01, 0x3c00),
-            (0x3c00, 0xfc01),
-        ] {
+        for (d, min) in [(0x7c00u16, 0x7c00u16), (0xfc00, 0xfc00), (0x7c01, 0x3c00), (0x3c00, 0xfc01)] {
             set_scales(block, d, min);
             assert!(decode_block(block).unwrap().iter().all(|v| v.is_nan()));
         }

@@ -1,5 +1,5 @@
-//! EXPERIMENTAL prompt copy-ring prefetch (`LELEKA_PREFILL_RING_PREFETCH`, off by default;
-//! docs/experiments/ring-prefetch.md): once a layer's copy ring has drained, the experts the next layer is predicted to
+//! EXPERIMENTAL prompt copy-ring prefetch (`LELEKA_PREFILL_RING_PREFETCH`, off by default):
+//! once a layer's copy ring has drained, the experts the next layer is predicted to
 //! miss are copied into its ring's stage slots through this layer's row lease, so the PCIe copies run under this
 //! layer's combine and the next layer's mixer instead of after the next router.
 

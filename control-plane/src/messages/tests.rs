@@ -22,14 +22,8 @@ fn replayed_tool_use() -> Value {
 /// `z`, `a`.
 #[test]
 fn tool_use_arguments_keep_the_order_the_client_wrote() {
-    let (native, _) = serde_json::from_value::<Request>(replayed_tool_use_request())
-        .unwrap()
-        .into_responses()
-        .unwrap();
-    assert_eq!(
-        native["input"][1]["arguments"],
-        r#"{"z":1,"a":{"y":true,"b":[{"d":1,"c":2}]}}"#
-    );
+    let (native, _) = serde_json::from_value::<Request>(replayed_tool_use_request()).unwrap().into_responses().unwrap();
+    assert_eq!(native["input"][1]["arguments"], r#"{"z":1,"a":{"y":true,"b":[{"d":1,"c":2}]}}"#);
 }
 
 const FAILURE_TEXT: &str = "failure 🌍\n\"quote\" \\ path\u{0000}";
@@ -46,12 +40,7 @@ fn tool_result_request(result: Value) -> Result<(Value, bool), String> {
 
 fn result_contents() -> Vec<Option<Value>> {
     let parts = json!([{"type":"text","text":FAILURE_TEXT}, {"type":"text","text":"last"}]);
-    vec![
-        None,
-        Some(json!(FAILURE_TEXT)),
-        Some(json!([])),
-        Some(parts),
-    ]
+    vec![None, Some(json!(FAILURE_TEXT)), Some(json!([])), Some(parts)]
 }
 
 fn normalized_content(content: &Option<Value>) -> String {
@@ -91,15 +80,9 @@ fn assert_tool_result_output(native: &Value, error: Option<bool>, normalized: &s
 }
 
 fn assert_malformed_error_results_are_rejected() {
-    let contents = [
-        Value::Null,
-        json!(3),
-        json!({}),
-        json!([{"type":"image","source":{}}]),
-    ];
+    let contents = [Value::Null, json!(3), json!({}), json!([{"type":"image","source":{}}])];
     for content in contents {
-        let result =
-            json!({"type":"tool_result","tool_use_id":"call","content":content,"is_error":true});
+        let result = json!({"type":"tool_result","tool_use_id":"call","content":content,"is_error":true});
         assert!(tool_result_request(result).is_err());
     }
 }

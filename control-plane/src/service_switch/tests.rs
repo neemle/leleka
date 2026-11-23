@@ -24,17 +24,7 @@ fn reconciliation_requires_explicit_exact_digest_arguments() {
     assert!(reconcile_arguments(&duplicate).is_err());
 }
 fn strict_catalog_arguments() -> [String; 8] {
-    [
-        "--catalog",
-        "/catalog",
-        "--from",
-        "a",
-        "--to",
-        "b",
-        "--state-dir",
-        "/state",
-    ]
-    .map(str::to_owned)
+    ["--catalog", "/catalog", "--from", "a", "--to", "b", "--state-dir", "/state"].map(str::to_owned)
 }
 
 #[test]
@@ -65,23 +55,11 @@ fn explicit_distinct_profiles_and_strict_catalog() {
 fn selection_refuses_ambiguous_or_unsettled_manager_state() {
     let running = json!({"manager":{"main_pid":42,"active_state":"active","sub_state":"running"}});
     let stopped = json!({"manager":{"main_pid":0,"active_state":"inactive","sub_state":"dead"}});
-    assert_eq!(
-        select_active(&[("a".into(), stopped.clone())]).unwrap(),
-        None
-    );
-    assert_eq!(
-        select_active(&[("a".into(), stopped), ("b".into(), running.clone())]).unwrap(),
-        Some(("b".into(), 42))
-    );
+    assert_eq!(select_active(&[("a".into(), stopped.clone())]).unwrap(), None);
+    assert_eq!(select_active(&[("a".into(), stopped), ("b".into(), running.clone())]).unwrap(), Some(("b".into(), 42)));
     assert!(select_active(&[("a".into(), running.clone()), ("b".into(), running)]).is_err());
     for state in ["failed", "activating", "deactivating", "unknown"] {
-        assert!(
-            select_active(&[(
-                "a".into(),
-                json!({"manager":{"main_pid":0,"active_state":state}})
-            )])
-            .is_err()
-        );
+        assert!(select_active(&[("a".into(), json!({"manager":{"main_pid":0,"active_state":state}}))]).is_err());
     }
 }
 #[cfg(unix)]
@@ -119,9 +97,6 @@ fn unique_switch_root() -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
         "strata-switch-test-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     ))
 }

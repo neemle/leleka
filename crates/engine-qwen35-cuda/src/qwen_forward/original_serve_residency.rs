@@ -50,7 +50,7 @@ const MAX_WINDOW_ENTRIES: usize = 128;
 /// generate.cpp: a loan keeps at least this many slots for the decode tier.
 const LOAN_FLOOR: usize = 128;
 
-/// **EXPERIMENTAL, changes the output** (docs/upstream-port-plan.md row 3.1; upstream `STRATA_ROUTE_TAIL_SKIP`):
+/// **EXPERIMENTAL, changes the output** (upstream `STRATA_ROUTE_TAIL_SKIP`):
 /// `LELEKA_ROUTE_TAIL_SKIP=N` (1..=9, unset or 0 = off): a missed expert that every token of the window routes at rank
 /// `N` or
 /// lower (the rank of the router's descending top-10, 0 = the heaviest) is neither copied over PCIe nor computed on
@@ -125,7 +125,7 @@ pub(crate) struct ExpertTierConfig {
     pub(crate) seed_decay: f32,
     /// EXPERIMENTAL, off by default (0 = no cap; placement-class change, no quality gate yet). `_SEED_MAX_ROWS`: no
     /// seed for a prompt whose prefill routed more than this many rows through the experts. The
-    /// prompt's top experts cover only 9-10 % of the decode routing at 16k tokens (docs/original-serve.md), and a
+    /// prompt's top experts cover only 9-10 % of the decode routing at 16k tokens, and a
     /// 100k+ prompt
     /// replaces a good starting set with a worse one.
     pub(crate) seed_max_rows: usize,

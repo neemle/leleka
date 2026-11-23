@@ -61,7 +61,7 @@ fn unit_section(state_q: &str, prefix_q: &str, lab_q: &str) -> String {
     unit.push_str("Documentation=https://github.com/paveldhq/leleka-api\n");
     unit.push_str("After=network.target\n");
     // The model volume and the state must be mounted first; `lab-mode` in the state directory keeps the service from
-    // starting while the GPU belongs to the lab queue (`docs/unattended.md`).
+    // starting while the GPU belongs to the lab queue.
     unit.push_str(&format!("RequiresMountsFor={state_q} {prefix_q}\n"));
     unit.push_str(&format!("ConditionPathExists=!{lab_q}\n"));
     // Never give up for good: an unattended host must come back by itself. The delay between starts grows (30 s up to

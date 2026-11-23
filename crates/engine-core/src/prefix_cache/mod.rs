@@ -1,4 +1,4 @@
-//! Cross-session prefix cache of the serving runtime (`docs/prefix-cache.md`).
+//! Cross-session prefix cache of the serving runtime.
 //!
 //! The model-free parts live here: the block hash chain a router can reproduce ([`hash`]), the content-addressed
 //! store with its adaptive admission and eviction ([`store`]), the host-RAM budget ([`budget`]) and the pool

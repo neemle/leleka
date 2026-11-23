@@ -14,20 +14,12 @@ async fn assert_reject_report_refuses(stack: &Stack) {
     assert_eq!(refused.headers().get("retry-after").unwrap(), "7");
     let body: Value = serde_json::from_str(&refused.text().await.unwrap()).unwrap();
     assert_eq!(body["error"]["code"], "memory_pressure", "{body}");
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("hard floor")
-    );
+    assert!(body["error"]["message"].as_str().unwrap().contains("hard floor"));
 }
 
 fn refused_dialects() -> [(&'static str, Value); 3] {
     [
-        (
-            "/v1/chat/completions",
-            json!({"model": "fixture", "messages": [{"role": "user", "content": "hi"}]}),
-        ),
+        ("/v1/chat/completions", json!({"model": "fixture", "messages": [{"role": "user", "content": "hi"}]})),
         (
             "/v1/chat/completions",
             json!({"model": "fixture", "stream": true, "messages": [{"role": "user", "content": "hi"}]}),
@@ -52,43 +44,22 @@ async fn assert_dialects_refused(stack: &Stack) {
             .await
             .unwrap();
         let status = r.status();
-        let retry = r
-            .headers()
-            .get("retry-after")
-            .map(|v| v.to_str().unwrap().to_owned());
+        let retry = r.headers().get("retry-after").map(|v| v.to_str().unwrap().to_owned());
         let text = r.text().await.unwrap_or_default();
         assert_eq!(status, 503, "{path}: {text}");
-        assert_eq!(
-            retry.as_deref(),
-            Some("7"),
-            "{path} keeps Retry-After: {text}"
-        );
+        assert_eq!(retry.as_deref(), Some("7"), "{path} keeps Retry-After: {text}");
     }
 }
 
 async fn get_json(stack: &Stack, path: &str) -> Value {
-    serde_json::from_str(
-        &stack
-            .client
-            .get(format!("{}{path}", stack.base))
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap(),
-    )
-    .unwrap()
+    serde_json::from_str(&stack.client.get(format!("{}{path}", stack.base)).send().await.unwrap().text().await.unwrap())
+        .unwrap()
 }
 
 async fn assert_shedding_still_serves(stack: &Stack) {
     stack.set_level("shed").await;
     stack.engine.push(Script::stop_with(&["ok"], usage()));
-    assert_eq!(
-        stack.post(&request(false)).await.status(),
-        200,
-        "shedding still serves"
-    );
+    assert_eq!(stack.post(&request(false)).await.status(), 200, "shedding still serves");
 }
 
 async fn assert_normal_level_serves(stack: &Stack) {
@@ -108,11 +79,7 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
     // streaming requests are refused up front too: a proper 503, not a 200 SSE that fails inside
     let refused = stack.post(&request(true)).await;
     assert_eq!(refused.status(), 503);
-    assert_eq!(
-        stack.engine.requests().len(),
-        1,
-        "a refused request never reaches the engine"
-    );
+    assert_eq!(stack.engine.requests().len(), 1, "a refused request never reaches the engine");
 
     assert_shedding_still_serves(&stack).await;
     assert_normal_level_serves(&stack).await;
@@ -126,16 +93,11 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
 }
 
 fn retry_after_of(response: &reqwest::Response) -> Option<String> {
-    response
-        .headers()
-        .get("retry-after")
-        .map(|v| v.to_str().unwrap().to_owned())
+    response.headers().get("retry-after").map(|v| v.to_str().unwrap().to_owned())
 }
 
-const ENGINE_REFUSAL: &str = concat!(
-    "memory_pressure: retry_after=9: ",
-    "1.5 GiB available is within 0.25 GiB of the hard floor 2 GiB"
-);
+const ENGINE_REFUSAL: &str =
+    concat!("memory_pressure: retry_after=9: ", "1.5 GiB available is within 0.25 GiB of the hard floor 2 GiB");
 
 #[tokio::test]
 async fn an_engine_side_refusal_is_the_same_503_with_the_engines_retry_after() {
@@ -163,15 +125,8 @@ async fn reconfigure_reaches_the_engine_and_answers_with_the_effective_settings_
     let body: Value = serde_json::from_str(&ok.text().await.unwrap()).unwrap();
     assert_eq!(body["status"], "reconfigured");
     assert_eq!(body["settings"]["context_tokens"], 65536);
-    let body: Value = serde_json::from_str(
-        &post(r#"{"prefix_cache_tail":"reply"}"#)
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let body: Value =
+        serde_json::from_str(&post(r#"{"prefix_cache_tail":"reply"}"#).await.unwrap().text().await.unwrap()).unwrap();
     assert_eq!(body["settings"]["prefix_cache_tail"], "reply");
     // a refusal carries the engine's message and leaves the settings alone
     let refused = post(r#"{"bad":1}"#).await.unwrap();

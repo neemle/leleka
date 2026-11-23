@@ -14,38 +14,17 @@ fn golden() -> Value {
 }
 
 fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap().to_owned())
-        .collect()
+    value.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect()
 }
 
 fn ids(value: &Value) -> Vec<u32> {
-    value
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_u64().unwrap() as u32)
-        .collect()
+    value.as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect()
 }
 
 fn tokenizer(golden: &Value) -> Tokenizer {
-    let types = golden["token_types"]
-        .as_array()
+    let types = golden["token_types"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+    Tokenizer::from_vocabulary("gpt2", "qwen35", strings(&golden["tokens"]), strings(&golden["merges"]), Some(types))
         .unwrap()
-        .iter()
-        .map(|v| v.as_u64().unwrap() as u32)
-        .collect();
-    Tokenizer::from_vocabulary(
-        "gpt2",
-        "qwen35",
-        strings(&golden["tokens"]),
-        strings(&golden["merges"]),
-        Some(types),
-    )
-    .unwrap()
 }
 
 #[test]
@@ -56,16 +35,8 @@ fn encode_matches_the_oracle_with_and_without_special_parsing() {
     assert!(cases.len() > 150);
     for case in cases {
         let text = case["text"].as_str().unwrap();
-        assert_eq!(
-            tokenizer.encode(text, false).unwrap(),
-            ids(&case["plain"]),
-            "plain {text:?}"
-        );
-        assert_eq!(
-            tokenizer.encode(text, true).unwrap(),
-            ids(&case["special"]),
-            "special {text:?}"
-        );
+        assert_eq!(tokenizer.encode(text, false).unwrap(), ids(&case["plain"]), "plain {text:?}");
+        assert_eq!(tokenizer.encode(text, true).unwrap(), ids(&case["special"]), "special {text:?}");
     }
 }
 
@@ -90,10 +61,6 @@ fn pre_tokenizer_matches_python_regex() {
     assert!(splits.len() > 500);
     for case in splits {
         let text = case["text"].as_str().unwrap();
-        assert_eq!(
-            pre_tokenize(text).unwrap(),
-            strings(&case["pieces"]),
-            "{text:?}"
-        );
+        assert_eq!(pre_tokenize(text).unwrap(), strings(&case["pieces"]), "{text:?}");
     }
 }

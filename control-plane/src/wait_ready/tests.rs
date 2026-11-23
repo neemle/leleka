@@ -9,9 +9,7 @@ use std::sync::{
 };
 
 fn args(url: &str) -> Vec<String> {
-    ["--url", url, "--model", "fixture"]
-        .map(str::to_owned)
-        .to_vec()
+    ["--url", url, "--model", "fixture"].map(str::to_owned).to_vec()
 }
 
 /// Serve `router` on an ephemeral loopback port; the origin and the server task come back.
@@ -31,15 +29,11 @@ async fn stop(server: tokio::task::JoinHandle<()>) {
 
 /// `/status` of a ready server that reports `reported` as its pid (or none).
 fn status_router(reported: Option<Value>) -> axum::Router {
-    let mut body =
-        json!({"service":"leleka-control-plane", "model":"fixture", "ready":true, "worker":"ready"});
+    let mut body = json!({"service":"leleka-control-plane", "model":"fixture", "ready":true, "worker":"ready"});
     if let Some(value) = reported {
         body["server_pid"] = value;
     }
-    axum::Router::new().route(
-        "/status",
-        axum::routing::get(move || async move { axum::Json(body) }),
-    )
+    axum::Router::new().route("/status", axum::routing::get(move || async move { axum::Json(body) }))
 }
 
 /// `/admin/lifecycle` reports `reported_pid`; `/admin/drain` counts its posts and fails.
@@ -49,30 +43,19 @@ fn admission_router(reported_pid: u32, observed: Arc<AtomicUsize>) -> axum::Rout
         "shutting_down": false, "draining": false, "drained": false,
         "requests_in_flight": 0, "generation_jobs": 0, "worker": "ready",
     });
-    axum::Router::new()
-        .route(
-            "/admin/lifecycle",
-            axum::routing::get(move || async move { axum::Json(value) }),
-        )
-        .route(
-            "/admin/drain",
-            axum::routing::post(move |headers: axum::http::HeaderMap| async move {
-                assert_eq!(headers["x-strata-expected-pid"], "123");
-                observed.fetch_add(1, Ordering::SeqCst);
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR
-            }),
-        )
+    axum::Router::new().route("/admin/lifecycle", axum::routing::get(move || async move { axum::Json(value) })).route(
+        "/admin/drain",
+        axum::routing::post(move |headers: axum::http::HeaderMap| async move {
+            assert_eq!(headers["x-strata-expected-pid"], "123");
+            observed.fetch_add(1, Ordering::SeqCst);
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        }),
+    )
 }
 
 #[tokio::test]
 async fn managed_readiness_requires_exact_numeric_pid_but_plain_wait_is_compatible() {
-    for reported in [
-        None,
-        Some(json!(123)),
-        Some(json!(124)),
-        Some(json!("123")),
-        Some(json!(0)),
-    ] {
+    for reported in [None, Some(json!(123)), Some(json!(124)), Some(json!("123")), Some(json!(0))] {
         let (url, server) = serve(status_router(reported.clone())).await;
         let managed = Waiter::new(&args(&url)).unwrap().wait(Some(123)).await;
         assert_eq!(managed.is_ok(), reported == Some(json!(123)));
@@ -91,17 +74,8 @@ async fn admission_refuses_wrong_endpoint_and_never_replays_failed_post() {
     for reported_pid in [124, 123] {
         let calls = Arc::new(AtomicUsize::new(0));
         let (url, server) = serve(admission_router(reported_pid, calls.clone())).await;
-        assert!(
-            Waiter::new(&args(&url))
-                .unwrap()
-                .admission(123, true)
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            usize::from(reported_pid == 123)
-        );
+        assert!(Waiter::new(&args(&url)).unwrap().admission(123, true).await.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), usize::from(reported_pid == 123));
         stop(server).await;
     }
 }

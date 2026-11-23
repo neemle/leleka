@@ -93,7 +93,7 @@ fn print_header(
         accel.adapter_name()
     );
     println!(
-        "date: {}  (hardware/driver/power state are not controlled; see docs/igpu-prefill.md)",
+        "date: {}  (hardware/driver/power state are not controlled; see spec node igpu-prefill.md)",
         std::env::var("LELEKA_AB_DATE").unwrap_or_else(|_| "unrecorded".into())
     );
 }

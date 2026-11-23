@@ -22,11 +22,7 @@ pub struct Ticket {
 }
 impl Ticket {
     pub(crate) fn claim(self) -> bool {
-        if self
-            .state
-            .compare_exchange(QUEUED, CLAIMED, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
+        if self.state.compare_exchange(QUEUED, CLAIMED, Ordering::AcqRel, Ordering::Acquire).is_err() {
             return false;
         }
         // Check after the CAS: a thread may have been preempted across the
@@ -69,12 +65,7 @@ pub async fn enqueue_with(
     let deadline = clock.now() + budget;
     let state = Arc::new(AtomicU8::new(QUEUED));
     let (started, received) = oneshot::channel();
-    command.queue = Some(Ticket {
-        deadline,
-        clock,
-        state: state.clone(),
-        started,
-    });
+    command.queue = Some(Ticket { deadline, clock, state: state.clone(), started });
     match timeout_at(deadline, sender.send(command)).await {
         Err(_) => return Err(Error::Expired),
         Ok(Err(_)) => return Err(Error::Closed),
@@ -84,11 +75,7 @@ pub async fn enqueue_with(
 }
 
 /// Wait until the worker takes the request off the queue, or expire it at `deadline` if nobody has claimed it.
-async fn await_start(
-    mut received: oneshot::Receiver<()>,
-    state: &AtomicU8,
-    deadline: Instant,
-) -> Result<(), Error> {
+async fn await_start(mut received: oneshot::Receiver<()>, state: &AtomicU8, deadline: Instant) -> Result<(), Error> {
     let acknowledged = tokio::select! {
         biased;
         result = &mut received => result,
@@ -101,33 +88,20 @@ async fn await_start(
             received.await
         }
     };
-    acknowledged.map_err(|_| {
-        if state.load(Ordering::Acquire) == EXPIRED {
-            Error::Expired
-        } else {
-            Error::Closed
-        }
-    })
+    acknowledged.map_err(|_| if state.load(Ordering::Acquire) == EXPIRED { Error::Expired } else { Error::Closed })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{wire::Generate, worker::GenerationResult};
-    fn command() -> (
-        GenerationCommand,
-        oneshot::Receiver<Result<Vec<crate::wire::Event>, String>>,
-    ) {
+    fn command() -> (GenerationCommand, oneshot::Receiver<Result<Vec<crate::wire::Event>, String>>) {
         let (result, received) = oneshot::channel();
         (
             GenerationCommand {
                 queue: None,
                 activity: None,
-                request: Generate {
-                    token_ids: vec![65],
-                    max_new: 1,
-                    ..Default::default()
-                },
+                request: Generate { token_ids: vec![65], max_new: 1, ..Default::default() },
                 result: GenerationResult::Buffered(result),
             },
             received,
@@ -140,20 +114,11 @@ mod tests {
         let (first, _first_result) = command();
         sender.send(first).await.unwrap();
         let (second, _second_result) = command();
-        assert_eq!(
-            enqueue(&sender, second, Some(Duration::from_millis(10))).await,
-            Err(Error::Expired)
-        );
+        assert_eq!(enqueue(&sender, second, Some(Duration::from_millis(10))).await, Err(Error::Expired));
         drop(pending.recv().await.unwrap());
-        assert!(
-            pending.try_recv().is_err(),
-            "channel-timeout job was never queued"
-        );
+        assert!(pending.try_recv().is_err(), "channel-timeout job was never queued");
         let (third, _third_result) = command();
-        assert_eq!(
-            enqueue(&sender, third, Some(Duration::from_millis(10))).await,
-            Err(Error::Expired)
-        );
+        assert_eq!(enqueue(&sender, third, Some(Duration::from_millis(10))).await, Err(Error::Expired));
         assert!(!pending.recv().await.unwrap().queue.unwrap().claim());
     }
 
@@ -161,8 +126,7 @@ mod tests {
     async fn claim_removes_queue_deadline_and_closed_queue_is_distinct() {
         let (sender, mut pending) = mpsc::channel(1);
         let (job, _result) = command();
-        let submit =
-            tokio::spawn(async move { enqueue(&sender, job, Some(Duration::from_secs(1))).await });
+        let submit = tokio::spawn(async move { enqueue(&sender, job, Some(Duration::from_secs(1))).await });
         let mut job = pending.recv().await.unwrap();
         assert!(job.queue.take().unwrap().claim());
         assert_eq!(submit.await.unwrap(), Ok(()));
@@ -171,10 +135,7 @@ mod tests {
         let (sender, pending) = mpsc::channel(1);
         drop(pending);
         let (job, _result) = command();
-        assert_eq!(
-            enqueue(&sender, job, Some(Duration::from_secs(1))).await,
-            Err(Error::Closed)
-        );
+        assert_eq!(enqueue(&sender, job, Some(Duration::from_secs(1))).await, Err(Error::Closed));
     }
 
     #[test]
@@ -189,15 +150,7 @@ mod tests {
             if abandoned {
                 drop(received);
             }
-            assert!(
-                !Ticket {
-                    deadline,
-                    clock: SystemClock::shared(),
-                    state,
-                    started
-                }
-                .claim()
-            );
+            assert!(!Ticket { deadline, clock: SystemClock::shared(), state, started }.claim());
         }
     }
 
@@ -207,16 +160,12 @@ mod tests {
         let (sender, mut pending) = mpsc::channel(1);
         let (job, _result) = command();
         let submit_clock = clock.clone();
-        let submit = tokio::spawn(async move {
-            enqueue_with(&sender, job, Some(Duration::from_secs(30)), submit_clock).await
-        });
+        let submit =
+            tokio::spawn(async move { enqueue_with(&sender, job, Some(Duration::from_secs(30)), submit_clock).await });
         let ticket = pending.recv().await.unwrap().queue.unwrap();
         // 31 s pass on the injected clock only; no real time does.
         clock.advance(Duration::from_secs(31));
-        assert!(
-            !ticket.claim(),
-            "a claim after the deadline of the injected clock must be refused"
-        );
+        assert!(!ticket.claim(), "a claim after the deadline of the injected clock must be refused");
         assert_eq!(submit.await.unwrap(), Err(Error::Expired));
     }
 }

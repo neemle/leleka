@@ -8,11 +8,7 @@ const CALL_LIMIT: usize = 128;
 
 fn valid_name(value: &Value) -> bool {
     value.as_str().is_some_and(|name| {
-        !name.is_empty()
-            && name.len() <= 64
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        !name.is_empty() && name.len() <= 64 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
     })
 }
 
@@ -70,18 +66,9 @@ fn call_payload_field(item: &Value) -> Result<&'static str, &'static str> {
     }
 }
 
-fn check_call_fields(
-    fields: &Map<String, Value>,
-    item: &Value,
-    field: &str,
-) -> Result<(), &'static str> {
-    let unknown_key = fields
-        .keys()
-        .any(|key| !matches!(key.as_str(), "type" | "name" | "namespace") && key != field);
-    if unknown_key
-        || !valid_name(&item["name"])
-        || item.get("namespace").is_some_and(|v| !valid_name(v))
-    {
+fn check_call_fields(fields: &Map<String, Value>, item: &Value, field: &str) -> Result<(), &'static str> {
+    let unknown_key = fields.keys().any(|key| !matches!(key.as_str(), "type" | "name" | "namespace") && key != field);
+    if unknown_key || !valid_name(&item["name"]) || item.get("namespace").is_some_and(|v| !valid_name(v)) {
         return Err("invalid_tool_item");
     }
     Ok(())
@@ -98,12 +85,6 @@ fn call_byte_size(item: &Value, value: &str) -> Result<usize, &'static str> {
     value
         .len()
         .checked_add(item["name"].as_str().map_or(0, str::len))
-        .and_then(|size| {
-            size.checked_add(
-                item.get("namespace")
-                    .and_then(Value::as_str)
-                    .map_or(0, str::len),
-            )
-        })
+        .and_then(|size| size.checked_add(item.get("namespace").and_then(Value::as_str).map_or(0, str::len)))
         .ok_or("response_limit")
 }

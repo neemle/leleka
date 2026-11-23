@@ -1,20 +1,14 @@
 //! Tool calls: the captured episode, custom tools and invalid calls.
 
-use crate::harness::{
-    Stack, assert_stream_invariants, body, scripted_text, sse_events, text_of, tool_markup,
-};
+use crate::harness::{Stack, assert_stream_invariants, body, scripted_text, sse_events, text_of, tool_markup};
 use serde_json::{Value, json};
 
-const LIVE_TOOL_EPISODE: &str =
-    include_str!("../../../benchmarks/fixtures/responses/live-tool-episode.json");
+const LIVE_TOOL_EPISODE: &str = include_str!("../../../benchmarks/fixtures/responses/live-tool-episode.json");
 
 /// The engine output the step expects: the tool markup of a call, or the answer text.
 fn step_output(expect: &Value) -> String {
     if expect["type"] == "function_call" {
-        tool_markup(
-            expect["name"].as_str().unwrap(),
-            &expect["arguments"].clone(),
-        )
+        tool_markup(expect["name"].as_str().unwrap(), &expect["arguments"].clone())
     } else {
         expect["text"].as_str().unwrap().to_owned()
     }
@@ -30,14 +24,9 @@ fn step_request(step: &Value, stream: bool, previous: Option<&Value>) -> Value {
             .as_array()
             .unwrap()
             .iter()
-            .map(|result| {
-                json!({"type": "function_call_output", "call_id": call["call_id"], "output": result})
-            })
+            .map(|result| json!({"type": "function_call_output", "call_id": call["call_id"], "output": result}))
             .collect();
-        let mut input = vec![
-            json!({"role": "user", "content": request["input"]}),
-            call.clone(),
-        ];
+        let mut input = vec![json!({"role": "user", "content": request["input"]}), call.clone()];
         input.extend(results);
         request["input"] = Value::Array(input);
     }
@@ -126,21 +115,11 @@ async fn a_custom_tool_call_is_returned_as_custom_tool_call_input() {
     let markup = tool_markup("run", &json!({"input": source}));
     for stream in [false, true] {
         scripted_text(&stack.engine, &markup, 5);
-        let (status, text) = stack
-            .post("/v1/responses", &custom_tool_request(stream))
-            .await;
+        let (status, text) = stack.post("/v1/responses", &custom_tool_request(stream)).await;
         assert_eq!(status, 200, "{text}");
-        let response = if stream {
-            streamed_custom_response(&text, source)
-        } else {
-            serde_json::from_str(&text).unwrap()
-        };
-        let call = response["output"]
-            .as_array()
-            .unwrap()
-            .last()
-            .unwrap()
-            .clone();
+        let response =
+            if stream { streamed_custom_response(&text, source) } else { serde_json::from_str(&text).unwrap() };
+        let call = response["output"].as_array().unwrap().last().unwrap().clone();
         assert_eq!(call["type"], "custom_tool_call");
         assert_eq!(call["input"], source);
     }
@@ -151,11 +130,7 @@ async fn a_custom_tool_call_is_returned_as_custom_tool_call_input() {
 async fn an_invalid_tool_call_never_becomes_a_successful_function_call() {
     let stack = Stack::start("bw-badtool").await;
     // The model calls a tool that was not declared.
-    scripted_text(
-        &stack.engine,
-        &tool_markup("undeclared", &json!({"key": "v"})),
-        9,
-    );
+    scripted_text(&stack.engine, &tool_markup("undeclared", &json!({"key": "v"})), 9);
     let lookup = json!({"type": "function", "name": "lookup", "parameters": {"type": "object"}});
     let request = body(json!({"stream": true, "tools": [lookup]}));
     let (status, text) = stack.post("/v1/responses", &request).await;
@@ -163,10 +138,6 @@ async fn an_invalid_tool_call_never_becomes_a_successful_function_call() {
     let events = sse_events(&text);
     assert_stream_invariants(&events);
     assert_eq!(events.last().unwrap()["type"], "response.failed");
-    assert!(
-        !events
-            .iter()
-            .any(|e| e["type"] == "response.function_call_arguments.done")
-    );
+    assert!(!events.iter().any(|e| e["type"] == "response.function_call_arguments.done"));
     stack.finish().await;
 }

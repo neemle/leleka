@@ -12,11 +12,7 @@ pub fn header(path: &Path) -> Result<(Map<String, Value>, u64)> {
     file.read_exact(&mut length)?;
     let n = u64::from_le_bytes(length);
     if n > 100 << 20 {
-        return Err(format!(
-            "{}: safetensors header of {n} bytes is not credible",
-            path.display()
-        )
-        .into());
+        return Err(format!("{}: safetensors header of {n} bytes is not credible", path.display()).into());
     }
     let mut json = vec![0u8; n as usize];
     file.read_exact(&mut json)?;
@@ -35,18 +31,13 @@ pub struct TensorMeta {
 }
 
 pub fn tensor(header: &Map<String, Value>, name: &str) -> Result<TensorMeta> {
-    let meta = header
-        .get(name)
-        .ok_or_else(|| format!("{name} is not in the shard header"))?;
+    let meta = header.get(name).ok_or_else(|| format!("{name} is not in the shard header"))?;
     let numbers = |value: &Value| -> Result<Vec<u64>> {
         value
             .as_array()
             .ok_or("safetensors field is not an array")?
             .iter()
-            .map(|v| {
-                v.as_u64()
-                    .ok_or_else(|| "safetensors number expected".into())
-            })
+            .map(|v| v.as_u64().ok_or_else(|| "safetensors number expected".into()))
             .collect()
     };
     let offsets = numbers(&meta["data_offsets"])?;

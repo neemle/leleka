@@ -8,39 +8,23 @@ use tonic::{Request, Status};
 
 /// Readiness, request size and gateway presence: the refusals that need no resources.
 impl Agent {
-    pub(super) fn check_respond_admission(
-        &self,
-        r: &Request<ResponseRequest>,
-    ) -> Result<(), Status> {
-        if self
-            .0
-            .manager
-            .as_ref()
-            .is_some_and(|m| m.state().phase != "ready")
-        {
+    pub(super) fn check_respond_admission(&self, r: &Request<ResponseRequest>) -> Result<(), Status> {
+        if self.0.manager.as_ref().is_some_and(|m| m.state().phase != "ready") {
             return Err(Status::unavailable("managed worker is not ready"));
         }
         if r.get_ref().json.len() > 2 * 1024 * 1024 {
             return Err(Status::resource_exhausted("request exceeds 2 MiB"));
         }
         if self.0.router.is_none() {
-            return Err(Status::failed_precondition(
-                "no inference gateway configured",
-            ));
+            return Err(Status::failed_precondition("no inference gateway configured"));
         }
         Ok(())
     }
 }
 
 pub(super) fn response_headers(response: &axum::response::Response) -> ResponseHeaders {
-    let text = |name: &str| -> String {
-        response
-            .headers()
-            .get(name)
-            .and_then(|s| s.to_str().ok())
-            .unwrap_or("")
-            .into()
-    };
+    let text =
+        |name: &str| -> String { response.headers().get(name).and_then(|s| s.to_str().ok()).unwrap_or("").into() };
     ResponseHeaders {
         status: response.status().as_u16() as u32,
         content_type: text("content-type"),

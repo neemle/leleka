@@ -22,55 +22,19 @@ fn weights_digest() -> [u8; 32] {
 }
 
 fn f32_ramp() -> Vec<u8> {
-    (0..32u32)
-        .flat_map(|value| (value as f32).to_le_bytes())
-        .collect()
+    (0..32u32).flat_map(|value| (value as f32).to_le_bytes()).collect()
 }
 
-fn identity<'a>(
-    name: &'a str,
-    builder: &'a str,
-    digest: [u8; 32],
-    elements: u64,
-    bytes: usize,
-) -> SourceIdentity<'a> {
-    SourceIdentity {
-        name,
-        architecture: "qwen35",
-        builder,
-        digest,
-        total_elements: elements,
-        bytes: bytes as u64,
-    }
+fn identity<'a>(name: &'a str, builder: &'a str, digest: [u8; 32], elements: u64, bytes: usize) -> SourceIdentity<'a> {
+    SourceIdentity { name, architecture: "qwen35", builder, digest, total_elements: elements, bytes: bytes as u64 }
 }
 
-fn tensor<'a>(
-    name: &'a str,
-    dims: &'a [u64],
-    dtype: u8,
-    digest: [u8; 32],
-    data: TensorData<'a>,
-) -> Tensor<'a> {
-    Tensor {
-        name,
-        dims,
-        source_dtype: dtype,
-        source_digest: digest,
-        source_offset: 0,
-        data,
-    }
+fn tensor<'a>(name: &'a str, dims: &'a [u64], dtype: u8, digest: [u8; 32], data: TensorData<'a>) -> Tensor<'a> {
+    Tensor { name, dims, source_dtype: dtype, source_digest: digest, source_offset: 0, data }
 }
 
 fn nested_data(scales: &'static [u16]) -> TensorData<'static> {
-    TensorData::Nested {
-        group: 32,
-        nesting: 0,
-        planes_min: 1,
-        planes_max: 2,
-        scales,
-        books: &BOOKS,
-        planes: &PLANES,
-    }
+    TensorData::Nested { group: 32, nesting: 0, planes_min: 1, planes_max: 2, scales, books: &BOOKS, planes: &PLANES }
 }
 
 fn nested_tensor<'a>(name: &'a str, scales: &'static [u16]) -> Tensor<'a> {
@@ -78,11 +42,7 @@ fn nested_tensor<'a>(name: &'a str, scales: &'static [u16]) -> Tensor<'a> {
 }
 
 fn raw_file(path: &Path, offset: u64, bytes: usize) -> TensorData<'_> {
-    TensorData::RawFile {
-        path,
-        offset,
-        bytes: bytes as u64,
-    }
+    TensorData::RawFile { path, offset, bytes: bytes as u64 }
 }
 
 fn nested_file_tensor(spool: &Path, section_bytes: usize, digest: [u8; 32]) -> [Tensor<'_>; 1] {
@@ -101,9 +61,7 @@ fn nested_file_tensor(spool: &Path, section_bytes: usize, digest: [u8; 32]) -> [
 }
 
 fn section_of(reference: &[u8]) -> &[u8] {
-    let field = |at: usize| {
-        u64::from_le_bytes(reference[256 + at..256 + at + 8].try_into().unwrap()) as usize
-    };
+    let field = |at: usize| u64::from_le_bytes(reference[256 + at..256 + at + 8].try_into().unwrap()) as usize;
     let (offset, bytes) = (field(112), field(120));
     &reference[offset..offset + bytes]
 }
@@ -133,18 +91,8 @@ struct Spool<'a> {
 }
 
 impl<'a> Spool<'a> {
-    fn new(
-        streamed: &'a Path,
-        source: &'a SourceIdentity<'a>,
-        path: &'a Path,
-        section_bytes: usize,
-    ) -> Self {
-        Self {
-            streamed,
-            source,
-            path,
-            section_bytes,
-        }
+    fn new(streamed: &'a Path, source: &'a SourceIdentity<'a>, path: &'a Path, section_bytes: usize) -> Self {
+        Self { streamed, source, path, section_bytes }
     }
 
     fn assert_rejected(&self, bytes: &[u8], digest: [u8; 32], expected: &str) {
@@ -203,24 +151,12 @@ fn streams_canonical_nested_section_and_rejects_corruption() {
 fn streams_raw_tensor_across_buffer_boundary() {
     let raw = vec![0x5au8; 1_048_580];
     let digest: [u8; 32] = Sha256::digest(&raw).into();
-    let source = identity(
-        "large-synthetic",
-        "leleka-api-test",
-        digest,
-        262_145,
-        raw.len(),
-    );
+    let source = identity("large-synthetic", "leleka-api-test", digest, 262_145, raw.len());
     let input = tmp("strata-kar-large", "bin");
     let output = tmp("strata-kar-large", "kar");
     let _ = fs::remove_file(&output);
     fs::write(&input, &raw).unwrap();
-    let tensors = [tensor(
-        "large",
-        &[262_145],
-        0,
-        digest,
-        raw_file(&input, 0, raw.len()),
-    )];
+    let tensors = [tensor("large", &[262_145], 0, digest, raw_file(&input, 0, raw.len()))];
     let summary = write_archive(&output, &source, &tensors).unwrap();
     assert_eq!(summary.tensor_count, 1);
     assert_eq!(summary.total_elements, 262_145);
@@ -240,13 +176,7 @@ fn consuming_writer_removes_staged_input_after_verified_copy() {
     fs::write(&input, &raw).unwrap();
     let digest: [u8; 32] = Sha256::digest(&raw).into();
     let source = identity("synthetic", "consume-test", digest, 32, raw.len());
-    let tensors = [tensor(
-        "raw",
-        &[32],
-        0,
-        digest,
-        raw_file(&input, 0, raw.len()),
-    )];
+    let tensors = [tensor("raw", &[32], 0, digest, raw_file(&input, 0, raw.len()))];
     let summary = write_archive_consuming_files(&output, &source, &tensors).unwrap();
     assert!(!input.exists());
     assert_eq!(kar::verify(&output).unwrap(), summary);
@@ -256,20 +186,10 @@ fn consuming_writer_removes_staged_input_after_verified_copy() {
 fn reference_source(raw: &[u8]) -> SourceIdentity<'static> {
     let mut source_bytes = raw.to_vec();
     source_bytes.extend_from_slice(b"weights");
-    identity(
-        "synthetic",
-        "kar_container.py/2",
-        Sha256::digest(&source_bytes).into(),
-        64,
-        source_bytes.len(),
-    )
+    identity("synthetic", "kar_container.py/2", Sha256::digest(&source_bytes).into(), 64, source_bytes.len())
 }
 
-fn assert_pinned_archive(
-    path: &Path,
-    source: &SourceIdentity<'_>,
-    tensors: &[Tensor<'_>],
-) -> Vec<u8> {
+fn assert_pinned_archive(path: &Path, source: &SourceIdentity<'_>, tensors: &[Tensor<'_>]) -> Vec<u8> {
     let summary = write_archive(path, source, tensors).unwrap();
     assert_eq!(summary.archive_bytes, 1280);
     assert_eq!(summary.tensor_count, 2);
@@ -284,10 +204,7 @@ fn assert_pinned_archive(
 }
 
 fn assert_stale_part_kept(other: &Path, source: &SourceIdentity<'_>, tensors: &[Tensor<'_>]) {
-    let stale = other.with_file_name(format!(
-        "{}.part",
-        other.file_name().unwrap().to_string_lossy()
-    ));
+    let stale = other.with_file_name(format!("{}.part", other.file_name().unwrap().to_string_lossy()));
     fs::write(&stale, b"previous work").unwrap();
     assert!(write_archive(other, source, tensors).is_err());
     assert_eq!(fs::read(&stale).unwrap(), b"previous work");
@@ -302,22 +219,11 @@ fn assert_bad_scale_rejected(other: &Path, source: &SourceIdentity<'_>) {
 }
 
 fn streamed_tensors<'a>(raw_file_path: &'a Path, raw: &[u8]) -> [Tensor<'a>; 2] {
-    let norm = tensor(
-        "norm",
-        &[32],
-        0,
-        Sha256::digest(raw).into(),
-        raw_file(raw_file_path, 17, raw.len()),
-    );
+    let norm = tensor("norm", &[32], 0, Sha256::digest(raw).into(), raw_file(raw_file_path, 17, raw.len()));
     [norm, nested_tensor("expert", &[0x3c00])]
 }
 
-fn assert_corrupt_raw_rejected(
-    source: &SourceIdentity<'_>,
-    raw_file_path: &Path,
-    mut padded_raw: Vec<u8>,
-    raw: &[u8],
-) {
+fn assert_corrupt_raw_rejected(source: &SourceIdentity<'_>, raw_file_path: &Path, mut padded_raw: Vec<u8>, raw: &[u8]) {
     padded_raw[17] ^= 1;
     fs::write(raw_file_path, padded_raw).unwrap();
     let corrupt = tmp("strata-kar-corrupt", "kar");
@@ -347,13 +253,7 @@ fn archive_bytes_match_pinned_koference_reference_writer() {
     // Oracle: koference 806d2398, r08/code/kar_container.py, RAW + NESTED fixture.
     let raw = f32_ramp();
     let source = reference_source(&raw);
-    let norm = tensor(
-        "norm",
-        &[32],
-        0,
-        Sha256::digest(&raw).into(),
-        TensorData::Raw(&raw),
-    );
+    let norm = tensor("norm", &[32], 0, Sha256::digest(&raw).into(), TensorData::Raw(&raw));
     let tensors = [norm, nested_tensor("expert", &[0x3c00])];
     let path = tmp("strata-kar-writer", "kar");
     let _ = fs::remove_file(&path);

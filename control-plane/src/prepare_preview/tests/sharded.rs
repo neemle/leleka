@@ -1,9 +1,7 @@
 //! Manifest-pinned sharded previews and the partitioned archive round trip.
 
 use super::super::*;
-use super::fixtures::{
-    iq3_pattern_block, one_shard, one_shard_with_arch, pinned_file, scratch_dir, write_manifest,
-};
+use super::fixtures::{iq3_pattern_block, one_shard, one_shard_with_arch, pinned_file, scratch_dir, write_manifest};
 
 /// A dense F32 shard and an IQ3_S shard, pinned with the IQ3_S shard first.
 fn mixed_shards(directory: &Path) -> (Manifest, Vec<u8>, Vec<u8>) {
@@ -26,63 +24,31 @@ fn mixed_shards(directory: &Path) -> (Manifest, Vec<u8>, Vec<u8>) {
 }
 
 async fn assert_pipeline_reuses(manifest: &Manifest, directory: &Path, output: &Path) {
-    let reused = crate::model_pipeline::ensure_sharded_preview(manifest, directory, output, 2)
-        .await
-        .unwrap();
-    assert!(matches!(
-        reused,
-        crate::model_pipeline::PreviewOutcome::Reused(_)
-    ));
-    let other_levels =
-        crate::model_pipeline::ensure_sharded_preview(manifest, directory, output, 3);
+    let reused = crate::model_pipeline::ensure_sharded_preview(manifest, directory, output, 2).await.unwrap();
+    assert!(matches!(reused, crate::model_pipeline::PreviewOutcome::Reused(_)));
+    let other_levels = crate::model_pipeline::ensure_sharded_preview(manifest, directory, output, 3);
     assert!(other_levels.await.is_err());
 }
 
 fn assert_sharded_record(provenance_path: PathBuf) {
-    let record: serde_json::Value =
-        serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
-    assert_eq!(
-        record["schema"],
-        "leleka-api/sharded-preview-provenance-v1"
-    );
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
+    assert_eq!(record["schema"], "leleka-api/sharded-preview-provenance-v1");
     assert_eq!(record["shards"][0]["name"], "a-f32.gguf");
     assert_eq!(record["tensors"][1]["derived_offset"], 128);
 }
 
 fn assert_streamed_decodes(streamed_output: &Path, dense: &[u8]) {
     let decoded = kar::decode_preview_tensor(streamed_output, "dense", 2).unwrap();
-    let reference = dense
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|word| f32::from_le_bytes(*word))
-        .collect::<Vec<_>>();
+    let reference = dense.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)).collect::<Vec<_>>();
     assert_eq!(decoded.len(), reference.len());
-    assert!(
-        decoded
-            .iter()
-            .zip(&reference)
-            .all(|(actual, expected)| (actual - expected).abs() < 0.1)
-    );
+    assert!(decoded.iter().zip(&reference).all(|(actual, expected)| (actual - expected).abs() < 0.1));
 }
 
-fn assert_quality_samples(
-    manifest: &Manifest,
-    directory: &Path,
-    streamed_output: &Path,
-    tensor_count: usize,
-) {
+fn assert_quality_samples(manifest: &Manifest, directory: &Path, streamed_output: &Path, tensor_count: usize) {
     let sampled = crate::kar_quality::analyze(manifest, directory, streamed_output, 2).unwrap();
     assert_eq!(sampled.records.len(), tensor_count);
-    assert!(
-        sampled
-            .records
-            .iter()
-            .all(|record| { record.sampled_elements > 0 && record.relative_l2.is_finite() })
-    );
-    let reused =
-        crate::kar_quality::analyze_previously_verified(manifest, directory, streamed_output, 2)
-            .unwrap();
+    assert!(sampled.records.iter().all(|record| { record.sampled_elements > 0 && record.relative_l2.is_finite() }));
+    let reused = crate::kar_quality::analyze_previously_verified(manifest, directory, streamed_output, 2).unwrap();
     assert!(
         reused
             .records
@@ -93,8 +59,7 @@ fn assert_quality_samples(
 }
 
 fn assert_streamed_record(provenance_path: PathBuf) {
-    let record: serde_json::Value =
-        serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
     assert_eq!(record["schema"], "leleka-api/sharded-stream-provenance-v4");
     assert_eq!(record["partitioned_tensors"], serde_json::json!([]));
     assert_eq!(record["levels"], 2);
@@ -164,9 +129,7 @@ async fn prepares_and_verifies_manifest_pinned_sharded_preview() {
 
 /// A dense shard of 512 values and an IQ3_S shard, for the partitioning tests.
 fn split_shards(directory: &Path) -> (Manifest, Vec<u8>) {
-    let dense = (0..512)
-        .flat_map(|index| [-1.0f32, -0.25, 0.25, 1.0][index % 4].to_le_bytes())
-        .collect::<Vec<_>>();
+    let dense = (0..512).flat_map(|index| [-1.0f32, -0.25, 0.25, 1.0][index % 4].to_le_bytes()).collect::<Vec<_>>();
     let dense_shard = one_shard("dense", 0, 512, &dense);
     let mut block = [0u8; iq3_s::BLOCK_BYTES];
     block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
@@ -179,26 +142,14 @@ fn assert_distortions_match(result: &PreviewSummary) {
     assert_eq!(result.tensor_distortions.len(), 3);
     assert_eq!(
         result.maximum_relative_l2,
-        result
-            .tensor_distortions
-            .iter()
-            .map(|entry| entry.relative_l2)
-            .fold(0.0f64, f64::max)
+        result.tensor_distortions.iter().map(|entry| entry.relative_l2).fold(0.0f64, f64::max)
     );
-    assert!(
-        result
-            .tensor_distortions
-            .iter()
-            .all(|entry| entry.section_bytes > 0 && entry.relative_l2.is_finite())
-    );
+    assert!(result.tensor_distortions.iter().all(|entry| entry.section_bytes > 0 && entry.relative_l2.is_finite()));
 }
 
 fn assert_partition_records(archive: &Path, dense: &[u8], provenance_path: PathBuf) {
-    let provenance: serde_json::Value =
-        serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
-    let parts = provenance["partitioned_tensors"][0]["parts"]
-        .as_array()
-        .unwrap();
+    let provenance: serde_json::Value = serde_json::from_slice(&fs::read(provenance_path).unwrap()).unwrap();
+    let parts = provenance["partitioned_tensors"][0]["parts"].as_array().unwrap();
     assert_eq!(parts.len(), 2);
     assert_eq!(parts[0]["dimensions"], serde_json::json!([256]));
     assert_eq!(parts[1]["derived_offset"], 1024);
@@ -207,11 +158,7 @@ fn assert_partition_records(archive: &Path, dense: &[u8], provenance_path: PathB
         let decoded = kar::decode_preview_tensor(archive, name, 2).unwrap();
         assert_eq!(decoded.len(), 256);
         for (actual, original) in decoded.iter().zip(
-            dense[number * 1024..(number + 1) * 1024]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|word| f32::from_le_bytes(*word)),
+            dense[number * 1024..(number + 1) * 1024].as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)),
         ) {
             assert!((actual - original).abs() < 0.1);
         }
@@ -224,14 +171,10 @@ fn streamed_sharded_archive_roundtrips_partitioned_tensor_records() {
     let directory = scratch_dir("strata-stream-split");
     let (manifest, dense) = split_shards(&directory);
     let archive = directory.join("split.kar");
-    let result =
-        prepare_sharded_streamed_with_limit(&manifest, &directory, &archive, 2, 256).unwrap();
+    let result = prepare_sharded_streamed_with_limit(&manifest, &directory, &archive, 2, 256).unwrap();
     assert_eq!(result.archive.tensor_count, 3);
     assert_distortions_match(&result);
-    let limits = PartLimits {
-        max_part_elements: 256,
-        ple_part_elements: None,
-    };
+    let limits = PartLimits { max_part_elements: 256, ple_part_elements: None };
     let verified = verify_sharded_inner(&manifest, &directory, &archive, Some(2), limits).unwrap();
     assert_eq!(verified, result.archive);
     assert!(verify_sharded_streamed(&manifest, &directory, &archive, 2).is_err());

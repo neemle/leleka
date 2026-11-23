@@ -23,11 +23,7 @@ async fn stop_serving<F: std::future::Future<Output = ()>>(shutdown: F, inner: A
 
 /// The result recorded for an operation id that was already accepted, if any; a different request under the
 /// same id is a conflict.
-fn replay_of(
-    state: &State,
-    id: &str,
-    digest: [u8; 32],
-) -> Result<Option<proto::OperationResult>, Status> {
+fn replay_of(state: &State, id: &str, digest: [u8; 32]) -> Result<Option<proto::OperationResult>, Status> {
     let Some(old) = state.operations.get(id) else {
         return Ok(None);
     };
@@ -57,13 +53,7 @@ impl State {
             reason: "accepted".into(),
             loaded: None,
         };
-        self.operations.insert(
-            id.to_owned(),
-            Operation {
-                digest,
-                result: result.clone(),
-            },
-        );
+        self.operations.insert(id.to_owned(), Operation { digest, result: result.clone() });
         result
     }
 
@@ -106,11 +96,7 @@ impl RuntimeServer {
             }),
         })
     }
-    pub async fn serve<F>(
-        self,
-        listener: TcpListener,
-        shutdown: F,
-    ) -> Result<(), Box<dyn std::error::Error>>
+    pub async fn serve<F>(self, listener: TcpListener, shutdown: F) -> Result<(), Box<dyn std::error::Error>>
     where
         F: std::future::Future<Output = ()> + Send + 'static,
     {
@@ -138,10 +124,7 @@ impl RuntimeServer {
         request: &Request<T>,
         limit: usize,
     ) -> Result<OwnedSemaphorePermit, Status> {
-        if request
-            .remote_addr()
-            .is_none_or(|address| !address.ip().is_loopback())
-        {
+        if request.remote_addr().is_none_or(|address| !address.ip().is_loopback()) {
             return Err(Status::permission_denied("loopback_required"));
         }
         let supplied = request
@@ -173,10 +156,7 @@ impl RuntimeServer {
             return Ok((result, false));
         }
         if lifecycle_full(&state) {
-            return Err(refusal(
-                tonic::Code::ResourceExhausted,
-                "lifecycle_capacity",
-            ));
+            return Err(refusal(tonic::Code::ResourceExhausted, "lifecycle_capacity"));
         }
         let result = state.accept(id, digest);
         state.lifecycle_busy = true;

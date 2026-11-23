@@ -13,9 +13,7 @@ pub(super) static MAX_OUTPUT: AtomicU64 = AtomicU64::new(0);
 pub(super) static STORE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(super) fn unix_ms() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis())
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
 }
 
 pub(super) fn number_after(text: &[u8], key: &[u8]) -> u64 {
@@ -31,39 +29,22 @@ pub(super) fn number_after(text: &[u8], key: &[u8]) -> u64 {
 
 pub(super) fn find(haystack: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
     let start = from.saturating_sub(needle.len());
-    haystack[start.min(haystack.len())..]
-        .windows(needle.len())
-        .position(|w| w == needle)
-        .map(|p| p + start)
+    haystack[start.min(haystack.len())..].windows(needle.len()).position(|w| w == needle).map(|p| p + start)
 }
 
-const FIRST_DELTA_EVENTS: [&[u8]; 3] = [
-    b"response.reasoning_text.delta",
-    b"response.output_text.delta",
-    b"response.function_call_arguments.delta",
-];
+const FIRST_DELTA_EVENTS: [&[u8]; 3] =
+    [b"response.reasoning_text.delta", b"response.output_text.delta", b"response.function_call_arguments.delta"];
 
-const TERMINAL_EVENTS: [&str; 3] = [
-    "response.completed",
-    "response.incomplete",
-    "response.failed",
-];
+const TERMINAL_EVENTS: [&str; 3] = ["response.completed", "response.incomplete", "response.failed"];
 
 /// The first terminal event name found in the body (empty when there is none).
 fn terminal_event(text: &[u8]) -> String {
-    TERMINAL_EVENTS
-        .into_iter()
-        .find(|name| find(text, 0, name.as_bytes()).is_some())
-        .unwrap_or("")
-        .to_owned()
+    TERMINAL_EVENTS.into_iter().find(|name| find(text, 0, name.as_bytes()).is_some()).unwrap_or("").to_owned()
 }
 
 /// `input_tokens` / `cached_tokens` of the terminal event's usage.
 fn usage_of(tail: &[u8]) -> (u64, u64) {
-    (
-        number_after(tail, b"\"input_tokens\":"),
-        number_after(tail, b"\"cached_tokens\":"),
-    )
+    (number_after(tail, b"\"input_tokens\":"), number_after(tail, b"\"cached_tokens\":"))
 }
 
 /// What has arrived of one response so far, with the instants the replay measures.
@@ -120,16 +101,10 @@ impl ReplyScan {
         };
         self.header_end = Some(end + 4);
         let head = String::from_utf8_lossy(&self.data[..end]).to_ascii_lowercase();
-        self.status = head
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
+        self.status = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
         self.chunked = head.contains("transfer-encoding: chunked");
-        self.content_length = head
-            .lines()
-            .find_map(|l| l.strip_prefix("content-length: "))
-            .and_then(|v| v.trim().parse::<usize>().ok());
+        self.content_length =
+            head.lines().find_map(|l| l.strip_prefix("content-length: ")).and_then(|v| v.trim().parse::<usize>().ok());
         true
     }
 
@@ -137,10 +112,7 @@ impl ReplyScan {
     fn mark_events(&mut self, before: usize, start: usize) {
         if self.t_first_delta == 0 {
             let from = self.scanned.max(start).min(before.max(start));
-            if FIRST_DELTA_EVENTS
-                .iter()
-                .any(|name| find(&self.data, from, name).is_some())
-            {
+            if FIRST_DELTA_EVENTS.iter().any(|name| find(&self.data, from, name).is_some()) {
                 self.t_first_delta = now_ns();
             }
         }
@@ -148,10 +120,7 @@ impl ReplyScan {
         if self.t_created == 0 && find(&self.data, from, b"response.created").is_some() {
             self.t_created = now_ns();
         }
-        if self.t_completed == 0
-            && TERMINAL_EVENTS
-                .iter()
-                .any(|name| find(&self.data, from, name.as_bytes()).is_some())
+        if self.t_completed == 0 && TERMINAL_EVENTS.iter().any(|name| find(&self.data, from, name.as_bytes()).is_some())
         {
             self.t_completed = now_ns();
         }
@@ -188,8 +157,7 @@ impl ReplyScan {
             t_first_delta: self.t_first_delta,
             t_completed: self.t_completed,
             saw_function_call: find(text, 0, b"\"type\":\"function_call\"").is_some(),
-            saw_completed: terminal == "response.completed"
-                || find(text, 0, b"\"status\":\"completed\"").is_some(),
+            saw_completed: terminal == "response.completed" || find(text, 0, b"\"status\":\"completed\"").is_some(),
             sent_unix_ms: self.sent_unix_ms,
             done_unix_ms: unix_ms(),
             usage: usage_of(tail),
@@ -199,19 +167,12 @@ impl ReplyScan {
 }
 
 async fn send_request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) {
-    let auth = AUTH
-        .get()
-        .map(|value| format!("Authorization: Bearer {value}\r\n"))
-        .unwrap_or_default();
+    let auth = AUTH.get().map(|value| format!("Authorization: Bearer {value}\r\n")).unwrap_or_default();
     let head = format!(
         "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n\
         Content-Length: {}\r\nAccept: {}\r\n{auth}\r\n",
         body.len(),
-        if stream {
-            "text/event-stream"
-        } else {
-            "application/json"
-        }
+        if stream { "text/event-stream" } else { "application/json" }
     );
     conn.write_all(head.as_bytes()).await.unwrap();
     conn.write_all(body).await.unwrap();
@@ -263,12 +224,7 @@ pub(super) fn load_session(path: &str) -> Session {
         instructions: doc["instructions"].as_str().unwrap().to_owned(),
         tools: doc["tools"].as_array().unwrap().clone(),
         items: doc["items"].as_array().unwrap().clone(),
-        rounds: doc["rounds"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap() as usize)
-            .collect(),
+        rounds: doc["rounds"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect(),
         capture_items: doc["capture_items"].as_u64().unwrap_or(0) as usize,
         capture_ids: doc["capture_prompt_ids"]
             .as_array()
@@ -309,16 +265,12 @@ pub(super) async fn token_count(conn: &mut TcpStream, session: &Session, round: 
     let bytes = serde_json::to_vec(&body).unwrap();
     // reuse the sender, response is small JSON
     let reply = request_raw(conn, "/v1/responses/input_tokens", &bytes).await;
-    let value: Value =
-        serde_json::from_str(&reply).unwrap_or_else(|_| panic!("input_tokens reply: {reply}"));
+    let value: Value = serde_json::from_str(&reply).unwrap_or_else(|_| panic!("input_tokens reply: {reply}"));
     value["input_tokens"].as_u64().unwrap() as usize
 }
 
 pub(super) async fn request_raw(conn: &mut TcpStream, path: &str, body: &[u8]) -> String {
-    let auth = AUTH
-        .get()
-        .map(|value| format!("Authorization: Bearer {value}\r\n"))
-        .unwrap_or_default();
+    let auth = AUTH.get().map(|value| format!("Authorization: Bearer {value}\r\n")).unwrap_or_default();
     let head = format!(
         "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{auth}\r\n",
         body.len()

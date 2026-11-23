@@ -17,11 +17,7 @@ pub(super) fn resource_query_error(query: Option<String>) -> Option<Response> {
     })
 }
 
-pub async fn retrieve(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    RawQuery(query): RawQuery,
-) -> Response {
+pub async fn retrieve(State(state): State<AppState>, Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     if let Some(error) = resource_query_error(query) {
         return error;
     }
@@ -31,19 +27,9 @@ pub async fn retrieve(
     }
 }
 
-pub async fn input_items(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    RawQuery(query): RawQuery,
-) -> Response {
+pub async fn input_items(State(state): State<AppState>, Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     let invalid = |message| {
-        api_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_request_error",
-            "invalid_input_items_query",
-            None,
-            message,
-        )
+        api_error(StatusCode::BAD_REQUEST, "invalid_request_error", "invalid_input_items_query", None, message)
     };
     let options = match InputItemsQuery::parse(query.as_deref()) {
         Ok(options) => options,
@@ -56,11 +42,7 @@ pub async fn input_items(
     }
 }
 
-pub async fn delete(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    RawQuery(query): RawQuery,
-) -> Response {
+pub async fn delete(State(state): State<AppState>, Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     if let Some(error) = resource_query_error(query) {
         return error;
     }

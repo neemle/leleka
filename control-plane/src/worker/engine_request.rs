@@ -8,12 +8,7 @@ use super::{
 };
 
 /// What the client sees after a budget wrap-up: one `DONE` for the whole request.
-pub(super) fn combine_done(
-    first: &Done,
-    passes: &[Done],
-    generated: u64,
-    finish: wire::Finish,
-) -> Done {
+pub(super) fn combine_done(first: &Done, passes: &[Done], generated: u64, finish: wire::Finish) -> Done {
     let mut done = Done {
         generated,
         prompt_tokens: first.prompt_tokens,
@@ -55,9 +50,7 @@ pub(super) async fn generate(
     write_frame(pipe, request.as_bytes()).await?;
     let stop_deadline = tokio::time::sleep(STOP_DRAIN_TIMEOUT);
     tokio::pin!(stop_deadline);
-    Generation::new(command, status, stall_timeout)
-        .pump(pipe, pipes.lines, stop_deadline.as_mut())
-        .await
+    Generation::new(command, status, stall_timeout).pump(pipe, pipes.lines, stop_deadline.as_mut()).await
 }
 
 /// Hand one event to the client side (buffered or streamed).

@@ -29,10 +29,7 @@ fn end_of_stream<S>(mut r: Relay<S>) -> Option<Chunk<S>> {
         return None;
     }
     r.done = true;
-    Some((
-        Err(std::io::Error::other("upstream missing terminal event")),
-        r,
-    ))
+    Some((Err(std::io::Error::other("upstream missing terminal event")), r))
 }
 
 async fn next_chunk<S>(deadline: tokio::time::Instant, mut r: Relay<S>) -> Option<Chunk<S>>
@@ -56,33 +53,19 @@ where
     }
 }
 
-pub(super) fn relay_stream(
-    response: reqwest::Response,
-    guard: InFlight,
-    deadline: tokio::time::Instant,
-) -> Response {
+pub(super) fn relay_stream(response: reqwest::Response, guard: InFlight, deadline: tokio::time::Instant) -> Response {
     let code = response.status();
-    let relay = Relay {
-        source: Box::pin(response.bytes_stream()),
-        guard,
-        terminal: Terminal::default(),
-        done: false,
-    };
+    let relay = Relay { source: Box::pin(response.bytes_stream()), guard, terminal: Terminal::default(), done: false };
     let stream = futures_util::stream::unfold(relay, move |r| next_chunk(deadline, r));
     (code, Body::from_stream(stream)).into_response()
 }
 
-async fn read_bounded(
-    response: reqwest::Response,
-    deadline: tokio::time::Instant,
-) -> Result<Vec<u8>, Response> {
+async fn read_bounded(response: reqwest::Response, deadline: tokio::time::Instant) -> Result<Vec<u8>, Response> {
     let mut data = Vec::new();
     let mut stream = response.bytes_stream();
     loop {
         match tokio::time::timeout_at(deadline, stream.next()).await {
-            Ok(Some(Ok(bytes))) if data.len() + bytes.len() <= 8 * 1024 * 1024 => {
-                data.extend_from_slice(&bytes)
-            }
+            Ok(Some(Ok(bytes))) if data.len() + bytes.len() <= 8 * 1024 * 1024 => data.extend_from_slice(&bytes),
             Ok(None) => return Ok(data),
             _ => return Err(error(StatusCode::BAD_GATEWAY, "upstream_body_failed")),
         }
@@ -92,21 +75,11 @@ async fn read_bounded(
 /// A successful buffered answer must carry a terminal status; its id is remembered for follow-ups.
 fn check_terminal_status(g: &Gateway, worker: usize, data: &[u8]) -> Result<(), Response> {
     let parsed = serde_json::from_slice::<Value>(data).ok();
-    let status = parsed
-        .as_ref()
-        .and_then(|v| v.get("status"))
-        .and_then(Value::as_str);
+    let status = parsed.as_ref().and_then(|v| v.get("status")).and_then(Value::as_str);
     if !matches!(status, Some("completed" | "failed" | "incomplete")) {
-        return Err(error(
-            StatusCode::BAD_GATEWAY,
-            "upstream_missing_terminal_status",
-        ));
+        return Err(error(StatusCode::BAD_GATEWAY, "upstream_missing_terminal_status"));
     }
-    if let Some(id) = parsed
-        .as_ref()
-        .and_then(|v| v.get("id"))
-        .and_then(Value::as_str)
-    {
+    if let Some(id) = parsed.as_ref().and_then(|v| v.get("id")).and_then(Value::as_str) {
         g.remember(id.into(), worker);
     }
     Ok(())

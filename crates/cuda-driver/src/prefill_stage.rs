@@ -67,8 +67,8 @@ pub fn set_gdn_override(value: i8) {
     GDN_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
 /// `LELEKA_PREFILL_GDN_NOSTORE=0` keeps the store of the normalised FP32 values in the GDN output norm (the A/B arm);
-/// the default is the kernel without that dead store (`leleka_prefill_gdn_out_norm_y16`, docs/upstream-port-plan.md row
-/// 2.4). A per-arm override wins.
+/// the default is the kernel without that dead store (`leleka_prefill_gdn_out_norm_y16`).
+/// A per-arm override wins.
 pub(crate) fn gdn_nostore() -> bool {
     match NOSTORE_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => return false,
@@ -85,7 +85,7 @@ pub fn set_gdn_nostore_override(value: i8) {
     NOSTORE_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
 /// `LELEKA_PREFILL_GDN_KH`: the recurrence with one thread for the three value heads of a key head (Strata
-/// `gdn_rec_kh_kernel`, upstream 4e69f974; docs/upstream-port-plan.md row 2.4). Bit-identical to the Original's
+/// `gdn_rec_kh_kernel`, upstream 4e69f974). Bit-identical to the Original's
 /// recurrence (`gdn_recurrence_kh_equals_...` probe). `1` on,
 /// `0` off; unset: see `GDN_KH_DEFAULT`. It needs all 64 of its blocks resident at once, so it is used only on a native
 /// sm_120 device.

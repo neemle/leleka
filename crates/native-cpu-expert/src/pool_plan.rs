@@ -1,4 +1,4 @@
-//! How many CPU expert workers to start by default (docs/upstream-port-plan.md row 2.3; upstream `pool_plan.hpp`,
+//! How many CPU expert workers to start by default (upstream `pool_plan.hpp`,
 //! commit `5ece068f`).
 //!
 //! Pure arithmetic on a CPU description, unit tested on mock CPUs. The plan is opt-in (`LELEKA_CPU_POOL_PLAN=on`):

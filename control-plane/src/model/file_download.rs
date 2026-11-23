@@ -2,20 +2,15 @@
 //! and the free disk space, hashes while writing, and publishes the file only after its size and SHA-256 match the
 //! manifest. Also holds the verification of finished files that the rest of `model` reuses.
 
+#[cfg(unix)]
+use super::CString;
 use super::{
     AsyncReadExt, AsyncWriteExt, CONTENT_RANGE, Client, Digest, Duration, File, Manifest, ModelFile, OpenOptions, Path,
     PathBuf, Result, Sha256, StatusCode, fs, io, model_request,
 };
-#[cfg(unix)]
-use super::CString;
 use crate::{adapters::SystemClock, ports::Clock};
 
-pub(super) async fn fetch_one(
-    client: &Client,
-    file: &ModelFile,
-    output: &Path,
-    hub_token: Option<&str>,
-) -> Result<()> {
+pub(super) async fn fetch_one(client: &Client, file: &ModelFile, output: &Path, hub_token: Option<&str>) -> Result<()> {
     let destination = output.join(&file.name);
     if verified_in_place(file, &destination).await? {
         return Ok(());
@@ -32,12 +27,7 @@ pub(super) async fn fetch_one(
 }
 
 /// A partial file that already has the full length is verified and published; true when that happened.
-async fn publish_complete_partial(
-    file: &ModelFile,
-    partial: &Path,
-    destination: &Path,
-    offset: u64,
-) -> Result<bool> {
+async fn publish_complete_partial(file: &ModelFile, partial: &Path, destination: &Path, offset: u64) -> Result<bool> {
     if offset > file.size {
         return Err(format!("partial file is larger than manifest size: {}", file.name).into());
     }
@@ -61,12 +51,7 @@ async fn open_body(
     let request = model_request(client, file, offset, hub_token)?;
     let response = request.send().await?.error_for_status()?;
     check_resume_status(&response, file, &mut offset)?;
-    require_space(
-        destination
-            .parent()
-            .ok_or("model destination has no parent")?,
-        file.size - offset,
-    )?;
+    require_space(destination.parent().ok_or("model destination has no parent")?, file.size - offset)?;
     Ok((response, offset))
 }
 
@@ -85,22 +70,13 @@ async fn verified_in_place(file: &ModelFile, destination: &Path) -> Result<bool>
 }
 
 /// Checks the status and `Content-Range` of the response; a full `200` restarts the download at offset 0.
-fn check_resume_status(
-    response: &reqwest::Response,
-    file: &ModelFile,
-    offset: &mut u64,
-) -> Result<()> {
+fn check_resume_status(response: &reqwest::Response, file: &ModelFile, offset: &mut u64) -> Result<()> {
     match response.status() {
         StatusCode::PARTIAL_CONTENT => {
             let expected = format!("bytes {offset}-{}/{}", file.size - 1, file.size);
-            let actual = response
-                .headers()
-                .get(CONTENT_RANGE)
-                .and_then(|value| value.to_str().ok());
+            let actual = response.headers().get(CONTENT_RANGE).and_then(|value| value.to_str().ok());
             if actual != Some(expected.as_str()) {
-                return Err(
-                    format!("unexpected Content-Range for {}: {actual:?}", file.name).into(),
-                );
+                return Err(format!("unexpected Content-Range for {}: {actual:?}", file.name).into());
             }
         }
         StatusCode::OK => *offset = 0,
@@ -123,13 +99,7 @@ async fn resume_hasher(partial: &Path, offset: u64) -> Result<Sha256> {
 
 /// The partial file, appended to when resuming and truncated when starting over.
 async fn open_partial(partial: &Path, offset: u64) -> io::Result<File> {
-    OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(offset > 0)
-        .truncate(offset == 0)
-        .open(partial)
-        .await
+    OpenOptions::new().create(true).write(true).append(offset > 0).truncate(offset == 0).open(partial).await
 }
 
 /// Streams the response body into the partial file; returns the total received bytes and the running hash.
@@ -145,9 +115,7 @@ async fn write_body(
     let mut progress_at = SystemClock.now();
     crate::elog!("fetching {}: {received}/{} bytes", file.name, file.size);
     while let Some(chunk) = response.chunk().await? {
-        received = received
-            .checked_add(chunk.len() as u64)
-            .ok_or("download length overflow")?;
+        received = received.checked_add(chunk.len() as u64).ok_or("download length overflow")?;
         if received > file.size {
             return Err(format!("download exceeded manifest size: {}", file.name).into());
         }
@@ -185,10 +153,7 @@ async fn finish_download(
     if received != file.size {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
-            format!(
-                "incomplete download for {}: {received}/{}",
-                file.name, file.size
-            ),
+            format!("incomplete download for {}: {received}/{}", file.name, file.size),
         )
         .into());
     }
@@ -219,10 +184,7 @@ async fn remaining_bytes(entry: &ModelFile, destination: &Path) -> Result<u64> {
         Ok(_) => Err(format!("existing model file has unexpected size: {}", entry.name).into()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let offset = partial_size(&part_path(destination)).await?;
-            Ok(entry
-                .size
-                .checked_sub(offset)
-                .ok_or("partial file exceeds manifest size")?)
+            Ok(entry.size.checked_sub(offset).ok_or("partial file exceeds manifest size")?)
         }
         Err(error) => Err(error.into()),
     }
@@ -234,9 +196,7 @@ pub(super) async fn preflight_space(manifest: &Manifest, output: &Path) -> Resul
         let destination = output.join(&entry.name);
         reject_symlink(&destination).await?;
         let remaining = remaining_bytes(entry, &destination).await?;
-        needed = needed
-            .checked_add(remaining)
-            .ok_or("model disk-space requirement overflow")?;
+        needed = needed.checked_add(remaining).ok_or("model disk-space requirement overflow")?;
     }
     require_space(output, needed)
 }
@@ -247,7 +207,8 @@ pub(crate) fn require_space(directory: &Path, needed: u64) -> Result<()> {
         return Err(format!(
             "insufficient disk space: need {needed} additional bytes, have {available} available bytes in {}",
             directory.display()
-        ).into());
+        )
+        .into());
     }
     Ok(())
 }
@@ -272,21 +233,14 @@ pub(super) fn available_bytes(directory: &Path) -> io::Result<u64> {
 
 #[cfg(not(unix))]
 pub(super) fn available_bytes(_directory: &Path) -> io::Result<u64> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "model fetch needs a Unix filesystem",
-    ))
+    Err(io::Error::new(io::ErrorKind::Unsupported, "model fetch needs a Unix filesystem"))
 }
 
 pub(super) async fn verify_one(file: &ModelFile, path: &Path) -> Result<()> {
     reject_symlink(path).await?;
     let (size, hasher) = hash_file(path).await?;
     if size != file.size || !hex::encode(hasher.finalize()).eq_ignore_ascii_case(&file.sha256) {
-        return Err(format!(
-            "model file failed size/SHA-256 verification: {}",
-            path.display()
-        )
-        .into());
+        return Err(format!("model file failed size/SHA-256 verification: {}", path.display()).into());
     }
     Ok(())
 }
@@ -301,9 +255,7 @@ pub(super) async fn hash_file(path: &Path) -> Result<(u64, Sha256)> {
         if read == 0 {
             break;
         }
-        size = size
-            .checked_add(read as u64)
-            .ok_or("file length overflow")?;
+        size = size.checked_add(read as u64).ok_or("file length overflow")?;
         hasher.update(&buffer[..read]);
     }
     Ok((size, hasher))
@@ -321,8 +273,5 @@ pub(super) async fn reject_symlink(path: &Path) -> Result<()> {
 }
 
 pub(super) fn part_path(destination: &Path) -> PathBuf {
-    destination.with_file_name(format!(
-        "{}.part",
-        destination.file_name().unwrap().to_string_lossy()
-    ))
+    destination.with_file_name(format!("{}.part", destination.file_name().unwrap().to_string_lossy()))
 }

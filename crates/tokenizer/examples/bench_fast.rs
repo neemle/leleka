@@ -44,11 +44,7 @@ fn report(text: &str, reference: &[u32], ms: [f64; 7]) {
 fn load(dir: &str) -> Tokenizer {
     let started = Instant::now();
     let tokenizer = Tokenizer::from_assets(Path::new(dir)).expect("tokenizer assets");
-    eprintln!(
-        "load {:.0} ms, fast path {}",
-        started.elapsed().as_secs_f64() * 1e3,
-        tokenizer.has_fast_path()
-    );
+    eprintln!("load {:.0} ms, fast path {}", started.elapsed().as_secs_f64() * 1e3, tokenizer.has_fast_path());
     tokenizer
 }
 
@@ -61,8 +57,7 @@ fn main() -> ExitCode {
     let tokenizer = load(&args[1]);
     let text = String::from_utf8_lossy(&fs::read(&args[2]).expect("text")).into_owned();
     let repeat: usize = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(5);
-    let (reference_ms, reference) =
-        best(repeat, || tokenizer.encode_reference(&text, true).unwrap());
+    let (reference_ms, reference) = best(repeat, || tokenizer.encode_reference(&text, true).unwrap());
     tokenizer.set_segment_cache_bytes(0);
     let (fast_ms, fast) = best(repeat, || tokenizer.encode(&text, true).unwrap());
     assert_eq!(fast, reference);

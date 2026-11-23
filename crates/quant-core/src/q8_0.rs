@@ -24,17 +24,12 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
 /// zero-block operation; arbitrary input alignment is supported without allocation.
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
     if !blocks.len().is_multiple_of(BLOCK_BYTES)
-        || (blocks.len() / BLOCK_BYTES)
-            .checked_mul(BLOCK_ELEMENTS)
-            .is_none_or(|expected| expected != output.len())
+        || (blocks.len() / BLOCK_BYTES).checked_mul(BLOCK_ELEMENTS).is_none_or(|expected| expected != output.len())
     {
         return Err("Q8_0 block and output lengths do not match".into());
     }
-    for (block, values) in blocks
-        .as_chunks::<BLOCK_BYTES>()
-        .0
-        .iter()
-        .zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
+    for (block, values) in
+        blocks.as_chunks::<BLOCK_BYTES>().0.iter().zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
     {
         values.copy_from_slice(&decode_block(block)?);
     }
@@ -81,10 +76,8 @@ mod tests {
     }
 
     fn assert_signed_zero_scales(block: &mut [u8; BLOCK_BYTES]) {
-        for (scale, zero, negative, positive) in [
-            (0x0000u16, 0, 0x8000_0000, 0),
-            (0x8000, 0x8000_0000, 0, 0x8000_0000),
-        ] {
+        for (scale, zero, negative, positive) in [(0x0000u16, 0, 0x8000_0000, 0), (0x8000, 0x8000_0000, 0, 0x8000_0000)]
+        {
             block[..2].copy_from_slice(&scale.to_le_bytes());
             let output = decode_block(block).unwrap();
             assert_eq!(output[0].to_bits(), zero);
@@ -98,11 +91,8 @@ mod tests {
             assert!(output.iter().all(|value| value.is_nan()));
             return;
         }
-        let (negative, positive) = if scale == 0x7c00 {
-            (0xff80_0000, 0x7f80_0000)
-        } else {
-            (0x7f80_0000, 0xff80_0000)
-        };
+        let (negative, positive) =
+            if scale == 0x7c00 { (0xff80_0000, 0x7f80_0000) } else { (0x7f80_0000, 0xff80_0000) };
         assert_eq!(output[1].to_bits(), negative);
         assert_eq!(output[2].to_bits(), positive);
     }

@@ -58,10 +58,7 @@ pub use harmony_prompt::{PromptDate, set_prompt_date};
 mod create;
 pub use create::create;
 mod errors;
-use errors::{
-    api_error, debug_failed_output, log_generation_failure, queue_error, resource_not_found,
-    vision_error,
-};
+use errors::{api_error, debug_failed_output, log_generation_failure, queue_error, resource_not_found, vision_error};
 mod history;
 pub use history::ResponseHistory;
 use history::append_input;
@@ -70,10 +67,7 @@ use history::{MAX_STORED_RESPONSES, StoredResponse};
 mod history_adapter;
 pub use history_adapter::HistoryResponseStore;
 mod intake;
-use intake::{
-    CONTEXT_MARGIN_TOKENS, Prepared, parse_request,
-    prepare_input_tokens,
-};
+use intake::{CONTEXT_MARGIN_TOKENS, Prepared, parse_request, prepare_input_tokens};
 pub use intake::{TracedJson, count_input_tokens};
 mod reasoning;
 use reasoning::reasoning_plan;
@@ -99,8 +93,7 @@ pub use leleka_gateway_domain::responses::{
     CreateRequest, OutputItem, ResponseIdentity, ResponseTrace, TextFormat, TextOptions, Usage,
 };
 use leleka_gateway_domain::responses::{
-    flat_tools, is_structured, reasoning_enabled,
-    render_request_with, text_part, validate_live_subset,
+    flat_tools, is_structured, reasoning_enabled, render_request_with, text_part, validate_live_subset,
 };
 
 use leleka_gateway_domain::sampler_limit::{drop_unsupported_samplers, unsupported_sampler};

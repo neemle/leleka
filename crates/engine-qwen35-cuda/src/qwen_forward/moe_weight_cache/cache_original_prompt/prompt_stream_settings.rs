@@ -9,7 +9,7 @@ use super::{Error, GdnNativeFormat, MoeWeightDescriptor, PREFILL_STREAM_OVERRIDE
 /// 60% of them at 2048 rows, so a 2048-row chunk is DMA-bound and 20% slower with the stream; ~100% at 8192) over a
 /// registered bank every layer's experts are copied by an issuer thread with a bounded copy queue, overlapped with the
 /// mixers; the compute path's drains are stream-scoped meanwhile. `LELEKA_PREFILL_STREAM=0` keeps the per-layer copy
-/// ring. Measured (docs/prefill-throughput.md, jobs 956-965): 16,000 tokens at chunk 8192 +13..27% prefill tok/s over
+/// ring. Measured: 16,000 tokens at chunk 8192 +13..27% prefill tok/s over
 /// the per-layer ring, identical greedy ids.
 pub(super) fn prompt_stream_settings() -> Option<(usize, f64)> {
     use std::sync::atomic::Ordering;

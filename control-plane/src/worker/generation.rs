@@ -12,9 +12,7 @@ use super::{
 
 /// Write one protocol frame to the engine and flush it.
 pub(super) async fn write_frame(pipe: &mut ChildStdin, bytes: &[u8]) -> Result<(), String> {
-    pipe.write_all(bytes)
-        .await
-        .map_err(|error| error.to_string())?;
+    pipe.write_all(bytes).await.map_err(|error| error.to_string())?;
     pipe.flush().await.map_err(|error| error.to_string())
 }
 
@@ -51,21 +49,13 @@ impl StallWatch {
             watchdog::StallWatchdog::new(
                 i64::try_from(limit.as_secs().max(1)).unwrap_or(i64::MAX),
                 0,
-                watchdog::Counters {
-                    beats: 0,
-                    busy: true,
-                    ticks: 0,
-                },
+                watchdog::Counters { beats: 0, busy: true, ticks: 0 },
             )
         });
         let mut ticker = tokio::time::interval(Duration::from_secs(1));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ticker.reset();
-        Self {
-            dog,
-            ticker,
-            lines_read: 0,
-        }
+        Self { dog, ticker, lines_read: 0 }
     }
 
     pub(super) fn line_read(&mut self) {
@@ -74,37 +64,20 @@ impl StallWatch {
 
     /// The error a stalled request ends with, once the engine was quiet for too long.
     pub(super) fn poll(&mut self, elapsed_ms: u64) -> Result<(), String> {
-        let counters = watchdog::Counters {
-            beats: self.lines_read,
-            busy: true,
-            ticks: 0,
-        };
+        let counters = watchdog::Counters { beats: self.lines_read, busy: true, ticks: 0 };
         if let Some(dog) = self.dog.as_mut()
             && let watchdog::Verdict::Stalled { quiet_ms, .. } = dog.poll(elapsed_ms, counters)
         {
-            return Err(format!(
-                "{STALL_PREFIX} for {} s during a request (stall watchdog)",
-                quiet_ms / 1000
-            ));
+            return Err(format!("{STALL_PREFIX} for {} s during a request (stall watchdog)", quiet_ms / 1000));
         }
         Ok(())
     }
 }
 
 /// Reasoning budget: the thinking is wrapped up at the budget and generation goes on.
-fn reasoning_budget(
-    command: &GenerationCommand,
-) -> (Option<(BudgetTracker, wire::ReasoningPlan)>, Vec<u32>) {
-    let budget = command
-        .request
-        .reasoning
-        .clone()
-        .map(|plan| (BudgetTracker::new(plan.budget), plan));
-    let prompt = if budget.is_some() {
-        command.request.token_ids.clone()
-    } else {
-        Vec::new()
-    };
+fn reasoning_budget(command: &GenerationCommand) -> (Option<(BudgetTracker, wire::ReasoningPlan)>, Vec<u32>) {
+    let budget = command.request.reasoning.clone().map(|plan| (BudgetTracker::new(plan.budget), plan));
+    let prompt = if budget.is_some() { command.request.token_ids.clone() } else { Vec::new() };
     (budget, prompt)
 }
 
@@ -165,11 +138,7 @@ impl<'a> Generation<'a> {
             let Some(line) = self.next_line(pipe, lines, deadline.as_mut()).await? else {
                 continue;
             };
-            if self
-                .on_line(&line, pipe, deadline.as_mut())
-                .await?
-                .is_break()
-            {
+            if self.on_line(&line, pipe, deadline.as_mut()).await?.is_break() {
                 return Ok(());
             }
         }
@@ -188,13 +157,8 @@ impl<'a> Generation<'a> {
         mut deadline: Pin<&mut Sleep>,
     ) -> Result<Option<String>, String> {
         match self.wait_for_wake(lines, &mut deadline).await {
-            Wake::Deadline => {
-                Err("engine did not terminate generation within 20 seconds of STOP".to_owned())
-            }
-            Wake::ClientClosed => self
-                .client_closed(pipe, deadline.as_mut())
-                .await
-                .map(|()| None),
+            Wake::Deadline => Err("engine did not terminate generation within 20 seconds of STOP".to_owned()),
+            Wake::ClientClosed => self.client_closed(pipe, deadline.as_mut()).await.map(|()| None),
             Wake::Tick => self.poll_watchdog().map(|()| None),
             Wake::Line(line) => self.accept_line(line).map(Some),
         }
@@ -223,9 +187,9 @@ impl<'a> Generation<'a> {
 
     /// A line read from the engine, or why there is none.
     fn accept_line(&mut self, line: std::io::Result<Option<String>>) -> Result<String, String> {
-        let line = line.map_err(|error| error.to_string()).and_then(|line| {
-            line.ok_or_else(|| "engine exited before a terminal line".to_owned())
-        })?;
+        let line = line
+            .map_err(|error| error.to_string())
+            .and_then(|line| line.ok_or_else(|| "engine exited before a terminal line".to_owned()))?;
         self.watch.line_read();
         Ok(line)
     }
@@ -279,11 +243,7 @@ impl<'a> Generation<'a> {
     }
 
     /// A `DONE` line: the end of the request, or the end of the pass a wrap-up STOP interrupted.
-    pub(super) async fn on_done(
-        &mut self,
-        done: Done,
-        pipe: &mut ChildStdin,
-    ) -> Result<ControlFlow<()>, String> {
+    pub(super) async fn on_done(&mut self, done: Done, pipe: &mut ChildStdin) -> Result<ControlFlow<()>, String> {
         let disconnected = self.stopped || self.command.result.is_closed();
         if self.wrap_pending && !disconnected {
             return self.continue_after_wrap_up(done, pipe).await;
@@ -299,11 +259,7 @@ impl<'a> Generation<'a> {
     }
 
     /// The budget was reached: close the thinking and let the model answer.
-    async fn continue_after_wrap_up(
-        &mut self,
-        done: Done,
-        pipe: &mut ChildStdin,
-    ) -> Result<ControlFlow<()>, String> {
+    async fn continue_after_wrap_up(&mut self, done: Done, pipe: &mut ChildStdin) -> Result<ControlFlow<()>, String> {
         self.wrap_pending = false;
         self.passes.push(done);
         let Some((_, plan)) = self.budget.take() else {
@@ -331,10 +287,7 @@ impl<'a> Generation<'a> {
 
     /// Log the budget and hand the wrap-up tokens to the client.
     async fn deliver_wrap_up(&mut self, plan: &wire::ReasoningPlan) {
-        crate::elog!(
-            "thinking budget reached ({} tokens): wrapping up the thinking",
-            plan.budget
-        );
+        crate::elog!("thinking budget reached ({} tokens): wrapping up the thinking", plan.budget);
         for id in &plan.wrap_up {
             self.generated += 1;
             deliver(self.command, &mut self.events, Event::Token(*id)).await;
@@ -342,16 +295,11 @@ impl<'a> Generation<'a> {
     }
 
     /// The second pass: the prompt, this pass's tokens and the wrap-up text, with what is left of the output budget.
-    async fn start_continuation(
-        &mut self,
-        plan: &wire::ReasoningPlan,
-        pipe: &mut ChildStdin,
-    ) -> Result<(), String> {
+    async fn start_continuation(&mut self, plan: &wire::ReasoningPlan, pipe: &mut ChildStdin) -> Result<(), String> {
         self.prompt.extend_from_slice(&self.segment);
         self.prompt.extend_from_slice(&plan.wrap_up);
         self.segment.clear();
-        let left = i64::from(self.command.request.max_new)
-            - i64::try_from(self.generated).unwrap_or(i64::MAX);
+        let left = i64::from(self.command.request.max_new) - i64::try_from(self.generated).unwrap_or(i64::MAX);
         let next = Generate {
             token_ids: self.prompt.clone(),
             max_new: u32::try_from(left).unwrap_or(1),

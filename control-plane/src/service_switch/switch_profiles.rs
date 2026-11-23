@@ -1,8 +1,9 @@
 //! The profiles of a `service-switch`: the provision and readiness time budgets, the readiness and control calls of a
 //! profile, the parsing of the switch arguments, the discovery of the running service and the provisioning of a target.
 
-use super::{BTreeMap, Catalog, Duration, PathBuf, Profile, USAGE, Value, storage};
+use super::{BTreeMap, Catalog, Profile, USAGE, Value};
 #[cfg(unix)]
+use super::{Duration, PathBuf, storage};
 
 pub(super) fn provision_budget() -> u64 {
     3600
@@ -48,12 +49,7 @@ impl Profile {
 fn check_profile_ids(values: &BTreeMap<String, String>) -> Result<(), String> {
     for key in ["--from", "--to"] {
         let Some(id) = values.get(key) else { continue };
-        if id.is_empty()
-            || id.len() > 64
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        {
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
             return Err("profile IDs need 1..64 ASCII letters, digits, dash or underscore".into());
         }
     }
@@ -64,23 +60,14 @@ pub(super) fn arguments(args: &[String]) -> Result<BTreeMap<String, String>, Str
     let mut values = BTreeMap::new();
     let mut iter = args.iter();
     while let Some(flag) = iter.next() {
-        if !matches!(
-            flag.as_str(),
-            "--catalog" | "--from" | "--to" | "--state-dir"
-        ) {
+        if !matches!(flag.as_str(), "--catalog" | "--from" | "--to" | "--state-dir") {
             return Err(USAGE.into());
         }
-        if values
-            .insert(flag.clone(), iter.next().ok_or(USAGE)?.clone())
-            .is_some()
-        {
+        if values.insert(flag.clone(), iter.next().ok_or(USAGE)?.clone()).is_some() {
             return Err(USAGE.into());
         }
     }
-    if !["--catalog", "--to", "--state-dir"]
-        .iter()
-        .all(|k| values.contains_key(*k))
-    {
+    if !["--catalog", "--to", "--state-dir"].iter().all(|k| values.contains_key(*k)) {
         return Err(USAGE.into());
     }
     check_profile_ids(&values)?;
@@ -142,26 +129,16 @@ fn check_auto_profile<'a>(
     }
     let _ = crate::wait_ready::Waiter::new(&profile.readiness())?;
     if !units.insert(&profile.unit)
-        || !paths.insert(
-            profile
-                .config
-                .canonicalize()
-                .map_err(|_| "cannot resolve catalog config")?,
-        )
+        || !paths.insert(profile.config.canonicalize().map_err(|_| "cannot resolve catalog config")?)
         || reqwest::Url::parse(&profile.url).ok() != reqwest::Url::parse(&target.url).ok()
     {
-        return Err(
-            "automatic selection needs distinct units/configs sharing one loopback origin".into(),
-        );
+        return Err("automatic selection needs distinct units/configs sharing one loopback origin".into());
     }
     Ok(())
 }
 
 #[cfg(unix)]
-pub(super) fn validate_auto(
-    catalog: &Catalog,
-    target: &Profile,
-) -> Result<BTreeMap<String, String>, String> {
+pub(super) fn validate_auto(catalog: &Catalog, target: &Profile) -> Result<BTreeMap<String, String>, String> {
     use std::collections::BTreeSet;
     let mut units = BTreeSet::new();
     let mut paths = BTreeSet::new();
@@ -177,9 +154,8 @@ pub(super) fn validate_auto(
 /// The `provision --defer-memory-check` command for `profile`, with every `STRATA_` variable of this process removed.
 fn provision_command(profile: &Profile) -> Result<tokio::process::Command, String> {
     use std::process::Stdio;
-    let mut command = tokio::process::Command::new(
-        std::env::current_exe().map_err(|_| "cannot locate native executable")?,
-    );
+    let mut command =
+        tokio::process::Command::new(std::env::current_exe().map_err(|_| "cannot locate native executable")?);
     command
         .arg("provision")
         .arg("--config")
@@ -199,17 +175,12 @@ fn provision_command(profile: &Profile) -> Result<tokio::process::Command, Strin
 #[cfg(unix)]
 pub(super) async fn prepare(profile: &Profile, budget: u64) -> Result<(), String> {
     let mut command = provision_command(profile)?;
-    let mut child = command
-        .spawn()
-        .map_err(|_| "cannot start target provision")?;
+    let mut child = command.spawn().map_err(|_| "cannot start target provision")?;
     match tokio::time::timeout(Duration::from_secs(budget), child.wait()).await {
         Ok(Ok(status)) if status.success() => Ok(()),
         Ok(_) => Err("target provision failed before previous service drain".into()),
         Err(_) => {
-            child
-                .kill()
-                .await
-                .map_err(|_| "provision timed out; kill/reap failed")?;
+            child.kill().await.map_err(|_| "provision timed out; kill/reap failed")?;
             Err("target provision timed out before previous service drain".into())
         }
     }

@@ -39,10 +39,7 @@ use tokio::{
 use crate::{
     tokenizer::Tokenizer,
     wire::{Done, Event, Finish, Generate},
-    worker::{
-        Control, GenerationCommand, LoadReply, WorkerState, WorkerStatus, deliver, finish,
-        send_failure, update,
-    },
+    worker::{Control, GenerationCommand, LoadReply, WorkerState, WorkerStatus, deliver, finish, send_failure, update},
 };
 
 /// Literals that end the text, as the ids `<|im_end|>` / `<|endoftext|>` do on the stdio wire.

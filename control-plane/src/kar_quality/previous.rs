@@ -18,29 +18,17 @@ pub(super) struct Checked {
 }
 
 /// Checks the archive and the source shards against the recorded provenance without rehashing payloads.
-pub(super) fn load(
-    manifest: &Manifest,
-    source_dir: &Path,
-    archive_path: &Path,
-    levels: u8,
-) -> Result<Checked, String> {
+pub(super) fn load(manifest: &Manifest, source_dir: &Path, archive_path: &Path, levels: u8) -> Result<Checked, String> {
     let (provenance, sources, derived_sha256) = read_checked(archive_path, levels)?;
     let manifest_files = sorted_manifest_files(manifest, &provenance)?;
     let identity = recorded_identity(&manifest_files, &provenance, source_dir, derived_sha256)?;
     let partitioned = partition_map(&provenance)?;
     let parts = rebuild_parts(source_dir, &identity, &partitioned)?;
     check_records(&identity, &partitioned, &parts, &sources)?;
-    Ok(Checked {
-        provenance,
-        identity,
-        parts,
-    })
+    Ok(Checked { provenance, identity, parts })
 }
 
-fn read_checked(
-    archive_path: &Path,
-    levels: u8,
-) -> Result<(Provenance, Vec<kar::TensorSource>, [u8; 32]), String> {
+fn read_checked(archive_path: &Path, levels: u8) -> Result<(Provenance, Vec<kar::TensorSource>, [u8; 32]), String> {
     let provenance = read_provenance(archive_path)?;
     check_header(&provenance, levels)?;
     let (summary, sources) = kar::inspect_with_sources(archive_path)?;
@@ -53,10 +41,7 @@ fn read_checked(
 pub(super) fn provenance_path(archive_path: &Path) -> Result<std::path::PathBuf, String> {
     Ok(archive_path.with_file_name(format!(
         "{}.provenance.json",
-        archive_path
-            .file_name()
-            .ok_or("KAR archive has no file name")?
-            .to_string_lossy()
+        archive_path.file_name().ok_or("KAR archive has no file name")?.to_string_lossy()
     )))
 }
 
@@ -103,10 +88,7 @@ pub(super) fn sorted_manifest_files<'a>(
     Ok(manifest_files)
 }
 
-fn check_recorded_shard(
-    manifest_file: &ModelFile,
-    recorded: &ProvenanceShard,
-) -> Result<(), String> {
+fn check_recorded_shard(manifest_file: &ModelFile, recorded: &ProvenanceShard) -> Result<(), String> {
     if manifest_file.name != recorded.name
         || manifest_file.size != recorded.gguf_bytes
         || manifest_file.sha256 != recorded.gguf_sha256
@@ -123,10 +105,7 @@ fn recorded_shard(
 ) -> Result<derived_mixed::ShardIdentity, String> {
     check_recorded_shard(manifest_file, recorded)?;
     let path = source_dir.join(&recorded.name);
-    if File::open(path)
-        .and_then(|file| file.metadata())
-        .map_err(|error| error.to_string())?
-        .len()
+    if File::open(path).and_then(|file| file.metadata()).map_err(|error| error.to_string())?.len()
         != recorded.gguf_bytes
     {
         return Err("source shard length changed since prior verification".into());
@@ -163,9 +142,7 @@ pub(super) fn recorded_identity(
         tensors: Vec::with_capacity(provenance.tensors.len()),
     };
     for (manifest_file, recorded) in manifest_files.iter().zip(&provenance.shards) {
-        identity
-            .shards
-            .push(recorded_shard(source_dir, manifest_file, recorded)?);
+        identity.shards.push(recorded_shard(source_dir, manifest_file, recorded)?);
     }
     for tensor in &provenance.tensors {
         identity.tensors.push(recorded_tensor(tensor)?);
@@ -186,30 +163,18 @@ pub(super) fn partition_map(provenance: &Provenance) -> Result<Partitions<'_>, S
 }
 
 fn element_count(dimensions: &[u64], overflow: &'static str) -> Result<u64, String> {
-    Ok(dimensions
-        .iter()
-        .try_fold(1u64, |n, dim| n.checked_mul(*dim))
-        .ok_or(overflow)?)
+    Ok(dimensions.iter().try_fold(1u64, |n, dim| n.checked_mul(*dim)).ok_or(overflow)?)
 }
 
-fn check_tensor_metadata(
-    recorded: &derived_mixed::TensorIdentity,
-    tensor: &gguf::TensorInfo,
-) -> Result<(), String> {
+fn check_tensor_metadata(recorded: &derived_mixed::TensorIdentity, tensor: &gguf::TensorInfo) -> Result<(), String> {
     let elements = element_count(&tensor.dimensions, "GGUF tensor shape overflow")?;
-    if recorded.name != tensor.name
-        || recorded.source_kind != tensor.kind
-        || recorded.derived_bytes != elements * 4
-    {
+    if recorded.name != tensor.name || recorded.source_kind != tensor.kind || recorded.derived_bytes != elements * 4 {
         return Err("GGUF tensor metadata differs from provenance".into());
     }
     Ok(())
 }
 
-fn recorded_part(
-    tensor: &gguf::TensorInfo,
-    part: &ProvenancePart,
-) -> Result<kar_shard_plan::PartIdentity, String> {
+fn recorded_part(tensor: &gguf::TensorInfo, part: &ProvenancePart) -> Result<kar_shard_plan::PartIdentity, String> {
     Ok(kar_shard_plan::PartIdentity {
         name: part.name.clone(),
         parent_name: tensor.name.clone(),
@@ -225,10 +190,7 @@ fn recorded_part(
     })
 }
 
-fn whole_part(
-    tensor: &gguf::TensorInfo,
-    recorded: &derived_mixed::TensorIdentity,
-) -> kar_shard_plan::PartIdentity {
+fn whole_part(tensor: &gguf::TensorInfo, recorded: &derived_mixed::TensorIdentity) -> kar_shard_plan::PartIdentity {
     kar_shard_plan::PartIdentity {
         name: tensor.name.clone(),
         parent_name: tensor.name.clone(),
@@ -255,11 +217,7 @@ fn part_group(
     if split.source_kind != tensor.kind || split.parts.len() < 2 {
         return Err("invalid KAR partition metadata".into());
     }
-    split
-        .parts
-        .iter()
-        .map(|part| recorded_part(tensor, part))
-        .collect::<Result<Vec<_>, String>>()
+    split.parts.iter().map(|part| recorded_part(tensor, part)).collect::<Result<Vec<_>, String>>()
 }
 
 fn check_group_cover(
@@ -277,16 +235,10 @@ fn check_group_cover(
         {
             return Err("KAR part offsets or shape differ from provenance".into());
         }
-        source_cursor = source_cursor
-            .checked_add(part.source_bytes)
-            .ok_or("KAR part source overflow")?;
-        derived_cursor = derived_cursor
-            .checked_add(part.derived_bytes)
-            .ok_or("KAR part derived overflow")?;
+        source_cursor = source_cursor.checked_add(part.source_bytes).ok_or("KAR part source overflow")?;
+        derived_cursor = derived_cursor.checked_add(part.derived_bytes).ok_or("KAR part derived overflow")?;
     }
-    if source_cursor != tensor.bytes
-        || derived_cursor != recorded.derived_offset + recorded.derived_bytes
-    {
+    if source_cursor != tensor.bytes || derived_cursor != recorded.derived_offset + recorded.derived_bytes {
         return Err("KAR parts do not cover GGUF parent".into());
     }
     Ok(())
@@ -299,16 +251,12 @@ fn shard_parts(
     partitioned: &Partitions<'_>,
     parts: &mut Groups,
 ) -> Result<(), String> {
-    let index =
-        gguf::tensor_index(&source_dir.join(&shard.name)).map_err(|error| error.to_string())?;
+    let index = gguf::tensor_index(&source_dir.join(&shard.name)).map_err(|error| error.to_string())?;
     if index.tensors.len() != shard.tensor_count || index.summary.file_size != shard.gguf_bytes {
         return Err("GGUF shard metadata changed since prior verification".into());
     }
     for tensor in &index.tensors {
-        let recorded = identity
-            .tensors
-            .get(parts.len())
-            .ok_or("GGUF tensor count differs from provenance")?;
+        let recorded = identity.tensors.get(parts.len()).ok_or("GGUF tensor count differs from provenance")?;
         check_tensor_metadata(recorded, tensor)?;
         let group = part_group(tensor, recorded, partitioned)?;
         check_group_cover(&group, tensor, recorded)?;

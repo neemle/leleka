@@ -1,4 +1,4 @@
-//! The line protocol between the client and the service (docs/npu-service.md).
+//! The line protocol between the client and the service.
 //!
 //! Client to service: `PING`, `MM <tensor> <expert|-> <rows> <in_offset> <out_offset>`, `BATCH <n>` followed by
 //! `n` `MM` lines, `QUIT`.

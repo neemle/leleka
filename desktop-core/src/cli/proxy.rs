@@ -1,9 +1,5 @@
 //! `node-proxy`: a loopback HTTP front for a remote node.
-pub(crate) async fn run(
-    listen: &str,
-    address: &str,
-    token_env: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) async fn run(listen: &str, address: &str, token_env: &str) -> Result<(), Box<dyn std::error::Error>> {
     let listen: std::net::SocketAddr = listen.parse()?;
     if !listen.ip().is_loopback() {
         return Err("proxy must bind loopback".into());

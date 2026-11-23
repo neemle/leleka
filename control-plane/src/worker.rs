@@ -103,18 +103,12 @@ pub type LoadReply = oneshot::Sender<Result<(), LoadError>>;
 /// Administrative commands to the supervisor.
 pub enum Control {
     /// `idle_for`: only if no request ran within that long (the idle thread); `None` is `/unload`.
-    Unload {
-        idle_for: Option<Duration>,
-        reply: oneshot::Sender<leleka_serving_policy::idle::Outcome>,
-    },
+    Unload { idle_for: Option<Duration>, reply: oneshot::Sender<leleka_serving_policy::idle::Outcome> },
     /// Start the engine now if it is unloaded; answers when it is ready.
     Load { reply: LoadReply },
     /// Change the inference settings of the running engine (a JSON document); the answer is the effective settings, or
     /// the HTTP status and message of the refusal.
-    Reconfigure {
-        settings: String,
-        reply: oneshot::Sender<Result<String, (u16, String)>>,
-    },
+    Reconfigure { settings: String, reply: oneshot::Sender<Result<String, (u16, String)>> },
 }
 
 enum Wake {

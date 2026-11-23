@@ -1,7 +1,7 @@
 //! The decode graphs under the lifecycle (ledger row Q7, `LELEKA_DECODE_GRAPH_REUSE`): a kept graph set gives the same
 //! text as re-recording, costs no recording, and is replaced - never replayed - when anything it was recorded over
 //! changed. These scenarios are the ones the real verify bank (`park` / `rearm`) and the journal's owner loan
-//! (`lend` / `take_back`) must pass; docs/experiments/decode-graph-reuse.md lists them.
+//! (`lend` / `take_back`) must pass.
 use super::{Ended, NO_EOS, Rig, Script, ServeDevice, expect, prompt, prompt_of};
 use crate::qwen_forward::original_serve_stack::decode_graph_reuse::{Armed, DecodeGraphKey, Why};
 

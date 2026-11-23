@@ -68,11 +68,7 @@ impl Player<'_> {
         while !self.halted() {
             thread::sleep(Duration::from_millis(2));
         }
-        if self.killed() {
-            Flow::End
-        } else {
-            Flow::EndCancelled
-        }
+        if self.killed() { Flow::End } else { Flow::EndCancelled }
     }
 
     fn step(&self, step: Step) -> Flow {
@@ -110,17 +106,9 @@ fn streamed(step: Step) -> Result<GenerationEvent, Step> {
     match step {
         Step::Text(text) => Ok(GenerationEvent::TextDelta { text }),
         Step::Usage(usage) => Ok(GenerationEvent::Usage(usage)),
-        Step::ToolCall {
-            index,
-            id,
-            name,
-            arguments_delta,
-        } => Ok(GenerationEvent::ToolCallDelta {
-            index,
-            id,
-            name,
-            arguments_delta,
-        }),
+        Step::ToolCall { index, id, name, arguments_delta } => {
+            Ok(GenerationEvent::ToolCallDelta { index, id, name, arguments_delta })
+        }
         other => Err(other),
     }
 }
@@ -128,18 +116,10 @@ fn streamed(step: Step) -> Result<GenerationEvent, Step> {
 /// How a step that neither streams nor waits ends the script.
 fn ended(step: Step) -> Flow {
     match step {
-        Step::Finish { reason, usage } => {
-            Flow::EndWith(GenerationTerminal::Completed { reason, usage })
+        Step::Finish { reason, usage } => Flow::EndWith(GenerationTerminal::Completed { reason, usage }),
+        Step::Fail { code, message, retryable } => {
+            Flow::EndWith(GenerationTerminal::Failed { code, message, retryable })
         }
-        Step::Fail {
-            code,
-            message,
-            retryable,
-        } => Flow::EndWith(GenerationTerminal::Failed {
-            code,
-            message,
-            retryable,
-        }),
         Step::CancelledUnasked => Flow::EndCancelled,
         Step::DropWithoutTerminal => Flow::End,
         // Handled by `Player::step` and `streamed` before this is reached.
@@ -155,11 +135,7 @@ fn ended(step: Step) -> Flow {
 /// Plays one script. The active slot is released before the terminal event is published, so a
 /// caller that reacts to the terminal can start the next generation at once.
 pub(super) fn play(shared: &Shared, cancel: &AtomicBool, sink: GenerationSink, script: Script) {
-    let player = Player {
-        shared,
-        cancel,
-        sink,
-    };
+    let player = Player { shared, cancel, sink };
     for step in script.steps {
         let flow = player.interrupted().unwrap_or_else(|| player.step(step));
         if !matches!(flow, Flow::Continue) {

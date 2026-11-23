@@ -17,9 +17,7 @@ fn response_reports_the_engines_greedy_default_sampling() {
         let request = make_request(extra);
         let trace = ResponseTrace::build(
             &request,
-            &[OutputItem::Text {
-                deltas: vec!["OK".into()],
-            }],
+            &[OutputItem::Text { deltas: vec!["OK".into()] }],
             usage(),
             test_identity("resp_sampling"),
         )
@@ -44,17 +42,12 @@ async fn answer_ignoring_errors(result: GenerationResult, events: Vec<Event>) {
 }
 
 /// A fake worker that answers "OK" to one command and returns the `Generate` it was handed.
-fn spawn_capturing_worker(
-    mut receiver: mpsc::Receiver<GenerationCommand>,
-) -> JoinHandle<Option<Generate>> {
+fn spawn_capturing_worker(mut receiver: mpsc::Receiver<GenerationCommand>) -> JoinHandle<Option<Generate>> {
     tokio::spawn(async move {
         let command: GenerationCommand = receiver.recv().await?;
         let request = command.request.clone();
         let prompt_tokens = command.request.token_ids.len() as u64;
-        let finished = Done {
-            reused: Some(0),
-            ..done(2, prompt_tokens, Finish::Stop)
-        };
+        let finished = Done { reused: Some(0), ..done(2, prompt_tokens, Finish::Stop) };
         let events = vec![Event::Token(79), Event::Token(75), Event::Done(finished)];
         answer_ignoring_errors(command.result, events).await;
         Some(request)
@@ -80,10 +73,7 @@ where
     let _ = to_bytes(response.into_body(), usize::MAX).await;
     // A request refused before the queue never reaches the worker; any other answer (even an
     // error about the fake worker's output) means the worker was handed the request.
-    let generate = if matches!(
-        status,
-        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND | StatusCode::NOT_IMPLEMENTED
-    ) {
+    let generate = if matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND | StatusCode::NOT_IMPLEMENTED) {
         worker.abort();
         None
     } else {
@@ -106,9 +96,7 @@ const FULL_KEYS: &str = concat!(
 );
 
 fn merge(mut base: Value, extra: Value) -> Value {
-    base.as_object_mut()
-        .unwrap()
-        .extend(extra.as_object().unwrap().clone());
+    base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     base
 }
 
@@ -122,10 +110,7 @@ async fn responses_forward_every_original_gen_field() {
         let (status, generate) = captured_generate(Default::default(), body, create).await;
         assert_eq!(status, StatusCode::OK);
         let line = generate.unwrap().line().unwrap();
-        assert!(
-            line.starts_with(&format!("GEN 32768{FULL_KEYS} ")),
-            "{line}"
-        );
+        assert!(line.starts_with(&format!("GEN 32768{FULL_KEYS} ")), "{line}");
     }
 }
 
@@ -138,10 +123,7 @@ async fn chat_completions_forward_penalties_and_extensions() {
     let (status, generate) = captured_generate(Default::default(), body, crate::chat::create).await;
     assert_eq!(status, StatusCode::OK);
     let line = generate.unwrap().line().unwrap();
-    assert!(
-        line.starts_with(&format!("GEN 32768{FULL_KEYS} ")),
-        "{line}"
-    );
+    assert!(line.starts_with(&format!("GEN 32768{FULL_KEYS} ")), "{line}");
 }
 
 #[tokio::test]
@@ -149,14 +131,11 @@ async fn messages_forward_anthropic_top_k_and_extensions() {
     let body = json!({"model": "strata-local", "max_tokens": 64,
         "messages": [{"role": "user", "content": "Hello"}],
         "temperature": 0.5, "top_p": 0.8, "top_k": 30, "seed": 9, "repetition_penalty": 1.2});
-    let (status, generate) =
-        captured_generate(Default::default(), body, crate::messages::create).await;
+    let (status, generate) = captured_generate(Default::default(), body, crate::messages::create).await;
     assert_eq!(status, StatusCode::OK);
     let line = generate.unwrap().line().unwrap();
     assert!(
-        line.starts_with(
-            "GEN 64 temperature=0.5 top_p=0.8 top_k=30 penalty_repeat=1.2 penalty_last_n=64 seed=9 "
-        ),
+        line.starts_with("GEN 64 temperature=0.5 top_p=0.8 top_k=30 penalty_repeat=1.2 penalty_last_n=64 seed=9 "),
         "{line}"
     );
 }
@@ -177,10 +156,7 @@ async fn out_of_range_sampling_is_refused_before_the_worker() {
         json!({"strata_tune": {"unknown": 1}}),
         json!({"reasoning_budget_tokens": "many"}),
     ] {
-        let body = merge(
-            json!({"model": "strata-local", "input": "Hello"}),
-            bad.clone(),
-        );
+        let body = merge(json!({"model": "strata-local", "input": "Hello"}), bad.clone());
         let (status, generate) = captured_generate(Default::default(), body, create).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
         assert!(generate.is_none());
@@ -199,11 +175,7 @@ async fn assert_budget_reaches_the_worker() {
     let plan = generate.unwrap().reasoning.expect("a plan");
     assert_eq!(plan.budget, 20);
     assert!(!plan.wrap_up.is_empty());
-    assert_eq!(
-        plan.stop_ids,
-        vec![257],
-        "<|im_end|> of the test vocabulary"
-    );
+    assert_eq!(plan.stop_ids, vec![257], "<|im_end|> of the test vocabulary");
     assert_eq!((plan.token_bytes)(79), b"O".to_vec());
 }
 
@@ -240,21 +212,14 @@ async fn reasoning_budget_reaches_the_worker_only_when_thinking_is_on() {
 
 async fn assert_config_defaults_fill_the_gaps(body: &Value) {
     use leleka_serving_policy::shared::sampling_defaults_from_config;
-    let config =
-        sampling_defaults_from_config(&json!({"temperature": 0.3, "min_p": 0.1, "top_k": 10}))
-            .unwrap();
+    let config = sampling_defaults_from_config(&json!({"temperature": 0.3, "min_p": 0.1, "top_k": 10})).unwrap();
     let settings = crate::settings::Settings::new(config);
-    settings
-        .set_shared(&json!({"temperature": 0.9, "seed": 4, "max_tokens": 77}))
-        .unwrap();
+    settings.set_shared(&json!({"temperature": 0.9, "seed": 4, "max_tokens": 77})).unwrap();
     let (_, generate) = captured_generate(settings, body.clone(), create).await;
     let generate = generate.unwrap();
     assert_eq!(generate.max_new, 77);
     assert!(
-        generate
-            .line()
-            .unwrap()
-            .starts_with("GEN 77 temperature=0.9 top_k=10 min_p=0.1 seed=4 "),
+        generate.line().unwrap().starts_with("GEN 77 temperature=0.9 top_k=10 min_p=0.1 seed=4 "),
         "{}",
         generate.line().unwrap()
     );
@@ -263,21 +228,10 @@ async fn assert_config_defaults_fill_the_gaps(body: &Value) {
 /// The request wins, and an explicit 0 stays greedy.
 async fn assert_request_wins_over_defaults(body: Value) {
     let settings = crate::settings::Settings::default();
-    settings
-        .set_shared(&json!({"temperature": 0.9, "max_tokens": 77}))
-        .unwrap();
+    settings.set_shared(&json!({"temperature": 0.9, "max_tokens": 77})).unwrap();
     let body = merge(body, json!({"temperature": 0, "max_output_tokens": 5}));
     let (_, generate) = captured_generate(settings, body, create).await;
-    assert_eq!(
-        generate
-            .unwrap()
-            .line()
-            .unwrap()
-            .split(' ')
-            .take(2)
-            .collect::<Vec<_>>(),
-        ["GEN", "5"]
-    );
+    assert_eq!(generate.unwrap().line().unwrap().split(' ').take(2).collect::<Vec<_>>(), ["GEN", "5"]);
 }
 
 #[tokio::test]

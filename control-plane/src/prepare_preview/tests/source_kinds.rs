@@ -11,19 +11,9 @@ fn iq3_source() -> Vec<u8> {
     gguf
 }
 
-fn assert_iq3_record(
-    record: &serde_json::Value,
-    identity: &derived_iq3::Identity,
-    result: &PreviewSummary,
-) {
-    assert_eq!(
-        record["original_gguf_sha256"],
-        hex::encode(identity.gguf_sha256)
-    );
-    assert_eq!(
-        record["derived_f32_sha256"],
-        hex::encode(identity.derived_sha256)
-    );
+fn assert_iq3_record(record: &serde_json::Value, identity: &derived_iq3::Identity, result: &PreviewSummary) {
+    assert_eq!(record["original_gguf_sha256"], hex::encode(identity.gguf_sha256));
+    assert_eq!(record["derived_f32_sha256"], hex::encode(identity.derived_sha256));
     assert_eq!(record["archive_sha256"], hex::encode(result.archive_digest));
 }
 
@@ -37,27 +27,18 @@ fn assert_changed_provenance_is_refused(
     let mut changed = record.clone();
     changed["archive_sha256"] = serde_json::Value::String("00".repeat(32));
     fs::write(provenance, serde_json::to_vec(&changed).unwrap()).unwrap();
-    assert!(
-        verify_iq3(source_path, output)
-            .unwrap_err()
-            .contains("provenance differs")
-    );
+    assert!(verify_iq3(source_path, output).unwrap_err().contains("provenance differs"));
     fs::write(provenance, saved_provenance).unwrap();
     assert!(verify_iq3(source_path, output).is_ok());
 }
 
 fn assert_reserved_provenance_blocks_output(base: &Path, source_path: &Path) {
-    let blocked_output = base.with_file_name(format!(
-        "strata-preview-iq3-blocked-{}.kar",
-        std::process::id()
-    ));
+    let blocked_output = base.with_file_name(format!("strata-preview-iq3-blocked-{}.kar", std::process::id()));
     let blocked_provenance = provenance_path(&blocked_output).unwrap();
     let _ = fs::remove_file(&blocked_output);
     fs::write(&blocked_provenance, b"reserved").unwrap();
     assert!(
-        prepare_iq3(source_path, &blocked_output, 2)
-            .unwrap_err()
-            .contains("provenance destination already exists")
+        prepare_iq3(source_path, &blocked_output, 2).unwrap_err().contains("provenance destination already exists")
     );
     assert!(!blocked_output.exists());
     fs::remove_file(blocked_provenance).unwrap();
@@ -76,13 +57,9 @@ fn prepares_iq3_preview_with_virtual_f32_source_and_provenance() {
     let result = prepare_iq3(&source_path, &output, 2).unwrap();
     assert_eq!(result.archive.source_digest, identity.derived_sha256);
     assert_eq!(result.archive.source_bytes, identity.derived_bytes);
-    assert_eq!(
-        result.provenance_path.as_deref(),
-        Some(provenance.as_path())
-    );
+    assert_eq!(result.provenance_path.as_deref(), Some(provenance.as_path()));
     assert_eq!(kar::verify(&output).unwrap(), result.archive);
-    let record: serde_json::Value =
-        serde_json::from_slice(&fs::read(&provenance).unwrap()).unwrap();
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(&provenance).unwrap()).unwrap();
     assert_iq3_record(&record, &identity, &result);
     assert!(result.maximum_relative_l2.is_finite());
     assert_eq!(verify_iq3(&source_path, &output).unwrap(), result.archive);
@@ -95,12 +72,7 @@ fn prepares_iq3_preview_with_virtual_f32_source_and_provenance() {
 
 /// One tensor of each source kind: BF16, IQ3_S, F16 and F32.
 fn mixed_source() -> Vec<u8> {
-    let tensors = [
-        ("bf16", 30u32, 320u64, 32u64),
-        ("iq3", 21, 0, 256),
-        ("f16", 1, 256, 32),
-        ("f32", 0, 128, 32),
-    ];
+    let tensors = [("bf16", 30u32, 320u64, 32u64), ("iq3", 21, 0, 256), ("f16", 1, 256, 32), ("f32", 0, 128, 32)];
     let mut gguf = header_with_arch(tensors.len() as u64);
     for (name, kind, offset, elements) in tensors {
         tensor_entry(&mut gguf, name, elements, kind, offset);
@@ -142,8 +114,7 @@ fn prepares_and_verifies_mixed_preview_with_each_source_kind() {
     assert_eq!(result.archive.tensor_count, 4);
     assert_eq!(verify_mixed(&source_path, &output).unwrap(), result.archive);
     assert!(verify_iq3(&source_path, &output).is_err());
-    let record: serde_json::Value =
-        serde_json::from_slice(&fs::read(&provenance).unwrap()).unwrap();
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(&provenance).unwrap()).unwrap();
     assert_eq!(record["schema"], "leleka-api/mixed-preview-provenance-v1");
     assert_eq!(record["tensors"][0]["source_kind"], 30);
     assert!(result.maximum_relative_l2.is_finite());

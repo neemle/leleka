@@ -17,8 +17,7 @@ use serde_json::Value;
 use crate::shared::py_repr;
 
 /// What closes the thinking when the budget is reached (`REASONING_WRAP_UP`).
-pub const WRAP_UP: &str =
-    "\n\nI have thought about this long enough; time to give my answer.\n</think>\n\n";
+pub const WRAP_UP: &str = "\n\nI have thought about this long enough; time to give my answer.\n</think>\n\n";
 
 const THINK_END: &str = "</think>";
 
@@ -30,11 +29,7 @@ fn whole_number(value: &Value) -> Option<i128> {
     n.as_i64()
         .map(i128::from)
         .or_else(|| n.as_u64().map(i128::from))
-        .or_else(|| {
-            n.as_f64()
-                .filter(|f| f.is_finite() && f.fract() == 0.0 && f.abs() < 1e18)
-                .map(|f| f as i128)
-        })
+        .or_else(|| n.as_f64().filter(|f| f.is_finite() && f.fract() == 0.0 && f.abs() < 1e18).map(|f| f as i128))
 }
 
 /// `Service.reasoning_budget`: the request's `reasoning_budget_tokens`, else the config's; `0` or
@@ -51,10 +46,9 @@ pub fn parse_budget(request: Option<&Value>, config_default: Option<&Value>) -> 
     match whole_number(value) {
         Some(n) if n > 0 => Ok(Some(u64::try_from(n).unwrap_or(u64::MAX))),
         Some(_) => Ok(None),
-        None => Err(format!(
-            "reasoning_budget_tokens={}: expected a whole number of tokens (0: no budget)",
-            py_repr(value)
-        )),
+        None => {
+            Err(format!("reasoning_budget_tokens={}: expected a whole number of tokens (0: no budget)", py_repr(value)))
+        }
     }
 }
 
@@ -80,13 +74,7 @@ pub struct BudgetTracker {
 impl BudgetTracker {
     /// `budget` must be positive (a missing budget means no tracker).
     pub fn new(budget: u64) -> Self {
-        Self {
-            budget,
-            thought: 0,
-            reasoning: true,
-            held: String::new(),
-            partial: Vec::new(),
-        }
+        Self { budget, thought: 0, reasoning: true, held: String::new(), partial: Vec::new() }
     }
 
     /// Reasoning tokens counted so far.
@@ -136,9 +124,7 @@ impl BudgetTracker {
                 }
                 Err(error) => {
                     let valid = error.valid_up_to();
-                    out.push_str(
-                        std::str::from_utf8(&self.partial[..valid]).expect("valid prefix"),
-                    );
+                    out.push_str(std::str::from_utf8(&self.partial[..valid]).expect("valid prefix"));
                     match error.error_len() {
                         None => {
                             self.partial.drain(..valid);
@@ -157,10 +143,7 @@ impl BudgetTracker {
 
 /// `OutputParser._hold`: the length of the longest suffix of `text` that is a proper prefix of `tag`.
 fn hold(text: &str, tag: &str) -> usize {
-    (1..tag.len())
-        .rev()
-        .find(|n| text.ends_with(&tag[..*n]))
-        .unwrap_or(0)
+    (1..tag.len()).rev().find(|n| text.ends_with(&tag[..*n])).unwrap_or(0)
 }
 
 /// What the wrap-up appends, for the caller to turn into token ids.
@@ -182,10 +165,7 @@ mod tests {
         assert_eq!(parse_budget(Some(&json!(0)), Some(&json!(50))), Ok(None));
         assert_eq!(parse_budget(Some(&json!(-3)), none), Ok(None));
         assert_eq!(parse_budget(None, Some(&json!(50))), Ok(Some(50)));
-        assert_eq!(
-            parse_budget(Some(&json!(null)), Some(&json!(50))),
-            Ok(Some(50))
-        );
+        assert_eq!(parse_budget(Some(&json!(null)), Some(&json!(50))), Ok(Some(50)));
         for bad in [json!(true), json!("5"), json!(2.5), json!([1])] {
             let error = parse_budget(Some(&bad), none).unwrap_err();
             assert!(error.starts_with("reasoning_budget_tokens="), "{error}");

@@ -62,7 +62,7 @@ fn cublas_missing(windows: bool) -> Check {
     let (blas_name, blas_lt_name, _) = library_names(windows);
     let fix = if windows {
         "pass --cublas-dir DIR with the two CUDA 12 cuBLAS DLLs (from a CUDA 12.x toolkit's bin folder or the NVIDIA \
-         libcublas 12.9.1.4 windows-x86_64 redistributable zip, docs/windows.md); \
+         libcublas 12.9.1.4 windows-x86_64 redistributable zip, spec node windows.md); \
          `leleka run` makes the engine's loader search that directory"
     } else {
         "pass --cublas-dir DIR (CUDA 12 cuBLAS), drop --no-install-cublas to let `up` download the pinned 12.9.1.4 \

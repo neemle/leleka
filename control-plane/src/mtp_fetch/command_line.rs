@@ -25,9 +25,7 @@ pub(super) fn mtime_ns(metadata: &fs::Metadata) -> i128 {
 /// process exit code.
 pub async fn cli(args: &[String]) -> Result<i32> {
     let [command, rest @ ..] = args else {
-        return Err(
-            "usage: tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR]".into(),
-        );
+        return Err("usage: tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR]".into());
     };
     let out = PathBuf::from(flag_value(rest, "--out")?.ok_or("--out is required")?);
     let mut fetcher = build_fetcher(rest)?;
@@ -38,11 +36,7 @@ pub async fn cli(args: &[String]) -> Result<i32> {
 fn build_fetcher(rest: &[String]) -> Result<Fetcher> {
     let mut fetcher = match flag_value(rest, "--repo")? {
         Some(repo) => {
-            let repo = if repo.ends_with('/') {
-                repo.to_owned()
-            } else {
-                format!("{repo}/")
-            };
+            let repo = if repo.ends_with('/') { repo.to_owned() } else { format!("{repo}/") };
             Fetcher::new(repo.clone(), repo)?
         }
         None => Fetcher::from_env()?,
@@ -57,19 +51,11 @@ fn build_fetcher(rest: &[String]) -> Result<Fetcher> {
 fn flag_value<'a>(rest: &'a [String], name: &str) -> Result<Option<&'a str>> {
     match rest.iter().position(|a| a == name) {
         None => Ok(None),
-        Some(at) => rest
-            .get(at + 1)
-            .map(|v| Some(v.as_str()))
-            .ok_or_else(|| format!("{name} needs a value").into()),
+        Some(at) => rest.get(at + 1).map(|v| Some(v.as_str())).ok_or_else(|| format!("{name} needs a value").into()),
     }
 }
 
-async fn run_command(
-    command: &str,
-    fetcher: &mut Fetcher,
-    out: &Path,
-    rest: &[String],
-) -> Result<i32> {
+async fn run_command(command: &str, fetcher: &mut Fetcher, out: &Path, rest: &[String]) -> Result<i32> {
     match command {
         "verify" => {
             let bad = fetcher.verify(out);

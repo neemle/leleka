@@ -29,11 +29,7 @@ fn require_derived_header(
     Ok(())
 }
 
-fn require_derived_source(
-    identity: &DerivedIdentity,
-    number: usize,
-    record: &kar::TensorSource,
-) -> Result<(), String> {
+fn require_derived_source(identity: &DerivedIdentity, number: usize, record: &kar::TensorSource) -> Result<(), String> {
     let tensor = identity.tensor(number);
     let record_bytes = record
         .dimensions
@@ -46,10 +42,7 @@ fn require_derived_source(
         || record.offset != tensor.offset
         || record_bytes != tensor.bytes
     {
-        return Err(format!(
-            "{}: KAR tensor source identity mismatch",
-            tensor.name
-        ));
+        return Err(format!("{}: KAR tensor source identity mismatch", tensor.name));
     }
     Ok(())
 }
@@ -80,27 +73,14 @@ fn decode_16_bit(kind: u32, raw: &[u8]) -> Vec<f32> {
         .iter()
         .map(|pair| {
             let bits = u16::from_le_bytes(*pair);
-            if kind == 1 {
-                kar_codec::f16_bits_to_f32(bits)
-            } else {
-                f32::from_bits(u32::from(bits) << 16)
-            }
+            if kind == 1 { kar_codec::f16_bits_to_f32(bits) } else { f32::from_bits(u32::from(bits) << 16) }
         })
         .collect()
 }
 
-pub(super) fn decode_source_tensor(
-    kind: u32,
-    raw: &[u8],
-    elements: usize,
-) -> Result<Vec<f32>, String> {
+pub(super) fn decode_source_tensor(kind: u32, raw: &[u8], elements: usize) -> Result<Vec<f32>, String> {
     let weights = match kind {
-        0 => raw
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|chunk| f32::from_le_bytes(*chunk))
-            .collect(),
+        0 => raw.as_chunks::<4>().0.iter().map(|chunk| f32::from_le_bytes(*chunk)).collect(),
         1 | 30 => decode_16_bit(kind, raw),
         21 => {
             let mut values = vec![0.0f32; elements];
@@ -118,17 +98,11 @@ pub(super) fn decode_source_tensor(
 pub(super) fn provenance_path(destination: &Path) -> Result<PathBuf, String> {
     Ok(destination.with_file_name(format!(
         "{}.provenance.json",
-        destination
-            .file_name()
-            .ok_or("KAR destination has no file name")?
-            .to_string_lossy()
+        destination.file_name().ok_or("KAR destination has no file name")?.to_string_lossy()
     )))
 }
 
-pub(super) fn provenance_value(
-    identity: &DerivedIdentity,
-    archive_digest: [u8; 32],
-) -> serde_json::Value {
+pub(super) fn provenance_value(identity: &DerivedIdentity, archive_digest: [u8; 32]) -> serde_json::Value {
     match identity {
         DerivedIdentity::Iq3(identity) => iq3_provenance(identity, archive_digest),
         DerivedIdentity::Mixed(identity) => mixed_provenance(identity, archive_digest),
@@ -153,10 +127,7 @@ fn iq3_provenance(identity: &derived_iq3::Identity, archive_digest: [u8; 32]) ->
     })
 }
 
-fn mixed_provenance(
-    identity: &derived_mixed::Identity,
-    archive_digest: [u8; 32],
-) -> serde_json::Value {
+fn mixed_provenance(identity: &derived_mixed::Identity, archive_digest: [u8; 32]) -> serde_json::Value {
     serde_json::json!({
         "schema": "leleka-api/mixed-preview-provenance-v1",
         "derivation": "leleka-api/gguf-mixed-to-f32-le-v1",
@@ -202,9 +173,7 @@ pub(super) fn sharded_provenance_value(
     })
 }
 
-pub(super) fn partitioned_provenance(
-    parts: &[Vec<kar_shard_plan::PartIdentity>],
-) -> serde_json::Value {
+pub(super) fn partitioned_provenance(parts: &[Vec<kar_shard_plan::PartIdentity>]) -> serde_json::Value {
     serde_json::json!(
         parts
             .iter()
@@ -236,16 +205,11 @@ pub(super) fn write_provenance(path: &Path, value: &serde_json::Value) -> Result
     }
     let temporary = path.with_file_name(format!(
         "{}.part",
-        path.file_name()
-            .ok_or("provenance path has no file name")?
-            .to_string_lossy()
+        path.file_name().ok_or("provenance path has no file name")?.to_string_lossy()
     ));
     let result = (|| {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-            .map_err(|error| error.to_string())?;
+        let mut file =
+            fs::OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(|error| error.to_string())?;
         serde_json::to_writer_pretty(&mut file, value).map_err(|error| error.to_string())?;
         use std::io::Write;
         file.write_all(b"\n").map_err(|error| error.to_string())?;
@@ -262,9 +226,7 @@ pub(super) fn hash_file(path: &Path) -> Result<[u8; 32], String> {
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 1024 * 1024];
     loop {
-        let count = source
-            .read(&mut buffer)
-            .map_err(|error| error.to_string())?;
+        let count = source.read(&mut buffer).map_err(|error| error.to_string())?;
         if count == 0 {
             break;
         }

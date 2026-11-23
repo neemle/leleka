@@ -81,12 +81,7 @@ impl Pump {
         }
         let bytes = self.tokenizer.decode_bytes(&[id]).unwrap_or_default();
         let text = self.utf8.push(&bytes);
-        if !text.is_empty()
-            && self
-                .sink
-                .emit(api::GenerationEvent::TextDelta { text })
-                .is_err()
-        {
+        if !text.is_empty() && self.sink.emit(api::GenerationEvent::TextDelta { text }).is_err() {
             self.release();
             return true;
         }
@@ -96,9 +91,7 @@ impl Pump {
     fn done(&mut self, done: wire::Done) -> bool {
         let tail = self.utf8.push(&[]);
         if !tail.is_empty() {
-            let _ = self
-                .sink
-                .emit(api::GenerationEvent::TextDelta { text: tail });
+            let _ = self.sink.emit(api::GenerationEvent::TextDelta { text: tail });
         }
         self.release();
         let usage = api::Usage {

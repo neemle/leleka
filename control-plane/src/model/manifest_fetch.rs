@@ -12,9 +12,7 @@ impl Manifest {
 
     pub async fn from_spec(spec: &str) -> Result<Self> {
         if spec == "qwen-iq3-s" {
-            Self::parse(include_bytes!(
-                "../../../manifests/qwen3.8-flash-next-iq3-s.json"
-            ))
+            Self::parse(include_bytes!("../../../manifests/qwen3.8-flash-next-iq3-s.json"))
         } else {
             Self::load(Path::new(spec)).await
         }
@@ -35,10 +33,7 @@ impl Manifest {
 }
 
 /// One manifest entry: a plain unique file name, a non-zero size and a hex SHA-256.
-fn check_entry<'a>(
-    file: &'a ModelFile,
-    names: &mut std::collections::HashSet<&'a String>,
-) -> Result<()> {
+fn check_entry<'a>(file: &'a ModelFile, names: &mut std::collections::HashSet<&'a String>) -> Result<()> {
     let path = Path::new(&file.name);
     if path.components().count() != 1
         || !matches!(path.components().next(), Some(Component::Normal(_)))
@@ -55,8 +50,7 @@ fn check_entry<'a>(
 /// One manifest URL: HTTPS (or loopback HTTP) without credentials.
 fn check_url(file: &ModelFile) -> Result<()> {
     let url = reqwest::Url::parse(&file.url)?;
-    if url.scheme() != "https"
-        && !(url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "localhost")))
+    if url.scheme() != "https" && !(url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "localhost")))
     {
         return Err(format!("model URL must use HTTPS: {}", file.name).into());
     }
@@ -93,8 +87,7 @@ pub(crate) fn http_client() -> Result<Client> {
             if attempt.previous().len() >= 10 {
                 attempt.error("too many redirects")
             } else if url.scheme() == "https"
-                || (url.scheme() == "http"
-                    && matches!(url.host_str(), Some("127.0.0.1" | "localhost")))
+                || (url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "localhost")))
             {
                 if url.username().is_empty() && url.password().is_none() {
                     attempt.follow()
@@ -154,9 +147,7 @@ pub(super) fn retryable_fetch_error(error: &(dyn Error + 'static)) -> bool {
                     || status == StatusCode::REQUEST_TIMEOUT
             });
     }
-    error
-        .downcast_ref::<io::Error>()
-        .is_some_and(|local| local.kind() == io::ErrorKind::UnexpectedEof)
+    error.downcast_ref::<io::Error>().is_some_and(|local| local.kind() == io::ErrorKind::UnexpectedEof)
 }
 
 pub(super) fn model_request(

@@ -1,5 +1,4 @@
-//! Re-arming a parked Original verifier for the next request (ledger row Q7, `docs/experiments/decode-graph-reuse.md`,
-//! `docs/experiments/verify-decode-graph-reuse-handles.md`).
+//! Re-arming a parked Original verifier for the next request (ledger row Q7).
 //!
 //! A recorded verifier (arena, mapped staging, streams, event, the nine graphs) is bound to buffers whose ADDRESSES
 //! the graphs captured, and to nothing else about a request: context length, positions and tokens are data staged

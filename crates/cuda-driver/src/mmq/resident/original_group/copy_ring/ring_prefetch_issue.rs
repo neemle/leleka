@@ -1,5 +1,5 @@
-//! EXPERIMENTAL prompt copy-ring prefetch (`LELEKA_PREFILL_RING_PREFETCH`, off by default;
-//! docs/experiments/ring-prefetch.md): the schedule's half. After a layer's ring has drained, the experts the NEXT
+//! EXPERIMENTAL prompt copy-ring prefetch (`LELEKA_PREFILL_RING_PREFETCH`, off by default):
+//! the schedule's half. After a layer's ring has drained, the experts the NEXT
 //! layer missed most often in its recent chunks are copied into the next ring's stage slots on the copy stream while
 //! the layer's combine and the next mixer run. The next `Ring::new` takes the set (`adopt_prefetch`). The policy comes
 //! from the engine's settings; nothing here reads the environment.

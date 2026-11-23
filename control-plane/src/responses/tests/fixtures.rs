@@ -9,20 +9,12 @@ use std::sync::Arc;
 
 pub(in super::super) fn make_request(extra: Value) -> CreateRequest {
     let mut value = json!({"model": "strata-local", "input": "test", "stream": true});
-    value
-        .as_object_mut()
-        .unwrap()
-        .extend(extra.as_object().unwrap().clone());
+    value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     serde_json::from_value(value).unwrap()
 }
 
 pub(in super::super) fn usage() -> Usage {
-    Usage {
-        input_tokens: 7,
-        output_tokens: 3,
-        reasoning_tokens: 1,
-        cached_tokens: 2,
-    }
+    Usage { input_tokens: 7, output_tokens: 3, reasoning_tokens: 1, cached_tokens: 2 }
 }
 
 /// The identity every test response has: created at 1, completed at 2.
@@ -36,10 +28,7 @@ fn test_vocabulary() -> Map<String, Value> {
     for (id, ch) in crate::tokenizer::byte_alphabet().0.iter().enumerate() {
         vocabulary.insert(ch.to_string(), json!(id));
     }
-    for (offset, token) in ["<|im_start|>", "<|im_end|>", "<think>", "</think>"]
-        .iter()
-        .enumerate()
-    {
+    for (offset, token) in ["<|im_start|>", "<|im_end|>", "<think>", "</think>"].iter().enumerate() {
         vocabulary.insert((*token).into(), json!(256 + offset));
     }
     vocabulary
@@ -77,10 +66,7 @@ pub(in super::super) fn test_tokenizer() -> (Arc<crate::codec::QwenCodec>, std::
 
 pub(in super::super) fn parse_sse(bytes: &[u8]) -> Value {
     let text = std::str::from_utf8(bytes).unwrap();
-    let data = text
-        .lines()
-        .find_map(|line| line.strip_prefix("data: "))
-        .unwrap();
+    let data = text.lines().find_map(|line| line.strip_prefix("data: ")).unwrap();
     serde_json::from_str(data).unwrap()
 }
 
@@ -121,13 +107,8 @@ pub(in super::super) fn answer_items(
         keep_raw: false,
     };
     let mut decoder = codec.at_end_decoder(plan);
-    let pushed = codec
-        .encode(output, false)
-        .unwrap()
-        .into_iter()
-        .try_for_each(|token| decoder.push(token).map(drop));
+    let pushed = codec.encode(output, false).unwrap().into_iter().try_for_each(|token| decoder.push(token).map(drop));
     let read = pushed.and_then(|()| decoder.finish(finish));
     fs::remove_dir_all(root).unwrap();
-    read.map(|events| output_items(events, id).0)
-        .map_err(|error| error.to_string())
+    read.map(|events| output_items(events, id).0).map_err(|error| error.to_string())
 }

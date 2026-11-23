@@ -1,4 +1,4 @@
-//! Host-side latency replay (`docs/cp-latency.md`): Codex-shaped Responses requests with a growing history sent over
+//! Host-side latency replay: Codex-shaped Responses requests with a growing history sent over
 //! real loopback HTTP to the real router, the real worker adapter and the real tokenizer, in front of an *instant*
 //! engine that returns a canned reply the moment it has the prompt. Everything this prints is therefore the cost of the
 //! control plane outside the engine, per stage; it says nothing about the engine.
@@ -34,6 +34,7 @@ use live::*;
 mod verify;
 use verify::*;
 
+use leleka_control_plane::app::{EngineLink, ModelView};
 use std::{
     collections::BTreeMap,
     io::Write as _,
@@ -44,14 +45,11 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use leleka_control_plane::app::{EngineLink, ModelView};
 
 use leleka_backend_api::{
-    Backend, BackendCapabilities, BackendError, BackendIdentity, FinishReason, GenerationEvent,
-    GenerationRequest, GenerationSink, GenerationStream, InferenceMode, LoadedModel, RuntimeConfig,
-    SupportedModelTuple, Usage,
+    Backend, BackendCapabilities, BackendError, BackendIdentity, FinishReason, GenerationEvent, GenerationRequest,
+    GenerationSink, GenerationStream, InferenceMode, LoadedModel, RuntimeConfig, SupportedModelTuple, Usage,
 };
-use serde_json::{Value, json};
 use leleka_control_plane::{
     app::{AppState, router},
     backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker},
@@ -59,6 +57,7 @@ use leleka_control_plane::{
     tokenizer::Tokenizer,
     worker::{WorkerState, WorkerStatus},
 };
+use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -66,18 +65,13 @@ use tokio::{
 };
 
 fn arg(args: &[String], name: &str) -> Option<String> {
-    args.iter()
-        .position(|a| a == name)
-        .and_then(|i| args.get(i + 1).cloned())
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
 #[allow(dead_code)]
 #[tokio::main]
 async fn main() {
-    run(std::env::args().collect(), async |marks| {
-        Box::new(InstantBackend::new(marks)) as Box<dyn Backend>
-    })
-    .await;
+    run(std::env::args().collect(), async |marks| Box::new(InstantBackend::new(marks)) as Box<dyn Backend>).await;
 }
 
 /// The command-line choices of the plain replay.
@@ -94,17 +88,10 @@ fn replay_plan(args: &[String]) -> ReplayPlan {
         .split(',')
         .map(|s| s.parse().unwrap())
         .collect();
-    let turns: usize = arg(args, "--turns")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(24);
+    let turns: usize = arg(args, "--turns").and_then(|v| v.parse().ok()).unwrap_or(24);
     let stream = !args.iter().any(|a| a == "--json-response");
     let label = arg(args, "--label").unwrap_or_else(|| "run".into());
-    ReplayPlan {
-        sizes,
-        turns,
-        stream,
-        label,
-    }
+    ReplayPlan { sizes, turns, stream, label }
 }
 
 /// `--store`, `--engine-delay-ms` and `--delta-gap-us` reach the client and the instant engine through statics.
@@ -121,9 +108,7 @@ fn set_load_flags(args: &[String]) {
 }
 
 fn exit_with_usage() -> ! {
-    eprintln!(
-        "usage: cp_replay TOKENIZER_DIR SESSION.json [--sizes a,b] [--turns n] [--out file] [--json-response]"
-    );
+    eprintln!("usage: cp_replay TOKENIZER_DIR SESSION.json [--sizes a,b] [--turns n] [--out file] [--json-response]");
     std::process::exit(2);
 }
 
@@ -172,13 +157,7 @@ async fn connect(addr: std::net::SocketAddr) -> TcpStream {
 }
 
 /// Replays one history size: finds its round, then measures `turns` consecutive rounds on a fresh stack.
-async fn replay_size<F>(
-    tokenizer_dir: &Path,
-    session: &Session,
-    make: &F,
-    plan: &ReplayPlan,
-    size: usize,
-) -> Value
+async fn replay_size<F>(tokenizer_dir: &Path, session: &Session, make: &F, plan: &ReplayPlan, size: usize) -> Value
 where
     F: AsyncFn(Arc<EngineMarks>) -> Box<dyn Backend>,
 {
@@ -198,12 +177,7 @@ where
 }
 
 /// Picks the round whose prompt is closest to `size` tokens (counted by the server itself).
-async fn closest_round(
-    conn: &mut TcpStream,
-    session: &Session,
-    size: usize,
-    turns: usize,
-) -> usize {
+async fn closest_round(conn: &mut TcpStream, session: &Session, size: usize, turns: usize) -> usize {
     let (mut low, mut high) = (0usize, session.rounds.len() - 1);
     while low < high {
         let mid = (low + high) / 2;
@@ -232,10 +206,7 @@ async fn replay_turns(
         let body = body_at(session, round, plan.stream);
         let reply = request(conn, "/v1/responses", &body, plan.stream).await;
         assert_eq!(reply.status, 200, "turn {turn}");
-        assert!(
-            reply.saw_completed && reply.saw_function_call,
-            "turn {turn}: incomplete reply"
-        );
+        assert!(reply.saw_completed && reply.saw_function_call, "turn {turn}: incomplete reply");
         rows.push(turn_row((turn, round), body.len(), &stack.marks, &reply));
     }
     rows
@@ -250,12 +221,7 @@ fn stages_json() -> serde_json::Map<String, Value> {
     stage_json
 }
 
-fn turn_row(
-    (turn, round): (usize, usize),
-    body_len: usize,
-    marks: &EngineMarks,
-    reply: &Reply,
-) -> Value {
+fn turn_row((turn, round): (usize, usize), body_len: usize, marks: &EngineMarks, reply: &Reply) -> Value {
     let received = marks.received.load(Ordering::SeqCst);
     let first_delta = marks.first_delta.load(Ordering::SeqCst);
     let terminal = marks.terminal.load(Ordering::SeqCst);
@@ -290,10 +256,7 @@ fn print_summary(label: &str, size: usize, first: usize, rows: &[Value]) {
         rows[0]["prompt_bytes"].as_f64().unwrap() / 1024.0,
         warm.len()
     );
-    println!(
-        "{:<22} {:>9} {:>9} {:>9}",
-        "metric (ms)", "cold", "p50", "p95"
-    );
+    println!("{:<22} {:>9} {:>9} {:>9}", "metric (ms)", "cold", "p50", "p95");
     for key in ["pre_engine_ms", "first_event_ms", "tail_ms", "wall_ms"] {
         println!(
             "{:<22} {:>9.2} {:>9.2} {:>9.2}",
@@ -310,19 +273,14 @@ fn print_stage_rows(cold: &Value, warm: &[&Value]) {
     let mut stage_names: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     for row in warm {
         for (name, value) in row["stages"].as_object().unwrap() {
-            stage_names
-                .entry(name.clone())
-                .or_default()
-                .push(value["ms"].as_f64().unwrap());
+            stage_names.entry(name.clone()).or_default().push(value["ms"].as_f64().unwrap());
         }
     }
     for (name, values) in &stage_names {
         println!(
             "  stage {:<18} {:>9.2} {:>9.2} {:>9.2}",
             name,
-            cold["stages"]
-                .get(name)
-                .map_or(f64::NAN, |v| v["ms"].as_f64().unwrap()),
+            cold["stages"].get(name).map_or(f64::NAN, |v| v["ms"].as_f64().unwrap()),
             percentile(values, 0.5),
             percentile(values, 0.95)
         );

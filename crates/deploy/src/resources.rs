@@ -1,4 +1,4 @@
-//! Resource presets: how much of the host `leleka up` lets the engine take (`docs/deploy.md`, "Resource presets").
+//! Resource presets: how much of the host `leleka up` lets the engine take.
 //!
 //! * `dedicated` (default): the host belongs to the runtime. The profile's VRAM budget as it is, engine defaults for
 //!   the memory governor, CPU workers up to the useful maximum.

@@ -16,7 +16,7 @@ pub(super) fn read_index_file(file: &mut File, size: u64, strict: bool) -> Resul
 /// (values per block, bytes per block) of each tensor kind.
 ///
 /// Mirrors engine/strata/include/strata/artifact/gguf_reader.hpp at the
-/// upstream commit recorded in docs/upstream.md, plus the kinds
+/// upstream commit recorded in engine/upstream.md, plus the kinds
 /// engine/strata/tools/gguf_reader.py BLOCK_GEOMETRY knows beyond it (Q8_K 15,
 /// IQ1_S 19, F64 28, MXFP4 39, NVFP4 40). Geometry is only a byte count: a
 /// consumer that cannot decode a kind still refuses it at use. Differential:

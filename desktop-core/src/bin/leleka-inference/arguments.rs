@@ -22,17 +22,11 @@ pub(super) fn parse_sha256(text: &str) -> Result<[u8; 32], &'static str> {
 }
 
 /// Remove `--name VALUE` from `args` and return the value (`None` if absent, an error if it is repeated or has none).
-pub(super) fn take_option(
-    args: &mut Vec<String>,
-    name: &str,
-) -> Result<Option<String>, &'static str> {
+pub(super) fn take_option(args: &mut Vec<String>, name: &str) -> Result<Option<String>, &'static str> {
     let Some(position) = args.iter().position(|arg| arg == name) else {
         return Ok(None);
     };
-    let value = args
-        .get(position + 1)
-        .cloned()
-        .ok_or("option_value_required")?;
+    let value = args.get(position + 1).cloned().ok_or("option_value_required")?;
     args.drain(position..position + 2);
     if args.iter().any(|arg| arg == name) {
         return Err("duplicate_option");
@@ -51,8 +45,7 @@ pub(super) fn select_execution_flag(
     duplicate: &'static str,
     replacement: &str,
 ) -> Result<(bool, Vec<String>), &'static str> {
-    let (selected, other_selection, mut ordinary) =
-        scan_execution_flag(args, flag, others, duplicate)?;
+    let (selected, other_selection, mut ordinary) = scan_execution_flag(args, flag, others, duplicate)?;
     if selected {
         if other_selection {
             return Err("conflicting_experimental_execution_flags");
@@ -94,8 +87,6 @@ fn scan_execution_flag(
 
 /// The four-item source tuple that starts at `offset`.
 pub(super) fn source_tuple(args: &[String], offset: usize) -> Result<&[String], &'static str> {
-    let end = offset
-        .checked_add(4)
-        .ok_or("invalid_operator_source_pairs")?;
+    let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
     args.get(offset..end).ok_or("invalid_operator_source_pairs")
 }

@@ -1,22 +1,14 @@
 //! Call identity, result gating, parallel history and refusal of bad output.
 
 use crate::harness::{call, function, request};
-use serde_json::{Value, json};
 use leleka_engine_host::runtime_tools::{ValidatedSegment, prepare};
+use serde_json::{Value, json};
 
 fn assert_regex_input_is_gated(plan: &leleka_engine_host::runtime_tools::ToolPlan, alias: &str) {
     for raw in ["move 12", "MOVE 12 trailing", "", "MOVE\n12"] {
-        assert!(
-            plan.policy
-                .parse_output(&call(alias, &[("input", raw)]))
-                .is_err()
-        );
+        assert!(plan.policy.parse_output(&call(alias, &[("input", raw)])).is_err());
     }
-    assert!(
-        plan.policy
-            .parse_output(&call("run", &[("input", "MOVE 12")]))
-            .is_err()
-    );
+    assert!(plan.policy.parse_output(&call("run", &[("input", "MOVE 12")])).is_err());
 }
 
 #[test]
@@ -27,17 +19,11 @@ fn namespaced_custom_regex_restores_exact_identity_and_input() {
         "type":"custom","name":"run","format":{"type":"grammar","syntax":"regex","definition":"[A-Z]+ [0-9]+"}}]})]);
     let plan = prepare(&req).unwrap();
     assert!(plan.prompt.contains(ALIAS));
-    let parsed = plan
-        .policy
-        .parse_output(&call(ALIAS, &[("input", "MOVE 12")]))
-        .unwrap();
+    let parsed = plan.policy.parse_output(&call(ALIAS, &[("input", "MOVE 12")])).unwrap();
     let ValidatedSegment::Call(item) = &parsed[0] else {
         panic!("expected custom call");
     };
-    assert_eq!(
-        item,
-        &json!({"type":"custom_tool_call","name":"run","namespace":"ops","input":"MOVE 12"})
-    );
+    assert_eq!(item, &json!({"type":"custom_tool_call","name":"run","namespace":"ops","input":"MOVE 12"}));
     assert_regex_input_is_gated(&plan, ALIAS);
 
     assert_forced_choice_needs_the_namespace(&req, ALIAS);
@@ -47,12 +33,7 @@ fn assert_forced_choice_needs_the_namespace(req: &Value, alias: &str) {
     let mut forced = req.clone();
     forced["tool_choice"] = json!({"type":"custom","name":"run","namespace":"ops"});
     let forced_plan = prepare(&forced).unwrap();
-    assert!(
-        forced_plan
-            .policy
-            .parse_output(&call(alias, &[("input", "MOVE 12")]))
-            .is_ok()
-    );
+    assert!(forced_plan.policy.parse_output(&call(alias, &[("input", "MOVE 12")])).is_ok());
     forced["tool_choice"] = json!({"type":"custom","name":"run"});
     assert!(prepare(&forced).is_err());
 }
@@ -63,8 +44,7 @@ fn exact_call_result_ids_type_and_order_gate_continuation() {
     let prior = json!({"type":"function_call","call_id":"call_fixture","name":"read",
         "arguments":"{\"path\":\"fixture\"}"});
     let result = json!({"type":"function_call_output","call_id":"call_fixture","output":"owned synthetic result"});
-    req["input"] =
-        json!([{"role":"user","content":"read"},prior,result,{"role":"user","content":"continue"}]);
+    req["input"] = json!([{"role":"user","content":"read"},prior,result,{"role":"user","content":"continue"}]);
     let plan = prepare(&req).unwrap();
     assert!(plan.prompt.contains("owned synthetic result"));
     for input in [
@@ -111,10 +91,6 @@ fn unknown_incomplete_duplicate_or_late_invalid_call_refuses_entire_output() {
         "<function=read></function>".to_owned(),
         "<tool_call".to_owned(),
     ] {
-        assert!(
-            plan.policy
-                .parse_output(&format!("visible-looking text\n{valid}\n{invalid}"))
-                .is_err()
-        );
+        assert!(plan.policy.parse_output(&format!("visible-looking text\n{valid}\n{invalid}")).is_err());
     }
 }

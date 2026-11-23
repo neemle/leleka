@@ -19,17 +19,13 @@ fn check_entry(file: &ControlVectorFile) -> Result<(), String> {
 
 /// The file read and parsed as a control vector GGUF.
 fn read_vector(file: &ControlVectorFile) -> Result<VectorFile, String> {
-    let metadata = fs::metadata(&file.path)
-        .map_err(|error| format!("control_vector {}: {error}", file.path.display()))?;
+    let metadata =
+        fs::metadata(&file.path).map_err(|error| format!("control_vector {}: {error}", file.path.display()))?;
     if !metadata.is_file() || metadata.len() > 256 * 1024 * 1024 {
-        return Err(format!(
-            "control_vector {} must be a regular file of at most 256 MiB",
-            file.path.display()
-        ));
+        return Err(format!("control_vector {} must be a regular file of at most 256 MiB", file.path.display()));
     }
     let parsed = leleka_serving_policy::cvec::parse_gguf(
-        &fs::read(&file.path)
-            .map_err(|error| format!("control_vector {}: {error}", file.path.display()))?,
+        &fs::read(&file.path).map_err(|error| format!("control_vector {}: {error}", file.path.display()))?,
     )
     .map_err(|error| format!("control_vector {}: {error}", file.path.display()))?;
     if parsed.architecture.as_deref() != Some("controlvector") {
@@ -48,41 +44,23 @@ fn check_direction(
     width: &mut Option<u64>,
 ) -> Result<(), String> {
     if tensor.kind != 0 {
-        return Err(format!(
-            "control_vector {}: {} must be f32",
-            file.path.display(),
-            tensor.name
-        ));
+        return Err(format!("control_vector {}: {} must be f32", file.path.display(), tensor.name));
     }
     if *width.get_or_insert(tensor.elements) != tensor.elements {
-        return Err(format!(
-            "control_vector {}: direction tensors differ in width",
-            file.path.display()
-        ));
+        return Err(format!("control_vector {}: direction tensors differ in width", file.path.display()));
     }
     Ok(())
 }
 
 /// The `direction.<layer>` tensors of a file: at least one, all checked.
-fn check_directions(
-    parsed: &VectorFile,
-    file: &ControlVectorFile,
-    width: &mut Option<u64>,
-) -> Result<(), String> {
+fn check_directions(parsed: &VectorFile, file: &ControlVectorFile, width: &mut Option<u64>) -> Result<(), String> {
     let mut found = false;
-    for tensor in parsed
-        .tensors
-        .iter()
-        .filter(|t| t.name.starts_with("direction."))
-    {
+    for tensor in parsed.tensors.iter().filter(|t| t.name.starts_with("direction.")) {
         check_direction(tensor, file, width)?;
         found = true;
     }
     if !found {
-        return Err(format!(
-            "control_vector {}: no direction.<layer> tensors",
-            file.path.display()
-        ));
+        return Err(format!("control_vector {}: no direction.<layer> tensors", file.path.display()));
     }
     Ok(())
 }
@@ -123,24 +101,12 @@ impl ControlVector {
     /// The flags that carry the checked files, the mode, the direction layer and the layer range.
     fn arguments(&self, list: &[String], mode: Mode) -> Vec<String> {
         let mut args = vec!["--control-vector-scaled".to_owned(), list.join(",")];
-        args.extend([
-            "--cvec-mode".to_owned(),
-            if mode == Mode::Project {
-                "project"
-            } else {
-                "add"
-            }
-            .to_owned(),
-        ]);
+        args.extend(["--cvec-mode".to_owned(), if mode == Mode::Project { "project" } else { "add" }.to_owned()]);
         if let Some(dir) = &self.dir {
             args.extend(["--cvec-dir".to_owned(), dir.clone()]);
         }
         if let Some([first, last]) = self.layer_range {
-            args.extend([
-                "--control-vector-layer-range".to_owned(),
-                first.to_string(),
-                last.to_string(),
-            ]);
+            args.extend(["--control-vector-layer-range".to_owned(), first.to_string(), last.to_string()]);
         }
         args
     }

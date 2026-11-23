@@ -15,9 +15,7 @@ pub(super) struct OperatorSources {
     pub(super) kar_file: Option<(PathBuf, PathBuf)>,
 }
 
-pub(super) fn operator_sources_with_inherited(
-    args: &[String],
-) -> Result<OperatorSources, &'static str> {
+pub(super) fn operator_sources_with_inherited(args: &[String]) -> Result<OperatorSources, &'static str> {
     if !args.len().is_multiple_of(4) {
         return Err("invalid_operator_source_pairs");
     }
@@ -37,12 +35,7 @@ pub(super) fn operator_sources_with_inherited(
     if (kar.is_some() as u8) + (inherited.is_some() as u8) + (kar_file.is_some() as u8) > 1 {
         return Err("conflicting_kar_sources");
     }
-    Ok(OperatorSources {
-        kar,
-        mtp,
-        inherited,
-        kar_file,
-    })
+    Ok(OperatorSources { kar, mtp, inherited, kar_file })
 }
 
 /// `--kar-archive-file PATH --kar-provenance PATH`: both paths non-empty, given once.
@@ -71,9 +64,7 @@ fn inherited_pair(pair: &[String; 4], taken: bool) -> Result<(u32, PathBuf), &'s
     Ok((fd, PathBuf::from(&pair[3])))
 }
 
-pub(super) fn operator_sources(
-    args: &[String],
-) -> Result<(OperatorSource, OperatorSource), &'static str> {
+pub(super) fn operator_sources(args: &[String]) -> Result<(OperatorSource, OperatorSource), &'static str> {
     let mut kar = None;
     let mut mtp = None;
     if !args.len().is_multiple_of(4) {
@@ -119,34 +110,18 @@ mod inherited_source_tests {
     fn the_sparse_extents_digest_is_exactly_64_hex_digits() {
         assert_eq!(parse_sha256(&"ab".repeat(32)).unwrap(), [0xab; 32]);
         assert_eq!(parse_sha256(&"0F".repeat(32)).unwrap(), [0x0f; 32]);
-        for bad in [
-            "",
-            "ab",
-            &"ab".repeat(31),
-            &"ab".repeat(33),
-            &"zz".repeat(32),
-            " abab",
-        ] {
+        for bad in ["", "ab", &"ab".repeat(31), &"ab".repeat(33), &"zz".repeat(32), " abab"] {
             assert!(parse_sha256(bad).is_err(), "{bad:?}");
         }
     }
 
     #[test]
     fn take_option_removes_one_value_and_refuses_repeats_and_missing_values() {
-        let mut args: Vec<String> = ["--a", "1", "--verify-stamps", "/s", "--b"]
-            .map(String::from)
-            .to_vec();
-        assert_eq!(
-            take_option(&mut args, "--verify-stamps")
-                .unwrap()
-                .as_deref(),
-            Some("/s")
-        );
+        let mut args: Vec<String> = ["--a", "1", "--verify-stamps", "/s", "--b"].map(String::from).to_vec();
+        assert_eq!(take_option(&mut args, "--verify-stamps").unwrap().as_deref(), Some("/s"));
         assert_eq!(args, ["--a", "1", "--b"].map(String::from));
         assert_eq!(take_option(&mut args, "--verify-stamps").unwrap(), None);
-        let mut repeated: Vec<String> = ["--verify-stamps", "/a", "--verify-stamps", "/b"]
-            .map(String::from)
-            .to_vec();
+        let mut repeated: Vec<String> = ["--verify-stamps", "/a", "--verify-stamps", "/b"].map(String::from).to_vec();
         assert!(take_option(&mut repeated, "--verify-stamps").is_err());
         let mut missing: Vec<String> = ["--verify-stamps"].map(String::from).to_vec();
         assert!(take_option(&mut missing, "--verify-stamps").is_err());
@@ -161,13 +136,7 @@ mod inherited_source_tests {
     }
 
     fn read_only_file() -> [String; 4] {
-        [
-            "--kar-archive-file",
-            "/assets/a.kar",
-            "--kar-provenance",
-            "/assets/a.json",
-        ]
-        .map(String::from)
+        ["--kar-archive-file", "/assets/a.kar", "--kar-provenance", "/assets/a.json"].map(String::from)
     }
 
     fn joined(first: &[String], second: &[String]) -> Vec<String> {
@@ -217,10 +186,7 @@ mod inherited_source_tests {
         let file = read_only_file();
         let mtp = mtp_pair();
         let parsed = operator_sources_with_inherited(&joined(&file, &mtp)).unwrap();
-        assert_eq!(
-            parsed.kar_file,
-            Some(("/assets/a.kar".into(), "/assets/a.json".into()))
-        );
+        assert_eq!(parsed.kar_file, Some(("/assets/a.kar".into(), "/assets/a.json".into())));
         assert_eq!((parsed.inherited, parsed.kar), (None, None));
         let staged = ["--kar-archive", "archive", "--kar-staging", "private"].map(String::from);
         for other in [&inherited_fd(), &staged, &file] {
@@ -243,12 +209,7 @@ mod inherited_source_tests {
         assert_malformed_refused(&inherited);
         assert_eq!(
             operator_sources_with_inherited(&[]).unwrap(),
-            OperatorSources {
-                kar: None,
-                mtp: None,
-                inherited: None,
-                kar_file: None,
-            }
+            OperatorSources { kar: None, mtp: None, inherited: None, kar_file: None }
         );
     }
 }
@@ -260,20 +221,11 @@ mod tests {
     fn mtp_operator_pairs_are_distinct_closed_and_nonselecting() {
         let mtp = ["--mtp-pack", "pack", "--mtp-staging", "private"].map(String::from);
         let kar = ["--kar-archive", "archive", "--kar-staging", "kar-private"].map(String::from);
-        assert_eq!(
-            operator_sources(&mtp).unwrap(),
-            (None, Some(("pack".into(), "private".into())))
-        );
-        for args in [
-            mtp.iter().chain(&kar).cloned().collect::<Vec<_>>(),
-            kar.iter().chain(&mtp).cloned().collect(),
-        ] {
+        assert_eq!(operator_sources(&mtp).unwrap(), (None, Some(("pack".into(), "private".into()))));
+        for args in [mtp.iter().chain(&kar).cloned().collect::<Vec<_>>(), kar.iter().chain(&mtp).cloned().collect()] {
             assert_eq!(
                 operator_sources(&args).unwrap(),
-                (
-                    Some(("archive".into(), "kar-private".into())),
-                    Some(("pack".into(), "private".into()))
-                )
+                (Some(("archive".into(), "kar-private".into())), Some(("pack".into(), "private".into())))
             );
         }
         assert!(operator_sources(&mtp.iter().chain(&mtp).cloned().collect::<Vec<_>>()).is_err());
@@ -291,10 +243,7 @@ mod tests {
     fn kar_operator_paths_are_paired_and_never_select_a_load_mode() {
         assert_eq!(kar_source(&[]).unwrap(), None);
         let args = ["--kar-archive", "synthetic.kar", "--kar-staging", "private"].map(String::from);
-        assert_eq!(
-            kar_source(&args).unwrap(),
-            Some(("synthetic.kar".into(), "private".into()))
-        );
+        assert_eq!(kar_source(&args).unwrap(), Some(("synthetic.kar".into(), "private".into())));
         for length in [1, 2, 3] {
             assert!(kar_source(&args[..length]).is_err());
         }

@@ -22,10 +22,7 @@ impl ChannelEngine {
     }
 
     /// A command channel of `capacity` places and its engine; the worker side reads the receiver.
-    pub fn channel(
-        capacity: usize,
-        clock: SharedClock,
-    ) -> (SharedEngine, mpsc::Receiver<GenerationCommand>) {
+    pub fn channel(capacity: usize, clock: SharedClock) -> (SharedEngine, mpsc::Receiver<GenerationCommand>) {
         let (sender, receiver) = mpsc::channel(capacity);
         (Arc::new(Self::new(sender, clock)), receiver)
     }
@@ -37,17 +34,8 @@ impl ChannelEngine {
 }
 
 impl EngineClient for ChannelEngine {
-    fn submit(
-        &self,
-        command: GenerationCommand,
-        budget: Option<Duration>,
-    ) -> BoxFuture<'_, Result<(), Error>> {
-        Box::pin(queue::enqueue_with(
-            &self.sender,
-            command,
-            budget,
-            self.clock.clone(),
-        ))
+    fn submit(&self, command: GenerationCommand, budget: Option<Duration>) -> BoxFuture<'_, Result<(), Error>> {
+        Box::pin(queue::enqueue_with(&self.sender, command, budget, self.clock.clone()))
     }
 
     fn queue_capacity(&self) -> usize {

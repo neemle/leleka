@@ -63,17 +63,11 @@ fn read_fields(data: &str) -> Result<(Fields<'_>, Vec<&str>), String> {
 }
 
 fn kib(fields: &Fields, key: &str) -> Option<u64> {
-    fields
-        .get(key)
-        .and_then(|s| s.parse::<u64>().ok())
-        .and_then(|n| n.checked_mul(1024))
+    fields.get(key).and_then(|s| s.parse::<u64>().ok()).and_then(|n| n.checked_mul(1024))
 }
 
 fn memory(fields: &Fields) -> Result<Memory, String> {
-    let memory = Memory {
-        total_bytes: kib(fields, "total_kib"),
-        available_bytes: kib(fields, "available_kib"),
-    };
+    let memory = Memory { total_bytes: kib(fields, "total_kib"), available_bytes: kib(fields, "available_kib") };
     if memory.total_bytes.is_none_or(|n| n == 0)
         || matches!((memory.total_bytes,memory.available_bytes),(Some(t),Some(a)) if a>t)
     {
@@ -91,37 +85,21 @@ fn architecture(fields: &Fields) -> Result<&'static str, String> {
 }
 
 fn cpu_count(fields: &Fields) -> Result<usize, String> {
-    Ok(fields
-        .get("cpus")
-        .and_then(|s| s.parse::<usize>().ok())
-        .filter(|n| *n > 0)
-        .ok_or("invalid remote CPU count")?)
+    Ok(fields.get("cpus").and_then(|s| s.parse::<usize>().ok()).filter(|n| *n > 0).ok_or("invalid remote CPU count")?)
 }
 
 fn cpu_features(fields: &Fields) -> Vec<String> {
-    let flags = fields
-        .get("features")
-        .copied()
-        .unwrap_or("")
-        .split_whitespace()
-        .collect::<HashSet<_>>();
-    [
-        ("avx2", "avx2"),
-        ("avx512f", "avx512f"),
-        ("fma", "fma"),
-        ("asimd", "neon"),
-        ("asimddp", "dotprod"),
-    ]
-    .into_iter()
-    .filter(|(flag, _)| flags.contains(flag))
-    .map(|(_, name)| name.to_owned())
-    .collect()
+    let flags = fields.get("features").copied().unwrap_or("").split_whitespace().collect::<HashSet<_>>();
+    [("avx2", "avx2"), ("avx512f", "avx512f"), ("fma", "fma"), ("asimd", "neon"), ("asimddp", "dotprod")]
+        .into_iter()
+        .filter(|(flag, _)| flags.contains(flag))
+        .map(|(_, name)| name.to_owned())
+        .collect()
 }
 
 /// NVIDIA devices plus the warnings that go with the inventory.
 fn accelerators(gpus: &[&str]) -> (Vec<Accelerator>, Vec<String>) {
-    let mut warnings =
-        vec!["NPU and inference-provider support require a separate capability check.".into()];
+    let mut warnings = vec!["NPU and inference-provider support require a separate capability check.".into()];
     let accelerators = match parse_nvidia(&gpus.join("\n")) {
         Ok(g) => g,
         Err(e) => {
@@ -136,8 +114,5 @@ fn accelerators(gpus: &[&str]) -> (Vec<Accelerator>, Vec<String>) {
 }
 
 fn sampled_at_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|t| t.as_millis() as u64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_millis() as u64).unwrap_or(0)
 }

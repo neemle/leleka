@@ -15,8 +15,7 @@ fn record(id: &str, images: bool) -> Value {
     let mut value = json!({"id":id,"object":"model","created":0,"owned_by":"local"});
     if images {
         // Only announced when the encoder runs: the text-only record keeps its documented shape.
-        value["architecture"] =
-            json!({"input_modalities": ["text", "image"], "output_modalities": ["text"]});
+        value["architecture"] = json!({"input_modalities": ["text", "image"], "output_modalities": ["text"]});
     }
     value
 }
@@ -68,19 +67,11 @@ pub async fn list(State(state): State<AppState>, RawQuery(query): RawQuery) -> R
     Json(json!({"object":"list","data":data})).into_response()
 }
 
-pub async fn retrieve(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    RawQuery(query): RawQuery,
-) -> Response {
+pub async fn retrieve(State(state): State<AppState>, Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     if let Some(error) = query_error(query) {
         return error;
     }
-    if let Some(found) = records(&state)
-        .await
-        .into_iter()
-        .find(|value| value["id"] == id.as_str())
-    {
+    if let Some(found) = records(&state).await.into_iter().find(|value| value["id"] == id.as_str()) {
         return Json(found).into_response();
     }
     (
@@ -100,18 +91,10 @@ mod tests {
     use crate::app::{EngineLink, ModelView};
 
     /// A draining gateway whose worker is restarting, with a model named `org/model : v1`.
-    async fn outage_state(
-        sender: tokio::sync::mpsc::Sender<crate::worker::GenerationCommand>,
-    ) -> AppState {
+    async fn outage_state(sender: tokio::sync::mpsc::Sender<crate::worker::GenerationCommand>) -> AppState {
         let state = AppState {
-            engine: EngineLink {
-                client: Some(ChannelEngine::shared(sender)),
-                ..Default::default()
-            },
-            model: ModelView {
-                name: Some("org/model : v1".into()),
-                ..Default::default()
-            },
+            engine: EngineLink { client: Some(ChannelEngine::shared(sender)), ..Default::default() },
+            model: ModelView { name: Some("org/model : v1".into()), ..Default::default() },
             ..Default::default()
         };
         state.lifecycle.set_draining(true);
@@ -138,11 +121,8 @@ mod tests {
             let body: Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
             assert_eq!(body, expected);
         }
-        for (path, code) in [
-            ("/v1/models/unknown", 404),
-            ("/v1/models?limit=1", 400),
-            ("/v1/models/unknown?x=1", 400),
-        ] {
+        for (path, code) in [("/v1/models/unknown", 404), ("/v1/models?limit=1", 400), ("/v1/models/unknown?x=1", 400)]
+        {
             let response = client.get(format!("{url}{path}")).send().await.unwrap();
             assert_eq!(response.status().as_u16(), code);
         }
@@ -160,19 +140,11 @@ mod tests {
         assert!(receiver.try_recv().is_err());
         assert_eq!(state.lifecycle.snapshot().requests_in_flight, 0);
         assert_eq!(state.lifecycle.snapshot().generation_jobs, 0);
-        assert_eq!(
-            state.engine.worker.read().await.state,
-            crate::worker::WorkerState::Restarting
-        );
+        assert_eq!(state.engine.worker.read().await.state, crate::worker::WorkerState::Restarting);
         server.abort();
         let _ = server.await;
         let response = list(State(AppState::default()), RawQuery(None)).await;
-        let body = axum::body::to_bytes(response.into_body(), 4096)
-            .await
-            .unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap(),
-            json!({"object":"list","data":[]})
-        );
+        let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({"object":"list","data":[]}));
     }
 }

@@ -19,17 +19,9 @@ async fn assert_wrong_pids_refused(
     state: &AppState,
     (path, initial): (&str, bool),
 ) {
-    for (value, status) in [
-        ("0".to_string(), 400),
-        ("bad".into(), 400),
-        ((std::process::id() + 1).to_string(), 409),
-    ] {
-        let response = client
-            .post(format!("{url}/admin/{path}"))
-            .header("x-strata-expected-pid", value)
-            .send()
-            .await
-            .unwrap();
+    for (value, status) in [("0".to_string(), 400), ("bad".into(), 400), ((std::process::id() + 1).to_string(), 409)] {
+        let response =
+            client.post(format!("{url}/admin/{path}")).header("x-strata-expected-pid", value).send().await.unwrap();
         assert_eq!(response.status().as_u16(), status);
         assert_eq!(state.lifecycle.snapshot().draining, initial);
     }
@@ -59,8 +51,7 @@ async fn conditional_admission_rejects_stale_or_ambiguous_pid_before_mutation() 
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let value: serde_json::Value =
-            serde_json::from_str(&response.text().await.unwrap()).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
         assert_eq!(value["server_pid"], std::process::id());
         assert_eq!(value["service"], "leleka-control-plane");
         assert_eq!(value["draining"], !initial);
@@ -70,13 +61,8 @@ async fn conditional_admission_rejects_stale_or_ambiguous_pid_before_mutation() 
 }
 async fn assert_drain_twice(client: &reqwest::Client, url: &str) {
     for _ in 0..2 {
-        let response = client
-            .post(format!("{url}/admin/drain"))
-            .send()
-            .await
-            .unwrap();
-        let data: serde_json::Value =
-            serde_json::from_str(&response.text().await.unwrap()).unwrap();
+        let response = client.post(format!("{url}/admin/drain")).send().await.unwrap();
+        let data: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
         assert_eq!(data["draining"], true);
         assert_eq!(data["drained"], true);
     }
@@ -98,25 +84,15 @@ async fn assert_draining_refuses_unparsed(client: &reqwest::Client, url: &str, s
 
 async fn assert_not_drained_while_busy(state: &AppState) {
     let job = state.lifecycle.generation();
-    assert_eq!(
-        lifecycle_status(State(state.clone())).await.0["drained"],
-        false
-    );
+    assert_eq!(lifecycle_status(State(state.clone())).await.0["drained"], false);
     drop(job);
     state.engine.worker.write().await.state = WorkerState::Restarting;
-    assert_eq!(
-        lifecycle_status(State(state.clone())).await.0["drained"],
-        false
-    );
+    assert_eq!(lifecycle_status(State(state.clone())).await.0["drained"], false);
 }
 
 async fn assert_resume_is_idempotent(client: &reqwest::Client, url: &str) {
     for _ in 0..2 {
-        let response = client
-            .post(format!("{url}/admin/resume"))
-            .send()
-            .await
-            .unwrap();
+        let response = client.post(format!("{url}/admin/resume")).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
     }
 }
@@ -151,11 +127,7 @@ async fn queue_one_command(sender: &tokio::sync::mpsc::Sender<GenerationCommand>
         .send(GenerationCommand {
             queue: None,
             activity: None,
-            request: crate::wire::Generate {
-                token_ids: vec![10],
-                max_new: 1,
-                ..Default::default()
-            },
+            request: crate::wire::Generate { token_ids: vec![10], max_new: 1, ..Default::default() },
             result: crate::worker::GenerationResult::Buffered(result),
         })
         .await
@@ -175,10 +147,7 @@ fn assert_busy_metrics(body: &serde_json::Value) {
 async fn metrics_expose_activity_without_changing_discovery() {
     let (sender, mut receiver) = tokio::sync::mpsc::channel(2);
     let state = AppState {
-        engine: EngineLink {
-            client: Some(ChannelEngine::shared(sender.clone())),
-            ..Default::default()
-        },
+        engine: EngineLink { client: Some(ChannelEngine::shared(sender.clone())), ..Default::default() },
         ..Default::default()
     };
     let initial_status = serde_json::to_value(status(State(state.clone())).await.0).unwrap();
@@ -193,10 +162,7 @@ async fn metrics_expose_activity_without_changing_discovery() {
     assert_eq!(response.headers()["content-type"], "application/json");
     let body: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
     assert_busy_metrics(&body);
-    assert_eq!(
-        serde_json::to_value(status(State(state.clone())).await.0).unwrap(),
-        initial_status
-    );
+    assert_eq!(serde_json::to_value(status(State(state.clone())).await.0).unwrap(), initial_status);
     receiver.recv().await.unwrap();
     assert_eq!(metrics_document(&state, false).await["queue_used"], 0);
     server.abort();

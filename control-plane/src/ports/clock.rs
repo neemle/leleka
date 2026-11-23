@@ -17,8 +17,6 @@ pub trait Clock: Send + Sync {
 
     /// The wall clock as the time since the Unix epoch; zero for a clock set before it.
     fn unix_time(&self) -> Duration {
-        self.system_time()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
+        self.system_time().duration_since(UNIX_EPOCH).unwrap_or_default()
     }
 }

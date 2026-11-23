@@ -47,11 +47,7 @@ fn decode_quartet_pair(
         let high_bit = usize::from((high >> part) & 1) << 8;
         let grid = IQ3S_GRID[low | high_bit].to_le_bytes();
         let first = 32 * subblock + 8 * quartet_pair;
-        let entry = SignedGrid {
-            grid,
-            signs,
-            scale,
-        };
+        let entry = SignedGrid { grid, signs, scale };
         store_signed_grid(output, first, 4 * half, entry);
     }
 }
@@ -66,41 +62,23 @@ struct SignedGrid {
 
 /// Four magnitudes of one grid entry, scaled and signed by bits `first_local..` of `signs`, stored at `first + local`.
 #[inline(always)]
-fn store_signed_grid(
-    output: &mut [f32; BLOCK_ELEMENTS],
-    first: usize,
-    first_local: usize,
-    entry: SignedGrid,
-) {
-    let SignedGrid {
-        grid,
-        signs,
-        scale,
-    } = entry;
+fn store_signed_grid(output: &mut [f32; BLOCK_ELEMENTS], first: usize, first_local: usize, entry: SignedGrid) {
+    let SignedGrid { grid, signs, scale } = entry;
     for (within, magnitude) in grid.iter().enumerate() {
         let local = first_local + within;
         let value = scale * f32::from(*magnitude);
-        output[first + local] = if signs & (1 << local) != 0 {
-            -value
-        } else {
-            value
-        };
+        output[first + local] = if signs & (1 << local) != 0 { -value } else { value };
     }
 }
 
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
     if !blocks.len().is_multiple_of(BLOCK_BYTES)
-        || (blocks.len() / BLOCK_BYTES)
-            .checked_mul(BLOCK_ELEMENTS)
-            .is_none_or(|expected| expected != output.len())
+        || (blocks.len() / BLOCK_BYTES).checked_mul(BLOCK_ELEMENTS).is_none_or(|expected| expected != output.len())
     {
         return Err("IQ3_S block and output lengths do not match".into());
     }
-    for (block, values) in blocks
-        .as_chunks::<BLOCK_BYTES>()
-        .0
-        .iter()
-        .zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
+    for (block, values) in
+        blocks.as_chunks::<BLOCK_BYTES>().0.iter().zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
     {
         values.copy_from_slice(&decode_block(block)?);
     }

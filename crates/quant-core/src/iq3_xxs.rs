@@ -53,17 +53,12 @@ fn decode_group(
 /// operation; no alignment requirement or heap decoding buffer is used.
 pub fn decode_into(blocks: &[u8], output: &mut [f32]) -> Result<(), String> {
     if !blocks.len().is_multiple_of(BLOCK_BYTES)
-        || (blocks.len() / BLOCK_BYTES)
-            .checked_mul(BLOCK_ELEMENTS)
-            .is_none_or(|expected| expected != output.len())
+        || (blocks.len() / BLOCK_BYTES).checked_mul(BLOCK_ELEMENTS).is_none_or(|expected| expected != output.len())
     {
         return Err("IQ3_XXS block and output lengths do not match".into());
     }
-    for (block, values) in blocks
-        .as_chunks::<BLOCK_BYTES>()
-        .0
-        .iter()
-        .zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
+    for (block, values) in
+        blocks.as_chunks::<BLOCK_BYTES>().0.iter().zip(output.as_chunks_mut::<BLOCK_ELEMENTS>().0.iter_mut())
     {
         values.copy_from_slice(&decode_block(block)?);
     }
@@ -81,19 +76,13 @@ mod tests {
         for entry in IQ3XXS_GRID {
             digest.update(entry.to_le_bytes());
         }
-        assert_eq!(
-            hex::encode(digest.finalize()),
-            "46e35f5a997efdee6c99ce57854c8a0d4f0ff8ca57e5e8a60c0793ea580acf5d"
-        );
+        assert_eq!(hex::encode(digest.finalize()), "46e35f5a997efdee6c99ce57854c8a0d4f0ff8ca57e5e8a60c0793ea580acf5d");
         assert_eq!(
             hex::encode(Sha256::digest(KSIGNS_IQ2XS)),
             "a76742a603f8beca5212ecce0f1f02f11a4887fd2f7c8b15aca0ea3eb3380c31"
         );
         for code in 0..128u8 {
-            assert_eq!(
-                KSIGNS_IQ2XS[usize::from(code)],
-                code | (((code.count_ones() & 1) as u8) << 7)
-            );
+            assert_eq!(KSIGNS_IQ2XS[usize::from(code)], code | (((code.count_ones() & 1) as u8) << 7));
         }
     }
 
@@ -110,24 +99,18 @@ mod tests {
         block[65] = 0;
         let output = decode_block(&block).unwrap();
         let expected = [
-            -3.0f32, 3.0, 3.0, 3.0, 15.0, 3.0, 3.0, -3.0, 3.0, -3.0, 3.0, 3.0, 15.0, 3.0, 3.0,
-            -3.0, 3.0, 3.0, -3.0, 3.0, 15.0, 3.0, 3.0, -3.0, 3.0, 3.0, 3.0, -3.0, 15.0, 3.0, 3.0,
-            -3.0,
+            -3.0f32, 3.0, 3.0, 3.0, 15.0, 3.0, 3.0, -3.0, 3.0, -3.0, 3.0, 3.0, 15.0, 3.0, 3.0, -3.0, 3.0, 3.0, -3.0,
+            3.0, 15.0, 3.0, 3.0, -3.0, 3.0, 3.0, 3.0, -3.0, 15.0, 3.0, 3.0, -3.0,
         ];
         assert_eq!(&output[..32], &expected);
         for group in output[32..224].as_chunks::<8>().0 {
             assert_eq!(group, &[1.0, 1.0, 1.0, 1.0, 5.0, 1.0, 1.0, 1.0]);
         }
-        assert_eq!(
-            &output[248..],
-            &[-31.0, -217.0, -403.0, -480.5, -31.0, -31.0, -31.0, -31.0]
-        );
+        assert_eq!(&output[248..], &[-31.0, -217.0, -403.0, -480.5, -31.0, -31.0, -31.0, -31.0]);
     }
 
     fn assert_scale_policy(block: &mut [u8; BLOCK_BYTES]) {
-        for scale in [
-            0x0000u16, 0x8000, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00,
-        ] {
+        for scale in [0x0000u16, 0x8000, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00] {
             block[..2].copy_from_slice(&scale.to_le_bytes());
             let mut output = [0.0; BLOCK_ELEMENTS];
             decode_into(block, &mut output).unwrap();
@@ -191,12 +174,7 @@ mod tests {
             assert!(decode_into(&source[..len], &mut output).is_err());
             assert_eq!(output, [123.0; BLOCK_ELEMENTS * 2]);
         }
-        for len in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            BLOCK_ELEMENTS * 2,
-        ] {
+        for len in [0, BLOCK_ELEMENTS - 1, BLOCK_ELEMENTS + 1, BLOCK_ELEMENTS * 2] {
             output.fill(123.0);
             assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..len]).is_err());
             assert_eq!(output, [123.0; BLOCK_ELEMENTS * 2]);

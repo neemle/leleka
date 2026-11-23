@@ -1,4 +1,4 @@
-//! Teacher forcing for the model quality gate (`docs/quality-gate.md`). Off unless a test installs a sequence.
+//! Teacher forcing for the model quality gate. Off unless a test installs a sequence.
 //!
 //! With a sequence installed (the full token list of a request: its prompt followed by the tokens another engine
 //! produced) every verify window's picks are replaced by the sequence's tokens, so the engine decodes along that

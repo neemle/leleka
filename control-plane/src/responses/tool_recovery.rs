@@ -6,8 +6,7 @@ use leleka_gateway_domain::output::{AtEndDecoder, AtEndPlan, OutputError, Output
 
 /// EXPERIMENTAL `tool_call_recovery` (config key or `STRATA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at
 /// start.
-static TOOL_CALL_RECOVERY: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static TOOL_CALL_RECOVERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Turn the experimental recovery of drifted tool-call forms on or off for the rest of the process.
 pub fn set_tool_call_recovery(on: bool) {
@@ -21,11 +20,7 @@ pub(super) fn tool_call_recovery() -> bool {
 
 /// What the reading at the end of a generation needs for this request and model family; `preview`: somebody watches
 /// the reasoning arrive.
-pub(super) fn at_end_plan<C: TextCodec + ?Sized>(
-    request: &CreateRequest,
-    codec: &C,
-    preview: bool,
-) -> AtEndPlan {
+pub(super) fn at_end_plan<C: TextCodec + ?Sized>(request: &CreateRequest, codec: &C, preview: bool) -> AtEndPlan {
     AtEndPlan {
         reasoning: reasoning_enabled(request, codec),
         preview,
@@ -37,15 +32,10 @@ pub(super) fn at_end_plan<C: TextCodec + ?Sized>(
 
 /// End the generation and log what was accepted beyond the template form; a refused call is logged with the
 /// debug copy of the output when `STRATA_DEBUG_FAILED_OUTPUT` is on.
-pub(super) fn finish_generation(
-    decoder: &mut AtEndDecoder,
-    finish: Finish,
-) -> Result<Vec<OutputEvent>, OutputError> {
+pub(super) fn finish_generation(decoder: &mut AtEndDecoder, finish: Finish) -> Result<Vec<OutputEvent>, OutputError> {
     let events = decoder.finish(finish);
     if decoder.accepted_call_in_reasoning() {
-        crate::elog!(
-            "tool call accepted beyond the template form (written inside the reasoning, no </think>)"
-        );
+        crate::elog!("tool call accepted beyond the template form (written inside the reasoning, no </think>)");
     }
     match &events {
         Ok(_) => log_tool_notes(decoder.notes()),

@@ -10,13 +10,10 @@ use super::{
 /// Verify both complete archives and bind every replacement to the same
 /// virtual-F32 source record before a loader selects an archive by tensor name.
 pub fn resolve_verified(base_archive: &Path, overlay_archive: &Path) -> Result<Resolution, String> {
-    let base: BaseProvenance =
-        read_json(sidecar_of(base_archive, "KAR archive has no file name")?)?;
-    let overlay: OverlayProvenance =
-        read_json(sidecar_of(overlay_archive, "KAR archive has no file name")?)?;
+    let base: BaseProvenance = read_json(sidecar_of(base_archive, "KAR archive has no file name")?)?;
+    let overlay: OverlayProvenance = read_json(sidecar_of(overlay_archive, "KAR archive has no file name")?)?;
     check_archives(&base, &overlay, base_archive, overlay_archive)?;
-    let (base_sources, overlay_sources) =
-        verify_directories(&base, &overlay, base_archive, overlay_archive)?;
+    let (base_sources, overlay_sources) = verify_directories(&base, &overlay, base_archive, overlay_archive)?;
     check_base_directory(&base, &base_sources)?;
     let replacements = overlay_replacements(&overlay, &overlay_sources)?;
     let records = resolve_records(&base_sources, &overlay_sources, &replacements)?;
@@ -35,18 +32,13 @@ fn check_archives(
     base_archive: &Path,
     overlay_archive: &Path,
 ) -> Result<(), String> {
-    if policy_differs(base, overlay)
-        || archives_differ(base, overlay, base_archive, overlay_archive)?
-    {
+    if policy_differs(base, overlay) || archives_differ(base, overlay, base_archive, overlay_archive)? {
         return Err("base or overlay archive differs from its provenance".into());
     }
     Ok(())
 }
 
-fn check_base_directory(
-    base: &BaseProvenance,
-    base_sources: &[kar::TensorSource],
-) -> Result<(), String> {
+fn check_base_directory(base: &BaseProvenance, base_sources: &[kar::TensorSource]) -> Result<(), String> {
     let expected = expected_sources(base)?;
     if expected.len() != base_sources.len() {
         return Err("base KAR record count differs from partitioned provenance".into());
@@ -113,9 +105,8 @@ fn expected_sources(base: &BaseProvenance) -> Result<ExpectedSources<'_>, String
     let mut expected = HashMap::new();
     let mut partitioned = HashSet::new();
     for parent in &base.partitioned_tensors {
-        let original = recorded_base
-            .get(parent.parent_name.as_str())
-            .ok_or("partitioned parent absent from base provenance")?;
+        let original =
+            recorded_base.get(parent.parent_name.as_str()).ok_or("partitioned parent absent from base provenance")?;
         check_parent_shape(parent, original, &mut partitioned)?;
         add_parts(parent, original, &mut expected)?;
     }
@@ -152,12 +143,9 @@ fn add_parts<'a>(
     let mut last_dimension = 0u64;
     for part in &parent.parts {
         check_part_geometry(part, parent, offset)?;
-        offset = offset
-            .checked_add(part.derived_bytes)
-            .ok_or("partitioned tensor offset overflow")?;
-        last_dimension = last_dimension
-            .checked_add(*part.dimensions.last().unwrap())
-            .ok_or("partitioned tensor shape overflow")?;
+        offset = offset.checked_add(part.derived_bytes).ok_or("partitioned tensor offset overflow")?;
+        last_dimension =
+            last_dimension.checked_add(*part.dimensions.last().unwrap()).ok_or("partitioned tensor shape overflow")?;
         let source = ExpectedSource {
             offset: part.derived_offset,
             bytes: part.derived_bytes,
@@ -171,11 +159,7 @@ fn add_parts<'a>(
     check_coverage(parent, original, offset, last_dimension)
 }
 
-fn check_part_geometry(
-    part: &PartitionPart,
-    parent: &PartitionedTensor,
-    offset: u64,
-) -> Result<(), String> {
+fn check_part_geometry(part: &PartitionPart, parent: &PartitionedTensor, offset: u64) -> Result<(), String> {
     if part.dimensions.len() != parent.parent_dimensions.len()
         || part.dimensions[..part.dimensions.len() - 1]
             != parent.parent_dimensions[..parent.parent_dimensions.len() - 1]
@@ -194,10 +178,7 @@ fn check_coverage(
     last_dimension: u64,
 ) -> Result<(), String> {
     if offset
-        != original
-            .derived_offset
-            .checked_add(original.derived_bytes)
-            .ok_or("partitioned parent offset overflow")?
+        != original.derived_offset.checked_add(original.derived_bytes).ok_or("partitioned parent offset overflow")?
         || last_dimension != *parent.parent_dimensions.last().unwrap()
     {
         return Err("partitioned parts do not cover their parent".into());
@@ -218,14 +199,9 @@ fn add_plain<'a>(record: &'a BaseTensor, expected: &mut ExpectedSources<'a>) -> 
     Ok(())
 }
 
-fn check_base_sources(
-    base_sources: &[kar::TensorSource],
-    expected: &ExpectedSources<'_>,
-) -> Result<(), String> {
+fn check_base_sources(base_sources: &[kar::TensorSource], expected: &ExpectedSources<'_>) -> Result<(), String> {
     for source in base_sources {
-        let record = expected
-            .get(source.name.as_str())
-            .ok_or("base KAR tensor absent from provenance")?;
+        let record = expected.get(source.name.as_str()).ok_or("base KAR tensor absent from provenance")?;
         if base_mapping_differs(source, record)? {
             return Err(format!("{}: base source mapping differs", source.name));
         }
@@ -233,16 +209,11 @@ fn check_base_sources(
     Ok(())
 }
 
-fn base_mapping_differs(
-    source: &kar::TensorSource,
-    record: &ExpectedSource<'_>,
-) -> Result<bool, String> {
+fn base_mapping_differs(source: &kar::TensorSource, record: &ExpectedSource<'_>) -> Result<bool, String> {
     Ok(source.digest != parse_digest(record.digest)?
         || source.offset != record.offset
         || source.dtype != 0
-        || record
-            .dimensions
-            .is_some_and(|dims| source.dimensions != dims)
+        || record.dimensions.is_some_and(|dims| source.dimensions != dims)
         || shape_f32_bytes(&source.dimensions) != Some(record.bytes))
 }
 
@@ -258,9 +229,7 @@ fn overlay_replacements<'a>(
             .iter()
             .find(|record| record.name == source.name)
             .ok_or("overlay KAR tensor absent from provenance")?;
-        if replacements.insert(source.name.as_str(), index).is_some()
-            || overlay_mapping_differs(record, source)
-        {
+        if replacements.insert(source.name.as_str(), index).is_some() || overlay_mapping_differs(record, source) {
             return Err(format!("{}: overlay source mapping differs", source.name));
         }
     }
@@ -293,11 +262,7 @@ fn resolve_records(
         }
         records.push(ResolvedRecord {
             name: source.name.clone(),
-            archive: if replacement.is_some() {
-                "overlay"
-            } else {
-                "base"
-            },
+            archive: if replacement.is_some() { "overlay" } else { "base" },
             archive_index: replacement.unwrap_or(index),
             source_offset: source.offset,
             source_sha256: hex::encode(source.digest),
@@ -307,18 +272,10 @@ fn resolve_records(
     Ok(records)
 }
 
-fn check_same_source(
-    selected: &kar::TensorSource,
-    source: &kar::TensorSource,
-) -> Result<(), String> {
-    if selected.digest != source.digest
-        || selected.offset != source.offset
-        || selected.dimensions != source.dimensions
+fn check_same_source(selected: &kar::TensorSource, source: &kar::TensorSource) -> Result<(), String> {
+    if selected.digest != source.digest || selected.offset != source.offset || selected.dimensions != source.dimensions
     {
-        return Err(format!(
-            "{}: overlay replaces a different source tensor",
-            source.name
-        ));
+        return Err(format!("{}: overlay replaces a different source tensor", source.name));
     }
     Ok(())
 }

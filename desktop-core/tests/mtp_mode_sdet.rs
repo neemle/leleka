@@ -1,20 +1,16 @@
 //! Independent literal MTP selection checks. No backend, artifacts, device or
 //! readiness fixture is constructed; these checks cover configuration and wire identity.
-use leleka_backend_api::{
-    ContractError, InferenceMode, LoadedModel, ModelDescriptor, RuntimeConfig,
-};
-use prost::Message;
+use leleka_backend_api::{ContractError, InferenceMode, LoadedModel, ModelDescriptor, RuntimeConfig};
 use leleka_engine_host::runtime_rpc::{
     config_from_proto, config_to_proto, descriptor_to_proto, loaded_to_proto, mode_to_proto, proto,
 };
+use prost::Message;
 
 const NATIVE_MTP: &str = "qwen4exp-native-mtp-v1";
 const KAR_MTP: &str = "qwen4exp-kar-ple-mtp-v1";
 
 fn mode(profile: &str) -> InferenceMode {
-    InferenceMode::ExperimentalMtp {
-        profile_id: profile.to_owned(),
-    }
+    InferenceMode::ExperimentalMtp { profile_id: profile.to_owned() }
 }
 
 fn config(profile: &str) -> RuntimeConfig {
@@ -30,8 +26,7 @@ fn descriptor() -> ModelDescriptor {
     ModelDescriptor {
         family: "qwen4exp".into(),
         architecture: "flash-next".into(),
-        artifact_digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-            .into(),
+        artifact_digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
         weight_format: "gguf:iq3_s".into(),
     }
 }
@@ -39,21 +34,12 @@ fn descriptor() -> ModelDescriptor {
 #[test]
 fn mtp_two_profiles_preserve_literal_tag_four_and_exact_config() {
     for (profile, literal) in [
-        (
-            NATIVE_MTP,
-            b"\x22\x18\x0a\x16qwen4exp-native-mtp-v1".as_slice(),
-        ),
-        (
-            KAR_MTP,
-            b"\x22\x19\x0a\x17qwen4exp-kar-ple-mtp-v1".as_slice(),
-        ),
+        (NATIVE_MTP, b"\x22\x18\x0a\x16qwen4exp-native-mtp-v1".as_slice()),
+        (KAR_MTP, b"\x22\x19\x0a\x17qwen4exp-kar-ple-mtp-v1".as_slice()),
     ] {
         let expected = config(profile);
         assert_eq!(expected.validate(), Ok(()));
-        assert_eq!(
-            mode_to_proto(&expected.inference_mode).encode_to_vec(),
-            literal
-        );
+        assert_eq!(mode_to_proto(&expected.inference_mode).encode_to_vec(), literal);
         let wire = config_to_proto(&expected);
         let decoded = proto::LoadConfig::decode(wire.encode_to_vec().as_slice()).unwrap();
         assert_eq!(config_from_proto(&decoded).unwrap(), expected);
@@ -65,10 +51,7 @@ fn mtp_both_profiles_require_explicit_experimental_permission() {
     for profile in [NATIVE_MTP, KAR_MTP] {
         let mut denied = config(profile);
         denied.allow_experimental = false;
-        assert_eq!(
-            denied.validate(),
-            Err(ContractError::InvalidField("experimental_permission"))
-        );
+        assert_eq!(denied.validate(), Err(ContractError::InvalidField("experimental_permission")));
         let failure = config_from_proto(&config_to_proto(&denied)).unwrap_err();
         assert_eq!(failure.code(), tonic::Code::InvalidArgument);
         assert_eq!(failure.message(), "invalid_load_config");
@@ -87,10 +70,7 @@ fn mtp_profile_allowlist_refuses_unknown_paths_and_near_matches() {
         "qwen4exp-kar-ple-mtp-v1 ",
     ] {
         let denied = config(profile);
-        assert_eq!(
-            denied.validate(),
-            Err(ContractError::InvalidField("profile_id"))
-        );
+        assert_eq!(denied.validate(), Err(ContractError::InvalidField("profile_id")));
         let failure = config_from_proto(&config_to_proto(&denied)).unwrap_err();
         assert_eq!(failure.code(), tonic::Code::InvalidArgument);
     }
@@ -102,11 +82,7 @@ fn mtp_missing_or_future_selection_cannot_fall_back_to_native() {
     // the resulting absent selection must still be refused by the contract.
     let unknown = proto::InferenceMode::decode(b"\x2a\x00".as_slice()).unwrap();
     assert!(unknown.selection.is_none());
-    for absent in [
-        None,
-        Some(proto::InferenceMode { selection: None }),
-        Some(unknown),
-    ] {
+    for absent in [None, Some(proto::InferenceMode { selection: None }), Some(unknown)] {
         let mut wire = config_to_proto(&config(NATIVE_MTP));
         wire.mode = absent;
         let failure = config_from_proto(&wire).unwrap_err();
@@ -115,16 +91,10 @@ fn mtp_missing_or_future_selection_cannot_fall_back_to_native() {
     }
 }
 
-fn assert_substituted_modes_refused(
-    matching: &LoadedModel,
-    requested: &RuntimeConfig,
-    opposite: &str,
-) {
+fn assert_substituted_modes_refused(matching: &LoadedModel, requested: &RuntimeConfig, opposite: &str) {
     for substituted in [
         InferenceMode::Native,
-        InferenceMode::ExperimentalKarPle {
-            profile_id: "qwen-iq3-s-l2-v4-ple".into(),
-        },
+        InferenceMode::ExperimentalKarPle { profile_id: "qwen-iq3-s-l2-v4-ple".into() },
         mode(opposite),
     ] {
         let mut different = matching.clone();
@@ -145,22 +115,11 @@ fn mtp_loaded_effective_profile_cannot_be_substituted_or_silently_disabled() {
             descriptor: descriptor(),
             load_config_version: 1,
             effective_mode: requested.inference_mode.clone(),
-            mode_identity_digest:
-                "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789".into(),
+            mode_identity_digest: "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789".into(),
         };
-        assert_eq!(
-            matching.validate_for_load(&descriptor(), &requested),
-            Ok(())
-        );
-        assert_eq!(
-            loaded_to_proto(&matching).effective_mode,
-            Some(mode_to_proto(&requested.inference_mode))
-        );
-        let opposite = if requested_profile == NATIVE_MTP {
-            KAR_MTP
-        } else {
-            NATIVE_MTP
-        };
+        assert_eq!(matching.validate_for_load(&descriptor(), &requested), Ok(()));
+        assert_eq!(loaded_to_proto(&matching).effective_mode, Some(mode_to_proto(&requested.inference_mode)));
+        let opposite = if requested_profile == NATIVE_MTP { KAR_MTP } else { NATIVE_MTP };
         assert_substituted_modes_refused(&matching, &requested, opposite);
     }
 }
@@ -185,9 +144,6 @@ fn mtp_profile_permission_and_budget_remain_in_canonical_load_payload() {
     for changed in [other_profile, other_permission, other_budget] {
         let bytes = changed.encode_to_vec();
         assert_ne!(bytes, expected);
-        assert_eq!(
-            proto::LoadRequest::decode(bytes.as_slice()).unwrap(),
-            changed
-        );
+        assert_eq!(proto::LoadRequest::decode(bytes.as_slice()).unwrap(), changed);
     }
 }

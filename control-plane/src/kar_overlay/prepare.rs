@@ -55,19 +55,12 @@ fn plan_sources(
     let base_sources = check_base_header(base_archive, base, source_digest)?;
     let (locations, architecture) = locate_sources(manifest, source_dir, base)?;
     check_unique_base_tensors(base)?;
-    Ok(SourcePlan {
-        base_digest,
-        source_digest,
-        base_sources,
-        locations,
-        architecture,
-    })
+    Ok(SourcePlan { base_digest, source_digest, base_sources, locations, architecture })
 }
 
 fn read_candidates(candidate_path: &Path) -> Result<(Vec<u8>, Candidates), String> {
     let bytes = fs::read(candidate_path).map_err(|error| error.to_string())?;
-    let candidates: Candidates =
-        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let candidates: Candidates = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     if candidates.schema != "leleka-api/proposed-kar-precision-candidates-v1"
         || !(1..=8).contains(&candidates.proposed_levels)
         || candidates.records.is_empty()
@@ -80,8 +73,7 @@ fn read_candidates(candidate_path: &Path) -> Result<(Vec<u8>, Candidates), Strin
 fn read_base(base_archive: &Path, candidates: &Candidates) -> Result<BaseProvenance, String> {
     let base_sidecar = sidecar_of(base_archive, "base archive has no file name")?;
     let base: BaseProvenance = read_json(base_sidecar)?;
-    if !base.supported_partition_policy() || candidates.source_archive_sha256 != base.archive_sha256
-    {
+    if !base.supported_partition_policy() || candidates.source_archive_sha256 != base.archive_sha256 {
         return Err("candidate policy differs from base KAR provenance".into());
     }
     Ok(base)
@@ -93,20 +85,14 @@ fn check_base_header(
     source_digest: [u8; 32],
 ) -> Result<Vec<kar::TensorSource>, String> {
     let (base_summary, base_sources) = kar::inspect_with_sources(base_archive)?;
-    if base_summary.source_digest != source_digest
-        || base_summary.source_bytes != base.derived_f32_bytes
-    {
+    if base_summary.source_digest != source_digest || base_summary.source_bytes != base.derived_f32_bytes {
         return Err("base KAR header differs from provenance".into());
     }
     Ok(base_sources)
 }
 
 fn check_unique_base_tensors(base: &BaseProvenance) -> Result<(), String> {
-    let names = base
-        .tensors
-        .iter()
-        .map(|tensor| tensor.name.as_str())
-        .collect::<HashSet<_>>();
+    let names = base.tensors.iter().map(|tensor| tensor.name.as_str()).collect::<HashSet<_>>();
     if names.len() != base.tensors.len() {
         return Err("duplicate tensor in base provenance".into());
     }
@@ -138,10 +124,7 @@ fn locate_sources(
     Ok((locations, architecture))
 }
 
-fn check_shard_identity(
-    entry: &crate::model::ModelFile,
-    recorded: &BaseShard,
-) -> Result<(), String> {
+fn check_shard_identity(entry: &crate::model::ModelFile, recorded: &BaseShard) -> Result<(), String> {
     let mut components = Path::new(&entry.name).components();
     let plain_name = matches!(components.next(), Some(Component::Normal(_)));
     if entry.name != recorded.name

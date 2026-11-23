@@ -51,7 +51,7 @@ leleka-control-plane = { path = "../control-plane" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [features]
-# Forwards leleka-runtime/sm86 (RTX 30-series companions of the sealed sm_120 PTX; docs/sm86-assets.md).
+# Forwards leleka-runtime/sm86 (RTX 30-series companions of the sealed sm_120 PTX).
 sm86 = ["leleka-runtime/sm86"]
 
 [build-dependencies]

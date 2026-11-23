@@ -24,13 +24,7 @@ fn push_string(bytes: &mut Vec<u8>, text: &[u8]) {
     bytes.extend_from_slice(text);
 }
 
-fn control_vector_file(
-    dir: &Path,
-    name: &str,
-    architecture: &str,
-    kind: u32,
-    elements: u64,
-) -> PathBuf {
+fn control_vector_file(dir: &Path, name: &str, architecture: &str, kind: u32, elements: u64) -> PathBuf {
     let mut bytes = b"GGUF".to_vec();
     bytes.extend_from_slice(&3u32.to_le_bytes());
     bytes.extend_from_slice(&1u64.to_le_bytes());
@@ -70,10 +64,7 @@ fn assert_serving_worker(worker: WorkerConfig) {
     assert!(worker.lazy);
     assert_eq!(worker.min_free_vram_mib, 20000);
     assert_eq!(worker.stall_timeout, Some(Duration::from_secs(120)));
-    assert_eq!(
-        worker.before_load,
-        Some(crate::worker::BeforeLoad::Shell("echo hook".into()))
-    );
+    assert_eq!(worker.before_load, Some(crate::worker::BeforeLoad::Shell("echo hook".into())));
 }
 
 #[test]
@@ -87,32 +78,16 @@ fn serving_settings_are_read_and_checked_at_start() {
     assert_eq!(config.sampling.sampling.top_k, Some(30));
     assert_eq!(config.sampling.ignored, vec!["nonsense"]);
     assert_eq!(config.idle_unload, Some(Duration::from_secs(90)));
-    assert_eq!(
-        config.shared_settings_file,
-        Some(dir.join("config.shared-settings.json"))
-    );
+    assert_eq!(config.shared_settings_file, Some(dir.join("config.shared-settings.json")));
     assert_serving_worker(config.worker.unwrap());
     let _ = fs::remove_dir_all(dir);
 }
 #[test]
 fn tool_call_recovery_is_off_unless_the_config_or_the_environment_turns_it_on() {
     let dir = temp("tool-call-recovery");
-    assert!(
-        !load(&dir, json!({"model": "m"}))
-            .unwrap()
-            .tool_call_recovery,
-        "experimental: opt-in"
-    );
-    assert!(
-        load(&dir, json!({"model": "m", "tool_call_recovery": true}))
-            .unwrap()
-            .tool_call_recovery
-    );
-    assert!(
-        !load(&dir, json!({"model": "m", "tool_call_recovery": false}))
-            .unwrap()
-            .tool_call_recovery
-    );
+    assert!(!load(&dir, json!({"model": "m"})).unwrap().tool_call_recovery, "experimental: opt-in");
+    assert!(load(&dir, json!({"model": "m", "tool_call_recovery": true})).unwrap().tool_call_recovery);
+    assert!(!load(&dir, json!({"model": "m", "tool_call_recovery": false})).unwrap().tool_call_recovery);
     assert!(load(&dir, json!({"model": "m", "tool_call_recovery": "yes"})).is_err());
     let _ = fs::remove_dir_all(dir);
 }
@@ -120,16 +95,8 @@ fn tool_call_recovery_is_off_unless_the_config_or_the_environment_turns_it_on() 
 #[test]
 fn the_request_monitor_is_enabled_only_by_a_true_boolean() {
     let dir = temp("api-monitor");
-    assert!(
-        load(&dir, json!({"model": "m", "api_monitor": true}))
-            .unwrap()
-            .api_monitor
-    );
-    assert!(
-        !load(&dir, json!({"model": "m", "api_monitor": false}))
-            .unwrap()
-            .api_monitor
-    );
+    assert!(load(&dir, json!({"model": "m", "api_monitor": true})).unwrap().api_monitor);
+    assert!(!load(&dir, json!({"model": "m", "api_monitor": false})).unwrap().api_monitor);
     assert!(load(&dir, json!({"model": "m", "api_monitor": "yes"})).is_err());
     let _ = fs::remove_dir_all(dir);
 }
@@ -144,14 +111,8 @@ fn bad_serving_settings_stop_the_start() {
         ("aliases", json!({"aliases": [1]})),
         ("alias charset", json!({"aliases": ["has space"]})),
         ("budget", json!({"reasoning_budget_tokens": "many"})),
-        (
-            "stall",
-            json!({"engine": {"executable": "/bin/e", "stall_timeout_s": 0}}),
-        ),
-        (
-            "idle",
-            json!({"engine": {"executable": "/bin/e", "idle_unload_s": -1}}),
-        ),
+        ("stall", json!({"engine": {"executable": "/bin/e", "stall_timeout_s": 0}})),
+        ("idle", json!({"engine": {"executable": "/bin/e", "idle_unload_s": -1}})),
     ] {
         assert!(load(&dir, value).is_err(), "{name}");
     }
@@ -191,20 +152,9 @@ fn a_runtime_block_excludes_every_way_of_starting_an_engine_itself() {
     assert_runtime_refuses_engine_starters(&dir, &runtime);
     // Alone it is accepted up to the credential, which comes from the environment.
     let error = load(&dir, json!({"runtime": runtime})).err().unwrap();
-    assert!(
-        error.contains("LELEKA_RUNTIME_TOKEN_UNSET_IN_TESTS"),
-        "{error}"
-    );
-    let engine_error = load(
-        &dir,
-        json!({"runtime": runtime, "engine": {"executable": "/bin/e"}}),
-    )
-    .err()
-    .unwrap();
-    assert!(
-        engine_error.contains("mutually exclusive"),
-        "{engine_error}"
-    );
+    assert!(error.contains("LELEKA_RUNTIME_TOKEN_UNSET_IN_TESTS"), "{error}");
+    let engine_error = load(&dir, json!({"runtime": runtime, "engine": {"executable": "/bin/e"}})).err().unwrap();
+    assert!(engine_error.contains("mutually exclusive"), "{engine_error}");
     let _ = fs::remove_dir_all(dir);
 }
 /// The documented example stays a valid block: it parses completely and stops only at the
@@ -212,8 +162,7 @@ fn a_runtime_block_excludes_every_way_of_starting_an_engine_itself() {
 #[test]
 fn the_runtime_example_config_is_valid_up_to_the_credential() {
     let dir = temp("runtime-example");
-    let example: serde_json::Value =
-        serde_json::from_str(include_str!("../../config.runtime.example.json")).unwrap();
+    let example: serde_json::Value = serde_json::from_str(include_str!("../../config.runtime.example.json")).unwrap();
     let mut value = example.clone();
     value.as_object_mut().unwrap().remove("api_key_file");
     let error = load(&dir, value).err().unwrap();
@@ -227,34 +176,17 @@ fn assert_control_vector_arguments(args: &[String], good: &Path) {
     assert_eq!(args[3], format!("{}:0.5", good.display()));
     assert_eq!(
         args[4..],
-        [
-            "--cvec-mode",
-            "project",
-            "--cvec-dir",
-            "single:3",
-            "--control-vector-layer-range",
-            "2",
-            "40"
-        ]
+        ["--cvec-mode", "project", "--cvec-dir", "single:3", "--control-vector-layer-range", "2", "40"]
     );
 }
 
 fn assert_unusable_vector_files_refused(dir: &Path) {
     for (name, value) in [
-        (
-            "wrong arch",
-            control_vector_file(dir, "arch.gguf", "llama", 0, 8),
-        ),
-        (
-            "f16",
-            control_vector_file(dir, "f16.gguf", "controlvector", 1, 8),
-        ),
+        ("wrong arch", control_vector_file(dir, "arch.gguf", "llama", 0, 8)),
+        ("f16", control_vector_file(dir, "f16.gguf", "controlvector", 1, 8)),
     ] {
         let vector = json!({"files": [{"path": value, "scale": 1.0}]});
-        let result = load(
-            dir,
-            json!({"engine": {"executable": "/bin/e", "control_vector": vector}}),
-        );
+        let result = load(dir, json!({"engine": {"executable": "/bin/e", "control_vector": vector}}));
         assert!(result.is_err(), "{name}");
     }
 }
@@ -303,47 +235,26 @@ fn vision_json() -> serde_json::Value {
 }
 
 fn assert_vision_refused(dir: &Path, vision: &serde_json::Value) {
+    assert!(load(dir, json!({"vision": vision})).err().unwrap().contains("requires an engine"));
     assert!(
-        load(dir, json!({"vision": vision}))
+        load(dir, json!({"engine": {"executable": "/bin/true", "lazy_load": true}, "vision": vision}))
             .err()
             .unwrap()
-            .contains("requires an engine")
+            .contains("text-only")
     );
-    assert!(
-        load(
-            dir,
-            json!({"engine": {"executable": "/bin/true", "lazy_load": true}, "vision": vision})
-        )
-        .err()
-        .unwrap()
-        .contains("text-only")
-    );
-    assert!(
-        load(
-            dir,
-            json!({"engine": {"executable": "/bin/true"}, "vision": {"exe": "x"}})
-        )
-        .is_err()
-    );
+    assert!(load(dir, json!({"engine": {"executable": "/bin/true"}, "vision": {"exe": "x"}})).is_err());
 }
 
 #[test]
 fn vision_section_needs_an_engine_and_is_text_only_when_lazy() {
     let dir = temp("vision");
     let vision = vision_json();
-    let config = load(
-        &dir,
-        json!({"engine": {"executable": "/bin/true"}, "vision": vision}),
-    )
-    .unwrap();
+    let config = load(&dir, json!({"engine": {"executable": "/bin/true"}, "vision": vision})).unwrap();
     let loaded = config.vision.unwrap();
     assert!(loaded.gpu);
     assert_eq!(loaded.cuda_device, Some(1));
     assert_eq!(loaded.max_tokens, Some(1024));
-    assert!(
-        config.worker.unwrap().vision.is_none(),
-        "serve hands the started encoder to the worker"
-    );
+    assert!(config.worker.unwrap().vision.is_none(), "serve hands the started encoder to the worker");
     assert_vision_refused(&dir, &vision);
     let _ = fs::remove_dir_all(dir);
 }

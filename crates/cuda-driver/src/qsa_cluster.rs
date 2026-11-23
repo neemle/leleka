@@ -1,5 +1,5 @@
 //! Fixed asset `qsa_cluster.cu`: the decode QSA top-k on a thread-block cluster (`leleka_qsa_topk_cluster`, Strata
-//! `block_topk_cluster_kernel`, docs/upstream-port-plan.md row 2.5). sm_90+ only. Pure data: PTX bytes, entry name,
+//! `block_topk_cluster_kernel`). sm_90+ only. Pure data: PTX bytes, entry name,
 //! pin.
 use crate::kar_decode_levels::{KarDecodeError, PtxPin, admit_ptx};
 use std::ffi::CStr;

@@ -48,10 +48,7 @@ fn accepted_keys(got: &ConfigSampling) -> Value {
     put("repetition_penalty", s.repetition_penalty.map(|v| json!(v)));
     put("penalty_last_n", s.penalty_last_n.map(|v| json!(v)));
     put("seed", s.seed.map(|v| json!(v)));
-    put(
-        "experimental_speed_projection",
-        got.experimental_speed_projection.map(|v| json!(v)),
-    );
+    put("experimental_speed_projection", got.experimental_speed_projection.map(|v| json!(v)));
     Value::Object(mine)
 }
 
@@ -67,11 +64,7 @@ fn config_sampling_block_equals_python() {
                 let got = got.unwrap_or_else(|e| panic!("{input}: unexpected error {e}"));
                 let mine = accepted_keys(&got);
                 assert_eq!(&mine, ok, "{input}");
-                assert_eq!(
-                    got.ignored.len(),
-                    case["ignored"].as_array().unwrap().len(),
-                    "{input}"
-                );
+                assert_eq!(got.ignored.len(), case["ignored"].as_array().unwrap().len(), "{input}");
             }
             (None, Some(error)) => {
                 assert_eq!(got.unwrap_err(), error.as_str().unwrap(), "{input}");

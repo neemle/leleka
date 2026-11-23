@@ -22,9 +22,9 @@ use std::{
 };
 
 use crate::{
-    Backend, BackendCapabilities, BackendError, BackendIdentity, ErrorCode, FinishReason,
-    GenerationEvent, GenerationRequest, GenerationSink, GenerationStream, GenerationTerminal,
-    LoadedModel, ModelDescriptor, RuntimeConfig, SupportedModelTuple, Usage,
+    Backend, BackendCapabilities, BackendError, BackendIdentity, ErrorCode, FinishReason, GenerationEvent,
+    GenerationRequest, GenerationSink, GenerationStream, GenerationTerminal, LoadedModel, ModelDescriptor,
+    RuntimeConfig, SupportedModelTuple, Usage,
 };
 
 /// One scripted action of a generation, played in order on the engine's own thread.
@@ -35,12 +35,7 @@ pub enum Step {
     /// A usage report that is not the terminal.
     Usage(Usage),
     /// A native tool-call delta (the real backend advertises none; for protocol-violation tests).
-    ToolCall {
-        index: u32,
-        id: Option<String>,
-        name: Option<String>,
-        arguments_delta: String,
-    },
+    ToolCall { index: u32, id: Option<String>, name: Option<String>, arguments_delta: String },
     /// Sleep, ending early when the generation is cancelled.
     Pause(Duration),
     /// Sleep and ignore cancellation, a dropped stream and an engine restart: a wedged engine.
@@ -50,11 +45,7 @@ pub enum Step {
     /// `Terminal(Completed)`.
     Finish { reason: FinishReason, usage: Usage },
     /// `Terminal(Failed)`.
-    Fail {
-        code: ErrorCode,
-        message: String,
-        retryable: bool,
-    },
+    Fail { code: ErrorCode, message: String, retryable: bool },
     /// `Terminal(Cancelled)` that nobody asked for.
     CancelledUnasked,
     /// The engine dies: the stream ends without a terminal event.

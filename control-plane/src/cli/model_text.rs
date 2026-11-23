@@ -27,9 +27,7 @@ fn single_commands(action: &str, rest: &[String]) -> Outcome {
             Some(extract_tokenizer(path, output))
         }
         ("tokenize", [path, input]) => Some(tokenize(path, input, false)),
-        ("tokenize", [path, input, flag]) if flags(&[(flag, "--special")]) => {
-            Some(tokenize(path, input, true))
-        }
+        ("tokenize", [path, input, flag]) if flags(&[(flag, "--special")]) => Some(tokenize(path, input, true)),
         ("detokenize", [path, ids]) => Some(detokenize(path, ids)),
         _ => None,
     }
@@ -39,9 +37,7 @@ fn batch_commands(action: &str, rest: &[String]) -> Outcome {
     match (action, rest) {
         // Batch forms for the differential harness (scripts/offline/diff_tokenizer.py): one JSON value per line.
         ("pre-tokenize-batch", []) => Some(pre_tokenize_batch()),
-        ("tokenize-batch", [path, flags_rest @ ..])
-            if flags_rest.iter().all(|flag| flag == "--special") =>
-        {
+        ("tokenize-batch", [path, flags_rest @ ..]) if flags_rest.iter().all(|flag| flag == "--special") => {
             Some(tokenize_batch(path, !flags_rest.is_empty()))
         }
         ("render-chat", []) => Some(render_chat()),
@@ -75,9 +71,7 @@ fn detokenize(path: &str, ids: &str) -> Result<(), BoxError> {
     let ids = if ids.is_empty() {
         Vec::new()
     } else {
-        ids.split(',')
-            .map(str::parse::<u32>)
-            .collect::<Result<Vec<_>, _>>()?
+        ids.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>, _>>()?
     };
     println!("{}", serde_json::to_string(&tokenizer.decode(&ids)?)?);
     Ok(())
@@ -122,10 +116,7 @@ fn request_array<'a>(request: &'a Json, key: &str) -> Option<&'a [Json]> {
 /// The template keyword arguments of a chat request.
 fn request_kwargs(request: &Json) -> Vec<(&str, Json)> {
     match request.get("kwargs") {
-        Some(Json::Object(fields)) => fields
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.clone()))
-            .collect(),
+        Some(Json::Object(fields)) => fields.iter().map(|(k, v)| (k.as_str(), v.clone())).collect(),
         _ => Vec::new(),
     }
 }
@@ -138,10 +129,7 @@ fn render_chat() -> Result<(), BoxError> {
         let rendered = pinned().render(&ChatInput {
             messages: request_array(&request, "messages").unwrap_or(&[]),
             tools: request_array(&request, "tools"),
-            add_generation_prompt: !matches!(
-                request.get("add_generation_prompt"),
-                Some(Json::Bool(false))
-            ),
+            add_generation_prompt: !matches!(request.get("add_generation_prompt"), Some(Json::Bool(false))),
             kwargs: request_kwargs(&request),
         });
         println!(

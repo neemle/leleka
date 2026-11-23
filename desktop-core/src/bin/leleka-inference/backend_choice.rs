@@ -20,21 +20,9 @@ type OwnerSpawn = fn(NativeBackendConfig, RankedExpertProfileSource) -> Spawned;
 const ADAPTIVE_SLOTS_PROFILE_FAULT: &str = "adaptive_slots_requires_ranked_expert_profile";
 
 /// Resolve the serve mode and start the engine; the transport stays closed for model admission.
-pub(super) fn start_backend(
-    operator: Operator,
-) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
-    let Operator {
-        config,
-        requested_mode,
-        mut original_options,
-        mut selection,
-        ..
-    } = operator;
-    let observer = selection
-        .public_output
-        .take()
-        .map(evaluation_measurement::observer_adaptive_slots)
-        .transpose()?;
+pub(super) fn start_backend(operator: Operator) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
+    let Operator { config, requested_mode, mut original_options, mut selection, .. } = operator;
+    let observer = selection.public_output.take().map(evaluation_measurement::observer_adaptive_slots).transpose()?;
     let mode = select_mode(requested_mode, &selection, observer.is_some())?;
     original_options.mode = mode;
     let choice = original_serve_choice(mode, &config).map_err(|error| {
@@ -66,20 +54,11 @@ fn spawn_choice(
     observer: Option<EvaluationObserver>,
 ) -> Result<Spawned, &'static str> {
     if matches!(choice, OriginalServeChoice::Original) {
-        return Ok(spawn::<Qwen35Cuda>(Qwen35CudaStart::OriginalServe(
-            config,
-            original_options,
-        )));
+        return Ok(spawn::<Qwen35Cuda>(Qwen35CudaStart::OriginalServe(config, original_options)));
     }
     if let Some(observer) = observer {
-        let profile = selection
-            .ranked_profile
-            .ok_or(ADAPTIVE_SLOTS_PROFILE_FAULT)?;
-        return Ok(
-            spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
-                config, profile, observer,
-            ),
-        );
+        let profile = selection.ranked_profile.ok_or(ADAPTIVE_SLOTS_PROFILE_FAULT)?;
+        return Ok(spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(config, profile, observer));
     }
     if let Some((spawn_owner, fault)) = owner_spawner(&selection) {
         return Ok(spawn_owner(config, selection.ranked_profile.ok_or(fault)?));
@@ -129,13 +108,8 @@ fn spill_queued_spawner(selection: &Selection) -> Option<(OwnerSpawn, &'static s
     first_selected(owners)
 }
 
-fn first_selected<const N: usize>(
-    owners: [(bool, OwnerSpawn, &'static str); N],
-) -> Option<(OwnerSpawn, &'static str)> {
-    owners
-        .into_iter()
-        .find(|(selected, ..)| *selected)
-        .map(|(_, spawn_owner, fault)| (spawn_owner, fault))
+fn first_selected<const N: usize>(owners: [(bool, OwnerSpawn, &'static str); N]) -> Option<(OwnerSpawn, &'static str)> {
+    owners.into_iter().find(|(selected, ..)| *selected).map(|(_, spawn_owner, fault)| (spawn_owner, fault))
 }
 
 /// The optimized, the integer-windowed or the native engine.

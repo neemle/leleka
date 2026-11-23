@@ -2,8 +2,8 @@
 
 use super::{
     BTreeMap, CONTENT_RANGE, Duration, Fetcher, HEADERS_ATTEMPTS, Inventory, Map, PINNED_REVISION, Path, RANGE, Result,
-    Row, SHA256, StatusCode, USER_AGENT, Value, check_all_found, check_range, drop_foreign_file, fs, inventory_markdown,
-    json_indent1, mtime_ns, repo_url, sha256_of, write_manifest,
+    Row, SHA256, StatusCode, USER_AGENT, Value, check_all_found, check_range, drop_foreign_file, fs,
+    inventory_markdown, json_indent1, mtime_ns, repo_url, sha256_of, write_manifest,
 };
 
 impl Fetcher {
@@ -18,10 +18,7 @@ impl Fetcher {
             client: crate::model::http_client()?,
             repo,
             pinned,
-            sha256: SHA256
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect(),
+            sha256: SHA256.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
             backoff: |attempt| Duration::from_secs(1 << attempt),
         })
     }
@@ -55,11 +52,8 @@ impl Fetcher {
         let status = response.status();
         match range {
             Some((start, end)) => {
-                let content_range = response
-                    .headers()
-                    .get(CONTENT_RANGE)
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_owned);
+                let content_range =
+                    response.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok()).map(str::to_owned);
                 check_range(status.as_u16(), content_range.as_deref(), start, end)?;
             }
             None if !status.is_success() => {
@@ -94,19 +88,12 @@ impl Fetcher {
     /// The pinned revision's files, or the repository's current ones when that revision is gone (a 404 on its index).
     pub async fn resolve_repo(&mut self) {
         let url = format!("{}model.safetensors.index.json", self.repo);
-        let head = self
-            .client
-            .head(&url)
-            .header(USER_AGENT, "strata-mtp-fetch")
-            .send()
-            .await;
+        let head = self.client.head(&url).header(USER_AGENT, "strata-mtp-fetch").send().await;
         if let Ok(response) = head
             && response.status() == StatusCode::NOT_FOUND
             && !self.repo.contains("/resolve/main/")
         {
-            crate::elog!(
-                "the checkpoint's pinned revision is gone: reading its current files (main)"
-            );
+            crate::elog!("the checkpoint's pinned revision is gone: reading its current files (main)");
             if let Some(at) = self.repo.rfind("/resolve/") {
                 self.repo = format!("{}/resolve/main/", &self.repo[..at]);
             }
@@ -115,11 +102,8 @@ impl Fetcher {
 
     pub(super) async fn shard_header(&self, shard: &str) -> Result<(u64, Map<String, Value>)> {
         let url = format!("{}{shard}", self.repo);
-        let length: [u8; 8] = self
-            .get(&url, Some((0, 7)))
-            .await?
-            .try_into()
-            .map_err(|_| "short safetensors length prefix")?;
+        let length: [u8; 8] =
+            self.get(&url, Some((0, 7))).await?.try_into().map_err(|_| "short safetensors length prefix")?;
         let n = u64::from_le_bytes(length);
         let header = self.get(&url, Some((8, 8 + n - 1))).await?;
         match serde_json::from_slice(&header)? {
@@ -137,11 +121,7 @@ impl Fetcher {
         fs::create_dir_all(out)?;
         fs::write(
             out.join("mtp-inventory.json"),
-            json_indent1(&Inventory {
-                repo: &self.repo,
-                total_bytes: total,
-                tensors: &rows,
-            })?,
+            json_indent1(&Inventory { repo: &self.repo, total_bytes: total, tensors: &rows })?,
         )?;
         let text = inventory_markdown(&rows, total);
         fs::write(out.join("mtp-inventory.md"), &text)?;
@@ -162,11 +142,7 @@ impl Fetcher {
             let want = self.wanted_hash(row);
             drop_foreign_file(&path, row, same, want.as_deref())?;
             let digest = self.download_verified(row, &path, want.as_deref()).await?;
-            manifest.push((
-                row,
-                path.strip_prefix(out)?.to_string_lossy().into_owned(),
-                digest,
-            ));
+            manifest.push((row, path.strip_prefix(out)?.to_string_lossy().into_owned(), digest));
         }
         write_manifest(out, &manifest)
     }
@@ -180,10 +156,8 @@ impl Fetcher {
             return Vec::new();
         }
         let stamp_path = tensors_dir.join("verified.json");
-        let stamps: BTreeMap<String, Value> = fs::read(&stamp_path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let stamps: BTreeMap<String, Value> =
+            fs::read(&stamp_path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         let (mut bad, mut good) = (Vec::new(), BTreeMap::new());
         for (name, want) in &self.sha256 {
             let path = tensors_dir.join(format!("{name}.bin"));

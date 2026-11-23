@@ -42,17 +42,11 @@ struct DeltaKind<'a> {
 
 impl<'a> DeltaKind<'a> {
     /// The delta of an assistant message's text.
-    const TEXT: DeltaKind<'static> = DeltaKind {
-        event: "response.output_text.delta",
-        is_content_part: true,
-    };
+    const TEXT: DeltaKind<'static> = DeltaKind { event: "response.output_text.delta", is_content_part: true };
 
     /// The delta of a tool call's arguments or input.
     fn call(event: &'a str) -> Self {
-        Self {
-            event,
-            is_content_part: false,
-        }
+        Self { event, is_content_part: false }
     }
 }
 
@@ -101,10 +95,7 @@ impl ToolResponse {
         let mut events = self.beginning();
         let output = self.publish_segments(&mut events, segments, status);
         let response = self.response(status, output, build_usage_json(usage, total));
-        events.push(self.event(
-            event_kind_for_finish_reason(reason),
-            json!({"response":response}),
-        ));
+        events.push(self.event(event_kind_for_finish_reason(reason), json!({"response":response})));
         self.terminal = Some(response.clone());
         Ok((events, response))
     }
@@ -130,13 +121,7 @@ impl ToolResponse {
     }
 
     /// The events of one assistant message: opened, text deltas, closed.
-    fn publish_text(
-        &mut self,
-        events: &mut Vec<Bytes>,
-        index: usize,
-        text: &str,
-        status: &str,
-    ) -> Value {
+    fn publish_text(&mut self, events: &mut Vec<Bytes>, index: usize, text: &str, status: &str) -> Value {
         let id = format!("msg_{}", uuid::Uuid::new_v4());
         self.open_text_item(events, index, &id);
         self.deltas(events, DeltaKind::TEXT, ItemRef { id: &id, index }, text);
@@ -148,10 +133,7 @@ impl ToolResponse {
         let pending = json!({
             "id":id,"type":"message","role":"assistant","status":"in_progress","content":[]
         });
-        events.push(self.event(
-            "response.output_item.added",
-            json!({"output_index":index,"item":pending}),
-        ));
+        events.push(self.event("response.output_item.added", json!({"output_index":index,"item":pending})));
         events.push(self.event(
             "response.content_part.added",
             json!({"item_id":id,"output_index":index,"content_index":0,"part":text_part("")}),
@@ -159,13 +141,7 @@ impl ToolResponse {
     }
 
     /// Text done, part done, item done; returns the finished item.
-    fn close_text_item(
-        &mut self,
-        events: &mut Vec<Bytes>,
-        item: ItemRef<'_>,
-        text: &str,
-        status: &str,
-    ) -> Value {
+    fn close_text_item(&mut self, events: &mut Vec<Bytes>, item: ItemRef<'_>, text: &str, status: &str) -> Value {
         let ItemRef { id, index } = item;
         events.push(self.event(
             "response.output_text.done",
@@ -179,10 +155,7 @@ impl ToolResponse {
         let item = json!({
             "id":id,"type":"message","role":"assistant","status":status,"content":[part]
         });
-        events.push(self.event(
-            "response.output_item.done",
-            json!({"output_index":index,"item":item}),
-        ));
+        events.push(self.event("response.output_item.done", json!({"output_index":index,"item":item})));
         item
     }
 
@@ -198,10 +171,7 @@ impl ToolResponse {
         let mut pending = item.clone();
         pending["status"] = json!("in_progress");
         pending[kind.field] = json!("");
-        events.push(self.event(
-            "response.output_item.added",
-            json!({"output_index":index,"item":pending}),
-        ));
+        events.push(self.event("response.output_item.added", json!({"output_index":index,"item":pending})));
         // The string type was checked before publication.
         let content = item[kind.field].as_str().expect("preflight call string");
         let delta = DeltaKind::call(kind.delta);
@@ -209,10 +179,7 @@ impl ToolResponse {
         let mut done_value = json!({"item_id":id,"output_index":index});
         done_value[kind.field] = item[kind.field].clone();
         events.push(self.event(kind.done, done_value));
-        events.push(self.event(
-            "response.output_item.done",
-            json!({"output_index":index,"item":item}),
-        ));
+        events.push(self.event("response.output_item.done", json!({"output_index":index,"item":item})));
         item
     }
 
@@ -231,11 +198,7 @@ impl ToolResponse {
     }
 
     fn response(&self, status: &str, output: Vec<Value>, usage: Value) -> Value {
-        let incomplete = if status == "incomplete" {
-            json!({"reason":"max_output_tokens"})
-        } else {
-            Value::Null
-        };
+        let incomplete = if status == "incomplete" { json!({"reason":"max_output_tokens"}) } else { Value::Null };
         json!({
             "id":self.id,"object":"response","created_at":self.created_at,"model":self.model,
             "status":status,"output":output,"usage":usage,"error":null,
@@ -253,17 +216,8 @@ impl ToolResponse {
         Bytes::from(format!("event: {kind}\ndata: {value}\n\n"))
     }
 
-    fn deltas(
-        &mut self,
-        events: &mut Vec<Bytes>,
-        delta: DeltaKind<'_>,
-        item: ItemRef<'_>,
-        text: &str,
-    ) {
-        let DeltaKind {
-            event: kind,
-            is_content_part,
-        } = delta;
+    fn deltas(&mut self, events: &mut Vec<Bytes>, delta: DeltaKind<'_>, item: ItemRef<'_>, text: &str) {
+        let DeltaKind { event: kind, is_content_part } = delta;
         let ItemRef { id, index } = item;
         let mut rest = text;
         if rest.is_empty() && !is_content_part {
@@ -294,18 +248,11 @@ fn status_for_finish_reason(reason: &str) -> Result<&'static str, &'static str> 
 }
 
 fn event_kind_for_finish_reason(reason: &str) -> &'static str {
-    if reason == "length" {
-        "response.incomplete"
-    } else {
-        "response.completed"
-    }
+    if reason == "length" { "response.incomplete" } else { "response.completed" }
 }
 
 fn sum_usage_tokens(usage: &Usage) -> Result<u64, &'static str> {
-    let total = usage
-        .input_tokens
-        .checked_add(usage.output_tokens)
-        .ok_or("invalid_usage")?;
+    let total = usage.input_tokens.checked_add(usage.output_tokens).ok_or("invalid_usage")?;
     if usage.reused_input_tokens > usage.input_tokens {
         return Err("invalid_usage");
     }

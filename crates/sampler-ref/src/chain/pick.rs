@@ -17,11 +17,7 @@ pub(super) fn top_p_cut(l: &[f32], mx: f32, p: &SamplerParams) -> usize {
         }
     }
     if (cut as i64) < i64::from(p.min_keep) {
-        cut = if i64::from(p.min_keep) < k as i64 {
-            p.min_keep as usize
-        } else {
-            k
-        };
+        cut = if i64::from(p.min_keep) < k as i64 { p.min_keep as usize } else { k };
     }
     cut
 }
@@ -44,9 +40,7 @@ pub(super) fn draw_scaled(l: &[f32], n_keep: usize, inv_t: f32, u: f32) -> (usiz
     for i in 1..n_keep {
         smx = smx.max(scaled(i));
     }
-    let exps: Vec<f64> = (0..n_keep)
-        .map(|i| (f64::from(scaled(i)) - f64::from(smx)).exp())
-        .collect();
+    let exps: Vec<f64> = (0..n_keep).map(|i| (f64::from(scaled(i)) - f64::from(smx)).exp()).collect();
     let mut sum = 0.0f64;
     for &e in &exps {
         sum += e;
@@ -60,11 +54,7 @@ pub(super) fn draw_scaled(l: &[f32], n_keep: usize, inv_t: f32, u: f32) -> (usiz
             break;
         }
     }
-    let prob = if n_keep > 0 {
-        (exps[pi] / sum) as f32
-    } else {
-        1.0
-    };
+    let prob = if n_keep > 0 { (exps[pi] / sum) as f32 } else { 1.0 };
     (pi, prob)
 }
 
@@ -84,26 +74,16 @@ pub(super) fn check_shapes(
     if let Some((h, hl)) = history
         && h.len() != n_tokens * hl
     {
-        return Err(SamplerError::HistoryShape {
-            expected: n_tokens * hl,
-            actual: h.len(),
-        });
+        return Err(SamplerError::HistoryShape { expected: n_tokens * hl, actual: h.len() });
     }
     Ok(())
 }
 
 fn check_logits_len(logits_len: usize, n_tokens: usize, n_vocab: usize) -> Result<(), SamplerError> {
-    let expected = n_tokens
-        .checked_mul(n_vocab)
-        .ok_or(SamplerError::LogitsLength {
-            expected: usize::MAX,
-            actual: logits_len,
-        })?;
+    let expected =
+        n_tokens.checked_mul(n_vocab).ok_or(SamplerError::LogitsLength { expected: usize::MAX, actual: logits_len })?;
     if logits_len != expected {
-        return Err(SamplerError::LogitsLength {
-            expected,
-            actual: logits_len,
-        });
+        return Err(SamplerError::LogitsLength { expected, actual: logits_len });
     }
     Ok(())
 }

@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path},
 };
 
-use crate::{gguf, kar, model, prepare_preview, kar_shard_plan};
+use crate::{gguf, kar, kar_shard_plan, model, prepare_preview};
 
 pub enum PreviewOutcome {
     Created(prepare_preview::PreviewSummary),
@@ -35,7 +35,7 @@ fn require_preview_source_limit(manifest: &model::Manifest) -> Result<(), crate:
         .ok_or("sharded source byte count overflow")?;
     if source_bytes > 64 * 1024 * 1024 {
         return Err(
-            "sharded preview accepts at most 64 MiB of GGUF input; full-model preparation is not implemented".into(),
+            "sharded preview accepts at most 64 MiB of GGUF input; full-model preparation is not implemented".into()
         );
     }
     Ok(())
@@ -69,10 +69,7 @@ fn create_sharded_preview(
     Ok(PreviewOutcome::Created(created))
 }
 
-async fn fetch_and_verify(
-    manifest: &model::Manifest,
-    source_dir: &Path,
-) -> Result<(), crate::BoxError> {
+async fn fetch_and_verify(manifest: &model::Manifest, source_dir: &Path) -> Result<(), crate::BoxError> {
     model::fetch(manifest, source_dir).await?;
     model::verify(manifest, source_dir).await?;
     Ok(())
@@ -117,14 +114,7 @@ pub async fn ensure_sharded_streamed_ple(
     levels: u8,
     ple_part_elements: u64,
 ) -> Result<PreviewOutcome, crate::BoxError> {
-    ensure_sharded_streamed_with_policy(
-        manifest,
-        source_dir,
-        archive,
-        levels,
-        Some(ple_part_elements),
-    )
-    .await
+    ensure_sharded_streamed_with_policy(manifest, source_dir, archive, levels, Some(ple_part_elements)).await
 }
 
 fn verify_streamed(
@@ -155,14 +145,8 @@ fn prepare_streamed(
     }
 }
 
-fn require_streamed_request(
-    levels: u8,
-    ple_part_elements: Option<u64>,
-) -> Result<(), crate::BoxError> {
-    require_levels(
-        levels,
-        "streamed sharded preparation requires 1..=8 KAR levels",
-    )?;
+fn require_streamed_request(levels: u8, ple_part_elements: Option<u64>) -> Result<(), crate::BoxError> {
+    require_levels(levels, "streamed sharded preparation requires 1..=8 KAR levels")?;
     if let Some(limit) = ple_part_elements {
         kar_shard_plan::validate_ple_limit(limit)?;
     }
@@ -194,8 +178,7 @@ async fn ensure_sharded_streamed_with_policy(
     match fs::symlink_metadata(archive) {
         Ok(metadata) => {
             require_regular_archive(&metadata)?;
-            let summary =
-                verify_streamed(manifest, source_dir, archive, levels, ple_part_elements)?;
+            let summary = verify_streamed(manifest, source_dir, archive, levels, ple_part_elements)?;
             Ok(PreviewOutcome::Reused(summary))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -214,20 +197,14 @@ fn archive_exists(archive: &Path) -> Result<bool, crate::BoxError> {
 }
 
 fn require_plain_shard_name(name: &Path) -> Result<(), crate::BoxError> {
-    if name.components().count() != 1
-        || !matches!(name.components().next(), Some(Component::Normal(_)))
-    {
+    if name.components().count() != 1 || !matches!(name.components().next(), Some(Component::Normal(_))) {
         return Err("invalid model shard name".into());
     }
     Ok(())
 }
 
 /// Adds the minimum payload of every tensor of the shard to `minimum`.
-fn add_tensor_minimums(
-    tensors: Vec<gguf::TensorInfo>,
-    levels: u8,
-    mut minimum: u64,
-) -> Result<u64, crate::BoxError> {
+fn add_tensor_minimums(tensors: Vec<gguf::TensorInfo>, levels: u8, mut minimum: u64) -> Result<u64, crate::BoxError> {
     for tensor in tensors {
         let derived_bytes = tensor
             .dimensions
@@ -235,10 +212,7 @@ fn add_tensor_minimums(
             .try_fold(4u64, |bytes, dim| bytes.checked_mul(*dim))
             .ok_or("GGUF tensor F32 byte count overflow")?;
         minimum = minimum
-            .checked_add(prepare_preview::minimum_part_payload_bytes(
-                derived_bytes,
-                levels,
-            )?)
+            .checked_add(prepare_preview::minimum_part_payload_bytes(derived_bytes, levels)?)
             .ok_or("KAR minimum payload size overflow")?;
     }
     Ok(minimum)
@@ -292,12 +266,8 @@ fn preflight_existing_shards(
             None => return Ok(()),
         }
     }
-    let parent = archive
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    model::require_space(parent, minimum)
-        .map_err(|error| format!("KAR minimum payload does not fit: {error}").into())
+    let parent = archive.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    model::require_space(parent, minimum).map_err(|error| format!("KAR minimum payload does not fit: {error}").into())
 }
 
 #[cfg(test)]
@@ -311,18 +281,14 @@ mod tests {
         let source_dir = std::env::temp_dir().join(format!(
             "strata-oversized-preview-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         assert!(!source_dir.exists());
-        let error =
-            ensure_sharded_preview(&manifest, &source_dir, &source_dir.join("model.kar"), 2)
-                .await
-                .err()
-                .unwrap()
-                .to_string();
+        let error = ensure_sharded_preview(&manifest, &source_dir, &source_dir.join("model.kar"), 2)
+            .await
+            .err()
+            .unwrap()
+            .to_string();
         assert!(error.contains("at most 64 MiB"));
         assert!(!source_dir.exists());
     }

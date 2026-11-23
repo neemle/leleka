@@ -11,7 +11,7 @@
 //! The draft only proposes; the verifier decides every token. The output therefore does not depend on the subset in
 //! principle. In practice a different subset changes which tokens are accepted, so the verifier windows have other
 //! shapes, which can change the rounding class of the verified rows: that is why this stays an opt-in with its own
-//! identity gate (`docs/experiments/2026-10-30-draft-vocab-en.md`).
+//! identity gate.
 //!
 //! `LELEKA_DRAFT_VOCAB` values:
 //! * unset, empty, `0`, `off`, `default`: `rt/draft_vocab.bin`, exactly as before (nothing is read or logged).

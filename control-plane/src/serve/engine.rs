@@ -8,8 +8,8 @@ use tokio::{
 };
 
 use leleka_control_plane::{
-    BoxError, app, backend_worker::BackendWorkerConfig, config::Config,
-    runtime_config::RuntimeBackend, tokenizer, worker,
+    BoxError, app, backend_worker::BackendWorkerConfig, config::Config, runtime_config::RuntimeBackend, tokenizer,
+    worker,
 };
 
 use super::{GrpcBackend, Tasks, Vision};
@@ -17,14 +17,8 @@ use super::{GrpcBackend, Tasks, Vision};
 /// The Qwen tokenizer the runtime backend counts with. The runtime backend is the Qwen path: the gpt-oss family has no
 /// runtime block (config rejects the mix).
 pub(super) fn qwen_tokenizer(state: &app::AppState) -> Result<Arc<tokenizer::Tokenizer>, BoxError> {
-    let codec = state
-        .model
-        .tokenizer
-        .as_ref()
-        .and_then(|codec| codec.qwen());
-    Ok(codec
-        .cloned()
-        .ok_or("runtime requires the tokenizer assets (runtime.tokenizer_dir)")?)
+    let codec = state.model.tokenizer.as_ref().and_then(|codec| codec.qwen());
+    Ok(codec.cloned().ok_or("runtime requires the tokenizer assets (runtime.tokenizer_dir)")?)
 }
 
 /// The worker configuration and the gRPC connection of a `runtime` block.
@@ -67,10 +61,7 @@ pub(super) async fn start_engine(
     vision: Option<Arc<Vision>>,
     shutdown: &watch::Receiver<bool>,
 ) -> Result<Tasks, BoxError> {
-    let mut tasks = Tasks {
-        runtime: start_runtime_worker(state, config, shutdown).await?,
-        ..Tasks::default()
-    };
+    let mut tasks = Tasks { runtime: start_runtime_worker(state, config, shutdown).await?, ..Tasks::default() };
     start_workers(state, config, vision, shutdown, &mut tasks);
     Ok(tasks)
 }
@@ -89,18 +80,13 @@ pub(super) async fn start_runtime_worker(
     let (control_sender, control_receiver) = mpsc::channel(16);
     state.engine.control = Some(control_sender);
     state.engine.worker.write().await.known_max_context = Some(worker_config.max_context);
-    Ok(Some(tokio::spawn(
-        leleka_control_plane::backend_worker::run_backend_worker(
-            Box::new(backend),
-            worker_config,
-            state.engine.worker.clone(),
-            shutdown.clone(),
-            leleka_control_plane::backend_worker::WorkerInbox {
-                requests: receiver,
-                control: control_receiver,
-            },
-        ),
-    )))
+    Ok(Some(tokio::spawn(leleka_control_plane::backend_worker::run_backend_worker(
+        Box::new(backend),
+        worker_config,
+        state.engine.worker.clone(),
+        shutdown.clone(),
+        leleka_control_plane::backend_worker::WorkerInbox { requests: receiver, control: control_receiver },
+    ))))
 }
 
 /// The engine process(es): none, one supervised worker, or (experimental) a pool behind one channel.
@@ -151,34 +137,18 @@ pub(super) fn start_pool(
         };
         state.engine.pool.push(status.clone());
         let (requests, received) = mpsc::channel(1);
-        tasks.workers.push(tokio::spawn(worker::run_with_requests(
-            config,
-            status.clone(),
-            shutdown.clone(),
-            received,
-        )));
+        tasks.workers.push(tokio::spawn(worker::run_with_requests(config, status.clone(), shutdown.clone(), received)));
         members.push(leleka_control_plane::pool::Member { requests, status });
     }
     leleka_control_plane::elog!("{} workers in a pool", members.len());
-    tasks.dispatcher = Some(tokio::spawn(leleka_control_plane::pool::dispatch(
-        receiver, members,
-    )));
+    tasks.dispatcher = Some(tokio::spawn(leleka_control_plane::pool::dispatch(receiver, members)));
 }
 
 pub(super) fn start_idle_unload(state: &app::AppState, config: &Config) {
     let (Some(idle), true) = (config.idle_unload, state.engine.control.is_some()) else {
         return;
     };
-    leleka_control_plane::elog!(
-        "the model unloads after {} s without requests",
-        idle.as_secs_f64()
-    );
-    let poll = Duration::from_secs_f64(leleka_serving_policy::idle::poll_interval_s(
-        idle.as_secs_f64(),
-    ));
-    tokio::spawn(leleka_control_plane::server_api::idle_unload_loop(
-        state.clone(),
-        idle,
-        poll,
-    ));
+    leleka_control_plane::elog!("the model unloads after {} s without requests", idle.as_secs_f64());
+    let poll = Duration::from_secs_f64(leleka_serving_policy::idle::poll_interval_s(idle.as_secs_f64()));
+    tokio::spawn(leleka_control_plane::server_api::idle_unload_loop(state.clone(), idle, poll));
 }

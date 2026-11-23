@@ -10,7 +10,7 @@ rust-version.workspace = true
 leleka-engine-qwen35-cuda = { path = "../engine-qwen35-cuda" }
 
 [features]
-# Forwards leleka-cuda-driver/sm86 through the engine crate (RTX 30-series companions of the sealed sm_120 PTX; docs/sm86-assets.md).
+# Forwards leleka-cuda-driver/sm86 through the engine crate (RTX 30-series companions of the sealed sm_120 PTX).
 sm86 = ["leleka-engine-qwen35-cuda/sm86"]
 
 [lints]

@@ -3,9 +3,6 @@
 use super::{AppState, JsonRejection, Response, State, TracedJson, create};
 
 /// The `/v1/responses` route: [`create`] with the body read and parse timed.
-pub async fn create_route(
-    state: State<AppState>,
-    body: Result<TracedJson, JsonRejection>,
-) -> Response {
+pub async fn create_route(state: State<AppState>, body: Result<TracedJson, JsonRejection>) -> Response {
     create(state, body.map(|traced| traced.0)).await
 }

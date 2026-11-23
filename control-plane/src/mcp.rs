@@ -14,8 +14,8 @@
 //! Scope in this server: the hub, its configuration, tool listing and `GET /mcp` status. The
 //! Original's chat loop that runs these tools *server-side* inside one chat completion
 //! (`run_with_mcp`, `strata_mcp: true`) serves its bundled web page; Responses, Chat Completions and
-//! Messages here return tool calls to the client, which executes them (the contract validated in
-//! `docs/api-contract.md`), so the loop is deliberately not connected and no endpoint executes MCP
+//! Messages here return tool calls to the client, which executes them (the contract validated),
+//! so the loop is deliberately not connected and no endpoint executes MCP
 //! tools on a client's behalf.
 
 use std::{
@@ -87,8 +87,7 @@ struct Http {
 
 // ------------------------------------------------------------------------------------------------ one server
 
-type StartResult =
-    Result<(Arc<Transport>, Vec<Value>, Map<String, Value>), (McpError, Option<Arc<Transport>>)>;
+type StartResult = Result<(Arc<Transport>, Vec<Value>, Map<String, Value>), (McpError, Option<Arc<Transport>>)>;
 
 enum Transport {
     Stdio(StdioTransport),

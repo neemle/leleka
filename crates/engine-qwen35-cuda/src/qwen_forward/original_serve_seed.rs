@@ -33,8 +33,8 @@ const EXPERTS: usize = 512;
 pub(crate) const DEFAULT_SEED_SWAPS: usize = 4096;
 
 /// A suggested cap for `LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS` (EXPERIMENTAL, not a default): the "agent-sized prompts
-/// up to a few thousand tokens" of
-/// docs/original-serve.md. Prompts of 45k-247k tokens measured worse than no seed on the ranked upstream profile.
+/// up to a few thousand tokens".
+/// Prompts of 45k-247k tokens measured worse than no seed on the ranked upstream profile.
 #[allow(dead_code)]
 pub(crate) const SUGGESTED_SEED_MAX_ROWS: usize = 4096;
 

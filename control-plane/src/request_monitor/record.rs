@@ -4,10 +4,7 @@ use super::{Map, Record, Value, append_clipped, clipped, json, now_unix, seconds
 
 /// The reasoning text of a delta or message: `reasoning_content`, else `reasoning`.
 fn reasoning_text(holder: &Value) -> Option<&str> {
-    holder
-        .get("reasoning_content")
-        .or_else(|| holder.get("reasoning"))
-        .and_then(Value::as_str)
+    holder.get("reasoning_content").or_else(|| holder.get("reasoning")).and_then(Value::as_str)
 }
 
 impl Record {
@@ -57,9 +54,7 @@ impl Record {
             }
             Some("message_start") => self.take_usage(event.pointer("/message/usage")),
             Some("message_delta") => self.merge_usage(event),
-            Some("error") => {
-                self.error = Some(event.get("error").cloned().unwrap_or_else(|| event.clone()))
-            }
+            Some("error") => self.error = Some(event.get("error").cloned().unwrap_or_else(|| event.clone())),
             Some(kind) => self.absorb_responses_event(kind, event),
             None => {}
         }
@@ -68,12 +63,7 @@ impl Record {
     /// A `message_delta` event: its usage members are merged into the usage seen so far.
     fn merge_usage(&mut self, event: &Value) {
         if let Some(update) = event.get("usage").and_then(Value::as_object) {
-            let mut merged = self
-                .usage
-                .as_ref()
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
+            let mut merged = self.usage.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
             merged.extend(update.clone());
             self.usage = Some(Value::Object(merged));
         }
@@ -82,9 +72,7 @@ impl Record {
     /// An event of the Responses dialect; other types are ignored.
     fn absorb_responses_event(&mut self, kind: &str, event: &Value) {
         match kind {
-            "response.output_text.delta" => {
-                self.add_output(event.get("delta").and_then(Value::as_str))
-            }
+            "response.output_text.delta" => self.add_output(event.get("delta").and_then(Value::as_str)),
             "response.reasoning_text.delta" | "response.reasoning_summary_text.delta" => {
                 self.add_reasoning(event.get("delta").and_then(Value::as_str));
             }
@@ -92,12 +80,7 @@ impl Record {
                 self.take_usage(event.pointer("/response/usage"));
             }
             "response.failed" => {
-                self.error = Some(
-                    event
-                        .pointer("/response/error")
-                        .cloned()
-                        .unwrap_or_else(|| event.clone()),
-                );
+                self.error = Some(event.pointer("/response/error").cloned().unwrap_or_else(|| event.clone()));
             }
             _ => {}
         }
@@ -140,11 +123,7 @@ impl Record {
 
     /// One output item of a whole Responses response.
     fn absorb_output_item(&mut self, item: &Value) {
-        let parts = item
-            .get("content")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten();
+        let parts = item.get("content").and_then(Value::as_array).into_iter().flatten();
         match item.get("type").and_then(Value::as_str) {
             Some("message") => {
                 for part in parts {
@@ -216,10 +195,7 @@ impl Record {
         put("queue_s", Value::Null);
         put("load_s", Value::Null);
         put("first_token_s", json!(self.first_token_s));
-        put(
-            "wallclock_s",
-            json!(self.wallclock_s.unwrap_or_else(|| seconds(self.clock))),
-        );
+        put("wallclock_s", json!(self.wallclock_s.unwrap_or_else(|| seconds(self.clock))));
     }
 
     /// The members that exist once known: status, finish time, outcome, usage, error.

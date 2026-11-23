@@ -1,8 +1,8 @@
 //! Explicit public-fixture observation; never enabled by normal serving.
+use crate::env_settings::Selection;
 use leleka_runtime::backend::{
     CacheCounts, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, WindowWitness,
 };
-use crate::env_settings::Selection;
 use serde::Serialize;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -50,9 +50,7 @@ impl EvaluationPolicy {
             Self::Native => "native-prefill-native-t1",
             Self::ResidentMmq => "experimental-resident-mmq-adaptive-prefill-native-t1",
             Self::Windowed256RetainedGr => "experimental-windowed256-retained-gr-native-t1",
-            Self::NativeIntegerIq3Windowed256RetainedGr => {
-                "experimental-iq3-integer-windowed256-retained-gr-native-t1"
-            }
+            Self::NativeIntegerIq3Windowed256RetainedGr => "experimental-iq3-integer-windowed256-retained-gr-native-t1",
         }
     }
 }
@@ -81,20 +79,12 @@ pub fn observer_adaptive_slots(path: PathBuf) -> Result<EvaluationObserver, &'st
     let nonce = crate::env_settings::evaluation_nonce().ok_or("evaluation_nonce_required")?;
     if nonce.len() != 36
         || !nonce.bytes().enumerate().all(|(i, b)| {
-            if [8, 13, 18, 23].contains(&i) {
-                b == b'-'
-            } else {
-                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
-            }
+            if [8, 13, 18, 23].contains(&i) { b == b'-' } else { b.is_ascii_digit() || (b'a'..=b'f').contains(&b) }
         })
     {
         return Err("invalid_evaluation_nonce");
     }
-    observer_output(
-        "experimental-optimized-windowed256-mtp-strata-adaptive-slots",
-        path,
-        Some(nonce),
-    )
+    observer_output("experimental-optimized-windowed256-mtp-strata-adaptive-slots", path, Some(nonce))
 }
 
 /// The output file must be a fresh `measurements.jsonl` in a private, real, absolute directory.
@@ -113,8 +103,7 @@ fn check_output_directory(path: &std::path::Path) -> Result<(), &'static str> {
 fn directory_is_private(parent: &std::path::Path) -> Result<bool, &'static str> {
     #[cfg(unix)]
     let owner = std::fs::metadata("/proc/self").map_err(|_| "evaluation_owner_unavailable")?;
-    let metadata =
-        std::fs::symlink_metadata(parent).map_err(|_| "evaluation_directory_required")?;
+    let metadata = std::fs::symlink_metadata(parent).map_err(|_| "evaluation_directory_required")?;
     // Windows has no owner/mode bits to read: the directory is required to be a real (non-link) directory.
     #[cfg(unix)]
     let private = metadata.uid() == owner.uid() && metadata.mode() & 0o077 == 0;
@@ -123,9 +112,7 @@ fn directory_is_private(parent: &std::path::Path) -> Result<bool, &'static str> 
     if !metadata.is_dir() || !private {
         return Ok(false);
     }
-    let canonical = parent
-        .canonicalize()
-        .map_err(|_| "invalid_evaluation_directory")?;
+    let canonical = parent.canonicalize().map_err(|_| "invalid_evaluation_directory")?;
     Ok(canonical == parent)
 }
 
@@ -140,17 +127,9 @@ fn observer_output(
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
-    let file = options
-        .open(path)
-        .map_err(|_| "fresh_evaluation_output_required")?;
-    let output = Arc::new(Mutex::new(Output {
-        file,
-        bytes: 0,
-        records: 0,
-        failed: false,
-        execution_policy,
-        evaluation_nonce,
-    }));
+    let file = options.open(path).map_err(|_| "fresh_evaluation_output_required")?;
+    let output =
+        Arc::new(Mutex::new(Output { file, bytes: 0, records: 0, failed: false, execution_policy, evaluation_nonce }));
     Ok(Arc::new(move |result| {
         let mut state = output.lock().map_err(|_| ())?;
         state.record(result)
@@ -166,10 +145,7 @@ struct Output {
     failed: bool,
 }
 impl Output {
-    fn record(
-        &mut self,
-        result: Result<EvaluationMeasurement, MeasurementFailure>,
-    ) -> Result<(), ()> {
+    fn record(&mut self, result: Result<EvaluationMeasurement, MeasurementFailure>) -> Result<(), ()> {
         if self.failed || self.records >= MAX_RECORDS {
             return Err(());
         }
@@ -179,21 +155,14 @@ impl Output {
         }
         result
     }
-    fn write_record(
-        &mut self,
-        result: Result<EvaluationMeasurement, MeasurementFailure>,
-    ) -> Result<(), ()> {
+    fn write_record(&mut self, result: Result<EvaluationMeasurement, MeasurementFailure>) -> Result<(), ()> {
         let mut encoded = BoundedBuffer(Vec::new());
         match result {
             Ok(measurement) => self.encode_measurement(&measurement, &mut encoded)?,
             Err(failure) => self.encode_refusal(failure, &mut encoded)?,
         }
         encoded.write_all(b"\n").map_err(|_| ())?;
-        let next = self
-            .bytes
-            .checked_add(encoded.0.len())
-            .filter(|n| *n <= MAX_TOTAL)
-            .ok_or(())?;
+        let next = self.bytes.checked_add(encoded.0.len()).filter(|n| *n <= MAX_TOTAL).ok_or(())?;
         // A partial write is sticky and leaves an incomplete JSONL suffix for
         // the evaluator to reject. It cannot affect the already emitted terminal.
         self.file.write_all(&encoded.0).map_err(|_| ())?;
@@ -202,11 +171,7 @@ impl Output {
         self.records += 1;
         Ok(())
     }
-    fn encode_measurement(
-        &self,
-        measurement: &EvaluationMeasurement,
-        encoded: &mut BoundedBuffer,
-    ) -> Result<(), ()> {
+    fn encode_measurement(&self, measurement: &EvaluationMeasurement, encoded: &mut BoundedBuffer) -> Result<(), ()> {
         if !measurement_in_bounds(measurement) {
             return Err(());
         }
@@ -231,11 +196,7 @@ impl Output {
         };
         serde_json::to_writer(encoded, &record).map_err(|_| ())
     }
-    fn encode_refusal(
-        &self,
-        failure: MeasurementFailure,
-        encoded: &mut BoundedBuffer,
-    ) -> Result<(), ()> {
+    fn encode_refusal(&self, failure: MeasurementFailure, encoded: &mut BoundedBuffer) -> Result<(), ()> {
         let failure = match failure {
             MeasurementFailure::Bounds => "bounds",
             MeasurementFailure::Allocation => "allocation",
@@ -259,11 +220,7 @@ fn measurement_in_bounds(measurement: &EvaluationMeasurement) -> bool {
         && measurement.output_token_ids.len() <= 4096
         && measurement.windows.len() <= 4096
         && measurement.retained_prefix_tokens <= measurement.input_token_ids.len()
-        && !measurement
-            .input_token_ids
-            .iter()
-            .chain(&measurement.output_token_ids)
-            .any(|id| *id >= 248320)
+        && !measurement.input_token_ids.iter().chain(&measurement.output_token_ids).any(|id| *id >= 248320)
 }
 /// Whether one verification window is internally consistent and uses valid token ids.
 fn window_in_bounds(witness: &WindowWitness) -> bool {
@@ -271,15 +228,11 @@ fn window_in_bounds(witness: &WindowWitness) -> bool {
         && witness.draft_steps <= 4
         && witness.accepted_non_eos_drafts == witness.verified_count.saturating_sub(1)
         && witness.accepted_non_eos_drafts <= witness.draft_steps
-        && !witness.verified_ids[..witness.verified_count]
-            .iter()
-            .any(|id| *id >= 248320)
+        && !witness.verified_ids[..witness.verified_count].iter().any(|id| *id >= 248320)
 }
 fn window_views(measurement: &EvaluationMeasurement) -> Result<Vec<WindowView>, ()> {
     let mut windows = Vec::new();
-    windows
-        .try_reserve_exact(measurement.windows.len())
-        .map_err(|_| ())?;
+    windows.try_reserve_exact(measurement.windows.len()).map_err(|_| ())?;
     for witness in &measurement.windows {
         if !window_in_bounds(witness) {
             return Err(());
@@ -296,9 +249,7 @@ impl Write for BoundedBuffer {
             .checked_add(bytes.len())
             .filter(|n| *n <= MAX_LINE)
             .ok_or_else(|| io::Error::other("evaluation_record_bound"))?;
-        self.0
-            .try_reserve(bytes.len())
-            .map_err(|_| io::Error::other("evaluation_record_allocation"))?;
+        self.0.try_reserve(bytes.len()).map_err(|_| io::Error::other("evaluation_record_allocation"))?;
         self.0.extend_from_slice(bytes);
         Ok(bytes.len())
     }

@@ -29,9 +29,7 @@ impl std::fmt::Debug for ReasoningPlan {
 
 impl PartialEq for ReasoningPlan {
     fn eq(&self, other: &Self) -> bool {
-        self.budget == other.budget
-            && self.wrap_up == other.wrap_up
-            && self.stop_ids == other.stop_ids
+        self.budget == other.budget && self.wrap_up == other.wrap_up && self.stop_ids == other.stop_ids
     }
 }
 
@@ -68,18 +66,12 @@ impl Generate {
     fn engine_keys(&self) -> Result<String, &'static str> {
         let mut keys = String::new();
         if let Some(tune) = &self.tune {
-            for (name, value) in [
-                ("pcie_frac", tune.pcie_frac),
-                ("spec_min_p", tune.spec_min_p),
-            ] {
+            for (name, value) in [("pcie_frac", tune.pcie_frac), ("spec_min_p", tune.spec_min_p)] {
                 if let Some(value) = value {
                     if !value.is_finite() || !(0.0..=1.0).contains(&value) {
                         return Err("strata_tune values must be finite and between 0 and 1");
                     }
-                    keys.push_str(&format!(
-                        " {name}={}",
-                        leleka_sampler_ref::params::py_float_repr(value)
-                    ));
+                    keys.push_str(&format!(" {name}={}", leleka_sampler_ref::params::py_float_repr(value)));
                 }
             }
         }
@@ -91,10 +83,7 @@ impl Generate {
 
     pub fn line(&self) -> Result<String, &'static str> {
         self.check_inputs()?;
-        let keys = self
-            .sampling
-            .gen_keys()
-            .map_err(|_| "sampling parameters are out of range")?;
+        let keys = self.sampling.gen_keys().map_err(|_| "sampling parameters are out of range")?;
         let mut line = match &self.embeddings {
             Some(_) => format!("GENI {}", self.max_new),
             None => format!("GEN {}", self.max_new),
@@ -117,9 +106,11 @@ impl Generate {
             return Err("GEN needs prompt tokens and a positive max_new");
         }
         // The engine reads the first whitespace-delimited token without `=` as the path.
-        if self.embeddings.as_ref().is_some_and(|path| {
-            path.is_empty() || path.contains(|c: char| c.is_whitespace() || c == '=')
-        }) {
+        if self
+            .embeddings
+            .as_ref()
+            .is_some_and(|path| path.is_empty() || path.contains(|c: char| c.is_whitespace() || c == '='))
+        {
             return Err("GENI embeddings path must be nonempty, without whitespace or '='");
         }
         Ok(())
@@ -148,25 +139,11 @@ mod tests {
         let request = Generate {
             token_ids: vec![101, 42, 7],
             max_new: 256,
-            sampling: RequestSampling {
-                temperature: Some(0.7),
-                top_p: Some(0.9),
-                ..Default::default()
-            },
+            sampling: RequestSampling { temperature: Some(0.7), top_p: Some(0.9), ..Default::default() },
             ..Default::default()
         };
-        assert_eq!(
-            request.line().unwrap(),
-            "GEN 256 temperature=0.7 top_p=0.9 101,42,7\n"
-        );
-        assert!(
-            Generate {
-                token_ids: vec![],
-                ..request
-            }
-            .line()
-            .is_err()
-        );
+        assert_eq!(request.line().unwrap(), "GEN 256 temperature=0.7 top_p=0.9 101,42,7\n");
+        assert!(Generate { token_ids: vec![], ..request }.line().is_err());
     }
 
     fn sampling_of(v: &serde_json::Value) -> RequestSampling {
@@ -193,18 +170,11 @@ mod tests {
             spec_min_p: t.get("spec_min_p").and_then(serde_json::Value::as_f64),
         });
         Generate {
-            token_ids: case["token_ids"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_u64().unwrap() as u32)
-                .collect(),
+            token_ids: case["token_ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect(),
             max_new: case["max_new"].as_u64().unwrap() as u32,
             sampling: sampling_of(sampling),
             tune,
-            cvec: sampling
-                .get("experimental_speed_projection")
-                .and_then(serde_json::Value::as_bool),
+            cvec: sampling.get("experimental_speed_projection").and_then(serde_json::Value::as_bool),
             embeddings: case["embeddings"].as_str().map(str::to_owned),
             keep: Default::default(),
             reasoning: None,
@@ -223,57 +193,28 @@ mod tests {
         assert!(cases.len() >= 60);
         for case in cases {
             let request = generate_of_case(case);
-            assert_eq!(
-                request.line().unwrap(),
-                case["line"].as_str().unwrap(),
-                "case {case}"
-            );
+            assert_eq!(request.line().unwrap(), case["line"].as_str().unwrap(), "case {case}");
         }
     }
 
     fn out_of_contract_base() -> Generate {
-        Generate {
-            token_ids: vec![1],
-            max_new: 1,
-            ..Default::default()
-        }
+        Generate { token_ids: vec![1], max_new: 1, ..Default::default() }
     }
 
     fn out_of_contract_samplings() -> Vec<RequestSampling> {
         vec![
-            RequestSampling {
-                temperature: Some(2.5),
-                ..Default::default()
-            },
-            RequestSampling {
-                top_p: Some(1.5),
-                ..Default::default()
-            },
-            RequestSampling {
-                top_k: Some(-1),
-                ..Default::default()
-            },
-            RequestSampling {
-                repetition_penalty: Some(0.0),
-                ..Default::default()
-            },
-            RequestSampling {
-                presence_penalty: Some(f64::NAN),
-                ..Default::default()
-            },
+            RequestSampling { temperature: Some(2.5), ..Default::default() },
+            RequestSampling { top_p: Some(1.5), ..Default::default() },
+            RequestSampling { top_k: Some(-1), ..Default::default() },
+            RequestSampling { repetition_penalty: Some(0.0), ..Default::default() },
+            RequestSampling { presence_penalty: Some(f64::NAN), ..Default::default() },
         ]
     }
 
     fn out_of_contract_tunes() -> Vec<EngineTune> {
         vec![
-            EngineTune {
-                pcie_frac: Some(1.5),
-                spec_min_p: None,
-            },
-            EngineTune {
-                pcie_frac: None,
-                spec_min_p: Some(f64::NAN),
-            },
+            EngineTune { pcie_frac: Some(1.5), spec_min_p: None },
+            EngineTune { pcie_frac: None, spec_min_p: Some(f64::NAN) },
         ]
     }
 
@@ -281,27 +222,18 @@ mod tests {
     fn out_of_contract_generate_fields_are_refused_before_the_pipe() {
         let base = out_of_contract_base();
         for bad in out_of_contract_samplings() {
-            let request = Generate {
-                sampling: bad,
-                ..base.clone()
-            };
+            let request = Generate { sampling: bad, ..base.clone() };
             assert!(request.line().is_err(), "{request:?}");
         }
         for tune in out_of_contract_tunes() {
-            let request = Generate {
-                tune: Some(tune),
-                ..base.clone()
-            };
+            let request = Generate { tune: Some(tune), ..base.clone() };
             assert!(request.line().is_err());
         }
         for path in [
             "", "a b", "a=b", "a
 b",
         ] {
-            let request = Generate {
-                embeddings: Some(path.into()),
-                ..base.clone()
-            };
+            let request = Generate { embeddings: Some(path.into()), ..base.clone() };
             assert!(request.line().is_err(), "{path:?}");
         }
     }

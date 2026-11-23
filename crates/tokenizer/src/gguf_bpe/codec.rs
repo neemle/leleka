@@ -108,10 +108,7 @@ impl GgufBpe {
 
     /// Byte-pair merge of one pre-tokenized piece.
     pub(super) fn merge_piece(&self, piece: &str, out: &mut Vec<u32>) {
-        let mut ids: Vec<u32> = piece
-            .bytes()
-            .map(|b| self.byte_id[usize::from(b)])
-            .collect();
+        let mut ids: Vec<u32> = piece.bytes().map(|b| self.byte_id[usize::from(b)]).collect();
         let n = ids.len();
         if n <= 1 {
             out.extend(ids);
@@ -169,11 +166,7 @@ impl GgufBpe {
             if self.is_special[*id as usize] {
                 out.extend_from_slice(token.as_bytes());
             } else {
-                out.extend(
-                    token
-                        .chars()
-                        .map(|c| self.char_byte.get(&c).copied().unwrap_or(b'?')),
-                );
+                out.extend(token.chars().map(|c| self.char_byte.get(&c).copied().unwrap_or(b'?')));
             }
         }
         out

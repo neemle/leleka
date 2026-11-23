@@ -3,10 +3,8 @@ use std::{collections::BTreeMap, net::IpAddr, time::Duration};
 
 use reqwest::Url;
 
-const USAGE: &str = concat!(
-    "usage: leleka-api wait-ready --url LOOPBACK_ORIGIN --model ID ",
-    "[--key-file FILE] [--timeout-s N]"
-);
+const USAGE: &str =
+    concat!("usage: leleka-api wait-ready --url LOOPBACK_ORIGIN --model ID ", "[--key-file FILE] [--timeout-s N]");
 const NOT_LOOPBACK: &str = concat!(
     "readiness URL must be an HTTP literal loopback origin without credentials, path, query or fragment; ",
     "use an SSH tunnel for remote nodes"
@@ -38,10 +36,7 @@ fn flag_values(args: &[String]) -> Result<Flags<'_>, String> {
     let mut values = BTreeMap::new();
     let mut args = args.iter();
     while let Some(flag) = args.next() {
-        if !matches!(
-            flag.as_str(),
-            "--url" | "--model" | "--key-file" | "--timeout-s"
-        ) {
+        if !matches!(flag.as_str(), "--url" | "--model" | "--key-file" | "--timeout-s") {
             return Err(USAGE.into());
         }
         let value = args.next().ok_or(USAGE)?;
@@ -54,12 +49,7 @@ fn flag_values(args: &[String]) -> Result<Flags<'_>, String> {
 
 fn is_loopback_host(url: &Url) -> bool {
     url.host_str()
-        .and_then(|host| {
-            host.trim_start_matches('[')
-                .trim_end_matches(']')
-                .parse::<IpAddr>()
-                .ok()
-        })
+        .and_then(|host| host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok())
         .is_some_and(|ip| ip.is_loopback())
 }
 
@@ -75,8 +65,7 @@ fn is_plain_loopback_root(url: &Url) -> bool {
 }
 
 fn loopback_status_url(values: &Flags<'_>) -> Result<Url, String> {
-    let mut url =
-        Url::parse(values.get("--url").ok_or(USAGE)?).map_err(|_| "invalid readiness URL")?;
+    let mut url = Url::parse(values.get("--url").ok_or(USAGE)?).map_err(|_| "invalid readiness URL")?;
     if !is_plain_loopback_root(&url) {
         return Err(NOT_LOOPBACK.into());
     }
@@ -94,9 +83,7 @@ fn model_id(values: &Flags<'_>) -> Result<String, String> {
 
 fn timeout_seconds(values: &Flags<'_>) -> Result<u64, String> {
     let seconds = match values.get("--timeout-s") {
-        Some(value) => value
-            .parse::<u64>()
-            .map_err(|_| "timeout-s must be 1..3600")?,
+        Some(value) => value.parse::<u64>().map_err(|_| "timeout-s must be 1..3600")?,
         None => 300,
     };
     if !(1..=3600).contains(&seconds) {

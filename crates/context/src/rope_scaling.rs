@@ -10,7 +10,7 @@
 //! (`inv`, then `ang`, then cos/sin, then one cast to f32), float32 for the ramp and for the analytic path.
 //! There is deliberately no fused multiply-add: Rust never contracts, and the golden fixtures are generated
 //! with `-ffp-contract=off` (an engine host build that contracts, e.g. aarch64 GCC defaults, can differ in
-//! individual YaRN entries; see `docs/rope-and-memory-plan.md`).
+//! individual YaRN entries).
 //!
 //! The only libm-dependent operations are `pow`, `cos`, `sin`, `log` (f64) and `cosf`, `sinf`, `logf` (f32).
 //! On macOS Rust and the Original call the same system libm, so the golden comparison is bit-exact; on other

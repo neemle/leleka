@@ -20,28 +20,16 @@ pub async fn run(args: &[String]) -> Result<bool, BoxError> {
 async fn overlay_commands(action: &str, rest: &[String]) -> Outcome {
     match (action, rest) {
         ("prepare-kar-overlay", [spec, sf, dir, bf, base, cf, candidates, of, destination])
-            if flags(&[
-                (sf, "--source-dir"),
-                (bf, "--base"),
-                (cf, "--candidates"),
-                (of, "--output"),
-            ]) =>
+            if flags(&[(sf, "--source-dir"), (bf, "--base"), (cf, "--candidates"), (of, "--output")]) =>
         {
             Some(prepare(spec, dir, base, candidates, destination).await)
         }
         ("compare-kar-overlay", [spec, sf, dir, bf, base, of, overlay, outf, report_path])
-            if flags(&[
-                (sf, "--source-dir"),
-                (bf, "--base"),
-                (of, "--overlay"),
-                (outf, "--output"),
-            ]) =>
+            if flags(&[(sf, "--source-dir"), (bf, "--base"), (of, "--overlay"), (outf, "--output")]) =>
         {
             Some(compare(spec, dir, base, overlay, report_path).await)
         }
-        ("resolve-kar-overlay", [bf, base, of, overlay])
-            if flags(&[(bf, "--base"), (of, "--overlay")]) =>
-        {
+        ("resolve-kar-overlay", [bf, base, of, overlay]) if flags(&[(bf, "--base"), (of, "--overlay")]) => {
             Some(resolve(base, overlay))
         }
         _ => None,
@@ -64,15 +52,9 @@ async fn prepare(
         Path::new(destination),
     )?;
     println!("EXPERIMENTAL KAR precision overlay: {destination}");
-    println!(
-        "records: {}; bytes: {}",
-        result.record_count, result.archive_bytes
-    );
+    println!("records: {}; bytes: {}", result.record_count, result.archive_bytes);
     println!("overlay SHA-256: {}", hex::encode(result.archive_sha256));
-    println!(
-        "maximum selected-record relative L2: {:.8}",
-        result.maximum_relative_l2
-    );
+    println!("maximum selected-record relative L2: {:.8}", result.maximum_relative_l2);
     println!("provenance: {}", result.provenance_path.display());
     println!("not eligible for serving without model-quality and GPU gates");
     Ok(())
@@ -86,12 +68,8 @@ async fn compare(
     report_path: &str,
 ) -> Result<(), BoxError> {
     let manifest = model::Manifest::from_spec(manifest_spec).await?;
-    let comparison = kar_overlay::compare(
-        &manifest,
-        Path::new(source_dir),
-        Path::new(base_archive),
-        Path::new(overlay_archive),
-    )?;
+    let comparison =
+        kar_overlay::compare(&manifest, Path::new(source_dir), Path::new(base_archive), Path::new(overlay_archive))?;
     kar_overlay::write_comparison(Path::new(report_path), &comparison)?;
     println!("complete selected-tensor L2/L3 comparison: {report_path}");
     println!("records: {}", comparison.records.len());
@@ -100,8 +78,7 @@ async fn compare(
 }
 
 fn resolve(base_archive: &str, overlay_archive: &str) -> Result<(), BoxError> {
-    let resolution =
-        kar_overlay::resolve_verified(Path::new(base_archive), Path::new(overlay_archive))?;
+    let resolution = kar_overlay::resolve_verified(Path::new(base_archive), Path::new(overlay_archive))?;
     println!("{}", serde_json::to_string_pretty(&resolution)?);
     Ok(())
 }

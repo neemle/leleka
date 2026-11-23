@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use serde_json::{Value, json};
 use leleka_control_plane::{BoxError, derived_iq3, derived_mixed, gguf, model};
+use serde_json::{Value, json};
 
 use super::args::{Outcome, flags, model_action};
 
@@ -37,9 +37,7 @@ async fn identity_commands(action: &str, rest: &[String]) -> Outcome {
     match (action, rest) {
         ("derive-iq3-identity", [path]) => Some(derive_iq3_identity(path)),
         ("derive-mixed-identity", [path]) => Some(derive_mixed_identity(path)),
-        ("derive-sharded-identity", [spec, source_flag, dir])
-            if flags(&[(source_flag, "--source-dir")]) =>
-        {
+        ("derive-sharded-identity", [spec, source_flag, dir]) if flags(&[(source_flag, "--source-dir")]) => {
             Some(derive_sharded_identity(spec, dir).await)
         }
         _ => None,
@@ -57,10 +55,7 @@ fn inspect(path: &str) -> Result<(), BoxError> {
     let summary = gguf::inspect(Path::new(path))?;
     println!("GGUF v3: {path}");
     println!("size: {} bytes", summary.file_size);
-    println!(
-        "tensors: {}; metadata: {}",
-        summary.tensors, summary.metadata
-    );
+    println!("tensors: {}; metadata: {}", summary.tensors, summary.metadata);
     println!("data starts at byte {}", summary.data_start);
     if let Some(architecture) = summary.architecture {
         println!("architecture: {architecture}");

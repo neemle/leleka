@@ -21,13 +21,7 @@ fn tiny() -> GgufBpe {
     let mut types = vec![1i64; tokens.len()];
     types[261] = TYPE_CONTROL;
     types[262] = TYPE_USER_DEFINED;
-    let merges = [
-        format!("{sp} t"),
-        format!("{sp}t h"),
-        format!("{sp}th e"),
-        "h e".to_string(),
-        "t he".to_string(),
-    ];
+    let merges = [format!("{sp} t"), format!("{sp}t h"), format!("{sp}th e"), "h e".to_string(), "t he".to_string()];
     let t: Vec<&str> = tokens.iter().map(String::as_str).collect();
     let m: Vec<&str> = merges.iter().map(String::as_str).collect();
     GgufBpe::from_parts(&t, &types, &m, SpecialIds::default()).unwrap()
@@ -95,11 +89,7 @@ fn every_byte_sequence_round_trips() {
 #[test]
 fn the_pre_tokenizer_splits_like_o200k() {
     let re = Regex::new(GPT4O_PATTERN).unwrap();
-    let pieces = |s: &str| -> Vec<String> {
-        re.find_iter(s)
-            .map(|m| m.unwrap().as_str().to_owned())
-            .collect()
-    };
+    let pieces = |s: &str| -> Vec<String> { re.find_iter(s).map(|m| m.unwrap().as_str().to_owned()).collect() };
     assert_eq!(pieces("Hello world"), ["Hello", " world"]);
     assert_eq!(pieces("don't STOP"), ["don't", " STOP"]);
     assert_eq!(pieces("x=12345"), ["x", "=", "123", "45"]);

@@ -1,12 +1,10 @@
 //! Independent literal configuration cases. These prove typed-contract
 //! acceptance/refusal only, never archive integrity or actual model readiness.
 use leleka_backend_api::{
-    ContractError, InferenceMode, KarExpertLoad, KarPrefillMode, LoadedModel, ModelDescriptor,
-    RuntimeConfig,
+    ContractError, InferenceMode, KarExpertLoad, KarPrefillMode, LoadedModel, ModelDescriptor, RuntimeConfig,
 };
 
-const MODEL_DIGEST: &str =
-    "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const MODEL_DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const MODE_DIGEST: &str = "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
 
 fn config(mode: InferenceMode, consent: bool) -> RuntimeConfig {
@@ -19,9 +17,7 @@ fn config(mode: InferenceMode, consent: bool) -> RuntimeConfig {
 }
 
 fn ple() -> InferenceMode {
-    InferenceMode::ExperimentalKarPle {
-        profile_id: "qwen-iq3s-ple-l2-gpu64-v1".to_owned(),
-    }
+    InferenceMode::ExperimentalKarPle { profile_id: "qwen-iq3s-ple-l2-gpu64-v1".to_owned() }
 }
 
 fn experts() -> KarExpertLoad {
@@ -61,10 +57,7 @@ fn explicit_native_consent_never_selects_an_experimental_mode() {
         let request = config(InferenceMode::Native, consent);
         assert_eq!(request.validate(), Ok(()));
         assert_eq!(request.inference_mode, InferenceMode::Native);
-        assert_eq!(
-            loaded(InferenceMode::Native).validate_for_load(&model(), &request),
-            Ok(())
-        );
+        assert_eq!(loaded(InferenceMode::Native).validate_for_load(&model(), &request), Ok(()));
     }
 }
 
@@ -90,37 +83,23 @@ fn legacy_adapter_admits_native_only_and_refuses_ambiguous_consent() {
 #[test]
 fn explicit_ple_requires_consent_version_and_nonzero_requested_budget() {
     assert_eq!(config(ple(), true).validate(), Ok(()));
-    assert_eq!(
-        config(ple(), false).validate(),
-        Err(ContractError::InvalidField("experimental_permission"))
-    );
+    assert_eq!(config(ple(), false).validate(), Err(ContractError::InvalidField("experimental_permission")));
     for version in [0, 2, u16::MAX] {
         let mut request = config(ple(), true);
         request.load_config_version = version;
-        assert_eq!(
-            request.validate(),
-            Err(ContractError::InvalidField("load_config_version"))
-        );
+        assert_eq!(request.validate(), Err(ContractError::InvalidField("load_config_version")));
     }
     for mode in [InferenceMode::Native, ple()] {
         let mut request = config(mode, true);
         request.gpu_memory_limit_bytes = Some(0);
-        assert_eq!(
-            request.validate(),
-            Err(ContractError::InvalidField("gpu_memory_limit_bytes"))
-        );
+        assert_eq!(request.validate(), Err(ContractError::InvalidField("gpu_memory_limit_bytes")));
         request.gpu_memory_limit_bytes = None;
         assert_eq!(request.validate(), Ok(()));
     }
 }
 
 fn ple_config(profile: &str) -> RuntimeConfig {
-    config(
-        InferenceMode::ExperimentalKarPle {
-            profile_id: profile.to_owned(),
-        },
-        true,
-    )
+    config(InferenceMode::ExperimentalKarPle { profile_id: profile.to_owned() }, true)
 }
 
 #[test]
@@ -129,25 +108,9 @@ fn sec_uc170_ple_profile_id_is_bounded_syntax_not_a_path_or_qualification() {
     for profile in ["a", "qwen-ple_l2.v1", &"a".repeat(128)] {
         assert_eq!(ple_config(profile).validate(), Ok(()));
     }
-    let refused = [
-        "",
-        ".",
-        "..",
-        "../ple",
-        "/ple",
-        "a/b",
-        "a\\b",
-        "a b",
-        "a\n",
-        "a\0",
-        "пле",
-        &"a".repeat(129),
-    ];
+    let refused = ["", ".", "..", "../ple", "/ple", "a/b", "a\\b", "a b", "a\n", "a\0", "пле", &"a".repeat(129)];
     for profile in refused {
-        assert_eq!(
-            ple_config(profile).validate(),
-            Err(ContractError::InvalidField("profile_id"))
-        );
+        assert_eq!(ple_config(profile).validate(), Err(ContractError::InvalidField("profile_id")));
     }
 }
 
@@ -160,10 +123,7 @@ fn expert_mode_requires_its_own_seven_field_shape_and_consent() {
             selection.prefill_mode = prefill;
             let mode = InferenceMode::ExperimentalKarExperts(selection);
             assert_eq!(config(mode.clone(), true).validate(), Ok(()));
-            assert_eq!(
-                config(mode, false).validate(),
-                Err(ContractError::InvalidField("experimental_permission"))
-            );
+            assert_eq!(config(mode, false).validate(), Err(ContractError::InvalidField("experimental_permission")));
         }
     }
     for levels in [0, 9, u8::MAX] {
@@ -210,11 +170,7 @@ fn sec_uc170_expert_names_and_missing_fields_are_rejected() {
 }
 
 fn loaded_modes() -> [InferenceMode; 3] {
-    [
-        InferenceMode::Native,
-        ple(),
-        InferenceMode::ExperimentalKarExperts(experts()),
-    ]
+    [InferenceMode::Native, ple(), InferenceMode::ExperimentalKarExperts(experts())]
 }
 
 /// Every requested mode against every effective mode: only the same mode is accepted.
@@ -236,10 +192,7 @@ fn assert_only_the_requested_mode_is_accepted() {
 }
 
 fn assert_refused_as_mode(result: &LoadedModel, request: &RuntimeConfig) {
-    assert_eq!(
-        result.validate_for_load(&model(), request),
-        Err(ContractError::InvalidField("loaded_inference_mode"))
-    );
+    assert_eq!(result.validate_for_load(&model(), request), Err(ContractError::InvalidField("loaded_inference_mode")));
 }
 
 #[test]
@@ -248,9 +201,7 @@ fn sec_uc170_loaded_modes_cannot_silently_fall_back_or_change_profile() {
     assert_only_the_requested_mode_is_accepted();
     let request = config(ple(), true);
     let mut result = loaded(ple());
-    result.effective_mode = InferenceMode::ExperimentalKarPle {
-        profile_id: "different-profile".to_owned(),
-    };
+    result.effective_mode = InferenceMode::ExperimentalKarPle { profile_id: "different-profile".to_owned() };
     assert_refused_as_mode(&result, &request);
     result = loaded(ple());
     result.load_config_version = 2;
@@ -258,10 +209,7 @@ fn sec_uc170_loaded_modes_cannot_silently_fall_back_or_change_profile() {
 }
 
 fn assert_refused_as(result: &LoadedModel, request: &RuntimeConfig, field: &'static str) {
-    assert_eq!(
-        result.validate_for_load(&model(), request),
-        Err(ContractError::InvalidField(field))
-    );
+    assert_eq!(result.validate_for_load(&model(), request), Err(ContractError::InvalidField(field)));
 }
 
 fn loaded_with_substituted(field: &str) -> LoadedModel {
@@ -280,11 +228,7 @@ fn sec_uc170_loaded_identity_handle_and_digest_cannot_be_substituted() {
     // [SEC][UC-170] literal digests are syntax fixtures, not verified artifacts.
     let request = config(ple(), true);
     for field in ["family", "architecture", "artifact_digest", "weight_format"] {
-        assert_refused_as(
-            &loaded_with_substituted(field),
-            &request,
-            "loaded_model_identity",
-        );
+        assert_refused_as(&loaded_with_substituted(field), &request, "loaded_model_identity");
     }
     for invalid in ["", "load\0", "load\n"] {
         let mut result = loaded(ple());

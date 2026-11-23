@@ -18,13 +18,8 @@ impl Quantized {
     fn fit(weights: &[f32], levels: u8) -> Result<Self, String> {
         let normalized = kar_codec::normalize_for_calibration(weights, 32)?;
         let calibration = kar_codec::fit_topdown(&normalized.values, levels)?;
-        let encoded =
-            kar_codec::encode_with_boundaries(weights, 32, &calibration.boundaries, levels)?;
-        Ok(Self {
-            calibration,
-            encoded,
-            levels,
-        })
+        let encoded = kar_codec::encode_with_boundaries(weights, 32, &calibration.boundaries, levels)?;
+        Ok(Self { calibration, encoded, levels })
     }
 
     fn plane_refs(&self) -> Vec<&[u32]> {
@@ -82,21 +77,12 @@ pub(super) struct SourceTensorRef<'a> {
 }
 
 fn relative_l2_error(weights: &[f32], decoded: &[f32]) -> f64 {
-    let (error_sum, reference_sum) = weights.iter().zip(decoded).fold(
-        (0.0f64, 0.0f64),
-        |(error_sum, reference_sum), (original, rebuilt)| {
+    let (error_sum, reference_sum) =
+        weights.iter().zip(decoded).fold((0.0f64, 0.0f64), |(error_sum, reference_sum), (original, rebuilt)| {
             let delta = f64::from(*original) - f64::from(*rebuilt);
-            (
-                error_sum + delta * delta,
-                reference_sum + f64::from(*original).powi(2),
-            )
-        },
-    );
-    if reference_sum == 0.0 {
-        error_sum.sqrt()
-    } else {
-        (error_sum / reference_sum).sqrt()
-    }
+            (error_sum + delta * delta, reference_sum + f64::from(*original).powi(2))
+        });
+    if reference_sum == 0.0 { error_sum.sqrt() } else { (error_sum / reference_sum).sqrt() }
 }
 
 fn prepared_tensor(
@@ -139,15 +125,8 @@ pub fn verify_mixed(source_path: &Path, archive_path: &Path) -> Result<kar::Summ
     verify_derived(source_path, archive_path, PreviewKind::Mixed)
 }
 
-pub fn verify_sharded(
-    manifest: &Manifest,
-    source_dir: &Path,
-    archive_path: &Path,
-) -> Result<kar::Summary, String> {
-    let limits = PartLimits {
-        max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS,
-        ple_part_elements: None,
-    };
+pub fn verify_sharded(manifest: &Manifest, source_dir: &Path, archive_path: &Path) -> Result<kar::Summary, String> {
+    let limits = PartLimits { max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS, ple_part_elements: None };
     verify_sharded_inner(manifest, source_dir, archive_path, None, limits)
 }
 
@@ -160,10 +139,7 @@ pub fn verify_sharded_streamed(
     if !(1..=8).contains(&levels) {
         return Err("streamed sharded verification requires 1..=8 KAR levels".into());
     }
-    let limits = PartLimits {
-        max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS,
-        ple_part_elements: None,
-    };
+    let limits = PartLimits { max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS, ple_part_elements: None };
     verify_sharded_inner(manifest, source_dir, archive_path, Some(levels), limits)
 }
 
@@ -178,10 +154,8 @@ pub fn verify_sharded_streamed_ple(
     if !(1..=8).contains(&levels) {
         return Err("streamed sharded verification requires 1..=8 KAR levels".into());
     }
-    let limits = PartLimits {
-        max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS,
-        ple_part_elements: Some(ple_part_elements),
-    };
+    let limits =
+        PartLimits { max_part_elements: kar_shard_plan::MAX_PART_ELEMENTS, ple_part_elements: Some(ple_part_elements) };
     verify_sharded_inner(manifest, source_dir, archive_path, Some(levels), limits)
 }
 
@@ -193,17 +167,12 @@ pub(super) fn verify_sharded_inner(
     limits: PartLimits,
 ) -> Result<kar::Summary, String> {
     let identity = derived_mixed::fingerprint_shards(manifest, source_dir)?;
-    let archive_parts = streamed_levels
-        .map(|_| plan_verified_parts(&identity, source_dir, limits))
-        .transpose()?;
+    let archive_parts = streamed_levels.map(|_| plan_verified_parts(&identity, source_dir, limits)).transpose()?;
     let (summary, sources) = kar::verify_with_sources(archive_path)?;
     let parts = archive_parts.as_deref();
     require_sharded_header(&identity, parts, &summary, sources.len())?;
     require_sharded_sources(&identity, parts, &sources)?;
-    let policy = StreamPolicy {
-        levels: streamed_levels,
-        ple_part_elements: limits.ple_part_elements,
-    };
+    let policy = StreamPolicy { levels: streamed_levels, ple_part_elements: limits.ple_part_elements };
     require_sharded_provenance(&identity, parts, archive_path, &summary, policy)?;
     Ok(summary)
 }

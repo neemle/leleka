@@ -12,11 +12,7 @@ fn policy_request() -> CreateRequest {
 
 fn policy_calls() -> Vec<OutputItem> {
     vec![
-        OutputItem::FunctionCall {
-            name: "lookup".into(),
-            call_id: "c1".into(),
-            argument_deltas: vec!["{}".into()],
-        },
+        OutputItem::FunctionCall { name: "lookup".into(), call_id: "c1".into(), argument_deltas: vec!["{}".into()] },
         OutputItem::FunctionCall {
             name: crate::response_tools::alias("run", Some("code")).unwrap(),
             call_id: "c2".into(),
@@ -26,9 +22,7 @@ fn policy_calls() -> Vec<OutputItem> {
 }
 
 fn ok_text() -> [OutputItem; 1] {
-    [OutputItem::Text {
-        deltas: vec!["OK".into()],
-    }]
+    [OutputItem::Text { deltas: vec!["OK".into()] }]
 }
 
 /// The response trace of `items` under the policy of `request`.
@@ -37,10 +31,7 @@ fn build_policy(request: &CreateRequest, items: &[OutputItem]) -> Result<Respons
 }
 
 /// Like [`build_policy`] for an answer that ended at the output limit.
-fn build_policy_incomplete(
-    request: &CreateRequest,
-    items: &[OutputItem],
-) -> Result<ResponseTrace, String> {
+fn build_policy_incomplete(request: &CreateRequest, items: &[OutputItem]) -> Result<ResponseTrace, String> {
     ResponseTrace::build_with_terminal(request, items, usage(), test_identity("resp_policy"), true)
 }
 
@@ -60,10 +51,7 @@ fn assert_required_policy(request: &CreateRequest, calls: &[OutputItem]) {
 fn assert_forced_policy(request: &CreateRequest, calls: &[OutputItem]) {
     let mut forced = request.clone();
     forced.tool_choice = Some(json!({"type":"function", "name":"lookup"}));
-    assert_prompt_contains(
-        &forced,
-        "Call exactly one function in this response: lookup.",
-    );
+    assert_prompt_contains(&forced, "Call exactly one function in this response: lookup.");
     assert!(build_policy(&forced, &calls[..1]).is_ok());
     assert!(build_policy(&forced, &calls[1..]).is_err());
     assert!(build_policy(&forced, calls).is_err());
@@ -88,15 +76,8 @@ fn assert_disabled_policy(request: &CreateRequest, calls: &[OutputItem]) {
     validate_live_subset(&disabled).unwrap();
     let mut no_tools = disabled.clone();
     no_tools.tools.clear();
-    assert_eq!(
-        render_request_prompt(&disabled).unwrap(),
-        render_request_prompt(&no_tools).unwrap()
-    );
-    assert!(
-        !render_request_prompt(&disabled)
-            .unwrap()
-            .contains("UNIQUE_TOOL_DECLARATION")
-    );
+    assert_eq!(render_request_prompt(&disabled).unwrap(), render_request_prompt(&no_tools).unwrap());
+    assert!(!render_request_prompt(&disabled).unwrap().contains("UNIQUE_TOOL_DECLARATION"));
     assert!(build_policy(&disabled, &calls[..1]).is_err());
     disabled.input = json!([
         {"role":"user","content":"Look up a value"},
@@ -147,19 +128,13 @@ fn assert_allowed_tools_prompt(request: &CreateRequest) {
     let prompt = render_request_prompt(request).unwrap();
     assert!(prompt.contains("UNIQUE_LOOKUP_DECLARATION"));
     assert!(prompt.contains("<function=lookup>") && prompt.contains("OLD_RESULT"));
-    assert!(
-        prompt.contains("Only these tools may be called")
-            && prompt.contains("Call at least one tool")
-    );
+    assert!(prompt.contains("Only these tools may be called") && prompt.contains("Call at least one tool"));
 }
 
 fn assert_only_allowed_calls_are_accepted(request: &CreateRequest) {
     assert!(build_subset(request, &ok_text()).is_err());
-    let old_name = [OutputItem::FunctionCall {
-        name: "lookup".into(),
-        call_id: "new".into(),
-        argument_deltas: vec!["{}".into()],
-    }];
+    let old_name =
+        [OutputItem::FunctionCall { name: "lookup".into(), call_id: "new".into(), argument_deltas: vec!["{}".into()] }];
     assert!(build_subset(request, &old_name).is_err());
     let accepted = [OutputItem::FunctionCall {
         name: "patch".into(),
@@ -194,17 +169,18 @@ fn forced_custom_preserves_input_and_enforces_declared_kind() {
     }));
     request.validate().unwrap();
     validate_live_subset(&request).unwrap();
-    assert!(render_request_prompt(&request).unwrap().contains(
-        "Call exactly one custom tool in this response: patch. Do not call any other tool."
-    ));
+    assert!(
+        render_request_prompt(&request)
+            .unwrap()
+            .contains("Call exactly one custom tool in this response: patch. Do not call any other tool.")
+    );
     let input = "  Привіт 🌍\n\ttext\n ";
     let calls = [OutputItem::FunctionCall {
         name: "patch".into(),
         call_id: "custom1".into(),
         argument_deltas: vec![json!({"input":input}).to_string()],
     }];
-    let trace =
-        ResponseTrace::build(&request, &calls, usage(), test_identity("resp_custom")).unwrap();
+    let trace = ResponseTrace::build(&request, &calls, usage(), test_identity("resp_custom")).unwrap();
     assert_eq!(trace.response["output"][0]["type"], "custom_tool_call");
     assert_eq!(trace.response["output"][0]["input"], input);
     assert_eq!(trace.response["output"][0]["call_id"], "custom1");

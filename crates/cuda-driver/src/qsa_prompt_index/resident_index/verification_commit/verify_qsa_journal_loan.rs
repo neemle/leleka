@@ -1,4 +1,4 @@
-//! The owner loan of `OriginalVerifyQsaJournal` (ledger row Q7, docs/experiments/decode-graph-reuse.md).
+//! The owner loan of `OriginalVerifyQsaJournal` (ledger row Q7).
 //!
 //! The captured window graphs retain this journal and bind the addresses of the twelve index images and mapped K/V
 //! journals it owns. The prompt executor needs those owners again for the next request. `lend` hands them out without

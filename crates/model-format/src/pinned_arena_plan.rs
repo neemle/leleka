@@ -114,6 +114,7 @@ pub use fnv1a64::plan_shared_file;
 pub use fnv1a64::shared_mapping_note;
 pub use fnv1a64::sliced_note;
 pub use fnv1a64::uniform_bounds;
+#[cfg(unix)]
 mod expert_parallel_load;
 #[cfg(unix)]
 pub use expert_parallel_load::load_experts;

@@ -69,11 +69,7 @@ fn assert_q6_q2_c_bits(kind: u32, source: &[u8], finite: bool) {
         if expected.is_nan() {
             assert!(actual.is_nan(), "kind {kind} position {position}");
         } else {
-            assert_eq!(
-                actual.to_bits(),
-                expected.to_bits(),
-                "kind {kind} position {position}"
-            );
+            assert_eq!(actual.to_bits(), expected.to_bits(), "kind {kind} position {position}");
         }
     }
 }
@@ -113,10 +109,7 @@ fn pinned_ggml_q6_signed_subscale_quant_pairs_cover_every_output_position() {
         }
     }
     for (position, seen) in pairs.iter().enumerate() {
-        assert!(
-            seen.iter().all(|value| *value),
-            "half/quadrant/lane position {position}"
-        );
+        assert!(seen.iter().all(|value| *value), "half/quadrant/lane position {position}");
     }
 }
 
@@ -165,11 +158,7 @@ fn pinned_ggml_q6_q2_raw_fields_cover_all_bytes_and_q2_consecutive_codes() {
         assert!(raw_seen.iter().all(|seen| seen.iter().all(|value| *value)));
         if kind == 42 {
             assert_eq!(elements, 64);
-            assert!(
-                codes_seen
-                    .iter()
-                    .all(|seen| seen.iter().all(|value| *value))
-            );
+            assert!(codes_seen.iter().all(|seen| seen.iter().all(|value| *value)));
         }
     }
 }
@@ -208,29 +197,20 @@ fn check_q6_q2_bulk(kind: u32, edges: &[u16], source: &mut [u8]) {
     }
     assert_q6_q2_c_bits(kind, source, true);
     let outputs = edges.len() * elements as usize;
-    let cases = [
-        (0, outputs),
-        (source.len() - 1, outputs),
-        (source.len(), outputs - 1),
-        (source.len(), outputs + 1),
-    ];
-    assert_shape_refusals(kind, source, &cases, |input, output| {
-        rust_q6_q2_into(kind, input, output)
-    });
+    let cases = [(0, outputs), (source.len() - 1, outputs), (source.len(), outputs - 1), (source.len(), outputs + 1)];
+    assert_shape_refusals(kind, source, &cases, |input, output| rust_q6_q2_into(kind, input, output));
 }
 
 #[test]
 fn pinned_ggml_q6_q2_aligned_unaligned_bulk_and_shape_sentinels_match() {
     let edges = [
-        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800,
-        0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
+        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800, 0xb800, 0x3c00,
+        0xbc00, 0x7bff, 0xfbff,
     ];
     for kind in [14, 42] {
         let bytes = gguf::block_geometry(kind).unwrap().1 as usize;
         for unaligned in [false, true] {
-            with_source(edges.len() * bytes, unaligned, |source| {
-                check_q6_q2_bulk(kind, &edges, source)
-            });
+            with_source(edges.len() * bytes, unaligned, |source| check_q6_q2_bulk(kind, &edges, source));
         }
     }
 }

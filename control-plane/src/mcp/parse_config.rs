@@ -4,11 +4,7 @@
 
 use super::{BTreeMap, Map, Settings, Value, falsy, json};
 
-pub(super) fn parse_config(
-    name: &str,
-    config: &Value,
-    location: &str,
-) -> Result<Map<String, Value>, String> {
+pub(super) fn parse_config(name: &str, config: &Value, location: &str) -> Result<Map<String, Value>, String> {
     let Some(object) = config.as_object() else {
         return Err(format!(
             "[strata] {location}: MCP server {} must be an object with \"command\" or \"url\"",
@@ -44,33 +40,22 @@ fn url_problem(object: &Map<String, Value>, prefix: &str) -> Option<String> {
             prefix
         ));
     }
-    misshapen(object, "headers", Value::is_object)
-        .then(|| format!("{prefix}: \"headers\" must be an object"))
+    misshapen(object, "headers", Value::is_object).then(|| format!("{prefix}: \"headers\" must be an object"))
 }
 
 /// What is wrong with the entry of a server started by `command`, if anything.
 fn command_problem(object: &Map<String, Value>, prefix: &str) -> Option<String> {
-    if object
-        .get("command")
-        .and_then(Value::as_str)
-        .is_none_or(|c| c.trim().is_empty())
-    {
-        return Some(format!(
-            "{prefix} needs \"command\" (a program to start) or \"url\""
-        ));
+    if object.get("command").and_then(Value::as_str).is_none_or(|c| c.trim().is_empty()) {
+        return Some(format!("{prefix} needs \"command\" (a program to start) or \"url\""));
     }
     if misshapen(object, "args", Value::is_array) {
         return Some(format!("{prefix}: \"args\" must be a list"));
     }
-    misshapen(object, "env", Value::is_object)
-        .then(|| format!("{prefix}: \"env\" must be an object"))
+    misshapen(object, "env", Value::is_object).then(|| format!("{prefix}: \"env\" must be an object"))
 }
 
 /// `{"name": {...}}` with the entries checked; `"disabled": true` leaves one out.
-pub fn servers_from(
-    block: &Value,
-    location: &str,
-) -> Result<BTreeMap<String, Map<String, Value>>, String> {
+pub fn servers_from(block: &Value, location: &str) -> Result<BTreeMap<String, Map<String, Value>>, String> {
     let mut out = BTreeMap::new();
     match block {
         Value::Null => {}
@@ -83,9 +68,7 @@ pub fn servers_from(
             }
         }
         _ => {
-            return Err(format!(
-                "[strata] {location}: the MCP servers must be an object {{\"name\": {{...}}}}"
-            ));
+            return Err(format!("[strata] {location}: the MCP servers must be an object {{\"name\": {{...}}}}"));
         }
     }
     Ok(out)
@@ -93,10 +76,7 @@ pub fn servers_from(
 
 /// The message for a bad `mcp.<key>` setting.
 fn bad_setting(key: &str, value: &Value, expected: &str) -> String {
-    format!(
-        "[strata] config mcp.{key}={}: {expected}",
-        leleka_serving_policy::shared::py_repr(value)
-    )
+    format!("[strata] config mcp.{key}={}: {expected}", leleka_serving_policy::shared::py_repr(value))
 }
 
 /// A number of seconds above zero (finite, and a JSON number rather than a string).
@@ -113,12 +93,7 @@ fn read_count(key: &str, value: &Value) -> Result<u64, String> {
     value
         .as_u64()
         .filter(|v| *v >= 1)
-        .or_else(|| {
-            value
-                .as_f64()
-                .filter(|f| f.fract() == 0.0 && *f >= 1.0)
-                .map(|f| f as u64)
-        })
+        .or_else(|| value.as_f64().filter(|f| f.fract() == 0.0 && *f >= 1.0).map(|f| f as u64))
         .ok_or_else(|| bad_setting(key, value, "expected a positive integer"))
 }
 

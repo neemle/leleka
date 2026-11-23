@@ -9,12 +9,9 @@ fn owned(items: &[&str]) -> Vec<String> {
 
 /// Arguments that stay refused for a `--start-ready` install: another start mode, a zero timeout, a repeated model.
 fn assert_ready_install_suffixes_refused(args: &[String]) {
-    for suffix in [
-        vec!["--start"],
-        vec!["--start-ready"],
-        vec!["--ready-timeout-s", "0"],
-        vec!["--ready-model", "duplicate"],
-    ] {
+    for suffix in
+        [vec!["--start"], vec!["--start-ready"], vec!["--ready-timeout-s", "0"], vec!["--ready-model", "duplicate"]]
+    {
         let mut bad = args.to_vec();
         bad.extend(suffix.into_iter().map(str::to_owned));
         assert!(install_options(&bad).is_err());
@@ -38,13 +35,7 @@ fn assert_ready_install_is_all_or_nothing(base: &[String], ready: &[String]) {
 #[test]
 fn ready_install_is_explicit_and_control_compatible() {
     let base = owned(&["--config", "/config", "--working-dir", "/work"]);
-    let ready = owned(&[
-        "--start-ready",
-        "--ready-url",
-        "http://127.0.0.1:8080",
-        "--ready-model",
-        "test",
-    ]);
+    let ready = owned(&["--start-ready", "--ready-url", "http://127.0.0.1:8080", "--ready-model", "test"]);
     let mut args = base.clone();
     args.extend(ready.clone());
     let (options, readiness) = install_options(&args).unwrap();
@@ -58,20 +49,14 @@ fn ready_install_is_explicit_and_control_compatible() {
 fn control_only_explicit_scoped_actions() {
     let args = ["--config", "/a", "--working-dir", "/b"];
     for action in ["status", "start", "stop", "restart", "enable", "disable"] {
-        let values = std::iter::once(action)
-            .chain(args)
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        let values = std::iter::once(action).chain(args).map(str::to_owned).collect::<Vec<_>>();
         assert_eq!(control_options(&values).unwrap().0, action);
         let mut values = values;
         values.push("--start".into());
         assert!(control_options(&values).is_err());
     }
     for action in ["kill", "daemon-reload", "--all", ""] {
-        let values = std::iter::once(action)
-            .chain(args)
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        let values = std::iter::once(action).chain(args).map(str::to_owned).collect::<Vec<_>>();
         assert!(control_options(&values).is_err());
     }
 }
@@ -108,15 +93,12 @@ fn assert_install_arguments_refused() {
 fn arguments_and_scoped_names() {
     assert_names_are_scoped();
     assert_install_arguments_refused();
-    let options =
-        parse(&["--config", "/a", "--working-dir", "/b", "--start"].map(str::to_owned)).unwrap();
+    let options = parse(&["--config", "/a", "--working-dir", "/b", "--start"].map(str::to_owned)).unwrap();
     assert!(options.start);
     assert!(!options.enable);
-    let enabled =
-        parse(&["--config", "/a", "--working-dir", "/b", "--enable"].map(str::to_owned)).unwrap();
+    let enabled = parse(&["--config", "/a", "--working-dir", "/b", "--enable"].map(str::to_owned)).unwrap();
     assert!(enabled.enable && !enabled.start);
-    let invalid_control =
-        ["start", "--config", "/a", "--working-dir", "/b", "--enable"].map(str::to_owned);
+    let invalid_control = ["start", "--config", "/a", "--working-dir", "/b", "--enable"].map(str::to_owned);
     assert!(control_options(&invalid_control).is_err());
     assert_eq!(options.unit, "leleka-api.service");
 }
@@ -125,12 +107,7 @@ fn arguments_and_scoped_names() {
 fn managed_args() -> Vec<String> {
     let mut args = owned(&["start-ready", "--config", "/a", "--working-dir", "/b"]);
     assert!(control_options(&args).is_err());
-    args.extend(owned(&[
-        "--ready-url",
-        "http://127.0.0.1:8080",
-        "--ready-model",
-        "fixture",
-    ]));
+    args.extend(owned(&["--ready-url", "http://127.0.0.1:8080", "--ready-model", "fixture"]));
     args
 }
 

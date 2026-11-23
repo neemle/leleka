@@ -123,7 +123,7 @@ pub(crate) struct StackConfig {
     /// a consumer that reuses the session; the default reset-per-request flow skips the 110 MB transfer).
     pub(crate) settle_state: bool,
     /// `--kv`: QSA K/V storage. Only `int8` (the production `--kv int8`) has sealed owners; fp16, q4_0 and
-    /// k8v4 are refused (docs/kv-streaming.md).
+    /// k8v4 are refused.
     pub(crate) kv_format: KvFormat,
     /// `--kv-resident N`: cells of each QSA layer kept in VRAM, the rest streamed from pinned host memory
     /// (raised to 20480; 0 = the whole context). Default 32768, the window every earlier build used.
@@ -131,7 +131,7 @@ pub(crate) struct StackConfig {
     /// generate.cpp's conversation cache (`--prompt-cache` and friends); on by default with the Original's
     /// settings (`--prompt-cache 6`). `None` reads every request from the empty prompt.
     pub(crate) conversation: Option<ConversationConfig>,
-    /// The cross-session prefix cache (`--prefix-cache-mib`, `docs/prefix-cache.md`). When it is on it REPLACES the
+    /// The cross-session prefix cache (`--prefix-cache-mib`). When it is on it REPLACES the
     /// conversation cache: the prompt is read on a token grid and any request resumes from the deepest checkpoint
     /// that is a prefix of its prompt, whichever session built it. `None` (the default) leaves the conversation
     /// cache in charge.

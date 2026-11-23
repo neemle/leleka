@@ -22,12 +22,8 @@ pub async fn run(args: &[String]) -> Result<bool, BoxError> {
 
 fn kar_commands(action: &str, rest: &[String]) -> Outcome {
     match (action, rest) {
-        ("checksum-kar-preview", [path, tensor, level]) => {
-            Some(checksum_preview(path, tensor, level))
-        }
-        ("checksum-kar-row", [path, tensor, level, row_flag, row_id])
-            if flags(&[(row_flag, "--row")]) =>
-        {
+        ("checksum-kar-preview", [path, tensor, level]) => Some(checksum_preview(path, tensor, level)),
+        ("checksum-kar-row", [path, tensor, level, row_flag, row_id]) if flags(&[(row_flag, "--row")]) => {
             Some(checksum_row(path, tensor, level, row_id))
         }
         ("inspect-kar", [path]) => Some(inspect(path)),
@@ -48,19 +44,7 @@ fn plan_commands(action: &str, rest: &[String]) -> Outcome {
 }
 
 fn overlay_memory_command(rest: &[String]) -> Outcome {
-    let [
-        bf,
-        base,
-        of,
-        overlay,
-        blf,
-        base_level,
-        olf,
-        overlay_level,
-        budget_flag,
-        budget,
-    ] = rest
-    else {
+    let [bf, base, of, overlay, blf, base_level, olf, overlay_level, budget_flag, budget] = rest else {
         return None;
     };
     let named = [
@@ -88,10 +72,7 @@ fn checksum_preview(path: &str, tensor: &str, level: &str) -> Result<(), BoxErro
 fn checksum_row(path: &str, tensor: &str, level: &str, row_id: &str) -> Result<(), BoxError> {
     let row_id: u32 = row_id.parse()?;
     let values = kar::decode_tensor_row(Path::new(path), tensor, level.parse()?, row_id)?;
-    println!(
-        "tensor={tensor} row_id={row_id} elements={} level={level}",
-        values.len()
-    );
+    println!("tensor={tensor} row_id={row_id} elements={} level={level}", values.len());
     print_checksum(&values);
     Ok(())
 }
@@ -100,10 +81,7 @@ fn inspect(path: &str) -> Result<(), BoxError> {
     let summary = kar::inspect(Path::new(path))?;
     println!("KAR-2: {path}");
     println!("size: {} bytes", summary.archive_bytes);
-    println!(
-        "tensors: {}; elements: {}",
-        summary.tensor_count, summary.total_elements
-    );
+    println!("tensors: {}; elements: {}", summary.tensor_count, summary.total_elements);
     println!("source elements: {}", summary.source_total_elements);
     println!("accounted bpw: {}", summary.accounted_bpw);
     println!("source SHA-256: {}", hex::encode(summary.source_digest));
@@ -115,9 +93,7 @@ fn inspect(path: &str) -> Result<(), BoxError> {
 /// The GPU budget in bytes from its `--budget-mib` text.
 fn budget_bytes(budget: &str) -> Result<u64, BoxError> {
     let budget_mib: u64 = budget.parse()?;
-    Ok(budget_mib
-        .checked_mul(1 << 20)
-        .ok_or("GPU budget overflow")?)
+    Ok(budget_mib.checked_mul(1 << 20).ok_or("GPU budget overflow")?)
 }
 
 fn plan_memory(path: &str, level: &str, budget: &str) -> Result<(), BoxError> {

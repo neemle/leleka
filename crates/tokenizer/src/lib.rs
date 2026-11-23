@@ -16,8 +16,8 @@ use serde::Deserialize;
 
 mod cache;
 mod fast;
-mod settings;
 mod marks;
+mod settings;
 
 pub use cache::{DEFAULT_BUDGET as DEFAULT_SEGMENT_CACHE_BYTES, MIN_SEGMENT_BYTES};
 pub use marks::LiteralMarks;
@@ -71,11 +71,11 @@ mod tests;
 
 mod construction;
 pub use construction::Tokenizer;
-mod encoding;
 mod decoding;
+mod encoding;
 use decoding::DecodeTable;
 mod bpe_merge;
 use bpe_merge::pair_key;
 mod vocabulary;
-use vocabulary::{Config, LiteralMatcher, literal_matcher};
 pub use vocabulary::byte_alphabet;
+use vocabulary::{Config, LiteralMatcher, literal_matcher};

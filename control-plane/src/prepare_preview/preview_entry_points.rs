@@ -77,26 +77,14 @@ impl Drop for StagingDir {
     }
 }
 
-pub fn prepare_f32(
-    source_path: &Path,
-    destination: &Path,
-    levels: u8,
-) -> Result<PreviewSummary, String> {
+pub fn prepare_f32(source_path: &Path, destination: &Path, levels: u8) -> Result<PreviewSummary, String> {
     prepare(source_path, destination, levels, PreviewKind::F32)
 }
 
-pub fn prepare_iq3(
-    source_path: &Path,
-    destination: &Path,
-    levels: u8,
-) -> Result<PreviewSummary, String> {
+pub fn prepare_iq3(source_path: &Path, destination: &Path, levels: u8) -> Result<PreviewSummary, String> {
     prepare(source_path, destination, levels, PreviewKind::Iq3)
 }
 
-pub fn prepare_mixed(
-    source_path: &Path,
-    destination: &Path,
-    levels: u8,
-) -> Result<PreviewSummary, String> {
+pub fn prepare_mixed(source_path: &Path, destination: &Path, levels: u8) -> Result<PreviewSummary, String> {
     prepare(source_path, destination, levels, PreviewKind::Mixed)
 }

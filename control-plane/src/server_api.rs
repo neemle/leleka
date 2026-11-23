@@ -32,8 +32,7 @@ use crate::{
 };
 
 /// The chat template the Original serves in `/props` when the model ships none.
-pub const DEFAULT_CHAT_TEMPLATE: &str =
-    include_str!("../../engine/strata/serve/chat_template.jinja");
+pub const DEFAULT_CHAT_TEMPLATE: &str = include_str!("../../engine/strata/serve/chat_template.jinja");
 
 mod engine_lifecycle;
 pub use engine_lifecycle::*;

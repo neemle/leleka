@@ -16,9 +16,7 @@ mod state;
 
 use engine::start_engine;
 use http::{run_http, stop_services};
-use state::{
-    apply_prompt_settings, attach_codec, build_state, start_mcp, start_vision, warn_open_cors,
-};
+use state::{apply_prompt_settings, attach_codec, build_state, start_mcp, start_vision, warn_open_cors};
 
 type Vision = leleka_control_plane::vision::Vision;
 type GrpcBackend = leleka_runtime_client::backend::GrpcBackend;
@@ -75,9 +73,7 @@ async fn boot(
 async fn load_config(config_path: Option<&Path>) -> Result<(Config, ResponseHistory), BoxError> {
     let config = Config::load_with_path(config_path)?;
     let history_dir = config.response_history_dir.clone();
-    let history =
-        tokio::task::spawn_blocking(move || ResponseHistory::open(history_dir.as_deref()))
-            .await??;
+    let history = tokio::task::spawn_blocking(move || ResponseHistory::open(history_dir.as_deref())).await??;
     Ok((config, history))
 }
 

@@ -8,10 +8,7 @@ use crate::{
 };
 
 impl VisionEncoder for Vision {
-    fn encode_all<'a>(
-        &'a self,
-        sources: &'a [String],
-    ) -> BoxFuture<'a, Result<Vec<Encoded>, VisionError>> {
+    fn encode_all<'a>(&'a self, sources: &'a [String]) -> BoxFuture<'a, Result<Vec<Encoded>, VisionError>> {
         Box::pin(async move {
             // Encode only while the engine is idle: the gate is also taken for every engine generation.
             let _turn = self.gate.lock().await;
@@ -23,10 +20,7 @@ impl VisionEncoder for Vision {
         })
     }
 
-    fn combine<'a>(
-        &'a self,
-        images: &'a [Encoded],
-    ) -> BoxFuture<'a, Result<(PathBuf, Keep), VisionError>> {
+    fn combine<'a>(&'a self, images: &'a [Encoded]) -> BoxFuture<'a, Result<(PathBuf, Keep), VisionError>> {
         Box::pin(Vision::combine(self, images))
     }
 }

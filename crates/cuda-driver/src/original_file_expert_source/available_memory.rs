@@ -1,6 +1,7 @@
 //! Host memory available to the file expert source on Unix: MemAvailable from /proc/meminfo, lowered by the cgroup
 //! memory limits of the process and its ancestors, so budget checks respect containers; any parse failure is an error.
 
+#[cfg(unix)]
 use super::{Error, Result};
 
 #[cfg(unix)]

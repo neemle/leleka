@@ -7,8 +7,6 @@ use super::{
     SOURCE_CAP, TensorRole, admit, checked_descriptor, expert_roles, gguf, memory_available, retention_metadata_bytes,
     size_of, slot,
 };
-#[cfg(any(target_os="linux", windows, not(any(target_os="linux",windows))))]
-#[cfg(target_os="linux")]
 
 /// The memory the admission saw: `MemAvailable` bytes observed and the headroom kept for the future.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

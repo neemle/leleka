@@ -60,15 +60,8 @@ pub fn fingerprint(path: &Path) -> Result<Identity, String> {
     })
 }
 
-fn ensure_unchanged(
-    source: &File,
-    path: &Path,
-    file_size: u64,
-    gguf_sha256: &[u8; 32],
-) -> Result<(), String> {
-    if source.metadata().map_err(|error| error.to_string())?.len() != file_size
-        || hash_file(path)? != *gguf_sha256
-    {
+fn ensure_unchanged(source: &File, path: &Path, file_size: u64, gguf_sha256: &[u8; 32]) -> Result<(), String> {
+    if source.metadata().map_err(|error| error.to_string())?.len() != file_size || hash_file(path)? != *gguf_sha256 {
         return Err("GGUF source changed during IQ3 derivation".into());
     }
     Ok(())
@@ -83,33 +76,17 @@ struct Run {
 }
 
 /// Checks the tensor is whole IQ3_S blocks and positions `source` at its first byte.
-fn seek_to_tensor(
-    source: &mut File,
-    data_start: u64,
-    tensor: &gguf::TensorInfo,
-) -> Result<(), String> {
+fn seek_to_tensor(source: &mut File, data_start: u64, tensor: &gguf::TensorInfo) -> Result<(), String> {
     if !tensor.bytes.is_multiple_of(iq3_s::BLOCK_BYTES as u64) {
-        return Err(format!(
-            "{}: IQ3_S tensor is not block-aligned",
-            tensor.name
-        ));
+        return Err(format!("{}: IQ3_S tensor is not block-aligned", tensor.name));
     }
-    let absolute = data_start
-        .checked_add(tensor.offset)
-        .ok_or("GGUF tensor offset overflow")?;
-    source
-        .seek(SeekFrom::Start(absolute))
-        .map_err(|error| error.to_string())?;
+    let absolute = data_start.checked_add(tensor.offset).ok_or("GGUF tensor offset overflow")?;
+    source.seek(SeekFrom::Start(absolute)).map_err(|error| error.to_string())?;
     Ok(())
 }
 
 impl Run {
-    fn add_tensor(
-        &mut self,
-        source: &mut File,
-        data_start: u64,
-        tensor: &gguf::TensorInfo,
-    ) -> Result<(), String> {
+    fn add_tensor(&mut self, source: &mut File, data_start: u64, tensor: &gguf::TensorInfo) -> Result<(), String> {
         seek_to_tensor(source, data_start, tensor)?;
         let offset = self.derived_bytes;
         let mut iq3_hash = Sha256::new();
@@ -138,27 +115,20 @@ impl Run {
         iq3_hash: &mut Sha256,
         f32_hash: &mut Sha256,
     ) -> Result<(), String> {
-        source
-            .read_exact(&mut self.block_buffer[..count])
-            .map_err(|error| error.to_string())?;
+        source.read_exact(&mut self.block_buffer[..count]).map_err(|error| error.to_string())?;
         iq3_hash.update(&self.block_buffer[..count]);
         self.hash_blocks(count, f32_hash)?;
         let expanded = (count / iq3_s::BLOCK_BYTES)
             .checked_mul(iq3_s::BLOCK_ELEMENTS * 4)
             .ok_or("derived IQ3 byte count overflow")?;
-        self.derived_bytes = self
-            .derived_bytes
-            .checked_add(expanded as u64)
-            .ok_or("derived IQ3 byte count overflow")?;
+        self.derived_bytes =
+            self.derived_bytes.checked_add(expanded as u64).ok_or("derived IQ3 byte count overflow")?;
         Ok(())
     }
 
     /// Decode the first `count` buffered bytes and feed the F32 values to the tensor and derived digests.
     fn hash_blocks(&mut self, count: usize, f32_hash: &mut Sha256) -> Result<(), String> {
-        for block in self.block_buffer[..count]
-            .as_chunks::<{ iq3_s::BLOCK_BYTES }>()
-            .0
-        {
+        for block in self.block_buffer[..count].as_chunks::<{ iq3_s::BLOCK_BYTES }>().0 {
             let values = iq3_s::decode_block(block)?;
             for value in values {
                 let bytes = value.to_le_bytes();
@@ -175,9 +145,7 @@ fn hash_file(path: &Path) -> Result<[u8; 32], String> {
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 1024 * 1024];
     loop {
-        let count = source
-            .read(&mut buffer)
-            .map_err(|error| error.to_string())?;
+        let count = source.read(&mut buffer).map_err(|error| error.to_string())?;
         if count == 0 {
             break;
         }
@@ -224,14 +192,10 @@ mod tests {
     #[test]
     fn virtual_f32_identity_uses_tensor_directory_order_and_rejects_bad_source() {
         let mut gguf = two_tensor_iq3_gguf();
-        let path =
-            std::env::temp_dir().join(format!("strata-iq3-identity-{}.gguf", std::process::id()));
+        let path = std::env::temp_dir().join(format!("strata-iq3-identity-{}.gguf", std::process::id()));
         fs::write(&path, &gguf).unwrap();
         let identity = fingerprint(&path).unwrap();
-        assert_eq!(
-            identity.gguf_sha256.as_slice(),
-            Sha256::digest(&gguf).as_slice()
-        );
+        assert_eq!(identity.gguf_sha256.as_slice(), Sha256::digest(&gguf).as_slice());
         assert_eq!(identity.derived_bytes, 2048);
         assert_eq!(identity.tensors[0].name, "second");
         assert_eq!(identity.tensors[1].name, "first");
@@ -239,10 +203,7 @@ mod tests {
         let mut expected = Sha256::new();
         expected.update([2.0f32.to_le_bytes(); 256].concat());
         expected.update([1.0f32.to_le_bytes(); 256].concat());
-        assert_eq!(
-            identity.derived_sha256.as_slice(),
-            expected.finalize().as_slice()
-        );
+        assert_eq!(identity.derived_sha256.as_slice(), expected.finalize().as_slice());
         gguf[0] = b'X';
         fs::write(&path, gguf).unwrap();
         assert!(fingerprint(&path).is_err());

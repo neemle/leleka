@@ -14,8 +14,7 @@ use serde_json::Value;
 use crate::shared::py_str_repr;
 
 /// The allow-headers answer when the preflight asks for nothing specific.
-pub const DEFAULT_ALLOW_HEADERS: &str =
-    "Authorization, Content-Type, x-api-key, anthropic-version, anthropic-beta";
+pub const DEFAULT_ALLOW_HEADERS: &str = "Authorization, Content-Type, x-api-key, anthropic-version, anthropic-beta";
 
 fn not_an_origin_list(key: &str) -> String {
     format!("[strata] {key}: expected an origin or a list of origins")
@@ -152,9 +151,9 @@ impl OwnPageError {
     pub fn message(&self) -> String {
         match self {
             Self::NotJson => "send application/json".to_owned(),
-            Self::ForeignOrigin(what) => format!(
-                "{what} only from Strata's own page (or an origin in the config's trusted_origins)"
-            ),
+            Self::ForeignOrigin(what) => {
+                format!("{what} only from Strata's own page (or an origin in the config's trusted_origins)")
+            }
         }
     }
 }
@@ -193,10 +192,7 @@ mod tests {
         assert_eq!(origins_of(&json!(null), "k", true), Ok(vec![]));
         assert_eq!(origins_of(&json!(""), "k", true), Ok(vec![]));
         assert_eq!(origins_of(&json!([]), "k", true), Ok(vec![]));
-        assert_eq!(
-            origins_of(&json!("https://a.example/"), "k", false),
-            Ok(vec!["https://a.example".into()])
-        );
+        assert_eq!(origins_of(&json!("https://a.example/"), "k", false), Ok(vec!["https://a.example".into()]));
         assert_eq!(
             origins_of(&json!([" http://localhost:3000 ", "*"]), "k", true),
             Ok(vec!["http://localhost:3000".into(), "*".into()])
@@ -213,28 +209,15 @@ mod tests {
         ] {
             assert!(origins_of(&bad, "k", true).is_err(), "{bad}");
         }
-        assert!(
-            origins_of(&json!("*"), "trusted_origins", false)
-                .unwrap_err()
-                .ends_with("(no wildcards here)")
-        );
+        assert!(origins_of(&json!("*"), "trusted_origins", false).unwrap_err().ends_with("(no wildcards here)"));
     }
 
     #[test]
     fn cors_headers_only_for_listed_origins_on_v1_paths() {
         let cors = Cors::new(vec!["https://a.example".into()]);
-        assert!(
-            cors.headers("/health", Some("https://a.example"), None)
-                .is_empty()
-        );
-        assert!(
-            cors.headers("/v1", Some("https://a.example"), None)
-                .is_empty()
-        );
-        assert!(
-            cors.headers("/v1/models", Some("https://b.example"), None)
-                .is_empty()
-        );
+        assert!(cors.headers("/health", Some("https://a.example"), None).is_empty());
+        assert!(cors.headers("/v1", Some("https://a.example"), None).is_empty());
+        assert!(cors.headers("/v1/models", Some("https://b.example"), None).is_empty());
         assert!(cors.headers("/v1/models", None, None).is_empty());
         let headers = cors.headers("/v1/models?x=1", Some("https://a.example/"), Some("x-foo"));
         assert_eq!(headers[0], ("Vary", "Origin".into()));
@@ -245,11 +228,7 @@ mod tests {
         assert!(headers.contains(&("Access-Control-Allow-Origin", "*".into())));
         assert!(headers.contains(&("Access-Control-Allow-Headers", DEFAULT_ALLOW_HEADERS.into())));
         assert!(!headers.iter().any(|(name, _)| *name == "Vary"));
-        assert!(
-            Cors::default()
-                .headers("/v1/models", Some("https://a.example"), None)
-                .is_empty()
-        );
+        assert!(Cors::default().headers("/v1/models", Some("https://a.example"), None).is_empty());
     }
 
     fn own_page_ok(content_type: Option<&str>, origin: Option<&str>, host: Option<&str>) -> Result<(), OwnPageError> {
@@ -262,32 +241,17 @@ mod tests {
         let ok = own_page_ok;
         assert_eq!(ok(Some("application/json"), None, Some("localhost:8080")), Ok(()));
         assert_eq!(
-            ok(
-                Some("application/json; charset=utf-8"),
-                Some("http://localhost:8080"),
-                Some("localhost:8080")
-            ),
+            ok(Some("application/json; charset=utf-8"), Some("http://localhost:8080"), Some("localhost:8080")),
             Ok(())
         );
-        assert_eq!(
-            ok(
-                Some("application/json"),
-                Some("https://strata.example.com/"),
-                Some("localhost:8080")
-            ),
-            Ok(())
-        );
+        assert_eq!(ok(Some("application/json"), Some("https://strata.example.com/"), Some("localhost:8080")), Ok(()));
         assert_eq!(ok(Some("text/plain"), None, None), Err(OwnPageError::NotJson));
         assert_eq!(ok(None, None, None), Err(OwnPageError::NotJson));
         assert_foreign_origin_is_refused();
     }
 
     fn assert_foreign_origin_is_refused() {
-        let foreign = own_page_ok(
-            Some("application/json"),
-            Some("https://evil.example"),
-            Some("localhost:8080"),
-        );
+        let foreign = own_page_ok(Some("application/json"), Some("https://evil.example"), Some("localhost:8080"));
         assert_eq!(foreign.as_ref().unwrap_err().status(), 403);
         assert_eq!(
             foreign.unwrap_err().message(),

@@ -32,15 +32,8 @@ fn stride_selection_and_row_counts_equal_the_header() {
         let total = case["total"].as_i64().unwrap();
         let stride = case["stride"].as_i64().unwrap();
         assert_eq!(row_count(total, stride), case["rows"].as_i64().unwrap());
-        let want: Vec<i64> = case["kept"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_i64().unwrap())
-            .collect();
-        let got: Vec<i64> = (-2..total + 2)
-            .filter(|p| selected(*p, total, stride))
-            .collect();
+        let want: Vec<i64> = case["kept"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
+        let got: Vec<i64> = (-2..total + 2).filter(|p| selected(*p, total, stride)).collect();
         assert_eq!(got, want, "total {total} stride {stride}");
     }
 }

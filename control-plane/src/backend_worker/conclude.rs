@@ -118,26 +118,15 @@ impl Ending<'_> {
     }
 
     async fn failed(&mut self, message: String, code: api::ErrorCode) {
-        let message = if message.is_empty() {
-            format!("engine generation failed ({code:?})")
-        } else {
-            message
-        };
+        let message = if message.is_empty() { format!("engine generation failed ({code:?})") } else { message };
         self.fail(message).await;
     }
 }
 
 /// How long the generation waited for its first text and how long it then decoded, in milliseconds.
 fn timings(state: &Conclusion<'_>, ended: Instant) -> (f64, f64) {
-    let prompt_ms = state
-        .first_delta
-        .unwrap_or(ended)
-        .duration_since(state.started)
-        .as_secs_f64()
-        * 1000.0;
-    let decode_ms = state
-        .first_delta
-        .map_or(0.0, |at| ended.duration_since(at).as_secs_f64() * 1000.0);
+    let prompt_ms = state.first_delta.unwrap_or(ended).duration_since(state.started).as_secs_f64() * 1000.0;
+    let decode_ms = state.first_delta.map_or(0.0, |at| ended.duration_since(at).as_secs_f64() * 1000.0);
     (prompt_ms, decode_ms)
 }
 
@@ -151,19 +140,9 @@ pub(super) async fn conclude(
 ) -> Served {
     let (prompt_ms, decode_ms) = timings(&state, command.request.obs.now());
     let disconnected = matches!(state.cancel, Some(Cancel::Client)) || command.result.is_closed();
-    let mut ending = Ending {
-        command,
-        status,
-        buffered,
-        state,
-        prompt_ms,
-        decode_ms,
-        disconnected,
-    };
+    let mut ending = Ending { command, status, buffered, state, prompt_ms, decode_ms, disconnected };
     match terminal {
-        api::GenerationTerminal::Completed { reason, usage } => {
-            ending.completed(reason, usage).await
-        }
+        api::GenerationTerminal::Completed { reason, usage } => ending.completed(reason, usage).await,
         api::GenerationTerminal::Cancelled => ending.cancelled().await,
         api::GenerationTerminal::Failed { message, code, .. } => ending.failed(message, code).await,
     }

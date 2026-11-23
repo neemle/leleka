@@ -3,21 +3,17 @@
 //! the code as it was before it moved from this crate to `leleka-gateway-domain` (STRA-338 S21), and are compared
 //! as text, so the JSON key order and the SSE framing are part of what is checked.
 
-use super::{CreateRequest, Finish, OutputItem, ResponseIdentity, ResponseTrace, Usage, Value, json, render_request};
 #[cfg(test)]
 use super::tests;
+use super::{CreateRequest, Finish, OutputItem, ResponseIdentity, ResponseTrace, Usage, Value, json, render_request};
 use std::{fs, path::PathBuf};
 
 fn fixture_path() -> PathBuf {
-    PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/golden/responses_pure.json"
-    ))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden/responses_pure.json"))
 }
 
 fn decode(case: &Value) -> Result<CreateRequest, Value> {
-    serde_json::from_value(case["request"].clone())
-        .map_err(|error| json!({"decode_error": error.to_string()}))
+    serde_json::from_value(case["request"].clone()).map_err(|error| json!({"decode_error": error.to_string()}))
 }
 
 fn item_json(item: &OutputItem) -> Value {
@@ -26,11 +22,7 @@ fn item_json(item: &OutputItem) -> Value {
             json!({"type": "reasoning", "deltas": deltas, "complete": complete})
         }
         OutputItem::Text { deltas } => json!({"type": "text", "deltas": deltas}),
-        OutputItem::FunctionCall {
-            name,
-            call_id,
-            argument_deltas,
-        } => {
+        OutputItem::FunctionCall { name, call_id, argument_deltas } => {
             json!({"type": "function_call", "name": name, "call_id": call_id, "argument_deltas": argument_deltas})
         }
     }
@@ -86,11 +78,7 @@ fn parse_case(case: &Value) -> Value {
     };
     let output = case["output"].as_str().unwrap();
     let natural_stop = case["natural_stop"].as_bool().unwrap();
-    let finish = if natural_stop {
-        Finish::Stop
-    } else {
-        Finish::Length
-    };
+    let finish = if natural_stop { Finish::Stop } else { Finish::Length };
     match tests::answer_items(&request, output, "resp_golden_1", finish) {
         Ok(items) => json!({"items": items.iter().map(item_json).collect::<Vec<_>>()}),
         Err(error) => json!({"error": error}),
@@ -99,12 +87,8 @@ fn parse_case(case: &Value) -> Value {
 
 type Section = fn(&Value) -> Value;
 
-const SECTIONS: [(&str, Section); 4] = [
-    ("render", render_case),
-    ("validate", validate_case),
-    ("trace", trace_case),
-    ("parse", parse_case),
-];
+const SECTIONS: [(&str, Section); 4] =
+    [("render", render_case), ("validate", validate_case), ("trace", trace_case), ("parse", parse_case)];
 
 fn load() -> Value {
     serde_json::from_str(&fs::read_to_string(fixture_path()).unwrap()).unwrap()
@@ -136,9 +120,5 @@ fn regenerate() {
             case["expected"] = expected;
         }
     }
-    fs::write(
-        fixture_path(),
-        serde_json::to_string_pretty(&golden).unwrap() + "\n",
-    )
-    .unwrap();
+    fs::write(fixture_path(), serde_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();
 }

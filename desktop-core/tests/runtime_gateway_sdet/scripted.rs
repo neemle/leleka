@@ -11,9 +11,7 @@ pub(super) fn script_generation(sink: api::GenerationSink, facts: Arc<Facts>, be
     if matches!(behavior, Behavior::MissingTerminal) {
         return;
     }
-    let _ = sink.emit(api::GenerationEvent::TextDelta {
-        text: "Літерал".into(),
-    });
+    let _ = sink.emit(api::GenerationEvent::TextDelta { text: "Літерал".into() });
     if matches!(behavior, Behavior::WaitForCancel) {
         let end = Instant::now() + Duration::from_secs(5);
         while !facts.cancelled.load(Ordering::SeqCst) && Instant::now() < end {
@@ -28,16 +26,9 @@ pub(super) fn script_generation(sink: api::GenerationSink, facts: Arc<Facts>, be
 }
 
 fn complete_with_usage(sink: &api::GenerationSink, behavior: Behavior) {
-    let usage = api::Usage {
-        input_tokens: 7,
-        output_tokens: 1,
-        reused_input_tokens: 0,
-    };
+    let usage = api::Usage { input_tokens: 7, output_tokens: 1, reused_input_tokens: 0 };
     let _ = sink.emit(api::GenerationEvent::Usage(usage.clone()));
-    let reason = if matches!(behavior, Behavior::ToolReason) {
-        api::FinishReason::ToolCalls
-    } else {
-        api::FinishReason::Stop
-    };
+    let reason =
+        if matches!(behavior, Behavior::ToolReason) { api::FinishReason::ToolCalls } else { api::FinishReason::Stop };
     let _ = sink.complete(reason, usage);
 }

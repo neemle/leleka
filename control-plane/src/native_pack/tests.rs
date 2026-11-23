@@ -45,9 +45,7 @@ fn one_layer(kind: u32) -> Vec<Shard> {
 /// whose experts the engine would read without their scales.
 #[test]
 fn nvfp4_experts_are_refused_and_other_experts_are_laid_out() {
-    let error = expert_layout(&one_layer(40))
-        .err()
-        .expect("NVFP4 is refused");
+    let error = expert_layout(&one_layer(40)).err().expect("NVFP4 is refused");
     assert!(error.to_string().contains("NVFP4 experts"), "{error}");
     let shards = one_layer(21);
     let layout = expert_layout(&shards).expect("IQ3_S experts");
@@ -59,16 +57,9 @@ fn nvfp4_experts_are_refused_and_other_experts_are_laid_out() {
 /// converted.
 #[test]
 fn the_native_ple_key_encodings_are_the_originals() {
-    for (kind, native) in [
-        (42, true),
-        (8, true),
-        (18, true),
-        (23, true),
-        (21, false),
-        (14, false),
-        (12, false),
-        (16, false),
-    ] {
+    for (kind, native) in
+        [(42, true), (8, true), (18, true), (23, true), (21, false), (14, false), (12, false), (16, false)]
+    {
         assert_eq!(native_ple_key(kind), native, "kind {kind}");
     }
 }
@@ -87,11 +78,7 @@ fn f16_and_bf16_rounding_match_numpy_and_gguf_py() {
         let value = f32::from_bits(bits);
         if value.is_finite() {
             // the packer refuses non-finite inputs before rounding; NaN payloads are not compared
-            assert_eq!(
-                kar_codec::f32_to_f16_bits(value),
-                f16,
-                "f16 of {bits:#010x}"
-            );
+            assert_eq!(kar_codec::f32_to_f16_bits(value), f16, "f16 of {bits:#010x}");
         }
         assert_eq!(bf16_round_nearest_even(value), bf16, "bf16 of {bits:#010x}");
         checked += 1;
@@ -123,11 +110,7 @@ fn parse_golden(text: &str) -> Golden {
         name: after("offsets in "),
         experts: after("n_expert ").parse().unwrap(),
         total: after("total ").parse().unwrap(),
-        rows: text
-            .lines()
-            .skip(1)
-            .map(|l| l.split(' ').map(str::to_owned).collect())
-            .collect(),
+        rows: text.lines().skip(1).map(|l| l.split(' ').map(str::to_owned).collect()).collect(),
         header,
     }
 }
@@ -206,11 +189,7 @@ fn elements_per_expert(row: &[String], layer: u64, blob: u64) -> u64 {
 /// The shard files of the three roles of a row: its shard column, one name for all or `gate,up,down`.
 fn role_files(row: &[String]) -> Vec<String> {
     let column = row.get(8).cloned().unwrap_or_default();
-    if column.contains(',') {
-        column.split(',').map(str::to_owned).collect()
-    } else {
-        vec![column; 3]
-    }
+    if column.contains(',') { column.split(',').map(str::to_owned).collect() } else { vec![column; 3] }
 }
 
 /// Add the router and the three expert tensors of one golden row to the shard files.
@@ -227,13 +206,8 @@ fn add_golden_layer(files: &mut Files, experts: u64, row: &[String]) {
         offset: 0,
         bytes: HIDDEN * experts * 4,
     });
-    for (i, (role, kind, dimensions, bytes)) in role_shapes(row, x, experts).into_iter().enumerate()
-    {
-        let s = if names[i].is_empty() {
-            0
-        } else {
-            files.at(&names[i])
-        };
+    for (i, (role, kind, dimensions, bytes)) in role_shapes(row, x, experts).into_iter().enumerate() {
+        let s = if names[i].is_empty() { 0 } else { files.at(&names[i]) };
         files.tensors[s].push(gguf::TensorInfo {
             name: format!("blk.{layer}.ffn_{role}_exps.weight"),
             dimensions,
@@ -248,10 +222,7 @@ fn add_golden_layer(files: &mut Files, experts: u64, row: &[String]) {
 /// Gate/up/down element counts follow from the blob size and the two quantization geometries; the hidden size
 /// is the model's 2560.
 fn shards_for(golden: &Golden) -> Vec<Shard> {
-    let mut files = Files {
-        names: vec![golden.name.clone()],
-        tensors: vec![Vec::new()],
-    };
+    let mut files = Files { names: vec![golden.name.clone()], tensors: vec![Vec::new()] };
     for row in &golden.rows {
         add_golden_layer(&mut files, golden.experts, row);
     }
@@ -281,9 +252,7 @@ fn real_golden_expert_tables_are_reproduced() {
         let produced = layout.text.lines().skip(1).collect::<Vec<_>>();
         let wanted = text.lines().skip(1).collect::<Vec<_>>();
         assert_eq!(produced, wanted, "{}", golden.name);
-        if golden.header.contains("native experts v3")
-            || golden.header.contains("native experts v4")
-        {
+        if golden.header.contains("native experts v3") || golden.header.contains("native experts v4") {
             assert_eq!(layout.text, text, "{}", golden.name);
         }
     }

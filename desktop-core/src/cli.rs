@@ -29,13 +29,9 @@ pub(crate) fn node_credential(name: &str) -> Result<String, Box<dyn std::error::
     Ok(leleka_engine_host::env_settings::credential(name).ok_or("missing node credential")?)
 }
 
-pub(crate) fn read_json<T: serde::de::DeserializeOwned>(
-    path: &str,
-) -> Result<T, Box<dyn std::error::Error>> {
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &str) -> Result<T, Box<dyn std::error::Error>> {
     let mut data = Vec::new();
-    File::open(path)?
-        .take(1024 * 1024 + 1)
-        .read_to_end(&mut data)?;
+    File::open(path)?.take(1024 * 1024 + 1).read_to_end(&mut data)?;
     if data.len() > 1024 * 1024 {
         return Err("input JSON exceeds 1 MiB".into());
     }

@@ -9,8 +9,8 @@ use super::{
 
 mod intake_stages;
 use intake_stages::{
-    check_model, decode_request, image_marks, invalid_prompt, no_encoder, refuse, render_prompt,
-    resolve_previous, tokenize_prompt,
+    check_model, decode_request, image_marks, invalid_prompt, no_encoder, refuse, render_prompt, resolve_previous,
+    tokenize_prompt,
 };
 
 /// `Json<Value>` with the body read and parse timed as the stage `http_body_json`; same rejections.
@@ -37,10 +37,7 @@ pub(super) const CONTEXT_MARGIN_TOKENS: usize = 8;
 impl<S: Send + Sync> axum::extract::FromRequest<S> for TracedJson {
     type Rejection = JsonRejection;
 
-    async fn from_request(
-        request: axum::extract::Request,
-        state: &S,
-    ) -> Result<Self, Self::Rejection> {
+    async fn from_request(request: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
         let _span = crate::stage_trace::span("http_body_json");
         Json::<Value>::from_request(request, state).await.map(Self)
     }
@@ -50,25 +47,12 @@ pub(super) fn parse_request(
     state: &AppState,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<CreateRequest, Box<Response>> {
-    let Json(body) = body.map_err(|error| {
-        refuse(
-            error.status(),
-            "invalid_request_error",
-            "invalid_json",
-            None,
-            &error.to_string(),
-        )
-    })?;
+    let Json(body) = body
+        .map_err(|error| refuse(error.status(), "invalid_request_error", "invalid_json", None, &error.to_string()))?;
     let request = decode_request(body)?;
     let validated = crate::stage_trace::time("request_validate", || request.validate());
     if let Err((param, message)) = validated {
-        return Err(refuse(
-            StatusCode::BAD_REQUEST,
-            "invalid_request_error",
-            "invalid_request",
-            Some(param),
-            message,
-        ));
+        return Err(refuse(StatusCode::BAD_REQUEST, "invalid_request_error", "invalid_request", Some(param), message));
     }
     check_model(state, &request)?;
     Ok(request)
@@ -90,21 +74,11 @@ pub(super) async fn expand_images(
     // not run on the GPU at the same time.
     let encoded = vision.encode_all(images).await.map_err(vision_error)?;
     let counts: Vec<usize> = encoded.iter().map(|image| image.tokens).collect();
-    let expanded = leleka_serving_policy::vision::expand_image_pads(
-        &ids,
-        marks.pad,
-        marks.start,
-        &marks.literal,
-        &counts,
-    );
+    let expanded =
+        leleka_serving_policy::vision::expand_image_pads(&ids, marks.pad, marks.start, &marks.literal, &counts);
     let token_ids = expanded.map_err(|message| invalid_prompt(&message))?;
     let (path, keep) = vision.combine(&encoded).await.map_err(vision_error)?;
-    Ok(Prepared {
-        token_ids,
-        prompt_text: None,
-        embeddings: Some(path.to_string_lossy().into_owned()),
-        keep,
-    })
+    Ok(Prepared { token_ids, prompt_text: None, embeddings: Some(path.to_string_lossy().into_owned()), keep })
 }
 
 // Both endpoints must encode the same expanded transcript and chat template. `encode_images: false` (the token
@@ -149,10 +123,7 @@ fn counting_unavailable() -> Response {
     )
 }
 
-pub async fn count_input_tokens(
-    State(state): State<AppState>,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Response {
+pub async fn count_input_tokens(State(state): State<AppState>, body: Result<Json<Value>, JsonRejection>) -> Response {
     let mut request = match parse_request(&state, body) {
         Ok(request) => request,
         Err(error) => return *error,
@@ -170,10 +141,9 @@ pub async fn count_input_tokens(
         return counting_unavailable();
     };
     match prepare_input_tokens(&state, &mut request, tokenizer.clone(), false).await {
-        Ok(prepared) => Json(
-            json!({"object": "response.input_tokens", "input_tokens": prepared.token_ids.len()}),
-        )
-        .into_response(),
+        Ok(prepared) => {
+            Json(json!({"object": "response.input_tokens", "input_tokens": prepared.token_ids.len()})).into_response()
+        }
         Err(error) => *error,
     }
 }

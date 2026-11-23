@@ -3,8 +3,8 @@
 //! A script is a list of parts: `@name` is the special token `name`, `%N` the token with id `N`, `~name` an extra
 //! token of the vocabulary (see `vocab::EXTRA`), anything else is text as byte-level tokens.
 
-use serde_json::Value;
 use leleka_control_plane::wire::{Done, Event, Finish};
+use serde_json::Value;
 
 use crate::vocab::Codecs;
 
@@ -49,12 +49,7 @@ fn end_of(word: &str) -> End {
 
 fn case_of(value: &Value) -> Case {
     let strings = |key: &str| -> Vec<String> {
-        value[key]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|part| part.as_str().unwrap().to_owned())
-            .collect()
+        value[key].as_array().unwrap().iter().map(|part| part.as_str().unwrap().to_owned()).collect()
     };
     Case {
         name: value["name"].as_str().unwrap().to_owned(),
@@ -75,19 +70,11 @@ pub fn load_cases(text: &str) -> Vec<Case> {
 }
 
 fn text_ids(codecs: &Codecs, gptoss: bool, text: &str) -> Vec<u32> {
-    if gptoss {
-        codecs.gptoss_vocabulary.encode(text, false)
-    } else {
-        codecs.qwen.encode(text, false).unwrap()
-    }
+    if gptoss { codecs.gptoss_vocabulary.encode(text, false) } else { codecs.qwen.encode(text, false).unwrap() }
 }
 
 fn special_id(codecs: &Codecs, gptoss: bool, name: &str) -> u32 {
-    if gptoss {
-        codecs.gptoss_vocabulary.token_id(name).unwrap()
-    } else {
-        codecs.qwen.special_id(name).unwrap()
-    }
+    if gptoss { codecs.gptoss_vocabulary.token_id(name).unwrap() } else { codecs.qwen.special_id(name).unwrap() }
 }
 
 /// The token ids of a case's script under its family.

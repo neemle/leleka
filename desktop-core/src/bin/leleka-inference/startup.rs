@@ -27,15 +27,8 @@ struct BaseArguments<'a> {
     context: &'a str,
 }
 
-const BASE_FLAGS: [&str; 7] = [
-    "--listen",
-    "--token-env",
-    "--shard0",
-    "--shard1",
-    "--gpu",
-    "--gpu-budget",
-    "--context-tokens",
-];
+const BASE_FLAGS: [&str; 7] =
+    ["--listen", "--token-env", "--shard0", "--shard1", "--gpu", "--gpu-budget", "--context-tokens"];
 
 /// Remove `name` from `args` and say whether it was there.
 fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
@@ -48,9 +41,7 @@ fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
 ///
 /// Also applies the verification flags of the process (`--kar-attested-by-stamp`, `--verify-stamps`) and returns
 /// `--verify-only` and the digest of `--kar-sparse-extents-sha256`.
-pub(super) fn take_verification_flags(
-    args: &mut Vec<String>,
-) -> Result<(bool, Option<[u8; 32]>), Failure> {
+pub(super) fn take_verification_flags(args: &mut Vec<String>) -> Result<(bool, Option<[u8; 32]>), Failure> {
     let verify_only = take_flag(args, "--verify-only");
     // `--verify-stamps DIR [--verify-rehash]`: a file that already matched its pinned digest and is unchanged
     // (device, inode, size, mtime, ctime) is not hashed again; `--verify-rehash` hashes everything and renews
@@ -63,9 +54,8 @@ pub(super) fn take_verification_flags(
     // `--kar-sparse-extents-sha256 HEX` (only `leleka run` passes it, `memfd_extents: ple_only`, the form of
     // rtx5090-32g): the sealed memfd holds only the byte ranges the serve path reads, and is verified against
     // the pinned digest of those ranges.
-    let sparse_extents = take_option(args, "--kar-sparse-extents-sha256")?
-        .map(|text| parse_sha256(&text))
-        .transpose()?;
+    let sparse_extents =
+        take_option(args, "--kar-sparse-extents-sha256")?.map(|text| parse_sha256(&text)).transpose()?;
     configure_verify_stamps(args, verify_rehash)?;
     Ok((verify_only, sparse_extents))
 }
@@ -84,18 +74,11 @@ fn configure_verify_stamps(args: &mut Vec<String>, rehash: bool) -> Result<(), F
 
 /// Split the 14 base items from the optional rest.
 pub(super) fn split_arguments(args: &[String]) -> Result<(&[String], &[String]), Failure> {
-    if args.len() >= 14 {
-        Ok(args.split_at(14))
-    } else {
-        Err("invalid_inference_arguments".into())
-    }
+    if args.len() >= 14 { Ok(args.split_at(14)) } else { Err("invalid_inference_arguments".into()) }
 }
 
 /// Parse and check the whole command line (the part after the process flags).
-pub(super) fn parse_operator(
-    args: &[String],
-    sparse_extents: Option<[u8; 32]>,
-) -> Result<Operator, Failure> {
+pub(super) fn parse_operator(args: &[String], sparse_extents: Option<[u8; 32]>) -> Result<Operator, Failure> {
     let (base, extra) = split_arguments(args)?;
     let (requested_mode, original_options, extra) = operator_original_serve(extra)?;
     let (selection, source_args) = select_execution(&extra)?;
@@ -104,22 +87,12 @@ pub(super) fn parse_operator(
     let address = listen_address(base.address)?;
     let token = runtime_credential(base.token_env)?;
     let config = native_config(&base, sources, sparse_extents)?;
-    Ok(Operator {
-        address,
-        token,
-        config,
-        requested_mode,
-        original_options,
-        selection,
-    })
+    Ok(Operator { address, token, config, requested_mode, original_options, selection })
 }
 
 fn flags_in_order(base: &[String]) -> bool {
     let flags = BASE_FLAGS.iter().enumerate();
-    base.len() == 14
-        && flags
-            .into_iter()
-            .all(|(index, flag)| base[2 * index] == *flag)
+    base.len() == 14 && flags.into_iter().all(|(index, flag)| base[2 * index] == *flag)
 }
 
 fn base_arguments(base: &[String]) -> Result<BaseArguments<'_>, Failure> {
@@ -188,7 +161,7 @@ fn inherited_archive(
             Some(digest) => InheritedKarArchive::open_sparse(fd, provenance, digest)?,
             None => InheritedKarArchive::open(fd, provenance)?,
         }),
-        // Low-RAM form (docs/laptop-profile.md): an ordinary read-only file instead of a 55 GB sealed memfd.
+        // Low-RAM form: an ordinary read-only file instead of a 55 GB sealed memfd.
         (None, Some((file, provenance))) if sparse_extents.is_none() => {
             Some(InheritedKarArchive::open_read_only_file(&file, provenance)?)
         }

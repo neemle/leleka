@@ -29,11 +29,7 @@ impl Sums {
     }
 
     fn relative_l2(&self) -> f64 {
-        if self.reference == 0.0 {
-            self.error.sqrt()
-        } else {
-            (self.error / self.reference).sqrt()
-        }
+        if self.reference == 0.0 { self.error.sqrt() } else { (self.error / self.reference).sqrt() }
     }
 }
 
@@ -58,22 +54,11 @@ impl Sampler<'_> {
         source_bytes: u64,
     ) -> Result<Vec<f32>, String> {
         let mut original = Vec::with_capacity(window.elements as usize);
-        let decoded_bytes = gguf_f32_stream::visit(
-            self.source,
-            absolute,
-            part.source_kind,
-            source_bytes,
-            |_, f32_bytes| {
-                original.extend(
-                    f32_bytes
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|word| f32::from_le_bytes(*word)),
-                );
+        let decoded_bytes =
+            gguf_f32_stream::visit(self.source, absolute, part.source_kind, source_bytes, |_, f32_bytes| {
+                original.extend(f32_bytes.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
                 Ok(())
-            },
-        )?;
+            })?;
         if decoded_bytes != window.elements * 4 || original.len() != window.elements as usize {
             return Err(format!("{}: GGUF sample shape changed", part.name));
         }
@@ -86,12 +71,8 @@ impl Sampler<'_> {
         window: &SampleWindow,
         expected_len: usize,
     ) -> Result<Vec<f32>, String> {
-        let reconstructed = self.decoder.decode_range(
-            &part.name,
-            self.levels,
-            window.start as usize,
-            window.elements as usize,
-        )?;
+        let reconstructed =
+            self.decoder.decode_range(&part.name, self.levels, window.start as usize, window.elements as usize)?;
         if reconstructed.len() != expected_len {
             return Err(format!("{}: KAR sample shape changed", part.name));
         }

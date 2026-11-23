@@ -17,15 +17,8 @@ use leleka_sampler_ref::params::py_float_repr;
 use serde_json::{Map, Number, Value};
 
 /// The keys `POST /settings` accepts (`SHARED_KEYS`).
-pub const SHARED_KEYS: [&str; 7] = [
-    "reasoning_effort",
-    "temperature",
-    "top_p",
-    "top_k",
-    "seed",
-    "max_tokens",
-    "experimental_speed_projection",
-];
+pub const SHARED_KEYS: [&str; 7] =
+    ["reasoning_effort", "temperature", "top_p", "top_k", "seed", "max_tokens", "experimental_speed_projection"];
 
 /// `clean_shared_defaults` output: only the keys a client set.
 #[derive(Clone, Debug, Default, PartialEq)]

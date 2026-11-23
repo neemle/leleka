@@ -5,41 +5,23 @@ use super::*;
 
 #[tonic::async_trait]
 impl proto::runtime_server::Runtime for Fake {
-    async fn handshake(
-        &self,
-        _: Request<proto::Hello>,
-    ) -> Result<Response<proto::Snapshot>, Status> {
+    async fn handshake(&self, _: Request<proto::Hello>) -> Result<Response<proto::Snapshot>, Status> {
         Ok(Response::new(self.snapshot()))
     }
-    async fn snapshot(
-        &self,
-        _: Request<proto::Empty>,
-    ) -> Result<Response<proto::Snapshot>, Status> {
+    async fn snapshot(&self, _: Request<proto::Empty>) -> Result<Response<proto::Snapshot>, Status> {
         Ok(Response::new(self.snapshot()))
     }
     type WatchStream = Pin<Box<dyn Stream<Item = Result<proto::Snapshot, Status>> + Send>>;
-    async fn watch(
-        &self,
-        _: Request<proto::Cursor>,
-    ) -> Result<Response<Self::WatchStream>, Status> {
+    async fn watch(&self, _: Request<proto::Cursor>) -> Result<Response<Self::WatchStream>, Status> {
         Err(Status::unimplemented("fixture"))
     }
-    async fn load(
-        &self,
-        _: Request<proto::LoadRequest>,
-    ) -> Result<Response<proto::OperationResult>, Status> {
+    async fn load(&self, _: Request<proto::LoadRequest>) -> Result<Response<proto::OperationResult>, Status> {
         panic!("an attach-only backend must never send Load");
     }
-    async fn unload(
-        &self,
-        _: Request<proto::UnloadRequest>,
-    ) -> Result<Response<proto::OperationResult>, Status> {
+    async fn unload(&self, _: Request<proto::UnloadRequest>) -> Result<Response<proto::OperationResult>, Status> {
         panic!("an attach-only backend must never send Unload");
     }
-    async fn operation(
-        &self,
-        _: Request<proto::OperationQuery>,
-    ) -> Result<Response<proto::OperationResult>, Status> {
+    async fn operation(&self, _: Request<proto::OperationQuery>) -> Result<Response<proto::OperationResult>, Status> {
         Err(Status::unimplemented("fixture"))
     }
     async fn reconfigure(
@@ -53,23 +35,12 @@ impl proto::runtime_server::Runtime for Fake {
             epoch: request.expected_epoch,
             ok: !refuse,
             effective_json: request.settings_json,
-            error_code: if refuse {
-                "invalid".into()
-            } else {
-                String::new()
-            },
-            error: if refuse {
-                "context_tokens must be 1..=262144".into()
-            } else {
-                String::new()
-            },
+            error_code: if refuse { "invalid".into() } else { String::new() },
+            error: if refuse { "context_tokens must be 1..=262144".into() } else { String::new() },
             retryable: false,
         }))
     }
-    async fn cancel(
-        &self,
-        request: Request<proto::CancelRequest>,
-    ) -> Result<Response<proto::CancelAck>, Status> {
+    async fn cancel(&self, request: Request<proto::CancelRequest>) -> Result<Response<proto::CancelAck>, Status> {
         self.cancels.fetch_add(1, Ordering::SeqCst);
         let request = request.into_inner();
         let ack = proto::CancelAck {
@@ -80,8 +51,7 @@ impl proto::runtime_server::Runtime for Fake {
         self.state.lock().unwrap().cancel_requests.push(request);
         Ok(Response::new(ack))
     }
-    type GenerateStream =
-        Pin<Box<dyn Stream<Item = Result<proto::GenerationFrame, Status>> + Send>>;
+    type GenerateStream = Pin<Box<dyn Stream<Item = Result<proto::GenerationFrame, Status>> + Send>>;
     async fn generate(
         &self,
         request: Request<proto::GenerateRequest>,
@@ -90,11 +60,7 @@ impl proto::runtime_server::Runtime for Fake {
         let (epoch, frames) = {
             let mut state = self.state.lock().unwrap();
             state.requests.push(request.clone());
-            let frames = if state.scripts.is_empty() {
-                Vec::new()
-            } else {
-                state.scripts.remove(0)
-            };
+            let frames = if state.scripts.is_empty() { Vec::new() } else { state.scripts.remove(0) };
             (state.epoch.clone(), frames)
         };
         let out = scripted_frames(request.request_id, epoch, frames);
@@ -102,19 +68,13 @@ impl proto::runtime_server::Runtime for Fake {
         let hang = matches!(out.last(), Some(Err(s)) if s.code() == tonic::Code::Aborted && s.message() == "hang");
         let stream = scripted_stream(out, hang);
         let mut response = Response::new(stream);
-        response
-            .metadata_mut()
-            .insert("x-leleka-accepted", "true".parse().unwrap());
+        response.metadata_mut().insert("x-leleka-accepted", "true".parse().unwrap());
         Ok(response)
     }
 }
 
 /// The accepted frame, then the scripted payloads in sequence; an error item stays an error.
-fn scripted_frames(
-    id: String,
-    epoch: String,
-    frames: Frames,
-) -> Vec<Result<proto::GenerationFrame, Status>> {
+fn scripted_frames(id: String, epoch: String, frames: Frames) -> Vec<Result<proto::GenerationFrame, Status>> {
     let frame = |sequence, payload| proto::GenerationFrame {
         request_id: id.clone(),
         epoch: epoch.clone(),
@@ -136,10 +96,7 @@ fn scripted_stream(
 ) -> Pin<Box<dyn Stream<Item = Result<proto::GenerationFrame, Status>> + Send>> {
     if hang {
         out.pop();
-        Box::pin(tokio_stream::StreamExt::chain(
-            tokio_stream::iter(out),
-            futures_util::stream::pending(),
-        ))
+        Box::pin(tokio_stream::StreamExt::chain(tokio_stream::iter(out), futures_util::stream::pending()))
     } else {
         Box::pin(tokio_stream::iter(out))
     }

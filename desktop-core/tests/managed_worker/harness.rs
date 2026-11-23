@@ -1,16 +1,15 @@
 //! The fixture child process, profile builders and the fake server of the managed worker tests.
 
-use std::net::SocketAddr;
-use std::time::Duration;
 use leleka_engine_host::managed_worker::Profile;
 use leleka_engine_host::node::proto::*;
 use leleka_engine_host::node::{self};
+use std::net::SocketAddr;
+use std::time::Duration;
 use tokio::net::TcpListener;
 
 pub(super) const TOKEN: &str = "synthetic-lifecycle-test-token-32bytes";
 
-pub(super) const OUTPUT: &str =
-    r#"{"id":"resp_fixture","object":"response","status":"completed","output":[]}"#;
+pub(super) const OUTPUT: &str = r#"{"id":"resp_fixture","object":"response","status":"completed","output":[]}"#;
 
 pub(super) async fn profile(model: &str) -> Profile {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -21,12 +20,7 @@ pub(super) async fn profile(model: &str) -> Profile {
         id: "fixture".into(),
         model: model.into(),
         executable: std::env::current_exe().unwrap(),
-        args: vec![
-            "--exact".into(),
-            "fixture".into(),
-            "--ignored".into(),
-            "--nocapture".into(),
-        ],
+        args: vec!["--exact".into(), "fixture".into(), "--ignored".into(), "--nocapture".into()],
         endpoint,
         startup_timeout_ms: 1500,
         capabilities: vec!["responses".into()],
@@ -77,13 +71,7 @@ pub(super) async fn remote_finish(
     c.control_worker(req(op)).await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let op = c
-                .operation_status(req(OperationQuery {
-                    operation_id: id.clone(),
-                }))
-                .await
-                .unwrap()
-                .into_inner();
+            let op = c.operation_status(req(OperationQuery { operation_id: id.clone() })).await.unwrap().into_inner();
             if op.status == "succeeded" || op.status == "failed" {
                 break op;
             }

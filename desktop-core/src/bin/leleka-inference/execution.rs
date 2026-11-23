@@ -10,9 +10,7 @@ use super::{PathBuf, operator_sources_with_inherited};
 /// Closed adapter reuses the existing optimized profile parser. Only an actual
 /// standalone new flag selects it; tuple operands remain opaque. The legacy
 /// parser marker is internal and never changes the process's observed argv.
-pub(super) fn operator_queued_owners_execution(
-    args: &[String],
-) -> Result<(bool, Vec<String>), &'static str> {
+pub(super) fn operator_queued_owners_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
     select_execution_flag(
         args,
         QUEUED_OWNERS_FLAG,
@@ -67,24 +65,16 @@ fn take_profile_tuple(
 }
 
 /// `--ranked-expert-profile PATH --expert-profile-sha256 HEX64`, given once.
-fn ranked_profile(
-    tuple: &[String],
-    taken: bool,
-) -> Result<RankedExpertProfileSource, &'static str> {
+fn ranked_profile(tuple: &[String], taken: bool) -> Result<RankedExpertProfileSource, &'static str> {
     if taken
         || tuple[1].is_empty()
         || tuple[2] != "--expert-profile-sha256"
         || tuple[3].len() != 64
-        || !tuple[3]
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || !tuple[3].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     {
         return Err("invalid_ranked_expert_profile_arguments");
     }
-    Ok(RankedExpertProfileSource {
-        path: tuple[1].clone().into(),
-        sha256: tuple[3].clone(),
-    })
+    Ok(RankedExpertProfileSource { path: tuple[1].clone().into(), sha256: tuple[3].clone() })
 }
 
 // A standalone opt-in is parsed only at a source-tuple boundary. Artifact
@@ -101,12 +91,8 @@ pub(super) fn operator_execution(args: &[String]) -> Result<(bool, Vec<String>),
             selected = true;
             offset += 1;
         } else {
-            let end = offset
-                .checked_add(4)
-                .ok_or("invalid_operator_source_pairs")?;
-            let tuple = args
-                .get(offset..end)
-                .ok_or("invalid_operator_source_pairs")?;
+            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
+            let tuple = args.get(offset..end).ok_or("invalid_operator_source_pairs")?;
             sources.extend_from_slice(tuple);
             offset = end;
         }
@@ -135,17 +121,8 @@ mod queued_owner_operator_tests {
     /// The flag in front of, or behind, the profile and the pack routes to the optimized parser.
     fn assert_selection_feeds_the_optimized_parser(profile: &[String; 4], mtp: &[String; 4]) {
         for args in [
-            [QUEUED_OWNERS_FLAG.to_owned()]
-                .into_iter()
-                .chain(profile.clone())
-                .chain(mtp.clone())
-                .collect::<Vec<_>>(),
-            profile
-                .clone()
-                .into_iter()
-                .chain(mtp.clone())
-                .chain([QUEUED_OWNERS_FLAG.to_owned()])
-                .collect(),
+            [QUEUED_OWNERS_FLAG.to_owned()].into_iter().chain(profile.clone()).chain(mtp.clone()).collect::<Vec<_>>(),
+            profile.clone().into_iter().chain(mtp.clone()).chain([QUEUED_OWNERS_FLAG.to_owned()]).collect(),
         ] {
             let (selected, parsed) = operator_queued_owners_execution(&args).unwrap();
             assert!(selected);
@@ -158,10 +135,7 @@ mod queued_owner_operator_tests {
 
     fn assert_other_execution_flags_conflict() {
         for other in [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG] {
-            assert!(
-                operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into(), other.into()])
-                    .is_err()
-            );
+            assert!(operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into(), other.into()]).is_err());
         }
     }
 
@@ -208,13 +182,7 @@ mod optimized_operator_tests {
     const SHA: &str = "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
 
     fn tuple() -> [String; 4] {
-        [
-            "--ranked-expert-profile",
-            "synthetic-profile",
-            "--expert-profile-sha256",
-            SHA,
-        ]
-        .map(String::from)
+        ["--ranked-expert-profile", "synthetic-profile", "--expert-profile-sha256", SHA].map(String::from)
     }
 
     fn mtp_with_marker() -> [String; 4] {
@@ -237,9 +205,7 @@ mod optimized_operator_tests {
 
     fn assert_repeated_optimized_flags_are_refused(tuple: &[String; 4], mtp: &[String; 4]) {
         let args = with_flag(OPTIMIZED_FLAG, tuple.clone().into_iter().chain(mtp.clone()));
-        assert!(
-            operator_optimized_execution(&[OPTIMIZED_FLAG.into(), OPTIMIZED_FLAG.into()]).is_err()
-        );
+        assert!(operator_optimized_execution(&[OPTIMIZED_FLAG.into(), OPTIMIZED_FLAG.into()]).is_err());
         let duplicate = args.iter().chain(tuple).cloned().collect::<Vec<_>>();
         assert!(operator_optimized_execution(&duplicate).is_err());
     }

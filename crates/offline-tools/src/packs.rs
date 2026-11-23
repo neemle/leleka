@@ -19,18 +19,12 @@ const GGML_TYPE_I8: u32 = 24;
 const CHUNK: u64 = 64 << 20;
 
 fn weight_map(model: &Path) -> Result<serde_json::Map<String, Value>> {
-    let index: Value =
-        serde_json::from_slice(&fs::read(model.join("model.safetensors.index.json"))?)?;
-    index["weight_map"]
-        .as_object()
-        .cloned()
-        .ok_or_else(|| "model.safetensors.index.json has no weight_map".into())
+    let index: Value = serde_json::from_slice(&fs::read(model.join("model.safetensors.index.json"))?)?;
+    index["weight_map"].as_object().cloned().ok_or_else(|| "model.safetensors.index.json has no weight_map".into())
 }
 
 fn shard_file(model: &Path, map: &serde_json::Map<String, Value>, name: &str) -> Result<PathBuf> {
-    let file = map[name]
-        .as_str()
-        .ok_or("weight_map entries must be file names")?;
+    let file = map[name].as_str().ok_or("weight_map entries must be file names")?;
     Ok(model.join(file))
 }
 
@@ -47,8 +41,7 @@ fn copy_range(source: &Path, offset: u64, length: u64, out: &mut impl Write) -> 
     let mut buffer = vec![0u8; CHUNK.min(length.max(1)) as usize];
     while left > 0 {
         let n = left.min(buffer.len() as u64) as usize;
-        file.read_exact(&mut buffer[..n])
-            .map_err(|_| format!("short read in {}", source.display()))?;
+        file.read_exact(&mut buffer[..n]).map_err(|_| format!("short read in {}", source.display()))?;
         out.write_all(&buffer[..n])?;
         left -= n as u64;
     }
@@ -57,11 +50,7 @@ fn copy_range(source: &Path, offset: u64, length: u64, out: &mut impl Write) -> 
 
 fn publish(part: &Path, out: &Path, expected: u64) -> Result<()> {
     if fs::metadata(part)?.len() != expected {
-        return Err(format!(
-            "size check failed: {} != {expected}",
-            fs::metadata(part)?.len()
-        )
-        .into());
+        return Err(format!("size check failed: {} != {expected}", fs::metadata(part)?.len()).into());
     }
     fs::rename(part, out)?;
     Ok(())
@@ -70,19 +59,11 @@ fn publish(part: &Path, out: &Path, expected: u64) -> Result<()> {
 type WeightMap = serde_json::Map<String, Value>;
 
 fn model_source(model: &Path) -> &str {
-    model
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default()
+    model.file_name().and_then(|n| n.to_str()).unwrap_or_default()
 }
 
 /// Writes `head` and then the payload (`copy`) to the `.part` file and publishes it when it is `head + payload` long.
-fn write_published(
-    out: &Path,
-    head: &[u8],
-    payload: u64,
-    copy: impl FnOnce(&mut File) -> Result<()>,
-) -> Result<()> {
+fn write_published(out: &Path, head: &[u8], payload: u64, copy: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
@@ -100,16 +81,10 @@ fn write_published(
 fn embd_tensor_name(model: &Path, map: &WeightMap) -> Result<String> {
     let names: Vec<&String> = map
         .keys()
-        .filter(|n| {
-            n.ends_with("embed_tokens.weight") && !n.contains("visual") && !n.contains("mtp")
-        })
+        .filter(|n| n.ends_with("embed_tokens.weight") && !n.contains("visual") && !n.contains("mtp"))
         .collect();
     if names.len() != 1 {
-        return Err(format!(
-            "expected one text embed_tokens.weight in {}, found {names:?}",
-            model.display()
-        )
-        .into());
+        return Err(format!("expected one text embed_tokens.weight in {}, found {names:?}", model.display()).into());
     }
     Ok(names[0].clone())
 }
@@ -136,11 +111,7 @@ pub fn embd_bf16_pack(model: &Path, out: &Path) -> Result<String> {
     ];
     let head = one_tensor_header(&kvs, "token_embd.weight", [dim, vocab], GGML_TYPE_BF16);
     write_published(out, &head, n, |writer| copy_range(&shard, base + t.start, n, writer))?;
-    Ok(format!(
-        "{name}: {vocab} x {dim} BF16; wrote {} (header {} B)",
-        out.display(),
-        head.len()
-    ))
+    Ok(format!("{name}: {vocab} x {dim} BF16; wrote {} (header {} B)", out.display(), head.len()))
 }
 
 fn shard_number(name: &str) -> Result<u64> {
@@ -162,18 +133,11 @@ fn ple_shard_names(model: &Path, map: &WeightMap) -> Result<(std::collections::B
             scale_name = Some(name.clone());
         }
     }
-    let scale_name = scale_name.filter(|_| !shards.is_empty()).ok_or_else(|| {
-        format!(
-            "no ngram_embedding shards / weight_scale in {}",
-            model.display()
-        )
-    })?;
+    let scale_name = scale_name
+        .filter(|_| !shards.is_empty())
+        .ok_or_else(|| format!("no ngram_embedding shards / weight_scale in {}", model.display()))?;
     if !shards.keys().copied().eq(0..shards.len() as u64) {
-        return Err(format!(
-            "the n-gram shards are not numbered 0..{} without gaps",
-            shards.len() - 1
-        )
-        .into());
+        return Err(format!("the n-gram shards are not numbered 0..{} without gaps", shards.len() - 1).into());
     }
     Ok((shards, scale_name))
 }
@@ -197,22 +161,14 @@ fn ple_scale(model: &Path, map: &WeightMap, scale_name: &str) -> Result<f32> {
 type PleParts = (Vec<(PathBuf, u64, u64)>, u64, u64);
 
 /// Every shard as (file, data offset, bytes), with the total rows and the common width.
-fn ple_parts(
-    model: &Path,
-    map: &WeightMap,
-    shards: &std::collections::BTreeMap<u64, String>,
-) -> Result<PleParts> {
+fn ple_parts(model: &Path, map: &WeightMap, shards: &std::collections::BTreeMap<u64, String>) -> Result<PleParts> {
     let (mut parts, mut rows, mut dim) = (Vec::new(), 0u64, None);
     for name in shards.values() {
         let file = shard_file(model, map, name)?;
         let (header, base) = safetensors::header(&file)?;
         let t = safetensors::tensor(&header, name)?;
         if t.dtype != "F8_E4M3" || t.shape.len() != 2 {
-            return Err(format!(
-                "{name} is {} {:?}, not a 2-D F8_E4M3 tensor",
-                t.dtype, t.shape
-            )
-            .into());
+            return Err(format!("{name} is {} {:?}, not a 2-D F8_E4M3 tensor", t.dtype, t.shape).into());
         }
         let width = *dim.get_or_insert(t.shape[1]);
         if t.shape[1] != width || t.end - t.start != t.shape[0] * width {
@@ -249,10 +205,5 @@ pub fn ple_fp8_pack(model: &Path, out: &Path) -> Result<String> {
         }
         Ok(())
     })?;
-    Ok(format!(
-        "{} shards, {rows} rows x {dim} FP8; wrote {} (header {} B)",
-        parts.len(),
-        out.display(),
-        head.len()
-    ))
+    Ok(format!("{} shards, {rows} rows x {dim} FP8; wrote {} (header {} B)", parts.len(), out.display(), head.len()))
 }

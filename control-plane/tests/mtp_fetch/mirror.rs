@@ -32,10 +32,7 @@ pub(super) fn span(name: &str, tensor: &str) -> Option<(u64, u64)> {
     let n = u64::from_le_bytes(raw[..8].try_into().unwrap());
     let header: Value = serde_json::from_slice(&raw[8..8 + n as usize]).unwrap();
     let meta = header.get(tensor)?;
-    let (a, b) = (
-        meta["data_offsets"][0].as_u64().unwrap(),
-        meta["data_offsets"][1].as_u64().unwrap(),
-    );
+    let (a, b) = (meta["data_offsets"][0].as_u64().unwrap(), meta["data_offsets"][1].as_u64().unwrap());
     Some((8 + n + a, 8 + n + b - 1))
 }
 
@@ -58,33 +55,18 @@ fn parse_request(text: &str) -> (&str, &str, Option<(u64, u64)>) {
     let method = parts.next().unwrap_or_default();
     let path = parts.next().unwrap_or_default().trim_start_matches('/');
     let range = text.lines().find_map(|l| {
-        l.to_ascii_lowercase()
-            .strip_prefix("range: bytes=")
-            .map(|r| {
-                let (a, b) = r.split_once('-').unwrap();
-                (
-                    a.trim().parse::<u64>().unwrap(),
-                    b.trim().parse::<u64>().unwrap(),
-                )
-            })
+        l.to_ascii_lowercase().strip_prefix("range: bytes=").map(|r| {
+            let (a, b) = r.split_once('-').unwrap();
+            (a.trim().parse::<u64>().unwrap(), b.trim().parse::<u64>().unwrap())
+        })
     });
     (method, path, range)
 }
 
 /// Writes one response; a `HEAD` gets the length of the whole file and no body.
-fn respond(
-    stream: &mut TcpStream,
-    (method, body_len): (&str, usize),
-    (status, extra, bytes): (&str, &str, &[u8]),
-) {
-    let length = if method == "HEAD" {
-        body_len
-    } else {
-        bytes.len()
-    };
-    let head = format!(
-        "HTTP/1.1 {status}\r\n{extra}Content-Length: {length}\r\nConnection: close\r\n\r\n"
-    );
+fn respond(stream: &mut TcpStream, (method, body_len): (&str, usize), (status, extra, bytes): (&str, &str, &[u8])) {
+    let length = if method == "HEAD" { body_len } else { bytes.len() };
+    let head = format!("HTTP/1.1 {status}\r\n{extra}Content-Length: {length}\r\nConnection: close\r\n\r\n");
     let _ = stream.write_all(head.as_bytes());
     if method != "HEAD" {
         let _ = stream.write_all(bytes);
@@ -99,19 +81,12 @@ fn respond_ranged(
     ((a, b), mode): ((u64, u64), &Mode),
 ) {
     if mode.ignore_range {
-        let sent = if mode.cut {
-            &body[..(b - a + 1) as usize]
-        } else {
-            body
-        };
+        let sent = if mode.cut { &body[..(b - a + 1) as usize] } else { body };
         respond(stream, (method, body.len()), ("200 OK", "", sent));
         return;
     }
     let mut part = body[a as usize..=b as usize].to_vec();
-    if ["mtp.a", "mtp.b"]
-        .iter()
-        .any(|t| mode.wrong.contains(*t) && span(path, t) == Some((a, b)))
-    {
+    if ["mtp.a", "mtp.b"].iter().any(|t| mode.wrong.contains(*t) && span(path, t) == Some((a, b))) {
         part.iter_mut().for_each(|x| *x ^= 0xff);
     }
     let header = format!("Content-Range: bytes {a}-{b}/{}\r\n", body.len());
@@ -129,8 +104,7 @@ fn handle_connection(
     };
     let (method, path, range) = parse_request(&text);
     let Some(body) = files.get(path) else {
-        let _ = stream
-            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
     };
     let mode = mode.lock().unwrap().clone();

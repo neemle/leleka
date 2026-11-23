@@ -38,53 +38,28 @@ fn streamed_chat_request() -> Value {
 
 /// Four answered requests (buffered and streamed Chat, streamed and buffered Responses) and one refusal.
 async fn send_four_answers_and_a_refusal(stack: &Stack) {
-    stack
-        .engine
-        .push(Script::stop_with(&["hel", "lo"], usage(7, 2, 0)));
-    let chat =
-        json!({"model": "fixture", "messages": [{"role": "user", "content": "say <b>hi</b>"}]});
+    stack.engine.push(Script::stop_with(&["hel", "lo"], usage(7, 2, 0)));
+    let chat = json!({"model": "fixture", "messages": [{"role": "user", "content": "say <b>hi</b>"}]});
     assert_eq!(stack.post("/v1/chat/completions", &chat).await.0, 200);
-    stack
-        .engine
-        .push(Script::stop_with(&["str", "eam"], usage(7, 2, 0)));
+    stack.engine.push(Script::stop_with(&["str", "eam"], usage(7, 2, 0)));
     let streamed = streamed_chat_request();
     assert_eq!(stack.post("/v1/chat/completions", &streamed).await.0, 200);
-    stack
-        .engine
-        .push(Script::stop_with(&["res", "p"], usage(4, 2, 1)));
-    assert_eq!(
-        stack
-            .post("/v1/responses", &body(json!({"stream": true})))
-            .await
-            .0,
-        200
-    );
-    stack
-        .engine
-        .push(Script::stop_with(&["whole"], usage(4, 1, 0)));
+    stack.engine.push(Script::stop_with(&["res", "p"], usage(4, 2, 1)));
+    assert_eq!(stack.post("/v1/responses", &body(json!({"stream": true}))).await.0, 200);
+    stack.engine.push(Script::stop_with(&["whole"], usage(4, 1, 0)));
     assert_eq!(stack.post("/v1/responses", &body(json!({}))).await.0, 200);
     post_refused_request(stack).await;
 }
 
 /// a refused request is recorded as an error with its status, not as a success
 async fn post_refused_request(stack: &Stack) {
-    let (status, _) = stack
-        .post(
-            "/v1/responses",
-            &json!({"model": "fixture", "input": "x", "bogus": 1}),
-        )
-        .await;
+    let (status, _) = stack.post("/v1/responses", &json!({"model": "fixture", "input": "x", "bogus": 1})).await;
     assert!(status >= 400);
 }
 
 /// The stored detail of one request row.
 async fn request_detail(stack: &Stack, row: &Value) -> Value {
-    parse(
-        &stack
-            .get(&format!("/api/requests?id={}", row["id"].as_str().unwrap()))
-            .await
-            .1,
-    )
+    parse(&stack.get(&format!("/api/requests?id={}", row["id"].as_str().unwrap())).await.1)
 }
 
 /// The four completed rows, newest first, against what each request returned.
@@ -99,19 +74,11 @@ async fn assert_completed_rows(stack: &Stack, rows: &[Value]) {
         assert_eq!(row["path"], path);
         assert_eq!(row["state"], "completed", "{row}");
         assert_eq!(row["http_status"], 200);
-        assert!(
-            row.get("input").is_none() && row.get("output").is_none(),
-            "summaries carry no payload"
-        );
+        assert!(row.get("input").is_none() && row.get("output").is_none(), "summaries carry no payload");
         assert!(row["wallclock_s"].as_f64().unwrap() >= row["first_token_s"].as_f64().unwrap());
         let detail = request_detail(stack, row).await;
         assert_eq!(detail["output"], output, "{detail}");
-        assert!(
-            detail["input"]
-                .as_str()
-                .unwrap()
-                .contains("\"model\": \"fixture\"")
-        );
+        assert!(detail["input"].as_str().unwrap().contains("\"model\": \"fixture\""));
         assert!(detail["usage"].is_object(), "{detail}");
         assert_eq!(detail["model"], "fixture");
     }
@@ -120,33 +87,16 @@ async fn assert_completed_rows(stack: &Stack, rows: &[Value]) {
 async fn assert_chat_details(stack: &Stack, streamed: &Value, buffered: &Value) {
     let streamed_chat = request_detail(stack, streamed).await;
     assert_eq!(streamed_chat["stream"], true);
-    assert!(
-        streamed_chat.get("response").is_none(),
-        "a stream has no single response body"
-    );
+    assert!(streamed_chat.get("response").is_none(), "a stream has no single response body");
     let buffered_chat = request_detail(stack, buffered).await;
-    assert_eq!(
-        parse(buffered_chat["response"].as_str().unwrap())["choices"][0]["message"]["content"],
-        "hello"
-    );
-    assert!(
-        buffered_chat["input"]
-            .as_str()
-            .unwrap()
-            .contains("say <b>hi</b>")
-    );
+    assert_eq!(parse(buffered_chat["response"].as_str().unwrap())["choices"][0]["message"]["content"], "hello");
+    assert!(buffered_chat["input"].as_str().unwrap().contains("say <b>hi</b>"));
 }
 
 #[tokio::test]
 async fn the_request_monitor_records_prompts_answers_and_usage_in_the_three_dialects() {
     let stack = Stack::start_monitored("bw-monitor").await;
-    assert_eq!(
-        parse(&stack.get("/api/requests").await.1)["requests"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
-    );
+    assert_eq!(parse(&stack.get("/api/requests").await.1)["requests"].as_array().unwrap().len(), 0);
     send_four_answers_and_a_refusal(&stack).await;
 
     let listed = parse(&stack.get("/api/requests").await.1);
@@ -215,10 +165,7 @@ fn assert_hardware_members(metrics: &Value) {
     assert_eq!(metrics["hardware"]["gpu_mem_used"], 30000u64 * 1_048_576);
     assert_eq!(metrics["hardware"]["gpu_temp"], 61);
     assert_eq!(metrics["hardware"]["tok_s"], 0.0);
-    assert_eq!(
-        metrics["hardware_static"]["gpu_name"],
-        "NVIDIA GeForce RTX 5090"
-    );
+    assert_eq!(metrics["hardware_static"]["gpu_name"], "NVIDIA GeForce RTX 5090");
     assert_eq!(metrics["history"]["gpu_util"].as_array().unwrap().len(), 1);
     assert!(metrics["time"].as_f64().unwrap() > 1.0e9);
     assert_eq!(metrics["telemetry"]["context"]["max_tokens"], 262_144);
@@ -233,26 +180,16 @@ fn scrape(stack: &Stack, accept: Option<&str>, query: &str) -> reqwest::RequestB
 }
 
 fn assert_prometheus_series(text: &str) {
-    assert!(
-        text.contains("leleka_generations_completed_total 2\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("leleka_prompt_tokens_total 16\n")
-            && text.contains("leleka_prompt_tokens_reused_total 4\n")
-    );
+    assert!(text.contains("leleka_generations_completed_total 2\n"), "{text}");
+    assert!(text.contains("leleka_prompt_tokens_total 16\n") && text.contains("leleka_prompt_tokens_reused_total 4\n"));
     assert!(text.contains("leleka_generated_tokens_total 3\n"));
     assert!(text.contains("leleka_up 1\n"));
     assert!(text.contains("leleka_gpu_utilization_percent 91\n"));
     assert!(text.contains("leleka_gpu_memory_used_bytes 31457280000\n"));
     assert!(text.contains("leleka_gpu_temperature_celsius 61\n"));
+    assert!(text.contains("leleka_host_memory_used_bytes 55448698880\n"), "{text}");
     assert!(
-        text.contains("leleka_host_memory_used_bytes 55448698880\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("leleka_context_live_tokens 101200\n")
-            && text.contains("leleka_context_max_tokens 262144\n")
+        text.contains("leleka_context_live_tokens 101200\n") && text.contains("leleka_context_max_tokens 262144\n")
     );
     assert!(text.contains("leleka_prefix_cache_token_hit_ratio 0.398\n"));
     assert!(text.contains("leleka_decode_tokens_per_second{window=\"average\"} 100\n"));
@@ -263,42 +200,23 @@ fn assert_prometheus_series(text: &str) {
 async fn assert_prometheus_view(stack: &Stack) {
     for (accept, query) in [
         (None, "?format=prometheus"),
-        (
-            Some(
-                "application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5,*/*;q=0.1",
-            ),
-            "",
-        ),
+        (Some("application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5,*/*;q=0.1"), ""),
     ] {
         let response = scrape(stack, accept, query).send().await.unwrap();
         assert_eq!(response.status(), 200);
-        assert!(
-            response.headers()["content-type"]
-                .to_str()
-                .unwrap()
-                .starts_with("text/plain; version=0.0.4")
-        );
+        assert!(response.headers()["content-type"].to_str().unwrap().starts_with("text/plain; version=0.0.4"));
         assert_prometheus_series(&response.text().await.unwrap());
     }
     // a JSON client keeps getting JSON
-    let json_reply = scrape(stack, Some("application/json"), "")
-        .send()
-        .await
-        .unwrap();
+    let json_reply = scrape(stack, Some("application/json"), "").send().await.unwrap();
     assert_eq!(json_reply.headers()["content-type"], "application/json");
 }
 
 #[tokio::test]
 async fn metrics_carry_the_python_monitor_members_and_a_prometheus_view() {
     let stack = Stack::start("bw-metrics-monitor").await;
-    stack
-        .state
-        .model
-        .memory
-        .set_telemetry(Some(engine_telemetry()));
-    stack
-        .engine
-        .push(Script::stop_with(&["a", "b"], usage(10, 2, 4)));
+    stack.state.model.memory.set_telemetry(Some(engine_telemetry()));
+    stack.engine.push(Script::stop_with(&["a", "b"], usage(10, 2, 4)));
     assert_eq!(stack.post("/v1/responses", &body(json!({}))).await.0, 200);
     stack.engine.push(Script::stop_with(&["c"], usage(6, 1, 0)));
     assert_eq!(stack.post("/v1/responses", &body(json!({}))).await.0, 200);

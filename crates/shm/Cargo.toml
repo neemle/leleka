@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 # Deliberately NO `[lints] workspace = true`: a file mapping needs unsafe code.
-# Recorded exception (see docs/npu-service.md): owner Pavlo Ratushnyi, review date 2027-01-14. Callers reach the
+# Recorded exception: owner Pavlo Ratushnyi, review date 2027-01-14. Callers reach the
 # mapping only through this crate's safe API.
 
 [dependencies]

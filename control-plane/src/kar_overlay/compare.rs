@@ -19,8 +19,7 @@ pub fn compare(
 ) -> Result<Comparison, String> {
     let (base, overlay) = read_provenances(base_archive, overlay_archive)?;
     check_provenance(&base, &overlay, overlay_archive)?;
-    let (base_sources, overlay_sources) =
-        check_source_identity(base_archive, overlay_archive, &base, &overlay)?;
+    let (base_sources, overlay_sources) = check_source_identity(base_archive, overlay_archive, &base, &overlay)?;
     check_unique_overlay_names(&overlay)?;
     let locations = locate_shards(manifest, source_dir, &base)?;
     let mut comparer = Comparer {
@@ -50,11 +49,7 @@ fn read_provenances(
     Ok((read_json(base_sidecar)?, read_json(overlay_sidecar)?))
 }
 
-fn check_provenance(
-    base: &BaseProvenance,
-    overlay: &OverlayProvenance,
-    overlay_archive: &Path,
-) -> Result<(), String> {
+fn check_provenance(base: &BaseProvenance, overlay: &OverlayProvenance, overlay_archive: &Path) -> Result<(), String> {
     if !base.supported_partition_policy()
         || overlay.schema != "leleka-api/kar-overlay-provenance-v1"
         || overlay.base_archive_sha256 != base.archive_sha256
@@ -86,11 +81,7 @@ fn check_source_identity(
 }
 
 fn check_unique_overlay_names(overlay: &OverlayProvenance) -> Result<(), String> {
-    let names = overlay
-        .records
-        .iter()
-        .map(|record| record.name.as_str())
-        .collect::<HashSet<_>>();
+    let names = overlay.records.iter().map(|record| record.name.as_str()).collect::<HashSet<_>>();
     if names.len() != overlay.records.len() {
         return Err("duplicate overlay tensor name".into());
     }
@@ -109,10 +100,7 @@ fn locate_shards(
     }
     let mut locations = HashMap::new();
     for (entry, shard) in files.iter().zip(&base.shards) {
-        if entry.name != shard.name
-            || entry.size != shard.gguf_bytes
-            || entry.sha256 != shard.gguf_sha256
-        {
+        if entry.name != shard.name || entry.size != shard.gguf_bytes || entry.sha256 != shard.gguf_sha256 {
             return Err("source manifest differs from base provenance".into());
         }
         let path = source_dir.join(&entry.name);
@@ -136,10 +124,7 @@ struct Comparer<'a> {
 }
 
 impl Comparer<'_> {
-    fn compare_all(
-        &mut self,
-        overlay_sources: &[kar::TensorSource],
-    ) -> Result<Vec<ComparedRecord>, String> {
+    fn compare_all(&mut self, overlay_sources: &[kar::TensorSource]) -> Result<Vec<ComparedRecord>, String> {
         let overlay = self.overlay;
         let mut compared = Vec::with_capacity(overlay.records.len());
         for (record, overlay_source) in overlay.records.iter().zip(overlay_sources) {
@@ -154,17 +139,11 @@ impl Comparer<'_> {
         overlay_source: &kar::TensorSource,
     ) -> Result<ComparedRecord, String> {
         let selected = candidate_source(self.base, self.locations, &record.name)?;
-        let base_source = self
-            .base_records
-            .get(record.name.as_str())
-            .ok_or("selected tensor absent from base KAR directory")?;
+        let base_source =
+            self.base_records.get(record.name.as_str()).ok_or("selected tensor absent from base KAR directory")?;
         let f32_digest = parse_digest(&record.f32_sha256)?;
-        let elements =
-            shape_elements(&selected.location.dimensions).ok_or("GGUF tensor shape overflow")?;
-        let sources = SourcePair {
-            base: base_source,
-            overlay: overlay_source,
-        };
+        let elements = shape_elements(&selected.location.dimensions).ok_or("GGUF tensor shape overflow")?;
+        let sources = SourcePair { base: base_source, overlay: overlay_source };
         if sources.identity_differs(record, &selected, f32_digest)
             || sources.offsets_differ(record, &selected, f32_digest, elements)?
         {
@@ -192,10 +171,7 @@ impl Comparer<'_> {
             |raw, f32_bytes| self.decode_chunk(&mut sums, &record.name, raw, f32_bytes),
         )?;
         if sums.digests_differ(decoded_bytes, elements, selected.source_sha256, f32_digest)? {
-            return Err(format!(
-                "{}: selected GGUF source digest mismatch",
-                record.name
-            ));
+            return Err(format!("{}: selected GGUF source digest mismatch", record.name));
         }
         Ok(sums)
     }
@@ -203,23 +179,13 @@ impl Comparer<'_> {
 
 impl Comparer<'_> {
     /// Hash one streamed chunk and add its squared errors against the base and overlay reconstructions.
-    fn decode_chunk(
-        &mut self,
-        sums: &mut ErrorSums,
-        name: &str,
-        raw: &[u8],
-        f32_bytes: &[u8],
-    ) -> Result<(), String> {
+    fn decode_chunk(&mut self, sums: &mut ErrorSums, name: &str, raw: &[u8], f32_bytes: &[u8]) -> Result<(), String> {
         sums.raw_hash.update(raw);
         sums.f32_hash.update(f32_bytes);
         let count = f32_bytes.len() / 4;
-        let base_values = self
-            .base_decoder
-            .decode_range(name, 2, sums.position, count)?;
+        let base_values = self.base_decoder.decode_range(name, 2, sums.position, count)?;
         let levels = self.overlay.levels;
-        let overlay_values =
-            self.overlay_decoder
-                .decode_range(name, levels, sums.position, count)?;
+        let overlay_values = self.overlay_decoder.decode_range(name, levels, sums.position, count)?;
         sums.accumulate(f32_bytes, &base_values, &overlay_values);
         sums.position += count;
         Ok(())
@@ -233,12 +199,7 @@ struct SourcePair<'a> {
 }
 
 impl SourcePair<'_> {
-    fn identity_differs(
-        &self,
-        record: &OverlayRecord,
-        selected: &CandidateSource,
-        f32_digest: [u8; 32],
-    ) -> bool {
+    fn identity_differs(&self, record: &OverlayRecord, selected: &CandidateSource, f32_digest: [u8; 32]) -> bool {
         let dimensions = &selected.location.dimensions;
         self.overlay.name != record.name
             || self.base.digest != f32_digest
@@ -287,12 +248,8 @@ impl Default for ErrorSums {
 
 impl ErrorSums {
     fn accumulate(&mut self, f32_bytes: &[u8], base_values: &[f32], overlay_values: &[f32]) {
-        for ((word, base_value), overlay_value) in f32_bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(base_values)
-            .zip(overlay_values)
+        for ((word, base_value), overlay_value) in
+            f32_bytes.as_chunks::<4>().0.iter().zip(base_values).zip(overlay_values)
         {
             let original = f64::from(f32::from_le_bytes(*word));
             self.reference_sum += original * original;
@@ -315,28 +272,16 @@ impl ErrorSums {
     }
 
     fn into_record(self, record: &OverlayRecord, elements: u64) -> Result<ComparedRecord, String> {
-        let denominator = if self.reference_sum == 0.0 {
-            1.0
-        } else {
-            self.reference_sum
-        };
+        let denominator = if self.reference_sum == 0.0 { 1.0 } else { self.reference_sum };
         let base_relative_l2 = (self.base_error / denominator).sqrt();
         let overlay_relative_l2 = (self.overlay_error / denominator).sqrt();
         if !base_relative_l2.is_finite()
             || !overlay_relative_l2.is_finite()
             || (overlay_relative_l2 - record.relative_l2).abs() > 1e-6
         {
-            return Err(format!(
-                "{}: overlay reconstruction differs from encoding",
-                record.name
-            ));
+            return Err(format!("{}: overlay reconstruction differs from encoding", record.name));
         }
-        Ok(ComparedRecord {
-            name: record.name.clone(),
-            elements,
-            base_relative_l2,
-            overlay_relative_l2,
-        })
+        Ok(ComparedRecord { name: record.name.clone(), elements, base_relative_l2, overlay_relative_l2 })
     }
 }
 

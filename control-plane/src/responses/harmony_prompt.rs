@@ -27,12 +27,7 @@ pub fn set_prompt_date(mode: PromptDate) {
 }
 
 pub(super) fn today() -> String {
-    civil_date(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-    )
+    civil_date(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs())
 }
 
 /// Render the Harmony prompt for `request` with today's date. The special markers are written as
@@ -52,10 +47,7 @@ mod tests {
 
     pub(super) fn request(body: Value) -> CreateRequest {
         let mut value = json!({"model": "gpt-oss"});
-        value
-            .as_object_mut()
-            .unwrap()
-            .extend(body.as_object().unwrap().clone());
+        value.as_object_mut().unwrap().extend(body.as_object().unwrap().clone());
         serde_json::from_value(value).unwrap()
     }
 
@@ -84,10 +76,8 @@ mod tests {
 
     #[test]
     fn instructions_effort_and_constraints_go_to_the_developer_message() {
-        let parameters =
-            json!({"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]});
-        let tool =
-            json!({"type": "function", "name": "f", "description": "F.", "parameters": parameters});
+        let parameters = json!({"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]});
+        let tool = json!({"type": "function", "name": "f", "description": "F.", "parameters": parameters});
         let prompt = render_at(
             &request(json!({
                 "instructions": "Be brief.",
@@ -187,22 +177,10 @@ mod tests {
         let user = json!({"role": "user", "content": "x"});
         let call = call_item;
         vec![
-            (
-                json!({"input": [{"role": "assistant", "content": "x"}]}),
-                "final user",
-            ),
-            (
-                json!({"input": [user.clone(), call("f", "{}")]}),
-                "all tool outputs",
-            ),
-            (
-                json!({"input": [{"type": "function_call_output", "call_id": "c", "output": "x"}]}),
-                "unresolved",
-            ),
-            (
-                json!({"input": [user.clone(), call("bad name", "{}")]}),
-                "ASCII letters",
-            ),
+            (json!({"input": [{"role": "assistant", "content": "x"}]}), "final user"),
+            (json!({"input": [user.clone(), call("f", "{}")]}), "all tool outputs"),
+            (json!({"input": [{"type": "function_call_output", "call_id": "c", "output": "x"}]}), "unresolved"),
+            (json!({"input": [user.clone(), call("bad name", "{}")]}), "ASCII letters"),
             (json!({"input": [user, call("f", "[1]")]}), "object"),
         ]
     }
@@ -210,13 +188,9 @@ mod tests {
     /// The second half: custom calls, reasoning without an answer and a non-list input.
     fn invalid_transcripts_of_kinds() -> Vec<(Value, &'static str)> {
         let user = json!({"role": "user", "content": "x"});
-        let reasoning =
-            json!({"type": "reasoning", "content": [{"type": "reasoning_text", "text": "t"}]});
+        let reasoning = json!({"type": "reasoning", "content": [{"type": "reasoning_text", "text": "t"}]});
         vec![
-            (
-                json!({"input": [{"type": "custom_tool_call", "call_id": "c", "name": "f", "input": "x"}]}),
-                "custom",
-            ),
+            (json!({"input": [{"type": "custom_tool_call", "call_id": "c", "name": "f", "input": "x"}]}), "custom"),
             (json!({"input": [user, reasoning]}), "reasoning replay"),
             (json!({"input": 5}), "input must be"),
         ]
@@ -224,11 +198,7 @@ mod tests {
 
     #[test]
     fn invalid_transcripts_are_refused_like_the_qwen_path() {
-        let cases = [
-            invalid_transcripts_of_roles_and_calls(),
-            invalid_transcripts_of_kinds(),
-        ]
-        .concat();
+        let cases = [invalid_transcripts_of_roles_and_calls(), invalid_transcripts_of_kinds()].concat();
         for (body, reason) in cases {
             let error = render_at(&request(body.clone()), "2026-10-14", false).unwrap_err();
             assert!(error.contains(reason), "{body}: {error}");
@@ -245,10 +215,7 @@ mod prompt_date_tests {
     fn the_date_mode_is_utc_none_or_a_real_date() {
         assert_eq!(PromptDate::parse("utc"), Ok(PromptDate::Utc));
         assert_eq!(PromptDate::parse(" none "), Ok(PromptDate::None));
-        assert_eq!(
-            PromptDate::parse("2026-10-17"),
-            Ok(PromptDate::Fixed("2026-10-17".into()))
-        );
+        assert_eq!(PromptDate::parse("2026-10-17"), Ok(PromptDate::Fixed("2026-10-17".into())));
         assert!(PromptDate::parse("2024-02-29").is_ok());
         for bad in [
             "",

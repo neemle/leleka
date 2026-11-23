@@ -1,5 +1,5 @@
 //! The content-addressed prefix store: shared blocks, checkpoint nodes, and the adaptive admission and eviction
-//! policy (`docs/prefix-cache.md`, "Design").
+//! policy.
 //!
 //! * A **block** holds the K/V cells and index rows of `block_tokens` consecutive tokens, keyed by the hash chain
 //!   value after it (so by the whole token prefix it ends). Two sessions with the same system prompt reach the same
@@ -21,7 +21,7 @@ pub trait ByteSize {
     fn byte_size(&self) -> usize;
 }
 
-/// Knobs of the value estimate. The defaults are the operator-facing policy; `docs/prefix-cache.md` explains them.
+/// Knobs of the value estimate. The defaults are the operator-facing policy.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolicyParams {
     /// Probability that the next request of a session continues from the deepest node it just created.

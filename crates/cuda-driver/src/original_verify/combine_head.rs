@@ -1,5 +1,5 @@
-//! claude/s11-s9-combine-headmix: two kernel-count switches of the verify window's FFN end and graph tail
-//! (design note `docs/experiments/verify-combine-and-head-mix.md`). Both are off by default, independent, and compute
+//! claude/s11-s9-combine-headmix: two kernel-count switches of the verify window's FFN end and graph tail.
+//! Both are off by default, independent, and compute
 //! every output word with the operations of the launches they replace, in the same order.
 //!
 //! * `LELEKA_SM120_COMBINE_VEC4` (step S11): the routed-expert combine as upstream's `combine_k10_vec4`

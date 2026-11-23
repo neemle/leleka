@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 # Deliberately NO `[lints] workspace = true`: calling a C library through a loaded symbol table needs unsafe code.
-# Recorded exception (see docs/npu-service.md): owner Pavlo Ratushnyi, review date 2027-01-14. This crate belongs to
+# Recorded exception: owner Pavlo Ratushnyi, review date 2027-01-14. This crate belongs to
 # the NPU runtime only; the CPU runtime never links or loads it (decision STRA-199 v2, D1).
 
 [dependencies]

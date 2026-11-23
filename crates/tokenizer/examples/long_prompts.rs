@@ -1,4 +1,4 @@
-//! Build long chat prompts of exact token counts for the laptop benches (docs/laptop-profile.md): one
+//! Build long chat prompts of exact token counts for the laptop benches: one
 //! comma-separated token-ID line per requested size, written to `OUT_DIR/prompt-<tokens>.ids`.
 //!
 //! `cargo run -p leleka-tokenizer --example long_prompts -- TOKENIZER_DIR CORPUS.txt OUT_DIR 8192 32768 ...`
@@ -34,9 +34,7 @@ fn main() -> ExitCode {
 }
 
 fn encode(tokenizer: &Tokenizer, text: &str, special: bool) -> Result<Vec<u32>, String> {
-    tokenizer
-        .encode(text, special)
-        .map_err(|e| format!("encode: {e}"))
+    tokenizer.encode(text, special).map_err(|e| format!("encode: {e}"))
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -47,11 +45,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let head = encode(&tokenizer, PREAMBLE, true)?;
     let tail = encode(&tokenizer, QUESTION, true)?;
     let body = encode(&tokenizer, &corpus, false)?;
-    eprintln!(
-        "long_prompts: corpus {} bytes = {} tokens",
-        corpus.len(),
-        body.len()
-    );
+    eprintln!("long_prompts: corpus {} bytes = {} tokens", corpus.len(), body.len());
     for size in &args[4..] {
         write_prompt(out_dir, size, [&head, &body, &tail])?;
     }
@@ -61,21 +55,11 @@ fn run(args: &[String]) -> Result<(), String> {
 /// One prompt of exactly `size` tokens: the head, as much of the body as fits, the tail.
 fn write_prompt(out_dir: &Path, size: &str, [head, body, tail]: [&[u32]; 3]) -> Result<(), String> {
     let size: usize = size.parse().map_err(|_| format!("bad size {size}"))?;
-    let room = size
-        .checked_sub(head.len() + tail.len())
-        .ok_or("size below the fixed parts")?;
+    let room = size.checked_sub(head.len() + tail.len()).ok_or("size below the fixed parts")?;
     if room > body.len() {
-        return Err(format!(
-            "corpus has {} tokens, {size} needs {room}",
-            body.len()
-        ));
+        return Err(format!("corpus has {} tokens, {size} needs {room}", body.len()));
     }
-    let ids: Vec<String> = head
-        .iter()
-        .chain(&body[..room])
-        .chain(tail)
-        .map(u32::to_string)
-        .collect();
+    let ids: Vec<String> = head.iter().chain(&body[..room]).chain(tail).map(u32::to_string).collect();
     let path = out_dir.join(format!("prompt-{size}.ids"));
     fs::write(&path, ids.join(",") + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
     eprintln!("long_prompts: {} ({} tokens)", path.display(), ids.len());

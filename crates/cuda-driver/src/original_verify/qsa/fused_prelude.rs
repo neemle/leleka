@@ -1,5 +1,5 @@
 //! verify-qsa-fused-prelude: the K/V and indexer appends of a QSA layer of the verify window as two launches
-//! (`LELEKA_SM120_FUSED_QSA_PRELUDE`, off by default; docs/experiments/verify-qsa-fused-prelude.md).
+//! (`LELEKA_SM120_FUSED_QSA_PRELUDE`, off by default).
 //!
 //! The literal window records, per QSA layer and window row, `mtp_original_append` (K/V into the INT8 pools) and
 //! `verify_qsa_append_analytic` (the indexer key), plus one tail snapshot copy before the first row: `2 n + 1`

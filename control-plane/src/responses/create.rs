@@ -14,34 +14,25 @@ mod admit;
 mod answer;
 
 use admit::{
-    WorkerLimits, apply_sampling_defaults, build_generate, check_context_budget,
-    check_live_features, check_text_level_engine, ensure_ready, inference_adapters,
-    remaining_tokens,
+    WorkerLimits, apply_sampling_defaults, build_generate, check_context_budget, check_live_features,
+    check_text_level_engine, ensure_ready, inference_adapters, remaining_tokens,
 };
 use answer::{finish_buffered, generate_buffered, submit_streaming};
 
-pub async fn create(
-    State(state): State<AppState>,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Response {
+pub async fn create(State(state): State<AppState>, body: Result<Json<Value>, JsonRejection>) -> Response {
     match create_response(&state, body).await {
         Ok(response) | Err(response) => response,
     }
 }
 
 /// The stages in order; the first one that refuses ends the request with its answer.
-async fn create_response(
-    state: &AppState,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Result<Response, Response> {
+async fn create_response(state: &AppState, body: Result<Json<Value>, JsonRejection>) -> Result<Response, Response> {
     let mut request = parse_request(state, body).map_err(|error| *error)?;
     ensure_ready(state).await?;
     let (tokenizer, engine) = inference_adapters(state)?;
     check_live_features(&request, tokenizer)?;
     apply_sampling_defaults(state, &mut request, tokenizer);
-    let prepared = prepare_input_tokens(state, &mut request, tokenizer.clone(), true)
-        .await
-        .map_err(|error| *error)?;
+    let prepared = prepare_input_tokens(state, &mut request, tokenizer.clone(), true).await.map_err(|error| *error)?;
     let limits = WorkerLimits::read(state).await;
     check_context_budget(&request, prepared.token_ids.len(), &limits)?;
     let remaining = remaining_tokens(limits.max_context, prepared.token_ids.len());

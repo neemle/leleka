@@ -1,5 +1,5 @@
 //! The engine's memory-governor report as this control plane last saw it, and the gate that turns it into a fast
-//! `503 memory_pressure` with `Retry-After` before a request is queued (`docs/memory-safety.md`).
+//! `503 memory_pressure` with `Retry-After` before a request is queued.
 //!
 //! The engine's governor decides the level (`normal`, `shed`, `reject`) from `MemAvailable`, PSI, the cgroup events and
 //! the swap-out rate; it publishes a JSON report with every sample. The worker copies the report here on its health
@@ -55,9 +55,7 @@ pub struct MemoryView {
 impl MemoryView {
     /// Replace the stored report (`None`: the engine has no governor, or is unreachable).
     pub fn set(&self, report: Option<String>) {
-        let value = report
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .filter(Value::is_object);
+        let value = report.and_then(|text| serde_json::from_str::<Value>(&text).ok()).filter(Value::is_object);
         if let Ok(mut latest) = self.latest.write() {
             *latest = value.map(|value| (value, Instant::now()));
         }
@@ -65,9 +63,7 @@ impl MemoryView {
 
     /// Replace the stored telemetry document (`None`: the engine reports none, or is unreachable).
     pub fn set_telemetry(&self, document: Option<String>) {
-        let value = document
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .filter(Value::is_object);
+        let value = document.and_then(|text| serde_json::from_str::<Value>(&text).ok()).filter(Value::is_object);
         if let Some(value) = &value {
             self.series.push(&crate::hardware_view::hardware_now(value));
         }
@@ -154,14 +150,8 @@ impl MemoryView {
         }
         self.gated.fetch_add(1, Ordering::Relaxed);
         Some(Closed {
-            retry_after_secs: report["gate"]["retry_after_secs"]
-                .as_u64()
-                .unwrap_or(15)
-                .clamp(1, 600),
-            reason: report["gate"]["reason"]
-                .as_str()
-                .unwrap_or("host memory is under pressure")
-                .to_owned(),
+            retry_after_secs: report["gate"]["retry_after_secs"].as_u64().unwrap_or(15).clamp(1, 600),
+            reason: report["gate"]["reason"].as_str().unwrap_or("host memory is under pressure").to_owned(),
         })
     }
 
@@ -193,11 +183,7 @@ pub fn parse_refusal(message: &str) -> Option<u64> {
 
 /// The error `code` a failure message maps to.
 pub fn failure_code(message: &str) -> &'static str {
-    if parse_refusal(message).is_some() {
-        "memory_pressure"
-    } else {
-        "generation_failed"
-    }
+    if parse_refusal(message).is_some() { "memory_pressure" } else { "generation_failed" }
 }
 
 #[cfg(test)]
@@ -206,7 +192,8 @@ mod tests {
 
     fn report(level: &str, retry: u64) -> String {
         json!({"version": 1, "gate": {"level": level, "retry_after_secs": retry, "reason": "available 1024 MiB below \
-            the hard floor 2048 MiB"}}).to_string()
+            the hard floor 2048 MiB"}})
+        .to_string()
     }
 
     #[test]
@@ -233,12 +220,8 @@ mod tests {
         let view = MemoryView::default();
         view.set(Some(report("reject", 15)));
         // age the report past the freshness window
-        let aged = view
-            .latest
-            .read()
-            .unwrap()
-            .clone()
-            .map(|(v, _)| (v, Instant::now() - FRESH_FOR - Duration::from_secs(1)));
+        let aged =
+            view.latest.read().unwrap().clone().map(|(v, _)| (v, Instant::now() - FRESH_FOR - Duration::from_secs(1)));
         *view.latest.write().unwrap() = aged;
         assert!(view.closed().is_none());
         assert!(view.status()["age_ms"].as_u64().unwrap() >= 30_000);
@@ -257,14 +240,8 @@ mod tests {
             host memory is under pressure (ResourceExhausted)";
         assert_eq!(parse_refusal(wrapped), Some(15));
         assert_eq!(failure_code(wrapped), "memory_pressure");
-        assert_eq!(
-            failure_code("engine made no progress for 30 s"),
-            "generation_failed"
-        );
-        assert_eq!(
-            parse_refusal("memory_pressure: retry_after=99999: x"),
-            Some(600)
-        );
+        assert_eq!(failure_code("engine made no progress for 30 s"), "generation_failed");
+        assert_eq!(parse_refusal("memory_pressure: retry_after=99999: x"), Some(600));
         assert_eq!(parse_refusal("memory_pressure: retry_after=: x"), None);
     }
 }

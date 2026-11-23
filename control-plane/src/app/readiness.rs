@@ -9,15 +9,8 @@ pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<St
         && state.model.tokenizer.is_some()
         && state.engine.client.is_some()
         && !state.lifecycle.snapshot().draining;
-    let code = if inference_ready {
-        StatusCode::OK
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    };
-    (
-        code,
-        Json(status_body(worker, inference_ready, state.model.name)),
-    )
+    let code = if inference_ready { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    (code, Json(status_body(worker, inference_ready, state.model.name)))
 }
 
 pub(super) async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
@@ -40,11 +33,7 @@ pub(super) async fn pool_ready(state: &AppState) -> bool {
     true
 }
 
-pub(super) fn status_body(
-    worker: WorkerStatus,
-    inference_ready: bool,
-    model: Option<String>,
-) -> StatusResponse {
+pub(super) fn status_body(worker: WorkerStatus, inference_ready: bool, model: Option<String>) -> StatusResponse {
     StatusResponse {
         service: "leleka-control-plane",
         server_pid: std::process::id(),

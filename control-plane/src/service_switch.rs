@@ -9,8 +9,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str =
-    "usage: leleka-api service-switch --catalog FILE [--from ID] --to ID --state-dir ABSOLUTE_DIR";
+const USAGE: &str = "usage: leleka-api service-switch --catalog FILE [--from ID] --to ID --state-dir ABSOLUTE_DIR";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,14 +55,10 @@ mod storage {
             || meta.mode() & if private { 0o077 } else { 0o022 } != 0
             || meta.len() > max
         {
-            return Err(
-                "profile file must be owned, regular, bounded and have safe permissions".into(),
-            );
+            return Err("profile file must be owned, regular, bounded and have safe permissions".into());
         }
         let mut bytes = Vec::new();
-        file.take(max + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "cannot read profile file")?;
+        file.take(max + 1).read_to_end(&mut bytes).map_err(|_| "cannot read profile file")?;
         if bytes.len() as u64 > max {
             return Err("profile file exceeds limit".into());
         }
@@ -88,23 +83,15 @@ mod storage {
         }
         fn open_inner(path: &Path, value: Value, reconciliation: bool) -> Result<Self, String> {
             create_state_directory(path)?;
-            let dir = path
-                .canonicalize()
-                .map_err(|_| "cannot resolve state directory")?;
+            let dir = path.canonicalize().map_err(|_| "cannot resolve state directory")?;
             let lock = open_lock(&dir)?;
             check_prior_transaction(&dir, reconciliation)?;
             let directory = File::open(&dir).map_err(|_| "cannot open state directory")?;
-            Ok(Self {
-                dir,
-                directory,
-                _lock: lock,
-                value,
-            })
+            Ok(Self { dir, directory, _lock: lock, value })
         }
         pub(super) fn phase(&mut self, phase: &str) -> Result<(), String> {
             self.value["phase"] = json!(phase);
-            let bytes =
-                serde_json::to_vec(&self.value).map_err(|_| "cannot encode switch journal")?;
+            let bytes = serde_json::to_vec(&self.value).map_err(|_| "cannot encode switch journal")?;
             let temp = self.dir.join(format!(
                 ".transaction-{}-{}.tmp",
                 std::process::id(),
@@ -115,19 +102,13 @@ mod storage {
             ));
             if self.write_atomically(&temp, &bytes).is_err() {
                 let _ = fs::remove_file(&temp);
-                return Err(
-                    "cannot durably record switch phase; no further action performed".into(),
-                );
+                return Err("cannot durably record switch phase; no further action performed".into());
             }
             Ok(())
         }
         /// Write `bytes` to `temp`, rename it over `transaction.json` and sync the directory.
         fn write_atomically(&self, temp: &Path, bytes: &[u8]) -> std::io::Result<()> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(temp)?;
+            let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(temp)?;
             file.write_all(bytes)?;
             file.sync_all()?;
             fs::rename(temp, self.dir.join("transaction.json"))?;
@@ -171,8 +152,7 @@ mod storage {
         if !m.is_file() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
             return Err("unsafe switch lock".into());
         }
-        lock.try_lock()
-            .map_err(|_| "another switch is running or lock is unavailable")?;
+        lock.try_lock().map_err(|_| "another switch is running or lock is unavailable")?;
         Ok(lock)
     }
     /// A prior transaction must be finished (any phase when reconciling).
@@ -199,14 +179,7 @@ mod storage {
         prior["schema_version"] == 1
             && matches!(
                 prior["phase"].as_str(),
-                Some(
-                    "committed"
-                        | "rolled_back"
-                        | "preflight_failed"
-                        | "cold_failed"
-                        | "reused"
-                        | "reconciled"
-                )
+                Some("committed" | "rolled_back" | "preflight_failed" | "cold_failed" | "reused" | "reconciled")
             )
     }
 }

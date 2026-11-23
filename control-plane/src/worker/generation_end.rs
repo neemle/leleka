@@ -56,9 +56,7 @@ pub(crate) async fn finish(
 
 /// Wall-clock milliseconds for log lines that are joined with client-side timestamps.
 pub(crate) fn unix_ms() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis())
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
 }
 
 pub(crate) async fn send_failure(result: GenerationResult, message: String) {
@@ -82,11 +80,7 @@ pub(super) fn parse_ready(line: &str) -> Option<usize> {
     (context > 0).then_some(context)
 }
 
-pub(crate) async fn update(
-    status: &RwLock<WorkerStatus>,
-    state: WorkerState,
-    max_context: Option<usize>,
-) {
+pub(crate) async fn update(status: &RwLock<WorkerStatus>, state: WorkerState, max_context: Option<usize>) {
     let mut status = status.write().await;
     if state != WorkerState::Ready {
         status.metrics.fail();
@@ -103,10 +97,7 @@ pub(super) async fn stop(child: &mut Child, stdin: &mut Option<ChildStdin>) {
         let _ = pipe.write_all(b"QUIT\n").await;
         let _ = pipe.flush().await;
     }
-    if timeout(Duration::from_secs(20), child.wait())
-        .await
-        .is_err()
-    {
+    if timeout(Duration::from_secs(20), child.wait()).await.is_err() {
         let _ = child.start_kill();
         let _ = child.wait().await;
     }

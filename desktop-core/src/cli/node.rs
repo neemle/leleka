@@ -1,6 +1,6 @@
 //! `node`: serves a node agent on a loopback address.
-use std::io::Write;
 use leleka_engine_host::{gateway, managed_worker::Profile, node};
+use std::io::Write;
 
 type Failure = Box<dyn std::error::Error>;
 
@@ -19,12 +19,7 @@ struct Mode<'a> {
 
 impl Mode<'_> {
     fn none() -> Self {
-        Mode {
-            profile: None,
-            journal: None,
-            gateway: None,
-            stdio_lifetime: false,
-        }
+        Mode { profile: None, journal: None, gateway: None, stdio_lifetime: false }
     }
 }
 
@@ -61,12 +56,7 @@ fn loopback_address(address: &str) -> Result<std::net::SocketAddr, Failure> {
 }
 
 fn build_agent(token: String, mode: Mode<'_>) -> Result<node::Agent, Failure> {
-    let Mode {
-        profile,
-        journal,
-        gateway,
-        ..
-    } = mode;
+    let Mode { profile, journal, gateway, .. } = mode;
     Ok(if let Some(profile) = profile {
         node::Agent::managed_journal(token, profile, journal)?
     } else {
@@ -75,10 +65,7 @@ fn build_agent(token: String, mode: Mode<'_>) -> Result<node::Agent, Failure> {
 }
 
 fn announce_endpoint(listener: &tokio::net::TcpListener) -> Result<(), Failure> {
-    println!(
-        "{}",
-        serde_json::json!({"schema_version":1,"endpoint":format!("http://{}",listener.local_addr()?)})
-    );
+    println!("{}", serde_json::json!({"schema_version":1,"endpoint":format!("http://{}",listener.local_addr()?)}));
     std::io::stdout().flush()?;
     Ok(())
 }
@@ -96,10 +83,7 @@ fn parse_mode<'a>(mode: &'a [String], token: &str) -> Result<Mode<'a>, Failure> 
     match mode {
         [] => Ok(Mode::none()),
         [p, rest @ ..] if p == "--worker-profile" => worker_arguments(rest),
-        [s] if s == "--stdio-lifetime" => Ok(Mode {
-            stdio_lifetime: true,
-            ..Mode::none()
-        }),
+        [s] if s == "--stdio-lifetime" => Ok(Mode { stdio_lifetime: true, ..Mode::none() }),
         [p, file] if p == "--pool" => pool_mode(file, token),
         _ => Err(INVALID_MODE.into()),
     }
@@ -115,19 +99,12 @@ fn worker_arguments(rest: &[String]) -> Result<Mode<'_>, Failure> {
 }
 
 fn worker_mode<'a>(file: &str, journal: Option<&'a std::path::Path>) -> Result<Mode<'a>, Failure> {
-    Ok(Mode {
-        profile: Some(super::read_json(file)?),
-        journal,
-        ..Mode::none()
-    })
+    Ok(Mode { profile: Some(super::read_json(file)?), journal, ..Mode::none() })
 }
 
 fn pool_mode<'a>(file: &str, token: &str) -> Result<Mode<'a>, Failure> {
     let pool = super::read_json(file)?;
-    Ok(Mode {
-        gateway: Some(gateway::Gateway::with_token(pool, token.to_string())?),
-        ..Mode::none()
-    })
+    Ok(Mode { gateway: Some(gateway::Gateway::with_token(pool, token.to_string())?), ..Mode::none() })
 }
 
 async fn shutdown(closed: Option<tokio::sync::oneshot::Receiver<()>>) {

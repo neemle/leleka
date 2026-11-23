@@ -27,22 +27,14 @@ fn sample_all(
     decoder: &mut VerifiedRangeDecoder,
     levels: u8,
 ) -> Result<Vec<RecordError>, String> {
-    let SourceShards {
-        dir: source_dir,
-        identity,
-        parts,
-    } = source;
+    let SourceShards { dir: source_dir, identity, parts } = source;
     let mut records = Vec::with_capacity(parts.iter().map(Vec::len).sum());
     let mut number = 0usize;
     for shard in &identity.shards {
         let path = source_dir.join(&shard.name);
         let index = gguf::tensor_index(&path).map_err(|error| error.to_string())?;
         let mut source = File::open(&path).map_err(|error| error.to_string())?;
-        let mut sampler = sample::Sampler {
-            source: &mut source,
-            decoder: &mut *decoder,
-            levels,
-        };
+        let mut sampler = sample::Sampler { source: &mut source, decoder: &mut *decoder, levels };
         sampler.shard(&index, &parts[number..], &mut records)?;
         number += index.tensors.len();
     }
@@ -83,10 +75,7 @@ fn sample_starts(elements: u64, count: u64, block_elements: u64) -> Vec<u64> {
     }
 }
 
-pub(super) fn sample_windows(
-    elements: u64,
-    block_elements: u64,
-) -> Result<Vec<SampleWindow>, String> {
+pub(super) fn sample_windows(elements: u64, block_elements: u64) -> Result<Vec<SampleWindow>, String> {
     if elements == 0 || block_elements == 0 || !elements.is_multiple_of(block_elements) {
         return Err("invalid GGUF sample geometry".into());
     }
@@ -96,25 +85,16 @@ pub(super) fn sample_windows(
     }
     let mut result = Vec::new();
     for start in sample_starts(elements, count, block_elements) {
-        if result
-            .iter()
-            .all(|window: &SampleWindow| window.start != start)
-        {
-            result.push(SampleWindow {
-                start,
-                elements: count,
-            });
+        if result.iter().all(|window: &SampleWindow| window.start != start) {
+            result.push(SampleWindow { start, elements: count });
         }
     }
     Ok(result)
 }
 
 pub fn write_report(path: &Path, report: &Report) -> Result<(), String> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|error| error.to_string())?;
+    let mut file =
+        std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|error| error.to_string())?;
     let result = (|| -> Result<(), String> {
         serde_json::to_writer_pretty(&mut file, report).map_err(|error| error.to_string())?;
         file.write_all(b"\n").map_err(|error| error.to_string())?;

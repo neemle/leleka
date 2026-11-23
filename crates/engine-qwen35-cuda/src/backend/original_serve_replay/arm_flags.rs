@@ -35,12 +35,12 @@ fn tri(has: &impl Fn(&str) -> bool, on: &str, off: &str) -> i8 {
         -1
     }
 }
-/// `tailN`: the experimental route tail skip (docs/upstream-port-plan.md 3.1) at rank N for this arm (`tail0` =
+/// `tailN`: the experimental route tail skip (3.1) at rank N for this arm (`tail0` =
 /// off); without it the environment decides.
 fn tail_flag(flags: &str) -> Option<u32> {
     flags.split('!').find_map(|f| f.strip_prefix("tail")).map(|n| n.parse::<u32>().expect("arm flag !tailN"))
 }
-/// docs/upstream-port-plan.md rows 2.4 / 2.5: `kh` / `rec` / `orig` (the prompt GDN recurrence: the
+///: `kh` / `rec` / `orig` (the prompt GDN recurrence: the
 /// three-value-heads kernel, the two-barrier kernel, the sealed Original one); `wide` / `fast` (the prompt top-k) and
 /// `cluster` / `nocluster` (the decode window's top-k on a thread-block cluster) are plain on/off flags.
 fn gdn_flag(has: &impl Fn(&str) -> bool) -> i8 {

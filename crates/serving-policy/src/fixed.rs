@@ -42,11 +42,7 @@ const PRECISION_MICRO: &str = "a decimal with at most 6 fractional digits";
 /// A micro-unit field: exact to 6 fractional digits and in range of `T`.
 fn micro<T: TryFrom<i64>>(field: &'static str, value: Option<f64>) -> Result<Option<T>, SamplingError> {
     value
-        .map(|v| {
-            exact(v, 1_000_000.0)
-                .and_then(|n| T::try_from(n).ok())
-                .ok_or_else(|| err(field, PRECISION_MICRO))
-        })
+        .map(|v| exact(v, 1_000_000.0).and_then(|n| T::try_from(n).ok()).ok_or_else(|| err(field, PRECISION_MICRO)))
         .transpose()
 }
 
@@ -54,16 +50,14 @@ fn micro<T: TryFrom<i64>>(field: &'static str, value: Option<f64>) -> Result<Opt
 fn temperature_milli(temperature: Option<f64>) -> Result<u32, SamplingError> {
     match temperature {
         None => Ok(0),
-        Some(t) => exact(t, 1000.0)
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or_else(|| err("temperature", PRECISION_MILLI)),
+        Some(t) => {
+            exact(t, 1000.0).and_then(|n| u32::try_from(n).ok()).ok_or_else(|| err("temperature", PRECISION_MILLI))
+        }
     }
 }
 
 fn penalty_last_n(value: Option<i64>) -> Result<Option<u32>, SamplingError> {
-    value
-        .map(|n| u32::try_from(n).map_err(|_| err("penalty_last_n", "an integer in 0..=2147483647")))
-        .transpose()
+    value.map(|n| u32::try_from(n).map_err(|_| err("penalty_last_n", "an integer in 0..=2147483647"))).transpose()
 }
 
 /// Validate and convert. Order of checks: the request contract first
@@ -87,10 +81,7 @@ pub fn to_fixed_point(sampling: &RequestSampling) -> Result<FixedPoint, Sampling
 fn number(object: &Map<String, Value>, key: &'static str) -> Result<Option<f64>, SamplingError> {
     match object.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => n
-            .as_f64()
-            .map(Some)
-            .ok_or_else(|| err(key, "a finite number")),
+        Some(Value::Number(n)) => n.as_f64().map(Some).ok_or_else(|| err(key, "a finite number")),
         Some(_) => Err(err(key, "a number")),
     }
 }
@@ -164,16 +155,9 @@ mod tests {
     #[test]
     fn decimals_round_trip_through_fixed_point() {
         for t in [0.0, 0.1, 0.7, 0.8, 1.0, 1.5, 2.0, 0.123, 0.001] {
-            let s = RequestSampling {
-                temperature: Some(t),
-                ..Default::default()
-            };
+            let s = RequestSampling { temperature: Some(t), ..Default::default() };
             let f = to_fixed_point(&s).unwrap();
-            assert_eq!(
-                RequestSampling::from_fixed_point(&f).temperature,
-                Some(t),
-                "{t}"
-            );
+            assert_eq!(RequestSampling::from_fixed_point(&f).temperature, Some(t), "{t}");
         }
         let s = RequestSampling {
             temperature: Some(0.6),
@@ -186,27 +170,15 @@ mod tests {
             penalty_last_n: Some(256),
             seed: Some(99),
         };
-        assert_eq!(
-            RequestSampling::from_fixed_point(&to_fixed_point(&s).unwrap()),
-            s
-        );
+        assert_eq!(RequestSampling::from_fixed_point(&to_fixed_point(&s).unwrap()), s);
     }
 
     #[test]
     fn values_finer_than_the_wire_are_refused_not_rounded() {
         for s in [
-            RequestSampling {
-                temperature: Some(0.1234),
-                ..Default::default()
-            },
-            RequestSampling {
-                top_p: Some(0.9999999),
-                ..Default::default()
-            },
-            RequestSampling {
-                frequency_penalty: Some(0.0000001),
-                ..Default::default()
-            },
+            RequestSampling { temperature: Some(0.1234), ..Default::default() },
+            RequestSampling { top_p: Some(0.9999999), ..Default::default() },
+            RequestSampling { frequency_penalty: Some(0.0000001), ..Default::default() },
         ] {
             assert!(to_fixed_point(&s).is_err(), "{s:?}");
         }
@@ -215,18 +187,9 @@ mod tests {
     #[test]
     fn out_of_contract_values_are_refused() {
         for s in [
-            RequestSampling {
-                temperature: Some(2.001),
-                ..Default::default()
-            },
-            RequestSampling {
-                top_p: Some(1.5),
-                ..Default::default()
-            },
-            RequestSampling {
-                penalty_last_n: Some(-1),
-                ..Default::default()
-            },
+            RequestSampling { temperature: Some(2.001), ..Default::default() },
+            RequestSampling { top_p: Some(1.5), ..Default::default() },
+            RequestSampling { penalty_last_n: Some(-1), ..Default::default() },
         ] {
             assert!(to_fixed_point(&s).is_err());
         }
@@ -253,9 +216,6 @@ mod tests {
         ] {
             assert!(sampling_from_object(&obj(bad.clone())).is_err(), "{bad}");
         }
-        assert_eq!(
-            sampling_from_object(&obj(json!({"temperature": null}))).unwrap(),
-            RequestSampling::default()
-        );
+        assert_eq!(sampling_from_object(&obj(json!({"temperature": null}))).unwrap(), RequestSampling::default());
     }
 }

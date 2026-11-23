@@ -27,45 +27,26 @@ impl Profile {
     fn identity_ok(&self) -> bool {
         !self.id.is_empty()
             && self.id.len() <= 128
-            && self
-                .id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            && self.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     }
 
     fn capabilities_ok(&self) -> bool {
-        const KNOWN: [&str; 7] = [
-            "responses",
-            "tools",
-            "reasoning",
-            "structured_output",
-            "image",
-            "audio",
-            "file",
-        ];
+        const KNOWN: [&str; 7] = ["responses", "tools", "reasoning", "structured_output", "image", "audio", "file"];
         !self.capabilities.is_empty()
             && self.capabilities.len() <= 16
             && self.capabilities.iter().any(|c| c == "responses")
-            && self
-                .capabilities
-                .iter()
-                .all(|c| KNOWN.contains(&c.as_str()))
+            && self.capabilities.iter().all(|c| KNOWN.contains(&c.as_str()))
     }
 
     fn model_ok(&self) -> bool {
-        !self.model.is_empty()
-            && self.model.len() <= 256
-            && !self.model.chars().any(char::is_control)
+        !self.model.is_empty() && self.model.len() <= 256 && !self.model.chars().any(char::is_control)
     }
 
     fn process_ok(&self) -> bool {
         self.executable.is_absolute()
             && self.executable.is_file()
             && self.args.len() <= 256
-            && self
-                .args
-                .iter()
-                .all(|a| a.len() <= 4096 && !a.contains('\0'))
+            && self.args.iter().all(|a| a.len() <= 4096 && !a.contains('\0'))
             && self.args.iter().map(String::len).sum::<usize>() <= 32768
     }
 
@@ -90,11 +71,7 @@ impl Profile {
             queue_limit: 16,
             queue_timeout_ms: 1000,
             request_timeout_ms: 3600000,
-            groups: vec![gateway::Group {
-                id: self.id.clone(),
-                slots: 1,
-                available_bytes: 1,
-            }],
+            groups: vec![gateway::Group { id: self.id.clone(), slots: 1, available_bytes: 1 }],
             deployments: vec![gateway::Deployment {
                 id: self.id.clone(),
                 model: self.model.clone(),
@@ -115,10 +92,7 @@ impl Drop for Owner {
     }
 }
 /// The journal at `path` and the entries it holds; without a path there is no journal and no entry.
-fn open_journal(
-    path: Option<&std::path::Path>,
-    profile: &Profile,
-) -> Result<(Option<Journal>, Entries), String> {
+fn open_journal(path: Option<&std::path::Path>, profile: &Profile) -> Result<(Option<Journal>, Entries), String> {
     match path {
         Some(path) => {
             let (journal, entries) = Journal::open(path, profile)?;
@@ -143,30 +117,16 @@ impl Manager {
     pub fn new(profile: Profile, gateway: Gateway) -> Result<Self, String> {
         Self::with_journal(profile, gateway, None)
     }
-    pub fn with_journal(
-        profile: Profile,
-        gateway: Gateway,
-        path: Option<&std::path::Path>,
-    ) -> Result<Self, String> {
+    pub fn with_journal(profile: Profile, gateway: Gateway, path: Option<&std::path::Path>) -> Result<Self, String> {
         profile.validate()?;
         gateway.set_managed_ready(false);
         let (journal, entries) = open_journal(path, &profile)?;
         let blocked = entries.values().any(|(_, r)| r.status == "indeterminate");
         let (state_tx, state) = watch::channel(stopped_state(&profile));
-        let records = Arc::new(Mutex::new(History {
-            entries,
-            journal,
-            blocked,
-        }));
+        let records = Arc::new(Mutex::new(History { entries, journal, blocked }));
         let (tx, rx) = mpsc::channel(8);
         let task = tokio::spawn(run(profile, gateway.clone(), state_tx, records.clone(), rx));
-        Ok(Self(Arc::new(Owner {
-            tx,
-            records,
-            state,
-            task,
-            gateway,
-        })))
+        Ok(Self(Arc::new(Owner { tx, records, state, task, gateway })))
     }
     pub fn durable(&self) -> bool {
         self.0.records.lock().unwrap().journal.is_some()
@@ -200,23 +160,14 @@ impl Manager {
             return Ok(done);
         }
         check_capacity(&records)?;
-        let permit = self
-            .0
-            .tx
-            .try_reserve()
-            .map_err(|_| Status::resource_exhausted("worker command queue full"))?;
-        let result = WorkerOperation {
-            operation_id: c.operation_id.clone(),
-            status: "accepted".into(),
-            reason: String::new(),
-        };
+        let permit = self.0.tx.try_reserve().map_err(|_| Status::resource_exhausted("worker command queue full"))?;
+        let result =
+            WorkerOperation { operation_id: c.operation_id.clone(), status: "accepted".into(), reason: String::new() };
         if records.persist(&c, &result).is_err() {
             self.0.gateway.set_managed_ready(false);
             return Err(Status::internal("journal unavailable; reconcile operation"));
         }
-        records
-            .entries
-            .insert(c.operation_id.clone(), (c.clone(), result.clone()));
+        records.entries.insert(c.operation_id.clone(), (c.clone(), result.clone()));
         permit.send(c);
         Ok(result)
     }
@@ -231,9 +182,7 @@ fn check_command(c: &mut WorkerCommand) -> Result<(), Status> {
         || (c.action == 1 && c.drain_timeout_ms != 0)
         || c.expected_epoch.len() > 128
     {
-        return Err(Status::invalid_argument(
-            "invalid worker action or drain timeout",
-        ));
+        return Err(Status::invalid_argument("invalid worker action or drain timeout"));
     }
     Ok(())
 }
@@ -245,22 +194,16 @@ fn replay(records: &History, c: &WorkerCommand) -> Result<Option<WorkerOperation
     if old.action == c.action && old.drain_timeout_ms == c.drain_timeout_ms {
         Ok(Some(result.clone()))
     } else {
-        Err(Status::already_exists(
-            "operation ID has different parameters",
-        ))
+        Err(Status::already_exists("operation ID has different parameters"))
     }
 }
 /// A blocked journal or a full history takes no new operation.
 fn check_capacity(records: &History) -> Result<(), Status> {
     if records.blocked {
-        return Err(Status::failed_precondition(
-            "journal reconciliation required",
-        ));
+        return Err(Status::failed_precondition("journal reconciliation required"));
     }
     if records.entries.len() >= 256 {
-        return Err(Status::resource_exhausted(
-            "operation history full; reconcile before new epoch",
-        ));
+        return Err(Status::resource_exhausted("operation history full; reconcile before new epoch"));
     }
     Ok(())
 }
@@ -272,11 +215,7 @@ pub(super) fn state(tx: &watch::Sender<WorkerState>, phase: &str, pid: u32, reas
     });
 }
 pub(super) async fn healthy(client: &reqwest::Client, profile: &Profile) -> bool {
-    let Ok(response) = client
-        .get(format!("http://{}/health", profile.endpoint))
-        .send()
-        .await
-    else {
+    let Ok(response) = client.get(format!("http://{}/health", profile.endpoint)).send().await else {
         return false;
     };
     if !response.status().is_success() {

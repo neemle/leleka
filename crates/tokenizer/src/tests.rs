@@ -60,11 +60,7 @@ fn oracle_tokens() -> Vec<String> {
 
 /// The assets directory a `from_assets` load reads: vocabulary, merges, token types and configuration.
 fn write_oracle_assets(root: &Path, tokens: &[String], types: &[u32]) {
-    let vocab: HashMap<_, _> = tokens
-        .iter()
-        .enumerate()
-        .map(|(id, token)| (token, id as u32))
-        .collect();
+    let vocab: HashMap<_, _> = tokens.iter().enumerate().map(|(id, token)| (token, id as u32)).collect();
     fs::write(root.join("vocab.json"), serde_json::to_vec(&vocab).unwrap()).unwrap();
     fs::write(root.join("merges.txt"), ORACLE_MERGES).unwrap();
     fs::write(root.join("token_type.json"), serde_json::to_vec(types).unwrap()).unwrap();
@@ -89,16 +85,10 @@ fn assert_oracle_ids(tokenizer: &Tokenizer) {
         tokenizer.encode("e\u{301}\u{301} combining", false).unwrap(),
         vec![101, 204, 129, 204, 129, 32, 99, 111, 109, 98, 105, 110, 105, 110, 103]
     );
-    assert_eq!(
-        tokenizer.encode("<|im_end|>", false).unwrap(),
-        vec![60, 124, 105, 109, 95, 101, 110, 100, 124, 62]
-    );
+    assert_eq!(tokenizer.encode("<|im_end|>", false).unwrap(), vec![60, 124, 105, 109, 95, 101, 110, 100, 124, 62]);
     assert_eq!(tokenizer.encode("<|im_end|>", true).unwrap(), vec![262]);
     assert_eq!(tokenizer.encode("<tool_response>", false).unwrap(), vec![263]);
-    assert_eq!(
-        tokenizer.encode(&"x".repeat(65), false).unwrap(),
-        [vec![261; 16], vec![120]].concat()
-    );
+    assert_eq!(tokenizer.encode(&"x".repeat(65), false).unwrap(), [vec![261; 16], vec![120]].concat());
 }
 
 fn assert_decodes(tokenizer: &Tokenizer) {
@@ -125,10 +115,7 @@ fn qwen35_matches_oracle_ids_for_merges_unicode_and_specials() {
     let retained = Tokenizer::from_vocabulary("gpt2", "qwen35", tokens, merges, Some(types)).unwrap();
     for text in ["Hello, world!", "😀", "<|im_end|>", "<tool_response>", "e\u{301}"] {
         for special in [false, true] {
-            assert_eq!(
-                tokenizer.encode(text, special).unwrap(),
-                retained.encode(text, special).unwrap()
-            );
+            assert_eq!(tokenizer.encode(text, special).unwrap(), retained.encode(text, special).unwrap());
         }
     }
     assert_oracle_ids(&tokenizer);

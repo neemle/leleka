@@ -14,7 +14,5 @@ pub(super) fn stream_response(mut body: Body, include_usage: bool) -> Response {
             let _ = sender.send(Event::default().data("[DONE]")).await;
         }
     });
-    Sse::new(Events(received))
-        .keep_alive(crate::native_events::keep_alive())
-        .into_response()
+    Sse::new(Events(received)).keep_alive(crate::native_events::keep_alive()).into_response()
 }

@@ -2,12 +2,12 @@
 //! accounting, context validation, and the ordered close of host stage, events and streams after a failure.
 
 use super::{
-    ChunkStream, Context, Error, Events, OriginalGpuStream, OriginalMmqCopySchedule, Rc, Result, StreamEntry,
-    chunk_stream, combine,
+    ChunkStream, Context, Error, Events, OriginalGpuStream, OriginalMmqCopySchedule, Rc, Result, combine,
 };
 // used only with some cargo features or targets of this crate
 use super::ffi;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use super::{StreamEntry, chunk_stream};
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod stream_start;

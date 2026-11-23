@@ -1,8 +1,8 @@
 //! Complete Qwen tool-call parsing for the pinned Strata chat-template format. A call is publishable only after its
 //! function and outer call delimiters close. Three delimiters may be missing where something else shows that the call
 //! is whole: the `</tool_call>` after a `</function>` that ends the generation or is followed by the next call's
-//! opener, and the `</function>` before a `</tool_call>` that follows the last `</parameter>` (see
-//! `docs/api-contract.md`, "Tool-call parsing"). A call for a tool the request did not declare is an error: it is
+//! opener, and the `</function>` before a `</tool_call>` that follows the last `</parameter>`.
+//! A call for a tool the request did not declare is an error: it is
 //! neither run nor shown as text.
 //!
 //! `Options::recovery` (the experimental `tool_call_recovery` setting, off by default) also reads the forms a model

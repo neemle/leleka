@@ -3,35 +3,11 @@
 
 use super::{Kind, PHASES, SERIES, Series, THROTTLE_REASONS, Value, Write};
 
-pub(super) const fn counter(
-    name: &'static str,
-    help: &'static str,
-    from: &'static str,
-    scale: f64,
-) -> Series {
-    Series {
-        name,
-        kind: Kind::Counter,
-        help,
-        from,
-        scale,
-        label: None,
-    }
+pub(super) const fn counter(name: &'static str, help: &'static str, from: &'static str, scale: f64) -> Series {
+    Series { name, kind: Kind::Counter, help, from, scale, label: None }
 }
-pub(super) const fn gauge(
-    name: &'static str,
-    help: &'static str,
-    from: &'static str,
-    scale: f64,
-) -> Series {
-    Series {
-        name,
-        kind: Kind::Gauge,
-        help,
-        from,
-        scale,
-        label: None,
-    }
+pub(super) const fn gauge(name: &'static str, help: &'static str, from: &'static str, scale: f64) -> Series {
+    Series { name, kind: Kind::Gauge, help, from, scale, label: None }
 }
 pub(super) const fn labelled_counter(
     name: &'static str,
@@ -39,14 +15,7 @@ pub(super) const fn labelled_counter(
     from: &'static str,
     label: (&'static str, &'static str),
 ) -> Series {
-    Series {
-        name,
-        kind: Kind::Counter,
-        help,
-        from,
-        scale: 1.0,
-        label: Some(label),
-    }
+    Series { name, kind: Kind::Counter, help, from, scale: 1.0, label: Some(label) }
 }
 pub(super) const fn labelled(
     name: &'static str,
@@ -54,28 +23,15 @@ pub(super) const fn labelled(
     from: &'static str,
     label: (&'static str, &'static str),
 ) -> Series {
-    Series {
-        name,
-        kind: Kind::Gauge,
-        help,
-        from,
-        scale: 1.0,
-        label: Some(label),
-    }
+    Series { name, kind: Kind::Gauge, help, from, scale: 1.0, label: Some(label) }
 }
 
 pub(super) fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\")
-        .replace('\n', "\\n")
-        .replace('"', "\\\"")
+    text.replace('\\', "\\\\").replace('\n', "\\n").replace('"', "\\\"")
 }
 
 pub(super) fn format_value(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{}", value as i64)
-    } else {
-        format!("{value}")
-    }
+    if value.fract() == 0.0 && value.abs() < 1e15 { format!("{}", value as i64) } else { format!("{value}") }
 }
 
 /// Render the `/metrics` document. `model` (when the document has one) labels `leleka_info`.
@@ -116,11 +72,7 @@ fn series_value(document: &Value, series: &Series) -> Option<f64> {
 
 /// The `# HELP` and `# TYPE` lines of a series.
 fn describe_series(out: &mut String, series: &Series) {
-    let kind = if series.kind == Kind::Counter {
-        "counter"
-    } else {
-        "gauge"
-    };
+    let kind = if series.kind == Kind::Counter { "counter" } else { "gauge" };
     let _ = writeln!(out, "# HELP {} {}", series.name, series.help);
     let _ = writeln!(out, "# TYPE {} {kind}", series.name);
 }
@@ -129,12 +81,7 @@ fn describe_series(out: &mut String, series: &Series) {
 fn render_sample(out: &mut String, series: &Series, value: f64) {
     match series.label {
         Some((name, label)) => {
-            let _ = writeln!(
-                out,
-                "{}{{{name}=\"{label}\"}} {}",
-                series.name,
-                format_value(value)
-            );
+            let _ = writeln!(out, "{}{{{name}=\"{label}\"}} {}", series.name, format_value(value));
         }
         None => {
             let _ = writeln!(out, "{} {}", series.name, format_value(value));
@@ -145,39 +92,23 @@ fn render_sample(out: &mut String, series: &Series, value: f64) {
 /// `leleka_engine_phase`, one-hot over the known phases, when the document names a phase.
 fn render_phase(out: &mut String, document: &Value) {
     if let Some(phase) = document.pointer("/telemetry/phase").and_then(Value::as_str) {
-        let _ = writeln!(
-            out,
-            "# HELP leleka_engine_phase 1 for the phase the engine is in."
-        );
+        let _ = writeln!(out, "# HELP leleka_engine_phase 1 for the phase the engine is in.");
         let _ = writeln!(out, "# TYPE leleka_engine_phase gauge");
         for candidate in PHASES {
-            let _ = writeln!(
-                out,
-                "leleka_engine_phase{{phase=\"{candidate}\"}} {}",
-                u8::from(candidate == phase)
-            );
+            let _ = writeln!(out, "leleka_engine_phase{{phase=\"{candidate}\"}} {}", u8::from(candidate == phase));
         }
     }
 }
 
 /// `leleka_gpu_throttled`, one-hot over the reasons that cost speed, when the document has the throttle mask.
 fn render_throttle(out: &mut String, document: &Value) {
-    if let Some(mask) = document
-        .pointer("/telemetry/gpu/throttle_reasons")
-        .and_then(Value::as_u64)
-    {
+    if let Some(mask) = document.pointer("/telemetry/gpu/throttle_reasons").and_then(Value::as_u64) {
         // The reasons that cost speed, one-hot (the full mask is `leleka_gpu_throttle_reasons`).
-        let _ = writeln!(
-            out,
-            "# HELP leleka_gpu_throttled 1 while the driver holds the GPU clocks down for this reason."
-        );
+        let _ =
+            writeln!(out, "# HELP leleka_gpu_throttled 1 while the driver holds the GPU clocks down for this reason.");
         let _ = writeln!(out, "# TYPE leleka_gpu_throttled gauge");
         for (bit, reason) in THROTTLE_REASONS {
-            let _ = writeln!(
-                out,
-                "leleka_gpu_throttled{{reason=\"{reason}\"}} {}",
-                u8::from(mask & bit != 0)
-            );
+            let _ = writeln!(out, "leleka_gpu_throttled{{reason=\"{reason}\"}} {}", u8::from(mask & bit != 0));
         }
     }
 }
@@ -194,9 +125,7 @@ pub fn wanted(query: Option<&str>, accept: Option<&str>) -> bool {
     }
     let Some(accept) = accept else { return false };
     let accept = accept.to_ascii_lowercase();
-    let text = accept
-        .find("text/plain")
-        .or_else(|| accept.find("openmetrics-text"));
+    let text = accept.find("text/plain").or_else(|| accept.find("openmetrics-text"));
     let json = accept.find("application/json");
     match (text, json) {
         (Some(text), Some(json)) => text < json,

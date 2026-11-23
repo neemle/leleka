@@ -314,7 +314,7 @@ pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
 /// Copies per `cuMemcpyBatchAsync_v2` call of the batched refill (about 170 slots of three pieces).
 const REFILL_BATCH_COPIES: usize = 512;
 /// `LELEKA_REFILL_BATCH=on` (EXPERIMENTAL, off by default): batch the lent-slot refill's copies; the slot bytes are the
-/// per-copy path's, only the host's issue cost changes (docs/experiments/refill-batch-copy.md).
+/// per-copy path's, only the host's issue cost changes.
 fn refill_batch_enabled() -> bool {
     crate::settings::process().memory.refill_batch
 }

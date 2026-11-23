@@ -1,12 +1,10 @@
 //! Structured text formats and the prompts the contract refuses.
 
-use crate::harness::{
-    Stack, assert_stream_invariants, body, scripted_text, sse_events, text_of, usage,
-};
+use crate::harness::{Stack, assert_stream_invariants, body, scripted_text, sse_events, text_of, usage};
 use crate::second_worker;
 use leleka_backend_api::scripted::Script;
-use serde_json::{Value, json};
 use leleka_control_plane::wire::Generate;
+use serde_json::{Value, json};
 
 fn result_schema_format() -> Value {
     json!({"type": "json_schema", "name": "result", "strict": true,
@@ -39,11 +37,7 @@ fn assert_invalid_output_fails(stream: bool, status: u16, text: &str) {
         let events = sse_events(text);
         assert_stream_invariants(&events);
         assert_eq!(events.last().unwrap()["type"], "response.failed");
-        assert!(
-            !events
-                .iter()
-                .any(|e| e["type"] == "response.output_text.delta")
-        );
+        assert!(!events.iter().any(|e| e["type"] == "response.output_text.delta"));
     } else {
         assert_eq!(status, 502, "{text}");
     }
@@ -75,12 +69,7 @@ async fn text_the_contract_cannot_carry_is_refused_not_dropped() {
     let stack = Stack::start("bw-refuse").await;
     // Reasoning budget wrap-up needs token-level continuation.
     let budget = body(json!({"reasoning": {"effort": "high"}, "reasoning_budget_tokens": 5}));
-    assert_refused(
-        &stack,
-        budget,
-        &["reasoning_budget_tokens", "unsupported_request_field"],
-    )
-    .await;
+    assert_refused(&stack, budget, &["reasoning_budget_tokens", "unsupported_request_field"]).await;
     // Per-request engine tuning is not part of the contract.
     let tune = body(json!({"strata_tune": {"pcie_frac": 0.5}}));
     assert_refused(&stack, tune, &["strata_tune"]).await;
@@ -90,9 +79,7 @@ async fn text_the_contract_cannot_carry_is_refused_not_dropped() {
     // None of these reached the engine.
     assert!(stack.engine.requests().is_empty());
     // And the worker is still serving.
-    stack
-        .engine
-        .push(Script::stop_with(&["fine"], usage(1, 1, 0)));
+    stack.engine.push(Script::stop_with(&["fine"], usage(1, 1, 0)));
     assert_eq!(stack.post("/v1/responses", &body(json!({}))).await.0, 200);
     stack.finish().await;
 }
@@ -107,11 +94,7 @@ async fn a_prompt_that_is_not_the_canonical_encoding_is_refused() {
     let ids: Vec<u32> = he.iter().chain(ll.iter()).copied().collect();
     // A second worker, fed the way the HTTP layer feeds it.
     let worker = second_worker::start(&stack).await;
-    let request = Generate {
-        token_ids: ids,
-        max_new: 8,
-        ..Default::default()
-    };
+    let request = Generate { token_ids: ids, max_new: 8, ..Default::default() };
     let outcome = second_worker::submit(&worker.requests, request).await;
     let message = outcome.expect_err("a non-canonical prompt must not reach the engine");
     assert!(message.contains("canonical encoding"), "{message}");
@@ -122,10 +105,7 @@ async fn a_prompt_that_is_not_the_canonical_encoding_is_refused() {
 #[tokio::test]
 async fn re_tokenized_pieces_keep_bytes_even_when_ids_differ_from_the_whole() {
     let stack = Stack::start("bw-merges").await;
-    stack.engine.push(Script::stop_with(
-        &["he", "l", "l", "o tool"],
-        usage(3, 4, 0),
-    ));
+    stack.engine.push(Script::stop_with(&["he", "l", "l", "o tool"], usage(3, 4, 0)));
     let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
     assert_eq!(status, 200, "{text}");
     let response: Value = serde_json::from_str(&text).unwrap();

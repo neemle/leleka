@@ -28,9 +28,7 @@ pub(super) fn done(generated: u64, prompt_tokens: u64, finish: Finish) -> Done {
 }
 
 /// An application state whose worker is ready and whose engine hands every command to the returned receiver.
-pub(super) async fn ready_state(
-    tokenizer: &Arc<QwenCodec>,
-) -> (AppState, mpsc::Receiver<GenerationCommand>) {
+pub(super) async fn ready_state(tokenizer: &Arc<QwenCodec>) -> (AppState, mpsc::Receiver<GenerationCommand>) {
     let (commands, received) = mpsc::channel::<GenerationCommand>(1);
     let mut state = AppState::default();
     state.engine.worker.write().await.state = WorkerState::Ready;
@@ -98,11 +96,7 @@ pub(super) fn spawn_worker(
 
 /// The status a live route answers with for a response that ends `expected` ("failed" is a bad gateway).
 pub(super) fn status_for(expected: &str) -> StatusCode {
-    if expected == "failed" {
-        StatusCode::BAD_GATEWAY
-    } else {
-        StatusCode::OK
-    }
+    if expected == "failed" { StatusCode::BAD_GATEWAY } else { StatusCode::OK }
 }
 
 /// The JSON body of `response`.
@@ -137,21 +131,15 @@ pub(super) fn terminal_count(events: &[Value]) -> usize {
     events
         .iter()
         .filter(|e| {
-            matches!(
-                e["type"].as_str(),
-                Some("response.completed" | "response.incomplete" | "response.failed")
-            )
+            matches!(e["type"].as_str(), Some("response.completed" | "response.incomplete" | "response.failed"))
         })
         .count()
 }
 
 /// The next frame of `body`, parsed, within `seconds`.
 pub(super) async fn next_event(body: &mut Body, seconds: u64) -> Value {
-    let frame = tokio::time::timeout(std::time::Duration::from_secs(seconds), body.frame())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    let frame =
+        tokio::time::timeout(std::time::Duration::from_secs(seconds), body.frame()).await.unwrap().unwrap().unwrap();
     parse_sse(&frame.into_data().unwrap())
 }
 

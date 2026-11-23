@@ -52,7 +52,7 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         self.completed_experts = self.order.len();
         Ok(())
     }
-    /// EXPERIMENTAL (`LELEKA_PREFILL_RING_PREFETCH`, docs/experiments/ring-prefetch.md): after this layer's copy ring
+    /// EXPERIMENTAL (`LELEKA_PREFILL_RING_PREFETCH`): after this layer's copy ring
     /// drained, copy the experts `layer` (the next one) is predicted to miss into its ring's stage slots, through this
     /// layer's row lease. Returns how many were copied; never fails (the next ring copies whatever is missing).
     pub fn prefetch_ring_layer(

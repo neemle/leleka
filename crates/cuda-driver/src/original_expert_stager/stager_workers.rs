@@ -4,9 +4,11 @@
 
 use super::{
     Active, Arc, AtomicBool, AtomicU8, DeviceBuffer, Error, Flight, JoinHandle, MAX_JOBS, META_CAP, Ordering,
-    OriginalExpertStager, OriginalStagerJob, Read, ResidentExpertBankMember, Result, Shared, Slot, abi, size_of,
+    OriginalExpertStager, OriginalStagerJob, ResidentExpertBankMember, Result, Shared, Slot, abi, size_of,
     stream_all, thread,
 };
+#[cfg(unix)]
+use super::Read;
 
 impl Shared {
     pub(super) fn fail(&self, error: Error) {

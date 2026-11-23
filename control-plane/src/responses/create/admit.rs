@@ -14,9 +14,7 @@ pub(super) fn server_refusal(code: &'static str, message: &str, status: StatusCo
 
 /// The worker is loaded and ready, and the memory governor does not say the host is at its hard floor.
 pub(super) async fn ensure_ready(state: &AppState) -> Result<(), Response> {
-    crate::server_api::ensure_loaded(state)
-        .await
-        .map_err(|response| *response)?;
+    crate::server_api::ensure_loaded(state).await.map_err(|response| *response)?;
     if state.engine.worker.read().await.state != WorkerState::Ready {
         return Err(server_refusal(
             "worker_not_ready",
@@ -25,12 +23,9 @@ pub(super) async fn ensure_ready(state: &AppState) -> Result<(), Response> {
         ));
     }
     // The engine's memory governor says the host is at its hard floor: refuse now, with Retry-After, instead of
-    // queueing work that would push it into swap or the OOM killer (`docs/memory-safety.md`).
+    // queueing work that would push it into swap or the OOM killer.
     if let Some(closed) = state.model.memory.closed() {
-        return Err(crate::memory_view::refusal_response(
-            closed.retry_after_secs,
-            &closed.reason,
-        ));
+        return Err(crate::memory_view::refusal_response(closed.retry_after_secs, &closed.reason));
     }
     Ok(())
 }
@@ -50,10 +45,7 @@ pub(super) fn inference_adapters(
 }
 
 /// What the live path and the family can serve.
-pub(super) fn check_live_features(
-    request: &CreateRequest,
-    tokenizer: &SharedCodec,
-) -> Result<(), Response> {
+pub(super) fn check_live_features(request: &CreateRequest, tokenizer: &SharedCodec) -> Result<(), Response> {
     if let Err((param, message)) = validate_live_subset(request) {
         return Err(api_error(
             StatusCode::NOT_IMPLEMENTED,
@@ -80,15 +72,8 @@ pub(super) fn check_live_features(
 }
 
 /// The server's sampling defaults, minus the samplers the model's worker does not have.
-pub(super) fn apply_sampling_defaults(
-    state: &AppState,
-    request: &mut CreateRequest,
-    tokenizer: &SharedCodec,
-) {
-    request.apply_defaults(
-        &state.services.settings.merged(),
-        &state.services.settings.shared(),
-    );
+pub(super) fn apply_sampling_defaults(state: &AppState, request: &mut CreateRequest, tokenizer: &SharedCodec) {
+    request.apply_defaults(&state.services.settings.merged(), &state.services.settings.shared());
     if let Some(limit) = tokenizer.sampling_limit() {
         drop_unsupported_samplers(request, &limit);
     }
@@ -116,18 +101,13 @@ impl WorkerLimits {
 pub(super) fn remaining_tokens(max_context: Option<usize>, prompt_tokens: usize) -> u32 {
     max_context
         .map(|context| {
-            context
-                .saturating_sub(prompt_tokens)
-                .saturating_sub(CONTEXT_MARGIN_TOKENS)
-                .min(u32::MAX as usize) as u32
+            context.saturating_sub(prompt_tokens).saturating_sub(CONTEXT_MARGIN_TOKENS).min(u32::MAX as usize) as u32
         })
         .unwrap_or(32768)
 }
 
 fn context_exceeded(request: &CreateRequest, prompt_tokens: usize, context: usize) -> Response {
-    let budget = request
-        .max_output_tokens
-        .map_or_else(|| "unset".to_owned(), |n| n.to_string());
+    let budget = request.max_output_tokens.map_or_else(|| "unset".to_owned(), |n| n.to_string());
     api_error(
         StatusCode::BAD_REQUEST,
         "invalid_request_error",
@@ -152,10 +132,7 @@ pub(super) fn check_context_budget(
 ) -> Result<(), Response> {
     let remaining = remaining_tokens(limits.max_context, prompt_tokens);
     if let Some(context) = limits.max_context
-        && (remaining == 0
-            || request
-                .max_output_tokens
-                .is_some_and(|new| u64::from(new) > u64::from(remaining)))
+        && (remaining == 0 || request.max_output_tokens.is_some_and(|new| u64::from(new) > u64::from(remaining)))
     {
         return Err(context_exceeded(request, prompt_tokens, context));
     }
@@ -164,10 +141,7 @@ pub(super) fn check_context_budget(
 
 /// An output budget above the runtime's cap is a client error.
 fn check_output_cap(request: &CreateRequest, output_cap: u32) -> Result<(), Response> {
-    if request
-        .max_output_tokens
-        .is_some_and(|new| new > output_cap)
-    {
+    if request.max_output_tokens.is_some_and(|new| new > output_cap) {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
             "invalid_request_error",
@@ -191,17 +165,10 @@ pub(super) fn build_generate(
     budget: (&WorkerLimits, u32),
 ) -> Generate {
     let (limits, remaining) = budget;
-    let Prepared {
-        token_ids,
-        prompt_text,
-        embeddings,
-        keep,
-    } = prepared;
+    let Prepared { token_ids, prompt_text, embeddings, keep } = prepared;
     Generate {
         token_ids,
-        max_new: request
-            .max_output_tokens
-            .unwrap_or(32768.min(remaining).min(limits.output_cap).max(1)),
+        max_new: request.max_output_tokens.unwrap_or(32768.min(remaining).min(limits.output_cap).max(1)),
         sampling: request.sampling(),
         tune: request.strata_tune.map(Into::into),
         cvec: request.experimental_speed_projection,
@@ -231,10 +198,7 @@ fn unsupported_text_field(generate: &Generate) -> Option<(&'static str, &'static
             ),
         ))
     } else if generate.tune.is_some() {
-        Some((
-            "strata_tune",
-            "strata_tune is an engine-process setting and is not part of the engine contract",
-        ))
+        Some(("strata_tune", "strata_tune is an engine-process setting and is not part of the engine contract"))
     } else if generate.cvec.is_some() {
         Some((
             "experimental_speed_projection",
@@ -246,10 +210,7 @@ fn unsupported_text_field(generate: &Generate) -> Option<(&'static str, &'static
 }
 
 /// What the text-level engine contract cannot carry is the client's error to hear about now, not a 502 after queueing.
-pub(super) fn check_text_level_engine(
-    generate: &Generate,
-    limits: &WorkerLimits,
-) -> Result<(), Response> {
+pub(super) fn check_text_level_engine(generate: &Generate, limits: &WorkerLimits) -> Result<(), Response> {
     if !limits.text_level_engine {
         return Ok(());
     }

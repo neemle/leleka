@@ -84,10 +84,7 @@ pub(super) async fn generate_within_deadline(
     match config.generation_timeout {
         Some(duration) => match timeout(duration, generation).await {
             Ok(result) => (false, result),
-            Err(_) => (
-                true,
-                Err("generation exceeded configured execution deadline".to_owned()),
-            ),
+            Err(_) => (true, Err("generation exceeded configured execution deadline".to_owned())),
         },
         None => (false, generation.await),
     }

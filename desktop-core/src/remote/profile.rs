@@ -22,17 +22,14 @@ pub(super) fn valid_ident(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 128
         && s.as_bytes()[0].is_ascii_alphanumeric()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
 }
 
 pub(super) fn valid_host(host: &str) -> bool {
     !host.is_empty()
         && host.len() <= 253
         && host.as_bytes()[0].is_ascii_alphanumeric()
-        && host
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-:".contains(&b))
+        && host.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-:".contains(&b))
 }
 
 /// `-i <path>` for an identity file reference, which must be an absolute path without control characters.

@@ -5,18 +5,11 @@ use leleka_serving_policy::cvec::{Mode, Options, build_tables, parse_gguf};
 use serde_json::Value;
 
 fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2)
-        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
-        .collect()
+    (0..text.len() / 2).map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
 
 fn blobs_of(fixture: &Value) -> Vec<Vec<u8>> {
-    fixture["blobs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|b| unhex(b.as_str().unwrap()))
-        .collect()
+    fixture["blobs"].as_array().unwrap().iter().map(|b| unhex(b.as_str().unwrap())).collect()
 }
 
 fn files_of(case: &Value, blobs: &[Vec<u8>]) -> Vec<(String, leleka_serving_policy::cvec::VectorFile, f32)> {
@@ -25,11 +18,7 @@ fn files_of(case: &Value, blobs: &[Vec<u8>]) -> Vec<(String, leleka_serving_poli
     for entry in case["files"].as_array().unwrap() {
         let blob = entry[0].as_u64().unwrap() as usize;
         let scale = f32::from_bits(entry[1].as_u64().unwrap() as u32);
-        files.push((
-            format!("FILE{blob}"),
-            parse_gguf(&blobs[blob]).unwrap_or_else(|e| panic!("{name}: {e}")),
-            scale,
-        ));
+        files.push((format!("FILE{blob}"), parse_gguf(&blobs[blob]).unwrap_or_else(|e| panic!("{name}: {e}")), scale));
     }
     files
 }
@@ -38,34 +27,20 @@ fn options_of(case: &Value) -> Options {
     Options {
         first: case["first"].as_i64().unwrap() as i32,
         last: case["last"].as_i64().unwrap() as i32,
-        mode: if case["mode"] == "project" {
-            Mode::Project
-        } else {
-            Mode::Add
-        },
+        mode: if case["mode"] == "project" { Mode::Project } else { Mode::Add },
         single: case["single"].as_i64().unwrap() as i32,
     }
 }
 
 fn assert_tables(name: &str, case: &Value, tables: &leleka_serving_policy::cvec::Tables) {
     let bits = |values: &[f32]| -> Vec<u64> { values.iter().map(|v| u64::from(v.to_bits())).collect() };
-    let want = |key: &str| -> Vec<u64> {
-        case["up"][key]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap())
-            .collect()
-    };
+    let want =
+        |key: &str| -> Vec<u64> { case["up"][key].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect() };
     assert_eq!(bits(&tables.dir), want("dir_bits"), "{name}: dir");
     assert_eq!(bits(&tables.s), want("s_bits"), "{name}: s");
     assert_eq!(tables.first as i64, case["up"]["first"].as_i64().unwrap(), "{name}");
     assert_eq!(tables.last as i64, case["up"]["last"].as_i64().unwrap(), "{name}");
-    assert_eq!(
-        tables.mode == Mode::Project,
-        case["up"]["mode"].as_i64().unwrap() == 0,
-        "{name}"
-    );
+    assert_eq!(tables.mode == Mode::Project, case["up"]["mode"].as_i64().unwrap() == 0, "{name}");
     assert_eq!(tables.summary, case["summary"].as_str().unwrap(), "{name}");
 }
 

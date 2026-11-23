@@ -2,11 +2,12 @@
 //! shape/stride checks, the MemAvailable reading and admission, and the ResidentExpertBank report and tensor access.
 
 use super::{
-    BANKS, Bank, BankDescriptor, BindingError, Error, FUTURE_HEADROOM, File, LayerRole, Read, ResidentExpertBank,
+    BANKS, Bank, BankDescriptor, BindingError, Error, FUTURE_HEADROOM, LayerRole, ResidentExpertBank,
     ResidentExpertSourceError, ResidentExpertSourceReport, ResolvedTensor, SOURCE_CAP, TensorRole, fmt, gguf,
     plan_stream_rows, size_of,
 };
-#[cfg(target_os="linux")]
+#[cfg(target_os = "linux")]
+use std::{fs::File, io::Read};
 
 // Rc headers plus the small owners, never a second encoded payload allocation.
 pub(super) fn retention_metadata_bytes() -> Result<usize, ResidentExpertSourceError> {

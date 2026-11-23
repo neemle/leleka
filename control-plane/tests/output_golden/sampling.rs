@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use axum::{Json, extract::State};
+use leleka_control_plane::{responses::create, settings::Settings};
 use leleka_sampler_ref::RequestSampling;
 use leleka_serving_policy::shared::ConfigSampling;
 use serde_json::{Value, json};
-use leleka_control_plane::{responses::create, settings::Settings};
 
 use crate::{
     ONE_AT_A_TIME,
@@ -26,33 +26,21 @@ fn busy_defaults() -> ConfigSampling {
         penalty_last_n: Some(64),
         ..Default::default()
     };
-    ConfigSampling {
-        sampling,
-        ..Default::default()
-    }
+    ConfigSampling { sampling, ..Default::default() }
 }
 
 /// The answer to a request of a case, with `extra` in its body and `defaults` as the server's sampling defaults, and
 /// the sampling the worker was asked for.
-async fn ask(
-    name: &str,
-    extra: Value,
-    defaults: Option<ConfigSampling>,
-) -> (String, RequestSampling) {
+async fn ask(name: &str, extra: Value, defaults: Option<ConfigSampling>) -> (String, RequestSampling) {
     let codecs = Codecs::new();
-    let case = crate::cases()
-        .into_iter()
-        .find(|case| case.name == name)
-        .unwrap();
+    let case = crate::cases().into_iter().find(|case| case.name == name).unwrap();
     let (mut state, received) = ready_state(&codecs, case.gptoss).await;
     if let Some(defaults) = defaults {
         state.services.settings = Arc::new(Settings::new(defaults));
     }
     let worker = answer_once(received, worker_events(&case, &codecs));
     let mut body = payload(&case, false);
-    body.as_object_mut()
-        .unwrap()
-        .extend(extra.as_object().unwrap().clone());
+    body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     let text = capture(create(State(state), Ok(Json(body))).await).await;
     (text, worker.await.unwrap())
 }
@@ -75,8 +63,7 @@ async fn the_server_defaults_of_samplers_gptoss_lacks_do_not_reach_its_worker() 
 #[tokio::test(flavor = "multi_thread")]
 async fn neutral_values_of_samplers_gptoss_lacks_are_accepted() {
     let _one = ONE_AT_A_TIME.lock().await;
-    let neutral =
-        json!({"repetition_penalty": 1.0, "frequency_penalty": 0.0, "presence_penalty": 0.0});
+    let neutral = json!({"repetition_penalty": 1.0, "frequency_penalty": 0.0, "presence_penalty": 0.0});
     let (text, sampling) = ask("g-final-only", neutral, None).await;
     assert!(text.starts_with("200 "), "{text}");
     assert_eq!(sampling.repetition_penalty, None);

@@ -20,11 +20,7 @@ pub struct FakeVisionEncoder {
 
 impl FakeVisionEncoder {
     pub fn new(tokens_per_image: usize) -> Self {
-        Self {
-            tokens: tokens_per_image,
-            encoded: Mutex::new(Vec::new()),
-            combined: AtomicUsize::new(0),
-        }
+        Self { tokens: tokens_per_image, encoded: Mutex::new(Vec::new()), combined: AtomicUsize::new(0) }
     }
 
     /// The sources that were encoded, in order.
@@ -38,10 +34,7 @@ impl FakeVisionEncoder {
 }
 
 impl VisionEncoder for FakeVisionEncoder {
-    fn encode_all<'a>(
-        &'a self,
-        sources: &'a [String],
-    ) -> BoxFuture<'a, Result<Vec<Encoded>, VisionError>> {
+    fn encode_all<'a>(&'a self, sources: &'a [String]) -> BoxFuture<'a, Result<Vec<Encoded>, VisionError>> {
         Box::pin(async move {
             let mut encoded = self.encoded.lock().unwrap();
             let mut out = Vec::new();
@@ -50,19 +43,13 @@ impl VisionEncoder for FakeVisionEncoder {
                     return Err(VisionError::Invalid("empty image".into()));
                 }
                 encoded.push(source.clone());
-                out.push(Encoded {
-                    path: PathBuf::from(format!("fake-{}.sve", encoded.len())),
-                    tokens: self.tokens,
-                });
+                out.push(Encoded { path: PathBuf::from(format!("fake-{}.sve", encoded.len())), tokens: self.tokens });
             }
             Ok(out)
         })
     }
 
-    fn combine<'a>(
-        &'a self,
-        _images: &'a [Encoded],
-    ) -> BoxFuture<'a, Result<(PathBuf, Keep), VisionError>> {
+    fn combine<'a>(&'a self, _images: &'a [Encoded]) -> BoxFuture<'a, Result<(PathBuf, Keep), VisionError>> {
         Box::pin(async move {
             let n = self.combined.fetch_add(1, Ordering::Relaxed);
             let path = PathBuf::from(format!("fake-request-{n}.sve"));

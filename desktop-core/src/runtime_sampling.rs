@@ -44,9 +44,7 @@ pub(crate) fn to_backend(command: &proto::GenerateRequest) -> Result<SamplingOpt
         seed: command.seed,
     };
     // The same contract as the HTTP boundary: the ranges of `RequestSampling::validate`.
-    leleka_sampler_ref::RequestSampling::from_fixed_point(&fixed)
-        .validate()
-        .map_err(|_| ())?;
+    leleka_sampler_ref::RequestSampling::from_fixed_point(&fixed).validate().map_err(|_| ())?;
     Ok(SamplingOptions {
         top_p_micro: fixed.top_p_micro,
         top_k: fixed.top_k,

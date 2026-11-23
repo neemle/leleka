@@ -49,11 +49,7 @@ pub struct Geometry {
 
 impl Default for Geometry {
     fn default() -> Self {
-        Self {
-            h: H,
-            ff: FF,
-            n_expert: NE,
-        }
+        Self { h: H, ff: FF, n_expert: NE }
     }
 }
 
@@ -75,11 +71,7 @@ pub fn q8_0(values: &[f32]) -> Vec<u8> {
         out.extend_from_slice(&f32_to_f16_bits(d).to_le_bytes());
         for x in block {
             let v = *x * inverse;
-            let rounded = if v == 0.0 {
-                0.0
-            } else {
-                v.signum() * (v.abs() + 0.5f32).floor()
-            };
+            let rounded = if v == 0.0 { 0.0 } else { v.signum() * (v.abs() + 0.5f32).floor() };
             out.push(rounded as i8 as u8);
         }
     }
@@ -103,11 +95,7 @@ fn push_gate_up(out: &mut Vec<u8>, gu: &[u8], g: &Geometry, part: Range<usize>) 
     let gu_blocks = g.h / 64;
     // inter[2r] = gate r, inter[2r + 1] = up r
     let row = |r: usize| -> &[u8] {
-        let source = if r.is_multiple_of(2) {
-            r / 2
-        } else {
-            g.ff + r / 2
-        };
+        let source = if r.is_multiple_of(2) { r / 2 } else { g.ff + r / 2 };
         &gu[source * gu_blocks * Q2_BLOCK..(source + 1) * gu_blocks * Q2_BLOCK]
     };
     for r in 0..2 * g.ff {
@@ -139,19 +127,11 @@ fn expert_tensors<'a>(
     g: &Geometry,
 ) -> Result<(&'a TensorInfo, &'a TensorInfo)> {
     let find = |name: &str| {
-        index
-            .tensors
-            .iter()
-            .find(|t| t.name == name)
-            .ok_or_else(|| format!("{name} is not in {}", gguf_path.display()))
+        index.tensors.iter().find(|t| t.name == name).ok_or_else(|| format!("{name} is not in {}", gguf_path.display()))
     };
     let (gu, dn) = (find(GATE_UP)?, find(DOWN)?);
     let (ne, h, ff) = (g.n_expert as u64, g.h as u64, g.ff as u64);
-    if gu.kind != Q2_0
-        || dn.kind != Q2_0
-        || gu.dimensions != [h, 2 * ff, ne]
-        || dn.dimensions != [ff, h, ne]
-    {
+    if gu.kind != Q2_0 || dn.kind != Q2_0 || gu.dimensions != [h, 2 * ff, ne] || dn.dimensions != [ff, h, ne] {
         return Err(format!(
             "unexpected expert tensors: {:?} kind {} / {:?} kind {}",
             gu.dimensions, gu.kind, dn.dimensions, dn.kind
@@ -178,10 +158,7 @@ fn write_experts(
         experts.write_all(&blob_of(&gu_e, &dn_e, g))?;
     }
     experts.flush()?;
-    experts
-        .into_inner()
-        .map_err(|e| e.into_error())?
-        .sync_all()?;
+    experts.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     Ok(())
 }
 
@@ -198,32 +175,20 @@ fn dense_entry(tensor: &TensorInfo, short: &str, data: Vec<u8>) -> Result<DenseE
 
 fn norm_entry(data: &[u8]) -> DenseEntry {
     // F32 norm weights: raw GemmaRMSNorm w -> 1 + w
-    let values: Vec<f32> = data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b) + 1.0)
-        .collect();
+    let values: Vec<f32> = data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b) + 1.0).collect();
     let n = values.len();
     (values.iter().flat_map(|v| v.to_le_bytes()).collect(), "f32", 1, n)
 }
 
 fn bf16_entry(tensor: &TensorInfo, short: &str, data: Vec<u8>) -> Result<DenseEntry> {
     // numpy shape is the GGUF dims reversed; the tool reshapes to (shape[0], -1)
-    let rows = *tensor
-        .dimensions
-        .last()
-        .ok_or("tensor without dimensions")? as usize;
+    let rows = *tensor.dimensions.last().ok_or("tensor without dimensions")? as usize;
     let cols = data.len() / 2 / rows;
     if !Q8.contains(&short) {
         return Ok((data, "bf16", rows, cols));
     }
-    let f32s: Vec<f32> = data
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| f32::from_bits(u32::from(u16::from_le_bytes(*b)) << 16))
-        .collect();
+    let f32s: Vec<f32> =
+        data.as_chunks::<2>().0.iter().map(|b| f32::from_bits(u32::from(u16::from_le_bytes(*b)) << 16)).collect();
     if !f32s.len().is_multiple_of(32) {
         return Err(format!("{short}: not a whole number of Q8_0 blocks").into());
     }

@@ -14,9 +14,7 @@ impl Policy {
         if self.required_mib == 0 {
             return Err("cuda_memory.required_mib must be positive");
         }
-        self.required_mib
-            .checked_add(self.reserve_mib)
-            .ok_or("cuda_memory budget overflow")
+        self.required_mib.checked_add(self.reserve_mib).ok_or("cuda_memory budget overflow")
     }
     pub async fn select(self) -> Result<Selection, String> {
         self.validate()?;
@@ -42,10 +40,7 @@ impl Selection {
 pub async fn free_mib(selection: Option<&Selection>) -> Option<u64> {
     let devices = inventory().await.ok()?;
     match selection {
-        Some(selection) => devices
-            .iter()
-            .find(|d| d.uuid == selection.uuid)
-            .map(|d| d.free),
+        Some(selection) => devices.iter().find(|d| d.uuid == selection.uuid).map(|d| d.free),
         None => devices.iter().map(|d| d.free).max(),
     }
 }
@@ -57,13 +52,10 @@ struct Device {
 fn uuid_valid(uuid: &str) -> bool {
     uuid.len() == 40
         && uuid.starts_with("GPU-")
-        && uuid[4..].bytes().enumerate().all(|(i, b)| {
-            if [8, 13, 18, 23].contains(&i) {
-                b == b'-'
-            } else {
-                b.is_ascii_hexdigit()
-            }
-        })
+        && uuid[4..]
+            .bytes()
+            .enumerate()
+            .all(|(i, b)| if [8, 13, 18, 23].contains(&i) { b == b'-' } else { b.is_ascii_hexdigit() })
 }
 fn visibility(value: Option<&str>) -> Result<Option<Vec<String>>, String> {
     let Some(value) = value else { return Ok(None) };
@@ -71,8 +63,7 @@ fn visibility(value: Option<&str>) -> Result<Option<Vec<String>>, String> {
         return Ok(Some(Vec::new()));
     }
     let ids: Vec<_> = value.split(',').map(str::to_owned).collect();
-    if ids.iter().any(|id| !uuid_valid(id)) || ids.iter().collect::<HashSet<_>>().len() != ids.len()
-    {
+    if ids.iter().any(|id| !uuid_valid(id)) || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
         return Err(concat!(
             "cuda_memory requires CUDA_VISIBLE_DEVICES unset or a comma-separated list of full GPU UUIDs; ",
             "ordinal, abbreviated and MIG identifiers are unsupported"
@@ -107,21 +98,11 @@ fn parse_line<'a>(line: &'a str, ids: &mut HashSet<&'a str>) -> Result<Device, S
         "Enabled" => false,
         _ => return Err("unknown GPU MIG mode".into()),
     };
-    Ok(Device {
-        uuid: v[0].to_owned(),
-        free,
-        eligible,
-    })
+    Ok(Device { uuid: v[0].to_owned(), free, eligible })
 }
-fn choose(
-    policy: Policy,
-    mut devices: Vec<Device>,
-    allowed: Option<&[String]>,
-) -> Result<Selection, String> {
+fn choose(policy: Policy, mut devices: Vec<Device>, allowed: Option<&[String]>) -> Result<Selection, String> {
     let needed = policy.validate()?;
-    devices.retain(|d| {
-        d.eligible && d.free >= needed && allowed.is_none_or(|ids| ids.contains(&d.uuid))
-    });
+    devices.retain(|d| d.eligible && d.free >= needed && allowed.is_none_or(|ids| ids.contains(&d.uuid)));
     devices.sort_by(|a, b| b.free.cmp(&a.free).then(a.uuid.cmp(&b.uuid)));
     let device = devices.into_iter().next().ok_or_else(|| {
         format!(
@@ -132,10 +113,7 @@ fn choose(
             needed
         )
     })?;
-    Ok(Selection {
-        uuid: device.uuid,
-        policy,
-    })
+    Ok(Selection { uuid: device.uuid, policy })
 }
 /// The devices `nvidia-smi` lists: at most 8 KiB of output, a successful exit and valid UTF-8.
 async fn read_devices(child: &mut tokio::process::Child) -> Result<Vec<Device>, String> {
@@ -151,12 +129,7 @@ async fn read_devices(child: &mut tokio::process::Child) -> Result<Vec<Device>, 
     if bytes.len() > 8192 {
         return Err("GPU inventory exceeds 8 KiB".to_owned());
     }
-    if !child
-        .wait()
-        .await
-        .map_err(|_| "GPU query wait failed")?
-        .success()
-    {
+    if !child.wait().await.map_err(|_| "GPU query wait failed")?.success() {
         return Err("GPU memory query failed".into());
     }
     parse(std::str::from_utf8(&bytes).map_err(|_| "GPU inventory is not UTF-8")?)
@@ -167,10 +140,7 @@ async fn inventory() -> Result<Vec<Device>, String> {
         return Err("cuda_memory requires Linux".into());
     }
     let mut child = Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=uuid,memory.total,memory.free,mig.mode.current",
-            "--format=csv,noheader,nounits",
-        ])
+        .args(["--query-gpu=uuid,memory.total,memory.free,mig.mode.current", "--format=csv,noheader,nounits"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
@@ -197,18 +167,10 @@ mod tests {
     const B: &str = "GPU-00000000-0000-0000-0000-000000000002";
     #[test]
     fn selection_respects_budget_visibility_and_mig() {
-        let p = Policy {
-            required_mib: 7000,
-            reserve_mib: 1000,
-        };
+        let p = Policy { required_mib: 7000, reserve_mib: 1000 };
         let data = format!("{A},8192,8000,Disabled\n{B},16384,16000,[N/A]\n");
         assert_eq!(choose(p, parse(&data).unwrap(), None).unwrap().uuid, B);
-        assert_eq!(
-            choose(p, parse(&data).unwrap(), Some(&[A.into()]))
-                .unwrap()
-                .uuid,
-            A
-        );
+        assert_eq!(choose(p, parse(&data).unwrap(), Some(&[A.into()])).unwrap().uuid, A);
         assert!(choose(p, parse(&data).unwrap(), Some(&[])).is_err());
         assert!(choose(p, parse(&format!("{A},8192,7999,Disabled")).unwrap(), None).is_err());
         assert!(choose(p, parse(&format!("{A},8192,8000,Enabled")).unwrap(), None).is_err());
@@ -229,21 +191,7 @@ mod tests {
         ] {
             assert!(parse(&s).is_err());
         }
-        assert!(
-            Policy {
-                required_mib: 0,
-                reserve_mib: 1
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            Policy {
-                required_mib: u64::MAX,
-                reserve_mib: 1
-            }
-            .validate()
-            .is_err()
-        );
+        assert!(Policy { required_mib: 0, reserve_mib: 1 }.validate().is_err());
+        assert!(Policy { required_mib: u64::MAX, reserve_mib: 1 }.validate().is_err());
     }
 }

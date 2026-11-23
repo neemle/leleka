@@ -25,9 +25,7 @@ fn request(id: &str) -> GenerationRequest {
 
 fn loaded() -> (ScriptedEngine, ScriptedHandle, LoadedModel) {
     let (mut engine, handle) = ScriptedEngine::new(ScriptedEngine::fixture_descriptor());
-    let model = engine
-        .load(ScriptedEngine::fixture_descriptor(), config())
-        .unwrap();
+    let model = engine.load(ScriptedEngine::fixture_descriptor(), config()).unwrap();
     (engine, handle, model)
 }
 
@@ -45,11 +43,7 @@ fn drain(stream: &mut GenerationStream) -> (Vec<GenerationEvent>, bool) {
 #[test]
 fn plays_text_then_exactly_one_terminal_and_records_the_request() {
     let (mut engine, handle, model) = loaded();
-    let usage = Usage {
-        input_tokens: 3,
-        output_tokens: 2,
-        reused_input_tokens: 1,
-    };
+    let usage = Usage { input_tokens: 3, output_tokens: 2, reused_input_tokens: 1 };
     handle.push(Script::stop_with(&["a", "b"], usage.clone()));
     let mut stream = engine.start_generation(&model, request("r1")).unwrap();
     let (events, terminated) = drain(&mut stream);
@@ -59,10 +53,7 @@ fn plays_text_then_exactly_one_terminal_and_records_the_request() {
         vec![
             GenerationEvent::TextDelta { text: "a".into() },
             GenerationEvent::TextDelta { text: "b".into() },
-            GenerationEvent::Terminal(GenerationTerminal::Completed {
-                reason: FinishReason::Stop,
-                usage
-            }),
+            GenerationEvent::Terminal(GenerationTerminal::Completed { reason: FinishReason::Stop, usage }),
         ]
     );
     assert_eq!(handle.requests().len(), 1);
@@ -77,27 +68,14 @@ fn refuses_a_second_concurrent_generation_unloaded_and_stale_handles() {
     let (mut engine, handle, model) = loaded();
     handle.push(Script::hanging_after(&["x"]));
     let _stream = engine.start_generation(&model, request("r1")).unwrap();
-    assert_eq!(
-        engine
-            .start_generation(&model, request("r2"))
-            .err()
-            .unwrap()
-            .code,
-        ErrorCode::ResourceExhausted
-    );
+    assert_eq!(engine.start_generation(&model, request("r2")).err().unwrap().code, ErrorCode::ResourceExhausted);
     engine.cancel("r1").unwrap();
     handle.restart_engine();
-    let refused = engine
-        .start_generation(&model, request("r3"))
-        .err()
-        .unwrap();
+    let refused = engine.start_generation(&model, request("r3")).err().unwrap();
     assert_eq!(refused.code, ErrorCode::BackendUnavailable);
     handle.reload_engine();
     // The old handle is stale after a restart even though the model is ready again.
-    let stale = engine
-        .start_generation(&model, request("r4"))
-        .err()
-        .unwrap();
+    let stale = engine.start_generation(&model, request("r4")).err().unwrap();
     assert_eq!(stale.message, "stale model handle");
 }
 
@@ -106,15 +84,9 @@ fn cancel_ends_a_hanging_generation_with_a_cancelled_terminal() {
     let (mut engine, handle, model) = loaded();
     handle.push(Script::hanging_after(&["x"]));
     let mut stream = engine.start_generation(&model, request("r1")).unwrap();
-    assert!(matches!(
-        stream.recv().unwrap(),
-        Some(GenerationEvent::TextDelta { .. })
-    ));
+    assert!(matches!(stream.recv().unwrap(), Some(GenerationEvent::TextDelta { .. })));
     engine.cancel("r1").unwrap();
-    assert!(matches!(
-        stream.recv().unwrap(),
-        Some(GenerationEvent::Terminal(GenerationTerminal::Cancelled))
-    ));
+    assert!(matches!(stream.recv().unwrap(), Some(GenerationEvent::Terminal(GenerationTerminal::Cancelled))));
     assert_eq!(handle.cancels(), vec!["r1".to_owned()]);
     assert!(engine.cancel("r1").is_err());
 }

@@ -2,11 +2,11 @@
 //! until its health endpoint answers) and stop, and the owner task that runs queued start and stop commands, watches
 //! for a child that exited, and writes each command's outcome to the operation history.
 
-use crate::clock::{Clock, RuntimeClock};
 use super::{
     Child, Command, Duration, Gateway, History, Profile, Records, Stdio, WorkerCommand, WorkerOperation, WorkerState,
     healthy, mpsc, state, terminate, watch,
 };
+use crate::clock::{Clock, RuntimeClock};
 
 /// Environment variables a managed worker inherits; nothing else is passed on.
 const INHERITED_ENVIRONMENT: [&str; 11] = [
@@ -39,9 +39,7 @@ fn worker_command(profile: &Profile, gateway: &Gateway) -> Command {
             }
         }
     }
-    command
-        .env("STRATA_WORKER_ENDPOINT", profile.endpoint.to_string())
-        .env("STRATA_WORKER_MODEL", &profile.model);
+    command.env("STRATA_WORKER_ENDPOINT", profile.endpoint.to_string()).env("STRATA_WORKER_MODEL", &profile.model);
     command
 }
 
@@ -90,11 +88,7 @@ pub(super) async fn start(
         *child = None;
     }
     if child.is_some() {
-        return if tx.borrow().phase == "ready" {
-            Ok(())
-        } else {
-            Err("stop_existing_owned_worker_first")
-        };
+        return if tx.borrow().phase == "ready" { Ok(()) } else { Err("stop_existing_owned_worker_first") };
     }
     gateway.set_managed_ready(false);
     require_free_endpoint(profile).await?;
@@ -110,9 +104,7 @@ pub(super) async fn start(
 
 /// Binding a temporary listener proves the endpoint was free before spawn.
 async fn require_free_endpoint(profile: &Profile) -> Result<(), &'static str> {
-    let listener = tokio::net::TcpListener::bind(profile.endpoint)
-        .await
-        .map_err(|_| "endpoint_occupied")?;
+    let listener = tokio::net::TcpListener::bind(profile.endpoint).await.map_err(|_| "endpoint_occupied")?;
     drop(listener);
     Ok(())
 }
@@ -133,12 +125,7 @@ pub(super) async fn stop(
     grace: u32,
 ) -> Result<(), &'static str> {
     gateway.set_managed_ready(false);
-    state(
-        tx,
-        "draining",
-        child.as_ref().and_then(Child::id).unwrap_or(0),
-        "",
-    );
+    state(tx, "draining", child.as_ref().and_then(Child::id).unwrap_or(0), "");
     let deadline = RuntimeClock.now() + Duration::from_millis(grace as u64);
     while !gateway.idle() {
         if RuntimeClock.now() >= deadline {
@@ -163,17 +150,8 @@ impl History {
         }
         Ok(())
     }
-    pub(super) fn update(
-        &mut self,
-        c: &WorkerCommand,
-        status: &str,
-        reason: &str,
-    ) -> Result<(), ()> {
-        let r = WorkerOperation {
-            operation_id: c.operation_id.clone(),
-            status: status.into(),
-            reason: reason.into(),
-        };
+    pub(super) fn update(&mut self, c: &WorkerCommand, status: &str, reason: &str) -> Result<(), ()> {
+        let r = WorkerOperation { operation_id: c.operation_id.clone(), status: status.into(), reason: reason.into() };
         if self.persist(c, &r).is_err() {
             if let Some((_, old)) = self.entries.get_mut(&c.operation_id) {
                 old.status = "indeterminate".into();
@@ -207,21 +185,12 @@ impl Owner {
             let pid = self.child.as_ref().and_then(Child::id).unwrap_or(0);
             state(&self.tx, "failed", pid, reason);
         }
-        let status = if result.is_ok() {
-            "succeeded"
-        } else {
-            "failed"
-        };
+        let status = if result.is_ok() { "succeeded" } else { "failed" };
         let _ = self.write_command_status(&command, status, result.err().unwrap_or(""));
     }
 
     /// Writes the command's status to the records; a journal failure closes admission.
-    fn write_command_status(
-        &self,
-        command: &WorkerCommand,
-        status: &str,
-        reason: &str,
-    ) -> Result<(), ()> {
+    fn write_command_status(&self, command: &WorkerCommand, status: &str, reason: &str) -> Result<(), ()> {
         let updated = self.records.lock().unwrap().update(command, status, reason);
         if updated.is_err() {
             self.gateway.set_managed_ready(false);
@@ -274,14 +243,7 @@ pub(super) async fn run(
     mut rx: mpsc::Receiver<WorkerCommand>,
 ) {
     let client = health_client();
-    let mut owner = Owner {
-        profile,
-        gateway,
-        tx,
-        records,
-        client,
-        child: None,
-    };
+    let mut owner = Owner { profile, gateway, tx, records, client, child: None };
     let mut tick = tokio::time::interval(Duration::from_millis(200));
     loop {
         tokio::select! {

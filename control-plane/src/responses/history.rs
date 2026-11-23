@@ -52,11 +52,7 @@ fn stored_size(transcript: &[Value], response: &Value) -> Result<usize, &'static
     serde_json::to_vec(transcript)
         .map_err(|_| "response transcript cannot be serialized")?
         .len()
-        .checked_add(
-            serde_json::to_vec(response)
-                .map_err(|_| "response cannot be serialized")?
-                .len(),
-        )
+        .checked_add(serde_json::to_vec(response).map_err(|_| "response cannot be serialized")?.len())
         .ok_or("response storage size overflow")
 }
 
@@ -86,22 +82,12 @@ impl ResponseHistory {
                 entries: Vec<&'a StoredResponse>,
             }
             use sha2::Digest;
-            let entries: Vec<_> = self
-                .order
-                .iter()
-                .map(|id| self.entries[id].as_ref())
-                .collect();
-            let encoded =
-                serde_json::to_vec(&entries).map_err(|_| "cannot encode history snapshot")?;
+            let entries: Vec<_> = self.order.iter().map(|id| self.entries[id].as_ref()).collect();
+            let encoded = serde_json::to_vec(&entries).map_err(|_| "cannot encode history snapshot")?;
             let sha256 = hex::encode(sha2::Sha256::digest(&encoded));
             drop(encoded);
-            let snapshot = Snapshot {
-                schema: 1,
-                sha256,
-                entries,
-            };
-            let bytes =
-                serde_json::to_vec(&snapshot).map_err(|_| "cannot encode history snapshot")?;
+            let snapshot = Snapshot { schema: 1, sha256, entries };
+            let bytes = serde_json::to_vec(&snapshot).map_err(|_| "cannot encode history snapshot")?;
             store.write(&bytes)?;
         }
         Ok(())
@@ -119,12 +105,7 @@ impl ResponseHistory {
         input: &Value,
         response: &Value,
     ) -> Result<(), &'static str> {
-        let exchange = Exchange {
-            id,
-            model,
-            input,
-            response,
-        };
+        let exchange = Exchange { id, model, input, response };
         if self.store.is_none() {
             return self.insert_with_limit(exchange, MAX_HISTORY_BYTES);
         }
@@ -135,17 +116,8 @@ impl ResponseHistory {
         Ok(())
     }
 
-    pub(super) fn insert_with_limit(
-        &mut self,
-        exchange: Exchange<'_>,
-        limit: usize,
-    ) -> Result<(), &'static str> {
-        let Exchange {
-            id,
-            model,
-            input,
-            response,
-        } = exchange;
+    pub(super) fn insert_with_limit(&mut self, exchange: Exchange<'_>, limit: usize) -> Result<(), &'static str> {
+        let Exchange { id, model, input, response } = exchange;
         if response["id"] != id || response["model"] != model {
             return Err("stored response identity mismatch");
         }
@@ -172,20 +144,14 @@ impl ResponseHistory {
     ) {
         self.bytes += bytes;
         self.order.push_back(id.to_owned());
-        let entry = StoredResponse {
-            model: model.to_owned(),
-            transcript,
-            input_len,
-            response: response.clone(),
-            bytes,
-        };
+        let entry =
+            StoredResponse { model: model.to_owned(), transcript, input_len, response: response.clone(), bytes };
         self.entries.insert(id.to_owned(), Arc::new(entry));
     }
 
     /// Drop the oldest responses until one more of `bytes` fits under the count and byte limits.
     fn make_room(&mut self, bytes: usize, limit: usize) {
-        while self.entries.len() >= MAX_STORED_RESPONSES || self.bytes.saturating_add(bytes) > limit
-        {
+        while self.entries.len() >= MAX_STORED_RESPONSES || self.bytes.saturating_add(bytes) > limit {
             let Some(oldest) = self.order.pop_front() else {
                 break;
             };
@@ -216,11 +182,7 @@ impl ResponseHistory {
 }
 
 impl StoredResponse {
-    pub(super) fn input_page(
-        &self,
-        id: &str,
-        options: &InputItemsQuery,
-    ) -> Result<Value, &'static str> {
+    pub(super) fn input_page(&self, id: &str, options: &InputItemsQuery) -> Result<Value, &'static str> {
         let descending = options.order.as_deref().unwrap_or("desc") == "desc";
         let prefix = format!("input_{id}_");
         let start = self.page_start(&prefix, options.after.as_deref(), descending)?;
@@ -228,36 +190,23 @@ impl StoredResponse {
         let count = self.input_len.saturating_sub(start).min(limit);
         let mut data = Vec::with_capacity(count);
         for position in start..start + count {
-            let index = if descending {
-                self.input_len - 1 - position
-            } else {
-                position
-            };
+            let index = if descending { self.input_len - 1 - position } else { position };
             data.push(self.projected_item(&prefix, index)?);
         }
-        Ok(
-            json!({"object":"list", "first_id":data.first().map(|item| &item["id"]),
+        Ok(json!({"object":"list", "first_id":data.first().map(|item| &item["id"]),
             "last_id":data.last().map(|item| &item["id"]),
-            "has_more":self.input_len.saturating_sub(start) > count,"data":data}),
-        )
+            "has_more":self.input_len.saturating_sub(start) > count,"data":data}))
     }
 }
 impl InputItemsQuery {
     pub(super) fn parse(query: Option<&str>) -> Result<Self, &'static str> {
-        let uri = format!("/?{}", query.unwrap_or(""))
-            .parse::<axum::http::Uri>()
-            .map_err(|_| "invalid input-items query")?;
+        let uri =
+            format!("/?{}", query.unwrap_or("")).parse::<axum::http::Uri>().map_err(|_| "invalid input-items query")?;
         let Query(options) = Query::<Self>::try_from_uri(&uri)
             .map_err(|_| "only single after, limit and order query parameters are supported")?;
         if options.limit.is_some_and(|n| !(1..=100).contains(&n))
-            || options
-                .order
-                .as_deref()
-                .is_some_and(|s| s != "asc" && s != "desc")
-            || options
-                .after
-                .as_ref()
-                .is_some_and(|s| s.is_empty() || s.len() > 256)
+            || options.order.as_deref().is_some_and(|s| s != "asc" && s != "desc")
+            || options.after.as_ref().is_some_and(|s| s.is_empty() || s.len() > 256)
         {
             return Err("limit must be 1..100, order asc|desc and after a nonempty item ID");
         }

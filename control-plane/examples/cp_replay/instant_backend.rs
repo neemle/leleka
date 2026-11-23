@@ -19,8 +19,7 @@ pub struct EngineMarks {
     pub last_prompt: Mutex<Option<String>>,
 }
 
-pub(super) static KEEP_PROMPT: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub(super) static KEEP_PROMPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// How long the instant engine waits after taking the prompt before its first token (a real engine needs far longer;
 /// the wait lets the response's opening events leave first, as they do in production).
@@ -55,12 +54,8 @@ pub(super) fn reply_text() -> String {
 /// Stamps the arrival of the prompt and records its size, hash and (for `--verify`) text.
 fn record_request(marks: &EngineMarks, request: &GenerationRequest) {
     marks.received.store(now_ns(), Ordering::SeqCst);
-    marks
-        .prompt_bytes
-        .store(request.prompt.len() as u64, Ordering::SeqCst);
-    marks
-        .prompt_hash
-        .store(fnv(request.prompt.as_bytes()), Ordering::SeqCst);
+    marks.prompt_bytes.store(request.prompt.len() as u64, Ordering::SeqCst);
+    marks.prompt_hash.store(fnv(request.prompt.as_bytes()), Ordering::SeqCst);
     if KEEP_PROMPT.load(Ordering::Relaxed) {
         *marks.last_prompt.lock().unwrap() = Some(request.prompt.clone());
     }
@@ -78,21 +73,14 @@ fn spawn_reply(reply: Vec<String>, marks: Arc<EngineMarks>, sink: GenerationSink
             } else if gap > 0 {
                 std::thread::sleep(Duration::from_micros(gap));
             }
-            if sink
-                .emit(GenerationEvent::TextDelta { text: piece })
-                .is_err()
-            {
+            if sink.emit(GenerationEvent::TextDelta { text: piece }).is_err() {
                 return;
             }
         }
         marks.terminal.store(now_ns(), Ordering::SeqCst);
         let _ = sink.complete(
             FinishReason::Stop,
-            Usage {
-                input_tokens: input,
-                output_tokens: 420,
-                reused_input_tokens: input * 97 / 100,
-            },
+            Usage { input_tokens: input, output_tokens: 420, reused_input_tokens: input * 97 / 100 },
         );
     });
 }

@@ -14,7 +14,7 @@
 //!
 //! What a stamp does not defend against: someone who can write both the stamp directory and the model file and
 //! forge the identity fields. That actor already owns the service account, which also owns the archive the engine
-//! maps; the stamp directory is created 0700 by the same account. See `docs/deploy.md`.
+//! maps; the stamp directory is created 0700 by the same account. 
 use std::{
     fmt::Write as _,
     fs::{self, File, Metadata},

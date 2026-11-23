@@ -13,8 +13,8 @@
 mod harness;
 
 use harness::Harness;
-use serde_json::{Value, json};
 use leleka_control_plane::worker::WorkerState;
+use serde_json::{Value, json};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/golden/http_surface.json")).unwrap()
@@ -53,7 +53,7 @@ fn strip_status_fields(value: &mut Value) {
             "machine",
             "dialects",
             "last_timings",
-            // Rust-only extensions (docs/prefix-cache.md, docs/memory-safety.md)
+            // Rust-only extensions
             "prefix_cache",
             "memory",
         ],
@@ -81,9 +81,7 @@ fn normalized(path: &str, mut value: Value) -> Value {
 /// The Python server forwards its JSON parser's message; the Rust parser words it differently.
 fn is_parser_message(status: u64, body: &Value) -> bool {
     status == 400
-        && body["error"]["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("line 1 column") || m.contains("Expecting"))
+        && body["error"]["message"].as_str().is_some_and(|m| m.contains("line 1 column") || m.contains("Expecting"))
 }
 
 /// What the Rust router answered: status, the CORS/vary headers and the JSON (or text) body.
@@ -119,10 +117,7 @@ fn request_builder(
 }
 
 async fn send(builder: reqwest::RequestBuilder, context: &str) -> Got {
-    let response = builder
-        .send()
-        .await
-        .unwrap_or_else(|e| panic!("{context}: {e}"));
+    let response = builder.send().await.unwrap_or_else(|e| panic!("{context}: {e}"));
     let status = response.status().as_u16();
     let headers: Vec<(String, String)> = response
         .headers()
@@ -131,40 +126,22 @@ async fn send(builder: reqwest::RequestBuilder, context: &str) -> Got {
         .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap().to_owned()))
         .collect();
     let text = response.text().await.unwrap();
-    let body: Value = if text.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_str(&text).unwrap_or(Value::String(text))
-    };
-    Got {
-        status,
-        headers,
-        body,
-    }
+    let body: Value =
+        if text.is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) };
+    Got { status, headers, body }
 }
 
 fn assert_response_status(got: &Got, step: &Value, context: &str) {
-    assert_eq!(
-        u64::from(got.status),
-        step["status"].as_u64().unwrap(),
-        "{context}: {}",
-        got.body
-    );
+    assert_eq!(u64::from(got.status), step["status"].as_u64().unwrap(), "{context}: {}", got.body);
 }
 
 fn assert_response_headers(got: &Got, step: &Value, context: &str) {
     let got_headers = &got.headers;
     let want_headers = step["headers"].as_object().unwrap();
-    assert_eq!(
-        got_headers.len(),
-        want_headers.len(),
-        "{context}: {got_headers:?}"
-    );
+    assert_eq!(got_headers.len(), want_headers.len(), "{context}: {got_headers:?}");
     for (key, value) in want_headers {
         assert!(
-            got_headers
-                .iter()
-                .any(|(k, v)| k == key && v == value.as_str().unwrap()),
+            got_headers.iter().any(|(k, v)| k == key && v == value.as_str().unwrap()),
             "{context}: header {key}: {got_headers:?}"
         );
     }
@@ -175,16 +152,10 @@ fn assert_body(got: &Got, step: &Value, path: &str, context: &str) -> bool {
     let got_body = &got.body;
     if got.status == 401 {
         // The Rust server's authentication body is its own (OpenAI-style code and message).
-        assert_eq!(
-            got_body["error"]["type"], step["body"]["error"]["type"],
-            "{context}"
-        );
+        assert_eq!(got_body["error"]["type"], step["body"]["error"]["type"], "{context}");
         false
     } else if is_parser_message(step["status"].as_u64().unwrap(), &step["body"]) {
-        assert_eq!(
-            got_body["error"]["type"], step["body"]["error"]["type"],
-            "{context}"
-        );
+        assert_eq!(got_body["error"]["type"], step["body"]["error"]["type"], "{context}");
         true
     } else {
         let want_path = path.split('?').next().unwrap();
@@ -197,11 +168,7 @@ fn assert_body(got: &Got, step: &Value, path: &str, context: &str) -> bool {
 
 async fn assert_worker_loaded(harness: &Harness, step: &Value, context: &str) {
     let loaded = harness.state.engine.worker.read().await.state == WorkerState::Ready;
-    assert_eq!(
-        loaded,
-        step["state"]["loaded"].as_bool().unwrap(),
-        "{context}: loaded"
-    );
+    assert_eq!(loaded, step["state"]["loaded"].as_bool().unwrap(), "{context}: loaded");
 }
 
 async fn assert_shared_settings(harness: &Harness, step: &Value, context: &str) {
@@ -243,10 +210,7 @@ async fn the_rust_surface_answers_like_the_python_server() {
     let fixture = fixture();
     let scenarios = fixture["scenarios"].as_object().unwrap();
     assert!(scenarios.len() >= 17);
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
     let mut compared = 0;
     let mut skipped = 0;
     for (name, scenario) in scenarios {

@@ -4,10 +4,8 @@
 use super::*;
 
 fn record() -> Shared {
-    RequestMonitor::new(true).begin(
-        "/v1/chat/completions",
-        br#"{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}"#,
-    )
+    RequestMonitor::new(true)
+        .begin("/v1/chat/completions", br#"{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}"#)
 }
 
 #[test]
@@ -18,10 +16,7 @@ fn the_request_is_captured_as_pretty_json_with_its_model_and_stream_flag() {
         br#"{"model":"qwen","stream":false,"text":{"format":{"type":"json_object"}},"input":"hi"}"#,
     );
     let r = shared.lock().unwrap();
-    assert_eq!(
-        (r.model.clone(), r.stream, r.state),
-        (json!("qwen"), false, "queued")
-    );
+    assert_eq!((r.model.clone(), r.stream, r.state), (json!("qwen"), false, "queued"));
     assert_eq!(r.response_format, json!("json_object"));
     assert!(r.input.contains("\"input\": \"hi\""), "{}", r.input);
     assert_eq!(r.id.len(), 12);
@@ -41,19 +36,14 @@ fn chat_anthropic_and_responses_streams_are_read() {
         "choices": [{"delta": {"content": "lo", "reasoning_content": "think"}}],
         "usage": {"completion_tokens": 2}
     }));
-    r.absorb_event(
-        &json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "!"}}),
-    );
+    r.absorb_event(&json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "!"}}));
     r.absorb_event(&json!({
         "type": "content_block_delta",
         "delta": {"type": "thinking_delta", "thinking": "+"}
     }));
     r.absorb_event(&json!({"type": "response.output_text.delta", "delta": "?"}));
     r.absorb_event(&json!({"type": "response.reasoning_text.delta", "delta": "-"}));
-    assert_eq!(
-        (r.output.as_str(), r.reasoning.as_str()),
-        ("Hello!?", "think+-")
-    );
+    assert_eq!((r.output.as_str(), r.reasoning.as_str()), ("Hello!?", "think+-"));
     assert_eq!(r.usage, Some(json!({"completion_tokens": 2})));
     usage_and_failure_events_are_read(&mut r);
 }
@@ -64,10 +54,7 @@ fn usage_and_failure_events_are_read(r: &mut Record) {
         "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}
     }));
     r.absorb_event(&json!({"type": "message_delta", "usage": {"output_tokens": 7}}));
-    assert_eq!(
-        r.usage,
-        Some(json!({"input_tokens": 9, "output_tokens": 7}))
-    );
+    assert_eq!(r.usage, Some(json!({"input_tokens": 9, "output_tokens": 7})));
     r.absorb_event(&json!({
         "type": "response.completed",
         "response": {"usage": {"input_tokens": 3, "output_tokens": 4, "total_tokens": 7}}
@@ -96,11 +83,7 @@ fn three_dialect_bodies() -> [(serde_json::Value, &'static str, &'static str); 3
     let responses = json!({"object": "response", "output": [
         {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "x"}], "summary": [{"text": "y"}]},
         {"type": "message", "content": [{"type": "output_text", "text": "C"}]}], "usage": {"output_tokens": 3}});
-    [
-        (chat, "A", "r"),
-        (messages, "B", "t"),
-        (responses, "C", "xy"),
-    ]
+    [(chat, "A", "r"), (messages, "B", "t"), (responses, "C", "xy")]
 }
 
 #[test]
@@ -110,14 +93,8 @@ fn whole_responses_of_the_three_dialects_are_read() {
         let mut r = shared.lock().unwrap();
         r.absorb_response(&body);
         r.settle(None);
-        assert_eq!(
-            (r.output.as_str(), r.reasoning.as_str(), r.state),
-            (output, reasoning, "completed")
-        );
-        assert_eq!(
-            serde_json::from_str::<Value>(r.response.as_ref().unwrap()).unwrap(),
-            body
-        );
+        assert_eq!((r.output.as_str(), r.reasoning.as_str(), r.state), (output, reasoning, "completed"));
+        assert_eq!(serde_json::from_str::<Value>(r.response.as_ref().unwrap()).unwrap(), body);
         assert!(r.usage.is_some());
     }
 }

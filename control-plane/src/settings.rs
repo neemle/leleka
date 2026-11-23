@@ -25,10 +25,7 @@ pub struct Settings {
 
 impl Settings {
     pub fn new(config: ConfigSampling) -> Self {
-        Self {
-            config,
-            ..Default::default()
-        }
+        Self { config, ..Default::default() }
     }
 
     pub fn with_reasoning_budget(mut self, default: Option<Value>) -> Self {
@@ -106,8 +103,7 @@ mod tests {
     use serde_json::json;
 
     fn temp(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("strata-settings-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("strata-settings-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -119,21 +115,14 @@ mod tests {
         let path = dir.join("strata.shared-settings.json");
         let first = Settings::default().with_shared_file(path.clone());
         assert!(first.shared().is_empty());
-        first
-            .set_shared(&json!({"temperature": 0.5, "max_tokens": 128}))
-            .unwrap();
+        first.set_shared(&json!({"temperature": 0.5, "max_tokens": 128})).unwrap();
         assert!(path.exists());
         let second = Settings::default().with_shared_file(path.clone());
         assert_eq!(second.shared().temperature, Some(0.5));
         assert_eq!(second.shared().max_tokens, Some(128));
         second.set_shared(&json!({})).unwrap();
         assert!(!path.exists());
-        assert!(
-            Settings::default()
-                .with_shared_file(path)
-                .shared()
-                .is_empty()
-        );
+        assert!(Settings::default().with_shared_file(path).shared().is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -142,19 +131,9 @@ mod tests {
         let dir = temp("corrupt");
         let path = dir.join("s.json");
         fs::write(&path, "{not json").unwrap();
-        assert!(
-            Settings::default()
-                .with_shared_file(path.clone())
-                .shared()
-                .is_empty()
-        );
+        assert!(Settings::default().with_shared_file(path.clone()).shared().is_empty());
         fs::write(&path, r#"{"temperature": 9}"#).unwrap();
-        assert!(
-            Settings::default()
-                .with_shared_file(path)
-                .shared()
-                .is_empty()
-        );
+        assert!(Settings::default().with_shared_file(path).shared().is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -162,10 +141,7 @@ mod tests {
     fn a_rejected_update_keeps_the_previous_settings() {
         let settings = Settings::default();
         settings.set_shared(&json!({"top_k": 10})).unwrap();
-        assert_eq!(
-            settings.set_shared(&json!({"top_k": 100})).unwrap_err(),
-            "top_k: an integer 1..64"
-        );
+        assert_eq!(settings.set_shared(&json!({"top_k": 100})).unwrap_err(), "top_k: an integer 1..64");
         assert_eq!(settings.shared().top_k, Some(10));
     }
 

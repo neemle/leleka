@@ -1,7 +1,7 @@
 //! `Config::load_with_path`: the file, the environment, and the cross-checks between the sections.
 
-use super::load_checks as check;
 use super::config_assembly::CheckedSections;
+use super::load_checks as check;
 use super::{Config, Path};
 
 impl Config {
@@ -15,13 +15,7 @@ impl Config {
         let surface = check::resolve_surface(&file, config_path.as_deref())?;
         check::check_vision(&file, engine.worker.as_ref())?;
         let tool_call_recovery = check::tool_call_recovery(file.tool_call_recovery)?;
-        let sections = CheckedSections {
-            limits,
-            engine,
-            side,
-            identity,
-            surface,
-        };
+        let sections = CheckedSections { limits, engine, side, identity, surface };
         Ok(Self::assemble(file, sections, tool_call_recovery))
     }
 }

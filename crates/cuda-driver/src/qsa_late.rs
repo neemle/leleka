@@ -49,8 +49,8 @@ pub(crate) fn enabled() -> bool {
 }
 /// Row 2.5: which top-k kernel a prompt tile of `tile_reach` indexer blocks takes. `LELEKA_QSA_TOPK=fast` keeps
 /// `leleka_qsa_topk_fast` (256 threads); `wide` takes the 1,024-thread kernel from `TOPK_WIDE_MIN_BLOCKS` on (Strata
-/// `block_topk_wide_kernel`: -45 % per launch at 180k tokens and -49 % at 245k on the 5090, equal below ~32k,
-/// docs/upstream-port-plan.md); unset: `TOPK_DEFAULT_WIDE`. Same ids either way.
+/// `block_topk_wide_kernel`: -45 % per launch at 180k tokens and -49 % at 245k on the 5090, equal below ~32k);
+/// unset: `TOPK_DEFAULT_WIDE`. Same ids either way.
 pub(crate) const TOPK_WIDE_MIN_BLOCKS: usize = 10_000;
 /// Per-arm override of `LELEKA_QSA_TOPK` (-1: none, 0: fast, 1: wide).
 static TOPK_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
@@ -85,7 +85,7 @@ fn topk_choice(wide: bool, tile_reach: usize) -> (usize, u32) {
     if wide && tile_reach >= TOPK_WIDE_MIN_BLOCKS { (TOPK_WIDE, 1024) } else { (TOPK_FAST, 256) }
 }
 /// The switch is on, the asset is the sealed one and the device can load it: the sealed image is sm_120; a build with
-/// `sm86` on a pre-Blackwell card loads the retargeted companion (docs/sm86-assets.md) only with
+/// `sm86` on a pre-Blackwell card loads the retargeted companion only with
 /// `LELEKA_QSA_LATE_SM86=1` (its identity gate has not run on sm_86 hardware: the cuBLAS-dependent probe
 /// `qsa_late::gpu_tests` needs the pinned cuBLAS next to the card) and otherwise keeps the original launches.
 pub(crate) fn usable(context: &crate::Context<'_>) -> bool {

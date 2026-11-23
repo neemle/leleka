@@ -32,12 +32,12 @@ rustix = { version = "=1.1.5", features = ["fs"] }
 leleka-native-cpu-expert = { path = "../native-cpu-expert" }
 
 [features]
-# The legacy "preview" execution path (docs/original-serve.md): the Rust-native decoder chain behind `--backend-mode preview`, and the
+# The legacy "preview" execution path: the Rust-native decoder chain behind `--backend-mode preview`, and the
 # fallback of `--backend-mode auto` when the Original path cannot start. On by default, so the default build is the code it always was.
 # Off, the crate keeps the Original serve path only (`backend-mode preview`/`auto`-fallback is refused with a clear error).
 default = ["preview-path"]
 preview-path = []
-# Forwards leleka-cuda-driver/sm86 (RTX 30-series companions of the sealed sm_120 PTX; docs/sm86-assets.md).
+# Forwards leleka-cuda-driver/sm86 (RTX 30-series companions of the sealed sm_120 PTX).
 sm86 = ["leleka-cuda-driver/sm86"]
 
 [lints]

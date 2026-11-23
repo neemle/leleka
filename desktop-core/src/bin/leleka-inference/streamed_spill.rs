@@ -5,9 +5,7 @@ use super::{INTEGER_WINDOWED_FLAG, OPTIMIZED_FLAG, QUEUED_OWNERS_FLAG, STREAMED_
 use super::{operator_optimized_execution, operator_queued_owners_execution};
 
 /// New option is consumed only at tuple boundaries. Values are never scanned.
-pub(super) fn operator_streamed_spill_execution(
-    args: &[String],
-) -> Result<(bool, Vec<String>), &'static str> {
+pub(super) fn operator_streamed_spill_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
     select_execution_flag(
         args,
         STREAMED_SPILL_FLAG,
@@ -22,27 +20,13 @@ mod streamed_spill_operator_tests {
     use super::*;
 
     fn assert_conflicts_refused() {
-        for flag in [
-            QUEUED_OWNERS_FLAG,
-            OPTIMIZED_FLAG,
-            INTEGER_WINDOWED_FLAG,
-            STREAMED_SPILL_FLAG,
-        ] {
-            assert!(
-                operator_streamed_spill_execution(&[STREAMED_SPILL_FLAG.into(), flag.into()])
-                    .is_err()
-            );
+        for flag in [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG, STREAMED_SPILL_FLAG] {
+            assert!(operator_streamed_spill_execution(&[STREAMED_SPILL_FLAG.into(), flag.into()]).is_err());
         }
     }
 
     fn assert_values_stay_opaque() {
-        let opaque = [
-            "--kar-archive",
-            STREAMED_SPILL_FLAG,
-            "--kar-staging",
-            "/sanitized/stage",
-        ]
-        .map(String::from);
+        let opaque = ["--kar-archive", STREAMED_SPILL_FLAG, "--kar-staging", "/sanitized/stage"].map(String::from);
         let (selected, preserved) = operator_streamed_spill_execution(&opaque).unwrap();
         assert!(!selected);
         assert_eq!(preserved, opaque);

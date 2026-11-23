@@ -1,12 +1,7 @@
 //! Render only: installation and lifecycle remain explicit operator actions.
 use std::path::Path;
 
-pub fn render(
-    executable: &Path,
-    config: &Path,
-    working_dir: &Path,
-    env_file: Option<&Path>,
-) -> Result<String, String> {
+pub fn render(executable: &Path, config: &Path, working_dir: &Path, env_file: Option<&Path>) -> Result<String, String> {
     let executable = quoted_executable(executable)?;
     let config = quote(&checked_path(config, false)?);
     let working_dir = working_directory(working_dir)?;
@@ -18,10 +13,7 @@ pub fn render(
 fn quoted_executable(executable: &Path) -> Result<String, String> {
     let executable = checked_path(executable, false)?;
     if executable.contains(['\'', '"', '\\']) {
-        return Err(
-            "systemd executable paths cannot contain quotes or backslashes; relocate the binary"
-                .into(),
-        );
+        return Err("systemd executable paths cannot contain quotes or backslashes; relocate the binary".into());
     }
     Ok(quote(&executable))
 }
@@ -31,11 +23,7 @@ fn working_directory(working_dir: &Path) -> Result<String, String> {
     let canonical_dir = working_dir.canonicalize().map_err(|e| e.to_string())?;
     // These path directives are not shell-style token lists. Quotes and
     // backslashes are literal; a final '/.' prevents line continuation/trim.
-    Ok(format!(
-        "{}/.",
-        checked_path(&canonical_dir, true)?.trim_end_matches('/')
-    )
-    .replace('%', "%%"))
+    Ok(format!("{}/.", checked_path(&canonical_dir, true)?.trim_end_matches('/')).replace('%', "%%"))
 }
 
 fn environment_line(env_file: Option<&Path>) -> Result<String, String> {
@@ -88,26 +76,14 @@ fn checked_path(path: &Path, directory: bool) -> Result<String, String> {
     if !path.is_absolute() || value.chars().any(char::is_control) {
         return Err("service paths must be absolute and contain no control characters".into());
     }
-    if if directory {
-        !path.is_dir()
-    } else {
-        !path.is_file()
-    } {
-        return Err(format!(
-            "service path has wrong type or does not exist: {value}"
-        ));
+    if if directory { !path.is_dir() } else { !path.is_file() } {
+        return Err(format!("service path has wrong type or does not exist: {value}"));
     }
     Ok(value.to_owned())
 }
 
 fn quote(value: &str) -> String {
-    format!(
-        "\"{}\"",
-        value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('%', "%%")
-    )
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%"))
 }
 
 #[cfg(test)]
@@ -130,10 +106,7 @@ mod tests {
         let missing = std::env::temp_dir().join(format!(
             "strata-service-missing-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         assert!(checked_path(&missing, false).is_err());
     }

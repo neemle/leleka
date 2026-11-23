@@ -124,21 +124,16 @@ impl FileRuntime {
 }
 
 fn checked_address(address: &str) -> Result<SocketAddr, String> {
-    let address: SocketAddr = address
-        .parse()
-        .map_err(|_| "runtime.address must be a literal ip:port".to_owned())?;
+    let address: SocketAddr = address.parse().map_err(|_| "runtime.address must be a literal ip:port".to_owned())?;
     leleka_runtime_client::convert::literal_loopback(address)
         .map_err(|_| "runtime.address must be a loopback address".to_owned())?;
     Ok(address)
 }
 
 fn checked_token(token_env: &str, env: impl Fn(&str) -> Option<String>) -> Result<String, String> {
-    let token =
-        env(token_env).ok_or_else(|| format!("runtime.token_env {token_env} is not set"))?;
+    let token = env(token_env).ok_or_else(|| format!("runtime.token_env {token_env} is not set"))?;
     if !leleka_runtime_client::convert::valid_token(&token) {
-        return Err(format!(
-            "{token_env} must hold 32..4096 printable ASCII bytes"
-        ));
+        return Err(format!("{token_env} must hold 32..4096 printable ASCII bytes"));
     }
     Ok(token)
 }
@@ -150,18 +145,14 @@ fn checked_model(file: FileModel) -> Result<api::ModelDescriptor, String> {
         artifact_digest: file.artifact_digest,
         weight_format: file.weight_format,
     };
-    model
-        .validate()
-        .map_err(|error| format!("runtime.model: {error}"))?;
+    model.validate().map_err(|error| format!("runtime.model: {error}"))?;
     Ok(model)
 }
 
 fn checked_runtime(mode: FileMode) -> Result<api::RuntimeConfig, String> {
     let (inference_mode, allow_experimental) = match (mode.r#type.as_str(), mode.profile_id) {
         ("native", None) => (api::InferenceMode::Native, false),
-        ("kar_ple", Some(profile_id)) => {
-            (api::InferenceMode::ExperimentalKarPle { profile_id }, true)
-        }
+        ("kar_ple", Some(profile_id)) => (api::InferenceMode::ExperimentalKarPle { profile_id }, true),
         ("mtp", Some(profile_id)) => (api::InferenceMode::ExperimentalMtp { profile_id }, true),
         _ => {
             return Err("runtime.mode must be native, or kar_ple / mtp with a profile_id".into());
@@ -173,9 +164,7 @@ fn checked_runtime(mode: FileMode) -> Result<api::RuntimeConfig, String> {
         gpu_memory_limit_bytes: None,
         allow_experimental,
     };
-    runtime
-        .validate()
-        .map_err(|error| format!("runtime.mode: {error}"))?;
+    runtime.validate().map_err(|error| format!("runtime.mode: {error}"))?;
     Ok(runtime)
 }
 
@@ -189,14 +178,10 @@ fn checked_limits(
         return Err("runtime.max_context must be between 16 and 2147483648".into());
     }
     let max_output_tokens = max_output_tokens.unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS);
-    if max_output_tokens == 0 || usize::try_from(max_output_tokens).is_ok_and(|n| n >= max_context)
-    {
+    if max_output_tokens == 0 || usize::try_from(max_output_tokens).is_ok_and(|n| n >= max_context) {
         return Err("runtime.max_output_tokens must be positive and below max_context".into());
     }
-    for (name, value) in ["generation_timeout_s", "stall_timeout_s"]
-        .into_iter()
-        .zip(timeouts)
-    {
+    for (name, value) in ["generation_timeout_s", "stall_timeout_s"].into_iter().zip(timeouts) {
         if value.is_some_and(|seconds| !(1..=86_400).contains(&seconds)) {
             return Err(format!("runtime.{name} must be between 1 and 86400"));
         }
@@ -241,9 +226,7 @@ mod tests {
         assert_eq!(runtime.max_output_tokens, DEFAULT_MAX_OUTPUT_TOKENS);
         assert_eq!(
             runtime.runtime.inference_mode,
-            api::InferenceMode::ExperimentalMtp {
-                profile_id: "qwen4exp-kar-ple-mtp-v1".into()
-            }
+            api::InferenceMode::ExperimentalMtp { profile_id: "qwen4exp-kar-ple-mtp-v1".into() }
         );
         assert!(runtime.runtime.allow_experimental);
         assert_eq!(runtime.attach_retry, Duration::from_secs(2));
@@ -258,10 +241,7 @@ mod tests {
             ("address", json!("localhost:18766")),
             ("address", json!("8.8.8.8:18766")),
             ("token_env", json!("NOT_SET_ANYWHERE")),
-            (
-                "mode",
-                json!({"type": "mtp", "profile_id": "somebody-elses-profile"}),
-            ),
+            ("mode", json!({"type": "mtp", "profile_id": "somebody-elses-profile"})),
             ("mode", json!({"type": "kar_experts"})),
             ("mode", json!({"type": "native", "profile_id": "x"})),
             ("max_context", json!(8)),

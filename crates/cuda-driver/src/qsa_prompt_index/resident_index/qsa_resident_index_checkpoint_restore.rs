@@ -184,7 +184,7 @@ impl Drop for OriginalQsaResidentIndex<'_> {
         let _ = self.close_inner();
     }
 }
-/// Prefix-cache transfer of the index image (`docs/prefix-cache.md`): the pooled key rows (512 B per 4-cell block)
+/// Prefix-cache transfer of the index image: the pooled key rows (512 B per 4-cell block)
 /// below the checkpoint's end are plain device bytes, and the checkpoint carries the rest (the running pooling state
 /// and the tail row). A parked prefix is therefore `rows` bytes plus `CHECKPOINT_BYTES` of tail, and importing one
 /// mints a checkpoint of THIS image's lineage (a parked one belongs to no lineage).

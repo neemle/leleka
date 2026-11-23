@@ -12,9 +12,7 @@ use tokio::task::JoinHandle;
 fn weather_trace() -> ResponseTrace {
     let request = make_request(json!({"tools": [{"type": "function", "name": "lookup"}]}));
     let items = [
-        OutputItem::Text {
-            deltas: vec!["Hello".into(), " there".into()],
-        },
+        OutputItem::Text { deltas: vec!["Hello".into(), " there".into()] },
         OutputItem::FunctionCall {
             name: "lookup".into(),
             call_id: "call_1".into(),
@@ -29,10 +27,7 @@ fn replay_preserves_text_and_tool_arguments_and_terminates() {
     let trace = weather_trace();
     assert_eq!(trace.response["status"], "completed");
     assert_eq!(trace.response["usage"]["total_tokens"], 10);
-    assert_eq!(
-        trace.response["output"][0]["content"][0]["text"],
-        "Hello there"
-    );
+    assert_eq!(trace.response["output"][0]["content"][0]["text"], "Hello there");
     assert_eq!(trace.response["output"][1]["arguments"], "{\"x\":1}");
     for (index, event) in trace.events.iter().enumerate() {
         assert_eq!(event["sequence_number"], json!(index));
@@ -41,12 +36,7 @@ fn replay_preserves_text_and_tool_arguments_and_terminates() {
     assert_eq!(trace.events.last().unwrap()["type"], "response.completed");
     let frames = trace.sse_frames();
     assert_eq!(frames.len(), trace.events.len());
-    assert!(
-        frames
-            .last()
-            .unwrap()
-            .starts_with("event: response.completed\ndata: ")
-    );
+    assert!(frames.last().unwrap().starts_with("event: response.completed\ndata: "));
     assert!(frames.iter().all(|frame| frame.ends_with("\n\n")));
 }
 
@@ -72,11 +62,7 @@ fn stateless_function_result_replay_keeps_call_ids_and_text() {
         {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{}"},
         {"type":"function_call_output","call_id":"wrong","output":"x"}
     ]}));
-    assert!(
-        render_request_prompt(&missing)
-            .unwrap_err()
-            .contains("call_id")
-    );
+    assert!(render_request_prompt(&missing).unwrap_err().contains("call_id"));
 }
 
 #[tokio::test]
@@ -110,14 +96,10 @@ async fn endpoint_accepts_stateless_function_result_replay() {
     fs::remove_dir_all(root).unwrap();
 }
 
-const CUSTOM_CALL: &str = concat!(
-    "<tool_call>\n<function=lookup>\n<parameter=input>\nOslo\n</parameter>\n</function>\n",
-    "</tool_call>"
-);
-const FUNCTION_CALL: &str = concat!(
-    "<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n",
-    "</tool_call>"
-);
+const CUSTOM_CALL: &str =
+    concat!("<tool_call>\n<function=lookup>\n<parameter=input>\nOslo\n</parameter>\n</function>\n", "</tool_call>");
+const FUNCTION_CALL: &str =
+    concat!("<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n", "</tool_call>");
 
 /// The generation of turn `turn` of the stored-replay conversation: a call first, then the answer.
 fn replay_output(turn: usize, custom: bool) -> &'static str {
@@ -143,9 +125,7 @@ fn spawn_two_turn_worker(
                 assert!(prompt.contains("<function=lookup>"));
                 assert!(prompt.contains("<tool_response>\n3°C\n</tool_response>"));
             }
-            let ids = tokenizer
-                .encode(replay_output(turn, custom), false)
-                .unwrap();
+            let ids = tokenizer.encode(replay_output(turn, custom), false).unwrap();
             let events = token_events(ids, command.request.token_ids.len(), Finish::Stop);
             deliver(command.result, events).await;
         }
@@ -166,11 +146,7 @@ fn first_turn_payload(custom: bool) -> Value {
 }
 
 fn second_turn_payload(id: &str, call_id: &str, custom: bool) -> Value {
-    let kind = if custom {
-        "custom_tool_call_output"
-    } else {
-        "function_call_output"
-    };
+    let kind = if custom { "custom_tool_call_output" } else { "function_call_output" };
     json!({
         "model":"strata-local", "reasoning":{"effort":"none"},
         "previous_response_id":id, "store":true,
@@ -180,11 +156,7 @@ fn second_turn_payload(id: &str, call_id: &str, custom: bool) -> Value {
 
 fn assert_first_turn_is_a_call(first: &Value, custom: bool) {
     assert_eq!(first["store"], true);
-    let kind = if custom {
-        "custom_tool_call"
-    } else {
-        "function_call"
-    };
+    let kind = if custom { "custom_tool_call" } else { "function_call" };
     assert_eq!(first["output"][0]["type"], kind);
     if custom {
         assert_eq!(first["output"][0]["input"], "Oslo");
@@ -201,11 +173,7 @@ async fn run_stored_replay(custom: bool) {
     assert_first_turn_is_a_call(&first, custom);
     let id = first["id"].as_str().unwrap();
     let call_id = first["output"][0]["call_id"].as_str().unwrap();
-    let response = create(
-        State(state.clone()),
-        Ok(Json(second_turn_payload(id, call_id, custom))),
-    )
-    .await;
+    let response = create(State(state.clone()), Ok(Json(second_turn_payload(id, call_id, custom)))).await;
     assert_eq!(response.status(), StatusCode::OK);
     let second = read_json(response).await;
     assert_eq!(second["previous_response_id"], id);

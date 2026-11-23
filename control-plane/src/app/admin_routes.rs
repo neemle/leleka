@@ -16,10 +16,7 @@ pub(super) async fn lifecycle_status(State(state): State<AppState>) -> Json<serd
         && lifecycle.requests_in_flight == 0
         && lifecycle.generation_jobs == 0
         && worker.metrics.active_since.is_none()
-        && matches!(
-            worker.state,
-            WorkerState::Ready | WorkerState::Unconfigured | WorkerState::Unloaded
-        );
+        && matches!(worker.state, WorkerState::Ready | WorkerState::Unconfigured | WorkerState::Unloaded);
     Json(
         serde_json::json!({"service":"leleka-control-plane", "server_pid":std::process::id(), "model":state.model.name,
         "draining":lifecycle.draining,
@@ -75,17 +72,9 @@ pub(super) async fn resume(State(state): State<AppState>, headers: HeaderMap) ->
 /// `GET /metrics`: the native JSON document, or its Prometheus text exposition (`?format=prometheus`, or an `Accept`
 /// that asks for `text/plain` / OpenMetrics, as a Prometheus scraper sends). `?requests=all` lists every kept
 /// generation, not the last 12.
-pub(super) async fn metrics(
-    State(state): State<AppState>,
-    RawQuery(query): RawQuery,
-    headers: HeaderMap,
-) -> Response {
-    let accept = headers
-        .get(axum::http::header::ACCEPT)
-        .and_then(|v| v.to_str().ok());
-    let all = query
-        .as_deref()
-        .is_some_and(|q| q.split('&').any(|pair| pair == "requests=all"));
+pub(super) async fn metrics(State(state): State<AppState>, RawQuery(query): RawQuery, headers: HeaderMap) -> Response {
+    let accept = headers.get(axum::http::header::ACCEPT).and_then(|v| v.to_str().ok());
+    let all = query.as_deref().is_some_and(|q| q.split('&').any(|pair| pair == "requests=all"));
     let document = metrics_document(&state, all).await;
     if crate::prometheus::wanted(query.as_deref(), accept) {
         let mut response = crate::prometheus::render(&document).into_response();

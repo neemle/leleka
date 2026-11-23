@@ -153,7 +153,7 @@ pub(crate) struct OriginalServeEngine<P: OriginalServePort> {
     poisoned: bool,
 }
 
-/// Whether the adaptive speculative window is the default of the serve stack (docs/adaptive-spec.md).
+/// Whether the adaptive speculative window is the default of the serve stack.
 pub(crate) const ADAPTIVE_DEFAULT: bool = true;
 
 /// Original `generate` serve settings for mode17: `--spec 4` verify width, prompt lookup on

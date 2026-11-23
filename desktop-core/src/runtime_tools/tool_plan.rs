@@ -52,12 +52,7 @@ pub fn prepare(request: &Value) -> Result<ToolPlan, &'static str> {
     let policy = ToolPolicy::new(tools, object.get("tool_choice"), parallel)?;
     let owned = conversation(object, &policy, !tools.is_empty(), parallel)?;
     let prompt = render_prompt(&policy, &owned)?;
-    Ok(ToolPlan {
-        prompt,
-        max_output_tokens: cap as u32,
-        policy,
-        sampling,
-    })
+    Ok(ToolPlan { prompt, max_output_tokens: cap as u32, policy, sampling })
 }
 
 /// The request object: bounded in size, only known fields, a model, no streaming type or store surprises.
@@ -70,31 +65,22 @@ fn request_object(request: &Value) -> Result<&Object, &'static str> {
     if object.get("stream").is_some_and(|v| !v.is_boolean()) {
         return Err("invalid_stream");
     }
-    if object
-        .get("store")
-        .is_some_and(|v| v != &Value::Bool(false))
-    {
+    if object.get("store").is_some_and(|v| v != &Value::Bool(false)) {
         return Err("unsupported_sampling_or_store");
     }
     Ok(object)
 }
 
 fn check_text_format(object: &Object) -> Result<(), &'static str> {
-    if object
-        .get("text")
-        .is_some_and(|v| v != &json!({"format":{"type":"text"}}))
-    {
+    if object.get("text").is_some_and(|v| v != &json!({"format":{"type":"text"}})) {
         return Err("unsupported_text_format");
     }
     Ok(())
 }
 
 fn output_limit(object: &Object) -> Result<u64, &'static str> {
-    let cap = object
-        .get("max_output_tokens")
-        .map(|v| v.as_u64().ok_or("invalid_output_limit"))
-        .transpose()?
-        .unwrap_or(256);
+    let cap =
+        object.get("max_output_tokens").map(|v| v.as_u64().ok_or("invalid_output_limit")).transpose()?.unwrap_or(256);
     if !(1..=4096).contains(&cap) {
         return Err("invalid_output_limit");
     }
@@ -102,12 +88,8 @@ fn output_limit(object: &Object) -> Result<u64, &'static str> {
 }
 
 fn request_tools(object: &Object) -> Result<(&[Value], bool), &'static str> {
-    let tools = object
-        .get("tools")
-        .map(|v| v.as_array().ok_or("invalid_tools"))
-        .transpose()?
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    let tools =
+        object.get("tools").map(|v| v.as_array().ok_or("invalid_tools")).transpose()?.map(Vec::as_slice).unwrap_or(&[]);
     let parallel = object
         .get("parallel_tool_calls")
         .map(|v| v.as_bool().ok_or("invalid_parallel_tool_calls"))
@@ -131,41 +113,22 @@ fn conversation(
         owned.push((Role::System, instruction));
     }
     if !parallel && has_tools {
-        owned.push((
-            Role::System,
-            "Call at most one tool in this response.".to_owned(),
-        ));
+        owned.push((Role::System, "Call at most one tool in this response.".to_owned()));
     }
-    history(
-        object.get("input").ok_or("input_required")?,
-        policy,
-        &mut owned,
-    )?;
+    history(object.get("input").ok_or("input_required")?, policy, &mut owned)?;
     Ok(owned)
 }
 
 fn instructions_text(instructions: &Value) -> Result<String, &'static str> {
-    Ok(instructions
-        .as_str()
-        .ok_or("invalid_instructions")?
-        .to_owned())
+    Ok(instructions.as_str().ok_or("invalid_instructions")?.to_owned())
 }
 
 fn render_prompt(policy: &ToolPolicy, owned: &[(Role, String)]) -> Result<String, &'static str> {
     let messages = owned
         .iter()
-        .map(|(role, content)| Message {
-            role: *role,
-            content,
-            reasoning: None,
-            parts: None,
-        })
+        .map(|(role, content)| Message { role: *role, content, reasoning: None, parts: None })
         .collect::<Vec<_>>();
-    let flat = if matches!(policy.choice, Choice::None) {
-        &[][..]
-    } else {
-        &policy.catalog.flat[..]
-    };
+    let flat = if matches!(policy.choice, Choice::None) { &[][..] } else { &policy.catalog.flat[..] };
     let prompt = crate::runtime_prompt::render_with_tools(&messages, Effort::None, flat)
         .map_err(|_| "prompt template rendering failed")?;
     if prompt.len() > REQUEST_LIMIT {
@@ -179,14 +142,12 @@ fn part_text(part: &Value, output: bool) -> Result<&str, &'static str> {
     fields(part, &["type", "text", "annotations", "logprobs"])?;
     for key in ["annotations", "logprobs"] {
         if part.get(key).is_some_and(|metadata| {
-            part["type"] != "output_text"
-                || metadata.as_array().is_none_or(|items| !items.is_empty())
+            part["type"] != "output_text" || metadata.as_array().is_none_or(|items| !items.is_empty())
         }) {
             return Err("unsupported_output_metadata");
         }
     }
-    if !matches!(part["type"].as_str(), Some("input_text" | "output_text"))
-        || (output && part["type"] != "input_text")
+    if !matches!(part["type"].as_str(), Some("input_text" | "output_text")) || (output && part["type"] != "input_text")
     {
         return Err("unsupported_content");
     }

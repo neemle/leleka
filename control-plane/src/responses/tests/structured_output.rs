@@ -3,8 +3,7 @@
 use super::super::*;
 use super::fixtures::{make_request, test_tokenizer};
 use super::live::{
-    assert_sequence, done, finish_stream, lookup_city_tool, read_json, read_sse, ready_state,
-    spawn_worker, status_for,
+    assert_sequence, done, finish_stream, lookup_city_tool, read_json, read_sse, ready_state, spawn_worker, status_for,
 };
 use crate::responses::StreamEnv as Env;
 use axum::extract::State;
@@ -12,10 +11,8 @@ use http_body_util::BodyExt;
 use std::fs;
 use tokio::sync::mpsc;
 
-const TOOL_XML: &str = concat!(
-    "<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n",
-    "</tool_call>"
-);
+const TOOL_XML: &str =
+    concat!("<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n", "</tool_call>");
 
 /// (model output, finish, final status) of every structured route case.
 const STRUCTURED_CASES: [(&str, Finish, &str); 5] = [
@@ -43,48 +40,26 @@ async fn read_structured_stream(response: Response, expected: &str) -> Value {
     assert_eq!(response.status(), StatusCode::OK);
     let events = read_sse(response).await;
     assert_sequence(&events);
-    assert_eq!(
-        events.last().unwrap()["type"],
-        format!("response.{expected}")
-    );
+    assert_eq!(events.last().unwrap()["type"], format!("response.{expected}"));
     if expected == "failed" {
-        assert_eq!(
-            events.len(),
-            3,
-            "invalid output must not publish text or tools"
-        );
+        assert_eq!(events.len(), 3, "invalid output must not publish text or tools");
     }
     events.last().unwrap()["response"].clone()
 }
 
-async fn check_published_structured_response(
-    state: &AppState,
-    final_response: &Value,
-    expected: &str,
-    output: &str,
-) {
+async fn check_published_structured_response(state: &AppState, final_response: &Value, expected: &str, output: &str) {
     assert_eq!(final_response["status"], expected);
     if output == TOOL_XML {
         assert_eq!(final_response["output"][0]["type"], "function_call");
         assert_eq!(
-            serde_json::from_str::<Value>(
-                final_response["output"][0]["arguments"].as_str().unwrap()
-            )
-            .unwrap(),
+            serde_json::from_str::<Value>(final_response["output"][0]["arguments"].as_str().unwrap()).unwrap(),
             json!({"city":"Oslo"})
         );
     } else {
         assert_eq!(final_response["output"][0]["content"][0]["text"], output);
     }
     let id = final_response["id"].as_str().unwrap();
-    assert!(
-        state
-            .services
-            .responses
-            .transcript(id, "strata-local")
-            .await
-            .is_some()
-    );
+    assert!(state.services.responses.transcript(id, "strata-local").await.is_some());
 }
 
 async fn run_structured_case(stream: bool, output: &str, finish: Finish, expected: &str) {
@@ -123,14 +98,8 @@ async fn structured_live_routes_validate_text_and_preserve_tools_and_length() {
 async fn structured_stream_waits_for_done_before_publishing_json() {
     let (tokenizer, root) = test_tokenizer();
     let (sender, source) = mpsc::channel(32);
-    let request = make_request(
-        json!({"reasoning":{"effort":"none"},"text":{"format":{"type":"json_object"}}}),
-    );
-    assert!(
-        render_request_prompt(&request)
-            .unwrap()
-            .contains("exactly one JSON object")
-    );
+    let request = make_request(json!({"reasoning":{"effort":"none"},"text":{"format":{"type":"json_object"}}}));
+    assert!(render_request_prompt(&request).unwrap().contains("exactly one JSON object"));
     let mut body = stream_live_text(request, tokenizer.clone(), source, Env::none()).into_body();
     for _ in 0..2 {
         body.frame().await.unwrap().unwrap();
@@ -138,11 +107,7 @@ async fn structured_stream_waits_for_done_before_publishing_json() {
     for id in tokenizer.encode("{\"ok\":true}", false).unwrap() {
         sender.send(Ok(Event::Token(id))).await.unwrap();
     }
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(25), body.frame())
-            .await
-            .is_err()
-    );
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(25), body.frame()).await.is_err());
     let events = finish_stream(sender, &mut body, done(11, 8, Finish::Stop)).await;
     assert_eq!(events.last().unwrap()["type"], "response.completed");
     fs::remove_dir_all(root).unwrap();

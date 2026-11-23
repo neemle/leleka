@@ -23,15 +23,7 @@ impl Gateway {
         responses(State(self.clone()), headers, body).await
     }
     pub(crate) fn ready_catalog(&self) -> Vec<Value> {
-        let ready: HashSet<_> = self
-            .0
-            .pool
-            .snapshot()
-            .workers
-            .into_iter()
-            .filter(|w| w.ready)
-            .map(|w| w.id)
-            .collect();
+        let ready: HashSet<_> = self.0.pool.snapshot().workers.into_iter().filter(|w| w.ready).map(|w| w.id).collect();
         self.0
             .config
             .deployments
@@ -69,14 +61,7 @@ impl Gateway {
             .connect_timeout(Duration::from_secs(5))
             .build()
             .map_err(|_| "HTTP client initialization failed")?;
-        Ok(Self(Arc::new(Inner {
-            config,
-            pool,
-            token,
-            upstream_tokens,
-            client,
-            owners: Mutex::new(VecDeque::new()),
-        })))
+        Ok(Self(Arc::new(Inner { config, pool, token, upstream_tokens, client, owners: Mutex::new(VecDeque::new()) })))
     }
     pub(crate) fn matches_credential(&self, token: &str) -> bool {
         bool::from(token.as_bytes().ct_eq(self.0.token.as_bytes()))
@@ -128,9 +113,7 @@ impl Gateway {
 pub(super) fn error(code: StatusCode, kind: &str) -> Response {
     let mut response = (code, Json(json!({"error":{"type":kind,"message":kind}}))).into_response();
     if code == StatusCode::TOO_MANY_REQUESTS {
-        response
-            .headers_mut()
-            .insert("retry-after", "1".parse().unwrap());
+        response.headers_mut().insert("retry-after", "1".parse().unwrap());
     }
     response
 }
@@ -138,12 +121,7 @@ pub(super) async fn models(State(g): State<Gateway>, h: HeaderMap) -> Response {
     if !g.authorized(&h) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
-    let ids =
-        g.0.config
-            .deployments
-            .iter()
-            .map(|d| d.id.clone())
-            .chain(g.0.config.aliases.keys().cloned());
+    let ids = g.0.config.deployments.iter().map(|d| d.id.clone()).chain(g.0.config.aliases.keys().cloned());
     let data = ids.map(|id| json!({"id":id,"object":"model","owned_by":"configured-pool"}));
     Json(json!({"object":"list","data":data.collect::<Vec<_>>()})).into_response()
 }
@@ -248,21 +226,12 @@ fn build_pool(config: &Config) -> Result<Pool, String> {
     let workers = config
         .deployments
         .iter()
-        .map(|d| Worker {
-            id: d.id.clone(),
-            group: d.group.clone(),
-            slots: d.slots,
-            request_bytes: d.request_bytes,
-        })
+        .map(|d| Worker { id: d.id.clone(), group: d.group.clone(), slots: d.slots, request_bytes: d.request_bytes })
         .collect();
     let groups = config
         .groups
         .iter()
-        .map(|g| ResourceGroup {
-            id: g.id.clone(),
-            slots: g.slots,
-            available_bytes: g.available_bytes,
-        })
+        .map(|g| ResourceGroup { id: g.id.clone(), slots: g.slots, available_bytes: g.available_bytes })
         .collect();
     Pool::new(workers, groups, config.queue_limit).map_err(|_| "invalid resource capacity".into())
 }

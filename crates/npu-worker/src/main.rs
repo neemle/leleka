@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const DEFAULT_CONTEXT: usize = 32_768;
-/// Below this many tokens the CPU is as fast or faster (see docs/npu-service.md).
+/// Below this many tokens the CPU is as fast or faster.
 const DEFAULT_NPU_MIN_TOKENS: usize = 1024;
 
 struct Args {

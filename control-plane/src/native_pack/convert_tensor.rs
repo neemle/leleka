@@ -98,11 +98,7 @@ impl<'a> Conv<'a> {
         if self.src == 0 && self.values_all_bf16(input)? {
             return self.bf16_exact(input, dense);
         }
-        self.need_compat(if self.src == 0 {
-            "F32 with values that are not BF16"
-        } else {
-            kind_name(self.src)
-        })?;
+        self.need_compat(if self.src == 0 { "F32 with values that are not BF16" } else { kind_name(self.src) })?;
         self.bf16_rounded(input, dense)
     }
 
@@ -126,11 +122,7 @@ impl<'a> Conv<'a> {
             write_counted(dense, &mut self.written, &self.out)
         })?;
         let written = self.written;
-        let record = (
-            "f32->bf16: the values are BF16's (low 16 bits zero)".to_owned(),
-            true,
-            0.0,
-        );
+        let record = ("f32->bf16: the values are BF16's (low 16 bits zero)".to_owned(), true, 0.0);
         Ok(self.finish(4, written, record))
     }
 
@@ -146,10 +138,7 @@ impl<'a> Conv<'a> {
             write_counted(dense, &mut self.written, &self.out)
         })?;
         let method = if matches!(self.src, 0 | 1 | 30) {
-            format!(
-                "{}->bf16 round-to-nearest-even (--compat-bf16)",
-                self.src_lower()
-            )
+            format!("{}->bf16 round-to-nearest-even (--compat-bf16)", self.src_lower())
         } else {
             "dequantize->bf16 round-to-nearest-even (--compat-bf16)".to_owned()
         };
@@ -180,20 +169,9 @@ impl<'a> Conv<'a> {
     /// The index kind, destination bytes and method of an F16 conversion: F32 stays F32 for the loader to narrow.
     fn f16_layout(&self) -> (u32, u64, String) {
         if self.src == 0 {
-            (
-                3,
-                self.written / 2,
-                "f32->f16 by the loader (index kind 3, round-to-nearest-even)".to_owned(),
-            )
+            (3, self.written / 2, "f32->f16 by the loader (index kind 3, round-to-nearest-even)".to_owned())
         } else {
-            (
-                5,
-                self.written,
-                format!(
-                    "{}->f16 round-to-nearest-even (--compat-bf16)",
-                    self.src_lower()
-                ),
-            )
+            (5, self.written, format!("{}->f16 round-to-nearest-even (--compat-bf16)", self.src_lower()))
         }
     }
 
@@ -224,9 +202,7 @@ impl<'a> Conv<'a> {
 
 fn exact_bf16_value(name: &str, v: f32, out: &mut Vec<u8>) -> Step {
     if !v.is_finite() {
-        return Err(format!(
-            "{name} is F32 with non-finite values; refused rather than converted"
-        ));
+        return Err(format!("{name} is F32 with non-finite values; refused rather than converted"));
     }
     out.extend_from_slice(&((v.to_bits() >> 16) as u16).to_le_bytes());
     Ok(())
@@ -240,9 +216,7 @@ fn rounded_bf16_value(name: &str, v: f32, stats: &mut Error64, out: &mut Vec<u8>
     let back = f32::from_bits(u32::from(bits) << 16);
     if back.is_infinite() {
         // iq_pack.py writes the infinity and records max_abs_err=inf; a pack must not carry it.
-        return Err(format!(
-            "{name}: a value rounds beyond BF16's range, which the engine reads it as"
-        ));
+        return Err(format!("{name}: a value rounds beyond BF16's range, which the engine reads it as"));
     }
     stats.note(back, v);
     out.extend_from_slice(&bits.to_le_bytes());
@@ -256,9 +230,7 @@ fn f16_value(name: &str, v: f32, src: u32, stats: &mut Error64, out: &mut Vec<u8
     let half = kar_codec::f32_to_f16_bits(v);
     let back = kar_codec::f16_bits_to_f32(half);
     if !back.is_finite() {
-        return Err(format!(
-            "{name}: a value is beyond F16's range, which the engine reads it as"
-        ));
+        return Err(format!("{name}: a value is beyond F16's range, which the engine reads it as"));
     }
     stats.note(back, v);
     if src == 0 {

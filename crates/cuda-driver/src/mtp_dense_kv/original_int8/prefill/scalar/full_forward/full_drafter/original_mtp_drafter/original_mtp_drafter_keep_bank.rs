@@ -1,10 +1,10 @@
-//! The drafter's side of a kept verifier bank (`LELEKA_DECODE_GRAPH_REUSE`, docs/experiments/decode-graph-reuse.md).
+//! The drafter's side of a kept verifier bank (`LELEKA_DECODE_GRAPH_REUSE`).
 
 use super::{Error, OriginalMtpDrafter, Result};
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
-    /// End of a request over a verifier bank that STAYS (`LELEKA_DECODE_GRAPH_REUSE`,
-    /// docs/experiments/decode-graph-reuse.md): the state keyed on the request goes, the programs bound to the bank do
+    /// End of a request over a verifier bank that STAYS (`LELEKA_DECODE_GRAPH_REUSE`):
+    /// the state keyed on the request goes, the programs bound to the bank do
     /// not. Drain the draft stream, forget a draft that was launched and never finished (its ring mutation stays open,
     /// as in `release_verifier_bindings`) and drop the verifier window the last round staged (the tail owner keeps it
     /// until the next stage, and after the bank's re-arm it is a window of an older generation). The cached round

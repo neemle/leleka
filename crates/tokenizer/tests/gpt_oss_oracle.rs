@@ -15,7 +15,7 @@ use std::path::Path;
 /// Corpus entries where Leleka deliberately differs from the llama.cpp build used as the oracle: the
 /// pre-tokenizer here is OpenAI's o200k expression, in which combining marks (`\p{M}`) belong to the
 /// word they follow; llama.cpp's rewritten expression leaves `\p{M}` out and splits such words (Indic
-/// scripts, here a Hindi sentence). See docs/gpt-oss-tokenizer.md.
+/// scripts, here a Hindi sentence). 
 const KNOWN_MARK_DIVERGENCE: [usize; 1] = [27];
 
 fn load() -> Option<GgufBpe> {
@@ -24,27 +24,21 @@ fn load() -> Option<GgufBpe> {
         return None;
     };
     let size = std::fs::metadata(&path).expect("model file").len();
-    let gguf = Gguf::read(
-        BufReader::with_capacity(1 << 20, File::open(Path::new(&path)).expect("open")),
-        size,
-    )
-    .expect("valid GGUF");
+    let gguf = Gguf::read(BufReader::with_capacity(1 << 20, File::open(Path::new(&path)).expect("open")), size)
+        .expect("valid GGUF");
     Some(GgufBpe::from_gguf(&gguf).expect("tokenizer"))
 }
 
 fn fixture(name: &str) -> serde_json::Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
     serde_json::from_slice(&std::fs::read(path).expect("fixture")).expect("fixture JSON")
 }
 
 fn ids(value: &serde_json::Value) -> Vec<u32> {
     match value {
-        serde_json::Value::Array(a) => a
-            .iter()
-            .map(|v| u32::try_from(v.as_u64().expect("integer id")).expect("id range"))
-            .collect(),
+        serde_json::Value::Array(a) => {
+            a.iter().map(|v| u32::try_from(v.as_u64().expect("integer id")).expect("id range")).collect()
+        }
         // a one-element list that the fixture writer flattened
         serde_json::Value::Number(n) => vec![u32::try_from(n.as_u64().expect("id")).expect("id")],
         serde_json::Value::Null => Vec::new(),
@@ -66,9 +60,7 @@ fn check_case(tok: &GgufBpe, i: usize, text: &str, case: &serde_json::Value, fai
             continue;
         }
         if got != want {
-            failures.push(format!(
-                "case {i} ({mode}) {text:?}\n   ours   {got:?}\n   llama  {want:?}"
-            ));
+            failures.push(format!("case {i} ({mode}) {text:?}\n   ours   {got:?}\n   llama  {want:?}"));
         }
     }
 }
@@ -89,12 +81,7 @@ fn token_ids_equal_llama_cpp_on_the_corpus() {
         }
         check_case(&tok, i, text, case, &mut failures);
     }
-    assert!(
-        failures.is_empty(),
-        "{} mismatches:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
+    assert!(failures.is_empty(), "{} mismatches:\n{}", failures.len(), failures.join("\n"));
 }
 
 #[test]

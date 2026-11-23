@@ -94,10 +94,5 @@ fn capabilities_of(loaded: bool) -> proto::Capabilities {
     } else {
         Vec::new()
     };
-    proto::Capabilities {
-        models,
-        max_concurrent_generations: 1,
-        cancellation: true,
-        tool_call_streaming: false,
-    }
+    proto::Capabilities { models, max_concurrent_generations: 1, cancellation: true, tool_call_streaming: false }
 }

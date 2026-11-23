@@ -26,11 +26,8 @@ fn main() {
 type BuildResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 /// The three variables that configure an embedded engine: all unset, or all set.
-const ENGINE_VARS: [&str; 3] = [
-    "STRATA_EMBED_ENGINE_PATH",
-    "STRATA_EMBED_ENGINE_SHA256",
-    "STRATA_EMBED_ENGINE_REVISION",
-];
+const ENGINE_VARS: [&str; 3] =
+    ["STRATA_EMBED_ENGINE_PATH", "STRATA_EMBED_ENGINE_SHA256", "STRATA_EMBED_ENGINE_REVISION"];
 
 fn embed_engine() -> BuildResult<()> {
     use std::{env, fs, path::PathBuf};
@@ -70,16 +67,8 @@ fn write_payload(
         return Ok((String::new(), String::new()));
     }
     let file = open_engine(values)?;
-    let digest = values[1]
-        .as_ref()
-        .unwrap()
-        .to_str()
-        .ok_or("digest must be ASCII")?;
-    let revision = values[2]
-        .as_ref()
-        .unwrap()
-        .to_str()
-        .ok_or("revision must be ASCII")?;
+    let digest = values[1].as_ref().unwrap().to_str().ok_or("digest must be ASCII")?;
+    let revision = values[2].as_ref().unwrap().to_str().ok_or("revision must be ASCII")?;
     embedded_spec::copy_verified(
         file,
         fs::File::create(payload_path)?,
@@ -141,11 +130,7 @@ fn engine_assembly(path: &str) -> String {
 }
 
 /// Assembles the payload into the crate and returns the Rust declaration of `BYTES` for it.
-fn payload_declaration(
-    output: &std::path::Path,
-    payload_path: &std::path::Path,
-    size: u64,
-) -> BuildResult<String> {
+fn payload_declaration(output: &std::path::Path, payload_path: &std::path::Path, size: u64) -> BuildResult<String> {
     // Keep large verified payloads out of Rust constant evaluation/LLVM IR.
     // The target assembler copies the bytes into an immutable ELF section.
     let path = payload_path.to_str().ok_or("payload path must be UTF-8")?;
@@ -155,9 +140,7 @@ fn payload_declaration(
     let path = path.replace('\\', "\\\\").replace('"', "\\\"");
     let assembly = output.join("embedded-engine.S");
     std::fs::write(&assembly, engine_assembly(&path))?;
-    cc::Build::new()
-        .file(assembly)
-        .compile("strata_embedded_payload");
+    cc::Build::new().file(assembly).compile("strata_embedded_payload");
     Ok(format!(
         "unsafe extern \"C\" {{ static strata_embedded_engine_bytes: [u8; {size}]; }}\n\
          // SAFETY: build.rs emits exactly {size} verified bytes in read-only storage.\n\

@@ -34,10 +34,7 @@ pub struct RemoteInventory {
 impl SshProfile {
     pub fn arguments(&self) -> Result<Vec<String>, String> {
         self.validate()?;
-        let mut args = profile::BASE_OPTIONS
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        let mut args = profile::BASE_OPTIONS.into_iter().map(str::to_owned).collect::<Vec<_>>();
         if let Some(port) = self.port {
             args.extend(["-p".into(), port.to_string()]);
         }
@@ -82,11 +79,7 @@ printf 'end\tok\n'
 );
 async fn bounded(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
-    reader
-        .take(128 * 1024 + 1)
-        .read_to_end(&mut data)
-        .await
-        .map_err(|_| "SSH read failed")?;
+    reader.take(128 * 1024 + 1).read_to_end(&mut data).await.map_err(|_| "SSH read failed")?;
     if data.len() > 128 * 1024 {
         return Err("SSH output limit exceeded".into());
     }
@@ -95,11 +88,7 @@ async fn bounded(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, String> {
 pub async fn inspect(profile: &SshProfile) -> Result<RemoteInventory, String> {
     inspect_with_program(profile, "ssh", Duration::from_secs(15)).await
 }
-async fn inspect_with_program(
-    profile: &SshProfile,
-    program: &str,
-    limit: Duration,
-) -> Result<RemoteInventory, String> {
+async fn inspect_with_program(profile: &SshProfile, program: &str, limit: Duration) -> Result<RemoteInventory, String> {
     let args = profile.arguments()?;
     let mut child = Command::new(program)
         .args(args)
@@ -135,23 +124,15 @@ async fn run_probe(
     if !status.success() {
         return Err(failure_reason(&String::from_utf8_lossy(&error)).to_string());
     }
-    parse(
-        profile,
-        &String::from_utf8(output).map_err(|_| "SSH output is not UTF-8")?,
-    )
+    parse(profile, &String::from_utf8(output).map_err(|_| "SSH output is not UTF-8")?)
 }
 async fn send_probe(mut input: ChildStdin) -> Result<(), String> {
-    input
-        .write_all(PROBE.as_bytes())
-        .await
-        .map_err(|_| "SSH input failed".to_string())?;
+    input.write_all(PROBE.as_bytes()).await.map_err(|_| "SSH input failed".to_string())?;
     drop(input); // Close the pipe: remote `sh -s` must receive EOF.
     Ok(())
 }
 fn failure_reason(error: &str) -> &'static str {
-    if error.contains("Host key verification failed")
-        || error.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
-    {
+    if error.contains("Host key verification failed") || error.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
         "SSH host identity is not trusted or has changed"
     } else if error.contains("Permission denied") {
         "SSH authentication failed"
@@ -174,13 +155,7 @@ mod tests {
     }
     #[test]
     fn hostile_options_and_secrets_are_not_configuration() {
-        for host in [
-            "-oProxyCommand=evil",
-            "user@host",
-            "host;touch x",
-            "host\ncommand",
-            "$(id)",
-        ] {
+        for host in ["-oProxyCommand=evil", "user@host", "host;touch x", "host\ncommand", "$(id)"] {
             let mut p = profile();
             p.host = host.into();
             assert!(p.arguments().is_err());
@@ -192,10 +167,8 @@ mod tests {
         p.identity_file = Some("relative-key".into());
         assert!(p.arguments().is_err());
         assert!(
-            serde_json::from_str::<SshProfile>(
-                r#"{"schema_version":1,"id":"a","host":"h","password":"secret"}"#
-            )
-            .is_err()
+            serde_json::from_str::<SshProfile>(r#"{"schema_version":1,"id":"a","host":"h","password":"secret"}"#)
+                .is_err()
         );
         let args = profile().arguments().unwrap();
         assert!(args.contains(&"StrictHostKeyChecking=yes".into()));
@@ -208,24 +181,18 @@ mod tests {
             "total_kib\t33554432\navailable_kib\t16777216\ndisk_available_kib\t1024\nend\tok\n"
         );
         let r = parse(&profile(), data).unwrap();
-        assert_eq!(
-            r.hardware.memory.available_bytes,
-            Some(16 * 1024 * 1024 * 1024)
-        );
+        assert_eq!(r.hardware.memory.available_bytes, Some(16 * 1024 * 1024 * 1024));
         assert!(r.hardware.accelerators.is_empty());
         assert_eq!(r.home_disk_available_bytes, Some(1024 * 1024));
         assert!(parse(&profile(), &data.replace("Linux", "Darwin")).is_err());
         assert!(parse(&profile(), &data.replace("end\tok\n", "")).is_err());
         assert!(
-            parse(
-                &profile(),
-                &data.replace("16777216", "9999999999999999999999")
-            )
-            .unwrap()
-            .hardware
-            .memory
-            .available_bytes
-            .is_none()
+            parse(&profile(), &data.replace("16777216", "9999999999999999999999"))
+                .unwrap()
+                .hardware
+                .memory
+                .available_bytes
+                .is_none()
         );
     }
     #[tokio::test]
@@ -247,17 +214,12 @@ mod tests {
     #[cfg(unix)]
     fn probe_script() -> Temp {
         use std::{io::Write, os::unix::fs::PermissionsExt};
-        let path =
-            Temp(std::env::temp_dir().join(format!("strata-ssh-test-{}", std::process::id())));
+        let path = Temp(std::env::temp_dir().join(format!("strata-ssh-test-{}", std::process::id())));
         let script = concat!(
             "#!/bin/sh\ncat >/dev/null\n",
             "printf 'os\\tLinux\\narch\\tx86_64\\ncpus\\t1\\ntotal_kib\\t1024\\nend\\tok\\n'\n"
         );
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path.0)
-            .unwrap();
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path.0).unwrap();
         file.write_all(script.as_bytes()).unwrap();
         drop(file);
         std::fs::set_permissions(&path.0, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -269,27 +231,16 @@ mod tests {
     async fn ssh_stdin_closes_and_hung_probe_times_out() {
         let path = probe_script();
         let p = path.0.to_str().unwrap();
-        assert!(
-            inspect_with_program(&profile(), p, Duration::from_secs(2))
-                .await
-                .is_ok()
-        );
+        assert!(inspect_with_program(&profile(), p, Duration::from_secs(2)).await.is_ok());
         std::fs::write(&path.0, "#!/bin/sh\nexec sleep 5\n").unwrap();
         assert_eq!(
-            inspect_with_program(&profile(), p, Duration::from_millis(20))
-                .await
-                .unwrap_err(),
+            inspect_with_program(&profile(), p, Duration::from_millis(20)).await.unwrap_err(),
             "SSH preflight timed out"
         );
-        std::fs::write(
-            &path.0,
-            "#!/bin/sh\ncat >/dev/null\necho 'Host key verification failed' >&2\nexit 255\n",
-        )
-        .unwrap();
+        std::fs::write(&path.0, "#!/bin/sh\ncat >/dev/null\necho 'Host key verification failed' >&2\nexit 255\n")
+            .unwrap();
         assert_eq!(
-            inspect_with_program(&profile(), p, Duration::from_secs(2))
-                .await
-                .unwrap_err(),
+            inspect_with_program(&profile(), p, Duration::from_secs(2)).await.unwrap_err(),
             "SSH host identity is not trusted or has changed"
         );
     }

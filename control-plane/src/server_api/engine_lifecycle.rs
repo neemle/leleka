@@ -18,9 +18,7 @@ pub(super) fn reply(status: StatusCode, body: Value) -> Response {
 }
 
 pub(super) fn now_s() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 pub(super) fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -63,18 +61,14 @@ pub async fn ensure_loaded(state: &AppState) -> Result<(), Box<Response>> {
 /// Ask the supervisor to load and wait until it is ready.
 pub async fn load(state: &AppState) -> Result<(), LoadError> {
     let Some(control) = &state.engine.control else {
-        return Err(LoadError::Failed(
-            "the engine cannot be loaded on demand".into(),
-        ));
+        return Err(LoadError::Failed("the engine cannot be loaded on demand".into()));
     };
     let (answer, received) = oneshot::channel();
     control
         .send(Control::Load { reply: answer })
         .await
         .map_err(|_| LoadError::Failed("the server is shutting down".into()))?;
-    received
-        .await
-        .map_err(|_| LoadError::Failed("the server is shutting down".into()))?
+    received.await.map_err(|_| LoadError::Failed("the server is shutting down".into()))?
 }
 
 /// `POST /unload`'s core (also the idle thread): the outcome string of the Original.
@@ -89,14 +83,7 @@ pub async fn unload(state: &AppState, idle_for: Option<Duration>) -> Outcome {
         }
     }
     let (answer, received) = oneshot::channel();
-    if control
-        .send(Control::Unload {
-            idle_for,
-            reply: answer,
-        })
-        .await
-        .is_err()
-    {
+    if control.send(Control::Unload { idle_for, reply: answer }).await.is_err() {
         return Outcome::NotLoaded;
     }
     received.await.unwrap_or(Outcome::NotLoaded)
@@ -110,10 +97,7 @@ pub(super) fn load_error_response(error: &LoadError) -> Response {
 }
 
 pub(super) fn api_server_error(message: &str) -> Response {
-    reply(
-        StatusCode::SERVICE_UNAVAILABLE,
-        error_body(Some("server_error"), message),
-    )
+    reply(StatusCode::SERVICE_UNAVAILABLE, error_body(Some("server_error"), message))
 }
 
 /// The idle thread of `--idle-unload`: every `poll` seconds, give the engine back if no request ran
@@ -121,20 +105,12 @@ pub(super) fn api_server_error(message: &str) -> Response {
 pub async fn idle_unload_loop(state: AppState, idle: Duration, poll: Duration) {
     loop {
         tokio::time::sleep(poll).await;
-        if state
-            .engine
-            .control
-            .as_ref()
-            .is_none_or(mpsc::Sender::is_closed)
-        {
+        if state.engine.control.as_ref().is_none_or(mpsc::Sender::is_closed) {
             return;
         }
         let outcome = unload(&state, Some(idle)).await;
         if outcome == Outcome::Unloaded {
-            crate::elog!(
-                "model unloaded after {:.0} s idle; the next request loads it again",
-                idle.as_secs_f64()
-            );
+            crate::elog!("model unloaded after {:.0} s idle; the next request loads it again", idle.as_secs_f64());
         }
     }
 }
@@ -153,13 +129,7 @@ pub async fn api_health(State(state): State<AppState>) -> Response {
 }
 
 pub(super) fn model_names(state: &AppState) -> Vec<String> {
-    state
-        .model
-        .name
-        .iter()
-        .cloned()
-        .chain(state.model.aliases.iter().cloned())
-        .collect()
+    state.model.name.iter().cloned().chain(state.model.aliases.iter().cloned()).collect()
 }
 
 /// The first non-blank value of `name` (Python's `parse_qs` drops blank values).
@@ -178,10 +148,7 @@ pub(super) fn percent_decode(text: &str) -> String {
         match bytes[i] {
             b'+' => out.push(b' '),
             b'%' if i + 2 < bytes.len() => {
-                match std::str::from_utf8(&bytes[i + 1..i + 3])
-                    .ok()
-                    .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-                {
+                match std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
                     Some(byte) => {
                         out.push(byte);
                         i += 2;
@@ -199,18 +166,13 @@ pub(super) fn percent_decode(text: &str) -> String {
 /// `GET /props` (llama-server compatible): the default generation settings, the chat template and
 /// what this server can do.
 pub async fn props(State(state): State<AppState>, request: Request) -> Response {
-    let asked = query_param(request.uri().query(), "model")
-        .or_else(|| state.model.name.clone())
-        .unwrap_or_default();
+    let asked = query_param(request.uri().query(), "model").or_else(|| state.model.name.clone()).unwrap_or_default();
     if !model_names(&state).contains(&asked) {
         return reply(StatusCode::NOT_FOUND, error_body(None, "model not found"));
     }
     let worker = *state.engine.worker.read().await;
     if !is_loaded(&worker) && worker.state != WorkerState::Unloaded {
-        return reply(
-            StatusCode::SERVICE_UNAVAILABLE,
-            error_body(None, "the engine is not running"),
-        );
+        return reply(StatusCode::SERVICE_UNAVAILABLE, error_body(None, "the engine is not running"));
     }
     reply(StatusCode::OK, props_document(&state, &worker))
 }

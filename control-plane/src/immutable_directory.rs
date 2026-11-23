@@ -7,11 +7,7 @@ pub(crate) fn publish(source: &Path, destination: &Path) -> io::Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let source = CString::new(source.as_os_str().as_bytes())?;
     let destination = CString::new(destination.as_os_str().as_bytes())?;
-    if rename_no_replace(&source, &destination) == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    if rename_no_replace(&source, &destination) == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 #[cfg(target_os = "linux")]
@@ -40,14 +36,10 @@ fn rename_no_replace(source: &std::ffi::CStr, destination: &std::ffi::CStr) -> l
 #[cfg(target_os = "windows")]
 pub(crate) fn publish(source: &Path, destination: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    let wide =
-        |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
     let (from, to) = (wide(source), wide(destination));
     // SAFETY: both buffers are NUL-terminated UTF-16 that outlive the call.
-    if unsafe {
-        windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
-    } != 0
-    {
+    if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
         Ok(())
     } else {
         Err(io::Error::last_os_error())
@@ -57,10 +49,7 @@ pub(crate) fn publish(source: &Path, destination: &Path) -> io::Result<()> {
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub(crate) fn publish(source: &Path, destination: &Path) -> io::Result<()> {
     let _ = (source, destination);
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "atomic no-replace directory publication requires Linux or macOS",
-    ))
+    Err(io::Error::new(io::ErrorKind::Unsupported, "atomic no-replace directory publication requires Linux or macOS"))
 }
 
 #[cfg(all(test, target_os = "windows"))]
@@ -96,10 +85,7 @@ mod tests {
             let path = std::env::temp_dir().join(format!(
                 "strata-publish-{}-{}",
                 std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
             ));
             fs::create_dir(&path).unwrap();
             Self(path)
@@ -130,12 +116,7 @@ mod tests {
             "empty" => assert_eq!(fs::read_dir(target).unwrap().count(), 0),
             "nonempty" => assert_eq!(fs::read(target.join("original")).unwrap(), b"keep"),
             "file" => assert_eq!(fs::read(target).unwrap(), b"keep"),
-            _ => assert!(
-                fs::symlink_metadata(target)
-                    .unwrap()
-                    .file_type()
-                    .is_symlink()
-            ),
+            _ => assert!(fs::symlink_metadata(target).unwrap().file_type().is_symlink()),
         }
     }
 
@@ -149,10 +130,7 @@ mod tests {
             let target = root.0.join(kind);
             make_conflict(kind, &root, &source, &target);
             let before = fs::symlink_metadata(&target).unwrap();
-            assert_eq!(
-                publish(&source, &target).unwrap_err().kind(),
-                io::ErrorKind::AlreadyExists
-            );
+            assert_eq!(publish(&source, &target).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(fs::symlink_metadata(&target).unwrap().ino(), before.ino());
             assert_eq!(fs::read(source.join("payload")).unwrap(), b"complete bytes");
             assert_conflict_untouched(kind, &target);
@@ -160,8 +138,7 @@ mod tests {
         #[cfg(target_os = "linux")]
         let target = {
             use std::os::unix::ffi::OsStringExt;
-            root.0
-                .join(std::ffi::OsString::from_vec(b"pack-\xff".to_vec()))
+            root.0.join(std::ffi::OsString::from_vec(b"pack-\xff".to_vec()))
         };
         // APFS rejects invalid UTF-8 filenames independently of rename flags.
         #[cfg(target_os = "macos")]
@@ -179,20 +156,11 @@ mod tests {
         assert_eq!(results.iter().filter(|(_, _, r)| r.is_ok()).count(), 1);
         let (winner, source, _) = results.iter().find(|(_, _, r)| r.is_ok()).unwrap();
         assert!(!source.exists());
-        assert_eq!(
-            fs::read(target.join("payload")).unwrap(),
-            vec![*winner; 1024]
-        );
+        assert_eq!(fs::read(target.join("payload")).unwrap(), vec![*winner; 1024]);
         assert_eq!(fs::read(target.join("receipt")).unwrap(), [*winner]);
         let (loser, source, error) = results.iter().find(|(_, _, r)| r.is_err()).unwrap();
-        assert_eq!(
-            error.as_ref().unwrap_err().kind(),
-            io::ErrorKind::AlreadyExists
-        );
-        assert_eq!(
-            fs::read(source.join("payload")).unwrap(),
-            vec![*loser; 1024]
-        );
+        assert_eq!(error.as_ref().unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(source.join("payload")).unwrap(), vec![*loser; 1024]);
         assert_eq!(fs::read(source.join("receipt")).unwrap(), [*loser]);
     }
 
@@ -214,9 +182,6 @@ mod tests {
                 (number, source.clone(), publish(&source, &target))
             }));
         }
-        handles
-            .into_iter()
-            .map(|h| h.join().unwrap())
-            .collect::<Vec<_>>()
+        handles.into_iter().map(|h| h.join().unwrap()).collect::<Vec<_>>()
     }
 }

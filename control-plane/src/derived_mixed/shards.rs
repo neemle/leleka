@@ -13,14 +13,9 @@ use crate::model::{Manifest, ModelFile};
 /// The sharded stream orders GGUF files by byte-wise filename, then tensors
 /// by each file's directory order. Every shard is checked against its pinned
 /// manifest size and digest before its virtual bytes contribute to the result.
-pub fn fingerprint_shards(
-    manifest: &Manifest,
-    source_dir: &Path,
-) -> Result<ShardedIdentity, String> {
+pub fn fingerprint_shards(manifest: &Manifest, source_dir: &Path) -> Result<ShardedIdentity, String> {
     if manifest.schema_version != 1 || manifest.files.len() < 2 {
-        return Err(
-            "sharded derivation requires a schema v1 manifest with two or more files".into(),
-        );
+        return Err("sharded derivation requires a schema v1 manifest with two or more files".into());
     }
     let mut entries = manifest.files.iter().collect::<Vec<_>>();
     entries.sort_unstable_by(|left, right| left.name.as_bytes().cmp(right.name.as_bytes()));
@@ -54,17 +49,12 @@ impl<'a> Shards<'a> {
         let bytes = check_shard_file(&path, entry)?;
         let identity = fingerprint_inner(&path, Some(&mut self.combined), false)?;
         if hex::encode(identity.gguf_sha256) != entry.sha256.to_ascii_lowercase() {
-            return Err(format!(
-                "{}: GGUF shard SHA-256 differs from manifest",
-                entry.name
-            ));
+            return Err(format!("{}: GGUF shard SHA-256 differs from manifest", entry.name));
         }
         let tensor_count = identity.tensors.len();
         self.append_tensors(identity.tensors)?;
-        self.derived_bytes = self
-            .derived_bytes
-            .checked_add(identity.derived_bytes)
-            .ok_or("sharded derived byte count overflow")?;
+        self.derived_bytes =
+            self.derived_bytes.checked_add(identity.derived_bytes).ok_or("sharded derived byte count overflow")?;
         self.shards.push(ShardIdentity {
             name: entry.name.clone(),
             gguf_sha256: identity.gguf_sha256,
@@ -88,15 +78,10 @@ impl<'a> Shards<'a> {
     fn append_tensors(&mut self, tensors: Vec<TensorIdentity>) -> Result<(), String> {
         for mut tensor in tensors {
             if !self.tensor_names.insert(tensor.name.clone()) {
-                return Err(format!(
-                    "duplicate tensor across GGUF shards: {}",
-                    tensor.name
-                ));
+                return Err(format!("duplicate tensor across GGUF shards: {}", tensor.name));
             }
-            tensor.derived_offset = tensor
-                .derived_offset
-                .checked_add(self.derived_bytes)
-                .ok_or("sharded derived offset overflow")?;
+            tensor.derived_offset =
+                tensor.derived_offset.checked_add(self.derived_bytes).ok_or("sharded derived offset overflow")?;
             self.tensors.push(tensor);
         }
         Ok(())
@@ -117,20 +102,12 @@ impl<'a> Shards<'a> {
 
 /// Returns the shard byte length after checking it is a regular file of the manifest size.
 fn check_shard_file(path: &Path, entry: &ModelFile) -> Result<u64, String> {
-    if path
-        .symlink_metadata()
-        .map_err(|error| error.to_string())?
-        .file_type()
-        .is_symlink()
-    {
+    if path.symlink_metadata().map_err(|error| error.to_string())?.file_type().is_symlink() {
         return Err(format!("{}: GGUF shard is a symlink", entry.name));
     }
     let bytes = path.metadata().map_err(|error| error.to_string())?.len();
     if bytes != entry.size {
-        return Err(format!(
-            "{}: GGUF shard size differs from manifest",
-            entry.name
-        ));
+        return Err(format!("{}: GGUF shard size differs from manifest", entry.name));
     }
     Ok(bytes)
 }

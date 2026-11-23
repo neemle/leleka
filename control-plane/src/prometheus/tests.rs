@@ -28,23 +28,15 @@ fn document() -> Value {
 #[test]
 fn counters_gauges_and_labels_render_in_the_text_format() {
     let text = render(&document());
-    assert!(text.contains(
-        "# TYPE leleka_generations_started_total counter\nleleka_generations_started_total 5\n"
-    ));
+    assert!(text.contains("# TYPE leleka_generations_started_total counter\nleleka_generations_started_total 5\n"));
     assert!(text.contains("leleka_prefill_seconds_total 2.5\n"));
     assert!(text.contains("leleka_decode_seconds_total 1.25\n"));
     assert!(text.contains("leleka_up 1\n") && text.contains("leleka_generation_active 1\n"));
-    assert!(text.contains(
-        "# TYPE leleka_gpu_memory_used_bytes gauge\nleleka_gpu_memory_used_bytes 31457280000\n"
-    ));
+    assert!(text.contains("# TYPE leleka_gpu_memory_used_bytes gauge\nleleka_gpu_memory_used_bytes 31457280000\n"));
     assert!(text.contains("leleka_gpu_power_watts 480.5\n"));
     assert!(text.contains("leleka_context_live_tokens 101200\n"));
     // one HELP/TYPE per metric, a series per label value
-    assert_eq!(
-        text.matches("# TYPE leleka_decode_tokens_per_second")
-            .count(),
-        1
-    );
+    assert_eq!(text.matches("# TYPE leleka_decode_tokens_per_second").count(), 1);
     assert!(text.contains("leleka_decode_tokens_per_second{window=\"live\"} 128.4\n"));
     assert!(text.contains("leleka_decode_tokens_per_second{window=\"last\"} 100\n"));
     assert!(text.contains("leleka_decode_tokens_per_second{window=\"average\"} 120\n"));
@@ -107,16 +99,9 @@ fn engine_gauges_counters_and_throttle_reasons_are_exposed_with_fixed_labels() {
         ),
     );
     // one TYPE line per metric even with three tier series
-    assert_eq!(
-        text.matches("# TYPE leleka_expert_tier_entries_total")
-            .count(),
-        1
-    );
+    assert_eq!(text.matches("# TYPE leleka_expert_tier_entries_total").count(), 1);
     // every label value comes from a fixed list, never from a request
-    for line in text
-        .lines()
-        .filter(|l| l.contains('{') && !l.starts_with('#'))
-    {
+    for line in text.lines().filter(|l| l.contains('{') && !l.starts_with('#')) {
         assert!(!line.contains("req-") && !line.contains("s-"), "{line}");
     }
 }
@@ -132,12 +117,7 @@ fn unmeasured_figures_are_not_exposed() {
     assert!(!bare.contains("leleka_gpu_") && !bare.contains("leleka_engine_phase"));
     // every line is HELP, TYPE or a sample
     for line in text.lines() {
-        assert!(
-            line.starts_with("# HELP ")
-                || line.starts_with("# TYPE ")
-                || line.starts_with("leleka_"),
-            "{line}"
-        );
+        assert!(line.starts_with("# HELP ") || line.starts_with("# TYPE ") || line.starts_with("leleka_"), "{line}");
     }
 }
 
@@ -150,10 +130,7 @@ fn the_format_is_chosen_by_query_or_accept() {
     assert!(!wanted(None, Some("*/*")));
     assert!(!wanted(None, Some("application/json")));
     // what a Prometheus server sends
-    assert!(wanted(
-        None,
-        Some("application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5,*/*;q=0.1")
-    ));
+    assert!(wanted(None, Some("application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5,*/*;q=0.1")));
     assert!(wanted(None, Some("text/plain")));
     // a browser or SDK that prefers JSON keeps the JSON document
     assert!(!wanted(None, Some("application/json, text/plain, */*")));

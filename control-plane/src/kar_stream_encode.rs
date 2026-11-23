@@ -44,12 +44,7 @@ pub fn encode_section<R: Read + Seek>(
 }
 
 fn create_section(destination: &Path) -> Result<File, String> {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .map_err(|error| error.to_string())
+    OpenOptions::new().read(true).write(true).create_new(true).open(destination).map_err(|error| error.to_string())
 }
 
 /// The tensor bytes to encode: where they sit in the reader and how many elements they decode to.
@@ -68,22 +63,14 @@ fn fill_section<R: Read + Seek>(
     calibration: &kar_codec::Calibration,
     destination: &Path,
 ) -> Result<SectionResult, String> {
-    section
-        .set_len(layout.section_bytes)
-        .map_err(|error| error.to_string())?;
+    section.set_len(layout.section_bytes).map_err(|error| error.to_string())?;
     let mut encoder = Encoder::open(calibration, destination, layout)?;
     let (source_digest, derived_digest) = encoder.stream(source)?;
     let relative_l2 = encoder.finish(layout.words)?;
     write_books(destination, layout.books_start, calibration)?;
     section.sync_all().map_err(|error| error.to_string())?;
     let digest = hash_file(destination)?;
-    Ok(SectionResult {
-        bytes: layout.section_bytes,
-        digest,
-        source_digest,
-        derived_digest,
-        relative_l2,
-    })
+    Ok(SectionResult { bytes: layout.section_bytes, digest, source_digest, derived_digest, relative_l2 })
 }
 
 /// Running state of the group encoder: the open scale and plane writers and the error sums.
@@ -115,11 +102,7 @@ impl ErrorSums {
     }
 
     fn relative_l2(&self) -> f64 {
-        if self.reference == 0.0 {
-            self.error.sqrt()
-        } else {
-            (self.error / self.reference).sqrt()
-        }
+        if self.reference == 0.0 { self.error.sqrt() } else { (self.error / self.reference).sqrt() }
     }
 }
 
@@ -131,12 +114,7 @@ impl<'a> Encoder<'a> {
     ) -> Result<Self, String> {
         let scale_writer = writer_at(destination, 0)?;
         let plane_writers = (0..calibration.books.len())
-            .map(|level| {
-                writer_at(
-                    destination,
-                    layout.planes_start + level as u64 * layout.plane_stride,
-                )
-            })
+            .map(|level| writer_at(destination, layout.planes_start + level as u64 * layout.plane_stride))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             calibration,
@@ -151,10 +129,7 @@ impl<'a> Encoder<'a> {
     }
 
     /// Decodes the source through the bridge, encoding each full group of 32 weights as it arrives.
-    fn stream<R: Read + Seek>(
-        &mut self,
-        source: Source<'_, R>,
-    ) -> Result<([u8; 32], [u8; 32]), String> {
+    fn stream<R: Read + Seek>(&mut self, source: Source<'_, R>) -> Result<([u8; 32], [u8; 32]), String> {
         let mut source_hash = Sha256::new();
         let mut derived_hash = Sha256::new();
         let decoded_bytes = gguf_f32_stream::visit(
@@ -168,15 +143,10 @@ impl<'a> Encoder<'a> {
                 self.accept(f32_bytes, source.elements)
             },
         )?;
-        if self.seen != source.elements
-            || decoded_bytes != source.elements.checked_mul(4).ok_or("F32 size overflow")?
-        {
+        if self.seen != source.elements || decoded_bytes != source.elements.checked_mul(4).ok_or("F32 size overflow")? {
             return Err("GGUF decoded tensor shape mismatch".into());
         }
-        Ok((
-            source_hash.finalize().into(),
-            derived_hash.finalize().into(),
-        ))
+        Ok((source_hash.finalize().into(), derived_hash.finalize().into()))
     }
 
     fn accept(&mut self, f32_bytes: &[u8], elements: u64) -> Result<(), String> {
@@ -215,9 +185,7 @@ impl<'a> Encoder<'a> {
         if self.groups != words {
             return Err("KAR encoded group count mismatch".into());
         }
-        self.scale_writer
-            .flush()
-            .map_err(|error| error.to_string())?;
+        self.scale_writer.flush().map_err(|error| error.to_string())?;
         for writer in &mut self.plane_writers {
             writer.flush().map_err(|error| error.to_string())?;
         }
@@ -225,17 +193,11 @@ impl<'a> Encoder<'a> {
     }
 }
 
-fn write_books(
-    destination: &Path,
-    books_start: u64,
-    calibration: &kar_codec::Calibration,
-) -> Result<(), String> {
+fn write_books(destination: &Path, books_start: u64, calibration: &kar_codec::Calibration) -> Result<(), String> {
     let mut book_writer = writer_at(destination, books_start)?;
     for book in &calibration.books {
         for bits in book {
-            book_writer
-                .write_all(&bits.to_le_bytes())
-                .map_err(|error| error.to_string())?;
+            book_writer.write_all(&bits.to_le_bytes()).map_err(|error| error.to_string())?;
         }
     }
     book_writer.flush().map_err(|error| error.to_string())
@@ -255,9 +217,7 @@ fn write_group(
     let final_book = calibration.books.last().ok_or("missing KAR codebook")?;
     let rounded_scale = kar_codec::f16_bits_to_f32(scale);
     for (position, value) in normalized.iter().enumerate() {
-        let index = calibration
-            .boundaries
-            .partition_point(|boundary| *boundary < *value);
+        let index = calibration.boundaries.partition_point(|boundary| *boundary < *value);
         for (level, word) in words[..planes.len()].iter_mut().enumerate() {
             let bit = (index >> (planes.len() - 1 - level)) & 1;
             *word |= (bit as u32) << position;
@@ -283,20 +243,13 @@ fn write_bytes(writer: &mut BufWriter<File>, bytes: &[u8]) -> Result<(), String>
 }
 
 fn writer_at(path: &Path, offset: u64) -> Result<BufWriter<File>, String> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .open(path)
-        .map_err(|error| error.to_string())?;
-    file.seek(SeekFrom::Start(offset))
-        .map_err(|error| error.to_string())?;
+    let mut file = OpenOptions::new().write(true).open(path).map_err(|error| error.to_string())?;
+    file.seek(SeekFrom::Start(offset)).map_err(|error| error.to_string())?;
     Ok(BufWriter::with_capacity(64 * 1024, file))
 }
 
 fn round_up(value: u64, alignment: u64) -> Result<u64, String> {
-    value
-        .div_ceil(alignment)
-        .checked_mul(alignment)
-        .ok_or("KAR section offset overflow".into())
+    value.div_ceil(alignment).checked_mul(alignment).ok_or("KAR section offset overflow".into())
 }
 
 fn hash_file(path: &Path) -> Result<[u8; 32], String> {

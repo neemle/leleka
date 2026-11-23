@@ -15,9 +15,7 @@ pub(super) fn operator_public_evaluation_output(
             if output.is_some() {
                 return Err("duplicate_public_evaluation_output");
             }
-            let path = args
-                .get(offset + 1)
-                .ok_or("public_evaluation_output_required")?;
+            let path = args.get(offset + 1).ok_or("public_evaluation_output_required")?;
             output = Some(PathBuf::from(path));
             offset += 2;
         } else if EXECUTION_FLAGS.contains(&args[offset].as_str()) {

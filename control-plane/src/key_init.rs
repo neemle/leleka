@@ -12,10 +12,7 @@ fn parse(args: &[String]) -> Result<&Path, String> {
     }
     let path = Path::new(file);
     if !acceptable_key_path(path, file) {
-        return Err(
-            "key path must be an absolute file path without dot components or control characters"
-                .into(),
-        );
+        return Err("key path must be an absolute file path without dot components or control characters".into());
     }
     Ok(path)
 }
@@ -30,8 +27,7 @@ fn acceptable_key_path(path: &Path, file: &str) -> bool {
 }
 
 fn has_dot_component(file: &str) -> bool {
-    file.split(['/', '\\'])
-        .any(|part| cfg!(windows) && matches!(part, "." | ".."))
+    file.split(['/', '\\']).any(|part| cfg!(windows) && matches!(part, "." | ".."))
         || (cfg!(not(windows)) && file.split('/').any(|part| matches!(part, "." | "..")))
 }
 
@@ -70,11 +66,7 @@ mod tests {
     #[test]
     fn only_explicit_absolute_init() {
         let args = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let good = if cfg!(windows) {
-            "C:\\private\\api.key"
-        } else {
-            "/private/api.key"
-        };
+        let good = if cfg!(windows) { "C:\\private\\api.key" } else { "/private/api.key" };
         assert!(parse(&args(&["init", "--file", good])).is_ok());
         for parts in [
             vec![],
@@ -101,21 +93,14 @@ mod windows_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let key = dir.join("api-key");
-        let args = vec![
-            "init".to_owned(),
-            "--file".to_owned(),
-            key.display().to_string(),
-        ];
+        let args = vec!["init".to_owned(), "--file".to_owned(), key.display().to_string()];
         let first = run(&args).unwrap();
         assert_eq!(first["created"], true);
         let text = std::fs::read_to_string(&key).unwrap();
         assert_eq!(text.len(), 65);
         assert!(text.ends_with('\n') && text[..64].bytes().all(|b| b.is_ascii_hexdigit()));
         let second = run(&args).unwrap();
-        assert_eq!(
-            (second["created"].clone(), second["reused"].clone()),
-            (false.into(), true.into())
-        );
+        assert_eq!((second["created"].clone(), second["reused"].clone()), (false.into(), true.into()));
         assert_eq!(std::fs::read_to_string(&key).unwrap(), text);
         // no temporary name is left behind
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
@@ -129,13 +114,7 @@ mod windows_tests {
     #[test]
     fn dot_components_and_trailing_separators_are_refused_with_either_separator() {
         let args = |p: &str| vec!["init".to_owned(), "--file".to_owned(), p.to_owned()];
-        for bad in [
-            r"C:\a\..\b",
-            r"C:\a\.\b",
-            r"C:\a\",
-            "C:/a/../b",
-            r"relative\key",
-        ] {
+        for bad in [r"C:\a\..\b", r"C:\a\.\b", r"C:\a\", "C:/a/../b", r"relative\key"] {
             assert!(parse(&args(bad)).is_err(), "{bad}");
         }
     }

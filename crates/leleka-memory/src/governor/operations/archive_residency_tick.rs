@@ -2,10 +2,9 @@
 //! its swapped pages.
 //! The steps themselves are in `archive_guard`; this file is the entry points the engine and the sampler call.
 
-use super::{
-    Clock, Governor, Guarded, Level, LockMode, LockOutcome, LockReport, MIB, ProcSource, Refusal, archive_guard, lock,
-    plan_lock, residency_from_smaps,
-};
+use super::{Clock, Governor, Level, LockMode, LockOutcome, LockReport, MIB, ProcSource, Refusal, lock};
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+use super::{Guarded, archive_guard, plan_lock, residency_from_smaps};
 
 impl Governor {
     /// [`Self::guard_archive`] for a sparse memfd: `extents` are the `(offset, len)` ranges that hold data, everything

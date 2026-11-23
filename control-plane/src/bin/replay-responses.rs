@@ -1,9 +1,7 @@
 use std::{env, fs, process::ExitCode};
 
+use leleka_control_plane::responses::{CreateRequest, OutputItem, ResponseIdentity, ResponseTrace, Usage};
 use serde::Deserialize;
-use leleka_control_plane::responses::{
-    CreateRequest, OutputItem, ResponseIdentity, ResponseTrace, Usage,
-};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,11 +28,7 @@ const USAGE: &str = "usage: replay-responses [--sse] FIXTURE.json";
 fn parse_args() -> Result<(bool, String), String> {
     let mut args = env::args().skip(1);
     let first = args.next().ok_or(USAGE)?;
-    let (sse, path) = if first == "--sse" {
-        (true, args.next().ok_or(USAGE)?)
-    } else {
-        (false, first)
-    };
+    let (sse, path) = if first == "--sse" { (true, args.next().ok_or(USAGE)?) } else { (false, first) };
     if args.next().is_some() {
         return Err(USAGE.to_owned());
     }
@@ -44,8 +38,7 @@ fn parse_args() -> Result<(bool, String), String> {
 fn run() -> Result<(), String> {
     let (sse, path) = parse_args()?;
     let source = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let fixture: Fixture = serde_json::from_str(&source)
-        .map_err(|error| format!("invalid fixture {path}: {error}"))?;
+    let fixture: Fixture = serde_json::from_str(&source).map_err(|error| format!("invalid fixture {path}: {error}"))?;
     let identity = ResponseIdentity::new(&fixture.id, fixture.created_at, fixture.completed_at);
     let trace = ResponseTrace::build(&fixture.request, &fixture.items, fixture.usage, identity)?;
     if sse {
@@ -53,10 +46,7 @@ fn run() -> Result<(), String> {
             print!("{frame}");
         }
     } else {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&trace.response).map_err(|error| error.to_string())?
-        );
+        println!("{}", serde_json::to_string_pretty(&trace.response).map_err(|error| error.to_string())?);
     }
     Ok(())
 }

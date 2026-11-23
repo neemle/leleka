@@ -7,10 +7,7 @@ use super::{
 
 /// How many times the mock engine booted (one line per boot in the fixture directory).
 fn boot_count(root: &Path) -> usize {
-    std::fs::read_to_string(root.join("boots"))
-        .unwrap()
-        .lines()
-        .count()
+    std::fs::read_to_string(root.join("boots")).unwrap().lines().count()
 }
 
 /// Send a request the restarting or starting worker must refuse, and return the refusal.
@@ -28,18 +25,8 @@ async fn crash_active_and_queued(rig: &Rig, root: &Path) {
     let (queued, rejected) = command(vec![99], 1);
     rig.send(queued).await;
     std::fs::write(root.join("release"), "").unwrap();
-    assert!(
-        timeout(Duration::from_secs(5), failed)
-            .await
-            .unwrap()
-            .is_err()
-    );
-    assert!(
-        answer_within(rejected, 5)
-            .await
-            .unwrap_err()
-            .contains("not replayed")
-    );
+    assert!(timeout(Duration::from_secs(5), failed).await.unwrap().is_err());
+    assert!(answer_within(rejected, 5).await.unwrap_err().contains("not replayed"));
 }
 
 /// Requests during the backoff and the new start are refused; a fresh request after `Ready` runs once.
@@ -61,14 +48,7 @@ async fn crash_restarts_worker_without_replaying_active_or_queued_requests() {
     crash_active_and_queued(&rig, &root).await;
     refuse_until_the_new_worker_is_ready(&rig).await;
     let metrics = rig.status.read().await.metrics;
-    assert_eq!(
-        (
-            metrics.started,
-            metrics.completed,
-            metrics.failed_or_interrupted
-        ),
-        (2, 1, 1)
-    );
+    assert_eq!((metrics.started, metrics.completed, metrics.failed_or_interrupted), (2, 1, 1));
     assert_eq!(metrics.cancelled, 0);
     assert!(metrics.active_since.is_none());
     assert_eq!(boot_count(&root), 2);
@@ -115,12 +95,7 @@ async fn repeated_crashes_exhaust_lifetime_restart_budget() {
     let (config, root) = restart_fixture("restart-loop", "loop", 2);
     let status = Arc::new(RwLock::new(WorkerStatus::default()));
     let (_stop_tx, stop_rx) = watch::channel(false);
-    timeout(
-        Duration::from_secs(10),
-        run(config, status.clone(), stop_rx),
-    )
-    .await
-    .unwrap();
+    timeout(Duration::from_secs(10), run(config, status.clone(), stop_rx)).await.unwrap();
     assert_eq!(status.read().await.state, WorkerState::Failed);
     assert_eq!(status.read().await.max_context, None);
     assert_eq!(boot_count(&root), 3);
@@ -135,10 +110,7 @@ async fn shutdown_during_backoff_prevents_respawn() {
     let task = tokio::spawn(run(config, status.clone(), stop_rx));
     wait_for(&status, WorkerState::Restarting).await;
     stop_tx.send(true).unwrap();
-    timeout(Duration::from_secs(1), task)
-        .await
-        .unwrap()
-        .unwrap();
+    timeout(Duration::from_secs(1), task).await.unwrap().unwrap();
     assert_eq!(status.read().await.state, WorkerState::Stopping);
     assert_eq!(boot_count(&root), 1);
     std::fs::remove_dir_all(root).unwrap();
@@ -149,9 +121,7 @@ async fn startup_failure_is_not_restarted() {
     let (config, root) = restart_fixture("restart-bad", "startup", 3);
     let status = Arc::new(RwLock::new(WorkerStatus::default()));
     let (_stop_tx, stop_rx) = watch::channel(false);
-    timeout(Duration::from_secs(5), run(config, status.clone(), stop_rx))
-        .await
-        .unwrap();
+    timeout(Duration::from_secs(5), run(config, status.clone(), stop_rx)).await.unwrap();
     assert_eq!(status.read().await.state, WorkerState::Failed);
     assert_eq!(boot_count(&root), 1);
     std::fs::remove_dir_all(root).unwrap();

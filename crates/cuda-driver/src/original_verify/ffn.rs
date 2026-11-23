@@ -1,4 +1,4 @@
-//! The FFN-phase device options of the verify window (docs/experiments/ffn-phase-loss-design.md, section 4):
+//! The FFN-phase device options of the verify window:
 //! three opt-in switches, all off by default, each resolved from `LELEKA_SM120_<NAME>` in
 //! `original_verify_window_sm120.rs` and carried to the recorder in `WindowPolicy::ffn`.
 //!

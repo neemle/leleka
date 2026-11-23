@@ -81,11 +81,7 @@ impl ToolStream {
                 "content_index":0,"part":text_part(&text)}),
         )
         .await?;
-        let status = if incomplete {
-            "incomplete"
-        } else {
-            "completed"
-        };
+        let status = if incomplete { "incomplete" } else { "completed" };
         let item = json!({
             "id":item_id,"type":"message","status":status,"role":"assistant","content":[text_part(&text)],
         });
@@ -101,19 +97,13 @@ impl ToolStream {
     ) -> Result<(), String> {
         match event {
             OutputEvent::Text(text) => self.text(text).await,
-            OutputEvent::Call { name, arguments } => {
-                self.call(request, name, arguments.to_string(), created_at)
-                    .await
-            }
+            OutputEvent::Call { name, arguments } => self.call(request, name, arguments.to_string(), created_at).await,
             OutputEvent::ReasoningDelta(_) | OutputEvent::Reasoned { .. } => Ok(()),
         }
     }
 
     fn call_count(&self) -> usize {
-        self.items
-            .iter()
-            .filter(|item| matches!(item, OutputItem::FunctionCall { .. }))
-            .count()
+        self.items.iter().filter(|item| matches!(item, OutputItem::FunctionCall { .. })).count()
     }
 
     /// Publish a complete, validated call: its item events, then record it in the answer.
@@ -126,29 +116,16 @@ impl ToolStream {
     ) -> Result<(), String> {
         request.validate_tool_count(self.call_count() + 1)?;
         let call_id = format!("call_{}_{}", &self.response_id[5..], self.items.len());
-        let parts = CallText {
-            name: &name,
-            call_id: &call_id,
-            arguments: &arguments,
-        };
+        let parts = CallText { name: &name, call_id: &call_id, arguments: &arguments };
         self.validate_call(request, parts, created_at)?;
         self.finish_text(false).await?;
         self.emit_call(request, &name, &call_id, &arguments).await?;
-        self.items.push(OutputItem::FunctionCall {
-            name,
-            call_id,
-            argument_deltas: vec![arguments],
-        });
+        self.items.push(OutputItem::FunctionCall { name, call_id, argument_deltas: vec![arguments] });
         Ok(())
     }
 
     /// Validate the complete arguments before exposing a callable item to clients.
-    fn validate_call(
-        &self,
-        request: &CreateRequest,
-        parts: CallText<'_>,
-        created_at: u64,
-    ) -> Result<(), String> {
+    fn validate_call(&self, request: &CreateRequest, parts: CallText<'_>, created_at: u64) -> Result<(), String> {
         let item = OutputItem::FunctionCall {
             name: parts.name.to_owned(),
             call_id: parts.call_id.to_owned(),
@@ -172,31 +149,15 @@ impl ToolStream {
         let custom = catalog.is_custom(name);
         let prefix = if custom { "ctc" } else { "fc" };
         let item_id = format!("{prefix}_{}_{}", &self.response_id[5..], index);
-        let call = CallJson {
-            item_id: &item_id,
-            call_id,
-            name,
-        };
+        let call = CallJson { item_id: &item_id, call_id, name };
         let completed = call.restored(&catalog, "completed", arguments)?;
         let pending = call.restored(&catalog, "in_progress", "")?;
-        let events = CallEvents {
-            index,
-            item_id: &item_id,
-            custom,
-            pending,
-            completed,
-        };
+        let events = CallEvents { index, item_id: &item_id, custom, pending, completed };
         self.emit_call_events(events).await
     }
 
     async fn emit_call_events(&mut self, call: CallEvents<'_>) -> Result<(), String> {
-        let CallEvents {
-            index,
-            item_id,
-            custom,
-            pending,
-            completed,
-        } = call;
+        let CallEvents { index, item_id, custom, pending, completed } = call;
         self.event(
             "response.output_item.added",
             json!({"response_id":self.response_id,"output_index":index,"item":pending}),

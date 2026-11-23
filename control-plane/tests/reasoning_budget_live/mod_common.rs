@@ -2,15 +2,12 @@
 
 use super::*;
 use crate::common::{scratch, tokenizer};
-use serde_json::json;
 use leleka_control_plane::app::{AppState, EngineLink, ModelView, router};
 use leleka_control_plane::tokenizer::Tokenizer;
+use serde_json::json;
 
 fn ids(text: &str) -> String {
-    text.bytes()
-        .map(|b| b.to_string())
-        .collect::<Vec<_>>()
-        .join(",")
+    text.bytes().map(|b| b.to_string()).collect::<Vec<_>>().join(",")
 }
 
 fn app_state(
@@ -26,9 +23,7 @@ fn app_state(
         },
         model: ModelView {
             name: Some("strata-test".into()),
-            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(
-                tokenizer,
-            ))),
+            tokenizer: Some(Arc::new(leleka_control_plane::codec::qwen_codec_shared(tokenizer))),
             ..Default::default()
         },
         ..Default::default()
@@ -65,13 +60,7 @@ fn assert_thought_and_answer_text(completed: &Value) {
     let reasoning = &output[0];
     assert_eq!(reasoning["type"], "reasoning", "{completed}");
     let thought = reasoning["content"][0]["text"].as_str().unwrap();
-    assert_eq!(
-        thought,
-        format!(
-            "abc{}",
-            leleka_serving_policy::reasoning::WRAP_UP.trim_end_matches("</think>\n\n")
-        )
-    );
+    assert_eq!(thought, format!("abc{}", leleka_serving_policy::reasoning::WRAP_UP.trim_end_matches("</think>\n\n")));
     assert_eq!(output[1]["content"][0]["text"], "Yes");
 }
 
@@ -89,26 +78,14 @@ fn assert_engine_requests(dir: &Path, wrap_up: &[u32]) {
     let second: Vec<&str> = lines[1].split(' ').collect();
     assert_eq!(first[0], "200");
     assert_eq!(second[0], (200 - 3 - wrap_up.len()).to_string());
-    let tail = format!(
-        "{},{}",
-        ids("abc"),
-        wrap_up
-            .iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(",")
-    );
+    let tail = format!("{},{}", ids("abc"), wrap_up.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
     assert!(second[1].ends_with(&tail), "{}", second[1]);
     assert!(second[1].starts_with(first[1]));
 }
 
 /// The scripted worker: pass 1 thinks abcde (stopped after c); pass 2 answers Yes, then <|im_end|>.
 fn budget_worker_config(dir: &Path) -> WorkerConfig {
-    std::fs::write(
-        dir.join("script"),
-        format!("{0}\n{1},257\n{0}\n{1},257\n", ids("abcde"), ids("Yes")),
-    )
-    .unwrap();
+    std::fs::write(dir.join("script"), format!("{0}\n{1},257\n{0}\n{1},257\n", ids("abcde"), ids("Yes"))).unwrap();
     WorkerConfig {
         executable: engine().as_os_str().to_owned(),
         args: vec![dir.to_string_lossy().into_owned(), "257".into()],
@@ -129,9 +106,7 @@ async fn serve(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
 pub async fn run() {
     let dir = scratch("budget-http");
     let tokenizer = tokenizer(&dir);
-    let wrap_up = tokenizer
-        .encode(leleka_serving_policy::reasoning::WRAP_UP, true)
-        .unwrap();
+    let wrap_up = tokenizer.encode(leleka_serving_policy::reasoning::WRAP_UP, true).unwrap();
     let config = budget_worker_config(&dir);
     let (status, stop, requests, worker) = spawn_worker(config, 4);
     let (base, server) = serve(app_state(status.clone(), requests, tokenizer)).await;

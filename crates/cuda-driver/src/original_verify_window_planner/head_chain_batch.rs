@@ -1,6 +1,6 @@
 //! `LELEKA_SM120_HEAD_CHAIN_BATCH` through the recorder: with the switch off the window is the literal one; with it on
 //! only the residual write of the last layer and the head mix change, and the launch counts fall as the design note
-//! says (`docs/experiments/verify-tail-and-gaps.md`).
+//! says.
 
 use super::super::super::combine_head::CombineHeadKernels;
 use super::super::super::gr::head_chain::{E_FINAL_WRITE_ROWS, E_HEAD_NORM_ROWS, E_HEAD_PRE_FINAL_ROWS};

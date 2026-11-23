@@ -25,11 +25,7 @@ async fn reconfigure_reaches_the_runtime_and_returns_the_effective_settings_or_t
     let (_backend, refused) = blocking(backend, |b| b.reconfigure("{\"bad\":1}")).await;
     let error = refused.unwrap_err();
     assert_eq!(error.code, leleka_backend_api::ErrorCode::InvalidRequest);
-    assert!(
-        error.message.contains("context_tokens"),
-        "{}",
-        error.message
-    );
+    assert!(error.message.contains("context_tokens"), "{}", error.message);
     server.finish().await;
 }
 
@@ -44,16 +40,11 @@ async fn attach_refuses_what_it_did_not_expect() {
 
     // A different artifact digest, and a different mode, are not silently accepted.
     server.fake.set_loaded(Some(loaded("h-1")));
-    let other = ModelDescriptor {
-        artifact_digest: format!("sha256:{}", "0".repeat(64)),
-        ..descriptor()
-    };
+    let other = ModelDescriptor { artifact_digest: format!("sha256:{}", "0".repeat(64)), ..descriptor() };
     let (_b, result) = blocking(server.backend(), move |b| b.load(other, config())).await;
     assert_eq!(result.unwrap_err().code, ErrorCode::UnsupportedModel);
     let mtp = RuntimeConfig {
-        inference_mode: InferenceMode::ExperimentalMtp {
-            profile_id: "qwen4exp-kar-ple-mtp-v1".into(),
-        },
+        inference_mode: InferenceMode::ExperimentalMtp { profile_id: "qwen4exp-kar-ple-mtp-v1".into() },
         allow_experimental: true,
         ..config()
     };

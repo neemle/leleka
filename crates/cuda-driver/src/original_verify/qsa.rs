@@ -128,8 +128,8 @@ pub(crate) static GATE: AssetSpec = AssetSpec {
                native_qsa.cu --use_fast_math)",
 };
 
-/// The decode top-k on a thread-block cluster (`qsa_cluster.cu`, Strata `block_topk_cluster_kernel`; row 2.5 of
-/// docs/upstream-port-plan.md): the same ids as `qsa_topk_ref`, 8 CTAs of 1,024 threads per query instead of one CTA of
+/// The decode top-k on a thread-block cluster (`qsa_cluster.cu`, Strata `block_topk_cluster_kernel`; row 2.5):
+/// the same ids as `qsa_topk_ref`, 8 CTAs of 1,024 threads per query instead of one CTA of
 /// 256. sm_90+ only, launched with `cuLaunchKernelEx`.
 pub(crate) static CLUSTER: AssetSpec = AssetSpec {
     name: "qsa_cluster.ptx",

@@ -134,30 +134,16 @@ pub enum ErrorCode {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GenerationEvent {
-    TextDelta {
-        text: String,
-    },
-    ToolCallDelta {
-        index: u32,
-        id: Option<String>,
-        name: Option<String>,
-        arguments_delta: String,
-    },
+    TextDelta { text: String },
+    ToolCallDelta { index: u32, id: Option<String>, name: Option<String>, arguments_delta: String },
     Usage(Usage),
     Terminal(GenerationTerminal),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GenerationTerminal {
-    Completed {
-        reason: FinishReason,
-        usage: Usage,
-    },
-    Failed {
-        code: ErrorCode,
-        message: String,
-        retryable: bool,
-    },
+    Completed { reason: FinishReason, usage: Usage },
+    Failed { code: ErrorCode, message: String, retryable: bool },
     Cancelled,
 }
 
@@ -175,11 +161,7 @@ pub enum ContractError {
 pub trait Backend: Send {
     fn identity(&self) -> BackendIdentity;
     fn capabilities(&self) -> BackendCapabilities;
-    fn load(
-        &mut self,
-        model: ModelDescriptor,
-        config: RuntimeConfig,
-    ) -> Result<LoadedModel, BackendError>;
+    fn load(&mut self, model: ModelDescriptor, config: RuntimeConfig) -> Result<LoadedModel, BackendError>;
     fn start_generation(
         &mut self,
         model: &LoadedModel,
@@ -187,13 +169,13 @@ pub trait Backend: Send {
     ) -> Result<GenerationStream, BackendError>;
     fn cancel(&mut self, request_id: &str) -> Result<(), BackendError>;
     fn unload(&mut self, model: LoadedModel) -> Result<(), BackendError>;
-    /// JSON summary of the backend's cross-session prefix cache for a pool router (`docs/prefix-cache.md`,
-    /// "Pool protocol"): the checkpoint heads it holds as block-hash-chain values with the tokens each covers.
+    /// JSON summary of the backend's cross-session prefix cache for a pool router:
+    /// the checkpoint heads it holds as block-hash-chain values with the tokens each covers.
     /// `None`: no such cache (the default), or nothing to report yet. Cheap and non-blocking by contract.
     fn prefix_cache_summary(&self) -> Option<String> {
         None
     }
-    /// JSON report of the backend's memory governor (`docs/memory-safety.md`): the pressure level and Retry-After the
+    /// JSON report of the backend's memory governor: the pressure level and Retry-After the
     /// front end gates requests with, the plan, the allocation inventory and the counters. `None`: this backend has no
     /// governor (the default). Cheap and non-blocking by contract (the text was rendered by the governor's own thread).
     fn memory_report(&self) -> Option<String> {

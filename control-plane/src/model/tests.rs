@@ -14,10 +14,7 @@ async fn insufficient_space_stops_before_network_or_partial_file() {
     let root = std::env::temp_dir().join(format!(
         "strata-space-test-{}-{}",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
     ));
     let manifest = Manifest {
         schema_version: 1,
@@ -40,10 +37,7 @@ fn unique_dir(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "strata-{tag}-{}-{}",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
     ))
 }
 
@@ -89,9 +83,7 @@ fn sample_manifest_bytes(address: std::net::SocketAddr) -> Vec<u8> {
 #[cfg(unix)]
 async fn load_sample_manifest(base: &Path, address: std::net::SocketAddr) -> Manifest {
     let manifest_path = base.join("manifest.json");
-    fs::write(&manifest_path, sample_manifest_bytes(address))
-        .await
-        .unwrap();
+    fs::write(&manifest_path, sample_manifest_bytes(address)).await.unwrap();
     Manifest::load(&manifest_path).await.unwrap()
 }
 
@@ -112,9 +104,7 @@ fn sample_manifest(address: std::net::SocketAddr) -> Manifest {
 /// `fetch` that must finish within five seconds.
 #[cfg(unix)]
 async fn fetch_in_time(manifest: &Manifest, output: &Path) -> Result<()> {
-    timeout(Duration::from_secs(5), fetch(manifest, output))
-        .await
-        .unwrap()
+    timeout(Duration::from_secs(5), fetch(manifest, output)).await.unwrap()
 }
 
 #[cfg(unix)] // model fetch is an offline tool that needs statvfs
@@ -124,9 +114,7 @@ async fn interrupted_download_resumes_and_verifies() {
     fs::create_dir_all(&base).await.unwrap();
     let output = base.join("model");
     fs::create_dir_all(&output).await.unwrap();
-    fs::write(output.join("sample.bin.part"), b"abc")
-        .await
-        .unwrap();
+    fs::write(output.join("sample.bin.part"), b"abc").await.unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
@@ -138,14 +126,9 @@ async fn interrupted_download_resumes_and_verifies() {
     fetch_in_time(&manifest, &output).await.unwrap();
     server.await.unwrap();
     verify(&manifest, &output).await.unwrap();
-    assert_eq!(
-        fs::read(output.join("sample.bin")).await.unwrap(),
-        b"abcdef"
-    );
+    assert_eq!(fs::read(output.join("sample.bin")).await.unwrap(), b"abcdef");
     assert!(!output.join("sample.bin.part").exists());
-    fs::write(output.join("sample.bin"), b"xxxxxx")
-        .await
-        .unwrap();
+    fs::write(output.join("sample.bin"), b"xxxxxx").await.unwrap();
     assert!(verify(&manifest, &output).await.is_err());
     fs::remove_dir_all(&base).await.unwrap();
 }
@@ -158,10 +141,7 @@ async fn checksum_mismatch_never_publishes_download() {
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
         let (mut socket, _) = accept_request(&listener).await;
-        socket
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nxxxxxx")
-            .await
-            .unwrap();
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nxxxxxx").await.unwrap();
     });
     let manifest = sample_manifest(address);
     let error = fetch_in_time(&manifest, &base).await.unwrap_err();
@@ -170,9 +150,7 @@ async fn checksum_mismatch_never_publishes_download() {
     assert!(!base.join("sample.bin").exists());
     assert!(!base.join("sample.bin.part").exists());
     // Also cover a full-length partial left by a prior interrupted process.
-    fs::write(base.join("sample.bin.part"), b"xxxxxx")
-        .await
-        .unwrap();
+    fs::write(base.join("sample.bin.part"), b"xxxxxx").await.unwrap();
     let error = fetch_in_time(&manifest, &base).await.unwrap_err();
     assert!(error.to_string().contains("size/SHA-256 verification"));
     assert!(!base.join("sample.bin").exists());
@@ -184,9 +162,7 @@ async fn checksum_mismatch_never_publishes_download() {
 async fn transient_server_failure_retries_the_same_partial_download() {
     let base = unique_dir("retry-test");
     fs::create_dir_all(&base).await.unwrap();
-    fs::write(base.join("sample.bin.part"), b"abc")
-        .await
-        .unwrap();
+    fs::write(base.join("sample.bin.part"), b"abc").await.unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
@@ -239,50 +215,37 @@ async fn short_response_resumes_from_new_partial_offset() {
 
 #[tokio::test]
 async fn manifest_rejects_path_traversal() {
-    let path =
-        std::env::temp_dir().join(format!("strata-bad-manifest-{}.json", std::process::id()));
-    fs::write(&path, serde_json::to_vec(&json!({
-        "schema_version": 1,
-        "files": [{"name": "../escape", "url": "https://example.com/file", "size": 1, "sha256": "a".repeat(64)}]
-    })).unwrap()).await.unwrap();
+    let path = std::env::temp_dir().join(format!("strata-bad-manifest-{}.json", std::process::id()));
+    fs::write(
+        &path,
+        serde_json::to_vec(&json!({
+            "schema_version": 1,
+            "files": [{"name": "../escape", "url": "https://example.com/file", "size": 1, "sha256": "a".repeat(64)}]
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
     assert!(Manifest::load(&path).await.is_err());
     fs::remove_file(path).await.unwrap();
 }
 
 fn secret_request(client: &Client, url: &str) -> reqwest::Request {
-    let file = ModelFile {
-        name: "model.gguf".into(),
-        url: url.into(),
-        size: 1,
-        sha256: "0".repeat(64),
-    };
-    model_request(client, &file, 3, Some("test-secret"))
-        .unwrap()
-        .build()
-        .unwrap()
+    let file = ModelFile { name: "model.gguf".into(), url: url.into(), size: 1, sha256: "0".repeat(64) };
+    model_request(client, &file, 3, Some("test-secret")).unwrap().build().unwrap()
 }
 
 #[test]
 fn hub_token_is_only_attached_to_exact_https_host() {
     let client = Client::new();
     for (url, expected_auth) in [
-        (
-            "https://huggingface.co/org/repo/resolve/commit/model.gguf",
-            true,
-        ),
+        ("https://huggingface.co/org/repo/resolve/commit/model.gguf", true),
         ("https://huggingface.co.evil.example/model.gguf", false),
         ("https://example.com/model.gguf", false),
         ("http://localhost/model.gguf", false),
     ] {
         let request = secret_request(&client, url);
-        assert_eq!(
-            request
-                .headers()
-                .get(reqwest::header::AUTHORIZATION)
-                .is_some(),
-            expected_auth,
-            "{url}"
-        );
+        assert_eq!(request.headers().get(reqwest::header::AUTHORIZATION).is_some(), expected_auth, "{url}");
         assert_eq!(request.headers().get(RANGE).unwrap(), "bytes=3-");
     }
 }
@@ -306,12 +269,8 @@ fn manifest_rejects_url_credentials() {
 async fn builtin_profile_is_embedded_and_pinned() {
     let manifest = Manifest::from_spec("qwen-iq3-s").await.unwrap();
     assert_eq!(manifest.files.len(), 2);
-    assert_eq!(
-        manifest.files[0].size + manifest.files[1].size,
-        83_617_662_656
+    assert_eq!(manifest.files[0].size + manifest.files[1].size, 83_617_662_656);
+    assert!(
+        manifest.files.iter().all(|file| { file.url.contains("/resolve/ed59f92082b1e93c0e96d60a8b11aab089b52f09/") })
     );
-    assert!(manifest.files.iter().all(|file| {
-        file.url
-            .contains("/resolve/ed59f92082b1e93c0e96d60a8b11aab089b52f09/")
-    }));
 }

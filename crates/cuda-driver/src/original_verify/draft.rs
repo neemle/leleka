@@ -5,7 +5,7 @@
 //! `LELEKA_DRAFT_FUSED_COMMIT=on` records it as the same first and last node plus one launch for all GDN layers and
 //! one for all QSA layers (`draft_commit_gdn_layers`, `draft_commit_qsa_layers`): every state word is computed by the
 //! same operations in the same order (proved by the model-free probe `tools/draft-round/commit_probe.cpp` and the
-//! replay identity gate, docs/experiments/draft-round-5090.md). Off by default until its paired A/B.
+//! replay identity gate). Off by default until its paired A/B.
 use super::kernels::AssetSpec;
 
 pub(crate) const E_GDN: &str = "draft_commit_gdn_layers";

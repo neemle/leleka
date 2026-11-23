@@ -3,13 +3,11 @@
 
 use crate::harness::{Stack, runtime_config};
 use leleka_backend_api::scripted::{ScriptedEngine, ScriptedHandle};
-use std::sync::Arc;
-use std::time::Duration;
 use leleka_control_plane::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
 use leleka_control_plane::wire::{Event, Generate};
-use leleka_control_plane::worker::{
-    Control, GenerationCommand, GenerationResult, WorkerState, WorkerStatus,
-};
+use leleka_control_plane::worker::{Control, GenerationCommand, GenerationResult, WorkerState, WorkerStatus};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{RwLock, mpsc, oneshot, watch};
 
 /// The worker, its engine handle and the senders that keep it running.
@@ -49,20 +47,12 @@ pub(super) async fn start(stack: &Stack) -> SecondWorker {
         worker_config(stack),
         status.clone(),
         stop_rx,
-        WorkerInbox {
-            requests: requests_rx,
-            control: control_rx,
-        },
+        WorkerInbox { requests: requests_rx, control: control_rx },
     ));
     while status.read().await.state != WorkerState::Ready {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    SecondWorker {
-        requests,
-        handle,
-        _stop,
-        _control,
-    }
+    SecondWorker { requests, handle, _stop, _control }
 }
 
 /// Sends `request` and waits for the buffered outcome.
@@ -72,12 +62,7 @@ pub(super) async fn submit(
 ) -> Result<Vec<Event>, String> {
     let (sender, receiver) = oneshot::channel();
     requests
-        .send(GenerationCommand {
-            queue: None,
-            activity: None,
-            request,
-            result: GenerationResult::Buffered(sender),
-        })
+        .send(GenerationCommand { queue: None, activity: None, request, result: GenerationResult::Buffered(sender) })
         .await
         .unwrap();
     receiver.await.unwrap()

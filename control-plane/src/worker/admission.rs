@@ -32,10 +32,7 @@ fn judge_request(command: &GenerationCommand, max_context: usize) -> Admission {
 }
 
 /// The request line for the engine, or `None` when the request was already answered (closed, over the context, bad).
-pub(super) async fn admit_request(
-    command: &mut GenerationCommand,
-    max_context: usize,
-) -> Option<String> {
+pub(super) async fn admit_request(command: &mut GenerationCommand, max_context: usize) -> Option<String> {
     match judge_request(command, max_context) {
         Admission::Send(line) => Some(line),
         Admission::Abandoned => None,
