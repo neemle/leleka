@@ -6,6 +6,7 @@ use super::{
     ExpertTierConfig, KvFormat, LoanTier, PlanError, PrefillLayoutOptions, Result, ServeFailure, StackBlock,
     StackConfig, StackState, TtftMarks,
 };
+use leleka_context::geometry::QsaGeometry;
 
 impl Default for TtftMarks {
     fn default() -> Self {
@@ -55,22 +56,23 @@ impl StackConfig {
             loan_tiers: serve.prefill_loan_tiers,
         }
     }
-    /// The streamed KV of this configuration (`None` when the window is not servable).
-    pub(crate) fn kv_footprint(&self) -> Option<leleka_context::geometry::KvStreamFootprint> {
-        leleka_cuda_driver::serving_context().geometry.kv_stream_footprint(self.kv_resident).ok()
+    /// The streamed KV of this configuration over `serving` (`None` when the window is not servable).
+    pub(crate) fn kv_footprint(&self, serving: QsaGeometry) -> Option<leleka_context::geometry::KvStreamFootprint> {
+        serving.kv_stream_footprint(self.kv_resident).ok()
     }
-    fn capacity_invalid(&self) -> bool {
-        !ADMITTED_CAPACITIES.contains(&self.capacity) || self.kv_footprint().is_none() || self.capacity > 8192
+    fn capacity_invalid(&self, serving: QsaGeometry) -> bool {
+        !ADMITTED_CAPACITIES.contains(&self.capacity) || self.kv_footprint(serving).is_none() || self.capacity > 8192
     }
     fn context_invalid(&self, serving_cells: u64) -> bool {
         self.max_context < 1 || self.max_context as u64 > serving_cells || !(1..=64).contains(&self.cpu_workers)
     }
-    /// `serving_cells`: the serving context of the binding the stack is opened over (the ceiling of `max_context`).
-    pub(crate) fn validate(&self, serving_cells: u64) -> Result<()> {
+    /// `serving`: the geometry of the serving context of the binding the stack is opened over (its cell count is the
+    /// ceiling of `max_context`).
+    pub(crate) fn validate(&self, serving: QsaGeometry) -> Result<()> {
         if self.kv_format != KvFormat::Int8 {
             return Err(Error::Unsupported(super::super::contract::Stage::Session));
         }
-        if self.capacity_invalid() || self.context_invalid(serving_cells) {
+        if self.capacity_invalid(serving) || self.context_invalid(serving.cells() as u64) {
             return Err(Error::InvalidDimension);
         }
         if let Some(conversation) = &self.conversation {

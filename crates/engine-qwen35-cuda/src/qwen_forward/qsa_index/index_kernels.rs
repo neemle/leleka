@@ -152,7 +152,7 @@ pub(super) fn select_with_keys(
     let mut ids = context.allocate(2051 * 4).map_err(driver_error)?;
     ids.copy_from(&[0xff; 2051 * 4]).map_err(driver_error)?;
     context.qsa_block_topk(&scores, &mut ids, p).map_err(driver_error)?;
-    let out = read_ids(&ids, p)?;
+    let out = read_ids(&ids, p, context.serving_geometry().cells() as u64)?;
     release([dead, q, scores, ids])?;
     Ok(out)
 }
@@ -177,14 +177,14 @@ fn score_blocks<'c>(
     Ok((dead, q, scores))
 }
 /// The selected block ids the top-k kernel left in `ids`, validated for position `p`.
-fn read_ids(ids: &DeviceBuffer<'_>, p: u32) -> Result<Box<[i32]>> {
+fn read_ids(ids: &DeviceBuffer<'_>, p: u32, bound_cells: u64) -> Result<Box<[i32]>> {
     let bytes = download_bytes(ids, 2051 * 4)?;
     let width = (p as usize + 1).min(2051);
     let mut out = reserve(width)?;
     for word in bytes[..width * 4].as_chunks::<4>().0 {
         out.push(i32::from_le_bytes(*word));
     }
-    validate_ids(&out, u64::from(p) + 1)?;
+    validate_ids(&out, u64::from(p) + 1, bound_cells)?;
     Ok(out.into_boxed_slice())
 }
 pub(in super::super) fn project(

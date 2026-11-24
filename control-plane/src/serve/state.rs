@@ -48,6 +48,7 @@ pub(super) fn build_state(config: &Config, history: ResponseHistory) -> Result<a
         model: app::ModelView {
             name: config.model.clone(),
             aliases: Arc::new(config.aliases.clone()),
+            prompt_date: config.prompt_date.clone(),
             ..Default::default()
         },
         services: services(config, history),
@@ -108,7 +109,6 @@ pub(super) fn apply_prompt_settings(config: &Config) {
             config.prompt_date
         );
     }
-    leleka_control_plane::responses::set_prompt_date(config.prompt_date.clone());
     if config.tool_call_recovery {
         leleka_control_plane::elog!(
             "tool_call_recovery is ON (experimental): a declared tool's call written in a drifted form is run as \

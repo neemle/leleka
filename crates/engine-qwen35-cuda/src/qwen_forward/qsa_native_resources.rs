@@ -10,16 +10,15 @@ use leleka_cuda_driver::{
 #[cfg_attr(target_os = "windows", allow(unused_imports))]
 use std::{cell::Cell, fs::File, io::Read, rc::Rc};
 const LAYERS: usize = 12;
-/// Byte sizes of one layer's canonical host image for the serving context (262144 cells unless configured),
-/// derived from `leleka_context::geometry`; identical to the previous literals at the default.
+/// Byte sizes of one layer's canonical host image for the serving context of the `Context` (262144 cells unless the
+/// engine configured more), derived from `leleka_context::geometry`; identical to the previous literals at the default.
 struct Sizes {
     payload: usize,
     metadata: usize,
     index_image: usize,
 }
-fn sizes() -> Result<Sizes> {
-    let cells = super::contract::serving_cells() as usize;
-    let g = leleka_context::geometry::QsaGeometry::new(cells).map_err(|_| Error::InvalidDimension)?;
+fn sizes(context: &Context<'_>) -> Result<Sizes> {
+    let g = context.serving_geometry();
     Ok(Sizes {
         payload: g.host_payload_bytes().map_err(|_| Error::Overflow)?,
         // Actual bounded backing-directory/header metadata and index key/tail images. Prefixes share real
@@ -54,7 +53,7 @@ impl<'ctx> NativeQsaResources<'ctx> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidDimension);
         }
-        let sizes = sizes()?;
+        let sizes = sizes(context)?;
         let host_canonical_limit = LAYERS * (sizes.payload + sizes.metadata + sizes.index_image);
         // Every real mapped bank has four16-aligned runs plus1024B allocation
         // slack from the literal Original pool layout. Canonical rollback bytes

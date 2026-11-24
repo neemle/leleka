@@ -28,7 +28,8 @@
 //! Run: `cargo test -p leleka-engine-qwen35-cuda --features cuda-driver[,sm86] --release -- --ignored --nocapture
 //! original_serve_laptop_bench`.
 use super::{
-    Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, VerifiedGgufFile,
+    Driver, InheritedKarArchive, ModelBinding, PathBuf, Qwen4ExpArtifact, Rc, SHARD0, SHARD1, ServedArtifact,
+    ServingContext, VerifiedGgufFile,
 };
 use crate::qwen_forward::{
     original_serve_engine::ServeOutcome,
@@ -101,18 +102,19 @@ fn open_inherited() -> InheritedKarArchive {
 /// The bound model with its expert source loaded; the archive handle stays alive beside it.
 struct Loaded {
     binding: ModelBinding,
+    serving: ServingContext,
     eos: u32,
     _inherited: InheritedKarArchive,
 }
 
 /// Bind the pinned artifact to the KAR and MTP inputs, then load the expert source of `LELEKA_LAPTOP_EXPERTS`.
-fn bind_laptop(start: std::time::Instant) -> Loaded {
+fn bind_laptop(start: std::time::Instant, serving: ServingContext) -> Loaded {
     let (shard0, shard1) = verify_shards(start);
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let eos = *artifact.tokenizer().special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
     let inherited = open_inherited();
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
-        artifact,
+        ServedArtifact::new(artifact, serving),
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
@@ -126,7 +128,7 @@ fn bind_laptop(start: std::time::Instant) -> Loaded {
         memory_line()
     );
     load_experts(&mut binding, start);
-    Loaded { binding, eos, _inherited: inherited }
+    Loaded { binding, serving, eos, _inherited: inherited }
 }
 
 fn load_experts(binding: &mut ModelBinding, start: std::time::Instant) {
@@ -145,14 +147,16 @@ fn load_experts(binding: &mut ModelBinding, start: std::time::Instant) {
     );
 }
 
-/// Experimental: a process geometry of N cells instead of the trained 262144 (the Original sizes its KV by
-/// --max-context). Unscaled RoPE; must precede the model binding (which carries it) and the first CUDA context user.
-fn configure_cells() {
-    if let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") {
-        let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
-        leleka_cuda_driver::configure_serving_context(cells, &Default::default()).expect("serving context refused");
-        eprintln!("LAPTOP config: process geometry {cells} cells (experimental)");
-    }
+/// Experimental: a serving context of N cells instead of the trained 262144 (the Original sizes its KV by
+/// --max-context). Unscaled RoPE; the model binding and the CUDA context are both made for it.
+fn laptop_serving() -> ServingContext {
+    let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") else {
+        return ServingContext::trained();
+    };
+    let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
+    let serving = ServingContext::new(cells, &Default::default()).expect("serving context refused");
+    eprintln!("LAPTOP config: serving context {cells} cells (experimental)");
+    serving
 }
 
 /// The cross-session prefix cache of `LELEKA_LAPTOP_PREFIX_MIB` (`auto` or MiB), when set.
@@ -266,12 +270,12 @@ fn close_context(context: Rc<leleka_cuda_driver::Context<'_>>) {
 fn original_serve_laptop_bench() {
     assert!(env::var("LELEKA_LAPTOP_BENCH").is_ok_and(|v| v == "yes"), "explicit laptop bench opt-in required");
     let start = std::time::Instant::now();
-    configure_cells();
-    let loaded = bind_laptop(start);
+    let loaded = bind_laptop(start, laptop_serving());
     let budget_gib = number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 15);
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
-    let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
+    let context =
+        Rc::new(device.create_context_serving(budget_gib << 30, loaded.serving).expect("bounded Context unavailable"));
     let config = laptop_stack_config();
     print_config(&config, budget_gib);
     let mut stack = match OriginalServeStack::open(&loaded.binding, context.as_ref(), Rc::clone(&context), config) {

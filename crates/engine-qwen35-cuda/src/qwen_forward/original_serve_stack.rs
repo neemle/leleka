@@ -116,7 +116,7 @@ pub(crate) struct StackConfig {
     /// Empty (no governor) for a stack that is opened without a memory-governed start, as in the smokes.
     pub(crate) memory: leleka_memory::MemoryServices,
     pub(crate) capacity: usize,
-    /// The request ceiling (`--max-context`): at most the process serving cell count.
+    /// The request ceiling (`--max-context`): at most the serving cell count of the binding.
     pub(crate) max_context: i64,
     /// `--mtp DIR`: the Original-literal RT directory; `None` takes the digest-pinned pack of the binding.
     pub(crate) rt_directory: Option<PathBuf>,

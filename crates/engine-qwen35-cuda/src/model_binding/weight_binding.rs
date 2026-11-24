@@ -1,9 +1,13 @@
 #![allow(dead_code)]
 
+use leleka_cuda_driver::ServingContext;
 use leleka_model_format::qwen4exp::{GlobalRole, LayerRole, Qwen4ExpArtifact, ResolvedTensor, TensorRole};
 use std::{cell::RefCell, fmt, rc::Rc};
 
 mod decode;
+
+mod served_artifact;
+pub(crate) use served_artifact::ServedArtifact;
 
 mod gr;
 pub(crate) use gr::{GrRole, GrWeights};
@@ -108,6 +112,8 @@ pub(crate) struct ModelBinding {
     embedding_kind: u32,
     embedding_bytes: usize,
     identity: BindingIdentity,
+    /// The serving context (cells, RoPE) the model is bound under: the one the composition root made.
+    serving: ServingContext,
     layers: Box<[BoundLayer]>,
     expert_count: u32,
     expert_used_count: u32,

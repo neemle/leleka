@@ -29,7 +29,7 @@
 //! * `LELEKA_PFX_LAPTOP=yes` the laptop profile: the KAR archive as a read-only file
 //!   (`LELEKA_LAPTOP_KAR_FILE`, else the sealed memfd), the routed experts mapped from the shard instead of copied into
 //!   RAM, `LELEKA_LAPTOP_CPU_WORKERS` (7), the `auto` prefix budget of the laptop profile, `LELEKA_LAPTOP_CELLS` (a
-//!   smaller process geometry).
+//!   smaller serving context).
 //!
 //! Run: `cargo test -p leleka-engine-qwen35-cuda -- --ignored --exact
 //! backend::original_serve_prefix_smoke::original_serve_prefix_cache_smoke`.

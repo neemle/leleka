@@ -74,13 +74,14 @@ pub(super) async fn resolve_previous(state: &AppState, request: &mut CreateReque
 pub(super) fn render_prompt(
     tokenizer: &SharedCodec,
     request: &CreateRequest,
+    date: &crate::responses::PromptDate,
 ) -> Result<(String, Vec<String>), Box<Response>> {
     let rendered = crate::stage_trace::time("render", || match tokenizer.family() {
         Family::Qwen35 => {
             let qwen = tokenizer.qwen().ok_or_else(|| "the Qwen family needs the Qwen tokenizer".to_owned())?;
             render_request(request, qwen.marks())
         }
-        Family::GptOss => harmony_prompt::render(request).map(|prompt| (prompt, Vec::new())),
+        Family::GptOss => harmony_prompt::render(request, date).map(|prompt| (prompt, Vec::new())),
     });
     rendered.map_err(|message| {
         refuse(StatusCode::BAD_REQUEST, "invalid_request_error", "invalid_prompt", Some("input"), &message)

@@ -5,11 +5,12 @@ use leleka_memory::MemoryServices;
 use super::{
     Arc, AtomicBool, Backend, BackendError, Command, ErrorCode, EvaluationExecution, EvaluationObserver, INSTANCE,
     MODE_DIGEST, Mutex, NativeBackendConfig, Ordering, OwnerExecution, OwnerGuard, OwnerThread, PolicyFlags, Proxy,
-    QUEUE, RecentIds, Shared, SyncSender, invalid, kar_expert_mode_digest, mpsc, thread, unavailable,
+    QUEUE, RecentIds, ServingContext, Shared, SyncSender, invalid, kar_expert_mode_digest, mpsc, thread, unavailable,
 };
 
-/// The configuration limits every native spawn checks before any thread or CUDA owner exists.
-fn admit_native_resources(config: &NativeBackendConfig) -> Result<(), BackendError> {
+/// The configuration limits every native spawn checks before any thread or CUDA owner exists, and the serving
+/// context (cells, RoPE scaling) this backend serves: made here, once per backend, and handed down to every Load.
+fn admit_native_resources(config: &NativeBackendConfig) -> Result<ServingContext, BackendError> {
     if config.context_tokens == 0
         || u64::from(config.context_tokens) > leleka_context::rope_scaling::MAX_CHARTER_CONTEXT
         || config.gpu_budget_bytes == 0
@@ -19,7 +20,6 @@ fn admit_native_resources(config: &NativeBackendConfig) -> Result<(), BackendErr
     {
         return Err(invalid("invalid native resource configuration"));
     }
-    // The serving context (cells, RoPE scaling) is fixed once per process before any CUDA owner exists.
     crate::serving::admit_context_tokens(config.context_tokens, config.gpu_budget_bytes).map_err(|e| BackendError {
         code: ErrorCode::InvalidRequest,
         message: format!("native context not servable: {e}"),
@@ -87,7 +87,7 @@ pub(super) fn spawn_backend_configured(
     observer: Option<EvaluationObserver>,
     selection: OwnerExecution,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    admit_native_resources(&config)?;
+    let serving = admit_native_resources(&config)?;
     let (tx, rx) = mpsc::sync_channel(QUEUE);
     let shared =
         Arc::new(Shared { ready: AtomicBool::new(false), shutdown: AtomicBool::new(false), active: Mutex::new(None) });
@@ -100,7 +100,8 @@ pub(super) fn spawn_backend_configured(
         .name("leleka-cuda-owner".into())
         .spawn(move || {
             let _guard = OwnerGuard(Arc::clone(&worker_shared));
-            OwnerThread { selection, observer, commands: rx, config, shared: &worker_shared, instance, memory }.run();
+            let shared = &*worker_shared;
+            OwnerThread { selection, observer, commands: rx, config, serving, shared, instance, memory }.run();
         })
         .map_err(|_| unavailable("native owner thread unavailable"))?;
     Ok(Box::new(facts.into_proxy(tx, shared, proxy_memory)))

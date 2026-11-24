@@ -6,13 +6,12 @@
 use super::combined_qsa_observer;
 use super::{
     BindingIdentity, BlockQuery, Cell, Context, Entry, Error, QsaIndexKeyCache, QsaPrior, QsaSelectionRequest,
-    ROW_BYTES, Rc, Result, Update, admit_budget, context, device_peak, driver_error, reserve, select_with_keys,
-    validate_values,
+    ROW_BYTES, Rc, Result, Update, admit_budget, device_peak, driver_error, reserve, select_with_keys, validate_values,
 };
 
-/// Pooled key rows of the serving context (`65537` at 262144 cells).
-pub(super) fn max_rows() -> usize {
-    context() / 4 + 1
+/// Pooled key rows of a serving context of `bound_cells` (`65537` at 262144 cells).
+pub(super) fn max_rows(bound_cells: u64) -> usize {
+    bound_cells as usize / 4 + 1
 }
 pub(super) fn update(old: &QsaPrior, next: &QsaPrior) -> Result<Update> {
     old.validate_extent()?;
@@ -49,11 +48,11 @@ fn append_rows(old: &QsaPrior, next: &QsaPrior) -> Result<Update> {
         Err(Error::InvalidDimension)
     }
 }
-pub(super) fn capacity(rows: usize) -> Result<usize> {
-    if rows == 0 || rows > max_rows() {
+pub(super) fn capacity(rows: usize, bound_cells: u64) -> Result<usize> {
+    if rows == 0 || rows > max_rows(bound_cells) {
         return Err(Error::InvalidDimension);
     }
-    Ok(max_rows())
+    Ok(max_rows(bound_cells))
 }
 pub(super) fn upload_words(values: &[f32]) -> Result<Vec<u8>> {
     validate_values(values, values.len())?;
@@ -75,9 +74,9 @@ pub(super) fn delta(next: &QsaPrior, offset: usize) -> Result<Vec<u8>> {
     upload_words(&values)
 }
 impl<'ctx> QsaIndexKeyCache<'ctx> {
-    /// Bytes of one layer's mirror (`max_rows` pooled key rows).
-    pub(super) fn layer_bytes() -> Result<usize> {
-        max_rows().checked_mul(ROW_BYTES).ok_or(Error::Overflow)
+    /// Bytes of one layer's mirror (`max_rows` pooled key rows) of a serving context of `bound_cells`.
+    pub(super) fn layer_bytes(bound_cells: u64) -> Result<usize> {
+        max_rows(bound_cells).checked_mul(ROW_BYTES).ok_or(Error::Overflow)
     }
     /// The mirror serves the legacy host-canonical QSA path (`qsa_index.rs`, `QsaPrior`); the serve path keeps its
     /// keys in the resident index (`OriginalQsaResidentIndex`) and never calls `select`, so the twelve 32 MiB buffers
@@ -99,7 +98,7 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        Self::admit_mirror(context, eager)?;
+        Self::admit_mirror(&binding, context, eager)?;
         let mut cache = Self {
             binding,
             context,
@@ -119,14 +118,14 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         Ok(cache)
     }
     /// Lazy: only the transient peak of one selection must fit; eager: the whole mirror too.
-    fn admit_mirror(context: &Context<'_>, eager: bool) -> Result<()> {
-        let bytes = Self::layer_bytes()?;
+    fn admit_mirror(binding: &BindingIdentity, context: &Context<'_>, eager: bool) -> Result<()> {
+        let bytes = Self::layer_bytes(binding.bound_cells())?;
         let total = bytes.checked_mul(12).ok_or(Error::Overflow)?;
         let charge = if eager { total } else { 0 };
         if context
             .allocated_bytes()
             .checked_add(charge)
-            .and_then(|n| n.checked_add(device_peak()))
+            .and_then(|n| n.checked_add(device_peak(binding.bound_cells() as usize)))
             .is_none_or(|n| n > context.budget_bytes())
         {
             return Err(Error::InputAllocation);
@@ -136,7 +135,7 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
     /// The layer's mirror, allocated when it is first needed.
     pub(super) fn ensure(&mut self, slot: usize) -> Result<&mut Entry<'ctx>> {
         if self.entries[slot].is_none() {
-            let buffer = self.context.allocate(Self::layer_bytes()?).map_err(driver_error)?;
+            let buffer = self.context.allocate(Self::layer_bytes(self.binding.bound_cells())?).map_err(driver_error)?;
             self.entries[slot] = Some(Entry { prior: None, buffer });
         }
         self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)
@@ -190,8 +189,9 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
     }
     /// The layer's mirror is sized for `rows`; how it is brought up to `next`.
     fn plan(&mut self, slot: usize, rows: usize, next: &QsaPrior) -> Result<Update> {
+        let bound_cells = self.binding.bound_cells();
         let entry = self.ensure(slot)?;
-        if entry.buffer.len() != capacity(rows)?.checked_mul(ROW_BYTES).ok_or(Error::Overflow)? {
+        if entry.buffer.len() != capacity(rows, bound_cells)?.checked_mul(ROW_BYTES).ok_or(Error::Overflow)? {
             return Err(Error::InvalidDimension);
         }
         Ok(entry.prior.as_ref().map(|old| update(old, next)).transpose()?.unwrap_or(Update::Reload))

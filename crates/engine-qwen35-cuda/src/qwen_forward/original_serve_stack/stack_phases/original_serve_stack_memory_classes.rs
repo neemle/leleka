@@ -107,7 +107,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
     fn register_kv_classes(&self) {
         use leleka_memory::{Space, When};
-        if let Some(f) = self.config.kv_footprint() {
+        if let Some(f) = self.config.kv_footprint(self.binding.serving().geometry) {
             let host_class = InventoryClass {
                 component: "kv",
                 class: "host_pinned",

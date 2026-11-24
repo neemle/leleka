@@ -90,7 +90,7 @@ pub(super) async fn prepare_input_tokens(
     encode_images: bool,
 ) -> Result<Prepared, Box<Response>> {
     resolve_previous(state, request).await?;
-    let (prompt, images) = render_prompt(&tokenizer, request)?;
+    let (prompt, images) = render_prompt(&tokenizer, request, &state.model.prompt_date)?;
     let (token_ids, prompt) = tokenize_prompt(tokenizer.clone(), prompt).await?;
     if images.is_empty() || !encode_images {
         return Ok(Prepared {

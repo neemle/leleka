@@ -13,6 +13,8 @@ use leleka_cuda_driver::Context;
 #[derive(Clone, Copy)]
 pub(super) struct LoadEnv<'a> {
     pub(super) config: &'a NativeBackendConfig,
+    /// The serving context of the backend: the bound of the model binding and the geometry of the CUDA context.
+    pub(super) serving: leleka_cuda_driver::ServingContext,
     pub(super) rx: &'a Receiver<Command>,
     pub(super) shared: &'a Shared,
     pub(super) reply: &'a Reply<LoadedModel>,

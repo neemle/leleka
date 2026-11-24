@@ -7,6 +7,7 @@ use super::{
     Qwen4ExpArtifact, Rc, fmt,
 };
 use crate::qwen_forward::contract::Dimension;
+use leleka_cuda_driver::ServingContext;
 
 impl fmt::Display for InputBindingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -41,7 +42,7 @@ impl BoundLayer {
     }
 }
 impl InputConstants {
-    pub(super) fn from_artifact(artifact: &Qwen4ExpArtifact) -> InputResult<Self> {
+    pub(super) fn from_artifact(artifact: &Qwen4ExpArtifact, serving: &ServingContext) -> InputResult<Self> {
         let t = artifact.topology();
         if t.embedding_length() != 2560 || t.hc_count() != 4 || t.ple_layers() != [1] {
             return Err(InputBindingError::Metadata);
@@ -52,8 +53,7 @@ impl InputConstants {
             multipliers: t.ple_layer_multipliers().try_into().map_err(|_| InputBindingError::Metadata)?,
             eos: t.ple_eos_token_id(),
             context_length: t.context_length(),
-            serving_cells: u32::try_from(crate::qwen_forward::contract::serving_cells())
-                .map_err(|_| InputBindingError::Metadata)?,
+            serving_cells: u32::try_from(serving.geometry.cells()).map_err(|_| InputBindingError::Metadata)?,
         };
         constants.validate()?;
         Ok(constants)
@@ -81,7 +81,7 @@ impl InputConstants {
     pub(crate) fn eos(&self) -> u32 {
         self.eos
     }
-    /// The serving context in cells (the bound of every `Position`): 262144 unless the process configured a
+    /// The serving context in cells (the bound of every `Position`): 262144 unless the backend served a
     /// larger one. NOT the artifact's metadata value; that is [`Self::trained_context`].
     pub(crate) fn context_length(&self) -> u32 {
         self.serving_cells

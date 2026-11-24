@@ -125,7 +125,7 @@ fn copy_cell(page: &KvPage, offset: u8, k: &mut Vec<u8>, v: &mut Vec<u8>) -> Res
 // The candidate carries real binding/session/layer authority; ids are actual causal selection.
 fn plan(old: &LayerDirectory, prior: &QsaPrior, ids: &[i32]) -> Result<Plan> {
     prior.validate_extent()?;
-    validate_ids(ids, prior.next_position())?;
+    validate_ids(ids, prior.next_position(), prior.0.binding.bound_cells())?;
     let mut next = old.copy_for(&prior.0.owner)?;
     let sources = plan_sources(prior, ids)?;
     let mut protected = filled(SLOTS, false)?;
@@ -183,7 +183,8 @@ fn admit_workspace(context: &Context<'_>, failed: &Cell<bool>) -> Result<()> {
     if failed.get() || context.is_poisoned() {
         return Err(Error::CudaExecution);
     }
-    let required = WORKSPACE_BYTES.checked_add(device_peak()).ok_or(Error::Overflow)?;
+    let required =
+        WORKSPACE_BYTES.checked_add(device_peak(context.serving_geometry().cells())).ok_or(Error::Overflow)?;
     if context.allocated_bytes().checked_add(required).is_none_or(|bytes| bytes > context.budget_bytes()) {
         return Err(Error::InputAllocation);
     }

@@ -1,8 +1,7 @@
 //! The CUDA half of a Load: driver, device context, load-time probes and the hand-over to the Original serve stack.
 use super::{
-    Announcement, BackendError, Bound, Driver, Governed, LoadEnv, LoadPhase, ModelBinding, NativeBackendConfig, Rc,
-    build_loaded, exhausted, experimental_modes, load_failure, original_serve, probe_experimental,
-    probe_kar_level_decode, unavailable,
+    Announcement, BackendError, Bound, Driver, Governed, LoadEnv, LoadPhase, ModelBinding, Rc, build_loaded, exhausted,
+    experimental_modes, load_failure, original_serve, probe_experimental, probe_kar_level_decode, unavailable,
 };
 use leleka_cuda_driver::Context;
 
@@ -10,16 +9,14 @@ pub(super) fn open_driver() -> Result<Driver, BackendError> {
     Driver::load().map_err(|_| load_failure(LoadPhase::Driver, unavailable("CUDA driver unavailable")))
 }
 
-pub(super) fn open_context<'d>(
-    config: &NativeBackendConfig,
-    driver: &'d Driver,
-) -> Result<Rc<Context<'d>>, BackendError> {
+pub(super) fn open_context<'d>(env: &LoadEnv<'_>, driver: &'d Driver) -> Result<Rc<Context<'d>>, BackendError> {
+    let config = env.config;
     let device = driver
         .device(config.gpu_device_ordinal as i32)
         .map_err(|_| load_failure(LoadPhase::Device, unavailable("CUDA device unavailable")))?;
     let context = Rc::new(
         device
-            .create_context(config.gpu_budget_bytes as usize)
+            .create_context_serving(config.gpu_budget_bytes as usize, env.serving)
             .map_err(|_| load_failure(LoadPhase::Context, exhausted("native CUDA context unavailable")))?,
     );
     crate::load_clock::lap("cuda_driver_and_context");
@@ -34,7 +31,7 @@ pub(super) fn open_checked_context<'d>(
     governed: Governed,
     binding: &ModelBinding,
 ) -> Result<Rc<Context<'d>>, BackendError> {
-    let context = open_context(env.config, driver)?;
+    let context = open_context(env, driver)?;
     check_vram(governed, &context, env.config.gpu_budget_bytes)?;
     if binding.kar_expert_source().is_some() {
         // Fail at Load, not at the first token, if the KAR level-decode PTX is

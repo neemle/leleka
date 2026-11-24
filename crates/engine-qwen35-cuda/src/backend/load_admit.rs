@@ -173,7 +173,7 @@ pub(super) fn start_governor(env: &LoadEnv<'_>) -> Result<Governed, BackendError
         return Ok(None);
     };
     let fail = |e| load_failure(LoadPhase::Config, e);
-    let args = governor_args(env.config, options);
+    let args = governor_args(env, options);
     let governor = crate::memory_governor::startup(env.memory, &args, env.settings).map_err(fail)?;
     if let Some(archive) = env.config.kar_ple_inherited.as_ref() {
         crate::memory_governor::guard_archive(&governor, archive).map_err(fail)?;
@@ -187,11 +187,13 @@ pub(super) fn start_governor(_: &LoadEnv<'_>) -> Result<Governed, BackendError> 
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn governor_args(
-    config: &NativeBackendConfig,
+    env: &LoadEnv<'_>,
     options: &original_serve::OriginalServeOptions,
 ) -> crate::memory_governor::StartArgs {
+    let config = env.config;
     let inherited = config.kar_ple_inherited.as_ref();
     crate::memory_governor::StartArgs {
+        geometry: env.serving.geometry,
         kv_resident: options.kv_resident.unwrap_or(leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS),
         gpu_budget_bytes: config.gpu_budget_bytes,
         kar_file_backed: inherited.map(InheritedKarArchive::file_backed),

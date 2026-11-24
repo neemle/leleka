@@ -161,7 +161,11 @@ fn note_failure(error: &Error, failed: &Cell<bool>) {
 }
 
 pub(in super::super) fn admit_budget(context: &Context<'_>) -> Result<()> {
-    if context.allocated_bytes().checked_add(device_peak()).is_none_or(|n| n > context.budget_bytes()) {
+    if context
+        .allocated_bytes()
+        .checked_add(device_peak(context.serving_geometry().cells()))
+        .is_none_or(|n| n > context.budget_bytes())
+    {
         return Err(Error::InputAllocation);
     }
     Ok(())

@@ -63,7 +63,6 @@ pub use leleka_cuda_model::original_mtp_loader::{
 };
 pub use leleka_cuda_model::serving_context::{
     KV_RESIDENT_DEFAULT_CELLS, KV_RESIDENT_MIN_CELLS, MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS,
-    configure_serving_context, serving_context,
 };
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]

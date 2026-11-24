@@ -1,9 +1,9 @@
 //! The first half of a Load, before any CUDA object exists: sources, binding, identity, the expert bank.
 use super::{
     BackendError, Identity, InputBindingError, LoadEnv, LoadPhase, ModelBinding, ModelDescriptor, PolicyFlags,
-    RuntimeConfig, Tokenizer, admit_kar_experts, bind_artifact, bind_selected, check_mtp_context, check_not_cancelled,
-    effective_identity, exhausted, invalid, load_failure, open_sources, original_serve, policy_digest, read_profile,
-    unavailable,
+    RuntimeConfig, ServedArtifact, Tokenizer, admit_kar_experts, bind_artifact, bind_selected, check_mtp_context,
+    check_not_cancelled, effective_identity, exhausted, invalid, load_failure, open_sources, original_serve,
+    policy_digest, read_profile, unavailable,
 };
 use leleka_model_format::qwen4exp::ProvisionalExpertSource;
 
@@ -41,7 +41,7 @@ fn bind_providers(
     let opened = open_sources(env, requested, flags)?;
     let parts = bind_artifact(opened.shard0, opened.shard1)?;
     check_mtp_context(env.config, requested)?;
-    let selected = bind_selected(env.config, requested, parts.artifact, opened.kar)?;
+    let selected = bind_selected(env.config, requested, ServedArtifact::new(parts.artifact, env.serving), opened.kar)?;
     let binding = admit_kar_experts(env, selected)?;
     let bound = Bound { binding, tokenizer: parts.tokenizer, eos: parts.eos, ranked_profile: None, flags };
     Ok((bound, opened.capture))

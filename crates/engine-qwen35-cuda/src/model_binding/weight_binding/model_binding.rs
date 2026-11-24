@@ -3,8 +3,8 @@
 
 use super::{
     BindingError, BindingIdentity, BoundLayer, EMBEDDING_VALUES, GlobalRole, InputBindingError, InputConstants,
-    InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, RefCell, TensorRole, VOCABULARY,
-    bind_layers, decode, mtp, validate_ple_descriptor,
+    InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, RefCell, ServedArtifact,
+    ServingContext, TensorRole, VOCABULARY, bind_layers, decode, mtp, validate_ple_descriptor,
 };
 use leleka_model_format::verify_stamp::VerifyPolicy;
 
@@ -12,8 +12,9 @@ impl ModelBinding {
     pub(crate) fn bind() -> Result<Self, BindingError> {
         Err(BindingError::Unsupported)
     }
-    pub(crate) fn from_artifact(artifact: Qwen4ExpArtifact) -> InputResult<Self> {
-        let constants = InputConstants::from_artifact(&artifact)?;
+    pub(crate) fn from_artifact(served: impl Into<ServedArtifact>) -> InputResult<Self> {
+        let ServedArtifact { artifact, serving } = served.into();
+        let constants = InputConstants::from_artifact(&artifact, &serving)?;
         let embedding =
             artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_| InputBindingError::Geometry)?;
         if embedding.shard() != 0 || embedding.dimensions() != [2560, 248_320] {
@@ -31,6 +32,7 @@ impl ModelBinding {
             embedding_kind,
             embedding_bytes,
             identity,
+            serving,
             layers,
             expert_count,
             expert_used_count,
@@ -43,7 +45,7 @@ impl ModelBinding {
     /// Select the experimental provider before publishing the binding. There
     /// is deliberately no setter or fallback after a loaded identity exists.
     pub(crate) fn from_artifact_with_kar_ple(
-        artifact: Qwen4ExpArtifact,
+        artifact: impl Into<ServedArtifact>,
         kar: leleka_model_format::kar::VerifiedKarPleArtifact,
     ) -> InputResult<Self> {
         let mut binding = Self::from_artifact(artifact)?;
@@ -76,7 +78,7 @@ impl ModelBinding {
     /// Operator paths are consumed inside model binding, never from a request.
     /// The private loader retains an exclusively owned unnamed read-only inode.
     pub(crate) fn from_artifact_with_pinned_kar_ple(
-        artifact: Qwen4ExpArtifact,
+        artifact: impl Into<ServedArtifact>,
         (source, owner_root): (&std::path::Path, &std::path::Path),
         verify: &VerifyPolicy,
     ) -> InputResult<Self> {
@@ -88,7 +90,7 @@ impl ModelBinding {
     }
 
     pub(crate) fn from_artifact_with_inherited_kar_ple(
-        artifact: Qwen4ExpArtifact,
+        artifact: impl Into<ServedArtifact>,
         source: &super::super::kar_ple_source::InheritedKarArchive,
         verify: &VerifyPolicy,
     ) -> InputResult<Self> {
@@ -99,7 +101,7 @@ impl ModelBinding {
     /// Construct a fresh unpublished binding; no existing session can retain it.
     /// A retained pack is metadata/weight admission only, never draft readiness.
     pub(crate) fn from_artifact_with_pinned_mtp(
-        artifact: Qwen4ExpArtifact,
+        artifact: impl Into<ServedArtifact>,
         source: &std::path::Path,
         owner_root: &std::path::Path,
     ) -> InputResult<Self> {
@@ -122,7 +124,7 @@ impl ModelBinding {
 
     /// Both providers are admitted before this fresh binding is published.
     pub(crate) fn from_artifact_with_pinned_kar_mtp(
-        artifact: Qwen4ExpArtifact,
+        artifact: impl Into<ServedArtifact>,
         kar: (&std::path::Path, &std::path::Path),
         (mtp_source, mtp_root): (&std::path::Path, &std::path::Path),
         verify: &VerifyPolicy,
@@ -141,7 +143,7 @@ impl ModelBinding {
 
     /// Both providers are fully admitted before publishing this fresh binding.
     pub(crate) fn from_artifact_with_inherited_kar_mtp(
-        artifact: Qwen4ExpArtifact,
+        artifact: impl Into<ServedArtifact>,
         source: &super::super::kar_ple_source::InheritedKarArchive,
         mtp_source: &std::path::Path,
         mtp_root: &std::path::Path,
@@ -158,7 +160,7 @@ impl ModelBinding {
     /// As `from_artifact_with_inherited_kar_mtp`, for an archive that was verified earlier (on another thread,
     /// at the same time as the shards): the archive is still fully verified, only not here.
     pub(crate) fn from_artifact_with_verified_kar_mtp(
-        artifact: Qwen4ExpArtifact,
+        artifact: impl Into<ServedArtifact>,
         kar: leleka_model_format::kar::VerifiedKarPleArtifact,
         mtp_source: &std::path::Path,
         mtp_root: &std::path::Path,
@@ -182,6 +184,10 @@ impl ModelBinding {
     }
     pub(crate) fn identity(&self) -> BindingIdentity {
         self.identity.clone()
+    }
+    /// The serving context (cells, RoPE) this model was bound under.
+    pub(crate) fn serving(&self) -> &ServingContext {
+        &self.serving
     }
     /// The `Position` dimension of the serving context this model was bound under.
     pub(crate) fn position_dimension(&self) -> crate::qwen_forward::contract::Dimension {

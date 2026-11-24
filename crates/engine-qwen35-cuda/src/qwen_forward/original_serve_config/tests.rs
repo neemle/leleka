@@ -140,7 +140,7 @@ fn geometry_and_prefill_carve_close_for_the_selected_capacities_and_contexts() {
         let layout = options.carve().expect("carve");
         assert_eq!(layout.capacity, capacity);
         // the four INT8 staging runs the resident QSA transport requires, byte for byte
-        let runs = leleka_cuda_driver::serving_context().geometry.stage_runs().unwrap();
+        let runs = leleka_cuda_driver::ServingContext::trained().geometry.stage_runs().unwrap();
         let want = [("kv_k_q", runs[0]), ("kv_v_q", runs[1]), ("kv_k_scale", runs[2]), ("kv_v_scale", runs[3])];
         for (name, bytes) in want {
             let span = layout.span(leleka_cuda_driver::PrefillPhase::Common, name).expect(name);

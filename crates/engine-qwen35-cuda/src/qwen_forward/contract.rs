@@ -82,16 +82,6 @@ impl Dimension {
     }
 }
 
-/// The serving context in cells: every sequence position lies in `0..bound_cells()`.
-///
-/// This is the ONE runtime context bound. It is `262144` (the trained context, the previous hard-coded pin)
-/// unless `crate::serving::apply_effective_context` configured the process from a resolved
-/// `context_policy::EffectiveContext` before the first session. The artifact's own metadata context
-/// (`InputConstants::trained_context`) stays pinned to 262144: that is the model's identity, not a serving limit.
-pub(crate) fn serving_cells() -> u64 {
-    leleka_cuda_driver::serving_context().geometry.cells() as u64
-}
-
 /// The `Position` dimension of the trained serving context (262144 cells), for tests that build positions without
 /// a model binding. Production positions take their dimension from the binding they belong to.
 #[cfg(test)]

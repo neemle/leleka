@@ -5,6 +5,7 @@ use super::{
     ADMITTED_CAPACITIES, Error, ExpertBlobSizes, KvFormat, LoanTier, PlanError, PrefillLayoutOptions, StackConfig,
     TURN_TOKEN, plan_error, prefill_bytes, prefill_layout_options, tier_for,
 };
+use leleka_context::geometry::QsaGeometry;
 
 #[test]
 fn a_chunk_borrows_the_smallest_rung_that_holds_it() {
@@ -32,15 +33,15 @@ fn the_default_chunk_is_an_admitted_capacity_and_validation_follows_the_prefill_
     let config = StackConfig::new(4096);
     assert!(ADMITTED_CAPACITIES.contains(&config.capacity));
     for capacity in [256usize, 1024, 8192] {
-        assert!(StackConfig { capacity, ..config.clone() }.validate(262_144).is_ok(), "{capacity}");
+        assert!(StackConfig { capacity, ..config.clone() }.validate(QsaGeometry::TRAINED).is_ok(), "{capacity}");
     }
     for capacity in [0usize, 255, 300, 16384, 32768] {
-        assert!(StackConfig { capacity, ..config.clone() }.validate(262_144).is_err(), "{capacity}");
+        assert!(StackConfig { capacity, ..config.clone() }.validate(QsaGeometry::TRAINED).is_err(), "{capacity}");
     }
-    assert!(StackConfig { max_context: 0, ..config.clone() }.validate(262_144).is_err());
-    assert!(StackConfig { cpu_workers: 0, ..config.clone() }.validate(262_144).is_err());
-    assert!(StackConfig { cpu_workers: 65, ..config.clone() }.validate(262_144).is_err());
-    assert!(StackConfig { max_context: i64::MAX, ..config }.validate(262_144).is_err());
+    assert!(StackConfig { max_context: 0, ..config.clone() }.validate(QsaGeometry::TRAINED).is_err());
+    assert!(StackConfig { cpu_workers: 0, ..config.clone() }.validate(QsaGeometry::TRAINED).is_err());
+    assert!(StackConfig { cpu_workers: 65, ..config.clone() }.validate(QsaGeometry::TRAINED).is_err());
+    assert!(StackConfig { max_context: i64::MAX, ..config }.validate(QsaGeometry::TRAINED).is_err());
 }
 
 #[test]
@@ -52,22 +53,25 @@ fn the_conversation_cache_is_on_by_default_with_the_original_settings() {
         (6, 16_384, 2048)
     );
     assert_eq!(conversation.turn_token, Some(TURN_TOKEN));
-    assert!(config.validate(262_144).is_ok());
-    assert!(StackConfig { conversation: None, ..config }.validate(262_144).is_ok(), "the cache can be turned off");
+    assert!(config.validate(QsaGeometry::TRAINED).is_ok());
+    assert!(
+        StackConfig { conversation: None, ..config }.validate(QsaGeometry::TRAINED).is_ok(),
+        "the cache can be turned off"
+    );
 }
 
 #[test]
 fn kv_defaults_to_the_production_int8_window_and_refuses_unported_formats() {
     let config = StackConfig::new(4096);
     assert_eq!((config.kv_format, config.kv_resident), (KvFormat::Int8, 32_768));
-    assert_eq!(config.kv_footprint().map(|f| f.resident_pages), Some(8192));
+    assert_eq!(config.kv_footprint(QsaGeometry::TRAINED).map(|f| f.resident_pages), Some(8192));
     for kv_resident in [0usize, 1, 20_480, 40_000, 262_144] {
-        assert!(StackConfig { kv_resident, ..config.clone() }.validate(262_144).is_ok(), "{kv_resident}");
+        assert!(StackConfig { kv_resident, ..config.clone() }.validate(QsaGeometry::TRAINED).is_ok(), "{kv_resident}");
     }
-    assert!(StackConfig { kv_resident: 524_292, ..config.clone() }.validate(262_144).is_err());
+    assert!(StackConfig { kv_resident: 524_292, ..config.clone() }.validate(QsaGeometry::TRAINED).is_err());
     for kv_format in [KvFormat::Fp16, KvFormat::Q4_0, KvFormat::K8V4, KvFormat::Int8Keyless] {
         assert_eq!(
-            StackConfig { kv_format, ..config.clone() }.validate(262_144),
+            StackConfig { kv_format, ..config.clone() }.validate(QsaGeometry::TRAINED),
             Err(Error::Unsupported(crate::qwen_forward::contract::Stage::Session))
         );
     }

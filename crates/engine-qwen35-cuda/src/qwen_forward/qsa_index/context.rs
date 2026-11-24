@@ -11,19 +11,15 @@ use super::{
     reserve, validate_half, validate_ids, validate_values,
 };
 
-/// The serving context in cells (262144 unless configured; see `contract::serving_cells`).
-pub(super) fn context() -> usize {
-    crate::qwen_forward::contract::serving_cells() as usize
-}
-/// Device headroom every QSA step requires on top of what is allocated: 128 MiB at the trained 262144 cells.
-/// The only context-proportional device buffers of a step are the pooled index keys (`128 f32` per 4-cell
-/// block, uploaded for scoring) and one score word per block, so beyond the trained context the headroom grows
-/// by exactly those extra rows.
-pub(super) fn device_peak() -> usize {
+/// Device headroom every QSA step requires on top of what is allocated, for a serving context of `serving_cells`:
+/// 128 MiB at the trained 262144 cells. The only context-proportional device buffers of a step are the pooled index
+/// keys (`128 f32` per 4-cell block, uploaded for scoring) and one score word per block, so beyond the trained
+/// context the headroom grows by exactly those extra rows.
+pub(super) fn device_peak(serving_cells: usize) -> usize {
     use leleka_context::geometry::QsaGeometry;
     const TRAINED_PEAK: usize = 128 * 1024 * 1024;
     let trained = QsaGeometry::TRAINED.pooled_rows();
-    let serving = QsaGeometry::new(context()).map_or(trained, QsaGeometry::pooled_rows);
+    let serving = QsaGeometry::new(serving_cells).map_or(trained, QsaGeometry::pooled_rows);
     TRAINED_PEAK.saturating_add(serving.saturating_sub(trained).saturating_mul(128 * 4 + 4))
 }
 impl QsaOwner {
@@ -134,9 +130,10 @@ impl QsaPrior {
     }
     pub(super) fn validate_extent(&self) -> Result<()> {
         let n = usize::try_from(self.0.next_position).map_err(|_| Error::Overflow)?;
+        let bound = self.0.binding.bound_cells();
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(snapshot) = &self.0.native_kv {
-            if n > context()
+            if n as u64 > bound
                 || snapshot.next_position() != n
                 || !self.0.pages.is_empty()
                 || self.0.pooled.len() != n / 4
@@ -145,7 +142,7 @@ impl QsaPrior {
             }
             return Ok(());
         }
-        if n > context() || self.0.pages.len() != n.div_ceil(4) || self.0.pooled.len() != n / 4 {
+        if n as u64 > bound || self.0.pages.len() != n.div_ceil(4) || self.0.pooled.len() != n / 4 {
             return Err(Error::InvalidDimension);
         }
         Ok(())
@@ -194,7 +191,7 @@ impl QsaPrior {
         if self.0.native_kv.is_some() {
             return Err(Error::Unsupported(Stage::QsaIndex));
         }
-        validate_ids(ids, self.0.next_position)?;
+        validate_ids(ids, self.0.next_position, self.0.binding.bound_cells())?;
         let bytes = ids.len().checked_mul(KV * 2).ok_or(Error::Overflow)?;
         let mut k: Vec<u8> = reserve(bytes)?;
         let mut v: Vec<u8> = reserve(bytes)?;

@@ -1,7 +1,7 @@
 //! Canonical mode17 state is the real completed INT8 owner, never decoded FP16.
 //! Chronological candidates are published by the existing genuine session journal.
 use super::{
-    BindingIdentity, Directory, Error, LayerId, QsaOwner, QsaPending, QsaPrior, Rc, Result, State, TokenLayer, context,
+    BindingIdentity, Directory, Error, LayerId, QsaOwner, QsaPending, QsaPrior, Rc, Result, State, TokenLayer,
     driver_error, validate_values,
 };
 use leleka_cuda_driver::{QsaKvSnapshot, QsaPromptIndexPrefix, QsaPromptKv};
@@ -96,7 +96,7 @@ impl QsaPending {
         (snapshot, index): (&QsaKvSnapshot, &QsaPromptIndexPrefix<'_>),
         (old, pos, end): (&QsaKvSnapshot, usize, usize),
     ) -> bool {
-        end > context()
+        end as u64 > prior.0.binding.bound_cells()
             || identity.layer() != prior.layer()
             || identity.position().get() != pos as u64
             || snapshot.next_position() != end
