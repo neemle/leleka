@@ -34,9 +34,6 @@ use tokio::{
 
 const LOG_ROTATE_BYTES: u64 = 64 << 20;
 
-/// Set by `--hidden` (the Windows logon task): the children get no console window.
-pub static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 #[derive(Clone, Debug)]
 pub struct Options {
     pub config: PathBuf,

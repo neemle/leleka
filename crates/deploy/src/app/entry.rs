@@ -47,7 +47,6 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
     // `--hidden` (the logon task): hide the console window (the console itself stays, children stop through it).
     if let Some(index) = args.iter().position(|a| a == "--hidden") {
         args.remove(index);
-        crate::supervisor::HIDDEN.store(true, std::sync::atomic::Ordering::Relaxed);
         #[cfg(windows)]
         crate::winsys::hide_console();
     }
