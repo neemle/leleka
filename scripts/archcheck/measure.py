@@ -4,6 +4,8 @@ import pathlib
 import re
 import subprocess
 
+from .rustsource import cell_alternation, cell_holders, production_lines, requires_test, type_definitions
+
 TEST_DIRS = ("tests",)
 
 
@@ -64,70 +66,66 @@ def is_test_file(path, src):
     return path.name == "tests.rs" or path.name.endswith("_tests.rs") or any(d in parts[:-1] for d in TEST_DIRS)
 
 
-def production_lines(text):
-    """Lines before the first `#[cfg(test)]` module (column 0, followed by `mod`); comment lines are dropped.
-    An inline module under another test cfg (`#[cfg(all(test, ...))]` then `mod x {`) is skipped up to its closing
-    `}` at column 0; the code after it still counts."""
-    lines = text.splitlines()
-    kept = []
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        following = lines[index + 1] if index + 1 < len(lines) else ""
-        if line.startswith("#[cfg(test)]") and following.startswith("mod "):
-            break
-        skipped_to = _test_module_declaration_end(lines, index)
-        if skipped_to is None and _opens_test_block(line, following):
-            skipped_to = _after_block(lines, index + 1)
-        if skipped_to is not None:
-            index = skipped_to
-            continue
-        if not line.lstrip().startswith("//"):
-            kept.append(line)
-        index += 1
-    return kept
-
-
-def _opens_test_block(line, following):
-    """A test cfg line whose next line opens an inline `mod x {` block."""
-    opens_block = following.startswith("mod ") and following.rstrip().endswith("{")
-    return _is_test_cfg(line) and line.startswith("#[cfg(") and opens_block
-
-
-def _test_module_declaration_end(lines, index):
-    """Index after a `mod x;` declaration that a test cfg line starts and further attributes (`#[path = ...]`) follow;
-    the declaration is test code, the production code after it still counts. None when `index` starts no such one."""
-    following = lines[index + 1] if index + 1 < len(lines) else ""
-    if not (_is_test_cfg(lines[index]) and lines[index].startswith("#[cfg(") and following.startswith("#[")):
-        return None
-    cursor = index + 1
-    while cursor < len(lines) and lines[cursor].startswith("#["):
-        cursor += 1
-    declaration = lines[cursor] if cursor < len(lines) else ""
-    names_a_module = declaration.startswith(("mod ", "pub mod ", "pub(crate) mod "))
-    return cursor + 1 if names_a_module and declaration.rstrip().endswith(";") else None
-
-
-def _after_block(lines, start):
-    """Index of the line after the column-0 `}` that closes the block opened at `start`."""
-    for index in range(start + 1, len(lines)):
-        if lines[index].startswith("}"):
-            return index + 1
-    return len(lines)
-
-
 def count_patterns(packages, patterns, exceptions=(), excused=None):
     """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only
     (test files and modules declared under a test cfg are skipped). A file named by an entry of `exceptions`
     ({"crate", "file", "ratchet", "reason"}; `file` is relative to the crate directory) is not counted for that
     ratchet; the hits it excused are added to `excused` ({(crate, file, ratchet): n}) when it is given."""
-    compiled = [(p["id"], re.compile(p["regex"]), bool(p.get("ignore_imports"))) for p in patterns]
+    compiled = _compile_patterns(patterns, packages)
     counts = {}
     for pkg in packages:
         skip = {(e["file"], e["ratchet"]) for e in exceptions if e["crate"] == pkg["name"]}
-        for pid, n in _package_counts(pkg["dir"] / "src", compiled, skip, pkg["name"], excused).items():
+        for pid, n in _package_counts(pkg["dir"] / "src", compiled[pkg["name"]], skip, pkg["name"], excused).items():
             counts[f"{pid}:{pkg['name']}"] = n
     return counts
+
+
+CELL_TYPES = "{cell_types}"
+
+
+def _compile_patterns(patterns, packages):
+    """{crate: [(id, compiled regex, ignore_imports)]}. `{cell_types}` in a regex stands for the interior-mutable types
+    a crate can name: the standard cells and every type that holds one, so `static X: Holder` is found like
+    `static X: Mutex<_>` while an instance field of the same type is not."""
+    needs_cells = any(CELL_TYPES in pattern["regex"] for pattern in patterns)
+    own = {pkg["name"]: _package_type_definitions(pkg) for pkg in packages} if needs_cells else {}
+    by_name = {pkg["name"]: pkg for pkg in packages}
+    compiled = {}
+    for pkg in packages:
+        alternation = cell_alternation(cell_holders(_visible_definitions(pkg, by_name, own))) if needs_cells else ""
+        compiled[pkg["name"]] = [
+            (p["id"], re.compile(p["regex"].replace(CELL_TYPES, alternation)), bool(p.get("ignore_imports")))
+            for p in patterns]
+    return compiled
+
+
+def _package_type_definitions(pkg):
+    """{type name: definition text} of the production code of one package."""
+    src = pkg["dir"] / "src"
+    definitions = {}
+    if src.is_dir():
+        test_files = test_only_modules(src)
+        for path in rust_files(src):
+            if not is_test_file(path, src) and not _under_test_module(path, test_files):
+                for name, body in type_definitions(_text(path)).items():
+                    definitions[name] = definitions.get(name, "") + body
+    return definitions
+
+
+def _visible_definitions(pkg, by_name, own):
+    """The type definitions a crate can name: its own, which shadow those of the workspace crates it depends on,
+    directly or not."""
+    reached, pending = set(), list(pkg["normal"])
+    while pending:
+        name = pending.pop()
+        if name in by_name and name not in reached:
+            reached.add(name)
+            pending.extend(by_name[name]["normal"])
+    visible = {}
+    for name in sorted(reached):
+        visible.update(own[name])
+    visible.update(own[pkg["name"]])
+    return visible
 
 
 _MOD_LINE = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
@@ -173,17 +171,13 @@ def _declarations(text):
         if decl:
             block = " ".join(attrs)
             explicit = _PATH_ATTR.search(block)
-            out.append((decl.group(1), explicit.group(1) if explicit else None, _is_test_cfg(block)))
+            out.append((decl.group(1), explicit.group(1) if explicit else None, requires_test(block)))
         attrs = []
     return out
 
 
 def _unbalanced(text):
     return text.count("[") > text.count("]") or text.count("(") > text.count(")")
-
-
-def _is_test_cfg(block):
-    return "cfg(" in block and re.search(r"\btest\b", block) is not None and "not(test" not in block
 
 
 def _module_file(declaring, name, explicit):
@@ -216,7 +210,7 @@ def _file_hits(path, compiled):
     """{pattern id: hits} of the production code of one file."""
     text = _text(path)
     rows = production_lines(text)
-    rows_without_imports = production_lines(_USE_STATEMENT.sub("", text))
+    rows_without_imports = _USE_STATEMENT.sub("", "\n".join(rows)).splitlines()
     hits = {pid: sum(len(rx.findall(row)) for row in (rows_without_imports if ignore_imports else rows))
             for pid, rx, ignore_imports in compiled}
     return {pid: n for pid, n in hits.items() if n}
