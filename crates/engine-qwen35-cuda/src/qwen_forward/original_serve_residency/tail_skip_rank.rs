@@ -2,10 +2,11 @@
 //! defaults, validation, `LELEKA_ORIGINAL_SERVE_*` switches) and the route tail-skip rank of a decode phase.
 
 use super::{
-    AtomicU32, EXPERTS, EnvSource, Error, ExpertTierConfig, GroupSplit, LAYERS, Ordering, OriginalExpertCache, PathBuf,
-    PcieMode, PcieSplitPolicy, Result, RoutedGroup, TAIL_SKIP_RANK, TAIL_UNRESOLVED, TOP_K, VERIFIER_ASSEMBLY_MIB,
-    split_group_pcie, strata_pcie_auto,
+    AdaptTuning, AtomicU32, EXPERTS, EnvSource, Error, ExpertTierConfig, GroupSplit, LAYERS, Ordering,
+    OriginalExpertCache, PathBuf, PcieMode, PcieSplitPolicy, Result, RoutedGroup, TAIL_SKIP_RANK, TAIL_UNRESOLVED,
+    TOP_K, VERIFIER_ASSEMBLY_MIB, split_group_pcie, strata_pcie_auto,
 };
+use crate::settings::MemorySettings;
 
 /// The tail-skip rank in force (0 = off): the environment, read once, unless a replay arm set it.
 pub(crate) fn tail_skip_rank() -> u32 {
@@ -77,21 +78,14 @@ impl ExpertTierConfig {
             per_layer: false,
             profile: None,
             reserve_mib: 700,
-            // measured (jobs 989/990/988): the per-request verifier needs ~450 MiB, so 1024 left ~550 MiB idle
-            // (180k smoke included); 300 gives the auto-sized cache ~+330 slots. 5090, 5 x 245k session
-            // (speedtrain-ab): with 300 the card never had less than 563 MiB free (vanilla runs down to 315), so
-            // 130 would be safe on the card (E: +87 slots), but the first slots-footprint A/B showed the Context
-            // BUDGET is a second ceiling the planner now respects (`usable_room`); 130 stays an opt-in
-            // (`LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130`) until its own arm measures it.
             decode_reserve_mib: 300,
-            // the PCIe share that equalises the legs when the CPU pool and the DMA share the host's memory ceiling
-            // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at auto-sized cache, equal at 2048 slots)
             pcie_frac: 0.45,
             pcie_frac_set: false,
             pcie_mode: PcieMode::Auto,
             strata_pcie_auto: None,
             adapt_every: 4,
             adapt_swaps: 96,
+            adapt_tuning: AdaptTuning::default(),
             prefill_borrow: true,
             resident_budget_gib: 0.0,
             seed_swaps: 0,
@@ -212,6 +206,7 @@ impl ExpertTierConfig {
         if let Some(v) = serve_var(env, "ADAPT_SWAPS") {
             self.adapt_swaps = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
+        self.adapt_tuning = AdaptTuning::from_settings(&MemorySettings::from_source(env));
         if let Some(v) = serve_var(env, "PREFILL_BORROW") {
             self.prefill_borrow = !matches!(v.as_str(), "no" | "0" | "off");
         }

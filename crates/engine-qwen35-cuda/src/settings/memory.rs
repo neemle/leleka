@@ -65,7 +65,7 @@ pub(crate) struct CpuPoolSettings {
 }
 
 impl MemorySettings {
-    pub(super) fn from_source(env: &impl EnvSource) -> Self {
+    pub(crate) fn from_source(env: &impl EnvSource) -> Self {
         let tuning = |key: &str, default: f32| number::<f32>(env, key).filter(|v| v.is_finite()).unwrap_or(default);
         Self {
             route_tail_skip: trimmed_number::<u32>(env, "LELEKA_ROUTE_TAIL_SKIP"),

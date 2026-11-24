@@ -1,6 +1,6 @@
 //! Golden cases of `ExpertTierConfig::from_source`, the strict parser of the `LELEKA_ORIGINAL_SERVE_*` tier
 //! switches: a value that does not parse (or fails `validate`) is refused, never ignored.
-use super::{ExpertTierConfig, PathBuf, PcieMode, ResidencyState, Result};
+use super::{AdaptTuning, ExpertTierConfig, PathBuf, PcieMode, ResidencyState, Result};
 use crate::settings::MapEnv;
 
 const P: &str = "LELEKA_ORIGINAL_SERVE_";
@@ -141,4 +141,17 @@ fn the_controller_exists_only_for_the_switch_and_the_fixed_share_is_untouched() 
     let on = ExpertTierConfig { strata_pcie_auto: Some(30.0), ..off.clone() };
     assert_eq!(ResidencyState::new(&on).strata_pcie_link_gbps, Some(30.0));
     assert_eq!(on.pcie_num(), off.pcie_num(), "the start share is the configured one");
+}
+
+#[test]
+fn the_adaptive_tuning_travels_with_the_tier_config() {
+    let tuned = MapEnv::new()
+        .with("LELEKA_ADAPT_MIN_COUNT", "3")
+        .with("LELEKA_ADAPT_MARGIN", "0.5")
+        .with("LELEKA_ADAPT_DECAY", "0.9");
+    let tier = ExpertTierConfig::from_source(&tuned).unwrap();
+    assert_eq!(tier.adapt_tuning, AdaptTuning { min_count: 3.0, margin: 0.5, decay: 0.9 });
+    assert_eq!(read(&[]).map(|c| c.adapt_tuning), Ok(AdaptTuning::default()));
+    let outside = MapEnv::new().with("LELEKA_ADAPT_DECAY", "1.5");
+    assert_eq!(ExpertTierConfig::from_source(&outside).map(|c| c.adapt_tuning.decay), Ok(0.7));
 }

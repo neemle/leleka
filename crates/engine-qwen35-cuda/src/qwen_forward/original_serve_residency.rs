@@ -104,6 +104,7 @@ pub(crate) struct ExpertTierConfig {
     /// `--adapt-every` (4) and `--adapt-swaps` (96); either 0 turns the adaptive tier off.
     pub(crate) adapt_every: u32,
     pub(crate) adapt_swaps: u32,
+    pub(crate) adapt_tuning: AdaptTuning,
     /// `!--no-prefill-borrow` (the loan is taken only with a profile, as in the Original).
     pub(crate) prefill_borrow: bool,
     /// `--resident-budget-gib` over the low-RAM file-mapped bank (0: off): see `pin_resident_complement`.
@@ -158,9 +159,6 @@ pub(in crate::qwen_forward) struct Swap {
     pub(in crate::qwen_forward) incoming: usize,
     pub(in crate::qwen_forward) outgoing: usize,
 }
-
-/// Default of `LELEKA_ADAPT_DECAY` (generate.cpp's constant).
-const ADAPT_DECAY_DEFAULT: f32 = 0.7;
 
 /// Counters of the tier (the Original's `R4 expert-cache hits` / `adaptive tier` report lines).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -261,6 +259,7 @@ pub(in crate::qwen_forward) struct GpuExpertPool<'p, 'a, 'ctx> {
     pub(in crate::qwen_forward) pcie_num: u32,
     pub(in crate::qwen_forward) adapt_every: u32,
     pub(in crate::qwen_forward) adapt_swaps: usize,
+    pub(in crate::qwen_forward) adapt_tuning: AdaptTuning,
     /// The route tail skip rank of this decode phase (0 = off; `effective_tail_rank`).
     pub(in crate::qwen_forward) tail_rank: u32,
     /// `layer * 512 + expert` -> the expert's pages are page-locked (`MappedExpertBank::locked_experts`); empty =
@@ -282,10 +281,12 @@ pub(crate) use tail_skip_rank::set_tail_skip_arm;
 pub(in crate::qwen_forward) use tail_skip_rank::split_group;
 #[cfg(test)]
 pub(in crate::qwen_forward) use tail_skip_rank::split_group_tail;
+mod adapt_tuning;
 mod split_group_pcie;
+pub(crate) use adapt_tuning::AdaptTuning;
+pub(in crate::qwen_forward) use adapt_tuning::SwapCap;
 #[cfg(test)]
-use split_group_pcie::adapt_decay;
-use split_group_pcie::adapt_tuning;
+use adapt_tuning::adapt_decay;
 #[cfg(test)]
 use split_group_pcie::choose_swaps_reference;
 pub(in crate::qwen_forward) use split_group_pcie::pcie_locked_only;
