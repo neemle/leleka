@@ -2,10 +2,7 @@
 //! is numerical layout only; actual ModelBinding/source admission stays outside.
 use super::rust_ggml::{Kind, NativeFormat};
 use super::{Error, FF, H, Result};
-use std::{
-    path::Path,
-    sync::{OnceLock, RwLock},
-};
+use std::path::Path;
 #[derive(Clone)]
 pub struct ExpertLayout {
     pub native: bool,
@@ -198,18 +195,6 @@ fn atoll(value: &str) -> i64 {
         i += 1;
     }
     out.wrapping_mul(sign)
-}
-static LAYOUT: OnceLock<RwLock<ExpertLayout>> = OnceLock::new();
-pub fn install_layout(layout: ExpertLayout) {
-    *LAYOUT.get_or_init(|| RwLock::new(ExpertLayout::canonical(0, 512))).write().unwrap_or_else(|p| p.into_inner()) =
-        layout;
-}
-pub fn expert_layout() -> ExpertLayout {
-    LAYOUT
-        .get_or_init(|| RwLock::new(ExpertLayout::canonical(0, 512)))
-        .read()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
 }
 pub fn cpu_name() -> String {
     // SAFETY: CPUID is architectural on x86_64; leaves 0x80000002..=4 are queried only after leaf 0x80000000 reported

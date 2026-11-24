@@ -1,10 +1,7 @@
 //! Defaults of the pool's raw job and scratch types, the Send/Sync claim for Shared with its safety argument,
-//! and small helpers: fallible zeroed allocation, the GPU-wait release hook and a process-relative millisecond clock.
+//! and small helpers: fallible zeroed allocation.
 
-use super::{
-    Error, FF, Instant, Job, OnceLock, PlanarActivation, RELEASE_GPU_WAITS, Result, Shared, SingleSplit, Split,
-    UnsafeCell,
-};
+use super::{Error, FF, Job, PlanarActivation, Result, Shared, SingleSplit, Split, UnsafeCell};
 
 impl Default for Job {
     fn default() -> Self {
@@ -44,11 +41,4 @@ pub(super) fn alloc_with<T>(n: usize, make: impl FnMut() -> T) -> Result<Vec<T>>
 }
 pub(super) fn cells<T: Default>(n: usize) -> Result<Vec<UnsafeCell<T>>> {
     alloc_with(n, || UnsafeCell::new(T::default()))
-}
-pub fn install_release_gpu_waits(callback: fn()) -> Result<()> {
-    RELEASE_GPU_WAITS.set(callback).map_err(|_| Error::Shape)
-}
-pub(super) fn now_ms() -> i64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis().min(i64::MAX as u128) as i64
 }

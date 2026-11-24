@@ -4,7 +4,7 @@
 use super::{
     Arc, AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Batch, Condvar, CpuTopology, Diagnostic, Duration,
     Error, ExpertPool, H, Instant, Job, Line, Mutex, NativeFormat, Ordering, PlanarJob, PoolAffinity, Result, Shared,
-    SingleScratch, SingleSplit, Split, UnsafeCell, alloc_with, cells, now_ms, thread,
+    SingleScratch, SingleSplit, Split, UnsafeCell, alloc_with, cells, thread,
 };
 
 impl ExpertPool {
@@ -74,7 +74,8 @@ impl ExpertPool {
             single: cells::<SingleSplit>(16)?,
             states: alloc_with(n, || AtomicI32::new(-1))?,
             host: AtomicI32::new(-10),
-            host_ms: AtomicI64::new(now_ms()),
+            origin: Instant::now(),
+            host_ms: AtomicI64::new(0),
         }))
     }
     fn spawn_worker(s: Arc<Shared>, i: usize, core: i32) -> Result<thread::JoinHandle<()>> {
@@ -131,7 +132,7 @@ impl ExpertPool {
             mode,
             workers: s.states.iter().map(|s| s.load(Ordering::SeqCst)).collect(),
             host: s.host.load(Ordering::SeqCst),
-            host_for_ms: now_ms() - s.host_ms.load(Ordering::SeqCst),
+            host_for_ms: s.now_ms() - s.host_ms.load(Ordering::SeqCst),
         }
     }
     pub(super) fn phase(&mut self, mode: u32, tasks: usize, rows: usize, parts: usize) {

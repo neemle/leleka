@@ -1,7 +1,7 @@
 //! `Shared` of the general pool: publishing a job epoch, claiming work, draining, the worker loop and the waits.
 //! Apart from `exec`, which runs one job.
 
-use super::{Duration, Instant, Ordering, RELEASE_GPU_WAITS, Shared, now_ms};
+use super::{Duration, Instant, Ordering, Shared};
 
 impl Shared {
     pub(super) fn publish(&self) {
@@ -31,7 +31,7 @@ impl Shared {
             self.states[id].store(s, Ordering::Relaxed);
         } else {
             self.host.store(s, Ordering::Relaxed);
-            self.host_ms.store(now_ms(), Ordering::Relaxed);
+            self.host_ms.store(self.now_ms(), Ordering::Relaxed);
         }
     }
     pub(super) fn drain(&self, e: u32, id: usize) {
@@ -91,9 +91,6 @@ impl Shared {
     }
     pub(super) fn stall(&self, what: &str) -> ! {
         eprintln!("strata: the CPU expert pool stalled {what}");
-        if let Some(f) = RELEASE_GPU_WAITS.get() {
-            f();
-        }
         std::process::abort()
     }
     pub(super) fn wait_parked(&self) {

@@ -9,7 +9,7 @@ use super::{Error, FF, H, Result};
 use std::{
     cell::UnsafeCell,
     sync::{
-        Arc, Condvar, Mutex, OnceLock,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering},
     },
     thread,
@@ -79,9 +79,16 @@ struct Shared {
     single: Vec<UnsafeCell<SingleSplit>>,
     states: Vec<AtomicI32>,
     host: AtomicI32,
+    /// The instant `host_ms` and `now_ms` count from: the creation of this pool.
+    origin: Instant,
     host_ms: AtomicI64,
 }
-static RELEASE_GPU_WAITS: OnceLock<fn()> = OnceLock::new();
+impl Shared {
+    /// Milliseconds since this pool was created (diagnostic timestamps of the host thread).
+    fn now_ms(&self) -> i64 {
+        self.origin.elapsed().as_millis().min(i64::MAX as u128) as i64
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Diagnostic {
     pub epoch: u32,
@@ -113,8 +120,6 @@ mod exec;
 mod job_default;
 use job_default::alloc_with;
 use job_default::cells;
-pub use job_default::install_release_gpu_waits;
-use job_default::now_ms;
 mod epoch_scheduling;
 mod expert_pool;
 mod expert_pool_split_multi_run;
