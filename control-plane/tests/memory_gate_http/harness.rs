@@ -54,6 +54,7 @@ fn worker_config(tokenizer: Arc<Tokenizer>, memory: &Arc<MemoryView>) -> Backend
         cancel_drain_timeout: Duration::from_secs(5),
         prefix_view: None,
         memory_view: Some(memory.clone()),
+        request_metrics: Default::default(),
     }
 }
 

@@ -32,6 +32,7 @@ fn worker_config(stack: &Stack) -> BackendWorkerConfig {
         cancel_drain_timeout: Duration::from_secs(1),
         prefix_view: None,
         memory_view: None,
+        request_metrics: Default::default(),
     }
 }
 

@@ -80,6 +80,8 @@ pub struct Services {
     /// The MCP servers configured for the operator (`GET /mcp`).
     pub mcp: Option<SharedToolHub>,
     pub settings: Arc<crate::settings::Settings>,
+    /// The request counters and histograms that `/metrics` renders: written by the request middleware and the worker.
+    pub request_metrics: Arc<crate::request_log::RequestMetrics>,
     /// Wall and monotonic time: queue deadlines, uptime, response timestamps.
     pub clock: SharedClock,
     pub started_at: SystemTime,
@@ -135,6 +137,7 @@ impl Default for Services {
             monitor: Arc::new(Default::default()),
             mcp: None,
             settings: Arc::new(crate::settings::Settings::default()),
+            request_metrics: Arc::default(),
             started_at: clock.system_time(),
             clock,
         }

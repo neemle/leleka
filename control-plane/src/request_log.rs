@@ -11,10 +11,10 @@
 //! finalises the request, or, for a request that never reached the engine (a rejection, a client that left the queue),
 //! when the last reference is dropped.
 //!
-//! The same moment feeds the Prometheus histograms and counters of [`render_prometheus`], whose labels are enums of
+//! The same moment feeds the Prometheus histograms and counters of [`RequestMetrics`], whose labels are enums of
 //! fixed size (endpoint x outcome, error class): there is no label whose value comes from a client.
 use std::sync::{
-    Arc, LazyLock, Mutex,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
 
@@ -85,6 +85,7 @@ struct Live {
 pub struct ReqCtx {
     state: Mutex<Live>,
     clock: crate::ports::SharedClock,
+    metrics: Arc<RequestMetrics>,
 }
 
 /// What the request middleware leaves for the handler and the worker.
@@ -101,6 +102,7 @@ pub struct Observe {
     pub model: Option<String>,
     pub memory: Arc<crate::memory_view::MemoryView>,
     pub clock: crate::ports::SharedClock,
+    pub metrics: Arc<RequestMetrics>,
 }
 
 /// Everything the line says, resolved.
@@ -128,7 +130,7 @@ pub struct Record {
     pub hardware: Option<crate::memory_view::Brief>,
 }
 
-struct Registry {
+pub struct RequestMetrics {
     requests: Vec<AtomicU64>,
     errors: Vec<AtomicU64>,
     restarts: AtomicU64,
@@ -143,20 +145,24 @@ struct Registry {
     prefill_tps: Histogram,
 }
 
-static REGISTRY: LazyLock<Registry> = LazyLock::new(|| Registry {
-    requests: (0..ENDPOINTS.len() * OUTCOMES.len()).map(|_| AtomicU64::new(0)).collect(),
-    errors: (0..ERROR_CLASSES.len()).map(|_| AtomicU64::new(0)).collect(),
-    restarts: AtomicU64::new(0),
-    engine_lost: AtomicU64::new(0),
-    engine_attached: AtomicU64::new(0),
-    ttft: Histogram::new(&[0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0]),
-    duration: Histogram::new(&[0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0]),
-    queue: Histogram::new(&[0.001, 0.01, 0.1, 0.5, 1.0, 5.0, 15.0, 60.0]),
-    prompt_tokens: Histogram::new(&[256.0, 1024.0, 4096.0, 16384.0, 65536.0, 131072.0, 262144.0]),
-    output_tokens: Histogram::new(&[16.0, 64.0, 256.0, 1024.0, 4096.0, 16384.0, 65536.0]),
-    decode_tps: Histogram::new(&[5.0, 10.0, 20.0, 40.0, 60.0, 80.0, 100.0, 150.0]),
-    prefill_tps: Histogram::new(&[100.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0]),
-});
+impl Default for RequestMetrics {
+    fn default() -> Self {
+        Self {
+            requests: (0..ENDPOINTS.len() * OUTCOMES.len()).map(|_| AtomicU64::new(0)).collect(),
+            errors: (0..ERROR_CLASSES.len()).map(|_| AtomicU64::new(0)).collect(),
+            restarts: AtomicU64::new(0),
+            engine_lost: AtomicU64::new(0),
+            engine_attached: AtomicU64::new(0),
+            ttft: Histogram::new(&[0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0]),
+            duration: Histogram::new(&[0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0]),
+            queue: Histogram::new(&[0.001, 0.01, 0.1, 0.5, 1.0, 5.0, 15.0, 60.0]),
+            prompt_tokens: Histogram::new(&[256.0, 1024.0, 4096.0, 16384.0, 65536.0, 131072.0, 262144.0]),
+            output_tokens: Histogram::new(&[16.0, 64.0, 256.0, 1024.0, 4096.0, 16384.0, 65536.0]),
+            decode_tps: Histogram::new(&[5.0, 10.0, 20.0, 40.0, 60.0, 80.0, 100.0, 150.0]),
+            prefill_tps: Histogram::new(&[100.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0]),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests;

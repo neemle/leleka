@@ -51,6 +51,7 @@ pub(super) fn worker_config(
         cancel_drain_timeout: Duration::from_secs(20),
         prefix_view: Some(state.model.prefix_cache.clone()),
         memory_view: Some(state.model.memory.clone()),
+        request_metrics: state.services.request_metrics.clone(),
     }
 }
 

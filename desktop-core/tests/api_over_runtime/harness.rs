@@ -198,6 +198,7 @@ fn worker_config(
         cancel_drain_timeout: Duration::from_secs(5),
         prefix_view: Some(prefix_view),
         memory_view: None,
+        request_metrics: Default::default(),
     }
 }
 

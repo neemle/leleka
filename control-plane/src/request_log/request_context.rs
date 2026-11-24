@@ -2,7 +2,8 @@
 //! the classifiers that keep free text out of the line: endpoint index, session tag by digest, error class.
 
 use super::{
-    Arc, Digest, Done, DoneInfo, Finish, HeaderMap, Live, Mutex, ObsHandle, Record, ReqCtx, SESSION_HEADERS, Sha256,
+    Arc, Digest, Done, DoneInfo, Finish, HeaderMap, Live, Mutex, ObsHandle, Record, ReqCtx, RequestMetrics,
+    SESSION_HEADERS, Sha256,
 };
 
 pub fn endpoint_index(path: &str) -> usize {
@@ -76,6 +77,7 @@ impl ReqCtx {
         identity: ReqIdentity,
         memory: Option<Arc<crate::memory_view::MemoryView>>,
         clock: crate::ports::SharedClock,
+        metrics: Arc<RequestMetrics>,
     ) -> Self {
         Self {
             state: Mutex::new(Live {
@@ -96,6 +98,7 @@ impl ReqCtx {
                 memory,
             }),
             clock,
+            metrics,
         }
     }
 
@@ -171,7 +174,7 @@ impl ReqCtx {
             Some(Record::from_state(s, self.clock.now()))
         });
         if let Some(Some(record)) = record {
-            record.publish();
+            record.publish(&self.metrics);
         }
     }
 }
@@ -186,7 +189,7 @@ impl Drop for ReqCtx {
             _ => None,
         };
         if let Some(record) = record {
-            record.publish();
+            record.publish(&self.metrics);
         }
     }
 }

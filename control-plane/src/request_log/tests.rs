@@ -34,14 +34,14 @@ fn ctx() -> ReqCtx {
         sid: Some("s-0123456789".into()),
         model: Some("qwen-iq3".into()),
     };
-    ReqCtx::new(identity, None, crate::adapters::SystemClock::shared())
+    ReqCtx::new(identity, None, crate::adapters::SystemClock::shared(), Arc::default())
 }
 
 #[test]
 fn the_record_stamps_come_from_the_injected_clock() {
     let clock = crate::ports::fakes::ManualClock::new(1_700_000_000);
     let identity = ReqIdentity { id: "rid".into(), endpoint: 0, sid: None, model: None };
-    let c = ReqCtx::new(identity, None, clock.clone());
+    let c = ReqCtx::new(identity, None, clock.clone(), Arc::default());
     clock.advance(std::time::Duration::from_millis(40));
     c.engine_start();
     clock.advance(std::time::Duration::from_millis(60));
@@ -189,19 +189,20 @@ fn the_session_header_is_hashed_not_copied() {
     assert_eq!(session_tag(&headers).unwrap(), tag);
 }
 
-fn counted(endpoint: &str, outcome: &str) -> u64 {
+fn counted(metrics: &RequestMetrics, endpoint: &str, outcome: &str) -> u64 {
     let mut text = String::new();
-    render_prometheus(&mut text);
+    metrics.render_prometheus(&mut text);
     let prefix = format!("leleka_requests_total{{endpoint=\"{endpoint}\",outcome=\"{outcome}\"}} ");
     text.lines().find_map(|l| l.strip_prefix(prefix.as_str())).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
 /// A router whose handler asserts it sees the request's record and answers 503, behind the `observe` middleware.
-fn rejecting_router() -> axum::Router {
+fn rejecting_router(metrics: Arc<RequestMetrics>) -> axum::Router {
     let observe = Observe {
         model: Some("m".into()),
         memory: Arc::new(Default::default()),
         clock: crate::adapters::SystemClock::shared(),
+        metrics,
     };
     axum::Router::new()
         .route(
@@ -217,8 +218,10 @@ fn rejecting_router() -> axum::Router {
 }
 
 /// Serves `rejecting_router` on a free port; returns its URL and the server task.
-async fn serve_rejecting_handler() -> (String, tokio::task::JoinHandle<std::io::Result<()>>) {
-    let app = rejecting_router();
+async fn serve_rejecting_handler(
+    metrics: Arc<RequestMetrics>,
+) -> (String, tokio::task::JoinHandle<std::io::Result<()>>) {
+    let app = rejecting_router(metrics);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, app).await });
@@ -227,10 +230,10 @@ async fn serve_rejecting_handler() -> (String, tokio::task::JoinHandle<std::io::
 
 /// The rejected-chat count once it rises above `before`. The record is written when the last reference to it is gone,
 /// just after the response.
-async fn counted_after(before: u64) -> u64 {
+async fn counted_after(metrics: &RequestMetrics, before: u64) -> u64 {
     let mut after = before;
     for _ in 0..50 {
-        after = counted("chat", "rejected");
+        after = counted(metrics, "chat", "rejected");
         if after > before {
             break;
         }
@@ -241,14 +244,15 @@ async fn counted_after(before: u64) -> u64 {
 
 #[tokio::test]
 async fn the_middleware_names_the_request_hands_it_to_the_handler_and_records_a_rejection() {
-    let (url, server) = serve_rejecting_handler().await;
-    let before = counted("chat", "rejected");
+    let metrics = Arc::<RequestMetrics>::default();
+    let (url, server) = serve_rejecting_handler(metrics.clone()).await;
+    let before = counted(&metrics, "chat", "rejected");
     let response = reqwest::Client::new().post(url).header("session_id", "conv-4417").body("{}").send().await.unwrap();
     assert_eq!(response.status(), 503);
     let id = response.headers()[REQUEST_ID_HEADER].to_str().unwrap().to_owned();
     assert!(uuid::Uuid::parse_str(&id).is_ok(), "{id}");
     assert!(!id.contains("4417"));
-    let after = counted_after(before).await;
+    let after = counted_after(&metrics, before).await;
     assert!(after > before, "the rejection must be counted: {before} -> {after}");
     server.abort();
 }
@@ -259,9 +263,9 @@ fn the_prometheus_text_has_fixed_labels_and_valid_lines() {
     c.engine_start();
     c.first_token();
     c.done(&done("DONE 10 100 5.0 100.0 length"), false);
-    record_of(&c).publish();
+    record_of(&c).publish(&c.metrics);
     let mut text = String::new();
-    render_prometheus(&mut text);
+    c.metrics.render_prometheus(&mut text);
     assert!(text.contains("leleka_requests_total{endpoint=\"responses\",outcome=\"length\"}"), "{text}");
     assert!(text.contains("# TYPE leleka_request_ttft_seconds histogram"));
     for line in text.lines() {
