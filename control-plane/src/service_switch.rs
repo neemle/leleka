@@ -188,12 +188,10 @@ mod storage {
 mod tests;
 
 mod switch_profiles;
-#[allow(unused_imports)]
-pub use switch_profiles::*;
+use switch_profiles::*;
 mod run;
 pub use run::*;
 mod reconcile;
 #[cfg(unix)]
 mod transaction;
-#[allow(unused_imports)]
-pub use reconcile::*;
+use reconcile::*;

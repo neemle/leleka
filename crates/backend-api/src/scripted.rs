@@ -103,12 +103,8 @@ pub struct ScriptedEngine {
 mod tests;
 
 mod scripted_handle;
-#[allow(unused_imports)]
-pub use scripted_handle::*;
+use scripted_handle::*;
 mod backend_port;
-#[allow(unused_imports)]
-pub use backend_port::*;
 mod play;
-#[allow(unused_imports)]
-pub use play::*;
+use play::*;
 mod shared_ops;

@@ -123,18 +123,14 @@ struct QuoteBalance<'a> {
 mod tests;
 
 mod notes;
-#[allow(unused_imports)]
-pub use notes::*;
+use notes::*;
 mod incremental;
 pub use incremental::*;
 mod parse_text;
 pub use parse_text::*;
 mod parse_call;
-#[allow(unused_imports)]
-pub use parse_call::*;
+use parse_call::*;
 mod parameter_value;
-#[allow(unused_imports)]
-pub use parameter_value::*;
+use parameter_value::*;
 mod find_parameter_end;
-#[allow(unused_imports)]
-pub use find_parameter_end::*;
+use find_parameter_end::*;

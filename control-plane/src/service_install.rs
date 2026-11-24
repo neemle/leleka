@@ -28,7 +28,6 @@ mod unix;
 mod tests;
 
 mod command_line;
-#[allow(unused_imports)]
-pub use command_line::*;
+use command_line::*;
 mod control;
 pub use control::*;

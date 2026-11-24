@@ -46,5 +46,4 @@ mod tests;
 mod manifest_fetch;
 pub use manifest_fetch::*;
 mod file_download;
-#[allow(unused_imports)]
-pub use file_download::*;
+pub(crate) use file_download::*;

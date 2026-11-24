@@ -70,21 +70,16 @@ pub struct Options {
 mod tests;
 
 mod pack_rules;
-#[allow(unused_imports)]
-pub use pack_rules::*;
+use pack_rules::*;
 mod expert_layout;
-#[allow(unused_imports)]
-pub use expert_layout::*;
+use expert_layout::*;
 mod convert_tensor;
-#[allow(unused_imports)]
-pub use convert_tensor::*;
+use convert_tensor::*;
 mod dense_files;
-#[allow(unused_imports)]
-pub use dense_files::*;
+use dense_files::*;
 mod pack_publication;
 pub use pack_publication::*;
 mod pack_outputs;
 pub use pack_outputs::*;
 mod same_bytes;
-#[allow(unused_imports)]
-pub use same_bytes::*;
+use same_bytes::*;

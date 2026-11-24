@@ -34,5 +34,4 @@ pub use count_tokens::*;
 mod error_type;
 pub use error_type::*;
 mod messages_stream;
-#[allow(unused_imports)]
-pub use messages_stream::*;
+use messages_stream::*;

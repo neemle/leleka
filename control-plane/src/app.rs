@@ -40,10 +40,8 @@ pub use state::{AppState, EngineLink, HttpPolicy, ModelView, Services};
 mod routes;
 pub use routes::*;
 mod admin_routes;
-#[allow(unused_imports)]
-pub use admin_routes::*;
+use admin_routes::*;
 mod readiness;
-#[allow(unused_imports)]
-pub use readiness::*;
+use readiness::*;
 mod metrics_document;
 pub use metrics_document::*;
