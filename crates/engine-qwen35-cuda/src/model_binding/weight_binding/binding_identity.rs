@@ -81,7 +81,7 @@ impl InputConstants {
     pub(crate) fn eos(&self) -> u32 {
         self.eos
     }
-    /// The serving context in cells (the bound of every `Position`): 262144 unless the process configured a
+    /// The serving context in cells (the bound of every `Position`): 262144 unless the backend served a
     /// larger one. NOT the artifact's metadata value; that is [`Self::trained_context`].
     pub(crate) fn context_length(&self) -> u32 {
         self.serving_cells

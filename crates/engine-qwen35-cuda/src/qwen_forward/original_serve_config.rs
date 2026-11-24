@@ -1,4 +1,4 @@
-//! Mode17 values of the Original serve path, derived once from the model binding and the process serving
+//! Mode17 values of the Original serve path, derived once from the model binding and the serving
 //! context. Everything here is configuration, never a certificate: each value names the line of the
 //! Original it mirrors, so a hardware run can diff them against the CLI it is compared with.
 use super::contract::{Error, Result};

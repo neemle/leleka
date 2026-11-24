@@ -1,7 +1,7 @@
 //! Pure host-side models of the CUDA driver crate (`leleka-cuda-driver`), split out by STRA-338 S24.
 //!
 //! Nothing here touches the CUDA Driver API, a context, a device buffer, FFI or PTX: the error type, the closed
-//! projection formats and geometries, the process-wide serving context, the planners and the pure halves of the
+//! projection formats and geometries, the serving context value, the planners and the pure halves of the
 //! Original kernels. The driver re-exports every public item at its old path, so `leleka_cuda_driver::...` paths do
 //! not change. The `.cu`/`.ptx` sources and oracle fixtures that some tests check stay with the driver.
 #![forbid(unsafe_code)]
