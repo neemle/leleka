@@ -168,10 +168,8 @@ impl Default for RequestMetrics {
 mod tests;
 
 mod request_context;
-#[allow(unused_imports)]
 pub use request_context::*;
 mod observation;
-#[allow(unused_imports)]
 pub use observation::*;
 mod metrics_text;
 #[allow(unused_imports)]

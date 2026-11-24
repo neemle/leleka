@@ -41,5 +41,4 @@ mod tests;
 mod series;
 use series::SERIES;
 mod render;
-#[allow(unused_imports)]
 pub use render::*;

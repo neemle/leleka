@@ -16,8 +16,14 @@ use super::kernels::ArenaMap;
 use super::moe::{self, MoeKnobs, OriginalVerifyExpertFormats};
 use super::window_plan::PlanLayout;
 use super::window_record::{ExpertTier, Rows};
-use super::*;
+use super::{
+    Arg, Command, Context, Error, MappedAllocation, MappedRouteOperands, OriginalVerifyBank, OriginalVerifyCpuRows,
+    OriginalVerifyCpuSink, OriginalVerifyGeometry, Physical, Result, RouteRowSpan, combine, command, handle, kernels,
+};
 use crate::{OriginalGpuStream, OriginalStreamKind};
+
+mod probe_geometry;
+pub use probe_geometry::expert_probe_geometry;
 
 struct ProbeArena<'p, 'ctx>(&'p Physical<'ctx>);
 impl ArenaMap for ProbeArena<'_, '_> {
@@ -32,32 +38,6 @@ pub struct OriginalExpertTierProbe<'ctx> {
     compute: Option<OriginalGpuStream<'ctx>>,
     copy: Option<OriginalGpuStream<'ctx>>,
     formats: OriginalVerifyExpertFormats,
-}
-
-/// The probe geometry: the model's MoE shape with a small context and vocabulary (no head runs here).
-pub fn expert_probe_geometry(max_t: usize, max_expert_blob: usize) -> OriginalVerifyGeometry {
-    OriginalVerifyGeometry {
-        max_t,
-        n: 2560,
-        hc: 4,
-        lr: 320,
-        ff: 640,
-        experts: 512,
-        k: 10,
-        channels: 10240,
-        value_heads: 48,
-        key_heads: 16,
-        heads: 24,
-        kv_heads: 2,
-        head_dim: 256,
-        index_heads: 4,
-        index_dim: 128,
-        index_block: 4,
-        selection: 2051,
-        max_cells: 256,
-        vocabulary: 1024,
-        max_expert_blob,
-    }
 }
 
 impl<'ctx> Context<'ctx> {

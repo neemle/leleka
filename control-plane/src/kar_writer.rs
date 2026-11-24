@@ -103,17 +103,12 @@ mod tests;
 mod archive_entry_points;
 mod archive_file;
 mod archive_plan;
-#[allow(unused_imports)]
 pub use archive_entry_points::*;
 mod archive_write_steps;
-#[allow(unused_imports)]
-pub use archive_write_steps::*;
+use archive_write_steps::*;
 mod nested_layout;
-#[allow(unused_imports)]
 pub use nested_layout::*;
 mod section_payload;
-#[allow(unused_imports)]
-pub use section_payload::*;
+use section_payload::*;
 mod directory_record;
-#[allow(unused_imports)]
-pub use directory_record::*;
+use directory_record::*;

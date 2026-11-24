@@ -93,11 +93,9 @@ struct Tap {
 mod tests;
 
 mod captured_text;
-#[allow(unused_imports)]
-pub use captured_text::*;
+use captured_text::*;
 mod record;
 #[allow(unused_imports)]
 pub use record::*;
 mod capture;
-#[allow(unused_imports)]
 pub use capture::*;

@@ -3,6 +3,7 @@
 
 Usage: python3 scripts/check_architecture_test.py      (no cargo, no network)
 """
+import json
 import pathlib
 import sys
 import tempfile
@@ -165,13 +166,51 @@ class MechanicalNames(unittest.TestCase):
 
 
 class Measurement(unittest.TestCase):
-    def test_counter_stops_at_a_test_module_and_skips_comments(self):
+    def test_an_inline_test_module_is_skipped_and_comments_are_dropped_but_the_code_after_it_counts(self):
         text = 'let a = std::env::var("A");\n// env::var("B")\n#[cfg(test)]\nmod t {}\nlet c = env::var("C");\n'
-        self.assertEqual(measure.production_lines(text), ['let a = std::env::var("A");'])
+        self.assertEqual(measure.production_lines(text), ['let a = std::env::var("A");', 'let c = env::var("C");'])
 
-    def test_a_single_cfg_test_function_does_not_hide_the_code_after_it(self):
-        text = '#[cfg(test)]\nfn only_tests() {}\nlet a = env::var("A");\n'
-        self.assertEqual(len(measure.production_lines(text)), 3)
+    def test_a_cfg_test_function_is_skipped_as_a_whole_and_the_code_after_it_counts(self):
+        text = '#[cfg(test)]\nfn only_tests() {\n    env::var("T");\n}\nlet a = env::var("A");\n'
+        self.assertEqual(measure.production_lines(text), ['let a = env::var("A");'])
+
+    def test_code_after_a_cfg_test_module_declaration_and_after_an_inline_test_module_counts(self):
+        text = ('let a = env::var("A");\n#[cfg(test)]\nmod tests;\nlet b = env::var("B");\n'
+                '#[cfg(test)]\nmod inline {\n    let t = env::var("T");\n}\nlet c = env::var("C");\n')
+        kept = [row for row in measure.production_lines(text) if "env::var" in row]
+        self.assertEqual(kept, ['let a = env::var("A");', 'let b = env::var("B");', 'let c = env::var("C");'])
+
+    def test_an_indented_test_item_is_skipped_up_to_its_own_closing_brace(self):
+        text = ('impl X {\n    #[cfg(test)]\n    fn probe() {\n        env::var("T");\n    }\n'
+                '    fn real() {\n        env::var("R");\n    }\n}\n')
+        kept = [row for row in measure.production_lines(text) if "env::var" in row]
+        self.assertEqual(kept, ['        env::var("R");'])
+
+    def test_a_test_only_cfg_needs_test_in_every_build_that_compiles_the_item(self):
+        self.assertTrue(measure.requires_test("#[cfg(test)]"))
+        self.assertTrue(measure.requires_test('#[cfg(all(test, target_os = "linux"))]'))
+        self.assertTrue(measure.requires_test("#[cfg(all(\n    unix,\n    test\n))]"))
+        self.assertFalse(measure.requires_test('#[cfg(any(test, feature = "testing"))]'))
+        self.assertFalse(measure.requires_test("#[cfg(not(test))]"))
+        self.assertFalse(measure.requires_test("#[cfg(all(unix, not(test)))]"))
+        self.assertFalse(measure.requires_test("#[cfg_attr(test, derive(Debug))]"))
+        self.assertFalse(measure.requires_test('#[cfg(feature = "test")]'))
+
+    def test_an_item_that_is_also_compiled_in_production_stays_visible(self):
+        text = '#[cfg(any(test, feature = "probe"))]\nfn probe() {\n    env::var("P");\n}\n'
+        self.assertEqual(len(measure.production_lines(text)), 4)
+
+    def test_a_file_under_an_inner_cfg_test_attribute_has_no_production_lines(self):
+        self.assertEqual(measure.production_lines('#![cfg(test)]\nlet a = env::var("A");\n'), [])
+
+    def test_a_test_only_import_does_not_hide_the_item_after_it_from_an_import_blind_pattern(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            src.mkdir()
+            (src / "lib.rs").write_text("#[cfg(test)]\nuse std::sync::OnceLock;\nstatic A: OnceLock<u8> = x;\n")
+            package = dict(pkg("p"), dir=pathlib.Path(tmp))
+            pattern = {"id": "g", "regex": r"\bOnceLock\b", "ignore_imports": True}
+            self.assertEqual(measure.count_patterns([package], [pattern]), {"g:p": 1})
 
     def test_an_inline_module_under_another_test_cfg_is_skipped_but_the_code_after_it_counts(self):
         text = ('let a = env::var("A");\n#[cfg(all(test, unix))]\nmod proof {\n    let b = env::var("B");\n}\n'
@@ -239,6 +278,85 @@ class Measurement(unittest.TestCase):
     def test_a_test_module_declaration_with_a_path_attribute_is_not_production(self):
         text = "\n".join(["#[cfg(test)]", '#[path = "../tests/x.rs"]', "mod tests;", "let a = 1;"]) + "\n"
         self.assertEqual(measure.production_lines(text), ["let a = 1;"])
+
+class ProcessGlobals(unittest.TestCase):
+    """The `process-global` pattern of architecture.json: a static cell is a process global, not an instance field."""
+
+    @staticmethod
+    def pattern():
+        config = json.loads((pathlib.Path(__file__).resolve().parent.parent / "architecture.json").read_text("utf-8"))
+        return next(p for p in config["source_patterns"] if p["id"] == "process-global")
+
+    @classmethod
+    def count(cls, source):
+        pattern = cls.pattern()
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "src").mkdir()
+            (pathlib.Path(tmp) / "src" / "lib.rs").write_text(source)
+            return measure.count_patterns([dict(pkg("p"), dir=pathlib.Path(tmp))], [pattern]).get("process-global:p", 0)
+
+    def test_statics_of_every_cell_type_count_also_inside_thread_local(self):
+        source = "\n".join([
+            "static A: AtomicU32 = AtomicU32::new(0);",
+            "static B: std::sync::Mutex<Vec<u8>> = Mutex::new(Vec::new());",
+            "pub(crate) static C: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];",
+            "static D: std::sync::OnceLock<u8> = std::sync::OnceLock::new();",
+            "thread_local! {",
+            "    static E: RefCell<Option<u8>> = const { RefCell::new(None) };",
+            "    static F: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };",
+            "}",
+            "static mut G: u8 = 0;",
+        ])
+        self.assertEqual(self.count(source), 7)
+
+    def test_immutable_statics_lifetimes_instance_fields_and_imports_do_not_count(self):
+        source = "\n".join([
+            "use std::sync::{OnceLock, atomic::AtomicU32};",
+            'static A: &[u8] = b"x";',
+            "static B: [Entry; 2] = [Entry(1), Entry(2)];",
+            "static C: [&'static str; 2] = [\"a\", \"b\"];",
+            "fn name(x: &'static str) -> &'static str { x }",
+            "struct Archive { handles: OnceLock<Vec<u8>>, hits: AtomicU32 }",
+            "fn build() -> Archive { Archive { handles: OnceLock::new(), hits: AtomicU32::new(0) } }",
+        ])
+        self.assertEqual(self.count(source), 0)
+
+    def test_a_static_of_a_type_that_holds_a_cell_counts_through_any_number_of_wrappers(self):
+        source = "\n".join([
+            "pub struct EnvSwitch { cell: OnceLock<bool>, name: &'static str }",
+            "pub struct Setting<T> { switch: EnvSwitch, parse: fn(&str) -> T }",
+            "pub struct Plain { n: u32 }",
+            "static A: EnvSwitch = EnvSwitch::new(\"A\");",
+            "static B: Setting<usize> = Setting::new();",
+            "static C: Plain = Plain { n: 1 };",
+        ])
+        self.assertEqual(self.count(source), 2)
+
+    def test_the_wrapper_type_is_found_in_another_file_of_the_crate_but_not_in_test_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            src.mkdir()
+            (src / "lib.rs").write_text("mod cell;\nstatic A: Lazy2 = Lazy2::new();\nstatic B: Fake = Fake::new();\n")
+            fake_in_tests = "#[cfg(test)]\nstruct Fake { v: Cell<u8> }\n"
+            (src / "cell.rs").write_text("pub struct Lazy2 { v: Mutex<u8> }\n" + fake_in_tests)
+            counts = measure.count_patterns([dict(pkg("p"), dir=pathlib.Path(tmp))], [self.pattern()])
+            self.assertEqual(counts, {"process-global:p": 1})
+
+    def test_a_holder_counts_only_in_the_crates_that_can_name_it_and_a_local_type_shadows_a_dependency_one(self):
+        sources = {
+            "low": "pub struct Gate { v: Mutex<u8> }\npub struct Entry { v: Cell<u8> }\n",
+            "app": "static A: Gate = Gate::new();\nstruct Entry { n: u8 }\nstatic E: [Entry; 1] = [Entry { n: 1 }];\n",
+            "other": "static B: Gate = Gate::new();\n",
+        }
+        pattern = self.pattern()
+        with tempfile.TemporaryDirectory() as tmp:
+            packages = []
+            for name, text in sources.items():
+                (pathlib.Path(tmp) / name / "src").mkdir(parents=True)
+                (pathlib.Path(tmp) / name / "src" / "lib.rs").write_text(text)
+                packages.append(dict(pkg(name, ["low"] if name == "app" else []), dir=pathlib.Path(tmp) / name))
+            self.assertEqual(measure.count_patterns(packages, [pattern]), {"process-global:app": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
