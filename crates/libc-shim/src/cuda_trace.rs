@@ -280,7 +280,6 @@ copy!(
 mod tests;
 
 mod trace_state;
-#[allow(unused_imports)]
 pub use trace_state::*;
 mod launch_interposers;
 #[allow(unused_imports)]

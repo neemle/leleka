@@ -79,10 +79,8 @@ struct StagingDir(PathBuf);
 mod tests;
 
 mod preview_entry_points;
-#[allow(unused_imports)]
 pub use preview_entry_points::*;
 mod prepare_sharded;
-#[allow(unused_imports)]
 pub use prepare_sharded::*;
 mod streamed_sharded_prepare;
 #[allow(unused_imports)]
@@ -94,7 +92,6 @@ mod prepare_single_file;
 #[allow(unused_imports)]
 pub use prepare_single_file::*;
 mod tensor_encoding;
-#[allow(unused_imports)]
 pub use tensor_encoding::*;
 mod derived_verification;
 #[allow(unused_imports)]

@@ -31,5 +31,4 @@ mod command_line;
 #[allow(unused_imports)]
 pub use command_line::*;
 mod control;
-#[allow(unused_imports)]
 pub use control::*;

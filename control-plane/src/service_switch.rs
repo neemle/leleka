@@ -191,7 +191,6 @@ mod switch_profiles;
 #[allow(unused_imports)]
 pub use switch_profiles::*;
 mod run;
-#[allow(unused_imports)]
 pub use run::*;
 mod reconcile;
 #[cfg(unix)]

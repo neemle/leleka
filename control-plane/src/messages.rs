@@ -30,10 +30,8 @@ struct Events(mpsc::Receiver<Event>);
 mod tests;
 
 mod count_tokens;
-#[allow(unused_imports)]
 pub use count_tokens::*;
 mod error_type;
-#[allow(unused_imports)]
 pub use error_type::*;
 mod messages_stream;
 #[allow(unused_imports)]

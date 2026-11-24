@@ -38,7 +38,6 @@ mod tests;
 mod state;
 pub use state::{AppState, EngineLink, HttpPolicy, ModelView, Services};
 mod routes;
-#[allow(unused_imports)]
 pub use routes::*;
 mod admin_routes;
 #[allow(unused_imports)]
@@ -47,5 +46,4 @@ mod readiness;
 #[allow(unused_imports)]
 pub use readiness::*;
 mod metrics_document;
-#[allow(unused_imports)]
 pub use metrics_document::*;

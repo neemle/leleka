@@ -98,8 +98,6 @@ mod tests;
 mod analyze;
 mod previous;
 mod sample;
-#[allow(unused_imports)]
 pub use analyze::*;
 mod sample_records;
-#[allow(unused_imports)]
 pub use sample_records::*;

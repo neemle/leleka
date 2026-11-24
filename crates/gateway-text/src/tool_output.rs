@@ -126,10 +126,8 @@ mod notes;
 #[allow(unused_imports)]
 pub use notes::*;
 mod incremental;
-#[allow(unused_imports)]
 pub use incremental::*;
 mod parse_text;
-#[allow(unused_imports)]
 pub use parse_text::*;
 mod parse_call;
 #[allow(unused_imports)]

@@ -44,7 +44,6 @@ pub struct ModelFile {
 mod tests;
 
 mod manifest_fetch;
-#[allow(unused_imports)]
 pub use manifest_fetch::*;
 mod file_download;
 #[allow(unused_imports)]

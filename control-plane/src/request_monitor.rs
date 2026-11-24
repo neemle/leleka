@@ -99,5 +99,4 @@ mod record;
 #[allow(unused_imports)]
 pub use record::*;
 mod capture;
-#[allow(unused_imports)]
 pub use capture::*;
