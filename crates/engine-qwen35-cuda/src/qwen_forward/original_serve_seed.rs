@@ -18,7 +18,7 @@ use super::{
     contract::{Error, Result},
     moe_weight_cache::MoeWeightCache,
     original_serve_pool::CpuExpertPool,
-    original_serve_residency::{SpanCache, Swap, choose_swaps, source_spans},
+    original_serve_residency::{AdaptTuning, SpanCache, Swap, choose_swaps, source_spans},
     original_serve_verifier::driver_error,
 };
 use crate::model_binding::weight_binding::ModelBinding;
@@ -53,7 +53,12 @@ pub(crate) struct SeedReport {
 
 /// The seed's swaps: `counts[layer * 512 + expert]` are the prompt's routed rows per expert, `keep` a credit for every
 /// resident expert (the blend with the profile's placement).
-pub(super) fn plan(counts: &[f32], cache: &OriginalExpertCache<'_>, max_swaps: usize, keep: f32) -> Vec<Swap> {
+pub(super) fn plan(
+    counts: &[f32],
+    cache: &OriginalExpertCache<'_>,
+    (max_swaps, keep): (usize, f32),
+    tuning: AdaptTuning,
+) -> Vec<Swap> {
     let mut usage: Vec<f32> = counts.to_vec();
     if keep > 0.0 {
         for layer in 0..LAYERS {
@@ -64,7 +69,7 @@ pub(super) fn plan(counts: &[f32], cache: &OriginalExpertCache<'_>, max_swaps: u
             }
         }
     }
-    choose_swaps(&usage, |layer, expert| cache.resident_slot(layer, expert).is_some(), max_swaps)
+    choose_swaps(&usage, |layer, expert| cache.resident_slot(layer, expert).is_some(), max_swaps, tuning)
 }
 
 /// Where the source spans of the incoming experts come from: the binding, the weight cache, the CPU tier and the span
@@ -204,7 +209,7 @@ mod tests {
             usage[3 * EXPERTS + e] = u;
         }
         let resident = |l: usize, e: usize| l == 3 && e < 2;
-        let swaps = choose_swaps(&usage, resident, DEFAULT_SEED_SWAPS);
+        let swaps = choose_swaps(&usage, resident, DEFAULT_SEED_SWAPS, AdaptTuning::default());
         // (20 over 0): gain 9; (21 over 1): 2 < 6 + 1.5 stops
         assert_eq!(swaps.len(), 1);
         assert_eq!((swaps[0].layer, swaps[0].incoming, swaps[0].outgoing), (3, 20, 0));

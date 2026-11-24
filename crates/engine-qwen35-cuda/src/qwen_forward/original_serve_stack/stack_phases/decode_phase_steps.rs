@@ -222,6 +222,7 @@ pub(super) fn gpu_expert_pool<'p, 'a, 'ctx>(
         pcie_num,
         adapt_every: tier.adapt_every,
         adapt_swaps: tier.adapt_swaps as usize,
+        adapt_tuning: tier.adapt_tuning,
         tail_rank,
         pcie_locked,
     })

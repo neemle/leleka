@@ -35,7 +35,7 @@ pub(super) fn format_value(value: f64) -> String {
 }
 
 /// Render the `/metrics` document. `model` (when the document has one) labels `leleka_info`.
-pub fn render(document: &Value) -> String {
+pub fn render(document: &Value, requests: &crate::request_log::RequestMetrics) -> String {
     let mut out = String::new();
     let mut described: Vec<&str> = Vec::new();
     for series in SERIES {
@@ -54,7 +54,7 @@ pub fn render(document: &Value) -> String {
     let _ = writeln!(out, "# TYPE leleka_info gauge");
     let model = document.get("model").and_then(Value::as_str).unwrap_or("");
     let _ = writeln!(out, "leleka_info{{model=\"{}\"}} 1", escape(model));
-    crate::request_log::render_prometheus(&mut out);
+    requests.render_prometheus(&mut out);
     out
 }
 

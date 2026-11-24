@@ -74,6 +74,8 @@ pub struct BackendWorkerConfig {
     /// Where the engine's memory-governor report is copied (health tick and after every request); `None` = not shown,
     /// no gate.
     pub memory_view: Option<Arc<crate::memory_view::MemoryView>>,
+    /// Where the worker counts the engine attaches and losses that `/metrics` renders.
+    pub request_metrics: Arc<crate::request_log::RequestMetrics>,
 }
 
 type Engine = Arc<Mutex<Box<dyn api::Backend>>>;

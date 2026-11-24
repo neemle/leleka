@@ -4,6 +4,7 @@
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use super::original_verify;
 use super::{Cell, Rc, RefCell, ffi};
+use crate::vram_ledger::Ledger;
 use leleka_cuda_model::serving_context::ServingContext;
 
 /// State that lives and dies with the context: its serving context, the lists (empty at the start) and the KV window
@@ -20,6 +21,8 @@ pub(crate) struct Retained {
     pub(crate) deferred_frees: RefCell<Vec<(ffi::BufferHandle, usize)>>,
     /// The resident KV window of this context's streamed QSA owners, in cells; `None` keeps the default window.
     pub(crate) kv_resident: Cell<Option<usize>>,
+    /// The device allocations of this context by call site (`LELEKA_VRAM_LEDGER=1`; empty while it is off).
+    pub(crate) vram_ledger: RefCell<Ledger>,
 }
 impl Retained {
     pub(crate) fn new(serving: ServingContext) -> Self {
@@ -28,6 +31,7 @@ impl Retained {
             window_modules: RefCell::default(),
             deferred_frees: RefCell::default(),
             kv_resident: Cell::new(None),
+            vram_ledger: RefCell::default(),
         }
     }
 }

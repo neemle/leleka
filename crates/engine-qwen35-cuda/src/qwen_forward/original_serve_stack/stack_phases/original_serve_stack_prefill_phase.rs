@@ -106,7 +106,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         if seed_rows_capped(tier.seed_max_rows, counts) {
             return Ok(());
         }
-        let swaps = original_serve_seed::plan(counts, cache, max, keep);
+        let swaps = original_serve_seed::plan(counts, cache, (max, keep), tier.adapt_tuning);
         let planned = self.config.clock.since(started);
         let mut report = original_serve_seed::summarize(counts, &swaps);
         let mut sources = original_serve_seed::SwapSources {

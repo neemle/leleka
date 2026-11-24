@@ -2,6 +2,7 @@
 //! their fixed labels, unmeasured figures left out, and the choice of format by query or `Accept` header.
 
 use super::*;
+use crate::request_log::RequestMetrics;
 use serde_json::json;
 
 fn document() -> Value {
@@ -27,7 +28,7 @@ fn document() -> Value {
 
 #[test]
 fn counters_gauges_and_labels_render_in_the_text_format() {
-    let text = render(&document());
+    let text = render(&document(), &RequestMetrics::default());
     assert!(text.contains("# TYPE leleka_generations_started_total counter\nleleka_generations_started_total 5\n"));
     assert!(text.contains("leleka_prefill_seconds_total 2.5\n"));
     assert!(text.contains("leleka_decode_seconds_total 1.25\n"));
@@ -85,7 +86,7 @@ const ENGINE_LINES: [&str; 16] = [
 
 #[test]
 fn engine_gauges_counters_and_throttle_reasons_are_exposed_with_fixed_labels() {
-    let text = render(&engine_document());
+    let text = render(&engine_document(), &RequestMetrics::default());
     for expected in ENGINE_LINES {
         assert!(text.contains(expected), "{expected} missing:\n{text}");
     }
@@ -108,11 +109,11 @@ fn engine_gauges_counters_and_throttle_reasons_are_exposed_with_fixed_labels() {
 
 #[test]
 fn unmeasured_figures_are_not_exposed() {
-    let text = render(&document());
+    let text = render(&document(), &RequestMetrics::default());
     // null in the document: no lifetime decode rate, no GPU clock, no swap
     assert!(!text.contains("window=\"lifetime\""));
     assert!(!text.contains("leleka_gpu_sm_clock_megahertz"));
-    let bare = render(&json!({"model": "m", "up": false}));
+    let bare = render(&json!({"model": "m", "up": false}), &RequestMetrics::default());
     assert!(bare.contains("leleka_up 0\n"));
     assert!(!bare.contains("leleka_gpu_") && !bare.contains("leleka_engine_phase"));
     // every line is HELP, TYPE or a sample

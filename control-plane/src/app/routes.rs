@@ -87,6 +87,7 @@ pub fn router(state: AppState) -> Router {
         model: state.model.name.clone(),
         memory: state.model.memory.clone(),
         clock: state.services.clock.clone(),
+        metrics: state.services.request_metrics.clone(),
     };
     let routes = model_routes(server_routes(Router::new()));
     let routes = chat_routes(response_routes(routes, &state, &observe), &state, &observe);

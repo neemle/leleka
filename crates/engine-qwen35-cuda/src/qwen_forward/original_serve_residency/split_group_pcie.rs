@@ -3,8 +3,8 @@
 //! Pure planning over ids and residency; it touches no device and no source.
 
 use super::{
-    ADAPT_DECAY_DEFAULT, EXPERTS, Error, GroupSplit, LAYERS, MAX_WINDOW_ENTRIES, ORIGINAL_VERIFY_MAX_PCIE_FETCHES,
-    OriginalVerifyGpuPlan, ResidencyStats, Result, Swap, TieOrder,
+    AdaptTuning, EXPERTS, Error, GroupSplit, LAYERS, MAX_WINDOW_ENTRIES, ORIGINAL_VERIFY_MAX_PCIE_FETCHES,
+    OriginalVerifyGpuPlan, ResidencyStats, Result, Swap, SwapCap, TieOrder,
 };
 
 /// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged,
@@ -203,38 +203,6 @@ pub(in crate::qwen_forward) fn pcie_locked_only() -> bool {
     crate::settings::process().memory.pcie_locked_only
 }
 
-/// Experiment knobs of the adaptive tier (claude/decode-parity; the defaults are generate.cpp's constants):
-/// `LELEKA_ADAPT_MIN_COUNT` (2.0: the least routed count a missing expert needs to be swapped in),
-/// `LELEKA_ADAPT_MARGIN` (1.5: the count lead over the victim), `LELEKA_ADAPT_DECAY` (0.7: counts decay per
-/// adaptation).
-pub(super) fn adapt_tuning() -> (f32, f32, f32) {
-    static TUNING: std::sync::OnceLock<(f32, f32, f32)> = std::sync::OnceLock::new();
-    *TUNING.get_or_init(|| {
-        let memory = &crate::settings::process().memory;
-        let decay = adapt_decay(memory.adapt_decay.as_deref());
-        if let Some(line) = decay.1 {
-            eprintln!("leleka-serve {line}");
-        }
-        (memory.adapt_min_count, memory.adapt_margin, decay.0)
-    })
-}
-
-/// `LELEKA_ADAPT_DECAY` must lie in 0..=1 (upstream 4a7e373d): above 1 the usage counts grow without end (inf after a
-/// few hundred
-/// adaptations) and the swap gains turn NaN, which breaks the swap sort; below 0 the counts flip sign. Anything else
-/// (out of range,
-/// not a finite number) falls back to the default, with the line to log. Unset gives the default silently.
-pub(super) fn adapt_decay(raw: Option<&str>) -> (f32, Option<String>) {
-    let Some(text) = raw else { return (ADAPT_DECAY_DEFAULT, None) };
-    match text.trim().parse::<f32>() {
-        Ok(v) if v.is_finite() && (0.0..=1.0).contains(&v) => (v, None),
-        _ => (
-            ADAPT_DECAY_DEFAULT,
-            Some(format!("LELEKA_ADAPT_DECAY={text:?} is outside 0..1; using {ADAPT_DECAY_DEFAULT}")),
-        ),
-    }
-}
-
 /// generate.cpp `adapt`'s ranking over `usage[l * 512 + e]`: per layer the non-resident experts routed at
 /// least twice (most first) against the resident ones (least first), pairwise while
 /// `cand >= vict + 1.5`; all layers' swaps by gain, the best `max_swaps`. Ties keep ascending expert / layer
@@ -243,17 +211,17 @@ pub(in crate::qwen_forward) fn choose_swaps(
     usage: &[f32],
     resident: impl Fn(usize, usize) -> bool,
     max_swaps: usize,
+    tuning: AdaptTuning,
 ) -> Vec<Swap> {
-    choose_swaps_by(usage, resident, (max_swaps, TieOrder::LowLayerFirst))
+    choose_swaps_by(usage, resident, SwapCap { max_swaps, ties: TieOrder::LowLayerFirst, tuning })
 }
-/// `choose_swaps` with the order in which equal-gain swaps compete for the `max_swaps` cap (`cap`.1).
+/// `choose_swaps` with the order in which equal-gain swaps compete for the `max_swaps` cap (`cap.ties`).
 pub(in crate::qwen_forward) fn choose_swaps_by(
     usage: &[f32],
     resident: impl Fn(usize, usize) -> bool,
-    cap: (usize, TieOrder),
+    cap: SwapCap,
 ) -> Vec<Swap> {
-    let (max_swaps, ties) = cap;
-    let (min_count, margin, _) = adapt_tuning();
+    let SwapCap { max_swaps, ties, tuning: AdaptTuning { min_count, margin, .. } } = cap;
     let mut swaps = Vec::new();
     if usage.len() != LAYERS * EXPERTS {
         return swaps;
@@ -323,8 +291,9 @@ pub(super) fn choose_swaps_reference(
     usage: &[f32],
     resident: impl Fn(usize, usize) -> bool,
     max_swaps: usize,
+    tuning: AdaptTuning,
 ) -> Vec<Swap> {
-    let (min_count, margin, _) = adapt_tuning();
+    let AdaptTuning { min_count, margin, .. } = tuning;
     let mut swaps = Vec::new();
     if usage.len() != LAYERS * EXPERTS {
         return swaps;

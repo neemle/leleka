@@ -2,8 +2,9 @@
 //! (residents, PCIe share, tail skip, invalid ids), the lag controller, the PCIe mode and the off-by-default config.
 
 use super::{
-    EXPERTS, ExpertTierConfig, GroupSplit, LAYERS, PcieLag, PcieMode, PcieSplitPolicy, ResidencyState, RoutedGroup,
-    VANILLA_FREE_FLOOR_MIB, VERIFIER_ASSEMBLY_MIB, adapt_decay, choose_swaps, split_group_pcie, split_group_tail,
+    AdaptTuning, EXPERTS, ExpertTierConfig, GroupSplit, LAYERS, PcieLag, PcieMode, PcieSplitPolicy, ResidencyState,
+    RoutedGroup, VANILLA_FREE_FLOOR_MIB, VERIFIER_ASSEMBLY_MIB, adapt_decay, choose_swaps, split_group_pcie,
+    split_group_tail,
 };
 #[cfg(test)]
 use super::{choose_swaps_reference, split_group};
@@ -71,8 +72,8 @@ fn the_selection_based_ranking_picks_the_reference_swaps_in_the_same_order() {
         let resident_bits: Vec<bool> = (0..LAYERS * EXPERTS).map(|_| next() % (2 + (case % 4) as u64) != 0).collect();
         let resident = |l: usize, e: usize| resident_bits[l * EXPERTS + e];
         for max_swaps in [1usize, 5, 96, 4096] {
-            let fast = choose_swaps(&usage, resident, max_swaps);
-            let slow = choose_swaps_reference(&usage, resident, max_swaps);
+            let fast = choose_swaps(&usage, resident, max_swaps, AdaptTuning::default());
+            let slow = choose_swaps_reference(&usage, resident, max_swaps, AdaptTuning::default());
             assert_eq!(fast.len(), slow.len(), "case {case} max {max_swaps}");
             for (a, b) in fast.iter().zip(&slow) {
                 assert_eq!(
@@ -108,8 +109,8 @@ fn choose_swaps_timing() {
         }
         (t.elapsed().as_secs_f64() * 1e6 / 200.0, n)
     };
-    let (fast, a) = time(&|| choose_swaps(&usage, resident, 96).len());
-    let (slow, b) = time(&|| choose_swaps_reference(&usage, resident, 96).len());
+    let (fast, a) = time(&|| choose_swaps(&usage, resident, 96, AdaptTuning::default()).len());
+    let (slow, b) = time(&|| choose_swaps_reference(&usage, resident, 96, AdaptTuning::default()).len());
     eprintln!("choose_swaps: new {fast:.0} us, reference {slow:.0} us per call ({a} {b})");
 }
 
@@ -280,14 +281,14 @@ fn swaps_take_the_most_routed_misses_over_the_least_routed_residents() {
     // layer 7: resident 4 (0.0), candidate 30 (2.0: the least count a candidate may have)
     usage[7 * EXPERTS + 30] = 2.0;
     let resident = |l: usize, e: usize| (l == 2 && e < 3) || (l == 7 && e == 4);
-    let swaps = choose_swaps(&usage, resident, 96);
+    let swaps = choose_swaps(&usage, resident, 96, AdaptTuning::default());
     // layer 2 pairs: (10, 1) gain 8.5; (11, 2): 2.5 < 3.0 + 1.5 stops; layer 7: (30, 4) gain 2.0
     assert_eq!(swaps.len(), 2);
     assert_eq!((swaps[0].layer, swaps[0].incoming, swaps[0].outgoing), (2, 10, 1));
     assert_eq!((swaps[1].layer, swaps[1].incoming, swaps[1].outgoing), (7, 30, 4));
-    assert_eq!(choose_swaps(&usage, resident, 1).len(), 1);
+    assert_eq!(choose_swaps(&usage, resident, 1, AdaptTuning::default()).len(), 1);
     // no resident in a layer: no swap there (a native pack's cache only changes through its profile)
-    assert!(choose_swaps(&usage, |_, _| false, 96).is_empty());
+    assert!(choose_swaps(&usage, |_, _| false, 96, AdaptTuning::default()).is_empty());
 }
 
 #[test]

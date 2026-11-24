@@ -7,8 +7,8 @@
 //! estimated to reserve: on the WDDM laptop probe (`scripts/dev/alloc-granularity-probe.py`) an allocation above 1 MiB
 //! is rounded up to a multiple of 2 MiB (3 MiB takes 4 MiB, 2.5 MiB takes 4 MiB) while smaller ones are packed; the
 //! 5090 load ledger agrees (the 322.1 MiB token table takes 324 MiB). The estimate is the "granularity waste" column.
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 
 const MIB: f64 = 1_048_576.0;
 const GRANULE: usize = 2 << 20;
@@ -33,7 +33,7 @@ struct Site {
     reported_n: usize,
 }
 
-/// The accounting itself, free of the process-global state so that tests can drive it.
+/// The accounting of one `Context`, driven by the tests as well.
 #[derive(Default)]
 pub(crate) struct Ledger {
     sites: Vec<Site>,
@@ -176,38 +176,33 @@ fn strip_hash(symbol: &str) -> &str {
     }
 }
 
-fn state() -> &'static Mutex<Ledger> {
-    static STATE: OnceLock<Mutex<Ledger>> = OnceLock::new();
-    STATE.get_or_init(|| Mutex::new(Ledger::default()))
-}
-
 /// `LELEKA_VRAM_LEDGER=1`.
 pub fn enabled() -> bool {
     crate::settings::VRAM_LEDGER.get()
 }
 
-pub(crate) fn note_alloc(address: u64, bytes: usize) {
+pub(crate) fn note_alloc(ledger: &RefCell<Ledger>, address: u64, bytes: usize) {
     if !enabled() {
         return;
     }
     let trace = std::backtrace::Backtrace::force_capture().to_string();
     let key = site_key(&trace);
-    state().lock().unwrap_or_else(|e| e.into_inner()).alloc(address, bytes, &key);
+    ledger.borrow_mut().alloc(address, bytes, &key);
 }
 
-pub(crate) fn note_free(address: u64) {
+pub(crate) fn note_free(ledger: &RefCell<Ledger>, address: u64) {
     if !enabled() {
         return;
     }
-    state().lock().unwrap_or_else(|e| e.into_inner()).free(address);
+    ledger.borrow_mut().free(address);
 }
 
 /// Print the sites that changed since the last report to stderr (nothing when the ledger is off).
-pub fn report(label: &str) {
+pub(crate) fn report(ledger: &RefCell<Ledger>, label: &str) {
     if !enabled() {
         return;
     }
-    let text = state().lock().unwrap_or_else(|e| e.into_inner()).report(label);
+    let text = ledger.borrow_mut().report(label);
     eprintln!("{text}");
 }
 

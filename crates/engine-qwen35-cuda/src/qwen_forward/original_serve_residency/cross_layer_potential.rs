@@ -7,7 +7,7 @@
 //! mass of the experts that are not resident, and the total gain of the swaps that would be made (a) inside each
 //! layer (uncapped, the present rule) and (b) over all layers together (a slot may move to another layer). Nothing
 //! here changes a swap; the profile prints the average per adaptation.
-use super::{EXPERTS, LAYERS, adapt_tuning};
+use super::{AdaptTuning, EXPERTS, LAYERS};
 
 type Entry = (f32, usize);
 
@@ -37,12 +37,12 @@ fn pairing(mut cand: Vec<Entry>, mut vict: Vec<Entry>, margin: f32) -> (f64, usi
 }
 
 /// Adds the estimate of one adaptation; a no-op unless the profile and its tier-cross switch are on.
-pub(super) fn record(usage: &[f32], resident: impl Fn(usize, usize) -> bool) {
+pub(super) fn record(usage: &[f32], resident: impl Fn(usize, usize) -> bool, tuning: AdaptTuning) {
     use super::super::original_serve_profile::{add, enabled};
     if !enabled() || !crate::settings::process().diagnostics.profile_tier_cross || usage.len() != LAYERS * EXPERTS {
         return;
     }
-    let (min_count, margin, _) = adapt_tuning();
+    let AdaptTuning { min_count, margin, .. } = tuning;
     let layers = split(usage, &resident, min_count);
     let (mut within, mut n_within) = (0.0, 0);
     for (cand, vict) in &layers {

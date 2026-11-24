@@ -1,9 +1,9 @@
 //! DeviceBuffer host/device copies (whole buffer and ranges, staged through a host Vec, synchronised) and its release
 //! and Drop, plus the LELEKA_CHAIN 'mtp' selector chain_selects_mtp with its no-driver stubs.
 
-use super::{DeviceBuffer, Error, Result, combine, compute_drain, vram_ledger};
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use super::original_verify;
+use super::{DeviceBuffer, Error, Result, combine, compute_drain, vram_ledger};
 
 impl DeviceBuffer<'_> {
     pub fn len(&self) -> usize {
@@ -153,7 +153,7 @@ impl DeviceBuffer<'_> {
         if self.borrowed {
             return Ok(());
         }
-        vram_ledger::note_free(handle.qwen_address());
+        vram_ledger::note_free(&self.context.retained.vram_ledger, handle.qwen_address());
         if compute_drain::background() != 0 && !self.context.poisoned.get() {
             // a chunk expert stream is in flight: do not synchronize the device now
             return self.context.defer_free(handle, self.bytes);

@@ -167,7 +167,7 @@ impl AttachLoop {
     /// The engine has the model: report ready and answer the `Load` requests that waited.
     async fn become_ready(&mut self) {
         self.attached_before = true;
-        crate::request_log::note_engine_attached();
+        self.config.request_metrics.note_engine_attached();
         self.publish_ready_status().await;
         self.answer_waiting_loads();
     }
@@ -238,7 +238,7 @@ impl AttachLoop {
 
     /// The engine is gone: record why and fail the worker.
     async fn report_engine_lost(&self, reason: &str) {
-        crate::request_log::note_engine_lost(reason);
+        self.config.request_metrics.note_engine_lost(reason);
         update(&self.status, WorkerState::Failed, None).await;
     }
 

@@ -3,7 +3,7 @@
 
 use super::{
     Arc, CURRENT, Done, ENDPOINTS, ERROR_CLASSES, HeaderValue, Instant, Live, Next, OUTCOMES, ObsHandle, Observe,
-    Ordering, REGISTRY, REQUEST_ID_HEADER, Record, Registry, ReqCtx, ReqIdentity, Request, Response, State, V,
+    Ordering, REQUEST_ID_HEADER, Record, ReqCtx, ReqIdentity, Request, RequestMetrics, Response, State, V,
     class_of_status, endpoint_index, session_tag,
 };
 
@@ -69,7 +69,8 @@ pub async fn observe(State(observe): State<Observe>, request: Request, next: Nex
         sid: session_tag(request.headers()),
         model: observe.model.clone(),
     };
-    let ctx = Arc::new(ReqCtx::new(identity, Some(observe.memory.clone()), observe.clock.clone()));
+    let ctx =
+        Arc::new(ReqCtx::new(identity, Some(observe.memory.clone()), observe.clock.clone(), observe.metrics.clone()));
     let id = ctx.id();
     let mut response = CURRENT.scope(ctx.clone(), next.run(request)).await;
     ctx.set_http_status(response.status().as_u16());
@@ -224,13 +225,13 @@ impl Record {
         }
     }
 
-    pub(super) fn publish(&self) {
-        REGISTRY.observe(self);
+    pub(super) fn publish(&self, metrics: &RequestMetrics) {
+        metrics.observe(self);
         leleka_obs::record("api", "request", &self.fields());
     }
 }
 
-impl Registry {
+impl RequestMetrics {
     pub(super) fn observe(&self, r: &Record) {
         let outcome = OUTCOMES.iter().position(|o| *o == r.outcome).unwrap_or(OUTCOMES.len() - 1);
         self.requests[r.endpoint * OUTCOMES.len() + outcome].fetch_add(1, Ordering::Relaxed);
@@ -268,8 +269,10 @@ impl Registry {
     }
 }
 
-/// The worker lost the engine (a structured warning is logged; the count feeds `leleka_engine_lost_total`).
-pub fn note_engine_lost(reason: &str) {
-    REGISTRY.engine_lost.fetch_add(1, Ordering::Relaxed);
-    leleka_obs::warn("api", "engine_lost", &[("reason", reason.into())]);
+impl RequestMetrics {
+    /// The worker lost the engine (a structured warning is logged; the count feeds `leleka_engine_lost_total`).
+    pub fn note_engine_lost(&self, reason: &str) {
+        self.engine_lost.fetch_add(1, Ordering::Relaxed);
+        leleka_obs::warn("api", "engine_lost", &[("reason", reason.into())]);
+    }
 }

@@ -77,7 +77,7 @@ pub(super) async fn metrics(State(state): State<AppState>, RawQuery(query): RawQ
     let all = query.as_deref().is_some_and(|q| q.split('&').any(|pair| pair == "requests=all"));
     let document = metrics_document(&state, all).await;
     if crate::prometheus::wanted(query.as_deref(), accept) {
-        let mut response = crate::prometheus::render(&document).into_response();
+        let mut response = crate::prometheus::render(&document, &state.services.request_metrics).into_response();
         response.headers_mut().insert(
             axum::http::header::CONTENT_TYPE,
             axum::http::HeaderValue::from_static(crate::prometheus::CONTENT_TYPE),

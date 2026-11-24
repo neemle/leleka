@@ -29,6 +29,7 @@ fn worker_config(tokenizer: Arc<Tokenizer>) -> BackendWorkerConfig {
         cancel_drain_timeout: Duration::from_secs(5),
         prefix_view: None,
         memory_view: None,
+        request_metrics: Default::default(),
     }
 }
 

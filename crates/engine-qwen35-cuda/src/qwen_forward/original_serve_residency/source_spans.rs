@@ -5,8 +5,7 @@ use super::{
     CpuExpertPool, EXPERTS, Error, GpuExpertPool, GroupSplit, LAYERS, MappedExpertBank, ModelBinding, MoeWeightCache,
     OriginalGpuStream, OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyPcieSource,
     PcieAuto, PcieLag, PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result, RoutedGroup, SpanCache, StrataPcieAuto,
-    Swap, SwapSources, TOP_K, TieOrder, adapt_tuning, choose_swaps_by, driver_error, span_cache_enabled,
-    split_group_pcie,
+    Swap, SwapCap, SwapSources, TOP_K, TieOrder, choose_swaps_by, driver_error, span_cache_enabled, split_group_pcie,
 };
 
 /// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
@@ -131,7 +130,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         self.cache.arm_swaps().map_err(|e| driver_error(&e))?;
         drop(p);
         let _p = super::super::original_serve_profile::span("adapt.decay");
-        let decay = adapt_tuning().2;
+        let decay = self.adapt_tuning.decay;
         for value in &mut self.state.usage {
             *value *= decay;
         }
@@ -291,10 +290,11 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         let cache = &*self.cache;
         let p = super::super::original_serve_profile::span("adapt.choose");
         let ties = self.tie_order();
-        let swaps =
-            choose_swaps_by(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), (self.adapt_swaps, ties));
+        let cap = SwapCap { max_swaps: self.adapt_swaps, ties, tuning: self.adapt_tuning };
+        let swaps = choose_swaps_by(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), cap);
         drop(p);
-        super::cross_layer_potential::record(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some());
+        let resident = |l, e| cache.resident_slot(l, e).is_some();
+        super::cross_layer_potential::record(&self.state.usage, resident, self.adapt_tuning);
         let p = super::super::original_serve_profile::span("adapt.queue");
         for swap in &swaps {
             let slot = self.cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;

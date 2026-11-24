@@ -50,7 +50,7 @@ fn forward_outcome<P>(pending: Result<P>, cancel: &mut impl FnMut() -> bool) -> 
 pub(super) fn vram_note(context: &Context<'_>, label: &str) {
     // LELEKA_VRAM_LEDGER=1: the device allocations that appeared since the previous note, per call site (nothing when
     // off)
-    leleka_cuda_driver::vram_ledger::report(label);
+    context.report_vram_ledger(label);
     if profile::enabled() {
         if let Ok((free, total)) = context.memory_info() {
             // the low-water mark of the card's free VRAM over every note of this process: the number the reserve must
