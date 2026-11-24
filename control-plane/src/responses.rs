@@ -54,7 +54,7 @@ use serde_json::Map;
 type SharedCodec = Arc<dyn TextCodec>;
 static NEXT_RESPONSE_ID: AtomicU64 = AtomicU64::new(0);
 mod harmony_prompt;
-pub use harmony_prompt::{PromptDate, set_prompt_date};
+pub use harmony_prompt::PromptDate;
 mod create;
 pub use create::create;
 mod errors;

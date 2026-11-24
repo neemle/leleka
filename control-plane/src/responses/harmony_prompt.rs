@@ -7,7 +7,6 @@
 //! developer message; reasoning of earlier turns is not replayed (the template drops it), except for a
 //! tool-call message where the template keeps it; custom tools are not supported.
 
-use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use leleka_gateway_domain::responses::PromptDate;
@@ -19,22 +18,15 @@ use serde_json::Value;
 
 use super::CreateRequest;
 
-static PROMPT_DATE: OnceLock<PromptDate> = OnceLock::new();
-
-/// Choose the date mode for the rest of the process (once, at start; later calls are ignored).
-pub fn set_prompt_date(mode: PromptDate) {
-    let _ = PROMPT_DATE.set(mode);
-}
-
 pub(super) fn today() -> String {
     civil_date(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs())
 }
 
-/// Render the Harmony prompt for `request` with today's date. The special markers are written as
-/// sentinel characters, which the gpt-oss codec turns into the special tokens: text from the client can
-/// never forge a marker.
-pub(super) fn render(request: &CreateRequest) -> Result<String, String> {
-    match PROMPT_DATE.get().unwrap_or(&PromptDate::Utc) {
+/// Render the Harmony prompt for `request` with the date `mode` says (the model view's `prompt_date`). The special
+/// markers are written as sentinel characters, which the gpt-oss codec turns into the special tokens: text from the
+/// client can never forge a marker.
+pub(super) fn render(request: &CreateRequest, mode: &PromptDate) -> Result<String, String> {
+    match mode {
         PromptDate::Utc => render_dated(request, Some(&today()), true),
         PromptDate::Fixed(date) => render_dated(request, Some(date), true),
         PromptDate::None => render_dated(request, None, true),

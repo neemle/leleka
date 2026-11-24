@@ -66,6 +66,8 @@ pub struct ModelView {
     pub prefix_cache: Arc<crate::prefix_view::PrefixView>,
     /// The engine's memory-governor report: the pressure gate and the numbers behind `GET /v1/status` `memory`.
     pub memory: Arc<crate::memory_view::MemoryView>,
+    /// What a gpt-oss system message says about the date (`prompt_date` in the config).
+    pub prompt_date: crate::responses::PromptDate,
 }
 
 /// Stores and process-wide services.
@@ -120,6 +122,7 @@ impl Default for ModelView {
             vision: None,
             prefix_cache: Arc::new(Default::default()),
             memory: Arc::new(Default::default()),
+            prompt_date: crate::responses::PromptDate::Utc,
         }
     }
 }
