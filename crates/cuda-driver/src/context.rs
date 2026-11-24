@@ -54,6 +54,11 @@ impl Context<'_> {
         }
         Ok(CurrentGuard { context: self, active: true })
     }
+    /// Print the allocation sites of this context that changed since the last report (nothing while
+    /// `LELEKA_VRAM_LEDGER` is off).
+    pub fn report_vram_ledger(&self, label: &str) {
+        vram_ledger::report(&self.retained.vram_ledger, label);
+    }
     pub fn allocate(&self, bytes: usize) -> Result<DeviceBuffer<'_>> {
         valid_size(bytes)?;
         let total = self.allocated.get().checked_add(bytes).ok_or(Error::BudgetExceeded)?;
@@ -68,7 +73,7 @@ impl Context<'_> {
         // A successful allocation whose pop fails stays charged. The poisoned
         // context owns that allocation until destruction, so no unguarded free.
         let handle = combine(allocation, guard.finish())?;
-        vram_ledger::note_alloc(handle.qwen_address(), bytes);
+        vram_ledger::note_alloc(&self.retained.vram_ledger, handle.qwen_address(), bytes);
         Ok(DeviceBuffer { context: self, handle: Some(handle), bytes, _thread: PhantomData, borrowed: false })
     }
     /// Queue a buffer's release for after the chunk's expert stream (it stays charged until then); when the
