@@ -59,8 +59,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         schedule: &OriginalMmqCopySchedule<'ctx>,
         layer: usize,
     ) -> Result<usize> {
-        let admitted: &dyn RingArena = read;
-        let count = admitted.stage_slots()?;
+        let count = RingArena::stage_slots(read)?;
         schedule.validate_context(context)?;
         if !schedule_serves_ring(schedule.ring_slots(), count) {
             let e = Error::InvalidProjectionShape;
