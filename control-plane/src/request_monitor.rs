@@ -94,8 +94,6 @@ mod tests;
 
 mod captured_text;
 use captured_text::*;
-mod record;
-#[allow(unused_imports)]
-pub use record::*;
 mod capture;
+mod record;
 pub use capture::*;

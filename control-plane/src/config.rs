@@ -165,8 +165,4 @@ struct ControlVectorFile {
 mod tests;
 
 mod control_vector;
-#[allow(unused_imports)]
-pub use control_vector::*;
 mod methods;
-#[allow(unused_imports)]
-pub use methods::*;

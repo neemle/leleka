@@ -172,5 +172,3 @@ pub use request_context::*;
 mod observation;
 pub use observation::*;
 mod metrics_text;
-#[allow(unused_imports)]
-pub use metrics_text::*;
