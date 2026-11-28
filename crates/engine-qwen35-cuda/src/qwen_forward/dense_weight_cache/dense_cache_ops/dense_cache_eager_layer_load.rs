@@ -91,8 +91,12 @@ impl<'ctx> DenseWeightCache<'ctx> {
             self.workspaces.qsa_selected =
                 Some(RefCell::new(QsaSelectedCache::new(self.binding.clone(), context, self.mirror_failed.clone())?));
         }
-        self.workspaces.qsa_keys =
-            Some(RefCell::new(QsaIndexKeyCache::new(self.binding.clone(), context, self.mirror_failed.clone())?));
+        self.workspaces.qsa_keys = Some(RefCell::new(QsaIndexKeyCache::new(
+            self.binding.clone(),
+            context,
+            self.mirror_failed.clone(),
+            binding.settings(),
+        )?));
         self.workspaces.qsa_input =
             Some(RefCell::new(QsaInputScratch::new(self.binding.clone(), context, self.mirror_failed.clone())?));
         // Fixed activation scratch is charged before any lazy MoE growth.

@@ -35,6 +35,8 @@ pub(crate) struct ServeRequest {
 pub(crate) struct RequestSampling<'a> {
     pub(crate) plan: Option<&'a leleka_sampler_ref::SamplerParams>,
     pub(crate) entropy: u64,
+    /// The sampling kernel the request runs (`STRATA_OLD_SAMPLER`, `STRATA_SAMPLER_ONE_BLOCK`), from the settings.
+    pub(crate) path: leleka_cuda_driver::SamplerPath,
 }
 
 impl ServeRequest {
@@ -50,14 +52,7 @@ impl ServeRequest {
             Some(params) => super::original_serve_config::driver_sampler_params(params),
             None => super::original_serve_config::greedy_params(sampling.entropy),
         };
-        Self {
-            prompt,
-            max_new,
-            params,
-            path: super::original_serve_config::sampler_path_from_environment(),
-            spec_min_p,
-            eos,
-        }
+        Self { prompt, max_new, params, path: sampling.path, spec_min_p, eos }
     }
 }
 
@@ -65,7 +60,17 @@ impl ServeRequest {
     /// A greedy request (no sampler plan, no penalties) seeded by `entropy`.
     #[cfg(test)]
     pub(crate) fn greedy(prompt: Vec<i32>, max_new: usize, entropy: u64, spec_min_p: f32, eos: Vec<i32>) -> Self {
-        Self::new(prompt, max_new, RequestSampling { plan: None, entropy }, spec_min_p, eos)
+        Self::new(
+            prompt,
+            max_new,
+            RequestSampling {
+                plan: None,
+                entropy,
+                path: super::original_serve_config::sampler_path_in(&crate::settings::Settings::from_environment()),
+            },
+            spec_min_p,
+            eos,
+        )
     }
 }
 

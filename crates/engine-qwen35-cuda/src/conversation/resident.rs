@@ -79,11 +79,6 @@ impl ResidentPolicy {
         Ok(policy)
     }
 
-    /// The process environment's operator knobs.
-    pub fn from_environment() -> Result<Self, &'static str> {
-        Self::from_source(crate::settings::process().env())
-    }
-
     /// The same knobs read from `env`: a value that is set but not valid unicode is refused.
     pub(crate) fn from_source(env: &impl EnvSource) -> Result<Self, &'static str> {
         let read = |name: &str| match env.get_os(name) {

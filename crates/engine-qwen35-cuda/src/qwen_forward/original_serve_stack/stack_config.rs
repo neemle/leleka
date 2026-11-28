@@ -31,14 +31,14 @@ impl TtftMarks {
     }
 }
 impl StackConfig {
-    pub(crate) fn new(max_context: i64) -> Self {
-        let serve = &crate::settings::process().serve;
+    pub(crate) fn new(max_context: i64, settings: &crate::settings::Settings) -> Self {
+        let serve = &settings.serve;
         Self {
             memory: leleka_memory::MemoryServices::new(),
             capacity: DEFAULT_CAPACITY,
             max_context,
             rt_directory: None,
-            coupled: crate::settings::process().decode.coupled,
+            coupled: settings.decode.coupled,
             // LELEKA_ORIGINAL_SERVE_CPU_WORKERS: experiment knob (the Original's default on this host is 15)
             // LELEKA_CPU_POOL_PLAN=on: when the count is not set, the plan of `native-cpu-expert::pool_plan`
             // (physical cores but the host's, hybrid and quota aware) instead

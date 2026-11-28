@@ -183,7 +183,10 @@ fn print_config(config: &StackConfig, budget_gib: usize) {
 }
 
 fn laptop_stack_config() -> StackConfig {
-    let mut config = StackConfig::new(number("LELEKA_LAPTOP_MAX_CONTEXT", 8192) as i64);
+    let mut config = StackConfig::new(
+        number("LELEKA_LAPTOP_MAX_CONTEXT", 8192) as i64,
+        &crate::settings::Settings::from_environment(),
+    );
     config.capacity = number("LELEKA_ORIGINAL_SERVE_CAPACITY", 2048);
     config.cpu_workers = number("LELEKA_LAPTOP_CPU_WORKERS", 7) as i32;
     if let Ok(v) = env::var("LELEKA_ORIGINAL_SERVE_KV_RESIDENT") {

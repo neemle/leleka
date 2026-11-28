@@ -72,12 +72,16 @@ impl<'x, F: Fn() -> bool, C: Clock> Delivery<'x, F, C> {
 
 /// The request as the stack serves it: the prompt, the budget, the sampler and the stop tokens.
 fn serve_request_for(to_serve: RequestToServe<'_>, eos: u32) -> Result<ServeRequest, GenerationFailure> {
-    let RequestToServe { request, prompt, spec_min_p } = to_serve;
+    let RequestToServe { request, prompt, spec_min_p, settings } = to_serve;
     let sampler = request_sampler(request, clock_seed()).map_err(|_| invalid("unsupported generation request"))?;
     Ok(ServeRequest::new(
         prompt.iter().map(|&t| t as i32).collect(),
         request.max_output_tokens as usize,
-        RequestSampling { plan: sampler.as_ref(), entropy: clock_seed() },
+        RequestSampling {
+            plan: sampler.as_ref(),
+            entropy: clock_seed(),
+            path: crate::qwen_forward::original_serve_config::sampler_path_in(settings),
+        },
         spec_min_p,
         crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
     ))
@@ -110,6 +114,8 @@ pub(in super::super::super) struct RequestToServe<'x> {
     pub(in super::super::super) request: &'x GenerationRequest,
     pub(in super::super::super) prompt: &'x [u32],
     pub(in super::super::super) spec_min_p: f32,
+    /// The operator settings: the sampling kernel and the capture directory of the request.
+    pub(in super::super::super) settings: &'x crate::settings::Settings,
 }
 
 /// One request over the stack; the caller owns the stream/terminal bookkeeping.
@@ -119,7 +125,8 @@ pub(in super::super::super) fn generate<C: Clock>(
     vocabulary: &TokenVocabulary<'_>,
     to_serve: RequestToServe<'_>,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let RequestToServe { request, prompt, .. } = to_serve;
+    let RequestToServe { request, prompt, settings, .. } = to_serve;
+    let capture_dir = settings.serve.capture_dir.as_deref();
     let clock = link.clock;
     let serve_request = serve_request_for(to_serve, vocabulary.eos)?;
     let cancelled = || link.should_stop();
@@ -133,17 +140,17 @@ pub(in super::super::super) fn generate<C: Clock>(
     };
     let result = stack.serve(&serve_request, &mut |tokens: &[i32]| delivery.deliver(tokens), &mut probe);
     let outcome = served_outcome(delivery.captured.take(), timed_out, result)?;
-    finish_request(stack, link, (prompt, request), (delivery, outcome))
+    finish_request(stack, link, (prompt, request, capture_dir), (delivery, outcome))
 }
 
-/// `LELEKA_CAPTURE_DIR`: the request is written out for the offline replay.
+/// The request is written out for the offline replay when the operator named a capture directory.
 fn capture_if_configured(
     stack: &impl ServeDevice,
     ids: (&[u32], &[i32]),
     request: &GenerationRequest,
-    outcome: ServeOutcome,
+    (outcome, capture_dir): (ServeOutcome, Option<&std::ffi::OsStr>),
 ) {
-    if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
+    if let Some(directory) = capture_dir {
         let (prompt, generated) = ids;
         let reused = stack.reused_tokens() as u64;
         let ids = CapturedIds { prompt, generated };
@@ -155,12 +162,12 @@ fn capture_if_configured(
 fn finish_request<F: Fn() -> bool, C: Clock>(
     stack: &impl ServeDevice,
     link: &ClientLink<'_, C>,
-    asked: (&[u32], &GenerationRequest),
+    asked: (&[u32], &GenerationRequest, Option<&std::ffi::OsStr>),
     served: (Delivery<'_, F, C>, ServeOutcome),
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let ((prompt, request), (mut delivery, outcome)) = (asked, served);
+    let ((prompt, request, capture_dir), (mut delivery, outcome)) = (asked, served);
     let (sink, clock) = (link.sink, link.clock);
-    capture_if_configured(stack, (prompt, &delivery.generated_ids), request, outcome);
+    capture_if_configured(stack, (prompt, &delivery.generated_ids), request, (outcome, capture_dir));
     let reason = match outcome.stop {
         ServeStop::Eos => FinishReason::Stop,
         ServeStop::Length | ServeStop::Context => FinishReason::Length,

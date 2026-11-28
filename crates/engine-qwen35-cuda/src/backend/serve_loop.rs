@@ -40,15 +40,17 @@ enum Flow {
 // One live continuation, plus (operator opt-in) parked conversations with
 // the Original's best-prefix / slot / byte-budget policy. Disabled (the
 // default) this is exactly the former single resident prefix.
-pub(super) fn new_conversations<'c>() -> Conversations<'c> {
-    ResidentConversations::<PrefixSession<'_>>::new(ResidentPolicy::from_environment().unwrap_or_else(|reason| {
-        use std::io::Write;
-        let _ = writeln!(
-            std::io::stderr().lock(),
-            "leleka-conversation configuration-rejected reason={reason}; parking disabled"
-        );
-        ResidentPolicy::disabled()
-    }))
+pub(super) fn new_conversations<'c>(settings: &crate::settings::Settings) -> Conversations<'c> {
+    ResidentConversations::<PrefixSession<'_>>::new(ResidentPolicy::from_source(settings.env()).unwrap_or_else(
+        |reason| {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-conversation configuration-rejected reason={reason}; parking disabled"
+            );
+            ResidentPolicy::disabled()
+        },
+    ))
 }
 
 pub(super) fn serve_commands<'c>(

@@ -32,7 +32,10 @@ pub(super) fn gpu_probe(ordinal: u32) -> Option<GpuProbe> {
     }
 }
 
-fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forward::original_serve_stack::PrefixConfig {
+fn prefix_config(
+    prefix: &super::super::PrefixCacheOptions,
+    serve: &crate::settings::ServeSettings,
+) -> crate::qwen_forward::original_serve_stack::PrefixConfig {
     use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig, TailMode};
     let mut prefix_config = PrefixConfig {
         tail: match prefix.tail {
@@ -46,7 +49,7 @@ fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forwa
             Some(bytes) => PrefixBudget::Bytes(bytes),
         },
         block_tokens: prefix.block_tokens,
-        defer_decode_tail: crate::settings::process().serve.prefix_park_async,
+        defer_decode_tail: serve.prefix_park_async,
         ..PrefixConfig::auto()
     };
     if let Some(seconds) = prefix.retention_s {
@@ -56,17 +59,21 @@ fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forwa
 }
 
 /// The serve stack's configuration for these settings (everything except the weights, which stay loaded), over the
-/// engine's memory services.
+/// engine's memory services and the operator settings of the engine.
 pub(super) fn stack_config(
     options: &OriginalServeOptions,
     context_tokens: u32,
-    memory: &leleka_memory::MemoryServices,
+    (memory, settings): (&leleka_memory::MemoryServices, &crate::settings::Settings),
 ) -> Result<StackConfig, BackendError> {
-    Ok(StackConfig { memory: memory.clone(), ..options_config(options, context_tokens)? })
+    Ok(StackConfig { memory: memory.clone(), ..options_config(options, context_tokens, settings)? })
 }
 
-fn options_config(options: &OriginalServeOptions, context_tokens: u32) -> Result<StackConfig, BackendError> {
-    let mut config = StackConfig::new(i64::from(context_tokens));
+fn options_config(
+    options: &OriginalServeOptions,
+    context_tokens: u32,
+    settings: &crate::settings::Settings,
+) -> Result<StackConfig, BackendError> {
+    let mut config = StackConfig::new(i64::from(context_tokens), settings);
     if let Some(capacity) = options.prefill_capacity {
         config.capacity = capacity;
     }
@@ -82,17 +89,17 @@ fn options_config(options: &OriginalServeOptions, context_tokens: u32) -> Result
     }
     config.conversation = options.conversation();
     if let Some(prefix) = options.prefix_cache.as_ref() {
-        config.prefix = Some(prefix_config(prefix));
+        config.prefix = Some(prefix_config(prefix, &settings.serve));
     }
-    // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
-    config.expert_tier =
-        crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment().map_err(|_| {
-            load_failure(
-                LoadPhase::OriginalStack,
-                invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting"),
-            )
-        })?;
+    config.expert_tier = expert_tier_config()?;
     Ok(config)
+}
+
+/// The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
+fn expert_tier_config() -> Result<crate::qwen_forward::original_serve_residency::ExpertTierConfig, BackendError> {
+    crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment().map_err(|_| {
+        load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting"))
+    })
 }
 
 fn prefix_tail_label(tail: Option<crate::qwen_forward::original_serve_stack::TailMode>) -> &'static str {

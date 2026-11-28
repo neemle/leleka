@@ -160,7 +160,13 @@ impl Smoke<'_, '_> {
         ServeRequest::new(
             ids.iter().map(|&t| t as i32).collect(),
             max_new,
-            RequestSampling { plan: sampled.then_some(&sampler), entropy: 7 },
+            RequestSampling {
+                plan: sampled.then_some(&sampler),
+                entropy: 7,
+                path: crate::qwen_forward::original_serve_config::sampler_path_in(
+                    &crate::settings::Settings::from_environment(),
+                ),
+            },
             min_p,
             original_stop_tokens(self.eos),
         )

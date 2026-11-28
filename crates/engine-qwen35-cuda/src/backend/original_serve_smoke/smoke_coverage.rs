@@ -208,7 +208,7 @@ impl Cov<'_, '_> {
     }
 }
 fn coverage_config(conversation: Option<crate::qwen_forward::original_serve_stack::ConversationConfig>) -> StackConfig {
-    let mut config = StackConfig::new(16_384);
+    let mut config = StackConfig::new(16_384, &crate::settings::Settings::from_environment());
     config.capacity = env_or("LELEKA_ORIGINAL_SERVE_CAPACITY", 1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.conversation = conversation;

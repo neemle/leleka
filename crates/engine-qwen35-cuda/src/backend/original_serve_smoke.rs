@@ -52,7 +52,13 @@ fn request(
     ServeRequest::new(
         prompt.iter().map(|&t| t as i32).collect(),
         max_new,
-        RequestSampling { plan: sampler, entropy: 7 },
+        RequestSampling {
+            plan: sampler,
+            entropy: 7,
+            path: crate::qwen_forward::original_serve_config::sampler_path_in(
+                &crate::settings::Settings::from_environment(),
+            ),
+        },
         0.0,
         crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
     )

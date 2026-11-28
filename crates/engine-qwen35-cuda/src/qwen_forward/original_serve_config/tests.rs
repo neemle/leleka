@@ -11,10 +11,11 @@ use super::{
 #[test]
 fn the_pack_expert_bank_is_needed_only_without_an_rt_directory() {
     // pack-driven draft (no RT directory): the pack's experts are the draft layer's experts
-    assert!(mtp_pack_experts_needed(false));
+    let settings = crate::settings::Settings::from_environment();
+    assert!(mtp_pack_experts_needed(false, &settings));
     // RT-directory draft (the product): it streams its own experts; the default environment holds no second copy
-    if !legacy_footprint() {
-        assert!(!mtp_pack_experts_needed(true));
+    if !legacy_footprint(&settings) {
+        assert!(!mtp_pack_experts_needed(true, &settings));
     }
 }
 #[test]
@@ -74,7 +75,7 @@ fn theta_scale_is_powf_of_the_frequency_base_over_the_rotation_width() {
 #[test]
 fn mtp_policies_stay_inside_the_closed_profile_and_share_one_kv_policy() {
     let rope = RopeConstants::from_parts(1e7, RopeKernelArgs::default());
-    let full = mtp_full_policy(&rope);
+    let full = mtp_full_policy(&rope, &crate::settings::Settings::from_environment().serve);
     let scalar = mtp_scalar_policy(&rope);
     assert!(full.native_router && full.native_combine && full.native_shared_scalar && full.native_final_gr);
     assert!(!full.old_grouped_s2 && !full.fp32_final_gr && full.coupled_j.is_none() && full.legacy_router_mode == 0);

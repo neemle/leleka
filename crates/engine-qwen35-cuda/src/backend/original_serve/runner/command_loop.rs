@@ -20,7 +20,7 @@ pub(super) struct LoopCtx<'r, 'a, 'ctx> {
 
 impl<'r> LoopCtx<'r, '_, '_> {
     /// What a generate command reads: the loop's facts and the settings in force.
-    fn generate_env(&self, live: &Live<'_, '_, '_>) -> GenerateEnv<'r> {
+    fn generate_env(&self, live: &Live<'_, '_, '_>) -> GenerateEnv<'_> {
         GenerateEnv {
             shared: self.shared,
             tokenizer: self.tokenizer,
@@ -30,6 +30,7 @@ impl<'r> LoopCtx<'r, '_, '_> {
             spec_min_p: live.options.spec_min_p,
             context_tokens: *live.context_tokens,
             memory: self.reopen.memory,
+            settings: self.reopen.binding.settings(),
         }
     }
 }

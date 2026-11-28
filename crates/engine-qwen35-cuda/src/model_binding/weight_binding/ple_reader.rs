@@ -68,8 +68,8 @@ impl PlePolicy {
         })
     }
 
-    fn from_environment() -> InputResult<Self> {
-        Self::from_values(|key| crate::settings::process().env().get(key))
+    fn from_settings(settings: &crate::settings::Settings) -> InputResult<Self> {
+        Self::from_values(|key| settings.env().get(key))
     }
 }
 
@@ -119,7 +119,7 @@ impl ModelBinding {
         if let Some(reader) = self.ple_reader.get() {
             return Ok(reader.as_ref());
         }
-        let policy = PlePolicy::from_environment()?;
+        let policy = PlePolicy::from_settings(&self.settings)?;
         let reader = if policy.enabled { self.open_ple_reader(&policy)? } else { None };
         Ok(self.ple_reader.get_or_init(|| reader).as_ref())
     }

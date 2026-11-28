@@ -69,7 +69,7 @@ pub(super) fn load_core<'a, 'ctx>(
     let opened = open_executor(binding, context, &opening, &weights, &mut session)?;
     let (executor, draft) = opened;
     let Weights { output, embedding, kar, dense, mut moe } = weights;
-    share_rt_dense_roles(config, &executor, &mut moe)?;
+    share_rt_dense_roles(config, &executor, &mut moe, binding.settings())?;
     vram_note(context, "after prompt executor and draft");
     crate::memory_governor::end(executor_stage, Some(context));
     Ok(Core { executor, draft, session, kar, moe, dense, output, embedding })

@@ -102,7 +102,7 @@ fn serve_native<'d>(
         return Ok(None);
     }
     let mut unload_reply = None;
-    let mut conversations = new_conversations();
+    let mut conversations = new_conversations(env.settings);
     let mut serving = Serving::new(env, bound, context, &loaded, &mut weights);
     serve_commands(&mut serving, &mut conversations, &mut unload_reply)?;
     Ok(Some(close_weights(env.shared, conversations, weights, unload_reply)))

@@ -186,7 +186,7 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
     ranked_profile: RankedExpertProfileSource,
     observer: EvaluationObserver,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !crate::settings::process().serve.public_evaluation {
+    if !crate::settings::Settings::from_environment().serve.public_evaluation {
         return Err(invalid("explicit public evaluation required"));
     }
     check_streamed_spill_inputs(&config, &ranked_profile)?;
