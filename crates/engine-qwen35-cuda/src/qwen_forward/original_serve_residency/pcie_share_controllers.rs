@@ -5,14 +5,12 @@ use super::{
     EXPERTS, ExpertTierConfig, GpuExpertPool, LAYERS, PcieAuto, PcieLag, ResidencyState, ResidencyStats,
     ResidentExpertBankSpan, Result, SpanCache, SwapSources, TOP_K, source_spans,
 };
+use crate::settings::MemorySettings;
 
 impl std::fmt::Debug for SpanCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "SpanCache({} sets)", self.sets.len())
     }
-}
-pub(super) fn span_cache_enabled() -> bool {
-    crate::settings::process().memory.span_cache
 }
 impl SpanCache {
     pub(super) fn key(layer: usize, expert: u32) -> u32 {
@@ -32,8 +30,8 @@ impl PcieLag {
     pub(super) const MIN: u32 = 32;
     pub(super) const MAX: u32 = 176;
     pub(super) const WAIT: std::time::Duration = std::time::Duration::from_millis(3);
-    pub(crate) fn from_environment(start_num: u32) -> Option<Self> {
-        if !crate::settings::process().memory.pcie_auto_lag || start_num == 0 {
+    pub(crate) fn from_settings(start_num: u32, memory: &MemorySettings) -> Option<Self> {
+        if !memory.pcie_auto_lag || start_num == 0 {
             return None;
         }
         Some(Self {
@@ -81,8 +79,8 @@ impl PcieLag {
 impl PcieAuto {
     pub(super) const TRIAL: u32 = 6;
     pub(super) const EXPLORE_EVERY: u32 = 30;
-    pub(crate) fn from_environment(start_num: u32) -> Option<Self> {
-        if !crate::settings::process().memory.pcie_auto_on || start_num == 0 {
+    pub(crate) fn from_settings(start_num: u32, memory: &MemorySettings) -> Option<Self> {
+        if !memory.pcie_auto_on || start_num == 0 {
             return None;
         }
         let levels: Vec<u32> = (2..=10).map(|i| i * 16).collect(); // 0.125 .. 0.625
@@ -148,13 +146,9 @@ impl PcieAuto {
     }
 }
 impl ResidencyState {
-    pub(crate) fn new(config: &ExpertTierConfig) -> Self {
-        let routing = crate::settings::process()
-            .memory
-            .dump_routing
-            .as_ref()
-            .and_then(|path| std::fs::File::create(path).ok())
-            .map(std::io::BufWriter::new);
+    pub(crate) fn new(config: &ExpertTierConfig, memory: &MemorySettings) -> Self {
+        let routing =
+            memory.dump_routing.as_ref().and_then(|path| std::fs::File::create(path).ok()).map(std::io::BufWriter::new);
         Self {
             usage: if config.adaptive() { vec![0.0; LAYERS * EXPERTS] } else { Vec::new() },
             stats: ResidencyStats::default(),

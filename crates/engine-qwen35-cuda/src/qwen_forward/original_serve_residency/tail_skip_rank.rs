@@ -9,12 +9,12 @@ use super::{
 use crate::settings::MemorySettings;
 
 /// The tail-skip rank in force (0 = off): the environment, read once, unless a replay arm set it.
-pub(crate) fn tail_skip_rank() -> u32 {
+pub(crate) fn tail_skip_rank(memory: &MemorySettings) -> u32 {
     let rank = TAIL_SKIP_RANK.load(Ordering::Relaxed);
     if rank != TAIL_UNRESOLVED {
         return rank;
     }
-    let rank = crate::settings::process().memory.route_tail_skip.filter(|r| (1..TOP_K as u32).contains(r)).unwrap_or(0);
+    let rank = memory.route_tail_skip.filter(|r| (1..TOP_K as u32).contains(r)).unwrap_or(0);
     TAIL_SKIP_RANK.store(rank, Ordering::Relaxed);
     rank
 }
@@ -26,15 +26,15 @@ pub(crate) fn set_tail_skip_arm(rank: Option<u32>) {
 }
 /// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all
 /// experts.
-pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>) -> u32 {
-    let rank = tail_skip_rank();
+pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>, memory: &MemorySettings) -> u32 {
+    let rank = tail_skip_rank(memory);
     if rank == 0 {
         return 0;
     }
     let cached: usize =
         (0..LAYERS).map(|l| (0..EXPERTS).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
     let percent = 100.0 * cached as f64 / (LAYERS * EXPERTS) as f64;
-    let limit = crate::settings::process().memory.route_tail_skip_max_cached;
+    let limit = memory.route_tail_skip_max_cached;
     let effective = if percent >= limit { 0 } else { rank };
     static ANNOUNCED: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
     if ANNOUNCED.swap(effective, Ordering::Relaxed) != effective {
@@ -137,14 +137,16 @@ impl ExpertTierConfig {
     pub(crate) fn adaptive(&self) -> bool {
         self.adapt_every > 0 && self.adapt_swaps > 0
     }
-    /// The serve stack's environment switches (also the smoke's): `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS`
+    /// The serve stack's environment switches (also the smoke's), read from the real environment: the tools and tests
+    /// that are their own composition root. The engine reads them from its settings with `from_source`.
+    #[cfg(test)]
+    pub(crate) fn from_environment() -> Result<Self> {
+        Self::from_source(crate::settings::Settings::from_environment().env())
+    }
+    /// The serve stack's environment switches: `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS`
     /// (`auto` | N), `_EXPERT_PROFILE` (path), `_EXPERT_PER_LAYER` (`yes`), `_VRAM_RESERVE_MIB`,
     /// `_DECODE_RESERVE_MIB`, `_PCIE_FRAC`, `_ADAPT_EVERY`, `_ADAPT_SWAPS`, `_PREFILL_BORROW` (`no`).
-    /// A value that does not parse is refused, never ignored.
-    pub(crate) fn from_environment() -> Result<Self> {
-        Self::from_source(crate::settings::process().env())
-    }
-    /// The same switches read from `env`.
+    /// A value that does not parse is refused, never ignored. Read from `env`.
     pub(crate) fn from_source(env: &impl EnvSource) -> Result<Self> {
         let mut config = Self::off();
         config.read_placement(env)?;

@@ -46,7 +46,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     fn refill_deferred(&self, read_ok: bool, seeding: bool) -> bool {
         read_ok
             && !seeding
-            && original_serve_residency::refill_defer_enabled()
+            && self.binding.settings().memory.refill_defer
             && self.tier.loan.is_some()
             && self.expert_cache.is_some()
     }

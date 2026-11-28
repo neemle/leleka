@@ -137,9 +137,16 @@ fn the_pcie_link_is_a_positive_bandwidth_up_to_a_thousand() {
 #[test]
 fn the_controller_exists_only_for_the_switch_and_the_fixed_share_is_untouched() {
     let off = ExpertTierConfig::off();
-    assert!(ResidencyState::new(&off).strata_pcie_link_gbps.is_none());
+    assert!(
+        ResidencyState::new(&off, &crate::settings::Settings::from_environment().memory)
+            .strata_pcie_link_gbps
+            .is_none()
+    );
     let on = ExpertTierConfig { strata_pcie_auto: Some(30.0), ..off.clone() };
-    assert_eq!(ResidencyState::new(&on).strata_pcie_link_gbps, Some(30.0));
+    assert_eq!(
+        ResidencyState::new(&on, &crate::settings::Settings::from_environment().memory).strata_pcie_link_gbps,
+        Some(30.0)
+    );
     assert_eq!(on.pcie_num(), off.pcie_num(), "the start share is the configured one");
 }
 

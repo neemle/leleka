@@ -33,7 +33,7 @@ pub(crate) use diagnostics::DiagnosticsSettings;
 pub(crate) use kv::KvSettings;
 #[cfg(test)]
 pub(crate) use kv::{FOOTPRINT_LEGACY_ON, PROMPT_EMBED_ALIAS_ON};
-pub(crate) use memory::MemorySettings;
+pub(crate) use memory::{CpuPoolSettings, MemorySettings};
 #[cfg(test)]
 pub(crate) use parse::{text_is_one_of, trimmed_text_is_one_of};
 pub(crate) use serve::ServeSettings;

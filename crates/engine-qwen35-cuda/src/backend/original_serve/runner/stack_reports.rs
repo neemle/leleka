@@ -91,13 +91,15 @@ fn options_config(
     if let Some(prefix) = options.prefix_cache.as_ref() {
         config.prefix = Some(prefix_config(prefix, &settings.serve));
     }
-    config.expert_tier = expert_tier_config()?;
+    config.expert_tier = expert_tier_config(settings)?;
     Ok(config)
 }
 
 /// The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
-fn expert_tier_config() -> Result<crate::qwen_forward::original_serve_residency::ExpertTierConfig, BackendError> {
-    crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment().map_err(|_| {
+fn expert_tier_config(
+    settings: &crate::settings::Settings,
+) -> Result<crate::qwen_forward::original_serve_residency::ExpertTierConfig, BackendError> {
+    crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_source(settings.env()).map_err(|_| {
         load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting"))
     })
 }

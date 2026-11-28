@@ -181,7 +181,7 @@ impl DirectTier {
         let mut open = GroupOpen {
             fetch_ms: 0.0,
             any_mapped: false,
-            use_pass: self.prefetch.decide(prefetch_off_file_exists()),
+            use_pass: self.prefetch.decide(prefetch_off_file_exists(binding.settings())),
             started: std::time::Instant::now(),
         };
         let open_span = super::super::original_serve_profile::span("cpu.open");

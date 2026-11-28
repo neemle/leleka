@@ -5,7 +5,7 @@ use super::{
     CpuExpertPool, EXPERTS, Error, GpuExpertPool, GroupSplit, LAYERS, MappedExpertBank, ModelBinding, MoeWeightCache,
     OriginalGpuStream, OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyPcieSource,
     PcieAuto, PcieLag, PcieSplitPolicy, Rc, ResidentExpertBankSpan, Result, RoutedGroup, SpanCache, StrataPcieAuto,
-    Swap, SwapCap, SwapSources, TOP_K, TieOrder, choose_swaps_by, driver_error, span_cache_enabled, split_group_pcie,
+    Swap, SwapCap, SwapSources, TOP_K, TieOrder, choose_swaps_by, driver_error, split_group_pcie,
 };
 
 /// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
@@ -16,7 +16,7 @@ pub(in super::super) fn source_spans(
     layer: usize,
     experts: &[u32],
 ) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
-    let cached = span_cache_enabled();
+    let cached = sources.binding.settings().memory.span_cache;
     let fetch = experts_to_fetch(sources.known, layer, experts, cached);
     let mut fetched: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
     fetched.try_reserve_exact(fetch.len()).map_err(|_| Error::InputAllocation)?;
@@ -94,8 +94,9 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
     fn apply_pending(&mut self) -> Result<()> {
         if !self.state.pcie_auto_checked {
             self.state.pcie_auto_checked = true;
-            self.state.pcie_auto = PcieAuto::from_environment(self.pcie_num);
-            self.state.pcie_lag = PcieLag::from_environment(self.pcie_num);
+            let memory = &self.binding.settings().memory;
+            self.state.pcie_auto = PcieAuto::from_settings(self.pcie_num, memory);
+            self.state.pcie_lag = PcieLag::from_settings(self.pcie_num, memory);
             self.start_strata_pcie_auto();
         }
         if let Some(auto) = self.state.pcie_auto.as_mut() {
@@ -109,7 +110,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         // would otherwise read host memory while the CPU pool streams its experts (job 803: the overlap costs the CPU
         // share more than the wait), and the resident set no longer depends on when the copies finished.
         // LELEKA_SERVE_SWAP_WAIT=off polls instead (generate.cpp `apply_pending(false)`).
-        if swap_wait() {
+        if self.binding.settings().memory.swap_wait {
             return self.cache.wait_swaps().map_err(|e| driver_error(&e));
         }
         note_swap_poll();
@@ -147,11 +148,6 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
 fn note_swap_poll() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| eprintln!("leleka-serve swap-wait: off (the adaptive swaps are polled at a round start)"));
-}
-
-/// `LELEKA_SERVE_SWAP_WAIT=off`: poll the adaptive swaps at a round start instead of waiting for them.
-pub(super) fn swap_wait() -> bool {
-    crate::settings::process().memory.swap_wait
 }
 
 impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
@@ -279,7 +275,7 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
     }
     /// How equal-gain swaps compete for the cap: the port's low-layer-first order unless `LELEKA_ADAPT_TIE_SPREAD`.
     fn tie_order(&self) -> TieOrder {
-        if crate::settings::process().memory.adapt_tie_spread {
+        if self.binding.settings().memory.adapt_tie_spread {
             TieOrder::SpreadLayers { round: self.state.stats.adaptations }
         } else {
             TieOrder::LowLayerFirst

@@ -6,7 +6,7 @@ use super::MappedExpertBank;
 use super::{
     Context, Error, ExpertTierConfig, LOAN_FLOOR, ModelBinding, MoeWeightCache, OriginalCacheOptions,
     OriginalExpertCache, OriginalRankedExperts, Rc, ResidentExpertBankSpan, Result, SpanCache, VANILLA_FREE_FLOOR_MIB,
-    VERIFIER_ASSEMBLY_MIB, driver_error, original_cache_startup, span_cache_enabled,
+    VERIFIER_ASSEMBLY_MIB, driver_error, original_cache_startup,
 };
 use leleka_cuda_driver::RefillBatchOptions;
 use leleka_memory::MemoryServices;
@@ -212,7 +212,7 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
     defer_wait: bool,
 ) -> Result<usize> {
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
-    let refilled = if refill_batch_enabled() {
+    let refilled = if binding.settings().memory.refill_batch {
         refill_lent_batched(binding, moe, cache, known, (&bank, defer_wait))?
     } else {
         refill_lent_per_copy(binding, moe, cache, known, (&bank, defer_wait))?
@@ -233,7 +233,7 @@ fn refill_lent_per_copy<'ctx>(
     known: &mut SpanCache,
     (bank, defer_wait): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, bool),
 ) -> Result<usize> {
-    let cached = span_cache_enabled();
+    let cached = binding.settings().memory.span_cache;
     let mut refilled = 0usize;
     for slot in 0..cache.slots() {
         let Some((layer, expert)) = cache.needs_refill(slot).map_err(|e| driver_error(&e))? else { continue };
@@ -255,7 +255,7 @@ fn refill_lent_batched<'ctx>(
     known: &mut SpanCache,
     (bank, defer_wait): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, bool),
 ) -> Result<usize> {
-    let cached = span_cache_enabled();
+    let cached = binding.settings().memory.span_cache;
     let mut fills = Vec::new();
     for slot in 0..cache.slots() {
         let Some((layer, expert)) = cache.needs_refill(slot).map_err(|e| driver_error(&e))? else { continue };
@@ -304,21 +304,5 @@ pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>
     cache.sync_queued().map_err(|e| driver_error(&e))
 }
 
-/// `LELEKA_REFILL_DEFER=on` (EXPERIMENTAL, off by default): queue the lent-slot refill inside the decode phase's
-/// assembly, after
-/// its intake uploads and before the graph capture, instead of waiting for it at the end of the prompt phase. Job 902
-/// measured
-/// the earlier variant (queued at the end of the prompt phase, waited later) as no gain: the PLE seed upload waited
-/// for the same
-/// DMA. The current variant has no GPU result yet (job 904), so it stays opt-in.
-pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
-    crate::settings::process().memory.refill_defer
-}
-
 /// Copies per `cuMemcpyBatchAsync_v2` call of the batched refill (about 170 slots of three pieces).
 const REFILL_BATCH_COPIES: usize = 512;
-/// `LELEKA_REFILL_BATCH=on` (EXPERIMENTAL, off by default): batch the lent-slot refill's copies; the slot bytes are the
-/// per-copy path's, only the host's issue cost changes.
-fn refill_batch_enabled() -> bool {
-    crate::settings::process().memory.refill_batch
-}

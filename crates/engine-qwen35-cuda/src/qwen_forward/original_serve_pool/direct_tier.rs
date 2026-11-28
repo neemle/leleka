@@ -6,8 +6,7 @@ use super::{
     ComputeSample, CpuExpertPool, CpuMissWorkspace, CrosscheckCounts, DirectCpuPool, DirectTier, EXPERTS, Error,
     LayerLayout, ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, Opened, OriginalGpuStream,
     OriginalServePool, OriginalVerifyCpuRows, OriginalVerifyCpuSink, PoolPath, ResidentExpertBankSpan, Result,
-    RouterLookahead, TOP_K, admit_eager, admit_job, binding_error, native_cpu_error, open_job, runtime_error,
-    same_spans,
+    RouterLookahead, TOP_K, admit_job, binding_error, native_cpu_error, open_job, runtime_error, same_spans,
 };
 
 impl DirectTier {
@@ -274,8 +273,8 @@ impl DirectTier {
         let table = 48 * EXPERTS as usize;
         let held = none_table(table)?;
         let routes = none_table(table)?;
-        let mut tier = Self::assemble(pool, held, routes)?;
-        if admit_eager() {
+        let mut tier = Self::assemble(pool, held, routes, &binding.settings().memory.pool)?;
+        if binding.settings().memory.pool.admit_eager {
             let started = std::time::Instant::now();
             let n = tier.admit_all(binding)?;
             eprintln!(
@@ -290,8 +289,8 @@ impl DirectTier {
         pool: DirectCpuPool,
         held: Vec<Option<[ResidentExpertBankSpan; 3]>>,
         routes: Vec<Option<MoeExpertWeights>>,
+        pool_settings: &crate::settings::CpuPoolSettings,
     ) -> Result<Self> {
-        let pool_settings = &crate::settings::process().memory.pool;
         let group_fence = pool_settings.group_fence;
         if !group_fence {
             eprintln!("leleka-serve cpu expert pool: one source fence per job (LELEKA_CPU_POOL_FENCE=job)");
@@ -318,7 +317,7 @@ impl DirectTier {
 }
 impl<'a> CpuExpertPool<'a> {
     pub(in crate::qwen_forward) fn new(binding: &'a ModelBinding, workers: i32) -> Result<Self> {
-        Self::with_path(binding, workers, PoolPath::from_env())
+        Self::with_path(binding, workers, PoolPath::from_settings(binding.settings()))
     }
     pub(in crate::qwen_forward) fn with_path(binding: &'a ModelBinding, workers: i32, path: PoolPath) -> Result<Self> {
         if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != TOP_K as u32 {

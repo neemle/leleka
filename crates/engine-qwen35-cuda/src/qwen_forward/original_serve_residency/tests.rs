@@ -352,6 +352,7 @@ fn the_configuration_is_off_by_default_and_refuses_what_it_cannot_honour() {
     assert!(ExpertTierConfig { pcie_frac: 1.5, ..off.clone() }.validate().is_err());
     assert!(ExpertTierConfig { pcie_frac: f64::NAN, ..off.clone() }.validate().is_err());
     assert!(!ExpertTierConfig { adapt_every: 0, ..off.clone() }.adaptive());
-    assert!(ResidencyState::new(&ExpertTierConfig { adapt_swaps: 0, ..off.clone() }).usage.is_empty());
-    assert_eq!(ResidencyState::new(&off).usage.len(), LAYERS * EXPERTS);
+    let memory = crate::settings::Settings::from_environment().memory;
+    assert!(ResidencyState::new(&ExpertTierConfig { adapt_swaps: 0, ..off.clone() }, &memory).usage.is_empty());
+    assert_eq!(ResidencyState::new(&off, &memory).usage.len(), LAYERS * EXPERTS);
 }
