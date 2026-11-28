@@ -4,7 +4,6 @@
 use super::{
     AdaptivePolicy, Choice, CommittedRound, DraftBatch, DraftPlan, DraftPreparation, DraftSampling, Error,
     OriginalSpecController, OriginalSpecEngine, Rc, Request, Result, SpecConfig, SpecError, SpecResult, VerifiedWindow,
-    trace_enabled,
 };
 use crate::qwen_forward::original_spec_adaptive::RoundFlags;
 use crate::qwen_forward::original_spec_policy::RoundOutcome;
@@ -73,9 +72,6 @@ fn round_chain(plan: Option<DraftPlan>, config: &SpecConfig, min_p: f32, at: (i6
 
 /// The adaptive policy's trace line of a round (only when the spec trace is on).
 fn trace_adaptive(round: &RoundFacts, c: &Choice, ms: f64, drafts_after: usize, pol: &AdaptivePolicy) {
-    if !trace_enabled() {
-        return;
-    }
     let plan = pol.draft_plan();
     eprintln!(
         "DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} \
@@ -98,9 +94,6 @@ fn trace_adaptive(round: &RoundFacts, c: &Choice, ms: f64, drafts_after: usize, 
 
 /// The fixed-width policy's trace line of a round (only when the spec trace is on).
 fn trace_fixed(round: &RoundFacts, ms: f64, drafts_after: usize) {
-    if !trace_enabled() {
-        return;
-    }
     eprintln!(
         "DBG spec-trace r={} t={} src={} acc={} ms={:.2} drafts={}",
         round.round_number,
@@ -243,7 +236,7 @@ impl OriginalSpecController {
             (Some(pol), Some(c)) => {
                 pol.observe(c, round.accepted, ms, drafts_after);
                 self.plan = Some(pol.draft_plan());
-                if trace_enabled() {
+                if self.config.trace_rounds {
                     trace_adaptive(round, c, ms, drafts_after, pol);
                 }
             }
@@ -251,7 +244,7 @@ impl OriginalSpecController {
                 if self.adaptive.is_none() {
                     self.observe_fixed(round, ms)?;
                 }
-                if trace_enabled() {
+                if self.config.trace_rounds {
                     trace_fixed(round, ms, drafts_after);
                 }
             }

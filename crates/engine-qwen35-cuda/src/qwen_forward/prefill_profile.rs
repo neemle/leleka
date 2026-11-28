@@ -139,7 +139,7 @@ pub(crate) fn enabled() -> bool {
     crate::bringup_trace_enabled()
 }
 fn sync_enabled() -> bool {
-    enabled() && crate::settings::process().diagnostics.prefill_profile_sync
+    leleka_cuda_driver::command_profile::enabled()
 }
 
 /// One timed stage; the elapsed time is added when it drops.

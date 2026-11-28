@@ -340,6 +340,8 @@ fn serve_settings(max_context: i64) -> OriginalServeSettings {
         coupled: false,
         adaptive: None,
         nan_guard: NanGuard::off(),
+        trace_rounds: false,
+        trace_stats: false,
         request_min_p: None,
     }
 }

@@ -95,7 +95,7 @@ fn note_request_end(
     result: &std::result::Result<ServeOutcome, SpecError>,
 ) {
     let stats = controller.take_stats();
-    if super::super::super::original_spec_controller::stats_enabled() {
+    if controller.stats_traced() {
         eprintln!("DBG spec-stats arm={} {}", arm_label, stats.line());
     }
     if let Err(e) = result {

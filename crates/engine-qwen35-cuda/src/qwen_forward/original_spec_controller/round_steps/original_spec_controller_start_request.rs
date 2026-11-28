@@ -157,6 +157,10 @@ impl OriginalSpecController {
     pub(crate) fn take_stats(&mut self) -> SpecStats {
         std::mem::take(&mut self.stats)
     }
+    /// Whether the operator asked for the request stats line (`LELEKA_SPEC_STATS`).
+    pub(crate) fn stats_traced(&self) -> bool {
+        self.config.trace_stats
+    }
     pub(crate) fn is_failed(&self) -> bool {
         self.failed
     }

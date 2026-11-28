@@ -6,9 +6,10 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
-/// `LELEKA_SERVE_PROFILE` set to anything but `0`, read once.
+/// `LELEKA_SERVE_PROFILE` set to anything but `0`: the one switch of the driver's host spans, which this profile
+/// prints next to its own.
 pub(crate) fn enabled() -> bool {
-    crate::settings::process().diagnostics.serve_profile
+    leleka_cuda_driver::host_profile::enabled()
 }
 
 thread_local! {

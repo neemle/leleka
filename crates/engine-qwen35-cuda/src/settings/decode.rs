@@ -47,7 +47,7 @@ pub(crate) struct DecodeSettings {
 }
 
 impl DecodeSettings {
-    pub(super) fn from_source(env: &impl EnvSource) -> Self {
+    pub(crate) fn from_source(env: &impl EnvSource) -> Self {
         Self {
             coupled: set_and_not_zero(env, "STRATA_SPEC_COUPLED"),
             overlap: on_unless_off(env, "LELEKA_SERVE_OVERLAP"),
