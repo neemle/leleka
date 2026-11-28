@@ -59,6 +59,5 @@ pub(in crate::qwen_forward) mod numeric_gpu;
 mod mirror_reuse_enabled;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use mirror_reuse_enabled::micro_rows;
-use mirror_reuse_enabled::mirror_reuse_enabled;
 mod chunk_device_phases;
 mod native_fused_step;

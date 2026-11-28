@@ -73,6 +73,8 @@ type GdnVerificationWorkspace<'ctx> = Rc<RefCell<super::gdn::verification::Works
 pub(crate) struct DenseWeightCache<'ctx> {
     modules: Option<super::chunk_module_owners::ChunkModules<'ctx>>,
     binding: BindingIdentity,
+    /// The operator settings of the binding the cache is made for (the GDN scratch pool switch).
+    settings: std::sync::Arc<crate::settings::Settings>,
     owner: Rc<()>,
     context: &'ctx Context<'ctx>,
     /// Every resident weight, in `add` order. Small ones are sub-ranges of 64 MiB slabs (`dense_slab_policy`): the

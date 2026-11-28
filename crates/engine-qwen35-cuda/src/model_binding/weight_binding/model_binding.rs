@@ -55,7 +55,8 @@ impl ModelBinding {
         kar: leleka_model_format::kar::VerifiedKarPleArtifact,
     ) -> InputResult<Self> {
         let mut binding = Self::from_artifact(artifact)?;
-        binding.kar_ple = Some(super::super::kar_ple_source::KarPleBinding::new(&binding.identity, kar)?);
+        binding.kar_ple =
+            Some(super::super::kar_ple_source::KarPleBinding::new(&binding.identity, kar, binding.settings_shared())?);
         Ok(binding)
     }
     /// Select the KAR routed-expert weight source before publishing the
@@ -198,6 +199,10 @@ impl ModelBinding {
     /// The operator settings of the engine this model was bound under.
     pub(crate) fn settings(&self) -> &crate::settings::Settings {
         &self.settings
+    }
+    /// The same settings, shared with an owner that outlives a borrow of the binding.
+    pub(crate) fn settings_shared(&self) -> std::sync::Arc<crate::settings::Settings> {
+        std::sync::Arc::clone(&self.settings)
     }
     /// The `Position` dimension of the serving context this model was bound under.
     pub(crate) fn position_dimension(&self) -> crate::qwen_forward::contract::Dimension {

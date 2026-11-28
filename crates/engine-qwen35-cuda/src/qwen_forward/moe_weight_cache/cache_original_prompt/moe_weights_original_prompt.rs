@@ -55,7 +55,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let program = self.original_prompt_device.as_mut().ok_or(Error::IdentityMismatch)?;
         let mmq = self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
         let schedule = self.original_copy_schedule.as_mut().ok_or(Error::IdentityMismatch)?;
-        let span_cache_on = span_cache_enabled();
+        let span_cache_on = span_cache_enabled(&binding.settings().kv);
         let span_cache = &mut self.original_span_cache;
         if span_cache_on && span_cache.0 != Rc::as_ptr(bank) as usize {
             *span_cache = (Rc::as_ptr(bank) as usize, Vec::new());

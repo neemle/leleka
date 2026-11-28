@@ -57,6 +57,8 @@ pub(crate) struct KarPleBinding {
     archive_digest: [u8; 32],
     profile_digest: [u8; 32],
     books: Box<[[u16; 4]]>,
+    /// The operator settings of the model binding this provider belongs to (the PLE read-ahead and verify switches).
+    settings: std::sync::Arc<crate::settings::Settings>,
 }
 
 #[derive(Clone, Copy, Debug)]

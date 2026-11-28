@@ -204,13 +204,13 @@ pub(super) fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<Dev
 /// `LELEKA_PREFILL_GDN_POOL` (on by default, `0` restores the allocation per layer): pooled 3.1 MB state buffers
 /// across GDN layers and chunks instead of an allocation and a free per layer, and one finite scan of the downloaded
 /// state instead of two. Same values, same refusals.
-pub(in super::super) fn pool_enabled() -> bool {
+pub(in super::super) fn pool_enabled(settings: &crate::settings::Settings) -> bool {
     match POOL_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => return false,
         1 => return true,
         _ => {}
     }
-    crate::settings::process().kv.prefill_gdn_pool
+    settings.kv.prefill_gdn_pool
 }
 /// Per-arm override of the pool switch for the replay harness: 1 on, 0 off, -1 follow the environment.
 pub(crate) fn set_pool_override(value: i8) {

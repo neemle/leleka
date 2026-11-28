@@ -26,7 +26,8 @@ fn probe_binding(archive: String) -> KarPleBinding {
     let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), pinned_profile().unwrap())
         .expect("pinned verify");
     let identity = BindingIdentity::test_identity();
-    KarPleBinding::new(&identity, artifact).expect("binding")
+    KarPleBinding::new(&identity, artifact, std::sync::Arc::new(crate::settings::Settings::from_environment()))
+        .expect("binding")
 }
 // The rows of the rows file padded to whole sixteens, and how many of them were asked for.
 fn probe_rows(rows_path: String) -> (Vec<u64>, usize) {

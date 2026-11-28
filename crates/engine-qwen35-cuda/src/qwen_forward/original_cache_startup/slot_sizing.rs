@@ -94,13 +94,13 @@ fn size_by_profile(
 /// The plan of the slots: uniform, per layer, or by the profile.
 pub(super) fn size_plan(
     context: &Context<'_>,
-    options: &OriginalCacheOptions,
-    profile: Option<&OriginalRankedExperts>,
+    (options, profile): (&OriginalCacheOptions, Option<&OriginalRankedExperts>),
     state: (Geometry, usize, usize),
+    per_layer_sized: bool,
 ) -> Result<Plan> {
     let (geometry, slots, reserve) = state;
     let mut plan = Plan { slots, sizes: Vec::new(), blob: geometry.max_blob, layers: None };
-    if options.per_layer && slots > 0 && sized_per_layer() {
+    if options.per_layer && slots > 0 && sized_per_layer(per_layer_sized) {
         size_per_layer(context, geometry, slots, reserve, &mut plan)?;
     }
     if let Some(profile) = profile.filter(|p| !p.is_empty() && !options.per_layer && slots > 0) {
@@ -115,6 +115,24 @@ pub(super) struct Retry {
     pub(super) per_layer: bool,
     pub(super) reserve: usize,
     pub(super) max_blob: usize,
+    /// `LELEKA_TEST_CACHE_FAIL`: how many opens are refused before one may succeed (fault injection).
+    pub(super) test_cache_fail: i32,
+}
+
+impl Retry {
+    pub(super) fn of(
+        options: &OriginalCacheOptions,
+        (reserve, max_blob): (usize, usize),
+        memory: &crate::settings::MemorySettings,
+    ) -> Self {
+        Self {
+            auto: options.slots < 0,
+            per_layer: options.per_layer,
+            reserve,
+            max_blob,
+            test_cache_fail: memory.test_cache_fail,
+        }
+    }
 }
 
 /// What a freshly opened cache decided: keep it, or it was closed and the plan shrunk (`None`: nothing fits).
@@ -133,7 +151,7 @@ pub(super) fn open_with_retry<'ctx>(
 ) -> Result<Option<OriginalExpertCache<'ctx>>> {
     let (mut failed, mut zero_reads) = (0usize, 0usize);
     // Same optional fault-injection knob; no execution is done by this source port.
-    let mut fake_fails = crate::settings::process().memory.test_cache_fail;
+    let mut fake_fails = retry.test_cache_fail;
     for attempt in 0usize.. {
         let opened = try_open(context, (retry.max_blob, &plan), &mut fake_fails);
         let cache = match opened {

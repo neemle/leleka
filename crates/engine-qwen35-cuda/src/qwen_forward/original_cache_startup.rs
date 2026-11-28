@@ -103,11 +103,11 @@ static SIZED_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8
 pub(crate) fn set_sized_override(value: i8) {
     SIZED_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
-fn sized_per_layer() -> bool {
+fn sized_per_layer(per_layer_sized: bool) -> bool {
     match SIZED_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => false,
         1 => true,
-        _ => crate::settings::process().memory.per_layer_sized,
+        _ => per_layer_sized,
     }
 }
 struct Plan {
@@ -228,16 +228,13 @@ pub(crate) fn open<'ctx>(
     let free = usable_room(context.memory_info().map_err(driver)?.0, context.budget_bytes(), context.allocated_bytes());
     let sizing = (free, reserve, pending_mtp_bind_bytes);
     let slots = slot_sizing::initial_slots(&options, &geometry, sizing, profile)?;
-    let plan = slot_sizing::size_plan(context, &options, profile, (geometry, slots, reserve))?;
+    let memory = &binding.settings().memory;
+    let plan =
+        slot_sizing::size_plan(context, (&options, profile), (geometry, slots, reserve), memory.per_layer_sized)?;
     if plan.slots == 0 {
         return Ok(None);
     }
-    let retry = slot_sizing::Retry {
-        auto: options.slots < 0,
-        per_layer: options.per_layer,
-        reserve,
-        max_blob: geometry.max_blob,
-    };
+    let retry = slot_sizing::Retry::of(&options, (reserve, geometry.max_blob), memory);
     slot_sizing::open_with_retry(context, &retry, plan)
 }
 

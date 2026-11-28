@@ -43,6 +43,8 @@ pub(in crate::qwen_forward) struct OriginalPromptExecutor<'ctx> {
     binding: BindingIdentity,
     capacity: usize,
     fused: bool,
+    /// `LELEKA_PREFIX_PARK_FAST`: a park drains the context once for all twelve layers (`span_export`).
+    park_fast: bool,
     prompt: Option<OriginalPromptDevice<'ctx>>,
     gdn: Option<OriginalGdnPromptDevice<'ctx>>,
     qsa: Option<OriginalQsaResidentPromptDevice<'ctx>>,
@@ -158,8 +160,6 @@ pub(in crate::qwen_forward) use prompt_chunk_operands::{
     ChunkCaches, ChunkDraft, PromptChunkSource, PromptChunkTarget,
 };
 use prompt_chunk_operands::{ChunkInFlight, ChunkRollback, ChunkWork, OpenChunk};
-mod staged_input_enabled;
-use staged_input_enabled::staged_input_enabled;
 mod original_prompt_executor;
 mod original_prompt_executor_drop;
 use original_prompt_executor_drop::driver_error;

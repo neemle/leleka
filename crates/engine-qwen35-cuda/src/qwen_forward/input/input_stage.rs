@@ -217,7 +217,7 @@ fn window_ple_row(
         return Err(Error::InvalidToken);
     }
     let rows = hash::rows(token as u32, before, binding.input_constants())?;
-    if trace_ple() {
+    if binding.settings().diagnostics.trace_ple {
         eprintln!("DBG ple token={token} before={before:?} rows={rows:?}");
     }
     let gathered = gather_window_rows(binding, kar, context, &rows)?;
@@ -245,10 +245,6 @@ fn gather_window_rows(
         }
         _ => Err(Error::IdentityMismatch),
     }
-}
-/// `LELEKA_TRACE_PLE`, read once (it sat on the per-token path of every window).
-pub(super) fn trace_ple() -> bool {
-    crate::settings::process().diagnostics.trace_ple
 }
 pub(super) fn validate_ids(
     constants: &crate::model_binding::weight_binding::InputConstants,

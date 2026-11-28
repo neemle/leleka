@@ -13,7 +13,7 @@ impl<'ctx> KarPleCache<'ctx> {
         self.admit_binding(binding)?;
         let held = self.ahead_rows.swap_remove(at).values;
         super::super::original_serve_profile::add("ple.ahead_hit", 0.0);
-        let verify = crate::settings::process().decode.ple_on_chain == crate::settings::PleOnChain::Verify;
+        let verify = binding.settings().decode.ple_on_chain == crate::settings::PleOnChain::Verify;
         if verify {
             self.verify_held(binding, rows, &held)?;
         }

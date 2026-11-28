@@ -150,7 +150,7 @@ fn load_embedding<'ctx>(
     context: &'ctx Context<'ctx>,
     output: &OriginalNativeOutput<'ctx>,
 ) -> std::result::Result<OriginalPromptEmbedding<'ctx>, ServeFailure> {
-    Ok(if OriginalPromptEmbedding::alias_enabled() {
+    Ok(if OriginalPromptEmbedding::alias_enabled(binding.settings()) {
         OriginalPromptEmbedding::alias_native(
             binding,
             context,

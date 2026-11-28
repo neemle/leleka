@@ -5,8 +5,8 @@ use super::SlabPolicy;
 
 /// `LELEKA_DENSE_SLAB=0` keeps one allocation per weight (the A/B arm and the rollback); otherwise the dense weights
 /// are packed into 64 MiB slabs. Both place the same bytes: only buffer addresses move.
-pub(super) fn dense_slab_policy() -> SlabPolicy {
-    if !crate::settings::process().kv.dense_slab {
+pub(super) fn dense_slab_policy(settings: &crate::settings::Settings) -> SlabPolicy {
+    if !settings.kv.dense_slab {
         // every request above one byte exceeds the direct limit: no slab is ever opened
         SlabPolicy { direct_above: 1, ..SlabPolicy::DENSE }
     } else {
