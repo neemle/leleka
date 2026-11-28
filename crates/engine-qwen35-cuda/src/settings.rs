@@ -84,10 +84,3 @@ fn capture(source: &impl EnvSource) -> MapEnv {
         .into_iter()
         .fold(MapEnv::new(), |env, (name, value)| env.with_os(&name, value))
 }
-
-/// The settings of this process: captured from the real environment the first time anything asks, which the engine's
-/// load does before it reads a model byte.
-pub(crate) fn process() -> &'static Settings {
-    static PROCESS: std::sync::OnceLock<Settings> = std::sync::OnceLock::new();
-    PROCESS.get_or_init(|| Settings::from_source(&ProcessEnv))
-}
