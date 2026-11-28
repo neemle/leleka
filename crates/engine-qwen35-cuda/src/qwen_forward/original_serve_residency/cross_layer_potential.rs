@@ -37,9 +37,13 @@ fn pairing(mut cand: Vec<Entry>, mut vict: Vec<Entry>, margin: f32) -> (f64, usi
 }
 
 /// Adds the estimate of one adaptation; a no-op unless the profile and its tier-cross switch are on.
-pub(super) fn record(usage: &[f32], resident: impl Fn(usize, usize) -> bool, tuning: AdaptTuning) {
+pub(super) fn record(
+    usage: &[f32],
+    resident: impl Fn(usize, usize) -> bool,
+    (tuning, tier_cross): (AdaptTuning, bool),
+) {
     use super::super::original_serve_profile::{add, enabled};
-    if !enabled() || !crate::settings::process().diagnostics.profile_tier_cross || usage.len() != LAYERS * EXPERTS {
+    if !enabled() || !tier_cross || usage.len() != LAYERS * EXPERTS {
         return;
     }
     let AdaptTuning { min_count, margin, .. } = tuning;

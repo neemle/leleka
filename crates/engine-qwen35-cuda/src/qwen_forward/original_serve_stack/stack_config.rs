@@ -49,7 +49,7 @@ impl StackConfig {
             settle_state: false,
             kv_format: KvFormat::Int8,
             kv_resident: leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS,
-            conversation: Some(ConversationConfig::original()),
+            conversation: Some(ConversationConfig::original().with_reread(settings.kv.ckpt_reread)),
             prefix: None,
             clock: AnyClock::System,
             expert_tier: ExpertTierConfig::off(),

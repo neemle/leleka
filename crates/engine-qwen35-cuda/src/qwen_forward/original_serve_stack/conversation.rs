@@ -56,8 +56,18 @@ impl ConversationConfig {
             prompt_cache_every: 16_384,
             prompt_cache_root: 2048,
             turn_token: Some(TURN_TOKEN),
-            reread_checkpoints: crate::settings::process().kv.ckpt_reread,
+            reread_checkpoints: false,
         }
+    }
+    /// `STRATA_CKPT_REREAD` (`kv.ckpt_reread`): read a restorable checkpoint again instead of restoring it.
+    pub(crate) fn with_reread(mut self, reread: bool) -> Self {
+        self.reread_checkpoints = reread;
+        self
+    }
+    /// The Original's defaults with the operator's real environment: the tools and tests that are their own root.
+    #[cfg(test)]
+    pub(crate) fn original_from_environment() -> Self {
+        Self::original().with_reread(crate::settings::Settings::from_environment().kv.ckpt_reread)
     }
     pub(crate) fn validate(&self) -> Result<(), Error> {
         if self.prompt_cache == 0 || self.prompt_cache > 64 || self.turn_token.is_some_and(|t| t >= 248_320) {

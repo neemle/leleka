@@ -11,18 +11,23 @@ impl PrefixConfig {
             block_tokens: 0,
             max_nodes: 1024,
             memory_floor: 3 << 30,
-            policy: {
-                // LELEKA_PREFIX_RETENTION_S: session retention in seconds (default 3600 = 60 minutes; 0 = no time
-                // limit); a diagnostic knob so the expiry path can be exercised in minutes
-                let mut policy = PolicyParams::default();
-                if let Some(seconds) = crate::settings::process().kv.prefix_retention_s {
-                    policy.retention_ms = seconds.saturating_mul(1000);
-                }
-                policy
-            },
+            policy: PolicyParams::default(),
             laptop: false,
             defer_decode_tail: false,
         }
+    }
+    /// `LELEKA_PREFIX_RETENTION_S` (`kv.prefix_retention_s`): session retention in seconds (default 3600 = 60 minutes;
+    /// 0 = no time limit); a diagnostic knob so the expiry path can be exercised in minutes.
+    pub(crate) fn with_retention(mut self, seconds: Option<u64>) -> Self {
+        if let Some(seconds) = seconds {
+            self.policy.retention_ms = seconds.saturating_mul(1000);
+        }
+        self
+    }
+    /// The defaults with the operator's real environment: the tools and tests that are their own composition root.
+    #[cfg(test)]
+    pub(crate) fn auto_from_environment() -> Self {
+        Self::auto().with_retention(crate::settings::Settings::from_environment().kv.prefix_retention_s)
     }
     pub(crate) fn validate(&self, capacity: usize) -> Result<(), Error> {
         let block = self.resolved_block(capacity);

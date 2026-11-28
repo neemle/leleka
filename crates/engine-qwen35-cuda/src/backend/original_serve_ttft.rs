@@ -102,7 +102,7 @@ fn sweep_stack_config() -> StackConfig {
         } else {
             PrefixBudget::Bytes(mib.parse::<u64>().expect("LELEKA_REPLAY_PREFIX_MIB: auto or MiB") << 20)
         },
-        ..PrefixConfig::auto()
+        ..PrefixConfig::auto_from_environment()
     });
     config
 }

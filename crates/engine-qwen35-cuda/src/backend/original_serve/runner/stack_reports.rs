@@ -35,6 +35,7 @@ pub(super) fn gpu_probe(ordinal: u32) -> Option<GpuProbe> {
 fn prefix_config(
     prefix: &super::super::PrefixCacheOptions,
     serve: &crate::settings::ServeSettings,
+    kv: &crate::settings::KvSettings,
 ) -> crate::qwen_forward::original_serve_stack::PrefixConfig {
     use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig, TailMode};
     let mut prefix_config = PrefixConfig {
@@ -51,7 +52,8 @@ fn prefix_config(
         block_tokens: prefix.block_tokens,
         defer_decode_tail: serve.prefix_park_async,
         ..PrefixConfig::auto()
-    };
+    }
+    .with_retention(kv.prefix_retention_s);
     if let Some(seconds) = prefix.retention_s {
         prefix_config.policy.retention_ms = seconds.saturating_mul(1000);
     }
@@ -87,9 +89,9 @@ fn options_config(
     if let Some(cells) = options.kv_resident {
         config.kv_resident = cells;
     }
-    config.conversation = options.conversation();
+    config.conversation = options.conversation(&settings.kv);
     if let Some(prefix) = options.prefix_cache.as_ref() {
-        config.prefix = Some(prefix_config(prefix, &settings.serve));
+        config.prefix = Some(prefix_config(prefix, &settings.serve, &settings.kv));
     }
     config.expert_tier = expert_tier_config(settings)?;
     Ok(config)

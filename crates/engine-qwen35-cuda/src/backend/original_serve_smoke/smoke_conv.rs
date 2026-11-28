@@ -100,7 +100,7 @@ pub(super) fn same_chunks(prompt: &[u32], resume: usize, reread_to: Option<usize
     let options = if cache {
         crate::qwen_forward::original_serve_stack::ConversationConfig {
             prompt_cache_every: every,
-            ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+            ..crate::qwen_forward::original_serve_stack::ConversationConfig::original_from_environment()
         }
         .plan_options(options)
     } else {

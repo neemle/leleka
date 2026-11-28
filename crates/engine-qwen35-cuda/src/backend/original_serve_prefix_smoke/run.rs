@@ -94,7 +94,7 @@ fn set_mode(config: &mut StackConfig, plan: &Plan) {
                 budget,
                 block_tokens: number("LELEKA_PFX_BLOCK", 0),
                 laptop: plan.laptop,
-                ..PrefixConfig::auto()
+                ..PrefixConfig::auto_from_environment()
             });
         }
         "legacy" => {}

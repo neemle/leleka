@@ -171,7 +171,7 @@ fn laptop_prefix() -> Option<crate::qwen_forward::original_serve_stack::PrefixCo
         budget,
         block_tokens: number("LELEKA_LAPTOP_PREFIX_BLOCK", 0),
         laptop: true,
-        ..PrefixConfig::auto()
+        ..PrefixConfig::auto_from_environment()
     })
 }
 

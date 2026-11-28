@@ -290,7 +290,11 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         let swaps = choose_swaps_by(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), cap);
         drop(p);
         let resident = |l, e| cache.resident_slot(l, e).is_some();
-        super::cross_layer_potential::record(&self.state.usage, resident, self.adapt_tuning);
+        super::cross_layer_potential::record(
+            &self.state.usage,
+            resident,
+            (self.adapt_tuning, self.binding.settings().diagnostics.profile_tier_cross),
+        );
         let p = super::super::original_serve_profile::span("adapt.queue");
         for swap in &swaps {
             let slot = self.cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;

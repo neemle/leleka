@@ -104,14 +104,22 @@ fn options_validation_bounds_the_chunk_and_the_floor() {
 #[test]
 fn the_conversation_cache_is_on_by_default_and_maps_the_original_flags() {
     let defaults = OriginalServeOptions::default();
-    assert_eq!(defaults.conversation().map(|c| c.prompt_cache), Some(6), "--prompt-cache 6 by default");
+    assert_eq!(
+        defaults.conversation(&crate::settings::Settings::from_environment().kv).map(|c| c.prompt_cache),
+        Some(6),
+        "--prompt-cache 6 by default"
+    );
     assert!(
-        OriginalServeOptions { prompt_cache: 0, ..Default::default() }.conversation().is_none(),
+        OriginalServeOptions { prompt_cache: 0, ..Default::default() }
+            .conversation(&crate::settings::Settings::from_environment().kv)
+            .is_none(),
         "--prompt-cache 0 turns it off"
     );
     let on = OriginalServeOptions { prompt_cache: 6, prompt_cache_every: 0, turn_token: None, ..Default::default() };
     assert!(on.validate().is_ok());
-    let config = on.conversation().expect("--prompt-cache 6 turns the cache on");
+    let config = on
+        .conversation(&crate::settings::Settings::from_environment().kv)
+        .expect("--prompt-cache 6 turns the cache on");
     assert_eq!(
         (config.prompt_cache, config.prompt_cache_every, config.prompt_cache_root, config.turn_token),
         (6, 0, 2048, None)

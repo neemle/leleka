@@ -220,7 +220,7 @@ pub(super) fn run() {
     let Knobs { cache, reread, every, max_new, .. } = knobs;
     let conversation = cache.then(|| crate::qwen_forward::original_serve_stack::ConversationConfig {
         prompt_cache_every: every,
-        ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+        ..crate::qwen_forward::original_serve_stack::ConversationConfig::original_from_environment()
     });
     let repeat: usize = env_or("LELEKA_CONVERSATION_SYSTEM_REPEAT", 250);
     eprintln!(

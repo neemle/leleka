@@ -101,13 +101,17 @@ impl OriginalServeOptions {
     /// The stack's conversation-cache configuration, `None` when `--prompt-cache 0`.
     pub(in super::super) fn conversation(
         &self,
+        kv: &crate::settings::KvSettings,
     ) -> Option<crate::qwen_forward::original_serve_stack::ConversationConfig> {
-        (self.prompt_cache > 0).then(|| crate::qwen_forward::original_serve_stack::ConversationConfig {
-            prompt_cache: self.prompt_cache,
-            prompt_cache_every: self.prompt_cache_every,
-            prompt_cache_root: self.prompt_cache_root,
-            turn_token: self.turn_token,
-            ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+        (self.prompt_cache > 0).then(|| {
+            crate::qwen_forward::original_serve_stack::ConversationConfig {
+                prompt_cache: self.prompt_cache,
+                prompt_cache_every: self.prompt_cache_every,
+                prompt_cache_root: self.prompt_cache_root,
+                turn_token: self.turn_token,
+                ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+            }
+            .with_reread(kv.ckpt_reread)
         })
     }
 }

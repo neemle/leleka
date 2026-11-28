@@ -38,7 +38,7 @@ fn arm_config(shape: &ArmShape) -> StackConfig {
                 PrefixBudget::Bytes(mib.parse::<u64>().expect("LELEKA_REPLAY_PREFIX_MIB: auto or MiB") << 20)
             },
             block_tokens: shape.block,
-            ..PrefixConfig::auto()
+            ..PrefixConfig::auto_from_environment()
         });
     }
     config
