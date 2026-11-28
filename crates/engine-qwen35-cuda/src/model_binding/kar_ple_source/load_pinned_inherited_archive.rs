@@ -117,7 +117,11 @@ impl KarRowReader {
     }
 }
 impl KarPleBinding {
-    pub(crate) fn new(identity: &BindingIdentity, archive: VerifiedKarPleArtifact) -> InputResult<Self> {
+    pub(crate) fn new(
+        identity: &BindingIdentity,
+        archive: VerifiedKarPleArtifact,
+        settings: std::sync::Arc<crate::settings::Settings>,
+    ) -> InputResult<Self> {
         // These are the same immutable source pins as Qwen4ExpArtifact. A label is insufficient.
         const NATIVE: [[u8; 32]; 2] = NATIVE_DIGESTS;
         if archive.row_count() != PLE_ROWS || archive.native_shard_sha256() != &NATIVE {
@@ -135,7 +139,11 @@ impl KarPleBinding {
             profile_digest: *archive.profile_sha256(),
             books: books.into_boxed_slice(),
             archive: RefCell::new(archive),
+            settings,
         })
+    }
+    pub(crate) fn settings(&self) -> &crate::settings::Settings {
+        &self.settings
     }
     pub(crate) fn identity(&self) -> BindingIdentity {
         self.identity.clone()

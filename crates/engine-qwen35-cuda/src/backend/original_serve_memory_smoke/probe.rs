@@ -30,7 +30,8 @@ pub(super) fn run() {
     let provenance = required_path("LELEKA_STRA169_KAR_PROVENANCE");
     let inherited = InheritedKarArchive::open(fd, provenance).expect("inherited KAR admission failed");
     let memory = MemoryServices::new();
-    let governor = crate::memory_governor::install(&memory, false, crate::settings::process()).expect("governor");
+    let governor = crate::memory_governor::install(&memory, false, &crate::settings::Settings::from_environment())
+        .expect("governor");
     let started = std::time::Instant::now();
     let report = crate::memory_governor::guard_archive(&governor, &inherited);
     eprintln!(

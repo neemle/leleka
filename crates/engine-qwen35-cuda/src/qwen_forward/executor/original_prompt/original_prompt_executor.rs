@@ -13,7 +13,7 @@ use super::{
     PleBf16Mode, PromptChunkSource, PromptChunkTarget, PromptDeviceFinal, PromptDeviceNormedRows, PromptDeviceRows,
     PromptDeviceSource, PromptInputStage, PromptWeights, QsaLayerDevices, QsaNativePacking, QwenSession,
     ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, Result, RetainedOriginalMtpWeights, RowsUpload, RtMtpLoad,
-    SpanExport, Stage, StagedInput, TokenId, driver_error, prof, staged_input_enabled,
+    SpanExport, Stage, StagedInput, TokenId, driver_error, prof,
 };
 
 mod chunk_run;

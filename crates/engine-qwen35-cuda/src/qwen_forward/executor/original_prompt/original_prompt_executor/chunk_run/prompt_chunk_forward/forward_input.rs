@@ -4,7 +4,6 @@ use super::{
     ChunkInFlight, Context, DenseWeightCache, Error, InputStage, KarPleCache, ModelBinding, OriginalPrefillArena,
     OriginalPromptDevice, OriginalPromptExecutor, OriginalPromptTxn, PStage, PromptDeviceRows, PromptDeviceSource,
     PromptInputStage, PromptWeights, Result, RowsUpload, StagedInput, TokenId, driver_error, prof,
-    staged_input_enabled,
 };
 use crate::qwen_forward::kar_ple_cache::KarPleStaged;
 
@@ -38,7 +37,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let input_span = prof::span(PStage::Input, None);
         // KAR inputs are staged chunk-wide: embeddings broadcast and PLE rows decoded on the device
         // (LELEKA_PREFILL_STAGED_INPUT=0: the per-token host path, the A/B arm).
-        let staged = if binding.kar_ple_binding().is_some() && staged_input_enabled() {
+        let staged = if binding.kar_ple_binding().is_some() && binding.settings().kv.prefill_staged_input {
             Self::stage_inputs_batched(binding, txn, tokens, kar)?
         } else {
             Self::stage_inputs_per_token(binding, txn, tokens, kar)?;

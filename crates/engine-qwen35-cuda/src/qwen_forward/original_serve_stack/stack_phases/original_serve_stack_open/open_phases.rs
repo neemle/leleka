@@ -69,7 +69,7 @@ pub(super) fn load_core<'a, 'ctx>(
     let opened = open_executor(binding, context, &opening, &weights, &mut session)?;
     let (executor, draft) = opened;
     let Weights { output, embedding, kar, dense, mut moe } = weights;
-    share_rt_dense_roles(config, &executor, &mut moe)?;
+    share_rt_dense_roles(config, &executor, &mut moe, binding.settings())?;
     vram_note(context, "after prompt executor and draft");
     crate::memory_governor::end(executor_stage, Some(context));
     Ok(Core { executor, draft, session, kar, moe, dense, output, embedding })
@@ -149,7 +149,7 @@ pub(super) fn open_tier<'ctx>(
     let (binding, context, config, layout) = (ctx.binding, ctx.context, ctx.config, ctx.layout);
     let prefix = open_prefix(config);
     let conversation = if prefix.is_some() { None } else { config.conversation.clone().map(ServeConversation::new) };
-    let residency = ResidencyState::new(&config.expert_tier);
+    let residency = ResidencyState::new(&config.expert_tier, &binding.settings().memory);
     report_kernel_selection();
     vram_note(context, "before expert tier");
     let (expert_cache, loan) = open_expert_cache(binding, context, moe, config, layout)?;

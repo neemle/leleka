@@ -16,7 +16,10 @@ fn tail_mode(arm: &str) -> TailMode {
     }
 }
 fn arm_config(shape: &ArmShape) -> StackConfig {
-    let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
+    let mut config = StackConfig::new(
+        number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64,
+        &crate::settings::Settings::from_environment(),
+    );
     config.capacity = shape.capacity;
     if let Some(on) = shape.tiers {
         config.loan_tiers = on;
@@ -35,7 +38,7 @@ fn arm_config(shape: &ArmShape) -> StackConfig {
                 PrefixBudget::Bytes(mib.parse::<u64>().expect("LELEKA_REPLAY_PREFIX_MIB: auto or MiB") << 20)
             },
             block_tokens: shape.block,
-            ..PrefixConfig::auto()
+            ..PrefixConfig::auto_from_environment()
         });
     }
     config

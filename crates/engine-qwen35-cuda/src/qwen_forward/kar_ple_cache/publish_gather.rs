@@ -16,13 +16,6 @@ pub(super) fn publish_gather(entries: &mut Residents, misses: &[PlannedMiss], ro
         entries.touch(row, age_base + i as u64 + 1).expect("completed batch mapping");
     }
 }
-/// `LELEKA_PLE_AHEAD=on|off` (read once) turns the read-ahead of the next chunk's PLE packets on or off. Unset: on
-/// for Windows, where the archive is a file the rows are read from at 20-45 k random reads a second (5 to 12 s of
-/// every 6144-token chunk); off elsewhere, where the server profile keeps the archive in a memfd and its rows are a
-/// memory read (not measured, so not changed).
-pub(super) fn ahead_enabled() -> bool {
-    crate::settings::process().kv.ple_ahead
-}
 impl Ahead {
     /// Wait for the outstanding read-ahead and keep what it read.
     pub(super) fn collect(&mut self) {

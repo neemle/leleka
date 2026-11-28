@@ -108,6 +108,11 @@ pub(crate) struct SpecConfig {
     adaptive: Option<AdaptiveConfig>,
     /// See [`NanGuard`]; off unless the caller asks (the controller's own tests rely on the first failure aborting).
     nan_guard: NanGuard,
+    /// `LELEKA_SPEC_TRACE`: the round trace lines; `LELEKA_SPEC_STATS`: the request stats line.
+    trace_rounds: bool,
+    trace_stats: bool,
+    /// `LELEKA_SUFFIX_RESET`: the prompt-lookup table is cleared sparsely (default) or in full.
+    suffix_sparse_reset: bool,
 }
 struct Request {
     consumed: Vec<i32>,
@@ -173,8 +178,6 @@ mod tests;
 
 mod finish_round_steps;
 use finish_round_steps::{RoundFacts, combine_round};
-mod trace_enabled;
-pub(crate) use trace_enabled::stats_enabled;
-pub(crate) use trace_enabled::trace_enabled;
 mod original_spec_controller_finish;
 mod round_steps;
+mod trace_enabled;

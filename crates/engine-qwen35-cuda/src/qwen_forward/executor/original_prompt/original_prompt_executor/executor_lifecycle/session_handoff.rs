@@ -150,7 +150,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// How this park reads the layers out: with `LELEKA_PREFIX_PARK_FAST` the context is drained here once, for all
     /// twelve layers, instead of once per layer inside each read (nothing is enqueued between the reads).
     fn span_export(&self) -> Result<SpanExport> {
-        if !crate::settings::process().serve.prefix_park_fast {
+        if !self.park_fast {
             return Ok(SpanExport::Checked);
         }
         let _p = crate::qwen_forward::original_serve_profile::span("prefix.export_drain");

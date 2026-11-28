@@ -1,20 +1,11 @@
 //! Settings of the speculative controller: NanGuard (non-finite window retry policy and its injection), SpecConfig
-//! (window, context, suffix and adaptive options), the round accessors, and the `LELEKA_SPEC_TRACE/STATS` switches.
+//! (window, context, suffix and adaptive options), the round accessors, and the `LELEKA_SPEC_TRACE/STATS` switches
+//! (`with_trace`).
 
 use super::{
     AdaptiveConfig, CommittedRound, Error, MAX_T, NanGuard, Result, SpecConfig, SpecContext, SpecError, SpecWindow,
 };
 
-/// `LELEKA_SPEC_TRACE`: one `DBG spec-trace` line per timed round (width, source, accepted, round ms, the policy's
-/// expectation).
-pub(crate) fn trace_enabled() -> bool {
-    crate::settings::process().decode.spec_trace
-}
-/// `LELEKA_SPEC_STATS`: one `DBG spec-stats` line per request (rounds, tokens per round, T and accepted histograms,
-/// ms per T).
-pub(crate) fn stats_enabled() -> bool {
-    crate::settings::process().decode.spec_stats
-}
 impl From<Error> for SpecError {
     fn from(e: Error) -> Self {
         Self::Forward(e)
@@ -124,6 +115,9 @@ impl SpecConfig {
             coupled,
             adaptive: None,
             nan_guard: NanGuard::off(),
+            trace_rounds: false,
+            trace_stats: false,
+            suffix_sparse_reset: true,
         })
     }
     /// `new` for the context of an unconfigured process (262144 serving cells).
@@ -136,6 +130,19 @@ impl SpecConfig {
         coupled: bool,
     ) -> Result<Self> {
         Self::new(window, SpecContext::trained(max_context), vocabulary, suffix_min_match, coupled)
+    }
+    /// `LELEKA_SPEC_TRACE` (one `DBG spec-trace` line per timed round: width, source, accepted, round ms, the policy's
+    /// expectation) and `LELEKA_SPEC_STATS` (one `DBG spec-stats` line per request: rounds, tokens per round, T and
+    /// accepted histograms, ms per T).
+    pub(crate) fn with_trace(mut self, rounds: bool, stats: bool) -> Self {
+        self.trace_rounds = rounds;
+        self.trace_stats = stats;
+        self
+    }
+    /// `LELEKA_SUFFIX_RESET` (default sparse; `full` clears the whole prompt-lookup table on every reset).
+    pub(crate) fn with_sparse_suffix_reset(mut self, sparse: bool) -> Self {
+        self.suffix_sparse_reset = sparse;
+        self
     }
     pub(crate) fn with_nan_guard(mut self, guard: NanGuard) -> Self {
         self.nan_guard = guard;

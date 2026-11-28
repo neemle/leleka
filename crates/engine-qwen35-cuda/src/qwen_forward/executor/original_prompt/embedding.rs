@@ -55,8 +55,8 @@ impl<'ctx> OriginalPromptEmbedding<'ctx> {
     /// host copy the native embedding already holds, instead of a second 324 MiB copy in VRAM (and a second 322 MiB
     /// read at load).
     /// Prefill gathers 8192 rows of 1,360 B per chunk (11 MB over PCIe); the MTP drafter's per-round row is one more.
-    pub(in crate::qwen_forward) fn alias_enabled() -> bool {
-        crate::settings::process().kv.prompt_embed_alias
+    pub(in crate::qwen_forward) fn alias_enabled(settings: &crate::settings::Settings) -> bool {
+        settings.kv.prompt_embed_alias
     }
     /// The same table, aliased onto `native` (its mapped host copy or device fallback). Identity is checked against the
     /// binding's own

@@ -3,11 +3,11 @@
 /// Bring-up tracing: `LELEKA_BRINGUP_TRACE` set (any value) enables the `DBG`/`PROBE` diagnostics on stderr.
 /// Off by default so production serving prints nothing extra.
 pub(crate) fn bringup_trace_enabled() -> bool {
-    settings::process().diagnostics.bringup_trace
+    leleka_cuda_driver::bringup_trace_enabled()
 }
 /// A driver error is printed when `LELEKA_BRINGUP_TRACE` or `LELEKA_TRACE_DRIVER_ERRORS` is set.
 pub(crate) fn driver_errors_traced() -> bool {
-    settings::process().diagnostics.traces_driver_errors()
+    leleka_cuda_driver::driver_errors_traced()
 }
 macro_rules! bringup_trace {
     ($($arg:tt)*) => {

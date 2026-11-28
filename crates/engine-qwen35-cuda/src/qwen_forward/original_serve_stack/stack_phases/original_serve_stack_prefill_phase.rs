@@ -46,7 +46,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     fn refill_deferred(&self, read_ok: bool, seeding: bool) -> bool {
         read_ok
             && !seeding
-            && original_serve_residency::refill_defer_enabled()
+            && self.binding.settings().memory.refill_defer
             && self.tier.loan.is_some()
             && self.expert_cache.is_some()
     }
@@ -103,7 +103,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let (max, keep, usage) = (tier.seed_swaps, tier.seed_keep, tier.seed_usage);
         let Some(cache) = self.expert_cache.as_mut() else { return Ok(()) };
         let started = self.config.clock.now();
-        if seed_rows_capped(tier.seed_max_rows, counts) {
+        if seed_rows_capped(tier.seed_max_rows, counts, self.binding.settings().diagnostics.seed_trace) {
             return Ok(());
         }
         let swaps = original_serve_seed::plan(counts, cache, (max, keep), tier.adapt_tuning);
@@ -119,9 +119,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         report.plan_ms = planned.as_secs_f64() * 1e3;
         report.queue_ms = (self.config.clock.since(started) - planned).as_secs_f64() * 1e3;
         self.tier.residency.add_usage(counts, usage);
-        trace_seed_report(&report);
+        trace_seed_report(&report, self.binding.settings().diagnostics.seed_trace);
         self.state.seed_report = Some(report);
-        if crate::settings::process().diagnostics.seed_trace {
+        if self.binding.settings().diagnostics.seed_trace {
             self.state.seed_counts = Some(counts.to_vec());
         }
         Ok(())
@@ -291,7 +291,7 @@ fn trace_action(action: &crate::backend::original_prompt::PromptAction) {
     );
 }
 /// True when the prompt routed more rows than the seed cap allows (the seed is skipped).
-fn seed_rows_capped(max_rows: usize, counts: &[f32]) -> bool {
+fn seed_rows_capped(max_rows: usize, counts: &[f32], seed_trace: bool) -> bool {
     if max_rows == 0 {
         return false;
     }
@@ -299,13 +299,13 @@ fn seed_rows_capped(max_rows: usize, counts: &[f32]) -> bool {
     if rows <= max_rows as u64 {
         return false;
     }
-    if crate::settings::process().diagnostics.seed_trace {
+    if seed_trace {
         eprintln!("DBG seed: skipped, the prompt routed {rows} rows (cap {max_rows})");
     }
     true
 }
-fn trace_seed_report(report: &SeedReport) {
-    if crate::settings::process().diagnostics.seed_trace {
+fn trace_seed_report(report: &SeedReport, seed_trace: bool) {
+    if seed_trace {
         eprintln!(
             "DBG seed: prompt rows {} routed -> {} swaps (gain {:.0}, most in one layer {}), plan {:.2} ms, \
              queue {:.2} ms",

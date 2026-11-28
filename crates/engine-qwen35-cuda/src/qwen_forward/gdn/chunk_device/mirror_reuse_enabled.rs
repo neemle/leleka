@@ -6,9 +6,6 @@ use super::{
     driver_error, validate_values,
 };
 
-pub(super) fn mirror_reuse_enabled() -> bool {
-    crate::settings::process().kv.prefill_gdn_mirror
-}
 impl ChunkEdge {
     pub(in crate::qwen_forward) fn into_parts(
         self,

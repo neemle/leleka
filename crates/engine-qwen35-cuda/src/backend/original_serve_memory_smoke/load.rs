@@ -99,7 +99,7 @@ fn start_governor(
             prefix: plan.prefix_arg(),
             prompt_cache: 6,
         },
-        crate::settings::process(),
+        &crate::settings::Settings::from_environment(),
     )
     .unwrap_or_else(|e| panic!("memory plan refused: {}", e.message));
     crate::memory_governor::guard_archive(&governor, inherited)
@@ -148,7 +148,7 @@ fn load(plan: &Plan, memory: MemoryServices) -> Loaded {
     Loaded { binding, _inherited: inherited, tokenizer, eos, memory, governor, budget_gib }
 }
 fn stack_config(plan: &Plan) -> StackConfig {
-    let mut config = StackConfig::new(plan.max_context as i64);
+    let mut config = StackConfig::new(plan.max_context as i64, &crate::settings::Settings::from_environment());
     config.capacity = plan.capacity;
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.kv_resident = plan.resident;
@@ -160,8 +160,12 @@ fn stack_config(plan: &Plan) -> StackConfig {
             None => PrefixBudget::Auto,
             Some(bytes) => PrefixBudget::Bytes(bytes),
         };
-        config.prefix =
-            Some(PrefixConfig { budget, block_tokens: 0, laptop: plan.experts_mapped, ..PrefixConfig::auto() });
+        config.prefix = Some(PrefixConfig {
+            budget,
+            block_tokens: 0,
+            laptop: plan.experts_mapped,
+            ..PrefixConfig::auto_from_environment()
+        });
     }
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");

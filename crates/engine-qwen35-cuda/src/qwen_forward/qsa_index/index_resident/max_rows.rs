@@ -86,8 +86,14 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         binding: BindingIdentity,
         context: &'ctx Context<'ctx>,
         failed: Rc<Cell<bool>>,
+        settings: &crate::settings::Settings,
     ) -> Result<Self> {
-        Self::with_eager(binding, context, failed, crate::qwen_forward::original_serve_config::legacy_footprint())
+        Self::with_eager(
+            binding,
+            context,
+            failed,
+            crate::qwen_forward::original_serve_config::legacy_footprint(settings),
+        )
     }
     pub(super) fn with_eager(
         binding: BindingIdentity,

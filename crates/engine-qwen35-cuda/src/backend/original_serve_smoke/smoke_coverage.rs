@@ -208,7 +208,7 @@ impl Cov<'_, '_> {
     }
 }
 fn coverage_config(conversation: Option<crate::qwen_forward::original_serve_stack::ConversationConfig>) -> StackConfig {
-    let mut config = StackConfig::new(16_384);
+    let mut config = StackConfig::new(16_384, &crate::settings::Settings::from_environment());
     config.capacity = env_or("LELEKA_ORIGINAL_SERVE_CAPACITY", 1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.conversation = conversation;
@@ -220,7 +220,7 @@ pub(super) fn run() {
     let Knobs { cache, reread, every, max_new, .. } = knobs;
     let conversation = cache.then(|| crate::qwen_forward::original_serve_stack::ConversationConfig {
         prompt_cache_every: every,
-        ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+        ..crate::qwen_forward::original_serve_stack::ConversationConfig::original_from_environment()
     });
     let repeat: usize = env_or("LELEKA_CONVERSATION_SYSTEM_REPEAT", 250);
     eprintln!(

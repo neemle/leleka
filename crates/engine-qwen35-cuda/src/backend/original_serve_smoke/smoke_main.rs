@@ -19,7 +19,8 @@ struct Smoke<'a, 'ctx> {
     tier_on: bool,
 }
 fn smoke_config() -> StackConfig {
-    let mut config = StackConfig::new(env_or("LELEKA_SMOKE_MAX_CONTEXT", 4096));
+    let mut config =
+        StackConfig::new(env_or("LELEKA_SMOKE_MAX_CONTEXT", 4096), &crate::settings::Settings::from_environment());
     config.capacity = env_or("LELEKA_ORIGINAL_SERVE_CAPACITY", 1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     if let Some(cells) = env::var("LELEKA_ORIGINAL_SERVE_KV_RESIDENT").ok().and_then(|v| v.parse().ok()) {

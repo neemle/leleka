@@ -78,8 +78,11 @@ fn check_model_shape(binding: &ModelBinding) -> std::result::Result<(), ServeFai
 }
 
 /// The window policies the environment names: the first arm is live, the rest are parked with their controllers.
-pub(super) fn serve_policies(config: &StackConfig, serving_cells: u64) -> std::result::Result<Policies, ServeFailure> {
-    let env = crate::settings::process().env();
+pub(super) fn serve_policies(
+    config: &StackConfig,
+    (serving_cells, settings): (u64, &crate::settings::Settings),
+) -> std::result::Result<Policies, ServeFailure> {
+    let env = settings.env();
     let context = crate::qwen_forward::original_spec_controller::SpecContext::new(config.max_context, serving_cells);
     let mut settings = OriginalServeSettings::from_environment(context, VOCABULARY, config.coupled, env);
     let mut arm_label = String::from("env");
@@ -147,7 +150,7 @@ fn load_embedding<'ctx>(
     context: &'ctx Context<'ctx>,
     output: &OriginalNativeOutput<'ctx>,
 ) -> std::result::Result<OriginalPromptEmbedding<'ctx>, ServeFailure> {
-    Ok(if OriginalPromptEmbedding::alias_enabled() {
+    Ok(if OriginalPromptEmbedding::alias_enabled(binding.settings()) {
         OriginalPromptEmbedding::alias_native(
             binding,
             context,
@@ -165,19 +168,18 @@ fn load_moe<'ctx>(
     config: &StackConfig,
     layout: PrefillLayoutOptions,
 ) -> std::result::Result<MoeWeightCache<'ctx>, ServeFailure> {
+    let pack_experts = super::super::super::original_serve_config::mtp_pack_experts_needed(
+        config.rt_directory.is_some(),
+        binding.settings(),
+    );
     let moe = staged!(
         &config.memory,
         "MoE arena cache",
         context,
-        MoeWeightCache::new_original_prompt_arena(
-            binding,
-            context,
-            layout,
-            super::super::super::original_serve_config::mtp_pack_experts_needed(config.rt_directory.is_some())
-        )
-        .map_err(at("MoeWeightCache::new_original_prompt_arena"))?
+        MoeWeightCache::new_original_prompt_arena(binding, context, layout, pack_experts)
+            .map_err(at("MoeWeightCache::new_original_prompt_arena"))?
     );
-    if !super::super::super::original_serve_config::mtp_pack_experts_needed(config.rt_directory.is_some()) {
+    if !pack_experts {
         operator_note(
             "footprint: the pinned MTP pack's expert bank (675 MiB) is not uploaded: the draft layer is loaded from \
              the RT directory and never reads it (LELEKA_FOOTPRINT_LEGACY=1 keeps it)",
@@ -241,8 +243,9 @@ pub(super) fn share_rt_dense_roles<'ctx>(
     config: &StackConfig,
     executor: &OriginalPromptExecutor<'ctx>,
     moe: &mut MoeWeightCache<'ctx>,
+    settings: &crate::settings::Settings,
 ) -> std::result::Result<(), ServeFailure> {
-    if config.rt_directory.is_some() && !super::super::super::original_serve_config::legacy_footprint() {
+    if config.rt_directory.is_some() && !super::super::super::original_serve_config::legacy_footprint(settings) {
         if let Some(retained) = executor.retained_mtp_weights() {
             let share = moe.share_rt_mtp_dense(retained).map_err(at("share_rt_mtp_dense"))?;
             operator_note(&format!(

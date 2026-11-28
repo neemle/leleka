@@ -16,11 +16,13 @@ pub(super) struct LoopCtx<'r, 'a, 'ctx> {
     pub(super) tokenizer: &'r Tokenizer,
     pub(super) eos: u32,
     pub(super) clock: &'r SystemClock,
+    /// The tier counters after the previous request, kept by the owner loop for its life.
+    pub(super) last_tier: &'r std::cell::RefCell<Option<leleka_memory::telemetry::TierCounters>>,
 }
 
 impl<'r> LoopCtx<'r, '_, '_> {
     /// What a generate command reads: the loop's facts and the settings in force.
-    fn generate_env(&self, live: &Live<'_, '_, '_>) -> GenerateEnv<'r> {
+    fn generate_env(&self, live: &Live<'_, '_, '_>) -> GenerateEnv<'_> {
         GenerateEnv {
             shared: self.shared,
             tokenizer: self.tokenizer,
@@ -30,6 +32,8 @@ impl<'r> LoopCtx<'r, '_, '_> {
             spec_min_p: live.options.spec_min_p,
             context_tokens: *live.context_tokens,
             memory: self.reopen.memory,
+            settings: self.reopen.binding.settings(),
+            previous_tier: self.last_tier,
         }
     }
 }

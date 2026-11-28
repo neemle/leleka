@@ -71,7 +71,7 @@ pub(super) fn run_prompt_layer<'arena, 'loan, 'ctx>(
     let PromptParts { io, scan, weights } = parts;
     let weights = *weights;
     let drain = Some(io.context);
-    begin_stream(io.schedule, scan.bank, io.layer, &read)?;
+    begin_stream(io.schedule, (scan.bank, io.layer), &read, &io.binding.settings().kv)?;
     // High-only is the selected literal Original mixed BF16 policy.
     let prepare_span = prof::span(PStage::MoePrepare, drain);
     let layout = leleka_cuda_driver::SharedExpertLayout { formats, has_low_half: false };
@@ -137,13 +137,13 @@ fn copy_ring<'program, 'arena, 'loan, 'ctx>(
 /// The whole chunk's expert stream starts with the first MoE layer.
 fn begin_stream<'arena, 'loan, 'ctx>(
     schedule: &mut OriginalMmqCopySchedule<'ctx>,
-    bank: &Rc<MappedExpertBank<'ctx>>,
-    layer: LayerId,
+    (bank, layer): (&Rc<MappedExpertBank<'ctx>>, LayerId),
     read: &OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+    kv: &crate::settings::KvSettings,
 ) -> Result<()> {
     if layer.get() == 0
         && !schedule.prompt_stream_active()
-        && let Some((minimum, bytes_per_second)) = prompt_stream_settings()
+        && let Some((minimum, bytes_per_second)) = prompt_stream_settings(kv)
         && read.rows() >= minimum
         && !bank.pageable()
     {

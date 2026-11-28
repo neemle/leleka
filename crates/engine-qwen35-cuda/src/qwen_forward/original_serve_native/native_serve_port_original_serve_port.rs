@@ -4,7 +4,7 @@
 use super::{
     CommittedWindow, DraftCompletion, DraftLimits, Error, FirstDraftSeed, NativeServeHost, NativeServePort,
     NativeWindow, OriginalNativeHeadGraphResources, OriginalServePort, OriginalVerifyGraphResources,
-    OriginalVerifyWindow, RefCell, Result, overlap, profile, trace_draft_line,
+    OriginalVerifyWindow, RefCell, Result, profile, trace_draft_line,
 };
 
 impl<'ctx, R, H> OriginalServePort for NativeServePort<'ctx, R, H>
@@ -160,7 +160,7 @@ where
         if window.keep != Some(accepted_row + 1) || window.position != position || outputs != window.ids.as_slice() {
             return Err(Error::IdentityMismatch);
         }
-        if overlap() && self.pending_publish.is_some() {
+        if self.decode.overlap && self.pending_publish.is_some() {
             return self.draft_overlapped(window, (position, accepted_row), (max_drafts, min_p));
         }
         self.draft_serialized(window, (position, accepted_row), (max_drafts, min_p, coupled))
@@ -181,7 +181,7 @@ where
         self.live()?;
         let cell = first.cell;
         let c = self.host.draft_first(first, limits, coupled)?;
-        trace_draft_line(cell, 0, &c);
+        trace_draft_line(self.decode.trace_draft, (cell, 0), &c);
         Ok(c)
     }
     fn drain_first(&mut self) -> Result<()> {

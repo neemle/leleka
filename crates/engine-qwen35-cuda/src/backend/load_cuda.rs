@@ -96,6 +96,7 @@ pub(super) fn launch_original<'d>(
         memory: env.memory,
         clock: env.clock,
         gpu_ordinal: env.config.gpu_device_ordinal,
+        last_tier: Default::default(),
     })
 }
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]

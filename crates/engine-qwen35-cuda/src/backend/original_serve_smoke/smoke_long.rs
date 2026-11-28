@@ -114,7 +114,7 @@ fn build_prompts(tokenizer: &Tokenizer, plan: &Plan) -> Vec<Vec<u32>> {
         .collect()
 }
 fn long_config(plan: &Plan) -> StackConfig {
-    let mut config = StackConfig::new(plan.max_context as i64);
+    let mut config = StackConfig::new(plan.max_context as i64, &crate::settings::Settings::from_environment());
     config.capacity = number("LELEKA_ORIGINAL_SERVE_CAPACITY", 2048);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.kv_resident = plan.resident;

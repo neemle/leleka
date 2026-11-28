@@ -139,7 +139,6 @@ use scratch_bytes::lookup_rows;
 use scratch_bytes::plan_gather;
 use scratch_bytes::scratch_bytes;
 mod publish_gather;
-use publish_gather::ahead_enabled;
 use publish_gather::publish_gather;
 mod ahead_rows;
 mod kar_ple_cache_lifecycle;

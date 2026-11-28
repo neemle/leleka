@@ -11,17 +11,17 @@ use super::{Error, GdnNativeFormat, MoeWeightDescriptor, PREFILL_STREAM_OVERRIDE
 /// mixers; the compute path's drains are stream-scoped meanwhile. `LELEKA_PREFILL_STREAM=0` keeps the per-layer copy
 /// ring. Measured: 16,000 tokens at chunk 8192 +13..27% prefill tok/s over
 /// the per-layer ring, identical greedy ids.
-pub(super) fn prompt_stream_settings() -> Option<(usize, f64)> {
+pub(super) fn prompt_stream_settings(kv: &crate::settings::KvSettings) -> Option<(usize, f64)> {
     use std::sync::atomic::Ordering;
     let on = match PREFILL_STREAM_OVERRIDE.load(Ordering::Relaxed) {
         0 => false,
         1 => true,
-        _ => crate::settings::process().kv.prefill_stream,
+        _ => kv.prefill_stream,
     };
     if !on {
         return None;
     }
-    Some((crate::settings::process().kv.prefill_stream_min, 45e9))
+    Some((kv.prefill_stream_min, 45e9))
 }
 
 pub(super) fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
@@ -37,13 +37,13 @@ pub(super) fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat>
 }
 
 /// `LELEKA_PREFILL_MOE_SPAN_CACHE` (on by default; `0` restores the walk): see `MoeWeightCache::original_span_cache`.
-pub(crate) fn span_cache_enabled() -> bool {
+pub(crate) fn span_cache_enabled(kv: &crate::settings::KvSettings) -> bool {
     match SPAN_CACHE_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => return false,
         1 => return true,
         _ => {}
     }
-    crate::settings::process().kv.prefill_moe_span_cache
+    kv.prefill_moe_span_cache
 }
 /// Per-arm override for the replay harness: 1 on, 0 off, -1 follow the environment.
 pub(crate) fn set_span_cache_override(value: i8) {

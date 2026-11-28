@@ -289,7 +289,6 @@ pub(in crate::qwen_forward) use adapt_tuning::SwapCap;
 use adapt_tuning::adapt_decay;
 #[cfg(test)]
 use split_group_pcie::choose_swaps_reference;
-pub(in crate::qwen_forward) use split_group_pcie::pcie_locked_only;
 pub(in crate::qwen_forward) use split_group_pcie::split_group_pcie;
 pub(in crate::qwen_forward) use split_group_pcie::{PcieSplitPolicy, RoutedGroup};
 pub(in crate::qwen_forward) use split_group_pcie::{choose_swaps, choose_swaps_by};
@@ -300,14 +299,12 @@ mod strata_pcie_auto;
 use strata_pcie_auto::StrataPcieAuto;
 mod pcie_auto_on_window_pool;
 mod pcie_share_controllers;
+mod source_spans;
 #[cfg(test)]
 mod strata_pcie_auto_tests;
-use pcie_share_controllers::span_cache_enabled;
-mod source_spans;
 pub(super) use source_spans::source_spans;
 mod open_tier;
 pub(in crate::qwen_forward) use open_tier::loan_slots;
 pub(in crate::qwen_forward) use open_tier::open_tier;
-pub(in crate::qwen_forward) use open_tier::refill_defer_enabled;
 pub(in crate::qwen_forward) use open_tier::refill_lent;
 pub(in crate::qwen_forward) use open_tier::settle_refill;

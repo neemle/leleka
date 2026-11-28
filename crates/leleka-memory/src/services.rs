@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 struct Slot {
     governor: Option<Governor>,
+    /// RAM the start plan keeps for the hot part of a file-mapped expert bank (0: the bank is a RAM copy).
+    mapped_working_set: u64,
     /// Stops the sampler threads when the last handle of the services is dropped.
     sampler: Option<SamplerGuard>,
 }
@@ -36,6 +38,17 @@ impl MemoryServices {
 
     fn slot(&self) -> std::sync::MutexGuard<'_, Slot> {
         self.slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Record the RAM the start plan expects the hot part of a file-mapped expert bank to hold (0 for a RAM copy): the
+    /// cache budgets of the stack's open subtract it from what the host has.
+    pub fn set_mapped_working_set(&self, bytes: u64) {
+        self.slot().mapped_working_set = bytes;
+    }
+
+    /// What `set_mapped_working_set` recorded (0 before the start plan ran).
+    pub fn mapped_working_set(&self) -> u64 {
+        self.slot().mapped_working_set
     }
 
     /// The governor, once installed (a handle to the one governor of these services).

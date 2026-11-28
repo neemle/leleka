@@ -5,8 +5,8 @@
 use super::{
     AHEAD_KEEP, AHEAD_THREADS, Ahead, Arc, CACHE_BYTES, Context, DeviceBuffer, Error, GatherPlan, KarPleBinding,
     KarPleCache, KarPleStaged, KarRowPacket, KarRowReader, Lookup, MAX_MISSES, Miss, OUTPUT_BYTES, PLE_ROWS,
-    PlannedMiss, Residents, Result, RowMap, SLOTS, UPDATE_RECORD_BYTES, ahead_enabled, assign_slots, lookup_rows,
-    plan_gather, publish_gather, scratch_bytes,
+    PlannedMiss, Residents, Result, RowMap, SLOTS, UPDATE_RECORD_BYTES, assign_slots, lookup_rows, plan_gather,
+    publish_gather, scratch_bytes,
 };
 
 impl<'ctx> KarPleCache<'ctx> {
@@ -149,7 +149,7 @@ impl<'ctx> KarPleCache<'ctx> {
     /// after `commit` of the current chunk. The result is used by the next `stage_batch`; nothing here can fail a
     /// request.
     pub(in super::super) fn read_ahead(&mut self, binding: &KarPleBinding, rows: &[u64]) {
-        if self.failed || rows.is_empty() || !ahead_enabled() {
+        if self.failed || rows.is_empty() || !binding.settings().kv.ple_ahead {
             return;
         }
         self.ahead.collect();
@@ -322,7 +322,7 @@ struct AheadSplit {
 }
 // LELEKA_PLE_AHEAD_VERIFY=1: every packet taken from the read-ahead is compared with a direct read of its row
 fn verify_ahead_packets(binding: &KarPleBinding, split: &AheadSplit, missed: usize) -> Result<()> {
-    if split.from_ahead.is_empty() || !crate::settings::process().kv.ple_ahead_verify {
+    if split.from_ahead.is_empty() || !binding.settings().kv.ple_ahead_verify {
         return Ok(());
     }
     let rows: Vec<u64> = split.from_ahead.iter().map(|(_, row)| *row).collect();

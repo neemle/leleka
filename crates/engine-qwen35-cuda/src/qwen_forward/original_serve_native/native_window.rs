@@ -17,8 +17,12 @@ where
     R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
     H: NativeServeHost<'ctx>,
 {
-    pub(in crate::qwen_forward) fn new(verifier: OriginalVerifier<'ctx, R>, host: H) -> Self {
-        Self { verifier, host, pending_publish: None, failed: false }
+    pub(in crate::qwen_forward) fn new(
+        verifier: OriginalVerifier<'ctx, R>,
+        host: H,
+        decode: crate::settings::DecodeSettings,
+    ) -> Self {
+        Self { verifier, host, decode, pending_publish: None, failed: false }
     }
     pub(in crate::qwen_forward) fn verifier(&self) -> &OriginalVerifier<'ctx, R> {
         &self.verifier
@@ -100,7 +104,7 @@ where
     }
     /// Bring-up diagnostic (LELEKA_TRACE_LOGPROBS=<topk>): top-k head logprobs of every row of the completed window.
     pub(super) fn trace_window_logprobs(&mut self, position: i64, inputs: &[i32], ids: &[i32]) {
-        if let Some(k) = trace_logprobs() {
+        if let Some(k) = self.decode.trace_logprobs {
             let mut line: Vec<u8> = Vec::new();
             crate::bringup_trace!("DBG logprobs window position={position} inputs={inputs:?} argmax_ids={ids:?}");
             match self.verifier.window_logprobs_topk(ids, -1, k, &mut line) {
@@ -112,7 +116,7 @@ where
     /// Bring-up diagnostic (LELEKA_TRACE_RESIDUAL=<dir>): the final residual R of every row of the completed
     /// window, raw little-endian f32 (rows, hc*n_embd), file `r_win<seq>_pos<first position>.f32`.
     pub(super) fn trace_window_residual(&mut self, inputs: &[i32]) {
-        let Some(dir) = trace_residual() else { return };
+        let Some(dir) = self.decode.trace_residual.clone() else { return };
         match self.verifier.window_residual_rows() {
             Ok((rows, start, values)) => {
                 let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -127,7 +131,7 @@ where
                 if let Err(e) = std::fs::write(&path, bytes) {
                     eprintln!("DBG residual write err {e:?}");
                 }
-                self.trace_window_ladder(dir, seq, start);
+                self.trace_window_ladder(&dir, seq, start);
             }
             Err(e) => eprintln!("DBG residual err {e:?}"),
         }
@@ -171,7 +175,7 @@ where
             self.failed = true;
         }
         if let Ok(c) = &finished {
-            trace_draft_line(position, accepted_row, c);
+            trace_draft_line(self.decode.trace_draft, (position, accepted_row), c);
         }
         finished
     }
@@ -184,7 +188,7 @@ where
         let (completed, selection) = self.take_window_parts(window)?;
         let launched = {
             let _p = profile::span("draft.launch");
-            let after = if draft_waits_for_commit() { self.verifier.pending_commit_event() } else { None };
+            let after = if self.decode.draft_after_commit { self.verifier.pending_commit_event() } else { None };
             let committed = NativeCommittedWindow { window: completed, selection, position, accepted_row };
             self.host.launch_draft(committed, DraftLimits { max_drafts, min_p }, after)
         };
@@ -221,25 +225,18 @@ where
             self.failed = true;
         }
         if let Ok(c) = &draft {
-            trace_draft_line(position, accepted_row, c);
+            trace_draft_line(self.decode.trace_draft, (position, accepted_row), c);
         }
         draft
     }
 }
 
-/// The two bring-up window traces, read once (they sat on the per-window path).
-pub(super) fn trace_logprobs() -> Option<usize> {
-    crate::settings::process().decode.trace_logprobs
-}
 /// `LELEKA_TRACE_DRAFT=1`: one line per completed draft (position, accepted row, the draft ids and the IEEE bits of
 /// their probabilities). The draft's numerics
 /// are bit-compared across builds and settings by diffing these lines (draft-round identity gate); nothing reads them
 /// in production.
-pub(super) fn trace_draft() -> bool {
-    crate::settings::process().decode.trace_draft
-}
-pub(super) fn trace_draft_line(position: i64, accepted_row: usize, c: &DraftCompletion) {
-    if !trace_draft() {
+pub(super) fn trace_draft_line(on: bool, (position, accepted_row): (i64, usize), c: &DraftCompletion) {
+    if !on {
         return;
     }
     let bits: Vec<String> = c.probabilities.iter().map(|p| format!("{:08x}", p.to_bits())).collect();
@@ -250,17 +247,10 @@ pub(super) fn trace_draft_line(position: i64, accepted_row: usize, c: &DraftComp
         bits.join(",")
     );
 }
-pub(super) fn trace_residual() -> Option<&'static std::ffi::OsString> {
-    crate::settings::process().decode.trace_residual.as_ref()
-}
-
-/// `LELEKA_SERVE_OVERLAP=off`: settle the commit (wait + publish) before the draft launches (the earlier, serialized
-/// order; A/B control). Default: the draft is enqueued while the commit runs (`draft_waits_for_commit` says whether it
-/// also waits for
-/// the commit event on the device), and the host publishes the session while the draft's first graph runs.
-pub(super) fn overlap() -> bool {
-    crate::settings::process().decode.overlap
-}
+// `LELEKA_SERVE_OVERLAP=off` (`decode.overlap`): settle the commit (wait + publish) before the draft launches (the
+// earlier, serialized order; A/B control). Default: the draft is enqueued while the commit runs
+// (`LELEKA_SERVE_DRAFT_AFTER_COMMIT` says whether it also waits for the commit event on the device), and the host
+// publishes the session while the draft's first graph runs.
 
 /// Whether the draft stream waits for the verifier's commit event on the device before its first command.
 /// Upstream's serve loop does not: `Verifier::commit` (core/verify.cpp, `set_commit_async`) enqueues the commit graph
@@ -272,9 +262,6 @@ pub(super) fn overlap() -> bool {
 /// the draft behind the commit event, which put the commit graph (~0.36 ms: 36 GDN layers, 12 QSA appends, the PLE
 /// history) in front of
 /// every draft on the critical path. `LELEKA_SERVE_DRAFT_AFTER_COMMIT=on` restores that order (A/B control).
-pub(super) fn draft_waits_for_commit() -> bool {
-    crate::settings::process().decode.draft_after_commit
-}
 #[cfg(test)]
 pub(super) fn draft_waits_for_commit_from(value: Option<&str>) -> bool {
     crate::settings::text_is_one_of(value, &crate::settings::DRAFT_AFTER_COMMIT_ON)

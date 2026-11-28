@@ -5,7 +5,7 @@ use super::{
     AtomicBool, CapturedIds, Clock, FinishReason, ForwardError, GENERATION_TIMEOUT, GenerationEvent, GenerationFailure,
     GenerationRequest, GenerationSink, Ordering, PhaseDurations, ServeDevice, ServeError, ServeRequest, ServeStop,
     Shared, Tokenizer, Usage, Utf8Pending, admission_error, capture_request, clock_seed, emit_event, invalid,
-    log_request_end, request_sampler, unavailable,
+    log_request_end, request_sampler, tier_shares_since_previous, unavailable,
 };
 use crate::qwen_forward::original_serve_engine::ServeOutcome;
 use crate::qwen_forward::original_serve_request::RequestSampling;
@@ -72,12 +72,16 @@ impl<'x, F: Fn() -> bool, C: Clock> Delivery<'x, F, C> {
 
 /// The request as the stack serves it: the prompt, the budget, the sampler and the stop tokens.
 fn serve_request_for(to_serve: RequestToServe<'_>, eos: u32) -> Result<ServeRequest, GenerationFailure> {
-    let RequestToServe { request, prompt, spec_min_p } = to_serve;
+    let RequestToServe { request, prompt, spec_min_p, settings, .. } = to_serve;
     let sampler = request_sampler(request, clock_seed()).map_err(|_| invalid("unsupported generation request"))?;
     Ok(ServeRequest::new(
         prompt.iter().map(|&t| t as i32).collect(),
         request.max_output_tokens as usize,
-        RequestSampling { plan: sampler.as_ref(), entropy: clock_seed() },
+        RequestSampling {
+            plan: sampler.as_ref(),
+            entropy: clock_seed(),
+            path: crate::qwen_forward::original_serve_config::sampler_path_in(settings),
+        },
         spec_min_p,
         crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
     ))
@@ -110,6 +114,11 @@ pub(in super::super::super) struct RequestToServe<'x> {
     pub(in super::super::super) request: &'x GenerationRequest,
     pub(in super::super::super) prompt: &'x [u32],
     pub(in super::super::super) spec_min_p: f32,
+    /// The operator settings: the sampling kernel and the capture directory of the request.
+    pub(in super::super::super) settings: &'x crate::settings::Settings,
+    /// The expert tier's counters after the previous request of this owner loop, to turn the stack-lifetime figures
+    /// into this request's share.
+    pub(in super::super::super) previous_tier: &'x std::cell::RefCell<Option<leleka_memory::telemetry::TierCounters>>,
 }
 
 /// One request over the stack; the caller owns the stream/terminal bookkeeping.
@@ -133,17 +142,17 @@ pub(in super::super::super) fn generate<C: Clock>(
     };
     let result = stack.serve(&serve_request, &mut |tokens: &[i32]| delivery.deliver(tokens), &mut probe);
     let outcome = served_outcome(delivery.captured.take(), timed_out, result)?;
-    finish_request(stack, link, (prompt, request), (delivery, outcome))
+    finish_request(stack, link, to_serve, (delivery, outcome))
 }
 
-/// `LELEKA_CAPTURE_DIR`: the request is written out for the offline replay.
+/// The request is written out for the offline replay when the operator named a capture directory.
 fn capture_if_configured(
     stack: &impl ServeDevice,
     ids: (&[u32], &[i32]),
     request: &GenerationRequest,
-    outcome: ServeOutcome,
+    (outcome, capture_dir): (ServeOutcome, Option<&std::ffi::OsStr>),
 ) {
-    if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
+    if let Some(directory) = capture_dir {
         let (prompt, generated) = ids;
         let reused = stack.reused_tokens() as u64;
         let ids = CapturedIds { prompt, generated };
@@ -155,12 +164,14 @@ fn capture_if_configured(
 fn finish_request<F: Fn() -> bool, C: Clock>(
     stack: &impl ServeDevice,
     link: &ClientLink<'_, C>,
-    asked: (&[u32], &GenerationRequest),
+    asked: RequestToServe<'_>,
     served: (Delivery<'_, F, C>, ServeOutcome),
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let ((prompt, request), (mut delivery, outcome)) = (asked, served);
+    let RequestToServe { request, prompt, settings, previous_tier, .. } = asked;
+    let (mut delivery, outcome) = served;
     let (sink, clock) = (link.sink, link.clock);
-    capture_if_configured(stack, (prompt, &delivery.generated_ids), request, outcome);
+    let capture_dir = settings.serve.capture_dir.as_deref();
+    capture_if_configured(stack, (prompt, &delivery.generated_ids), request, (outcome, capture_dir));
     let reason = match outcome.stop {
         ServeStop::Eos => FinishReason::Stop,
         ServeStop::Length | ServeStop::Context => FinishReason::Length,
@@ -173,7 +184,7 @@ fn finish_request<F: Fn() -> bool, C: Clock>(
     }
     let reused_input_tokens = stack.reused_tokens() as u64;
     let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: delivery.count, reused_input_tokens };
-    report_completed(stack, &delivery, request, &usage, outcome)?;
+    report_completed(stack, &delivery, (request, previous_tier), &usage, outcome)?;
     if cancelled() {
         return Err(GenerationFailure::Cancelled);
     }
@@ -219,7 +230,7 @@ fn operator_class(what: &str, class: impl std::fmt::Debug) {
 fn report_completed<F: Fn() -> bool, C: Clock>(
     stack: &impl ServeDevice,
     delivery: &Delivery<'_, F, C>,
-    request: &GenerationRequest,
+    (request, previous_tier): (&GenerationRequest, &std::cell::RefCell<Option<leleka_memory::telemetry::TierCounters>>),
     usage: &Usage,
     outcome: ServeOutcome,
 ) -> Result<(), GenerationFailure> {
@@ -228,7 +239,8 @@ fn report_completed<F: Fn() -> bool, C: Clock>(
     let tier_stats = stack.expert_tier_stats();
     let tier = record_request_telemetry(request, usage, (prompt_ms, decode_ms), (outcome, tier_stats));
     emit_event(sink, cancelled, clock, GenerationEvent::Usage(usage.clone()))?;
-    log_request_end(&request.request_id, usage, PhaseDurations { prefill_ms: prompt_ms, decode_ms }, outcome, tier);
+    let shares = tier.map(|now| tier_shares_since_previous(previous_tier, now));
+    log_request_end(&request.request_id, usage, PhaseDurations { prefill_ms: prompt_ms, decode_ms }, outcome, shares);
     log_legacy_outcome(stack.reused_tokens(), outcome, tier_stats);
     Ok(())
 }

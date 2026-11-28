@@ -5,7 +5,7 @@
 use super::{
     BindingIdentity, CHUNK_DEVICE_CHARGE, Cell, ChunkEdge, Context, DenseWeightCache, DeviceBuffer, Error,
     GdnChunkDevice, GdnChunkMicro, GdnChunkRow, GdnChunkStart, GdnRowQueue, HISTORY_ELEMENTS, ModelBinding, Rc, Result,
-    STATE_ELEMENTS, driver_error, micro_rows, mirror_reuse_enabled, preflight_budget, upload, validate_values,
+    STATE_ELEMENTS, driver_error, micro_rows, preflight_budget, upload, validate_values,
 };
 
 impl<'ctx> GdnChunkDevice<'ctx> {
@@ -63,7 +63,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         // One canonical upload per layer/chunk, even on an old mirror hit.
         // No position-only key or intermediate host state is manufactured.
         // LELEKA_PREFILL_GDN_MIRROR=0: always upload the canonical host values (the A/B arm)
-        let resident = if mirror_reuse_enabled() {
+        let resident = if binding.settings().kv.prefill_gdn_mirror {
             cache
                 .gdn_mirror(binding, self.start.prior().layer().get(), context)?
                 .take_resident_for(self.start.prior(), cache)?

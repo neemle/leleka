@@ -20,8 +20,8 @@ pub(in crate::qwen_forward) const VERIFY_MAX_T: usize = 8;
 /// and the legacy host-canonical
 /// QSA index-key mirror (12 x 32 MiB, `QsaIndexKeyCache`). The switch exists as the A/B baseline and as a rollback; the
 /// default is OFF (not held).
-pub(in crate::qwen_forward) fn legacy_footprint() -> bool {
-    crate::settings::process().kv.footprint_legacy
+pub(in crate::qwen_forward) fn legacy_footprint(settings: &crate::settings::Settings) -> bool {
+    settings.kv.footprint_legacy
 }
 #[cfg(test)]
 fn legacy_footprint_from(value: Option<&str>) -> bool {
@@ -30,8 +30,11 @@ fn legacy_footprint_from(value: Option<&str>) -> bool {
 /// Whether the MoE cache uploads the pinned MTP pack's expert bank: only when the draft layer is NOT loaded from an RT
 /// directory (the pack-driven draft
 /// reads it) or the legacy footprint is asked for.
-pub(in crate::qwen_forward) fn mtp_pack_experts_needed(rt_directory_set: bool) -> bool {
-    !rt_directory_set || legacy_footprint()
+pub(in crate::qwen_forward) fn mtp_pack_experts_needed(
+    rt_directory_set: bool,
+    settings: &crate::settings::Settings,
+) -> bool {
+    !rt_directory_set || legacy_footprint(settings)
 }
 const VOCABULARY: usize = 248_320;
 
@@ -209,7 +212,10 @@ impl RopeConstants {
 fn mtp_gr_variant() -> OriginalMtpGrVariant {
     if leleka_cuda_driver::chain_selects_mtp() { OriginalMtpGrVariant::Staged } else { OriginalMtpGrVariant::Plain }
 }
-pub(in crate::qwen_forward) fn mtp_full_policy(rope: &RopeConstants) -> OriginalMtpFullPolicy {
+pub(in crate::qwen_forward) fn mtp_full_policy(
+    rope: &RopeConstants,
+    serve: &crate::settings::ServeSettings,
+) -> OriginalMtpFullPolicy {
     OriginalMtpFullPolicy {
         native_router: true,
         legacy_router_mode: 0,
@@ -221,8 +227,8 @@ pub(in crate::qwen_forward) fn mtp_full_policy(rope: &RopeConstants) -> Original
         gr: mtp_gr_variant(),
         kv: rope.draft_kv(),
         coupled_j: None,
-        chain_pipeline: crate::settings::process().serve.draft_chain_pipeline,
-        check_merge: crate::settings::process().serve.draft_check_merge,
+        chain_pipeline: serve.draft_chain_pipeline,
+        check_merge: serve.draft_check_merge,
     }
 }
 pub(in crate::qwen_forward) fn mtp_scalar_policy(rope: &RopeConstants) -> OriginalMtpScalarPolicy {
@@ -247,8 +253,8 @@ pub(in crate::qwen_forward) fn sampler_path(lookup: impl Fn(&str) -> Option<Stri
         SamplerPath::Split
     }
 }
-pub(in crate::qwen_forward) fn sampler_path_from_environment() -> SamplerPath {
-    sampler_path(|name| crate::settings::process().env().get(name))
+pub(crate) fn sampler_path_in(settings: &crate::settings::Settings) -> SamplerPath {
+    sampler_path(|name| settings.env().get(name))
 }
 
 /// The CPU reference `SamplerParams` of a request as the driver sampler takes them (field for field;

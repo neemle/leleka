@@ -114,6 +114,8 @@ pub(crate) struct ModelBinding {
     identity: BindingIdentity,
     /// The serving context (cells, RoPE) the model is bound under: the one the composition root made.
     serving: ServingContext,
+    /// The operator settings the composition root captured: what every read of the engine's switches goes through.
+    settings: std::sync::Arc<crate::settings::Settings>,
     layers: Box<[BoundLayer]>,
     expert_count: u32,
     expert_used_count: u32,

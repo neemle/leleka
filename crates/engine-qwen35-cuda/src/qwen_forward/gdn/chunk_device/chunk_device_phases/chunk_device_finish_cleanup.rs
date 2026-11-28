@@ -24,17 +24,17 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
         seal.validate(&self.start, self.cursor)?;
         cache.retained_context(binding, self.context)?;
-        let prior = self.sealed_prior(&seal)?;
+        let prior = self.sealed_prior(&seal, binding.settings())?;
         // Complete scratch/guard cleanup before adopting a live mirror identity.
         self.return_scratch_and_guard(cache)?;
         self.adopt_final_state(binding, cache, &prior)?;
         self.valid = false;
         Ok(prior)
     }
-    fn sealed_prior(&mut self, seal: &GdnChunkSeal) -> Result<GdnPrior> {
+    fn sealed_prior(&mut self, seal: &GdnChunkSeal, settings: &crate::settings::Settings) -> Result<GdnPrior> {
         // `from_chunk_boundary` below scans the same values for finiteness;
         // with the pool switch the first scan (in `download`) is skipped.
-        let values = if pool_enabled() {
+        let values = if pool_enabled(settings) {
             download_unchecked(self.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?
         } else {
             download(self.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?

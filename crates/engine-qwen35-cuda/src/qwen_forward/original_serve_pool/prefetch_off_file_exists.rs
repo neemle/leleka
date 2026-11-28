@@ -9,8 +9,8 @@ use super::{
 
 /// A bring-up file (`LELEKA_CPU_PREFETCH_OFF_FILE`, A/B inside one engine): while it exists the page-touch pass is
 /// skipped, whatever the policy says.
-pub(super) fn prefetch_off_file_exists() -> bool {
-    let file = crate::settings::process().memory.pool.prefetch_off_file.as_ref();
+pub(super) fn prefetch_off_file_exists(settings: &crate::settings::Settings) -> bool {
+    let file = settings.memory.pool.prefetch_off_file.as_ref();
     file.is_some_and(|f| std::path::Path::new(f).exists())
 }
 
@@ -88,8 +88,8 @@ pub(in crate::qwen_forward) fn scatter(out: &mut [f32], job: &ExpertJob, values:
     Ok(())
 }
 impl PoolPath {
-    pub(in crate::qwen_forward) fn from_env() -> Self {
-        match crate::settings::process().memory.pool.path.as_deref() {
+    pub(in crate::qwen_forward) fn from_settings(settings: &crate::settings::Settings) -> Self {
+        match settings.memory.pool.path.as_deref() {
             Some("legacy") => Self::Legacy,
             Some("crosscheck") => Self::Crosscheck,
             _ => Self::Direct,

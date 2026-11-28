@@ -42,7 +42,8 @@ pub(super) fn serve_over_host<'a, 'ctx, P: OriginalServePool<'ctx>>(
         Err(error) => return Ok((Err(SpecError::Forward(error)), verifier, None)),
         Ok(host) => host,
     };
-    let port = super::super::super::original_serve_engine::TracePort(NativeServePort::new(verifier, host));
+    let decode = host.decode_settings();
+    let port = super::super::super::original_serve_engine::TracePort(NativeServePort::new(verifier, host, decode));
     let engine = OriginalServeEngine::new(port, VOCABULARY, env.settings.max_t, env.settings.max_drafts());
     let mut engine = match engine {
         Err(_) => {
@@ -95,7 +96,7 @@ fn note_request_end(
     result: &std::result::Result<ServeOutcome, SpecError>,
 ) {
     let stats = controller.take_stats();
-    if super::super::super::original_spec_controller::stats_enabled() {
+    if controller.stats_traced() {
         eprintln!("DBG spec-stats arm={} {}", arm_label, stats.line());
     }
     if let Err(e) = result {

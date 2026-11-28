@@ -30,7 +30,7 @@ use std::{
 // STRA-338 S24: the pure host-side models live in `leleka-cuda-model`; they keep their paths in this crate.
 // Pure halves: command timing (bring-up profiling), host spans, prompt-attention selection and geometry, the
 // Original `Prefill::run` schedule, `prefill/moe_mmq.cu` and `core/device.cu` helpers, `native_flash_attn.cu`.
-pub(crate) use leleka_cuda_model::bringup_trace_enabled;
+pub use leleka_cuda_model::{bringup_trace_enabled, driver_errors_traced};
 pub use leleka_cuda_model::{
     command_profile, device_arena, host_profile, mmq_original_prefill_misc, native_flash_attn,
     original_prefill_schedule, qsa_prompt_attention_select, ring_prefetch, s_gemv_legacy,

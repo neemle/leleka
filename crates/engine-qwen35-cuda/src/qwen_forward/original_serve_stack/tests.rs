@@ -30,7 +30,7 @@ fn a_chunk_borrows_the_smallest_rung_that_holds_it() {
 
 #[test]
 fn the_default_chunk_is_an_admitted_capacity_and_validation_follows_the_prefill_rules() {
-    let config = StackConfig::new(4096);
+    let config = StackConfig::new(4096, &crate::settings::Settings::from_environment());
     assert!(ADMITTED_CAPACITIES.contains(&config.capacity));
     for capacity in [256usize, 1024, 8192] {
         assert!(StackConfig { capacity, ..config.clone() }.validate(QsaGeometry::TRAINED).is_ok(), "{capacity}");
@@ -46,7 +46,7 @@ fn the_default_chunk_is_an_admitted_capacity_and_validation_follows_the_prefill_
 
 #[test]
 fn the_conversation_cache_is_on_by_default_with_the_original_settings() {
-    let config = StackConfig::new(4096);
+    let config = StackConfig::new(4096, &crate::settings::Settings::from_environment());
     let conversation = config.conversation.as_ref().expect("--prompt-cache 6 is the default, as in the Original");
     assert_eq!(
         (conversation.prompt_cache, conversation.prompt_cache_every, conversation.prompt_cache_root),
@@ -62,7 +62,7 @@ fn the_conversation_cache_is_on_by_default_with_the_original_settings() {
 
 #[test]
 fn kv_defaults_to_the_production_int8_window_and_refuses_unported_formats() {
-    let config = StackConfig::new(4096);
+    let config = StackConfig::new(4096, &crate::settings::Settings::from_environment());
     assert_eq!((config.kv_format, config.kv_resident), (KvFormat::Int8, 32_768));
     assert_eq!(config.kv_footprint(QsaGeometry::TRAINED).map(|f| f.resident_pages), Some(8192));
     for kv_resident in [0usize, 1, 20_480, 40_000, 262_144] {

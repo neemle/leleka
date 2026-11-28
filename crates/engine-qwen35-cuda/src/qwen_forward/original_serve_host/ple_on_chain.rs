@@ -87,7 +87,7 @@ fn window_before(start: WindowStart, k: usize, drafted: &[i32]) -> [i32; 2] {
 impl<'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'_, 'ctx, P> {
     /// Where the next window starts when its PLE rows may be gathered during the draft, else `None`.
     pub(super) fn ple_window_start(&mut self) -> Option<WindowStart> {
-        let mode = crate::settings::process().decode.ple_on_chain;
+        let mode = self.binding.settings().decode.ple_on_chain;
         note_mode(mode);
         let first = self.next_input.take()?;
         if self.kar.is_none() || !enabled(mode, self.session.original_ple_required()) {

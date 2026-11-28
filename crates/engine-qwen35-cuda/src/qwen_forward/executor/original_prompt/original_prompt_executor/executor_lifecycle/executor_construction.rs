@@ -73,6 +73,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             binding: binding.identity(),
             capacity,
             fused,
+            park_fast: binding.settings().serve.prefix_park_fast,
             prompt: None,
             gdn: None,
             qsa: None,
@@ -97,17 +98,17 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         retained: RetainedOriginalMtpWeights<'ctx>,
         embedding: &OriginalPromptEmbedding<'ctx>,
     ) -> Result<()> {
-        self.build_prompt_devices()?;
+        self.build_prompt_devices(binding.settings().serve.prefill_gdn_tc)?;
         self.retain_mtp(binding, retained, embedding)?;
         self.build_qsa_layers(binding, dense, session)
     }
 
-    fn build_prompt_devices(&mut self) -> Result<()> {
+    fn build_prompt_devices(&mut self, tensor_core_scan: bool) -> Result<()> {
         let (context, capacity) = (self.context, self.capacity);
         let prompt = context.original_prompt_device(capacity, PleBf16Mode::HighOnly, GrNativeProfile::HighOnly);
         self.prompt = Some(prompt.map_err(driver_error)?);
         // LELEKA_PREFILL_GDN_TC (EXPERIMENTAL, LOSSY, off by default): the tensor-core scan of the prompt recurrence
-        let options = GdnPromptOptions { tensor_core_scan: crate::settings::process().serve.prefill_gdn_tc };
+        let options = GdnPromptOptions { tensor_core_scan };
         let gdn = context.original_gdn_prompt_device_with(capacity, GrNativeProfile::HighOnly, options);
         self.gdn = Some(gdn.map_err(driver_error)?);
         let qsa = context.original_qsa_resident_prompt_device(capacity, QsaNativePacking::HighOnly);

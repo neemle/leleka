@@ -16,10 +16,9 @@ pub(crate) struct SuffixDrafter {
     /// Table slots claimed since the last reset, so a reset clears those instead of the whole table (the table is
     /// sized for the whole context: 32 MB at 262144 cells, a request touches a few thousand slots).
     touched: Vec<u32>,
-}
-/// `LELEKA_SUFFIX_RESET=full`: clear the whole table on every reset (the earlier behaviour; A/B control).
-fn sparse_reset() -> bool {
-    crate::settings::process().decode.suffix_reset_sparse
+    /// `LELEKA_SUFFIX_RESET=full` turns this off: clear the whole table on every reset (the earlier behaviour; A/B
+    /// control).
+    sparse_reset: bool,
 }
 fn mix(mut x: u64) -> u64 {
     x ^= x >> 33;
@@ -47,7 +46,12 @@ impl SuffixDrafter {
             mask: cap - 1,
             last_match: 0,
             touched: Vec::new(),
+            sparse_reset: true,
         })
+    }
+    pub(crate) fn with_sparse_reset(mut self, sparse: bool) -> Self {
+        self.sparse_reset = sparse;
+        self
     }
     pub(crate) fn metadata_bytes(&self) -> Result<usize> {
         self.history
@@ -61,7 +65,7 @@ impl SuffixDrafter {
         self.history.clear();
         self.last_match = 0;
         // Only a slot `find_slot(.., true)` claimed holds anything: clearing those is the same table as a full fill.
-        if sparse_reset() && self.touched.len() <= self.table.len() / 4 {
+        if self.sparse_reset && self.touched.len() <= self.table.len() / 4 {
             for &i in &self.touched {
                 self.table[i as usize] = Slot::default();
             }

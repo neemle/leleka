@@ -34,7 +34,7 @@ pub(super) struct Assembly<'a, 'ctx> {
 /// in the order `open` computed them.
 pub(super) fn prepare(binding: &ModelBinding, config: &StackConfig) -> std::result::Result<Prepared, ServeFailure> {
     let max_cells = usize::try_from(binding.input_constants().bound_cells()).map_err(|_| failure(Error::Overflow))?;
-    let policies = serve_policies(config, binding.input_constants().bound_cells())?;
+    let policies = serve_policies(config, (binding.input_constants().bound_cells(), binding.settings()))?;
     let rope = RopeConstants::from_serving_context(binding.serving());
     let blobs = ExpertBlobSizes::from_binding(binding).map_err(at("ExpertBlobSizes::from_binding"))?;
     let formats = expert_formats(binding).map_err(at("expert_formats"))?;
@@ -43,12 +43,12 @@ pub(super) fn prepare(binding: &ModelBinding, config: &StackConfig) -> std::resu
 }
 
 /// The policy group of the stack: the MTP policies are derived from the RoPE constants before they move in.
-fn serve_policy(prepared: Prepared) -> ServePolicy {
+fn serve_policy(prepared: Prepared, serve: &crate::settings::ServeSettings) -> ServePolicy {
     let Prepared { max_cells, policies, rope, blobs, formats, .. } = prepared;
     ServePolicy {
         settings: policies.settings,
         max_cells,
-        full_policy: mtp_full_policy(&rope),
+        full_policy: mtp_full_policy(&rope, serve),
         scalar_policy: mtp_scalar_policy(&rope),
         rope,
         blobs,
@@ -70,13 +70,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             context,
             config,
             tier: TierState::new(prepared.layout, tier.loan, tier.loan_tiers, tier.residency, tier.initial_owners),
-            policy: serve_policy(prepared),
+            policy: serve_policy(prepared, &binding.settings().serve),
             empty_session: buffers.empty_session,
             empty_draft: buffers.empty_draft,
             conversation: tier.conversation,
             prefix: tier.prefix,
             state: RequestState::default(),
-            held: GraphReuse::new(crate::settings::process().serve.decode_graph_reuse),
+            held: GraphReuse::new(binding.settings().serve.decode_graph_reuse),
             history: buffers.history,
             ple_history: buffers.ple_history,
             ple_scratch: buffers.ple_scratch,

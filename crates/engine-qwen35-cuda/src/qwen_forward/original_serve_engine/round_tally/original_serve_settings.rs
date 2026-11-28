@@ -22,6 +22,9 @@ impl OriginalServeSettings {
             coupled,
             adaptive: None,
             nan_guard: NanGuard::off(),
+            trace_rounds: false,
+            trace_stats: false,
+            suffix_sparse_reset: true,
             request_min_p: None,
         }
     }
@@ -35,6 +38,9 @@ impl OriginalServeSettings {
         let num = |name: &str| env.get(name).and_then(|v| v.trim().parse::<usize>().ok());
         let mut s = Self::mode17(context, vocabulary, coupled);
         s.nan_guard = NanGuard::from_environment(env);
+        let decode = crate::settings::DecodeSettings::from_source(env);
+        (s.trace_rounds, s.trace_stats) = (decode.spec_trace, decode.spec_stats);
+        s.suffix_sparse_reset = decode.suffix_reset_sparse;
         if let Some(spec) = num("LELEKA_SPEC") {
             let spec = spec.clamp(2, MAX_T);
             s.max_t = (spec + 2).min(MAX_T);
@@ -174,7 +180,9 @@ impl OriginalServeSettings {
                 self.coupled,
             )?
             .with_adaptive(self.adaptive)
-            .with_nan_guard(self.nan_guard),
+            .with_nan_guard(self.nan_guard)
+            .with_trace(self.trace_rounds, self.trace_stats)
+            .with_sparse_suffix_reset(self.suffix_sparse_reset),
         )
     }
 }

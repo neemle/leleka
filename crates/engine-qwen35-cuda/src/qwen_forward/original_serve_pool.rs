@@ -209,7 +209,6 @@ mod pool_layer_trace;
 use pool_layer_trace::GroupTraceInfo;
 mod direct_tier;
 mod direct_tier_drop;
-use direct_tier_drop::admit_eager;
 use direct_tier_drop::native_cpu_error;
 use direct_tier_drop::selection;
 use direct_tier_drop::sink_result;

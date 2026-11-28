@@ -199,9 +199,6 @@ fn assign_kinds(
 /// `LELEKA_PCIE_LOCKED_ONLY=on|1` (read once): over a pageable file-mapped bank only the experts whose pages
 /// `pin_resident` locked may
 /// take the PCIe share; every other miss stays with the CPU pool. Off by default (the unrestricted split).
-pub(in crate::qwen_forward) fn pcie_locked_only() -> bool {
-    crate::settings::process().memory.pcie_locked_only
-}
 
 /// generate.cpp `adapt`'s ranking over `usage[l * 512 + e]`: per layer the non-resident experts routed at
 /// least twice (most first) against the resident ones (least first), pairwise while

@@ -31,13 +31,13 @@ pub(super) fn open_run_stack<'a, 'ctx>(
     memory: &MemoryServices,
 ) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
     let RecordedModel { artifact_digest, files: model_files } = model;
-    let config = stack_config(options, context_tokens, memory)?;
+    let config = stack_config(options, context_tokens, (memory, binding.settings()))?;
     let workers = config.cpu_workers;
     // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only;
     // reads nothing the stack uses)
     crate::serve_meta::emit(&crate::serve_meta::startup_lines(
         &crate::serve_meta::BuildInfo::current(),
-        &crate::serve_meta::ProfileInfo::from_settings(crate::settings::process()),
+        &crate::serve_meta::ProfileInfo::from_settings(binding.settings()),
         &crate::serve_meta::ModelInfo::recorded(artifact_digest, model_files),
         &meta_facts(&config, options, context_tokens),
     ));
@@ -128,12 +128,21 @@ pub(super) struct GenerateEnv<'r> {
     pub(super) spec_min_p: f32,
     pub(super) context_tokens: u32,
     pub(super) memory: &'r MemoryServices,
+    /// The operator settings of the loaded binding.
+    pub(super) settings: &'r crate::settings::Settings,
+    /// The tier counters the previous request left (see `RequestToServe::previous_tier`).
+    pub(super) previous_tier: &'r std::cell::RefCell<Option<leleka_memory::telemetry::TierCounters>>,
 }
 
 impl<'r> GenerateEnv<'r> {
     /// The client side of a request over this environment: its stream and stop flag, the shared flags and the clock.
     fn client_link<'x>(&'x self, sink: &'x GenerationSink, cancel: &'x AtomicBool) -> ClientLink<'x, SystemClock> {
         ClientLink { sink, cancel, shared: self.shared, clock: self.clock }
+    }
+    /// The request as the engine must serve it over this environment.
+    fn to_serve<'x>(&'x self, request: &'x GenerationRequest, prompt: &'x [u32]) -> RequestToServe<'x> {
+        let (spec_min_p, settings, previous_tier) = (self.spec_min_p, self.settings, self.previous_tier);
+        RequestToServe { request, prompt, spec_min_p, settings, previous_tier }
     }
     /// The token vocabulary of the loaded model: its tokenizer and end-of-reply id.
     fn vocabulary(&self) -> TokenVocabulary<'_> {
@@ -248,7 +257,7 @@ fn run_generation(
 ) {
     let (sink, cancel) = channel;
     let (shared, clock) = (env.shared, env.clock);
-    let to_serve = RequestToServe { request, prompt, spec_min_p: env.spec_min_p };
+    let to_serve = env.to_serve(request, prompt);
     let result = generate(owner, &env.client_link(sink, cancel), &env.vocabulary(), to_serve);
     let terminal = match result {
         Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },

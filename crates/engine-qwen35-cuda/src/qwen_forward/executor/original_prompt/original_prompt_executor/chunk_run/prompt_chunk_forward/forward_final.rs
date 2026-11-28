@@ -72,7 +72,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         rows: &mut PromptDeviceRows<'_, '_, '_, 'ctx>,
         final_row: &PromptDeviceFinal,
     ) -> Result<()> {
-        if !crate::settings::process().diagnostics.trace_prefill_r {
+        if !binding.settings().diagnostics.trace_prefill_r {
             return Ok(());
         }
         let first = txn.start_position();

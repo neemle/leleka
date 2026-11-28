@@ -100,7 +100,7 @@ pub(super) fn same_chunks(prompt: &[u32], resume: usize, reread_to: Option<usize
     let options = if cache {
         crate::qwen_forward::original_serve_stack::ConversationConfig {
             prompt_cache_every: every,
-            ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+            ..crate::qwen_forward::original_serve_stack::ConversationConfig::original_from_environment()
         }
         .plan_options(options)
     } else {
@@ -222,7 +222,7 @@ impl Resume<'_, '_> {
     }
 }
 fn resume_config(cache: bool) -> StackConfig {
-    let mut config = StackConfig::new(8192);
+    let mut config = StackConfig::new(8192, &crate::settings::Settings::from_environment());
     config.capacity = env_or("LELEKA_ORIGINAL_SERVE_CAPACITY", 1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.conversation = cache.then(crate::qwen_forward::original_serve_stack::ConversationConfig::original);

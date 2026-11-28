@@ -22,7 +22,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if n != 48 {
             return Err(Error::InvalidDimension);
         }
-        let slabs = SlabAllocator::new(context, dense_slab_policy()).map_err(driver_error)?;
+        let slabs = SlabAllocator::new(context, dense_slab_policy(binding.settings())).map_err(driver_error)?;
         let mut result = Self::unloaded(binding, context, slabs);
         result.modules =
             Some(super::super::super::chunk_module_owners::ChunkModules::new(context, result.mirror_failed.clone()));
@@ -40,6 +40,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         Self {
             modules: None,
             binding: binding.identity(),
+            settings: binding.settings_shared(),
             owner: Rc::new(()),
             context,
             buffers: Vec::new(),
@@ -91,8 +92,12 @@ impl<'ctx> DenseWeightCache<'ctx> {
             self.workspaces.qsa_selected =
                 Some(RefCell::new(QsaSelectedCache::new(self.binding.clone(), context, self.mirror_failed.clone())?));
         }
-        self.workspaces.qsa_keys =
-            Some(RefCell::new(QsaIndexKeyCache::new(self.binding.clone(), context, self.mirror_failed.clone())?));
+        self.workspaces.qsa_keys = Some(RefCell::new(QsaIndexKeyCache::new(
+            self.binding.clone(),
+            context,
+            self.mirror_failed.clone(),
+            binding.settings(),
+        )?));
         self.workspaces.qsa_input =
             Some(RefCell::new(QsaInputScratch::new(self.binding.clone(), context, self.mirror_failed.clone())?));
         // Fixed activation scratch is charged before any lazy MoE growth.

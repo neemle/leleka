@@ -35,7 +35,7 @@ pub mod s_gemv_legacy;
 pub mod serving_context;
 mod shapes;
 
-pub use bringup_trace::bringup_trace_enabled;
+pub use bringup_trace::{bringup_trace_enabled, driver_errors_traced};
 pub use error::{Error, Result};
 pub use projection::{DenseFormat, ProjectionKind, ProjectionSpec, RoutedFormat};
 pub use shapes::{Bf16ProjectionShape, Q5KProjectionShape, Q6KProjectionShape};

@@ -5,8 +5,8 @@ use leleka_model_format::qwen4exp::{ResidentExpertSourceError, ResidentExpertSou
 /// EXPERIMENTAL `LELEKA_ORIGINAL_SERVE_GGUF_PLE=1` (profile `rtx5090-32g-gguf-ple`): a binding without a KAR archive
 /// (PLE rows from the GGUF shard, `qwen4exp-native-mtp-v1`) may take the expert bank too. Off by default: without it a
 /// binding needs both providers, as before.
-fn gguf_ple_opt_in() -> bool {
-    crate::settings::process().serve.gguf_ple
+fn gguf_ple_opt_in(settings: &crate::settings::Settings) -> bool {
+    settings.serve.gguf_ple
 }
 
 impl ModelBinding {
@@ -15,7 +15,7 @@ impl ModelBinding {
     /// The mutable loan excludes binding/source loans; fresh session placement
     /// remains the selected caller contract (sessions retain an identity Rc).
     pub(crate) fn load_resident_expert_source(&mut self) -> InputResult<ResidentExpertSourceReport> {
-        if (self.kar_ple.is_none() && !gguf_ple_opt_in()) || self.mtp.is_none() {
+        if (self.kar_ple.is_none() && !gguf_ple_opt_in(&self.settings)) || self.mtp.is_none() {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;
@@ -32,7 +32,7 @@ impl ModelBinding {
     /// (the Original's `--mmap-experts`, GGUF in place). Same preconditions; no RAM is committed for the experts.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn load_mapped_expert_source(&mut self) -> InputResult<ResidentExpertSourceReport> {
-        if (self.kar_ple.is_none() && !gguf_ple_opt_in()) || self.mtp.is_none() {
+        if (self.kar_ple.is_none() && !gguf_ple_opt_in(&self.settings)) || self.mtp.is_none() {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;
@@ -58,7 +58,7 @@ impl ModelBinding {
         &mut self,
         capture: leleka_model_format::qwen4exp::ProvisionalExpertSource,
     ) -> InputResult<ResidentExpertSourceReport> {
-        if (self.kar_ple.is_none() && !gguf_ple_opt_in()) || self.mtp.is_none() {
+        if (self.kar_ple.is_none() && !gguf_ple_opt_in(&self.settings)) || self.mtp.is_none() {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;

@@ -96,12 +96,14 @@ pub(super) fn spawn_backend_configured(
     let memory = MemoryServices::new();
     let (worker_shared, proxy_memory) = (Arc::clone(&shared), memory.clone());
     let instance = INSTANCE.fetch_add(1, Ordering::Relaxed);
+    let settings = Arc::new(crate::settings::Settings::from_environment());
     thread::Builder::new()
         .name("leleka-cuda-owner".into())
         .spawn(move || {
             let _guard = OwnerGuard(Arc::clone(&worker_shared));
             let shared = &*worker_shared;
-            OwnerThread { selection, observer, commands: rx, config, serving, shared, instance, memory }.run();
+            OwnerThread { selection, observer, commands: rx, config, serving, shared, instance, settings, memory }
+                .run();
         })
         .map_err(|_| unavailable("native owner thread unavailable"))?;
     Ok(Box::new(facts.into_proxy(tx, shared, proxy_memory)))

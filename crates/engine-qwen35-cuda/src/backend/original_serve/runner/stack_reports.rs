@@ -3,8 +3,8 @@
 
 use super::{
     Admission, BackendError, ErrorCode, ForwardError, GenerationRequest, GpuProbe, LoadPhase, Ordering,
-    OriginalServeOptions, OriginalServeStack, PREFIX_SUMMARY, PREFIX_SUMMARY_HEADS, PREVIOUS_TIER, PrefixTail,
-    ServeFailure, Shared, StackConfig, Usage, exhausted, invalid, load_failure,
+    OriginalServeOptions, OriginalServeStack, PREFIX_SUMMARY, PREFIX_SUMMARY_HEADS, PrefixTail, ServeFailure, Shared,
+    StackConfig, Usage, exhausted, invalid, load_failure,
 };
 
 /// The telemetry sampler's view of the GPU: NVML when `libnvidia-ml` loads, otherwise polling `nvidia-smi` (WSL2,
@@ -32,7 +32,11 @@ pub(super) fn gpu_probe(ordinal: u32) -> Option<GpuProbe> {
     }
 }
 
-fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forward::original_serve_stack::PrefixConfig {
+fn prefix_config(
+    prefix: &super::super::PrefixCacheOptions,
+    serve: &crate::settings::ServeSettings,
+    kv: &crate::settings::KvSettings,
+) -> crate::qwen_forward::original_serve_stack::PrefixConfig {
     use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig, TailMode};
     let mut prefix_config = PrefixConfig {
         tail: match prefix.tail {
@@ -46,9 +50,10 @@ fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forwa
             Some(bytes) => PrefixBudget::Bytes(bytes),
         },
         block_tokens: prefix.block_tokens,
-        defer_decode_tail: crate::settings::process().serve.prefix_park_async,
+        defer_decode_tail: serve.prefix_park_async,
         ..PrefixConfig::auto()
-    };
+    }
+    .with_retention(kv.prefix_retention_s);
     if let Some(seconds) = prefix.retention_s {
         prefix_config.policy.retention_ms = seconds.saturating_mul(1000);
     }
@@ -56,17 +61,21 @@ fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forwa
 }
 
 /// The serve stack's configuration for these settings (everything except the weights, which stay loaded), over the
-/// engine's memory services.
+/// engine's memory services and the operator settings of the engine.
 pub(super) fn stack_config(
     options: &OriginalServeOptions,
     context_tokens: u32,
-    memory: &leleka_memory::MemoryServices,
+    (memory, settings): (&leleka_memory::MemoryServices, &crate::settings::Settings),
 ) -> Result<StackConfig, BackendError> {
-    Ok(StackConfig { memory: memory.clone(), ..options_config(options, context_tokens)? })
+    Ok(StackConfig { memory: memory.clone(), ..options_config(options, context_tokens, settings)? })
 }
 
-fn options_config(options: &OriginalServeOptions, context_tokens: u32) -> Result<StackConfig, BackendError> {
-    let mut config = StackConfig::new(i64::from(context_tokens));
+fn options_config(
+    options: &OriginalServeOptions,
+    context_tokens: u32,
+    settings: &crate::settings::Settings,
+) -> Result<StackConfig, BackendError> {
+    let mut config = StackConfig::new(i64::from(context_tokens), settings);
     if let Some(capacity) = options.prefill_capacity {
         config.capacity = capacity;
     }
@@ -80,19 +89,21 @@ fn options_config(options: &OriginalServeOptions, context_tokens: u32) -> Result
     if let Some(cells) = options.kv_resident {
         config.kv_resident = cells;
     }
-    config.conversation = options.conversation();
+    config.conversation = options.conversation(&settings.kv);
     if let Some(prefix) = options.prefix_cache.as_ref() {
-        config.prefix = Some(prefix_config(prefix));
+        config.prefix = Some(prefix_config(prefix, &settings.serve, &settings.kv));
     }
-    // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
-    config.expert_tier =
-        crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment().map_err(|_| {
-            load_failure(
-                LoadPhase::OriginalStack,
-                invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting"),
-            )
-        })?;
+    config.expert_tier = expert_tier_config(settings)?;
     Ok(config)
+}
+
+/// The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
+fn expert_tier_config(
+    settings: &crate::settings::Settings,
+) -> Result<crate::qwen_forward::original_serve_residency::ExpertTierConfig, BackendError> {
+    crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_source(settings.env()).map_err(|_| {
+        load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting"))
+    })
 }
 
 fn prefix_tail_label(tail: Option<crate::qwen_forward::original_serve_stack::TailMode>) -> &'static str {
@@ -170,8 +181,11 @@ pub(super) fn admission_error(admission: Admission) -> BackendError {
 }
 
 /// The tier's share of this request alone: the counters now against those the previous request left.
-fn tier_shares_since_previous(now: leleka_memory::telemetry::TierCounters) -> (f64, f64, f64) {
-    let mut previous = PREVIOUS_TIER.lock().unwrap_or_else(|p| p.into_inner());
+pub(super) fn tier_shares_since_previous(
+    previous: &std::cell::RefCell<Option<leleka_memory::telemetry::TierCounters>>,
+    now: leleka_memory::telemetry::TierCounters,
+) -> (f64, f64, f64) {
+    let mut previous = previous.borrow_mut();
     let shares = leleka_memory::telemetry::tier_shares(previous.as_ref(), &now);
     *previous = Some(now);
     shares
@@ -192,11 +206,10 @@ pub(super) fn log_request_end(
     usage: &Usage,
     timing: PhaseDurations,
     outcome: crate::qwen_forward::original_serve_engine::ServeOutcome,
-    tier: Option<leleka_memory::telemetry::TierCounters>,
+    shares: Option<(f64, f64, f64)>,
 ) {
     let PhaseDurations { prefill_ms, decode_ms } = timing;
     let (produced, rounds) = (outcome.produced as u64, outcome.rounds as u64);
-    let shares = tier.map(tier_shares_since_previous);
     leleka_obs::emit_always(
         leleka_obs::Level::Info,
         "engine",

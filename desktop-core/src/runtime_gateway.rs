@@ -81,14 +81,10 @@ struct Trace {
 mod tests;
 
 mod registry;
-#[allow(unused_imports)]
 pub use registry::*;
 mod model_control;
-#[allow(unused_imports)]
 pub use model_control::*;
 mod text_responses;
-#[allow(unused_imports)]
 pub use text_responses::*;
 mod tool_responses;
-#[allow(unused_imports)]
 pub use tool_responses::*;

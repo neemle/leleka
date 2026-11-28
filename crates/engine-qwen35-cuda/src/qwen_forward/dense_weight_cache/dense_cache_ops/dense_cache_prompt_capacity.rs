@@ -141,7 +141,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &'ctx Context<'ctx>,
         bytes: usize,
     ) -> Result<DeviceBuffer<'ctx>> {
-        if super::super::super::gdn::pool_enabled() {
+        if super::super::super::gdn::pool_enabled(&self.settings) {
             let idle = self.workspaces.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.pop();
             if let Some(buffer) = idle {
                 if buffer.len() == bytes {
@@ -154,7 +154,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     /// Give a GDN state buffer back: pooled (at most 4) when the switch is on, else released as before.
     pub(in crate::qwen_forward) fn return_gdn_scratch(&self, buffer: DeviceBuffer<'ctx>) -> Result<()> {
-        if super::super::super::gdn::pool_enabled() {
+        if super::super::super::gdn::pool_enabled(&self.settings) {
             let mut idle = self.workspaces.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
             if idle.len() < 4 {
                 idle.push(buffer);

@@ -33,7 +33,7 @@ pub(crate) use diagnostics::DiagnosticsSettings;
 pub(crate) use kv::KvSettings;
 #[cfg(test)]
 pub(crate) use kv::{FOOTPRINT_LEGACY_ON, PROMPT_EMBED_ALIAS_ON};
-pub(crate) use memory::MemorySettings;
+pub(crate) use memory::{CpuPoolSettings, MemorySettings};
 #[cfg(test)]
 pub(crate) use parse::{text_is_one_of, trimmed_text_is_one_of};
 pub(crate) use serve::ServeSettings;
@@ -67,6 +67,11 @@ impl Settings {
         }
     }
 
+    /// Capture the real process environment: what a composition root does once at start.
+    pub(crate) fn from_environment() -> Self {
+        Self::from_source(&ProcessEnv)
+    }
+
     /// The captured operator namespace, for the parsers that report errors themselves.
     pub(crate) fn env(&self) -> &MapEnv {
         &self.env
@@ -78,11 +83,4 @@ fn capture(source: &impl EnvSource) -> MapEnv {
         .entries_with_prefix(&NAMESPACES)
         .into_iter()
         .fold(MapEnv::new(), |env, (name, value)| env.with_os(&name, value))
-}
-
-/// The settings of this process: captured from the real environment the first time anything asks, which the engine's
-/// load does before it reads a model byte.
-pub(crate) fn process() -> &'static Settings {
-    static PROCESS: std::sync::OnceLock<Settings> = std::sync::OnceLock::new();
-    PROCESS.get_or_init(|| Settings::from_source(&ProcessEnv))
 }

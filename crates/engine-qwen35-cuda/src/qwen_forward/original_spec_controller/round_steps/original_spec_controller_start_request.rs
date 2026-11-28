@@ -36,7 +36,8 @@ impl OriginalSpecController {
     }
     pub(crate) fn new(config: SpecConfig) -> Result<Self> {
         let cap = (config.max_context as usize).checked_add(4096).ok_or(Error::Overflow)?;
-        let suffix = SuffixDrafter::new(config.suffix_min_match.max(1), 64, cap)?;
+        let suffix =
+            SuffixDrafter::new(config.suffix_min_match.max(1), 64, cap)?.with_sparse_reset(config.suffix_sparse_reset);
         let policy = DraftPolicy::new(config.max_t, 0.03)?;
         let adaptive = config.adaptive.map(AdaptivePolicy::new);
         Ok(Self {
@@ -156,6 +157,10 @@ impl OriginalSpecController {
     /// The round counters since the last call (per request in the serve loop), for every window policy.
     pub(crate) fn take_stats(&mut self) -> SpecStats {
         std::mem::take(&mut self.stats)
+    }
+    /// Whether the operator asked for the request stats line (`LELEKA_SPEC_STATS`).
+    pub(crate) fn stats_traced(&self) -> bool {
+        self.config.trace_stats
     }
     pub(crate) fn is_failed(&self) -> bool {
         self.failed

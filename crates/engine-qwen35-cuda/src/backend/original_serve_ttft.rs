@@ -87,7 +87,10 @@ fn load_sweep_binding() -> Loaded {
 }
 
 fn sweep_stack_config() -> StackConfig {
-    let mut config = StackConfig::new(count_env("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
+    let mut config = StackConfig::new(
+        count_env("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64,
+        &crate::settings::Settings::from_environment(),
+    );
     config.capacity = count_env("LELEKA_REPLAY_CAPACITY", 2048);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
@@ -99,7 +102,7 @@ fn sweep_stack_config() -> StackConfig {
         } else {
             PrefixBudget::Bytes(mib.parse::<u64>().expect("LELEKA_REPLAY_PREFIX_MIB: auto or MiB") << 20)
         },
-        ..PrefixConfig::auto()
+        ..PrefixConfig::auto_from_environment()
     });
     config
 }

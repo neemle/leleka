@@ -129,7 +129,13 @@ impl Rig {
         let generate = original_serve::runner::generate;
         let link = original_serve::runner::ClientLink { sink, cancel, shared, clock: &*clock };
         let vocabulary = original_serve::runner::TokenVocabulary { tokenizer, eos: eos as u32 };
-        let to_serve = original_serve::runner::RequestToServe { request, prompt: ids, spec_min_p: 0.0 };
+        let to_serve = original_serve::runner::RequestToServe {
+            request,
+            prompt: ids,
+            spec_min_p: 0.0,
+            settings: &crate::settings::Settings::from_environment(),
+            previous_tier: &std::cell::RefCell::new(None),
+        };
         generate(stack, &link, &vocabulary, to_serve)
     }
 

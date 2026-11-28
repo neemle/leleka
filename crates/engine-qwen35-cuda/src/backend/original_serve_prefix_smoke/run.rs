@@ -72,7 +72,7 @@ fn load(laptop: bool) -> Pinned {
     let (tokenizer, eos) = pinned_tokenizer(&artifact);
     let inherited = open_archive(laptop);
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
-        ServedArtifact::new(artifact, serving),
+        ServedArtifact::new(artifact, serving, std::sync::Arc::new(crate::settings::Settings::from_environment())),
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
@@ -94,7 +94,7 @@ fn set_mode(config: &mut StackConfig, plan: &Plan) {
                 budget,
                 block_tokens: number("LELEKA_PFX_BLOCK", 0),
                 laptop: plan.laptop,
-                ..PrefixConfig::auto()
+                ..PrefixConfig::auto_from_environment()
             });
         }
         "legacy" => {}
@@ -103,7 +103,7 @@ fn set_mode(config: &mut StackConfig, plan: &Plan) {
     }
 }
 fn stack_config(plan: &Plan) -> StackConfig {
-    let mut config = StackConfig::new(plan.max_context as i64);
+    let mut config = StackConfig::new(plan.max_context as i64, &crate::settings::Settings::from_environment());
     config.capacity = plan.capacity;
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.kv_resident = plan.resident;
