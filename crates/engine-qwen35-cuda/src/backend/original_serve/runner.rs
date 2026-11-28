@@ -51,6 +51,8 @@ pub(in super::super) struct Run<'a, 'd> {
     pub(in super::super) memory: &'a leleka_memory::MemoryServices,
     pub(in super::super) clock: SystemClock,
     pub(in super::super) gpu_ordinal: u32, // for the telemetry sampler (NVML indexes the same physical order)
+    /// The expert tier's counters after the previous request; the owner loop keeps them for its life.
+    pub(in super::super) last_tier: std::cell::RefCell<Option<leleka_memory::telemetry::TierCounters>>,
 }
 
 /// Host memory a reconfigure needs beside the soft floor: the reopened stack's pinned K/V (3.1 GiB at 262,144 cells),
@@ -59,9 +61,6 @@ const RECONFIGURE_HEADROOM_BYTES: u64 = 4 << 30;
 
 /// Number of checkpoint heads a pool summary carries.
 const PREFIX_SUMMARY_HEADS: usize = 512;
-
-/// The expert tier's counters after the previous request, to turn the stack-lifetime figures into a request's share.
-static PREVIOUS_TIER: std::sync::Mutex<Option<leleka_memory::telemetry::TierCounters>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 mod capture_tests {
@@ -106,6 +105,7 @@ use stack_reports::meta_facts;
 use stack_reports::open_error;
 use stack_reports::publish_prefix_summary;
 use stack_reports::stack_config;
+use stack_reports::tier_shares_since_previous;
 mod request_generation;
 pub(in super::super) use request_generation::generate;
 pub(in super::super) use request_generation::{ClientLink, RequestToServe, TokenVocabulary};

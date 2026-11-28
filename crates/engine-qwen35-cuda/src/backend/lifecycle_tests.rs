@@ -134,6 +134,7 @@ impl Rig {
             prompt: ids,
             spec_min_p: 0.0,
             settings: &crate::settings::Settings::from_environment(),
+            previous_tier: &std::cell::RefCell::new(None),
         };
         generate(stack, &link, &vocabulary, to_serve)
     }

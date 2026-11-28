@@ -12,7 +12,7 @@ use leleka_memory_os::HostProc;
 pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError> {
     #[rustfmt::skip]
     let Run { mut context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files,
-        memory, clock, gpu_ordinal } = args;
+        memory, clock, gpu_ordinal, last_tier } = args;
     // the settings can change at run time (`Command::Reconfigure`): this thread owns the current copy
     let mut options = options.clone();
     options.validate()?;
@@ -27,7 +27,7 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
         return Ok(());
     }
     #[rustfmt::skip]
-    let ctx = LoopCtx { rx, shared, loaded: &loaded, tokenizer: &tokenizer, eos, clock: &clock,
+    let ctx = LoopCtx { rx, shared, loaded: &loaded, tokenizer: &tokenizer, eos, clock: &clock, last_tier: &last_tier,
         reopen: ReopenEnv { binding: &binding, context: &context, shared, clock: &clock, memory } };
     let mut live =
         Live { options: &mut options, context_tokens: &mut context_tokens, workers: &mut workers, stack: &mut stack };
