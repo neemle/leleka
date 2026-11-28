@@ -181,7 +181,7 @@ where
         self.live()?;
         let cell = first.cell;
         let c = self.host.draft_first(first, limits, coupled)?;
-        trace_draft_line(cell, 0, &c);
+        trace_draft_line(self.decode.trace_draft, (cell, 0), &c);
         Ok(c)
     }
     fn drain_first(&mut self) -> Result<()> {

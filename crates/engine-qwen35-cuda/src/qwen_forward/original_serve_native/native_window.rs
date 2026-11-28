@@ -175,7 +175,7 @@ where
             self.failed = true;
         }
         if let Ok(c) = &finished {
-            trace_draft_line(position, accepted_row, c);
+            trace_draft_line(self.decode.trace_draft, (position, accepted_row), c);
         }
         finished
     }
@@ -224,8 +224,8 @@ where
         if draft.is_err() {
             self.failed = true;
         }
-        if let (Ok(c), true) = (&draft, self.decode.trace_draft) {
-            trace_draft_line(position, accepted_row, c);
+        if let Ok(c) = &draft {
+            trace_draft_line(self.decode.trace_draft, (position, accepted_row), c);
         }
         draft
     }
@@ -235,7 +235,10 @@ where
 /// their probabilities). The draft's numerics
 /// are bit-compared across builds and settings by diffing these lines (draft-round identity gate); nothing reads them
 /// in production.
-pub(super) fn trace_draft_line(position: i64, accepted_row: usize, c: &DraftCompletion) {
+pub(super) fn trace_draft_line(on: bool, (position, accepted_row): (i64, usize), c: &DraftCompletion) {
+    if !on {
+        return;
+    }
     let bits: Vec<String> = c.probabilities.iter().map(|p| format!("{:08x}", p.to_bits())).collect();
     eprintln!(
         "DRAFT position={position} accepted_row={accepted_row} cell={} ids={:?} pbits=[{}]",
