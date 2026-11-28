@@ -176,6 +176,8 @@ pub(crate) struct OriginalServeSettings {
     /// `LELEKA_SPEC_TRACE` and `LELEKA_SPEC_STATS`: the operator lines of the controller (round trace, request stats).
     pub(crate) trace_rounds: bool,
     pub(crate) trace_stats: bool,
+    /// `LELEKA_SUFFIX_RESET` (default sparse): how the prompt-lookup table is cleared between requests.
+    pub(crate) suffix_sparse_reset: bool,
     /// An arm's own `spec_min_p` for the requests it serves (`fixed4@0`), overriding the harness default; `None` = the
     /// harness's.
     pub(crate) request_min_p: Option<f32>,

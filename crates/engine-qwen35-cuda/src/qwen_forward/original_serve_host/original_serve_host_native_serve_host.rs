@@ -5,7 +5,7 @@ use super::{
     AcceptedWindow, DraftCompletion, DraftLaunch, Error, LedgerCheckpoint, MtpDraftOwners, NativeServeHost,
     OriginalCommittedMtpReceipt, OriginalDraftCheckpoint, OriginalGpuEvent, OriginalNativeHeadGraphResources,
     OriginalServeHost, OriginalServePool, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyWindowResult,
-    Result, Stage, adapt_defer, ple_on_chain, profile, report_window,
+    Result, Stage, ple_on_chain, profile, report_window,
 };
 use crate::qwen_forward::original_mtp_verified_adapter::VerifiedWindow;
 use crate::qwen_forward::original_serve_engine::{DraftLimits, FirstDraftSeed};
@@ -97,7 +97,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> NativeServeHost<'ctx> for OriginalSer
         // and the commit/draft launch; with the deferral they run once the draft is launched
         // (`run_deferred_adaptation`) or, at the latest, at the join, always before the next round's
         // `apply_pending`. LELEKA_SERVE_ADAPT_DEFER=off runs them here as before.
-        if adapt_defer() {
+        if self.binding.settings().decode.adapt_defer {
             if self.deferred_adaptation.is_some() {
                 return Err(Error::IdentityMismatch);
             }

@@ -37,11 +37,6 @@ impl RequestSampling {
     }
 }
 
-/// `LELEKA_SERVE_PUBLISH=serial`: the per-layer checkpoint publication (A/B control of the batched one).
-pub(super) fn serial_publish() -> bool {
-    crate::settings::process().decode.publish_serial
-}
-
 pub(super) fn operator_line(what: &str, failure: &ServeFailure) {
     use std::io::Write;
     // Fixed driver strings and error classes only; never request data.
@@ -49,6 +44,10 @@ pub(super) fn operator_line(what: &str, failure: &ServeFailure) {
 }
 
 impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
+    /// The decode switches of the binding this host serves over, for the native port wrapped around it.
+    pub(in crate::qwen_forward) fn decode_settings(&self) -> crate::settings::DecodeSettings {
+        self.binding.settings().decode.clone()
+    }
     /// `committed` is the token sequence the session holds (the prompt without its last token); `limit` is
     /// the last position a state may end at. The session must stand exactly there, in step.
     pub(in crate::qwen_forward) fn new(
@@ -172,12 +171,6 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
     }
 }
 
-/// `LELEKA_SERVE_ADAPT_DEFER=off`: plan and queue the adaptive swaps before the commit (the earlier order; the A/B
-/// control).
-pub(super) fn adapt_defer() -> bool {
-    crate::settings::process().decode.adapt_defer
-}
-
 impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
     /// The MTP actor drafts as many chain steps as it is configured for (`set_max_drafts`); an adaptive round's plan is
     /// applied here (the engine has already bounded it by the request's cap). Equal values cost one comparison.
@@ -230,7 +223,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
         // The twelve index checkpoints in one batch after the commit event (one stream drain, pooled buffers),
         // or one by one with a context synchronize each (LELEKA_SERVE_PUBLISH=serial, the earlier path).
         let p = profile::span("publish.index_checkpoint");
-        let mut batched = if serial_publish() {
+        let mut batched = if self.binding.settings().decode.publish_serial {
             None
         } else {
             Some(verifier.checkpoint_committed_qsa_all(&mut workspace).map_err(|e| driver_error(&e))?.map(Some))
@@ -268,7 +261,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
     }
     pub(super) fn publish_to_session(&mut self, committed: &[i32], next: QsaPriors<'ctx>) -> Result<()> {
         let p = profile::span("publish.session");
-        if serial_publish() {
+        if self.binding.settings().decode.publish_serial {
             self.session.publish_original_verified_rows(committed, self.ledger.limit(), next)?;
         } else {
             // fenced: the commit event was waited and the batched witness checkpoints drained above

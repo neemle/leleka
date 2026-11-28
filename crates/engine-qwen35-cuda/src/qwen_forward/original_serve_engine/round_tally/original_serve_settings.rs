@@ -24,6 +24,7 @@ impl OriginalServeSettings {
             nan_guard: NanGuard::off(),
             trace_rounds: false,
             trace_stats: false,
+            suffix_sparse_reset: true,
             request_min_p: None,
         }
     }
@@ -39,6 +40,7 @@ impl OriginalServeSettings {
         s.nan_guard = NanGuard::from_environment(env);
         let decode = crate::settings::DecodeSettings::from_source(env);
         (s.trace_rounds, s.trace_stats) = (decode.spec_trace, decode.spec_stats);
+        s.suffix_sparse_reset = decode.suffix_reset_sparse;
         if let Some(spec) = num("LELEKA_SPEC") {
             let spec = spec.clamp(2, MAX_T);
             s.max_t = (spec + 2).min(MAX_T);
@@ -179,7 +181,8 @@ impl OriginalServeSettings {
             )?
             .with_adaptive(self.adaptive)
             .with_nan_guard(self.nan_guard)
-            .with_trace(self.trace_rounds, self.trace_stats),
+            .with_trace(self.trace_rounds, self.trace_stats)
+            .with_sparse_suffix_reset(self.suffix_sparse_reset),
         )
     }
 }

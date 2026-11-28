@@ -114,6 +114,8 @@ where
 {
     verifier: OriginalVerifier<'ctx, R>,
     host: H,
+    /// The operator switches of the window loop (overlap, draft order, bring-up traces), from the binding's settings.
+    decode: crate::settings::DecodeSettings,
     pending_publish: Option<(i64, Vec<i32>)>,
     failed: bool,
 }
@@ -139,6 +141,5 @@ mod tests {
 mod native_window;
 #[cfg(test)]
 use native_window::draft_waits_for_commit_from;
-use native_window::overlap;
 use native_window::trace_draft_line;
 mod native_serve_port_original_serve_port;

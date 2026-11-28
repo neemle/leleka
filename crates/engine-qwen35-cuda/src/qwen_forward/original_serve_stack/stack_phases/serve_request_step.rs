@@ -42,7 +42,8 @@ pub(super) fn serve_over_host<'a, 'ctx, P: OriginalServePool<'ctx>>(
         Err(error) => return Ok((Err(SpecError::Forward(error)), verifier, None)),
         Ok(host) => host,
     };
-    let port = super::super::super::original_serve_engine::TracePort(NativeServePort::new(verifier, host));
+    let decode = host.decode_settings();
+    let port = super::super::super::original_serve_engine::TracePort(NativeServePort::new(verifier, host, decode));
     let engine = OriginalServeEngine::new(port, VOCABULARY, env.settings.max_t, env.settings.max_drafts());
     let mut engine = match engine {
         Err(_) => {

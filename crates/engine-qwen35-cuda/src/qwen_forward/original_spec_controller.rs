@@ -111,6 +111,8 @@ pub(crate) struct SpecConfig {
     /// `LELEKA_SPEC_TRACE`: the round trace lines; `LELEKA_SPEC_STATS`: the request stats line.
     trace_rounds: bool,
     trace_stats: bool,
+    /// `LELEKA_SUFFIX_RESET`: the prompt-lookup table is cleared sparsely (default) or in full.
+    suffix_sparse_reset: bool,
 }
 struct Request {
     consumed: Vec<i32>,

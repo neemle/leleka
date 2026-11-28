@@ -117,6 +117,7 @@ impl SpecConfig {
             nan_guard: NanGuard::off(),
             trace_rounds: false,
             trace_stats: false,
+            suffix_sparse_reset: true,
         })
     }
     /// `new` for the context of an unconfigured process (262144 serving cells).
@@ -136,6 +137,11 @@ impl SpecConfig {
     pub(crate) fn with_trace(mut self, rounds: bool, stats: bool) -> Self {
         self.trace_rounds = rounds;
         self.trace_stats = stats;
+        self
+    }
+    /// `LELEKA_SUFFIX_RESET` (default sparse; `full` clears the whole prompt-lookup table on every reset).
+    pub(crate) fn with_sparse_suffix_reset(mut self, sparse: bool) -> Self {
+        self.suffix_sparse_reset = sparse;
         self
     }
     pub(crate) fn with_nan_guard(mut self, guard: NanGuard) -> Self {
