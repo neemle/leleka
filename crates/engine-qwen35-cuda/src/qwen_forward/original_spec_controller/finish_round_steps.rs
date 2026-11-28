@@ -71,7 +71,15 @@ fn round_chain(plan: Option<DraftPlan>, config: &SpecConfig, min_p: f32, at: (i6
 }
 
 /// The adaptive policy's trace line of a round (only when the spec trace is on).
-fn trace_adaptive(round: &RoundFacts, c: &Choice, ms: f64, drafts_after: usize, pol: &AdaptivePolicy) {
+fn trace_adaptive(
+    config: &SpecConfig,
+    (round, c): (&RoundFacts, &Choice),
+    (ms, drafts_after): (f64, usize),
+    pol: &AdaptivePolicy,
+) {
+    if !config.trace_rounds {
+        return;
+    }
     let plan = pol.draft_plan();
     eprintln!(
         "DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} \
@@ -93,7 +101,10 @@ fn trace_adaptive(round: &RoundFacts, c: &Choice, ms: f64, drafts_after: usize, 
 }
 
 /// The fixed-width policy's trace line of a round (only when the spec trace is on).
-fn trace_fixed(round: &RoundFacts, ms: f64, drafts_after: usize) {
+fn trace_fixed(config: &SpecConfig, round: &RoundFacts, (ms, drafts_after): (f64, usize)) {
+    if !config.trace_rounds {
+        return;
+    }
     eprintln!(
         "DBG spec-trace r={} t={} src={} acc={} ms={:.2} drafts={}",
         round.round_number,
@@ -236,17 +247,13 @@ impl OriginalSpecController {
             (Some(pol), Some(c)) => {
                 pol.observe(c, round.accepted, ms, drafts_after);
                 self.plan = Some(pol.draft_plan());
-                if self.config.trace_rounds {
-                    trace_adaptive(round, c, ms, drafts_after, pol);
-                }
+                trace_adaptive(&self.config, (round, c), (ms, drafts_after), pol);
             }
             _ => {
                 if self.adaptive.is_none() {
                     self.observe_fixed(round, ms)?;
                 }
-                if self.config.trace_rounds {
-                    trace_fixed(round, ms, drafts_after);
-                }
+                trace_fixed(&self.config, round, (ms, drafts_after));
             }
         }
         let flags =
