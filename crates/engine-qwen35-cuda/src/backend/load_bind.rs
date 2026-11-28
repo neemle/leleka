@@ -41,7 +41,8 @@ fn bind_providers(
     let opened = open_sources(env, requested, flags)?;
     let parts = bind_artifact(opened.shard0, opened.shard1)?;
     check_mtp_context(env.config, requested)?;
-    let selected = bind_selected(env.config, requested, ServedArtifact::new(parts.artifact, env.serving), opened.kar)?;
+    let served = ServedArtifact::new(parts.artifact, env.serving, std::sync::Arc::clone(env.settings));
+    let selected = bind_selected(env.config, requested, served, opened.kar)?;
     let binding = admit_kar_experts(env, selected)?;
     let bound = Bound { binding, tokenizer: parts.tokenizer, eos: parts.eos, ranked_profile: None, flags };
     Ok((bound, opened.capture))

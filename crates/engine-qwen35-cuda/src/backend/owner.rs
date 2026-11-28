@@ -62,6 +62,8 @@ pub(super) struct OwnerThread<'a> {
     pub(super) serving: leleka_cuda_driver::ServingContext,
     pub(super) shared: &'a Shared,
     pub(super) instance: u64,
+    /// The operator settings, captured by the spawn from the process environment.
+    pub(super) settings: std::sync::Arc<crate::settings::Settings>,
     /// The engine's memory services, created at spawn and dropped (the sampler stopped) with the owner thread.
     pub(super) memory: leleka_memory::MemoryServices,
 }
@@ -100,7 +102,7 @@ impl OwnerThread<'_> {
             execution: self.selection.kind,
             optimized: self.selection.optimized.as_ref(),
             original: self.selection.original.as_ref(),
-            settings: crate::settings::process(),
+            settings: &self.settings,
             memory: &self.memory,
             clock: SystemClock,
         };

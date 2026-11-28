@@ -67,6 +67,11 @@ impl Settings {
         }
     }
 
+    /// Capture the real process environment: what a composition root does once at start.
+    pub(crate) fn from_environment() -> Self {
+        Self::from_source(&ProcessEnv)
+    }
+
     /// The captured operator namespace, for the parsers that report errors themselves.
     pub(crate) fn env(&self) -> &MapEnv {
         &self.env

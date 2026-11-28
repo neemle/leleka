@@ -8,20 +8,25 @@ use super::{
 };
 use leleka_model_format::verify_stamp::VerifyPolicy;
 
+/// The kind of the token embedding and the bytes of one of its rows; the embedding must be the 2560 x 248320 tensor of
+/// shard 0.
+fn embedding_row_layout(artifact: &Qwen4ExpArtifact) -> InputResult<(u32, usize)> {
+    let embedding =
+        artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_| InputBindingError::Geometry)?;
+    if embedding.shard() != 0 || embedding.dimensions() != [2560, 248_320] {
+        return Err(InputBindingError::Geometry);
+    }
+    Ok((embedding.kind(), decode::row_bytes(embedding.kind(), EMBEDDING_VALUES)?))
+}
+
 impl ModelBinding {
     pub(crate) fn bind() -> Result<Self, BindingError> {
         Err(BindingError::Unsupported)
     }
     pub(crate) fn from_artifact(served: impl Into<ServedArtifact>) -> InputResult<Self> {
-        let ServedArtifact { artifact, serving } = served.into();
+        let ServedArtifact { artifact, serving, settings } = served.into();
         let constants = InputConstants::from_artifact(&artifact, &serving)?;
-        let embedding =
-            artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_| InputBindingError::Geometry)?;
-        if embedding.shard() != 0 || embedding.dimensions() != [2560, 248_320] {
-            return Err(InputBindingError::Geometry);
-        }
-        let embedding_kind = embedding.kind();
-        let embedding_bytes = decode::row_bytes(embedding_kind, EMBEDDING_VALUES)?;
+        let (embedding_kind, embedding_bytes) = embedding_row_layout(&artifact)?;
         validate_ple_descriptor(&artifact)?;
         let layers = bind_layers(&artifact)?;
         let (expert_count, expert_used_count) = bind_expert_counts(&artifact)?;
@@ -33,6 +38,7 @@ impl ModelBinding {
             embedding_bytes,
             identity,
             serving,
+            settings,
             layers,
             expert_count,
             expert_used_count,
@@ -188,6 +194,10 @@ impl ModelBinding {
     /// The serving context (cells, RoPE) this model was bound under.
     pub(crate) fn serving(&self) -> &ServingContext {
         &self.serving
+    }
+    /// The operator settings of the engine this model was bound under.
+    pub(crate) fn settings(&self) -> &crate::settings::Settings {
+        &self.settings
     }
     /// The `Position` dimension of the serving context this model was bound under.
     pub(crate) fn position_dimension(&self) -> crate::qwen_forward::contract::Dimension {

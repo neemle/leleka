@@ -72,7 +72,7 @@ fn load(laptop: bool) -> Pinned {
     let (tokenizer, eos) = pinned_tokenizer(&artifact);
     let inherited = open_archive(laptop);
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
-        ServedArtifact::new(artifact, serving),
+        ServedArtifact::new(artifact, serving, std::sync::Arc::new(crate::settings::Settings::from_environment())),
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
