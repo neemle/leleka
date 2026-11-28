@@ -50,10 +50,6 @@ pub(crate) struct StartArgs {
     pub prompt_cache: usize,
 }
 
-/// RAM kept for the hot part of a file-mapped expert bank (set by `startup`, read when the prefix budget is resolved at
-/// open).
-static MAPPED_WORKING_SET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// The pages of a file-mapped expert bank are reclaimable, so `MemAvailable` counts them as free, but they are the
 /// working set of every decode and prefill: a cache sized into them makes the kernel evict experts and swap anonymous
 /// memory instead (laptop, WSL2: VmSwap grew to 4.4 GiB and the swap-out monitor shed repeatedly with a 20 GiB `auto`
@@ -81,18 +77,22 @@ pub(crate) fn install(memory: &MemoryServices, laptop: bool, settings: &Settings
     Ok(memory.install(real_governor(cfg)))
 }
 
-/// The expert bank's line of the fixed footprint; also publishes the mapped working set the cache budgets subtract.
-fn bank_item(g: &Governor, args: &StartArgs, settings: &Settings) -> FixedItem {
+/// The RAM the plan expects the hot part of a file-mapped expert bank to hold (0 for a RAM copy); the cache budgets of
+/// the open subtract it. `LELEKA_MAPPED_WORKING_SET_GIB` sets it (the workstation preset on Windows does).
+fn mapped_reserve(g: &Governor, args: &StartArgs, settings: &Settings) -> u64 {
+    if !args.expert_source_mapped {
+        return 0;
+    }
+    let total = g.probe().effective_total().unwrap_or(0);
+    settings.serve.mapped_working_set_gib.map_or_else(
+        || mapped_working_set(total, RESIDENT_BANK_BYTES),
+        |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES),
+    )
+}
+
+/// The expert bank's line of the fixed footprint; `reserve` is the mapped working set of `mapped_reserve`.
+fn bank_item(args: &StartArgs, reserve: u64) -> FixedItem {
     if args.expert_source_mapped {
-        let total = g.probe().effective_total().unwrap_or(0);
-        // `LELEKA_MAPPED_WORKING_SET_GIB`: the hot part the plan should expect to stay resident when the desktop
-        // competes for RAM (the workstation preset on Windows sets it; the OS still decides what is really resident,
-        // this is the accounting of the start check and the cache budgets).
-        let reserve = settings.serve.mapped_working_set_gib.map_or_else(
-            || mapped_working_set(total, RESIDENT_BANK_BYTES),
-            |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES),
-        );
-        MAPPED_WORKING_SET.store(reserve, std::sync::atomic::Ordering::Release);
         FixedItem::new(
             "expert_bank_working_set",
             reserve,
@@ -100,7 +100,6 @@ fn bank_item(g: &Governor, args: &StartArgs, settings: &Settings) -> FixedItem {
             "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched",
         )
     } else {
-        MAPPED_WORKING_SET.store(0, std::sync::atomic::Ordering::Release);
         FixedItem::new(
             "expert_bank_resident",
             RESIDENT_BANK_BYTES,
@@ -111,7 +110,7 @@ fn bank_item(g: &Governor, args: &StartArgs, settings: &Settings) -> FixedItem {
 }
 
 /// The fixed host footprint the plan must fit.
-fn fixed_items(g: &Governor, args: &StartArgs, settings: &Settings) -> Vec<FixedItem> {
+fn fixed_items(args: &StartArgs, reserve: u64) -> Vec<FixedItem> {
     let footprint = args.geometry.kv_stream_footprint(args.kv_resident).ok();
     let mut fixed = Vec::new();
     if let Some(f) = footprint {
@@ -122,7 +121,7 @@ fn fixed_items(g: &Governor, args: &StartArgs, settings: &Settings) -> Vec<Fixed
             &format!("12 QSA layers x {} cells x 1056 B (the pinned host image of the whole serving context)", f.cells),
         ));
     }
-    fixed.push(bank_item(g, args, settings));
+    fixed.push(bank_item(args, reserve));
     fixed.push(FixedItem::new(
         "rings_staging_pool_checkpoints",
         if args.expert_source_mapped { OTHER_FIXED_ESTIMATE } else { OTHER_FIXED_ESTIMATE_RESIDENT },
@@ -159,13 +158,15 @@ pub(crate) fn startup(
 ) -> Result<Governor, BackendError> {
     let laptop = args.expert_source_mapped || args.kar_file_backed == Some(true);
     let g = install(memory, laptop, settings)?;
-    g.startup(&plan_input(&g, args, settings)).map_err(|r| refusal_error(r.to_string()))?;
+    let reserve = mapped_reserve(&g, args, settings);
+    memory.set_mapped_working_set(reserve);
+    g.startup(&plan_input(&g, args, (settings, reserve))).map_err(|r| refusal_error(r.to_string()))?;
     Ok(g)
 }
 
 /// What the startup plan is made from: the fixed footprint, the host as it reads now and the operator's cache wishes.
-fn plan_input(g: &Governor, args: &StartArgs, settings: &Settings) -> PlanInput {
-    let fixed = fixed_items(g, args, settings);
+fn plan_input(g: &Governor, args: &StartArgs, (settings, reserve): (&Settings, u64)) -> PlanInput {
+    let fixed = fixed_items(args, reserve);
     let resident_complement = settings
         .serve
         .resident_budget_gib
@@ -328,8 +329,7 @@ pub(crate) fn resolve_prefix_budget(
     use crate::qwen_forward::original_serve_stack::PrefixBudget as View;
     let g = memory.governor()?;
     let policy = g.policy();
-    let complement_pending =
-        complement_pending.saturating_add(MAPPED_WORKING_SET.load(std::sync::atomic::Ordering::Acquire));
+    let complement_pending = complement_pending.saturating_add(memory.mapped_working_set());
     let bytes = match budget {
         View::Off => 0,
         View::Auto => leleka_memory::plan::auto_prefix_budget(available, &policy, complement_pending),
