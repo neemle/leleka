@@ -1,0 +1,36 @@
+schema: 1
+id: qwen4-35b-sm120-32g
+kernel_set: qwen4-35b
+geometry:
+  trunk_layers: 40
+  mtp_layers: 1
+  full_attention_interval: 4
+  embedding_length: 2048
+  vocab_size: 248320
+  context_length: 262144
+  attention_heads: 16
+  attention_kv_heads: 2
+  attention_head_dim: 256
+  rope_dimensions: 64
+  indexer_heads: 4
+  indexer_key_length: 128
+  indexer_top_k: 2048
+  indexer_block: 4
+  expert_count: 256
+  experts_used: 8
+  expert_feed_forward: 512
+  shared_feed_forward: 512
+  hc_count: 4
+  hc_low_rank: 256
+  ssm_state_size: 128
+  ssm_group_count: 16
+  ssm_value_heads: 32
+  ssm_conv_kernel: 4
+  ple_row_width: 128
+# model: not measured yet. File digests, tensor counts, n-gram hash constants and the form of the data go here.
+# Until then no file can be bound to this profile.
+host:
+  gpu_generation: sm120
+  vram_mib_min: 30000
+  vram_mib_max: 1048576
+  ram_gib_min: 100
