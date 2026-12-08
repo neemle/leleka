@@ -18,7 +18,7 @@ pub(super) fn io_error(error: std::io::Error) -> InputBindingError {
 }
 
 /// A regular file opened for reading; other readers are allowed, writers are not, reparse points are not followed.
-pub(super) fn open_regular(path: &Path) -> InputResult<File> {
+pub(in crate::model_binding) fn open_regular(path: &Path) -> InputResult<File> {
     let file = std::fs::OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
@@ -53,7 +53,11 @@ pub(super) fn reopen_read_only_archive(source: &File, expected_bytes: u64) -> In
     Ok(file)
 }
 
-pub(super) fn read_exact_at(file: &File, mut buffer: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+pub(in crate::model_binding) fn read_exact_at(
+    file: &File,
+    mut buffer: &mut [u8],
+    mut offset: u64,
+) -> std::io::Result<()> {
     while !buffer.is_empty() {
         let count = file.seek_read(buffer, offset)?;
         if count == 0 {

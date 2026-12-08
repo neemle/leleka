@@ -1,6 +1,7 @@
 //! Linux and macOS test-build backing of the MTP pack: the pinned file is copied into a private, sealed, unlinked inode
 //! (`OwnedCopy`) that the verifier reads, so a writer of the source can no longer change what was verified.
 
+use super::pack_pins::decode_pin;
 #[cfg(test)]
 use super::{EXPERT_BLOB, MtpExpertMatrix, MtpKind, read_exact_range, read_expert_rows};
 use super::{File, InputBindingError, InputResult, Path};
@@ -200,16 +201,6 @@ fn hash_exact(file: &mut File, bytes: u64, buffer: &mut [u8]) -> InputResult<[u8
         return Err(InputBindingError::Range);
     }
     Ok(hasher.finalize().into())
-}
-fn decode_pin(pin: &str) -> InputResult<[u8; 32]> {
-    let mut expected = [0u8; 32];
-    if pin.len() != 64 {
-        return Err(InputBindingError::Metadata);
-    }
-    for (i, byte) in expected.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&pin[i * 2..i * 2 + 2], 16).map_err(|_| InputBindingError::Metadata)?;
-    }
-    Ok(expected)
 }
 
 #[cfg(test)]
