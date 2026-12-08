@@ -38,6 +38,9 @@ struct SparseArchive {
 /// every writer out while the process holds the file, and the full SHA-256 plus every payload CRC at load.
 #[cfg(target_os = "windows")]
 mod win_archive;
+/// The MTP pack backing opens and reads its files the same way.
+#[cfg(target_os = "windows")]
+pub(in crate::model_binding) use win_archive::{open_regular, read_exact_at};
 
 #[cfg(all(test, target_os = "linux"))]
 mod inherited_kar_tests;

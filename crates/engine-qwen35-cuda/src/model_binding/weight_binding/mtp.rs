@@ -11,7 +11,9 @@ use std::{fs::File, path::Path};
 /// writer out for as long as the handle lives, its length is checked and its SHA-256 is verified in place; that
 /// handle is the owner (the Linux form verifies a private frozen copy instead). `owner_root` is not used.
 #[cfg(target_os = "windows")]
-mod backing;
+mod windows_backing;
+#[cfg(target_os = "windows")]
+use windows_backing as backing;
 
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
 mod backing;

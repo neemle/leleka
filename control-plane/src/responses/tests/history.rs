@@ -95,6 +95,7 @@ fn assert_symlinked_root_is_refused(root: &std::path::Path) {
     std::fs::remove_file(link).unwrap();
 }
 
+#[cfg(unix)]
 fn assert_damaged_snapshots_are_refused(root: &std::path::Path, snapshot: &std::path::Path) {
     let file = std::fs::OpenOptions::new().write(true).open(snapshot).unwrap();
     file.set_len(crate::history_store::MAX_SNAPSHOT_BYTES + 1).unwrap();
