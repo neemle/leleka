@@ -271,7 +271,6 @@ impl Replay<'_> {
             _ => return Err("tool output needs text or input_text parts".into()),
         })
     }
-
 }
 
 fn message_role(item: &Value) -> Result<Role, String> {
