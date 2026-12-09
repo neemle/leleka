@@ -2,11 +2,11 @@
 //!
 //! The window reads the router matrix and the shared expert (gate, up, down and the shared scalar) of all
 //! layers of the model at once, in place, for the whole decode phase. It holds them as shared handles (`DeviceRef`),
-//! so the assembly does not borrow the cache and an entry the cache evicts stays alive while it is held. The prompt path
-//! loads exactly the same raw tensors layer by layer (`original_shared_layer`); `ensure_original_verify_shared` runs
-//! that loader for every layer and then proves all 192 tensors are resident together (a load of a later layer may
-//! not have evicted an earlier one), and `original_verify_moe` hands them out. Nothing is copied or re-encoded: the
-//! routed experts are not here (the verifier's expert tier is the pool callback).
+//! so the assembly does not borrow the cache and an entry the cache evicts stays alive while it is held. The prompt
+//! path loads exactly the same raw tensors layer by layer (`original_shared_layer`); `ensure_original_verify_shared`
+//! runs that loader for every layer and then proves all four tensors of every layer are resident together (a load of
+//! a later layer may not have evicted an earlier one), and `original_verify_moe` hands them out. Nothing is copied or
+//! re-encoded: the routed experts are not here (the verifier's expert tier is the pool callback).
 use super::{EncodedWeight, Error, ModelBinding, MoeWeightCache, MoeWeightDescriptor, Result, driver_error};
 use crate::qwen_forward::original_serve_verifier::VerifyWeights;
 use crate::qwen_forward::{
