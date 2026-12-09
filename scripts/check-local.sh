@@ -52,7 +52,7 @@ debt() {
 host_os="$(uname -s)"
 
 # Crates that build natively on macOS and Linux and are fmt-, Clippy- and test-clean.
-strict_crates=(leleka-backend-api leleka-tokenizer leleka-quant-core leleka-context leleka-sampler-ref leleka-serving-policy leleka-offline-tools)
+strict_crates=(leleka-backend-api leleka-tokenizer leleka-quant-core leleka-context leleka-sampler-ref leleka-serving-policy leleka-offline-tools leleka-model-profile)
 strict_args=(); for c in "${strict_crates[@]}"; do strict_args+=(-p "$c"); done
 
 fast_path() {
