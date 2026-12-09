@@ -48,9 +48,7 @@ impl Tokenizer {
         merges: Vec<String>,
         token_types: Option<Vec<u32>>,
     ) -> Result<Self> {
-        let Some(pre) = PreType::from_name(pre).filter(|_| model == "gpt2") else {
-            return Err("unsupported tokenizer configuration".into());
-        };
+        let pre = supported_pre(model, pre)?;
         let vocab = vocab_of(&tokens)?;
         check_type_count(&token_types, tokens.len())?;
         let ranks = ranks_of(&merges, &vocab)?;
@@ -101,6 +99,10 @@ impl Tokenizer {
     pub fn marks(&self) -> &LiteralMarks {
         &self.marks
     }
+}
+
+fn supported_pre(model: &str, pre: &str) -> Result<PreType> {
+    PreType::from_name(pre).filter(|_| model == "gpt2").ok_or_else(|| "unsupported tokenizer configuration".into())
 }
 
 fn read_config(path: &Path) -> Result<Config> {
