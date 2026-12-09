@@ -369,6 +369,7 @@ pub(crate) use plan_f32_to_bf16::expert_scratch;
 pub(crate) use plan_f32_to_bf16::plan_quantize_expert_input;
 pub(crate) use plan_f32_to_bf16::plan_router;
 pub(crate) use plan_f32_to_bf16::plan_shared_expert;
+mod lowbit_down;
 mod plan_expert_groups;
 pub(crate) use plan_expert_groups::ExpertGroupSite;
 pub(crate) use plan_expert_groups::plan_combine;

@@ -65,6 +65,7 @@ pub(crate) fn assets() -> Vec<&'static AssetSpec> {
     ]
     .into_iter()
     .chain(pcie_fast_kernel().map(|_| &PCIE_FAST))
+    .chain(super::lowbit_down::lowbit_down_assets(crate::arch_ptx::active_kernel_set()))
     .collect()
 }
 
@@ -99,7 +100,7 @@ pub(super) const fn gu_qk(ty: u32) -> usize {
 /// Values per block of the down types (`d_qk`), 0 for any other.
 pub(super) const fn d_qk(ty: u32) -> usize {
     match ty {
-        23 => 256,
+        23 | 16 | 17 | 18 | 21 | 22 => 256,
         42 => 64,
         20 | 7 | 8 => 32,
         _ => 0,
