@@ -56,6 +56,10 @@ impl ServingContext {
     pub fn with_kernel_set(self, kernel_set: &'static KernelSet) -> Self {
         Self { kernel_set, ..self }
     }
+    /// The widths of the draft layer of the model these kernels serve.
+    pub fn draft_shape(&self) -> leleka_model_profile::DraftShape {
+        leleka_model_profile::DraftShape::of(&self.kernel_set.geometry)
+    }
     /// Whether any RoPE argument differs from the identity the committed PTX bakes.
     pub fn rope_is_scaled(&self) -> bool {
         self.rope_args != RopeKernelArgs::default()

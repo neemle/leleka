@@ -2,9 +2,8 @@
 //! (with or without its expert bank), and the MMQ, native MMQ and integer IQ3 variants with the retained MTP KV.
 
 use super::{
-    Cell, Context, Dense, Error, HashMap, MTP_DENSE_LIMIT, MTP_PACK_EXPERT_BANK_BYTES, MmqRoutingPolicy, ModelBinding,
-    MoeWeightCache, MtpKind, MtpKvResident, MtpRole, Rc, RefCell, Result, WeightCacheCounters, binding_error,
-    driver_error, room_fits,
+    Cell, Context, Dense, Error, HashMap, MmqRoutingPolicy, ModelBinding, MoeWeightCache, MtpKind, MtpKvResident,
+    MtpRole, Rc, RefCell, Result, WeightCacheCounters, binding_error, driver_error, room_fits,
 };
 
 /// The unfilled cache of one binding/context: every owner empty, every counter zero. The field list is a data literal
@@ -113,13 +112,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
     pub(crate) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         Self::new_with_mtp_experts(binding, context, true)
     }
-    /// Bytes `new` charges against the budget for the pinned MTP pack: the dense roles always, the 675 MiB expert bank
-    /// only when it is uploaded.
-    pub(in crate::qwen_forward) const fn mtp_pack_charge(mtp_experts: bool) -> usize {
-        (if mtp_experts { MTP_PACK_EXPERT_BANK_BYTES } else { 0 }) + MTP_DENSE_LIMIT
+    /// Bytes `new` charges against the budget for the pinned MTP pack, from its `(dense.bin, experts.bin)` lengths:
+    /// the dense roles always, the expert bank only when it is uploaded.
+    pub(in crate::qwen_forward) const fn mtp_pack_charge(files: (usize, usize), mtp_experts: bool) -> usize {
+        (if mtp_experts { files.1 } else { 0 }) + files.0
     }
-    /// `mtp_experts == false` leaves the pinned pack's EXPERT BANK (707,788,800 bytes, the draft layer's routed
-    /// experts) out of VRAM. The serve stack
+    /// `mtp_experts == false` leaves the pinned pack's EXPERT BANK (the draft layer's routed experts, 707,788,800
+    /// bytes for Flash-Next) out of VRAM. The serve stack
     /// passes false when it loads the draft layer from an RT directory (`--mtp-rt-dir`, the product path): that path
     /// streams its own copy of the
     /// experts (`original_mtp_rt_bank`) and never reads this one, so keeping both held 675 MiB of VRAM (and the host
@@ -140,7 +139,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     fn upload_mtp_pack(&mut self, binding: &ModelBinding, mtp_experts: bool) -> Result<()> {
         let pack = binding.mtp_weights().map_err(binding_error)?;
-        self.room(Self::mtp_pack_charge(mtp_experts))?;
+        let file_bytes = |bytes: u64| usize::try_from(bytes).map_err(|_| Error::Overflow);
+        let files = (file_bytes(pack.dense_file_bytes())?, file_bytes(pack.expert_file_bytes())?);
+        self.room(Self::mtp_pack_charge(files, mtp_experts))?;
         if mtp_experts {
             let data = pack.expert_bank(binding).map_err(binding_error)?;
             let bank = self.upload(&data)?;
@@ -163,7 +164,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<()> {
         let rows = pack.dense_complete(binding, role).map_err(binding_error)?;
         *total = total.checked_add(rows.bytes().len()).ok_or(Error::Overflow)?;
-        if *total > MTP_DENSE_LIMIT {
+        if *total as u64 > pack.dense_file_bytes() {
             return Err(Error::InvalidDimension);
         }
         let f32 = dense_f32_words(rows.kind(), rows.bytes())?;

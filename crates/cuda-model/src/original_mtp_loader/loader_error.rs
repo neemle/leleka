@@ -2,8 +2,8 @@
 //! weight-bank expert read ranges, the draft K/V placement and byte plan, the coupled-sampler plan, the bind reserve.
 
 use super::{
-    BindInputs, COUPLED_HISTORY, CoupledPlan, EXPERT_BLOB_BYTES, EXPERT_READ_BYTES, ExpertReads, KvFormat, KvInputs,
-    KvMode, KvPlan, LoaderError, OriginalMtpCapture, OriginalMtpKvStartup, PlanResult, ReadRange, VOCABULARY_LIMIT,
+    BindInputs, COUPLED_HISTORY, CoupledPlan, DraftShape, EXPERT_READ_BYTES, ExpertReads, KvFormat, KvInputs, KvMode,
+    KvPlan, LoaderError, OriginalMtpCapture, OriginalMtpKvStartup, PlanResult, ReadRange, VOCABULARY_LIMIT,
     WeightBankPlan,
 };
 
@@ -35,8 +35,8 @@ pub(super) fn aligned(n: u64, alignment: u64) -> PlanResult<u64> {
     mul(ceil(n, alignment)?, alignment)
 }
 impl WeightBankPlan {
-    pub fn new(dense_file_bytes: u64, actual_experts: u64) -> PlanResult<Self> {
-        let expert_device_bytes = mul(actual_experts, EXPERT_BLOB_BYTES)?;
+    pub fn new(dense_file_bytes: u64, actual_experts: u64, shape: &DraftShape) -> PlanResult<Self> {
+        let expert_device_bytes = mul(actual_experts, shape.expert_blob_bytes() as u64)?;
         Ok(Self {
             dense_file_bytes,
             expert_device_bytes,
@@ -103,12 +103,18 @@ impl KvInputs {
             || self.heads == 0
             || self.kv_heads == 0
             || self.index_dim == 0
-            || self.head_dim != 256
-            || self.heads != mul(self.kv_heads, 12)?
+            || !self.compiled_attention()
         {
             return Err(LoaderError::Geometry);
         }
         Ok(())
+    }
+    /// Whether a compiled draft shape has this head layout.
+    fn compiled_attention(&self) -> bool {
+        let layout = (self.heads, self.kv_heads, self.head_dim);
+        [DraftShape::FLASH_NEXT, DraftShape::QWEN4_35B]
+            .iter()
+            .any(|shape| (shape.heads as u64, shape.kv_heads as u64, shape.head_dim as u64) == layout)
     }
     fn effective_window(&self) -> u64 {
         if self.requested_window > 0 && (self.requested_window as u64) < self.max_cells {

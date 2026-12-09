@@ -1,7 +1,7 @@
 //! The speculative draft layer of a model: its widths, and the layout of the runtime pack the draft kernels read
 //! (`dense.txt`, `dense.bin`, `experts.bin`), both derived from the model shape.
 
-use crate::geometry::Geometry;
+use crate::{geometry::Geometry, kernel_set};
 
 /// Values of one Q2_0 block, and the bytes of its code and scale planes.
 const Q2_VALUES: usize = 64;
@@ -33,6 +33,9 @@ pub struct DraftShape {
 }
 
 impl DraftShape {
+    pub const FLASH_NEXT: Self = Self::of(&kernel_set::FLASH_NEXT.geometry);
+    pub const QWEN4_35B: Self = Self::of(&kernel_set::QWEN4_35B.geometry);
+
     pub const fn of(geometry: &Geometry) -> Self {
         Self {
             n: geometry.embedding_length as usize,

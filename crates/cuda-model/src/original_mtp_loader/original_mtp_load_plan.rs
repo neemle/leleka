@@ -1,10 +1,9 @@
-//! The whole load plan of the original MTP draft: validates a startup capture against the one closed profile,
+//! The whole load plan of the original MTP draft: validates a startup capture against the closed profile,
 //! then derives the weight bank, K/V plan, mapped staging, bind reserve and coupled layout from it.
 
 use super::{
     CLOSED_MAX_CELLS, CLOSED_WINDOW, CoupledPlan, KvInputs, KvMode, KvPlan, LoaderError, OriginalMtpCapture,
-    OriginalMtpLoadPlan, PROFILE_HEAD_DIM, PROFILE_HEADS, PROFILE_INDEX_DIM, PROFILE_KV_HEADS, PROFILE_N_EXPERT,
-    PROFILE_TOP_K, PlanResult, VOCABULARY_LIMIT, WeightBankPlan, coupled_plan, mapped_staging,
+    OriginalMtpLoadPlan, PlanResult, VOCABULARY_LIMIT, WeightBankPlan, coupled_plan, mapped_staging,
     original_mtp_bind_reserve,
 };
 
@@ -23,9 +22,9 @@ impl OriginalMtpLoadPlan {
         Ok(Self {
             capture,
             kv_inputs,
-            bank: WeightBankPlan::new(dense_file_bytes, capture.n_expert)?,
+            bank: WeightBankPlan::new(dense_file_bytes, capture.n_expert, &capture.shape)?,
             kv: plan,
-            staging: mapped_staging(capture.max_t, PROFILE_HEADS)?,
+            staging: mapped_staging(capture.max_t, capture.shape.heads as u64)?,
         })
     }
     fn kv_inputs(capture: &OriginalMtpCapture) -> KvInputs {
@@ -37,10 +36,10 @@ impl OriginalMtpLoadPlan {
             resident_cells: kv.resident_cells,
             ring_off: kv.ring_off,
             main_off: kv.main_off,
-            heads: PROFILE_HEADS,
-            kv_heads: PROFILE_KV_HEADS,
-            head_dim: PROFILE_HEAD_DIM,
-            index_dim: PROFILE_INDEX_DIM,
+            heads: capture.shape.heads as u64,
+            kv_heads: capture.shape.kv_heads as u64,
+            head_dim: capture.shape.head_dim as u64,
+            index_dim: capture.shape.index_dim as u64,
             int8: kv.int8,
             hybrid: kv.hybrid,
             q4: kv.q4,
@@ -54,10 +53,10 @@ impl OriginalMtpLoadPlan {
         if capture.device < 0 {
             return Err(LoaderError::ClosedProfile("device ordinal"));
         }
-        if capture.n_expert != PROFILE_N_EXPERT {
+        if capture.n_expert != capture.shape.experts as u64 {
             return Err(LoaderError::ClosedProfile("expert count"));
         }
-        if capture.top_k != PROFILE_TOP_K {
+        if capture.top_k != capture.shape.experts_used as u64 {
             return Err(LoaderError::ClosedProfile("routed expert count"));
         }
         Ok(())

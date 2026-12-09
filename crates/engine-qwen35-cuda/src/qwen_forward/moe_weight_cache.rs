@@ -53,10 +53,6 @@ use std::rc::Rc;
 
 pub(crate) const WORKING_RESERVE: usize = 128 * 1024 * 1024;
 const MAIN_LIMIT: usize = 24 * 1024 * 1024 * 1024;
-const MTP_DENSE_LIMIT: usize = 116_099_072;
-/// The pinned MTP pack's expert bank (`pack.expert_bank`): the draft layer's 256 routed experts, uploaded once at
-/// construction.
-const MTP_PACK_EXPERT_BANK_BYTES: usize = 707_788_800;
 
 #[derive(Default, Clone, Copy, Debug)]
 pub(crate) struct WeightCacheCounters {
@@ -232,8 +228,11 @@ mod cache_policy_sdet {
     fn leaving_the_pinned_mtp_expert_bank_out_saves_exactly_the_bank() {
         // the RT-directory serve path never reads the pack's expert bank: its 675 MiB are not charged, the dense roles
         // still are
-        assert_eq!(MoeWeightCache::mtp_pack_charge(true) - MoeWeightCache::mtp_pack_charge(false), 707_788_800);
-        assert_eq!(MoeWeightCache::mtp_pack_charge(false), 116_099_072);
+        let flash = (116_099_072, 707_788_800);
+        let (with, without) =
+            (MoeWeightCache::mtp_pack_charge(flash, true), MoeWeightCache::mtp_pack_charge(flash, false));
+        assert_eq!(with - without, 707_788_800);
+        assert_eq!(without, 116_099_072);
         assert_eq!(707_788_800 % (1 << 20), 0, "675 MiB");
     }
 

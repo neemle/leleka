@@ -22,7 +22,7 @@ mod ple;
 pub(crate) use ple::{PleMatrixRole, PleWeights};
 
 mod mtp;
-pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights, pinned_dense_bytes, rt_dense_name, rt_dense_roles, rt_dense_shape};
+pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights, rt_dense_name, rt_dense_roles, rt_dense_shape};
 
 mod ple_reader;
 pub(crate) use ple_reader::PlePending;

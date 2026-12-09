@@ -5,6 +5,7 @@
 use super::*;
 use crate::Driver;
 use crate::original_mtp_draft_head::OriginalMainHead;
+use crate::original_mtp_loader::EXPERT_BLOB_BYTES;
 use crate::original_mtp_rt::fixtures::{self as fx, TempDir};
 
 const ENABLE: &str = "LELEKA_MTP_RT_BANK_GPU";

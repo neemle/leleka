@@ -14,9 +14,7 @@
 //! Nothing here claims numerical or role correctness beyond container facts:
 //! role names, kinds and shapes are validated by the consumer that binds them.
 
-use crate::original_mtp_loader::{
-    EXPERT_BLOB_BYTES, EXPERT_READ_BYTES, LoaderError, REQUIRED_Q8_NAMES, WeightBankPlan,
-};
+use crate::original_mtp_loader::{EXPERT_READ_BYTES, LoaderError, REQUIRED_Q8_NAMES, WeightBankPlan};
 use crate::original_mtp_rt::{self as rt, RtError, StreamError, TensorEntry};
 use crate::{Context, DeviceBuffer, Error};
 use std::{
@@ -196,7 +194,7 @@ impl<'ctx> Context<'ctx> {
         let blob = rt::read_dense(directory)?;
         index.validate_extents(blob.len() as u64)?;
         index.validate_finite(&blob)?;
-        let plan = WeightBankPlan::new(blob.len() as u64, n_expert as u64)?;
+        let plan = WeightBankPlan::new(blob.len() as u64, n_expert as u64, &self.serving().draft_shape())?;
         let need = usize::try_from(plan.device_bytes).map_err(|_| LoaderError::Overflow)?;
         if self.allocated_bytes().checked_add(need).is_none_or(|total| total > self.budget_bytes()) {
             return Err(self.dense_failure(blob.len(), Error::BudgetExceeded));
@@ -229,7 +227,8 @@ impl<'ctx> Context<'ctx> {
         directory: &Path,
         n_expert: usize,
     ) -> Result<Option<DeviceBuffer<'ctx>>, OriginalMtpLoadFailure> {
-        let expert_bytes = rt::expert_bank_bytes(n_expert as u64, EXPERT_BLOB_BYTES)?;
+        let blob = self.serving().draft_shape().expert_blob_bytes() as u64;
+        let expert_bytes = rt::expert_bank_bytes(n_expert as u64, blob)?;
         let size = usize::try_from(expert_bytes).map_err(|_| LoaderError::Overflow)?;
         let experts: RefCell<Option<DeviceBuffer<'ctx>>> = RefCell::new(None);
         let streamed = rt::stream_experts(
@@ -237,7 +236,7 @@ impl<'ctx> Context<'ctx> {
             expert_bytes,
             EXPERT_READ_BYTES as usize,
             || self.alloc_expert_bank(&experts, size, n_expert),
-            |offset, chunk| write_expert_chunk(&experts, offset, chunk),
+            |offset, chunk| write_expert_chunk(&experts, blob, (offset, chunk)),
         );
         match streamed {
             Ok(()) => {}
@@ -279,10 +278,10 @@ impl<'ctx> Context<'ctx> {
 
 fn write_expert_chunk(
     slot: &RefCell<Option<DeviceBuffer<'_>>>,
-    offset: u64,
-    chunk: &[u8],
+    blob: u64,
+    (offset, chunk): (u64, &[u8]),
 ) -> Result<(), OriginalMtpLoadFailure> {
-    if !rt::expert_scales_finite(offset, chunk, EXPERT_BLOB_BYTES) {
+    if !rt::expert_scales_finite(offset, chunk, blob) {
         return Err(RtError::NonFinite("experts.bin".into()).into());
     }
     let mut slot = slot.borrow_mut();

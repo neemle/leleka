@@ -64,6 +64,7 @@ pub use leleka_cuda_model::original_mtp_loader::{
 pub use leleka_cuda_model::serving_context::{
     KV_RESIDENT_DEFAULT_CELLS, KV_RESIDENT_MIN_CELLS, MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS,
 };
+pub use leleka_cuda_model::{DraftKind, DraftShape, DraftTensor};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use crate::qwen_dispatch::batch_gr_preview::GrBatchModule;
