@@ -3,11 +3,17 @@
 //! A file of its own: the merge algorithm, apart from the types and fields in `fast.rs`.
 
 use super::{Classes, Fast, HashMap, NO_RANK, PairTable, Scratch};
+use crate::PreType;
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 impl Fast {
     /// `None` when the vocabulary is not one the id-based merge reproduces exactly (see the module notes).
-    pub fn build(vocab: &HashMap<String, u32>, merges: &[(String, String)], byte_chars: &[char; 256]) -> Option<Self> {
+    pub fn build(
+        vocab: &HashMap<String, u32>,
+        merges: &[(String, String)],
+        byte_chars: &[char; 256],
+        pre: PreType,
+    ) -> Option<Self> {
         let mut byte_ids = [0u32; 256];
         for (byte, ch) in byte_chars.iter().enumerate() {
             byte_ids[byte] = *vocab.get(ch.to_string().as_str())?;
@@ -22,13 +28,18 @@ impl Fast {
             pairs.insert(*vocab.get(left.as_str())?, *vocab.get(right.as_str())?, u32::try_from(rank).ok()?, merged);
         }
         let classes = Classes::new().ok()?;
-        Some(Self { classes, pairs, byte_ids })
+        let whole_pieces = if pre.takes_whole_pieces() { tokens_by_bytes(vocab, byte_chars) } else { HashMap::new() };
+        Some(Self { classes, pairs, byte_ids, whole_pieces })
     }
 
     /// Byte-level BPE of one pre-token.
     pub fn encode_piece(&self, piece: &[u8], out: &mut Vec<u32>, scratch: &mut Scratch) {
         if piece.len() == 1 {
             out.push(self.byte_ids[piece[0] as usize]);
+            return;
+        }
+        if let Some(&id) = self.whole_pieces.get(piece) {
+            out.push(id);
             return;
         }
         let parts = &mut scratch.parts;
@@ -169,4 +180,15 @@ impl Links {
         }
         result
     }
+}
+
+fn tokens_by_bytes(vocab: &HashMap<String, u32>, byte_chars: &[char; 256]) -> HashMap<Box<[u8]>, u32> {
+    let bytes: HashMap<char, u8> = byte_chars.iter().zip(0..=u8::MAX).map(|(&ch, byte)| (ch, byte)).collect();
+    vocab
+        .iter()
+        .filter_map(|(token, &id)| {
+            let raw: Option<Box<[u8]>> = token.chars().map(|ch| bytes.get(&ch).copied()).collect();
+            raw.map(|raw| (raw, id))
+        })
+        .collect()
 }

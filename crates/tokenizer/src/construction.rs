@@ -1,11 +1,12 @@
 //! The tokenizer value: loading from assets or a vocabulary, the segment cache and the special tokens.
 
 use super::{
-    Config, DecodeTable, HashMap, LiteralMarks, LiteralMatcher, Path, QWEN35_PATTERN, Regex, Result, byte_alphabet,
-    cache, fast, fs, literal_matcher, pair_key,
+    Config, DecodeTable, HashMap, LiteralMarks, LiteralMatcher, Path, PreType, QWEN35_PATTERN, Regex, Result,
+    byte_alphabet, cache, fast, fs, literal_matcher, pair_key,
 };
 
 pub struct Tokenizer {
+    pub(super) pre: PreType,
     pub(super) vocab: HashMap<String, u32>,
     pub(super) ranks: HashMap<String, usize>,
     pub(super) pattern: Regex,
@@ -47,9 +48,9 @@ impl Tokenizer {
         merges: Vec<String>,
         token_types: Option<Vec<u32>>,
     ) -> Result<Self> {
-        if model != "gpt2" || pre != "qwen35" {
+        let Some(pre) = PreType::from_name(pre).filter(|_| model == "gpt2") else {
             return Err("unsupported tokenizer configuration".into());
-        }
+        };
         let vocab = vocab_of(&tokens)?;
         check_type_count(&token_types, tokens.len())?;
         let ranks = ranks_of(&merges, &vocab)?;
@@ -58,7 +59,8 @@ impl Tokenizer {
         let pattern = Regex::new(QWEN35_PATTERN)?;
         let (byte_chars, char_bytes) = byte_alphabet();
         Ok(Self {
-            fast: fast_path(&vocab, &merges, &byte_chars),
+            fast: fast_path(&vocab, &merges, &byte_chars, pre),
+            pre,
             decode_table: DecodeTable::new(&tokens, &char_bytes),
             vocab,
             ranks,
@@ -87,6 +89,10 @@ impl Tokenizer {
         self.fast.is_some()
     }
 
+    pub fn pre_type(&self) -> PreType {
+        self.pre
+    }
+
     pub fn special_id(&self, token: &str) -> Option<u32> {
         self.vocab.get(token).copied()
     }
@@ -99,7 +105,7 @@ impl Tokenizer {
 
 fn read_config(path: &Path) -> Result<Config> {
     let config: Config = serde_json::from_slice(&fs::read(path.join("tokenizer.json"))?)?;
-    if config.model != "gpt2" || config.pre != "qwen35" || config.pre_pattern != QWEN35_PATTERN {
+    if config.model != "gpt2" || PreType::from_name(&config.pre).is_none() || config.pre_pattern != QWEN35_PATTERN {
         return Err("unsupported tokenizer model, pre-tokenizer, or pattern".into());
     }
     Ok(config)
@@ -190,7 +196,12 @@ fn marks_of(tokens: &[String], types: &[u32]) -> Result<LiteralMarks> {
 
 /// Kill switch for an operator who suspects the fast path: `LELEKA_TOKENIZER_REFERENCE=1` runs the original
 /// implementation only.
-fn fast_path(vocab: &HashMap<String, u32>, merges: &[String], byte_chars: &[char; 256]) -> Option<fast::Fast> {
+fn fast_path(
+    vocab: &HashMap<String, u32>,
+    merges: &[String],
+    byte_chars: &[char; 256],
+    pre: PreType,
+) -> Option<fast::Fast> {
     if crate::settings::reference_only() {
         return None;
     }
@@ -199,7 +210,7 @@ fn fast_path(vocab: &HashMap<String, u32>, merges: &[String], byte_chars: &[char
         .filter_map(|merge| merge.split_once(' '))
         .map(|(left, right)| (left.to_owned(), right.to_owned()))
         .collect();
-    fast::Fast::build(vocab, &pairs, byte_chars)
+    fast::Fast::build(vocab, &pairs, byte_chars, pre)
 }
 
 /// `LELEKA_TOKENIZER_SEGMENT_CACHE_MIB=n` sizes the segment cache (0 turns it off).

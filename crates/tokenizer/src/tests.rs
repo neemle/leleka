@@ -33,6 +33,7 @@ fn heap_and_scan_choose_the_same_rank_order() {
     ranks.insert(pair_key("ab", "a"), 3);
     let (byte_chars, _) = byte_alphabet();
     let tokenizer = Tokenizer {
+        pre: PreType::default(),
         vocab: HashMap::new(),
         ranks,
         pattern: Regex::new(QWEN35_PATTERN).unwrap(),
