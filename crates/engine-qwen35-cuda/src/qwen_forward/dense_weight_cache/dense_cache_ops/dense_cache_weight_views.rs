@@ -174,7 +174,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let resident = self.qsa(binding, layer)?;
         let matrix = |role| -> Result<OriginalVerifyNativeMatrix<'ctx>> {
             let (slot, kind) = self.qsa_matrix_slot(resident, role)?;
-            Ok(OriginalVerifyNativeMatrix { kind: qsa_native_type(kind)?, buffer: self.handle(slot)? })
+            Ok(OriginalVerifyNativeMatrix { kind: qsa_native_type(kind, role)?, buffer: self.handle(slot)? })
         };
         Ok(OriginalVerifyQsaProjections {
             k: matrix(QsaMatrixRole::K)?,
@@ -259,8 +259,13 @@ fn gdn_native_type(kind: GdnMatrixKind) -> Result<u32> {
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-fn qsa_native_type(kind: QsaMatrixKind) -> Result<u32> {
+fn qsa_native_type(kind: QsaMatrixKind, role: QsaMatrixRole) -> Result<u32> {
+    // the window reads a BF16 K or V matrix with the BF16 GEMV; no other BF16 projection has an owner
+    if kind == QsaMatrixKind::Bf16 && matches!(role, QsaMatrixRole::K | QsaMatrixRole::V) {
+        return Ok(30);
+    }
     match kind {
+        QsaMatrixKind::Q8_0 => Ok(8),
         QsaMatrixKind::Q4K => Ok(12),
         QsaMatrixKind::Q5K => Ok(13),
         QsaMatrixKind::Q6K => Ok(14),

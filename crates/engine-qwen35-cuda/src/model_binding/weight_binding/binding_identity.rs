@@ -3,7 +3,7 @@
 //! the artifact (PLE head offsets and vocabularies, EOS, context length) with their validation.
 
 use super::{
-    BindingIdentity, BindingSeal, BoundLayer, BoundLayerKind, InputBindingError, InputConstants, InputResult, PLE_ROWS,
+    BindingIdentity, BindingSeal, BoundLayer, BoundLayerKind, InputBindingError, InputConstants, InputResult,
     Qwen4ExpArtifact, Rc, fmt,
 };
 use crate::qwen_forward::contract::Dimension;
@@ -42,9 +42,18 @@ impl BoundLayer {
     }
 }
 impl InputConstants {
-    pub(super) fn from_artifact(artifact: &Qwen4ExpArtifact, serving: &ServingContext) -> InputResult<Self> {
+    pub(super) fn from_artifact(
+        artifact: &Qwen4ExpArtifact,
+        serving: &ServingContext,
+        ple_rows: u64,
+    ) -> InputResult<Self> {
         let t = artifact.topology();
-        if t.embedding_length() != 2560 || t.hc_count() != 4 || t.ple_layers() != [1] {
+        let geometry = &serving.kernel_set.geometry;
+        if t.embedding_length() != geometry.embedding_length
+            || t.hc_count() != geometry.hc_count
+            || t.ple_layers() != [1]
+            || t.context_length() != geometry.context_length
+        {
             return Err(InputBindingError::Metadata);
         }
         let constants = Self {
@@ -54,20 +63,25 @@ impl InputConstants {
             eos: t.ple_eos_token_id(),
             context_length: t.context_length(),
             serving_cells: u32::try_from(serving.geometry.cells()).map_err(|_| InputBindingError::Metadata)?,
+            ple_rows,
         };
         constants.validate()?;
         Ok(constants)
     }
     pub(super) fn validate(&self) -> InputResult<()> {
-        if self.eos != 248_044 || self.context_length != 262_144 {
+        if self.eos != 248_044 {
             return Err(InputBindingError::Metadata);
         }
         for (&offset, &vocabulary) in self.offsets.iter().zip(&self.vocabularies) {
-            if vocabulary == 0 || offset.checked_add(vocabulary).is_none_or(|end| end > PLE_ROWS) {
+            if vocabulary == 0 || offset.checked_add(vocabulary).is_none_or(|end| end > self.ple_rows) {
                 return Err(InputBindingError::Metadata);
             }
         }
         Ok(())
+    }
+    /// Rows of the n-gram table.
+    pub(crate) fn ple_rows(&self) -> u64 {
+        self.ple_rows
     }
     pub(crate) fn offsets(&self) -> &[u64; 16] {
         &self.offsets
@@ -90,7 +104,7 @@ impl InputConstants {
     pub(crate) fn bound_cells(&self) -> u64 {
         u64::from(self.serving_cells)
     }
-    /// The context the artifact was trained over (`context_length` metadata), validated to be 262144.
+    /// The context the artifact was trained over (`context_length` metadata), validated against the kernel set.
     #[allow(dead_code)]
     pub(crate) fn trained_context(&self) -> u32 {
         self.context_length

@@ -2,21 +2,21 @@
 //! MTP pack), layer and expert counts, the embedding and PLE row reads, and expert-count validation.
 
 use super::{
-    BindingError, BindingIdentity, BoundLayer, EMBEDDING_VALUES, GlobalRole, InputBindingError, InputConstants,
-    InputResult, ModelBinding, MtpWeights, PLE_ROW_VALUES, PLE_ROWS, Qwen4ExpArtifact, RefCell, ServedArtifact,
-    ServingContext, TensorRole, VOCABULARY, bind_layers, decode, mtp, validate_ple_descriptor,
+    BindingError, BindingIdentity, BoundLayer, GlobalRole, InputBindingError, InputConstants, InputResult,
+    ModelBinding, MtpWeights, Qwen4ExpArtifact, RefCell, ServedArtifact, ServingContext, TensorRole, VOCABULARY,
+    bind_layers, decode, mtp, validate_ple_descriptor,
 };
 use leleka_model_format::verify_stamp::VerifyPolicy;
 
 /// The kind of the token embedding and the bytes of one of its rows; the embedding must be the 2560 x 248320 tensor of
 /// shard 0.
-fn embedding_row_layout(artifact: &Qwen4ExpArtifact) -> InputResult<(u32, usize)> {
+fn embedding_row_layout(artifact: &Qwen4ExpArtifact, dims: leleka_cuda_driver::Dims) -> InputResult<(u32, usize)> {
     let embedding =
         artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_| InputBindingError::Geometry)?;
-    if embedding.shard() != 0 || embedding.dimensions() != [2560, 248_320] {
+    if embedding.shard() != 0 || embedding.dimensions() != [dims.n as u64, dims.vocabulary as u64] {
         return Err(InputBindingError::Geometry);
     }
-    Ok((embedding.kind(), decode::row_bytes(embedding.kind(), EMBEDDING_VALUES)?))
+    Ok((embedding.kind(), decode::row_bytes(embedding.kind(), dims.n)?))
 }
 
 impl ModelBinding {
@@ -25,10 +25,12 @@ impl ModelBinding {
     }
     pub(crate) fn from_artifact(served: impl Into<ServedArtifact>) -> InputResult<Self> {
         let ServedArtifact { artifact, serving, settings } = served.into();
-        let constants = InputConstants::from_artifact(&artifact, &serving)?;
-        let (embedding_kind, embedding_bytes) = embedding_row_layout(&artifact)?;
-        validate_ple_descriptor(&artifact)?;
-        let layers = bind_layers(&artifact)?;
+        let geometry = serving.kernel_set.geometry;
+        let dims = geometry.dims();
+        let ple_rows = validate_ple_descriptor(&artifact, dims.ple_width)?;
+        let constants = InputConstants::from_artifact(&artifact, &serving, ple_rows)?;
+        let (embedding_kind, embedding_bytes) = embedding_row_layout(&artifact, dims)?;
+        let layers = bind_layers(&artifact, geometry.trunk_layers, geometry.file_blocks())?;
         let (expert_count, expert_used_count) = bind_expert_counts(&artifact)?;
         let identity = BindingIdentity::new(constants.bound_cells());
         Ok(Self {
@@ -192,6 +194,10 @@ impl ModelBinding {
     pub(crate) fn identity(&self) -> BindingIdentity {
         self.identity.clone()
     }
+    /// The widths of the kernel set this model was bound under.
+    pub(crate) fn dims(&self) -> leleka_cuda_driver::Dims {
+        self.serving.kernel_set.geometry.dims()
+    }
     /// The serving context (cells, RoPE) this model was bound under.
     pub(crate) fn serving(&self) -> &ServingContext {
         &self.serving
@@ -216,7 +222,7 @@ impl ModelBinding {
             return Err(InputBindingError::Range);
         }
         let bytes = self.read_row(GlobalRole::TokenEmbedding, u64::from(token), self.embedding_bytes)?;
-        decode::row(self.embedding_kind, &bytes, EMBEDDING_VALUES)
+        decode::row(self.embedding_kind, &bytes, self.dims().n)
     }
     pub(crate) fn native_embedding_layout(&self) -> InputResult<(u32, usize, usize, usize)> {
         let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
@@ -225,7 +231,7 @@ impl ModelBinding {
         let total = self.embedding_bytes.checked_mul(VOCABULARY as usize).ok_or(InputBindingError::Geometry)?;
         if tensor.shard() != 0
             || tensor.kind() != self.embedding_kind
-            || tensor.dimensions() != [2560, 248320]
+            || tensor.dimensions() != [self.dims().n as u64, u64::from(VOCABULARY)]
             || tensor.byte_length() != total as u64
         {
             return Err(InputBindingError::Geometry);
@@ -241,11 +247,12 @@ impl ModelBinding {
             .map_err(|_| InputBindingError::Read)
     }
     pub(crate) fn ple_row(&self, row: u64) -> InputResult<Box<[f32]>> {
-        if row >= PLE_ROWS {
+        if row >= self.constants.ple_rows() {
             return Err(InputBindingError::Range);
         }
-        let bytes = self.read_row(GlobalRole::PerLayerTokenEmbedding, row, 90)?;
-        decode::row(20, &bytes, PLE_ROW_VALUES)
+        let width = self.dims().ple_width;
+        let bytes = self.read_row(GlobalRole::PerLayerTokenEmbedding, row, super::ple_reader::row_bytes(width))?;
+        decode::row(20, &bytes, width)
     }
     pub(super) fn read_row(&self, role: GlobalRole, row: u64, byte_count: usize) -> InputResult<Vec<u8>> {
         let mut bytes = Vec::new();

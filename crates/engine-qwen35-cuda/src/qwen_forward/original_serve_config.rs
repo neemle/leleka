@@ -5,9 +5,9 @@ use super::contract::{Error, Result};
 use crate::model_binding::weight_binding::{ModelBinding, MoeMatrixRole};
 use crate::settings::EnvSource;
 use leleka_cuda_driver::{
-    Dims, DraftKvPolicy, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPolicy, OriginalVerifyExpertLayout,
-    OriginalVerifyExtent, OriginalVerifyGeometry, OriginalVerifyRope, PrefillKvStage, PrefillLayoutOptions,
-    SamplerParams, SamplerPath,
+    Dims, DraftKvPolicy, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPolicy,
+    OriginalVerifyExpertLayout, OriginalVerifyExtent, OriginalVerifyGeometry, OriginalVerifyRope, PrefillKvStage,
+    PrefillLayoutOptions, SamplerParams, SamplerPath,
 };
 
 /// `n_rot` of the QSA layers (`QsaShapes::n_rot`).
@@ -61,16 +61,11 @@ impl ExpertBlobSizes {
         let mut blob = Vec::new();
         blob.try_reserve_exact(roles.len()).map_err(|_| Error::InputAllocation)?;
         let (mut gate_up_max, mut down_max) = (0usize, 0usize);
-        for &[gate, up, down] in &roles {
-            let gate_up = gate.checked_add(up).ok_or(Error::Overflow)?;
-            let total = gate_up.checked_add(down).ok_or(Error::Overflow)?;
-            if gate == 0 || up == 0 || down == 0 {
-                return Err(Error::InvalidDimension);
-            }
-            // the verifier stages whole 16-byte blobs
-            blob.push(total.checked_add(15).ok_or(Error::Overflow)? & !15);
+        for &sizes in &roles {
+            let (gate_up, bytes) = expert_bytes(sizes)?;
+            blob.push(bytes);
             gate_up_max = gate_up_max.max(gate_up);
-            down_max = down_max.max(down);
+            down_max = down_max.max(sizes[2]);
         }
         let max_blob = *blob.iter().max().ok_or(Error::InvalidDimension)?;
         Ok(Self { model, blob, roles, gate_up_max, down_max, max_blob })
@@ -121,6 +116,16 @@ impl ExpertBlobSizes {
             .zip(&self.blob)
             .all(|(roles, &blob)| roles.iter().all(|b| b % 16 == 0) && roles.iter().sum::<usize>() == blob)
     }
+}
+
+/// Gate plus up bytes, and the whole 16-byte blob the verifier stages, of one expert of these gate, up and down sizes.
+fn expert_bytes([gate, up, down]: [usize; 3]) -> Result<(usize, usize)> {
+    let gate_up = gate.checked_add(up).ok_or(Error::Overflow)?;
+    let total = gate_up.checked_add(down).ok_or(Error::Overflow)?;
+    if gate == 0 || up == 0 || down == 0 {
+        return Err(Error::InvalidDimension);
+    }
+    Ok((gate_up, total.checked_add(15).ok_or(Error::Overflow)? & !15))
 }
 
 /// The widths of the bound model, whose layers must be exactly those its kernel set was compiled for.
@@ -318,6 +323,7 @@ pub(in crate::qwen_forward) fn prefill_layout_options(
     blobs: &ExpertBlobSizes,
 ) -> PrefillLayoutOptions {
     let model = blobs.model;
+    let (rows, head_dim) = (max_cells * model.kv_heads, model.head_dim);
     PrefillLayoutOptions {
         capacity,
         n_expert: model.experts,
@@ -336,11 +342,7 @@ pub(in crate::qwen_forward) fn prefill_layout_options(
         gr_unfused: false,
         bf16x2: false,
         bf16x2_hc: false,
-        kv_stage: PrefillKvStage::Int8 {
-            rows: max_cells * model.kv_heads,
-            head_dim: model.head_dim,
-            without_key: false,
-        },
+        kv_stage: PrefillKvStage::Int8 { rows, head_dim, without_key: false },
         kv_stage_own: false,
     }
 }

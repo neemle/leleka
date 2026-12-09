@@ -11,7 +11,7 @@ use super::{
 
 /// The cross-session prefix cache of the config, sized from the memory governor's budget; `None` when it is off or has
 /// no budget.
-pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState, StackBlock>> {
+pub(super) fn open_prefix(config: &StackConfig, kernel_set: &str) -> Option<PrefixServe<StackState, StackBlock>> {
     let prefix_config = config.prefix.as_ref()?;
     let available = crate::conversation::memory::available_memory(&config.memory);
     let bytes = prefix_budget(config, prefix_config, available);
@@ -24,13 +24,20 @@ pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState
         ));
         return None;
     }
-    let identity = format!("qwen4exp:{PINNED_MODEL}:kv={:?}:resident={}", config.kv_format, config.kv_resident);
+    let identity = prefix_identity(config, kernel_set);
     let clock = config.clock.clone();
     let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity)
         .with_clock(clock)
         .with_memory(config.memory.clone());
     note_prefix_on(&serve, bytes, available);
     Some(serve)
+}
+
+/// The namespace of the parked blocks: the model, then the K/V form they hold. Flash-Next keeps the digest of its
+/// pinned first shard; another kernel set is named by its id, which does not tell two files of one model apart.
+fn prefix_identity(config: &StackConfig, kernel_set: &str) -> String {
+    let model = if kernel_set == leleka_cuda_driver::FLASH_NEXT.id { PINNED_MODEL } else { kernel_set };
+    format!("qwen4exp:{model}:kv={:?}:resident={}", config.kv_format, config.kv_resident)
 }
 
 /// The budget comes from the memory governor (what is left above the floors), not from an independent default.

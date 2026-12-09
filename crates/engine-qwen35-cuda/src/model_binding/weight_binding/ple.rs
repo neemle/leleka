@@ -4,9 +4,11 @@ use super::{
     BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact, TensorRole,
     TensorSignature,
 };
+use leleka_cuda_driver::Dims;
 
-const N: usize = 2560;
-const HC: usize = 4 * N;
+mod nearest_f16;
+use nearest_f16::nearest_f16;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PleMatrixRole {
     Key,
@@ -51,10 +53,11 @@ impl PleWeightBlock {
 fn role(role: LayerRole) -> TensorRole {
     TensorRole::Layer { layer: 1, role }
 }
-fn matrix(r: PleMatrixRole) -> (TensorRole, usize) {
+/// The tensor of a PLE matrix and its rows; both have the hidden width as columns.
+fn matrix(r: PleMatrixRole, d: Dims) -> (TensorRole, usize) {
     match r {
-        PleMatrixRole::Key => (role(LayerRole::PleKey), HC),
-        PleMatrixRole::Value => (role(LayerRole::PleValue), N),
+        PleMatrixRole::Key => (role(LayerRole::PleKey), d.hc_width()),
+        PleMatrixRole::Value => (role(LayerRole::PleValue), d.n),
     }
 }
 fn descriptor(actual: TensorSignature<'_>, expected: TensorSignature<'_>) -> InputResult<()> {
@@ -82,11 +85,11 @@ fn range(first: usize, count: usize, rows: usize) -> InputResult<()> {
     }
     Ok(())
 }
-fn check_ple_topology(a: &Qwen4ExpArtifact) -> InputResult<()> {
+fn check_ple_topology(a: &Qwen4ExpArtifact, d: Dims) -> InputResult<()> {
     let t = a.topology();
     if t.ple_layers() != [1]
-        || t.hc_count() != 4
-        || t.embedding_length() != N as u32
+        || t.hc_count() as usize != d.hc
+        || t.embedding_length() as usize != d.n
         || t.ple_conv_kernel() != 4
         || t.ple_ngram_size() != 3
     {
@@ -94,34 +97,44 @@ fn check_ple_topology(a: &Qwen4ExpArtifact) -> InputResult<()> {
     }
     Ok(())
 }
-fn admit_ple_matrices(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
+fn admit_ple_matrices(a: &mut Qwen4ExpArtifact, d: Dims) -> InputResult<()> {
     for r in [PleMatrixRole::Key, PleMatrixRole::Value] {
-        let (r, rows) = matrix(r);
-        let d = a.tensor(r).map_err(|_| E::Geometry)?;
-        descriptor(TensorSignature::of(d), bf16_matrix_signature(&[N as u64, rows as u64], N * rows * 2))?;
+        let (r, rows) = matrix(r, d);
+        let tensor = a.tensor(r).map_err(|_| E::Geometry)?;
+        let shape = [d.n as u64, rows as u64];
+        descriptor(TensorSignature::of(tensor), bf16_matrix_signature(&shape, d.n * rows * 2))?;
     }
     Ok(())
 }
-fn admit_ple_norms(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
+/// Admits the norms and the convolution, and returns the convolution's ggml type: F16, or BF16.
+fn admit_ple_norms(a: &mut Qwen4ExpArtifact, d: Dims) -> InputResult<u32> {
+    let hc = d.hc_width();
     for r in [LayerRole::PleNormKey, LayerRole::PleNormQuery, LayerRole::PleNormConv] {
-        let d = a.tensor(role(r)).map_err(|_| E::Geometry)?;
-        descriptor(TensorSignature::of(d), TensorSignature { kind: 0, shape: &[HC as u64], bytes: (HC * 4) as u64 })?;
+        let tensor = a.tensor(role(r)).map_err(|_| E::Geometry)?;
+        let expected = TensorSignature { kind: 0, shape: &[hc as u64], bytes: (hc * 4) as u64 };
+        descriptor(TensorSignature::of(tensor), expected)?;
     }
-    let d = a.tensor(role(LayerRole::PleConv1d)).map_err(|_| E::Geometry)?;
-    descriptor(TensorSignature::of(d), TensorSignature { kind: 1, shape: &[4, HC as u64], bytes: (HC * 4 * 2) as u64 })
+    let tensor = a.tensor(role(LayerRole::PleConv1d)).map_err(|_| E::Geometry)?;
+    let kind = if tensor.kind() == 30 { 30 } else { 1 };
+    let expected = TensorSignature { kind, shape: &[4, hc as u64], bytes: (hc * 4 * 2) as u64 };
+    descriptor(TensorSignature::of(tensor), expected)?;
+    Ok(kind)
 }
-fn admit_ple(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
-    check_ple_topology(a)?;
+fn admit_ple(a: &mut Qwen4ExpArtifact, d: Dims) -> InputResult<u32> {
+    check_ple_topology(a, d)?;
     // Admit every descriptor before allocation or reading any payload.
-    admit_ple_matrices(a)?;
-    admit_ple_norms(a)
+    admit_ple_matrices(a, d)?;
+    admit_ple_norms(a, d)
 }
-fn read_conv(a: &mut Qwen4ExpArtifact) -> InputResult<Box<[u16]>> {
+/// The convolution as the F16 words the kernel reads. A BF16 file is rounded to the nearest F16.
+fn read_conv(a: &mut Qwen4ExpArtifact, d: Dims, kind: u32) -> InputResult<Box<[u16]>> {
+    let hc = d.hc_width();
     let mut conv = Vec::new();
-    conv.try_reserve_exact(HC * 4).map_err(|_| E::Allocation)?;
-    let bytes = read_rows(a, role(LayerRole::PleConv1d), 0, HC, HC * 8)?;
+    conv.try_reserve_exact(hc * 4).map_err(|_| E::Allocation)?;
+    let bytes = read_rows(a, role(LayerRole::PleConv1d), 0, hc, hc * 8)?;
     for bits in bytes.as_chunks::<2>().0 {
-        let h = u16::from_le_bytes(*bits);
+        let word = u16::from_le_bytes(*bits);
+        let h = if kind == 30 { nearest_f16(word).ok_or(E::NonFinite)? } else { word };
         if !leleka_quant_core::f16_bits_to_f32(h).is_finite() {
             return Err(E::NonFinite);
         }
@@ -131,12 +144,13 @@ fn read_conv(a: &mut Qwen4ExpArtifact) -> InputResult<Box<[u16]>> {
 }
 impl ModelBinding {
     pub(crate) fn ple_weights(&self) -> InputResult<PleWeights> {
+        let dims = self.dims();
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        admit_ple(&mut a)?;
-        let norm_key = norm(&mut a, LayerRole::PleNormKey)?;
-        let norm_query = norm(&mut a, LayerRole::PleNormQuery)?;
-        let norm_conv = norm(&mut a, LayerRole::PleNormConv)?;
-        let conv = read_conv(&mut a)?;
+        let conv_kind = admit_ple(&mut a, dims)?;
+        let norm_key = norm(&mut a, LayerRole::PleNormKey, dims.hc_width())?;
+        let norm_query = norm(&mut a, LayerRole::PleNormQuery, dims.hc_width())?;
+        let norm_conv = norm(&mut a, LayerRole::PleNormConv, dims.hc_width())?;
+        let conv = read_conv(&mut a, dims, conv_kind)?;
         Ok(PleWeights { binding: self.identity(), norm_key, norm_query, norm_conv, conv })
     }
     pub(crate) fn ple_matrix_block(
@@ -149,7 +163,7 @@ impl ModelBinding {
         if !weights.matches(&self.identity()) {
             return Err(E::Geometry);
         }
-        let (r, rows) = matrix(r);
+        let (r, rows) = matrix(r, self.dims());
         range(first, count, rows)?;
         self.ple_matrix_span(weights, r, RowSpan { first, count }, rows)
     }
@@ -157,7 +171,7 @@ impl ModelBinding {
         if !weights.matches(&self.identity()) {
             return Err(E::Geometry);
         }
-        let (r, rows) = matrix(r);
+        let (r, rows) = matrix(r, self.dims());
         self.ple_matrix_span(weights, r, RowSpan { first: 0, count: rows }, rows)
     }
     fn ple_matrix_span(
@@ -173,8 +187,9 @@ impl ModelBinding {
         }
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let d = a.tensor(r).map_err(|_| E::Geometry)?;
-        descriptor(TensorSignature::of(d), bf16_matrix_signature(&[N as u64, rows as u64], N * rows * 2))?;
-        let values = read_rows(&mut a, r, first, count, N * 2 * count)?;
+        let n = self.dims().n;
+        descriptor(TensorSignature::of(d), bf16_matrix_signature(&[n as u64, rows as u64], n * rows * 2))?;
+        let values = read_rows(&mut a, r, first, count, n * 2 * count)?;
         for bits in values.as_chunks::<2>().0 {
             if !f32::from_bits(u32::from(u16::from_le_bytes(*bits)) << 16).is_finite() {
                 return Err(E::NonFinite);
@@ -242,10 +257,10 @@ fn read(a: &mut Qwen4ExpArtifact, r: TensorRole, row: u64, limit: usize) -> Inpu
     }
     Ok(bytes)
 }
-fn norm(a: &mut Qwen4ExpArtifact, r: LayerRole) -> InputResult<Box<[f32]>> {
-    let bytes = read(a, role(r), 0, HC * 4)?;
+fn norm(a: &mut Qwen4ExpArtifact, r: LayerRole, width: usize) -> InputResult<Box<[f32]>> {
+    let bytes = read(a, role(r), 0, width * 4)?;
     let mut out = Vec::new();
-    out.try_reserve_exact(HC).map_err(|_| E::Allocation)?;
+    out.try_reserve_exact(width).map_err(|_| E::Allocation)?;
     for word in bytes.as_chunks::<4>().0 {
         let value = f32::from_le_bytes(*word);
         if !value.is_finite() {

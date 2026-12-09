@@ -19,7 +19,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         selected: bool,
     ) -> Result<Self> {
         let n = usize::try_from(binding.layer_count()).map_err(|_| Error::Overflow)?;
-        if n != 48 {
+        if n != binding.dims().layers {
             return Err(Error::InvalidDimension);
         }
         let slabs = SlabAllocator::new(context, dense_slab_policy(binding.settings())).map_err(driver_error)?;
@@ -124,7 +124,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     fn add_router_layer(&mut self, binding: &ModelBinding, id: u32) -> Result<()> {
         let weights = binding.moe_route_weights(id).map_err(binding_error)?;
-        let block = binding.moe_route_matrix_block(&weights, 0, 512).map_err(binding_error)?;
+        let experts = binding.expert_count() as usize;
+        let block = binding.moe_route_matrix_block(&weights, 0, experts).map_err(binding_error)?;
         let index = self.add(block.bytes(), block.bytes().len())?;
         self.router.push(index);
         Ok(())

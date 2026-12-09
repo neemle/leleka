@@ -22,7 +22,7 @@ pub(super) fn native(kind: QsaMatrixKind) -> Result<QsaNativeKind> {
         QsaMatrixKind::Q5K => QsaNativeKind::Q5K,
         QsaMatrixKind::Q6K => QsaNativeKind::Q6K,
         QsaMatrixKind::Iq4Xs => QsaNativeKind::Iq4Xs,
-        QsaMatrixKind::Bf16 => return Err(Error::Unsupported(Stage::QsaIndex)),
+        QsaMatrixKind::Bf16 | QsaMatrixKind::Q8_0 => return Err(Error::Unsupported(Stage::QsaIndex)),
     })
 }
 impl<'source> NativeProjectionRow<'source, '_> {

@@ -58,12 +58,12 @@ pub(super) fn check_open<'ctx>(
     check_model_shape(binding)
 }
 
-/// The Original serve stack serves the 48-layer model with its MTP pack only.
+/// The Original serve stack serves a model whose layers are those of its kernel set, with its MTP weights only.
 fn check_model_shape(binding: &ModelBinding) -> std::result::Result<(), ServeFailure> {
-    if binding.layer_count() != 48 {
+    if binding.layer_count() as usize != binding.dims().layers {
         return Err(ServeFailure {
             error: Error::IdentityMismatch,
-            detail: Some("the Original serve stack serves the 48-layer model only".to_owned()),
+            detail: Some("the bound layers are not those of the kernel set".to_owned()),
         });
     }
     if !binding.has_mtp() {

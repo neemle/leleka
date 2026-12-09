@@ -8,17 +8,22 @@ use super::{
     TensorRole,
 };
 
-pub(super) fn validate_ple_descriptor(artifact: &Qwen4ExpArtifact) -> InputResult<()> {
+/// Admits the IQ4_NL n-gram table of `width` values a row and returns its rows.
+pub(super) fn validate_ple_descriptor(artifact: &Qwen4ExpArtifact, width: usize) -> InputResult<u64> {
     let ple = artifact
         .tensor(TensorRole::Global(GlobalRole::PerLayerTokenEmbedding))
         .map_err(|_| InputBindingError::Geometry)?;
-    if ple.shard() != 1 || ple.kind() != 20 || ple.dimensions() != [160, PLE_ROWS] {
+    let &[columns, rows] = ple.dimensions() else {
+        return Err(InputBindingError::Geometry);
+    };
+    if ple.shard() != 1 || ple.kind() != 20 || columns != width as u64 || rows == 0 {
         return Err(InputBindingError::Geometry);
     }
-    if ple.byte_length() != PLE_ROWS.checked_mul(90).ok_or(InputBindingError::Geometry)? {
+    let row_bytes = super::ple_reader::row_bytes(width) as u64;
+    if ple.byte_length() != rows.checked_mul(row_bytes).ok_or(InputBindingError::Geometry)? {
         return Err(InputBindingError::Geometry);
     }
-    Ok(())
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -37,16 +42,22 @@ impl InputConstants {
             eos: 248044,
             context_length: 262144,
             serving_cells: 262144,
+            ple_rows: PLE_ROWS,
         }
     }
 }
 
-pub(super) fn bind_layers(artifact: &Qwen4ExpArtifact) -> InputResult<Box<[BoundLayer]>> {
-    let count = artifact.topology().block_count();
+/// The trunk layers of a file of `file_blocks` blocks; blocks past the trunk are the in-file predictor.
+pub(super) fn bind_layers(
+    artifact: &Qwen4ExpArtifact,
+    trunk: u32,
+    file_blocks: u32,
+) -> InputResult<Box<[BoundLayer]>> {
     let interval = artifact.topology().full_attention_interval();
-    if count != 48 || interval != 4 {
+    if artifact.topology().block_count() != file_blocks || interval != 4 {
         return Err(InputBindingError::Metadata);
     }
+    let count = trunk;
     let mut layers = Vec::new();
     layers.try_reserve_exact(count as usize).map_err(|_| InputBindingError::Allocation)?;
     for index in 0..count {

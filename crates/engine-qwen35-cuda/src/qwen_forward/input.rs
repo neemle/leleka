@@ -8,7 +8,7 @@ use super::contract::{Dimension, Error, Position, Result, Stage, TokenId};
 use super::dense_weight_cache::{DenseWeightCache, PleResident};
 use super::session::QwenStepTxn;
 use crate::model_binding::weight_binding::{
-    BindingIdentity, EMBEDDING_VALUES, InputBindingError, ModelBinding, PLE_ROW_VALUES, VOCABULARY,
+    BindingIdentity, EMBEDDING_VALUES, InputBindingError, ModelBinding, VOCABULARY,
 };
 
 mod hash;
@@ -52,12 +52,21 @@ pub(crate) struct InputStage;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model_binding::weight_binding::{InputConstants, PLE_ROWS};
+    use crate::model_binding::weight_binding::{InputConstants, PLE_ROW_VALUES, PLE_ROWS};
+    const FLASH_TABLE: PleTable = PleTable { rows: PLE_ROWS, width: PLE_ROW_VALUES };
+    #[test]
+    fn a_qwen4_token_gathers_sixteen_rows_of_128_into_the_hidden_width() {
+        let table = PleTable { rows: 160_003_584, width: 128 };
+        let row = gather_rows(&[table.rows - 1; 16], table, |_| Ok(vec![1.0; 128].into_boxed_slice())).unwrap();
+        assert_eq!(row.len(), 2048);
+        let short = gather_rows(&[table.rows; 16], table, |_| Ok(vec![1.0; 128].into_boxed_slice()));
+        assert_eq!(short, Err(InputError::Binding(InputBindingError::Range)));
+    }
     #[test]
     fn head_major_gather_keeps_all_sixteen_read_ranges_in_order() {
         let rows = std::array::from_fn(|head| 1000 + 7 * head as u64);
         let mut calls = Vec::new();
-        let actual = gather_rows(&rows, |row| {
+        let actual = gather_rows(&rows, FLASH_TABLE, |row| {
             calls.push(row);
             Ok(vec![calls.len() as f32; PLE_ROW_VALUES].into_boxed_slice())
         })
@@ -73,7 +82,7 @@ mod tests {
         let mut rows = [0; 16];
         rows[15] = PLE_ROWS;
         assert_eq!(
-            gather_rows(&rows, |_| {
+            gather_rows(&rows, FLASH_TABLE, |_| {
                 calls += 1;
                 Ok(vec![0.0; 160].into_boxed_slice())
             }),
@@ -82,7 +91,7 @@ mod tests {
         assert_eq!(calls, 0);
         rows[15] = 0;
         assert_eq!(
-            gather_rows(&rows, |_| {
+            gather_rows(&rows, FLASH_TABLE, |_| {
                 calls += 1;
                 if calls == 7 { Err(InputBindingError::Read) } else { Ok(vec![0.0; 160].into_boxed_slice()) }
             }),
@@ -94,7 +103,7 @@ mod tests {
     fn gather_refuses_bad_shape_and_nonfinite_rows_before_publication() {
         for (values, expected) in [(vec![0.0; 159], Error::InvalidDimension), (vec![f32::NAN; 160], Error::NonFinite)] {
             assert_eq!(
-                gather_rows(&[0; 16], |_| Ok(values.clone().into_boxed_slice())),
+                gather_rows(&[0; 16], FLASH_TABLE, |_| Ok(values.clone().into_boxed_slice())),
                 Err(InputError::Validation(expected))
             );
         }
@@ -228,7 +237,7 @@ pub(super) use input_stage::PositionedToken;
 use input_stage::validate_ids;
 mod gather_rows;
 pub(super) use gather_rows::binding_error;
-use gather_rows::gather_rows;
+use gather_rows::{PleTable, gather_rows};
 mod input_stage_ple_micro;
 mod ple_cuda;
 use ple_cuda::ple_budget;

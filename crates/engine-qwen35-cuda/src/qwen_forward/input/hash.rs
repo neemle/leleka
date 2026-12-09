@@ -2,7 +2,7 @@
 //! (with the EOS rule), identical per head to the Original, and bounded to the token and row domains.
 
 use super::super::contract::{Error, Result};
-use crate::model_binding::weight_binding::{InputConstants, PLE_ROWS, VOCABULARY};
+use crate::model_binding::weight_binding::{InputConstants, VOCABULARY};
 
 pub(super) fn rows(token: u32, predecessors: [i32; 2], constants: &InputConstants) -> Result<[u64; 16]> {
     if token >= VOCABULARY || predecessors.iter().any(|&v| v < -1 || v >= VOCABULARY as i32) {
@@ -14,7 +14,7 @@ pub(super) fn rows(token: u32, predecessors: [i32; 2], constants: &InputConstant
         let count = if head < 8 { 2 } else { 3 };
         let hash = mixed(&context[..count], constants.multipliers());
         *row = (hash % constants.vocabularies()[head]).checked_add(constants.offsets()[head]).ok_or(Error::Overflow)?;
-        if *row >= PLE_ROWS {
+        if *row >= constants.ple_rows() {
             return Err(Error::InvalidDimension);
         }
     }

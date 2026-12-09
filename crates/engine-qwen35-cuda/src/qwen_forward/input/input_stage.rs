@@ -5,7 +5,7 @@
 use super::{
     Context, Dimension, EMBEDDING_VALUES, Error, InputBindingError, InputError, InputReady, InputStage, ModelBinding,
     Position, QwenStepTxn, ResidualStreams, Result, Stage, StagedInput, TokenId, VOCABULARY, binding_error,
-    gather_rows, hash, kar_cache,
+    PleTable, gather_rows, hash, kar_cache,
 };
 
 /// A prompt token with the position it occupies in the transaction.
@@ -115,7 +115,7 @@ impl InputStage {
             return Err(Error::InvalidDimension);
         }
         let mut out = Vec::new();
-        out.try_reserve_exact(tokens.len() * EMBEDDING_VALUES).map_err(|_| Error::InputAllocation)?;
+        out.try_reserve_exact(tokens.len() * binding.dims().n).map_err(|_| Error::InputAllocation)?;
         let mut before = predecessors;
         for &token in tokens {
             let gathered = window_ple_row(binding, kar.as_deref_mut(), context, (token, before))?;
@@ -192,14 +192,15 @@ fn admit_kar_input<'b>(
 // First sight of a token in this chunk: its finite embedding row joins the staged bytes.
 fn stage_new_embedding(binding: &ModelBinding, staged: &mut StagedInput, token: TokenId) -> Result<u32> {
     let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
-    if embedding.len() != EMBEDDING_VALUES {
+    let width = binding.dims().n;
+    if embedding.len() != width {
         return Err(Error::InvalidDimension);
     }
     if embedding.iter().any(|v| !v.is_finite()) {
         return Err(Error::NonFinite);
     }
     let u = u32::try_from(staged.unique.len()).map_err(|_| Error::Overflow)?;
-    staged.embedding_bytes.try_reserve(EMBEDDING_VALUES * 4).map_err(|_| Error::InputAllocation)?;
+    staged.embedding_bytes.try_reserve(width * 4).map_err(|_| Error::InputAllocation)?;
     for v in embedding.iter() {
         staged.embedding_bytes.extend_from_slice(&v.to_le_bytes());
     }
@@ -221,7 +222,7 @@ fn window_ple_row(
         eprintln!("DBG ple token={token} before={before:?} rows={rows:?}");
     }
     let gathered = gather_window_rows(binding, kar, context, &rows)?;
-    if gathered.len() != EMBEDDING_VALUES {
+    if gathered.len() != binding.dims().n {
         return Err(Error::InvalidDimension);
     }
     Ok(gathered)
@@ -265,5 +266,5 @@ pub(super) fn gather_ple(
 ) -> std::result::Result<Box<[f32]>, InputError> {
     let decoded = binding.ple_collect(pending).map_err(InputError::Binding)?;
     let mut decoded = decoded.into_iter();
-    gather_rows(rows, |_| decoded.next().ok_or(InputBindingError::Read))
+    gather_rows(rows, PleTable::of(binding), |_| decoded.next().ok_or(InputBindingError::Read))
 }

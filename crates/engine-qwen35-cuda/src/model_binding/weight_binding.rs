@@ -104,6 +104,8 @@ pub(crate) struct InputConstants {
     context_length: u32,
     /// The serving context in cells (the bound of every `Position`), fixed when the model is bound.
     serving_cells: u32,
+    /// Rows of the n-gram table the file holds.
+    ple_rows: u64,
 }
 
 pub(crate) struct ModelBinding {

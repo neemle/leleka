@@ -4,25 +4,38 @@
 
 use super::{
     BindingIdentity, Dimension, EMBEDDING_VALUES, Error, GrRole, InjectedResidual, InputBindingError, InputError,
-    LayerId, ModelBinding, PLE_HC, PLE_HISTORY, PLE_ROW_VALUES, PleMicroBatchReady, PleMicroInput, PleOwner,
+    LayerId, ModelBinding, PLE_HC, PLE_HISTORY, PleMicroBatchReady, PleMicroInput, PleOwner,
     PlePending, PlePrior, PleReady, PleState, Position, QwenStepTxn, Rc, Result, Stage, TokenLayer, ple_values,
     ple_zeros,
 };
 #[cfg(test)]
 use super::{InputReady, ResidualStreams, TokenId};
 
+/// The n-gram table the sixteen rows of a token come from: its rows and the values of one row.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PleTable {
+    pub(super) rows: u64,
+    pub(super) width: usize,
+}
+impl PleTable {
+    pub(super) fn of(binding: &ModelBinding) -> Self {
+        Self { rows: binding.input_constants().ple_rows(), width: binding.dims().ple_width }
+    }
+}
+
 pub(super) fn gather_rows(
     rows: &[u64; 16],
+    table: PleTable,
     mut read: impl FnMut(u64) -> crate::model_binding::weight_binding::InputResult<Box<[f32]>>,
 ) -> std::result::Result<Box<[f32]>, InputError> {
-    if rows.iter().any(|&row| row >= crate::model_binding::weight_binding::PLE_ROWS) {
+    if rows.iter().any(|&row| row >= table.rows) {
         return Err(InputError::Binding(InputBindingError::Range));
     }
     let mut output = Vec::new();
-    output.try_reserve_exact(EMBEDDING_VALUES).map_err(|_| InputError::Binding(InputBindingError::Allocation))?;
+    output.try_reserve_exact(16 * table.width).map_err(|_| InputError::Binding(InputBindingError::Allocation))?;
     for &row in rows {
         let decoded = read(row).map_err(InputError::Binding)?;
-        if decoded.len() != PLE_ROW_VALUES {
+        if decoded.len() != table.width {
             return Err(InputError::Validation(Error::InvalidDimension));
         }
         if decoded.iter().any(|v| !v.is_finite()) {

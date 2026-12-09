@@ -1,7 +1,7 @@
 //! Pins the GDN weight binding: the epsilon is the Original's exact layer operand, the projection kinds and
 //! containers are the closed set, and shapes and row bounds are checked before any read.
 
-use super::{E, NATIVE_EPSILON, TensorSignature, block_range, descriptor, exact_bf16, kind};
+use super::{E, NATIVE_EPSILON, TensorSignature, block_range, descriptor, exact_bf16, gdn_placements, kind};
 #[test]
 fn epsilon_is_exact_original_layer_operand() {
     assert_eq!(NATIVE_EPSILON.to_bits(), 0x358637bd);
@@ -22,6 +22,22 @@ fn closed_projection_kinds_and_exact_containers() {
     assert_eq!(exact_bf16(0x80000000), Ok(0x8000));
     assert_eq!(exact_bf16(0x3f800001), Err(E::UnsupportedKind));
     assert_eq!(exact_bf16(0x7f800000), Err(E::NonFinite));
+}
+#[test]
+fn a_fused_file_places_the_gate_after_qkv_and_beta_before_alpha() {
+    let q4 = gdn_placements(leleka_cuda_driver::QWEN4_35B.geometry.dims(), true);
+    let rows = q4.map(|(_, columns, place)| (columns, place));
+    assert_eq!(rows[0], (2048, [0, 8192, 12_288]));
+    assert_eq!(rows[1], (2048, [8192, 4096, 12_288]));
+    assert_eq!(rows[2], (2048, [32, 32, 64]));
+    assert_eq!(rows[3], (2048, [0, 32, 64]));
+    assert_eq!(rows[4], (4096, [0, 2048, 2048]));
+    let flash = gdn_placements(leleka_cuda_driver::FLASH_NEXT.geometry.dims(), false);
+    let flash = flash.map(|(_, columns, place)| (columns, place));
+    assert_eq!(flash[0], (2560, [0, 10_240, 10_240]));
+    assert_eq!(flash[1], (2560, [0, 6144, 6144]));
+    assert_eq!(flash[2], (2560, [0, 48, 48]));
+    assert_eq!(flash[4], (6144, [0, 2560, 2560]));
 }
 #[test]
 fn fixed_shapes_and_bounded_rows_before_read() {
