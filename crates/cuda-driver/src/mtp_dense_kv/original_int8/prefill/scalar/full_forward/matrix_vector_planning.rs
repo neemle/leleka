@@ -28,4 +28,3 @@ mod full_forward_finite_tail_mlp_gr;
 mod full_forward_moe_block_plan;
 mod original_mtp_full_forward;
 mod step_extents;
-pub(super) use step_extents::StepExtents;
