@@ -7,7 +7,7 @@ geometry:
   full_attention_interval: 4
   embedding_length: 2048
   vocab_size: 248320
-  context_length: 262144
+  context_length: 1048576
   attention_heads: 16
   attention_kv_heads: 2
   attention_head_dim: 256
@@ -27,8 +27,24 @@ geometry:
   ssm_value_heads: 32
   ssm_conv_kernel: 4
   ple_row_width: 128
-# model: not measured yet. File digests, tensor counts, n-gram hash constants and the form of the data go here.
-# Until then no file can be bound to this profile.
+model:
+  shards:
+    - bytes: 16613949728
+      sha256: 4177fa7433d4f4d98a079d2520ae85316151ed883b2a2f2fd1ab05d18c2d73c6
+      tensors: 911
+    - bytes: 11520258240
+      sha256: 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4
+      tensors: 1
+  ngram:
+    head_vocab_sizes: [10000019, 10000079, 10000103, 10000121, 10000139, 10000141, 10000169, 10000189, 10000223, 10000229, 10000247, 10000253, 10000261, 10000271, 10000303, 10000339]
+    layer_multipliers: [23703573157769, 20109073645365, 8052911324071]
+    table_rows: 160003584
+  ngram_table:
+    - form: gguf
+  experts:
+    form: gguf
+  tensor_layout: merged
+# The host selector below is the card class, not a measurement of this model.
 host:
   gpu_generation: sm86
   vram_mib_min: 14000

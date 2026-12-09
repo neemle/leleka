@@ -47,6 +47,7 @@ model:
     - form: gguf
   experts:
     form: gguf
+  tensor_layout: split
 host:
   gpu_generation: sm120
   vram_mib_min: 30000

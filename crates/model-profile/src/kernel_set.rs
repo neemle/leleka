@@ -91,6 +91,7 @@ pub const QWEN4_35B: KernelSet = KernelSet {
     geometry: Geometry {
         trunk_layers: 40,
         mtp_layers: 1,
+        context_length: 1_048_576,
         embedding_length: 2048,
         attention_heads: 16,
         expert_count: 256,

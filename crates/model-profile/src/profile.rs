@@ -59,6 +59,16 @@ pub enum ExpertForm {
     Gguf,
 }
 
+/// How the files pack the per-layer tensors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TensorLayout {
+    /// Every projection is its own tensor.
+    Split,
+    /// Q/K/V with the gate, beta with alpha, and each hyper-connection down with its inject share one tensor.
+    Merged,
+}
+
 /// The pinned facts of the files of one tested model.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,6 +77,7 @@ pub struct ModelFiles {
     pub ngram: NgramHash,
     pub ngram_table: Vec<NgramTableForm>,
     pub experts: ExpertForm,
+    pub tensor_layout: TensorLayout,
 }
 
 /// The measured host a profile is for. A card name never takes part.
