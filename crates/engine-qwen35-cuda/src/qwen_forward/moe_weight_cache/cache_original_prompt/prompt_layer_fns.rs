@@ -11,10 +11,13 @@ use leleka_cuda_driver::{
 };
 
 mod prompt_ring_prefetch;
+#[cfg(test)]
+mod routing_tests;
 
 type SpanCache = (usize, Vec<Option<([ResidentExpertBankSpan; 3], [MmqFormat; 3])>>);
 type Spans = [ResidentExpertBankSpan; 3];
-const BITS: usize = 48 * 512;
+/// Admitted-expert bits and span cache slots: room for the largest model, of which a model uses `table_len`.
+const BITS: usize = leleka_cuda_driver::MAX_LAYERS as usize * leleka_cuda_driver::MAX_EXPERTS as usize;
 
 /// The model binding and the dense weight cache one original prompt layer reads its non-expert weights from.
 #[derive(Clone, Copy)]
@@ -77,7 +80,7 @@ pub(super) fn run_prompt_layer<'arena, 'loan, 'ctx>(
     let layout = leleka_cuda_driver::SharedExpertLayout { formats, has_low_half: false };
     let mut layer_program = io.program.prepare(read, shared, weights, layout).map_err(driver_error)?;
     drop(prepare_span);
-    record_routing(io.routing.as_deref_mut(), io.layer, layer_program.experts(), layer_program.counts());
+    note_routing(io.routing.as_deref_mut(), (io.layer, io.binding), (layer_program.experts(), layer_program.counts()));
     let spans_span = prof::span(PStage::MoeSpans, None);
     let (sources, routed) = scan.collect(layer_program.experts())?;
     charge_sources(io.schedule, scan.bank, &sources, || layer_program.metadata_bytes().ok())?;
@@ -153,9 +156,23 @@ fn begin_stream<'arena, 'loan, 'ctx>(
     Ok(())
 }
 
+/// Seed capture of one layer's routed rows, in the table of this model's experts per layer.
+fn note_routing(
+    routing: Option<&mut (Vec<f32>, f32)>,
+    (layer, binding): (LayerId, &ModelBinding),
+    (experts, counts): (&[u32], &[u32]),
+) {
+    record_routing(routing, (layer, binding.routed_shape().experts), experts, counts);
+}
+
 /// Seed capture: the routed rows per expert are already on the host (grouping read the route IDs); the first layer
 /// of a chunk fades the earlier chunks' counts (decay 1: none).
-fn record_routing(routing: Option<&mut (Vec<f32>, f32)>, layer: LayerId, experts: &[u32], counts: &[u32]) {
+fn record_routing(
+    routing: Option<&mut (Vec<f32>, f32)>,
+    (layer, stride): (LayerId, usize),
+    experts: &[u32],
+    counts: &[u32],
+) {
     let Some((routing, decay)) = routing else {
         return;
     };
@@ -163,7 +180,7 @@ fn record_routing(routing: Option<&mut (Vec<f32>, f32)>, layer: LayerId, experts
         routing.iter_mut().for_each(|v| *v *= *decay);
     }
     for (&expert, &rows) in experts.iter().zip(counts) {
-        routing[layer.get() as usize * 512 + expert as usize] += rows as f32;
+        routing[layer.get() as usize * stride + expert as usize] += rows as f32;
     }
 }
 
@@ -180,6 +197,10 @@ fn outside_bytes(
 }
 
 impl SpanScan<'_, '_> {
+    /// The slot of `expert` of this scan's layer in the admitted-expert bits and the span cache.
+    fn bit(&self, expert: u32) -> Option<usize> {
+        self.binding.routed_shape().slot(self.layer.get(), expert)
+    }
     /// The bank spans of every routed expert, in order, and the one routed format they share.
     fn collect(&mut self, experts: &[u32]) -> Result<(Vec<Spans>, Option<[MmqFormat; 3]>)> {
         let mut sources = Vec::new();
@@ -199,8 +220,8 @@ impl SpanScan<'_, '_> {
 
     fn resolve(&mut self, expert: u32) -> Result<Resolved> {
         let bound = self.bound_weights(expert)?;
-        let bit = self.layer.get() as usize * 512 + expert as usize;
-        let admitted = bit < BITS && self.finite[bit / 64] >> (bit % 64) & 1 == 1;
+        let bit = self.bit(expert).ok_or(Error::InvalidExpert)?;
+        let admitted = self.finite[bit / 64] >> (bit % 64) & 1 == 1;
         if self.span_cache_on
             && admitted
             && let Some((spans, format)) = self.span_cache.1.get(bit).and_then(Option::as_ref)

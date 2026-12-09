@@ -45,20 +45,24 @@ pub(super) fn dual_layout(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat,
     }
     Ok(Some((format, raw + tail)))
 }
+/// Hidden width and expert feed-forward width the sealed MMQ formats below are laid out for (Flash-Next). The MMQ
+/// kernels, their padded owners and the byte constants of the tables are fixed to them: a descriptor of any other
+/// geometry (Qwen4: 2048 and 512) has no MMQ layout, so its chunk is declined and takes the non-MMQ prompt path.
+const MMQ_SEALED_HIDDEN: usize = 2560;
+const MMQ_SEALED_FF: usize = 640;
 fn is_gate_up_shape(key: &MoeWeightDescriptor) -> bool {
-    matches!(key.role, 0 | 1) && key.rows == 640 && key.columns == 2560
+    matches!(key.role, 0 | 1) && key.rows == MMQ_SEALED_FF && key.columns == MMQ_SEALED_HIDDEN
 }
 fn is_down_shape(key: &MoeWeightDescriptor) -> bool {
-    key.role == 2 && key.rows == 2560 && key.columns == 640
+    key.role == 2 && key.rows == MMQ_SEALED_HIDDEN && key.columns == MMQ_SEALED_FF
 }
-// (format, raw bytes, padded tail bytes) of a routed fixed format with the expected geometry.
+// (format, raw bytes, padded tail bytes) of a routed fixed format with the sealed geometry; `None` for any other.
 fn routed_dual_spec(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat, usize, usize)>> {
     let spec = match (key.raw_kind, is_gate_up_shape(&key), is_down_shape(&key)) {
         (18, true, _) => (MmqFormat::Iq3XxsGateUp, 627_200, 0),
         (22, true, _) => (MmqFormat::Iq2SGateUp, 524_800, 0),
         (20, _, true) => (MmqFormat::Iq4NlDown, 921_600, 216),
         (42, _, true) => (MmqFormat::Q2Down, 460_800, 108),
-        (18 | 22 | 20 | 42, _, _) => return Err(Error::InvalidDimension),
         _ => return Ok(None),
     };
     Ok(Some(spec))
@@ -69,7 +73,7 @@ pub(in crate::qwen_forward) fn original_dual_layout(key: MoeWeightDescriptor) ->
     if key.expert.is_none() {
         return Ok(None);
     }
-    if matches!(key.role, 0 | 1) && key.rows == 640 && key.columns == 2560 {
+    if is_gate_up_shape(&key) {
         let (format, raw) = match key.raw_kind {
             21 => (MmqFormat::Iq3SGateUp, 704_000),
             23 => (MmqFormat::Iq4XsGateUp, 870_400),
@@ -95,16 +99,17 @@ pub(super) fn original_mmq_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<bo
     Ok(layouts.iter().all(Option::is_some))
 }
 fn triplet_roles_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
-    gate.role != 0 || up.role != 1 || down.role != 2 || gate.expert.is_none_or(|e| e >= 512)
+    gate.role != 0
+        || up.role != 1
+        || down.role != 2
+        || gate.expert.is_none_or(|e| e >= leleka_cuda_driver::MAX_EXPERTS)
 }
 fn triplet_ids_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
     gate.expert != up.expert || gate.expert != down.expert || gate.layer != up.layer || gate.layer != down.layer
 }
 fn gate_up_geometry_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor) -> bool {
-    gate.rows != 640
-        || up.rows != 640
-        || gate.columns != 2560
-        || up.columns != 2560
+    !is_gate_up_shape(gate)
+        || !is_gate_up_shape(up)
         || gate.bytes != 627_200
         || up.bytes != 627_200
 }
@@ -115,10 +120,14 @@ pub(super) fn integer_iq3_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<boo
     if gate.raw_kind != 18 || up.raw_kind != 18 {
         return Ok(false);
     }
-    if triplet_roles_mismatch(&gate, &up, &down)
-        || triplet_ids_mismatch(&gate, &up, &down)
-        || gate_up_geometry_mismatch(&gate, &up)
-    {
+    if triplet_roles_mismatch(&gate, &up, &down) || triplet_ids_mismatch(&gate, &up, &down) {
+        return Err(Error::InvalidDimension);
+    }
+    // A geometry the sealed formats are not laid out for declines the chunk, as any other legal format does.
+    if !is_gate_up_shape(&gate) {
+        return Ok(false);
+    }
+    if gate_up_geometry_mismatch(&gate, &up) {
         return Err(Error::InvalidDimension);
     }
     // Down20/42 remains the existing explicit candidate's operator. This does

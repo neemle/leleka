@@ -33,7 +33,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         mtp_pack_experts: bool,
     ) -> Result<Self> {
         let capacity = u32::try_from(options.capacity).map_err(|_| Error::InvalidDimension)?;
-        if !(1..=8192).contains(&capacity) || binding.layer_count() != 48 {
+        if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidDimension);
         }
         crate::bringup_trace!("DBG arena: start capacity={capacity}");
@@ -125,10 +125,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
 
     /// Start (`true`: zeroed counts) or stop collecting the prompt chunks' routed rows per (layer, expert).
-    pub(in crate::qwen_forward) fn capture_prompt_routing(&mut self, on: bool, decay: f32) {
-        self.prompt_routing = on.then(|| (vec![0f32; 48 * 512], decay));
+    /// `entries` is the table length (`RoutedShape::table_len`); `None` stops.
+    pub(in crate::qwen_forward) fn capture_prompt_routing(&mut self, entries: Option<usize>, decay: f32) {
+        self.prompt_routing = entries.map(|entries| (vec![0f32; entries], decay));
     }
-    /// The counts collected since `capture_prompt_routing(true)` (`layer * 512 + expert`), capture off afterwards.
+    /// The counts collected since `capture_prompt_routing(Some(..))` (`layer * experts + expert`), capture off
+    /// afterwards.
     pub(in crate::qwen_forward) fn take_prompt_routing(&mut self) -> Option<Vec<f32>> {
         self.prompt_routing.take().map(|(counts, _)| counts)
     }

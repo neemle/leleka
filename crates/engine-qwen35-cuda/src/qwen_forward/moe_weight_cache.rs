@@ -194,7 +194,7 @@ pub(crate) struct MoeWeightCache<'ctx> {
     /// whole finite admission (`mapped_span`). The bank bytes are immutable for its lifetime, so a later
     /// chunk resolves the same expert's spans without rescanning ~2.3 MB per expert on the host.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    original_finite_experts: [u64; 48 * 512 / 64],
+    original_finite_experts: [u64; FINITE_EXPERT_WORDS],
     /// `LELEKA_PREFILL_MOE_SPAN_CACHE`: the resolved bank spans and formats of every admitted (layer, expert), keyed
     /// like `original_finite_experts`
     /// and valid for the same bank (its address is kept); a later chunk takes them without re-walking the binding
@@ -222,6 +222,13 @@ pub(crate) struct MoeWeightCache<'ctx> {
     #[cfg(test)]
     mmq_triplet_witness: Cell<(u64, u64, u64)>,
 }
+
+#[cfg(test)]
+mod validate_ranked_profile_tests;
+
+/// Words of the admitted-expert bits: room for every (layer, expert) of the largest compiled model.
+const FINITE_EXPERT_WORDS: usize =
+    leleka_cuda_driver::MAX_LAYERS as usize * leleka_cuda_driver::MAX_EXPERTS as usize / 64;
 
 #[cfg(test)]
 mod cache_policy_sdet {

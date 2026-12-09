@@ -3,7 +3,7 @@
 //! miss are copied into its ring's stage slots through this layer's row lease, so the PCIe copies run under this
 //! layer's combine and the next layer's mixer instead of after the next router.
 
-use super::{BITS, LayerId, SpanScan};
+use super::{LayerId, SpanScan};
 use crate::qwen_forward::contract::Dimension;
 use leleka_cuda_driver::{OriginalMmqCopySchedule, OriginalMoePromptLayer, PrefetchSource};
 
@@ -43,8 +43,8 @@ impl SpanScan<'_, '_> {
     /// The bank spans and formats of an expert of this scan's layer that was admitted before (its bytes passed the
     /// finite scan), from the span cache or a walk of the binding that changes nothing; `None` for any other expert.
     fn prefetch_source(&self, expert: u32) -> PrefetchSource {
-        let bit = self.layer.get() as usize * 512 + expert as usize;
-        if bit >= BITS || self.finite[bit / 64] >> (bit % 64) & 1 == 0 {
+        let bit = self.bit(expert)?;
+        if self.finite[bit / 64] >> (bit % 64) & 1 == 0 {
             return None;
         }
         if self.span_cache_on

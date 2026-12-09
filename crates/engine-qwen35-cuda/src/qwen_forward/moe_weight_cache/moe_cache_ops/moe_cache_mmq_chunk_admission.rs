@@ -9,8 +9,12 @@ use super::{
 };
 
 /// Every triplet of the window passes the policy's kind admission; the first refused one declines the whole chunk.
-fn admit_triplets(triplets: &[[MoeWeightDescriptor; 3]], rows: usize, original_prompt: bool) -> Result<bool> {
-    if triplets.len() != rows.checked_mul(10).ok_or(Error::Overflow)? {
+fn admit_triplets(
+    triplets: &[[MoeWeightDescriptor; 3]],
+    (rows, selected): (usize, usize),
+    original_prompt: bool,
+) -> Result<bool> {
+    if triplets.len() != rows.checked_mul(selected).ok_or(Error::Overflow)? {
         return Err(Error::InvalidDimension);
     }
     for keys in triplets {
@@ -85,7 +89,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if self.adaptive.is_some() && !original_prompt {
             return Ok(None);
         }
-        if (original_prompt || self.requires_iq3_mmq_admission()) && !admit_triplets(triplets, rows, original_prompt)? {
+        let counts = (rows, binding.routed_shape().selected);
+        let policy_admits = original_prompt || self.requires_iq3_mmq_admission();
+        if policy_admits && !admit_triplets(triplets, counts, original_prompt)? {
             return Ok(None);
         }
         Ok(Some(MmqChunkAdmission { owner: Rc::clone(&self.mmq_owner), policy: self.mmq_policy, original_prompt }))

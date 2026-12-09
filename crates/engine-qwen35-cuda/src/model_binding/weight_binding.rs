@@ -37,6 +37,7 @@ mod qsa;
 pub(crate) use moe_expert::MoeRoutedSourceScope;
 pub(crate) use moe_expert::{
     MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeRows, MoeWeightDescriptor,
+    RoutedShape,
 };
 pub(crate) use qsa::{QsaMatrixKind, QsaMatrixRole, QsaWeights};
 

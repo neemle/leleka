@@ -145,10 +145,23 @@ impl<'ctx> Context<'ctx> {
 }
 /// Routed experts per layer: every bank of the lease holds the same number, and the tables can index them.
 fn lease_experts(lease: &FileExpertSourceLease) -> Result<usize> {
-    let experts = lease.member(0, LayerRole::FfnGateExperts).map_err(|_| Error::InvalidSize)?.experts();
-    for l in 0..lease.layers() {
-        for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-            if lease.member(l as u8, role).map_err(|_| Error::InvalidSize)?.experts() != experts {
+    experts_of(lease.layers(), |layer, role| {
+        lease.member(layer as u8, role).map(|member| member.experts()).map_err(|_| Error::InvalidSize)
+    })
+}
+/// Bytes of one expert per layer and the largest of them.
+fn layer_extents(lease: &FileExpertSourceLease) -> Result<([usize; LAYERS], usize)> {
+    expert_bytes_of(lease.layers(), |layer, role| {
+        lease.member(layer as u8, role).map(|member| member.expert_bytes()).map_err(|_| Error::InvalidSize)
+    })
+}
+const EXPERT_ROLES: [LayerRole; 3] = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts];
+/// The one experts-per-layer count of all `layers x 3` banks (`experts_in(layer, role)`), within the table capacity.
+pub(super) fn experts_of(layers: usize, experts_in: impl Fn(usize, LayerRole) -> Result<usize>) -> Result<usize> {
+    let experts = experts_in(0, LayerRole::FfnGateExperts)?;
+    for layer in 0..layers {
+        for role in EXPERT_ROLES {
+            if experts_in(layer, role)? != experts {
                 return Err(Error::InvalidSize);
             }
         }
@@ -158,23 +171,27 @@ fn lease_experts(lease: &FileExpertSourceLease) -> Result<usize> {
     }
     Ok(experts)
 }
-/// Bytes of one expert per layer and the largest of them.
-fn layer_extents(lease: &FileExpertSourceLease) -> Result<([usize; LAYERS], usize)> {
-    if lease.layers() == 0 || lease.layers() > LAYERS {
+/// Bytes of one expert per layer (`bytes_in(layer, role)` summed over gate, up and down) and the largest of them.
+pub(super) fn expert_bytes_of(
+    layers: usize,
+    bytes_in: impl Fn(usize, LayerRole) -> Result<usize>,
+) -> Result<([usize; LAYERS], usize)> {
+    if layers == 0 || layers > LAYERS {
         return Err(Error::InvalidSize);
     }
     let mut layer_bytes = [0usize; LAYERS];
     let mut maximum = 0usize;
-    for (l, n) in layer_bytes.iter_mut().enumerate().take(lease.layers()) {
-        for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-            *n = (*n)
-                .checked_add(lease.member(l as u8, role).map_err(|_| Error::InvalidSize)?.expert_bytes())
-                .ok_or(Error::InvalidSize)?;
+    for (layer, total) in layer_bytes.iter_mut().enumerate().take(layers) {
+        for role in EXPERT_ROLES {
+            *total = total.checked_add(bytes_in(layer, role)?).ok_or(Error::InvalidSize)?;
         }
-        maximum = maximum.max(*n);
+        maximum = maximum.max(*total);
     }
     Ok((layer_bytes, maximum))
 }
+
+#[cfg(test)]
+mod tests;
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     fn assemble(context: &'ctx Context<'ctx>, parts: FileSourceParts) -> Result<Self> {
         Ok(Self {

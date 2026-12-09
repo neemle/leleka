@@ -64,7 +64,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         // LELEKA_ORIGINAL_SERVE_SEED: the MoE stage adds its host-known route counts per (layer, expert)
         let seeding = self.config.expert_tier.seed_swaps > 0 && self.expert_cache.is_some();
         if seeding {
-            self.moe.capture_prompt_routing(true, self.config.expert_tier.seed_decay);
+            let entries = self.binding.routed_shape().table_len();
+            self.moe.capture_prompt_routing(Some(entries), self.config.expert_tier.seed_decay);
         }
         Ok(seeding)
     }

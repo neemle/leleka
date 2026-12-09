@@ -59,7 +59,7 @@ macro_rules! blank_cache {
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             original_prompt_metadata_bytes: 0,
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            original_finite_experts: [0; 48 * 512 / 64],
+            original_finite_experts: [0; crate::qwen_forward::moe_weight_cache::FINITE_EXPERT_WORDS],
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             original_span_cache: (0, Vec::new()),
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
