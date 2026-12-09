@@ -28,7 +28,8 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 from sm86_assets import retarget  # noqa: E402
 
-_NS = re.compile(r"\d+_(?:INTERNAL|GLOBAL__N_)_[0-9a-f]{8}_\d+_\w+?_cu_[0-9a-f]{8}(?:_\d+)?")
+# a length-prefixed anonymous-namespace identifier inside a mangled name
+_NS = re.compile(r"(\d+)(?=_(?:INTERNAL|GLOBAL__N_)_[0-9a-f]{8}_)")
 _ENTRY = re.compile(r"(?m)^(?:\.visible\s+)?\.entry\s+([\w$]+)\s*\(([^)]*)\)")
 
 
@@ -38,6 +39,24 @@ def sha(b: bytes) -> str:
 
 def body(b: bytes) -> bytes:
     return b[:-1] if b.endswith(b"\0") else b
+
+
+def each_namespace(text: str, repl) -> str:
+    """Replace every anonymous-namespace component (its length prefix included) with repl(identifier)."""
+    out, at = [], 0
+    for m in _NS.finditer(text):
+        if m.start() < at:
+            continue
+        end = m.end() + int(m.group(1))
+        out += [text[at:m.start()], repl(text[m.end():end])]
+        at = end
+    return "".join(out) + text[at:]
+
+
+def without_process_number(ident: str) -> str:
+    """nvcc ends some identifiers with its process number; drop it so that two builds give the same bytes."""
+    ident = re.sub(r"(_cu_[0-9a-f]{8})_\d+$", r"", ident)
+    return f"{len(ident)}{ident}"
 
 
 def entries(text: str) -> dict:
@@ -57,7 +76,7 @@ def entries(text: str) -> dict:
 def rename_to_sealed(text: str, sealed: dict) -> tuple:
     """Give every entry of `text` the name its counterpart has in the sealed module."""
     mine = entries(text)
-    plain = lambda n: _NS.sub("NS", n)
+    plain = lambda n: each_namespace(n, lambda _: "NS")
     loose = lambda n: re.sub(r"Li\d+E", "LiNE", plain(n))
     mapping, free = {}, dict(sealed)
     for key in (plain, loose):
@@ -140,7 +159,8 @@ def main() -> int:
 
         sealed = (ROOT / asset["ptx"]).read_bytes()
         sealed_entries = entries(body(sealed).decode("latin-1"))
-        text, renamed = rename_to_sealed(raw.read_bytes().decode("latin-1"), sealed_entries)
+        built = each_namespace(raw.read_bytes().decode("latin-1"), without_process_number)
+        text, renamed = rename_to_sealed(built, sealed_entries)
         got = entries(text)
         differing = sorted(n for n in got if got[n] != sealed_entries[n])
         if differing:
