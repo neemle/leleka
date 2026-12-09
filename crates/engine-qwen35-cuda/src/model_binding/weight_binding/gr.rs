@@ -5,6 +5,7 @@ use super::{
 use super::part_rows::stream_part_rows;
 use leleka_cuda_driver::Dims;
 
+mod q8_0_rows;
 mod source_roles;
 use source_roles::{layer_source_roles, shared_layer_roles};
 
@@ -247,14 +248,11 @@ fn fused_down_role(down: TensorRole) -> InputResult<TensorRole> {
 
 fn validate_descriptor(tensor: TensorSignature<'_>, columns: usize, rows: usize, norm: bool) -> InputResult<()> {
     let TensorSignature { kind, shape, bytes } = tensor;
-    if (norm && kind != 0) || (!norm && ![0, 30].contains(&kind)) {
+    if (norm && kind != 0) || (!norm && ![0, 8, 30].contains(&kind)) {
         return Err(InputBindingError::UnsupportedKind);
     }
     let expected_shape = if norm { vec![columns as u64] } else { vec![columns as u64, rows as u64] };
-    let expected_bytes = columns
-        .checked_mul(rows)
-        .and_then(|n| n.checked_mul(if kind == 30 { 2 } else { 4 }))
-        .ok_or(InputBindingError::Geometry)?;
+    let expected_bytes = super::decode::row_bytes(kind, columns)?.checked_mul(rows).ok_or(InputBindingError::Geometry)?;
     if shape != expected_shape || bytes != expected_bytes as u64 {
         return Err(InputBindingError::Geometry);
     }
@@ -288,6 +286,9 @@ fn read_rows_exact(artifact: &mut super::Qwen4ExpArtifact, part: HcTensor, limit
 }
 /// Append one row as BF16 words: F32 rows must narrow exactly, BF16 rows must be finite.
 fn push_bf16_row(values: &mut Vec<u16>, row: &[u8], kind: u32) -> InputResult<()> {
+    if kind == 8 {
+        return q8_0_rows::push_dequantised_row(values, row);
+    }
     if kind == 0 {
         for chunk in row.as_chunks::<4>().0 {
             values.push(exact_bf16(u32::from_le_bytes(*chunk))?);
@@ -306,7 +307,7 @@ fn push_bf16_row(values: &mut Vec<u16>, row: &[u8], kind: u32) -> InputResult<()
 fn read_bf16(artifact: &mut super::Qwen4ExpArtifact, part: HcTensor) -> InputResult<Box<[u16]>> {
     let (columns, rows) = (part.columns, part.rows);
     let kind = artifact.tensor(part.role).map_err(|_| InputBindingError::Geometry)?.kind();
-    let row_bytes = columns.checked_mul(if kind == 30 { 2 } else { 4 }).ok_or(InputBindingError::Geometry)?;
+    let row_bytes = super::decode::row_bytes(kind, columns)?;
     let mut values = Vec::new();
     values
         .try_reserve_exact(columns.checked_mul(rows).ok_or(InputBindingError::Geometry)?)

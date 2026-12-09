@@ -3,7 +3,7 @@
 
 use super::gdn::GdnMatrixRole as G;
 use super::qsa::QsaMatrixRole as Q;
-use super::{BoundLayerKind, GrRole, InputBindingError, ModelBinding, PleMatrixRole, Qwen4ExpArtifact, ServedArtifact};
+use super::{BoundLayerKind, GrRole, ModelBinding, PleMatrixRole, Qwen4ExpArtifact, ServedArtifact};
 use leleka_cuda_driver::{QWEN4_35B, ServingContext};
 use leleka_model_format::gguf::VerifiedGgufFile;
 use std::path::PathBuf;
@@ -73,6 +73,10 @@ fn the_engine_binds_the_published_dense_weights_by_the_kernel_sets_widths() {
     let last = binding.input_constants().ple_rows() - 1;
     assert_eq!(binding.ple_row(last).expect("a PLE row").len(), 128);
     binding.gr_weights(GrRole::Final).expect("the BF16 output hc matrices");
-    // the layers' hc matrices are Q8_0, which has no reader yet
-    assert_eq!(binding.gr_weights(GrRole::Attention(0)).err(), Some(InputBindingError::UnsupportedKind));
+    // the layers' hc matrices are Q8_0 and are read as BF16 words (nearest, ties to even)
+    for role in [GrRole::Attention(0), GrRole::Ffn(39)] {
+        let weights = binding.gr_weights(role).unwrap_or_else(|e| panic!("{role:?}: {e:?}"));
+        assert_eq!((weights.down().len(), weights.up().len()), (256 * 8192, 256 * 8192));
+        assert_eq!(weights.inject().map(<[u16]>::len), Some(4 * 8192));
+    }
 }

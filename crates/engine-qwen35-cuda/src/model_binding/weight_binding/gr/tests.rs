@@ -41,6 +41,10 @@ fn gr_binding_freezes_role_shapes_and_final_has_no_injection() {
         validate_descriptor(TensorSignature { kind: 30, shape: &[320, 10240], bytes: 6553600 }, 10240, 320, false),
         Err(InputBindingError::Geometry)
     );
+    // a Q8_0 matrix of the Qwen4 file: 8192 columns are 256 blocks of 34 bytes
+    let q8_0 = |bytes| TensorSignature { kind: 8, shape: &[8192, 260], bytes };
+    assert_eq!(validate_descriptor(q8_0(260 * 256 * 34), 8192, 260, false), Ok(()));
+    assert_eq!(validate_descriptor(q8_0(260 * 256 * 34 + 1), 8192, 260, false), Err(InputBindingError::Geometry));
     assert_eq!(validate_descriptor(TensorSignature { kind: 0, shape: &[10240], bytes: 40960 }, 10240, 1, true), Ok(()));
     assert_eq!(
         validate_descriptor(TensorSignature { kind: 30, shape: &[10240], bytes: 20480 }, 10240, 1, true),
