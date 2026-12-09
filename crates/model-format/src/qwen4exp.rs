@@ -233,6 +233,9 @@ mod whole_dense_matrix_transport_tests;
 #[cfg(test)]
 mod qwen4_inventory_tests;
 
+#[cfg(all(test, any(target_os = "linux", windows)))]
+mod qwen4_real_shards_tests;
+
 /// Noncloneable, fixed routed Gate/Up/Down source loan. No arbitrary tensor,
 /// source FD, span, buffer or success certificate is exposed. It validates
 /// source/binding metadata only, never a runtime row, Context or session epoch.
