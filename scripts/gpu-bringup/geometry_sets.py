@@ -46,7 +46,8 @@ def entries(text: str) -> dict:
     for name, params in _ENTRY.findall(text):
         types = []
         for p in params.split(","):
-            p = " ".join(p.split())
+            # ".ptr .align N" is a compiler hint about the pointee, not part of the kernel's ABI
+            p = re.sub(r" \.ptr(?: \.(?:global|local|shared|const))?(?: \.align \d+)?", "", " ".join(p.split()))
             if p:
                 types.append(re.sub(r"[\w$]+(\[\d+\])?$", lambda m: m.group(1) or "", p).strip())
         out[name] = types
