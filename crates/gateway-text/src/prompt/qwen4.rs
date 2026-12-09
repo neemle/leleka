@@ -1,5 +1,11 @@
 use super::{ChatInput, Effort, Json, OnceLock, Plain, Renderer, chat_tool};
 
+#[cfg(test)]
+use super::ChatDialect;
+#[cfg(test)]
+#[path = "qwen4_tests.rs"]
+mod tests;
+
 pub const QWEN4_TEMPLATE: &str = include_str!("../../../../third_party/strata/serve/qwen4/chat_template.jinja");
 
 pub fn qwen4() -> &'static Renderer {
