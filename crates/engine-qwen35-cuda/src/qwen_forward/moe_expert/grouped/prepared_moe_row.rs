@@ -48,8 +48,8 @@ impl MoeExpertStage {
         txn: &mut QwenStepTxn,
     ) -> Result<PreparedMoeRow> {
         let read = GrStage::detach_ffn(binding, read, txn)?;
-        let ids = std::array::from_fn(|i| route.experts()[i].get());
-        let weights = binding.moe_expert_weights(layer.get(), ids).map_err(binding_error)?;
+        let ids = route.experts().iter().map(|expert| expert.get()).collect::<Vec<u32>>();
+        let weights = binding.moe_expert_weights(layer.get(), &ids).map_err(binding_error)?;
         let row = PreparedMoeRow { read, route, weights };
         row.validate(&binding.identity(), txn.token(), txn.position(), layer)?;
         Ok(row)
@@ -65,8 +65,8 @@ impl MoeExpertStage {
         txn: &mut QwenStepTxn,
     ) -> Result<PreparedMoeRow> {
         GrStage::validate_detached_ffn(binding, layer, &read, txn)?;
-        let ids = std::array::from_fn(|i| route.experts()[i].get());
-        let weights = binding.moe_expert_weights(layer.get(), ids).map_err(binding_error)?;
+        let ids = route.experts().iter().map(|expert| expert.get()).collect::<Vec<u32>>();
+        let weights = binding.moe_expert_weights(layer.get(), &ids).map_err(binding_error)?;
         let row = PreparedMoeRow { read, route, weights };
         row.validate(&binding.identity(), txn.token(), txn.position(), layer)?;
         Ok(row)

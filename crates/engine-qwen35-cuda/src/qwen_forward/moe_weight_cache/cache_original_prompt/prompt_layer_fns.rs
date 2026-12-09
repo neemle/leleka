@@ -222,8 +222,7 @@ impl SpanScan<'_, '_> {
     }
 
     fn bound_weights(&self, expert: u32) -> Result<MoeExpertWeights> {
-        let selected = std::array::from_fn(|i| (expert + i as u32) % 512);
-        self.binding.moe_expert_weights(self.layer.get(), selected).map_err(binding_error)
+        self.binding.moe_expert_weights_leading(self.layer.get(), expert).map_err(binding_error)
     }
 
     /// Cache the spans of an expert that was admitted before and resolved without a rescan.

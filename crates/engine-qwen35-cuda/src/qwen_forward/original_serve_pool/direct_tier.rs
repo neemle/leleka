@@ -48,8 +48,7 @@ impl DirectTier {
     fn layer_layout(&mut self, binding: &ModelBinding, layer: u32) -> Result<LayerLayout> {
         let at = Self::index(layer, 0)?;
         if self.routes[at].is_none() {
-            let selected = std::array::from_fn(|i| i as u32);
-            self.routes[at] = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
+            self.routes[at] = Some(binding.moe_expert_weights_first(layer).map_err(binding_error)?);
         }
         let members = [(self.routes[at].as_ref().ok_or(Error::IdentityMismatch)?, 0)];
         binding.with_moe_routed_source(&members, binding_error, |source| {
@@ -129,8 +128,7 @@ impl DirectTier {
             let at = Self::index(layer, expert)?;
             if self.routes[at].is_none() {
                 // A route that selects `expert` in slot 0 (cache_original_prompt.rs `original_expert_spans`).
-                let selected = std::array::from_fn(|i| (expert + i as u32) % EXPERTS as u32);
-                self.routes[at] = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
+                self.routes[at] = Some(binding.moe_expert_weights_leading(layer, expert).map_err(binding_error)?);
             }
         }
         Ok(())

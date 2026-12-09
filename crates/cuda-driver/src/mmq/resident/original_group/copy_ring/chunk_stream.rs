@@ -20,6 +20,7 @@
 use crate::ffi::BufferHandle;
 use crate::ffi::original_stager::Api;
 use crate::{Error, Result};
+use leleka_model_profile::{MAX_EXPERTS, MAX_LAYERS};
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -53,8 +54,8 @@ struct Core {
     targets: Vec<(BufferHandle, usize)>,
     copied: Vec<usize>,
     used: Vec<usize>,
-    /// first entry of every layer (49 bounds)
-    layer_start: [usize; 49],
+    /// first entry of every layer (one bound past the last of the largest model)
+    layer_start: [usize; LAYER_BOUNDS],
     copy: usize,
     issued: AtomicUsize,
     consumed: AtomicUsize,
@@ -86,6 +87,8 @@ pub(super) struct ChunkStream {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+/// Entries of the per-layer first-entry table: one per layer of the largest compiled model, and one past the last.
+const LAYER_BOUNDS: usize = MAX_LAYERS as usize + 1;
 mod chunk_issuing;
 pub(crate) use chunk_issuing::prefetch_point;
 mod chunk_stream;

@@ -218,7 +218,7 @@ fn prepare_legacy_jobs(
     for job in batch {
         let (first_row, first_slot) = job.pairs[0];
         let selected = selection(rows.ids, first_row)?;
-        let weights = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
+        let weights = binding.moe_expert_weights(layer, &selected).map_err(binding_error)?;
         let members = [(&weights, first_slot)];
         let mut inputs: Vec<&[f32]> = Vec::new();
         inputs.try_reserve_exact(job.pairs.len()).map_err(|_| Error::InputAllocation)?;
@@ -243,7 +243,7 @@ fn validate_legacy_job(
     job: &ExpertJob,
 ) -> Result<()> {
     let (first_row, first_slot) = job.pairs[0];
-    let weights = binding.moe_expert_weights(layer, selection(rows.ids, first_row)?).map_err(binding_error)?;
+    let weights = binding.moe_expert_weights(layer, &selection(rows.ids, first_row)?).map_err(binding_error)?;
     let members = [(&weights, first_slot)];
     binding.with_moe_routed_source(&members, binding_error, |source| {
         let keys = [

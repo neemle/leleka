@@ -134,7 +134,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     fn prefetch_allowed(&self, target: &PrefetchTarget<'_, '_, '_, 'ctx>) -> bool {
         self.stream.is_none()
             && !self.is_failed()
-            && target.layer < 48
+            && target.layer < target.bank.layers()
             && !target.bank.pageable()
             && target.bank.cache_context_matches(self.context)
             && target.read.context_matches(self.context)

@@ -77,6 +77,14 @@ impl<'ctx> MappedExpertBank<'ctx> {
     pub fn metadata_bytes(&self) -> usize {
         size_of::<Self>() + 2 * size_of::<usize>() + self.banks.capacity() * size_of::<RegisteredBank>()
     }
+    /// Trunk layers that have routed experts.
+    pub fn layers(&self) -> usize {
+        self.banks.len() / 3
+    }
+    /// Routed experts of every layer.
+    pub fn experts(&self) -> usize {
+        self.banks.first().map_or(0, |bank| bank.member.experts())
+    }
     /// The bank has routed experts for this layer and expert.
     fn holds(&self, layer: u8, expert: u32) -> bool {
         self.banks

@@ -210,9 +210,10 @@ fn quantize_arena_mixed<'lease, 'ctx>(
     layer.quantize_device_mixed(input)
 }
 
-/// 1..=512 experts, each with 1..=tokens columns.
+/// 1..=the most experts a model has, each with 1..=tokens columns.
 fn check_route_counts(counts: &[u32], tokens: u32) -> Result<()> {
-    if counts.is_empty() || counts.len() > 512 || counts.iter().any(|n| *n == 0 || *n > tokens) {
+    let most = leleka_model_profile::MAX_EXPERTS as usize;
+    if counts.is_empty() || counts.len() > most || counts.iter().any(|n| *n == 0 || *n > tokens) {
         return Err(Error::InvalidProjectionShape);
     }
     Ok(())

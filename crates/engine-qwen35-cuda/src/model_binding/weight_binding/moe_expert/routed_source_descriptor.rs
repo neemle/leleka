@@ -2,19 +2,22 @@
 //! descriptor, block, bank-span and mapped-span reads over the retained artifact owners.
 
 use super::{
-    BindingIdentity, E, EXPERTS, FF, InputResult, LayerRole, Matrix, ModelBinding, MoeExpertBlock, MoeExpertSelection,
-    MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor, N, SELECTED, descriptor,
+    BindingIdentity, E, InputResult, LayerRole, Matrix, ModelBinding, MoeExpertBlock, MoeExpertSelection,
+    MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor, RoutedShape, descriptor,
     encoded_finite, index,
 };
 
-/// The model metadata the native MoE path was written for.
-pub(super) fn check_moe_metadata(artifact: &leleka_model_format::qwen4exp::Qwen4ExpArtifact) -> InputResult<()> {
+/// The model metadata states the shape the model was bound under.
+pub(super) fn check_moe_metadata(
+    shape: RoutedShape,
+    artifact: &leleka_model_format::qwen4exp::Qwen4ExpArtifact,
+) -> InputResult<()> {
     let t = artifact.topology();
-    if t.embedding_length() != N as u32
-        || t.expert_count() != EXPERTS as u32
-        || t.expert_used_count() != SELECTED as u32
-        || t.expert_feed_forward_length() != FF as u32
-        || t.expert_shared_feed_forward_length() != FF as u32
+    if t.embedding_length() != shape.n as u32
+        || t.expert_count() != shape.experts as u32
+        || t.expert_used_count() != shape.selected as u32
+        || t.expert_feed_forward_length() != shape.ff as u32
+        || t.expert_shared_feed_forward_length() != shape.ff as u32
     {
         return Err(E::Metadata);
     }
@@ -28,7 +31,7 @@ pub(super) fn validate_rows_finite(
     encoded_proven: bool,
 ) -> InputResult<()> {
     for row in bytes.chunks_exact(row_bytes) {
-        if encoded_proven && matches!(raw_kind, 18 | 21 | 22 | 23 | 20 | 42) {
+        if encoded_proven && matches!(raw_kind, 16 | 17 | 18 | 21 | 22 | 23 | 20 | 42 | 29) {
             encoded_finite::validate_row(raw_kind, row, columns)?;
         } else {
             let _finite = super::super::decode::row(raw_kind, row, columns)?;
@@ -45,12 +48,12 @@ pub(super) fn selected_expert(weights: &MoeExpertWeights, selection: MoeExpertSe
 }
 /// The bound tensor of a matrix has the kind, shape and extent the matrix was admitted with.
 pub(super) fn check_matrix_tensor(
+    shape: RoutedShape,
     artifact: &leleka_model_format::qwen4exp::Qwen4ExpArtifact,
-    matrix: &Matrix,
-    (routed, down): (bool, bool),
+    (matrix, flags): (&Matrix, (bool, bool)),
 ) -> InputResult<()> {
     let tensor = artifact.tensor(matrix.role).map_err(|_| E::Geometry)?;
-    let checked = descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), routed, down)?;
+    let checked = descriptor(shape, (tensor.kind(), tensor.dimensions(), tensor.byte_length()), flags)?;
     if tensor.shard() != 0 || tensor.kind() != matrix.raw_kind || checked != (matrix.kind, matrix.row_bytes) {
         return Err(E::Geometry);
     }
@@ -58,7 +61,7 @@ pub(super) fn check_matrix_tensor(
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn routed_source_descriptor(
-    binding: &BindingIdentity,
+    (shape, binding): (RoutedShape, &BindingIdentity),
     weights: &MoeExpertWeights,
     slot: usize,
     role: MoeMatrixRole,
@@ -69,8 +72,8 @@ pub(super) fn routed_source_descriptor(
     }
     let matrix = weights.matrix(MoeExpertSelection::Routed { slot }, role)?;
     let expert = *weights.selected.get(slot).ok_or(E::Range)?;
-    let checked =
-        descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), true, role == MoeMatrixRole::Down)?;
+    let flags = (true, role == MoeMatrixRole::Down);
+    let checked = descriptor(shape, (tensor.kind(), tensor.dimensions(), tensor.byte_length()), flags)?;
     if tensor.shard() != 0 || tensor.kind() != matrix.raw_kind || checked != (matrix.kind, matrix.row_bytes) {
         return Err(E::Geometry);
     }
@@ -106,7 +109,8 @@ impl MoeRoutedSourceScope<'_, '_> {
             return Err(E::Metadata);
         }
         let tensor = self.source.as_ref().ok_or(E::Read)?.tensor(routed_source_role(role)).map_err(|_| E::Geometry)?;
-        let key = routed_source_descriptor(&self.binding.identity(), weights, slot, role, tensor)?;
+        let shape = self.binding.routed_shape();
+        let key = routed_source_descriptor((shape, &self.binding.identity()), weights, slot, role, tensor)?;
         self.source.as_ref().ok_or(E::Read)?.validate_descriptor(routed_source_role(role)).map_err(|_| E::Read)?;
         Ok(key)
     }
@@ -196,7 +200,7 @@ impl ModelBinding {
             return Err(map_source_error(E::Metadata));
         }
         let expert = *first.selected.get(first_slot).ok_or(E::Range).map_err(&map_source_error)?;
-        if expert >= EXPERTS as u32 {
+        if expert >= self.routed_shape().experts as u32 {
             return Err(map_source_error(E::Range));
         }
         self.check_members_select(members, first.layer, expert).map_err(&map_source_error)?;
@@ -231,7 +235,7 @@ impl ModelBinding {
             .map_err(map_source_error)?
             .role;
         routed_source_descriptor(
-            &self.identity(),
+            (self.routed_shape(), &self.identity()),
             first,
             first_slot,
             MoeMatrixRole::Gate,

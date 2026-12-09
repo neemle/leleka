@@ -33,9 +33,9 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     ) -> Result<()> {
         if !read.context_matches(context)
             || !bank.cache_context_matches(context)
-            || layer >= 48
+            || layer >= bank.layers()
             || nspans == 0
-            || nspans > 512
+            || nspans > bank.experts()
             || groups != nspans.div_ceil(16)
             || formats[0] != formats[1]
             || !FORMATS[..5].contains(&formats[0])
@@ -267,7 +267,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             }
         }
         if !jobs.is_empty() {
-            let priority = host_stage::layer_priority(plan.layer, jobs.len().saturating_mul(plan.blob));
+            let bytes = jobs.len().saturating_mul(plan.blob);
+            let priority = host_stage::layer_priority((plan.layer, bank.layers()), bytes);
             for job in &mut jobs {
                 job.priority = priority;
             }

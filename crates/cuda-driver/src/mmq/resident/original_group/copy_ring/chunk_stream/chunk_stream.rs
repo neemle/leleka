@@ -2,8 +2,8 @@
 //! feeding the ring slots, the shared Core and timing Stats, the issuer-thread setup and issue depth; Drop stops it.
 
 use super::{
-    ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error, Ordering,
-    Result, Stats,
+    ACTIVE, Api, Arc, AtomicBool, AtomicU64, AtomicUsize, BufferHandle, ChunkStream, Core, Entry, Error,
+    LAYER_BOUNDS, MAX_EXPERTS, MAX_LAYERS, Ordering, Result, Stats,
 };
 
 fn env_number(name: &str) -> Option<usize> {
@@ -36,7 +36,7 @@ impl Stats {
 }
 
 impl Core {
-    fn new(parts: CoreParts, layer_start: [usize; 49], (first, depth): (u8, usize)) -> Self {
+    fn new(parts: CoreParts, layer_start: [usize; LAYER_BOUNDS], (first, depth): (u8, usize)) -> Self {
         let CoreParts { api, entries, targets, copied, used, starts, copy, topup, context } = parts;
         Self {
             api,
@@ -85,7 +85,7 @@ impl ChunkStream {
         if targets.is_empty()
             || copied.len() != targets.len()
             || used.len() != targets.len()
-            || first >= 48
+            || usize::from(first) >= MAX_LAYERS as usize
             || !(starts.is_empty() || starts.len() == targets.len())
         {
             return Err(Error::InvalidProjectionShape);
@@ -93,16 +93,17 @@ impl ChunkStream {
         Ok(())
     }
     fn check_entries(first: u8, entries: &[Entry]) -> Result<()> {
-        if entries.windows(2).any(|w| (w[0].layer, w[0].expert) >= (w[1].layer, w[1].expert))
-            || entries.iter().any(|e| e.layer < first || e.layer >= 48 || e.expert >= 512)
-        {
+        let outside =
+            |e: &Entry| e.layer < first || usize::from(e.layer) >= MAX_LAYERS as usize || e.expert >= MAX_EXPERTS;
+        let unordered = entries.windows(2).any(|w| (w[0].layer, w[0].expert) >= (w[1].layer, w[1].expert));
+        if unordered || entries.iter().any(outside) {
             return Err(Error::InvalidProjectionShape);
         }
         Ok(())
     }
-    /// The first entry of every layer (49 bounds).
-    fn layer_starts(entries: &[Entry]) -> [usize; 49] {
-        let mut layer_start = [0usize; 49];
+    /// The first entry of every layer (one bound past the last of the largest model).
+    fn layer_starts(entries: &[Entry]) -> [usize; LAYER_BOUNDS] {
+        let mut layer_start = [0usize; LAYER_BOUNDS];
         let mut k = 0usize;
         for (layer, start) in layer_start.iter_mut().enumerate() {
             while k < entries.len() && usize::from(entries[k].layer) < layer {

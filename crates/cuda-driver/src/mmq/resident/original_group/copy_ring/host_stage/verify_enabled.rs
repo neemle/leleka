@@ -3,7 +3,7 @@
 
 use super::{Arc, Job, NON_FINITE, NORMAL_PRIORITY, Ordering, Shared, thread};
 #[cfg(windows)]
-use super::{LAYERS, LOW_PRIORITY};
+use super::LOW_PRIORITY;
 
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
 /// is released.
@@ -14,7 +14,8 @@ pub(super) fn verify_enabled() -> bool {
 /// Memory priority for the page-cache pages of the experts a layer's helpers read (Windows only,
 /// `LELEKA_STAGE_PRIORITY=on|off|<GiB>`).
 ///
-/// Every chunk of a long prompt reads every expert the GPU does not hold, layer 0 to 47, then starts again at layer 0.
+/// Every chunk of a long prompt reads every expert the GPU does not hold, the first layer to the last, then starts
+/// again at the first.
 /// The file cache keeps the most recently used pages, so a scan longer than the cache finds none of its pages again:
 /// with 10 GiB of cache and 40 GiB to read, every chunk reads all 40 GiB from the drive. Reading the first layers at a
 /// low memory priority makes the memory manager repurpose their pages first, so the pages of the last layers stay
@@ -23,7 +24,7 @@ pub(super) fn verify_enabled() -> bool {
 /// where `n` layers fit the budget: `LELEKA_STAGE_PRIORITY=<GiB>`, or with `on` 90 % of the available RAM less 2 GiB.
 /// Only which pages the cache keeps changes, never a byte read or its order. Off unless asked for (until measured on
 /// the laptop).
-pub(in super::super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> u8 {
+pub(in super::super) fn layer_priority((layer, layers): (usize, usize), per_layer_bytes: usize) -> u8 {
     #[cfg(windows)]
     {
         let Some(fixed) = crate::settings::STAGE_PRIORITY.get() else { return 0 };
@@ -35,11 +36,11 @@ pub(in super::super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> 
             },
         };
         let high = (budget / per_layer_bytes.max(1) as u64) as usize;
-        if layer + high < LAYERS { LOW_PRIORITY } else { NORMAL_PRIORITY }
+        if layer + high < layers { LOW_PRIORITY } else { NORMAL_PRIORITY }
     }
     #[cfg(not(windows))]
     {
-        let _ = (layer, per_layer_bytes);
+        let _ = (layer, layers, per_layer_bytes);
         0
     }
 }
@@ -56,10 +57,14 @@ pub(super) fn apply_priority(priority: u8) {
     }
 }
 
-/// Block bytes of the routed formats with one leading FP16 scale per block (IQ3_XXS, IQ3_S, IQ2_S, IQ4_XS,
-/// IQ4_NL, Q2_0); `None` for any other kind, which is refused.
+/// Block bytes of the routed formats with one FP16 scale per block (IQ2_XXS, IQ2_XS, IQ3_XXS, IQ3_S, IQ2_S, IQ4_XS,
+/// IQ4_NL, Q2_0, and IQ1_M whose scale is spread over its four 16-bit sub-scales); `None` for any other kind, which
+/// is refused.
 pub(super) fn block_bytes(kind: u32) -> Option<usize> {
     match kind {
+        16 => Some(66),
+        17 => Some(74),
+        29 => Some(56),
         18 => Some(98),
         21 => Some(110),
         22 => Some(82),
@@ -68,11 +73,19 @@ pub(super) fn block_bytes(kind: u32) -> Option<usize> {
         _ => None,
     }
 }
+/// The FP16 scale bits of one block: the leading half, or for IQ1_M the nibbles the four sub-scales (offset 48)
+/// carry in their top four bits.
+fn scale_bits(kind: u32, block: &[u8]) -> u16 {
+    if kind != 29 {
+        return u16::from_le_bytes([block[0], block[1]]);
+    }
+    let sub = |i: usize| u16::from_le_bytes([block[48 + 2 * i], block[49 + 2 * i]]);
+    (sub(0) >> 12) | ((sub(1) >> 8) & 0x00f0) | ((sub(2) >> 4) & 0x0f00) | (sub(3) & 0xf000)
+}
 /// Every block's FP16 scale finite (exponent field not all ones), whole blocks only.
 pub(in super::super) fn scales_finite(kind: u32, bytes: &[u8]) -> bool {
     let Some(block) = block_bytes(kind) else { return false };
-    bytes.len().is_multiple_of(block)
-        && bytes.chunks_exact(block).all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7c00 != 0x7c00)
+    bytes.len().is_multiple_of(block) && bytes.chunks_exact(block).all(|b| scale_bits(kind, b) & 0x7c00 != 0x7c00)
 }
 
 impl Shared {

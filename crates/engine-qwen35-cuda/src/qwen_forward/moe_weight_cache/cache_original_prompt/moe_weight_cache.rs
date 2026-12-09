@@ -156,11 +156,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         expert: u32,
     ) -> Result<[ResidentExpertBankSpan; 3]> {
         let bank = self.original_expert_bank.as_ref().ok_or(Error::IdentityMismatch)?;
-        if layer >= 48 || expert >= 512 {
+        if layer >= binding.layer_count() || expert >= binding.expert_count() {
             return Err(Error::InvalidExpert);
         }
-        let selected = std::array::from_fn(|i| (expert + i as u32) % 512);
-        let bound = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
+        let bound = binding.moe_expert_weights_leading(layer, expert).map_err(binding_error)?;
         let members = [(&bound, 0)];
         binding.with_moe_routed_source(&members, binding_error, |source| {
             let operation = Self::expert_source_spans(binding, bank, source, layer, expert);
@@ -202,8 +201,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         binding: &ModelBinding,
         layer: LayerId,
     ) -> Result<[MoeWeightDescriptor; 4]> {
-        let weights =
-            binding.moe_expert_weights(layer.get(), std::array::from_fn(|i| i as u32)).map_err(binding_error)?;
+        let weights = binding.moe_expert_weights_first(layer.get()).map_err(binding_error)?;
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }

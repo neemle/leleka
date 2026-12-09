@@ -17,8 +17,8 @@ pub use catalog::{Catalog, MeasuredHost};
 pub use dims::Dims;
 pub use geometry::{Geometry, ShapeMismatch};
 pub use kernel_set::{
-    FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MAX_EXPERTS, MAX_LAYERS, QWEN4_35B,
-    SpecialisedKernel,
+    FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MAX_EXPERTS, MAX_LAYERS, MAX_SELECTED,
+    QWEN4_35B, SpecialisedKernel,
 };
 pub use profile::{
     ExpertForm, HostSelector, ModelFiles, ModelProfile, NgramHash, NgramTableForm, ProfileError, Shard, TensorLayout,

@@ -33,7 +33,6 @@ pub(super) struct Job {
 const NORMAL_PRIORITY: u8 = 5;
 /// The priority of the layers whose experts are not meant to stay cached.
 const LOW_PRIORITY: u8 = 1;
-const LAYERS: usize = 48;
 
 struct Wake {
     generation: u32,

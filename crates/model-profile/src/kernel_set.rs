@@ -176,6 +176,18 @@ pub const MAX_EXPERTS: u32 = {
     most
 };
 
+/// Capacity for per-token expert selections that must hold any kernel set's model.
+pub const MAX_SELECTED: u32 = {
+    let (mut at, mut most) = (0, 0);
+    while at < KERNEL_SETS.len() {
+        if KERNEL_SETS[at].geometry.experts_used > most {
+            most = KERNEL_SETS[at].geometry.experts_used;
+        }
+        at += 1;
+    }
+    most
+};
+
 impl KernelSet {
     pub fn by_id(id: &str) -> Option<&'static Self> {
         KERNEL_SETS.into_iter().find(|set| set.id == id)

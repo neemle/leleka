@@ -119,7 +119,7 @@ fn element_bytes(kind: u32) -> usize {
     if kind == 0 { 4 } else { 2 }
 }
 /// F32 words that are BF16 values, as BF16; a word BF16 cannot hold is refused.
-fn narrow_exactly(bytes: &[u8]) -> InputResult<Vec<u8>> {
+pub(super) fn narrow_exactly(bytes: &[u8]) -> InputResult<Vec<u8>> {
     let mut narrowed = Vec::new();
     narrowed.try_reserve_exact(bytes.len() / 2).map_err(|_| E::Allocation)?;
     for word in bytes.as_chunks::<4>().0 {

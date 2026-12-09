@@ -1,6 +1,8 @@
 //! Stream-all execution on OriginalMmqLayer: enqueues the per-group zeroing, gate/up, SwiGLU, hidden quantize and
 //! down launches with finite scans, then drains the stream and arbitrates the four status words per group.
 
+use leleka_model_profile::MAX_EXPERTS;
+
 use super::{
     Command, D, Error, GU, H, HQ, MmqFormat, OriginalGpuStream, OriginalGroupBank, OriginalMmqLayer,
     OriginalStreamAllLayer, Producer, ProjectSlots, ProjectSpec, Result, Transport, WD, WG, XQ, combine, ffi, layout,
@@ -211,9 +213,9 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         if !read.context_matches(self.workspace.context)
             || experts.len() != self.counts.len()
             || experts.is_empty()
-            || experts.len() > 512
+            || experts.len() > MAX_EXPERTS as usize
             || experts.windows(2).any(|p| p[0] >= p[1])
-            || experts.iter().any(|e| *e >= 512)
+            || experts.iter().any(|e| *e >= MAX_EXPERTS)
         {
             return Err(Error::InvalidProjectionShape);
         }

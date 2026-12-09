@@ -21,7 +21,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         if self.stream.is_some()
             || bank.pageable()
             || !bank.cache_context_matches(self.context)
-            || first >= 48
+            || usize::from(first) >= bank.layers()
             || !read.context_matches(self.context)
         {
             return Err(Error::InvalidProjectionShape);
@@ -29,7 +29,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         Ok(())
     }
 
-    /// One stream entry per expert of layers `first..48` that the arena cache does not already hold.
+    /// One stream entry per expert of the layers from `first` on that the arena cache does not already hold.
     pub(super) fn stream_entries(
         lease: &crate::OriginalPromptRows<'_, '_, 'ctx>,
         bank: &Rc<crate::MappedExpertBank<'ctx>>,
@@ -38,9 +38,11 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     ) -> Result<Vec<StreamEntry>> {
         let aligned_copy = crate::mapped_expert_bank::aligned_copy_enabled();
         let mut entries = Vec::new();
-        entries.try_reserve_exact((48 - usize::from(first)) * 512).map_err(|_| Error::HostAllocation)?;
-        for layer in first..48 {
-            for expert in 0..512u32 {
+        let (layers, experts) = (bank.layers(), bank.experts() as u32);
+        let count = layers.saturating_sub(usize::from(first)) * experts as usize;
+        entries.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
+        for layer in first..layers as u8 {
+            for expert in 0..experts {
                 if lease.cache_expert_span(usize::from(layer), expert as usize)?.is_some() {
                     continue;
                 }
