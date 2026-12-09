@@ -3,8 +3,8 @@
 
 use super::inject_phases::{inject_commands, inject_fused_commands};
 use super::{
-    DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceNormedResidual,
-    OriginalDeviceResidual, OriginalPromptDevice, Result, WeightExtent,
+    BufferHandle, DeviceBuffer, Error, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceNormedResidual,
+    OriginalDeviceResidual, OriginalPromptDevice, OriginalPromptRows, Result, WeightExtent,
 };
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
@@ -38,7 +38,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         if !epsilon.is_finite() || epsilon < 0. {
             return Err(Error::InvalidQwenShape);
         }
-        let w = self.weight(lease, workspace, gamma, WeightExtent::new(40960, 4))?;
+        let w = self.gamma_weight(lease, workspace, gamma)?;
         let t = lease.rows();
         let sp = self.inject_spans(lease)?;
         let fs = self.fused_spans(lease, w)?;
@@ -47,6 +47,15 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         self.run_inject_fused(lease, workspace, inject_fused_commands(&sp, &fs, epsilon, t)?, t)?;
         let residual = OriginalDeviceResidual { lease: block.read.lease };
         Ok(OriginalDeviceNormedResidual { residual, gamma, epsilon })
+    }
+    /// The norm weight of the residual width, checked against the lease and the workspace.
+    fn gamma_weight(
+        &self,
+        lease: &OriginalPromptRows<'_, '_, 'ctx>,
+        workspace: &NativeBatchWorkspace<'ctx>,
+        gamma: &DeviceBuffer<'ctx>,
+    ) -> Result<BufferHandle> {
+        self.weight(lease, workspace, gamma, WeightExtent::new(self.shape()?.norm_bytes(), 4))
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()

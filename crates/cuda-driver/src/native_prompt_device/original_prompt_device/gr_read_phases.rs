@@ -1,6 +1,7 @@
 //! STRA-338 size: the phases of `OriginalPromptDevice::read_gr_impl`, extracted in command order.
 
 use super::{A, BufferHandle, C, Error, LaunchGeometry, Result, ScanExtent, fused_scans, kernel, scan_gr};
+use crate::Dims;
 
 pub(super) const GR_READ_ORDER: [usize; 7] = [0, 1, 2, 3, 6, 4, 5];
 pub(super) const GR_READ_NAMES: [&str; 8] = [
@@ -21,6 +22,7 @@ pub(super) struct GrReadPlan {
     flags: BufferHandle,
     t: usize,
     low_half: bool,
+    dims: Dims,
 }
 
 /// Which of the plan's spans a GEMM reads (the high half and its low half) and writes.
@@ -32,14 +34,15 @@ struct ProjectionSlots {
 }
 
 impl GrReadPlan {
+    /// `(t, low_half)` is the row count and whether the profile keeps a low half.
     pub(super) fn new(
         h: [BufferHandle; 15],
         w: [BufferHandle; 4],
         flags: BufferHandle,
-        t: usize,
-        low_half: bool,
+        (t, low_half): (usize, bool),
+        dims: Dims,
     ) -> Self {
-        Self { h, w, flags, t, low_half }
+        Self { h, w, flags, t, low_half, dims }
     }
 
     /// All commands of one GR read: norm, projections, mix.
@@ -89,7 +92,7 @@ impl GrReadPlan {
                 self.low(3),
                 A::Address(self.flags),
             ];
-            kernel(v, 3, 3, LaunchGeometry::new(self.t * 4, 256), args);
+            kernel(v, 3, 3, LaunchGeometry::new(self.t * self.dims.hc, 256), args);
         }
     }
 
@@ -104,33 +107,34 @@ impl GrReadPlan {
                 A::Address(h[2]),
                 self.low(3),
             ];
-            kernel(v, 2, 0, LaunchGeometry::new(t * 4, 256), args);
+            kernel(v, 2, 0, LaunchGeometry::new(t * self.dims.hc, 256), args);
         }
         let scan = vec![A::Address(h[0]), A::Address(h[1]), A::Address(w[0]), A::Address(self.flags), A::I64(t as i64)];
-        kernel(v, 2, 5, LaunchGeometry::new((t * 10240).div_ceil(256), 256), scan);
+        kernel(v, 2, 5, LaunchGeometry::new((t * self.dims.hc_width()).div_ceil(256), 256), scan);
     }
 
     /// Down projection, SiLU, up projection and the injection GEMM, each followed by its guard.
     pub(super) fn push_projections(&self, v: &mut Vec<C>, fused: bool) {
         let (h, w, t, flags) = (&self.h, &self.w, self.t, self.flags);
-        self.gemm(v, ProjectionSlots { input: 2, low_input: 3, output: 4 }, w[1], (320, 10240));
-        scan_gr(v, h[4], flags, ScanExtent::new(320, t), 1);
-        let silu = vec![A::Address(h[4]), A::Address(h[5]), self.low(6), A::I64((t * 320) as i64)];
-        kernel(v, 2, 1, LaunchGeometry::new((t * 320).div_ceil(256), 256), silu);
+        let (d, lr, hc) = (self.dims.hc_width(), self.dims.hc_lr, self.dims.hc);
+        self.gemm(v, ProjectionSlots { input: 2, low_input: 3, output: 4 }, w[1], (lr as i32, d as i32));
+        scan_gr(v, h[4], flags, ScanExtent::new(lr, t), 1);
+        let silu = vec![A::Address(h[4]), A::Address(h[5]), self.low(6), A::I64((t * lr) as i64)];
+        kernel(v, 2, 1, LaunchGeometry::new((t * lr).div_ceil(256), 256), silu);
         kernel(
             v,
             2,
             6,
-            LaunchGeometry::new((t * 320).div_ceil(256), 256),
+            LaunchGeometry::new((t * lr).div_ceil(256), 256),
             vec![A::Address(h[4]), A::Address(flags), A::I64(t as i64)],
         );
-        self.gemm(v, ProjectionSlots { input: 5, low_input: 6, output: 7 }, w[2], (10240, 320));
+        self.gemm(v, ProjectionSlots { input: 5, low_input: 6, output: 7 }, w[2], (d as i32, lr as i32));
         if !fused {
-            scan_gr(v, h[7], flags, ScanExtent::new(10240, t), 3);
+            scan_gr(v, h[7], flags, ScanExtent::new(d, t), 3);
         }
         // Original injection GEMM precedes mixed production.
-        self.gemm(v, ProjectionSlots { input: 2, low_input: 3, output: 12 }, w[3], (4, 10240));
-        scan_gr(v, h[12], flags, ScanExtent::new(4, t), 6);
+        self.gemm(v, ProjectionSlots { input: 2, low_input: 3, output: 12 }, w[3], (hc as i32, d as i32));
+        scan_gr(v, h[12], flags, ScanExtent::new(hc, t), 6);
     }
 
     /// Mixed production; fused folds the gated, product and mixed-row guards into the mix kernel.
@@ -150,9 +154,9 @@ impl GrReadPlan {
         if fused {
             // mix + the guards of the gated tensor (3), the products (4) and the mixed row (5)
             mix.push(A::Address(flags));
-            kernel(v, 3, 4, LaunchGeometry::new((t * 2560).div_ceil(256), 256), mix);
+            kernel(v, 3, 4, LaunchGeometry::new((t * self.dims.n).div_ceil(256), 256), mix);
         } else {
-            kernel(v, 2, 2, LaunchGeometry::new((t * 2560).div_ceil(256), 256), mix);
+            kernel(v, 2, 2, LaunchGeometry::new((t * self.dims.n).div_ceil(256), 256), mix);
             self.push_mix_guards(v);
         }
     }
@@ -167,7 +171,10 @@ impl GrReadPlan {
             A::Address(flags),
             A::I64(t as i64),
         ];
-        kernel(v, 2, 7, LaunchGeometry::new((t * 10240).div_ceil(256), 256), guard);
-        scan_gr(v, h[8], flags, ScanExtent::new(2560, t), 5);
+        kernel(v, 2, 7, LaunchGeometry::new((t * self.dims.hc_width()).div_ceil(256), 256), guard);
+        scan_gr(v, h[8], flags, ScanExtent::new(self.dims.n, t), 5);
     }
 }
+
+#[cfg(test)]
+mod tests;

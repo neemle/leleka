@@ -8,8 +8,8 @@ use super::{
 };
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
-    /// `initialize` over the rows in place: each row's 10240 residual-stream values and 2560 PLE embedding
-    /// values, in row order. The same finite refusal and the same device bytes, staged in one pass per buffer
+    /// `initialize` over the rows in place: each row's residual-stream values (hc * n) and PLE embedding values (n),
+    /// in row order. The same finite refusal and the same device bytes, staged in one pass per buffer
     /// instead of a caller concatenation, a finite scan and a byte conversion.
     pub fn initialize_rows<'arena, 'loan>(
         &mut self,
@@ -19,10 +19,11 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
         self.validate(&lease, workspace)?;
         let t = lease.rows();
-        if rows.len() != t || rows.iter().any(|(s, e)| s.len() != 10240 || e.len() != 2560) {
+        let dims = self.dims();
+        if rows.len() != t || rows.iter().any(|(s, e)| s.len() != dims.hc_width() || e.len() != dims.n) {
             return Err(Error::InvalidQwenShape);
         }
-        let (s, e) = stage_rows(rows, t)?;
+        let (s, e) = stage_rows(rows, (dims.hc_width(), dims.n))?;
         self.upload_initial(lease, workspace, s, e)
     }
     pub(in super::super) fn upload_initial<'arena, 'loan>(
@@ -32,8 +33,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         s: Vec<u8>,
         e: Vec<u8>,
     ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
-        let rh = Self::span(&lease, S::R, 40960)?;
-        let eh = Self::span(&lease, S::PleEmbedding, 10240)?;
+        let dims = self.dims();
+        let rh = Self::span(&lease, S::R, dims.hc_width() * 4)?;
+        let eh = Self::span(&lease, S::PleEmbedding, dims.n * 4)?;
         let guard = match self.context.enter() {
             Ok(g) => g,
             Err(err) => {
@@ -96,12 +98,13 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     }
 }
 
-/// Each row's 10240 stream values and 2560 PLE embedding values as little-endian bytes, finite-checked in one pass.
-fn stage_rows(rows: &[(&[f32], &[f32])], t: usize) -> Result<(Vec<u8>, Vec<u8>)> {
+/// Each row's stream values (`widths.0`) and PLE embedding values (`widths.1`) as little-endian bytes, finite-checked
+/// in one pass.
+fn stage_rows(rows: &[(&[f32], &[f32])], widths: (usize, usize)) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut s = Vec::new();
-    s.try_reserve_exact(t * 10240 * 4).map_err(|_| Error::HostAllocation)?;
+    s.try_reserve_exact(rows.len() * widths.0 * 4).map_err(|_| Error::HostAllocation)?;
     let mut e = Vec::new();
-    e.try_reserve_exact(t * 2560 * 4).map_err(|_| Error::HostAllocation)?;
+    e.try_reserve_exact(rows.len() * widths.1 * 4).map_err(|_| Error::HostAllocation)?;
     let mut finite = true;
     for (streams, embedding) in rows {
         for x in streams.iter() {

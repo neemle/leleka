@@ -113,3 +113,5 @@ use original_ple_history::scan_gr;
 use original_ple_history::scan_ple;
 mod original_prompt_device;
 mod original_prompt_device_drop;
+#[cfg(test)]
+mod plan_fixtures;

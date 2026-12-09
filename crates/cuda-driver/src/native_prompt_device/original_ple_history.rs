@@ -12,10 +12,14 @@ impl OriginalPleHistory<'_> {
             return Err(Error::ContextPoisoned);
         }
         let buffer = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
-        if !std::ptr::eq(buffer.context, self.context) || buffer.len() != 368640 {
+        if !std::ptr::eq(buffer.context, self.context) || buffer.len() != self.history_bytes()? {
             return Err(Error::InvalidQwenShape);
         }
         Ok(buffer)
+    }
+    /// Bytes of the history of the context's model: nine rows of the residual width.
+    fn history_bytes(&self) -> Result<usize> {
+        Ok(crate::OriginalHcShape::of(self.context.dims())?.ple_history_bytes())
     }
     /// ONE final layer history read at canonical commit, not per-row snapshots.
     pub fn final_values(&self) -> Result<Box<[f32]>> {
@@ -23,9 +27,10 @@ impl OriginalPleHistory<'_> {
             return Err(Error::ContextPoisoned);
         }
         let b = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
-        let raw = b.copy_to_owned(368640)?;
+        let bytes = self.history_bytes()?;
+        let raw = b.copy_to_owned(bytes)?;
         let mut out = Vec::new();
-        out.try_reserve_exact(92160).map_err(|_| Error::HostAllocation)?;
+        out.try_reserve_exact(bytes / 4).map_err(|_| Error::HostAllocation)?;
         out.extend(raw.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x)));
         if out.iter().any(|x| !x.is_finite()) {
             return Err(Error::NonFiniteMmqOutput("PLE history"));

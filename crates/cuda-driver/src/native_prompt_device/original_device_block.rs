@@ -23,26 +23,27 @@ impl<'ctx> Context<'ctx> {
         OriginalPromptDevice::new(self, capacity, mode, profile)
     }
     pub fn original_ple_history(&'ctx self, prior: &[f32]) -> Result<OriginalPleHistory<'ctx>> {
-        if prior.len() != 92160 {
+        let history_bytes = crate::OriginalHcShape::of(self.dims())?.ple_history_bytes();
+        if prior.len() * 4 != history_bytes {
             return Err(Error::InvalidQwenShape);
         }
         if prior.iter().any(|x| !x.is_finite()) {
             return Err(Error::NonFiniteMmqOutput("PLE prior"));
         }
-        self.check_history_budget()?;
+        self.check_history_budget(history_bytes)?;
         let staging = encode(prior)?;
-        let mut buffer = self.allocate(368640)?;
+        let mut buffer = self.allocate(history_bytes)?;
         if let Err(e) = buffer.copy_from_owned(staging) {
             let _ = buffer.release();
             return Err(e);
         }
         Ok(OriginalPleHistory { context: self, buffer: Some(buffer), failed: false })
     }
-    fn check_history_budget(&self) -> Result<()> {
+    fn check_history_budget(&self, history_bytes: usize) -> Result<()> {
         if self.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        let required = 368640usize.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        let required = history_bytes.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
         if self.allocated_bytes().checked_add(required).is_none_or(|x| x > self.budget_bytes())
             || self.memory_info()?.0 < required
         {
@@ -108,8 +109,10 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
     fn read_row_bytes(&mut self, index: usize) -> Result<Vec<u8>> {
         let context = self.lease.context();
         let (handle, span_bytes) = self.lease.common_span(S::R)?;
-        let row = handle.checked_subspan(span_bytes, index.checked_mul(40960).ok_or(Error::InvalidSize)?, 40960)?;
-        let mut raw = bytes(40960)?;
+        let row_bytes = context.dims().hc_width() * 4;
+        let offset = index.checked_mul(row_bytes).ok_or(Error::InvalidSize)?;
+        let row = handle.checked_subspan(span_bytes, offset, row_bytes)?;
+        let mut raw = bytes(row_bytes)?;
         let guard = match context.enter() {
             Ok(guard) => guard,
             Err(error) => {
@@ -143,10 +146,10 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
         self.read_prompt_row(index)
     }
 }
-/// The row's 10240 little-endian f32 values, all finite.
+/// The row's little-endian f32 values, all finite.
 fn decode_final_row(raw: &[u8]) -> Result<Box<[f32]>> {
     let mut values = Vec::new();
-    values.try_reserve_exact(10240).map_err(|_| Error::HostAllocation)?;
+    values.try_reserve_exact(raw.len() / 4).map_err(|_| Error::HostAllocation)?;
     values.extend(raw.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
     if values.iter().any(|value| !value.is_finite()) {
         return Err(Error::NonFiniteMmqOutput("Original final prompt row"));

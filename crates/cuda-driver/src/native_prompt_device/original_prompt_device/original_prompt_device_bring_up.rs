@@ -121,6 +121,14 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     pub fn allocated_bytes(&self) -> usize {
         self.status.as_ref().map_or(0, DeviceBuffer::len)
     }
+    /// The widths and counts of the model this device's context runs.
+    pub(in super::super) fn dims(&self) -> crate::Dims {
+        self.context.dims()
+    }
+    /// The hyper-connection and PLE sizes of the model; refused for a shape no kernel is compiled for.
+    pub(in super::super) fn shape(&self) -> Result<crate::OriginalHcShape> {
+        crate::OriginalHcShape::of(self.dims())
+    }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned()
     }
@@ -241,7 +249,8 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
         self.validate(&lease, workspace)?;
         let t = lease.rows();
-        if streams.len() != t * 10240 || embedding.len() != t * 2560 {
+        let dims = self.dims();
+        if streams.len() != t * dims.hc_width() || embedding.len() != t * dims.n {
             return Err(Error::InvalidQwenShape);
         }
         if streams.iter().chain(embedding).any(|x| !x.is_finite()) {

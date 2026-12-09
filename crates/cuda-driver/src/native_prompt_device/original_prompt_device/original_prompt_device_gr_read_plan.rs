@@ -41,34 +41,38 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         weights: [&DeviceBuffer<'_>; 4],
     ) -> Result<GrReadPlan> {
         let h = self.gr_read_spans(lease)?;
+        let shape = self.shape()?;
         let mut w = [h[0]; 4];
-        for (i, n) in [40960, 6553600, 6553600, 81920].into_iter().enumerate() {
+        let extents = [shape.norm_bytes(), shape.down_bytes(), shape.up_bytes(), shape.inject_bytes()];
+        for (i, n) in extents.into_iter().enumerate() {
             w[i] = self.weight(lease, workspace, weights[i], WeightExtent::new(n, if i == 0 { 4 } else { 2 }))?;
         }
         let low_half = self.profile == GrNativeProfile::HighAndLow;
-        Ok(GrReadPlan::new(h, w, self.status()?, lease.rows(), low_half))
+        Ok(GrReadPlan::new(h, w, self.status()?, (lease.rows(), low_half), self.dims()))
     }
     /// The device spans a GR read touches; the low-half ones only when the profile keeps a low half.
     fn gr_read_spans(&self, lease: &OriginalPromptRows<'_, '_, 'ctx>) -> Result<[BufferHandle; 15]> {
+        let m = self.dims();
+        let (d, n, lr, hc) = (m.hc_width(), m.n, m.hc_lr, m.hc);
         let mut h = [self.status()?; 15];
-        for (i, r, n) in [
-            (0, S::R, 40960),
-            (1, S::GrRS, 16),
-            (2, S::XHigh, 20480),
-            (4, S::Lo, 1280),
-            (5, S::LoHigh, 640),
-            (7, S::Gated, 40960),
-            (8, S::Mixed, 10240),
-            (9, S::MixedHigh, 5120),
-            (11, S::MixedHalf, 5120),
-            (12, S::Inject, 16),
-            (13, S::Block, 10240),
+        for (i, r, bytes) in [
+            (0, S::R, d * 4),
+            (1, S::GrRS, hc * 4),
+            (2, S::XHigh, d * 2),
+            (4, S::Lo, lr * 4),
+            (5, S::LoHigh, lr * 2),
+            (7, S::Gated, d * 4),
+            (8, S::Mixed, n * 4),
+            (9, S::MixedHigh, n * 2),
+            (11, S::MixedHalf, n * 2),
+            (12, S::Inject, hc * 4),
+            (13, S::Block, n * 4),
         ] {
-            h[i] = Self::span(lease, r, n)?;
+            h[i] = Self::span(lease, r, bytes)?;
         }
         if self.profile == GrNativeProfile::HighAndLow {
-            for (i, r, n) in [(3, S::XLow, 20480), (6, S::LoLow, 640), (10, S::MixedLow, 5120)] {
-                h[i] = Self::span(lease, r, n)?;
+            for (i, r, bytes) in [(3, S::XLow, d * 2), (6, S::LoLow, lr * 2), (10, S::MixedLow, n * 2)] {
+                h[i] = Self::span(lease, r, bytes)?;
             }
         }
         Ok(h)
