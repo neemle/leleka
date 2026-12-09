@@ -95,6 +95,11 @@ fn dense_f32_words(kind: MtpKind, bytes: &[u8]) -> Result<Option<Box<[f32]>>> {
     }
     Ok(Some(values.into_boxed_slice()))
 }
+/// The `(dense.bin, experts.bin)` lengths of a pinned pack, as host sizes.
+fn pack_file_bytes(pack: &MtpWeights) -> Result<(usize, usize)> {
+    let host = |bytes: u64| usize::try_from(bytes).map_err(|_| Error::Overflow);
+    Ok((host(pack.dense_file_bytes())?, host(pack.expert_file_bytes())?))
+}
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Source-only experimental candidate: preserve a reusable 1 GiB spill floor.
     /// Root must bind this policy in fixture/serving identity before selection.
@@ -139,9 +144,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     fn upload_mtp_pack(&mut self, binding: &ModelBinding, mtp_experts: bool) -> Result<()> {
         let pack = binding.mtp_weights().map_err(binding_error)?;
-        let file_bytes = |bytes: u64| usize::try_from(bytes).map_err(|_| Error::Overflow);
-        let files = (file_bytes(pack.dense_file_bytes())?, file_bytes(pack.expert_file_bytes())?);
-        self.room(Self::mtp_pack_charge(files, mtp_experts))?;
+        self.room(Self::mtp_pack_charge(pack_file_bytes(pack)?, mtp_experts))?;
         if mtp_experts {
             let data = pack.expert_bank(binding).map_err(binding_error)?;
             let bank = self.upload(&data)?;

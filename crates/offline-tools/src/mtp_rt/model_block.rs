@@ -44,28 +44,34 @@ fn shape_of(block: &DraftBlock) -> Result<DraftShape> {
         .ok_or_else(|| format!("draft router {router:?} matches no compiled model shape").into())
 }
 
+/// The pack tensors that are a whole tensor of the model block, as (pack name, model name).
+const WHOLE: [(&str, &str); 16] = [
+    ("pre_fc_norm_embedding.weight", "nextn.enorm.weight"),
+    ("pre_fc_norm_hidden.weight", "nextn.hnorm.weight"),
+    ("hyper_connection_mixer.hc_norm.weight", "nextn.hc_head_norm.weight"),
+    ("hyper_connection_mixer.input_mix_weight_down.weight", "nextn.hc_head_down.weight"),
+    ("hyper_connection_mixer.input_mix_weight_up.weight", "nextn.hc_head_up.weight"),
+    ("mlp.gate.weight", "ffn_gate_inp.weight"),
+    ("mlp.shared_expert_gate.weight", "ffn_gate_inp_shexp.weight"),
+    ("mlp.shared_expert.gate_proj.weight", "ffn_gate_shexp.weight"),
+    ("mlp.shared_expert.up_proj.weight", "ffn_up_shexp.weight"),
+    ("mlp.shared_expert.down_proj.weight", "ffn_down_shexp.weight"),
+    ("self_attn.q_proj.weight", "attn_q.weight"),
+    ("self_attn.k_proj.weight", "attn_k.weight"),
+    ("self_attn.v_proj.weight", "attn_v.weight"),
+    ("self_attn.o_proj.weight", "attn_output.weight"),
+    ("self_attn.q_norm.weight", "attn_q_norm.weight"),
+    ("self_attn.k_norm.weight", "attn_k_norm.weight"),
+];
+
 /// Where the values of one pack tensor come from, in the model's own names.
 fn source_of(name: &str, shape: &DraftShape) -> Result<Slice> {
-    let whole = |tensor: &'static str| Ok(Slice::whole(tensor));
+    if let Some(&(_, tensor)) = WHOLE.iter().find(|(pack, _)| *pack == name) {
+        return Ok(Slice::whole(tensor));
+    }
     match name {
         "fc_embedding.weight" => Ok(Slice::columns("nextn.eh_proj.weight", 0, shape.n)),
         "fc_hidden.weight" => Ok(Slice::columns("nextn.eh_proj.weight", shape.n, shape.n)),
-        "pre_fc_norm_embedding.weight" => whole("nextn.enorm.weight"),
-        "pre_fc_norm_hidden.weight" => whole("nextn.hnorm.weight"),
-        "hyper_connection_mixer.hc_norm.weight" => whole("nextn.hc_head_norm.weight"),
-        "hyper_connection_mixer.input_mix_weight_down.weight" => whole("nextn.hc_head_down.weight"),
-        "hyper_connection_mixer.input_mix_weight_up.weight" => whole("nextn.hc_head_up.weight"),
-        "mlp.gate.weight" => whole("ffn_gate_inp.weight"),
-        "mlp.shared_expert_gate.weight" => whole("ffn_gate_inp_shexp.weight"),
-        "mlp.shared_expert.gate_proj.weight" => whole("ffn_gate_shexp.weight"),
-        "mlp.shared_expert.up_proj.weight" => whole("ffn_up_shexp.weight"),
-        "mlp.shared_expert.down_proj.weight" => whole("ffn_down_shexp.weight"),
-        "self_attn.q_proj.weight" => whole("attn_q.weight"),
-        "self_attn.k_proj.weight" => whole("attn_k.weight"),
-        "self_attn.v_proj.weight" => whole("attn_v.weight"),
-        "self_attn.o_proj.weight" => whole("attn_output.weight"),
-        "self_attn.q_norm.weight" => whole("attn_q_norm.weight"),
-        "self_attn.k_norm.weight" => whole("attn_k_norm.weight"),
         _ => hyper_connection_source(name, shape),
     }
 }
@@ -106,6 +112,22 @@ fn dense_bytes_of(block: &mut DraftBlock, tensor: &DraftTensor, shape: &DraftSha
     Ok(encode(tensor.kind, &values))
 }
 
+/// Flushes a finished pack file to disk.
+fn sync(file: BufWriter<File>) -> Result<()> {
+    file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+    Ok(())
+}
+
+/// Appends one tensor at its place in the layout; returns its index line and the end of the file.
+fn append_tensor(dense: &mut BufWriter<File>, end: usize, tensor: &DraftTensor, raw: &[u8]) -> Result<(String, usize)> {
+    let (at, next) = append_aligned(dense, end, raw)?;
+    if at != tensor.offset || raw.len() != tensor.bytes() {
+        return Err(format!("{}: written at {at}, the layout says {}", tensor.name, tensor.offset).into());
+    }
+    let (name, kind) = (tensor.name, tensor.kind.name());
+    Ok((format!("{name} {kind} {} {} {at} {}\n", tensor.rows, tensor.columns, raw.len()), next))
+}
+
 /// Writes `dense.bin` and `dense.txt`; returns the size of `dense.bin`.
 fn write_dense(block: &mut DraftBlock, shape: &DraftShape, out: &Path) -> Result<usize> {
     let mut dense = BufWriter::new(File::create(out.join("dense.bin"))?);
@@ -113,37 +135,34 @@ fn write_dense(block: &mut DraftBlock, shape: &DraftShape, out: &Path) -> Result
     let mut end = 0usize;
     for tensor in shape.dense_tensors(false) {
         let raw = dense_bytes_of(block, &tensor, shape)?;
-        let (at, next) = append_aligned(&mut dense, end, &raw)?;
-        if at != tensor.offset || raw.len() != tensor.bytes() {
-            return Err(format!("{}: written at {at}, the layout says {}", tensor.name, tensor.offset).into());
-        }
+        let (line, next) = append_tensor(&mut dense, end, &tensor, &raw)?;
+        index += &line;
         end = next;
-        let (name, kind) = (tensor.name, tensor.kind.name());
-        index += &format!("{name} {kind} {} {} {at} {}\n", tensor.rows, tensor.columns, raw.len());
     }
-    dense.flush()?;
-    dense.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+    sync(dense)?;
     std::fs::write(out.join("dense.txt"), index)?;
     Ok(end)
 }
 
-/// Writes `experts.bin`: every routed expert re-encoded as Q2_0 in the blob layout of the draft kernel.
-fn write_experts(block: &mut DraftBlock, shape: &DraftShape, out: &Path) -> Result<()> {
+/// The blob of one routed expert, re-encoded as Q2_0.
+fn expert_blob(block: &mut DraftBlock, shape: &DraftShape, expert: usize) -> Result<Vec<u8>> {
+    let mut gate_up = block.expert_values("ffn_gate_exps.weight", expert)?;
+    gate_up.extend(block.expert_values("ffn_up_exps.weight", expert)?);
+    let down = block.expert_values("ffn_down_exps.weight", expert)?;
+    if gate_up.len() != 2 * shape.ff * shape.n || down.len() != shape.n * shape.ff {
+        return Err(format!("expert {expert}: unexpected matrix sizes").into());
+    }
     let geometry = Geometry { h: shape.n, ff: shape.ff, n_expert: shape.experts };
+    Ok(blob_of(&q2_0_encode::encode(&gate_up)?, &q2_0_encode::encode(&down)?, &geometry))
+}
+
+/// Writes `experts.bin`: every routed expert in the blob layout of the draft kernel.
+fn write_experts(block: &mut DraftBlock, shape: &DraftShape, out: &Path) -> Result<()> {
     let mut experts = BufWriter::with_capacity(8 << 20, File::create(out.join("experts.bin"))?);
     for expert in 0..shape.experts {
-        let mut gate_up = block.expert_values("ffn_gate_exps.weight", expert)?;
-        gate_up.extend(block.expert_values("ffn_up_exps.weight", expert)?);
-        let down = block.expert_values("ffn_down_exps.weight", expert)?;
-        if gate_up.len() != 2 * shape.ff * shape.n || down.len() != shape.n * shape.ff {
-            return Err(format!("expert {expert}: unexpected matrix sizes").into());
-        }
-        let blob = blob_of(&q2_0_encode::encode(&gate_up)?, &q2_0_encode::encode(&down)?, &geometry);
-        experts.write_all(&blob)?;
+        experts.write_all(&expert_blob(block, shape, expert)?)?;
     }
-    experts.flush()?;
-    experts.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-    Ok(())
+    sync(experts)
 }
 
 #[cfg(test)]

@@ -99,6 +99,17 @@ fn dense_line_matches(line: &IndexLine<'_>, tensor: &DraftTensor) -> bool {
         && line.bytes == tensor.bytes() as u64
 }
 
+/// Marks the tensor one index line names as found; it must be a tensor of the pack, new, and at its place.
+fn mark_line(tensors: &[DraftTensor], seen: &mut [bool], line: &str) -> InputResult<()> {
+    let line = parse_index_line(line)?;
+    let at = tensors.iter().position(|t| t.name == line.name).ok_or(InputBindingError::Metadata)?;
+    if seen[at] || !dense_line_matches(&line, &tensors[at]) {
+        return Err(InputBindingError::Metadata);
+    }
+    seen[at] = true;
+    Ok(())
+}
+
 impl MtpIndex {
     /// Accepts exactly the index of `pack`: every tensor once, at its place, and nothing else.
     pub(super) fn inspect(pack: &MtpPack, bytes: &[u8]) -> InputResult<Self> {
@@ -109,12 +120,7 @@ impl MtpIndex {
         let tensors = pack.shape.dense_tensors(pack.indexer);
         let mut seen = vec![false; tensors.len()];
         for line in text.lines() {
-            let line = parse_index_line(line)?;
-            let at = tensors.iter().position(|t| t.name == line.name).ok_or(InputBindingError::Metadata)?;
-            if seen[at] || !dense_line_matches(&line, &tensors[at]) {
-                return Err(InputBindingError::Metadata);
-            }
-            seen[at] = true;
+            mark_line(&tensors, &mut seen, line)?;
         }
         if !seen.iter().all(|&found| found) {
             return Err(InputBindingError::Metadata);
