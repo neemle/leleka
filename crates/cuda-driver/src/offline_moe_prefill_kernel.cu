@@ -18,6 +18,7 @@
 //
 // Strata is MIT-licensed upstream code of its authors; see third_party/strata/UPSTREAM.md for the provenance record.
 
+#include "leleka_geometry.cuh"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
@@ -27,7 +28,7 @@
 
 namespace {
 
-constexpr int N = 2560;
+constexpr int N = LK_N_EMBD;
 
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll
@@ -72,7 +73,7 @@ __device__ __forceinline__ void route_body(const float* __restrict__ logits, int
 #pragma unroll
     for (int i = 0; i < REG; ++i) { v[i] *= rcp; if (isnan(v[i])) v[i] = -FLT_MAX; }
     float selected = 0.0f, selected_sum = 0.0f;
-    for (int rank = 0; rank < 10; ++rank) {
+    for (int rank = 0; rank < LK_N_EXPERT_USED; ++rank) {
         float best = v[0];
         int ex = lane;
 #pragma unroll
@@ -84,11 +85,11 @@ __device__ __forceinline__ void route_body(const float* __restrict__ logits, int
             if (ob > best || (ob == best && oi < ex)) { best = ob; ex = oi; }
         }
         if ((ex & 31) == lane) { v[ex / 32] = -INFINITY; selected_sum += best; }
-        if (lane == 0) ids[t * 10 + rank] = ex;
+        if (lane == 0) ids[t * LK_N_EXPERT_USED + rank] = ex;
         if (rank == lane) selected = best;
     }
     selected_sum = fmaxf(warp_sum(selected_sum), 6.103515625e-5f);
-    if (lane < 10) wout[t * 10 + lane] = selected / selected_sum;
+    if (lane < LK_N_EXPERT_USED) wout[t * LK_N_EXPERT_USED + lane] = selected / selected_sum;
 }
 
 }  // namespace
@@ -97,14 +98,14 @@ __device__ __forceinline__ void route_body(const float* __restrict__ logits, int
 // Launch: grid ((T + 7) / 8), block 256 (route() for n_expert == 512).
 extern "C" __global__ void leleka_moe_prefill_route(const float* __restrict__ logits, int32_t* __restrict__ ids,
                                                     float* __restrict__ wout, int64_t T) {
-    route_body<16>(logits, ids, wout, T);
+    route_body<LK_N_EXPERT / 32>(logits, ids, wout, T);
 }
 
 // Launch: blocks_for(n * 640) blocks of 256.
 extern "C" __global__ void leleka_moe_prefill_swiglu_pair(const float* __restrict__ g, const float* __restrict__ u,
                                                           uint16_t* __restrict__ h16, int64_t n) {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n * 640) return;
+    if (i >= n * LK_N_FF) return;
     const float a = g[i];
     h16[i] = hf_sat(a / (1.0f + __expf(-a)) * u[i]);
 }
@@ -119,7 +120,7 @@ extern "C" __global__ void leleka_moe_prefill_combine(const float* __restrict__ 
     const int64_t t = i / N, d = i % N;
     float s = 0.0f;
 #pragma unroll
-    for (int k = 0; k < 10; ++k) s = fmaf(w[t * 10 + k], Dm[(int64_t) slot[t * 10 + k] * N + d], s);
+    for (int k = 0; k < LK_N_EXPERT_USED; ++k) s = fmaf(w[t * LK_N_EXPERT_USED + k], Dm[(int64_t) slot[t * LK_N_EXPERT_USED + k] * N + d], s);
     bo[i] = s + shared[i] * sigm(sg[t]);
 }
 

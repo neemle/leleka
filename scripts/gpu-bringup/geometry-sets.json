@@ -1,0 +1,515 @@
+{
+ "sets": {
+  "q4_lite": {
+   "suffix": "q4lite",
+   "define": "LELEKA_GEOMETRY_Q4_LITE=1",
+   "shape": {
+    "n_embd": 2048,
+    "n_layers": 40,
+    "n_head": 16,
+    "n_head_kv": 2,
+    "ssm_v_heads": 32,
+    "hc_lr": 256,
+    "n_expert": 256,
+    "n_expert_used": 8,
+    "n_ff": 512,
+    "ple_row_values": 128
+   },
+   "not_in_set": {
+    "sm120_attn_daily": "written for 12 query heads per KV head; run with LELEKA_SM120_ATTN_DAILY(_MTP)=0",
+    "sm120_gu_swiglu": "written for 80 dots a row (2560 wide); run with LELEKA_SM120_GU_SWIGLU=0",
+    "sm120_down_sub16": "written for n_ff 640; run with LELEKA_SM120_DOWN_SUB16=0",
+    "sm120_gdn_fused": "switch off by default; not parametrised",
+    "sm120_gr_down_fused": "switch off by default; not parametrised",
+    "gdn_prefill_tc": "experimental switch, off by default; not parametrised"
+   }
+  }
+ },
+ "assets": [
+  {
+   "ptx": "crates/cuda-driver/src/draft_commit.ptx",
+   "cu": "crates/cuda-driver/src/draft_commit.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/gr_native_batch.ptx",
+   "cu": "crates/cuda-driver/src/gr_native_batch.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/gr_prompt_device.ptx",
+   "cu": "crates/cuda-driver/src/gr_prompt_device.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/mmq_original_group_swiglu.ptx",
+   "cu": "crates/cuda-driver/src/mmq_original_group_swiglu.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math",
+    "--extended-lambda"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/mtp_original_full_attention.ptx",
+   "cu": "crates/cuda-driver/src/mtp_original_full_attention.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/mtp_original_full_router.ptx",
+   "cu": "crates/cuda-driver/src/mtp_original_full_router.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/mtp_original_full_s2.ptx",
+   "cu": "crates/cuda-driver/src/mtp_original_full_s2.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/mtp_original_prefill.ptx",
+   "cu": "crates/cuda-driver/src/mtp_original_prefill.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/offline_gdn_prefill.ptx",
+   "cu": "crates/cuda-driver/src/offline_gdn_prefill_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/offline_moe_prefill.ptx",
+   "cu": "crates/cuda-driver/src/offline_moe_prefill_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/ple_native_batch.ptx",
+   "cu": "crates/cuda-driver/src/ple_native_batch.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "--use_fast_math"
+   ],
+   "includes": [],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/ple_prompt_device.ptx",
+   "cu": "crates/cuda-driver/src/ple_prompt_device.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/prefill_stage.ptx",
+   "cu": "crates/cuda-driver/src/prefill_stage.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--ftz=false",
+    "--prec-div=true",
+    "--prec-sqrt=true",
+    "--fmad=true"
+   ],
+   "includes": [],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/qsa_native_decode.ptx",
+   "cu": "crates/cuda-driver/src/qsa_native_decode.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/qsa_prompt_attention.ptx",
+   "cu": "crates/cuda-driver/src/qsa_prompt_attention.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/qsa_prompt_attention_variants.ptx",
+   "cu": "crates/cuda-driver/src/qsa_prompt_attention_variants.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "includes": [],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/qsa_prompt_device_gate.ptx",
+   "cu": "crates/cuda-driver/src/qsa_prompt_device_gate.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/qsa_prompt_postops.ptx",
+   "cu": "crates/cuda-driver/src/qsa_prompt_postops.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/sm120_combine_hits.ptx",
+   "cu": "crates/cuda-driver/src/sm120_combine_hits.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/sm120_combine_vec4.ptx",
+   "cu": "crates/cuda-driver/src/sm120_combine_vec4.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/mtp_original_full_fused_gr.ptx",
+   "cu": "crates/cuda-driver/src/mtp_original_full_fused_gr.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "5b734e42"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/mtp_original_scalar_gr.ptx",
+   "cu": "crates/cuda-driver/src/mtp_original_scalar_gr.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "5b734e42"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/chain_window.ptx",
+   "cu": "crates/cuda-driver/src/chain_window.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "2b726ba68"
+  },
+  {
+   "ptx": "crates/cuda-driver/src/kar_ple_fixed.ptx",
+   "cu": "crates/cuda-driver/src/offline_kar_ple_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "strata-41cf05a0/src"
+   ],
+   "headers": "41cf05a0",
+   "derive": [
+    [
+     "value>=160",
+     "value>=128",
+     1
+    ],
+    [
+     "uint64_t(row)*160+value",
+     "uint64_t(row)*128+value",
+     1
+    ]
+   ]
+  }
+ ]
+}

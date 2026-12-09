@@ -13,12 +13,13 @@
 //
 // The kernel argument is a by-value struct of u64 words; the per-layer addresses of the GDN operands are affine in the layer (canonical state/history, qkv_L, h_L, gate_L, beta_L).
 // Compile: nvcc --ptx -O3 -arch=sm_120 --fmad=true --ftz=false (the recipe of original_verify.cu, which is not on the fast-math list).
+#include "leleka_geometry.cuh"
 #include <cuda_runtime.h>
 #include <cstdint>
 #include <cstddef>
 
 constexpr int S = 128, RG = 4, RPG = S / RG;
-constexpr int H_K = 16, H_V = 48, C_QKV = 10240;
+constexpr int H_K = 16, H_V = LK_SSM_V_HEADS, C_QKV = LK_SSM_CONV_CHANNELS;
 constexpr int MAX_N = 8;                  // window rows (max_t)
 
 struct GdnCommitArgs {

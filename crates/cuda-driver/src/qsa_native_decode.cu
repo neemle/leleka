@@ -1,4 +1,5 @@
 // Literal Original qsa_decode_attn.cu fixed INT8 mode1; no prompt arithmetic substitution.
+#include "leleka_geometry.cuh"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <cfloat>
@@ -11,7 +12,7 @@ struct QsaAttnPools{const int8_t*k_q,*v_q;const uint16_t*k_scale,*v_scale;const 
  int keyless_n_rot=0;const int32_t*keyless_mrope=nullptr;const float*keyless_cos=nullptr,*keyless_sin=nullptr;};
 __device__ int mrope_pos(const int32_t*,int,int); // discarded KV_MODE4 branch, never linked or selected
 constexpr int HD = 256;          // head_dim
-constexpr int G = 12;            // query heads per KV head (24 / 2)
+constexpr int G = LK_HEADS_PER_KV;            // query heads per KV head (24 / 2)
 constexpr int CHUNK = 64;        // cells per block
 constexpr int THREADS = 256;
 constexpr int WARPS = THREADS / 32;
@@ -220,7 +221,7 @@ extern "C" __global__ void __launch_bounds__(HD) leleka_qsa_decode_merge(const f
 }
 
 extern "C" __global__ void leleka_qsa_prompt_guard(const float*q,const int32_t*ids,const int32_t*steps,int T,int cap,int end,int*status){
- for(int i=blockIdx.x*blockDim.x+threadIdx.x;i<T*6144;i+=gridDim.x*blockDim.x)if(!isfinite(q[i]))atomicOr(status,1);
+ for(int i=blockIdx.x*blockDim.x+threadIdx.x;i<T*(LK_N_HEAD*256);i+=gridDim.x*blockDim.x)if(!isfinite(q[i]))atomicOr(status,1);
  for(int r=blockIdx.x*blockDim.x+threadIdx.x;r<T;r+=gridDim.x*blockDim.x){
   int pos=steps[r*4],n=steps[r*4+3];
   if(pos<0||pos>=end||steps[r*4+1]!=pos+1||steps[r*4+2]!=(pos+1)/4||n!=min(pos+1,cap)){atomicOr(status,2);continue;}

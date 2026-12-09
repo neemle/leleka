@@ -18,6 +18,7 @@
 // `mul.f32` of the first product feeds the addend of an explicit `fma.rn.f32`, which ptxas does not contract.
 // Preconditions (checked by the host planner, which keeps the scalar kernel otherwise): k = 10, n_embd % 4 == 0, the
 // parts, shared and output rows 16-byte aligned.
+#include "leleka_geometry.cuh"
 #include <cuda_runtime.h>
 #include <cstdint>
 
@@ -25,8 +26,8 @@ extern "C" __global__ void __launch_bounds__(128) leleka_verify_combine_k10_vec4
     const float4* __restrict__ parts4, const float* __restrict__ weights, const float4* __restrict__ shared4,
     float4* __restrict__ output4, int64_t n4) {
     const int64_t tk = blockIdx.y;  // the token of the window
-    parts4 += tk * 10 * n4;
-    weights += tk * 10;
+    parts4 += tk * LK_N_EXPERT_USED * n4;
+    weights += tk * LK_N_EXPERT_USED;
     shared4 += tk * n4;
     output4 += tk * n4;
     const int64_t c4 = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -35,7 +36,7 @@ extern "C" __global__ void __launch_bounds__(128) leleka_verify_combine_k10_vec4
     const float4 p0 = parts4[c4];
     float4 sum = make_float4(p0.x * w0, p0.y * w0, p0.z * w0, p0.w * w0);
 #pragma unroll
-    for (int expert = 1; expert < 10; ++expert) {
+    for (int expert = 1; expert < LK_N_EXPERT_USED; ++expert) {
         const float w = weights[expert];
         const float4 p = parts4[int64_t(expert) * n4 + c4];
         sum.x = fmaf(p.x, w, sum.x);

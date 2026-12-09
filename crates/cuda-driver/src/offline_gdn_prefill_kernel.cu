@@ -24,6 +24,7 @@
 //
 // Strata is MIT-licensed upstream code of its authors; see third_party/strata/UPSTREAM.md for the provenance record.
 
+#include "leleka_geometry.cuh"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
@@ -32,8 +33,8 @@
 
 namespace {
 
-constexpr int N = 2560;
-constexpr int S = 128, HK = 16, HV = 48, C = 10240;
+constexpr int N = LK_N_EMBD;
+constexpr int S = 128, HK = 16, HV = LK_SSM_V_HEADS, C = LK_SSM_CONV_CHANNELS;
 
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll

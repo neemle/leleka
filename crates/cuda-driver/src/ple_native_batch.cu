@@ -19,12 +19,13 @@
 // SOFTWARE.
 
 // Source-only literal Original PLE batch port; Root compiles/seals PTX separately.
+#include "leleka_geometry.cuh"
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <math.h>
-constexpr int N=2560, H=4, D=N*H, HISTORY=9;
+constexpr int N=LK_N_EMBD, H=4, D=N*H, HISTORY=9;
 constexpr float NG_RMS_EPS=1e-6f;
 __device__ float warp_sum(float x) {
     for (int offset = 16; offset; offset >>= 1) x += __shfl_xor_sync(0xffffffffu, x, offset);

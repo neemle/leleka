@@ -1,0 +1,796 @@
+{
+ "set": "q4_lite",
+ "define": "LELEKA_GEOMETRY_Q4_LITE=1",
+ "shape": {
+  "n_embd": 2048,
+  "n_layers": 40,
+  "n_head": 16,
+  "n_head_kv": 2,
+  "ssm_v_heads": 32,
+  "hc_lr": 256,
+  "n_expert": 256,
+  "n_expert_used": 8,
+  "n_ff": 512,
+  "ple_row_values": 128
+ },
+ "nvcc": "Build cuda_13.2.r13.2/compiler.37953736_0",
+ "not_in_set": {
+  "sm120_attn_daily": "written for 12 query heads per KV head; run with LELEKA_SM120_ATTN_DAILY(_MTP)=0",
+  "sm120_gu_swiglu": "written for 80 dots a row (2560 wide); run with LELEKA_SM120_GU_SWIGLU=0",
+  "sm120_down_sub16": "written for n_ff 640; run with LELEKA_SM120_DOWN_SUB16=0",
+  "sm120_gdn_fused": "switch off by default; not parametrised",
+  "sm120_gr_down_fused": "switch off by default; not parametrised",
+  "gdn_prefill_tc": "experimental switch, off by default; not parametrised"
+ },
+ "assets": [
+  {
+   "set": "q4_lite",
+   "kernel": "draft_commit",
+   "file": "ptx-q4lite/draft_commit_q4lite.ptx",
+   "bytes": 64552,
+   "sha256": "e56ddebc048053eac759a508f3d3623abbe29930fa4ff994e347f38592914368",
+   "sm86_file": "ptx-q4lite-sm86/draft_commit_q4lite.ptx",
+   "sm86_bytes": 64551,
+   "sm86_sha256": "0c48b5a22d562dc393f677a4797796a0f429ce82d70d187bfcfc523a75fda828",
+   "sm86_key": "e56ddebc048053eac759a508f3d3623abbe29930fa4ff994e347f38592914368",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 1,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/draft_commit.ptx",
+   "source": "crates/cuda-driver/src/draft_commit.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "gr_native_batch",
+   "file": "ptx-q4lite/gr_native_batch_q4lite.ptx",
+   "bytes": 27379,
+   "sha256": "8f3d208e4c8b15d112d990d39c1a44529e672a5c9ee73232daace3209d29eb11",
+   "sm86_file": "ptx-q4lite-sm86/gr_native_batch_q4lite.ptx",
+   "sm86_bytes": 27378,
+   "sm86_sha256": "730bebcbb1052d240e48bdf4c2604bd940d0e10df08cb438ca6c601ce810e85e",
+   "sm86_key": "8f3d208e4c8b15d112d990d39c1a44529e672a5c9ee73232daace3209d29eb11",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 8,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/gr_native_batch.ptx",
+   "source": "crates/cuda-driver/src/gr_native_batch.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "gr_prompt_device",
+   "file": "ptx-q4lite/gr_prompt_device_q4lite.ptx",
+   "bytes": 40569,
+   "sha256": "911f2476173cba6ac302d1b2e318476add8ca18a97d74a20fc7bf8a1ffe8dc64",
+   "sm86_file": "ptx-q4lite-sm86/gr_prompt_device_q4lite.ptx",
+   "sm86_bytes": 40568,
+   "sm86_sha256": "aa4c82ab9436e940ebd93b2ff237c154e6b19e48ae0ac4692a30891f37785efb",
+   "sm86_key": "911f2476173cba6ac302d1b2e318476add8ca18a97d74a20fc7bf8a1ffe8dc64",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 9,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/gr_prompt_device.ptx",
+   "source": "crates/cuda-driver/src/gr_prompt_device.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "mmq_original_group_swiglu",
+   "file": "ptx-q4lite/mmq_original_group_swiglu_q4lite.ptx",
+   "bytes": 5995,
+   "sha256": "6243cfe5d3c600f18a37c8e58f568b269a9dc308065379737dd6b379d86f3834",
+   "sm86_file": "ptx-q4lite-sm86/mmq_original_group_swiglu_q4lite.ptx",
+   "sm86_bytes": 5993,
+   "sm86_sha256": "fcfbe81dfe3d363c67ead1b3ff6014be30f64a9d56791325c74ac999506f3fa9",
+   "sm86_key": "1d20b523405ea28b248f298b0de6beb5df826114ab660111493c696ade7cf687",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 3,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/mmq_original_group_swiglu.ptx",
+   "source": "crates/cuda-driver/src/mmq_original_group_swiglu.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math",
+    "--extended-lambda"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "mtp_original_full_attention",
+   "file": "ptx-q4lite/mtp_original_full_attention_q4lite.ptx",
+   "bytes": 50911,
+   "sha256": "e7b5c3d103daa78bfdb89af5c3ecca7a7b07bb8d49a7dfdf837000e360476c1d",
+   "sm86_file": "ptx-q4lite-sm86/mtp_original_full_attention_q4lite.ptx",
+   "sm86_bytes": 50909,
+   "sm86_sha256": "2e0df87115d1ad1899f0b5006233f9068b9629c4ee7e48778f80a1380d668dbc",
+   "sm86_key": "e30ea5793b4d799ad480f48c0d4e6a41043c100052dec96828d897b664538e70",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 4,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/mtp_original_full_attention.ptx",
+   "source": "crates/cuda-driver/src/mtp_original_full_attention.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "mtp_original_full_router",
+   "file": "ptx-q4lite/mtp_original_full_router_q4lite.ptx",
+   "bytes": 63409,
+   "sha256": "a3348eb1bb9949fbc221c949122d01a776c0e629559e22873e561b9d10aa004b",
+   "sm86_file": "ptx-q4lite-sm86/mtp_original_full_router_q4lite.ptx",
+   "sm86_bytes": 63407,
+   "sm86_sha256": "6daa36603f6d8a7c6cab2a33cc1c6893f040d97d5f3e4afe208044974f071925",
+   "sm86_key": "1789709b7bd9dc65ceec734063440507f86d86827556a7f9b763668189e7330e",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 2,
+   "entries_renamed_to_sealed": 1,
+   "flash_next_file": "crates/cuda-driver/src/mtp_original_full_router.ptx",
+   "source": "crates/cuda-driver/src/mtp_original_full_router.cu",
+   "source_derived": false,
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--use_fast_math"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "mtp_original_full_s2",
+   "file": "ptx-q4lite/mtp_original_full_s2_q4lite.ptx",
+   "bytes": 373615,
+   "sha256": "d7c6956d73e0d596956006cd7555d71b2e440a0b49129bf3f32f539ec99d0ec6",
+   "sm86_file": "ptx-q4lite-sm86/mtp_original_full_s2_q4lite.ptx",
+   "sm86_bytes": 373613,
+   "sm86_sha256": "ae1ca9624ca798b08b54dd75424f0ee948fa544560db7974a3306426a4f25306",
+   "sm86_key": "7e08399fe854cb9a6c15abd5b279d8b26641ee4da18c39a2b83f1ebe77fe65df",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 24,
+   "entries_renamed_to_sealed": 18,
+   "flash_next_file": "crates/cuda-driver/src/mtp_original_full_s2.ptx",
+   "source": "crates/cuda-driver/src/mtp_original_full_s2.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "mtp_original_prefill",
+   "file": "ptx-q4lite/mtp_original_prefill_q4lite.ptx",
+   "bytes": 64912,
+   "sha256": "d03ee77f63653fb055b27a0ddf309d54cf56d3cf561514886e9224ba05768bd2",
+   "sm86_file": "ptx-q4lite-sm86/mtp_original_prefill_q4lite.ptx",
+   "sm86_bytes": 64910,
+   "sm86_sha256": "c020537acb1023cc6355b1357a0b1be58fb9b34297dbf22936bccbfaf9f467bc",
+   "sm86_key": "125a7d70061c5d202be57ffed3f965b6916f098774ccc01663fac661eb18e3f4",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 17,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/mtp_original_prefill.ptx",
+   "source": "crates/cuda-driver/src/mtp_original_prefill.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "offline_gdn_prefill",
+   "file": "ptx-q4lite/offline_gdn_prefill_q4lite.ptx",
+   "bytes": 51830,
+   "sha256": "9c1cc7a7fc34a6e6de0ff607606e3fc5b6ba896f8676fe59f46a20da42b724ab",
+   "sm86_file": "ptx-q4lite-sm86/offline_gdn_prefill_q4lite.ptx",
+   "sm86_bytes": 51829,
+   "sm86_sha256": "552ad8ccce1173e963a12d567d00fd5bf35609bdaed186876f5a1095b6daa780",
+   "sm86_key": "9c1cc7a7fc34a6e6de0ff607606e3fc5b6ba896f8676fe59f46a20da42b724ab",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 11,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/offline_gdn_prefill.ptx",
+   "source": "crates/cuda-driver/src/offline_gdn_prefill_kernel.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "offline_moe_prefill",
+   "file": "ptx-q4lite/offline_moe_prefill_q4lite.ptx",
+   "bytes": 44266,
+   "sha256": "a1c4444ba8750c8ef4855886e4bff67827f626bc7e5c70dba89247c8151087ea",
+   "sm86_file": "ptx-q4lite-sm86/offline_moe_prefill_q4lite.ptx",
+   "sm86_bytes": 44265,
+   "sm86_sha256": "c203f0dc30e43e6cf6beea234d3e903c3ab65f9755982d89acba688c63870b32",
+   "sm86_key": "a1c4444ba8750c8ef4855886e4bff67827f626bc7e5c70dba89247c8151087ea",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 7,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/offline_moe_prefill.ptx",
+   "source": "crates/cuda-driver/src/offline_moe_prefill_kernel.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "ple_native_batch",
+   "file": "ptx-q4lite/ple_native_batch_q4lite.ptx",
+   "bytes": 18788,
+   "sha256": "714674e99223591ea12b4e18511c5d15170a525c3bb0fae0a1982b4f87f0a439",
+   "sm86_file": "ptx-q4lite-sm86/ple_native_batch_q4lite.ptx",
+   "sm86_bytes": 18787,
+   "sm86_sha256": "70c1172a1e20ac8a69c32b70e3c6c07af8291b4f67f9296acf2bfaf66e2722b5",
+   "sm86_key": "714674e99223591ea12b4e18511c5d15170a525c3bb0fae0a1982b4f87f0a439",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 7,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/ple_native_batch.ptx",
+   "source": "crates/cuda-driver/src/ple_native_batch.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "--use_fast_math"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "ple_prompt_device",
+   "file": "ptx-q4lite/ple_prompt_device_q4lite.ptx",
+   "bytes": 17609,
+   "sha256": "11cfb56e32d361398fca696a6266ba36e9c46ef7e97d1d2713450c797016e3fd",
+   "sm86_file": "ptx-q4lite-sm86/ple_prompt_device_q4lite.ptx",
+   "sm86_bytes": 17608,
+   "sm86_sha256": "9866b5c013b7a4846846d8d5f523270c87203466bce7f4e54a3d7281250c8062",
+   "sm86_key": "11cfb56e32d361398fca696a6266ba36e9c46ef7e97d1d2713450c797016e3fd",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 6,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/ple_prompt_device.ptx",
+   "source": "crates/cuda-driver/src/ple_prompt_device.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "prefill_stage",
+   "file": "ptx-q4lite/prefill_stage_q4lite.ptx",
+   "bytes": 146119,
+   "sha256": "75a95df133b7e639d2aad03a674ff990e49a010956d76ff5cee7a311aa57fde3",
+   "sm86_file": "ptx-q4lite-sm86/prefill_stage_q4lite.ptx",
+   "sm86_bytes": 146118,
+   "sm86_sha256": "ca19de366eea7db0a56c95712d7dd1c6518636e3ee49d0ed56249a6c5c99253f",
+   "sm86_key": "75a95df133b7e639d2aad03a674ff990e49a010956d76ff5cee7a311aa57fde3",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 19,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/prefill_stage.ptx",
+   "source": "crates/cuda-driver/src/prefill_stage.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--ftz=false",
+    "--prec-div=true",
+    "--prec-sqrt=true",
+    "--fmad=true"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "qsa_native_decode",
+   "file": "ptx-q4lite/qsa_native_decode_q4lite.ptx",
+   "bytes": 50911,
+   "sha256": "e7b5c3d103daa78bfdb89af5c3ecca7a7b07bb8d49a7dfdf837000e360476c1d",
+   "sm86_file": "ptx-q4lite-sm86/qsa_native_decode_q4lite.ptx",
+   "sm86_bytes": 50909,
+   "sm86_sha256": "2e0df87115d1ad1899f0b5006233f9068b9629c4ee7e48778f80a1380d668dbc",
+   "sm86_key": "e30ea5793b4d799ad480f48c0d4e6a41043c100052dec96828d897b664538e70",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 4,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/qsa_native_decode.ptx",
+   "source": "crates/cuda-driver/src/qsa_native_decode.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "qsa_prompt_attention",
+   "file": "ptx-q4lite/qsa_prompt_attention_q4lite.ptx",
+   "bytes": 78067,
+   "sha256": "00cb8f8e3f76edd8cad4b2f5081007bfa26f1e03e855390897b7d10475cd6a5e",
+   "sm86_file": "ptx-q4lite-sm86/qsa_prompt_attention_q4lite.ptx",
+   "sm86_bytes": 78065,
+   "sm86_sha256": "213097da73488507fb5e8cc1d8378629f4111616d69da3c2f1079dc56a34d92d",
+   "sm86_key": "729a562fc72a85c4577b12760761b626b3cd541cde0ce216d1d70f62a65ec06b",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 3,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/qsa_prompt_attention.ptx",
+   "source": "crates/cuda-driver/src/qsa_prompt_attention.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "qsa_prompt_attention_variants",
+   "file": "ptx-q4lite/qsa_prompt_attention_variants_q4lite.ptx",
+   "bytes": 198456,
+   "sha256": "3d95dd212a661d846a8cb7d5a461e2417fb6a0343db1875ff7832e0499c9ec11",
+   "sm86_file": "ptx-q4lite-sm86/qsa_prompt_attention_variants_q4lite.ptx",
+   "sm86_bytes": 198454,
+   "sm86_sha256": "841d27f3346d5e71087d354cc13bf4a041369cfb84ad749342e617f87a9d4290",
+   "sm86_key": "3919d27a017320dd21e820dd038b04319c78200c99226936d86f4758060c7b39",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 5,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/qsa_prompt_attention_variants.ptx",
+   "source": "crates/cuda-driver/src/qsa_prompt_attention_variants.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "qsa_prompt_device_gate",
+   "file": "ptx-q4lite/qsa_prompt_device_gate_q4lite.ptx",
+   "bytes": 2057,
+   "sha256": "270062fc98303db45c9f68a3b4951927d7209023af6a661a9107f37b375dd776",
+   "sm86_file": "ptx-q4lite-sm86/qsa_prompt_device_gate_q4lite.ptx",
+   "sm86_bytes": 2056,
+   "sm86_sha256": "0f93b8dcb0270b8423eca15bda491f0982dfddedad590b066eb73c1c79a033d0",
+   "sm86_key": "270062fc98303db45c9f68a3b4951927d7209023af6a661a9107f37b375dd776",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 1,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/qsa_prompt_device_gate.ptx",
+   "source": "crates/cuda-driver/src/qsa_prompt_device_gate.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "qsa_prompt_postops",
+   "file": "ptx-q4lite/qsa_prompt_postops_q4lite.ptx",
+   "bytes": 21522,
+   "sha256": "d339a9eeb8eb91b8e4af636bab5b7bacd4f6c332fd042cb364de55ea7290ef95",
+   "sm86_file": "ptx-q4lite-sm86/qsa_prompt_postops_q4lite.ptx",
+   "sm86_bytes": 21520,
+   "sm86_sha256": "2a6a3fbbbdf948b6938acd45daf1543f30fa361ce2266634e9545d32a99d4c09",
+   "sm86_key": "5623a5a647e2fe947a5641d2cf1b2d808846b2d683458d7d5c07546e0891753e",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 3,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/qsa_prompt_postops.ptx",
+   "source": "crates/cuda-driver/src/qsa_prompt_postops.cu",
+   "source_derived": false,
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "sm120_combine_hits",
+   "file": "ptx-q4lite/sm120_combine_hits_q4lite.ptx",
+   "bytes": 8838,
+   "sha256": "7d27ce859f062175bb175dc3cc30809d4ef47ff1ba7280a928d3f91bbd42d48d",
+   "sm86_file": "ptx-q4lite-sm86/sm120_combine_hits_q4lite.ptx",
+   "sm86_bytes": 8837,
+   "sm86_sha256": "d96c0540dc87383fa076fa448ff93621976ec583f00ea8ce511560d25569518f",
+   "sm86_key": "7d27ce859f062175bb175dc3cc30809d4ef47ff1ba7280a928d3f91bbd42d48d",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 1,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/sm120_combine_hits.ptx",
+   "source": "crates/cuda-driver/src/sm120_combine_hits.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "sm120_combine_vec4",
+   "file": "ptx-q4lite/sm120_combine_vec4_q4lite.ptx",
+   "bytes": 4093,
+   "sha256": "84c1da5c3cd7d0907145ea4b79abbb152e252119b5029aa506b13b685f158cef",
+   "sm86_file": "ptx-q4lite-sm86/sm120_combine_vec4_q4lite.ptx",
+   "sm86_bytes": 4092,
+   "sm86_sha256": "46d7e44b8c1864d4acf7a08a163bdf52b695b451c2472fe7afde31daa2532010",
+   "sm86_key": "84c1da5c3cd7d0907145ea4b79abbb152e252119b5029aa506b13b685f158cef",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 1,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/sm120_combine_vec4.ptx",
+   "source": "crates/cuda-driver/src/sm120_combine_vec4.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "mtp_original_full_fused_gr",
+   "file": "ptx-q4lite/mtp_original_full_fused_gr_q4lite.ptx",
+   "bytes": 318266,
+   "sha256": "8d9a3579826c8bfe9e18af5b791a921708896cb4c179b3de0b5c9ac71f494177",
+   "sm86_file": "ptx-q4lite-sm86/mtp_original_full_fused_gr_q4lite.ptx",
+   "sm86_bytes": 318264,
+   "sm86_sha256": "e1610fbfed570b240e291566ddacae2ea1a4d6fb87ad9d97d5696cf0702c5dcd",
+   "sm86_key": "5881e1b4caccc2797c1fc4286040d539665449fa5705075872e2c6f47c1e910f",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 12,
+   "entries_renamed_to_sealed": 6,
+   "flash_next_file": "crates/cuda-driver/src/mtp_original_full_fused_gr.ptx",
+   "source": "crates/cuda-driver/src/mtp_original_full_fused_gr.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "5b734e42"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "mtp_original_scalar_gr",
+   "file": "ptx-q4lite/mtp_original_scalar_gr_q4lite.ptx",
+   "bytes": 317849,
+   "sha256": "b3f2a0007e4c02e03b2d3888281be20b62dd70e72c52a96037fbd3d1aad87861",
+   "sm86_file": "ptx-q4lite-sm86/mtp_original_scalar_gr_q4lite.ptx",
+   "sm86_bytes": 317847,
+   "sm86_sha256": "8e546b41adac54053c6e4fd427c1aa320779b52b0772925db0440eb7f2e79082",
+   "sm86_key": "91d90d7a3be6ae7d4ade96ebd590ee393d71abd3533fea034ff7461bce50aba8",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": true,
+   "entries": 12,
+   "entries_renamed_to_sealed": 6,
+   "flash_next_file": "crates/cuda-driver/src/mtp_original_scalar_gr.ptx",
+   "source": "crates/cuda-driver/src/mtp_original_scalar_gr.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "5b734e42"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "chain_window",
+   "file": "ptx-q4lite/chain_window_q4lite.ptx",
+   "bytes": 1799429,
+   "sha256": "ab1aa0f082e3625f5d14606595d1e73f840c60b01f076d0eac112d462b8ad63c",
+   "sm86_file": "ptx-q4lite-sm86/chain_window_q4lite.ptx",
+   "sm86_bytes": 1799448,
+   "sm86_sha256": "cfd0fa1fd1b3c7d5f7af0276b570903442413788b5a67b00eeaf09758937e4bb",
+   "sm86_key": "ab1aa0f082e3625f5d14606595d1e73f840c60b01f076d0eac112d462b8ad63c",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    },
+    {
+     "rule": "min_relu",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 19,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/chain_window.ptx",
+   "source": "crates/cuda-driver/src/chain_window.cu",
+   "source_derived": false,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "2b726ba68"
+  },
+  {
+   "set": "q4_lite",
+   "kernel": "kar_ple_fixed",
+   "file": "ptx-q4lite/kar_ple_fixed_q4lite.ptx",
+   "bytes": 5125,
+   "sha256": "b6ae282252cd0f84ab25034a9975a597010a22098aea598e3b8451ffe83442dc",
+   "sm86_file": "ptx-q4lite-sm86/kar_ple_fixed_q4lite.ptx",
+   "sm86_bytes": 5124,
+   "sm86_sha256": "62c9cbc8ebb5266a28b399cda6cade1490d37b8ad4d22c06b3e51a1f93eacd3e",
+   "sm86_key": "b6ae282252cd0f84ab25034a9975a597010a22098aea598e3b8451ffe83442dc",
+   "sm86_rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "trailing_nul": false,
+   "entries": 2,
+   "entries_renamed_to_sealed": 0,
+   "flash_next_file": "crates/cuda-driver/src/kar_ple_fixed.ptx",
+   "source": "crates/cuda-driver/src/offline_kar_ple_kernel.cu",
+   "source_derived": true,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "strata_headers": "41cf05a0"
+  }
+ ]
+}

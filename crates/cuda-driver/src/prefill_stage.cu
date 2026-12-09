@@ -9,6 +9,7 @@
 //
 // Intended offline compile (the recipe of the other precise assets): pinned NVCC 13.2.86, -std=c++17 -O3 -ptx
 // -arch=sm_120 --ftz=false --prec-div=true --prec-sqrt=true --fmad=true.
+#include "leleka_geometry.cuh"
 #include <cuda_fp16.h>
 #include <stdint.h>
 
@@ -39,9 +40,9 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_ple_decode(
     const uint8_t* cache, const uint32_t* slots, const uint16_t* books, float* out, uint32_t partition_count,
     uint64_t rows, uint32_t* flags, uint32_t flag_stride, uint32_t flag_word) {
     const uint64_t at = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (at >= rows * 160) return;
-    const uint64_t row = at / 160;
-    const uint32_t value = uint32_t(at % 160);
+    if (at >= rows * LK_PLE_ROW_VALUES) return;
+    const uint64_t row = at / LK_PLE_ROW_VALUES;
+    const uint32_t value = uint32_t(at % LK_PLE_ROW_VALUES);
     const uint32_t slot = slots[row];
     if (slot >= 1048576u || partition_count == 0 || partition_count > 65535) {
         out[at] = __int_as_float(0x7fc00000);
@@ -73,22 +74,22 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_embed_broadcast
     const float* uniq, const uint32_t* index, float* r, uint64_t rows, uint32_t unique_count, uint32_t* flags,
     uint32_t flag_stride, uint32_t flag_word) {
     const uint64_t at = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (at >= rows * 2560) return;
-    const uint64_t row = at / 2560;
-    const uint32_t i = uint32_t(at % 2560);
+    if (at >= rows * LK_N_EMBD) return;
+    const uint64_t row = at / LK_N_EMBD;
+    const uint32_t i = uint32_t(at % LK_N_EMBD);
     const uint32_t u = index[row];
     float v;
     if (u < unique_count) {
-        v = uniq[uint64_t(u) * 2560 + i];
+        v = uniq[uint64_t(u) * LK_N_EMBD + i];
     } else {
         v = __int_as_float(0x7fc00000);
         flags[row * flag_stride + flag_word] = 1;
     }
-    float* dst = r + row * 10240 + i;
+    float* dst = r + row * (LK_HC * LK_N_EMBD) + i;
     dst[0] = v;
-    dst[2560] = v;
-    dst[5120] = v;
-    dst[7680] = v;
+    dst[LK_N_EMBD] = v;
+    dst[2 * LK_N_EMBD] = v;
+    dst[3 * LK_N_EMBD] = v;
 }
 
 // ====================================================================================================
@@ -102,7 +103,7 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_embed_broadcast
 // longer cost a second pass over 335 MB tensors. Flag words: [row * 8 + stage] as gr_scan.
 // ====================================================================================================
 namespace {
-constexpr int N = 2560, HC = 4, D = N * HC;
+constexpr int N = LK_N_EMBD, HC = 4, D = N * HC;
 
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll
@@ -259,7 +260,7 @@ extern "C" __global__ void leleka_prefill_gr_write(float* __restrict__ R, const 
 // reduction order.
 // ====================================================================================================
 namespace {
-constexpr int GS = 128, GHK = 16, GHV = 48, GC = 10240;
+constexpr int GS = 128, GHK = 16, GHV = LK_SSM_V_HEADS, GC = LK_SSM_CONV_CHANNELS;
 constexpr int CONV_TILE = 64;
 
 __device__ __forceinline__ float h2f(const uint8_t* p) {

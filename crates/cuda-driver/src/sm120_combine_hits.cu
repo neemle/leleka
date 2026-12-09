@@ -27,6 +27,7 @@
 // Preconditions (checked by the host planner, which keeps the add_hits + combine launches otherwise): k = 10,
 // n_embd % 4 == 0, the parts, hit, shared and output rows 16-byte aligned, a hit list without duplicate rows (as
 // moe_hit_select builds it; the old kernel would add a duplicated row twice, this one once).
+#include "leleka_geometry.cuh"
 #include <cuda_runtime.h>
 #include <cstdint>
 
@@ -45,9 +46,9 @@ extern "C" __global__ void __launch_bounds__(128) leleka_verify_combine_k10_vec4
     }
     __syncthreads();
     const int mask = hit_mask;
-    parts4 += tk * 10 * n4;
-    hits4 += tk * 10 * n4;
-    weights += tk * 10;
+    parts4 += tk * LK_N_EXPERT_USED * n4;
+    hits4 += tk * LK_N_EXPERT_USED * n4;
+    weights += tk * LK_N_EXPERT_USED;
     shared4 += tk * n4;
     output4 += tk * n4;
     const int64_t c4 = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -63,7 +64,7 @@ extern "C" __global__ void __launch_bounds__(128) leleka_verify_combine_k10_vec4
     }
     float4 sum = make_float4(p0.x * w0, p0.y * w0, p0.z * w0, p0.w * w0);
 #pragma unroll
-    for (int expert = 1; expert < 10; ++expert) {
+    for (int expert = 1; expert < LK_N_EXPERT_USED; ++expert) {
         const float w = weights[expert];
         float4 p = parts4[int64_t(expert) * n4 + c4];
         if ((mask >> expert) & 1) {
