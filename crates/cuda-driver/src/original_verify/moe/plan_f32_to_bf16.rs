@@ -64,8 +64,8 @@ pub(crate) fn plan_router(
     let BatchedRows { rows, batched } = group;
     let n = check_rows(g, rows)?;
     let (n_embd, ne, k, tb) = (g.n, g.experts, g.k, rows.begin);
-    if ne != 512 || k != 10 {
-        return unavailable!("router", "the router kernels are the canonical 512 experts x top-10 only");
+    if !is_compiled_selection(ne, k) {
+        return unavailable!("router", "no kernel set has this expert count and number of experts used");
     }
     let spans = RouterSpans { arena, n_embd, ne, k };
     if batched {
@@ -82,6 +82,12 @@ pub(crate) fn plan_router(
         router_row(&spans, knobs, router, t, &mut out)?;
     }
     Ok(out)
+}
+
+/// Whether a compiled kernel set routes `experts_used` of `experts`.
+fn is_compiled_selection(experts: usize, experts_used: usize) -> bool {
+    let pair = (experts, experts_used);
+    leleka_model_profile::KERNEL_SETS.iter().map(|set| set.geometry.dims()).any(|d| (d.experts, d.experts_used) == pair)
 }
 
 /// The arena spans of the router's activations, logits, ids and weights for `c` rows from row `t`.

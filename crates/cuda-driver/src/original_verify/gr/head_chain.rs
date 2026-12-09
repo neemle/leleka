@@ -103,7 +103,7 @@ struct HeadRows {
 }
 
 impl HeadRows {
-    /// The spans of the first `rows` rows of the window; `gated` is the first `hc * n_embd` floats of each `parts` slot.
+    /// The spans of the window's first `rows` rows; `gated` is the first `hc * n_embd` floats of each `parts` slot.
     fn of(arena: &(impl ArenaMap + ?Sized), geo: &OriginalVerifyGeometry, mixed: u64, rows: usize) -> Result<Self> {
         let shape = OriginalHcShape::compiled(geo.n, geo.hc, geo.lr)?;
         let gated_stride = geo.k * shape.n();

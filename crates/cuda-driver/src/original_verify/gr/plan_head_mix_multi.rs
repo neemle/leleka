@@ -18,7 +18,7 @@ use super::{
 };
 
 /// The per-row addresses of head row `t`: no pending write (`bo_prev`, `inj_prev`), no inject output.
-fn head_row(arena: &(impl ArenaMap + ?Sized), shape: OriginalHcShape, mixed_out_base: u64, t: usize) -> Result<RowArgs> {
+fn head_row(arena: &(impl ArenaMap + ?Sized), shape: OriginalHcShape, mixed_base: u64, t: usize) -> Result<RowArgs> {
     let (n, d, lr) = (shape.n(), shape.d(), shape.lr());
     Ok(RowArgs {
         r: arena.span("R", t * d * 4, d * 4)?,
@@ -27,7 +27,7 @@ fn head_row(arena: &(impl ArenaMap + ?Sized), shape: OriginalHcShape, mixed_out_
         lo: arena.span("lo", t * lr * 4, lr * 4)?,
         rs: arena.span("rs", t * HC * 4, HC * 4)?,
         inject_out: 0,
-        mixed: mixed_out_base + (t * n * 4) as u64,
+        mixed: mixed_base + (t * n * 4) as u64,
     })
 }
 

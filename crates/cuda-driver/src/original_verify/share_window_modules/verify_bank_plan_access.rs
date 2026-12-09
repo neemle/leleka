@@ -90,6 +90,9 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     ) -> Result<OriginalVerifyGdnJournal<'ctx>> {
         let weights = weights.into();
         let (owned, arena) = self.journal_buffers(canonical)?;
+        if weights.len() != canonical.inner.shape.layers {
+            return Err(Error::InvalidQwenShape);
+        }
         self.check_journal_weights(&weights, owned, arena)?;
         if let Some(history) = &ple {
             self.check_journal_ple(history, owned, arena)?;
@@ -127,9 +130,6 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         arena: &DeviceBuffer<'ctx>,
     ) -> Result<()> {
         let shape = OriginalGdnShape::of_geometry(&self.physical.layout.geometry);
-        if weights.len() != shape.layers {
-            return Err(Error::InvalidQwenShape);
-        }
         let [conv, alpha, beta, dt, a, norm] = shape.weight_bytes();
         for w in weights {
             for (b, n) in

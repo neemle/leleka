@@ -259,21 +259,15 @@ pub(crate) fn plan_head_mix(
     }
     let mut out = Vec::with_capacity(rows * 5);
     for t in 0..rows {
-        out.extend(head_mix_row(arena, geo, w, mixed_out_base, t)?);
+        out.extend(head_mix_row(window, w, mixed_out_base, t)?);
     }
     Ok(out)
 }
 
 /// The five launches of one head row `t`: norm, down gemv, down-silu, up gemv, final pre-mix.
-fn head_mix_row(
-    arena: &(impl ArenaMap + ?Sized),
-    geo: &OriginalVerifyGeometry,
-    w: &HeadAddrs,
-    mixed_base: u64,
-    t: usize,
-) -> Result<[Launch; 5]> {
-    let shape = OriginalHcShape::compiled(geo.n, geo.hc, geo.lr)?;
-    let (n, d, lr) = (shape.n(), shape.d(), shape.lr());
+fn head_mix_row(window: GrWindow<'_>, w: &HeadAddrs, mixed_base: u64, t: usize) -> Result<[Launch; 5]> {
+    let GrWindow { arena, geo, cfg } = window;
+    let (n, d, lr) = (cfg.shape.n(), cfg.shape.d(), cfg.shape.lr());
     let r = row_span(arena, "R", t, d * 4)?;
     let xn = row_span(arena, "xn", t, d * 4)?;
     let lo = row_span(arena, "lo", t, lr * 4)?;

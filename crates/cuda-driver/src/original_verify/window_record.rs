@@ -137,9 +137,8 @@ impl WindowPolicy {
     }
 }
 
-/// One producer per Strata call of `record_window`. Implementations enqueue onto
-/// the actual capture stream of the T-window graph; they may refuse (fail
-/// closed) but must never substitute different arithmetic.
+/// One producer per Strata call of `record_window`. Implementations enqueue onto the actual capture stream of the
+/// T-window graph; they may refuse (fail closed) but must never substitute different arithmetic.
 pub trait WindowOps {
     /// Embedding gather of the staged tokens broadcast to the hc streams.
     fn embed(&mut self) -> Result<()>;
@@ -189,16 +188,14 @@ pub trait WindowOps {
     fn copy_cpu_rows(&mut self, rows: Rows, only_cpu_hits: bool) -> Result<()>;
     fn hit_add(&mut self, rows: Rows) -> Result<()>;
     fn combine(&mut self, layer: usize, rows: Rows, batched: bool) -> Result<()>;
-    /// Trunk layers of the model the window runs.
-    fn layers(&self) -> usize;
+    fn layers(&self) -> usize; // trunk layers of the model
     /// The final layer's residual write per token (no control vector).
     fn final_write(&mut self, rows: Rows) -> Result<()>;
     /// `output_hc_*` mixing per token, then quantize ALL T, MMVQ ALL T, greedy argmax.
     fn head(&mut self, rows: usize) -> Result<()>;
 }
 
-/// Record one T-token window onto `ops`, exactly in the order of
-/// `Verifier::record_window` (inputs are captured by the caller).
+/// Record one T-token window onto `ops`, in the order of `Verifier::record_window` (the caller captures the inputs).
 pub fn record_window<O: WindowOps>(
     ops: &mut O,
     policy: &WindowPolicy,

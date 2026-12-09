@@ -11,6 +11,8 @@ use super::{
 pub(crate) const fn q8_1_row_bytes(n_in: usize) -> usize {
     n_in / 32 * 36
 }
+/// The ggml type of a BF16 matrix.
+const BF16_KIND: u32 = 30;
 /// Kinds served by the IQ head kernels (`head_i*`); every other native kind is `head_n*`.
 pub(crate) const fn is_iq_kind(kind: u32) -> bool {
     matches!(kind, 7 | 16 | 17 | 18 | 21 | 22 | 29)
@@ -270,7 +272,8 @@ pub(super) fn projection_first_row(
 }
 
 /// `native_mmvq(type, w, xq_, y + tb*rows_stride, n_in, n_out, n)`: the weight reads the q8_1 rows the
-/// preceding `plan_window_quantize` left at the start of `xq_`.
+/// preceding `plan_window_quantize` left at the start of `xq_`. A BF16 sparse-attention K or V weight is instead
+/// the `bf16_gemv` of the float rows of `mixed_`.
 pub(crate) fn plan_window_mmvq(
     arena: &(impl ArenaMap + ?Sized),
     geo: &OriginalVerifyGeometry,
@@ -286,6 +289,11 @@ pub(crate) fn plan_window_mmvq(
     }
     let first = projection_first_row(geo, projection, layer, rows.begin);
     let y = arena.span(y_span, first * stride * 4, n * n_out * 4)?;
+    if weight.ty == BF16_KIND && matches!(projection, Projection::QsaK | Projection::QsaV) {
+        let x = arena.span("mixed", rows.begin * n_in * 4, n * n_in * 4)?;
+        let (x, y) = (StridedRows::new(x, n_in), StridedRows::new(y, stride));
+        return plan_bf16_gemv(x, weight.data, y, Bf16GemvExtents::new(n_in, n_out, n));
+    }
     let xq = arena.span("xq", 0, n * q8_1_row_bytes(n_in))?;
     plan_mmvq(weight, xq, y, MmvqExtents::new(n_in, n_out, n), dispatch)
 }

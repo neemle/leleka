@@ -26,6 +26,10 @@ impl GrVariant {
         }
     }
 }
+/// Tokens of one down launch: what the shared memory holds, at least one and at most a window.
+fn chunk_tokens(capacity: u32) -> usize {
+    (capacity.max(1) as usize).min(MAX_T)
+}
 /// `want` lowered to the card's opt-in limit when the card reports one.
 fn cap_to_optin(want: u32, optin: u32) -> u32 {
     if optin > 0 && want > optin { optin } else { want }
@@ -48,14 +52,13 @@ impl GrConfig {
         let want_staged = cap_to_optin(2 * MAX_T as u32 * shape.staged_tile() * 4, optin);
         // Below sm_70 the opt-in is a promise the card does not keep: the per-block limit counts.
         let usable = if cc_major >= 7 && optin > 0 { optin } else { per_block };
-        let clamp = |capacity: u32| (capacity.max(1) as usize).min(MAX_T);
         Self {
             shape,
             variant,
             native_mmvf,
             tile,
-            chunk_plain: clamp(usable / (tile * 4)),
-            chunk_staged: clamp(usable / (2 * shape.staged_tile() * 4)),
+            chunk_plain: chunk_tokens(usable / (tile * 4)),
+            chunk_staged: chunk_tokens(usable / (2 * shape.staged_tile() * 4)),
             usable_shared: usable,
             // below sm_70 the attribute cannot raise the limit (and a card that rejects it is ignored
             // by the Original), so no attribute is emitted there

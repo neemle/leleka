@@ -231,7 +231,8 @@ pub use crate::original_verify::sm120::set_overrides as set_sm120_overrides;
 pub use crate::original_verify::{
     MAX_PCIE_FETCHES as ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalVerifier, OriginalVerifyBank,
     OriginalVerifyCanonicalGdn, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyGdnJournal,
-    OriginalVerifyExtent, OriginalVerifyGdnStage, OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyGpuPlan,
+    OriginalVerifyExtent, OriginalVerifyGdnStage, OriginalVerifyGdnWeights, OriginalVerifyGeometry,
+    OriginalVerifyGpuPlan,
     OriginalVerifyGraphResources, OriginalVerifyLayout, OriginalVerifyPcieSource, OriginalVerifyRearm,
     OriginalVerifyResources, OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow, OriginalVerifyWindowResult,
     OriginalVerifyWindowTokens,
