@@ -27,6 +27,10 @@ impl FileExpertExtent {
     pub fn raw_kind(&self) -> u32 {
         self.kind
     }
+    /// Routed experts of the bank: its bytes are this many equal spans of `expert_bytes`.
+    pub fn experts(&self) -> usize {
+        usize::try_from(self.bytes).map_or(0, |bytes| bytes / self.expert_bytes.max(1))
+    }
 }
 pub struct FileExpertSourceLease {
     file: gguf::ExpertFileOwner,
@@ -48,6 +52,10 @@ impl FileExpertSourceLease {
     }
     pub fn validate_current(&self) -> Result<(), BindingError> {
         self.file.validate_current().map_err(BindingError::Io)
+    }
+    /// Trunk layers that have routed experts.
+    pub fn layers(&self) -> usize {
+        self.members.len() / 3
     }
     pub fn member(&self, layer: u8, role: LayerRole) -> Result<&FileExpertExtent, BindingError> {
         let r = match role {

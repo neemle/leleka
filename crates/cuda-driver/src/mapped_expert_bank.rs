@@ -6,7 +6,8 @@ use leleka_model_format::qwen4exp::{
     LayerRole, ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan, TensorRole,
 };
 use std::{mem::size_of, rc::Rc};
-const BANKS: usize = 144;
+/// Banks (gate, up and down of every layer) of the largest compiled model.
+const BANKS: usize = 3 * leleka_model_profile::MAX_LAYERS as usize;
 const SOURCE_CAP: usize = 52 * 1024 * 1024 * 1024;
 struct RegisteredBank {
     member: ResidentExpertBankMember,

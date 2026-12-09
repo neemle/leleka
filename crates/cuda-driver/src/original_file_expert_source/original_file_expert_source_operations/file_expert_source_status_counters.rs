@@ -3,7 +3,7 @@
 
 use super::{
     Context, Error, Exchange, GIB, LAYERS, LayerRole, META_CAP, NONE, OriginalFileExpertSource,
-    OriginalFileSourceCounters, Result, SOURCE_CAP, Stage, abi, available_memory, key, size_of,
+    OriginalFileSourceCounters, Result, SOURCE_CAP, Stage, abi, available_memory, size_of,
 };
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
@@ -22,7 +22,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         Ok(())
     }
     pub(in super::super) fn parts(&self, l: usize, e: usize) -> Result<[&[u8]; 3]> {
-        key(l, e)?;
+        self.key(l, e)?;
         let mut p = [&[][..]; 3];
         for (i, r) in
             [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts].into_iter().enumerate()
@@ -58,13 +58,13 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         self.ready
     }
     pub fn has_resident(&self, l: usize, e: usize) -> bool {
-        key(l, e).ok().and_then(|i| self.offsets.get(i)).is_some_and(|o| *o != NONE)
+        self.key(l, e).ok().and_then(|i| self.offsets.get(i)).is_some_and(|o| *o != NONE)
     }
     pub fn transient(&self, l: usize, e: usize) -> bool {
-        key(l, e).is_ok_and(|i| !self.has_resident(l, e) && self.overrides.get(i).copied().unwrap_or(NONE) == NONE)
+        self.key(l, e).is_ok_and(|i| !self.has_resident(l, e) && self.overrides.get(i).copied().unwrap_or(NONE) == NONE)
     }
     pub fn pcie_layer(&self, l: usize) -> bool {
-        l < LAYERS && self.ready && self.pinned_bytes() > 0
+        l < self.layers && self.ready && self.pinned_bytes() > 0
     }
     pub fn set_fetch_threads(&mut self, n: i32) {
         self.fetch_threads = n.max(1) as usize;

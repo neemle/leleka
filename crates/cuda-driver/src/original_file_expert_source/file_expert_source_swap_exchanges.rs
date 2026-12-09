@@ -3,7 +3,7 @@
 
 use super::{
     EXPERTS, Error, Exchange, N, NONE, OriginalExpertCache, OriginalFileExpertSource, OriginalSourceSwap, Result, abi,
-    combine, key, vec_filled,
+    combine, vec_filled,
 };
 
 impl Drop for OriginalFileExpertSource<'_> {
@@ -139,8 +139,8 @@ impl OriginalFileExpertSource<'_> {
         kept: &mut Vec<OriginalSourceSwap>,
         candidates: &mut Vec<Candidate>,
     ) -> Result<()> {
-        let incoming = key(s.layer, s.incoming)?;
-        let outgoing = key(s.layer, s.outgoing)?;
+        let incoming = self.key(s.layer, s.incoming)?;
+        let outgoing = self.key(s.layer, s.outgoing)?;
         if !self.has_resident(s.layer, s.incoming) || self.has_resident(s.layer, s.outgoing) {
             kept.push(s);
             return Ok(());

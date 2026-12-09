@@ -38,6 +38,8 @@ struct BankDescriptor {
     role: TensorRole,
     tensor_number: usize,
     raw_kind: u32,
+    /// Routed experts the bank holds, equal contiguous spans.
+    experts: u32,
     absolute_start: u64,
     file_size: u64,
     bytes: usize,

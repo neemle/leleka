@@ -129,7 +129,8 @@ impl OriginalFileExpertBlob<'_> {
                 n.checked_add(self.source.member(self.layer, r).map_err(|_| Error::InvalidSize)?.expert_bytes())
                     .ok_or(Error::InvalidSize)
             })?;
-        if self.expert >= 512 || self.bytes.len() != total {
+        let experts = self.source.member(self.layer, LayerRole::FfnGateExperts).map_or(0, |m| m.experts());
+        if self.expert as usize >= experts || self.bytes.len() != total {
             return Err(Error::InvalidSize);
         }
         Ok(())

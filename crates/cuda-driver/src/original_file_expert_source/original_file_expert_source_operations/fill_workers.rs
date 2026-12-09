@@ -16,7 +16,7 @@ pub(super) fn straddling_cut(layer_bytes: &[usize; LAYERS], offsets: &[usize], w
 fn fill_worker(per_layer: &[Vec<abi::Copy>], next: &AtomicUsize, first: &Mutex<Option<Error>>) {
     loop {
         let l = next.fetch_add(1, Ordering::Relaxed);
-        if l >= LAYERS {
+        if l >= per_layer.len() {
             break;
         }
         if first.lock().is_ok_and(|e| e.is_some()) {

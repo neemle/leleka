@@ -140,6 +140,7 @@ impl ProvisionalExpertSource {
             role: TensorRole::Layer { layer: 0, role: LayerRole::FfnGateExperts },
             tensor_number: 0,
             raw_kind: tensor.kind,
+            experts: 1,
             absolute_start: index.summary.data_start + tensor.offset,
             file_size: index.summary.file_size,
             bytes: tensor.bytes as usize,

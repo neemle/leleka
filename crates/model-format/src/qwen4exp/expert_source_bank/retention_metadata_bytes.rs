@@ -34,19 +34,20 @@ pub(super) fn checked_descriptor(
     if tensor.shard != 0 || !compiled_shapes::is_expert_bank(layer, named, tensor.kind, &tensor.dimensions) {
         return Err(ResidentExpertSourceError::Geometry);
     }
-    check_expert_strides(role, tensor)?;
+    let experts = check_expert_strides(role, tensor)?;
     Ok(BankDescriptor {
         role,
         tensor_number: tensor.tensor_number,
         raw_kind: tensor.kind,
+        experts,
         absolute_start: tensor.absolute_start,
         file_size: tensor.file_size,
         bytes: usize::try_from(tensor.byte_length).map_err(|_| ResidentExpertSourceError::Geometry)?,
     })
 }
 
-/// The experts are equal, contiguous spans that fill the tensor exactly.
-fn check_expert_strides(role: TensorRole, tensor: &ResolvedTensor) -> Result<(), ResidentExpertSourceError> {
+/// The experts are equal, contiguous spans that fill the tensor exactly; returns how many there are.
+fn check_expert_strides(role: TensorRole, tensor: &ResolvedTensor) -> Result<u32, ResidentExpertSourceError> {
     let &[_, rows, experts] = tensor.dimensions.as_slice() else {
         return Err(ResidentExpertSourceError::Geometry);
     };
@@ -62,7 +63,7 @@ fn check_expert_strides(role: TensorRole, tensor: &ResolvedTensor) -> Result<(),
     {
         return Err(ResidentExpertSourceError::Geometry);
     }
-    Ok(())
+    u32::try_from(experts).map_err(|_| ResidentExpertSourceError::Geometry)
 }
 pub(super) fn slot(role: TensorRole) -> Result<usize, BindingError> {
     let (layer, role) = match role {

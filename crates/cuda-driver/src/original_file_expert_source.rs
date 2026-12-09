@@ -16,8 +16,11 @@ use std::{
     thread,
     time::Instant,
 };
-const LAYERS: usize = 48;
-const EXPERTS: usize = 512;
+/// Capacities of the per-expert tables: the layers and experts of the largest compiled model. A source uses the
+/// first `layers` layers and `experts` experts of its own lease; the flat key of an expert is `layer * EXPERTS +
+/// expert` whatever the model.
+const LAYERS: usize = leleka_model_profile::MAX_LAYERS as usize;
+const EXPERTS: usize = leleka_model_profile::MAX_EXPERTS as usize;
 const N: usize = LAYERS * EXPERTS;
 const NONE: usize = usize::MAX;
 const GIB: usize = 1 << 30;
@@ -63,6 +66,9 @@ pub struct OriginalFileExpertSource<'ctx> {
     map: Option<ExpertFileMap>,
     api: Option<Arc<abi::Api>>,
     layer_bytes: [usize; LAYERS],
+    /// Trunk layers with routed experts, and routed experts per layer, of the lease.
+    layers: usize,
+    experts: usize,
     maximum: usize,
     arena: Option<abi::Arena>,
     offsets: Vec<usize>,
@@ -117,7 +123,6 @@ pub(crate) enum OriginalFileStreamSource<'source, 'ctx> {
 }
 
 mod original_file_source_blob;
-use original_file_source_blob::key;
 use original_file_source_blob::vec_filled;
 mod file_expert_source_swap_exchanges;
 mod original_file_expert_source_operations;

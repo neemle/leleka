@@ -217,6 +217,10 @@ impl ResidentExpertBankLease {
     pub fn bank_count(&self) -> usize {
         self.banks.len()
     }
+    /// Trunk layers that have routed experts: three banks each.
+    pub fn layers(&self) -> usize {
+        self.banks.len() / 3
+    }
     pub fn source_bytes(&self) -> u64 {
         self.report.source_bytes
     }
@@ -241,6 +245,10 @@ impl ResidentExpertBankMember {
     }
     pub fn raw_kind(&self) -> u32 {
         self.descriptor.raw_kind
+    }
+    /// Routed experts of the bank: its bytes are this many equal spans.
+    pub fn experts(&self) -> usize {
+        self.descriptor.experts as usize
     }
     pub fn tensor_number(&self) -> usize {
         self.descriptor.tensor_number

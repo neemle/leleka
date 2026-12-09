@@ -5,7 +5,7 @@
 use super::{
     AtomicUsize, Context, EXPERTS, Error, Exchange, GIB, Instant, LAYERS, LayerRole, META_CAP, Mutex, N, NONE,
     Ordering, OriginalExpertCache, OriginalFileExpertSource, OriginalFileSourceBlob, OriginalFileSourceCounters,
-    OriginalResidentOptions, Result, SOURCE_CAP, Stage, abi, available_memory, combine, key, size_of, thread,
+    OriginalResidentOptions, Result, SOURCE_CAP, Stage, abi, available_memory, combine, size_of, thread,
     vec_filled,
 };
 

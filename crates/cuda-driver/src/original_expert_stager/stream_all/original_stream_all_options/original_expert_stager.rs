@@ -24,11 +24,11 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         self.check_stream_budget(options, host_allowance)?;
         let (mut entries, targets) = self.reserve_stream_targets(&rows, ring)?;
         let generation = self.generation.checked_add(1).ok_or(Error::InvalidSize)?;
-        let layer_start = self.queue_stream_jobs(&rows, (first, end), &mut entries)?;
+        let (layer_start, experts) = self.queue_stream_jobs(&rows, (first, end), &mut entries)?;
         self.ensure_stream_events()?;
         let issuer = self.new_issuer(entries, targets, ring)?;
         let streams = (rows, copy, compute);
-        let mut scope = open_scope(self, streams, (issuer, layer_start), (first, end));
+        let mut scope = open_scope(self, streams, (issuer, layer_start, experts), (first, end));
         arm_scope(&mut scope, generation)?;
         start_or_cleanup(&mut scope, options, ring)?;
         finish_scope(&mut scope, end, consumer)

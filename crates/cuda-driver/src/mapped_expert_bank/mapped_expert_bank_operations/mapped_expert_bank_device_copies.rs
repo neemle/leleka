@@ -6,10 +6,9 @@ use super::{
     RegisteredBank, ResidentExpertBankSpan, Result, TensorRole, api, combine, range_covered,
 };
 
-/// Layers and experts per layer of the largest compiled model: the shape of `locked_experts`.
+/// Layers and experts per layer of the largest compiled model: the most `locked_experts` can describe.
 const LAYERS: u8 = leleka_model_profile::MAX_LAYERS as u8;
 const EXPERTS: u32 = leleka_model_profile::MAX_EXPERTS;
-const EXPERT_SLOTS: usize = LAYERS as usize * EXPERTS as usize;
 
 /// The bank slot (`layer * 3 + role`) of an expert tensor role.
 fn bank_index(role: TensorRole) -> Result<usize> {
@@ -33,8 +32,9 @@ impl<'ctx> MappedExpertBank<'ctx> {
         let end = start + bytes.len();
         self.resident.borrow().iter().any(|&(a, n)| start >= a && end <= a + n)
     }
-    /// Which experts have all three pieces (gate, up, down) inside `pin_resident` ranges, indexed `layer * EXPERTS +
-    /// expert`: their copies are DMA out of page-locked memory and never make the calling thread stage pageable pages.
+    /// Which experts have all three pieces (gate, up, down) inside `pin_resident` ranges, indexed `layer * experts +
+    /// expert` (the bank's own expert count): their copies are DMA out of page-locked memory and never make the
+    /// calling thread stage pageable pages.
     /// Empty for a registered (non-pageable) bank, where every expert qualifies.
     pub fn locked_experts(&self) -> Vec<bool> {
         if !self.pageable {
@@ -42,10 +42,12 @@ impl<'ctx> MappedExpertBank<'ctx> {
         }
         let mut ranges: Vec<(usize, usize)> = self.resident.borrow().clone();
         ranges.sort_unstable();
-        let mut locked = vec![false; EXPERT_SLOTS];
-        for layer in 0..LAYERS {
-            for expert in 0..EXPERTS {
-                locked[usize::from(layer) * EXPERTS as usize + expert as usize] = self
+        let layers = (self.banks.len() / 3).min(LAYERS as usize) as u8;
+        let experts = self.banks.first().map_or(0, |bank| bank.member.experts()).min(EXPERTS as usize) as u32;
+        let mut locked = vec![false; usize::from(layers) * experts as usize];
+        for layer in 0..layers {
+            for expert in 0..experts {
+                locked[usize::from(layer) * experts as usize + expert as usize] = self
                     .expert_pieces(layer, expert)
                     .is_ok_and(|pieces| pieces.iter().all(|&(start, len)| range_covered(&ranges, start, len)));
             }

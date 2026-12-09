@@ -66,9 +66,9 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
         if layer != self.next_layer
             || layer < self.first
             || layer >= self.end
-            || experts.len() > 512
+            || experts.len() > self.experts
             || experts.windows(2).any(|p| p[0] >= p[1])
-            || experts.iter().any(|e| *e >= 512)
+            || experts.iter().any(|e| *e as usize >= self.experts)
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -115,7 +115,7 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
         for &e in experts {
             self.walk_expert(WalkedLayer { layer, end: layer_end }, e, &mut producer, &mut resident)?;
         }
-        self.release_unused(512, layer_end)?;
+        self.release_unused(self.experts as u32, layer_end)?;
         self.next_layer += 1;
         Ok(())
     }
@@ -157,7 +157,7 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
             let step = GroupStep { expert, ids: &group_ids[..slot + 1], j, slot, last };
             self.group_step(WalkedLayer { layer, end: layer_end }, &step, producer, &mut resident)?;
         }
-        self.release_unused(512, layer_end)?;
+        self.release_unused(self.experts as u32, layer_end)?;
         self.next_layer += 1;
         Ok(())
     }
