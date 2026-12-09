@@ -67,11 +67,15 @@ pub(super) fn bind_layers(
 }
 pub(super) fn bind_layer(artifact: &Qwen4ExpArtifact, index: u32, interval: u32) -> InputResult<BoundLayer> {
     let qsa = (index + 1).is_multiple_of(interval);
-    let (required, forbidden) =
-        if qsa { (LayerRole::AttnQ, LayerRole::AttnQkv) } else { (LayerRole::AttnQkv, LayerRole::AttnQ) };
     let role = |role| TensorRole::Layer { layer: index as u8, role };
-    artifact.tensor(role(required)).map_err(|_| InputBindingError::Geometry)?;
-    if artifact.tensor(role(forbidden)).is_ok() {
+    let has = |role_| artifact.tensor(role(role_)).is_ok();
+    // a linear layer's input projection is one tensor, or the fused qkv-and-gate tensor of the Qwen4 file
+    let (present, absent) = if qsa {
+        (has(LayerRole::AttnQ), !has(LayerRole::AttnQkv) && !has(LayerRole::AttnQkvGate))
+    } else {
+        (has(LayerRole::AttnQkv) || has(LayerRole::AttnQkvGate), !has(LayerRole::AttnQ))
+    };
+    if !present || !absent {
         return Err(InputBindingError::Geometry);
     }
     Ok(BoundLayer { index, kind: if qsa { BoundLayerKind::Qsa } else { BoundLayerKind::Gdn } })
