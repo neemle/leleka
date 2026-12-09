@@ -510,6 +510,97 @@
      1
     ]
    ]
+  },
+  {
+   "ptx": "crates/cuda-driver/src/original_verify_window_moe_experts.ptx",
+   "cu": "crates/cuda-driver/src/original_verify_window_moe_experts.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "2b726ba68",
+   "added_entries": {
+    "window_moe_down_16": "window_moe_down_20",
+    "window_moe_down_17": "window_moe_down_20",
+    "window_moe_down_18": "window_moe_down_20",
+    "window_moe_down_21": "window_moe_down_20",
+    "window_moe_down_22": "window_moe_down_20"
+   }
+  },
+  {
+   "name": "mmq_original_group_lowbit_mul",
+   "like": "crates/cuda-driver/src/mmq_original_group_mul.ptx",
+   "like_names": [
+    [
+     "ggml_type16E",
+     "ggml_type18E"
+    ],
+    [
+     "ggml_type17E",
+     "ggml_type18E"
+    ]
+   ],
+   "entry_count": 22,
+   "cu": "crates/cuda-driver/src/mmq_original_group_lowbit_mul.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math",
+    "--extended-lambda"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "41cf05a0"
+  },
+  {
+   "name": "mmq_original_group_lowbit_fixup",
+   "like": "crates/cuda-driver/src/mmq_original_group_fixup.ptx",
+   "like_names": [
+    [
+     "ggml_type16E",
+     "ggml_type18E"
+    ],
+    [
+     "ggml_type17E",
+     "ggml_type18E"
+    ]
+   ],
+   "entry_count": 22,
+   "cu": "crates/cuda-driver/src/mmq_original_group_lowbit_fixup.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math",
+    "--extended-lambda"
+   ],
+   "includes": [
+    "strata-41cf05a0/include",
+    "strata-41cf05a0/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "headers": "41cf05a0"
   }
  ]
 }

@@ -12,6 +12,9 @@ Contract of a set, so the loader can swap module bytes by model profile and noth
   * file name <stem>_<suffix>.ptx, stored with the same trailing NUL as its Flash-Next counterpart;
   * the same entry names (the path-hashed C++ names are rewritten to the Flash-Next ones; a template argument that
     follows the shape keeps the Flash-Next name of the same role) and the same parameter lists - checked here;
+  * an asset may add entries Flash-Next does not have ("added_entries": new name -> the Flash-Next entry whose
+    parameter list it must have), or be a module of its own ("name", "like": the Flash-Next module whose signatures it
+    follows, "like_names": [new, old] text pairs mapping every entry to its counterpart there, "entry_count");
   * the sm_86 companion is sm86_assets.retarget() of the sm_120 text (stored without a NUL), assembled with ptxas.
 """
 import argparse
@@ -73,9 +76,9 @@ def entries(text: str) -> dict:
     return out
 
 
-def rename_to_sealed(text: str, sealed: dict) -> tuple:
-    """Give every entry of `text` the name its counterpart has in the sealed module."""
-    mine = entries(text)
+def rename_to_sealed(text: str, sealed: dict, new_entries=()) -> tuple:
+    """Give every entry of `text` the name its counterpart has in the sealed module; `new_entries` have none."""
+    mine = {n: p for n, p in entries(text).items() if n not in new_entries}
     plain = lambda n: each_namespace(n, lambda _: "NS")
     loose = lambda n: re.sub(r"Li\d+E", "LiNE", plain(n))
     mapping, free = {}, dict(sealed)
@@ -99,6 +102,32 @@ def rename_to_sealed(text: str, sealed: dict) -> tuple:
         pattern = re.compile("|".join(re.escape(a) for a in sorted(table, key=len, reverse=True)))
         text = pattern.sub(lambda m: table[m.group(0)], text)
     return text, len(changed)
+
+
+def counterparts(got: dict, asset: dict) -> dict:
+    """new entry name -> the sealed entry whose parameter list it must have."""
+    if "like" not in asset:
+        extra = asset.get("added_entries", {})
+        absent = sorted(set(extra) - set(got))
+        if absent:
+            raise SystemExit(f"added entries are not in the module: {absent}")
+        return {n: extra.get(n, n) for n in got}
+    if len(got) != asset["entry_count"]:
+        raise SystemExit(f"{asset['name']}: {len(got)} entries, not {asset['entry_count']}")
+    out = {}
+    for name in got:
+        old_name = name
+        for new, old in asset["like_names"]:
+            old_name = old_name.replace(new, old)
+        out[name] = old_name
+    return out
+
+
+def check_parameters(stem: str, got: dict, sealed: dict, pairs: dict):
+    differing = sorted(n for n in got if got[n] != sealed.get(pairs[n]))
+    if differing:
+        raise SystemExit(f"{stem}: parameter lists differ from the sealed module: "
+                         + "; ".join(f"{n}: {sealed.get(pairs[n])} -> {got[n]}" for n in differing))
 
 
 def run(cmd, cwd):
@@ -131,7 +160,8 @@ def main() -> int:
     nvcc, ptxas = Path(args.toolkit) / "bin/nvcc", Path(args.toolkit) / "bin/ptxas"
 
     def one(asset):
-        stem = Path(asset["ptx"]).stem
+        flash_next = asset.get("like", asset.get("ptx"))
+        stem = asset.get("name") or Path(flash_next).stem
         commit = asset["headers"]
         if commit not in headers:
             raise SystemExit(f"{stem}: needs --headers {commit}=DIR")
@@ -157,15 +187,15 @@ def main() -> int:
         raw = work / f"{stem}_{suffix}.raw.ptx"
         run([str(nvcc), *asset["flags"], *includes, *extra, f"-D{shape['define']}", cu, "-o", str(raw)], ROOT)
 
-        sealed = (ROOT / asset["ptx"]).read_bytes()
+        sealed = (ROOT / flash_next).read_bytes()
         sealed_entries = entries(body(sealed).decode("latin-1"))
         built = each_namespace(raw.read_bytes().decode("latin-1"), without_process_number)
-        text, renamed = rename_to_sealed(built, sealed_entries)
+        if "like" in asset:
+            text, renamed = built, 0
+        else:
+            text, renamed = rename_to_sealed(built, sealed_entries, asset.get("added_entries", {}))
         got = entries(text)
-        differing = sorted(n for n in got if got[n] != sealed_entries[n])
-        if differing:
-            raise SystemExit(f"{stem}: parameter lists differ from the sealed module: "
-                             + "; ".join(f"{n}: {sealed_entries[n]} -> {got[n]}" for n in differing))
+        check_parameters(stem, got, sealed_entries, counterparts(got, asset))
         nul = b"\0" if sealed.endswith(b"\0") else b""
         data = text.encode("latin-1") + nul
         # companions are stored without a NUL, as in ptx-sm86/ (the loader appends it)
@@ -181,8 +211,10 @@ def main() -> int:
             "set": args.set, "kernel": stem, "file": f"ptx-{suffix}/{name}", "bytes": len(data), "sha256": sha(data),
             "sm86_file": f"ptx-{suffix}-sm86/{name}", "sm86_bytes": len(data86), "sm86_sha256": sha(data86),
             "sm86_key": sha(body(data)), "sm86_rules": rules, "trailing_nul": bool(nul), "entries": len(got),
-            "entries_renamed_to_sealed": renamed, "flash_next_file": asset["ptx"], "source": asset["cu"],
+            "entries_renamed_to_sealed": renamed, "flash_next_file": asset.get("ptx"), "source": asset["cu"],
             "source_derived": "derive" in asset, "flags": asset["flags"], "strata_headers": commit,
+            **({"entries_added": sorted(asset["added_entries"])} if "added_entries" in asset else {}),
+            **({"signatures_of": asset["like"]} if "like" in asset else {}),
         }
 
     import concurrent.futures
