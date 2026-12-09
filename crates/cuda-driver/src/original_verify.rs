@@ -14,6 +14,7 @@ pub(crate) mod finite_verdict;
 pub(crate) mod gdn_fused;
 pub(crate) mod gr;
 pub(crate) mod kernels;
+mod layer_counts;
 mod layout;
 mod logits;
 #[allow(unsafe_code)]

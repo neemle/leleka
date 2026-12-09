@@ -4,7 +4,7 @@
 use super::{Error, OriginalVerifyQsaJournal, Result};
 
 impl OriginalVerifyQsaJournal<'_> {
-    /// The journal is valid, no window is armed, and all twelve indices and mapped journals are idle, published and
+    /// The journal is valid, no window is armed, and all indices and mapped journals are idle, published and
     /// standing at one position. The owners themselves are not touched; a prompt that ran over them in between has
     /// only appended (the stack compares their addresses before it keeps the graphs).
     pub(crate) fn require_idle(&self) -> Result<()> {

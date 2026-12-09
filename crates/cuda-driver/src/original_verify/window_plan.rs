@@ -16,15 +16,16 @@
 /// Capacity of the per-layer tables of the window: the most layers of any compiled shape. A window runs
 /// `OriginalVerifyGeometry::layers` of them (no layer split: single-GPU target).
 pub const WINDOW_LAYERS: usize = leleka_model_profile::MAX_LAYERS as usize;
-/// QSA layers are every fourth layer starting at 3; the rest are GDN.
+/// QSA layers are every fourth layer starting at 3; the rest are GDN. Every compiled model has this interval (checked
+/// against the profile by the test `layer_kinds_agree_with_every_kernel_set`).
 pub const fn is_qsa_layer(layer: usize) -> bool {
     layer % 4 == 3
 }
-/// Index of a GDN layer among the 36 GDN layers (`None` for a QSA layer).
+/// Index of a GDN layer among the GDN layers of the model (`None` for a QSA layer).
 pub const fn gdn_index(layer: usize) -> Option<usize> {
     if is_qsa_layer(layer) { None } else { Some(layer - layer / 4) }
 }
-/// Index of a QSA layer among the 12 QSA layers (`None` for a GDN layer).
+/// Index of a QSA layer among the QSA layers of the model (`None` for a GDN layer).
 pub const fn qsa_index(layer: usize) -> Option<usize> {
     if is_qsa_layer(layer) { Some(layer / 4) } else { None }
 }
@@ -143,6 +144,23 @@ mod tests {
         assert_eq!(q, (0..12).collect::<Vec<_>>());
         assert!((0..12).all(|i| qsa_index(qsa_layer(i)) == Some(i)));
         assert_eq!((gdn_index(4), gdn_index(3), qsa_index(3), qsa_index(4)), (Some(3), None, Some(0), None));
+    }
+
+    #[test]
+    fn layer_kinds_agree_with_every_kernel_set() {
+        let counts: Vec<_> = leleka_model_profile::KERNEL_SETS
+            .iter()
+            .map(|set| {
+                let (g, d) = (&set.geometry, set.geometry.dims());
+                let layers = d.layers;
+                assert!((0..layers).all(|l| is_qsa_layer(l) == g.is_full_attention(l as u32)), "{}", set.id);
+                assert_eq!((0..layers).filter_map(qsa_index).count(), d.qsa_layers(), "{}", set.id);
+                assert_eq!((0..layers).filter_map(gdn_index).count(), d.gdn_layers(), "{}", set.id);
+                assert_eq!((0..d.qsa_layers()).map(qsa_layer).last(), Some(layers - 1), "{}", set.id);
+                (d.gdn_layers(), d.qsa_layers(), d.layers)
+            })
+            .collect();
+        assert_eq!(counts, [(36, 12, 48), (30, 10, 40)], "Flash-Next, then Qwen4-35B");
     }
 
     #[test]

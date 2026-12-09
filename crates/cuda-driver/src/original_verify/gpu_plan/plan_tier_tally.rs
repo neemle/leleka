@@ -1,11 +1,13 @@
 //! Profile-only tally of the tier legs of every verify layer group (`LELEKA_SERVE_PROFILE=1`): per layer, how many
 //! distinct routed experts the window used and how they split between the VRAM tier, the PCIe share and the CPU
 //! pool. The value of `tier.lNN.vram|pcie|cpu` is an expert count (the profile prints `value/windows`); nothing
-//! here changes what the plan does. Ledger V5/V7: which layers carry the CPU/PCIe legs.
+//! here changes what the plan does. Ledger V5/V7: which layers carry the CPU/PCIe legs. One name per layer of the
+//! largest compiled model (`WINDOW_LAYERS`); a smaller model leaves the tail names unused.
 use super::OriginalVerifyGpuPlan;
 use crate::host_profile;
+use crate::original_verify::window_plan::WINDOW_LAYERS;
 
-const VRAM: [&str; 48] = [
+const VRAM: [&str; WINDOW_LAYERS] = [
     "tier.l00.vram",
     "tier.l01.vram",
     "tier.l02.vram",
@@ -55,7 +57,7 @@ const VRAM: [&str; 48] = [
     "tier.l46.vram",
     "tier.l47.vram",
 ];
-const PCIE: [&str; 48] = [
+const PCIE: [&str; WINDOW_LAYERS] = [
     "tier.l00.pcie",
     "tier.l01.pcie",
     "tier.l02.pcie",
@@ -105,7 +107,7 @@ const PCIE: [&str; 48] = [
     "tier.l46.pcie",
     "tier.l47.pcie",
 ];
-const CPU: [&str; 48] = [
+const CPU: [&str; WINDOW_LAYERS] = [
     "tier.l00.cpu",
     "tier.l01.cpu",
     "tier.l02.cpu",

@@ -6,10 +6,15 @@ use super::{
     RegisteredBank, ResidentExpertBankSpan, Result, TensorRole, api, combine, range_covered,
 };
 
+/// Layers and experts per layer of the largest compiled model: the shape of `locked_experts`.
+const LAYERS: u8 = leleka_model_profile::MAX_LAYERS as u8;
+const EXPERTS: u32 = leleka_model_profile::MAX_EXPERTS;
+const EXPERT_SLOTS: usize = LAYERS as usize * EXPERTS as usize;
+
 /// The bank slot (`layer * 3 + role`) of an expert tensor role.
 fn bank_index(role: TensorRole) -> Result<usize> {
     match role {
-        TensorRole::Layer { layer, role } if layer < 48 => Ok(usize::from(layer) * 3 + expert_role_offset(role)?),
+        TensorRole::Layer { layer, role } if layer < LAYERS => Ok(usize::from(layer) * 3 + expert_role_offset(role)?),
         _ => Err(Error::InvalidSize),
     }
 }
@@ -28,7 +33,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
         let end = start + bytes.len();
         self.resident.borrow().iter().any(|&(a, n)| start >= a && end <= a + n)
     }
-    /// Which experts have all three pieces (gate, up, down) inside `pin_resident` ranges, indexed `layer * 512 +
+    /// Which experts have all three pieces (gate, up, down) inside `pin_resident` ranges, indexed `layer * EXPERTS +
     /// expert`: their copies are DMA out of page-locked memory and never make the calling thread stage pageable pages.
     /// Empty for a registered (non-pageable) bank, where every expert qualifies.
     pub fn locked_experts(&self) -> Vec<bool> {
@@ -37,10 +42,10 @@ impl<'ctx> MappedExpertBank<'ctx> {
         }
         let mut ranges: Vec<(usize, usize)> = self.resident.borrow().clone();
         ranges.sort_unstable();
-        let mut locked = vec![false; 48 * 512];
-        for layer in 0..48u8 {
-            for expert in 0..512u32 {
-                locked[usize::from(layer) * 512 + expert as usize] = self
+        let mut locked = vec![false; EXPERT_SLOTS];
+        for layer in 0..LAYERS {
+            for expert in 0..EXPERTS {
+                locked[usize::from(layer) * EXPERTS as usize + expert as usize] = self
                     .expert_pieces(layer, expert)
                     .is_ok_and(|pieces| pieces.iter().all(|&(start, len)| range_covered(&ranges, start, len)));
             }

@@ -20,7 +20,7 @@ type Verifier<'w, 'ctx> = OriginalVerifier<'ctx, OriginalVerifyWindowResources<'
 type Kept<'ctx> = (Option<OriginalQsaIndexCheckpoint<'ctx>>, Option<OriginalQsaMappedPrefix>);
 
 /// The twelve resident QSA indices and the twelve mapped journals.
-type Owners<'ctx> = ([OriginalQsaResidentIndex<'ctx>; 12], [OriginalQsaMappedJournal<'ctx>; 12]);
+type Owners<'ctx> = (Vec<OriginalQsaResidentIndex<'ctx>>, Vec<OriginalQsaMappedJournal<'ctx>>);
 
 fn rope<'ctx>() -> OriginalVerifyRope<'ctx> {
     OriginalVerifyRope {
@@ -185,13 +185,13 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
             }
             mapped.push(journal);
         }
-        Some((indices.try_into().ok().expect("12"), mapped.try_into().ok().expect("12")))
+        Some((indices, mapped))
     }
     /// The twelve QSA owners as one journal over the mapped prefixes, with the workspace they were prepared on.
     fn qsa_journal<'w>(&'w self) -> Option<(Rc<OriginalVerifyQsaJournal<'ctx>>, NativeBatchWorkspace<'ctx>)> {
         let mut batch_ws = step!("native_batch_workspace", self.context.native_batch_workspace())?;
         let (indices, mapped) = self.qsa_owners(&mut batch_ws)?;
-        let gamma: [DeviceRef<'ctx>; 12] = std::array::from_fn(|i| self.w.gamma[i].clone());
+        let gamma: Vec<DeviceRef<'ctx>> = (0..12).map(|i| self.w.gamma[i].clone()).collect();
         let journal = step!(
             "OriginalVerifyQsaJournal::new",
             OriginalVerifyQsaJournal::new(self.context, indices, mapped, gamma, rope())

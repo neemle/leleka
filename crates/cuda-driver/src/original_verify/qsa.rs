@@ -257,12 +257,12 @@ pub struct QsaWeightAddrs {
     pub index_k_proj: u64,
     pub index_q_proj: u64,
 }
-/// The 12 QSA layers' direct weight operands. The index key norm gamma and the index images live in
+/// The QSA layers' direct weight operands. The index key norm gamma and the index images live in
 /// `OriginalVerifyQsaJournal`; the K/V and quantized projections are `proj`/mmvq operands.
 pub struct OriginalVerifyQsaBinding<'ctx> {
     context: &'ctx Context<'ctx>,
     geometry: OriginalVerifyGeometry,
-    layers: [OriginalVerifyQsaLayerWeights<'ctx>; 12],
+    layers: Vec<OriginalVerifyQsaLayerWeights<'ctx>>,
 }
 
 /// Everything one window's QSA plans need: arena, geometry, policy and RoPE constants.

@@ -108,12 +108,7 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
     pub fn with_projections(mut self, proj: OriginalVerifyProjBinding<'ctx>) -> Result<Self> {
         let context = self.base.journal.context();
         let geometry = self.base.journal.geometry();
-        for i in 0..36 {
-            proj.gdn_addrs(context, &geometry, i)?;
-        }
-        for i in 0..12 {
-            proj.qsa_addrs(context, &geometry, i)?;
-        }
+        proj.admit_all(context, &geometry)?;
         self.proj = Some(proj);
         Ok(self)
     }
@@ -134,8 +129,12 @@ impl<'ctx> OriginalVerifyWindowResources<'ctx> {
     /// Attach the QSA layer weights (norms, indexer projections).
     pub fn with_qsa(mut self, qsa: OriginalVerifyQsaBinding<'ctx>) -> Result<Self> {
         qsa.validate_context(self.base.journal.context())?;
-        for q in 0..12 {
-            OriginalVerifyQsaKvBinding::from_journal(&self.base.qsa, q)?.validate(&self.base.journal.geometry())?;
+        let geometry = self.base.journal.geometry();
+        if self.base.qsa.layers() != geometry.qsa_layers() {
+            return Err(Error::InvalidQwenShape);
+        }
+        for q in 0..geometry.qsa_layers() {
+            OriginalVerifyQsaKvBinding::from_journal(&self.base.qsa, q)?.validate(&geometry)?;
         }
         self.qsa = Some(qsa);
         Ok(self)

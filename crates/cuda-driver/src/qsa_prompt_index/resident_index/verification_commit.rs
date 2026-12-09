@@ -1,4 +1,4 @@
-//! Literal Verifier QSA commit over the ACTUAL twelve resident index images.
+//! Literal Verifier QSA commit over the ACTUAL resident index images, one per QSA layer of the model.
 //! Owns those images; it never constructs an earlier checkpoint from final data.
 //! Child of qsa_resident_index. All graph aggregates retain this same Rc journal.
 use super::{
@@ -50,15 +50,15 @@ struct Live {
 pub struct OriginalVerifyQsaJournal<'ctx> {
     context: &'ctx Context<'ctx>,
     /// The owners; `None` while they are out on loan (`lend` / `take_back`).
-    indices: [RefCell<Option<OriginalQsaResidentIndex<'ctx>>>; 12],
-    mapped: [RefCell<Option<OriginalQsaMappedJournal<'ctx>>>; 12],
-    loan: RefCell<OwnerLoan<[verify_qsa_journal_loan::OwnerPrint; 12]>>,
-    gamma: [DeviceRef<'ctx>; 12],
+    indices: Vec<RefCell<Option<OriginalQsaResidentIndex<'ctx>>>>,
+    mapped: Vec<RefCell<Option<OriginalQsaMappedJournal<'ctx>>>>,
+    loan: RefCell<OwnerLoan<Vec<verify_qsa_journal_loan::OwnerPrint>>>,
+    gamma: Vec<DeviceRef<'ctx>>,
     rope: OriginalVerifyRope<'ctx>,
     live: RefCell<Live>,
     failed: Cell<bool>,
-    /// `set_window_snapshots`: the index state (12 x `WINDOW_STATE_BYTES`) and the PLE history image at the start of
-    /// every window, for `discard_window`.
+    /// `set_window_snapshots`: the index state (one `WINDOW_STATE_BYTES` per layer) and the PLE history image at the
+    /// start of every window, for `discard_window`.
     snapshots: Cell<bool>,
     snapshot: RefCell<Vec<u8>>,
     ple_snapshot: RefCell<Vec<u8>>,
@@ -66,6 +66,7 @@ pub struct OriginalVerifyQsaJournal<'ctx> {
 
 mod original_verify_rope;
 use original_verify_rope::overlaps;
+use original_verify_rope::POSITION_ROW_BYTES;
 use original_verify_rope::whole;
 mod original_verify_qsa_journal;
 mod verify_qsa_journal_loan;

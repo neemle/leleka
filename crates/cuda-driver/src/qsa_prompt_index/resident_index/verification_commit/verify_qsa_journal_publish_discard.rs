@@ -3,7 +3,7 @@
 
 use super::original_verify_qsa_journal::check_armed_window;
 use super::{
-    Cell, Coverage, DeviceBuffer, Error, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifyBank,
+    Cell, Coverage, DeviceBuffer, Error, OriginalQsaOwners, OriginalQsaResidentIndex, OriginalVerifyBank,
     OriginalVerifyQsaJournal, Rc, Result,
 };
 
@@ -25,7 +25,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     }
     /// Every index is still in flight and unpublished.
     fn check_all_in_flight(&self) -> Result<()> {
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             let i = self.index(layer)?;
             if !i.in_flight || !i.unpublished {
                 return Err(Error::InvalidQwenShape);
@@ -35,7 +35,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     }
     /// Advance every index to `end` and publish it.
     fn publish_window_indices(&self, position: usize, end: usize) {
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             let Ok(mut i) = self.index_mut(layer) else { continue };
             i.coverage.end.set(i.coverage.end.get().min(position));
             i.coverage = Rc::new(Coverage { end: Cell::new(end) });
@@ -48,19 +48,19 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// visible; publish that K/V half on the host here, after the commit drain, and only then the index half. Do not
     /// publish an index-only verifier state: every journal must stand at `position` and every one is advanced together.
     fn publish_window_kv(&self, position: usize, keep: usize) -> Result<()> {
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             if self.kv(layer)?.next_position() != position {
                 return Err(Error::InvalidQwenShape);
             }
         }
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             self.kv_mut(layer)?.publish_window_rows(position, keep)?;
         }
         Ok(())
     }
     /// Switch on the per-window snapshots `discard_window` needs (the NaN guard, `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on`).
-    /// They cost twelve small device-to-host reads and one of the 360 KB PLE history at the start of every window, so
-    /// they are off unless asked for.
+    /// They cost one small device-to-host read per layer and one of the 360 KB PLE history at the start of every
+    /// window, so they are off unless asked for.
     pub fn set_window_snapshots(&self, on: bool) {
         self.snapshots.set(on);
     }
@@ -108,7 +108,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// The index snapshots taken when the window began.
     fn window_snapshot(&self) -> Result<std::cell::Ref<'_, Vec<u8>>> {
         let snapshot = self.snapshot.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-        if !self.snapshots.get() || snapshot.len() != 12 * OriginalQsaResidentIndex::WINDOW_STATE_BYTES {
+        if !self.snapshots.get() || snapshot.len() != self.layers() * OriginalQsaResidentIndex::WINDOW_STATE_BYTES {
             return Err(Error::InvalidQwenShape);
         }
         Ok(snapshot)
@@ -116,7 +116,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// Write the snapshots back: each index image, then the PLE history.
     fn restore_window_state(&self, snapshot: &[u8], ple: Option<(&DeviceBuffer<'ctx>, &[u8])>) -> Result<()> {
         let n = OriginalQsaResidentIndex::WINDOW_STATE_BYTES;
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             self.index_mut(layer)?.write_window_state(&snapshot[layer * n..(layer + 1) * n])?;
         }
         if let Some((ple, bytes)) = ple {
@@ -140,7 +140,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
         self.check_in_flight_at(position)
     }
     fn check_in_flight_at(&self, position: usize) -> Result<()> {
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             let (i, m) = (self.index(layer)?, self.kv(layer)?);
             if !i.in_flight || !i.unpublished || i.end != position || m.next_position() != position {
                 return Err(Error::InvalidQwenShape);
@@ -151,7 +151,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     /// Publish every index at its restored position and disarm the journal.
     fn release_window(&self) -> Result<()> {
         let mut live = self.live.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             let mut i = self.index_mut(layer)?;
             i.in_flight = false;
             i.unpublished = false;
@@ -161,7 +161,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     }
     pub(crate) fn abandon_after_drain(&self) {
         self.failed.set(true);
-        for layer in 0..12 {
+        for layer in 0..self.layers() {
             if let Ok(mut i) = self.index_mut(layer) {
                 i.in_flight = false;
                 i.unpublished = true;
@@ -170,9 +170,7 @@ impl<'ctx> OriginalVerifyQsaJournal<'ctx> {
     }
     /// The real group can be returned only after all captured graphs release it;
     /// an abandoned image remains unpublished until genuine checkpoint restore.
-    pub fn into_owners(
-        owner: Rc<Self>,
-    ) -> Result<([OriginalQsaResidentIndex<'ctx>; 12], [OriginalQsaMappedJournal<'ctx>; 12])> {
+    pub fn into_owners(owner: Rc<Self>) -> Result<OriginalQsaOwners<'ctx>> {
         match Rc::try_unwrap(owner) {
             Ok(s) => {
                 if s.live.borrow().armed && !s.failed.get() {

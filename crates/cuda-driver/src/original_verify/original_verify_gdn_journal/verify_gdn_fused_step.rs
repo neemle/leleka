@@ -57,13 +57,13 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
             state: self.canonical.span(op.layer, false)?,
             hist: self.canonical.span(op.layer, true)?,
             qkv: op.qkv,
-            conv_w: admit(c, &w.conv, 10240 * 4 * 4)?,
+            conv_w: admit(c, &w.conv, g.channels * 4 * 4)?,
             h: op.h,
             gate: op.gate,
             beta: op.beta,
-            z: self.physical.span("z", 0, g.max_t * 6144 * 4)?,
+            z: self.physical.span("z", 0, g.max_t * g.value_heads * 128 * 4)?,
             gamma: admit(c, &w.norm, 128 * 4)?,
-            y: self.physical.span("y", 0, g.max_t * 6144 * 4)?,
+            y: self.physical.span("y", 0, g.max_t * g.value_heads * 128 * 4)?,
         })
     }
 
@@ -71,15 +71,17 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     fn gate_operands(&self, op: &StageOperands) -> Result<GdnGateOperands> {
         let (g, c, w) = (self.physical.layout.geometry, self.physical.context, &self.weights[op.layer]);
         let n = op.end - op.begin;
-        if g.n != 2560 || g.value_heads != 48 {
+        let compiled = leleka_model_profile::FLASH_NEXT.geometry.dims();
+        if g.n != compiled.n || g.value_heads != compiled.value_heads {
+            // the sealed a/b kernels are compiled for the Flash-Next widths
             return Err(Error::InvalidQwenShape);
         }
         Ok(GdnGateOperands {
             x: self.physical.span("mixed", op.begin * g.n * 4, n * g.n * 4)?,
-            alpha_w: admit(c, &w.alpha, 48 * 2560 * 2)?,
-            beta_w: admit(c, &w.beta, 48 * 2560 * 2)?,
-            dt: admit(c, &w.dt, 48 * 4)?,
-            a: admit(c, &w.a, 48 * 4)?,
+            alpha_w: admit(c, &w.alpha, g.value_heads * g.n * 2)?,
+            beta_w: admit(c, &w.beta, g.value_heads * g.n * 2)?,
+            dt: admit(c, &w.dt, g.value_heads * 4)?,
+            a: admit(c, &w.a, g.value_heads * 4)?,
         })
     }
 }

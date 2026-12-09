@@ -113,14 +113,15 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
     }
     fn with_qsa<'w>(&'w self, w: OriginalVerifyWindowResources<'ctx>) -> Option<OriginalVerifyWindowResources<'ctx>> {
         let qsa = &self.w.qsa;
-        let qsa_layers: [OriginalVerifyQsaLayerWeights<'ctx>; 12] =
-            std::array::from_fn(|i| OriginalVerifyQsaLayerWeights {
+        let qsa_layers: Vec<OriginalVerifyQsaLayerWeights<'ctx>> = (0..12)
+            .map(|i| OriginalVerifyQsaLayerWeights {
                 attn_q_norm: qsa[i][0].clone(),
                 attn_k_norm: qsa[i][1].clone(),
                 index_q_norm: qsa[i][2].clone(),
                 index_k_proj: qsa[i][3].clone(),
                 index_q_proj: qsa[i][4].clone(),
-            });
+            })
+            .collect();
         step!(
             "with_qsa",
             OriginalVerifyQsaBinding::new(self.context, self.parts.g, qsa_layers).and_then(|b| w.with_qsa(b))
