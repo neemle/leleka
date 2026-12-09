@@ -29,9 +29,30 @@ pub fn f32_to_f16_bits(value: f32) -> u16 {
     sign | ((half_exponent as u16) << 10) | ((rounded >> 13) as u16)
 }
 
+/// `ggml_compute_fp32_to_bf16`: round to nearest even, subnormals flush to a signed zero.
+pub fn f32_to_bf16_bits(value: f32) -> u16 {
+    let bits = value.to_bits();
+    if value.is_nan() {
+        return (((bits >> 16) & 0x8000) | 0x7fc0) as u16;
+    }
+    if bits & 0x7f80_0000 == 0 {
+        return ((bits & 0x8000_0000) >> 16) as u16;
+    }
+    ((bits + 0x7fff + ((bits >> 16) & 1)) >> 16) as u16
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bf16_rounds_to_the_nearest_even_value() {
+        assert_eq!(f32_to_bf16_bits(1.0), 0x3f80);
+        assert_eq!(f32_to_bf16_bits(f32::from_bits(0x3f80_8000)), 0x3f80);
+        assert_eq!(f32_to_bf16_bits(f32::from_bits(0x3f81_8000)), 0x3f82);
+        assert_eq!(f32_to_bf16_bits(f32::from_bits(0x3f80_8001)), 0x3f81);
+        assert_eq!(f32_to_bf16_bits(f32::from_bits(0x8000_0001)), 0x8000);
+    }
 
     /// The same numpy/gguf-py vectors the native packer is checked against.
     #[test]

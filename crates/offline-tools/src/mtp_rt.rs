@@ -18,6 +18,8 @@ use leleka_model_format::gguf::{self, TensorIndex, TensorInfo};
 
 use crate::{Result, half::f32_to_f16_bits};
 
+pub mod model_block;
+
 pub const H: usize = 2560;
 pub const FF: usize = 640;
 pub const NE: usize = 512;
