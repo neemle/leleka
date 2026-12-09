@@ -108,6 +108,9 @@ pub enum Effort {
 #[path = "prompt/tests.rs"]
 mod tests;
 
+#[path = "prompt/dialect.rs"]
+mod dialect;
+pub use dialect::*;
 #[path = "prompt/env_settings.rs"]
 mod env_settings;
 #[path = "prompt/json.rs"]
@@ -116,6 +119,9 @@ pub use json::*;
 #[path = "prompt/python_json.rs"]
 mod python_json;
 use python_json::*;
+#[path = "prompt/qwen4.rs"]
+mod qwen4;
+pub use qwen4::*;
 #[path = "prompt/renderer.rs"]
 mod renderer;
 pub use renderer::*;

@@ -78,7 +78,7 @@ pub(super) fn render_via_template(
 }
 
 /// One message as the template reads it: text, or a list of text and image parts.
-fn template_message(message: &Message<'_>) -> Json {
+pub fn template_message(message: &Message<'_>) -> Json {
     let content = match message.parts {
         None => Json::str(message.content),
         Some(parts) => Json::Array(parts.iter().map(template_part).collect()),
