@@ -35,6 +35,9 @@ macro_rules! row {
 }
 mod rows;
 
+#[cfg(all(test, feature = "cuda-driver"))]
+mod gpu_load_tests;
+
 /// The Qwen4-35B image that stands in for a Flash-Next sm_120 image on a device of `generation`; `None` for a module
 /// both shapes share.
 pub fn q4_lite_image(flash_next: &[u8], generation: GpuGeneration) -> Option<&'static [u8]> {
