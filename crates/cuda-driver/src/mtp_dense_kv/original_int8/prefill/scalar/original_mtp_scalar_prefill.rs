@@ -9,7 +9,7 @@ use super::{
     OriginalMtpPrefill, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
     OriginalMtpScalarWeights, OriginalPromptRows, OriginalPromptSpan, OriginalStreamKind, Page, PrefillRows,
     ProjectionBuffers, RESERVE_BYTES, Rc, RecordRun, RefCell, Result, SCALAR_FLAGS, ScalarCommand,
-    ScalarDraftKvSources, Scratch, TAIL_ENTRIES, checked, combine, mapped_records, zero_bytes,
+    ScalarDraftKvSources, Scratch, TAIL_ENTRIES, checked, combine, mapped_records, physical_layout, role_extents, zero_bytes,
 };
 
 mod call_admission;

@@ -114,7 +114,7 @@ impl<'ctx> FullOwned<'ctx> {
             c.poison();
             c.retain_driver();
         })?;
-        let config = self.modules[17].configure_gr();
+        let config = self.modules[17].configure_gr(self.shape.n);
         let pop = g.finish();
         if pop.is_err() {
             c.poison();
@@ -129,10 +129,11 @@ impl<'ctx> FullOwned<'ctx> {
             c.poison();
             c.retain_driver();
         })?;
+        let row_bytes = c.serving().draft_shape().hc_width() * 4;
         let mapped = if original {
-            full_mapped::MappedOwner::original(max_t, coupled)
+            full_mapped::MappedOwner::original(max_t, coupled, row_bytes)
         } else {
-            full_mapped::MappedOwner::new(max_t, coupled)
+            full_mapped::MappedOwner::new(max_t, coupled, row_bytes)
         };
         let pop = g.finish();
         if pop.is_err() {

@@ -7,23 +7,8 @@ use super::{
     NativeBatchWorkspace, OriginalDeviceResidual, OriginalMtpEmbedding, OriginalMtpPrefill,
     OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpScalarWeights,
     OriginalPromptRows, OriginalPromptSpan, PrefillRows, Rc, RecordRun, Result, ScalarCall, ScalarDraftKvSources,
-    ScalarOperands, ScalarStaged,
+    ScalarOperands, ScalarStaged, role_extents,
 };
-
-/// Byte extents of the eleven weights: the ten of the MTP prefill and the GR inject matrix.
-const SCALAR_EXTENTS: [usize; 11] = [
-    10240,
-    2560 * 80 * 34,
-    40960,
-    2560 * 80 * 34,
-    40960,
-    320 * 10240 * 2,
-    10240 * 320 * 2,
-    512 * 80 * 34,
-    512 * 80 * 34,
-    1024,
-    4 * 10240 * 2,
-];
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     /// Literal cached device-input or mapped-input per-T graph scheduling.
@@ -93,7 +78,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         if self.shape_rejected(residual, ring, call) {
             return Err(Error::InvalidProjectionShape);
         }
-        if call.tokens.iter().any(|t| *t < 0 || *t as usize >= embedding.vocab()) {
+        if call.tokens.iter().any(|t| *t < 0 || *t as usize >= embedding.vocab()) || embedding.width() != self.shape.n {
             return Err(Error::InvalidProjectionShape);
         }
         Ok(())
@@ -176,15 +161,15 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             weights.gr_inject,
         ];
         let mut wh = [rh; 11];
+        let extents = role_extents(&self.shape);
         for i in 0..11 {
-            wh[i] = self.external(owners, wr[i], SCALAR_EXTENTS[i])?;
+            wh[i] = self.external(owners, wr[i], extents[i])?;
         }
         let eh = self.external(owners, embedding.table, embedding.table.bytes)?;
-        Self::reject_overlapping_weights(&wh)?;
+        Self::reject_overlapping_weights(&wh, extents)?;
         Ok((wh, eh))
     }
-    fn reject_overlapping_weights(wh: &[BufferHandle; 11]) -> Result<()> {
-        let extents = SCALAR_EXTENTS;
+    fn reject_overlapping_weights(wh: &[BufferHandle; 11], extents: [usize; 11]) -> Result<()> {
         for i in 0..wh.len() {
             for j in 0..i {
                 if wh[i].overlaps(extents[i], wh[j], extents[j])

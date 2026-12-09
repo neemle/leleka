@@ -60,7 +60,10 @@ impl FullOwned<'_> {
     }
     pub(super) fn combined(&self) -> Result<u64> {
         match &self.original_layout {
-            Some(l) => Ok(l.span(self.scratch.as_ref().ok_or(Error::ContextPoisoned)?, 32, 0, 10240)?.qwen_address()),
+            Some(l) => {
+                let scratch = self.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
+                Ok(l.span(scratch, 32, 0, self.shape.n * 4)?.qwen_address())
+            }
             None => self.address(24),
         }
     }

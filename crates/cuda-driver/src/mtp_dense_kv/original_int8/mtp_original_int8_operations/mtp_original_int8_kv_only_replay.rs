@@ -52,9 +52,11 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         if input.first > prior.0.end {
             return Err(Error::InvalidQwenShape);
         }
-        let mixed = self.external(w, input.mixed, input.rows * 10240)?;
-        let wk = self.external(w, weights[0], 512 * 80 * 34)?;
-        let wv = self.external(w, weights[1], 512 * 80 * 34)?;
+        let shape = self.context.serving().draft_shape();
+        let projection = shape.kv_width() * (shape.n / 32 * 34);
+        let mixed = self.external(w, input.mixed, input.rows * shape.n * 4)?;
+        let wk = self.external(w, weights[0], projection)?;
+        let wv = self.external(w, weights[1], projection)?;
         let gamma = self.external(w, weights[2], 256 * 4)?;
         Self::kv_only_reject_aliases(input, weights)?;
         Ok([mixed, wk, wv, gamma])
@@ -217,20 +219,21 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
     }
 
     fn kv_only_quantize(&self, commands: &mut Vec<Command>, rows: usize, mixed: u64) -> Result<()> {
-        self.finite(commands, mixed, rows * 2560, 0)?;
+        let n = self.context.serving().draft_shape().n;
+        self.finite(commands, mixed, rows * n, 0)?;
         Self::push(
             commands,
             0,
             0,
-            LaunchDims { grid: [(rows * 2560).div_ceil(256) as u32, 1, 1], block: [256, 1, 1] },
-            vec![Arg::U64(mixed), Arg::U64(self.address(5)?), Arg::I32((rows * 2560) as i32)],
+            LaunchDims { grid: [(rows * n).div_ceil(256) as u32, 1, 1], block: [256, 1, 1] },
+            vec![Arg::U64(mixed), Arg::U64(self.address(5)?), Arg::I32((rows * n) as i32)],
         )?;
         Self::push(
             commands,
             0,
             12,
             LaunchDims { grid: [64, 1, 1], block: [256, 1, 1] },
-            vec![Arg::U64(self.address(5)?), Arg::I32((rows * 80) as i32), Arg::U64(self.sub(10, 4, 4)?)],
+            vec![Arg::U64(self.address(5)?), Arg::I32((rows * n / 32) as i32), Arg::U64(self.sub(10, 4, 4)?)],
         )
     }
 
@@ -240,20 +243,22 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         rows: usize,
         (weight, out, status): (u64, usize, usize),
     ) -> Result<()> {
+        let shape = self.context.serving().draft_shape();
+        let kv_width = shape.kv_width();
         Self::push(
             commands,
             0,
             rows,
-            LaunchDims { grid: [512, 1, 1], block: [32, 4, 1] },
+            LaunchDims { grid: [kv_width as u32, 1, 1], block: [32, 4, 1] },
             vec![
                 Arg::U64(weight),
                 Arg::U64(self.address(5)?),
                 Arg::U64(self.address(out)?),
-                Arg::I32(2560),
-                Arg::I32(512),
+                Arg::I32(shape.n as i32),
+                Arg::I32(kv_width as i32),
             ],
         )?;
-        self.finite(commands, self.address(out)?, rows * 512, status)
+        self.finite(commands, self.address(out)?, rows * kv_width, status)
     }
 
     fn kv_only_norm_rope(&self, commands: &mut Vec<Command>, gamma: u64, t: usize) -> Result<()> {

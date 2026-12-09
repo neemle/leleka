@@ -3,7 +3,7 @@
 
 use super::{
     Context, DraftShape, Error, GraphResources, OriginalGraphResources, OriginalMtpScalarPrefill, Result, Scratch,
-    aligned, checked,
+    aligned, checked, physical_layout::POS_ROW_BYTES,
 };
 
 impl crate::original_gpu_schedule::resources::Sealed for GraphResources<'_> {}
@@ -44,7 +44,7 @@ impl Scratch {
             t * 4 * n,
             t * 4,
             t * 4 * shape.hc,
-            t * 4 * shape.heads,
+            t * POS_ROW_BYTES,
             8 * (n / 32) * 36,
         ];
         let mut offsets = [0; 16];

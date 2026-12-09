@@ -9,6 +9,8 @@ use crate::ffi::BufferHandle;
 const ALIGN: usize = 256;
 const MAX_T: usize = 8;
 const WINDOW: usize = 32768;
+/// Bytes of one row of the position table: 24 words of the rope's section positions, the same for every model.
+pub(super) const POS_ROW_BYTES: usize = 96;
 const CHUNKS: usize = 512;
 
 fn aligned(n: usize) -> Result<usize> {
@@ -50,8 +52,7 @@ impl Dims {
     /// Roles 0..=4: tok_, step_ (2*T rows, four i32s), pos_ (2*T rows), row_, ident_.
     fn head(self) -> Result<[usize; 5]> {
         let t = self.t;
-        let heads = self.shape.heads;
-        Ok([product(t, 4)?, product(t, 32)?, product(t, heads * 8)?, 16, product(product(t, WINDOW)?, 4)?])
+        Ok([product(t, 4)?, product(t, 32)?, product(t, 2 * POS_ROW_BYTES)?, 16, product(product(t, WINDOW)?, 4)?])
     }
 
     /// Roles 5..=19: Rin_, R_, emb_, en_, e2_, hn_, h2_, mixed_, inj_, inj2_, lo_, rs_, bo_, xn_, xq_.

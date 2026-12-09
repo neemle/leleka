@@ -119,7 +119,7 @@ impl Module {
     pub(crate) fn metadata_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
     }
-    pub(crate) fn configure_gr(&self) -> Result<(usize, usize)> {
+    pub(crate) fn configure_gr(&self, _n: usize) -> Result<(usize, usize)> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {

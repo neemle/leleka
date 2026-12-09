@@ -80,7 +80,8 @@ impl OriginalMtpFullForward<'_> {
     fn mlp_gr_words(&self, p: &ForwardPrefix<'_, '_>, bo: u64) -> Result<Box<[u64; 114]>> {
         let wa = |i: usize| self.gr_weight(i);
         let s = p.scalar;
-        let xn = s.address(7, s.max_t * 40960)?;
+        let shape = self.shape();
+        let xn = s.address(7, s.max_t * 4 * shape.hc_width())?;
         let mut words = Box::new([0u64; 114]);
         let a = &mut words[..14];
         a[0] = p.r;
@@ -93,8 +94,8 @@ impl OriginalMtpFullForward<'_> {
         a[7] = wa(5)?;
         a[8] = wa(6)?;
         a[9] = u64::from(1e-6f32.to_bits());
-        a[10] = s.address(8, s.max_t * 1280)?;
-        a[11] = s.address(9, s.max_t * 16)?;
+        a[10] = s.address(8, s.max_t * 4 * shape.hc_lr)?;
+        a[11] = s.address(9, s.max_t * 4 * shape.hc)?;
         a[12] = self.inner.address(20)?;
         a[13] = p.mixed;
         words[112] = xn;
@@ -115,27 +116,31 @@ impl OriginalMtpFullForward<'_> {
 
         let make = || F::GrMulti(args.clone());
         let is_plain = policy.gr == OriginalMtpGrVariant::Plain;
-        let first_shape = LaunchShape::new([1, if is_plain { 1 } else { 4 }, 1], [256, 1, 1], 0);
+        let shape = self.shape();
+        let first_shape = LaunchShape::new([1, if is_plain { 1 } else { shape.hc as u32 }, 1], [256, 1, 1], 0);
         push(v, 17, if is_plain { 0 } else { 1 }, first_shape, vec![make()])?;
-        let bytes = if policy.gr == OriginalMtpGrVariant::Staged { 10240 } else { s.plain_tile * 4 };
+        let bytes = if policy.gr == OriginalMtpGrVariant::Staged { 4 * shape.n } else { s.plain_tile * 4 };
         if s.shared_limit < bytes {
             return Err(Error::InvalidProjectionShape);
         }
+        // One block per eight rows of the down matrix and one for the inject rows; one per 16 columns of a stream.
+        let down_blocks = (shape.hc_lr / 8 + 1) as u32;
+        let up_blocks = (shape.n / 16) as u32;
         push(
             v,
             17,
-            second_mlp_entry(policy.gr, s.plain_tile),
-            LaunchShape::new([41, 1, 1], [256, 1, 1], bytes as u32),
+            second_mlp_entry(policy.gr, (s.plain_tile, shape.n / 2)),
+            LaunchShape::new([down_blocks, 1, 1], [256, 1, 1], bytes as u32),
             vec![make()],
         )?;
-        push(v, 17, 3, LaunchShape::new([160, 1, 1], [256, 1, 1], 0), vec![make()])
+        push(v, 17, 3, LaunchShape::new([up_blocks, 1, 1], [256, 1, 1], 0), vec![make()])
     }
 }
-/// The second fused MLP GR entry: the staged tile, else the 1280- or 2560-wide plain tile.
-fn second_mlp_entry(gr: OriginalMtpGrVariant, plain_tile: usize) -> usize {
+/// The second fused MLP GR entry: the staged tile, else the half- or whole-width plain tile.
+fn second_mlp_entry(gr: OriginalMtpGrVariant, (plain_tile, half): (usize, usize)) -> usize {
     if gr == OriginalMtpGrVariant::Staged {
         2
-    } else if plain_tile == 1280 {
+    } else if plain_tile == half {
         4
     } else {
         5

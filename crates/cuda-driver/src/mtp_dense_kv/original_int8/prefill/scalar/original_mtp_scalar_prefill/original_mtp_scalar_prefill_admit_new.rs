@@ -219,7 +219,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         )?));
         self.modules[4] = Some(Rc::new(Module::load(assets[4], GR_ENTRIES)?));
         self.modules[5] = Some(Rc::new(Module::load(assets[5], KV_ENTRIES)?));
-        let (shared, tile) = self.module(4)?.configure_gr()?;
+        let (shared, tile) = self.module(4)?.configure_gr(self.shape.n)?;
         self.shared_limit = shared;
         self.plain_tile = tile;
         Ok(())

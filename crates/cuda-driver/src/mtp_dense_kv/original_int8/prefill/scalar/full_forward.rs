@@ -22,6 +22,7 @@ use crate::mtp_dense_kv::original_int8::abi::LaunchShape;
 use crate::native_head::OriginalMtpNativeEmbedding;
 use crate::native_head::mtp_embedding::OriginalMtpNativeGather;
 use crate::{FullForwardHead, NativeHeadDispatch, OriginalCapture, SamplerParams};
+use physical_layout::POS_ROW_BYTES;
 use std::cell::Cell;
 const TAIL_FLAGS: usize = 64;
 /// Byte extent of each of the fifteen retained full-layer role owners: query, query norm and output projections, the

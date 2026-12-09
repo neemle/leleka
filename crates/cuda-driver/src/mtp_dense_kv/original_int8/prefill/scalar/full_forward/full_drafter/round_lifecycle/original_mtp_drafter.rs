@@ -56,6 +56,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             cell0,
             first_needed,
             max_t: self.max_t,
+            row_bytes: self.context.serving().draft_shape().hc_width() * 4,
             sync,
         };
         if sync == OriginalMtpPrefillSync::Once && !tokens.is_empty() {

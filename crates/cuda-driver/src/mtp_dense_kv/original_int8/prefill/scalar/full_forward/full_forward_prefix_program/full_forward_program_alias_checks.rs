@@ -1,6 +1,7 @@
 //! Builds the OriginalMtpForwardProgram of one draft step (prefix, tail commands, addresses, owners) and refuses any
 //! device buffer of the full-forward scratch that aliases a weight, scalar or ring buffer it must not overlap.
 
+use super::super::POS_ROW_BYTES;
 use super::super::mtp_original_check_batch_program::{CheckBatchModules, merge_prefix, merge_tail};
 use super::{
     Arg, Arguments, BufferHandle, Context, DeviceBuffer, Error, F, FA, ForwardPrefix, FullCommand, Module,
@@ -76,7 +77,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             scalar,
             ring,
             step: self.inner.address(31)? + (step_row * 16) as u64,
-            pos: self.inner.address(32)? + (step_row * 4 * shape.heads) as u64,
+            pos: self.inner.address(32)? + (step_row * POS_ROW_BYTES) as u64,
             q: scalar.address(15, 8 * (shape.n / 32) * 36)?,
             r: scalar.address(1, 4 * shape.hc_width())?,
             mixed: scalar.address(11, 4 * shape.n)?,

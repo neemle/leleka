@@ -17,7 +17,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         query: &'loan MtpOriginalQuery<'loan, 'buffers>,
     ) -> Result<CompletedMtpAttention<'loan, 'ctx, 'buffers>> {
         self.check_attend(w, snapshot, position)?;
-        let q = self.external(w, query.query, 24576)?;
+        let q = self.external(w, query.query, self.context.serving().draft_shape().attention_width() * 4)?;
         self.restore(w, snapshot)?;
         self.admit_query(w, q, position)?;
         let commands = self.attend_commands(q)?;
@@ -51,7 +51,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         }
         self.copy_from_physical(14, &steps)?;
         let mut admission = Vec::new();
-        self.finite(&mut admission, q, 6144, 0)?;
+        self.finite(&mut admission, q, self.context.serving().draft_shape().attention_width(), 0)?;
         self.execute(w, admission)?;
         if self.flags()?[0] != 0 {
             return Err(Error::NonFiniteMmqOutput("mtp-query"));
@@ -81,7 +81,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         let partials = self.partials()?;
         self.push_split_k(&mut commands, q, partials)?;
         self.push_merge(&mut commands, partials)?;
-        self.finite(&mut commands, self.address(11)?, 6144, 1)?;
+        self.finite(&mut commands, self.address(11)?, self.context.serving().draft_shape().attention_width(), 1)?;
         Ok(commands)
     }
     /// The accumulator, running-max and running-sum partial spans of the split-K scratch pool.
@@ -125,7 +125,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             commands,
             2,
             2,
-            LaunchDims { grid: [24, 1, 1], block: [256, 1, 1] },
+            LaunchDims { grid: [self.context.serving().draft_shape().heads as u32, 1, 1], block: [256, 1, 1] },
             vec![
                 Arg::U64(pa),
                 Arg::U64(pm),

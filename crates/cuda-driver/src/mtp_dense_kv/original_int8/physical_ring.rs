@@ -2,7 +2,7 @@
 //! the pool layout and row-range checks, and the Context::mtp_original_int8 entry point; Drop of PhysicalRing.
 
 use super::{
-    Context, DeviceBuffer, Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, MtpOriginalInt8, PhysicalRing, Result,
+    Context, DeviceBuffer, DraftShape, Error, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW, MtpOriginalInt8, PhysicalRing, Result,
     SCRATCH_FLOATS, STATUS_WORDS, combine,
 };
 
@@ -143,7 +143,9 @@ pub(super) fn rows_range(first: usize, rows: usize, max_t: usize) -> Result<()> 
     }
     Ok(())
 }
-pub(super) fn layout(t: usize) -> Result<(usize, [usize; 15])> {
+/// The device buffers of the ring. The cache cells (2 K/V heads of 256 values) are the same for every served model;
+/// the quantized input rows, the per-head words and the attention output follow the model's widths.
+pub(super) fn layout(t: usize, shape: &DraftShape) -> Result<(usize, [usize; 15])> {
     if !(1..=8).contains(&t) {
         return Err(Error::InvalidQwenShape);
     }
@@ -156,13 +158,13 @@ pub(super) fn layout(t: usize) -> Result<(usize, [usize; 15])> {
             slots * 64,
             slots * 64,
             65536 * 4,
-            t * 2880,
+            t * (shape.n + shape.n / 32 * 4),
             t * 2048,
             t * 2048,
-            t * 24 * 4,
+            t * shape.heads * 4,
             t * 4 * 4,
             STATUS_WORDS * 4,
-            6144 * 4,
+            shape.attention_width() * 4,
             SCRATCH_FLOATS * 4,
             MTP_ORIGINAL_WINDOW * 4,
             16,

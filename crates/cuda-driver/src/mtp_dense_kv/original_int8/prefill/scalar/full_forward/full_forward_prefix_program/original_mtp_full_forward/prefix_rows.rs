@@ -5,6 +5,7 @@ use super::{
     Arg, BufferHandle, DraftKvPolicy, EmbeddingKind, Error, LaunchShape, MtpOriginalInt8, OriginalMtpEmbedding,
     OriginalMtpFullForward, OriginalMtpScalarPrefill, Result, ScalarCommand,
 };
+use super::{DraftShape, POS_ROW_BYTES};
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {
     /// Embedding row lookup of the `t` token ids into `emb`, for a device-resident embedding table.
@@ -15,13 +16,14 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         t: usize,
     ) -> Result<()> {
         let eh = embedding.table.handle.ok_or(Error::ContextPoisoned)?;
+        let n = embedding.width();
         match embedding.kind {
             EmbeddingKind::Native { kind, row_bytes, .. } => {
-                Self::prefix_lookup_native(cmds, a, (eh.qwen_address(), kind, row_bytes), t)
+                Self::prefix_lookup_native(cmds, a, (eh.qwen_address(), kind, row_bytes), (t, n))
             }
             EmbeddingKind::Compressed { bits, bias, group, codes, scales, offsets, .. } => {
                 let layout = (eh.qwen_address(), codes, if offsets { Some(scales) } else { None });
-                Self::prefix_lookup_compressed(cmds, a, (layout, bits, bias, group), t)
+                Self::prefix_lookup_compressed(cmds, a, (layout, bits, bias, group), (t, n))
             }
         }
     }
@@ -30,47 +32,47 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         cmds: &mut Vec<ScalarCommand>,
         a: &PrefixAddrs,
         (table, kind, row_bytes): (u64, i32, usize),
-        t: usize,
+        (t, n): (usize, usize),
     ) -> Result<()> {
         OriginalMtpScalarPrefill::kernel(
             cmds,
             1,
             0,
-            LaunchShape::new([10, t as u32, 1], [32, 1, 1], 0),
+            LaunchShape::new([(n / 256) as u32, t as u32, 1], [32, 1, 1], 0),
             vec![
                 Arg::I32(kind),
                 Arg::U64(table),
                 Arg::U64(row_bytes as u64),
                 Arg::U64(a.tok),
-                Arg::I64(2560),
+                Arg::I64(n as i64),
                 Arg::U64(a.emb),
             ],
         )
     }
 
-    /// `layout` is `(table address, code bytes, scale bytes when offsets follow)`.
+    /// `layout` is `(table address, code bytes, scale bytes when offsets follow)`; `n` values per row.
     fn prefix_lookup_compressed(
         cmds: &mut Vec<ScalarCommand>,
         a: &PrefixAddrs,
         ((table, codes, offsets), bits, bias, group): ((u64, usize, Option<usize>), i32, i32, usize),
-        t: usize,
+        (t, n): (usize, usize),
     ) -> Result<()> {
         OriginalMtpScalarPrefill::kernel(
             cmds,
             0,
             5,
-            LaunchShape::new([10, t as u32, 1], [256, 1, 1], 0),
+            LaunchShape::new([(n / 256) as u32, t as u32, 1], [256, 1, 1], 0),
             vec![
                 Arg::U64(table),
                 Arg::U64(table + codes as u64),
                 Arg::U64(if let Some(scales) = offsets { table + (codes + scales) as u64 } else { 0 }),
                 Arg::U64(a.tok),
-                Arg::I64(2560),
+                Arg::I64(n as i64),
                 Arg::I32(bits),
                 Arg::I32(bias),
                 Arg::I32(group as i32),
-                Arg::U64((2560 / (8 / bits)) as u64),
-                Arg::U64((2560 / group) as u64),
+                Arg::U64((n / (8 / bits as usize)) as u64),
+                Arg::U64((n / group) as u64),
                 Arg::U64(a.emb),
             ],
         )
@@ -99,23 +101,27 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         a: &PrefixAddrs,
         (kv, wh, kc, vc, row): (&DraftKvPolicy, &[BufferHandle; 11], u64, u64, usize),
     ) -> Result<()> {
-        let k = kc + (row * 2048) as u64;
+        let shape = &scalar.shape;
+        let (kv_heads, head_dim, kv_width) = (shape.kv_heads, shape.head_dim, shape.kv_width());
+        let k = kc + (row * kv_width * 4) as u64;
         OriginalMtpScalarPrefill::kernel(
             cmds,
             2,
             9,
-            LaunchShape::new([2, 1, 1], [256, 1, 1], 0),
-            vec![Arg::U64(k), Arg::U64(wh[9].qwen_address()), Arg::U64(k), Arg::I32(256), Arg::F32(1e-6)],
+            LaunchShape::new([kv_heads as u32, 1, 1], [256, 1, 1], 0),
+            vec![Arg::U64(k), Arg::U64(wh[9].qwen_address()), Arg::U64(k), Arg::I32(head_dim as i32), Arg::F32(1e-6)],
         )?;
-        scalar.finite(cmds, k, 512, 12)?;
-        Self::prefix_row_rope(cmds, kv, k, a.pos + (row * 96) as u64)?;
-        scalar.finite(cmds, k, 512, 13)?;
-        Self::prefix_step_append(cmds, ring, (a.step + (row * 16) as u64, k, vc + (row * 2048) as u64))
+        scalar.finite(cmds, k, kv_width, 12)?;
+        Self::prefix_row_rope(cmds, shape, kv, (k, a.pos + (row * POS_ROW_BYTES) as u64))?;
+        scalar.finite(cmds, k, kv_width, 13)?;
+        let step = (a.step + (row * 16) as u64, k, vc + (row * kv_width * 4) as u64);
+        Self::prefix_step_append(cmds, ring, shape, step)
     }
 
     fn prefix_step_append(
         cmds: &mut Vec<ScalarCommand>,
         ring: &MtpOriginalInt8<'ctx>,
+        shape: &DraftShape,
         (step, k, v): (u64, u64, u64),
     ) -> Result<()> {
         let host = ring.host_addresses()?;
@@ -124,22 +130,29 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         for i in 0..5 {
             values.push(Arg::U64(ring.address(i)?));
         }
-        values.extend([Arg::U64(step), Arg::U64(k), Arg::U64(v), Arg::I32(2), Arg::I32(256), Arg::I32(4)]);
+        let (kv_heads, head_dim) = (shape.kv_heads as i32, shape.head_dim as i32);
+        values.extend([Arg::U64(step), Arg::U64(k), Arg::U64(v), Arg::I32(kv_heads), Arg::I32(head_dim), Arg::I32(4)]);
         values.extend(host.map(Arg::U64));
-        OriginalMtpScalarPrefill::kernel(cmds, 5, 0, LaunchShape::new([2, 4, 2], [64, 1, 1], 0), values)
+        let grid = LaunchShape::new([kv_heads as u32, 4, 2], [64, 1, 1], 0);
+        OriginalMtpScalarPrefill::kernel(cmds, 5, 0, grid, values)
     }
 
-    fn prefix_row_rope(cmds: &mut Vec<ScalarCommand>, kv: &DraftKvPolicy, k: u64, position: u64) -> Result<()> {
+    fn prefix_row_rope(
+        cmds: &mut Vec<ScalarCommand>,
+        shape: &DraftShape,
+        kv: &DraftKvPolicy,
+        (k, position): (u64, u64),
+    ) -> Result<()> {
         OriginalMtpScalarPrefill::kernel(
             cmds,
             3,
             1,
-            LaunchShape::new([4, 2, 1], [32, 1, 1], 0),
+            LaunchShape::new([4, shape.kv_heads as u32, 1], [32, 1, 1], 0),
             vec![
                 Arg::U64(k),
                 Arg::U64(k),
-                Arg::I32(2),
-                Arg::I32(256),
+                Arg::I32(shape.kv_heads as i32),
+                Arg::I32(shape.head_dim as i32),
                 Arg::I32(64),
                 Arg::F32(kv.theta_scale),
                 Arg::F32(kv.freq_scale),

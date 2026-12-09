@@ -2,6 +2,7 @@
 //! before/after command lists, the selection kernel launch, staged-source validation and the graph-resource impl.
 
 use super::super::mtp_original_check_batch_program::merge_prefix;
+use crate::DraftShape;
 use super::{
     Context, Error, F, FullCommand, FullOwned, LaunchShape, MtpOriginalInt8, OriginalGraphResources,
     OriginalMtpDraftProgram, OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy,
@@ -78,12 +79,12 @@ impl OriginalGraphResources for OriginalMtpDraftProgram<'_> {
     }
 }
 impl<'ctx> OriginalMtpFullForward<'ctx> {
-    pub fn planned_pinned_host_bytes(max_t: usize, coupled: bool) -> Result<usize> {
+    pub fn planned_pinned_host_bytes(shape: &DraftShape, max_t: usize, coupled: bool) -> Result<usize> {
         if !(1..=8).contains(&max_t) {
             return Err(Error::InvalidQwenShape);
         }
         let records = max_t * 236 + 384 + if coupled { 64 + 4096 * 4 } else { 0 };
-        Ok(((records + 255) & !255) + max_t * 40960)
+        Ok(((records + 255) & !255) + max_t * shape.hc_width() * 4)
     }
     /// Capture is prepared before mapped input writes, as in Original. Only real
     /// stage_verify_window completion can subsequently authorize replay.
@@ -162,15 +163,16 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let o = &self.inner;
         mapped_i32(&mut before, scalar.address(12, rows * 4)?, o.mapped_address(0, rows * 4)?, rows)?;
         self.push_round_tables(&mut before, rows)?;
-        let n4 = rows * 10240 / 4;
+        let row_bytes = self.residual_row_bytes();
+        let n4 = rows * row_bytes / 16;
         push(
             &mut before,
             10,
             1,
             LaunchShape::new([n4.div_ceil(256).min(64) as u32, 1, 1], [256, 1, 1], 0),
             vec![
-                F::U64(scalar.address(0, rows * 40960)?),
-                F::U64(o.mapped_address(o.mapped_window_offset(), rows * 40960)?),
+                F::U64(scalar.address(0, rows * row_bytes)?),
+                F::U64(o.mapped_address(o.mapped_window_offset(), rows * row_bytes)?),
                 F::I64(n4 as i64),
             ],
         )?;
@@ -186,12 +188,14 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     fn round_after(&self, scalar: &OriginalMtpScalarPrefill<'ctx>, rows: usize, ra: usize) -> Result<Vec<FullCommand>> {
         let mut after = Vec::new();
         let o = &self.inner;
+        let row_bytes = self.residual_row_bytes();
         let source = SelectionSource {
-            residual_rows: scalar.address(0, rows * 40960)?,
+            residual_rows: scalar.address(0, rows * row_bytes)?,
+            row_values: row_bytes / 4,
             token_ids: scalar.address(12, rows * 4)?,
             row_index: o.address(33)?,
         };
-        let target = SelectionTarget { residual: scalar.address(0, 40960)?, token: scalar.address(12, 4)? };
+        let target = SelectionTarget { residual: scalar.address(0, row_bytes)?, token: scalar.address(12, 4)? };
         mtp_select(
             &mut after,
             source,
@@ -305,10 +309,10 @@ pub(super) fn mtp_select(
     target: SelectionTarget,
     readback: SelectionReadback,
 ) -> Result<()> {
-    let SelectionSource { residual_rows: r, token_ids: ids, row_index: row } = source;
+    let SelectionSource { residual_rows: r, row_values, token_ids: ids, row_index: row } = source;
     let SelectionTarget { residual: rin, token: tok } = target;
     let SelectionReadback { mapped_token: out, step: j, probability: prob, mapped_probability: outp } = readback;
-    let head = [F::U64(r), F::I64(10240), F::U64(ids), F::U64(row), F::U64(rin)];
+    let head = [F::U64(r), F::I64(row_values as i64), F::U64(ids), F::U64(row), F::U64(rin)];
     let tail = [F::U64(tok), F::U64(out), F::I32(j as i32), F::U64(prob), F::U64(outp)];
     push(v, 12, 2, LaunchShape::new([16, 1, 1], [256, 1, 1], 0), head.into_iter().chain(tail).collect())
 }

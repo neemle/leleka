@@ -2,7 +2,7 @@
 //! `gr_args`) of `OriginalMtpScalarPrefill` (STRA-338).
 
 use super::{
-    Arg, Arguments, BufferHandle, DeviceBuffer, Error, ExternalOwners, LaunchShape, MTP_ORIGINAL_PINNED_HOST_BYTES,
+    Arg, Arguments, BufferHandle, DeviceBuffer, DraftShape, Error, ExternalOwners, LaunchShape, MTP_ORIGINAL_PINNED_HOST_BYTES,
     Module, MtpOriginalInt8, OriginalGpuStream, OriginalMtpScalarPrefill, OriginalPromptSpan, ProjectionBuffers, Rc,
     Result, SCALAR_FLAGS, ScalarCommand, checked,
 };
@@ -93,30 +93,40 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         rows: usize,
         s: usize,
     ) -> Result<()> {
+        // One 32-value block per word of the guard.
+        let blocks = self.shape.n / 32;
         Self::kernel(
             cmds,
             2,
             12,
-            LaunchShape::new([(rows * 80).div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
-            vec![Arg::U64(q), Arg::I32((rows * 80) as i32), Arg::U64(self.flag(0, s)?)],
+            LaunchShape::new([(rows * blocks).div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
+            vec![Arg::U64(q), Arg::I32((rows * blocks) as i32), Arg::U64(self.flag(0, s)?)],
         )
     }
-    pub(in super::super) fn quant(cmds: &mut Vec<ScalarCommand>, x: u64, q: u64, rows: usize) -> Result<()> {
+    /// The Q8_1 quantization of `rows` activation rows of `width` values.
+    pub(in super::super) fn quant(
+        cmds: &mut Vec<ScalarCommand>,
+        x: u64,
+        q: u64,
+        (rows, width): (usize, usize),
+    ) -> Result<()> {
         Self::kernel(
             cmds,
             2,
             0,
-            LaunchShape::new([(rows * 2560).div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
-            vec![Arg::U64(x), Arg::U64(q), Arg::I32((rows * 2560) as i32)],
+            LaunchShape::new([(rows * width).div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
+            vec![Arg::U64(x), Arg::U64(q), Arg::I32((rows * width) as i32)],
         )
     }
+    /// A Q8_0 matrix-vector projection of `rows` quantized rows to `out` values each; the width of the activation
+    /// is the hidden width and `out` is the hidden width or the width of the keys.
     pub(in super::super) fn project(
         cmds: &mut Vec<ScalarCommand>,
         buffers: ProjectionBuffers,
-        rows: usize,
-        out: usize,
+        shape: &DraftShape,
+        (rows, out): (usize, usize),
     ) -> Result<()> {
-        if !(1..=8).contains(&rows) || !matches!(out, 512 | 2560) {
+        if !(1..=8).contains(&rows) || (out != shape.kv_width() && out != shape.n) {
             return Err(Error::InvalidProjectionShape);
         }
         let ProjectionBuffers { weight, quantised, output } = buffers;
@@ -125,7 +135,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             2,
             rows,
             LaunchShape::new([out as u32, 1, 1], [32, 4, 1], 0),
-            vec![Arg::U64(weight), Arg::U64(quantised), Arg::U64(output), Arg::I32(2560), Arg::I32(out as i32)],
+            vec![Arg::U64(weight), Arg::U64(quantised), Arg::U64(output), Arg::I32(shape.n as i32), Arg::I32(out as i32)],
         )
     }
     pub(in super::super) fn external(
@@ -174,10 +184,12 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn gr_args(&self, start: usize, t: usize, wh: &[BufferHandle; 11], xn: u64) -> Result<Arg> {
         let mut words = Box::new([0u64; 114]);
+        let s = &self.shape;
+        let (n4, hw4, lr4, hc4) = (4 * s.n, 4 * s.hc_width(), 4 * s.hc_lr, 4 * s.hc);
         for i in 0..t {
             let row = start + i;
             let a = &mut words[i * 14..i * 14 + 14];
-            a[0] = self.address(1, self.max_t * 40960)? + (row * 40960) as u64;
+            a[0] = self.address(1, self.max_t * hw4)? + (row * hw4) as u64;
             a[1] = a[0];
             a[2] = 0; // apply=false, exact null previous writers
             a[5] = wh[4].qwen_address();
@@ -185,10 +197,10 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             a[7] = wh[6].qwen_address();
             a[8] = wh[10].qwen_address();
             a[9] = u64::from(1e-6f32.to_bits());
-            a[10] = self.address(8, self.max_t * 1280)? + (row * 1280) as u64;
-            a[11] = self.address(9, self.max_t * 16)? + (row * 16) as u64;
-            a[12] = self.address(10, self.max_t * 16)? + (row * 16) as u64;
-            a[13] = self.address(11, self.max_t * 10240)? + (row * 10240) as u64;
+            a[10] = self.address(8, self.max_t * lr4)? + (row * lr4) as u64;
+            a[11] = self.address(9, self.max_t * hc4)? + (row * hc4) as u64;
+            a[12] = self.address(10, self.max_t * hc4)? + (row * hc4) as u64;
+            a[13] = self.address(11, self.max_t * n4)? + (row * n4) as u64;
         }
         words[112] = xn;
         words[113] = t as u64;
