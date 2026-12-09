@@ -2,8 +2,8 @@
 //! against the ring), the native and compressed MTP embedding table layouts, and the original int8 DraftKvPolicy.
 
 use super::{
-    CompletedDraftKv, CompressedEmbedding, DeviceBuffer, DraftKvPolicy, DraftShape, EmbeddingKind, Error, MtpInt8OwnerId,
-    MtpInt8Snapshot, MtpOriginalInt8, OriginalMtpEmbedding, Rc, Result, Snapshot,
+    CompletedDraftKv, CompressedEmbedding, DeviceBuffer, DraftKvPolicy, DraftShape, EmbeddingKind, Error,
+    MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8, OriginalMtpEmbedding, Rc, Result, Snapshot,
 };
 
 impl CompletedDraftKv {

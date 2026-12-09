@@ -109,7 +109,12 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         }
     }
     /// The native-format lookup of `nb` rows of `n` values.
-    fn lookup_native(cmds: &mut Vec<Cmd>, rows: (usize, usize), format: (i32, usize), at: (u64, (u64, u64))) -> Result<()> {
+    fn lookup_native(
+        cmds: &mut Vec<Cmd>,
+        rows: (usize, usize),
+        format: (i32, usize),
+        at: (u64, (u64, u64)),
+    ) -> Result<()> {
         let ((nb, n), (kind, row_bytes), (eh, (tok, emb))) = (rows, format, at);
         let args = vec![A::I32(kind), A::U64(eh), A::U64(row_bytes as u64), A::U64(tok), A::I64(n as i64), A::U64(emb)];
         Self::kernel1(cmds, KernelAt::new(1, 0), [(n / 256) as u32, nb as u32, 1], 32, args)
@@ -122,7 +127,8 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let h2 = r.address(4, nb * 4 * hw)?;
         let src = st.rh.checked_subspan(st.rbytes, blk.b0 * 4 * hw, nb * 4 * hw)?.qwen_address();
         cmds.push(Cmd::Copy { dst: hn, src, bytes: nb * 4 * hw });
-        let norm = vec![A::U64(hn), A::U64(st.wh[2].qwen_address()), A::I64(hw as i64), A::I64(hw as i64), A::F32(1e-6)];
+        let norm =
+            vec![A::U64(hn), A::U64(st.wh[2].qwen_address()), A::I64(hw as i64), A::I64(hw as i64), A::F32(1e-6)];
         Self::kernel1(cmds, KernelAt::new(0, 0), [nb as u32, 1, 1], 256, norm)?;
         self.finite(cmds, hn, nb * hw, 3)?;
         let io = ProjectionAddresses { x: hn, w: st.wh[3].qwen_address(), y: h2 };

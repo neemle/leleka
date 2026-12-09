@@ -3,8 +3,8 @@
 
 use super::mtp_original_full_init::FullGeometry;
 use super::{
-    Cell, Context, DraftShape, Error, FM, FullOwned, OriginalMtpFullForward, OriginalMtpRetainedFullWeights, Rc, RefCell, Result,
-    TailLayout, combine, symbols,
+    Cell, Context, DraftShape, Error, FM, FullOwned, OriginalMtpFullForward, OriginalMtpRetainedFullWeights, Rc,
+    RefCell, Result, TailLayout, combine, symbols,
 };
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {

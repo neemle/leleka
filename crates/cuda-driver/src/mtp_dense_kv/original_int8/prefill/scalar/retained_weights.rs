@@ -103,13 +103,10 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
         checked(c, &self.embedding, self.embedding.bytes)?;
         Ok(())
     }
-    pub(super) fn loans(
-        &self,
-        context: &Context<'_>,
-    ) -> Result<(OriginalMtpScalarWeights<'_, 'ctx>, OriginalMtpEmbedding<'_, 'ctx>)> {
-        self.validate_context(context)?;
+    /// The ten pack matrices of the draft prefill, in the Original's acquisition order.
+    fn prefill_weights(&self) -> OriginalMtpPrefillWeights<'_, 'ctx> {
         let r = &self.roles;
-        let input = OriginalMtpPrefillWeights {
+        OriginalMtpPrefillWeights {
             embedding_norm: &r[0],
             embedding_fc: &r[1],
             hidden_norm: &r[2],
@@ -120,7 +117,15 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
             key: &r[7],
             value: &r[8],
             key_norm: &r[9],
-        };
+        }
+    }
+    pub(super) fn loans(
+        &self,
+        context: &Context<'_>,
+    ) -> Result<(OriginalMtpScalarWeights<'_, 'ctx>, OriginalMtpEmbedding<'_, 'ctx>)> {
+        self.validate_context(context)?;
+        let r = &self.roles;
+        let input = self.prefill_weights();
         let embedding = match self.kind {
             RetainedEmbedding::Native { i, row_bytes, vocab } => {
                 OriginalMtpEmbedding::native(&self.embedding, i, row_bytes, vocab)?

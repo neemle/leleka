@@ -164,7 +164,11 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         Ok(())
     }
     /// State+retained diagnostic owners only; main bank is counted by paired layout.
-    pub fn planned_original_state_device_bytes(max_t: usize, fully_resident: bool, shape: &DraftShape) -> Result<usize> {
+    pub fn planned_original_state_device_bytes(
+        max_t: usize,
+        fully_resident: bool,
+        shape: &DraftShape,
+    ) -> Result<usize> {
         let (_, sizes) = layout(max_t, shape)?;
         sizes
             .into_iter()

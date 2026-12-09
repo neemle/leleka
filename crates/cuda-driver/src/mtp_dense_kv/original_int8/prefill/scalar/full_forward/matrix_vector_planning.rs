@@ -22,7 +22,10 @@ pub(super) struct MatVecShape {
     rows: usize,
 }
 
+mod full_forward_expert_plan;
 mod full_forward_final_gr_stages;
 mod full_forward_finite_tail_mlp_gr;
 mod full_forward_moe_block_plan;
 mod original_mtp_full_forward;
+mod step_extents;
+pub(super) use step_extents::StepExtents;

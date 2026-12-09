@@ -2,9 +2,9 @@
 //! `gr_args`) of `OriginalMtpScalarPrefill` (STRA-338).
 
 use super::{
-    Arg, Arguments, BufferHandle, DeviceBuffer, DraftShape, Error, ExternalOwners, LaunchShape, MTP_ORIGINAL_PINNED_HOST_BYTES,
-    Module, MtpOriginalInt8, OriginalGpuStream, OriginalMtpScalarPrefill, OriginalPromptSpan, ProjectionBuffers, Rc,
-    Result, SCALAR_FLAGS, ScalarCommand, checked,
+    Arg, Arguments, BufferHandle, DeviceBuffer, DraftShape, Error, ExternalOwners, LaunchShape,
+    MTP_ORIGINAL_PINNED_HOST_BYTES, Module, MtpOriginalInt8, OriginalGpuStream, OriginalMtpScalarPrefill,
+    OriginalPromptSpan, ProjectionBuffers, Rc, Result, SCALAR_FLAGS, ScalarCommand, checked,
 };
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
@@ -135,7 +135,13 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             2,
             rows,
             LaunchShape::new([out as u32, 1, 1], [32, 4, 1], 0),
-            vec![Arg::U64(weight), Arg::U64(quantised), Arg::U64(output), Arg::I32(shape.n as i32), Arg::I32(out as i32)],
+            vec![
+                Arg::U64(weight),
+                Arg::U64(quantised),
+                Arg::U64(output),
+                Arg::I32(shape.n as i32),
+                Arg::I32(out as i32),
+            ],
         )
     }
     pub(in super::super) fn external(

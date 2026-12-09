@@ -51,7 +51,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         context: &'ctx Context<'ctx>,
         (capacity, max_t): (usize, usize),
     ) -> Result<()> {
-        if binding.layer_count() != 48
+        if binding.layer_count() != binding.serving().trunk_layers()
             || !(1..=8192).contains(&capacity)
             || !(1..=8).contains(&max_t)
             || dense.native_prompt_capacity(binding, context)? != capacity
@@ -214,7 +214,10 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     ) -> std::result::Result<(Self, OriginalDraftSession<'ctx>), OriginalMtpLoadError> {
         let ExecutorTarget { weights, session, context } = target;
         let (binding, request) = (weights.binding, load.request);
-        if !(1..=8).contains(&request.max_t) || request.prompt_capacity != capacity || binding.layer_count() != 48 {
+        if !(1..=8).contains(&request.max_t)
+            || request.prompt_capacity != capacity
+            || binding.layer_count() != binding.serving().trunk_layers()
+        {
             return Err(Error::IdentityMismatch.into());
         }
         let retained = Self::load_rt_retained(binding, context, load.directory)?;

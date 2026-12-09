@@ -124,17 +124,25 @@ impl<'ctx> FullOwned<'ctx> {
         Ok(())
     }
 
+    /// The pinned window: cell records, then `max_t` residual rows of the served model.
+    fn new_mapped(
+        c: &Context<'_>,
+        (original, max_t, coupled): (bool, usize, bool),
+    ) -> Result<full_mapped::MappedOwner> {
+        let row_bytes = c.serving().draft_shape().hc_width() * 4;
+        if original {
+            full_mapped::MappedOwner::original(max_t, coupled, row_bytes)
+        } else {
+            full_mapped::MappedOwner::new(max_t, coupled, row_bytes)
+        }
+    }
+
     fn init_mapped(&mut self, c: &'ctx Context<'ctx>, (original, max_t, coupled): (bool, usize, bool)) -> Result<()> {
         let g = c.enter().inspect_err(|_| {
             c.poison();
             c.retain_driver();
         })?;
-        let row_bytes = c.serving().draft_shape().hc_width() * 4;
-        let mapped = if original {
-            full_mapped::MappedOwner::original(max_t, coupled, row_bytes)
-        } else {
-            full_mapped::MappedOwner::new(max_t, coupled, row_bytes)
-        };
+        let mapped = Self::new_mapped(c, (original, max_t, coupled));
         let pop = g.finish();
         if pop.is_err() {
             c.poison();

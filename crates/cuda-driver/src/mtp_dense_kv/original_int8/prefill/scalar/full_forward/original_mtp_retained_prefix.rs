@@ -160,15 +160,15 @@ fn check_full_disjoint<'ctx>(
 }
 /// The first 28 whole-role sizes, which do not depend on the vocabulary, the window or the coupled mode.
 fn tail_fixed_sizes(shape: &DraftShape) -> [usize; 28] {
-    let (n, hw, used) = (shape.n, shape.hc_width(), shape.experts_used);
-    let (attention, shared) = (4 * shape.attention_width(), shape.shared_ff);
-    let hidden_blocks = used * (shape.ff / 32);
-    let align16 = |bytes: usize| (bytes + 15) & !15;
-    let gate_up = used * 2 * shape.ff * 4;
-    let hit_scratch = gate_up
-        + align16(hidden_blocks * 34)
-        + 2 * align16(hidden_blocks * 4)
-        + align16(n / 32 * 4);
+    let mut sizes = [0; 28];
+    sizes[..14].copy_from_slice(&tail_attention_and_routing_sizes(shape));
+    sizes[14..].copy_from_slice(&tail_expert_and_hyper_connection_sizes(shape));
+    sizes
+}
+/// The query, attention, router and expert-output roles of the tail.
+fn tail_attention_and_routing_sizes(shape: &DraftShape) -> [usize; 14] {
+    let (n, used) = (shape.n, shape.experts_used);
+    let attention = 4 * shape.attention_width();
     [
         4 * shape.query_rows(),
         attention,
@@ -184,10 +184,26 @@ fn tail_fixed_sizes(shape: &DraftShape) -> [usize; 28] {
         4 * n,
         8 * used,
         4 * (used + 1),
+    ]
+}
+/// The S2 scratch: the gate and up rows of the selected experts, their requantized hidden rows with the sums, and
+/// the input block scales, each part 16-byte aligned.
+fn tail_hit_scratch_bytes(shape: &DraftShape) -> usize {
+    let hidden_blocks = shape.experts_used * (shape.ff / 32);
+    let align16 = |bytes: usize| (bytes + 15) & !15;
+    shape.experts_used * 2 * shape.ff * 4
+        + align16(hidden_blocks * 34)
+        + 2 * align16(hidden_blocks * 4)
+        + align16(shape.n / 32 * 4)
+}
+/// The input quantization, S2 scratch, shared expert and hyper-connection roles of the tail.
+fn tail_expert_and_hyper_connection_sizes(shape: &DraftShape) -> [usize; 14] {
+    let (n, shared) = (shape.n, shape.shared_ff);
+    [
         16,
         n / 32 * 34,
         n / 32 * 4,
-        hit_scratch,
+        tail_hit_scratch_bytes(shape),
         shared * 4,
         shared * 4,
         16,
@@ -195,7 +211,7 @@ fn tail_fixed_sizes(shape: &DraftShape) -> [usize; 28] {
         4,
         2 * n,
         4 * n,
-        4 * hw,
+        4 * shape.hc_width(),
         2 * shape.hc_lr,
         TAIL_FLAGS * 4,
     ]

@@ -1,11 +1,11 @@
 //! The MoE and tail blocks of `OriginalMtpFullForward::plan` (STRA-338), recorded in the order of the former single
 //! function: router, experts, shared expert and combine; then the final GR, the head and the sampler.
 
-use crate::native_head_dispatch::head_dispatch;
 use super::{
     DeviceBuffer, Error, F, ForwardPrefix, FullCommand, LaunchShape, MatVecBuffers, MatVecShape,
     OriginalMtpFullForward, OriginalMtpFullPolicy, Result, SamplerParams, fixed_entry, push, symbols,
 };
+use crate::native_head_dispatch::head_dispatch;
 
 /// What the coupled sampler needs besides the logits.
 struct Coupled {
@@ -74,7 +74,7 @@ impl OriginalMtpFullForward<'_> {
             );
         }
         let s = self.shape();
-        let shared = (s.experts + s.experts * 8 + s.experts * 4) as u32;
+        let shared = self.extents().router_shared_bytes as u32;
         let args = vec![
             F::U64(router),
             F::I32(1),
@@ -85,89 +85,6 @@ impl OriginalMtpFullForward<'_> {
         ];
         let shape = LaunchShape::new([1, 1, 1], [s.experts as u32, 1, 1], shared);
         push(v, 4, policy.legacy_router_mode as usize, shape, args)
-    }
-    fn plan_experts(&self, v: &mut Vec<FullCommand>, mixed: u64, policy: &OriginalMtpFullPolicy) -> Result<()> {
-        let s = *self.shape();
-        let expert = self.inner.weights.experts.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
-        let [a7, a8, a10, a12, a13, a14, a15, a16] = self.slots([7, 8, 10, 12, 13, 14, 15, 16])?;
-        let select = vec![
-            F::U64(a7),
-            F::I32(s.experts_used as i32),
-            F::I32(s.experts_used as i32),
-            F::U64(expert),
-            F::I64(s.expert_blob_bytes() as i64),
-            F::U64(a12),
-            F::U64(a13),
-            F::U64(a14),
-            F::U64(a8),
-            F::U64(a10),
-        ];
-        push(v, 0, 0, LaunchShape::new([1, 1, 1], [128, 1, 1], 0), select)?;
-        push(
-            v,
-            1,
-            0,
-            LaunchShape::new([1, 1, 1], [128, 1, 1], 0),
-            vec![F::U64(mixed), F::U64(a15), F::U64(a16), F::I64((s.n / 32) as i64)],
-        )?;
-        self.plan_s2(v, policy, [a8, a10, a12, a13, a14, a15, a16])?;
-        self.plan_expert_down(v, policy, [a8, a12, a13, a14])
-    }
-    /// Offsets inside the S2 scratch: the Q8_0 rows of the hidden state follow the gate and up rows, and their
-    /// scales follow those (34 bytes per 32-value block, plus 16 bytes of padding).
-    fn hidden_offsets(&self) -> (usize, usize) {
-        let s = self.shape();
-        let gate_up = s.experts_used * 2 * s.ff * 4;
-        (gate_up, gate_up + s.experts_used * (s.ff / 32) * 34 + 16)
-    }
-    /// The grouped S2 matrix products of the selected experts and their requantization.
-    fn plan_s2(&self, v: &mut Vec<FullCommand>, policy: &OriginalMtpFullPolicy, a: [u64; 7]) -> Result<()> {
-        let [_, a10, a12, a13, a14, a15, a16] = a;
-        let s = *self.shape();
-        let s2 = self.slot(17)?;
-        let (quantised_at, scales_at) = self.hidden_offsets();
-        let hiddenq = s2 + quantised_at as u64;
-        let hscale = s2 + scales_at as u64;
-        let (gate_up, hidden, blocks) = (s.experts_used * 2 * s.ff, s.experts_used * s.ff, s.experts_used * s.ff / 32);
-        let index = if policy.old_grouped_s2 { 1 } else { 2 };
-        let args = vec![
-            F::U64(a12),
-            F::U64(a13),
-            F::U64(a14),
-            F::U64(a10),
-            F::U64(a15),
-            F::U64(a16),
-            F::U64(s2),
-            F::I32(s.experts_used as i32),
-        ];
-        // 32 gate or up rows per block, one block row per selected expert.
-        let grid = LaunchShape::new([(2 * s.ff / 32) as u32, s.experts_used as u32, 1], [256, 1, 1], 0);
-        push(v, 0, index, grid, args)?;
-        self.finite_tail(v, s2, gate_up, 14)?;
-        push(
-            v,
-            0,
-            3,
-            LaunchShape::new([hidden.div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
-            vec![F::U64(s2), F::I64(hidden as i64)],
-        )?;
-        self.finite_tail(v, s2, hidden, 15)?;
-        let requant = vec![F::U64(s2), F::U64(hiddenq), F::U64(hscale), F::I64(blocks as i64)];
-        push(v, 1, 0, LaunchShape::new([blocks.div_ceil(128) as u32, 1, 1], [128, 1, 1], 0), requant)
-    }
-    fn plan_expert_down(&self, v: &mut Vec<FullCommand>, policy: &OriginalMtpFullPolicy, a: [u64; 4]) -> Result<()> {
-        let [a8, a12, a13, a14] = a;
-        let s = *self.shape();
-        let s2 = self.slot(17)?;
-        let (quantised_at, scales_at) = self.hidden_offsets();
-        let (hiddenq, hscale) = (s2 + quantised_at as u64, s2 + scales_at as u64);
-        let a9 = self.slot(9)?;
-        let index = if policy.old_grouped_s2 { 4 } else { 5 };
-        let args = vec![F::U64(a12), F::U64(a13), F::U64(a14), F::U64(a8), F::U64(hiddenq), F::U64(hscale), F::U64(a9)];
-        // 64 output rows per block.
-        let grid = LaunchShape::new([(s.n / 64) as u32, s.experts_used as u32, 1], [256, 1, 1], 0);
-        push(v, 0, index, grid, args)?;
-        self.finite_tail(v, a9, s.experts_used * s.n, 16)
     }
     fn plan_shared(
         &self,
@@ -208,7 +125,7 @@ impl OriginalMtpFullForward<'_> {
             v,
             2,
             0,
-            LaunchShape::new([(ff / 128) as u32, 1, 1], [128, 1, 1], 0),
+            LaunchShape::new([self.extents().shared_activation_blocks as u32, 1, 1], [128, 1, 1], 0),
             vec![F::U64(a18), F::U64(a19), F::U64(a18), F::I32(ff as i32)],
         )?;
         self.finite_tail(v, a18, ff, 20)
@@ -240,7 +157,7 @@ impl OriginalMtpFullForward<'_> {
             push(v, 2, 1, LaunchShape::new([1, 1, 1], [256, 1, 1], 0), args)?;
         }
         self.finite_tail(v, a22, 1, 23)?;
-        let grid = LaunchShape::new([(n / 128) as u32, 1, 1], [128, 1, 1], 0);
+        let grid = LaunchShape::new([self.extents().shared_scale_blocks as u32, 1, 1], [128, 1, 1], 0);
         push(v, 2, 3, grid, vec![F::U64(a11), F::U64(a22), F::I32(n as i32)])?;
         self.finite_tail(v, a11, n, 24)
     }
@@ -256,7 +173,8 @@ impl OriginalMtpFullForward<'_> {
             args.extend([F::I32(n as i32), F::I32(used as i32), F::I32(1)]);
         }
         let (asset, index) = if native { (5, 0) } else { (2, 4) };
-        let (grid, block) = if native { (n / 256, 256) } else { (n / 128, 128) };
+        let x = self.extents();
+        let (grid, block) = if native { (x.native_combine_blocks, 256) } else { (x.legacy_combine_blocks, 128) };
         push(v, asset, index, LaunchShape::new([grid as u32, 1, 1], [block, 1, 1], 0), args)?;
         self.finite_tail(v, combined, n, 25)
     }
@@ -279,7 +197,7 @@ impl OriginalMtpFullForward<'_> {
         let s = *self.shape();
         let combined = self.inner.combined()?;
         let a20 = self.slot(20)?;
-        let grid = [(s.hc_width() / 256) as u32, 1, 1];
+        let grid = [self.extents().residual_blocks as u32, 1, 1];
         if native {
             let args = vec![
                 F::U64(r),
@@ -292,8 +210,7 @@ impl OriginalMtpFullForward<'_> {
             ];
             return push(v, 8, 2, LaunchShape::new(grid, [256, 1, 1], 0), args);
         }
-        let args =
-            vec![F::U64(r), F::U64(combined), F::U64(a20), F::I32(s.n as i32), F::I32(s.hc as i32), F::U64(r)];
+        let args = vec![F::U64(r), F::U64(combined), F::U64(a20), F::I32(s.n as i32), F::I32(s.hc as i32), F::U64(r)];
         push(v, 9, 0, LaunchShape::new(grid, [256, 1, 1], (4 * s.hc) as u32), args)
     }
     fn plan_head(&self, v: &mut Vec<FullCommand>, p: &ForwardPrefix<'_, '_>) -> Result<()> {

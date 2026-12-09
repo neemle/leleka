@@ -4,7 +4,12 @@
 use super::{BufferHandle, Context, DraftShape, Error, OriginalMtpPrefill, Region, Result, aligned, q8_bytes};
 
 impl Region {
-    pub(super) fn new(base: BufferHandle, bytes: usize, rows: (usize, usize), shape: &DraftShape) -> Result<Option<Self>> {
+    pub(super) fn new(
+        base: BufferHandle,
+        bytes: usize,
+        rows: (usize, usize),
+        shape: &DraftShape,
+    ) -> Result<Option<Self>> {
         let (n, r0) = rows;
         let per = Self::per_row(shape)?;
         let b = (n - r0).min((bytes / per) & !63);
@@ -26,11 +31,7 @@ impl Region {
     fn per_row(shape: &DraftShape) -> Result<usize> {
         // Literal Original per_row (including fixed128-block tail in q8_bytes(4,N)).
         let (n, hw, lr, kv) = (shape.n, shape.hc_width(), shape.hc_lr, shape.kv_width());
-        Ok(4 * (2 * n + 4 * hw + lr + 4 + n + 2 * kv + 1)
-            + 2 * (n + 2 * hw + lr + n)
-            + 64
-            + q8_bytes(4, n)?
-            + 4 * 4)
+        Ok(4 * (2 * n + 4 * hw + lr + 4 + n + 2 * kv + 1) + 2 * (n + 2 * hw + lr + n) + 64 + q8_bytes(4, n)? + 4 * 4)
     }
     /// The byte extents of the 20 roles of a batch of `b` rows: f32 and bf16 rows of the embedding width and of the
     /// hyper-connection width, the low-rank rows, the K and V rows, and the token, quantized and bound words.

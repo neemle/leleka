@@ -28,25 +28,7 @@ impl Scratch {
         if !(1..=8).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
-        let (n, hw) = (shape.n, shape.hc_width());
-        let sizes = [
-            t * 4 * hw,
-            t * 4 * hw,
-            t * 4 * n,
-            t * 4 * n,
-            t * 4 * n,
-            t * 4 * hw,
-            t * 4 * hw,
-            t * 4 * hw,
-            t * 4 * shape.hc_lr,
-            t * 4 * shape.hc,
-            t * 4 * shape.hc,
-            t * 4 * n,
-            t * 4,
-            t * 4 * shape.hc,
-            t * POS_ROW_BYTES,
-            8 * (n / 32) * 36,
-        ];
+        let sizes = Self::role_sizes(t, shape);
         let mut offsets = [0; 16];
         let mut bytes = 0usize;
         for (i, n) in sizes.into_iter().enumerate() {
@@ -54,6 +36,29 @@ impl Scratch {
             bytes = bytes.checked_add(aligned(n)?).ok_or(Error::InvalidSize)?;
         }
         Ok(Self { sizes, offsets, bytes })
+    }
+    /// The sixteen scratch roles of `t` rows, in bytes.
+    fn role_sizes(t: usize, shape: &DraftShape) -> [usize; 16] {
+        let (n, hw) = (shape.n, shape.hc_width());
+        let (hc, lr) = (shape.hc, shape.hc_lr);
+        [
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * n,
+            t * 4 * n,
+            t * 4 * n,
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * hw,
+            t * 4 * lr,
+            t * 4 * hc,
+            t * 4 * hc,
+            t * 4 * n,
+            t * 4,
+            t * 4 * hc,
+            t * POS_ROW_BYTES,
+            8 * (n / 32) * 36,
+        ]
     }
 }
 impl<'ctx> Context<'ctx> {

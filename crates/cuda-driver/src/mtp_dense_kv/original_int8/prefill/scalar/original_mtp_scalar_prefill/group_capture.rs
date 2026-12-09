@@ -70,7 +70,13 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             }
         }
     }
-    fn lookup_native(&self, cmds: &mut Vec<ScalarCommand>, cap: &Cap<'_, 'ctx>, kind: i32, row_bytes: usize) -> Result<()> {
+    fn lookup_native(
+        &self,
+        cmds: &mut Vec<ScalarCommand>,
+        cap: &Cap<'_, 'ctx>,
+        kind: i32,
+        row_bytes: usize,
+    ) -> Result<()> {
         let n = self.shape.n;
         let eh = cap.eh.qwen_address();
         let args = vec![
@@ -103,8 +109,13 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     fn cap_hidden(&self, cmds: &mut Vec<ScalarCommand>, cap: &Cap<'_, 'ctx>, q: u64) -> Result<()> {
         let (io, wh, t) = (&cap.io, cap.wh, cap.t);
         let (n, hw) = (self.shape.n, self.shape.hc_width());
-        let norm =
-            vec![Arg::U64(io.rin), Arg::U64(wh[2].qwen_address()), Arg::U64(io.hn), Arg::I32(hw as i32), Arg::F32(1e-6)];
+        let norm = vec![
+            Arg::U64(io.rin),
+            Arg::U64(wh[2].qwen_address()),
+            Arg::U64(io.hn),
+            Arg::I32(hw as i32),
+            Arg::F32(1e-6),
+        ];
         Self::kernel(cmds, 3, 0, LaunchShape::new([t as u32, 1, 1], [1024, 1, 1], 0), norm)?;
         self.finite(cmds, io.hn, t * hw, 3)?;
         for hc in (0..t * self.shape.hc).step_by(8) {
@@ -120,7 +131,8 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     fn cap_gr(&self, cmds: &mut Vec<ScalarCommand>, cap: &Cap<'_, 'ctx>) -> Result<()> {
         let (io, t) = (&cap.io, cap.t);
         let (n, hw) = (self.shape.n, self.shape.hc_width());
-        let args = vec![Arg::U64(io.h2), Arg::U64(io.e2), Arg::U64(io.r), Arg::I64(n as i64), Arg::I32(self.shape.hc as i32)];
+        let args =
+            vec![Arg::U64(io.h2), Arg::U64(io.e2), Arg::U64(io.r), Arg::I64(n as i64), Arg::I32(self.shape.hc as i32)];
         Self::kernel(cmds, 0, 4, LaunchShape::new([(hw / 256) as u32, t as u32, 1], [256, 1, 1], 0), args)?;
         self.finite(cmds, io.r, t * hw, 5)?;
         self.gr(cmds, t, cap.wh, cap.policy)?;
@@ -155,8 +167,13 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         let (kc, vc) = kv;
         let s = &self.shape;
         let k = kc + (row * s.kv_width() * 4) as u64;
-        let norm =
-            vec![Arg::U64(k), Arg::U64(cap.wh[9].qwen_address()), Arg::U64(k), Arg::I32(s.head_dim as i32), Arg::F32(1e-6)];
+        let norm = vec![
+            Arg::U64(k),
+            Arg::U64(cap.wh[9].qwen_address()),
+            Arg::U64(k),
+            Arg::I32(s.head_dim as i32),
+            Arg::F32(1e-6),
+        ];
         Self::kernel(cmds, 2, 9, LaunchShape::new([s.kv_heads as u32, 1, 1], [256, 1, 1], 0), norm)?;
         self.finite(cmds, k, s.kv_width(), 12)?;
         self.cap_rope(cmds, cap, row, k)?;

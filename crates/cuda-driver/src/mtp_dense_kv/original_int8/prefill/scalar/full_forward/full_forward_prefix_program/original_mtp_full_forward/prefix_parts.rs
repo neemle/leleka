@@ -4,8 +4,8 @@
 use super::{
     Arg, BufferHandle, DeviceBuffer, DraftKvPolicy, Error, LaunchShape, MTP_ORIGINAL_MAX_CELLS, MTP_ORIGINAL_WINDOW,
     MtpOriginalInt8, OriginalMtpEmbedding, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpNativeGather,
-    OriginalMtpRetainedPrefix, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, PrefixEmbedding, ProjectionBuffers,
-    POS_ROW_BYTES, Rc, Result, ScalarCommand, checked, role_extents, validate_scalar_prefix,
+    OriginalMtpRetainedPrefix, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, POS_ROW_BYTES, PrefixEmbedding,
+    ProjectionBuffers, Rc, Result, ScalarCommand, checked, role_extents, validate_scalar_prefix,
 };
 
 /// Device addresses of the scratch regions and step records that one prefix build touches.

@@ -60,6 +60,10 @@ impl ServingContext {
     pub fn draft_shape(&self) -> leleka_model_profile::DraftShape {
         leleka_model_profile::DraftShape::of(&self.kernel_set.geometry)
     }
+    /// The layers of the trunk of the model these kernels serve: the draft layer reads the state of all of them.
+    pub fn trunk_layers(&self) -> u32 {
+        self.kernel_set.geometry.trunk_layers
+    }
     /// Whether any RoPE argument differs from the identity the committed PTX bakes.
     pub fn rope_is_scaled(&self) -> bool {
         self.rope_args != RopeKernelArgs::default()

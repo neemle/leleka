@@ -2,9 +2,9 @@
 //! allocation of scratch, records, status, stream, modules and mapped memory (private or shared layout).
 
 use super::{
-    Context, DraftShape, ENTRIES, Error, GR_ENTRIES, KV_ENTRIES, MAX_PROMPT, MTP_ORIGINAL_MAX_CELLS, Module, OriginalGraphRegistry,
-    OriginalLayoutSetup, OriginalMtpScalarPrefill, OriginalStreamKind, RESERVE_BYTES, Rc, RefCell, Result,
-    SCALAR_FLAGS, Scratch, TAIL_ENTRIES, checked, combine, mapped_records,
+    Context, DraftShape, ENTRIES, Error, GR_ENTRIES, KV_ENTRIES, MAX_PROMPT, MTP_ORIGINAL_MAX_CELLS, Module,
+    OriginalGraphRegistry, OriginalLayoutSetup, OriginalMtpScalarPrefill, OriginalStreamKind, RESERVE_BYTES, Rc,
+    RefCell, Result, SCALAR_FLAGS, Scratch, TAIL_ENTRIES, checked, combine, mapped_records,
 };
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
@@ -65,7 +65,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         exact: Option<OriginalLayoutSetup<'ctx>>,
     ) -> Result<Self> {
         Self::admit_new(c, max_t, prompt_cap, exact.as_ref())?;
-        let mut o = Self::empty(c, max_t, prompt_cap, exact.as_ref())?;
+        let mut o = Self::empty(c, (max_t, prompt_cap), exact.as_ref())?;
         if let Err(e) = o.init_device(c, exact.as_ref()) {
             return combine(Err(e), o.close());
         }
@@ -131,23 +131,18 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     }
 
     /// An owner with no device memory, modules or stream yet.
-    fn empty(
-        c: &'ctx Context<'ctx>,
-        max_t: usize,
-        prompt_cap: usize,
-        exact: Option<&OriginalLayoutSetup<'ctx>>,
-    ) -> Result<Self> {
-        let shape = c.serving().draft_shape();
+    fn empty(c: &'ctx Context<'ctx>, rows: (usize, usize), exact: Option<&OriginalLayoutSetup<'ctx>>) -> Result<Self> {
+        let (max_t, prompt_cap) = rows;
         Ok(Self {
             context: c,
-            shape,
+            shape: c.serving().draft_shape(),
             max_t,
             prompt_cap,
             modules: std::array::from_fn(|_| None),
             scratch: None,
             records: None,
             status: None,
-            layout: Self::layout_for(exact, (max_t, &shape))?,
+            layout: Self::layout_for(exact, (max_t, &c.serving().draft_shape()))?,
             original_layout: exact.map(|e| e.layout.clone()),
             shared_limit: 0,
             plain_tile: 0,

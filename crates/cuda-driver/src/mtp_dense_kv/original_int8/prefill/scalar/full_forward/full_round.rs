@@ -74,6 +74,17 @@ mod stage_fence_tests {
         assert_eq!(DraftShape::FLASH_NEXT.hc_width() * 4, 40960);
         assert_eq!(DraftShape::QWEN4_35B.hc_width() * 4, 32768);
     }
+    /// The pinned window is the cell records, rounded up to 256, then `max_t` residual rows of the model.
+    #[test]
+    fn the_pinned_host_window_holds_max_t_residual_rows_of_the_model() {
+        use leleka_cuda_model::DraftShape;
+        let records = 8 * 236 + 384;
+        let rounded = (records + 255) & !255;
+        let flash = OriginalMtpFullForward::planned_pinned_host_bytes(&DraftShape::FLASH_NEXT, 8, false).unwrap();
+        let qwen4 = OriginalMtpFullForward::planned_pinned_host_bytes(&DraftShape::QWEN4_35B, 8, false).unwrap();
+        assert_eq!((flash, qwen4), (rounded + 8 * 40960, rounded + 8 * 32768));
+        assert!(OriginalMtpFullForward::planned_pinned_host_bytes(&DraftShape::QWEN4_35B, 9, false).is_err());
+    }
     #[test]
     fn the_fence_comes_after_the_last_copy_and_only_once() {
         let log = std::cell::RefCell::new(Vec::<String>::new());
@@ -110,7 +121,8 @@ mod stage_fence_tests {
             },
         );
         assert!(r.is_err() && fenced.get() == 0, "no fence after a failed copy");
-        let r = copy_rows_then_fence((1, 40960), 1, 2, &mut |_, _, _| Ok(()), &mut || Err(Error::InvalidProjectionShape));
+        let r =
+            copy_rows_then_fence((1, 40960), 1, 2, &mut |_, _, _| Ok(()), &mut || Err(Error::InvalidProjectionShape));
         assert!(matches!(r, Err(Error::InvalidProjectionShape)), "a failed fence must not read as success");
         let r = copy_rows_then_fence((0, 40960), 1, 2, &mut |_, _, _| panic!("no rows, no copies"), &mut || Ok(()));
         assert!(r.is_ok());

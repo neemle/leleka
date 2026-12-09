@@ -2,13 +2,13 @@
 //! before/after command lists, the selection kernel launch, staged-source validation and the graph-resource impl.
 
 use super::super::mtp_original_check_batch_program::merge_prefix;
-use crate::DraftShape;
 use super::{
     Context, Error, F, FullCommand, FullOwned, LaunchShape, MtpOriginalInt8, OriginalGraphResources,
     OriginalMtpDraftProgram, OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy,
     OriginalMtpScalarPrefill, PrefixRows, Result, ScalarCommand, ScalarPrefixPlan, SelectionReadback, SelectionSource,
     SelectionTarget, StagedSource, post_select, push,
 };
+use crate::DraftShape;
 
 impl StagedSource<'_> {
     pub(super) fn validate(&self, c: &Context<'_>) -> Result<()> {

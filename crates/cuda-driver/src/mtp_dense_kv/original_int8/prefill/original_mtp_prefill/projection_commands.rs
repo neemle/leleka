@@ -150,17 +150,10 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     ) -> Result<()> {
         let fd = fastdiv;
         let mut args = Vec::with_capacity(24);
-        args.extend([
-            A::U64(w),
-            A::U64(xq),
-            A::U64(ids),
-            A::U64(bound),
-            A::U64(y),
-            A::U64(tmp),
-            A::U64(0),
-            A::U3(fd(k as u32)),
-        ]);
-        args.extend([A::I32(out as i32), A::I32(rows as i32), A::I32(k as i32), A::I32(rows as i32), A::I32(out as i32)]);
+        args.extend([w, xq, ids, bound, y, tmp, 0].map(A::U64));
+        args.push(A::U3(fd(k as u32)));
+        let (o, r) = (out as i32, rows as i32);
+        args.extend([A::I32(o), A::I32(r), A::I32(k as i32), A::I32(r), A::I32(o)]);
         args.extend([A::U3(fd(1)), A::U3(fd(1)), A::I32((out * k) as i32), A::I32(0), A::I32(0), A::U3(fd(1))]);
         args.extend([A::U3(fd(1)), A::I32(0), A::I32(0), A::I32(0), A::U3(fd(ntx as u32))]);
         Self::kernel(

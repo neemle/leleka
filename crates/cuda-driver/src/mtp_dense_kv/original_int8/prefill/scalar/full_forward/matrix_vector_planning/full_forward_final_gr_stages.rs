@@ -111,7 +111,7 @@ impl OriginalMtpFullForward<'_> {
             v,
             9,
             if fp { 5 } else { 6 },
-            LaunchShape::new([(s.hc_width() / 8) as u32, 1, 1], [256, 1, 1], 0),
+            LaunchShape::new([self.extents().final_gr_up_blocks as u32, 1, 1], [256, 1, 1], 0),
             vec![
                 F::U64(if fp { lo } else { a(26)? }),
                 F::U64(self.gr_weight(14)?),
@@ -130,7 +130,7 @@ impl OriginalMtpFullForward<'_> {
             v,
             9,
             7,
-            LaunchShape::new([(s.n / 256) as u32, 1, 1], [256, 1, 1], 0),
+            LaunchShape::new([self.extents().final_gr_reduce_blocks as u32, 1, 1], [256, 1, 1], 0),
             vec![F::U64(a(25)?), F::I32(s.n as i32), F::I32(s.hc as i32), F::U64(a(24)?)],
         )
     }
