@@ -115,14 +115,14 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         qsa: &mut [Option<ResidentQsaSeal<'driver>>; STATE_CAPACITY],
     ) -> Result<Vec<(usize, ResidentQsaPublication<'l, 'driver>)>> {
         let mut permits = Vec::new();
-        permits.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        permits.try_reserve_exact(binding.dims().qsa_layers()).map_err(|_| Error::InputAllocation)?;
         for (slot, layer) in layers.iter_mut().enumerate() {
             if let Some(layer) = layer {
                 let seal = qsa[slot].take().ok_or(Error::IdentityMismatch)?;
                 permits.push((slot, layer.prepare_publication(binding, dense, self.session, seal)?));
             }
         }
-        if permits.len() != 12 {
+        if permits.len() != binding.dims().qsa_layers() {
             return Err(Error::IdentityMismatch);
         }
         Ok(permits)

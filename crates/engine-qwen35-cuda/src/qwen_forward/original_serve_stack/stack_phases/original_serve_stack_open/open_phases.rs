@@ -148,7 +148,7 @@ pub(super) fn open_tier<'ctx>(
     arena: &mut Option<OriginalPrefillArena<'ctx, 'ctx>>,
 ) -> std::result::Result<TierParts<'ctx>, ServeFailure> {
     let (binding, context, config, layout) = (ctx.binding, ctx.context, ctx.config, ctx.layout);
-    let prefix = open_prefix(config, binding.serving().kernel_set.id);
+    let prefix = open_prefix(config, binding.serving().kernel_set.id, binding.dims().qsa_layers());
     let conversation = if prefix.is_some() { None } else { config.conversation.clone().map(ServeConversation::new) };
     let residency = ResidencyState::new(&config.expert_tier, &binding.settings().memory);
     report_kernel_selection();

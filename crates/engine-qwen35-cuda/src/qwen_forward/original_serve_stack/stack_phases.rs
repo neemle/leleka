@@ -10,7 +10,7 @@ use super::{
     OriginalMtpRequest, OriginalNativeOutput, OriginalNativePenaltyHistory, OriginalPrefillArena,
     OriginalPromptEmbedding, OriginalPromptExecutor, OriginalPromptInput, OriginalServeEngine, OriginalServeHost,
     OriginalServePool, OriginalServeSettings, OriginalServeStack, OriginalSessionCheckpoint, OriginalSpecController,
-    OriginalVerifyExpertFormats, PARKED_BYTES_PER_TOKEN, PARKED_STATE_ESTIMATE, PINNED_MODEL,
+    OriginalVerifyExpertFormats, PARKED_STATE_ESTIMATE, PINNED_MODEL,
     PlanLimits, PrefillLayoutOptions, PrefixMatch, PrefixServe, PrefixSummary, PromptChunk,
     PromptOptions, PromptPath, PromptPlan, PromptWeights, QwenSession, Rc, RearmSeed, RequestSampling, ResidencyState,
     Result, ResumeDevice, ResumePoint, RopeConstants, RtMtpLoad, SeedReport, ServeConversation, ServeError,
@@ -18,7 +18,8 @@ use super::{
     TierState, TtftMarks, VOCABULARY, VerifyWeights, Why, assemble_with_window_fallback, at, cluster_topk_requested,
     dbg_el, decode_graph_reuse, disassemble, expert_formats, failure, mtp_full_policy, mtp_scalar_policy,
     operator_line, operator_note, operator_text, original_serve_residency, original_serve_seed, plan_error,
-    prefill_bytes, prefill_layout_options, profile, report_kernel_selection, run_request, seed_ple_history,
+    parked_bytes_per_token, prefill_bytes, prefill_layout_options, profile, report_kernel_selection, run_request,
+    seed_ple_history,
     serve_request, tier_for, vram_note,
 };
 

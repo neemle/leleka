@@ -56,12 +56,21 @@ impl StackConfig {
             loan_tiers: serve.prefill_loan_tiers,
         }
     }
-    /// The streamed KV of this configuration over `serving` (`None` when the window is not servable).
-    pub(crate) fn kv_footprint(&self, serving: QsaGeometry) -> Option<leleka_context::geometry::KvStreamFootprint> {
-        serving.kv_stream_footprint(self.kv_resident).ok()
+    /// The streamed KV of this configuration over `serving` and the `qsa_layers` sparse attention layers of the model
+    /// (`None` when the window is not servable).
+    pub(crate) fn kv_footprint(
+        &self,
+        serving: QsaGeometry,
+        qsa_layers: usize,
+    ) -> Option<leleka_context::geometry::KvStreamFootprint> {
+        serving.kv_stream_footprint(self.kv_resident, qsa_layers).ok()
+    }
+    /// Whether the resident window fits the serving context: it does not depend on how many layers share it.
+    fn window_servable(&self, serving: QsaGeometry) -> bool {
+        self.kv_footprint(serving, 1).is_some()
     }
     fn capacity_invalid(&self, serving: QsaGeometry) -> bool {
-        !ADMITTED_CAPACITIES.contains(&self.capacity) || self.kv_footprint(serving).is_none() || self.capacity > 8192
+        !ADMITTED_CAPACITIES.contains(&self.capacity) || !self.window_servable(serving) || self.capacity > 8192
     }
     fn context_invalid(&self, serving_cells: u64) -> bool {
         self.max_context < 1 || self.max_context as u64 > serving_cells || !(1..=64).contains(&self.cpu_workers)

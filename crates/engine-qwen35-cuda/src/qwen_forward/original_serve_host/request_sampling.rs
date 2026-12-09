@@ -12,10 +12,10 @@ use crate::qwen_forward::{
     original_mtp_verified_adapter::OriginalMtpDraftReceipt, qsa_index::prompt_device::resident_device::ResidentQsaPrior,
 };
 
-/// The twelve resident QSA witnesses of the verified window, indexed by session slot.
+/// The resident QSA witnesses of the verified window, indexed by session slot.
 type QsaPriors<'ctx> = [Option<ResidentQsaPrior<'ctx>>; 48];
 /// The batched index checkpoints of one publication; `None` for the serial path.
-type BatchedCheckpoints<'ctx> = Option<[Option<leleka_cuda_driver::OriginalQsaIndexCheckpoint<'ctx>>; 12]>;
+type BatchedCheckpoints<'ctx> = Option<Vec<Option<leleka_cuda_driver::OriginalQsaIndexCheckpoint<'ctx>>>>;
 
 /// A fallible host copy of a committed-state slice (the driver refuses what it cannot allocate).
 fn boxed_copy<T: Copy>(source: &[T]) -> std::result::Result<Box<[T]>, leleka_cuda_driver::Error> {
@@ -114,7 +114,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
         };
         self.session.publish_original_resident_state(gdn, ple)
     }
-    /// The recurrent GDN priors of the thirty-six GDN layers, advanced by `rows` from the verifier's canonical image.
+    /// The recurrent GDN priors of the GDN layers, advanced by `rows` from the verifier's canonical image.
     fn gdn_priors<R>(
         &self,
         verifier: &mut OriginalVerifier<'ctx, R>,
@@ -138,7 +138,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
             gdn[slot] = Some(GdnPrior::from_original_verified(prior, rows, values, history)?);
             ordinal += 1;
         }
-        if ordinal != 36 {
+        if ordinal != self.binding.dims().gdn_layers() {
             return Err(Error::IdentityMismatch);
         }
         Ok(gdn)
@@ -205,7 +205,7 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
             accepted_row: drafted.accepted_row(),
         })
     }
-    /// The twelve resident QSA witnesses advanced over the committed rows, checkpointed from the verifier's journal.
+    /// The resident QSA witnesses advanced over the committed rows, checkpointed from the verifier's journal.
     pub(super) fn checkpoint_rows<R>(
         &mut self,
         verifier: &mut OriginalVerifier<'ctx, R>,
@@ -220,14 +220,8 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
         let mut workspace =
             self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
         drop(p);
-        // The twelve index checkpoints in one batch after the commit event (one stream drain, pooled buffers),
-        // or one by one with a context synchronize each (LELEKA_SERVE_PUBLISH=serial, the earlier path).
         let p = profile::span("publish.index_checkpoint");
-        let mut batched = if self.binding.settings().decode.publish_serial {
-            None
-        } else {
-            Some(verifier.checkpoint_committed_qsa_all(&mut workspace).map_err(|e| driver_error(&e))?.map(Some))
-        };
+        let mut batched = self.batched_checkpoints(verifier, &mut workspace)?;
         drop(p);
         for (journal_layer, &slot) in self.slots.iter().enumerate() {
             let prior = witnesses[slot].as_ref().ok_or(Error::IdentityMismatch)?;
@@ -235,6 +229,22 @@ impl<'a, 'ctx, P: OriginalServePool<'ctx>> OriginalServeHost<'a, 'ctx, P> {
             next[slot] = Some(self.checkpoint_layer(verifier, (&mut batched, &mut *workspace), at, prior)?);
         }
         Ok(next)
+    }
+    /// The index checkpoints in one batch after the commit event (one stream drain, pooled buffers), or none for the
+    /// serial path: one by one with a context synchronize each (LELEKA_SERVE_PUBLISH=serial, the earlier path).
+    fn batched_checkpoints<R>(
+        &self,
+        verifier: &mut OriginalVerifier<'ctx, R>,
+        workspace: &mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>,
+    ) -> Result<BatchedCheckpoints<'ctx>>
+    where
+        R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
+    {
+        if self.binding.settings().decode.publish_serial {
+            return Ok(None);
+        }
+        let all = verifier.checkpoint_committed_qsa_all(workspace).map_err(|e| driver_error(&e))?;
+        Ok(Some(all.into_iter().map(Some).collect()))
     }
     fn checkpoint_layer<R>(
         &self,

@@ -10,8 +10,8 @@ use crate::memory_governor::InventoryClass;
 
 // The formulas the inventory classes of `register_memory_classes` carry (reported next to their bytes).
 const KV_HOST_FORMULA: &str =
-    "12 QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, allocated at open)";
-const KV_WINDOW_FORMULA: &str = "12 layers x resident pages x 4244 B (+ page table + resolver state)";
+    "QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, allocated at open)";
+const KV_WINDOW_FORMULA: &str = "QSA layers x resident pages x 4244 B (+ page table + resolver state)";
 const KV_STAGE_FORMULA: &str = "one INT8 staging pool of the prompt path (identity layout)";
 const ARENA_BORROWED_FORMULA: &str =
     "carve of the prefill arena, borrowed from the last slots of the expert cache (not additional)";
@@ -107,7 +107,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
     fn register_kv_classes(&self) {
         use leleka_memory::{Space, When};
-        if let Some(f) = self.config.kv_footprint(self.binding.serving().geometry) {
+        if let Some(f) = self.config.kv_footprint(self.binding.serving().geometry, self.binding.dims().qsa_layers()) {
             let host_class = InventoryClass {
                 component: "kv",
                 class: "host_pinned",

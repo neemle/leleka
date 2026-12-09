@@ -79,9 +79,9 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         max_rows(bound_cells).checked_mul(ROW_BYTES).ok_or(Error::Overflow)
     }
     /// The mirror serves the legacy host-canonical QSA path (`qsa_index.rs`, `QsaPrior`); the serve path keeps its
-    /// keys in the resident index (`OriginalQsaResidentIndex`) and never calls `select`, so the twelve 32 MiB buffers
-    /// (384 MiB, 408 MiB for the driver) are allocated by the first `select` of a layer instead of at construction.
-    /// `LELEKA_FOOTPRINT_LEGACY=1` allocates all twelve here, as before.
+    /// keys in the resident index (`OriginalQsaResidentIndex`) and never calls `select`, so the per-layer 32 MiB
+    /// buffers (384 MiB, 408 MiB for the driver) are allocated by the first `select` of a layer, not at construction.
+    /// `LELEKA_FOOTPRINT_LEGACY=1` allocates all of them here, as before.
     pub(in crate::qwen_forward) fn new(
         binding: BindingIdentity,
         context: &'ctx Context<'ctx>,
@@ -109,12 +109,12 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
             binding,
             context,
             failed,
-            entries: std::array::from_fn(|_| None),
+            entries: std::iter::repeat_with(|| None).take(context.dims().qsa_layers()).collect(),
             #[cfg(test)]
             uploads: 0,
         };
         if eager {
-            for slot in 0..12 {
+            for slot in 0..cache.entries.len() {
                 if let Err(primary) = cache.ensure(slot) {
                     let _ = cache.close();
                     return Err(primary);
@@ -126,7 +126,7 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
     /// Lazy: only the transient peak of one selection must fit; eager: the whole mirror too.
     fn admit_mirror(binding: &BindingIdentity, context: &Context<'_>, eager: bool) -> Result<()> {
         let bytes = Self::layer_bytes(binding.bound_cells())?;
-        let total = bytes.checked_mul(12).ok_or(Error::Overflow)?;
+        let total = bytes.checked_mul(context.dims().qsa_layers()).ok_or(Error::Overflow)?;
         let charge = if eager { total } else { 0 };
         if context
             .allocated_bytes()

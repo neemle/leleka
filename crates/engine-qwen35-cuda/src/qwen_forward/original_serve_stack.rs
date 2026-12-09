@@ -173,10 +173,14 @@ struct StackState {
     session: ParkedSession,
     draft: OriginalDraftCheckpoint,
 }
-/// The K/V cells and index rows of one block of the twelve resident QSA layers.
+/// The K/V cells and index rows of one block of the resident QSA layers.
 struct StackBlock(ParkedBlock);
-/// Bytes of one cell across the twelve layers: INT8 K+V with scales (1056 B) and the pooled index key (128 B).
-const PARKED_BYTES_PER_TOKEN: usize = 12 * (1056 + 128);
+/// Bytes of one cell of one QSA layer: INT8 K+V with scales (1056 B) and the pooled index key (128 B).
+const PARKED_BYTES_PER_CELL_LAYER: usize = 1056 + 128;
+/// Bytes of one cell across the `qsa_layers` sparse attention layers of the model.
+const fn parked_bytes_per_token(qsa_layers: usize) -> usize {
+    qsa_layers * PARKED_BYTES_PER_CELL_LAYER
+}
 /// Expected size of a parked state before one was measured (GDN/PLE images, the draft ring, the index tails).
 const PARKED_STATE_ESTIMATE: usize = 120 << 20;
 

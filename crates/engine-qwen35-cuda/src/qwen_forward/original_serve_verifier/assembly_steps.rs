@@ -15,12 +15,12 @@ use leleka_cuda_driver::{
 type Window<'ctx> = OriginalVerifyWindowResources<'ctx>;
 type Qsa<'ctx> = Rc<OriginalVerifyQsaJournal<'ctx>>;
 
-/// The physical QSA owners split into their slots, resident indices and mapped journals (twelve layers each).
+/// The physical QSA owners split into their slots, resident indices and mapped journals (one per QSA layer).
 pub(super) type QsaParts<'ctx> =
-    ([usize; 12], [OriginalQsaResidentIndex<'ctx>; 12], [OriginalQsaMappedJournal<'ctx>; 12]);
+    (Vec<usize>, Vec<OriginalQsaResidentIndex<'ctx>>, Vec<OriginalQsaMappedJournal<'ctx>>);
 
 /// What the assembly checks before it consumes the owners: the geometry, the canonical GDN image and the QSA gamma.
-pub(super) type Prepared<'ctx> = (OriginalVerifyGeometry, OriginalVerifyCanonicalGdn<'ctx>, [DeviceRef<'ctx>; 12]);
+pub(super) type Prepared<'ctx> = (OriginalVerifyGeometry, OriginalVerifyCanonicalGdn<'ctx>, Vec<DeviceRef<'ctx>>);
 
 impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
     /// Everything that can be refused WITHOUT consuming the owners.
@@ -42,10 +42,8 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
     }
 }
 
-/// From here the owners move into the journal: the twelve resident layers in ascending slot order.
-pub(super) fn split_owners<'ctx>(
-    owners: QsaOwners<'ctx>,
-) -> std::result::Result<QsaParts<'ctx>, AssembleFailure<'ctx>> {
+/// From here the owners move into the journal: the resident layers in ascending slot order.
+pub(super) fn split_owners<'ctx>(owners: QsaOwners<'ctx>) -> QsaParts<'ctx> {
     let mut slots = Vec::new();
     let mut indices = Vec::new();
     let mut mapped = Vec::new();
@@ -56,12 +54,7 @@ pub(super) fn split_owners<'ctx>(
             mapped.push(kv);
         }
     }
-    let slots: [usize; 12] = slots.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    let indices: [OriginalQsaResidentIndex<'ctx>; 12] =
-        indices.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    let mapped: [OriginalQsaMappedJournal<'ctx>; 12] =
-        mapped.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    Ok((slots, indices, mapped))
+    (slots, indices, mapped)
 }
 
 /// The borrowed inputs of the window aggregates and the recording.

@@ -49,16 +49,28 @@ fn resident_window_follows_kv_plan_and_reproduces_the_frozen_pool_at_the_default
 #[test]
 fn production_profile_footprint() {
     // --max-context 262144 --kv int8 --kv-resident 32768 (the default here)
-    let f = QsaGeometry::TRAINED.kv_stream_footprint(32_768).unwrap();
+    let f = QsaGeometry::TRAINED.kv_stream_footprint(32_768, 12).unwrap();
     assert_eq!(f.resident_pages, 8192);
     assert_eq!(f.layer_vram_bytes, 34_603_008 + 262_144 + 163_904);
     assert_eq!(f.vram_bytes, 12 * 35_029_056);
     assert_eq!(f.pinned_host_bytes, 12 * 276_825_088);
     assert_eq!(f.stage_bytes, 277_086_212);
     // the smallest window frees 12 x 3072 pages x 4224 B of VRAM for expert slots
-    let small = QsaGeometry::TRAINED.kv_stream_footprint(20_480).unwrap();
+    let small = QsaGeometry::TRAINED.kv_stream_footprint(20_480, 12).unwrap();
     assert_eq!(f.vram_bytes - small.vram_bytes, 12 * 3072 * (4224 + 20));
     assert!(f.to_string().starts_with("kv int8 context=262144 resident=32768 cells (8192 pages/layer)"));
+}
+
+#[test]
+fn the_footprint_scales_with_the_qsa_layers_of_the_model() {
+    // Qwen4-35B has ten sparse attention layers: the same layer, ten of them
+    let (flash, q4) = (12, 10);
+    let on_flash = QsaGeometry::TRAINED.kv_stream_footprint(32_768, flash).unwrap();
+    let on_q4 = QsaGeometry::TRAINED.kv_stream_footprint(32_768, q4).unwrap();
+    assert_eq!(on_q4.layer_vram_bytes, on_flash.layer_vram_bytes);
+    assert_eq!(on_q4.vram_bytes, 10 * 35_029_056);
+    assert_eq!(on_q4.pinned_host_bytes, 10 * 276_825_088);
+    assert_eq!(on_q4.stage_bytes, on_flash.stage_bytes);
 }
 
 #[test]

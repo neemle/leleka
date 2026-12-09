@@ -4,14 +4,18 @@
 use crate::qwen_forward::original_serve_stack::PrefixConfig;
 
 use super::{
-    Context, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache, PARKED_BYTES_PER_TOKEN,
+    Context, LOAN_TIER_ROWS, LoanTier, ModelBinding, MoeWeightCache, OriginalExpertCache,
     PARKED_STATE_ESTIMATE, PINNED_MODEL, PrefillLayoutOptions, PrefixServe, ServeFailure, StackBlock, StackConfig,
-    StackState, at, operator_note, original_serve_residency, prefill_bytes,
+    StackState, at, operator_note, original_serve_residency, parked_bytes_per_token, prefill_bytes,
 };
 
 /// The cross-session prefix cache of the config, sized from the memory governor's budget; `None` when it is off or has
 /// no budget.
-pub(super) fn open_prefix(config: &StackConfig, kernel_set: &str) -> Option<PrefixServe<StackState, StackBlock>> {
+pub(super) fn open_prefix(
+    config: &StackConfig,
+    kernel_set: &str,
+    qsa_layers: usize,
+) -> Option<PrefixServe<StackState, StackBlock>> {
     let prefix_config = config.prefix.as_ref()?;
     let available = crate::conversation::memory::available_memory(&config.memory);
     let bytes = prefix_budget(config, prefix_config, available);
@@ -29,7 +33,7 @@ pub(super) fn open_prefix(config: &StackConfig, kernel_set: &str) -> Option<Pref
     let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity)
         .with_clock(clock)
         .with_memory(config.memory.clone());
-    note_prefix_on(&serve, bytes, available);
+    note_prefix_on(&serve, bytes, available, parked_bytes_per_token(qsa_layers));
     Some(serve)
 }
 
@@ -58,14 +62,14 @@ fn governed_floor(prefix_config: &PrefixConfig, memory: &leleka_memory::MemorySe
     prefix_config
 }
 
-fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, available: Option<u64>) {
+fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, available: Option<u64>, per_token: usize) {
     operator_note(&format!(
         "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} B per token, \
          host memory available {:?} MiB, namespace {}",
         serve.block_tokens(),
         bytes >> 20,
         PARKED_STATE_ESTIMATE >> 20,
-        PARKED_BYTES_PER_TOKEN,
+        per_token,
         available.map(|b| b >> 20),
         crate::prefix_cache::summary::hex(serve.namespace())
     ));

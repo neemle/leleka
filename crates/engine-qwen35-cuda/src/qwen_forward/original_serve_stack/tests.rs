@@ -3,7 +3,7 @@
 
 use super::{
     ADMITTED_CAPACITIES, Error, ExpertBlobSizes, KvFormat, LoanTier, PlanError, PrefillLayoutOptions, StackConfig,
-    TURN_TOKEN, plan_error, prefill_bytes, prefill_layout_options, tier_for,
+    TURN_TOKEN, parked_bytes_per_token, plan_error, prefill_bytes, prefill_layout_options, tier_for,
 };
 use leleka_context::geometry::QsaGeometry;
 
@@ -63,7 +63,7 @@ fn the_conversation_cache_is_on_by_default_with_the_original_settings() {
 fn kv_defaults_to_the_production_int8_window_and_refuses_unported_formats() {
     let config = StackConfig::new(4096, &crate::settings::Settings::from_environment());
     assert_eq!((config.kv_format, config.kv_resident), (KvFormat::Int8, 32_768));
-    assert_eq!(config.kv_footprint(QsaGeometry::TRAINED).map(|f| f.resident_pages), Some(8192));
+    assert_eq!(config.kv_footprint(QsaGeometry::TRAINED, 12).map(|f| f.resident_pages), Some(8192));
     for kv_resident in [0usize, 1, 20_480, 40_000, 262_144] {
         assert!(StackConfig { kv_resident, ..config.clone() }.validate(QsaGeometry::TRAINED).is_ok(), "{kv_resident}");
     }
@@ -80,4 +80,12 @@ fn kv_defaults_to_the_production_int8_window_and_refuses_unported_formats() {
 fn plan_errors_keep_their_class() {
     assert_eq!(plan_error(PlanError::InvalidInput), Error::InvalidDimension);
     assert_eq!(plan_error(PlanError::Overflow), Error::Overflow);
+}
+
+#[test]
+fn a_parked_token_costs_the_cells_of_every_sparse_layer_of_the_model() {
+    let flash = leleka_cuda_driver::FLASH_NEXT.geometry.dims().qsa_layers();
+    let qwen4 = leleka_cuda_driver::QWEN4_35B.geometry.dims().qsa_layers();
+    assert_eq!(parked_bytes_per_token(flash), 12 * 1184);
+    assert_eq!(parked_bytes_per_token(qwen4), 10 * 1184);
 }

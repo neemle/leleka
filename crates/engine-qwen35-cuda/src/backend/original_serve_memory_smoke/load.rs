@@ -92,6 +92,7 @@ fn start_governor(
         &crate::memory_governor::StartArgs {
             geometry: leleka_context::geometry::QsaGeometry::TRAINED,
             kv_resident: plan.resident,
+            qsa_layers: leleka_cuda_driver::FLASH_NEXT.geometry.dims().qsa_layers(),
             gpu_budget_bytes: (budget_gib as u64) << 30,
             kar_file_backed: Some(inherited.file_backed()),
             kar_sparse_bytes: None,

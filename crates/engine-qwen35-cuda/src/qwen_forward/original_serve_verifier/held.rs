@@ -1,6 +1,6 @@
 //! The decode assembly as the stack keeps it between requests (`LELEKA_DECODE_GRAPH_REUSE`, ledger row Q7).
 //!
-//! `lend` and `take_back` are the journal's owner loan (`OriginalVerifyQsaJournal::lend` / `take_back`): the twelve QSA
+//! `lend` and `take_back` are the journal's owner loan (`OriginalVerifyQsaJournal::lend` / `take_back`): the QSA
 //! owners go home to the prompt executor and come back for the next request, and the journal refuses owners at other
 //! addresses than the graphs bound. `park` and `rearm` are the verify bank's (`OriginalVerifier::park` / `rearm`):
 //! drain at the end of a request, reseed the canonical GDN image and the PLE history in place and reset the window
@@ -33,10 +33,10 @@ impl<'x, 'ctx> HeldAssembly<RearmSeed<'x, 'ctx>, QsaOwners<'ctx>> for DecodeReso
         if !owners_at(&owners, &self.slots) {
             return Err(owners);
         }
-        let Ok((indices, mapped)) = split_slots(owners) else { return Err(none_owners()) };
+        let (indices, mapped) = split_slots(owners);
         match self.qsa.take_back((indices, mapped)) {
             Ok(()) => Ok(()),
-            Err((_, (indices, mapped))) => Err(place_owners(self.slots, indices, mapped).unwrap_or_else(none_owners)),
+            Err((_, (indices, mapped))) => Err(place_owners(&self.slots, indices, mapped).unwrap_or_else(none_owners)),
         }
     }
 
@@ -51,10 +51,10 @@ impl<'x, 'ctx> HeldAssembly<RearmSeed<'x, 'ctx>, QsaOwners<'ctx>> for DecodeReso
 }
 
 impl<'ctx> DecodeResources<'ctx> {
-    /// The twelve QSA owners out of the journal and into the executor's slots, the assembly kept.
+    /// The QSA owners out of the journal and into the executor's slots, the assembly kept.
     pub(in crate::qwen_forward) fn lend_owners(&mut self) -> Option<QsaOwners<'ctx>> {
         let (indices, mapped) = self.qsa.lend().ok()?;
-        place_owners(self.slots, indices, mapped)
+        place_owners(&self.slots, indices, mapped)
     }
 }
 
@@ -63,21 +63,18 @@ fn none_owners<'ctx>() -> QsaOwners<'ctx> {
 }
 
 /// The owners are present at exactly `slots`.
-fn owners_at(owners: &QsaOwners<'_>, slots: &[usize; 12]) -> bool {
+fn owners_at(owners: &QsaOwners<'_>, slots: &[usize]) -> bool {
     owners.iter().enumerate().filter(|(_, owner)| owner.is_some()).map(|(slot, _)| slot).eq(slots.iter().copied())
 }
 
-/// The twelve present owners, in slot order, as the journal takes them.
+/// The present owners, in slot order, as the journal takes them.
 fn split_slots<'ctx>(
     owners: QsaOwners<'ctx>,
-) -> std::result::Result<([OriginalQsaResidentIndex<'ctx>; 12], [OriginalQsaMappedJournal<'ctx>; 12]), ()> {
-    let (mut indices, mut mapped) = (Vec::with_capacity(12), Vec::with_capacity(12));
+) -> (Vec<OriginalQsaResidentIndex<'ctx>>, Vec<OriginalQsaMappedJournal<'ctx>>) {
+    let (mut indices, mut mapped) = (Vec::new(), Vec::new());
     for (index, kv) in owners.into_iter().flatten() {
         indices.push(index);
         mapped.push(kv);
     }
-    match (indices.try_into(), mapped.try_into()) {
-        (Ok(indices), Ok(mapped)) => Ok((indices, mapped)),
-        _ => Err(()),
-    }
+    (indices, mapped)
 }

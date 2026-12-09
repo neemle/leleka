@@ -48,7 +48,7 @@ pub(super) fn check_open<'ctx>(
             config.kv_resident
         )),
     })?;
-    if let Some(footprint) = config.kv_footprint(binding.serving().geometry) {
+    if let Some(footprint) = config.kv_footprint(binding.serving().geometry, binding.dims().qsa_layers()) {
         operator_note(&footprint.to_string());
     }
     // the model was bound and the context was created for the same serving context

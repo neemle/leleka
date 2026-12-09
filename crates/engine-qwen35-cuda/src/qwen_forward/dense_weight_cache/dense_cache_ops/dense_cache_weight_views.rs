@@ -136,16 +136,16 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let [conv, dt, a, norm] = self.handles(self.gdn_aux_slots(resident)?)?;
         Ok(OriginalVerifyGdnWeights { conv, alpha: self.handle(alpha)?, beta: self.handle(beta)?, dt, a, norm })
     }
-    /// The twelve QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
+    /// The QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
     /// indexer append re-normalizes each raw index key with exactly these cache allocations.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn original_verify_qsa_gamma(
         &self,
         binding: &ModelBinding,
-    ) -> Result<[DeviceRef<'ctx>; 12]> {
+    ) -> Result<Vec<DeviceRef<'ctx>>> {
         self.check(binding)?;
         let mut gamma = Vec::new();
-        gamma.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        gamma.try_reserve_exact(binding.dims().qsa_layers()).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             if layer.kind() != BoundLayerKind::Qsa {
                 continue;
@@ -154,7 +154,10 @@ impl<'ctx> DenseWeightCache<'ctx> {
             // norms: [q, k, index q, index k]
             gamma.push(self.handle(self.qsa_norm_slots(resident)?[3])?);
         }
-        gamma.try_into().map_err(|_| Error::InvalidDimension)
+        if gamma.len() != binding.dims().qsa_layers() {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(gamma)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn verify_gdn_projections(&self, binding: &ModelBinding, layer: u32) -> Result<OriginalVerifyGdnProjections<'ctx>> {
@@ -183,7 +186,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             out: matrix(QsaMatrixRole::Out)?,
         })
     }
-    /// The native-format (GGUF block) MMVQ projection matrices of the 36 GDN and 12 QSA
+    /// The native-format (GGUF block) MMVQ projection matrices of the GDN and QSA
     /// layers for the literal Verifier window: shared handles to the cache's own allocations.
     /// A matrix the cache holds as BF16 has no native MMVQ owner and is refused.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -195,8 +198,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.check(binding)?;
         let mut gdn = Vec::new();
         let mut qsa = Vec::new();
-        gdn.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
-        qsa.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        gdn.try_reserve_exact(binding.dims().gdn_layers()).map_err(|_| Error::InputAllocation)?;
+        qsa.try_reserve_exact(binding.dims().qsa_layers()).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             match layer.kind() {
                 BoundLayerKind::Gdn => gdn.push(self.verify_gdn_projections(binding, layer.index())?),

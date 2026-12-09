@@ -90,7 +90,7 @@ pub(in crate::qwen_forward) struct DecodeResources<'ctx> {
     pub(in crate::qwen_forward) verifier: OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>>,
     pub(in crate::qwen_forward) qsa: Rc<OriginalVerifyQsaJournal<'ctx>>,
     /// Model layer index of journal layer `i` (the owners were handed over in ascending slot order).
-    pub(in crate::qwen_forward) slots: [usize; 12],
+    pub(in crate::qwen_forward) slots: Vec<usize>,
 }
 
 /// Why an assembly failed and whether the physical QSA owners survived it.
@@ -258,6 +258,10 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
             Ok(parts) => parts,
             Err(failure) => return Err(refused(failure, owners)),
         };
+        if owners.iter().flatten().count() != prepared.0.qsa_layers() {
+            drop(prepared.1);
+            return Err(refused(Error::IdentityMismatch.into(), owners));
+        }
         if let Err(error) = after_prepare() {
             drop(prepared.1);
             return Err(refused(error.into(), owners));
@@ -273,7 +277,7 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
         max_t: usize,
     ) -> std::result::Result<DecodeResources<'ctx>, AssembleFailure<'ctx>> {
         let (geometry, mut canonical, gamma) = prepared;
-        let (slots, indices, mapped) = split_owners(owners)?;
+        let (slots, indices, mapped) = split_owners(owners);
         let p = super::original_serve_profile::span("assemble.qsa_journal");
         let qsa = OriginalVerifyQsaJournal::new(self.context, indices, mapped, gamma, self.rope.verify_rope())
             .map_err(AssembleFailure::lost)?;
@@ -286,7 +290,7 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
             Ok(verifier) => Ok(DecodeResources { verifier, qsa, slots }),
             Err(failure) => {
                 // every aggregate is gone: the journal can give the owners back; a retry needs them back
-                let owners = recover(qsa, slots);
+                let owners = recover(qsa, &slots);
                 let window_cap = window_cap.filter(|_| owners.is_some());
                 Err(AssembleFailure { failure, owners, window_cap })
             }
@@ -319,7 +323,7 @@ pub(in crate::qwen_forward) fn disassemble<'ctx>(
 ) -> std::result::Result<QsaOwners<'ctx>, ServeFailure> {
     let DecodeResources { verifier, qsa, slots } = resources;
     let closed = verifier.close();
-    let recovered = recover(qsa, slots);
+    let recovered = recover(qsa, &slots);
     match (closed, recovered) {
         (Ok(()), Some(owners)) => Ok(owners),
         (Err(error), _) => Err(error.into()),
@@ -327,19 +331,22 @@ pub(in crate::qwen_forward) fn disassemble<'ctx>(
     }
 }
 
-fn recover<'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'ctx>>, slots: [usize; 12]) -> Option<QsaOwners<'ctx>> {
+fn recover<'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'ctx>>, slots: &[usize]) -> Option<QsaOwners<'ctx>> {
     let (indices, mapped) = OriginalVerifyQsaJournal::into_owners(qsa).ok()?;
     place_owners(slots, indices, mapped)
 }
 
-/// The twelve resident layers at their slots of the executor's forty-eight.
+/// The resident QSA layers at their slots of the executor's per-layer table.
 fn place_owners<'ctx>(
-    slots: [usize; 12],
-    indices: [OriginalQsaResidentIndex<'ctx>; 12],
-    mapped: [OriginalQsaMappedJournal<'ctx>; 12],
+    slots: &[usize],
+    indices: Vec<OriginalQsaResidentIndex<'ctx>>,
+    mapped: Vec<OriginalQsaMappedJournal<'ctx>>,
 ) -> Option<QsaOwners<'ctx>> {
+    if indices.len() != slots.len() || mapped.len() != slots.len() {
+        return None;
+    }
     let mut owners: QsaOwners<'ctx> = std::array::from_fn(|_| None);
-    for ((slot, index), kv) in slots.into_iter().zip(indices).zip(mapped) {
+    for ((&slot, index), kv) in slots.iter().zip(indices).zip(mapped) {
         *owners.get_mut(slot)? = Some((index, kv));
     }
     Some(owners)

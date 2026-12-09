@@ -26,7 +26,7 @@ pub(in crate::qwen_forward) struct QsaIndexKeyCache<'ctx> {
     binding: BindingIdentity,
     context: &'ctx Context<'ctx>,
     failed: Rc<Cell<bool>>,
-    entries: [Option<Entry<'ctx>>; 12],
+    entries: Vec<Option<Entry<'ctx>>>,
     #[cfg(test)]
     uploads: usize,
 }

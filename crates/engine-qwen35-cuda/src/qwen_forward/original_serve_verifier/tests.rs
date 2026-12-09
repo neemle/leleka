@@ -1,8 +1,16 @@
 //! Pins the verifier assembly fallback: a graph out-of-memory names the widest window worth recording, assembly is
 //! retried with narrower windows until one fits, any other failure stops at once, and the PLE image has nine slots.
 
-use super::{Error, ServeFailure, Stage, assemble_with_window_fallback, window_cap_after};
+use super::{Error, ServeFailure, Stage, assemble_with_window_fallback, place_owners, window_cap_after};
 use leleka_cuda_driver::Error as D;
+
+#[test]
+fn owners_are_placed_only_when_one_pair_arrives_per_slot() {
+    // no owners for no slots, and slots without their owners (a model with more layers than owners) are refused
+    assert!(place_owners(&[], Vec::new(), Vec::new()).is_some_and(|owners| owners.iter().all(Option::is_none)));
+    assert!(place_owners(&[3, 7], Vec::new(), Vec::new()).is_none());
+    assert!(place_owners(&[48], Vec::new(), Vec::new()).is_none());
+}
 
 #[test]
 fn a_graph_out_of_memory_names_the_widest_window_worth_recording() {
