@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 leleka-context = { path = "../context" }
+leleka-model-profile = { path = "../model-profile" }
 
 [dev-dependencies]
 leleka-experimental-ref = { path = "../experimental-ref" }

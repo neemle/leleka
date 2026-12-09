@@ -240,6 +240,7 @@ impl Sm120Switches {
             wait_m_rows: s.wait_m_rows,
             head_chain_batch: s.head_chain_batch,
         }
+        .without(crate::arch_ptx::active_kernel_set().absent)
     }
 }
 

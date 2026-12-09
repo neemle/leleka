@@ -76,6 +76,10 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     /// Loads the module and reads the device (the context is current). `Err(reason)` inside is a refusal, not a
     /// failure.
     fn probe_tensor_core() -> Result<std::result::Result<TensorCoreScan, String>> {
+        let set = crate::arch_ptx::active_kernel_set();
+        if set.absent.contains(&leleka_model_profile::SpecialisedKernel::GdnPrefillTensorCore) {
+            return Ok(Err(format!("kernel set {} has no tensor-core scan", set.id)));
+        }
         if let Err(e) = tc::admit() {
             return Ok(Err(format!("the sealed PTX does not match its pin ({e:?})")));
         }

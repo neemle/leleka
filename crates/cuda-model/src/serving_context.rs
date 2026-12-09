@@ -13,6 +13,7 @@ use leleka_context::{
     geometry::{QsaGeometry, TRAINED_CELLS},
     rope_scaling::{RopeKernelArgs, RopeScaling},
 };
+use leleka_model_profile::{FLASH_NEXT, KernelSet};
 
 /// The context the model was trained over, in cells.
 pub const TRAINED_CONTEXT_CELLS: usize = TRAINED_CELLS;
@@ -27,6 +28,7 @@ pub struct ServingContext {
     pub geometry: QsaGeometry,
     pub rope: RopeScaling,
     pub rope_args: RopeKernelArgs,
+    pub kernel_set: &'static KernelSet,
 }
 
 impl ServingContext {
@@ -39,11 +41,20 @@ impl ServingContext {
         if cells > TRAINED_CELLS && rope.kind == leleka_context::rope_scaling::RopeScalingType::None {
             return Err(Error::InvalidDriverValue("contexts past the trained one need RoPE scaling"));
         }
-        Ok(Self { geometry, rope: *rope, rope_args: rope.kernel_args(N_ROT) })
+        Ok(Self { geometry, rope: *rope, rope_args: rope.kernel_args(N_ROT), kernel_set: &FLASH_NEXT })
     }
-    /// The default: `262144` cells and the identity RoPE.
+    /// The default: `262144` cells, the identity RoPE and the Flash-Next kernels.
     pub fn trained() -> Self {
-        Self { geometry: QsaGeometry::TRAINED, rope: RopeScaling::default(), rope_args: RopeKernelArgs::default() }
+        Self {
+            geometry: QsaGeometry::TRAINED,
+            rope: RopeScaling::default(),
+            rope_args: RopeKernelArgs::default(),
+            kernel_set: &FLASH_NEXT,
+        }
+    }
+    /// This serving context for a model that runs the kernels of `kernel_set`.
+    pub fn with_kernel_set(self, kernel_set: &'static KernelSet) -> Self {
+        Self { kernel_set, ..self }
     }
     /// Whether any RoPE argument differs from the identity the committed PTX bakes.
     pub fn rope_is_scaled(&self) -> bool {

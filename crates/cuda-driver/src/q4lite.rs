@@ -2,7 +2,7 @@
 //! lists equal the Flash-Next ones and every other module serves both shapes, so the set is a swap of images. An image
 //! is handed out only if it passes its pin, as the sealed and sm_86 images do.
 
-use leleka_model_profile::GpuGeneration;
+use leleka_model_profile::{GpuGeneration, KernelSet, QWEN4_35B};
 
 /// Length with the terminal NUL, and SHA-256 of the body, in hexadecimal.
 type Pin = (usize, &'static str);
@@ -43,6 +43,21 @@ pub fn q4_lite_image(flash_next: &[u8], generation: GpuGeneration) -> Option<&'s
     pinned(row, generation)
 }
 
+/// What the driver is given in place of a swapped image that has no pinned form: not PTX, so the load is refused.
+const NO_PINNED_IMAGE: &[u8] = b"no pinned q4_lite image\0";
+
+/// The image `set` loads in place of `flash_next` on a device of compute capability `major.minor`; `None` when the
+/// set takes the Flash-Next module.
+pub(crate) fn set_image(set: &KernelSet, flash_next: &[u8], major: i32, minor: i32) -> Option<&'static [u8]> {
+    if set.id != QWEN4_35B.id {
+        return None;
+    }
+    let key = hex(crate::qwen_ffi::sha256(body(flash_next)));
+    let row = rows::ROWS.iter().find(|row| row.flash_next == key)?;
+    let image = GpuGeneration::of_compute_capability(major, minor).and_then(|generation| pinned(row, generation));
+    Some(image.unwrap_or(NO_PINNED_IMAGE))
+}
+
 /// A module only this set has (the low-bit grouped MMQ pair), by kernel name.
 pub fn q4_lite_added_module(kernel: &str, generation: GpuGeneration) -> Option<&'static [u8]> {
     pinned(rows::ADDED.iter().find(|row| row.name == kernel)?, generation)
@@ -69,7 +84,17 @@ fn hex(digest: [u8; 32]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use leleka_model_profile::{FLASH_NEXT, QWEN4_35B};
+    use leleka_model_profile::FLASH_NEXT;
+
+    #[test]
+    fn only_the_qwen4_set_swaps_and_a_device_without_its_images_gets_no_flash_next_module() {
+        let flash = include_bytes!("draft_commit.ptx");
+        assert!(set_image(&FLASH_NEXT, flash, 12, 0).is_none());
+        assert_eq!(set_image(&QWEN4_35B, flash, 12, 0), q4_lite_image(flash, GpuGeneration::Sm120));
+        assert_eq!(set_image(&QWEN4_35B, flash, 8, 6), q4_lite_image(flash, GpuGeneration::Sm86));
+        assert_eq!(set_image(&QWEN4_35B, flash, 7, 5), Some(NO_PINNED_IMAGE));
+        assert!(set_image(&QWEN4_35B, include_bytes!("draft_commit_qsa.ptx"), 12, 0).is_none());
+    }
 
     #[test]
     fn every_image_of_the_set_passes_its_pin_for_both_generations() {

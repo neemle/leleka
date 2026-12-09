@@ -92,18 +92,22 @@ pub fn check_flash_next_profile(path: &Path) -> Result<()> {
     validate_flash_next_profile(&snapshot)
 }
 
-/// Why the GGUF file at `path` cannot run, when its header declares a shape whose kernel set is not ready. `None` for a
-/// ready set and for a header that cannot be read, which the digest verification refuses on its own.
-pub fn kernel_set_refusal(path: &Path) -> Option<String> {
+/// The kernel set nearest to the shape the header of the GGUF file at `path` declares; `None` for a header that cannot
+/// be read, which the digest verification refuses on its own.
+pub fn header_kernel_set(path: &Path) -> Option<&'static KernelSet> {
     let mut file = File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
     read_index_file(&mut file, size, false).ok()?;
     let snapshot = read_metadata_snapshot(&mut file, size, Some(FLASH_NEXT_PROFILE_KEYS), false).ok()?;
-    let set = KernelSet::nearest(|key| match snapshot.values.get(format!("qwen4exp.{key}").as_str())? {
+    Some(KernelSet::nearest(|key| match snapshot.values.get(format!("qwen4exp.{key}").as_str())? {
         MetadataValue::Unsigned(value) => Some(*value),
         _ => None,
-    });
-    set.refusal().map(|refusal| refusal.to_string())
+    }))
+}
+
+/// Why the GGUF file at `path` cannot run, when its header declares a shape whose kernel set is not ready.
+pub fn kernel_set_refusal(path: &Path) -> Option<String> {
+    header_kernel_set(path)?.refusal().map(|refusal| refusal.to_string())
 }
 
 pub(super) fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result<()> {

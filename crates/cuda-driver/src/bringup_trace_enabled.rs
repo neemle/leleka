@@ -73,6 +73,7 @@ impl<'driver> Device<'driver> {
         }
         let mut context = Context::fresh(self.driver, handle, self.ordinal, byte_budget);
         context.retained.serving = serving;
+        crate::arch_ptx::select_kernel_set(serving.kernel_set);
         Ok(context)
     }
 }

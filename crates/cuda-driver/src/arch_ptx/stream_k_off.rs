@@ -93,13 +93,19 @@ pub(crate) fn native_sm120() -> bool {
 }
 
 pub(crate) fn image(ptx: &[u8]) -> &[u8] {
-    match imp::current_cc() {
-        Some((major, minor)) if companion_cc(major, minor) => companion_for(ptx).unwrap_or_else(|| {
-            trace_passed_through(ptx);
-            ptx
-        }),
-        _ => ptx,
+    let Some((major, minor)) = imp::current_cc() else {
+        return ptx;
+    };
+    if let Some(swapped) = crate::q4lite::set_image(super::active_kernel_set(), ptx, major, minor) {
+        return swapped;
     }
+    if !companion_cc(major, minor) {
+        return ptx;
+    }
+    companion_for(ptx).unwrap_or_else(|| {
+        trace_passed_through(ptx);
+        ptx
+    })
 }
 
 /// Reports an image that has no pinned companion (only with `LELEKA_SM86_TRACE`).

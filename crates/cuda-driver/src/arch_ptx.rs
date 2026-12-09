@@ -12,6 +12,20 @@
 
 static STREAM_K_AVOIDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static ACTIVE_KERNEL_SET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Module loads and kernel switches follow the kernel set of the newest context of the process.
+pub(crate) fn select_kernel_set(set: &KernelSet) {
+    let at = KERNEL_SETS.iter().position(|known| known.id == set.id).unwrap_or(0);
+    ACTIVE_KERNEL_SET.store(at, std::sync::atomic::Ordering::Release);
+}
+
+pub(crate) fn active_kernel_set() -> &'static KernelSet {
+    KERNEL_SETS[ACTIVE_KERNEL_SET.load(std::sync::atomic::Ordering::Acquire)]
+}
+
+use leleka_model_profile::{KERNEL_SETS, KernelSet};
+
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod imp {
     use std::ffi::{c_int, c_void};
