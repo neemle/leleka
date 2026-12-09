@@ -12,7 +12,7 @@ use crate::original_verify::{OriginalVerifyExtent, OriginalVerifyGeometry};
 const LAYERS: usize = 40;
 
 fn geometry() -> OriginalVerifyGeometry {
-    let extent = OriginalVerifyExtent { max_t: 8, max_cells: 262_144, max_expert_blob: 1 << 21 };
+    let extent = OriginalVerifyExtent { max_t: 8, max_cells: 4096, max_expert_blob: 1 << 21 };
     OriginalVerifyGeometry::of_model(crate::QWEN4_35B.geometry.dims(), extent)
 }
 
@@ -53,7 +53,13 @@ fn record_qwen4(t: usize, groups: usize) -> Vec<String> {
     let fake = Fake { formats, ple: true, kv_type: 30 };
     let planner = Planner::new(&m, geometry(), WindowPolicy::mode17(), gr_config(), &fake);
     let mut ops = PlanOps { planner, log: Vec::new(), t };
-    record_window(&mut ops, &WindowPolicy::mode17(), t, groups, true).unwrap();
+    let recorded = crate::arch_ptx::with_thread_kernel_set(&crate::QWEN4_35B, || {
+        record_window(&mut ops, &WindowPolicy::mode17(), t, groups, true)
+    });
+    if let Err(error) = recorded {
+        let tail = &ops.log[ops.log.len().saturating_sub(4)..];
+        panic!("t={t} groups={groups}: {error:?} after {tail:?}");
+    }
     ops.log
 }
 

@@ -7,6 +7,7 @@ use std::{cell::RefCell, fmt, rc::Rc};
 mod decode;
 
 mod served_artifact;
+mod part_rows;
 pub(crate) use served_artifact::ServedArtifact;
 
 mod gr;

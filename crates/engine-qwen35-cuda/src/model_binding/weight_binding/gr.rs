@@ -2,6 +2,7 @@
 use super::{
     BindingIdentity, GlobalRole, InputBindingError, InputResult, LayerRole, ModelBinding, TensorRole, TensorSignature,
 };
+use super::part_rows::stream_part_rows;
 use leleka_cuda_driver::Dims;
 
 mod source_roles;
@@ -272,15 +273,14 @@ fn exact_bf16(bits: u32) -> InputResult<u16> {
 fn read_rows_exact(artifact: &mut super::Qwen4ExpArtifact, part: HcTensor, limit: usize) -> InputResult<Vec<u8>> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(limit).map_err(|_| InputBindingError::Allocation)?;
-    artifact
-        .stream_rows(part.role, part.first as u64, part.rows as u64, |chunk| {
-            if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
-                return Err(std::io::ErrorKind::InvalidData.into());
-            }
-            bytes.extend_from_slice(chunk);
-            Ok(())
-        })
-        .map_err(|_| InputBindingError::Read)?;
+    stream_part_rows(artifact, part.role, (part.first, part.rows), part.tensor_rows, |chunk| {
+        if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })
+    .map_err(|_| InputBindingError::Read)?;
     if bytes.len() != limit {
         return Err(InputBindingError::Read);
     }

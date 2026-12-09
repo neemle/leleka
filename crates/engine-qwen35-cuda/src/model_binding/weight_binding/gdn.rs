@@ -5,6 +5,7 @@ use super::{
     BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact,
     TensorRole, TensorSignature,
 };
+use super::part_rows::stream_part_rows;
 use leleka_cuda_driver::Dims;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GdnMatrixRole {
@@ -222,15 +223,14 @@ fn read_packed_rows(
     let limit = row_size.checked_mul(count).ok_or(E::Geometry)?;
     packed.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
     let from = m.first.checked_add(first).ok_or(E::Range)?;
-    artifact
-        .stream_rows(m.role, from as u64, count as u64, |chunk| {
-            if packed.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
-                return Err(std::io::ErrorKind::InvalidData.into());
-            }
-            packed.extend_from_slice(chunk);
-            Ok(())
-        })
-        .map_err(|_| E::Read)?;
+    stream_part_rows(artifact, m.role, (from, count), m.tensor_rows, |chunk| {
+        if packed.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        packed.extend_from_slice(chunk);
+        Ok(())
+    })
+    .map_err(|_| E::Read)?;
     if packed.len() != limit {
         return Err(E::Read);
     }

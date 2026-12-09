@@ -21,7 +21,26 @@ pub(crate) fn select_kernel_set(set: &KernelSet) {
 }
 
 pub(crate) fn active_kernel_set() -> &'static KernelSet {
+    #[cfg(test)]
+    if let Some(set) = THREAD_KERNEL_SET.with(std::cell::Cell::get) {
+        return set;
+    }
     KERNEL_SETS[ACTIVE_KERNEL_SET.load(std::sync::atomic::Ordering::Acquire)]
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The kernel set one test thread plans under, so tests of two sets run side by side in one process.
+    static THREAD_KERNEL_SET: std::cell::Cell<Option<&'static KernelSet>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `body` with `set` as this thread's kernel set.
+#[cfg(test)]
+pub(crate) fn with_thread_kernel_set<R>(set: &'static KernelSet, body: impl FnOnce() -> R) -> R {
+    let before = THREAD_KERNEL_SET.with(|cell| cell.replace(Some(set)));
+    let result = body();
+    THREAD_KERNEL_SET.with(|cell| cell.set(before));
+    result
 }
 
 use leleka_model_profile::{KERNEL_SETS, KernelSet};
