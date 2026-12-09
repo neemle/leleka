@@ -1604,6 +1604,7 @@ name = "leleka-model-format"
 version = "0.1.0"
 dependencies = [
  "leleka-libc-shim",
+ "leleka-model-profile",
  "libc",
  "rustix",
  "sha2",

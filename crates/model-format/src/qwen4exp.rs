@@ -80,6 +80,16 @@ pub enum LayerRole {
     PleNormKey,
     PleNormQuery,
     PleValue,
+    AttnQkvGate,
+    SsmBetaAlpha,
+    HcAttnDownInject,
+    HcFfnDownInject,
+    NextnEhProj,
+    NextnEnorm,
+    NextnHcHeadDown,
+    NextnHcHeadNorm,
+    NextnHcHeadUp,
+    NextnHnorm,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -220,6 +230,9 @@ mod whole_moe_matrix_sdet;
 #[cfg(test)]
 mod whole_dense_matrix_transport_tests;
 
+#[cfg(test)]
+mod qwen4_inventory_tests;
+
 /// Noncloneable, fixed routed Gate/Up/Down source loan. No arbitrary tensor,
 /// source FD, span, buffer or success certificate is exposed. It validates
 /// source/binding metadata only, never a runtime row, Context or session epoch.
@@ -247,6 +260,8 @@ mod file_expert_source;
 pub use file_expert_source::{FileExpertExtent, FileExpertSourceLease};
 
 mod binding_topology;
+mod pinned_model;
+use pinned_model::PinnedModel;
 mod qwen4_exp_artifact;
 mod validate_owner_index_split;
 pub use validate_owner_index_split::*;

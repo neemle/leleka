@@ -35,16 +35,29 @@ pub struct KernelSet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KernelSetRefusal {
     /// The shape differs from every kernel set; the mismatch is against the nearest one.
-    Shape { nearest: &'static str, mismatch: ShapeMismatch },
-    NotCompiled { id: &'static str },
-    Device { id: &'static str, major: i32, minor: i32 },
+    Shape {
+        nearest: &'static str,
+        mismatch: ShapeMismatch,
+    },
+    NotCompiled {
+        id: &'static str,
+    },
+    Device {
+        id: &'static str,
+        major: i32,
+        minor: i32,
+    },
 }
 
 impl fmt::Display for KernelSetRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Shape { nearest, mismatch } => write!(f, "no kernel set for this shape: {mismatch} ({nearest})"),
-            Self::NotCompiled { id } => write!(f, "kernel set {id} has no compiled kernels in this build"),
+            Self::Shape { nearest, mismatch } => {
+                write!(f, "no kernel set for this shape: {mismatch} ({nearest})")
+            }
+            Self::NotCompiled { id } => {
+                write!(f, "kernel set {id} has no compiled kernels in this build")
+            }
             Self::Device { id, major, minor } => {
                 write!(f, "kernel set {id} has no kernels for compute capability {major}.{minor}")
             }

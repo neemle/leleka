@@ -1,9 +1,13 @@
-//! Pinned-profile metadata checks for the two shards: split numbers in index and metadata, required key readers,
+//! Metadata checks for the two shards: split numbers in index and metadata, required key readers,
 //! the model topology read from metadata, and the special token ids of the tokenizer.
 
-use super::{BindingError, MetadataSnapshot, MetadataValue, Qwen4ExpTopology, TokenizerMetadata, VerifiedGgufFile};
+use super::{
+    BindingError, MetadataSnapshot, MetadataValue, PinnedModel, Qwen4ExpTopology, TokenizerMetadata, VerifiedGgufFile,
+};
+use leleka_model_profile::{Geometry, KernelSet, NgramHash, TensorLayout};
 
 pub(super) fn validate_owner_index_split(owners: &[VerifiedGgufFile; 2]) -> Result<(), BindingError> {
+    let model = PinnedModel::by_tensor_total(owners[0].index().summary.split_tensors_count);
     for (number, owner) in owners.iter().enumerate() {
         let summary = &owner.index().summary;
         if summary.split_no != Some(number as u64) {
@@ -12,13 +16,12 @@ pub(super) fn validate_owner_index_split(owners: &[VerifiedGgufFile; 2]) -> Resu
         if summary.split_count != Some(2) {
             return Err(BindingError::Split("split.count"));
         }
-        if summary.split_tensors_count != Some(1224) {
+        if summary.split_tensors_count != Some(model.tensor_total()) {
             return Err(BindingError::Split("split.tensors.count"));
         }
     }
     for (number, owner) in owners.iter().enumerate() {
-        let expected = if number == 0 { 1223 } else { 1 };
-        if owner.index().tensors.len() != expected {
+        if Some(owner.index().tensors.len()) != model.shard_tensors(number) {
             return Err(BindingError::Split("indexed_tensor_count"));
         }
     }
@@ -26,6 +29,7 @@ pub(super) fn validate_owner_index_split(owners: &[VerifiedGgufFile; 2]) -> Resu
 }
 
 pub(super) fn validate_owner_metadata_split(metadata: &[MetadataSnapshot; 2]) -> Result<(), BindingError> {
+    let model = PinnedModel::by_tensor_total(metadata[0].split_tensors_count);
     for (number, snapshot) in metadata.iter().enumerate() {
         if snapshot.split_no != Some(number as u64) {
             return Err(BindingError::Split("split.no"));
@@ -33,7 +37,7 @@ pub(super) fn validate_owner_metadata_split(metadata: &[MetadataSnapshot; 2]) ->
         if snapshot.split_count != Some(2) {
             return Err(BindingError::Split("split.count"));
         }
-        if snapshot.split_tensors_count != Some(1224) {
+        if snapshot.split_tensors_count != Some(model.tensor_total()) {
             return Err(BindingError::Split("split.tensors.count"));
         }
     }
@@ -158,39 +162,53 @@ pub(super) fn topology(metadata: &MetadataSnapshot) -> Result<Qwen4ExpTopology, 
     }
     let mut t = BLANK_TOPOLOGY;
     t.architecture = "qwen4exp".to_owned();
-    read_shape(&mut t, metadata)?;
-    read_experts(&mut t, metadata)?;
-    read_attention(&mut t, metadata)?;
-    read_rope(&mut t, metadata)?;
-    read_indexer(&mut t, metadata)?;
-    read_ssm(&mut t, metadata)?;
-    read_ple(&mut t, metadata)?;
-    t.context_length = required_u32(metadata, "qwen4exp.context_length", 262_144)?;
+    let model = PinnedModel::of_set(KernelSet::nearest(|key| shape_value(metadata, key)));
+    let g = model.geometry;
+    read_shape(&mut t, metadata, g)?;
+    read_experts(&mut t, metadata, g)?;
+    read_attention(&mut t, metadata, g)?;
+    read_rope(&mut t, metadata, g)?;
+    read_indexer(&mut t, metadata, g)?;
+    read_ssm(&mut t, metadata, g)?;
+    read_ple(&mut t, metadata, &model.files.ngram)?;
+    t.context_length = required_u32(metadata, "qwen4exp.context_length", g.context_length)?;
     Ok(t)
 }
 
-fn read_shape(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Result<(), BindingError> {
-    t.block_count = required_u32(metadata, "qwen4exp.block_count", 48)?;
-    t.embedding_length = required_u32(metadata, "qwen4exp.embedding_length", 2560)?;
-    let pattern = (0..48).map(|layer| if layer % 4 == 3 { 4 } else { 0 }).collect::<Vec<_>>();
+fn shape_value(metadata: &MetadataSnapshot, key: &str) -> Option<u64> {
+    match metadata.values.get(format!("qwen4exp.{key}").as_str())? {
+        MetadataValue::Unsigned(value) => Some(*value),
+        MetadataValue::Signed(value) => u64::try_from(*value).ok(),
+        _ => None,
+    }
+}
+
+fn read_shape(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot, g: &Geometry) -> Result<(), BindingError> {
+    t.block_count = required_u32(metadata, "qwen4exp.block_count", g.file_blocks())?;
+    t.embedding_length = required_u32(metadata, "qwen4exp.embedding_length", g.embedding_length)?;
+    let sparse = |layer| layer >= g.trunk_layers || g.is_full_attention(layer);
+    let ratio = u64::from(g.indexer_block);
+    let pattern = (0..g.file_blocks()).map(|layer| if sparse(layer) { ratio } else { 0 }).collect::<Vec<_>>();
     t.compression_ratios = required_array(metadata, "qwen4exp.attention.compress_ratios", &pattern)?;
-    t.full_attention_interval = required_u32(metadata, "qwen4exp.full_attention_interval", 4)?;
+    t.full_attention_interval = required_u32(metadata, "qwen4exp.full_attention_interval", g.full_attention_interval)?;
     Ok(())
 }
 
-fn read_experts(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Result<(), BindingError> {
-    t.expert_count = required_u32(metadata, "qwen4exp.expert_count", 512)?;
-    t.expert_used_count = required_u32(metadata, "qwen4exp.expert_used_count", 10)?;
-    t.expert_feed_forward_length = required_u32(metadata, "qwen4exp.expert_feed_forward_length", 640)?;
-    t.expert_shared_feed_forward_length = required_u32(metadata, "qwen4exp.expert_shared_feed_forward_length", 640)?;
+fn read_experts(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot, g: &Geometry) -> Result<(), BindingError> {
+    t.expert_count = required_u32(metadata, "qwen4exp.expert_count", g.expert_count)?;
+    t.expert_used_count = required_u32(metadata, "qwen4exp.expert_used_count", g.experts_used)?;
+    t.expert_feed_forward_length =
+        required_u32(metadata, "qwen4exp.expert_feed_forward_length", g.expert_feed_forward)?;
+    t.expert_shared_feed_forward_length =
+        required_u32(metadata, "qwen4exp.expert_shared_feed_forward_length", g.shared_feed_forward)?;
     Ok(())
 }
 
-fn read_attention(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Result<(), BindingError> {
-    t.attention_head_count = required_u32(metadata, "qwen4exp.attention.head_count", 24)?;
-    t.attention_head_count_kv = required_u32(metadata, "qwen4exp.attention.head_count_kv", 2)?;
-    t.attention_key_length = required_u32(metadata, "qwen4exp.attention.key_length", 256)?;
-    t.attention_value_length = required_u32(metadata, "qwen4exp.attention.value_length", 256)?;
+fn read_attention(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot, g: &Geometry) -> Result<(), BindingError> {
+    t.attention_head_count = required_u32(metadata, "qwen4exp.attention.head_count", g.attention_heads)?;
+    t.attention_head_count_kv = required_u32(metadata, "qwen4exp.attention.head_count_kv", g.attention_kv_heads)?;
+    t.attention_key_length = required_u32(metadata, "qwen4exp.attention.key_length", g.attention_head_dim)?;
+    t.attention_value_length = required_u32(metadata, "qwen4exp.attention.value_length", g.attention_head_dim)?;
     t.rms_epsilon = required_float(metadata, "qwen4exp.attention.layer_norm_rms_epsilon")?;
     if (t.rms_epsilon - 1.0e-6).abs() > 1.0e-12 {
         return Err(BindingError::Metadata("qwen4exp.attention.layer_norm_rms_epsilon"));
@@ -198,10 +216,10 @@ fn read_attention(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Resu
     Ok(())
 }
 
-fn read_rope(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Result<(), BindingError> {
-    t.hc_count = required_u32(metadata, "qwen4exp.hyper_connection.count", 4)?;
-    t.hc_low_rank = required_u32(metadata, "qwen4exp.hyper_connection.low_rank", 320)?;
-    t.rope_dimension_count = required_u32(metadata, "qwen4exp.rope.dimension_count", 64)?;
+fn read_rope(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot, g: &Geometry) -> Result<(), BindingError> {
+    t.hc_count = required_u32(metadata, "qwen4exp.hyper_connection.count", g.hc_count)?;
+    t.hc_low_rank = required_u32(metadata, "qwen4exp.hyper_connection.low_rank", g.hc_low_rank)?;
+    t.rope_dimension_count = required_u32(metadata, "qwen4exp.rope.dimension_count", g.rope_dimensions)?;
     t.rope_dimension_sections = required_array(metadata, "qwen4exp.rope.dimension_sections", &[11, 11, 10, 0])?;
     t.rope_frequency_base = required_float(metadata, "qwen4exp.rope.freq_base")?;
     if t.rope_frequency_base != 10_000_000.0 {
@@ -210,39 +228,42 @@ fn read_rope(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Result<()
     Ok(())
 }
 
-fn read_indexer(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Result<(), BindingError> {
-    t.indexer_head_count = required_u32(metadata, "qwen4exp.attention.indexer.head_count", 4)?;
-    t.indexer_key_length = required_u32(metadata, "qwen4exp.attention.indexer.key_length", 128)?;
-    t.indexer_top_k = required_u32(metadata, "qwen4exp.attention.indexer.top_k", 2048)?;
+fn read_indexer(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot, g: &Geometry) -> Result<(), BindingError> {
+    t.indexer_head_count = required_u32(metadata, "qwen4exp.attention.indexer.head_count", g.indexer_heads)?;
+    t.indexer_key_length = required_u32(metadata, "qwen4exp.attention.indexer.key_length", g.indexer_key_length)?;
+    t.indexer_top_k = required_u32(metadata, "qwen4exp.attention.indexer.top_k", g.indexer_top_k)?;
     Ok(())
 }
 
-fn read_ssm(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Result<(), BindingError> {
-    t.ssm_conv_kernel = required_u32(metadata, "qwen4exp.ssm.conv_kernel", 4)?;
-    t.ssm_state_size = required_u32(metadata, "qwen4exp.ssm.state_size", 128)?;
-    t.ssm_group_count = required_u32(metadata, "qwen4exp.ssm.group_count", 16)?;
-    t.ssm_time_step_rank = required_u32(metadata, "qwen4exp.ssm.time_step_rank", 48)?;
-    t.ssm_inner_size = required_u32(metadata, "qwen4exp.ssm.inner_size", 6144)?;
-    t.per_layer_embedding_length = required_u32(metadata, "qwen4exp.embedding_length_per_layer_input", 160)?;
+fn read_ssm(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot, g: &Geometry) -> Result<(), BindingError> {
+    t.ssm_conv_kernel = required_u32(metadata, "qwen4exp.ssm.conv_kernel", g.ssm_conv_kernel)?;
+    t.ssm_state_size = required_u32(metadata, "qwen4exp.ssm.state_size", g.ssm_state_size)?;
+    t.ssm_group_count = required_u32(metadata, "qwen4exp.ssm.group_count", g.ssm_group_count)?;
+    t.ssm_time_step_rank = required_u32(metadata, "qwen4exp.ssm.time_step_rank", g.ssm_value_heads)?;
+    t.ssm_inner_size = required_u32(metadata, "qwen4exp.ssm.inner_size", g.ssm_value_width())?;
+    t.per_layer_embedding_length =
+        required_u32(metadata, "qwen4exp.embedding_length_per_layer_input", g.ple_row_width)?;
     Ok(())
 }
 
-fn read_ple(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot) -> Result<(), BindingError> {
+fn read_ple(t: &mut Qwen4ExpTopology, metadata: &MetadataSnapshot, ngram: &NgramHash) -> Result<(), BindingError> {
     t.ple_layers = required_array(metadata, "qwen4exp.ple.layers", &[1])?;
     t.ple_ngram_size = required_u32(metadata, "qwen4exp.ple.ngram_size", 3)?;
     t.ple_heads_per_ngram = required_u32(metadata, "qwen4exp.ple.heads_per_ngram", 8)?;
     t.ple_conv_kernel = required_u32(metadata, "qwen4exp.ple.conv_kernel", 4)?;
     t.ple_eos_token_id = required_u32(metadata, "qwen4exp.ple.eos_token_id", 248_044)?;
     t.ple_image_token_id = required_u32(metadata, "qwen4exp.ple.image_token_id", 248_056)?;
-    t.ple_head_offsets = required_array(metadata, "qwen4exp.ple.head_offsets", &PLE_HEAD_OFFSETS)?;
-    t.ple_head_vocab_sizes = required_array(metadata, "qwen4exp.ple.head_vocab_sizes", &PLE_HEAD_VOCAB_SIZES)?;
-    t.ple_layer_multipliers = required_array(metadata, "qwen4exp.ple.layer_multipliers", &PLE_LAYER_MULTIPLIERS)?;
+    t.ple_head_offsets = required_array(metadata, "qwen4exp.ple.head_offsets", &ngram.head_offsets())?;
+    t.ple_head_vocab_sizes = required_array(metadata, "qwen4exp.ple.head_vocab_sizes", &ngram.head_vocab_sizes)?;
+    t.ple_layer_multipliers = required_array(metadata, "qwen4exp.ple.layer_multipliers", &ngram.layer_multipliers)?;
     Ok(())
 }
 
-pub(super) fn validate_tokenizer(tokenizer: &TokenizerMetadata) -> Result<(), BindingError> {
+/// The merged files state no BOS id; one that is present must still be the pad id.
+pub(super) fn validate_tokenizer(tokenizer: &TokenizerMetadata, layout: TensorLayout) -> Result<(), BindingError> {
     let id = |name: &str| tokenizer.special_ids.get(name).copied();
-    if id("tokenizer.ggml.bos_token_id") != Some(248_044) {
+    let optional = layout == TensorLayout::Merged && id("tokenizer.ggml.bos_token_id").is_none();
+    if !optional && id("tokenizer.ggml.bos_token_id") != Some(248_044) {
         return Err(BindingError::Tokenizer("tokenizer.ggml.bos_token_id"));
     }
     if id("tokenizer.ggml.padding_token_id") != Some(248_044) {

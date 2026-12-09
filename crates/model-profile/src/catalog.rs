@@ -62,7 +62,8 @@ impl Catalog {
 }
 
 fn pins(profile: &ModelProfile, digests: &[&str]) -> bool {
-    profile.model.as_ref().is_some_and(|model| {
-        model.shards.iter().map(|shard| shard.sha256.as_str()).eq(digests.iter().copied())
-    })
+    profile
+        .model
+        .as_ref()
+        .is_some_and(|model| model.shards.iter().map(|shard| shard.sha256.as_str()).eq(digests.iter().copied()))
 }
