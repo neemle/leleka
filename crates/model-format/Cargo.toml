@@ -9,6 +9,7 @@ autotests = false
 
 [dependencies]
 sha2 = "0.11"
+leleka-model-profile = { path = "../model-profile" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.5", features = ["mm", "param", "fs"] }
@@ -18,7 +19,6 @@ libc = "=0.2.190"
 # Windows: read-only file views (CreateFileMapping/MapViewOfFile) and the available-memory figure.
 [target.'cfg(windows)'.dependencies]
 leleka-libc-shim = { path = "../libc-shim" }
-leleka-model-profile = { path = "../model-profile" }
 
 # The workspace forbids unsafe code; this crate denies it instead so that exactly one owner, the read-only
 # shared mapping of a verified GGUF tensor (gguf_resident.rs `FileSpan`, the low-RAM expert source), can
