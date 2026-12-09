@@ -14,12 +14,15 @@ use crate::model_binding::weight_binding::{
 };
 use leleka_cuda_driver::{
     Context, DeviceBuffer, NativeBatchWorkspace, QsaGatedAttention, QsaInputWeights, QsaNativeBatchWorkspace,
-    QsaNativeKind, QsaNativeWeight,
+    QsaNativeWeight, QsaWidths,
 };
 use std::rc::Rc;
-const ROLES: [QsaMatrixRole; 5] =
+use super::qsa_index::{check_role_shapes, native_input, native_out};const ROLES: [QsaMatrixRole; 5] =
     [QsaMatrixRole::K, QsaMatrixRole::V, QsaMatrixRole::Q, QsaMatrixRole::IndexK, QsaMatrixRole::IndexQ];
-const WIDTHS: [usize; 5] = [512, 512, 12288, 128, 512];
+/// The output widths of the five input projections: K, V, Q (with its gate), index K and index Q.
+fn widths(m: QsaWidths) -> [usize; 5] {
+    [m.kv, m.kv, m.q_full(), m.index_dim, m.index_query]
+}
 pub(super) struct NativeProjectionRow<'source, 'ctx> {
     binding: BindingIdentity,
     origin: TargetStepOrigin,
@@ -40,7 +43,6 @@ mod projection_operands;
 pub(super) use projection_operands::{AttendedRows, AttentionRow, ChunkAttentionSlot, NativeQsaDevices};
 mod native_projection_row;
 use native_projection_row::check_batch;
-use native_projection_row::native;
 use native_projection_row::native_error;
 pub(super) use native_projection_row::project;
 mod projection_rows;

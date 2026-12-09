@@ -8,7 +8,7 @@ use super::{
     OriginalQsaPromptWeights, OriginalQsaResidentIndex, OriginalQsaResidentTransport, Prior, QsaOwner, QsaPrior,
     QsaResident, QsaWeights, QwenSession, Rc, ResidentContinuation, ResidentPrepareDevices, ResidentQsaLayer,
     ResidentQsaOwners, ResidentQsaPrior, ResidentQsaPublication, ResidentQsaSeal, ResidentQsaSelection, Result,
-    TargetStepOrigin, TokenLayer, check_prompt_shapes, device_error, native, prompt_projections,
+    TargetStepOrigin, TokenLayer, check_prompt_shapes, device_error, prompt_kinds, prompt_projections,
 };
 
 impl<'ctx> ResidentQsaLayer<'ctx> {
@@ -128,7 +128,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         let ResidentPrepareDevices { producer, read, workspace: ws } = devices;
         let (origin, layer, identities) = self.begin_prepare(owners, inputs, prior, &read)?;
         let entry = cache.qsa(binding, layer.get())?;
-        let weights = resident_weights(cache, entry)?;
+        let weights = resident_weights(cache, entry, self.context)?;
         let from = ResidentContinuation { resident: &mut self.index, prior: &prior.0.index };
         let selected = producer.prepare(read, ws, from, weights).map_err(device_error)?;
         origin.validate(session)?;
@@ -293,12 +293,10 @@ fn resident_identities(
 fn resident_weights<'a, 'ctx>(
     cache: &'a DenseWeightCache<'ctx>,
     entry: &QsaResident,
+    context: &Context<'ctx>,
 ) -> Result<OriginalQsaPromptWeights<'a, 'ctx>> {
-    check_prompt_shapes(entry)?;
-    let (projections, [kk, vk, qk, ok]) = prompt_projections(cache, entry)?;
-    Ok(OriginalQsaPromptWeights {
-        projections,
-        kinds: [native(kk)?, native(vk)?, native(qk)?, native(ok)?],
-        norms: cache.qsa_norms(entry)?,
-    })
+    check_prompt_shapes(entry, context)?;
+    let (projections, kinds) = prompt_projections(cache, entry)?;
+    let (kinds, out_kind) = prompt_kinds(kinds)?;
+    Ok(OriginalQsaPromptWeights { projections, kinds, out_kind, norms: cache.qsa_norms(entry)? })
 }

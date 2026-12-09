@@ -4,10 +4,10 @@
 
 use super::{
     AttentionRow, ChunkAttentionSlot, Context, DenseWeightCache, Error, GrRole, LayerId, ModelBinding,
-    NativeBatchWorkspace, NativeProjectionRow, NativeQsaDevices, PromptWeights, QsaInputWeights, QsaMatrixKind,
-    QsaMatrixRole, QsaNativeBatchWorkspace, QsaNativeKind, QsaResident, QsaWeights, QwenChunkTxn, QwenStepTxn, ROLES,
-    Rc, ResidualReady, Result, Stage, TargetStepOrigin, WIDTHS, check_batches, check_shapes, concat_mixed,
-    retained_matrices, split_rows, validate_values,
+    NativeBatchWorkspace, NativeProjectionRow, NativeQsaDevices, PromptWeights, QsaInputWeights, QsaMatrixRole,
+    QsaNativeBatchWorkspace, QsaResident, QsaWeights, QsaWidths, QwenChunkTxn, QwenStepTxn, ROLES, Rc, ResidualReady,
+    Result, TargetStepOrigin, check_batches, check_shapes, concat_mixed, native_input, retained_matrices, split_rows,
+    validate_values, widths,
 };
 
 pub(super) fn native_error(error: leleka_cuda_driver::Error) -> Error {
@@ -15,15 +15,6 @@ pub(super) fn native_error(error: leleka_cuda_driver::Error) -> Error {
         leleka_cuda_driver::Error::NonFiniteMmqOutput(_) => Error::NonFinite,
         other => super::super::qsa_index::driver_error(other),
     }
-}
-pub(super) fn native(kind: QsaMatrixKind) -> Result<QsaNativeKind> {
-    Ok(match kind {
-        QsaMatrixKind::Q4K => QsaNativeKind::Q4K,
-        QsaMatrixKind::Q5K => QsaNativeKind::Q5K,
-        QsaMatrixKind::Q6K => QsaNativeKind::Q6K,
-        QsaMatrixKind::Iq4Xs => QsaNativeKind::Iq4Xs,
-        QsaMatrixKind::Bf16 | QsaMatrixKind::Q8_0 => return Err(Error::Unsupported(Stage::QsaIndex)),
-    })
 }
 impl<'source> NativeProjectionRow<'source, '_> {
     pub(in super::super) fn validate(
@@ -61,7 +52,7 @@ impl<'source> NativeProjectionRow<'source, '_> {
     }
     /// The projections still held are finite and of their widths.
     pub(super) fn check_values(&self) -> Result<()> {
-        for (values, n) in self.values.iter().zip(WIDTHS) {
+        for (values, n) in self.values.iter().zip(widths(QsaWidths::of(self.context.dims()))) {
             if let Some(values) = values {
                 validate_values(values, n)?;
             }
@@ -142,7 +133,7 @@ impl<'source> NativeProjectionRow<'source, '_> {
     pub(super) fn take_checked(&mut self, role: QsaMatrixRole) -> Result<Box<[f32]>> {
         let i = ROLES.iter().position(|r| *r == role).ok_or(Error::IdentityMismatch)?;
         let values = self.values[i].as_ref().ok_or(Error::IdentityMismatch)?;
-        validate_values(values, WIDTHS[i])?;
+        validate_values(values, widths(QsaWidths::of(self.context.dims()))[i])?;
         self.values[i].take().ok_or(Error::IdentityMismatch)
     }
     pub(in super::super) fn take(
@@ -169,7 +160,7 @@ pub(in super::super) fn project<'source, 'ctx>(
     let NativeQsaDevices { owner, workspace } = devices;
     let (context, origin) = chunk_owners(binding, cache, chunk)?;
     check_batch(inputs.len(), owner.capacity(), chunk)?;
-    check_inputs(binding, chunk, layer, inputs)?;
+    check_inputs(binding, chunk, (layer, context.dims().n), inputs)?;
     let entry = cache.qsa(binding, layer.get())?;
     let batches = project_batches(cache, entry, inputs, owner, workspace)?;
     split_rows((binding, context, &origin, layer), inputs, &entry.weights, &batches)
@@ -195,18 +186,19 @@ pub(super) fn check_batch(t: usize, capacity: usize, chunk: &QwenChunkTxn<'_, '_
 pub(super) fn check_inputs(
     binding: &ModelBinding,
     chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
+    (layer, n): (LayerId, usize),
     inputs: &[&ResidualReady],
 ) -> Result<()> {
     for local in 0..inputs.len() {
-        check_input(binding, chunk, layer, (inputs, local))?;
+        check_input(binding, chunk, (layer, n), (inputs, local))?;
     }
     Ok(())
 }
+/// Row `local` of `inputs` is the chunk's own attention row of `layer`, `n` values wide.
 pub(super) fn check_input(
     binding: &ModelBinding,
     chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
+    (layer, n): (LayerId, usize),
     (inputs, local): (&[&ResidualReady], usize),
 ) -> Result<()> {
     let input = inputs[local];
@@ -215,7 +207,7 @@ pub(super) fn check_input(
     let (token, pos) = chunk.row_ids(index)?;
     input.identity().validate(token, pos, layer)?;
     input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-    validate_values(input.mixed(), 2560)?;
+    validate_values(input.mixed(), n)?;
     if inputs[..local].iter().any(|prior| std::ptr::eq(*prior, input)) {
         return Err(Error::IdentityMismatch);
     }
@@ -233,13 +225,14 @@ pub(super) fn project_batches<'ctx>(
     workspace: &mut NativeBatchWorkspace<'ctx>,
 ) -> Result<[Box<[f32]>; 5]> {
     let t = inputs.len();
-    check_shapes(entry)?;
+    let m = owner.widths();
+    check_shapes(entry, m)?;
     let (weights, kinds) = retained_matrices(cache, entry)?;
-    let mixed = concat_mixed(inputs)?;
-    let kinds = [native(kinds[0])?, native(kinds[1])?, native(kinds[2])?];
+    let mixed = concat_mixed(inputs, m.n)?;
+    let kinds = [native_input(kinds[0])?, native_input(kinds[1])?, native_input(kinds[2])?];
     let output =
         owner.project_inputs(t, &mixed, QsaInputWeights { weights, kinds }, workspace).map_err(native_error)?;
     let batches = [output.k, output.v, output.q, output.index_k, output.index_q];
-    check_batches(&batches, t)?;
+    check_batches(&batches, (t, m))?;
     Ok(batches)
 }

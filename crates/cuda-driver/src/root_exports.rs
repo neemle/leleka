@@ -138,7 +138,7 @@ pub use crate::qsa_prompt_attention::{
 pub use crate::qsa_prompt_index::{
     OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights, OriginalQsaResidentAppendTarget,
     QSA_PROMPT_INDEX_BYTES, QsaChunkPrior, QsaChunkRows, QsaIndexPrior, QsaKvAppendTarget, QsaPromptIndexPrefix,
-    QsaPromptIndexState, QsaPromptIndexWorkspace, QsaPromptSelection, ResidentContinuation, ScalarStepRows,
+    QsaPromptIndexState, QsaPromptIndexWorkspace, QsaPromptSelection, QsaWidths, ResidentContinuation, ScalarStepRows,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use crate::qsa_prompt_kv::{

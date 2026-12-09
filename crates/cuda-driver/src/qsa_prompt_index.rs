@@ -60,6 +60,7 @@ mod prompt_device;
 pub(crate) use prompt_device::kv_stage_spans_of;
 pub use prompt_device::{
     OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights, QsaChunkPrior, QsaKvAppendTarget,
+    QsaWidths,
 };
 
 mod resident_index;

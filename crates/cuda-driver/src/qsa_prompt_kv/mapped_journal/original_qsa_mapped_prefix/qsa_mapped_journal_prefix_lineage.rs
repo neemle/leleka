@@ -215,7 +215,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         }
         self.check_prefetch(workspace, stage, prior, read)?;
         let geometry = self.owner.context.serving_geometry();
-        let stage_spans = crate::qsa_prompt_index::kv_stage_spans_of(geometry, read, read.rows())?;
+        let model = (geometry, self.owner.context.dims());
+        let stage_spans = crate::qsa_prompt_index::kv_stage_spans_of(model, read, read.rows())?;
         for (i, h) in stage_spans.iter().enumerate() {
             self.owner.reject_original_span(*h, stage_runs(geometry)?[i])?;
         }

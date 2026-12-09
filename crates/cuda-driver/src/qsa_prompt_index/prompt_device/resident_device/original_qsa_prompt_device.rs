@@ -5,8 +5,9 @@ use super::{
     ArenaRows, CAP, Context, DeviceBuffer, Error, IndexProgramSpans, NativeBatchWorkspace, OriginalDeviceGrRead,
     OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaPromptDevice, OriginalQsaPromptWeights,
     OriginalQsaResidentIndex, OriginalQsaResidentSelection, PrefillPhase, ProjectionSpans, ProjectionWeight,
-    QsaPromptIndexWorkspace, RESERVE, ResidentContinuation, Result, S, arena_span, combine, common, ffi,
+    QsaPromptIndexWorkspace, QsaWidths, RESERVE, ResidentContinuation, Result, S, arena_span, combine, common, ffi,
 };
+use crate::Dims;
 use leleka_context::geometry::QsaGeometry;
 
 /// The spans the resident index program reads and writes for one chunk.
@@ -73,7 +74,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         let ResidentContinuation { resident, prior } = from;
         let (p, p0, t) = self.resident_bounds(&read, resident, prior)?;
         let start = resident.checkpoint(ws)?;
-        let raw_rows = self.context.allocate(t * 512)?;
+        let raw_rows = self.context.allocate(t * self.widths().index_dim * 4)?;
         let (w, gamma) = self.admit(&read, &weights, ws)?;
         let mark = self.project_resident(&read, ws, &w, &weights)?;
         let mut job = ResidentJob { p, p0, t, gamma, spans: self.run_spans(&read, t)?, mark };
@@ -120,7 +121,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         Ok(())
     }
     fn admit_budget(&self, t: usize) -> Result<()> {
-        let needed = (t * 512).checked_add(2564 + RESERVE).ok_or(Error::BudgetExceeded)?;
+        let needed = (t * self.widths().index_dim * 4).checked_add(2564 + RESERVE).ok_or(Error::BudgetExceeded)?;
         if self.context.allocated_bytes().checked_add(needed).is_none_or(|x| x > self.context.budget_bytes())
             || self.context.memory_info()?.0 < needed
         {
@@ -136,13 +137,16 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         w: &[ffi::BufferHandle; 6],
         weights: &OriginalQsaPromptWeights<'_, 'ctx>,
     ) -> Result<Option<std::time::Instant>> {
-        let half = common(read, S::MixedHalf, 5120)?;
-        let high = common(read, S::MixedHigh, 5120)?;
+        let m = self.widths();
+        let half = common(read, S::MixedHalf, m.n * 2)?;
+        let high = common(read, S::MixedHigh, m.n * 2)?;
         let mut mark = crate::command_profile::enabled().then(std::time::Instant::now);
-        for (i, name, n) in [(0, "Kc", 512), (1, "Vc", 512), (2, "Qf", 12288), (3, "idx_raw", 128), (4, "q_idx", 512)] {
-            let kind = if i < 3 { Some(weights.kinds[i]) } else { None };
-            let x = if i < 3 { half } else { high };
-            let weight = ProjectionWeight { handle: w[i], kind, output_width: n, input_width: 2560 };
+        let rows = [("Kc", m.kv), ("Vc", m.kv), ("Qf", m.q_full()), ("idx_raw", m.index_dim), ("q_idx", m.index_query)];
+        for (i, (name, n)) in rows.into_iter().enumerate() {
+            let kind = if i < 3 { weights.kinds[i] } else { None };
+            // a quantized matrix multiplies the FP16 rows, a BF16 one the high (and low) BF16 rows
+            let x = if kind.is_some() { half } else { high };
+            let weight = ProjectionWeight { handle: w[i], kind, output_width: n, input_width: m.n };
             self.project(read, ws, weight, ProjectionSpans { input: x, output: arena_span(read, name, n * 4)? })?;
             lap(&mut mark, i + 1, ["proj K", "proj V", "proj Q", "proj idxK", "proj idxQ"][i]);
         }
@@ -150,16 +154,17 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     }
     fn run_spans(&self, read: &OriginalDeviceGrRead<'_, '_, 'ctx>, t: usize) -> Result<ResidentSpans> {
         let steps = self.resident_steps(t)?;
+        let m = self.widths();
         let out = [
-            arena_span(read, "Kc", 2048)?,
-            arena_span(read, "Vc", 2048)?,
-            arena_span(read, "q", 24576)?,
+            arena_span(read, "Kc", m.kv * 4)?,
+            arena_span(read, "Vc", m.kv * 4)?,
+            arena_span(read, "q", m.attended * 4)?,
             arena_span(read, "sel_ids", CAP * 4)?,
             steps,
         ];
-        let raw = arena_span(read, "idx_raw", 512)?;
-        let qfull = arena_span(read, "Qf", 49152)?;
-        let iq = arena_span(read, "q_idx", 2048)?;
+        let raw = arena_span(read, "idx_raw", m.index_dim * 4)?;
+        let qfull = arena_span(read, "Qf", m.q_full() * 4)?;
+        let iq = arena_span(read, "q_idx", m.index_query * 4)?;
         Ok(ResidentSpans { out, raw, qfull, iq })
     }
     fn resident_steps(&self, t: usize) -> Result<ffi::BufferHandle> {
@@ -185,7 +190,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         let copied = match operation {
             Ok(()) => {
                 let retained = raw_rows.handle.ok_or(Error::ContextPoisoned)?;
-                resident.copy_ranges(ws, &[(job.spans.raw, retained, job.t * 512)])
+                resident.copy_ranges(ws, &[(job.spans.raw, retained, job.t * self.widths().index_dim * 4)])
             }
             Err(primary) => Err(primary),
         };
@@ -237,7 +242,8 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     }
     pub(crate) fn kv_spans(&self, c: &Context<'_>) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
         self.validate(c)?;
-        Ok((arena_span(&self.read, "Kc", 2048)?, arena_span(&self.read, "Vc", 2048)?))
+        let kv = self.owner.widths().kv * 4;
+        Ok((arena_span(&self.read, "Kc", kv)?, arena_span(&self.read, "Vc", kv)?))
     }
     pub(crate) fn attention_spans(
         &self,
@@ -245,23 +251,24 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     ) -> Result<(ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle)> {
         self.validate(c)?;
         let b = self.owner.steps.as_ref().ok_or(Error::ContextPoisoned)?;
+        let attended = self.owner.widths().attended * 4;
         Ok((
-            arena_span(&self.read, "q", 24576)?,
+            arena_span(&self.read, "q", attended)?,
             arena_span(&self.read, "sel_ids", CAP * 4)?,
             b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.len(), 0, self.rows() * 16)?,
-            arena_span(&self.read, "attn", 24576)?,
+            arena_span(&self.read, "attn", attended)?,
         ))
     }
     pub(crate) fn kv_stage_spans(&self, c: &Context<'_>) -> Result<[ffi::BufferHandle; 4]> {
         self.validate(c)?;
-        kv_stage_spans_of(c.serving_geometry(), &self.read, self.rows())
+        kv_stage_spans_of((c.serving_geometry(), c.dims()), &self.read, self.rows())
     }
 }
 /// The four KV stage spans of a read lease for `rows` rows (the arena's `kv_k_q`, `kv_v_q`, `kv_k_scale`,
 /// `kv_v_scale`), each checked against the layer's working spans. The stage is the same four arena spans for every QSA
 /// layer of a chunk, so they are known before the layer's indexer runs.
 pub(crate) fn kv_stage_spans_of(
-    geometry: QsaGeometry,
+    (geometry, dims): (QsaGeometry, Dims),
     read: &OriginalDeviceGrRead<'_, '_, '_>,
     rows: usize,
 ) -> Result<[ffi::BufferHandle; 4]> {
@@ -279,7 +286,7 @@ pub(crate) fn kv_stage_spans_of(
                 return Err(Error::OutputAliasesInput);
             }
         }
-        stage_clear_of_working(read, rows, (h, n))?;
+        stage_clear_of_working(read, rows, (h, n), QsaWidths::of(dims))?;
         spans.push((h, n));
     }
     Ok([spans[0].0, spans[1].0, spans[2].0, spans[3].0])
@@ -289,14 +296,15 @@ fn stage_clear_of_working(
     read: &OriginalDeviceGrRead<'_, '_, '_>,
     rows: usize,
     (h, n): (ffi::BufferHandle, usize),
+    m: QsaWidths,
 ) -> Result<()> {
     for (q, nq) in [
-        (arena_span(read, "Kc", 2048)?, rows * 2048),
-        (arena_span(read, "Vc", 2048)?, rows * 2048),
-        (arena_span(read, "q", 24576)?, rows * 24576),
+        (arena_span(read, "Kc", m.kv * 4)?, rows * m.kv * 4),
+        (arena_span(read, "Vc", m.kv * 4)?, rows * m.kv * 4),
+        (arena_span(read, "q", m.attended * 4)?, rows * m.attended * 4),
         (arena_span(read, "sel_ids", CAP * 4)?, rows * CAP * 4),
-        (arena_span(read, "attn", 24576)?, rows * 24576),
-        (common(read, S::Block, 10240)?, rows * 10240),
+        (arena_span(read, "attn", m.attended * 4)?, rows * m.attended * 4),
+        (common(read, S::Block, m.n * 4)?, rows * m.n * 4),
     ] {
         if h.overlaps(n, q, nq) {
             return Err(Error::OutputAliasesInput);

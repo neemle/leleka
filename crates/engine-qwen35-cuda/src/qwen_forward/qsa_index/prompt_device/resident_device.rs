@@ -7,8 +7,8 @@ use super::{
     BindingIdentity, Context, DenseWeightCache, DeviceBuffer, Error, GrRole, LayerId, ModelBinding,
     NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaPromptWeights, QsaMatrixKind,
     QsaMatrixRole, QsaNativeKind, QsaOwner, QsaPrior, QsaResident, QsaWeights, QwenStepTxn, Rc, ResidualReady, Result,
-    Stage, TargetStepOrigin, TokenLayer, allocate, check_prompt_shapes, device_error, download, native, project,
-    project_scratch_out_numeric, prompt_projections, upload, validate_values,
+    Stage, TargetStepOrigin, TokenLayer, allocate, check_prompt_shapes, device_error, download, native_out, project,
+    project_scratch_out_numeric, prompt_kinds, prompt_projections, upload, validate_values,
 };
 use leleka_cuda_driver::{
     OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentAppendTarget, OriginalQsaResidentIndex,

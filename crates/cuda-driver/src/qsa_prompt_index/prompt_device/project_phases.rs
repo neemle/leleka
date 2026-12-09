@@ -2,8 +2,7 @@
 
 use super::{
     A, Arguments, B, Error, KernelArguments, Launch, NativeBatchWorkspace, OriginalDeviceGrRead,
-    OriginalQsaPromptDevice, QsaNativeKind, Result, S, SCRATCH, arena_span, combine, common, ffi, native_block,
-    native_entry,
+    OriginalQsaPromptDevice, QsaNativeKind, Result, S, SCRATCH, arena_span, combine, common, ffi, native_entry,
 };
 use crate::ple_batch_ffi::Blas;
 use crate::ple_batch_ffi::LinearLaunch;
@@ -38,7 +37,7 @@ impl ProjectArgs {
     pub(super) fn new(read: &OriginalDeviceGrRead<'_, '_, '_>, job: &Projection, with_low: bool) -> Result<Self> {
         let dequant = dequant_arguments(job);
         let input = input_arguments(job);
-        let lower = if with_low { Some(common(read, S::MixedLow, 5120)?) } else { None };
+        let lower = if with_low { Some(common(read, S::MixedLow, job.k * 2)?) } else { None };
         let low = lower.map(|h| low_arguments(h, job));
         let weight_scan = KernelArguments::new(vec![
             B::Address(job.scratch),
@@ -78,7 +77,7 @@ fn scan_arguments(job: &Projection) -> Result<Arguments> {
 
 /// Element-parallel dequantization of prefill_stage.cu (same FP16 bits) unless LELEKA_PREFILL_FAST_DEQUANT=0.
 fn dequant_arguments(job: &Projection) -> KernelArguments {
-    let blocks = B::I64((job.k / 256 * job.kind.map_or(0, native_block)) as i64);
+    let blocks = B::I64(job.kind.map_or(0, |kind| kind.row_bytes(job.k)) as i64);
     let groups = B::I64((job.k / 32) as i64);
     if job.fast {
         KernelArguments::new(vec![
@@ -231,7 +230,9 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     ) -> Result<()> {
         let module = self.dequant.as_ref().ok_or(Error::ContextPoisoned)?;
         if job.fast {
+            // the order of the `leleka_prefill_dequant_*` entries: q8_0, q4_k, q5_k, q6_k, iq4_nl, iq4_xs
             let offset = match kind {
+                QsaNativeKind::Q8_0 => 0,
                 QsaNativeKind::Q4K => 1,
                 QsaNativeKind::Q5K => 2,
                 QsaNativeKind::Q6K => 3,
@@ -258,9 +259,10 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         t: usize,
         read: &OriginalDeviceGrRead<'_, '_, '_>,
     ) -> Result<ffi::BufferHandle> {
-        let input = arena_span(read, "attn", 24576)?;
-        let qf = arena_span(read, "Qf", 49152)?;
-        let half = arena_span(read, "attn_h", 12288)?;
+        let m = self.widths();
+        let input = arena_span(read, "attn", m.attended * 4)?;
+        let qf = arena_span(read, "Qf", m.q_full() * 4)?;
+        let half = arena_span(read, "attn_h", m.attended * 2)?;
         let mut args =
             KernelArguments::new(vec![B::Address(input), B::Address(qf), B::Address(half), B::I64(t as i64)]);
         let context = self.context;
@@ -271,7 +273,8 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
             e
         })?;
         let gate = self.gate.as_ref().ok_or(Error::ContextPoisoned)?;
-        let op = gate.launch(0, LinearLaunch::new((t * 6144).div_ceil(256) as u32, 256, blas.stream()), &mut args);
+        let elements = (t * m.attended).div_ceil(256) as u32;
+        let op = gate.launch(0, LinearLaunch::new(elements, 256, blas.stream()), &mut args);
         let sync = blas.synchronize();
         let pop = guard.finish();
         self.settle_gate(ws, [op, sync, pop], args)?;

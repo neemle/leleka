@@ -79,7 +79,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         self.check_admit_state(read, ws)?;
         let (matrices, sizes, norms) = self.weight_handles(w, ws)?;
         let all = self.resident_spans(read)?;
-        Self::check_spans_disjoint(&all, ws, (&matrices, &sizes, &norms))?;
+        Self::check_spans_disjoint(&all, ws, (&matrices, &sizes, &norms), self.widths().norm_sizes())?;
         Ok((matrices, norms))
     }
 }

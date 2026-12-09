@@ -4,7 +4,7 @@
 use super::{
     CAP, CompletedQsaKvAppend, Context, Error, NativeBatchWorkspace, OriginalDeviceBlock, OriginalQsaDeviceSelection,
     OriginalQsaPromptDevice, QsaAttendedKv, QsaKvAppendTarget, QsaNativeWeight, QsaPromptAttention,
-    QsaPromptIndexState, Result, arena_span, ffi, native_block,
+    QsaPromptIndexState, QsaWidths, Result, arena_span, ffi,
 };
 
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
@@ -38,7 +38,8 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
     }
     pub(crate) fn kv_spans(&self, c: &Context<'_>) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
         self.validate(c)?;
-        Ok((arena_span(&self.read, "Kc", 2048)?, arena_span(&self.read, "Vc", 2048)?))
+        let kv = self.owner.widths().kv * 4;
+        Ok((arena_span(&self.read, "Kc", kv)?, arena_span(&self.read, "Vc", kv)?))
     }
     pub(crate) fn attention_spans(
         &self,
@@ -46,11 +47,12 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
     ) -> Result<(ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle)> {
         self.validate(c)?;
         let b = self.owner.steps.as_ref().ok_or(Error::ContextPoisoned)?;
+        let attended = self.owner.widths().attended * 4;
         Ok((
-            arena_span(&self.read, "q", 24576)?,
+            arena_span(&self.read, "q", attended)?,
             arena_span(&self.read, "sel_ids", CAP * 4)?,
             b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.len(), 0, self.rows() * 16)?,
-            arena_span(&self.read, "attn", 24576)?,
+            arena_span(&self.read, "attn", attended)?,
         ))
     }
     /// Full INT8 append, MMA/exp2 attention, literal strided Qf gate, native
@@ -66,7 +68,8 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
         let QsaNativeWeight { buffer: out_weight, kind: out_kind } = out;
         self.validate(self.owner.context)?;
         let t = self.rows();
-        let bytes = 2560 * (6144 / 256) * native_block(out_kind);
+        let widths = self.owner.widths();
+        let bytes = QsaWidths::matrix_bytes(Some(out_kind), widths.n, widths.attended);
         let weight = self.owner.own(out_weight, bytes, 2)?;
         // Real Out owner admission again; no weight identity is inferred from
         // earlier role bytes or a caller range. Runtime rechecks binding role.

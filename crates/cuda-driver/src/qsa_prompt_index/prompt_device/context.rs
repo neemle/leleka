@@ -15,21 +15,8 @@ impl<'ctx> Context<'ctx> {
         OriginalQsaPromptDevice::new(self, capacity, packing)
     }
 }
-pub(super) fn native_block(kind: QsaNativeKind) -> usize {
-    match kind {
-        QsaNativeKind::Q4K => 144,
-        QsaNativeKind::Q5K => 176,
-        QsaNativeKind::Q6K => 210,
-        QsaNativeKind::Iq4Xs => 136,
-    }
-}
 pub(super) fn native_entry(kind: QsaNativeKind) -> usize {
-    match kind {
-        QsaNativeKind::Q4K => 0,
-        QsaNativeKind::Q5K => 1,
-        QsaNativeKind::Q6K => 2,
-        QsaNativeKind::Iq4Xs => 3,
-    }
+    kind.entry()
 }
 pub(super) fn arena_span(
     read: &OriginalDeviceGrRead<'_, '_, '_>,

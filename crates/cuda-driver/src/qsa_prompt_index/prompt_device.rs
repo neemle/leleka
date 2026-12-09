@@ -32,7 +32,10 @@ pub struct OriginalQsaPromptDevice<'ctx> {
 }
 pub struct OriginalQsaPromptWeights<'w, 'ctx> {
     pub projections: [&'w DeviceBuffer<'ctx>; 6],
-    pub kinds: [QsaNativeKind; 4],
+    /// The quantization of K, V and Q; `None` is a BF16 matrix.
+    pub kinds: [Option<QsaNativeKind>; 3],
+    /// The quantization of Out (see `QsaNativeWeight`).
+    pub out_kind: QsaNativeKind,
     pub norms: [&'w DeviceBuffer<'ctx>; 4],
 }
 /// The index image before a chunk and the position the chunk starts at.
@@ -77,8 +80,9 @@ pub use resident_device::{
 mod context;
 use context::arena_span;
 use context::common;
-use context::native_block;
 use context::native_entry;
+mod widths;
+pub use widths::QsaWidths;
 mod device_phases;
 mod device_prepare;
 mod original_qsa_prompt_device;

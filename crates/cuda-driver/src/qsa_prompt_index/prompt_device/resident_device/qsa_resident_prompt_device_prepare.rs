@@ -6,8 +6,9 @@ use super::{
     B, Context, Error, KernelArguments, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead,
     OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaMappedAppend, OriginalQsaMappedJournal,
     OriginalQsaMappedPrefix, OriginalQsaPromptDevice, OriginalQsaPromptWeights, OriginalQsaResidentAppendTarget,
-    OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection, ProjectionSpans, ProjectionWeight, QsaNativePacking,
-    QsaNativeWeight, ResidentContinuation, Result, S, arena_span, combine, common, ffi, native_block, sizes,
+    OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection, ProjectionSpans, ProjectionWeight, QsaNativeKind,
+    QsaNativePacking, QsaNativeWeight, QsaWidths, ResidentContinuation, Result, S, arena_span, combine, common, ffi,
+    sizes,
 };
 use crate::ple_batch_ffi::LinearLaunch;
 use crate::qsa_prompt_attention::OriginalQsaAttendedKv;
@@ -64,7 +65,8 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         let QsaNativeWeight { buffer: out_weight, kind: out_kind } = out;
         let OriginalQsaResidentAppendTarget { kv, stage, prior } = target;
         self.validate(self.owner.context)?;
-        let bytes = 2560 * (6144 / 256) * native_block(out_kind);
+        let m = self.owner.widths();
+        let bytes = QsaWidths::matrix_bytes(Some(out_kind), m.n, m.attended);
         let weight = self.owner.own(out_weight, bytes, 2)?;
         // Real Out owner admission again; no weight identity is inferred from
         // earlier role bytes or a caller range. Runtime rechecks binding role.
@@ -78,11 +80,21 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         lap(&mut mark, 12, "attend");
         let half = self.run_gate(ws)?;
         lap(&mut mark, 13, "gate");
-        let block = common(&self.read, S::Block, 10240)?;
-        let weight = ProjectionWeight { handle: weight, kind: Some(out_kind), output_width: 2560, input_width: 6144 };
-        self.owner.project(&self.read, ws, weight, ProjectionSpans { input: half, output: block })?;
+        self.project_out(ws, (weight, out_kind), half)?;
         lap(&mut mark, 14, "proj out");
         Ok(appended)
+    }
+    /// The native Out projection of the gated FP16 rows `half` into the block span.
+    fn project_out(
+        &mut self,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+        (handle, kind): (ffi::BufferHandle, QsaNativeKind),
+        half: ffi::BufferHandle,
+    ) -> Result<()> {
+        let m = self.owner.widths();
+        let block = common(&self.read, S::Block, m.n * 4)?;
+        let weight = ProjectionWeight { handle, kind: Some(kind), output_width: m.n, input_width: m.attended };
+        self.owner.project(&self.read, ws, weight, ProjectionSpans { input: half, output: block })
     }
     /// The Out weight must not overlap any buffer of the device or the chunk's working spans.
     fn reject_weight_overlap(&self, weight: ffi::BufferHandle, bytes: usize) -> Result<()> {
@@ -102,12 +114,13 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
                 return Err(Error::OutputAliasesInput);
             }
         }
-        for (name, width) in [("attn", 24576), ("attn_h", 12288), ("Qf", 49152)] {
+        let m = self.owner.widths();
+        for (name, width) in [("attn", m.attended * 4), ("attn_h", m.attended * 2), ("Qf", m.q_full() * 4)] {
             if weight.overlaps(bytes, arena_span(&self.read, name, width)?, t * width) {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        if weight.overlaps(bytes, common(&self.read, S::Block, 10240)?, t * 10240) {
+        if weight.overlaps(bytes, common(&self.read, S::Block, m.n * 4)?, t * m.n * 4) {
             return Err(Error::OutputAliasesInput);
         }
         Ok(())
@@ -115,9 +128,10 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     /// The literal strided Qf gate; returns the FP16 half rows it wrote.
     fn run_gate(&mut self, ws: &mut NativeBatchWorkspace<'ctx>) -> Result<ffi::BufferHandle> {
         let t = self.rows();
-        let input = arena_span(&self.read, "attn", 24576)?;
-        let qf = arena_span(&self.read, "Qf", 49152)?;
-        let half = arena_span(&self.read, "attn_h", 12288)?;
+        let m = self.owner.widths();
+        let input = arena_span(&self.read, "attn", m.attended * 4)?;
+        let qf = arena_span(&self.read, "Qf", m.q_full() * 4)?;
+        let half = arena_span(&self.read, "attn_h", m.attended * 2)?;
         let args = KernelArguments::new(vec![B::Address(input), B::Address(qf), B::Address(half), B::I64(t as i64)]);
         self.launch_gate(ws, args)?;
         Ok(half)
@@ -130,7 +144,7 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
             context.retain_driver();
             e
         })?;
-        let blocks = (self.rows() * 6144).div_ceil(256) as u32;
+        let blocks = (self.rows() * self.owner.widths().attended).div_ceil(256) as u32;
         let op = self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(
             0,
             LinearLaunch::new(blocks, 256, blas.stream()),

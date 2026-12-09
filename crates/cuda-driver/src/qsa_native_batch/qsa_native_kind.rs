@@ -3,25 +3,50 @@
 
 use super::{
     Context, DEQUANT_PTX, DeviceBuffer, Error, KernelModule, NativeBatchWorkspace, PTX, QsaNativeBatchWorkspace,
-    QsaNativeKind, QsaNativePacking, RESERVE, Result, SIZES, combine, ffi,
+    QsaNativeKind, QsaNativePacking, QsaWidths, RESERVE, Result, combine, ffi, batch_sizes,
 };
+use crate::Dims;
+
+/// The entries of the native dequantization module a QSA projection loads, in `QsaNativeKind::entry` order.
+pub(crate) const QSA_DEQUANT_ENTRIES: &[&std::ffi::CStr] = &[
+    c"leleka_native_dequant_f16_q4_k",
+    c"leleka_native_dequant_f16_q5_k",
+    c"leleka_native_dequant_f16_q6_k",
+    c"leleka_native_dequant_f16_iq4_xs",
+    c"leleka_native_dequant_f16_q8_0",
+];
 
 impl QsaNativeKind {
-    pub(super) fn entry(self) -> usize {
+    /// The position of this kind's decoder in `QSA_DEQUANT_ENTRIES`.
+    pub(crate) fn entry(self) -> usize {
         match self {
             Self::Q4K => 0,
             Self::Q5K => 1,
             Self::Q6K => 2,
             Self::Iq4Xs => 3,
+            Self::Q8_0 => 4,
         }
     }
-    pub(super) fn block(self) -> usize {
+    /// Bytes of one block of this kind.
+    pub(crate) fn block(self) -> usize {
         match self {
             Self::Q4K => 144,
             Self::Q5K => 176,
             Self::Q6K => 210,
             Self::Iq4Xs => 136,
+            Self::Q8_0 => 34,
         }
+    }
+    /// Values one block holds: 256 for the K-quants and IQ4_XS, 32 for Q8_0.
+    pub(crate) fn block_values(self) -> usize {
+        match self {
+            Self::Q8_0 => 32,
+            _ => 256,
+        }
+    }
+    /// Bytes of one row of `k` values; `k` is a multiple of the block.
+    pub(crate) fn row_bytes(self, k: usize) -> usize {
+        k / self.block_values() * self.block()
     }
 }
 impl Context<'_> {
@@ -56,9 +81,11 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
-        let (sizes, dequant_ptx) = admit_capacity(context, capacity)?;
+        let widths = QsaWidths::of(context.dims());
+        let (sizes, dequant_ptx) = admit_capacity(context, widths, capacity)?;
         let mut owner = Self {
             capacity,
+            widths,
             sizes,
             context,
             buffers: std::array::from_fn(|_| None),
@@ -95,25 +122,22 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
     }
     fn load_modules(&mut self, dequant_ptx: &'static [u8]) -> Result<()> {
         self.module = Some(KernelModule::load(PTX, &[c"qsa_pack", c"qsa_gate_pack", c"qsa_scan_half"])?);
-        self.dequant = Some(KernelModule::load(
-            dequant_ptx,
-            &[
-                c"leleka_native_dequant_f16_q4_k",
-                c"leleka_native_dequant_f16_q5_k",
-                c"leleka_native_dequant_f16_q6_k",
-                c"leleka_native_dequant_f16_iq4_xs",
-            ],
-        )?);
+        self.dequant = Some(KernelModule::load(dequant_ptx, QSA_DEQUANT_ENTRIES)?);
         Ok(())
     }
-    pub fn prompt_device_bytes(capacity: usize) -> Result<usize> {
+    /// Device bytes of the workspace of the model with `dims` at `capacity` rows.
+    pub fn prompt_device_bytes(dims: Dims, capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
-        Ok(67108864 + capacity * (6144 * 4 * 2 + 6144 * 2 + 2560 * 2 * 2 + 12288 * 4) + 12)
+        batch_sizes::total_bytes(QsaWidths::of(dims), capacity).ok_or(Error::BudgetExceeded)
     }
     pub fn capacity(&self) -> usize {
         self.capacity
+    }
+    /// The projection widths of the model this workspace was sized for.
+    pub fn widths(&self) -> QsaWidths {
+        self.widths
     }
     pub fn allocated_bytes(&self) -> usize {
         self.buffers.iter().flatten().map(DeviceBuffer::len).sum()
@@ -184,10 +208,7 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         k: usize,
         kind: Option<QsaNativeKind>,
     ) -> Result<ffi::BufferHandle> {
-        let bytes = match kind {
-            Some(kind) => n * (k / 256) * kind.block(),
-            None => n * k * 2,
-        };
+        let bytes = QsaWidths::matrix_bytes(kind, n, k);
         if !std::ptr::eq(w.context, self.context) {
             return Err(Error::ContextMismatch);
         }
@@ -245,11 +266,12 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
 
 /// The per-buffer sizes at `capacity` rows and the dequant asset; the sealed assets, the poison state and the
 /// budget (buffers plus reserve) are admitted before anything is allocated.
-fn admit_capacity<'c>(context: &Context<'c>, capacity: usize) -> Result<([usize; 8], &'static [u8])> {
-    let mut sizes = SIZES;
-    for size in &mut sizes[1..7] {
-        *size = (*size / 64).checked_mul(capacity).ok_or(Error::BudgetExceeded)?;
-    }
+fn admit_capacity<'c>(
+    context: &Context<'c>,
+    widths: QsaWidths,
+    capacity: usize,
+) -> Result<([usize; 8], &'static [u8])> {
+    let sizes = batch_sizes::buffer_sizes(widths, capacity).ok_or(Error::BudgetExceeded)?;
     // Source-only asset refuses before allocations; no fake dequant producer.
     let dequant_ptx = DEQUANT_PTX.ok_or(Error::InvalidDriverValue("QSA native dequant unsealed"))?;
     if PTX.starts_with(b"// UNSEALED") {
