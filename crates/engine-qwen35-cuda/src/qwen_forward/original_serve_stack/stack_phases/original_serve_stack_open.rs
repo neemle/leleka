@@ -6,7 +6,7 @@ use super::{
     KarPleCache, LoanTier, ModelBinding, MoeWeightCache, OriginalDraftCheckpoint, OriginalExpertCache,
     OriginalNativeOutput, OriginalNativePenaltyHistory, OriginalPrefillArena, OriginalPromptEmbedding,
     OriginalPromptExecutor, OriginalServeStack, OriginalSessionCheckpoint, OriginalVerifyExpertFormats,
-    PLE_HISTORY_BYTES, PLE_SCRATCH_BYTES, Policies, PrefillLayoutOptions, PrefixServe, QwenSession, Rc, ResidencyState,
+    Policies, PrefillLayoutOptions, PrefixServe, QwenSession, Rc, ResidencyState,
     RopeConstants, ServeConversation, ServeFailure, StackBlock, StackConfig, StackPoint, StackState, Weights, at,
     check_open, decode_graph_reuse, expert_formats, failure, load_weights, loan_ladder, log_open_inventory,
     mtp_full_policy, mtp_scalar_policy, open_executor, open_expert_cache, open_prefix, operator_text,

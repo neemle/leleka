@@ -229,28 +229,8 @@ impl ArenaMap for LayoutMap {
 /// `OriginalVerifyGeometry::validate` admits), shared by the plan unit tests.
 #[cfg(test)]
 pub(crate) fn test_geometry() -> super::OriginalVerifyGeometry {
-    super::OriginalVerifyGeometry {
-        max_t: 8,
-        n: 2560,
-        hc: 4,
-        lr: 320,
-        ff: 640,
-        experts: 512,
-        k: 10,
-        channels: 10240,
-        value_heads: 48,
-        key_heads: 16,
-        heads: 24,
-        kv_heads: 2,
-        head_dim: 256,
-        index_heads: 4,
-        index_dim: 128,
-        index_block: 4,
-        selection: 2051,
-        max_cells: 4096,
-        vocabulary: 248320,
-        max_expert_blob: 1 << 20,
-    }
+    let extent = super::layout::OriginalVerifyExtent { max_t: 8, max_cells: 4096, max_expert_blob: 1 << 20 };
+    super::OriginalVerifyGeometry::of_model(leleka_model_profile::FLASH_NEXT.geometry.dims(), extent)
 }
 
 #[cfg(test)]

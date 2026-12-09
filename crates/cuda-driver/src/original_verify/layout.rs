@@ -1,8 +1,11 @@
 //! Literal Verifier::init count/carve. Spans describe bytes, never completion.
 use crate::{Error, Result};
+use leleka_model_profile::{Dims, KERNEL_SETS};
 #[derive(Clone, Copy, Debug)]
 pub struct OriginalVerifyGeometry {
     pub max_t: usize,
+    /// Trunk layers of the model: the window runs all of them.
+    pub layers: usize,
     pub n: usize,
     pub hc: usize,
     pub lr: usize,
@@ -45,33 +48,84 @@ fn mul(a: usize, b: usize) -> Result<usize> {
 fn align(n: usize, a: usize) -> Result<usize> {
     Ok(add(n, a - 1)? & !(a - 1))
 }
+/// The per-window sizes a model does not fix.
+#[derive(Clone, Copy, Debug)]
+pub struct OriginalVerifyExtent {
+    pub max_t: usize,
+    pub max_cells: usize,
+    pub max_expert_blob: usize,
+}
 impl OriginalVerifyGeometry {
+    /// The window geometry of a model of these widths.
+    pub const fn of_model(d: Dims, extent: OriginalVerifyExtent) -> Self {
+        Self {
+            max_t: extent.max_t,
+            layers: d.layers,
+            n: d.n,
+            hc: d.hc,
+            lr: d.hc_lr,
+            ff: d.ff,
+            experts: d.experts,
+            k: d.experts_used,
+            channels: d.conv_channels(),
+            value_heads: d.value_heads,
+            key_heads: d.key_heads,
+            heads: d.heads,
+            kv_heads: d.kv_heads,
+            head_dim: d.head_dim,
+            index_heads: d.index_heads,
+            index_dim: d.index_dim,
+            index_block: d.index_block,
+            selection: d.selection(),
+            max_cells: extent.max_cells,
+            vocabulary: d.vocabulary,
+            max_expert_blob: extent.max_expert_blob,
+        }
+    }
+    /// Sparse attention layers (every fourth) of the window.
+    pub const fn qsa_layers(&self) -> usize {
+        self.layers / 4
+    }
+    /// Linear (GDN) layers of the window.
+    pub const fn gdn_layers(&self) -> usize {
+        self.layers - self.qsa_layers()
+    }
+    /// Floats of the PLE history image: nine rows of the residual width.
+    pub const fn ple_history_words(&self) -> usize {
+        9 * self.hc * self.n
+    }
     pub fn validate(self) -> Result<()> {
-        if self.bad_model_shape() || self.bad_attention_shape() || self.bad_cells() || self.bad_expert_blob() {
+        let extent_bad = !(2..=8).contains(&self.max_t) || self.bad_cells() || self.bad_expert_blob();
+        if extent_bad || !self.is_compiled_shape() {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())
     }
-    fn bad_model_shape(&self) -> bool {
-        !(2..=8).contains(&self.max_t)
-            || self.n != 2560
-            || self.hc != 4
-            || self.lr != 320
-            || self.ff != 640
-            || self.experts != 512
-            || self.k != 10
-            || self.channels != 10240
+    /// Whether kernels of exactly this model shape are compiled in. The vocabulary is a launch argument.
+    fn is_compiled_shape(&self) -> bool {
+        let extent = OriginalVerifyExtent { max_t: self.max_t, max_cells: self.max_cells, max_expert_blob: 16 };
+        KERNEL_SETS.iter().any(|set| self.model_words() == Self::of_model(set.geometry.dims(), extent).model_words())
     }
-    fn bad_attention_shape(&self) -> bool {
-        self.value_heads != 48
-            || self.key_heads != 16
-            || self.heads != 24
-            || self.kv_heads != 2
-            || self.head_dim != 256
-            || self.index_heads != 4
-            || self.index_dim != 128
-            || self.index_block != 4
-            || self.selection != 2051
+    fn model_words(&self) -> [usize; 17] {
+        [
+            self.layers,
+            self.n,
+            self.hc,
+            self.lr,
+            self.ff,
+            self.experts,
+            self.k,
+            self.channels,
+            self.value_heads,
+            self.key_heads,
+            self.heads,
+            self.kv_heads,
+            self.head_dim,
+            self.index_heads,
+            self.index_dim,
+            self.index_block,
+            self.selection,
+        ]
     }
     fn bad_cells(&self) -> bool {
         self.max_cells < self.max_t
@@ -198,10 +252,10 @@ fn input_rows(g: &OriginalVerifyGeometry) -> [SpanRow; 15] {
 fn gdn_rows(g: &OriginalVerifyGeometry) -> [SpanRow; 7] {
     let t = g.max_t;
     [
-        ("qkv_L", 36 * t * g.channels, 4),
-        ("h_L", 36 * t * g.channels, 4),
-        ("gate_L", 36 * t * g.value_heads, 4),
-        ("beta_L", 36 * t * g.value_heads, 4),
+        ("qkv_L", g.gdn_layers() * t * g.channels, 4),
+        ("h_L", g.gdn_layers() * t * g.channels, 4),
+        ("gate_L", g.gdn_layers() * t * g.value_heads, 4),
+        ("beta_L", g.gdn_layers() * t * g.value_heads, 4),
         ("z", t * g.value_heads * 128, 4),
         ("y", t * g.value_heads * 128, 4),
         ("y_dummy", t * g.value_heads * 128, 4),
@@ -215,14 +269,14 @@ fn attention_rows(g: &OriginalVerifyGeometry, d: &Derived) -> [SpanRow; 12] {
         ("qcur", t * g.heads * g.head_dim, 4),
         ("kcur", t * g.kv_heads * g.head_dim, 4),
         ("vcur", t * g.kv_heads * g.head_dim, 4),
-        ("idx_raw_L", 12 * t * g.index_dim, 4),
+        ("idx_raw_L", g.qsa_layers() * t * g.index_dim, 4),
         ("qidx", t * g.index_heads * g.index_dim, 4),
         ("scores", t * d.max_blocks, 4),
         ("sel", t * g.selection, 4),
         ("attn", t * g.heads * g.head_dim, 4),
         ("attn32", t * g.heads * g.head_dim, 4),
         ("attn_scratch", t * d.scratch_floats, 4),
-        ("tail_snap", 12 * (g.index_block - 1) * g.index_dim, 4),
+        ("tail_snap", g.qsa_layers() * (g.index_block - 1) * g.index_dim, 4),
     ]
 }
 

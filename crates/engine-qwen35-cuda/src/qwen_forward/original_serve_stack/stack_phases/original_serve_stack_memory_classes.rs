@@ -2,7 +2,7 @@
 //! requests, registering allocation classes with the memory inventory, and the speculative window arms.
 
 use super::{
-    Error, ExpertTierConfig, OriginalServeStack, PLE_HISTORY_BYTES, PLE_SCRATCH_BYTES, PrefixMatch, PrefixSummary,
+    Error, ExpertTierConfig, OriginalServeStack, PrefixMatch, PrefixSummary,
     Result, SeedReport, ServeError, ServeOutcome, ServeRequest, TtftMarks, operator_note, original_serve_residency,
     original_serve_seed, prefill_bytes, run_request,
 };
@@ -166,7 +166,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             when: When::Startup,
             formula: PLE_FORMULA,
         };
-        self.account(ple_class, (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64);
+        self.account(ple_class, (self.ple_history.len() + self.ple_scratch.len()) as u64);
         let total_class = InventoryClass {
             component: "context",
             class: "accounted_total",

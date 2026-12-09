@@ -18,7 +18,7 @@ use super::super::chain;
 use super::super::sm120::Sm120Switches;
 use super::plan_hc_read::{hc_read_rows, hc_read_up};
 use super::{
-    A, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, AssetSpec, D, DOWN_BLOCKS, GrConfig, GrVariant,
+    A, ATTR_COMPUTE_CAPABILITY_MAJOR, ATTR_COMPUTE_CAPABILITY_MINOR, AssetSpec, GrConfig, GrVariant, OriginalHcShape,
     GrWindow, HcAddrs, HcHalf, Launch, LaunchExtent, OriginalVerifyGdnJournal, Result, Rows, THREADS, check_rows,
     multi_words, plan_hc_read,
 };
@@ -39,14 +39,18 @@ pub(crate) static GR_DOWN_FUSED: AssetSpec = AssetSpec {
 };
 
 /// Bytes of one token's activations (`hc * n_embd` floats), all of which the fused kernel keeps in shared memory.
-const TOKEN_BYTES: u32 = (D * 4) as u32;
+const fn token_bytes(shape: OriginalHcShape) -> u32 {
+    (shape.d() * 4) as u32
+}
 /// Two tokens a block: the dynamic shared memory the kernel is launched with, and the limit it asks the driver for.
-pub(crate) const FUSED_DOWN_MAX_SHARED: u32 = 2 * TOKEN_BYTES;
+pub(crate) const fn fused_down_max_shared(shape: OriginalHcShape) -> u32 {
+    2 * token_bytes(shape)
+}
 
 /// Grid and dynamic shared bytes of `leleka_gr_down_fused_t2w8` for `tokens` rows: the grid of the tiled down kernel
-/// (41 blocks of 8 rows, grid.y = ceil(tokens / 2)), `min(tokens, 2)` tokens of activations in shared memory.
-pub(crate) fn fused_down_geometry(tokens: usize) -> ([u32; 3], u32) {
-    ([DOWN_BLOCKS, tokens.div_ceil(2) as u32, 1], tokens.min(2) as u32 * TOKEN_BYTES)
+/// (`lr / 8 + 1` blocks of 8 rows, grid.y = ceil(tokens / 2)), `min(tokens, 2)` tokens of activations in shared memory.
+pub(crate) fn fused_down_geometry(shape: OriginalHcShape, tokens: usize) -> ([u32; 3], u32) {
+    ([shape.down_blocks(), tokens.div_ceil(2) as u32, 1], tokens.min(2) as u32 * token_bytes(shape))
 }
 
 /// The chain pair this kernel replaces is in use: `LELEKA_CHAIN` has the `gr` group, the down kernel is the tiled one.
@@ -74,7 +78,7 @@ pub(crate) fn decide(wanted: bool, cfg: &GrConfig, chain_pair: bool) -> FusedDow
     if !chain_pair {
         return FusedDownDecision::Refused("no chain split + tiled down pair (LELEKA_CHAIN gr, LELEKA_CHAIN_DOWN=w8)");
     }
-    if cfg.usable_shared < FUSED_DOWN_MAX_SHARED {
+    if cfg.usable_shared < fused_down_max_shared(cfg.shape) {
         return FusedDownDecision::Refused("the card's dynamic shared memory is below 81920 bytes");
     }
     FusedDownDecision::On
@@ -100,7 +104,8 @@ pub(crate) fn assets(on: bool) -> Vec<&'static AssetSpec> {
 
 /// The `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` call the kernel needs once per device, to apply before capture.
 pub(crate) fn shared_attributes(cfg: &GrConfig) -> Vec<(&'static AssetSpec, &'static str, usize)> {
-    if cfg.down_fused { vec![(&GR_DOWN_FUSED, E_GR_DOWN_FUSED, FUSED_DOWN_MAX_SHARED as usize)] } else { Vec::new() }
+    let bytes = fused_down_max_shared(cfg.shape) as usize;
+    if cfg.down_fused { vec![(&GR_DOWN_FUSED, E_GR_DOWN_FUSED, bytes)] } else { Vec::new() }
 }
 impl GrConfig {
     /// This configuration with the switch resolved by `resolve`.
@@ -114,7 +119,7 @@ fn uses_fused_down(cfg: &GrConfig, n: usize) -> bool {
     cfg.down_fused
         && cfg.variant == GrVariant::Staged
         && chain_pair_in_use()
-        && fused_down_geometry(n).1 <= cfg.usable_shared
+        && fused_down_geometry(cfg.shape, n).1 <= cfg.usable_shared
 }
 
 /// The launches of one hc read, in graph order: `[fused down, up]` when the switch is on and applies, else the launches
@@ -131,11 +136,12 @@ pub(crate) fn plan_hc_read_launches(
         return Ok(plan_hc_read(window, w, half, apply, rows)?.launches());
     }
     let n = rows.len();
-    let per_row = hc_read_rows(window.arena, half, rows)?;
-    let xn = window.arena.span("xn", rows.begin * D * 4, n * D * 4)?;
+    let shape = window.cfg.shape;
+    let per_row = hc_read_rows(window.arena, shape, half, rows)?;
+    let xn = window.arena.span("xn", rows.begin * shape.d() * 4, n * shape.d() * 4)?;
     let full = multi_words(&per_row, w, apply, xn);
-    let (grid, shared) = fused_down_geometry(n);
+    let (grid, shared) = fused_down_geometry(shape, n);
     let extent = LaunchExtent::new(grid, [THREADS, 1, 1], shared);
     let fused = Launch::new(&GR_DOWN_FUSED, E_GR_DOWN_FUSED, extent, vec![A::Words(full.clone())])?;
-    Ok(vec![fused, hc_read_up(true, full)?])
+    Ok(vec![fused, hc_read_up(shape, true, full)?])
 }

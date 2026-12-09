@@ -5,7 +5,7 @@ use super::{
     Context, CpuExpertPool, DenseWeightCache, DeviceRef, ExecutorOpening, KarPleCache, LoanTier, ModelBinding,
     MoeWeightCache, OriginalDraftCheckpoint, OriginalExpertCache, OriginalNativeOutput, OriginalNativePenaltyHistory,
     OriginalPrefillArena, OriginalPromptEmbedding, OriginalPromptExecutor, OriginalSessionCheckpoint,
-    PLE_HISTORY_BYTES, PLE_SCRATCH_BYTES, PrefillLayoutOptions, PrefixServe, QwenSession, Rc, ResidencyState,
+    PrefillLayoutOptions, PrefixServe, QwenSession, Rc, ResidencyState,
     ServeConversation, ServeFailure, StackBlock, StackConfig, StackPoint, StackState, Weights, at, load_weights,
     loan_ladder, open_executor, open_expert_cache, open_prefix, report_kernel_selection, share_rt_dense_roles,
     vram_note,
@@ -114,8 +114,9 @@ fn prefill_arena<'ctx>(
 fn ple_buffers<'ctx>(
     context: &'ctx Context<'ctx>,
 ) -> std::result::Result<(DeviceRef<'ctx>, DeviceRef<'ctx>), ServeFailure> {
-    let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
-    let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
+    let shape = leleka_cuda_driver::OriginalHcShape::of(context.dims()).map_err(at("ple_shape"))?;
+    let ple_history = context.allocate(shape.ple_history_bytes()).map_err(at("ple_history"))?;
+    let ple_scratch = context.allocate(shape.ple_scratch_bytes()).map_err(at("ple_scratch"))?;
     Ok((DeviceRef::from_buffer(ple_history), DeviceRef::from_buffer(ple_scratch)))
 }
 

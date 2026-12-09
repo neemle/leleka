@@ -40,7 +40,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     ) -> Result<()> {
         self.validate_context(self.physical.context)?;
         let op = self.stage_operands(layer, rows.start, rows.end)?;
-        let first_row = (op.begin * 48 * 4) as u64;
+        let first_row = (op.begin * self.shape().value_heads * 4) as u64;
         let step = AbUnrolledStep {
             gates: self.gate_operands(&op)?,
             gate: op.gate + first_row,

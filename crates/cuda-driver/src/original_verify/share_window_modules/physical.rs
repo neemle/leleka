@@ -284,7 +284,7 @@ impl<'ctx> Physical<'ctx> {
             return;
         }
         let context = self.context;
-        let bytes = profile::profile_stamp_words(48) * 8;
+        let bytes = profile::profile_stamp_words(leleka_model_profile::MAX_LAYERS as usize) * 8;
         if let Ok(b) = context.allocate(bytes) {
             let zeroed = handle(&b).and_then(|h| context.driver.api.zero(h.qwen_address(), bytes));
             if zeroed.is_ok() {

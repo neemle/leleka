@@ -9,9 +9,8 @@ use leleka_context::geometry::QsaGeometry;
 
 #[test]
 fn a_chunk_borrows_the_smallest_rung_that_holds_it() {
-    let blobs =
-        ExpertBlobSizes::from_layer_bytes(std::array::from_fn(|l| 700_000 + 4096 * l), [700_000; 48], [900_000; 48])
-            .unwrap();
+    let roles = (0..48).map(|l| [700_000 + 4096 * l, 700_000, 900_000]).collect();
+    let blobs = ExpertBlobSizes::from_layer_bytes(leleka_cuda_driver::FLASH_NEXT.geometry.dims(), roles).unwrap();
     let layout = prefill_layout_options(8192, 262_144, &blobs);
     let tiers: Vec<LoanTier> = [(512usize, 600usize), (2048, 900)]
         .into_iter()

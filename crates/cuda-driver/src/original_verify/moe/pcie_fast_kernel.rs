@@ -141,7 +141,11 @@ fn expert_dims_supported((qg, qd): (usize, usize), n_embd: usize, n_ff: usize) -
 impl OriginalVerifyExpertFormats {
     /// Every pair must be one `native_expert_grouped` has kernels for at these dimensions; anything else
     /// is refused here, before a window is recorded.
-    pub fn new(formats: [(u32, u32); WINDOW_LAYERS], n_embd: usize, n_ff: usize) -> Result<Self> {
+    pub fn new(formats: impl Into<Vec<(u32, u32)>>, n_embd: usize, n_ff: usize) -> Result<Self> {
+        let formats = formats.into();
+        if !(1..=WINDOW_LAYERS).contains(&formats.len()) {
+            return Err(Error::InvalidQwenShape);
+        }
         for &(gu, d) in &formats {
             expert_blob(gu, d, n_embd, n_ff)?;
         }
@@ -164,7 +168,8 @@ impl<'ctx> OriginalVerifyMoeBinding<'ctx> {
         formats: OriginalVerifyExpertFormats,
     ) -> Result<Self> {
         let (n_embd, n_ff, experts) = (geometry.n, geometry.ff, geometry.experts);
-        if layers.len() != WINDOW_LAYERS || formats.n_embd != n_embd || formats.n_ff != n_ff {
+        let counted = layers.len() == geometry.layers && formats.formats.len() == geometry.layers;
+        if !counted || formats.n_embd != n_embd || formats.n_ff != n_ff {
             return Err(Error::InvalidQwenShape);
         }
         let router_bytes = experts.checked_mul(n_embd).and_then(|x| x.checked_mul(2)).ok_or(Error::InvalidSize)?;

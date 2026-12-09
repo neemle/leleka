@@ -88,7 +88,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     }
     /// `Verifier::set_pcie_mode` of the graphs about to be recorded (0 DMA, 2 copy kernel; 1, the mapped arena, is not
     /// ported): fixed by the first recorded window, so `publish_gpu_plan` stages the way every graph reads.
-    pub(crate) fn set_pcie_mode(&mut self, mode: u8, roles: Option<[[usize; 3]; 48]>) -> Result<()> {
+    pub(crate) fn set_pcie_mode(&mut self, mode: u8, roles: Option<Vec<[usize; 3]>>) -> Result<()> {
         if self.active || !matches!(mode, 0 | 2) || (mode == 2 && roles.is_none()) {
             return Err(Error::InvalidQwenShape);
         }

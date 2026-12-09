@@ -302,10 +302,10 @@ pub(crate) struct ExpertBlob {
     pub bytes: usize,
 }
 
-/// `expert_layout().fmt[l]`: the (gate/up, down) ggml types of each of the 48 layers' routed experts.
+/// `expert_layout().fmt[l]`: the (gate/up, down) ggml types of each layer's routed experts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OriginalVerifyExpertFormats {
-    formats: [(u32, u32); WINDOW_LAYERS],
+    formats: Vec<(u32, u32)>,
     n_embd: usize,
     n_ff: usize,
 }

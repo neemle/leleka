@@ -21,6 +21,9 @@ impl WindowOps for Trace {
     fn embed(&mut self) -> Result<()> {
         self.note("embed".into())
     }
+    fn layers(&self) -> usize {
+        48
+    }
     fn stamp(&mut self, l: usize, s: usize) -> Result<()> {
         self.note(format!("stamp {l}.{s}"))
     }

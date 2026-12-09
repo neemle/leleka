@@ -176,6 +176,9 @@ impl WindowOps for PlanOps<'_> {
     fn embed(&mut self) -> Result<()> {
         self.mark("embed".into())
     }
+    fn layers(&self) -> usize {
+        self.planner.geo.layers
+    }
     fn stamp(&mut self, l: usize, s: usize) -> Result<()> {
         self.mark(format!("stamp {l}.{s}"))
     }
@@ -319,6 +322,7 @@ fn geometry_and_fake(ple: bool) -> (LayoutMap, Fake) {
 }
 fn sm120() -> GrConfig {
     GrConfig::from_device(
+        gr::OriginalHcShape::of(crate::FLASH_NEXT.geometry.dims()).unwrap(),
         gr::GrVariant::Staged,
         true,
         gr::GrDeviceAttributes { cc_major: 12, cc_minor: 0, optin: 99 * 1024, per_block: 48 * 1024 },

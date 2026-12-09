@@ -6,6 +6,10 @@ use super::*;
 
 const BASE: u64 = 0x7000_0000_0000;
 
+/// The Flash-Next shape, whose numbers the cases below spell out.
+fn flash_hc() -> OriginalHcShape {
+    OriginalHcShape::of(crate::FLASH_NEXT.geometry.dims()).unwrap()
+}
 fn arena() -> LayoutMap {
     LayoutMap::new(BASE, test_geometry())
 }
@@ -31,11 +35,12 @@ fn window<'a>(arena: &'a dyn ArenaMap, geo: &'a OriginalVerifyGeometry, cfg: &'a
 /// A native-MMVF card of compute capability `cc` (major, minor) with the given dynamic shared memory limits.
 fn from_card(variant: GrVariant, cc: (i32, i32), optin: i32, per_block: i32) -> GrConfig {
     let attributes = GrDeviceAttributes { cc_major: cc.0, cc_minor: cc.1, optin, per_block };
-    GrConfig::from_device(variant, true, attributes)
+    GrConfig::from_device(flash_hc(), variant, true, attributes)
 }
 /// RTX-class sm_120: 99 KiB opt-in, 48 KiB default per block.
 fn sm120(variant: GrVariant) -> GrConfig {
     GrConfig::from_device(
+        flash_hc(),
         variant,
         true,
         GrDeviceAttributes { cc_major: 12, cc_minor: 0, optin: 101_376, per_block: 49_152 },

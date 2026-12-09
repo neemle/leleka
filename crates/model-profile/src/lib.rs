@@ -7,12 +7,14 @@
 //! kernels, paths or environment.
 
 pub mod catalog;
+pub mod dims;
 pub mod geometry;
 pub mod kernel_set;
 pub mod profile;
 mod yaml;
 
 pub use catalog::{Catalog, MeasuredHost};
+pub use dims::Dims;
 pub use geometry::{Geometry, ShapeMismatch};
 pub use kernel_set::{
     FLASH_NEXT, GpuGeneration, KERNEL_SETS, KernelSet, KernelSetRefusal, MAX_LAYERS, QWEN4_35B, SpecialisedKernel,

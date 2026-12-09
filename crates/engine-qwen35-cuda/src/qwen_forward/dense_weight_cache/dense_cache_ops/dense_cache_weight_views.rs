@@ -113,17 +113,17 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super::super) fn original_verify_gdn_weights(
         &self,
         binding: &ModelBinding,
-    ) -> Result<[OriginalVerifyGdnWeights<'ctx>; 36]> {
+    ) -> Result<Vec<OriginalVerifyGdnWeights<'ctx>>> {
         self.check(binding)?;
         let mut retained = Vec::new();
-        retained.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
+        retained.try_reserve_exact(binding.layer_count() as usize).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             if layer.kind() != BoundLayerKind::Gdn {
                 continue;
             }
             retained.push(self.original_verify_gdn_layer(binding, layer.index())?);
         }
-        retained.try_into().map_err(|_| Error::InvalidDimension)
+        Ok(retained)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn original_verify_gdn_layer(&self, binding: &ModelBinding, index: u32) -> Result<OriginalVerifyGdnWeights<'ctx>> {

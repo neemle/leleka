@@ -42,7 +42,7 @@ use super::{
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_seed::{self, SeedReport},
     original_serve_verifier::{
-        AssembleFailure, AssembleInputs, DecodeResources, PLE_HISTORY_BYTES, RearmSeed, ServeFailure, VerifyWeights,
+        AssembleFailure, AssembleInputs, DecodeResources, RearmSeed, ServeFailure, VerifyWeights,
         assemble_with_window_fallback, cluster_topk_requested, disassemble, seed_ple_history,
     },
     original_spec_controller::{OriginalSpecController, SpecError},
@@ -60,7 +60,7 @@ use crate::model_binding::weight_binding::ModelBinding;
 use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{
     Context, DeviceBuffer, DeviceRef, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy,
-    OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES,
+    OriginalMtpScalarPolicy, OriginalPrefillArena, OriginalVerifyExpertFormats,
     PrefillLayoutOptions,
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};

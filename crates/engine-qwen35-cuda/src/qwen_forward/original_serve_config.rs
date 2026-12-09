@@ -5,8 +5,9 @@ use super::contract::{Error, Result};
 use crate::model_binding::weight_binding::{ModelBinding, MoeMatrixRole};
 use crate::settings::EnvSource;
 use leleka_cuda_driver::{
-    DraftKvPolicy, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPolicy, OriginalVerifyExpertLayout,
-    OriginalVerifyGeometry, OriginalVerifyRope, PrefillKvStage, PrefillLayoutOptions, SamplerParams, SamplerPath,
+    Dims, DraftKvPolicy, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPolicy, OriginalVerifyExpertLayout,
+    OriginalVerifyExtent, OriginalVerifyGeometry, OriginalVerifyRope, PrefillKvStage, PrefillLayoutOptions,
+    SamplerParams, SamplerPath,
 };
 
 /// `n_rot` of the QSA layers (`QsaShapes::n_rot`).
@@ -36,60 +37,59 @@ pub(in crate::qwen_forward) fn mtp_pack_experts_needed(
 ) -> bool {
     !rt_directory_set || legacy_footprint(settings)
 }
-const VOCABULARY: usize = 248_320;
 
 /// Per-layer routed-expert byte sizes (one expert's gate, up and down matrices), the quantities the
 /// Original sizes its expert blobs, staging ring and grouped MMQ buffers from
-/// (`expert_layout().blob_bytes(l)`, `mmq::matrix_bytes(gt, 1280, N)`, `matrix_bytes(dt, N, 640)`).
+/// (`expert_layout().blob_bytes(l)`, `mmq::matrix_bytes(gt, 2 * n_ff, N)`, `matrix_bytes(dt, N, n_ff)`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::qwen_forward) struct ExpertBlobSizes {
-    blob: [usize; 48],
+    /// The widths of the model these experts belong to.
+    model: Dims,
+    blob: Vec<usize>,
     /// Gate, up and down bytes of one expert per layer.
-    roles: [[usize; 3]; 48],
+    roles: Vec<[usize; 3]>,
     gate_up_max: usize,
     down_max: usize,
     max_blob: usize,
 }
 impl ExpertBlobSizes {
-    pub(in crate::qwen_forward) fn from_layer_bytes(
-        gate: [usize; 48],
-        up: [usize; 48],
-        down: [usize; 48],
-    ) -> Result<Self> {
-        let mut blob = [0usize; 48];
-        let roles = std::array::from_fn(|layer| [gate[layer], up[layer], down[layer]]);
+    /// `roles` is the gate, up and down bytes of one expert of every layer of `model`.
+    pub(in crate::qwen_forward) fn from_layer_bytes(model: Dims, roles: Vec<[usize; 3]>) -> Result<Self> {
+        if roles.len() != model.layers {
+            return Err(Error::InvalidDimension);
+        }
+        let mut blob = Vec::new();
+        blob.try_reserve_exact(roles.len()).map_err(|_| Error::InputAllocation)?;
         let (mut gate_up_max, mut down_max) = (0usize, 0usize);
-        for layer in 0..48 {
-            let gate_up = gate[layer].checked_add(up[layer]).ok_or(Error::Overflow)?;
-            let total = gate_up.checked_add(down[layer]).ok_or(Error::Overflow)?;
-            if gate[layer] == 0 || up[layer] == 0 || down[layer] == 0 {
+        for &[gate, up, down] in &roles {
+            let gate_up = gate.checked_add(up).ok_or(Error::Overflow)?;
+            let total = gate_up.checked_add(down).ok_or(Error::Overflow)?;
+            if gate == 0 || up == 0 || down == 0 {
                 return Err(Error::InvalidDimension);
             }
             // the verifier stages whole 16-byte blobs
-            blob[layer] = total.checked_add(15).ok_or(Error::Overflow)? & !15;
+            blob.push(total.checked_add(15).ok_or(Error::Overflow)? & !15);
             gate_up_max = gate_up_max.max(gate_up);
-            down_max = down_max.max(down[layer]);
+            down_max = down_max.max(down);
         }
         let max_blob = *blob.iter().max().ok_or(Error::InvalidDimension)?;
-        Ok(Self { blob, roles, gate_up_max, down_max, max_blob })
+        Ok(Self { model, blob, roles, gate_up_max, down_max, max_blob })
     }
     /// From the binding's own expert descriptors (expert 0 of each layer; every expert of a layer has the
     /// same shape and type).
     pub(in crate::qwen_forward) fn from_binding(binding: &ModelBinding) -> Result<Self> {
-        if binding.layer_count() != 48 {
-            return Err(Error::InvalidDimension);
-        }
-        let mut sizes = [[0usize; 48]; 3];
-        for layer in 0..48u32 {
+        let model = model_dims(binding)?;
+        let mut roles = vec![[0usize; 3]; model.layers];
+        for (layer, sizes) in roles.iter_mut().enumerate() {
             for (slot, role) in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down].into_iter().enumerate() {
-                let d = binding.moe_preload_descriptor(layer, 0, role).map_err(|_| Error::IdentityMismatch)?;
-                if d.layer != layer || d.expert != Some(0) {
+                let d = binding.moe_preload_descriptor(layer as u32, 0, role).map_err(|_| Error::IdentityMismatch)?;
+                if d.layer != layer as u32 || d.expert != Some(0) {
                     return Err(Error::IdentityMismatch);
                 }
-                sizes[slot][layer as usize] = d.bytes;
+                sizes[slot] = d.bytes;
             }
         }
-        Self::from_layer_bytes(sizes[0], sizes[1], sizes[2])
+        Self::from_layer_bytes(model, roles)
     }
     pub(in crate::qwen_forward) fn blob_bytes(&self, layer: usize) -> Option<usize> {
         self.blob.get(layer).copied()
@@ -106,18 +106,30 @@ impl ExpertBlobSizes {
     /// The window's expert layout. The per-role spans are attached when they tile the blob exactly (16-byte spans):
     /// the PCIe copy kernel needs them; otherwise only the DMA path can stage.
     pub(in crate::qwen_forward) fn layout(&self) -> Result<OriginalVerifyExpertLayout> {
-        let layout = OriginalVerifyExpertLayout::new(self.blob, self.max_blob).map_err(|_| Error::InvalidDimension)?;
+        let layout =
+            OriginalVerifyExpertLayout::new(self.blob.clone(), self.max_blob).map_err(|_| Error::InvalidDimension)?;
         if self.spans_tile_blobs() {
-            layout.with_role_bytes(self.roles).map_err(|_| Error::InvalidDimension)
+            layout.with_role_bytes(self.roles.clone()).map_err(|_| Error::InvalidDimension)
         } else {
             Ok(layout)
         }
     }
     /// Every layer's gate/up/down lengths are whole 16-byte words summing to its blob (the copy kernel's precondition).
     pub(in crate::qwen_forward) fn spans_tile_blobs(&self) -> bool {
-        (0..48)
-            .all(|l| self.roles[l].iter().all(|b| b % 16 == 0) && self.roles[l].iter().sum::<usize>() == self.blob[l])
+        self.roles
+            .iter()
+            .zip(&self.blob)
+            .all(|(roles, &blob)| roles.iter().all(|b| b % 16 == 0) && roles.iter().sum::<usize>() == blob)
     }
+}
+
+/// The widths of the bound model, whose layers must be exactly those its kernel set was compiled for.
+fn model_dims(binding: &ModelBinding) -> Result<Dims> {
+    let dims = binding.serving().kernel_set.geometry.dims();
+    if binding.layer_count() as usize != dims.layers {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(dims)
 }
 
 /// The routed experts' ggml types per layer (`expert_layout().fmt[l]`), from the binding's own expert
@@ -126,11 +138,10 @@ impl ExpertBlobSizes {
 pub(in crate::qwen_forward) fn expert_formats(
     binding: &ModelBinding,
 ) -> Result<leleka_cuda_driver::OriginalVerifyExpertFormats> {
-    if binding.layer_count() != 48 {
-        return Err(Error::InvalidDimension);
-    }
-    let mut formats = [(0u32, 0u32); 48];
-    for layer in 0..48u32 {
+    let model = model_dims(binding)?;
+    let mut formats = vec![(0u32, 0u32); model.layers];
+    for (layer, format) in formats.iter_mut().enumerate() {
+        let layer = layer as u32;
         let kind = |role: MoeMatrixRole| -> Result<u32> {
             let d = binding.moe_preload_descriptor(layer, 0, role).map_err(|_| Error::IdentityMismatch)?;
             if d.layer != layer || d.expert != Some(0) {
@@ -142,9 +153,9 @@ pub(in crate::qwen_forward) fn expert_formats(
         if gate != up {
             return Err(Error::Unsupported(super::contract::Stage::Executor));
         }
-        formats[layer as usize] = (gate, down);
+        *format = (gate, down);
     }
-    leleka_cuda_driver::OriginalVerifyExpertFormats::new(formats, 2560, 640)
+    leleka_cuda_driver::OriginalVerifyExpertFormats::new(formats, model.n, model.ff)
         .map_err(|_| Error::Unsupported(super::contract::Stage::Executor))
 }
 
@@ -284,35 +295,15 @@ pub(in crate::qwen_forward) fn greedy_params(seed: u64) -> SamplerParams {
     out
 }
 
-/// Verifier bank geometry (`Verifier::init`): the model-fixed shape constants of `OriginalVerifyLayout`,
+/// Verifier bank geometry (`Verifier::init`): the model's widths from its profile,
 /// the window width, the serving cell count and the staging blob bound of the expert layout.
 pub(in crate::qwen_forward) fn verify_geometry(
     max_t: usize,
     max_cells: usize,
     blobs: &ExpertBlobSizes,
 ) -> Result<OriginalVerifyGeometry> {
-    let geometry = OriginalVerifyGeometry {
-        max_t,
-        n: 2560,
-        hc: 4,
-        lr: 320,
-        ff: 640,
-        experts: 512,
-        k: 10,
-        channels: 10240,
-        value_heads: 48,
-        key_heads: 16,
-        heads: 24,
-        kv_heads: 2,
-        head_dim: 256,
-        index_heads: 4,
-        index_dim: 128,
-        index_block: 4,
-        selection: 2051,
-        max_cells,
-        vocabulary: VOCABULARY,
-        max_expert_blob: blobs.max_blob(),
-    };
+    let extent = OriginalVerifyExtent { max_t, max_cells, max_expert_blob: blobs.max_blob() };
+    let geometry = OriginalVerifyGeometry::of_model(blobs.model, extent);
     geometry.validate().map_err(|_| Error::InvalidDimension)?;
     Ok(geometry)
 }
@@ -326,13 +317,14 @@ pub(in crate::qwen_forward) fn prefill_layout_options(
     max_cells: usize,
     blobs: &ExpertBlobSizes,
 ) -> PrefillLayoutOptions {
+    let model = blobs.model;
     PrefillLayoutOptions {
         capacity,
-        n_expert: 512,
-        qsa_heads: 24,
-        qsa_selection: 2051,
+        n_expert: model.experts,
+        qsa_heads: model.heads,
+        qsa_selection: model.selection(),
         // `max_cells / idx_block + 2`
-        qsa_max_blocks: max_cells / 4 + 2,
+        qsa_max_blocks: max_cells / model.index_block + 2,
         mmq_any: true,
         mmq_fallback: false,
         mmq_gu_max: blobs.gate_up_max(),
@@ -344,7 +336,11 @@ pub(in crate::qwen_forward) fn prefill_layout_options(
         gr_unfused: false,
         bf16x2: false,
         bf16x2_hc: false,
-        kv_stage: PrefillKvStage::Int8 { rows: max_cells * 2, head_dim: 256, without_key: false },
+        kv_stage: PrefillKvStage::Int8 {
+            rows: max_cells * model.kv_heads,
+            head_dim: model.head_dim,
+            without_key: false,
+        },
         kv_stage_own: false,
     }
 }

@@ -2,7 +2,8 @@
 //! GDN journal construction with operand checks, and the accessors of completed rows and windows.
 
 use super::{
-    Context, DeviceBuffer, DeviceRef, Error, MappedAllocation, OriginalGraphResources, OriginalVerifyBank,
+    Context, DeviceBuffer, DeviceRef, Error, MappedAllocation, OriginalGdnShape, OriginalGraphResources,
+    OriginalVerifyBank,
     OriginalVerifyCanonicalGdn, OriginalVerifyGdnJournal, OriginalVerifyGdnWeights, OriginalVerifyRow,
     OriginalVerifyWindow, Rc, RefCell, Result, admit, combine, handle, kernels, poison, profile, resources, transport,
     zero,
@@ -13,7 +14,7 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     pub(crate) fn read_profile(&self) -> Result<Vec<u64>> {
         let b = self.physical.prof.as_ref().ok_or(Error::InvalidQwenShape)?;
         self.validate_context(self.physical.context)?;
-        let words = profile::profile_stamp_words(48);
+        let words = profile::profile_stamp_words(leleka_model_profile::MAX_LAYERS as usize);
         let mut bytes = zero(words * 8)?;
         let guard = self.physical.context.enter()?;
         let copy = self.physical.context.driver.api.copy_to(handle(b)?, &mut bytes);
@@ -84,9 +85,10 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     pub fn gdn_journal(
         &self,
         canonical: &mut OriginalVerifyCanonicalGdn<'ctx>,
-        weights: [OriginalVerifyGdnWeights<'ctx>; 36],
+        weights: impl Into<Vec<OriginalVerifyGdnWeights<'ctx>>>,
         ple: Option<DeviceRef<'ctx>>,
     ) -> Result<OriginalVerifyGdnJournal<'ctx>> {
+        let weights = weights.into();
         let (owned, arena) = self.journal_buffers(canonical)?;
         self.check_journal_weights(&weights, owned, arena)?;
         if let Some(history) = &ple {
@@ -107,6 +109,9 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     ) -> Result<(&'b DeviceBuffer<'ctx>, &'b DeviceBuffer<'ctx>)> {
         self.validate_context(self.physical.context)?;
         canonical.validate_context(self.physical.context)?;
+        if canonical.inner.shape != OriginalGdnShape::of_geometry(&self.physical.layout.geometry) {
+            return Err(Error::InvalidQwenShape);
+        }
         let owned = canonical.inner.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
         let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
         if handle(owned)?.overlaps(owned.len(), handle(arena)?, arena.len()) {
@@ -117,19 +122,19 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
     /// Every layer operand fits its size and overlaps neither the canonical buffer nor the arena.
     fn check_journal_weights(
         &self,
-        weights: &[OriginalVerifyGdnWeights<'ctx>; 36],
+        weights: &[OriginalVerifyGdnWeights<'ctx>],
         owned: &DeviceBuffer<'ctx>,
         arena: &DeviceBuffer<'ctx>,
     ) -> Result<()> {
+        let shape = OriginalGdnShape::of_geometry(&self.physical.layout.geometry);
+        if weights.len() != shape.layers {
+            return Err(Error::InvalidQwenShape);
+        }
+        let [conv, alpha, beta, dt, a, norm] = shape.weight_bytes();
         for w in weights {
-            for (b, n) in [
-                (&w.conv, 10240 * 4 * 4),
-                (&w.alpha, 48 * 2560 * 2),
-                (&w.beta, 48 * 2560 * 2),
-                (&w.dt, 48 * 4),
-                (&w.a, 48 * 4),
-                (&w.norm, 128 * 4),
-            ] {
+            for (b, n) in
+                [(&w.conv, conv), (&w.alpha, alpha), (&w.beta, beta), (&w.dt, dt), (&w.a, a), (&w.norm, norm)]
+            {
                 admit(self.physical.context, b, n)?;
                 if handle(b)?.overlaps(n, handle(owned)?, owned.len())
                     || handle(b)?.overlaps(n, handle(arena)?, arena.len())
@@ -146,7 +151,7 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         owned: &DeviceBuffer<'ctx>,
         arena: &DeviceBuffer<'ctx>,
     ) -> Result<()> {
-        admit(self.physical.context, history, 9 * 10240 * 4)?;
+        admit(self.physical.context, history, self.physical.layout.geometry.ple_history_words() * 4)?;
         if handle(history)?.overlaps(history.len(), handle(arena)?, arena.len())
             || handle(history)?.overlaps(history.len(), handle(owned)?, owned.len())
         {

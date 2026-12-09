@@ -26,9 +26,6 @@ use leleka_cuda_driver::{
 };
 use std::rc::Rc;
 
-const PLE_HISTORY_VALUES: usize = 9 * 10240;
-pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES * 4;
-
 /// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates).
 const QSA_CLUSTER_DEFAULT: bool = true;
 
@@ -153,16 +150,17 @@ pub(in crate::qwen_forward) fn assemble_with_window_fallback<T, E>(
     }
 }
 
-/// The GDN priors of the thirty-six recurrent layers in layer order, as the canonical image takes them.
+/// The GDN priors of the recurrent layers in layer order, as the canonical image takes them (the driver refuses a
+/// count that is not the model's).
 fn gdn_layer_priors<'p>(binding: &ModelBinding, base: &'p OriginalVerifiedBase<'_>) -> Result<Vec<&'p GdnPrior>> {
     let mut priors = Vec::new();
-    priors.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
+    priors.try_reserve_exact(base.gdn.len()).map_err(|_| Error::InputAllocation)?;
     for layer in binding.ordered_layers() {
         if layer.kind() == BoundLayerKind::Gdn {
             priors.push(base.gdn[layer.index() as usize].as_ref().ok_or(Error::IdentityMismatch)?);
         }
     }
-    if priors.len() != 36 {
+    if priors.is_empty() {
         return Err(Error::IdentityMismatch);
     }
     Ok(priors)
@@ -174,11 +172,11 @@ pub(in crate::qwen_forward) fn seed_ple_history<'ctx>(
     ple_history: &DeviceRef<'ctx>,
 ) -> std::result::Result<(), ServeFailure> {
     let ple = base.ple.as_ref().ok_or(Error::IdentityMismatch)?;
-    if ple.history().len() != PLE_HISTORY_VALUES || ple_history.len() != PLE_HISTORY_BYTES {
+    if ple.history().len() * 4 != ple_history.len() {
         return Err(Error::InvalidDimension.into());
     }
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(PLE_HISTORY_BYTES).map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(ple_history.len()).map_err(|_| Error::InputAllocation)?;
     for value in ple.history() {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
@@ -188,12 +186,12 @@ pub(in crate::qwen_forward) fn seed_ple_history<'ctx>(
 
 /// The PLE history image as the commit graph left it (after the last committed window).
 pub(in crate::qwen_forward) fn read_ple_history(ple_history: &DeviceBuffer<'_>) -> Result<Box<[f32]>> {
-    if ple_history.len() != PLE_HISTORY_BYTES {
+    if ple_history.is_empty() || !ple_history.len().is_multiple_of(4) {
         return Err(Error::InvalidDimension);
     }
-    let bytes = ple_history.copy_to_owned(PLE_HISTORY_BYTES).map_err(|e| driver_error(&e))?;
+    let bytes = ple_history.copy_to_owned(ple_history.len()).map_err(|e| driver_error(&e))?;
     let mut values = Vec::new();
-    values.try_reserve_exact(PLE_HISTORY_VALUES).map_err(|_| Error::InputAllocation)?;
+    values.try_reserve_exact(bytes.len() / 4).map_err(|_| Error::InputAllocation)?;
     values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
     Ok(values.into_boxed_slice())
 }

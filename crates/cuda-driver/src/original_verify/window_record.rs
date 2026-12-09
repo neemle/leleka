@@ -5,7 +5,7 @@
 //! or per-token forward substitutes. Pure: it is unit-tested with a trace
 //! producer, and the real producer (`OriginalVerifyWindowOps`) fails closed on
 //! any kernel family that has no genuine capturable owner yet.
-use super::window_plan::{Phase, WINDOW_LAYERS, gdn_index, group_rows, is_qsa_layer, qsa_index, ring, schedule};
+use super::window_plan::{Phase, gdn_index, group_rows, is_qsa_layer, qsa_index, ring, schedule};
 use crate::{Error, Result};
 
 /// Rows `[begin, end)` of one split-window group.
@@ -189,6 +189,8 @@ pub trait WindowOps {
     fn copy_cpu_rows(&mut self, rows: Rows, only_cpu_hits: bool) -> Result<()>;
     fn hit_add(&mut self, rows: Rows) -> Result<()>;
     fn combine(&mut self, layer: usize, rows: Rows, batched: bool) -> Result<()>;
+    /// Trunk layers of the model the window runs.
+    fn layers(&self) -> usize;
     /// The final layer's residual write per token (no control vector).
     fn final_write(&mut self, rows: Rows) -> Result<()>;
     /// `output_hc_*` mixing per token, then quantize ALL T, MMVQ ALL T, greedy argmax.
@@ -207,7 +209,8 @@ pub fn record_window<O: WindowOps>(
     policy.validate_selected()?;
     check_window_shape(t, groups)?;
     ops.embed()?;
-    for step in schedule(groups, WINDOW_LAYERS) {
+    let layers = ops.layers();
+    for step in schedule(groups, layers) {
         let (begin, end) = group_rows(t, groups, step.group);
         let rows = Rows { begin, end, group: step.group };
         match step.phase {
@@ -215,9 +218,9 @@ pub fn record_window<O: WindowOps>(
             Phase::Post => post(ops, policy, groups, step.layer, rows)?,
         }
     }
-    ops.stamp(WINDOW_LAYERS, 0)?;
+    ops.stamp(layers, 0)?;
     ops.head(t)?;
-    ops.stamp(WINDOW_LAYERS, 1)
+    ops.stamp(layers, 1)
 }
 
 fn check_window_shape(t: usize, groups: usize) -> Result<()> {
@@ -389,7 +392,7 @@ fn post_combine<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, l: usize, rows
     ops.hit_add(rows)?;
     ops.combine(l, rows, policy.dec_batch && n > 1 && policy.native_combine)?;
     stamp(ops, l, 24, rows)?;
-    if l == WINDOW_LAYERS - 1 {
+    if l + 1 == ops.layers() {
         ops.final_write(rows)?;
     }
     Ok(())

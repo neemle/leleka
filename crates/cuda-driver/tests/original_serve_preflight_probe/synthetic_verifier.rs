@@ -204,10 +204,7 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         let histories = vec![0.0f32; 10240 * 3];
         step!(
             "original_verify_canonical_gdn",
-            self.context.original_verify_canonical_gdn(
-                std::array::from_fn(|_| states.as_slice()),
-                std::array::from_fn(|_| histories.as_slice())
-            )
+            self.context.original_verify_canonical_gdn(&[states.as_slice(); 36], &[histories.as_slice(); 36])
         )
     }
     /// A verifier over the sealed window modules, with the device and mapped bytes of its bank.

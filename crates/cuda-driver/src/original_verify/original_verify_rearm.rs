@@ -15,38 +15,42 @@
 //! The verifier side (`park`, `rearm`, its preconditions and counters) is
 //! `original_verify_schedule/verifier_park_rearm.rs`.
 use super::{
-    DeviceBuffer, Error, OriginalVerifyBank, OriginalVerifyLayout, Physical, Result, check_canonical_lengths, combine,
-    handle, poison, transport,
+    DeviceBuffer, Error, OriginalGdnShape, OriginalVerifyBank, OriginalVerifyLayout, Physical, Result,
+    check_canonical_lengths, combine, handle, poison, transport,
 };
+use leleka_model_profile::KERNEL_SETS;
 #[cfg(test)]
 use super::{kernels, profile_stamp_words};
 
-/// The PLE history image: nine rows of `10240` f32 (the commit graph's `hist_snap` row).
-const PLE_HISTORY_WORDS: usize = 9 * 10240;
 
 /// The seed of the next request: the session's recurrent priors in the canonical image's layout, and its PLE history.
 #[derive(Clone, Copy)]
 pub struct OriginalVerifyRearm<'s> {
-    /// The 36 recurrent states, `128 * 48 * 128` f32 each.
-    pub gdn_states: [&'s [f32]; 36],
-    /// The 36 convolution histories, `10240 * 3` f32 each.
-    pub gdn_histories: [&'s [f32]; 36],
-    /// The PLE history image, `9 * 10240` f32.
+    /// The recurrent states, one per linear layer, `128 * value_heads * 128` f32 each.
+    pub gdn_states: &'s [&'s [f32]],
+    /// The convolution histories, `channels * 3` f32 each.
+    pub gdn_histories: &'s [&'s [f32]],
+    /// The PLE history image, `9 * channels` f32 (the commit graph's `hist_snap` row).
     pub ple_history: &'s [f32],
 }
 
 impl OriginalVerifyRearm<'_> {
     /// Every slice has the exact length the images hold; nothing is touched before this passes.
     pub(crate) fn check_shapes(&self) -> Result<()> {
-        if self.ple_history.len() != PLE_HISTORY_WORDS {
-            return Err(Error::InvalidQwenShape);
-        }
-        check_canonical_lengths(&self.gdn_states, &self.gdn_histories)
+        check_canonical_lengths(self.shape()?, self.gdn_states, self.gdn_histories)
+    }
+    /// The compiled shape this seed is of, told by the width of its PLE history.
+    fn shape(&self) -> Result<OriginalGdnShape> {
+        KERNEL_SETS
+            .iter()
+            .map(|set| OriginalGdnShape::of(set.geometry.dims()))
+            .find(|shape| self.ple_history.len() == 9 * shape.channels)
+            .ok_or(Error::InvalidQwenShape)
     }
     /// The PLE history image as the little-endian bytes the device holds.
     pub(crate) fn ple_history_bytes(&self) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
-        bytes.try_reserve_exact(PLE_HISTORY_WORDS * 4).map_err(|_| Error::HostAllocation)?;
+        bytes.try_reserve_exact(self.ple_history.len() * 4).map_err(|_| Error::HostAllocation)?;
         for value in self.ple_history {
             bytes.extend_from_slice(&value.to_le_bytes());
         }

@@ -2,9 +2,8 @@
 //! bank files (admit, poison, sealed asset), and the canonical state upload, reseed, read and close.
 
 use super::{
-    ASSET, ASSET_SHA, Arg, CANONICAL_BYTES, Canonical, Cell, Command, Context, DeviceBuffer, ENTRIES, Error,
-    HISTORY_WORDS, LAYER_BYTES, Module, OriginalVerifyBank, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry,
-    RESERVE, Rc, Result, STATE_WORDS, combine,
+    ASSET, ASSET_SHA, Arg, Canonical, Cell, Command, Context, DeviceBuffer, ENTRIES, Error, Module, OriginalGdnShape,
+    OriginalVerifyBank, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry, RESERVE, Rc, Result, combine,
 };
 
 /// `LELEKA_WINDOW_MODULE_CACHE=off`: every verifier bank loads its window modules again (A/B control).
@@ -88,15 +87,16 @@ pub(crate) fn gather_rows_module() -> Result<Module> {
 impl<'ctx> Context<'ctx> {
     pub fn original_verify_canonical_gdn(
         &'ctx self,
-        states: [&[f32]; 36],
-        histories: [&[f32]; 36],
+        states: &[&[f32]],
+        histories: &[&[f32]],
     ) -> Result<OriginalVerifyCanonicalGdn<'ctx>> {
         let _span_canonical = crate::host_profile::span("drv.canonical_gdn");
-        check_canonical_lengths(&states, &histories)?;
-        admission(self, CANONICAL_BYTES)?;
-        let mut owner =
-            Canonical { context: self, buffer: Some(self.allocate(CANONICAL_BYTES)?), failed: Cell::new(false) };
-        if let Err(primary) = owner.upload_layers(&states, &histories) {
+        let shape = OriginalGdnShape::of(self.dims());
+        check_canonical_lengths(shape, states, histories)?;
+        admission(self, shape.canonical_bytes())?;
+        let buffer = Some(self.allocate(shape.canonical_bytes())?);
+        let mut owner = Canonical { context: self, shape, buffer, failed: Cell::new(false) };
+        if let Err(primary) = owner.upload_layers(states, histories) {
             return combine(Err(primary), owner.close_inner());
         }
         Ok(OriginalVerifyCanonicalGdn { inner: Rc::new(owner) })
@@ -105,11 +105,15 @@ impl<'ctx> Context<'ctx> {
         OriginalVerifyBank::new(self, geometry)
     }
 }
-pub(in super::super) fn check_canonical_lengths(states: &[&[f32]; 36], histories: &[&[f32]; 36]) -> Result<()> {
-    for i in 0..36 {
-        if states[i].len() != STATE_WORDS || histories[i].len() != HISTORY_WORDS {
-            return Err(Error::InvalidQwenShape);
-        }
+pub(in super::super) fn check_canonical_lengths(
+    shape: OriginalGdnShape,
+    states: &[&[f32]],
+    histories: &[&[f32]],
+) -> Result<()> {
+    let state_ok = states.len() == shape.layers && states.iter().all(|s| s.len() == shape.state_words());
+    let history_ok = histories.len() == shape.layers && histories.iter().all(|h| h.len() == shape.history_words());
+    if !state_ok || !history_ok {
+        return Err(Error::InvalidQwenShape);
     }
     Ok(())
 }
@@ -117,7 +121,7 @@ pub(in super::super) fn check_canonical_lengths(states: &[&[f32]; 36], histories
 /// Little-endian bytes of one layer's state then history; whether every word is finite. Two plain slice loops, not a
 /// chained iterator: they compile to wide copies.
 fn encode_layer(bytes: &mut [u8], state: &[f32], history: &[f32]) -> bool {
-    let (head, tail) = bytes.split_at_mut(STATE_WORDS * 4);
+    let (head, tail) = bytes.split_at_mut(state.len() * 4);
     let mut finite = true;
     for (x, b) in state.iter().zip(head.chunks_exact_mut(4)) {
         finite &= x.is_finite();
@@ -133,22 +137,23 @@ fn encode_layer(bytes: &mut [u8], state: &[f32], history: &[f32]) -> bool {
 impl Canonical<'_> {
     /// One pass per layer converts to little-endian bytes and checks every word finite; a non-finite word refuses the
     /// intake before the layer is uploaded.
-    fn upload_layers(&self, states: &[&[f32]; 36], histories: &[&[f32]; 36]) -> Result<()> {
-        let mut bytes = zero(LAYER_BYTES)?;
-        for i in 0..36 {
-            if !encode_layer(&mut bytes, states[i], histories[i]) {
+    fn upload_layers(&self, states: &[&[f32]], histories: &[&[f32]]) -> Result<()> {
+        let layer_bytes = self.shape.layer_bytes();
+        let mut bytes = zero(layer_bytes)?;
+        for (i, (state, history)) in states.iter().zip(histories).enumerate() {
+            if !encode_layer(&mut bytes, state, history) {
                 return Err(Error::NonFiniteMmqOutput("Original canonical GDN intake"));
             }
-            self.buffer.as_ref().ok_or(Error::ContextPoisoned)?.copy_from_range_shared(i * LAYER_BYTES, &bytes)?;
+            self.buffer.as_ref().ok_or(Error::ContextPoisoned)?.copy_from_range_shared(i * layer_bytes, &bytes)?;
         }
         Ok(())
     }
     /// Overwrite the image in place (same device address, so every graph that captured it stays valid) with the next
     /// request's priors: the same checks and the same per-layer transfers as the intake of `new`.
-    pub(in super::super) fn reseed(&self, states: [&[f32]; 36], histories: [&[f32]; 36]) -> Result<()> {
-        check_canonical_lengths(&states, &histories)?;
+    pub(in super::super) fn reseed(&self, states: &[&[f32]], histories: &[&[f32]]) -> Result<()> {
+        check_canonical_lengths(self.shape, states, histories)?;
         self.validate_context(self.context)?;
-        self.upload_layers(&states, &histories)
+        self.upload_layers(states, histories)
     }
     pub fn allocated_bytes(&self) -> usize {
         self.buffer.as_ref().map_or(0, DeviceBuffer::len)
@@ -160,37 +165,40 @@ impl Canonical<'_> {
         if self.failed.get() || self.context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        admit(c, self.buffer.as_ref().ok_or(Error::ContextPoisoned)?, CANONICAL_BYTES).map(|_| ())
+        admit(c, self.buffer.as_ref().ok_or(Error::ContextPoisoned)?, self.shape.canonical_bytes()).map(|_| ())
     }
     pub(in super::super) fn span(&self, layer: usize, history: bool) -> Result<u64> {
         self.validate_context(self.context)?;
-        if layer >= 36 {
+        if layer >= self.shape.layers {
             return Err(Error::InvalidQwenShape);
         }
         let b = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
-        let offset = layer * LAYER_BYTES + if history { STATE_WORDS * 4 } else { 0 };
-        let bytes = if history { HISTORY_WORDS * 4 } else { STATE_WORDS * 4 };
+        let state_bytes = self.shape.state_words() * 4;
+        let offset = layer * self.shape.layer_bytes() + if history { state_bytes } else { 0 };
+        let bytes = if history { self.shape.history_words() * 4 } else { state_bytes };
         Ok(handle(b)?.checked_subspan(b.len(), offset, bytes)?.qwen_address())
     }
     pub fn with_layer<R>(&self, layer: usize, read: impl FnOnce(&[f32], &[f32]) -> Result<R>) -> Result<R> {
         self.validate_context(self.context)?;
-        if layer >= 36 {
+        if layer >= self.shape.layers {
             return Err(Error::InvalidQwenShape);
         }
         let bytes = self.read_layer_bytes(layer)?;
         let mut values = Vec::new();
-        values.try_reserve_exact(STATE_WORDS + HISTORY_WORDS).map_err(|_| Error::HostAllocation)?;
+        values.try_reserve_exact(bytes.len() / 4).map_err(|_| Error::HostAllocation)?;
         values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
         if values.iter().any(|x| !x.is_finite()) {
             return Err(Error::NonFiniteMmqOutput("Original committed GDN"));
         }
-        read(&values[..STATE_WORDS], &values[STATE_WORDS..])
+        let (state, history) = values.split_at(self.shape.state_words());
+        read(state, history)
     }
     /// The bytes of `layer` copied to the host and synchronized; a failed transfer poisons the context and leaks them.
     fn read_layer_bytes(&self, layer: usize) -> Result<Vec<u8>> {
-        let mut bytes = zero(LAYER_BYTES)?;
+        let layer_bytes = self.shape.layer_bytes();
+        let mut bytes = zero(layer_bytes)?;
         let b = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
-        let h = handle(b)?.checked_subspan(b.len(), layer * LAYER_BYTES, LAYER_BYTES)?;
+        let h = handle(b)?.checked_subspan(b.len(), layer * layer_bytes, layer_bytes)?;
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_to(h, &mut bytes);
         let sync = self.context.driver.api.synchronize();
@@ -231,10 +239,10 @@ impl OriginalVerifyCanonicalGdn<'_> {
         }
         self.inner.with_layer(layer, read)
     }
-    /// Overwrite the image in place (same device address) with `states` and `histories`, 117.7 MB host to device. The
+    /// Overwrite the image in place (same device address) with `states` and `histories`, all layers host to device. The
     /// graphs that captured the image are idle: the caller parked the verifier first. A non-finite word refuses the
     /// layer that holds it, after the layers before it were written (a partial reseed: the caller retires the set).
-    pub fn reseed(&self, states: [&[f32]; 36], histories: [&[f32]; 36]) -> Result<()> {
+    pub fn reseed(&self, states: &[&[f32]], histories: &[&[f32]]) -> Result<()> {
         self.inner.reseed(states, histories)
     }
     pub fn close(self) -> Result<()> {

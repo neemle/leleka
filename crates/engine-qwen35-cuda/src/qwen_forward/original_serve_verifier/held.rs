@@ -43,11 +43,9 @@ impl<'x, 'ctx> HeldAssembly<RearmSeed<'x, 'ctx>, QsaOwners<'ctx>> for DecodeReso
     fn rearm(&mut self, seed: &RearmSeed<'x, 'ctx>) -> bool {
         let Ok(priors) = gdn_layer_priors(seed.binding, seed.base) else { return false };
         let Some(ple) = seed.base.ple.as_ref() else { return false };
-        let rearm = OriginalVerifyRearm {
-            gdn_states: std::array::from_fn(|i| priors[i].values()),
-            gdn_histories: std::array::from_fn(|i| priors[i].history()),
-            ple_history: ple.history(),
-        };
+        let states: Vec<&[f32]> = priors.iter().map(|p| p.values()).collect();
+        let histories: Vec<&[f32]> = priors.iter().map(|p| p.history()).collect();
+        let rearm = OriginalVerifyRearm { gdn_states: &states, gdn_histories: &histories, ple_history: ple.history() };
         self.verifier.rearm(rearm).is_ok()
     }
 }

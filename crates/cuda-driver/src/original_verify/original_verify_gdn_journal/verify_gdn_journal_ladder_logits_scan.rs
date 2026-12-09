@@ -48,7 +48,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let history = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
-        let words = 9 * 10240;
+        let words = g.ple_history_words();
         let src = admit(self.physical.context, history, words * 4)?;
         self.submit(
             capture,
@@ -175,7 +175,8 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// metadata relabel. Borrowed destination must survive the graph aggregate.
     pub fn capture_ple_commit(&self, capture: &mut OriginalCapture<'_, 'ctx>) -> Result<()> {
         let history = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
-        let bytes = 9 * 10240 * 4;
+        let words = self.physical.layout.geometry.ple_history_words();
+        let bytes = words * 4;
         let dst = admit(self.physical.context, history, bytes)?;
         let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
         if handle(history)?.overlaps(bytes, handle(arena)?, arena.len()) {
@@ -190,9 +191,9 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
                 vec![
                     Arg::Address(dst),
                     Arg::Address(self.physical.span("hist_snap", 0, self.physical.layout.geometry.max_t * bytes)?),
-                    Arg::I64((9 * 10240) as i64),
+                    Arg::I64(words as i64),
                     Arg::Address(self.physical.span("commit", 4, 4)?),
-                    Arg::I64((9 * 10240) as i64),
+                    Arg::I64(words as i64),
                 ],
             )?],
         )

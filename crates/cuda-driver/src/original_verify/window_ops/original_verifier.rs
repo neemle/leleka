@@ -3,7 +3,7 @@
 
 use super::{
     Error, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyWindowOps, OriginalVerifyWindowResources,
-    Result, WINDOW_LAYERS, WindowPolicy, combine_head, ffn, gdn_fused, gr, qsa, record_window, sm120,
+    Result, WindowPolicy, combine_head, ffn, gdn_fused, gr, qsa, record_window, sm120,
 };
 
 impl<'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'ctx>> {
@@ -105,15 +105,12 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_>, policy:
 fn pcie_role_bytes(
     resources: &OriginalVerifyWindowResources<'_>,
     pcie_mode: u8,
-) -> Result<Option<[[usize; 3]; WINDOW_LAYERS]>> {
+) -> Result<Option<Vec<[usize; 3]>>> {
     if pcie_mode != 2 {
         return Ok(None);
     }
-    let mut roles = [[0usize; 3]; WINDOW_LAYERS];
-    for (layer, r) in roles.iter_mut().enumerate() {
-        *r = resources.experts.role_bytes(layer)?;
-    }
-    Ok(Some(roles))
+    let layers = resources.base.journal.geometry().layers;
+    (0..layers).map(|layer| resources.experts.role_bytes(layer)).collect::<Result<Vec<_>>>().map(Some)
 }
 
 /// A graph instantiate that ran out of device memory, named by the graph that did not fit (`window` = its T, 0 = the

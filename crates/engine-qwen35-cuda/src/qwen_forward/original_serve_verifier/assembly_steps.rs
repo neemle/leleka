@@ -4,11 +4,13 @@
 use super::{
     AssembleFailure, AssembleInputs, Context, Error, ExpertBlobSizes, ModelBinding, OriginalNativeOutput,
     OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier, OriginalVerifyQsaJournal,
-    OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources, PLE_HISTORY_BYTES,
+    OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources,
     QSA_CLUSTER_DEFAULT, QsaOwners, Rc, ServeFailure, VerifyWeights, gdn_layer_priors, verify_geometry,
     window_cap_after,
 };
-use leleka_cuda_driver::{DeviceRef, OriginalNativeEmbedRows, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry};
+use leleka_cuda_driver::{
+    DeviceRef, OriginalHcShape, OriginalNativeEmbedRows, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry,
+};
 
 type Window<'ctx> = OriginalVerifyWindowResources<'ctx>;
 type Qsa<'ctx> = Rc<OriginalVerifyQsaJournal<'ctx>>;
@@ -28,11 +30,11 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
         let geometry = verify_geometry(max_t, self.max_cells, blobs)?;
         blobs.layout()?;
         let priors = gdn_layer_priors(binding, base)?;
-        let states: [&[f32]; 36] = std::array::from_fn(|i| priors[i].values());
-        let histories: [&[f32]; 36] = std::array::from_fn(|i| priors[i].history());
-        let canonical = context.original_verify_canonical_gdn(states, histories)?;
+        let states: Vec<&[f32]> = priors.iter().map(|p| p.values()).collect();
+        let histories: Vec<&[f32]> = priors.iter().map(|p| p.history()).collect();
+        let canonical = context.original_verify_canonical_gdn(&states, &histories)?;
         // PLE history: the seeded device image the commit graph keeps current.
-        if base.ple.is_none() || ple_history.len() != PLE_HISTORY_BYTES {
+        if base.ple.is_none() || ple_history.len() != OriginalHcShape::of(context.dims())?.ple_history_bytes() {
             return Err(Error::InvalidDimension.into());
         }
         let gamma = dense.original_verify_qsa_gamma(binding)?;

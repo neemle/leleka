@@ -2,10 +2,10 @@
 //! logits scan, stage and commit, launch plumbing) so each one stays a single responsibility.
 
 use super::{
-    ASSET, ASSET_SHA, Arg, Command, Context, DeviceBuffer, EPS, Error, LAYER_BYTES, Module, OriginalCapture,
+    ASSET, ASSET_SHA, Arg, Command, Context, DeviceBuffer, EPS, Error, Module, OriginalCapture, OriginalGdnShape,
     OriginalGraphResources, OriginalVerifyBank, OriginalVerifyGdnJournal, OriginalVerifyGdnStage,
     OriginalVerifyGeometry, OriginalVerifyGraphResources, OriginalVerifyResources, OriginalVerifyWindow, QSA_ASSET,
-    QSA_ASSET_SHA, Rc, Result, STATE_WORDS, admit, chain, check_commands, combine, command, draft, finite_verdict,
+    QSA_ASSET_SHA, Rc, Result, admit, chain, check_commands, combine, command, draft, finite_verdict,
     handle, kernels, poison, profile, resources, sealed_asset, transport, zero,
 };
 

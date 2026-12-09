@@ -19,6 +19,11 @@ impl Context<'_> {
         self.retained.serving.geometry
     }
 
+    /// The model widths of this context: those of the kernel set it was created for.
+    pub fn dims(&self) -> leleka_model_profile::Dims {
+        self.retained.serving.kernel_set.geometry.dims()
+    }
+
     /// Fix the resident KV window of this context. The first call wins; a later call must request the same count.
     pub fn configure_kv_resident(&self, cells: usize) -> Result<()> {
         self.serving().resident_pages_for(cells)?;

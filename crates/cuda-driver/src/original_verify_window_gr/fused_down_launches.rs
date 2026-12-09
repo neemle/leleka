@@ -3,11 +3,11 @@
 
 use super::super::super::chain::{self, ChainFlags};
 use super::super::fused_down::{
-    E_GR_DOWN_FUSED, FUSED_DOWN_MAX_SHARED, FusedDownDecision, GR_DOWN_FUSED, decide, fused_down_geometry,
+    E_GR_DOWN_FUSED, FusedDownDecision, GR_DOWN_FUSED, decide, fused_down_geometry, fused_down_max_shared,
     plan_hc_read_launches, shared_attributes,
 };
 use super::{
-    GrConfig, GrVariant, HcHalf, Launch, Rows, arena, entry_declared, from_card, rows, sm120, test_geometry,
+    GrConfig, GrVariant, HcHalf, Launch, Rows, arena, entry_declared, flash_hc, from_card, rows, sm120, test_geometry,
     tiled_down_geometry, weights, window, words,
 };
 
@@ -33,13 +33,13 @@ fn entries(l: &[Launch]) -> Vec<&'static str> {
 #[test]
 fn the_geometry_is_the_down_kernels_with_the_activations_of_two_tokens_in_shared_memory() {
     for tokens in 1..=8usize {
-        let (grid, shared) = fused_down_geometry(tokens);
+        let (grid, shared) = fused_down_geometry(flash_hc(), tokens);
         assert_eq!(grid, [41, tokens.div_ceil(2) as u32, 1]);
-        assert_eq!(grid, tiled_down_geometry(tokens).0, "same grid as chain_gr_down_t2w8_nb4");
+        assert_eq!(grid, tiled_down_geometry(flash_hc(), tokens).0, "same grid as chain_gr_down_t2w8_nb4");
         assert_eq!(shared, tokens.min(2) as u32 * 40_960);
     }
-    assert_eq!(FUSED_DOWN_MAX_SHARED, 81_920);
-    assert!(FUSED_DOWN_MAX_SHARED <= sm120(GrVariant::Staged).usable_shared);
+    assert_eq!(fused_down_max_shared(flash_hc()), 81_920);
+    assert!(fused_down_max_shared(flash_hc()) <= sm120(GrVariant::Staged).usable_shared);
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn every_window_size_and_group_gets_its_rows_grid_and_shared_bytes() {
             for (gi, (b, e)) in groups.into_iter().enumerate() {
                 let l = launches(&fused_card(), HcHalf::Ffn, false, rows(b, e, gi));
                 let n = e - b;
-                assert_eq!((l[0].grid, l[0].shared), fused_down_geometry(n), "t={t}");
+                assert_eq!((l[0].grid, l[0].shared), fused_down_geometry(flash_hc(), n), "t={t}");
                 assert_eq!(words(&l[0])[113], n as u64);
                 assert_eq!(words(&l[1])[113], n as u64);
             }

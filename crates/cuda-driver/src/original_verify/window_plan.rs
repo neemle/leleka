@@ -13,8 +13,9 @@
 //! so the CPU computes A's experts of layer l while the GPU runs B's mixer and
 //! router of layer l. Every token's arithmetic is unchanged.
 
-/// Layers of the whole-model window (no layer split: single-GPU target).
-pub const WINDOW_LAYERS: usize = 48;
+/// Capacity of the per-layer tables of the window: the most layers of any compiled shape. A window runs
+/// `OriginalVerifyGeometry::layers` of them (no layer split: single-GPU target).
+pub const WINDOW_LAYERS: usize = leleka_model_profile::MAX_LAYERS as usize;
 /// QSA layers are every fourth layer starting at 3; the rest are GDN.
 pub const fn is_qsa_layer(layer: usize) -> bool {
     layer % 4 == 3
@@ -49,8 +50,8 @@ pub const fn ring(layer: usize, groups: usize, grp: usize) -> u32 {
     (layer * groups + grp + 1) as u32
 }
 /// Total doorbell rings of a window.
-pub const fn window_rings(groups: usize) -> usize {
-    WINDOW_LAYERS * groups
+pub const fn window_rings(layers: usize, groups: usize) -> usize {
+    layers * groups
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,10 +173,11 @@ mod tests {
         assert_eq!(ring(0, 2, 0), 1);
         assert_eq!(ring(0, 2, 1), 2);
         assert_eq!(ring(47, 2, 1), 96);
-        assert_eq!(window_rings(2), 96);
+        assert_eq!(window_rings(48, 2), 96);
+        assert_eq!(window_rings(40, 2), 80);
         // run's k -> (layer, group) mapping produces exactly these rings
         for groups in [1usize, 2] {
-            for k in 0..window_rings(groups) {
+            for k in 0..window_rings(WINDOW_LAYERS, groups) {
                 assert_eq!(ring(k / groups, groups, k % groups) as usize, k + 1);
             }
         }
@@ -236,7 +238,7 @@ mod tests {
             // the doorbell rings come out in order as the stream reaches each post
             let posts: Vec<u32> =
                 s.iter().filter(|x| x.phase == Phase::Post).map(|x| ring(x.layer, groups, x.group)).collect();
-            assert_eq!(posts, (1..=window_rings(groups) as u32).collect::<Vec<_>>());
+            assert_eq!(posts, (1..=window_rings(WINDOW_LAYERS, groups) as u32).collect::<Vec<_>>());
             // and the GPU rings the host in the same order from the pre side (one doorbell per pre)
             let pres: Vec<u32> =
                 s.iter().filter(|x| x.phase == Phase::Pre).map(|x| ring(x.layer, groups, x.group)).collect();

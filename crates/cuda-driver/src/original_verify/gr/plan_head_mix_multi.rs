@@ -13,24 +13,26 @@
 
 use super::plan_hc_read::hc_read_of_rows;
 use super::{
-    ArenaMap, D, Error, GrWindow, HC, HcAddrs, HeadAddrs, LR, Launch, N, Result, RowArgs, check_geometry, refuse,
+    ArenaMap, Error, GrWindow, HC, HcAddrs, HeadAddrs, Launch, OriginalHcShape, Result, RowArgs, check_geometry,
+    refuse,
 };
 
 /// The per-row addresses of head row `t`: no pending write (`bo_prev`, `inj_prev`), no inject output.
-fn head_row(arena: &(impl ArenaMap + ?Sized), mixed_out_base: u64, t: usize) -> Result<RowArgs> {
+fn head_row(arena: &(impl ArenaMap + ?Sized), shape: OriginalHcShape, mixed_out_base: u64, t: usize) -> Result<RowArgs> {
+    let (n, d, lr) = (shape.n(), shape.d(), shape.lr());
     Ok(RowArgs {
-        r: arena.span("R", t * D * 4, D * 4)?,
+        r: arena.span("R", t * d * 4, d * 4)?,
         bo_prev: 0,
         inj_prev: 0,
-        lo: arena.span("lo", t * LR * 4, LR * 4)?,
+        lo: arena.span("lo", t * lr * 4, lr * 4)?,
         rs: arena.span("rs", t * HC * 4, HC * 4)?,
         inject_out: 0,
-        mixed: mixed_out_base + (t * N * 4) as u64,
+        mixed: mixed_out_base + (t * n * 4) as u64,
     })
 }
 
 /// The launches of `fused_gr_read_multi` over the head weights for the window's first `rows` rows, writing row `t`'s
-/// mixed vector at `mixed_out_base + t * N * 4`. Refuses what `plan_head_mix` refuses (a non-native MMVF card).
+/// mixed vector at `mixed_out_base + t * n_embd * 4`. Refuses what `plan_head_mix` refuses (a non-native MMVF card).
 pub(crate) fn plan_head_mix_multi(
     window: GrWindow<'_>,
     w: &HeadAddrs,
@@ -45,8 +47,8 @@ pub(crate) fn plan_head_mix_multi(
     if !cfg.native_mmvf {
         return Err(refuse("head"));
     }
-    let per_row = (0..rows).map(|t| head_row(arena, mixed_out_base, t)).collect::<Result<Vec<_>>>()?;
-    let xn = arena.span("xn", 0, rows * D * 4)?;
+    let per_row = (0..rows).map(|t| head_row(arena, cfg.shape, mixed_out_base, t)).collect::<Result<Vec<_>>>()?;
+    let xn = arena.span("xn", 0, rows * cfg.shape.d() * 4)?;
     let hc = HcAddrs { norm: w.norm, down: w.down, up: w.up, inject: 0 };
     Ok(hc_read_of_rows(cfg, &hc, false, (&per_row, xn))?.launches())
 }

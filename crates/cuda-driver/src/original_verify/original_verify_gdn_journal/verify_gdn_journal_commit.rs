@@ -1,14 +1,14 @@
 //! GDN layer stage (convolution, alpha/beta, recurrence) and the commit graph of the journal: per-layer commit and
-//! the fused 36-layer commit launch, with the affine-span checks the fused form relies on.
+//! the fused all-layer commit launch, with the affine-span checks the fused form relies on.
 
 use super::{
-    Arg, Command, EPS, Error, LAYER_BYTES, OriginalCapture, OriginalGraphResources, OriginalVerifyGdnJournal,
-    OriginalVerifyGdnStage, Result, STATE_WORDS, admit, chain, command, draft, kernels,
+    Arg, Command, EPS, Error, OriginalCapture, OriginalGdnShape, OriginalGraphResources, OriginalVerifyGdnJournal,
+    OriginalVerifyGdnStage, Result, admit, chain, command, draft, kernels,
 };
 
 impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// Exact batch convolution, BF16 MMVF alpha/beta, and recurrence. Canonical
-    /// state/history are READ ONLY; retained qkv/h/gate/beta banks span all36 layers.
+    /// state/history are READ ONLY; retained qkv/h/gate/beta banks span all linear layers.
     pub fn capture_layer_stage(
         &self,
         stage: OriginalVerifyGdnStage,
@@ -27,7 +27,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     /// The range check and the arena spans one layer stage works on.
     pub(super) fn stage_operands(&self, layer: usize, begin: usize, end: usize) -> Result<StageOperands> {
         let g = self.physical.layout.geometry;
-        if layer >= 36 || begin >= end || end > g.max_t {
+        if layer >= g.gdn_layers() || begin >= end || end > g.max_t {
             return Err(Error::InvalidQwenShape);
         }
         let qkv = self.physical.span("qkv_L", layer * g.max_t * g.channels * 4, g.max_t * g.channels * 4)?;
@@ -44,63 +44,78 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
         commands.push(self.stage_step_norm_command(op)?);
         Ok(commands)
     }
+    /// The sizes of this journal's recurrent layers.
+    pub(super) fn shape(&self) -> OriginalGdnShape {
+        self.canonical.shape
+    }
     fn stage_conv_command(&self, op: &StageOperands) -> Result<Command> {
-        let w = &self.weights[op.layer];
+        let (s, w) = (self.shape(), &self.weights[op.layer]);
         command(
             "verify_gdn_conv_l2_multi_kernel",
-            [80, (op.end - op.begin) as u32, 1],
+            [s.conv_blocks(), (op.end - op.begin) as u32, 1],
             [128, 1, 1],
             vec![
                 Arg::Address(self.canonical.span(op.layer, true)?),
                 Arg::Address(op.qkv),
-                Arg::Address(admit(self.physical.context, &w.conv, 10240 * 4 * 4)?),
+                Arg::Address(admit(self.physical.context, &w.conv, s.weight_bytes()[0])?),
                 Arg::Address(op.h),
-                Arg::I32(10240),
-                Arg::I32(32),
+                Arg::I32(s.channels as i32),
+                // the q and k blocks, which are L2-normalised
+                Arg::I32(2 * s.key_heads as i32),
                 Arg::F32(EPS),
                 Arg::I32(op.begin as i32),
             ],
         )
     }
     fn stage_ab_command(&self, op: &StageOperands) -> Result<Command> {
-        let (g, c, w) = (self.physical.layout.geometry, self.physical.context, &self.weights[op.layer]);
+        let s = self.shape();
         let n = op.end - op.begin;
         command(
             "verify_gdn_ab_multi_kernel",
-            [12, 1, 1],
+            [s.gate_blocks(), 1, 1],
             [256, 1, 1],
-            vec![
-                Arg::Address(self.physical.span("mixed", op.begin * g.n * 4, n * g.n * 4)?),
-                Arg::Address(admit(c, &w.alpha, 48 * 2560 * 2)?),
-                Arg::Address(admit(c, &w.beta, 48 * 2560 * 2)?),
-                Arg::Address(admit(c, &w.dt, 48 * 4)?),
-                Arg::Address(admit(c, &w.a, 48 * 4)?),
-                Arg::Address(op.gate + (op.begin * 48 * 4) as u64),
-                Arg::Address(op.beta + (op.begin * 48 * 4) as u64),
-                Arg::I32(2560),
-                Arg::I32(48),
-                Arg::I32(n as i32),
-            ],
+            self.gate_arguments(op)?
+                .into_iter()
+                .map(Arg::Address)
+                .chain([Arg::I32(s.n as i32), Arg::I32(s.value_heads as i32), Arg::I32(n as i32)])
+                .collect(),
         )
     }
+    /// The seven pointer operands of the alpha/beta projection: the mixed rows, the four weights, gate and beta.
+    fn gate_arguments(&self, op: &StageOperands) -> Result<[u64; 7]> {
+        let (g, c, w) = (self.physical.layout.geometry, self.physical.context, &self.weights[op.layer]);
+        let [_, alpha, beta, dt, a, _] = self.shape().weight_bytes();
+        let rows = op.end - op.begin;
+        let first_row = (op.begin * g.value_heads * 4) as u64;
+        Ok([
+            self.physical.span("mixed", op.begin * g.n * 4, rows * g.n * 4)?,
+            admit(c, &w.alpha, alpha)?,
+            admit(c, &w.beta, beta)?,
+            admit(c, &w.dt, dt)?,
+            admit(c, &w.a, a)?,
+            op.gate + first_row,
+            op.beta + first_row,
+        ])
+    }
     fn stage_step_norm_command(&self, op: &StageOperands) -> Result<Command> {
-        let (g, w) = (self.physical.layout.geometry, &self.weights[op.layer]);
+        let (g, s, w) = (self.physical.layout.geometry, self.shape(), &self.weights[op.layer]);
+        let rows = g.max_t * s.value_width() * 4;
         command(
             "verify_gdn_step_norm_multi_kernel",
-            [48, 1, 1],
+            [s.value_heads as u32, 1, 1],
             [128, 4, 1],
             vec![
                 Arg::Address(self.canonical.span(op.layer, false)?),
                 Arg::Address(op.h),
-                Arg::I32(10240),
+                Arg::I32(s.channels as i32),
                 Arg::Address(op.gate),
                 Arg::Address(op.beta),
-                Arg::Address(self.physical.span("z", 0, g.max_t * 6144 * 4)?),
-                Arg::Address(admit(self.physical.context, &w.norm, 128 * 4)?),
+                Arg::Address(self.physical.span("z", 0, rows)?),
+                Arg::Address(admit(self.physical.context, &w.norm, s.weight_bytes()[5])?),
                 Arg::F32(EPS),
-                Arg::Address(self.physical.span("y", 0, g.max_t * 6144 * 4)?),
-                Arg::I32(16),
-                Arg::I32(48),
+                Arg::Address(self.physical.span("y", 0, rows)?),
+                Arg::I32(s.key_heads as i32),
+                Arg::I32(s.value_heads as i32),
                 Arg::I32(op.end as i32),
                 Arg::Address(0),
                 Arg::I32(op.begin as i32),
@@ -109,25 +124,15 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     }
     /// The fused chain-kernel form of the alpha/beta stage.
     fn stage_ab_launch(&self, op: &StageOperands) -> Result<kernels::Launch> {
-        let (g, c, w) = (self.physical.layout.geometry, self.physical.context, &self.weights[op.layer]);
+        let s = self.shape();
         let n = op.end - op.begin;
-        let x = self.physical.span("mixed", op.begin * g.n * 4, n * g.n * 4)?;
+        let sizes = [s.n as i32, s.value_heads as i32, n as i32].map(kernels::A::I32);
         kernels::Launch::new(
             &chain::CHAIN,
             chain::E_GDN_AB,
-            kernels::LaunchExtent::new([96, 1, 1], [32, 1, 1], 0),
-            vec![
-                kernels::A::P(x),
-                kernels::A::P(admit(c, &w.alpha, 48 * 2560 * 2)?),
-                kernels::A::P(admit(c, &w.beta, 48 * 2560 * 2)?),
-                kernels::A::P(admit(c, &w.dt, 48 * 4)?),
-                kernels::A::P(admit(c, &w.a, 48 * 4)?),
-                kernels::A::P(op.gate + (op.begin * 48 * 4) as u64),
-                kernels::A::P(op.beta + (op.begin * 48 * 4) as u64),
-                kernels::A::I32(2560),
-                kernels::A::I32(48),
-                kernels::A::I32(n as i32),
-            ],
+            // one warp a row: alpha then beta of every value head
+            kernels::LaunchExtent::new([2 * s.value_heads as u32, 1, 1], [32, 1, 1], 0),
+            self.gate_arguments(op)?.map(kernels::A::P).into_iter().chain(sizes).collect(),
         )
     }
     /// First node of the literal commit graph: accepted count/row/positions.
@@ -148,53 +153,47 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
             )?],
         )
     }
-    /// Exactly one actual GDN layer at its original place among all48 layers.
+    /// Exactly one actual GDN layer at its original place among all layers.
     /// QSA layers are committed by the retained QSA journal between these calls.
     pub fn capture_commit_layer(&self, capture: &mut OriginalCapture<'_, 'ctx>, i: usize) -> Result<()> {
         self.validate_context(self.physical.context)?;
         let g = self.physical.layout.geometry;
-        if i >= 36 {
-            return Err(Error::InvalidQwenShape);
-        }
         let commit = self.physical.span("commit", 0, (g.max_t + 2) * 4)?;
-        let qkv = self.physical.span("qkv_L", i * g.max_t * 10240 * 4, g.max_t * 10240 * 4)?;
-        let h = self.physical.span("h_L", i * g.max_t * 10240 * 4, g.max_t * 10240 * 4)?;
-        let gate = self.physical.span("gate_L", i * g.max_t * 48 * 4, g.max_t * 48 * 4)?;
-        let beta = self.physical.span("beta_L", i * g.max_t * 48 * 4, g.max_t * 48 * 4)?;
-        let op = StageOperands { layer: i, begin: 0, end: g.max_t, qkv, h, gate, beta };
+        let op = self.stage_operands(i, 0, g.max_t)?;
         self.submit(capture, vec![self.commit_conv_command(&op, commit)?, self.commit_step_command(&op, commit)?])
     }
     fn commit_conv_command(&self, op: &StageOperands, commit: u64) -> Result<Command> {
         command(
             "verify_gdn_conv_commit_kernel",
-            [40, 1, 1],
+            [self.shape().commit_blocks(), 1, 1],
             [256, 1, 1],
             vec![
                 Arg::Address(self.canonical.span(op.layer, true)?),
                 Arg::Address(op.qkv),
-                Arg::I32(10240),
+                Arg::I32(self.shape().channels as i32),
                 Arg::Address(commit),
             ],
         )
     }
     fn commit_step_command(&self, op: &StageOperands, commit: u64) -> Result<Command> {
-        let g = self.physical.layout.geometry;
+        let (g, s) = (self.physical.layout.geometry, self.shape());
+        let rows = g.max_t * s.value_width() * 4;
         command(
             "verify_gdn_step_norm_multi_kernel",
-            [48, 1, 1],
+            [s.value_heads as u32, 1, 1],
             [128, 4, 1],
             vec![
                 Arg::Address(self.canonical.span(op.layer, false)?),
                 Arg::Address(op.h),
-                Arg::I32(10240),
+                Arg::I32(s.channels as i32),
                 Arg::Address(op.gate),
                 Arg::Address(op.beta),
-                Arg::Address(self.physical.span("z", 0, g.max_t * 6144 * 4)?),
-                Arg::Address(admit(self.physical.context, &self.weights[op.layer].norm, 128 * 4)?),
+                Arg::Address(self.physical.span("z", 0, rows)?),
+                Arg::Address(admit(self.physical.context, &self.weights[op.layer].norm, s.weight_bytes()[5])?),
                 Arg::F32(EPS),
-                Arg::Address(self.physical.span("y_dummy", 0, g.max_t * 6144 * 4)?),
-                Arg::I32(16),
-                Arg::I32(48),
+                Arg::Address(self.physical.span("y_dummy", 0, rows)?),
+                Arg::I32(s.key_heads as i32),
+                Arg::I32(s.value_heads as i32),
                 Arg::I32(g.max_t as i32),
                 Arg::Address(commit),
                 Arg::I32(0),
@@ -206,21 +205,21 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     pub(crate) fn load_draft_commit_asset(&self) -> Result<()> {
         self.physical.ensure_window_assets(&[&draft::DRAFT_COMMIT, &draft::DRAFT_COMMIT_QSA])
     }
-    /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the 36 GDN layers' conv history commit and recurrence replay of
-    /// `capture_commit_layer` in ONE launch (`draft_commit_gdn_layers`: grid (48 heads + 20 conv blocks, 36 layers)).
+    /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the linear layers' conv history commit and recurrence replay of
+    /// `capture_commit_layer` in ONE launch (`draft_commit_gdn_layers`: grid (value heads + conv blocks, layers)).
     /// The per-layer operands are affine in the layer (checked against the per-layer spans below).
     pub(crate) fn capture_commit_gdn_fused(&self, capture: &mut OriginalCapture<'_, 'ctx>) -> Result<()> {
         self.validate_context(self.physical.context)?;
         let spans = self.fused_spans(self.physical.layout.geometry.max_t)?;
         self.check_fused_affine(&spans)?;
-        self.submit_launches(capture, vec![spans.launch()?])
+        self.submit_launches(capture, vec![spans.launch(self.shape())?])
     }
     fn fused_spans(&self, t: usize) -> Result<FusedSpans> {
         let commit = self.physical.span("commit", 0, (t + 2) * 4)?;
         let state0 = self.canonical.span(0, false)?;
         let hist0 = self.canonical.span(0, true)?;
-        let rows = t * 10240 * 4;
-        let small = t * 48 * 4;
+        let rows = t * self.shape().channels * 4;
+        let small = t * self.shape().value_heads * 4;
         let qkv = self.physical.span("qkv_L", 0, rows)?;
         let h = self.physical.span("h_L", 0, rows)?;
         let gate = self.physical.span("gate_L", 0, small)?;
@@ -229,12 +228,13 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
     }
     /// Layer i of every operand is base + i * stride (the per-layer spans `capture_commit_layer` binds).
     fn check_fused_affine(&self, spans: &FusedSpans) -> Result<()> {
-        for i in [1usize, 17, 35] {
+        let layers = self.shape().layers;
+        for i in [1usize, layers / 2 - 1, layers - 1] {
             if !self.layer_is_affine(i, spans)? {
                 return Err(Error::InvalidQwenShape);
             }
         }
-        if spans.hist0 < spans.state0 || (spans.hist0 - spans.state0) as usize != STATE_WORDS * 4 {
+        if spans.hist0 < spans.state0 || (spans.hist0 - spans.state0) as usize != self.shape().state_words() * 4 {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())
@@ -242,15 +242,15 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
 }
 
 impl FusedSpans {
-    fn launch(&self) -> Result<kernels::Launch> {
+    fn launch(&self, shape: OriginalGdnShape) -> Result<kernels::Launch> {
         kernels::Launch::new(
             &draft::DRAFT_COMMIT,
             draft::E_GDN,
-            kernels::LaunchExtent::new([48 + 20, 36, 1], [128, 4, 1], 0),
+            kernels::LaunchExtent::new(shape.fused_commit_grid(), [128, 4, 1], 0),
             vec![kernels::A::Words(vec![
                 self.state0,
-                LAYER_BYTES as u64,
-                (STATE_WORDS * 4) as u64,
+                shape.layer_bytes() as u64,
+                (shape.state_words() * 4) as u64,
                 self.qkv,
                 self.h,
                 self.gate,
@@ -293,7 +293,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'ctx> {
         Ok(self.canonical_affine(i, sp)? && self.window_affine(i, sp)?)
     }
     fn canonical_affine(&self, i: usize, sp: &FusedSpans) -> Result<bool> {
-        let stride = (i * LAYER_BYTES) as u64;
+        let stride = (i * self.shape().layer_bytes()) as u64;
         Ok(self.canonical.span(i, false)? == sp.state0 + stride && self.canonical.span(i, true)? == sp.hist0 + stride)
     }
     fn window_affine(&self, i: usize, sp: &FusedSpans) -> Result<bool> {

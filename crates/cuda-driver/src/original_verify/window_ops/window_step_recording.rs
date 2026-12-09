@@ -14,6 +14,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_> {
         self.resources.embed.capture(self.capture)?;
         self.embed_broadcast()
     }
+    fn layers(&self) -> usize {
+        self.resources.base.journal.geometry().layers
+    }
     fn stamp(&mut self, layer: usize, stage: usize) -> Result<()> {
         self.resources.base.journal.capture_stamp(self.capture, layer, stage)
     }
