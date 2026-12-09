@@ -39,7 +39,7 @@ pub(in crate::qwen_forward) struct OriginalNativePenaltyHistory<'ctx> {
 }
 impl<'ctx> OriginalNativePenaltyHistory<'ctx> {
     pub(in crate::qwen_forward) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
-        if binding.layer_count() != 48 {
+        if binding.layer_count() as usize != binding.dims().layers {
             return Err(Error::IdentityMismatch);
         }
         let mut staging = Vec::new();

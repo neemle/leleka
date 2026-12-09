@@ -2,11 +2,15 @@
 //! keys that bind a source row to it. Shared only by authentic source rows and their producers.
 
 use super::{
-    BindingIdentity, DevicePhase, Error, GrRole, InputReady, LayerId, OriginalPromptPhase,
+    BindingIdentity, DevicePhase, Dimension, Error, GrRole, InputReady, LayerId, OriginalPromptPhase,
     OriginalPromptRowKey, Rc, Result, TokenLayer,
 };
 
 impl OriginalPromptPhase {
+    /// The dimension of the layer ids of the model this phase was started for.
+    pub(in crate::qwen_forward) fn layer_dimension(&self) -> Dimension {
+        self.binding.layer_dimension()
+    }
     pub(in crate::qwen_forward) fn validate_role(
         &self,
         binding: &BindingIdentity,

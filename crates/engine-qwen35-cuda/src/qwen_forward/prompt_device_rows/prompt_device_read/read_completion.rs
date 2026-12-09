@@ -49,12 +49,9 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
             GrRole::Attention(layer) => layer,
             _ => return Err(Error::IdentityMismatch),
         };
-        let layer = LayerId::new(layer as u64, Dimension::new(48)?)?;
         let context = self.sources.context;
-        if self.sources.original_phase()?.is_none_or(|phase| !same_phase(&phase)) {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok((layer, context))
+        let phase = self.sources.original_phase()?.filter(|phase| same_phase(phase)).ok_or(Error::IdentityMismatch)?;
+        Ok((LayerId::new(layer as u64, phase.layer_dimension())?, context))
     }
     /// Full prompt GDN projections/conv/recurrence/Out consume the real Read.
     /// Only its genuine completed end recurrence/history enters the journal.

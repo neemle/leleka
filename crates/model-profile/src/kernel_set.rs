@@ -147,7 +147,10 @@ pub const QWEN4_35B: KernelSet = KernelSet {
         SpecialisedKernel::GrDownFused,
         SpecialisedKernel::GdnPrefillTensorCore,
     ],
-    blocker: Some("host buffers and launch grids are still sized for Flash-Next, and not every expert codec is wired"),
+    blocker: Some(
+        "the host tables follow the model, but the native CPU expert tier, the fixed 512-expert routers and the \
+         grouped MMQ launches are still Flash-Next only, and nothing has run on a device",
+    ),
 };
 
 pub const KERNEL_SETS: [&KernelSet; 2] = [&FLASH_NEXT, &QWEN4_35B];

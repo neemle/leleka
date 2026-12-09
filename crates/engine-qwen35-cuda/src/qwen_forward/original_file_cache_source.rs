@@ -119,8 +119,9 @@ impl<'ctx> OriginalFileCacheSource<'ctx> {
     ) -> Result<usize> {
         self.validate(binding, self.context)?;
         let mut filled = 0usize;
-        for layer in 0..48 {
-            for expert in 0..512 {
+        let shape = binding.routed_shape();
+        for layer in 0..shape.layers {
+            for expert in 0..shape.experts {
                 let slot = cache.slot_of(layer, expert);
                 if slot < 0 {
                     continue;

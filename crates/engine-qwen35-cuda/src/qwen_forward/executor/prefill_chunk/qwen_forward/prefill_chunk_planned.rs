@@ -159,7 +159,7 @@ impl QwenForward {
         let (binding, dense_cache, rows) = (inputs.binding, inputs.dense_cache, inputs.tokens.len());
         let host_remaining = Self::reserve_cpu_wave(moe_cache, inputs.host_remaining)?;
         let layer_bound = validate_layer_plan(binding)?;
-        if layer_bound.get() != 48 {
+        if layer_bound.get() != binding.dims().layers as u32 {
             return Err(Error::Unsupported(Stage::Executor));
         }
         let policy = (plan.policy, plan.windowed);
