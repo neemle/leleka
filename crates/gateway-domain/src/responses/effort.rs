@@ -6,8 +6,14 @@ use leleka_gateway_text::prompt::Effort;
 use serde_json::Value;
 
 pub fn reasoning_effort(request: &CreateRequest) -> Result<Effort, (&'static str, &'static str)> {
+    Ok(requested_effort(request)?.unwrap_or(Effort::XHigh))
+}
+
+pub(crate) fn requested_effort(
+    request: &CreateRequest,
+) -> Result<Option<Effort>, (&'static str, &'static str)> {
     let Some(value) = &request.reasoning else {
-        return Ok(Effort::XHigh);
+        return Ok(None);
     };
     let fields = value
         .as_object()
@@ -37,16 +43,16 @@ fn check_reasoning_fields(
     Ok(())
 }
 
-fn effort_level(effort: Option<&Value>) -> Result<Effort, (&'static str, &'static str)> {
+fn effort_level(effort: Option<&Value>) -> Result<Option<Effort>, (&'static str, &'static str)> {
     match effort {
-        None | Some(Value::Null) => Ok(Effort::XHigh),
+        None | Some(Value::Null) => Ok(None),
         Some(Value::String(effort)) => match effort.as_str() {
-            "none" => Ok(Effort::None),
+            "none" | "off" => Ok(Some(Effort::None)),
             // The template has no "minimal"; the closest instruction it has is the brief one.
-            "minimal" | "low" => Ok(Effort::Low),
-            "medium" => Ok(Effort::Medium),
-            "high" => Ok(Effort::High),
-            "xhigh" => Ok(Effort::XHigh),
+            "minimal" | "low" => Ok(Some(Effort::Low)),
+            "medium" => Ok(Some(Effort::Medium)),
+            "high" => Ok(Some(Effort::High)),
+            "xhigh" | "max" => Ok(Some(Effort::XHigh)),
             _ => Err((
                 "reasoning.effort",
                 "use none, minimal, low, medium, high or xhigh",

@@ -1,8 +1,11 @@
 //! The replayed input items (reasoning, messages, tool calls and their outputs) as chat messages.
 
+mod exchange;
+
 use crate::responses::message::Owned;
+use exchange::PendingCall;
 use leleka_gateway_text::{
-    prompt::{Part, Role},
+    prompt::{ChatDialect, Part, Role},
     response_tools,
 };
 use leleka_tokenizer::LiteralMarks;
@@ -12,17 +15,24 @@ use std::collections::HashSet;
 /// The state of one replay: the calls waiting for their outputs, the outputs seen so far and a reasoning item
 /// waiting for the message or call it belongs to.
 struct Replay<'a> {
+    dialect: ChatDialect,
     marks: &'a LiteralMarks,
     owned: &'a mut Vec<Owned>,
-    calls: Vec<(String, String)>,
+    calls: Vec<PendingCall>,
     outputs: Vec<(String, String)>,
     custom_calls: HashSet<String>,
     reasoning: Option<String>,
 }
 
 /// Appends the messages the items stand for to `owned`; an item that cannot be replayed is an error.
-pub(super) fn replay_items(owned: &mut Vec<Owned>, items: &[Value], marks: &LiteralMarks) -> Result<(), String> {
+pub(super) fn replay_items(
+    owned: &mut Vec<Owned>,
+    items: &[Value],
+    dialect: ChatDialect,
+    marks: &LiteralMarks,
+) -> Result<(), String> {
     let mut replay = Replay {
+        dialect,
         marks,
         owned,
         calls: Vec::new(),
@@ -108,6 +118,7 @@ impl Replay<'_> {
                 content: previous,
                 reasoning: thought,
                 parts: None,
+                ..
             }) = self.owned.last_mut()
         {
             if !previous.is_empty() && !content.is_empty() {
@@ -179,9 +190,7 @@ impl Replay<'_> {
         let properties = arguments
             .as_object()
             .ok_or("function call arguments must be an object")?;
-        let markup = self.call_markup(&name, properties)?;
-        self.calls.push((call_id.to_owned(), markup));
-        Ok(())
+        self.pend_call(call_id, &name, properties)
     }
 
     /// The JSON arguments of a call item: the `arguments` string of a function call, or the `input` of a custom call
@@ -216,32 +225,11 @@ impl Replay<'_> {
         if call_id.is_empty()
             || name.is_empty()
             || !is_safe_identifier(&name)
-            || self.calls.iter().any(|(id, _)| id == call_id)
+            || self.calls.iter().any(|call| call.id == call_id)
         {
             return Err("function call has an invalid or duplicate identity".into());
         }
         Ok((call_id, name))
-    }
-
-    /// The `<tool_call>` block of one call.
-    fn call_markup(&self, name: &str, properties: &serde_json::Map<String, Value>) -> Result<String, String> {
-        let mut markup = format!("<tool_call>\n<function={name}>\n");
-        for (parameter, value) in properties {
-            if parameter.is_empty() || !is_safe_identifier(parameter) {
-                return Err("function argument name cannot be rendered safely".into());
-            }
-            markup.push_str("<parameter=");
-            markup.push_str(parameter);
-            markup.push_str(">\n");
-            if let Some(text) = value.as_str() {
-                markup.push_str(&self.mark(text));
-            } else {
-                markup.push_str(&self.mark(&value.to_string()));
-            }
-            markup.push_str("\n</parameter>\n");
-        }
-        markup.push_str("</function>\n</tool_call>");
-        Ok(markup)
     }
 
     fn output_item(&mut self, item: &Value, kind: &str) -> Result<(), String> {
@@ -253,7 +241,7 @@ impl Replay<'_> {
             return Err("tool output kind must match its preceding call".into());
         }
         let output = self.output_text(item)?;
-        if !self.calls.iter().any(|(id, _)| id == call_id) || self.outputs.iter().any(|(id, _)| id == call_id) {
+        if !self.calls.iter().any(|call| call.id == call_id) || self.outputs.iter().any(|(id, _)| id == call_id) {
             return Err("tool output must match one preceding unresolved call_id".into());
         }
         self.outputs.push((call_id.to_owned(), output));
@@ -284,61 +272,6 @@ impl Replay<'_> {
         })
     }
 
-    /// Every call has its output: the calls close the assistant turn and the outputs open a user turn.
-    fn flush_exchange(&mut self) {
-        let call_text = self.call_text();
-        let output_text = self.output_text_in_call_order();
-        if let Some(Owned {
-            role: Role::Assistant,
-            content,
-            reasoning: thought,
-            parts: None,
-        }) = self.owned.last_mut()
-        {
-            content.truncate(content.trim_end().len());
-            if !content.is_empty() {
-                content.push_str("\n\n");
-            }
-            content.push_str(&call_text);
-            if let Some(next) = self.reasoning.take() {
-                thought.get_or_insert_with(String::new).push_str(&next);
-            }
-        } else {
-            self.owned
-                .push(Owned::new(Role::Assistant, call_text, self.reasoning.take()));
-        }
-        self.owned.push(Owned::new(Role::User, output_text, None));
-        self.calls.clear();
-        self.outputs.clear();
-        self.custom_calls.clear();
-    }
-
-    /// The `<tool_call>` blocks of the pending calls, one per line.
-    fn call_text(&self) -> String {
-        self.calls
-            .iter()
-            .map(|(_, markup)| markup.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    /// The `<tool_response>` blocks, one per call, in the order of the calls.
-    fn output_text_in_call_order(&self) -> String {
-        // Qwen's tool_response blocks carry no call_id. Restore
-        // call order so parallel results cannot change identity.
-        self.calls
-            .iter()
-            .map(|(call_id, _)| {
-                let (_, value) = self
-                    .outputs
-                    .iter()
-                    .find(|(id, _)| id == call_id)
-                    .expect("all distinct call IDs have an output");
-                format!("<tool_response>\n{value}\n</tool_response>")
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
 }
 
 fn message_role(item: &Value) -> Result<Role, String> {

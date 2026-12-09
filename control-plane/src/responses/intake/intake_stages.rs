@@ -3,7 +3,7 @@
 
 use super::{
     AppState, CreateRequest, Family, IMAGE_PAD, Response, SharedCodec, StatusCode, Tokenizer, VISION_START, Value,
-    api_error, append_input, harmony_prompt, render_request,
+    api_error, append_input, chat_dialect, harmony_prompt, render_request,
 };
 
 /// An error answer as the `Box<Response>` the intake stages return.
@@ -79,7 +79,7 @@ pub(super) fn render_prompt(
     let rendered = crate::stage_trace::time("render", || match tokenizer.family() {
         Family::Qwen35 => {
             let qwen = tokenizer.qwen().ok_or_else(|| "the Qwen family needs the Qwen tokenizer".to_owned())?;
-            render_request(request, qwen.marks())
+            render_request(request, chat_dialect(qwen.pre_type()), qwen.marks())
         }
         Family::GptOss => harmony_prompt::render(request, date).map(|prompt| (prompt, Vec::new())),
     });

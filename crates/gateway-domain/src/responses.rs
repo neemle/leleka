@@ -20,7 +20,7 @@ pub use effort::{is_structured, reasoning_effort, reasoning_enabled};
 pub use harmony_render::{render_at, render_dated};
 pub use output::{OutputItem, Usage};
 pub use prompt_date::{PromptDate, civil_date};
-pub use render::render_request_with;
+pub use render::{chat_dialect, render_request_with};
 pub use request::{CreateRequest, TextFormat, TextOptions};
 pub use schema::{reject_remote_refs, tool_schema_accepted};
 pub use tool_declarations::flat_tools;
